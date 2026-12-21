@@ -58,6 +58,7 @@ describe('워크로드 신원 연동', () => {
       client_id: 'cid',
       client_secret: 'sec',
       resource: 'https://api.anthropic.com',
+      scope: 'inference',
     });
     const [ex] = w.exchange();
     expect(ex!.headers['content-type']).toContain('application/json');
@@ -73,6 +74,14 @@ describe('워크로드 신원 연동', () => {
     const [api] = w.api();
     expect(api!.headers.authorization).toBe('Bearer sk-ant-oat01-1');
     expect(api!.headers['x-api-key']).toBeUndefined();
+  });
+
+  it('AI_IDENTITY_SCOPE·AI_IDENTITY_RESOURCE 로 scope 와 resource 를 바꾼다', async () => {
+    const w = fakeWorld();
+    await ask(createModelRouter(loadLlmConfig({ ...ENV, AI_IDENTITY_SCOPE: 'other', AI_IDENTITY_RESOURCE: 'https://x.test' }), { fetch: w.fetch }));
+    const form = Object.fromEntries(new URLSearchParams(w.issuer()[0]!.body));
+    expect(form.scope).toBe('other');
+    expect(form.resource).toBe('https://x.test');
   });
 
   it('선택 칸이 없으면 교환 본문에도 없다', async () => {
