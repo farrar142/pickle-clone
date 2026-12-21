@@ -11,6 +11,7 @@ import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.AppVerifier
 import kr.co.sandcorp.pickle.protocol.ArchiveEngine
 import kr.co.sandcorp.pickle.protocol.BundleStore
+import kr.co.sandcorp.pickle.protocol.StoreArchiveCache
 import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
@@ -82,7 +83,7 @@ class AppController(
     /** 세팅 이후(채팅) 실시간 연결. 세팅 중 화면은 이 연결의 `hello`·`pickle.ready` 로 끝난 것을 안다. */
     val chat: ChatEngine,
     /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
-    val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope),
+    val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope, StoreArchiveCache(store)),
     val bundles: BundleStore = BundleStore(api),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
@@ -243,8 +244,15 @@ class AppController(
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
             is ApiResult.NetworkError -> {
-                // 세션은 그대로다. 로그인 화면이 아니라 연결을 기다리는 화면에 두고, 실시간 연결의 재접속으로 깨어난다(F8).
-                _screen.value = Screen.Offline
+                // 세션은 그대로다. 로그인 화면이 아니라 연결을 기다리는 곳에 두고, 실시간 연결의 재접속으로 깨어난다(F8).
+                // 이미 채팅까지 들어온 적이 있으면 연결 대기 화면에 가두지 않고 채팅·보관함으로 들여보낸다. 보관함은 지난 목록이 보인다(S20).
+                val ready = store.readyPickleName()
+                if (ready != null) {
+                    pickleName = ready.ifEmpty { null }
+                    _screen.value = Screen.Chat(pickleName)
+                } else {
+                    _screen.value = Screen.Offline
+                }
                 chat.start()
             }
         }
@@ -283,6 +291,7 @@ class AppController(
             settingSince = null
         }
         _screen.value = next
+        if (next is Screen.Chat) store.setReadyPickleName(next.pickleName.orEmpty())
         // 세팅부터는 실시간 연결을 둔다(여러 번 불러도 한 번만 시작).
         if (step == OnboardingStep.SETTING || _screen.value is Screen.Chat) chat.start()
     }

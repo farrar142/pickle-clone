@@ -34,6 +34,22 @@ class SharedPrefsSessionStoreTest {
     }
 
     @Test
+    fun 채팅에_들어온_계정과_보관함_목록은_봉인해_두고_로그아웃하면_지운다() {
+        val store = SharedPrefsSessionStore(prefs, newBox())
+        store.save(StoredSession("a", "r", "u"))
+        store.setReadyPickleName("Pico-EEE")
+        store.setArchiveCache("[{\"name\":\"문서-FFF.md\"}]")
+        assertEquals("Pico-EEE", store.readyPickleName())
+        assertEquals("[{\"name\":\"문서-FFF.md\"}]", store.archiveCache())
+        val file = prefs.all.values.joinToString()
+        assertFalse(file.contains("Pico-EEE"))
+        assertFalse(file.contains("문서-FFF"))
+        store.clear()
+        assertNull(store.readyPickleName())
+        assertNull(store.archiveCache())
+    }
+
+    @Test
     fun 키가_다른_기기로_옮겨져_열_수_없으면_로그아웃_상태로_시작하고_기기_id_도_새로() {
         val old = SharedPrefsSessionStore(prefs, newBox())
         old.save(StoredSession("a", "r", "u"))
