@@ -22,6 +22,14 @@ describe('md 렌더·정화', () => {
     expect(html).toMatch(/th,td\{[^}]*overflow-wrap:normal[^}]*word-break:keep-all/);
     expect(html).toMatch(/table\{[^}]*display:block[^}]*overflow:auto/);
   });
+  it('취소선은 ~~ 두 개일 때만 그린다: 홑 물결 범위는 그대로(F14)', () => {
+    const html = renderMarkdown('| 연휴 |\n|---|\n| 2/27~3/1(토~월) 3일 |\n\n10/9~10/11 연휴, 개천절(10/2~10/4)\n\n~~지움~~');
+    expect(html).not.toMatch(/<del>[^~]*3\/1/);
+    expect(html).toContain('2/27~3/1(토~월)');
+    expect(html).toContain('10/9~10/11');
+    expect(html.match(/<del>/g)).toHaveLength(1);
+    expect(html).toContain('<del>지움</del>');
+  });
   it('<script>·이벤트 속성·javascript: 링크를 지운다', () => {
     const html = renderMarkdown('<script>alert(1)</script>\n\n<p onclick="x()" onmouseover="y()">hi</p>\n\n[눌러](javascript:alert(1))\n\n<a href="JaVaScRiPt:alert(1)" onclick="z()">b</a>');
     expect(html).not.toMatch(/<script/i);

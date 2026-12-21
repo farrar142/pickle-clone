@@ -4,7 +4,19 @@ import sanitizeHtml from 'sanitize-html';
 /** `/render` 응답에 붙이는 CSP: 스크립트·외부 요청·프레임·폼 전부 금지. 스타일은 문서에 넣은 것만. */
 export const RENDER_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const marked = new Marked({ gfm: true, breaks: false });
+// marked 의 GFM 기본은 홑 `~` 짝에도 취소선을 건다(`2/27~3/1(토~월)` 이 지워진 글로 보인다, F14). `~~` 짝에만 건다.
+const DEL_DOUBLE = /^(~~)(?=[^\s~])((?:\\[\s\S]|[^\\])*?(?:\\[\s\S]|[^\s~\\]))\1(?=[^~]|$)/;
+const marked = new Marked({
+  gfm: true,
+  breaks: false,
+  tokenizer: {
+    del(src) {
+      const m = DEL_DOUBLE.exec(src);
+      if (!m) return undefined;
+      return { type: 'del', raw: m[0], text: m[2]!, tokens: this.lexer.inlineTokens(m[2]!) };
+    },
+  },
+});
 
 // md 안의 원시 HTML 도 정화 대상이다. 허용 목록 밖은 태그째 지우고(스크립트·스타일은 내용까지), 이벤트 속성·외부 리소스(이미지·iframe)는 남기지 않는다.
 const SANITIZE: sanitizeHtml.IOptions = {
