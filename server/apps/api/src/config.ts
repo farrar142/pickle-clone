@@ -17,12 +17,17 @@ export interface Config {
   inviteCheckWindowSeconds: number;
   /** assetlinks.json 에 넣을 앱 서명 인증서 SHA-256 지문들(릴리스 + 선택으로 디버그). */
   assetlinksFingerprints: string[];
+  /** 이 주소에서 온 연결만 프록시로 믿어 X-Forwarded-For 를 따른다(쉼표 목록, loopback·uniquelocal 같은 이름 가능). */
+  trustedProxies: string[];
   androidPackage: string;
   redisUrl: string;
 }
 
-// 릴리스 서명 키(pickle-release)의 공개 지문. 디버그 빌드는 ASSETLINKS_EXTRA_SHA256 으로 더한다.
+// 릴리스 서명 키(pickle-release)의 공개 지문. 다른 지문은 ASSETLINKS_EXTRA_SHA256 으로 더한다.
 export const RELEASE_SHA256 = '90:69:6B:51:85:8F:DC:0D:7E:3C:E6:E0:C4:57:11:AD:B2:B5:DA:35:19:77:E9:98:73:7B:4D:20:0F:05:88:AB';
+
+// 저장소에 둔 고정 debug 키(android/app/pickle-debug.keystore, 공개 값)의 지문. 릴리스 키가 등록되기 전 APK 가 이 키로 서명된다.
+export const DEBUG_SHA256 = '92:E2:23:C8:2F:8C:7D:0C:35:D9:63:77:7C:92:FD:BD:45:3E:94:E1:65:84:49:2D:E6:17:BF:E5:71:D9:75:EC';
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
   const v = env[key];
@@ -58,7 +63,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     inviteTokenTtlSeconds: int(env, 'INVITE_TOKEN_TTL_SECONDS', 600),
     inviteCheckMaxAttempts: int(env, 'INVITE_CHECK_MAX_ATTEMPTS', 10),
     inviteCheckWindowSeconds: int(env, 'INVITE_CHECK_WINDOW_SECONDS', 600),
-    assetlinksFingerprints: [RELEASE_SHA256, ...extra],
+    assetlinksFingerprints: [...new Set([RELEASE_SHA256, DEBUG_SHA256, ...extra])],
+    trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
     androidPackage: env.ANDROID_PACKAGE || 'kr.co.sandcorp.pickle',
     redisUrl: required(env, 'REDIS_URL'),
   };

@@ -8,6 +8,14 @@ export class RateLimiter {
     private readonly now: () => number = Date.now,
   ) {}
 
+  /** 센 것을 늘리지 않고 이미 한도를 넘었는지만 본다. 넘었으면 남은 초, 아니면 null. */
+  peek(key: string): number | null {
+    const t = this.now();
+    const e = this.hits.get(key);
+    if (!e || e.resetAt <= t || e.count < this.max) return null;
+    return Math.max(1, Math.ceil((e.resetAt - t) / 1000));
+  }
+
   /** 시도를 한 번 센다. 한도를 넘으면 다시 시도할 수 있기까지 남은 초를, 아니면 null 을 준다. */
   hit(key: string): number | null {
     const t = this.now();
