@@ -193,4 +193,31 @@ class OnboardingControllerTest {
         assertNull(h.store.load())
         fake = FakeServer()
     }
+
+    @Test
+    fun 세팅이_곧바로_끝나도_세팅_화면을_남은_만큼_보인다() = runBlocking {
+        me("pickle_name")
+        c.start()
+        fake.on("POST", "/v1/onboarding/pickle-name", """{"onboardingStep":"setting"}""")
+        c.namePickle("삐뺘")
+        assertEquals(Screen.Setting("삐뺘"), c.screen.value)
+        h.clock += 400
+        me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
+        h.transport.next().hello()
+        withTimeout(3000) { while (c.screen.value !is Screen.Chat) delay(10) }
+        assertEquals(listOf(SETTING_MIN_MS - 400), h.paused.toList())
+    }
+
+    @Test
+    fun 세팅이_오래_걸렸으면_더_기다리지_않는다() = runBlocking {
+        me("pickle_name")
+        c.start()
+        fake.on("POST", "/v1/onboarding/pickle-name", """{"onboardingStep":"setting"}""")
+        c.namePickle("삐뺘")
+        h.clock += 5_000
+        me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
+        h.transport.next().hello()
+        withTimeout(3000) { while (c.screen.value !is Screen.Chat) delay(10) }
+        assertEquals(emptyList<Long>(), h.paused.toList())
+    }
 }
