@@ -76,6 +76,6 @@ export interface ChoiceBody {
 /** 자율 수준 3택(명세 §2). id 가 `pickles.autonomy` 에 그대로 저장된다. */
 export const AUTONOMY_OPTIONS: readonly ChoiceOption[] = [
   { id: 'ask_always', title: '매번 허락 받기', description: '부탁하신 일만 하고, 모든 작업 전에 먼저 허락을 받을게요.' },
-  { id: 'ask_irreversible', title: '되돌리기 힘든 일만 허락 받기', description: '메일 확인 정도는 알아서 하고, 전화나 결제는 먼저 허락을 받을게요.' },
+  { id: 'ask_irreversible', title: '되돌리기 힘든 일만 허락 받기', description: '웹 조사나 문서 정리 정도는 알아서 하고, 전화나 결제는 먼저 허락을 받을게요.' },
   { id: 'ask_when_needed', title: '필요할 때만 허락 받기', description: '스스로 판단하고, 허락이 필요하다고 생각할 때만 여쭤볼게요.' },
 ];

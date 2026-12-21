@@ -62,6 +62,13 @@ describe('runChatTurn', () => {
     expect(p).toContain('서울 데이트 코스 조사 — 검색 중');
   });
 
+  it('시스템 프롬프트는 지금 되는 일(웹 조사·문서 정리)만 말하고 메일·일정은 못 한다고 한다', () => {
+    const p = buildSystemPrompt({ userName: 'a', pickleName: 'b' });
+    expect(p).toContain('웹에서 조사하기와 문서 정리뿐');
+    expect(p).toContain('메일·일정');
+    expect(p).toContain('말하지 않습니다');
+  });
+
   it('빈 답이나 사용자 말로 끝나지 않는 이력은 오류', async () => {
     const router: ModelRouter = { model: () => new MockLanguageModelV4({ doGenerate: async () => reply('  ') }) };
     await expect(runChatTurn({ router, context: { userName: 'a', pickleName: 'b' }, history: [{ role: 'user', text: 'x' }] })).rejects.toThrow('빈 답');

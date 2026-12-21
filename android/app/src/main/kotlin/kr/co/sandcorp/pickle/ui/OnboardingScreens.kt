@@ -25,15 +25,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.time.LocalDate
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.UiError
@@ -78,7 +78,13 @@ fun TermsScreen(error: UiError?, busy: Boolean, onAgree: () -> Unit) {
 @Composable
 fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birthDate: String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    var birth by rememberSaveable { mutableStateOf("") }
+    var year by rememberSaveable { mutableStateOf("") }
+    var month by rememberSaveable { mutableStateOf("") }
+    var day by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    val today = remember { LocalDate.now() }
+    val issue = BirthDateInput.issue(year, month, day, today)
+    val iso = BirthDateInput.isoOrNull(year, month, day, today)
     StepColumn {
         Text(stringResource(R.string.profile_title), style = MaterialTheme.typography.displaySmall)
         OutlinedTextField(
@@ -88,24 +94,44 @@ fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birth
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedTextField(
-            value = birth,
-            onValueChange = { birth = it.filter(Char::isDigit).take(8) },
-            visualTransformation = BirthDateTransformation,
-            label = { Text(stringResource(R.string.profile_birth)) },
-            placeholder = { Text(stringResource(R.string.profile_birth_example)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            BirthPartField(year, R.string.profile_birth_year, BirthDateInput.YEAR_LENGTH, Modifier.weight(2f)) {
+                year = it
+                if (it.length == BirthDateInput.YEAR_LENGTH) focus.moveFocus(FocusDirection.Next)
+            }
+            BirthPartField(month, R.string.profile_birth_month, BirthDateInput.PART_LENGTH, Modifier.weight(1f)) {
+                month = it
+                if (it.length == BirthDateInput.PART_LENGTH) focus.moveFocus(FocusDirection.Next)
+            }
+            BirthPartField(day, R.string.profile_birth_day, BirthDateInput.PART_LENGTH, Modifier.weight(1f)) { day = it }
+        }
+        if (issue != null) {
+            Text(
+                stringResource(if (issue == BirthIssue.Future) R.string.error_birth_future else R.string.error_birth_invalid),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         ErrorLine(error)
         SubmitButton(
             stringResource(R.string.next),
-            enabled = name.isNotBlank() && birth.isNotBlank(),
+            enabled = name.isNotBlank() && iso != null,
             busy = busy,
-            onClick = { onSubmit(name, birth) },
+            onClick = { iso?.let { onSubmit(name, it) } },
         )
     }
+}
+
+@Composable
+private fun BirthPartField(value: String, label: Int, maxLength: Int, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(BirthDateInput.digits(it, maxLength)) },
+        label = { Text(stringResource(label)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -136,24 +162,5 @@ fun SettingScreen(pickleName: String, onSignOut: () -> Unit) {
         )
         Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator() }
         TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sign_out)) }
-    }
-}
-
-/** 숫자 8자리를 YYYY-MM-DD 꼴로 보여 준다(저장되는 값은 숫자만). */
-private object BirthDateTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val d = text.text
-        val shown = buildString {
-            d.forEachIndexed { i, c ->
-                if (i == 4 || i == 6) append('-')
-                append(c)
-            }
-        }
-        val map = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = offset + (if (offset > 4) 1 else 0) + (if (offset > 6) 1 else 0)
-
-            override fun transformedToOriginal(offset: Int) = (offset - (if (offset > 4) 1 else 0) - (if (offset > 7) 1 else 0)).coerceIn(0, d.length)
-        }
-        return TransformedText(AnnotatedString(shown), map)
     }
 }
