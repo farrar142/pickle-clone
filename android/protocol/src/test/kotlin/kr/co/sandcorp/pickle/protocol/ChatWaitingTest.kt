@@ -7,8 +7,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatWaitingTest {
-    private fun text(role: String, failed: Boolean = false) =
-        ChatItem("k$role", "id$role", null, role, "text", JsonObject(mapOf("text" to JsonPrimitive("x"))), null, failed = failed)
+    private fun text(role: String, failed: Boolean = false, pending: Boolean = false) =
+        ChatItem("k$role", "id$role", null, role, "text", JsonObject(mapOf("text" to JsonPrimitive("x"))), null, pending = pending, failed = failed)
 
     private fun choice(selected: String?) = ChatItem(
         "c", "c", null, "pickle", "choice",
@@ -36,6 +36,11 @@ class ChatWaitingTest {
     @Test
     fun 못_보낸_말은_기다리는_게_아니다() {
         assertEquals(false, state(text("user", failed = true)).awaitingReply)
+    }
+
+    @Test
+    fun 서버에_안_닿은_말은_피클이_받지_않았으니_기다리지_않는다() {
+        assertEquals(false, state(text("user", pending = true)).awaitingReply)
     }
 
     @Test
