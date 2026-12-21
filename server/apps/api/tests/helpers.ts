@@ -1,4 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { hashInviteCode, invites, issueInvites } from '@pickle/db';
+import { signInviteToken } from '../src/tokens.js';
 import { createTestDb, type TestDb } from '@pickle/db/testing';
 import { buildApp } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
@@ -87,3 +90,41 @@ export async function login(
   const u = new URL(location);
   return { location, ticket: u.searchParams.get('t'), error: u.searchParams.get('error'), state };
 }
+
+/** 초대 코드를 새로 발급해 inviteToken 과 초대 id 를 돌려준다. */
+export async function newInvite(h: Harness): Promise<{ id: string; token: string }> {
+  const [code] = await issueInvites(h.t.db, 1, 'test');
+  const [inv] = await h.t.db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code!)));
+  return { id: inv!.id, token: await signInviteToken(h.config.sessionJwtSecret, inv!.id, 600, h.clock.now) };
+}
+
+let subSeq = 0;
+
+/** 새 사용자로 가입·로그인을 끝내고 티켓과 앱 쪽 verifier 를 돌려준다. */
+export async function loginNewUser(h: Harness): Promise<{ ticket: string; verifier: string; challenge: string }> {
+  const { verifier, challenge } = appPair();
+  const inv = await newInvite(h);
+  const r = await login(h, { challenge, sub: `u-${Date.now()}-${++subSeq}`, inviteToken: inv.token });
+  if (!r.ticket) throw new Error(`로그인 실패: ${r.location}`);
+  return { ticket: r.ticket, verifier, challenge };
+}
+
+export interface Session {
+  accessToken: string;
+  refreshToken: string;
+  user: { id: string; name: string | null; onboardingStep: string };
+}
+
+/** 가입 → 티켓 교환까지 해서 세션을 돌려준다. */
+export async function newSession(h: Harness, deviceId: string = randomUUID()): Promise<Session & { deviceId: string }> {
+  const { ticket, verifier } = await loginNewUser(h);
+  const res = await h.app.inject({
+    method: 'POST',
+    url: '/v1/auth/ticket/redeem',
+    payload: { ticket, appVerifier: verifier, device: { id: deviceId, model: 'Pixel', appVersion: '1.0' } },
+  });
+  if (res.statusCode !== 200) throw new Error(`redeem 실패: ${res.body}`);
+  return { ...(res.json() as Session), deviceId };
+}
+
+export const bearer = (s: { accessToken: string }) => ({ authorization: `Bearer ${s.accessToken}` });

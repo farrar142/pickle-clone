@@ -5,6 +5,7 @@ import { createIdpClient, type IdpClient } from './idp.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerInviteRoutes } from './routes/invites.js';
+import { registerSessionRoutes } from './routes/session.js';
 
 export interface AppDeps {
   db: Db;
@@ -30,5 +31,6 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerInviteRoutes(app, ctx);
   registerAuthRoutes(app, ctx);
   registerAppTicketRoutes(app, ctx);
+  registerSessionRoutes(app, ctx);
   return app;
 }
