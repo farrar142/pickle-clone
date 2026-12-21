@@ -30,7 +30,7 @@ cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml --project-direc
 # COMPUTER_IMAGE 가 비어도(없어도) 고정된 기본값으로 보간된다.
 grep -v '^COMPUTER_IMAGE=' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
 docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch config --format json \
-  | grep -q '"image": "docker.io/onkernel/chromium-headless@sha256:' || { echo "✗ COMPUTER_IMAGE 기본값이 다이제스트로 고정돼 있지 않다" >&2; exit 1; }
+  | grep -qE '"image": "docker.io/onkernel/chromium-headless@sha256:[0-9a-f]{64}"' || { echo "✗ COMPUTER_IMAGE 기본값이 다이제스트로 고정돼 있지 않다" >&2; exit 1; }
 
 # 3) 바깥에 여는 포트는 api 의 127.0.0.1 하나. docker.sock 은 launcher 만.
 node -e '

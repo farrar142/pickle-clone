@@ -106,7 +106,7 @@ services:
   # 배포 스크립트가 컴퓨터 이미지를 미리 받아 두는 자리(profile 이라 평소엔 안 뜬다). 기본값은 onkernel 공식 chromium-headless(arm64 포함)의 다이제스트 고정판이다. 작업 시작 때 받지 않는다.
   computer-image:
     profiles: [prefetch]
-    image: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a50db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
+    image: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
 
 networks:
   launcher:

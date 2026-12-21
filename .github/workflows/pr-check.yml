@@ -30,6 +30,8 @@ jobs:
       # 공개 저장소라 문서만 바뀐 PR 도 본다(호스트·IP·토큰·역할 이름·내부 경로).
       - name: 공개 저장소 검사
         run: bash scripts/ci/check_public.sh
+      - name: 이미지 다이제스트 검사
+        run: bash scripts/ci/check_digests.sh
       - id: changed
         if: github.event_name == 'pull_request'
         env:
@@ -52,6 +54,7 @@ jobs:
       - run: bash scripts/ci/promote_test.sh
       - run: bash scripts/ci/changed_test.sh
       - run: bash scripts/ci/check_public_test.sh
+      - run: bash scripts/ci/check_digests_test.sh
       - run: bash deploy/deploy_test.sh
       - run: bash scripts/ci/compose_check.sh
 
