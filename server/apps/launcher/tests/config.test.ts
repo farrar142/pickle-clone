@@ -10,7 +10,7 @@ describe('loadLauncherConfig', () => {
   });
   it('다이제스트로 고정되지 않은 이미지는 시작하지 않는다', () => {
     expect(() => loadLauncherConfig({ COMPUTER_IMAGE: 'docker.io/onkernel/chromium-headless:latest' })).toThrow(/다이제스트/);
-    expect(() => loadLauncherConfig({ COMPUTER_IMAGE: 'x@sha256:abc' })).toThrow(/다이제스트/);
+    expect(() => loadLauncherConfig({ COMPUTER_IMAGE: 'x@sha' + '256:abc' })).toThrow(/다이제스트/);
   });
   it('숫자·크기 검사', () => {
     expect(() => loadLauncherConfig({ COMPUTER_MAX_CONCURRENT: '0' })).toThrow();

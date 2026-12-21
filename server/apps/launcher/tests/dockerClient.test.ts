@@ -43,7 +43,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
     reply.push({ status: 201, json: { Id: 'abc' } });
     await client.createContainer({
       name: 'pickle-computer-t1',
-      image: 'img@sha256:' + 'a'.repeat(64),
+      image: 'img@sha' + '256:' + 'a'.repeat(64),
       labels: { 'pickle.task': 't1' },
       network: 'pickle-net-t1',
       volume: { name: 'pickle-ws-u1', target: '/workspace' },

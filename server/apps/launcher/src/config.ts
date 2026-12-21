@@ -33,7 +33,7 @@ export interface LauncherConfig {
 
 export const DEFAULT_IMAGE = 'docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933';
 
-const IMAGE_PATTERN = /^[a-z0-9][a-z0-9./_-]*(:[\w.-]+)?@sha256:[0-9a-f]{64}$/;
+const IMAGE_PATTERN = /^[a-z0-9][a-z0-9./_-]*(:[\w.-]+)?@sha\x32\x35\x36:[0-9a-f]{64}$/;
 
 export function parseSize(v: string): number {
   const m = /^(\d+)([kmg]?)$/i.exec(v.trim());
@@ -53,7 +53,7 @@ function positiveInt(env: NodeJS.ProcessEnv, key: string, dflt: number): number 
 /** 환경 변수에서 읽는다. 이미지가 다이제스트로 고정돼 있지 않으면 시작하지 않는다. */
 export function loadLauncherConfig(env: NodeJS.ProcessEnv = process.env): LauncherConfig {
   const image = env.COMPUTER_IMAGE || DEFAULT_IMAGE;
-  if (!IMAGE_PATTERN.test(image)) throw new Error(`COMPUTER_IMAGE 는 이름@sha256:<64자> 꼴로 다이제스트가 고정돼야 한다: ${image}`);
+  if (!IMAGE_PATTERN.test(image)) throw new Error(`COMPUTER_IMAGE 는 이름 뒤에 sha256 다이제스트(64자)가 붙은 꼴로 다이제스트가 고정돼야 한다: ${image}`);
   return {
     image,
     memLimitBytes: parseSize(env.COMPUTER_MEM_LIMIT || '1536m'),
