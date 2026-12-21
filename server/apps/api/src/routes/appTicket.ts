@@ -1,0 +1,45 @@
+import type { FastifyInstance } from 'fastify';
+import type { AppContext } from '../app.js';
+
+const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const ERROR_TEXT: Record<string, string> = {
+  access_denied: '로그인이 취소됐어요.',
+  state_expired: '로그인 시간이 지났어요. 앱에서 다시 시도해 주세요.',
+  invite_required: '초대 코드가 필요해요.',
+  server_error: '로그인 중 문제가 생겼어요.',
+};
+
+export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { config } = ctx;
+
+  // App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. 티켓은 쓰지 않고 앱으로 넘기기만 한다.
+  app.get('/app/ticket', async (req, reply) => {
+    const q = req.query as Record<string, string | undefined>;
+    const base = new URL(config.publicBaseUrl);
+    const params = new URLSearchParams();
+    if (q.t) params.set('t', q.t.slice(0, 200));
+    if (q.error) params.set('error', q.error.slice(0, 50));
+    // intent URI 는 `#Intent;` 로 시작한다.
+    const href = `intent://${base.host}/app/ticket?${params}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
+    const message = q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : '';
+    return reply
+      .header('cache-control', 'no-store')
+      .header('referrer-policy', 'no-referrer')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+      .type('text/html; charset=utf-8')
+      .send(`<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>피클</title>
+<style>body{font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1b5e20;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}</style></head>
+<body>${message ? `<p>${escapeHtml(message)}</p>` : ''}<a class="open" href="${escapeHtml(href)}">앱에서 열기</a></body></html>`);
+  });
+
+  app.get('/.well-known/assetlinks.json', async (_req, reply) =>
+    reply.header('cache-control', 'public, max-age=300').send([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: { namespace: 'android_app', package_name: config.androidPackage, sha256_cert_fingerprints: config.assetlinksFingerprints },
+      },
+    ]),
+  );
+}
