@@ -56,7 +56,7 @@ describe('chat 큐', () => {
     }
   });
 
-  it('close 는 돌던 작업이 끝나길 기다리고 그 뒤 들어온 작업은 받지 않는다', async () => {
+  it('close 는 돌던 작업이 끝나길 기다렸다 닫히고, 닫힌 뒤 들어온 작업은 줄에 남는다', async () => {
     const a = await newSettingUser(e);
     const g = gate();
     let startedFirst: () => void = () => {};
@@ -76,11 +76,16 @@ describe('chat 큐', () => {
     await first;
     let closed = false;
     const closing = w.close().then(() => (closed = true));
-    await e.queues.chatQueue.enqueueTurn(a, 'late');
+    await e.queues.chatQueue.enqueueTurn(a, 'during');
     expect(closed).toBe(false); // 돌던 작업이 아직 안 끝났다
     g.open();
     await closing;
-    expect(seen).toEqual(['first']);
     expect(w.chat.isRunning()).toBe(false);
+    // 닫힌 뒤에는 아무도 가져가지 않는다
+    const before = seen.length;
+    await e.queues.chatQueue.enqueueTurn(a, 'after-close');
+    expect((await e.queues.chat.getJobCounts('waiting')).waiting).toBeGreaterThanOrEqual(1);
+    expect(seen).toHaveLength(before);
+    expect(seen).not.toContain('after-close');
   });
 });

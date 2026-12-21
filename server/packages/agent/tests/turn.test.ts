@@ -1,0 +1,70 @@
+import { MockLanguageModelV4 } from 'ai/test';
+import { describe, expect, it } from 'vitest';
+import { buildSystemPrompt, runChatTurn, toModelMessages, type ModelRouter } from '../src/index.js';
+
+const reply = (text: string) =>
+  ({
+  content: [{ type: 'text' as const, text }],
+  finishReason: { unified: 'stop' as const, raw: 'stop' },
+  usage: { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } },
+  warnings: [],
+  }) as never;
+
+describe('toModelMessages', () => {
+  it('이어진 같은 쪽 말은 합치고 맨 앞 피클 말(자기소개)은 뗀다', () => {
+    expect(
+      toModelMessages([
+        { role: 'pickle', text: '안녕하세요' },
+        { role: 'pickle', text: '무엇을 도와드릴까요' },
+        { role: 'user', text: '날씨' },
+        { role: 'user', text: '알려줘' },
+        { role: 'pickle', text: '맑아요' },
+        { role: 'user', text: '고마워' },
+      ]),
+    ).toEqual([
+      { role: 'user', content: '날씨\n알려줘' },
+      { role: 'assistant', content: '맑아요' },
+      { role: 'user', content: '고마워' },
+    ]);
+  });
+});
+
+describe('runChatTurn', () => {
+  it('시스템 프롬프트 요지와 최근 이력이 모델 입력에 들어가고 답 글을 돌려준다', async () => {
+    const seen: unknown[] = [];
+    const model = new MockLanguageModelV4({
+      doGenerate: async (o) => {
+        seen.push(o.prompt);
+        return reply(' 안녕하세요, 지은님! ');
+      },
+    });
+    const router: ModelRouter = { model: () => model };
+    const text = await runChatTurn({
+      router,
+      context: { userName: '지은', pickleName: '피클이' },
+      history: [
+        { role: 'user', text: '어제 얘기한 거 기억해?' },
+        { role: 'pickle', text: '네, 기억해요.' },
+        { role: 'user', text: '그럼 이어서 해줘' },
+      ],
+    });
+    expect(text).toBe('안녕하세요, 지은님!');
+    const prompt = seen[0] as Array<{ role: string; content: unknown }>;
+    const system = String(prompt[0]!.content);
+    expect(prompt[0]!.role).toBe('system');
+    for (const point of ['지은님 대신 일하는', '피클이', '사용자가 쓴 언어를 따라', '/workspace/tasks/{taskId}/', '예약과 결제는 하지 않습니다']) expect(system).toContain(point);
+    expect(prompt.slice(1).map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(JSON.stringify(prompt.at(-1))).toContain('그럼 이어서 해줘');
+  });
+
+  it('진행 중 작업이 있으면 시스템 프롬프트에 제목·현재 단계가 들어간다', () => {
+    const p = buildSystemPrompt({ userName: 'a', pickleName: 'b', activeTasks: [{ title: '서울 데이트 코스 조사', step: '검색 중' }] });
+    expect(p).toContain('서울 데이트 코스 조사 — 검색 중');
+  });
+
+  it('빈 답이나 사용자 말로 끝나지 않는 이력은 오류', async () => {
+    const router: ModelRouter = { model: () => new MockLanguageModelV4({ doGenerate: async () => reply('  ') }) };
+    await expect(runChatTurn({ router, context: { userName: 'a', pickleName: 'b' }, history: [{ role: 'user', text: 'x' }] })).rejects.toThrow('빈 답');
+    await expect(runChatTurn({ router, context: { userName: 'a', pickleName: 'b' }, history: [{ role: 'pickle', text: 'x' }] })).rejects.toThrow();
+  });
+});
