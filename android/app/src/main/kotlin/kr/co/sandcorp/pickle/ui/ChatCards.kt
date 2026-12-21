@@ -137,6 +137,10 @@ internal fun cardShownProgress(cards: Map<String, kr.co.sandcorp.pickle.protocol
     (status == "running" && steps >= 2) || status == "succeeded" || status == "failed"
 }
 
+/** 이 화면에서 일을 맡긴 뒤에만 묻는다. 다시 로그인해 불러온 지난 카드는 「첫 일」이 아니다. */
+internal fun shouldAskNotificationPermission(handedOff: Boolean, cards: Map<String, kr.co.sandcorp.pickle.protocol.CardSnapshot>): Boolean =
+    handedOff && cardShownProgress(cards)
+
 /** 첫 작업 카드가 진행을 보인 뒤 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
 @Composable
 fun RequestNotificationPermissionOnFirstCard(hasCard: Boolean) {
