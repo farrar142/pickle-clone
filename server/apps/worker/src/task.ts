@@ -214,8 +214,9 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
       ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
       // 이미 쓴 md 는 실패해도 보관함·파일 카드로 남긴다(보관이 실패해 닫힌 경우는 다시 하지 않는다).
       const kept = deps.store && code !== 'storage_failed' ? resultFiles.size : 0;
-      // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하다.
-      const silent = answered && kept === 0 && (code === 'no_result' || code === 'file_not_saved');
+      // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하고,
+      // 남긴 문서는 뒤따르는 파일 카드가 보여 준다(문서가 남았을 때도 말풍선이 둘이 되어 뜻이 겹쳤다, S22).
+      const silent = answered && (code === 'no_result' || code === 'file_not_saved');
       const text = taskFailedText(code, kept);
       if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
       if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: resultFiles.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));

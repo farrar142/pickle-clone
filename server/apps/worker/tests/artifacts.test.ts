@@ -112,6 +112,22 @@ describe('작업 끝 → 보관', () => {
     expect((said[0]!.body as { text: string }).text).toContain('여기까지 쓴 문서 2개는 남겨 뒀어요.');
   });
 
+  it('피클이 요약으로 사정을 말한 실패는 문서가 남아도 고정 안내를 또 붙이지 않고 파일 카드만 남긴다(S22)', async () => {
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [WRITE('w1', '링크_메모.md', '조사 시작'), { id: 'o1', name: 'browser_open', input: { url: 'http://x.invalid' } }]);
+    computer.outcome = (tool) => (tool === 'browser_open' ? { ok: false, label: '페이지를 열지 못했어요', text: 'ERR_NAME_NOT_RESOLVED' } : { ok: true, label: `${tool} 했어요`, text: 'ok' });
+    try {
+      handler = (p) => (p.roles.at(-1) === 'tool' ? textReply('주소 내용은 이어 쓰지 못했어요.') : textReply('x'));
+      await run(taskId);
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ status: 'failed', errorCode: 'no_result' });
+    const said = (await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq)).filter((m) => m.role === 'pickle' && m.kind !== 'card');
+    expect(said.map((m) => m.kind)).toEqual(['text', 'file']);
+    expect((said[0]!.body as { text: string }).text).toBe('주소 내용은 이어 쓰지 못했어요.');
+  });
+
   it('보관에 실패하면 storage_failed 로 닫고 카드도 실패', async () => {
     const userId = await newSettingUser(e);
     const { taskId, cardId } = await seedTask(e, userId, [WRITE('w', 'a.md', 'x')]);
