@@ -1,4 +1,5 @@
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
+import { createRedis } from '@pickle/events';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 
@@ -6,12 +7,18 @@ import { loadConfig } from './config.js';
 const host = process.env.API_HOST ?? '127.0.0.1';
 const port = Number(process.env.API_PORT ?? 8080);
 
+const config = loadConfig();
 const handle = createDb(databaseUrlFromEnv());
-const app = buildApp({ db: handle.db, config: loadConfig() });
+const redis = createRedis(config.redisUrl);
+const app = buildApp({ db: handle.db, config, redis });
 await app.listen({ host, port });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
-    void app.close().then(() => handle.close()).then(() => process.exit(0));
+    void app
+      .close()
+      .then(() => redis.quit())
+      .then(() => handle.close())
+      .then(() => process.exit(0));
   });
 }

@@ -8,6 +8,8 @@ import { verifyAccessToken } from './session.js';
 export interface AuthInfo {
   userId: string;
   sessionId: string;
+  /** 액세스 토큰이 만료되는 시각(ms). WebSocket 이 이때 4401 로 닫는다. */
+  expiresAtMs: number;
 }
 
 declare module 'fastify' {
@@ -29,7 +31,7 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest): Promis
     .where(and(eq(sessions.id, check.sessionId), eq(sessions.userId, check.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(ctx.now()))))
     .limit(1);
   if (!s) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
-  return { userId: check.userId, sessionId: check.sessionId };
+  return { userId: check.userId, sessionId: check.sessionId, expiresAtMs: check.expiresAtMs };
 }
 
 /** 라우트 옵션의 preHandler 로 쓴다. 통과하면 `req.auth` 가 채워진다. */

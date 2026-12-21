@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Redis } from 'ioredis';
 import { eq } from 'drizzle-orm';
 import { hashInviteCode, invites, issueInvites } from '@pickle/db';
 import { signInviteToken } from '../src/tokens.js';
@@ -17,6 +18,7 @@ export const TEST_ENV: NodeJS.ProcessEnv = {
   INVITE_TOKEN_TTL_SECONDS: '600',
   INVITE_CHECK_MAX_ATTEMPTS: '3',
   INVITE_CHECK_WINDOW_SECONDS: '600',
+  REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379',
 };
 
 export function testConfig(over: Partial<Config> = {}): Config {
@@ -31,6 +33,10 @@ export interface Harness {
   clock: { now: number };
   /** 세팅 큐에 들어간 사용자 id 들 */
   setups: string[];
+  redis: Redis;
+  /** 사용자의 chat 작업이 n 개 쌓일 때까지 사건으로 기다린다. */
+  waitJobs(userId: string, n: number): Promise<Harness['chatJobs']>;
+  chatJobs: Array<{ kind: 'turn' | 'choice'; userId: string; messageId: string; choiceId?: string }>;
   close(): Promise<void>;
 }
 
@@ -38,10 +44,24 @@ export interface Harness {
 export async function createHarness(over: Partial<Config> = {}): Promise<Harness> {
   const setups: string[] = [];
   const t = await createTestDb();
+  const redis = new Redis(testConfig().redisUrl, { maxRetriesPerRequest: null });
+  const chatJobs: Harness['chatJobs'] = [];
+  let jobWaiters: Array<() => void> = [];
+  const pushJob = (j: Harness['chatJobs'][number]) => {
+    chatJobs.push(j);
+    const w = jobWaiters;
+    jobWaiters = [];
+    for (const f of w) f();
+  };
   const idp = await startFakeIdp();
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const config = testConfig({ authIssuer: idp.url, ...over });
-  const app = buildApp({ db: t.db, config, now: () => clock.now, setupQueue: { enqueue: async (id) => void setups.push(id) } });
+  const app = buildApp({ db: t.db, config, now: () => clock.now, redis, setupQueue: { enqueue: async (id) => void setups.push(id) },
+    chatQueue: {
+      enqueueTurn: async (userId, messageId) => pushJob({ kind: 'turn', userId, messageId }),
+      enqueueChoiceConfirm: async (userId, messageId, choiceId) => pushJob({ kind: 'choice', userId, messageId, choiceId }),
+    },
+  });
   await app.ready();
   return {
     t,
@@ -50,8 +70,18 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
     config,
     clock,
     setups,
+    redis,
+    chatJobs,
+    async waitJobs(userId, n) {
+      for (;;) {
+        const mine = chatJobs.filter((j) => j.userId === userId);
+        if (mine.length >= n) return mine;
+        await new Promise<void>((r) => jobWaiters.push(r));
+      }
+    },
     async close() {
       await app.close();
+      redis.disconnect();
       await idp.close();
       await t.drop();
     },

@@ -18,6 +18,7 @@ export interface Config {
   /** assetlinks.json 에 넣을 앱 서명 인증서 SHA-256 지문들(릴리스 + 선택으로 디버그). */
   assetlinksFingerprints: string[];
   androidPackage: string;
+  redisUrl: string;
 }
 
 // 릴리스 서명 키(pickle-release)의 공개 지문. 디버그 빌드는 ASSETLINKS_EXTRA_SHA256 으로 더한다.
@@ -59,5 +60,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     inviteCheckWindowSeconds: int(env, 'INVITE_CHECK_WINDOW_SECONDS', 600),
     assetlinksFingerprints: [RELEASE_SHA256, ...extra],
     androidPackage: env.ANDROID_PACKAGE || 'kr.co.sandcorp.pickle',
+    redisUrl: required(env, 'REDIS_URL'),
   };
 }

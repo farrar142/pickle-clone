@@ -116,6 +116,8 @@ export const messages = pgTable(
     id: id(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     clientId: text('client_id'),
+    // 이 메시지를 알린 message.created 이벤트의 번호. 쪽 넘김 기준.
+    seq: bigint('seq', { mode: 'number' }),
     role: text('role').notNull(),
     kind: text('kind').notNull(),
     body: jsonb('body').notNull(),
@@ -125,6 +127,7 @@ export const messages = pgTable(
     unique('messages_user_client_key').on(t.userId, t.clientId),
     check('messages_role_check', sql`${t.role} IN ('user', 'pickle')`),
     index('messages_user_created_idx').on(t.userId, t.createdAt),
+    index('messages_user_seq_idx').on(t.userId, t.seq),
   ],
 );
 

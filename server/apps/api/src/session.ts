@@ -31,13 +31,13 @@ export async function signAccessToken(config: Config, userId: string, sessionId:
     .sign(enc(config.sessionJwtSecret));
 }
 
-export type AccessCheck = { ok: true; userId: string; sessionId: string } | { ok: false; reason: 'expired' | 'invalid' };
+export type AccessCheck = { ok: true; userId: string; sessionId: string; expiresAtMs: number } | { ok: false; reason: 'expired' | 'invalid' };
 
 export async function verifyAccessToken(config: Config, token: string, nowMs: number): Promise<AccessCheck> {
   try {
     const { payload } = await jwtVerify(token, enc(config.sessionJwtSecret), { algorithms: ['HS256'], currentDate: new Date(nowMs) });
     if (payload.typ !== 'access' || typeof payload.sub !== 'string' || typeof payload.sid !== 'string') return { ok: false, reason: 'invalid' };
-    return { ok: true, userId: payload.sub, sessionId: payload.sid };
+    return { ok: true, userId: payload.sub, sessionId: payload.sid, expiresAtMs: (payload.exp ?? 0) * 1000 };
   } catch (e) {
     return { ok: false, reason: (e as { code?: string }).code === 'ERR_JWT_EXPIRED' ? 'expired' : 'invalid' };
   }

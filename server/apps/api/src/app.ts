@@ -1,47 +1,81 @@
+import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
+import { Subscriber } from '@pickle/events';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerSessionRoutes } from './routes/session.js';
+import { registerWsRoutes } from './routes/ws.js';
 
 /** 피클 세팅 작업을 큐에 넣는 자리. 실제 큐(BullMQ)는 worker 티켓에서 붙인다. */
 export interface SetupQueue {
   enqueue(userId: string): Promise<void>;
 }
 
+/** 대화 큐(`chat`)에 일을 넣는 자리. 사용자별로 하나씩 직렬로 돈다. */
+export interface ChatQueue {
+  /** 사용자가 말을 보냈다 → 대화 차례. */
+  enqueueTurn(userId: string, messageId: string): Promise<void>;
+  /** 선택 카드에서 고르는 일이 끝났다 → 확인 말풍선. */
+  enqueueChoiceConfirm(userId: string, messageId: string, choiceId: string): Promise<void>;
+}
+
 export interface AppDeps {
   db: Db;
   config: Config;
+  /** 이벤트 발행·상태 줄용 Redis 연결. 앱이 닫아 주지 않는다. */
+  redis: Redis;
   /** 시험에서 시각을 당기려고 바꿀 수 있다. */
   now?: () => number;
   /** 시험에서 가짜로 바꿀 수 있다. 기본은 Sandcorp-Auth 를 부른다. */
   idp?: IdpClient;
   setupQueue?: SetupQueue;
+  chatQueue?: ChatQueue;
 }
 
 export interface AppContext {
   db: Db;
   config: Config;
+  redis: Redis;
+  subscriber: Subscriber;
   now: () => number;
   idp: IdpClient;
   setupQueue: SetupQueue;
+  chatQueue: ChatQueue;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
   // api 는 NPMplus 뒤에서 127.0.0.1 로만 열려 있어 X-Forwarded-For 를 믿는다.
   const app = Fastify({ logger: false, trustProxy: true });
-  const ctx: AppContext = { db: deps.db, config: deps.config, now: deps.now ?? Date.now, idp: deps.idp ?? createIdpClient(deps.config),
+  const subscriber = new Subscriber(deps.redis.duplicate());
+  const ctx: AppContext = {
+    db: deps.db,
+    config: deps.config,
+    redis: deps.redis,
+    subscriber,
+    now: deps.now ?? Date.now,
+    idp: deps.idp ?? createIdpClient(deps.config),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
+    chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
+  app.addHook('onClose', async () => {
+    await subscriber.close();
+  });
+  void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/healthz', async () => ({ status: 'ok' }));
   registerInviteRoutes(app, ctx);
   registerAuthRoutes(app, ctx);
   registerAppTicketRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
   registerOnboardingRoutes(app, ctx);
+  registerMessageRoutes(app, ctx);
+  // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
+  void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;
 }

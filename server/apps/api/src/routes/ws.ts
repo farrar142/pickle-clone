@@ -1,0 +1,152 @@
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import type { WebSocket } from 'ws';
+import { events, messages, pickles, users } from '@pickle/db';
+import { currentStatus, postMessage, type Envelope } from '@pickle/events';
+import { AUTONOMY_OPTIONS, isValidWireMessage, type ChoiceBody } from '@pickle/protocol';
+import type { AppContext } from '../app.js';
+import { requireAuth } from '../auth.js';
+
+/** 액세스 토큰이 만료된 연결을 닫는 코드. 앱은 갱신한 뒤 마지막 이벤트 번호로 다시 붙는다. */
+export const CLOSE_TOKEN_EXPIRED = 4401;
+const MAX_TEXT = 4000;
+/** setTimeout 의 상한(약 24.8일). 넘기면 즉시 실행된다. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, redis, subscriber, now } = ctx;
+
+  app.get('/v1/ws', { websocket: true, preHandler: requireAuth(ctx) }, (socket, req) => {
+    const { userId, expiresAtMs } = req.auth!;
+    const afterRaw = (req.query as { after?: string }).after;
+    const after = afterRaw === undefined ? null : Number(afterRaw);
+    const closeSocket = (code: number, reason: string) => {
+      if (socket.readyState === socket.OPEN || socket.readyState === socket.CONNECTING) socket.close(code, reason);
+    };
+    if (after !== null && (!Number.isSafeInteger(after) || after < 0)) return closeSocket(1008, 'invalid after');
+
+    const send = (env: Envelope) => {
+      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(env));
+    };
+
+    // 보낸 마지막 이벤트 번호. 재생·실시간이 이 번호로 서로 겹치지 않게 한다.
+    let sent = after ?? 0;
+    // 재생 중에 들어온 실시간 이벤트는 쌓아 뒀다가 재생이 끝난 뒤 처리한다.
+    let live = false;
+    const early: Envelope[] = [];
+    // DB 읽기와 전송은 한 줄로 직렬화한다(번호 순서를 지키려고).
+    let chain: Promise<void> = Promise.resolve();
+    const enqueue = (fn: () => Promise<void>) => {
+      chain = chain.then(fn).catch((e) => req.log.error({ err: e, userId }, 'ws 처리 실패'));
+      return chain;
+    };
+
+    const catchUp = async (upTo?: number) => {
+      const rows = await db
+        .select()
+        .from(events)
+        .where(and(eq(events.userId, userId), gt(events.seq, sent), upTo === undefined ? undefined : sql`${events.seq} <= ${upTo}`))
+        .orderBy(asc(events.seq));
+      for (const r of rows) {
+        send({ id: r.seq, type: r.type, ts: r.createdAt.toISOString(), payload: r.payload });
+        sent = r.seq;
+      }
+    };
+
+    const deliver = async (env: Envelope) => {
+      if (env.id === undefined) return send(env); // 일시적인 이벤트(status.changed)
+      if (env.id <= sent) return; // 이미 보낸 번호(재생과 구독이 겹침)
+      if (env.id === sent + 1) {
+        send(env);
+        sent = env.id;
+        return;
+      }
+      // 번호가 비었다: 앞 번호의 발행이 늦거나 구독이 끊긴 사이가 있다. DB 에서 순서대로 메운다.
+      await catchUp(env.id);
+    };
+
+    let unsubscribe: (() => Promise<void>) | null = null;
+    let closed = false;
+
+    // 만료 시각에 4401 로 닫는다.
+    const delay = Math.min(Math.max(expiresAtMs - now(), 0), MAX_TIMER_MS);
+    const expiry = setTimeout(() => closeSocket(CLOSE_TOKEN_EXPIRED, 'token_expired'), delay);
+    socket.on('close', () => {
+      closed = true;
+      clearTimeout(expiry);
+      void unsubscribe?.();
+    });
+    socket.on('error', () => socket.terminate());
+
+    // 재접속 순서: 구독 먼저 → hello → DB 재생 → 쌓인 실시간 → 이후 실시간.
+    void (async () => {
+      const off = await subscriber.subscribe(userId, (env) => {
+        if (!live) early.push(env);
+        else void enqueue(() => deliver(env));
+      });
+      if (closed) return void off();
+      unsubscribe = off;
+      const [u] = await db.select({ last: users.lastEventSeq }).from(users).where(eq(users.id, userId)).limit(1);
+      const lastEventId = u?.last ?? 0;
+      if (after === null) sent = lastEventId; // after 가 없으면 지금부터
+      send({ type: 'hello', ts: new Date(now()).toISOString(), payload: { lastEventId, serverTime: new Date(now()).toISOString(), status: await currentStatus(redis, userId) } });
+      await enqueue(async () => {
+        await catchUp();
+        live = true;
+        for (const env of early.splice(0)) await deliver(env);
+      });
+    })().catch((e) => {
+      req.log.error({ err: e, userId }, 'ws 시작 실패');
+      closeSocket(1011, 'server error');
+    });
+
+    // 앱 → 서버. 한 연결의 메시지는 차례로 처리한다.
+    let inbox: Promise<void> = Promise.resolve();
+    socket.on('message', (data: Buffer) => {
+      let msg: { type: string; payload: Record<string, string> };
+      try {
+        msg = JSON.parse(data.toString('utf8'));
+      } catch {
+        return closeSocket(1003, 'invalid json');
+      }
+      if (!isValidWireMessage(msg)) return closeSocket(1008, 'invalid message');
+      inbox = inbox.then(() => handleClient(socket, msg)).catch((e) => req.log.error({ err: e, userId }, 'ws 입력 처리 실패'));
+    });
+
+    async function handleClient(s: WebSocket, msg: { type: string; payload: Record<string, string> }): Promise<void> {
+      if (msg.type === 'message.send') {
+        const text = String(msg.payload.text ?? '').trim();
+        if (!text || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
+        const clientId = msg.payload.clientId!;
+        const posted = await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text }, clientId });
+        // 같은 clientId 의 재전송은 같은 ack. 이미 있던 메시지는 대화 차례를 다시 만들지 않는다.
+        s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: posted.message.id } }));
+        if (posted.created) await ctx.chatQueue.enqueueTurn(userId, posted.message.id);
+      } else if (msg.type === 'choice.select') {
+        await selectChoice(msg.payload.messageId!, msg.payload.choiceId!);
+      }
+    }
+
+    async function selectChoice(messageId: string, choiceId: string): Promise<void> {
+      const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
+      const body = m?.kind === 'choice' && m.role === 'pickle' ? (m.body as unknown as ChoiceBody) : null;
+      if (!body || body.purpose !== 'autonomy' || !AUTONOMY_OPTIONS.some((o) => o.id === choiceId) || !body.options.some((o) => o.id === choiceId)) {
+        return closeSocket(1008, 'invalid choice');
+      }
+      // 처음 고르는 쪽만 이긴다(더블탭·두 기기). 졌으면 아무것도 하지 않는다.
+      const won = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(messages)
+          .set({ body: sql`${messages.body} || ${JSON.stringify({ selected: choiceId })}::jsonb` })
+          .where(and(eq(messages.id, messageId), isNull(sql`${messages.body}->'selected'`)))
+          .returning({ id: messages.id });
+        if (!row) return false;
+        await tx.update(pickles).set({ autonomy: choiceId }).where(eq(pickles.userId, userId));
+        await tx.update(users).set({ onboardingStep: 'done' }).where(and(eq(users.id, userId), eq(users.onboardingStep, 'autonomy')));
+        return true;
+      });
+      if (won) await ctx.chatQueue.enqueueChoiceConfirm(userId, messageId, choiceId);
+    }
+
+  });
+}
