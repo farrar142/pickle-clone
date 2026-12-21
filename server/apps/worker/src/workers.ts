@@ -1,7 +1,10 @@
 import { DelayedError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
-import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_SETUP, type ChatJob, type SetupJob } from '@pickle/queues';
+import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
+import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
+import { unavailableComputer, type ComputerProvider } from './computer.js';
+import { runTask } from './task.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { LockBusy, UserLock } from './userLock.js';
@@ -16,6 +19,16 @@ export interface WorkersOptions {
   /** 같은 사용자의 작업이 돌고 있을 때 다시 시도하기까지(ms). */
   busyRetryMs?: number;
   runTurn?: ChatDeps['runTurn'];
+  /** 컴퓨터 작업이 쓰는 모델·컴퓨터. 없으면 작업은 각각 모델 없음·컴퓨터 없음으로 닫힌다. */
+  router?: ModelRouter;
+  computer?: ComputerProvider;
+  /** 컴퓨터 칸 수(동시에 도는 작업). 명세 §8: 2. */
+  computerConcurrency?: number;
+  /** 작업의 모델 호출·도구 실행 하나가 이 시간 안에 안 끝나면 멈춘 것(ms, 기본 5분). */
+  stallMs?: number;
+  maxSteps?: number;
+  /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
+  onComputerJob?: (job: ComputerJob, phase: 'start' | 'end') => void;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
   onChatJob?: (job: ChatJob, phase: 'start' | 'end') => void;
 }
@@ -23,6 +36,7 @@ export interface WorkersOptions {
 export interface Workers {
   setup: Worker<SetupJob>;
   chat: Worker<ChatJob>;
+  computer: Worker<ComputerJob>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
   close(): Promise<void>;
 }
@@ -62,15 +76,46 @@ export function startWorkers(o: WorkersOptions): Workers {
     { connection: o.redis.duplicate(), prefix, concurrency: o.chatConcurrency ?? 4 },
   );
 
-  for (const w of [setup, chat]) w.on('error', (err) => console.error('[worker]', err));
+  // 컴퓨터 칸: 동시 2, 한 사용자는 하나씩(잠금을 못 얻으면 queued 인 채로 잠깐 미룬다). 재시도는 없다.
+  const computerLock = new UserLock(o.redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
+  const router: ModelRouter = o.router ?? {
+    model: () => {
+      throw new LlmNotConfiguredError('router');
+    },
+  };
+  const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, stallMs: o.stallMs, maxSteps: o.maxSteps };
+  const computer = new Worker<ComputerJob>(
+    QUEUE_COMPUTER,
+    async (job: Job<ComputerJob>, token?: string) => {
+      try {
+        await computerLock.run(job.data.userId, async () => {
+          o.onComputerJob?.(job.data, 'start');
+          try {
+            await runTask(taskDeps, job.data.taskId);
+          } finally {
+            o.onComputerJob?.(job.data, 'end');
+          }
+        });
+      } catch (e) {
+        if (!(e instanceof LockBusy)) throw e;
+        await job.moveToDelayed(Date.now() + busyRetryMs, token);
+        throw new DelayedError();
+      }
+    },
+    { connection: o.redis.duplicate(), prefix, concurrency: o.computerConcurrency ?? 2 },
+  );
+
+  for (const w of [setup, chat, computer]) w.on('error', (err) => console.error('[worker]', err));
   setup.on('failed', (job, err) => console.error('[worker] 세팅 실패', job?.data, err));
   chat.on('failed', (job, err) => console.error('[worker] 대화 작업 실패', job?.data, err));
+  computer.on('failed', (job, err) => console.error('[worker] 컴퓨터 작업 실패', job?.data, err));
 
   return {
     setup,
     chat,
+    computer,
     close: async () => {
-      await Promise.all([setup.close(), chat.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close()]);
     },
   };
 }

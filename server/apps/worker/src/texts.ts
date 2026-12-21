@@ -24,3 +24,24 @@ export const confirmText = (choiceId: string): string | null => {
 };
 
 export type MessageKind = WireMessage['kind'];
+
+/** 작업 카드 문구(명세 §8): 준비 중·진행·완료·실패는 번들이 그리고, 여기는 상태 줄과 안내 말풍선만. */
+export const STARTING_LABEL = '시작하는 중';
+
+/** 작업이 실패했을 때 채팅에 남기는 안내(오류 코드별). */
+export const taskFailedText = (code: string): string => {
+  switch (code) {
+    case 'stalled':
+      return '작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.';
+    case 'interrupted':
+      return '작업하던 중에 서버가 다시 시작되어 중단됐어요. 다시 부탁해 주세요.';
+    case 'step_limit':
+      return '단계가 너무 많아져서 여기서 멈췄어요. 범위를 좁혀서 다시 부탁해 주세요.';
+    case 'computer_unavailable':
+      return '지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.';
+    case 'model_unavailable':
+      return '지금은 피클의 두뇌가 아직 연결되지 않았어요. 관리자에게 알려 주세요.';
+    default:
+      return '작업하는 중에 문제가 생겨서 멈췄어요. 다시 부탁해 주세요.';
+  }
+};

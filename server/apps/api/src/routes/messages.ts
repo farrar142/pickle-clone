@@ -1,7 +1,8 @@
 import { and, desc, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { messages, users } from '@pickle/db';
-import { toWireMessage } from '@pickle/events';
+import { getCardSnapshot, getCardSnapshots, toWireMessage } from '@pickle/events';
+import { bundleEtag, SERVER_BUNDLES } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -29,6 +30,41 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
       .where(and(eq(messages.userId, userId), before === null ? undefined : lt(messages.seq, before)))
       .orderBy(desc(messages.seq))
       .limit(Math.min(limit, MAX_LIMIT));
-    return { messages: rows.reverse().map(toWireMessage), lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() };
+    const list = rows.reverse();
+    // 카드 말풍선에는 지금 상태와 그것이 반영한 이벤트 번호를 붙인다(앱은 그 번호 이하의 패치를 버린다).
+    const snaps = await getCardSnapshots(db, userId, list.filter((m) => m.kind === 'card').map((m) => String((m.body as { cardId?: unknown }).cardId)));
+    const wire = list.map((m) => {
+      const w = toWireMessage(m);
+      const snap = m.kind === 'card' ? snaps.get(String((m.body as { cardId?: unknown }).cardId)) : undefined;
+      return snap ? { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } } : w;
+    });
+    return { messages: wire, lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() };
   });
+
+  app.get('/v1/cards/:cardId', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    const { cardId } = req.params as { cardId: string };
+    // 남의 카드·없는 카드·꼴이 틀린 id 는 모두 404.
+    const snap = UUID.test(cardId) ? await getCardSnapshot(db, req.auth!.userId, cardId) : null;
+    if (!snap) return sendError(reply, new ApiError(404, 'not_found', '카드를 찾을 수 없어요.'));
+    return { bundleRef: snap.bundleRef, state: snap.state, eventSeq: snap.eventSeq };
+  });
+
+  // 번들 원본은 누구에게나 같고 이름에 버전이 들어 있어 인증 없이 조건부 요청(ETag)으로 받는다.
+  app.get('/v1/bundles/:name', async (req, reply) => {
+    const { name } = req.params as { name: string };
+    const bundle = Object.hasOwn(SERVER_BUNDLES, name) ? SERVER_BUNDLES[name] : undefined;
+    if (!bundle) return sendError(reply, new ApiError(404, 'not_found', '번들을 찾을 수 없어요.'));
+    const etag = bundleEtag(bundle);
+    void reply.header('ETag', etag).header('Cache-Control', 'no-cache');
+    if (matchesEtag(req.headers['if-none-match'], etag)) return reply.status(304).send();
+    return bundle;
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function matchesEtag(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === '*') return true;
+  return header.split(',').some((t) => t.trim().replace(/^W\//, '') === etag);
 }

@@ -140,6 +140,8 @@ export const tasks = pgTable(
     title: text('title'),
     status: text('status').notNull().default('queued'),
     errorCode: text('error_code'),
+    // 대화 차례가 넘긴 것: 모델 이력과 아직 실행하지 않은 도구 호출. 작업이 끝나면 지운다.
+    handoff: jsonb('handoff'),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),

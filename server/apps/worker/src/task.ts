@@ -1,0 +1,169 @@
+import { eq } from 'drizzle-orm';
+import type { ModelMessage } from 'ai';
+import type { Redis } from 'ioredis';
+import type { ToolOutcome } from '@pickle/computer';
+import { cards, pickles, taskSteps, tasks, users, type Db } from '@pickle/db';
+import { buildSystemPrompt, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { patchCard, postMessage, publishStatus } from '@pickle/events';
+import type { ComputerProvider, ComputerSession } from './computer.js';
+import { STARTING_LABEL, taskFailedText } from './texts.js';
+import { transitionTask } from './taskState.js';
+
+/** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
+export interface Handoff {
+  /** 모델 이력: 사용자 말 … 방금 모델이 도구를 부른 메시지까지. */
+  messages: ModelMessage[];
+  /** 아직 실행하지 않은 도구 호출. */
+  calls: AgentCall[];
+}
+
+export interface TaskDeps {
+  db: Db;
+  redis: Redis;
+  router: ModelRouter;
+  computer: ComputerProvider;
+  /** 이 시간 안에 모델 호출·도구 실행 하나가 끝나지 않으면 멈춘 것(기본 5분). 시험에서 당긴다. */
+  stallMs?: number;
+  /** 한 작업의 최대 도구 호출 수. */
+  maxSteps?: number;
+  now?: () => Date;
+}
+
+export const DEFAULT_STALL_MS = 5 * 60_000;
+export const DEFAULT_MAX_STEPS = 40;
+
+export class StalledError extends Error {}
+
+/** `fn` 이 `ms` 안에 끝나지 않으면 신호를 보내 멈추고 `StalledError`. */
+async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ac = new AbortController();
+  let timer: NodeJS.Timeout | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ac.abort();
+      reject(new StalledError(`${ms}ms 동안 진행이 없다`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([fn(ac.signal), stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const errorCodeOf = (e: unknown): string => (e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StepLimitError ? 'step_limit' : 'error');
+class StepLimitError extends Error {}
+class ComputerOpenError extends Error {
+  constructor(readonly cause: unknown) {
+    super('컴퓨터를 열지 못했다');
+  }
+}
+
+/** 도구 입력을 기록용으로 줄인다(파일 내용 같은 큰 값은 길이만). */
+function loggedInput(input: unknown): unknown {
+  if (!input || typeof input !== 'object') return input ?? null;
+  const o = { ...(input as Record<string, unknown>) };
+  if (typeof o.content === 'string') o.content = `(${o.content.length}자)`;
+  return o;
+}
+
+/**
+ * computer 큐 작업 하나(명세 §8·§9). queued 가 아니면(이미 돌았거나 닫힘) 아무것도 하지 않는다.
+ * 어떤 길로 끝나도 컴퓨터는 내리고, 실패하면 카드·안내 말풍선·오류 코드를 남긴다.
+ */
+export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
+  const { db, redis } = deps;
+  const now = deps.now ?? (() => new Date());
+  const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
+  const maxSteps = deps.maxSteps ?? DEFAULT_MAX_STEPS;
+
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  if (!task || task.status !== 'queued') return;
+  const [card] = await db.select().from(cards).where(eq(cards.taskId, taskId)).limit(1);
+  if (!card) throw new Error(`작업 카드가 없다: ${taskId}`);
+  const userId = task.userId;
+  const handoff = task.handoff as Handoff | null;
+  const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
+
+  let session: ComputerSession | null = null;
+  try {
+    if (!(await transitionTask(db, taskId, 'provisioning'))) return;
+    await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
+    if (!handoff) throw new Error('넘겨받은 이력이 없다');
+
+    try {
+      session = await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
+    } catch (e) {
+      throw new ComputerOpenError(e);
+    }
+    const startedAt = now();
+    await transitionTask(db, taskId, 'running', { startedAt });
+    await patch([
+      { op: 'replace', path: '/status', value: 'running' },
+      { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
+      { op: 'replace', path: '/currentLabel', value: STARTING_LABEL },
+    ]);
+    await publishStatus(redis, userId, task.title ?? null);
+
+    const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+    const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
+    const system = buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true });
+    const tools = computerToolSet();
+    const messages: ModelMessage[] = [...handoff.messages];
+    let pending: AgentCall[] = handoff.calls;
+    let seq = 0;
+    let answer = '';
+
+    for (;;) {
+      if (pending.length > 0) {
+        if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        const results: Parameters<typeof toolResultMessage>[0] = [];
+        for (const call of pending) {
+          seq += 1;
+          const startedStep = now();
+          const outcome: ToolOutcome = isComputerToolName(call.name)
+            ? await withStall(stallMs, () => session!.run(call.name, call.input, { seq }))
+            : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+          await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
+          await patch([
+            { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
+            { op: 'replace', path: '/currentLabel', value: outcome.label },
+          ]);
+          results.push({ call, ok: outcome.ok, text: outcome.text, ...(outcome.image ? { image: outcome.image } : {}) });
+        }
+        messages.push(toolResultMessage(results));
+      }
+      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal }));
+      messages.push(...step.responseMessages);
+      if (step.calls.length === 0) {
+        answer = step.text;
+        break;
+      }
+      pending = step.calls;
+    }
+    if (!answer) throw new Error('모델이 빈 답을 돌려줬다');
+
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
+    const finishedAt = now();
+    await transitionTask(db, taskId, 'succeeded', { finishedAt });
+    await patch([
+      { op: 'replace', path: '/status', value: 'succeeded' },
+      { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
+    ]);
+  } catch (e) {
+    const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
+    console.error('[worker] 작업 실패', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);
+    const finishedAt = now();
+    if (await transitionTask(db, taskId, 'failed', { errorCode: code, finishedAt })) {
+      await patch([
+        { op: 'replace', path: '/status', value: 'failed' },
+        { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
+      ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
+      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: taskFailedText(code), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
+    }
+  } finally {
+    // 끝났든 실패했든 컴퓨터는 바로 내린다.
+    if (session) await session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
+    await publishStatus(redis, userId, null).catch(() => {});
+  }
+}
