@@ -11,6 +11,7 @@ import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
+import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerSessionRoutes } from './routes/session.js';
 import { registerWsRoutes } from './routes/ws.js';
@@ -83,6 +84,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerOnboardingRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
+  registerDeviceRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

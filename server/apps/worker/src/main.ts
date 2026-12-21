@@ -7,6 +7,7 @@ import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
+import { createPush } from './push.js';
 import { recoverInterruptedTasks } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
 import { recoverSetups } from './setup.js';
@@ -33,6 +34,7 @@ const workers = startWorkers({
   db: handle.db,
   redis,
   chatConcurrency: config.chatConcurrency,
+  push: createPush(handle.db),
   router,
   ...(store ? { store } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
