@@ -114,7 +114,7 @@
       "properties": {
         "name": { "type": "string" },
         "mime": { "type": "string" },
-        "size": { "type": ["string", "number"] },
+        "size": { "type": ["string", "number"], "minimum": 0 },
         "onTap": { "$ref": "#/$defs/onTap" }
       },
       "unevaluatedProperties": false

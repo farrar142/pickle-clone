@@ -17,7 +17,8 @@
     { "name": "forEach 식 문법 오류", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "forEach": "state.", "children": [] } } },
     { "name": "깊은 곳의 식 오류", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [{ "type": "Row", "children": [{ "type": "Text", "text": "{{ 1 + }}" }] }] } } },
     { "name": "FileCard onTap 안의 식 오류", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "FileCard", "name": "a", "mime": "b", "size": 1, "onTap": { "action": "openArtifact", "artifactId": "{{ ( }}" } } } },
-    { "name": "fallback 안의 식 오류", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Hologram", "fallback": { "type": "Text", "text": "{{ ( }}" } } } }
+    { "name": "fallback 안의 식 오류", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Hologram", "fallback": { "type": "Text", "text": "{{ ( }}" } } } },
+    { "name": "FileCard size 가 음수다", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "FileCard", "name": "a", "mime": "b", "size": -1, "onTap": { "action": "openArtifact", "artifactId": "x" } } } }
   ],
   "valid": [
     { "name": "모르는 type 은 통과", "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Hologram", "anything": [1, 2], "text": "{{ nope( }}" } } },

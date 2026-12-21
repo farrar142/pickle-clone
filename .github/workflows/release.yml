@@ -98,7 +98,7 @@ jobs:
           if [ "$SIGNED" = true ]; then
             flags=(); note="릴리스 키로 서명한 APK."
           else
-            flags=(--prerelease); note="디버그 서명 APK(릴리스 키 등록 전)."
+            flags=(--prerelease); note="고정 debug 키 서명 APK(릴리스 키 등록 전, 판끼리 업데이트 가능). 앱 화면은 아직 비어 있는 것이 정상이다."
           fi
           gh release create "android-$RUN" "$apk" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
 

@@ -28,6 +28,13 @@ android {
     }
 
     signingConfigs {
+        // 공개 저장소에 둔 고정 키(비밀 아님). 릴리스 키가 없을 때 판끼리 업데이트가 되게 한다.
+        getByName("debug") {
+            storeFile = file("pickle-debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseKey) {
             create("release") {
                 storeFile = file(keystoreFile!!)
@@ -35,6 +42,13 @@ android {
                 keyAlias = envKeyAlias
                 keyPassword = envKeyPassword
             }
+        }
+    }
+
+    sourceSets {
+        // debug 빌드의 번들 미리보기가 읽는 공용 fixtures
+        getByName("debug") {
+            assets.directories.add("../../schema/fixtures")
         }
     }
 

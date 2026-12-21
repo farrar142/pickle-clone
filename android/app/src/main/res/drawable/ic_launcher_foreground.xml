@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 임시 아이콘: 오이 피클 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#4C9A2A"
+        android:pathData="M54,26C66,26 74,38 74,54C74,70 66,82 54,82C42,82 34,70 34,54C34,38 42,26 54,26Z" />
+    <path
+        android:fillColor="#7BC74D"
+        android:pathData="M54,30C62,30 69,40 69,54C69,68 62,78 54,78C46,78 39,68 39,54C39,40 46,30 54,30Z" />
+    <path
+        android:fillColor="#2F6B17"
+        android:pathData="M46,40a2,3 0,1,0 4,0a2,3 0,1,0 -4,0ZM58,48a2,3 0,1,0 4,0a2,3 0,1,0 -4,0ZM47,60a2,3 0,1,0 4,0a2,3 0,1,0 -4,0ZM57,66a2,3 0,1,0 4,0a2,3 0,1,0 -4,0Z" />
+</vector>
