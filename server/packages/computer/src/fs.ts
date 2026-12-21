@@ -8,7 +8,7 @@ export interface ComputerFs {
 }
 
 export interface KernelFsOptions {
-  /** 예: `http://10.240.3.2:10001`. */
+  /** launcher 가 알려 준 `http://{host}:{apiPort}`. */
   baseUrl: string;
   fetch?: typeof globalThis.fetch;
   /** 요청 하나의 제한(ms). */
