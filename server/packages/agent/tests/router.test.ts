@@ -23,15 +23,25 @@ function fakeFetch(seen: Seen[]): typeof globalThis.fetch {
 
 const ask = (router: ReturnType<typeof createModelRouter>, role: 'main' | 'light' = 'main') => generateText({ model: router.model(role), prompt: 'hi' });
 
+const FED = { PICKLE_AUTH_ISSUER: 'https://auth.test/', AI_IDENTITY_CLIENT_ID: 'cid', AI_IDENTITY_CLIENT_SECRET: 'sec', AI_FEDERATION_RULE_ID: 'fdrl_1', AI_ORGANIZATION_ID: 'org-1' };
+
 describe('loadLlmConfig', () => {
   it('설정 키만으로 인증 방식·모델이 정해진다', () => {
     expect(loadLlmConfig({ ANTHROPIC_API_KEY: 'k' }).auth).toEqual({ kind: 'api_key', apiKey: 'k' });
-    expect(loadLlmConfig({ ANTHROPIC_AUTH: 'workload_identity', ANTHROPIC_AUTH_TOKEN_FILE: '/run/t' }).auth).toEqual({ kind: 'workload_identity', tokenFile: '/run/t' });
+    expect(loadLlmConfig({ ...FED, AI_SERVICE_ACCOUNT_ID: 'svac_1', AI_WORKSPACE_ID: 'wrkspc_1' }).auth).toEqual({
+      kind: 'federation',
+      federation: { identityTokenUrl: 'https://auth.test/token', clientId: 'cid', clientSecret: 'sec', ruleId: 'fdrl_1', organizationId: 'org-1', serviceAccountId: 'svac_1', workspaceId: 'wrkspc_1' },
+    });
+    // 페더레이션 칸이 있으면 API 키보다 우선한다
+    expect(loadLlmConfig({ ...FED, ANTHROPIC_API_KEY: 'k' }).auth.kind).toBe('federation');
+    // 일부만 있으면 자격 없음(빠진 칸 이름을 알린다)
+    const partial = loadLlmConfig({ AI_IDENTITY_CLIENT_ID: 'cid' }).auth;
+    expect(partial.kind).toBe('none');
+    expect(partial.kind === 'none' && partial.reason).toContain('AI_FEDERATION_RULE_ID');
     expect(loadLlmConfig({}).auth.kind).toBe('none');
     expect(loadLlmConfig({ ANTHROPIC_AUTH: 'workload_identity' }).auth.kind).toBe('none');
     expect(loadLlmConfig({}).models).toEqual({ main: 'claude-sonnet-5-5', light: 'claude-haiku-5-5' });
     expect(loadLlmConfig({ MODEL_MAIN: 'a', MODEL_LIGHT: 'b' }).models).toEqual({ main: 'a', light: 'b' });
-    expect(() => loadLlmConfig({ ANTHROPIC_AUTH: 'oauth' })).toThrow(/api_key/);
   });
 });
 
@@ -44,20 +54,6 @@ describe('createModelRouter', () => {
     expect(seen.map((s) => s.body.model)).toEqual(['main-model', 'light-model']);
     expect(seen[0]!.headers['x-api-key']).toBe('sk-test');
     expect(seen[0]!.headers.authorization).toBeUndefined();
-  });
-
-  it('workload_identity 는 토큰 파일을 요청마다 읽어 Bearer 로 보낸다(키 헤더 없음)', async () => {
-    const seen: Seen[] = [];
-    let token = 'tok-1\n';
-    const router = createModelRouter(loadLlmConfig({ ANTHROPIC_AUTH: 'workload_identity', ANTHROPIC_AUTH_TOKEN_FILE: '/run/token' }), {
-      fetch: fakeFetch(seen),
-      readToken: async (file) => (file === '/run/token' ? token : ''),
-    });
-    await ask(router);
-    token = 'tok-2';
-    await ask(router);
-    expect(seen.map((s) => s.headers.authorization)).toEqual(['Bearer tok-1', 'Bearer tok-2']);
-    expect(seen[0]!.headers['x-api-key']).toBeUndefined();
   });
 
   it('자격이 없으면 모델을 쓰는 순간 LlmNotConfiguredError', () => {

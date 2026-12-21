@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import type { LanguageModel } from 'ai';
 import { LlmNotConfiguredError, type LlmConfig } from './config.js';
+import { createFederationSession, federatedFetch } from './federation.js';
 
 export type ModelRole = 'main' | 'light';
 
@@ -13,8 +13,8 @@ export interface ModelRouter {
 export interface RouterDeps {
   /** 시험에서 네트워크 대신 끼운다. */
   fetch?: typeof globalThis.fetch;
-  /** 토큰 파일 읽기(시험에서 바꿈). */
-  readToken?: (file: string) => Promise<string>;
+  /** 액세스 토큰 만료 계산 시각(시험에서 당긴다). */
+  now?: () => number;
 }
 
 export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): ModelRouter {
@@ -26,12 +26,16 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
       },
     };
   }
-  const readToken = deps.readToken ?? ((file: string) => readFile(file, 'utf8'));
-  const common = { ...(config.baseUrl ? { baseURL: config.baseUrl } : {}), ...(deps.fetch ? { fetch: deps.fetch } : {}) };
+  const baseFetch = deps.fetch ?? globalThis.fetch;
+  const common = config.baseUrl ? { baseURL: config.baseUrl } : {};
   const provider =
     auth.kind === 'api_key'
-      ? createAnthropic({ ...common, apiKey: auth.apiKey })
-      : // 짧은 수명 토큰은 요청마다 다시 읽는다(회전돼도 따라간다).
-        createAnthropic({ ...common, authToken: async () => (await readToken(auth.tokenFile)).trim() });
+      ? createAnthropic({ ...common, fetch: baseFetch, apiKey: auth.apiKey })
+      : // 교환·캐시·401 재교환은 fetch 감싸개가 맡는다. 교환 요청에는 이 감싸개를 거치지 않는다.
+        createAnthropic({
+          ...common,
+          authToken: 'federated',
+          fetch: federatedFetch(createFederationSession({ ...auth.federation, ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}) }, { fetch: baseFetch, ...(deps.now ? { now: deps.now } : {}) }), baseFetch),
+        });
   return { model: (role) => provider(config.models[role]) };
 }
