@@ -13,6 +13,7 @@
       "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/$defs/uuid" },
+        "seq": { "type": "integer", "minimum": 1 },
         "role": { "enum": ["user", "pickle"] },
         "kind": { "enum": ["text", "card", "file", "choice"] },
         "body": { "type": "object" },

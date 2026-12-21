@@ -10,6 +10,8 @@ export type ClientEventType = (typeof CLIENT_EVENT_TYPES)[number];
 
 export interface WireMessage {
   id: string;
+  /** 이 메시지가 생긴 이벤트 번호. `GET /v1/messages?before=` 의 쪽 넘김 기준이다. */
+  seq?: number;
   role: 'user' | 'pickle';
   kind: 'text' | 'card' | 'file' | 'choice';
   body: Record<string, unknown>;
@@ -56,3 +58,24 @@ export type ClientEvent =
 export function isValidWireMessage(input: unknown): boolean {
   return validateEventSchema(input) === true;
 }
+
+export interface ChoiceOption {
+  id: string;
+  title: string;
+  description: string;
+}
+
+/** `kind: 'choice'` 메시지의 본문. 고른 뒤에는 `selected` 가 채워진다. */
+export interface ChoiceBody {
+  purpose: 'autonomy';
+  text: string;
+  options: ChoiceOption[];
+  selected?: string;
+}
+
+/** 자율 수준 3택(명세 §2). id 가 `pickles.autonomy` 에 그대로 저장된다. */
+export const AUTONOMY_OPTIONS: readonly ChoiceOption[] = [
+  { id: 'ask_always', title: '매번 허락 받기', description: '부탁하신 일만 하고, 모든 작업 전에 먼저 허락을 받을게요.' },
+  { id: 'ask_irreversible', title: '되돌리기 힘든 일만 허락 받기', description: '메일 확인 정도는 알아서 하고, 전화나 결제는 먼저 허락을 받을게요.' },
+  { id: 'ask_when_needed', title: '필요할 때만 허락 받기', description: '스스로 판단하고, 허락이 필요하다고 생각할 때만 여쭤볼게요.' },
+];

@@ -1,0 +1,49 @@
+import { Redis } from 'ioredis';
+import { appendEvent, type DbExecutor } from '@pickle/db';
+import type { ServerEventType } from '@pickle/protocol';
+
+/** 사용자 하나의 이벤트 채널. api 는 연결마다 이 채널을 구독한다. */
+export const eventChannel = (userId: string): string => `pickle:events:${userId}`;
+const statusKey = (userId: string): string => `pickle:status:${userId}`;
+/** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
+const STATUS_TTL_SECONDS = 600;
+
+/** Redis 로 나가는 봉투. `id` 가 없으면 일시적인 이벤트(재생 대상 아님). */
+export interface Envelope {
+  id?: number;
+  type: string;
+  ts: string;
+  payload: unknown;
+}
+
+export function createRedis(url: string): Redis {
+  return new Redis(url, { maxRetriesPerRequest: null });
+}
+
+/**
+ * 이벤트를 쓰고(번호는 사용자 행 잠금으로 직렬화) 커밋 뒤에 발행한다.
+ * 이미 트랜잭션 안이면 `publishAfterCommit` 쪽을 쓰고 이 함수는 부르지 않는다.
+ */
+export async function publishEvent(db: DbExecutor, redis: Redis, userId: string, type: ServerEventType, payload: object): Promise<Envelope> {
+  const ev = await appendEvent(db, userId, type, payload);
+  const env: Envelope = { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload };
+  await redis.publish(eventChannel(userId), JSON.stringify(env));
+  return env;
+}
+
+/** 이미 쓴 이벤트를 발행한다(트랜잭션 커밋 뒤에 부른다). */
+export async function publishEnvelope(redis: Redis, userId: string, env: Envelope): Promise<void> {
+  await redis.publish(eventChannel(userId), JSON.stringify(env));
+}
+
+/** `status.changed`: 번호 없이, DB 에 남기지 않고 보낸다. 현재 값은 `hello` 용으로 Redis 에 둔다. */
+export async function publishStatus(redis: Redis, userId: string, text: string | null, now: Date = new Date()): Promise<void> {
+  if (text === null) await redis.del(statusKey(userId));
+  else await redis.set(statusKey(userId), text, 'EX', STATUS_TTL_SECONDS);
+  const env: Envelope = { type: 'status.changed', ts: now.toISOString(), payload: { text } };
+  await redis.publish(eventChannel(userId), JSON.stringify(env));
+}
+
+export async function currentStatus(redis: Redis, userId: string): Promise<string | null> {
+  return redis.get(statusKey(userId));
+}
