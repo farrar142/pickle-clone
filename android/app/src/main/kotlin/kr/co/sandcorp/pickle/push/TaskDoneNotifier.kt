@@ -24,7 +24,7 @@ class TaskDoneNotifier(private val context: Context, private val isForeground: (
         ensureChannel()
         val label = context.getString(if (push.ok) R.string.push_done else R.string.push_failed)
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(push.title.ifBlank { label })
             .setContentText(push.summary.ifBlank { label })
             .setSubText(label)
