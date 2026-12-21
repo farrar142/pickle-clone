@@ -57,7 +57,8 @@ describe('제목', () => {
   it('제목 재료는 최근 사용자 말과 모델이 하려는 일(「hello」 뒤 문서 다시 쓰기도 그 일이 제목이 된다)', () => {
     const s = titleSource(['2027년 공휴일 정리해줘', 'hello'], [{ name: 'file_write', input: { path: '2027_공휴일.md', content: '긴 내용' } }]);
     expect(s).toContain('사용자: hello');
-    expect(s).toContain('할 일: file_write 2027_공휴일.md');
+    expect(s).toContain('할 일: 문서 파일 쓰기 2027_공휴일.md');
+    expect(s).not.toContain('file_write');
     expect(s).not.toContain('긴 내용');
   });
   it('제목 지시에 「카드 제목」 같은 메타 낱말을 쓰지 않고, 이모지 예시를 준다', async () => {
@@ -67,11 +68,14 @@ describe('제목', () => {
     const system = String(seen[0]!.prompt[0]!.content);
     expect(system).not.toContain('카드');
     expect(system).toContain('이모지');
+    expect(system).toContain('도구·함수 이름');
   });
   it('다듬기·대체 제목', () => {
     expect(cleanTitle('"제목".')).toBe('제목');
     expect(cleanTitle('작업 카드 제목: 📅 공휴일 정리')).toBe('📅 공휴일 정리');
     expect(fallbackTitle('  아주 아주 아주 긴 부탁을 해 봅니다 이십 자를 넘겨요  ')).toBe('아주 아주 아주 긴 부탁을 해 봅니다…');
+    // 모델이 도구 이름을 옮겨 적어도 제목에는 남지 않는다(F4′).
+    expect(cleanTitle('🌐 browser_open 페이지 내용 문서화')).toBe('🌐 페이지 내용 문서화');
     expect(fallbackTitle('   ')).toBe('작업');
   });
 });

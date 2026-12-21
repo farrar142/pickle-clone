@@ -71,6 +71,16 @@ export function toolResultMessage(calls: Array<{ call: AgentCall; ok: boolean; t
 /** 출력 상한에 걸려 실행하지 않은 도구 호출에 모델이 받는 말. */
 export const TRUNCATED_CALL_TEXT = '출력 길이 한도에 걸려 도구 입력이 잘렸다. 실행하지 않았다. 문서가 길면 여러 md 파일(예: 1부.md, 2부.md)로 나눠 file_write 를 다시 부른다.';
 
+/** 제목 재료에는 도구 이름(`browser_open`)이 아니라 사람 말로 한 일을 준다 — 모델이 이름을 제목에 옮긴다(리뷰 F4′). */
+const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
+  browser_open: '웹 페이지 열기',
+  browser_read: '웹 페이지 읽기',
+  browser_click: '웹 페이지에서 누르기',
+  browser_type: '웹 페이지에 입력하기',
+  browser_screenshot: '웹 페이지 화면 보기',
+  file_write: '문서 파일 쓰기',
+};
+
 /**
  * 제목을 지을 재료: 맡겨진 일의 최근 사용자 말과 모델이 하려는 도구 호출.
  * 사용자 마지막 말이 「hello」여도 모델이 문서를 다시 쓰려 하면 그 일이 제목이 되게 한다(리뷰 F4).
@@ -80,7 +90,7 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
   for (const c of calls) {
     const i = (c.input && typeof c.input === 'object' ? c.input : {}) as Record<string, unknown>;
     const what = typeof i.path === 'string' ? i.path : typeof i.url === 'string' ? i.url : '';
-    lines.push(`할 일: ${c.name}${what ? ` ${what.slice(0, 200)}` : ''}`);
+    lines.push(`할 일: ${TOOL_DESCRIPTION[c.name] ?? '컴퓨터 작업'}${what ? ` ${what.slice(0, 200)}` : ''}`);
   }
   return lines.join('\n');
 }
@@ -89,6 +99,7 @@ const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
   '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
   '예: 📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사',
+  '도구·함수 이름(browser_open 같은 영문 식별자)은 쓰지 않고, 사용자가 쓴 낱말로 짓는다. 예: 🌐 링크 페이지 정리',
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
 ].join('\n');
 
@@ -109,6 +120,7 @@ export function cleanTitle(raw: string): string {
   return raw
     .split('\n')[0]!
     .replace(/^\s*(?:작업\s*)?(?:카드\s*)?제목\s*[:：]\s*/, '')
+    .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b\s*/g, '')
     .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
     .slice(0, 40);
 }

@@ -256,6 +256,34 @@ describe('실패·멈춤', () => {
     }
   });
 
+  it('파일 시도도 없이 마지막 도구가 실패한 채 말로만 끝나면 완료가 아니라 no_result 로 닫는다(F1′)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.outcome = (tool) => ({ ok: false, label: '페이지를 열지 못했어요', text: `${tool}: ERR_NAME_NOT_RESOLVED` });
+    try {
+      handler = (p) => (p.roles.at(-1) === 'tool' ? textReply('페이지를 열지 못해서 문서를 쓰지 않았어요') : textReply(''));
+      await run(taskId);
+      expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'no_result' });
+      expect((await cardState(taskId)).state).toMatchObject({ status: 'failed' });
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+  });
+
+  it('중간에 도구가 한 번 실패해도 뒤 단계가 성공했으면 답만으로 완료다(F1′ 경계)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let n = 0;
+    computer.outcome = (tool) => (n++ === 0 ? { ok: false, label: '페이지를 열지 못했어요', text: 'x' } : { ok: true, label: `${tool} 했어요`, text: 'ok' });
+    try {
+      handler = (p) => (p.json.includes('"r2"') ? textReply('다른 곳에서 찾았어요') : toolReply([{ id: 'r2', name: 'browser_read', input: {} }]));
+      await run(taskId);
+      expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+  });
+
   it('출력 상한에 걸려 잘린 도구 호출은 실행하지 않고, 나눠 쓰라고 모델에 돌려준다(F1)', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(userId);
