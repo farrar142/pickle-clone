@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Launcher, LauncherListing } from '@pickle/computer';
 import { cards, messages, tasks } from '@pickle/db';
-import { recoverInterruptedTasks, sweepOrphanComputers } from '../src/recovery.js';
+import { closeStaleTasks, recoverInterruptedTasks, STALE_TASK_MS, sweepOrphanComputers } from '../src/recovery.js';
 import { seedTask } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -25,6 +25,8 @@ const launcherOf = (listing: LauncherListing, deleted: string[] = [], failList =
   },
   ensureVolume: async () => {},
 });
+/** 「소식이 끊긴 지 한참 뒤」의 지금. */
+const later = () => new Date(Date.now() + STALE_TASK_MS + 5_000);
 const container = (taskId: string) => ({ taskId, id: `c-${taskId}`, state: 'running', createdAt: '2026-12-21T00:00:00Z' });
 
 describe('worker 시작 때 정리', () => {
@@ -44,7 +46,7 @@ describe('worker 시작 때 정리', () => {
       containers: [container(prov.taskId), container(run.taskId), container(done.taskId), container('orphan-1')],
       networks: [{ taskId: 'orphan-2', id: 'n1', name: 'pickle-net-orphan-2' }, { taskId: queued.taskId, id: 'n2', name: 'x' }],
     };
-    const r = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: launcherOf(listing, deleted) });
+    const r = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, now: later, launcher: launcherOf(listing, deleted) });
 
     expect(r.interrupted.sort()).toEqual([prov.taskId, run.taskId].sort());
     expect(deleted.sort()).toEqual([prov.taskId, run.taskId, done.taskId, 'orphan-1', 'orphan-2'].sort()); // queued 인 작업의 것은 건드리지 않는다
@@ -61,13 +63,28 @@ describe('worker 시작 때 정리', () => {
     await c.until(() => c.got.filter((g) => g.type === 'card.patch').length >= 2);
   });
 
+  it('돌고 있는 남의 작업(소식이 최근)은 닫지 않고, 소식이 끊긴 것만 interrupted 로 닫는다(worker 가 여럿일 때)', async () => {
+    const userId = await newSettingUser(e);
+    const alive = await seedTask(e, userId);
+    const dead = await seedTask(e, userId);
+    const t0 = new Date();
+    await e.t.db.update(tasks).set({ status: 'running', heartbeatAt: t0 }).where(eq(tasks.id, alive.taskId));
+    await e.t.db.update(tasks).set({ status: 'running', heartbeatAt: new Date(t0.getTime() - STALE_TASK_MS - 1_000) }).where(eq(tasks.id, dead.taskId));
+    expect(await closeStaleTasks({ db: e.t.db, redis: e.redis })).toEqual([dead.taskId]);
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, alive.taskId)))[0]).toMatchObject({ status: 'running', errorCode: null });
+    // 컨테이너도 활성 작업의 것은 지우지 않는다.
+    const deleted: string[] = [];
+    await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: launcherOf({ containers: [container(alive.taskId), container('orphan-9')], networks: [] }, deleted) });
+    expect(deleted).toEqual(['orphan-9']);
+  });
+
   it('다시 돌려도(재시작 반복) 말풍선·패치가 겹치지 않는다', async () => {
     const userId = await newSettingUser(e);
     const t = await seedTask(e, userId);
     await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, t.taskId));
     const l = launcherOf({ containers: [], networks: [] });
-    await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: l });
-    const second = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: l });
+    await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, now: later, launcher: l });
+    const second = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, now: later, launcher: l });
     expect(second.interrupted).toEqual([]);
     expect((await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => m.role === 'pickle' && m.kind === 'text')).toHaveLength(1);
   });
@@ -77,10 +94,10 @@ describe('worker 시작 때 정리', () => {
     const a = await seedTask(e, userId);
     const b = await seedTask(e, userId);
     await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, a.taskId));
-    const r1 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: launcherOf({ containers: [], networks: [] }, [], true) });
+    const r1 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, now: later, launcher: launcherOf({ containers: [], networks: [] }, [], true) });
     expect(r1.interrupted).toEqual([a.taskId]);
     await e.t.db.update(tasks).set({ status: 'provisioning' }).where(eq(tasks.id, b.taskId));
-    const r2 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis });
+    const r2 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, now: later });
     expect(r2).toEqual({ interrupted: [b.taskId], removed: [] });
   });
 

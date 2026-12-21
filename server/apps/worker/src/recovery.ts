@@ -1,10 +1,11 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
 import { cards, tasks, type Db } from '@pickle/db';
 import { SYSTEM_BODY_FLAG } from '@pickle/agent';
 import { patchCard, postMessage } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
+import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from './texts.js';
 
 export interface RecoveryResult {
@@ -15,21 +16,29 @@ export interface RecoveryResult {
 }
 
 /**
- * worker 시작 때 정리(명세 §8): `provisioning`·`running` 으로 남은 작업은 worker 가 죽으면서 끊긴 것이라
- * `failed(interrupted)` 로 닫고 카드를 패치하고 안내 말풍선을 남긴다. 그 뒤 launcher 의 `list()` 에서
- * 활성 작업(`queued` — 아직 컴퓨터가 없다)이 아닌 컨테이너·네트워크를 지운다.
- * launcher 가 안 닿아도 작업 닫기는 끝낸다(남은 컨테이너는 launcher 의 오래된 것 정리가 거둔다).
+ * 이만큼 소식(heartbeat)이 없으면 돌리던 worker 가 죽은 것으로 본다. 한 단계가 최대 멈춤 한도(5분)까지 걸릴 수 있어 두 배.
  */
-export async function recoverInterruptedTasks(deps: { db: Db; redis: Redis; launcher?: Launcher; now?: () => Date }): Promise<RecoveryResult> {
+export const STALE_TASK_MS = 2 * DEFAULT_STALL_MS;
+
+/**
+ * 끊긴 작업 닫기(명세 §8): `provisioning`·`running` 인데 소식이 [staleMs] 넘게 없는 작업은 worker 가 죽으면서 끊긴 것이라
+ * `failed(interrupted)` 로 닫고 카드를 패치하고 안내 말풍선을 남긴다.
+ * worker 가 여럿이어도 돌고 있는 남의 작업은 소식이 최근이라 건드리지 않는다(리뷰 「worker 하나를 가정」).
+ * 소식 시각이 없는 옛 행은 시작·대기 시각으로 갈음한다.
+ */
+export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => Date; staleMs?: number }): Promise<string[]> {
   const { db, redis } = deps;
   const now = deps.now ?? (() => new Date());
-  const result: RecoveryResult = { interrupted: [], removed: [] };
-
-  const stuck = await db.select({ id: tasks.id, userId: tasks.userId }).from(tasks).where(inArray(tasks.status, ['provisioning', 'running']));
+  const cutoff = new Date(now().getTime() - (deps.staleMs ?? STALE_TASK_MS));
+  const interrupted: string[] = [];
+  const stuck = await db
+    .select({ id: tasks.id, userId: tasks.userId })
+    .from(tasks)
+    .where(and(inArray(tasks.status, ['provisioning', 'running']), lt(sql`coalesce(${tasks.heartbeatAt}, ${tasks.startedAt}, ${tasks.queuedAt})`, cutoff)));
   for (const t of stuck) {
     const finishedAt = now();
     if (!(await transitionTask(db, t.id, 'failed', { errorCode: 'interrupted', finishedAt }))) continue;
-    result.interrupted.push(t.id);
+    interrupted.push(t.id);
     const [card] = await db.select({ id: cards.id }).from(cards).where(eq(cards.taskId, t.id)).limit(1);
     if (card) {
       await patchCard(db, redis, { userId: t.userId, cardId: card.id, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] }).catch((e) =>
@@ -40,8 +49,16 @@ export async function recoverInterruptedTasks(deps: { db: Db; redis: Redis; laun
       console.error('[worker] 중단 안내 실패', { taskId: t.id }, e),
     );
   }
+  return interrupted;
+}
 
-  if (deps.launcher) result.removed = await sweepOrphanComputers({ db, launcher: deps.launcher });
+/**
+ * worker 시작 때 정리: 끊긴 작업을 닫고([closeStaleTasks]) launcher 의 `list()` 에서 활성 작업이 아닌 컨테이너·네트워크를 지운다.
+ * 활성 작업(돌고 있는 남의 것 포함)의 컨테이너는 지우지 않는다. launcher 가 안 닿아도 작업 닫기는 끝낸다.
+ */
+export async function recoverInterruptedTasks(deps: { db: Db; redis: Redis; launcher?: Launcher; now?: () => Date; staleMs?: number }): Promise<RecoveryResult> {
+  const result: RecoveryResult = { interrupted: await closeStaleTasks(deps), removed: [] };
+  if (deps.launcher) result.removed = await sweepOrphanComputers({ db: deps.db, launcher: deps.launcher });
   return result;
 }
 

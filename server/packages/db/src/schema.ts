@@ -145,6 +145,8 @@ export const tasks = pgTable(
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
+    // 돌리는 worker 가 단계마다 갱신한다. 시작 정리는 이것이 오래된 작업만 끊긴 것으로 본다(worker 가 여럿이어도 남의 작업을 닫지 않게).
+    heartbeatAt: ts('heartbeat_at'),
   },
   (t) => [
     check('tasks_status_check', sql`${t.status} IN ('queued', 'provisioning', 'running', 'succeeded', 'failed')`),

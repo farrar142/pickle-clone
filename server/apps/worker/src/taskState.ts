@@ -36,6 +36,7 @@ export async function transitionTask(db: Db, taskId: string, to: TaskStatus, ext
       ...(extra.errorCode !== undefined ? { errorCode: extra.errorCode } : {}),
       ...(extra.startedAt ? { startedAt: extra.startedAt } : {}),
       ...(extra.finishedAt ? { finishedAt: extra.finishedAt } : {}),
+      heartbeatAt: new Date(),
       ...(isTerminal(to) ? { handoff: null } : {}),
     })
     .where(and(eq(tasks.id, taskId), inArray(tasks.status, from)))

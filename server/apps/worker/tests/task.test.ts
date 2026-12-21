@@ -296,5 +296,7 @@ describe('실패·멈춤', () => {
     const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(taskSteps.seq);
     expect(steps.map((s) => s.label)).toEqual(['browser_open 했어요', '긴문서.md 파일을 쓰지 못했어요', 'file_write 했어요']);
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    // 돌리는 동안 소식(heartbeat)이 남는다 — 시작 정리가 남의 작업을 닫지 않게 하는 근거.
+    expect((await taskRow(taskId)).heartbeatAt).toBeInstanceOf(Date);
   });
 });
