@@ -1,0 +1,18 @@
+{
+  "description": "now 보정: 폰 시계와 hello 의 serverTime 차이만큼 폰의 지금을 밀어 서버 시각으로 맞춘다. now = deviceNow + (serverTime - deviceAtHello). 출력은 밀리초가 붙은 ISO 8601 UTC.",
+  "cases": [
+    { "name": "시계가 같다", "serverTime": "2026-12-21T04:00:00Z", "deviceAtHello": "2026-12-21T04:00:00Z", "deviceNow": "2026-12-21T04:00:10Z", "expectNow": "2026-12-21T04:00:10.000Z" },
+    { "name": "폰이 서버보다 빠르다", "serverTime": "2026-12-21T04:00:00Z", "deviceAtHello": "2026-12-21T04:05:00Z", "deviceNow": "2026-12-21T04:05:10Z", "expectNow": "2026-12-21T04:00:10.000Z" },
+    { "name": "폰이 서버보다 느리다", "serverTime": "2026-12-21T04:00:00Z", "deviceAtHello": "2026-12-21T03:59:30Z", "deviceNow": "2026-12-21T04:00:00Z", "expectNow": "2026-12-21T04:00:30.000Z" },
+    { "name": "밀리초를 유지한다", "serverTime": "2026-12-21T04:00:00.250Z", "deviceAtHello": "2026-12-21T04:00:00.000Z", "deviceNow": "2026-12-21T04:00:01.000Z", "expectNow": "2026-12-21T04:00:01.250Z" }
+  ],
+  "withExpression": {
+    "description": "보정한 now 로 fmtElapsed 를 계산한다. 폰이 5분 빨라도 서버 기준 경과가 나온다.",
+    "serverTime": "2026-12-21T04:00:00Z",
+    "deviceAtHello": "2026-12-21T04:05:00Z",
+    "deviceNow": "2026-12-21T04:05:23Z",
+    "startedAt": "2026-12-21T04:00:00Z",
+    "expr": "fmtElapsed(state.startedAt, now)",
+    "expect": "0:23"
+  }
+}

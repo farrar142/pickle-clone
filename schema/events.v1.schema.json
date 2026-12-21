@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pickle.sandcorp.co.kr/schema/events.v1.schema.json",
+  "title": "WebSocket 메시지 v1",
+  "description": "server: 서버 → 앱 봉투(id 는 사용자별 순번, status.changed 는 id 없음), client: 앱 → 서버(id 없음, clientId 로 중복 방지).",
+  "oneOf": [{ "$ref": "#/$defs/serverMessage" }, { "$ref": "#/$defs/clientMessage" }],
+  "$defs": {
+    "uuid": { "type": "string", "minLength": 1 },
+    "time": { "type": "string", "format": "date-time" },
+    "message": {
+      "type": "object",
+      "required": ["id", "role", "kind", "body", "createdAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "role": { "enum": ["user", "pickle"] },
+        "kind": { "enum": ["text", "card", "file", "choice"] },
+        "body": { "type": "object" },
+        "createdAt": { "$ref": "#/$defs/time" }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["id", "name", "mime", "size", "createdAt"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "taskId": { "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+        "name": { "type": "string" },
+        "mime": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 },
+        "createdAt": { "$ref": "#/$defs/time" }
+      }
+    },
+    "patchOp": {
+      "type": "object",
+      "required": ["op", "path"],
+      "properties": {
+        "op": { "enum": ["add", "remove", "replace", "move", "copy", "test"] },
+        "path": { "type": "string" },
+        "from": { "type": "string" },
+        "value": {}
+      },
+      "allOf": [
+        { "if": { "properties": { "op": { "enum": ["add", "replace", "test"] } } }, "then": { "required": ["value"] } },
+        { "if": { "properties": { "op": { "enum": ["move", "copy"] } } }, "then": { "required": ["from"] } }
+      ]
+    },
+    "serverMessage": {
+      "type": "object",
+      "required": ["type", "ts", "payload"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "type": { "type": "string" },
+        "ts": { "$ref": "#/$defs/time" },
+        "payload": { "type": "object" }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "hello" },
+            "payload": {
+              "type": "object",
+              "required": ["lastEventId", "serverTime", "status"],
+              "additionalProperties": false,
+              "properties": {
+                "lastEventId": { "type": "integer", "minimum": 0 },
+                "serverTime": { "$ref": "#/$defs/time" },
+                "status": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "not": { "required": ["id"] }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "message.created" },
+            "payload": {
+              "type": "object",
+              "required": ["message"],
+              "additionalProperties": false,
+              "properties": { "message": { "$ref": "#/$defs/message" } }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "message.ack" },
+            "payload": {
+              "type": "object",
+              "required": ["clientId", "messageId"],
+              "additionalProperties": false,
+              "properties": { "clientId": { "type": "string", "minLength": 1 }, "messageId": { "$ref": "#/$defs/uuid" } }
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "status.changed" },
+            "payload": {
+              "type": "object",
+              "required": ["text"],
+              "additionalProperties": false,
+              "properties": { "text": { "type": ["string", "null"] } }
+            }
+          },
+          "not": { "required": ["id"] }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "pickle.ready" },
+            "payload": { "type": "object", "additionalProperties": false }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "card.created" },
+            "payload": {
+              "type": "object",
+              "required": ["cardId", "messageId", "bundleRef", "state"],
+              "additionalProperties": false,
+              "properties": {
+                "cardId": { "$ref": "#/$defs/uuid" },
+                "messageId": { "$ref": "#/$defs/uuid" },
+                "bundleRef": { "type": "string", "minLength": 1 },
+                "state": { "type": "object" }
+              }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "card.patch" },
+            "payload": {
+              "type": "object",
+              "required": ["cardId", "ops"],
+              "additionalProperties": false,
+              "properties": {
+                "cardId": { "$ref": "#/$defs/uuid" },
+                "ops": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/patchOp" } }
+              }
+            }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "artifact.created" },
+            "payload": {
+              "type": "object",
+              "required": ["artifact"],
+              "additionalProperties": false,
+              "properties": { "artifact": { "$ref": "#/$defs/artifact" } }
+            }
+          }
+        }
+      ]
+    },
+    "clientMessage": {
+      "type": "object",
+      "required": ["type", "payload"],
+      "not": { "required": ["id"] },
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "message.send" },
+            "payload": {
+              "type": "object",
+              "required": ["clientId", "text"],
+              "additionalProperties": false,
+              "properties": { "clientId": { "type": "string", "minLength": 1 }, "text": { "type": "string", "minLength": 1 } }
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "choice.select" },
+            "payload": {
+              "type": "object",
+              "required": ["messageId", "choiceId"],
+              "additionalProperties": false,
+              "properties": { "messageId": { "$ref": "#/$defs/uuid" }, "choiceId": { "type": "string", "minLength": 1 } }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

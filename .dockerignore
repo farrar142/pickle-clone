@@ -4,6 +4,8 @@
 !pnpm-workspace.yaml
 !tsconfig.base.json
 !server
+!schema
 **/tests
 **/node_modules
 **/dist
+schema/fixtures

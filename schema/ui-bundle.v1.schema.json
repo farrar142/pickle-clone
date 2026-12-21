@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pickle.sandcorp.co.kr/schema/ui-bundle.v1.schema.json",
+  "title": "서버 주도 UI 번들 v1",
+  "type": "object",
+  "required": ["schema", "name", "version", "root"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "name": { "type": "string", "minLength": 1 },
+    "version": { "type": "integer", "minimum": 1 },
+    "root": { "$ref": "#/$defs/node" },
+    "scripts": { "description": "QuickJS 용 자리. 첫 조각에서는 앱이 실행하지 않고 무시한다." }
+  },
+  "$defs": {
+    "node": {
+      "description": "모르는 type 은 통과시킨다(앱이 건너뛰거나 fallback 을 그린다). 아는 type 은 아래 정의로 검증한다.",
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "minLength": 1 },
+        "fallback": { "$ref": "#/$defs/node" }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "Column" } } }, "then": { "$ref": "#/$defs/Column" } },
+        { "if": { "properties": { "type": { "const": "Row" } } }, "then": { "$ref": "#/$defs/Row" } },
+        { "if": { "properties": { "type": { "const": "Card" } } }, "then": { "$ref": "#/$defs/Card" } },
+        { "if": { "properties": { "type": { "const": "Text" } } }, "then": { "$ref": "#/$defs/Text" } },
+        { "if": { "properties": { "type": { "const": "Icon" } } }, "then": { "$ref": "#/$defs/Icon" } },
+        { "if": { "properties": { "type": { "const": "Spacer" } } }, "then": { "$ref": "#/$defs/Spacer" } },
+        { "if": { "properties": { "type": { "const": "Divider" } } }, "then": { "$ref": "#/$defs/Divider" } },
+        { "if": { "properties": { "type": { "const": "Progress" } } }, "then": { "$ref": "#/$defs/Progress" } },
+        { "if": { "properties": { "type": { "const": "FileCard" } } }, "then": { "$ref": "#/$defs/FileCard" } }
+      ]
+    },
+    "leafCommon": {
+      "properties": {
+        "type": { "type": "string" },
+        "visible": { "type": "string", "description": "식 전체. {{ }} 를 쓰지 않는다." },
+        "fallback": { "$ref": "#/$defs/node" }
+      }
+    },
+    "containerCommon": {
+      "properties": {
+        "type": { "type": "string" },
+        "visible": { "type": "string", "description": "식 전체. {{ }} 를 쓰지 않는다." },
+        "forEach": { "type": "string", "description": "배열을 내는 식 전체. children 을 항목마다 반복한다." },
+        "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "fallback": { "$ref": "#/$defs/node" },
+        "children": { "type": "array", "items": { "$ref": "#/$defs/node" } }
+      },
+      "required": ["children"]
+    },
+    "onTap": {
+      "type": "object",
+      "required": ["action", "artifactId"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "const": "openArtifact" },
+        "artifactId": { "type": "string" }
+      }
+    },
+    "Column": {
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "properties": { "spacing": { "type": "number", "minimum": 0 } },
+      "unevaluatedProperties": false
+    },
+    "Row": {
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "properties": {
+        "spacing": { "type": "number", "minimum": 0 },
+        "align": { "enum": ["start", "center", "end"] }
+      },
+      "unevaluatedProperties": false
+    },
+    "Card": {
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "properties": { "onTap": { "$ref": "#/$defs/onTap" } },
+      "unevaluatedProperties": false
+    },
+    "Text": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string" },
+        "style": { "enum": ["title", "body", "caption"] }
+      },
+      "unevaluatedProperties": false
+    },
+    "Icon": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["emoji"],
+      "properties": { "emoji": { "type": "string" } },
+      "unevaluatedProperties": false
+    },
+    "Spacer": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["size"],
+      "properties": { "size": { "type": "number", "minimum": 0 } },
+      "unevaluatedProperties": false
+    },
+    "Divider": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "unevaluatedProperties": false
+    },
+    "Progress": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "properties": { "indeterminate": { "type": "boolean" } },
+      "unevaluatedProperties": false
+    },
+    "FileCard": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["name", "mime", "size", "onTap"],
+      "properties": {
+        "name": { "type": "string" },
+        "mime": { "type": "string" },
+        "size": { "type": ["string", "number"] },
+        "onTap": { "$ref": "#/$defs/onTap" }
+      },
+      "unevaluatedProperties": false
+    }
+  }
+}

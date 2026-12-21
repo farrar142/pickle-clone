@@ -1,0 +1,18 @@
+{
+  "description": "문자열 속성의 {{ 식 }} 치환. 문자열 전체가 {{ }} 하나면 원래 타입을 유지한다.",
+  "cases": [
+    { "name": "치환 없음", "text": "그냥 글", "scope": {}, "expect": "그냥 글" },
+    { "name": "글 사이 치환", "text": "· {{ state.n }}개", "scope": { "state": { "n": 3 } }, "expect": "· 3개" },
+    { "name": "전체가 식이면 숫자 유지", "text": "{{ state.n }}", "scope": { "state": { "n": 3 } }, "expect": 3 },
+    { "name": "전체가 식이면 null 유지", "text": "{{ state.nope }}", "scope": { "state": {} }, "expect": null },
+    { "name": "전체가 식이면 불리언 유지", "text": "{{ state.ok }}", "scope": { "state": { "ok": true } }, "expect": true },
+    { "name": "앞뒤 공백이 있으면 글자", "text": " {{ state.n }}", "scope": { "state": { "n": 3 } }, "expect": " 3" },
+    { "name": "글 사이 null 은 빈 문자열", "text": "[{{ state.nope }}]", "scope": { "state": {} }, "expect": "[]" },
+    { "name": "식 둘", "text": "{{ state.a }}-{{ state.b }}", "scope": { "state": { "a": "x", "b": "y" } }, "expect": "x-y" },
+    { "name": "함수 호출", "text": "· {{ fmtElapsed(state.startedAt, now) }}", "scope": { "state": { "startedAt": "2026-12-21T04:00:00Z" }, "now": "2026-12-21T04:00:23Z" }, "expect": "· 0:23" },
+    { "name": "문자열 안의 }} 는 식을 닫지 않는다", "text": "{{ '}}' + 'a' }}", "scope": {}, "expect": "}}a" },
+    { "name": "배열을 글 사이에 넣으면 타입 오류", "text": "x{{ state.a }}", "scope": { "state": { "a": [1] } }, "expect": { "error": "type" } },
+    { "name": "닫히지 않은 {{ 는 문법 오류", "text": "{{ state.a", "scope": {}, "expect": { "error": "syntax" } },
+    { "name": "식이 틀리면 문법 오류", "text": "{{ state. }}", "scope": {}, "expect": { "error": "syntax" } }
+  ]
+}

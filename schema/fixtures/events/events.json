@@ -1,0 +1,35 @@
+{
+  "description": "WebSocket 메시지 예제. valid 는 events.v1.schema.json 을 통과해야 하고 invalid 는 거부돼야 한다.",
+  "valid": [
+    { "name": "hello", "message": { "type": "hello", "ts": "2026-12-21T04:00:00Z", "payload": { "lastEventId": 1042, "serverTime": "2026-12-21T04:00:00Z", "status": null } } },
+    { "name": "hello 상태 줄", "message": { "type": "hello", "ts": "2026-12-21T04:00:00Z", "payload": { "lastEventId": 0, "serverTime": "2026-12-21T04:00:00Z", "status": "생각 중..." } } },
+    { "name": "message.created", "message": { "id": 1, "type": "message.created", "ts": "2026-12-21T04:00:00Z", "payload": { "message": { "id": "m1", "role": "pickle", "kind": "text", "body": { "text": "안녕하세요" }, "createdAt": "2026-12-21T04:00:00Z" } } } },
+    { "name": "message.ack", "message": { "id": 2, "type": "message.ack", "ts": "2026-12-21T04:00:00Z", "payload": { "clientId": "c1", "messageId": "m1" } } },
+    { "name": "status.changed 는 id 없음", "message": { "type": "status.changed", "ts": "2026-12-21T04:00:00Z", "payload": { "text": "서울 데이트 코스 검색" } } },
+    { "name": "status.changed 없음(null)", "message": { "type": "status.changed", "ts": "2026-12-21T04:00:00Z", "payload": { "text": null } } },
+    { "name": "pickle.ready", "message": { "id": 3, "type": "pickle.ready", "ts": "2026-12-21T04:00:00Z", "payload": {} } },
+    { "name": "card.created", "message": { "id": 4, "type": "card.created", "ts": "2026-12-21T04:00:00Z", "payload": { "cardId": "k1", "messageId": "m2", "bundleRef": "task-card@1", "state": { "title": "조사", "status": "queued", "steps": [] } } } },
+    { "name": "card.patch", "message": { "id": 1042, "type": "card.patch", "ts": "2026-12-21T04:00:00Z", "payload": { "cardId": "k1", "ops": [{ "op": "add", "path": "/steps/-", "value": { "label": "검색" } }, { "op": "replace", "path": "/status", "value": "running" }, { "op": "remove", "path": "/x" }] } } },
+    { "name": "artifact.created", "message": { "id": 5, "type": "artifact.created", "ts": "2026-12-21T04:00:00Z", "payload": { "artifact": { "id": "a1", "taskId": "t1", "name": "결과.md", "mime": "text/markdown", "size": 2048, "createdAt": "2026-12-21T04:00:00Z" } } } },
+    { "name": "message.send(앱 → 서버)", "message": { "type": "message.send", "payload": { "clientId": "c1", "text": "안녕" } } },
+    { "name": "choice.select(앱 → 서버)", "message": { "type": "choice.select", "payload": { "messageId": "m3", "choiceId": "autonomy.balanced" } } }
+  ],
+  "invalid": [
+    { "name": "모르는 type", "message": { "id": 1, "type": "teleport", "ts": "2026-12-21T04:00:00Z", "payload": {} } },
+    { "name": "순번이 없다(card.patch)", "message": { "type": "card.patch", "ts": "2026-12-21T04:00:00Z", "payload": { "cardId": "k1", "ops": [{ "op": "remove", "path": "/x" }] } } },
+    { "name": "순번이 0", "message": { "id": 0, "type": "pickle.ready", "ts": "2026-12-21T04:00:00Z", "payload": {} } },
+    { "name": "status.changed 에 id 가 있다", "message": { "id": 7, "type": "status.changed", "ts": "2026-12-21T04:00:00Z", "payload": { "text": null } } },
+    { "name": "hello 에 id 가 있다", "message": { "id": 7, "type": "hello", "ts": "2026-12-21T04:00:00Z", "payload": { "lastEventId": 1, "serverTime": "2026-12-21T04:00:00Z", "status": null } } },
+    { "name": "ts 가 시각이 아니다", "message": { "id": 1, "type": "pickle.ready", "ts": "어제", "payload": {} } },
+    { "name": "message.ack 에 messageId 가 없다", "message": { "id": 2, "type": "message.ack", "ts": "2026-12-21T04:00:00Z", "payload": { "clientId": "c1" } } },
+    { "name": "message role 이 어휘 밖", "message": { "id": 1, "type": "message.created", "ts": "2026-12-21T04:00:00Z", "payload": { "message": { "id": "m1", "role": "robot", "kind": "text", "body": {}, "createdAt": "2026-12-21T04:00:00Z" } } } },
+    { "name": "message kind 가 어휘 밖", "message": { "id": 1, "type": "message.created", "ts": "2026-12-21T04:00:00Z", "payload": { "message": { "id": "m1", "role": "pickle", "kind": "video", "body": {}, "createdAt": "2026-12-21T04:00:00Z" } } } },
+    { "name": "card.patch ops 가 비었다", "message": { "id": 1, "type": "card.patch", "ts": "2026-12-21T04:00:00Z", "payload": { "cardId": "k1", "ops": [] } } },
+    { "name": "patch add 에 value 가 없다", "message": { "id": 1, "type": "card.patch", "ts": "2026-12-21T04:00:00Z", "payload": { "cardId": "k1", "ops": [{ "op": "add", "path": "/x" }] } } },
+    { "name": "patch op 가 어휘 밖", "message": { "id": 1, "type": "card.patch", "ts": "2026-12-21T04:00:00Z", "payload": { "cardId": "k1", "ops": [{ "op": "merge", "path": "/x", "value": 1 }] } } },
+    { "name": "앱 → 서버 메시지에 id 가 있다", "message": { "id": 9, "type": "message.send", "payload": { "clientId": "c1", "text": "안녕" } } },
+    { "name": "message.send 에 clientId 가 없다", "message": { "type": "message.send", "payload": { "text": "안녕" } } },
+    { "name": "message.send 빈 글", "message": { "type": "message.send", "payload": { "clientId": "c1", "text": "" } } },
+    { "name": "서버 → 앱 type 을 앱이 보냈다", "message": { "type": "hello", "payload": { "lastEventId": 1, "serverTime": "2026-12-21T04:00:00Z", "status": null } } }
+  ]
+}
