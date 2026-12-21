@@ -115,3 +115,15 @@ internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
         }
     }
 }
+
+/** 첫 작업 카드가 생기면 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
+@Composable
+fun RequestNotificationPermissionOnFirstCard(hasCard: Boolean) {
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(hasCard) {
+        if (hasCard && android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
