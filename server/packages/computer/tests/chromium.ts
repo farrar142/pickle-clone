@@ -19,7 +19,7 @@ export interface RunningChromium {
 /** 헤드리스 Chromium 을 띄우고 DevTools 주소가 나올 때까지 사건으로 기다린다. */
 export async function launchChromium(exe: string): Promise<RunningChromium> {
   const dir = mkdtempSync(join(tmpdir(), 'pickle-chromium-'));
-  const child: ChildProcess = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-sandbox', '--disable-gpu', '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const child: ChildProcess = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-sandbox', '--disable-gpu', '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
   const cdpUrl = await new Promise<string>((resolve, reject) => {
     let buf = '';
     child.once('error', reject);
@@ -35,9 +35,19 @@ export async function launchChromium(exe: string): Promise<RunningChromium> {
     cdpUrl,
     async stop() {
       const done = new Promise<void>((r) => child.once('exit', () => r()));
-      child.kill();
+      // 보조 프로세스(zygote·renderer)가 프로필 디렉터리에 계속 쓰므로 프로세스 그룹째 끝낸다.
+      try {
+        if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
+        else child.kill();
+      } catch {
+        child.kill();
+      }
       await done;
-      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+      } catch {
+        // 임시 디렉터리 정리 실패는 시험 결과가 아니다.
+      }
     },
   };
 }
