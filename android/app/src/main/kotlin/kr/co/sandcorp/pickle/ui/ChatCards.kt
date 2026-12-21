@@ -126,15 +126,18 @@ internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
 }
 
 /**
- * 권한 창은 화면을 덮는다. 카드가 진행을 보이는 동안(`queued`·`running`)은 어느 때든 사용자가 지켜보는 그 카드를 가리므로,
- * 어느 카드든 끝난(`succeeded`·`failed`) 뒤에 묻는다(리뷰 S11).
+ * 권한 창은 화면을 덮는다. 카드가 막 생겼을 때 띄우면 첫 진행을 가리고(리뷰 S11), 끝난 뒤에 띄우면 완료 요약·파일 카드를 처음 보는 순간을
+ * 가린다(리뷰 S12). 그래서 진행 중인 카드에 단계가 둘 이상 찍힌 때(사용자가 진행이 움직이는 것을 본 뒤) 묻는다.
+ * 단계가 둘이 되기 전에 끝난 짧은 일은 끝난 뒤에 묻는다.
  */
 internal fun cardShownProgress(cards: Map<String, kr.co.sandcorp.pickle.protocol.CardSnapshot>): Boolean = cards.values.any { c ->
-    val status = ((c.state as? kotlinx.serialization.json.JsonObject)?.get("status") as? JsonPrimitive)?.content
-    status == "succeeded" || status == "failed"
+    val o = c.state as? kotlinx.serialization.json.JsonObject
+    val status = (o?.get("status") as? JsonPrimitive)?.content
+    val steps = (o?.get("steps") as? kotlinx.serialization.json.JsonArray)?.size ?: 0
+    (status == "running" && steps >= 2) || status == "succeeded" || status == "failed"
 }
 
-/** 첫 작업 카드가 끝나면 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
+/** 첫 작업 카드가 진행을 보인 뒤 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
 @Composable
 fun RequestNotificationPermissionOnFirstCard(hasCard: Boolean) {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
