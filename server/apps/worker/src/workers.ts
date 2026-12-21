@@ -1,6 +1,7 @@
 import { DelayedError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
+import type { ObjectStore } from '@pickle/storage';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
 import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
@@ -22,6 +23,8 @@ export interface WorkersOptions {
   /** 컴퓨터 작업이 쓰는 모델·컴퓨터. 없으면 작업은 각각 모델 없음·컴퓨터 없음으로 닫힌다. */
   router?: ModelRouter;
   computer?: ComputerProvider;
+  /** 결과 md 를 보관할 객체 저장소. */
+  store?: ObjectStore;
   /** 컴퓨터 칸 수(동시에 도는 작업). 명세 §8: 2. */
   computerConcurrency?: number;
   /** 작업의 모델 호출·도구 실행 하나가 이 시간 안에 안 끝나면 멈춘 것(ms, 기본 5분). */
@@ -83,7 +86,7 @@ export function startWorkers(o: WorkersOptions): Workers {
       throw new LlmNotConfiguredError('router');
     },
   };
-  const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, stallMs: o.stallMs, maxSteps: o.maxSteps };
+  const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps };
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
     async (job: Job<ComputerJob>, token?: string) => {

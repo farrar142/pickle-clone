@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @pickle/db build && pnpm --filter @pickle/protocol build && pnpm --filter @pickle/events build && pnpm --filter @pickle/queues build && pnpm --filter @pickle/agent build && pnpm --filter @pickle/computer build && vitest run",
+    "test": "pnpm --filter @pickle/storage build && pnpm --filter @pickle/db build && pnpm --filter @pickle/protocol build && pnpm --filter @pickle/events build && pnpm --filter @pickle/queues build && pnpm --filter @pickle/agent build && pnpm --filter @pickle/computer build && vitest run",
     "start": "node --env-file-if-exists=../../../.env dist/main.js"
   },
   "dependencies": {

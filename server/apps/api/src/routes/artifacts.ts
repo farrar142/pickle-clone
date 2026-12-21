@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { artifacts } from '@pickle/db';
-import type { WireArtifact } from '@pickle/protocol';
+import { toWireArtifact } from '@pickle/events';
 import type { ObjectStore } from '@pickle/storage';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -13,10 +13,6 @@ const MAX_LIMIT = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row = typeof artifacts.$inferSelect;
-
-export function toWireArtifact(r: Pick<Row, 'id' | 'taskId' | 'name' | 'mime' | 'size' | 'createdAt'>): WireArtifact {
-  return { id: r.id, taskId: r.taskId, name: r.name, mime: r.mime, size: r.size, createdAt: r.createdAt.toISOString() };
-}
 
 /** 커서: 마지막 항목의 (생성 시각, id). 시각은 DB 가 준 마이크로초 문자열을 그대로 쓴다(JS Date 로 거치면 잘린다). */
 function encodeCursor(ts: string, id: string): string {
