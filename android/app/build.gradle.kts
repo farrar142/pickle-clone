@@ -20,6 +20,21 @@ val hasReleaseKey = listOf(keystoreFile, keystorePassword, envKeyAlias, envKeyPa
 // 서버 주소는 빌드 설정으로 바꾼다: -Ppickle.serverUrl=http://127.0.0.1:8080 또는 환경 변수 PICKLE_SERVER_URL.
 val serverUrl = (providers.gradleProperty("pickle.serverUrl").orNull ?: providers.environmentVariable("PICKLE_SERVER_URL").orNull ?: "https://pickle.sandcorp.co.kr").trimEnd('/')
 val serverUri = URI(serverUrl)
+// 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
+val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
+val stagingUri = URI(stagingServerUrl)
+// 평문은 스테이징 서버 호스트 하나만 허용한다. 설정 파일은 그 호스트로 빌드 때 만든다.
+val stagingResDir = layout.buildDirectory.dir("generated/stagingRes").get().asFile
+File(stagingResDir, "xml").apply { mkdirs() }.resolve("network_security_config.xml").writeText(
+    """<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">${stagingUri.host}</domain>
+    </domain-config>
+</network-security-config>
+""",
+)
 
 android {
     namespace = "kr.co.sandcorp.pickle"
@@ -37,6 +52,23 @@ android {
         manifestPlaceholders["serverScheme"] = serverUri.scheme
         manifestPlaceholders["serverHost"] = serverUri.host
         manifestPlaceholders["cleartext"] = (serverUri.scheme == "http").toString()
+    }
+
+    flavorDimensions += "env"
+    productFlavors {
+        create("prod") {
+            dimension = "env"
+        }
+        // 스테이징: oracle-tokyo 의 http 서버(Tailscale 안)를 본다. 평문은 그 IP 만 network_security_config 로 허용한다.
+        create("staging") {
+            dimension = "env"
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            buildConfigField("String", "SERVER_BASE_URL", "\"$stagingServerUrl\"")
+            manifestPlaceholders["serverScheme"] = stagingUri.scheme
+            manifestPlaceholders["serverHost"] = stagingUri.host
+            manifestPlaceholders["cleartext"] = "false"
+        }
     }
 
     signingConfigs {
@@ -59,6 +91,9 @@ android {
 
     sourceSets {
         // debug 빌드의 번들 미리보기가 읽는 공용 fixtures
+        getByName("staging") {
+            res.srcDir(stagingResDir)
+        }
         getByName("debug") {
             assets.directories.add("../../schema/fixtures")
         }

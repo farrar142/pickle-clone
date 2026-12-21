@@ -47,7 +47,7 @@ jobs:
     needs: app-plan
     if: needs.app-plan.outputs.app == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -81,11 +81,12 @@ jobs:
         working-directory: android
         env:
           PICKLE_VERSION_CODE: ${{ github.run_number }}
+          PICKLE_STAGING_URL: ${{ secrets.STAGING_SERVER_URL }}
           PICKLE_KEYSTORE_FILE: ${{ steps.secrets.outputs.signed == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
           PICKLE_KEYSTORE_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           PICKLE_KEY_ALIAS: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
           PICKLE_KEY_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleProdRelease assembleStagingRelease
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -94,13 +95,15 @@ jobs:
           SIGNED: ${{ steps.secrets.outputs.signed }}
         run: |
           apk="pickle-0.1.$RUN.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          cp android/app/build/outputs/apk/prod/release/app-prod-release.apk "$apk"
+          staging="pickle-staging-0.1.$RUN.apk"
+          cp android/app/build/outputs/apk/staging/release/app-staging-release.apk "$staging"
           if [ "$SIGNED" = true ]; then
             flags=(); note="릴리스 키로 서명한 APK."
           else
             flags=(--prerelease); note="고정 debug 키 서명 APK(릴리스 키 등록 전, 판끼리 업데이트 가능). 앱 화면은 아직 비어 있는 것이 정상이다."
           fi
-          gh release create "android-$RUN" "$apk" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
+          gh release create "android-$RUN" "$apk" "$staging" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
 
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:

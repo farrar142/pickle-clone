@@ -1,0 +1,43 @@
+# 스테이징
+
+| 항목 | 값 |
+|---|---|
+| api | `http://100.82.54.49:55400` |
+| 가짜 IdP | `http://100.82.54.49:55401` |
+| 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
+| APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`kr.co.sandcorp.pickle.staging`, 앱 이름 「피클 스테이징」) |
+| APK 서버 주소 | 빌드 때 `PICKLE_STAGING_URL`(CI 는 Secret `STAGING_SERVER_URL`). 평문은 그 호스트만 허용 |
+
+## env
+
+| 대상 | 키 | 값 |
+|---|---|---|
+| 가짜 IdP | `NODE_ENV` | `production` (이미지 기본) |
+| 가짜 IdP | `DEV_IDP_ALLOW` | `1` (없으면 멈춘다) |
+| 가짜 IdP | `DEV_IDP_HOST` | `0.0.0.0` |
+| 가짜 IdP | `DEV_IDP_PORT` | `8090` |
+| 가짜 IdP | `DEV_IDP_ISSUER` | `http://100.82.54.49:55401` |
+| 가짜 IdP | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` · `PICKLE_AUTH_REDIRECT_URI` | api 와 같은 값 |
+| api | `PUBLIC_BASE_URL` | `http://100.82.54.49:55400` |
+| api | `PICKLE_AUTH_ISSUER` | `http://100.82.54.49:55401` (`DEV_IDP_ISSUER` 와 같게) |
+| api | `PICKLE_AUTH_REDIRECT_URI` | `http://100.82.54.49:55400/auth/callback` |
+| api | `ANDROID_PACKAGE` | `kr.co.sandcorp.pickle.staging` |
+
+## 띄우기
+
+```sh
+node /app/server/apps/api/dist/devIdpMain.js
+```
+
+## 에뮬레이터 확인
+
+```sh
+adb install -r pickle-staging-0.1.<판>.apk
+adb shell am start -n kr.co.sandcorp.pickle.staging/kr.co.sandcorp.pickle.MainActivity
+```
+
+| 로그인 | 방법 |
+|---|---|
+| 사용자 고르기 | 앱 로그인 버튼 → 가짜 IdP 화면에서 `dev-user-1`~`3` |
+| 바로 로그인 | 가짜 IdP 화면의 주소에 `sub=dev-user-1` 을 붙인다: `/login/google?sub=dev-user-1&next=…` |
+| 앱으로 돌아오기 | 브라우저의 「앱에서 열기」 |

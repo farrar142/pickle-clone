@@ -10,6 +10,28 @@ export interface DevIdpOptions {
   redirectUri: string;
   port: number;
   host?: string;
+  /** 바깥에서 보이는 issuer. 없으면 `http://127.0.0.1:<port>`. */
+  issuer?: string;
+}
+
+export type DevIdpEnvResult = { ok: true; options: DevIdpOptions } | { ok: false; reason: string };
+
+/** devIdpMain 이 읽는 env 를 옵션으로 바꾼다. 운영(NODE_ENV=production)에서는 DEV_IDP_ALLOW=1 이 있을 때만 허용한다. */
+export function devIdpOptionsFromEnv(env: NodeJS.ProcessEnv): DevIdpEnvResult {
+  if (env.NODE_ENV === 'production' && env.DEV_IDP_ALLOW !== '1') {
+    return { ok: false, reason: '개발용 가짜 IdP 는 운영에서 띄우지 않는다(스테이징은 DEV_IDP_ALLOW=1)' };
+  }
+  return {
+    ok: true,
+    options: {
+      clientId: env.PICKLE_AUTH_CLIENT_ID || 'dev-client',
+      clientSecret: env.PICKLE_AUTH_CLIENT_SECRET || 'dev-secret',
+      redirectUri: env.PICKLE_AUTH_REDIRECT_URI || 'http://127.0.0.1:8080/auth/callback',
+      port: Number(env.DEV_IDP_PORT || 8090),
+      host: env.DEV_IDP_HOST || '127.0.0.1',
+      issuer: env.DEV_IDP_ISSUER ? env.DEV_IDP_ISSUER.replace(/\/+$/, '') : undefined,
+    },
+  };
 }
 
 interface Grant {
@@ -107,6 +129,6 @@ export async function startDevIdp(o: DevIdpOptions) {
   });
 
   await new Promise<void>((r) => server.listen(o.port, o.host ?? '127.0.0.1', r));
-  issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  issuer = o.issuer ?? `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { url: issuer, close: () => new Promise<void>((r) => server.close(() => r())) };
 }

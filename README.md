@@ -85,7 +85,7 @@ pnpm build && pnpm --filter @pickle/db invite --count 1 --by 나     # 초대 �
 adb reverse tcp:8080 tcp:8080                                       # 앱·Custom Tab 이 서버를 본다
 adb reverse tcp:8090 tcp:8090                                       # Custom Tab 이 가짜 IdP 를 본다
 cd android && ./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
 초대 코드 입력 → Google·카카오 → 가짜 IdP 의 사용자 고르기 → 약관 → 이름·생년월일 → 피클 이름 순으로 간다. 세팅이 끝나는 것은 worker 가 처리한다(`pnpm --filter @pickle/worker start`).
@@ -107,9 +107,9 @@ bash deploy/deploy_test.sh           # 배포 스크립트 시험
 
 ```sh
 cd android
-./gradlew test assembleDebug       # JVM 시험(해석기·fixtures·Compose 화면)과 debug APK
+./gradlew testProdDebugUnitTest assembleProdDebug     # JVM 시험(해석기·fixtures·Compose 화면)과 debug APK
 ./gradlew lintDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
 - debug 빌드에는 런처 아이콘이 둘 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 debug 전용 화면이다.

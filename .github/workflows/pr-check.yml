@@ -130,7 +130,7 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
-      - run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+      - run: ./gradlew --no-daemon lintDebug testProdDebugUnitTest assembleDebug
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
