@@ -1,0 +1,117 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.interpreter.Bundle
+import kr.co.sandcorp.pickle.interpreter.BundleAction
+import kr.co.sandcorp.pickle.interpreter.BundleView
+import kr.co.sandcorp.pickle.interpreter.FileBadge
+import kr.co.sandcorp.pickle.interpreter.formatBytes
+import kr.co.sandcorp.pickle.interpreter.parseBundle
+import kr.co.sandcorp.pickle.interpreter.toValue
+import kr.co.sandcorp.pickle.protocol.BundleStore
+import kr.co.sandcorp.pickle.protocol.ChatItem
+import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.R
+import androidx.compose.ui.res.stringResource
+import kotlinx.serialization.json.JsonPrimitive
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/** 채팅 안 카드가 쓰는 것: 번들 모음, 지금(서버 시각 기준), 카드 안 동작. */
+data class CardsUi(
+    val bundles: Map<String, Bundle> = emptyMap(),
+    /** 식의 `now`(ISO 8601 UTC). 1초마다 바뀐다. */
+    val now: String = NOW_FORMAT.format(Instant.EPOCH),
+    val onOpenArtifact: (String) -> Unit = {},
+)
+
+private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
+
+/**
+ * 채팅에 있는 카드의 번들을 받아 두고(처음 쓸 때 한 번, ETag 로 확인), 1초마다 `now` 를 서버 시각으로 맞춰 올린다.
+ * 카드가 하나도 없으면 시계를 돌리지 않는다. 시험은 [deviceNow] 로 시각을 정한다.
+ */
+@Composable
+fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Instant = Instant::now): CardsUi {
+    val bundles = remember { mutableStateMapOf<String, Bundle>() }
+    val refs = state.items.mapNotNull { it.bundleRef }.toSet()
+    refs.forEach { ref ->
+        LaunchedEffect(ref) {
+            val bundle = store.get(ref)?.let(::parseBundle)
+            if (bundle != null) bundles[ref] = bundle
+        }
+    }
+    val offset = state.clockOffsetMs
+    var now by remember { mutableStateOf(deviceNow()) }
+    val running = state.cards.isNotEmpty()
+    LaunchedEffect(running) {
+        while (running) {
+            now = deviceNow()
+            delay(1000)
+        }
+    }
+    return CardsUi(bundles, NOW_FORMAT.format(now.plusMillis(offset)))
+}
+
+/** 번들과 상태가 다 있을 때만 그린다 — 빈 말풍선을 만들지 않는다. */
+@Composable
+internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
+    val ref = item.bundleRef ?: return
+    val bundle = ui.bundles[ref] ?: return
+    val snapshot = item.cardId?.let { state.cards[it] } ?: return
+    BundleView(
+        bundle,
+        snapshot.state.toValue(),
+        ui.now,
+        onAction = { action -> if (action is BundleAction.OpenArtifact) ui.onOpenArtifact(action.artifactId) },
+        modifier = Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth),
+    )
+}
+
+/** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
+@Composable
+internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
+    val id = (item.body["artifactId"] as? JsonPrimitive)?.content ?: return
+    val name = (item.body["name"] as? JsonPrimitive)?.content ?: return
+    val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
+    val size = (item.body["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+    val kind = if (mime.startsWith("text/markdown") || name.endsWith(".md", ignoreCase = true)) stringResource(R.string.artifact_kind_md) else mime
+    Row(
+        Modifier
+            .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
+            .background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card)
+            .clickable(role = Role.Button) { onOpen(id) }
+            .padding(PickleTheme.spacing.cardPadding),
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FileBadge(mime)
+        Column {
+            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

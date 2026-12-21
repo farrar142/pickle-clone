@@ -31,7 +31,7 @@ data class MessagesResponse(val messages: List<WireMessage>, val lastEventId: Lo
 
 /** 서버 → 앱. 번호(`id`)가 있는 것만 재생 대상이다(`status.changed` 와 `message.ack` 는 없다). */
 sealed class ServerEvent(val id: Long?) {
-    class Hello(val lastEventId: Long, val status: String?) : ServerEvent(null)
+    class Hello(val lastEventId: Long, val status: String?, val serverTime: String? = null) : ServerEvent(null)
 
     class MessageCreated(id: Long?, val message: WireMessage) : ServerEvent(id)
 
@@ -61,7 +61,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
     val id = o["id"]?.jsonPrimitive?.longOrNull
     val p = (o["payload"] as? JsonObject) ?: JsonObject(emptyMap())
     when (type) {
-        "hello" -> ServerEvent.Hello(p["lastEventId"]!!.jsonPrimitive.long, p["status"].asStringOrNull())
+        "hello" -> ServerEvent.Hello(p["lastEventId"]!!.jsonPrimitive.long, p["status"].asStringOrNull(), p["serverTime"].asStringOrNull())
         "message.created" -> ServerEvent.MessageCreated(id, WireJson.decodeFromJsonElement(WireMessage.serializer(), p["message"]!!))
         "message.ack" -> ServerEvent.MessageAck(p["clientId"]!!.jsonPrimitive.content, p["messageId"]!!.jsonPrimitive.content)
         "error" -> ServerEvent.Error(p["code"]?.jsonPrimitive?.content.orEmpty(), p["clientId"].asStringOrNull())

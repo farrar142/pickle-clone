@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.AppVerifier
 import kr.co.sandcorp.pickle.protocol.ArchiveEngine
+import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
@@ -79,6 +80,7 @@ class AppController(
     val chat: ChatEngine,
     /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
     val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope),
+    val bundles: BundleStore = BundleStore(api),
 ) {
     private var pickleName: String? = null
 

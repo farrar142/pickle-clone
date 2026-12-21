@@ -31,6 +31,10 @@ data class ChatItem(
     val failed: Boolean = false,
 ) {
     val text: String? get() = (body["text"] as? JsonPrimitive)?.content
+    /** `kind: card` 의 카드 id·번들 참조(`task-card@1`). */
+    val cardId: String? get() = if (kind == "card") (body["cardId"] as? JsonPrimitive)?.content else null
+    val bundleRef: String? get() = if (kind == "card") (body["bundleRef"] as? JsonPrimitive)?.content else null
+
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }
 
@@ -43,6 +47,10 @@ data class ChatState(
     val lastEventId: Long = 0,
     /** 처음 목록을 받았다. */
     val loaded: Boolean = false,
+    /** 작업 카드 상태(카드 id → 스냅샷). 패치가 적용된 지금 모습이다. */
+    val cards: Map<String, CardSnapshot> = emptyMap(),
+    /** 서버 시각 − 폰 시각(ms). 카드의 경과 시간 `now` 를 서버 기준으로 맞출 때 더한다. */
+    val clockOffsetMs: Long = 0,
 )
 
 /** 엔진이 화면 흐름에 알리는 일. */
@@ -73,6 +81,8 @@ class ChatEngine(
     private val newClientId: () -> String = { UUID.randomUUID().toString() },
     /** 다시 붙기 전 기다림(시험에서 바꾼다). `attempt` 는 1부터. */
     private val backoff: suspend (attempt: Int) -> Unit = { delay(minOf(1000L shl (it - 1).coerceAtMost(4), 15_000L)) },
+    /** 폰의 지금(ms). 서버 시계와의 차이를 잴 때 쓴다(시험에서 바꾼다). */
+    private val deviceNowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -211,7 +221,9 @@ class ChatEngine(
             val r = sessions.authorized { api.messages(it) }
             if (r is ApiResult.Ok) {
                 val items = r.value.messages.map { it.toItem() }
-                update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, r.value.lastEventId), loaded = true) }
+                for (m in r.value.messages) loadCardFromBody(m)
+                noteServerTime(r.value.serverTime)
+                update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, r.value.lastEventId), loaded = true, cards = cards.all()) }
                 return
             }
             if (r is ApiResult.Failure && r.status == 401) {
@@ -285,6 +297,7 @@ class ChatEngine(
                 hello = true
                 attempt = 0
                 resendPending() // 상태가 Online 으로 보이기 전에 다시 보낸다
+                noteServerTime(ev.serverTime)
                 update { it.copy(connection = ConnectionState.Online, status = ev.status) }
                 _events.tryEmit(ChatEvent.Connected)
             }
@@ -293,8 +306,8 @@ class ChatEngine(
             is ServerEvent.Error -> onRejected(ev)
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
-            is ServerEvent.CardCreated -> cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)
-            is ServerEvent.CardPatch -> cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)
+            is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) publishCards()
+            is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) publishCards()
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.Unknown -> Unit
         }
@@ -341,6 +354,22 @@ class ChatEngine(
                 }
             }
         }
+    }
+
+    /** `GET /v1/messages` 의 카드 말풍선은 지금 상태(`state`)와 반영한 번호(`eventSeq`)를 같이 싣는다. */
+    private fun loadCardFromBody(m: WireMessage) {
+        if (m.kind != "card") return
+        val id = (m.body["cardId"] as? JsonPrimitive)?.content ?: return
+        val state = m.body["state"] ?: return
+        val seq = (m.body["eventSeq"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return
+        cards.loadSnapshot(id, state, seq)
+    }
+
+    private fun publishCards() = update { it.copy(cards = cards.all()) }
+
+    private fun noteServerTime(serverTime: String?) {
+        val ms = serverTime?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return
+        update { it.copy(clockOffsetMs = ms - deviceNowMs()) }
     }
 
     private fun WireMessage.toItem() = ChatItem("m:$id", id, null, role, kind, body, seq)
