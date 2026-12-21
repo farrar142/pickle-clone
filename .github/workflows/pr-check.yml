@@ -52,6 +52,8 @@ jobs:
       - run: bash scripts/ci/promote_test.sh
       - run: bash scripts/ci/changed_test.sh
       - run: bash scripts/ci/check_public_test.sh
+      - run: bash deploy/deploy_test.sh
+      - run: bash scripts/ci/compose_check.sh
 
   server:
     needs: plan
