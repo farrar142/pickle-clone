@@ -4,8 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -82,6 +87,8 @@ class ChatScreenTest {
     fun 말풍선과_3택_카드가_보이고_고르면_알린다() {
         val chosen = mutableListOf<Pair<String, String>>()
         show(ChatState(items = listOf(text("t1", "pickle", "안녕하세요"), choice("ch1")), connection = ConnectionState.Online, loaded = true), chosen = chosen)
+        // 목록은 바닥(3택 카드)에 붙어 있어 첫 말풍선은 올려야 보인다.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("안녕하세요"))
         rule.onNodeWithText("안녕하세요").assertExists()
         rule.onAllNodesWithText("어디까지 맡길까요?").assertCountEquals(1)
         rule.onNodeWithText("3. 필요할 때만 물어봐요", substring = true).performScrollTo().performClick()
@@ -113,6 +120,7 @@ class ChatScreenTest {
     fun 피클_말풍선의_마크다운은_기호_없이_그려진다() {
         show(ChatState(items = listOf(text("t1", "pickle", "**굵게** 와 `코드`")), connection = ConnectionState.Online, loaded = true))
         rule.onNodeWithText("굵게 와 코드").assertExists()
+        rule.onNodeWithContentDescription("굵게 와 코드").assertExists()
     }
 
     @Test
@@ -144,5 +152,25 @@ class ChatScreenTest {
         rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()
         rule.onNodeWithText("둘러보기").performClick()
         rule.onNodeWithText("준비 중이에요").assertExists()
+    }
+
+    @Test
+    fun 새_말이_오거나_화면이_줄어도_목록은_바닥에_붙는다() {
+        val many = (1..30).map { text("t$it", if (it % 2 == 0) "user" else "pickle", "말 $it") }
+        var state by mutableStateOf(ChatState(items = many, connection = ConnectionState.Online, loaded = true))
+        var height by mutableStateOf(460)
+        rule.setContent {
+            PickleTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(height.dp)) {
+                    ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {})
+                }
+            }
+        }
+        rule.onNodeWithText("말 30").assertIsDisplayed()
+        state = state.copy(items = many + text("t31", "user", "말 31"))
+        rule.onNodeWithText("말 31").assertIsDisplayed()
+        // 키보드가 올라와 목록이 줄어든 것과 같다.
+        height = 340
+        rule.onNodeWithText("말 31").assertIsDisplayed()
     }
 }

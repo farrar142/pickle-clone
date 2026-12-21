@@ -47,7 +47,7 @@ fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             val ok = archive.download(a.id)?.let { bytes ->
                 runCatching { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null } }.getOrDefault(false)
             } ?: false
-            if (!ok) toast(R.string.artifact_save_failed)
+            toast(if (ok) R.string.artifact_saved else R.string.artifact_save_failed)
         }
     }
     return remember(archive, openLink) {

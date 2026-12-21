@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -86,5 +88,6 @@ private fun AnnotatedString.Builder.inline(s: String, colors: MarkdownColors) {
 fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium) {
     val scheme = MaterialTheme.colorScheme
     val annotated = remember(text, scheme) { markdownToAnnotated(text, MarkdownColors(code = scheme.onSurface, codeBackground = scheme.surfaceVariant, link = scheme.primary)) }
-    Text(annotated, modifier = modifier, style = style, color = color)
+    // 기호를 뗀 평문을 접근성 설명으로도 준다: 서식·링크 조각이 섞인 글도 TalkBack·UI 덤프가 통째로 읽는다(F3).
+    Text(annotated, modifier = modifier.semantics { contentDescription = annotated.text }, style = style, color = color)
 }

@@ -1,6 +1,5 @@
 package kr.co.sandcorp.pickle.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -107,8 +107,8 @@ fun ChatHomeScreen(
             when (tab) {
                 MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen))
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
-                MainTab.Explore -> EmptyState(R.string.empty_explore)
-                MainTab.Contacts -> EmptyState(R.string.empty_contacts)
+                MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
+                MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
                 MainTab.My -> MyTab(onSignOut)
             }
         }
@@ -141,10 +141,11 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Image(
+                Icon(
                     painterResource(if (on) t.icon.filled else t.icon.outlined),
                     contentDescription = null,
                     modifier = Modifier.size(PickleTheme.sizes.icon),
+                    tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
                     label,
@@ -157,6 +158,14 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
 }
 
 @Composable
+private fun EmptyState(title: Int, text: Int) {
+    Column(Modifier.fillMaxSize()) {
+        TabTitle(title)
+        Box(Modifier.weight(1f).fillMaxWidth()) { EmptyState(text) }
+    }
+}
+
+@Composable
 private fun EmptyState(text: Int) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
@@ -164,10 +173,23 @@ private fun EmptyState(text: Int) {
 }
 
 @Composable
+private fun TabTitle(title: Int) {
+    Text(
+        stringResource(title),
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+    )
+}
+
+@Composable
 private fun MyTab(onSignOut: () -> Unit) {
-    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.empty_my), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
+    Column(Modifier.fillMaxSize()) {
+        TabTitle(R.string.tab_my)
+        Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
+            Text(stringResource(R.string.empty_my), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
+        }
     }
 }
 
@@ -200,10 +222,7 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
         ChatHeader(pickleName, state)
         val listState = rememberLazyListState()
         val waiting = state.awaitingReply
-        LaunchedEffect(state.items.size, waiting) {
-            val last = state.items.size - 1 + if (waiting) 1 else 0
-            if (last >= 0) listState.animateScrollToItem(last)
-        }
+        StickToBottom(listState)
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
@@ -217,31 +236,53 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
     }
 }
 
-/** 상단: 왼쪽 메뉴, 가운데 아바타·이름·상태 줄, 오른쪽 「초대」. 메뉴와 초대는 자리만 있다. */
+/**
+ * 목록을 바닥에 붙여 둔다. 새 항목이 들어오면 늘 바닥으로 가고, 바닥에 있던 동안 화면 높이(키보드)나
+ * 마지막 항목 높이(카드 진행)가 바뀌어도 바닥을 지킨다. 사용자가 위로 올려 읽는 중이면 높이 변화로는 끌어내리지 않는다.
+ */
+@Composable
+private fun StickToBottom(listState: androidx.compose.foundation.lazy.LazyListState) {
+    LaunchedEffect(listState) {
+        var stick = true
+        var count = -1
+        var wasScrolling = false
+        androidx.compose.runtime.snapshotFlow {
+            val info = listState.layoutInfo
+            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress)
+        }.collect { now ->
+            if (now.scrolling) { wasScrolling = true; return@collect }
+            // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
+            if (wasScrolling) { wasScrolling = false; stick = !listState.canScrollForward }
+            if (now.count != count) { count = now.count; stick = true }
+            if (stick && now.count > 0) scrollToEnd(listState, now.count - 1)
+        }
+    }
+}
+
+/** 마지막 항목의 아래 끝을 화면 아래 끝에 맞춘다. 넘치는 offset 은 LazyColumn 이 끝에서 되돌린다. */
+private suspend fun scrollToEnd(listState: androidx.compose.foundation.lazy.LazyListState, last: Int) {
+    if (!listState.canScrollForward) return
+    listState.scrollToItem(last)
+    val size = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == last }?.size ?: return
+    if (listState.canScrollForward) listState.scrollToItem(last, size)
+}
+
+private data class BottomShape(val count: Int, val viewport: Int, val lastSize: Int?, val scrolling: Boolean)
+
+/** 상단: 가운데 아바타·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
 private fun ChatHeader(pickleName: String?, state: ChatState) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val line = state.status ?: if (state.connection == ConnectionState.Online || !state.loaded) null else stringResource(R.string.chat_offline)
     val name = pickleName ?: stringResource(R.string.app_name)
     Box(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.sm)) {
-        Image(
-            painterResource(PickleIcons.Menu),
-            contentDescription = stringResource(R.string.chat_menu),
-            modifier = Modifier.align(Alignment.CenterStart).size(PickleTheme.sizes.touchTarget).padding(PickleTheme.spacing.md),
-        )
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(PickleTheme.sizes.avatar).background(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
                 Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            Text(name, style = MaterialTheme.typography.titleMedium)
+            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (line != null) Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
-        Text(
-            stringResource(R.string.chat_invite),
-            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = PickleTheme.spacing.md),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }
 
@@ -360,7 +401,7 @@ private fun InputBar(onSend: (String) -> Unit) {
                 .semantics { contentDescription = sendLabel },
             contentAlignment = Alignment.Center,
         ) {
-            Image(painterResource(PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon))
+            Icon(painterResource(PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }
@@ -370,6 +411,6 @@ fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEng
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    RequestNotificationPermissionOnFirstCard(state.cards.isNotEmpty())
+    RequestNotificationPermissionOnFirstCard(cardShownProgress(state.cards))
     ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles), chatRequests = chatRequests)
 }

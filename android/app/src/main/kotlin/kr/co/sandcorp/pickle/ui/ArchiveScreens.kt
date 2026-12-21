@@ -133,8 +133,15 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
 @Composable
 fun fileSubtitle(a: Artifact): String {
     val kind = if (a.mime.startsWith("text/markdown") || a.name.endsWith(".md", ignoreCase = true)) stringResource(R.string.artifact_kind_md) else a.mime
-    return "$kind · ${formatBytes(a.size)}"
+    val date = createdLabel(a.createdAt)
+    return listOfNotNull(kind, formatBytes(a.size), date).joinToString(" · ")
 }
+
+/** 만든 때를 이 기기 시간대로 「12월 3일 09:00」처럼. 이름이 같은 문서를 가른다. 읽지 못하면 뺀다. */
+internal fun createdLabel(iso: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? =
+    runCatching { java.time.Instant.parse(iso).atZone(zone).format(CREATED_FORMAT) }.getOrNull()
+
+private val CREATED_FORMAT = java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm", java.util.Locale.KOREAN)
 
 /** md 보기 시트: 닫기·파일에 저장·공유와 격리 WebView. */
 @Composable

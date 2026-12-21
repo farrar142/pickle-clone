@@ -58,6 +58,9 @@ sealed interface Screen {
     /** 「○○를 세팅하는 중이에요」. 서버가 끝나면(pickle.ready 또는 /v1/me 의 pickle.readyAt) 채팅으로 넘어간다. */
     data class Setting(val pickleName: String) : Screen
 
+    /** 세션은 있는데 서버에 닿지 못했다. 실시간 연결이 붙으면(또는 「다시 시도」) 서버 단계로 이어 간다. */
+    data object Offline : Screen
+
     /** 온보딩이 끝났다(세팅 이후). */
     data class Chat(val pickleName: String?) : Screen
 }
@@ -115,7 +118,7 @@ class AppController(
             chat.events.collect { ev ->
                 when (ev) {
                     // 붙기 전에 끝났을 수도 있어 한 번 /v1/me 로 확인한다.
-                    ChatEvent.Connected, ChatEvent.PickleReady -> if (_screen.value is Screen.Setting) enterSignedIn()
+                    ChatEvent.Connected, ChatEvent.PickleReady -> if (_screen.value is Screen.Setting || _screen.value == Screen.Offline) enterSignedIn()
                     ChatEvent.SignedOut -> {
                         chat.stop()
                         archive.clear()
@@ -211,7 +214,8 @@ class AppController(
             is ApiResult.Ok -> {
                 store.setPendingVerifier(null)
                 sessions.signIn(res.value)
-                route(res.value.user.onboardingStep)
+                // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
+                enterSignedIn()
             }
             is ApiResult.Failure -> {
                 store.setPendingVerifier(null)
@@ -232,8 +236,19 @@ class AppController(
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
-            is ApiResult.NetworkError -> _screen.value = Screen.Login(null, UiError.Network)
+            is ApiResult.NetworkError -> {
+                // 세션은 그대로다. 로그인 화면이 아니라 연결을 기다리는 화면에 두고, 실시간 연결의 재접속으로 깨어난다(F8).
+                _screen.value = Screen.Offline
+                chat.start()
+            }
         }
+    }
+
+    /** 연결 대기 화면의 「다시 시도」. */
+    suspend fun retryConnect() {
+        if (_screen.value != Screen.Offline) return
+        _screen.value = Screen.Loading
+        enterSignedIn()
     }
 
     private fun routeMe(me: MeResponse) {

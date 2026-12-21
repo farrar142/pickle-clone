@@ -18,6 +18,8 @@ class TokenOnlyTest {
         Regex("""\b(RoundedCornerShape|CutCornerShape)\(""") to "모양은 MaterialTheme.shapes 나 PickleTheme.shapes 로",
         Regex("""\bMaterialTheme\s*[({]""") to "테마는 PickleTheme { } 로 씌운다",
         Regex("""\b(lightColorScheme|darkColorScheme|dynamicLightColorScheme|dynamicDarkColorScheme)\(""") to "색 배합은 designsystem 에만",
+        // 아이콘 벡터는 검정으로 칠해져 있다. Image 로 그리면 다크 모드에서 묻힌다(리뷰 F6).
+        Regex("""\bImage\(\s*painterResource\(\s*(PickleIcons|t\.icon)""") to "아이콘은 Icon(…, tint = 토큰) 으로",
     )
 
     private fun violations(name: String, text: String): List<String> =
@@ -48,8 +50,9 @@ class TokenOnlyTest {
             Card(shape = RoundedCornerShape(8.dp))
             MaterialTheme { }
             val c = Color.Red
+            Image(painterResource(PickleIcons.Menu), null)
         """.trimIndent()
-        assertEquals(8, violations("bad", bad).size)
+        assertEquals(9, violations("bad", bad).size)
 
         val ok = """
             Text("a", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)

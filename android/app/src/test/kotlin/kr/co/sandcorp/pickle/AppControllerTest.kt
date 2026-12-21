@@ -82,13 +82,14 @@ class AppControllerTest {
     @Test
     fun 티켓으로_돌아오면_교환해_세션을_저장한다() = runBlocking {
         fake.on("POST", "/v1/auth/ticket/redeem", """{"accessToken":"a1","refreshToken":"r1","expiresIn":900,"user":{"id":"u1","name":null,"onboardingStep":"terms"}}""")
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"terms"}""")
         c.haveAccount()
         c.chooseProvider(Provider.GOOGLE)
         c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
         assertEquals(Screen.Terms(), c.screen.value)
         assertEquals(StoredSession("a1", "r1", "u1"), h.store.load())
         assertNull(h.store.pendingVerifier())
-        val body = fake.requests.single().body.readUtf8()
+        val body = fake.requests.first { it.path == "/v1/auth/ticket/redeem" }.body.readUtf8()
         assertTrue(body.contains(""""ticket":"T-1""""))
         assertTrue(body.contains(""""appVerifier":"fixed-verifier""""))
         assertTrue(body.contains(""""device":{"id":"${h.store.deviceId()}","model":"Pixel","appVersion":"0.1.1"}"""))
@@ -167,5 +168,38 @@ class AppControllerTest {
         c.start()
         assertEquals(Screen.Invite(), c.screen.value)
         assertNull(h.store.load())
+    }
+
+    @Test
+    fun 이미_가입한_사람이_다시_로그인하면_피클_이름으로_채팅() = runBlocking {
+        fake.on("POST", "/v1/auth/ticket/redeem", """{"accessToken":"a1","refreshToken":"r1","expiresIn":900,"user":{"id":"u1","name":"나","onboardingStep":"done"}}""")
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":{"name":"Pico","readyAt":"2026-12-21T00:00:00Z"},"onboardingStep":"done"}""")
+        c.haveAccount()
+        c.chooseProvider(Provider.GOOGLE)
+        c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
+        assertEquals(Screen.Chat("Pico"), c.screen.value)
+    }
+
+    @Test
+    fun 시작할_때_서버에_닿지_못하면_세션을_두고_연결이_붙으면_이어_간다() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        fake.drop("GET", "/v1/me")
+        c.start()
+        assertEquals(Screen.Offline, c.screen.value)
+        assertEquals(StoredSession("a1", "r1", "u1"), h.store.load())
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":{"name":"Pico","readyAt":"2026-12-21T00:00:00Z"},"onboardingStep":"done"}""")
+        h.transport.next().hello()
+        withTimeout(3000) { while (c.screen.value !is Screen.Chat) kotlinx.coroutines.delay(10) }
+        assertEquals(Screen.Chat("Pico"), c.screen.value)
+    }
+
+    @Test
+    fun 연결_대기_화면의_다시_시도는_서버_단계로() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        fake.drop("GET", "/v1/me")
+        c.start()
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"profile"}""")
+        c.retryConnect()
+        assertEquals(Screen.Profile(), c.screen.value)
     }
 }

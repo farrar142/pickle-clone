@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +57,9 @@ internal fun ErrorLine(error: UiError?) {
 @Composable
 fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
+    // 오류는 코드를 고치면 지운다(서버가 새 오류를 주면 다시 보인다).
+    var shownError by remember(error) { mutableStateOf(error) }
+    val submit = { if (!busy && code.isNotBlank()) onSubmit(code) }
     Column(
         Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterVertically),
@@ -63,15 +67,19 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
         Text(stringResource(R.string.invite_title), style = MaterialTheme.typography.displaySmall)
         OutlinedTextField(
             value = code,
-            onValueChange = { code = it },
+            onValueChange = {
+                code = it
+                shownError = null
+            },
             label = { Text(stringResource(R.string.invite_hint)) },
             singleLine = true,
-            isError = error != null,
+            isError = shownError != null,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth(),
         )
-        ErrorLine(error)
-        Button(onClick = { onSubmit(code) }, enabled = !busy && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+        ErrorLine(shownError)
+        Button(onClick = submit, enabled = !busy && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
             if (busy) CircularProgressIndicator() else Text(stringResource(R.string.invite_confirm))
         }
         TextButton(onClick = onHaveAccount, modifier = Modifier.fillMaxWidth()) {
