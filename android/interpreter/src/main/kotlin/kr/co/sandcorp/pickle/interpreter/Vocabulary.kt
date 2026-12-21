@@ -1,25 +1,32 @@
 package kr.co.sandcorp.pickle.interpreter
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
 
 /** 번들의 `onTap` 동작. */
 sealed interface BundleAction {
@@ -45,6 +52,7 @@ fun BundleView(bundle: Bundle, state: Value, now: String, onAction: (BundleActio
     resolved?.let { RenderNode(it, onAction, modifier) }
 }
 
+/** 색·글꼴·모양·여백은 모두 PickleTheme 토큰에서 읽는다. spacing·size 만 번들이 주는 dp 값이다. */
 @Composable
 fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: Modifier = Modifier) {
     val spacing = (node.num("spacing") ?: 0f).dp
@@ -59,47 +67,98 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                 else -> Alignment.CenterVertically
             },
         ) { Children(node, onAction) }
-        "Card" -> {
-            val action = node.action()
-            val tap = if (action != null) modifier.clickable { onAction(action) } else modifier
-            Card(tap.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { Children(node, onAction) }
-            }
+        "Card" -> BundleCard(node, onAction, modifier) {
+            Column(
+                Modifier.padding(PickleTheme.spacing.cardPadding),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap),
+            ) { Children(node, onAction) }
         }
         "Text" -> {
             val text = node.str("text")
             when (node.str("style")) {
-                "title" -> Text(text, modifier, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                "title" -> Text(text, modifier, style = MaterialTheme.typography.titleMedium)
                 "caption" -> Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Text(text, modifier, style = MaterialTheme.typography.bodyMedium)
             }
         }
         "Icon" -> Text(node.str("emoji"), modifier, style = MaterialTheme.typography.titleLarge)
         "Spacer" -> Spacer(modifier.size((node.num("size") ?: 0f).dp))
-        "Divider" -> HorizontalDivider(modifier)
+        "Divider" -> HorizontalDivider(modifier, thickness = PickleTheme.sizes.divider, color = MaterialTheme.colorScheme.outlineVariant)
         "Progress" ->
-            if ((node.props["indeterminate"] as? Value.Bool)?.v == false) LinearProgressIndicator(modifier = modifier)
-            else CircularProgressIndicator(modifier)
-        "FileCard" -> {
-            val action = node.action()
-            val tap = if (action != null) modifier.clickable { onAction(action) } else modifier
-            Card(tap.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("📄", style = MaterialTheme.typography.titleLarge)
-                    Column {
-                        Text(node.str("name"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                        val size = node.props["size"]
-                        // 그리는 중의 식 오류가 앱을 죽이면 안 된다: 크기를 못 읽으면 비워 둔다.
-                        val sizeText = if (size is Value.Num) runCatching { (callFunction("fmtBytes", listOf(size)) as Value.Str).v }.getOrDefault("") else node.str("size")
-                        Text(
-                            listOf(node.str("mime"), sizeText).filter { it.isNotEmpty() }.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            if ((node.props["indeterminate"] as? Value.Bool)?.v == false) {
+                LinearProgressIndicator(
+                    modifier = modifier,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier.size(PickleTheme.sizes.iconMd),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = PickleTheme.sizes.progressStroke,
+                )
+            }
+        "FileCard" -> BundleCard(node, onAction, modifier) {
+            Row(
+                Modifier.padding(PickleTheme.spacing.cardPadding),
+                horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FileBadge(node.str("mime"))
+                Column(Modifier.weight(1f)) {
+                    Text(node.str("name"), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val size = node.props["size"]
+                    // 그리는 중의 식 오류가 앱을 죽이면 안 된다: 크기를 못 읽으면 비워 둔다.
+                    val sizeText = if (size is Value.Num) runCatching { (callFunction("fmtBytes", listOf(size)) as Value.Str).v }.getOrDefault("") else node.str("size")
+                    Text(
+                        listOf(node.str("mime"), sizeText).filter { it.isNotEmpty() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (node.action() != null) {
+                    Icon(
+                        painterResource(PickleIcons.ChevronRight),
+                        contentDescription = null,
+                        modifier = Modifier.size(PickleTheme.sizes.iconMd),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
+    }
+}
+
+/** 작업 카드·파일 카드 바탕: 피클 말풍선과 같은 면, 그림자 없음. */
+@Composable
+private fun BundleCard(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+    val action = node.action()
+    val shape = PickleTheme.shapes.card
+    val tap = if (action != null) modifier.clip(shape).clickable { onAction(action) } else modifier
+    Surface(
+        tap.fillMaxWidth(),
+        shape = shape,
+        color = PickleTheme.colors.bubbleAgent,
+        contentColor = PickleTheme.colors.onBubbleAgent,
+        tonalElevation = PickleTheme.elevation.flat,
+    ) { content() }
+}
+
+/** 파일 종류 표지. 그림이면 그림 아이콘, 나머지는 문서 아이콘. */
+@Composable
+private fun FileBadge(mime: String) {
+    Box(
+        Modifier
+            .size(PickleTheme.sizes.fileBadge)
+            .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.medium),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(if (mime.startsWith("image/")) PickleIcons.FileImage else PickleIcons.File),
+            contentDescription = null,
+            modifier = Modifier.size(PickleTheme.sizes.icon),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
     }
 }
 

@@ -69,6 +69,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     lint {
         warningsAsErrors = false
         abortOnError = true
@@ -79,7 +83,19 @@ kotlin {
     jvmToolchain(17)
 }
 
+// 디자인 미리보기 스크린샷은 -Ppickle.screenshotDir=<폴더> 를 줄 때만 찍는다.
+val screenshotDir = providers.gradleProperty("pickle.screenshotDir").orNull
+tasks.withType<Test>().configureEach {
+    if (screenshotDir == null) {
+        filter.excludeTestsMatching("*DesignPreviewScreenshotTest")
+    } else {
+        systemProperty("pickle.screenshotDir", rootProject.file(screenshotDir).absolutePath)
+        outputs.upToDateWhen { false }
+    }
+}
+
 dependencies {
+    implementation(project(":designsystem"))
     implementation(project(":protocol"))
     implementation(project(":interpreter"))
     implementation(project(":storage"))
@@ -89,4 +105,7 @@ dependencies {
     implementation(libs.compose.material3)
 
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
 }
