@@ -184,4 +184,22 @@ class ChatScreenTest {
         height = 340
         rule.onNodeWithText("말 31").assertIsDisplayed()
     }
+
+    @Test
+    fun 바닥에_붙은_뒤_위쪽_말풍선이_높아져도_바닥으로_다시_붙는다() {
+        val many = (1..30).map { text("t$it", if (it % 2 == 0) "user" else "pickle", "말 $it") }
+        var state by mutableStateOf(ChatState(items = many, connection = ConnectionState.Online, loaded = true))
+        rule.setContent {
+            PickleTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(460.dp)) {
+                    ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {})
+                }
+            }
+        }
+        rule.onNodeWithText("말 30").assertIsDisplayed()
+        // 화면에 보이는 말풍선이 나중에 높아졌다(md 가 늘어난 것과 같다): 마지막 말이 입력창 밑으로 밀리면 안 된다(S15).
+        val tall = (1..12).joinToString("\n") { "줄 $it" }
+        state = state.copy(items = many.map { if (it.key == "t29") text("t29", "pickle", tall) else it })
+        rule.onNodeWithText("말 30").assertIsDisplayed()
+    }
 }

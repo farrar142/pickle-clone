@@ -248,16 +248,25 @@ private fun StickToBottom(listState: androidx.compose.foundation.lazy.LazyListSt
         var wasScrolling = false
         androidx.compose.runtime.snapshotFlow {
             val info = listState.layoutInfo
-            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress)
+            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward)
         }.collect { now ->
             if (now.scrolling) { wasScrolling = true; return@collect }
             // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
             if (wasScrolling) { wasScrolling = false; stick = !listState.canScrollForward }
             if (now.count != count) { count = now.count; stick = true }
-            if (stick && now.count > 0) scrollToEnd(listState, now.count - 1)
+            if (stick && now.count > 0) {
+                // 한 번에 못 닿으면(아래 항목이 아직 어림 높이로 재어졌던 경우) 다음 프레임에 실제 높이로 다시 맞춘다(S15).
+                repeat(MAX_STICK_PASSES) {
+                    scrollToEnd(listState, now.count - 1)
+                    if (!listState.canScrollForward) return@collect
+                    androidx.compose.runtime.withFrameNanos { }
+                }
+            }
         }
     }
 }
+
+private const val MAX_STICK_PASSES = 4
 
 /** 마지막 항목의 아래 끝을 화면 아래 끝에 맞춘다. 넘치는 offset 은 LazyColumn 이 끝에서 되돌린다. */
 private suspend fun scrollToEnd(listState: androidx.compose.foundation.lazy.LazyListState, last: Int) {
@@ -267,7 +276,8 @@ private suspend fun scrollToEnd(listState: androidx.compose.foundation.lazy.Lazy
     if (listState.canScrollForward) listState.scrollToItem(last, size)
 }
 
-private data class BottomShape(val count: Int, val viewport: Int, val lastSize: Int?, val scrolling: Boolean)
+// canScrollForward 도 모양에 넣는다: 바닥으로 간 뒤 위쪽 항목(md 말풍선)이 실제 높이로 다시 재어져 바닥에서 밀려나도 다시 붙인다(S15).
+private data class BottomShape(val count: Int, val viewport: Int, val lastSize: Int?, val scrolling: Boolean, val canScrollForward: Boolean)
 
 /** 상단: 가운데 아바타·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
