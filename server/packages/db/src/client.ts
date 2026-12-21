@@ -3,6 +3,8 @@ import pg from 'pg';
 import * as schema from './schema.js';
 
 export type Db = NodePgDatabase<typeof schema>;
+/** 트랜잭션 안에서도 같은 질의 도구로 쓸 수 있게 Db 와 트랜잭션이 공통으로 가진 부분. */
+export type DbExecutor = Pick<Db, 'select' | 'insert' | 'update' | 'delete' | 'execute' | 'transaction'>;
 
 export interface DbHandle {
   db: Db;

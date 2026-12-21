@@ -1,5 +1,5 @@
 import { eq, sql } from 'drizzle-orm';
-import type { Db } from './client.js';
+import type { DbExecutor } from './client.js';
 import { events, users } from './schema.js';
 
 export interface AppendedEvent {
@@ -15,7 +15,7 @@ export interface AppendedEvent {
  * 같은 사용자의 쓰기는 직렬화되고 번호 순서가 커밋 순서와 같다. Redis publish 는 커밋 뒤에 호출자가 한다.
  * 이미 트랜잭션 안이면(세이브포인트) 바깥 트랜잭션이 끝날 때까지 잠금이 이어진다.
  */
-export async function appendEvent(db: Db, userId: string, type: string, payload: unknown): Promise<AppendedEvent> {
+export async function appendEvent(db: DbExecutor, userId: string, type: string, payload: unknown): Promise<AppendedEvent> {
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(users)

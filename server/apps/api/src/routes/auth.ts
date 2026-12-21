@@ -1,0 +1,117 @@
+import { and, eq } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { authFlows, authIdentities, authTickets, consumeInvite, invites, users } from '@pickle/db';
+import type { AppContext } from '../app.js';
+import { ApiError, sendError } from '../http.js';
+import { buildLoginUrl, PROVIDERS, randomToken, s256, type Provider } from '../idp.js';
+import { verifyInviteToken } from '../tokens.js';
+
+const IDENTITY_PROVIDER = 'sandcorp';
+const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // SHA-256 을 base64url 로(패딩 없이)
+
+class SignupRejected extends Error {}
+
+function isUniqueViolation(e: unknown): boolean {
+  const err = e as { code?: string; cause?: { code?: string } };
+  return (err.cause?.code ?? err.code) === '23505';
+}
+
+export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, config, now, idp } = ctx;
+  const ticketUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/ticket?${new URLSearchParams(q)}`;
+  const fail = (code: string) => ticketUrl({ error: code });
+
+  app.get('/auth/start', async (req, reply) => {
+    const q = req.query as Record<string, string | undefined>;
+    const provider = q.provider as Provider | undefined;
+    if (!provider || !PROVIDERS.includes(provider)) return sendError(reply, new ApiError(400, 'invalid_request', 'provider 는 google 또는 kakao 여야 한다.'));
+    if (!q.app_challenge || !CHALLENGE_RE.test(q.app_challenge)) return sendError(reply, new ApiError(400, 'invalid_request', 'app_challenge 가 올바르지 않다.'));
+
+    let inviteId: string | null = null;
+    if (q.invite_token) {
+      inviteId = await verifyInviteToken(config.sessionJwtSecret, q.invite_token, now());
+      if (inviteId) {
+        const [inv] = await db.select({ usedBy: invites.usedBy }).from(invites).where(eq(invites.id, inviteId)).limit(1);
+        if (!inv || inv.usedBy) inviteId = null;
+      }
+      if (!inviteId) return reply.redirect(fail('invite_required'), 302);
+    }
+
+    const state = randomToken();
+    const nonce = randomToken();
+    const codeVerifier = randomToken();
+    await db.insert(authFlows).values({
+      state,
+      nonce,
+      codeVerifier,
+      appChallenge: q.app_challenge,
+      inviteId,
+      expiresAt: new Date(now() + config.authFlowTtlSeconds * 1000),
+    });
+    return reply.redirect(buildLoginUrl(config, provider, { state, nonce, codeChallenge: s256(codeVerifier) }), 302);
+  });
+
+  app.get('/auth/callback', async (req, reply) => {
+    const q = req.query as Record<string, string | undefined>;
+    reply.header('cache-control', 'no-store');
+    reply.header('referrer-policy', 'no-referrer');
+
+    if (!q.state) return reply.redirect(fail('state_expired'), 302);
+    // 진행 값은 한 번만 쓴다. 지우면서 가져와 같은 state 의 재사용·동시 사용을 막는다.
+    const [flow] = await db.delete(authFlows).where(eq(authFlows.state, q.state)).returning();
+    if (!flow || flow.expiresAt.getTime() <= now()) return reply.redirect(fail('state_expired'), 302);
+
+    if (q.error) return reply.redirect(fail(q.error === 'access_denied' ? 'access_denied' : 'server_error'), 302);
+    if (!q.code) return reply.redirect(fail('server_error'), 302);
+
+    let identity;
+    try {
+      identity = await idp.exchange(q.code, flow.codeVerifier, flow.nonce);
+    } catch (e) {
+      req.log.warn({ err: e }, 'idp 교환 실패');
+      return reply.redirect(fail('server_error'), 302);
+    }
+
+    try {
+      const userId = await resolveUser(identity.subject, identity.email, flow.inviteId);
+      if (!userId) return reply.redirect(fail('invite_required'), 302);
+      const [ticket] = await db
+        .insert(authTickets)
+        .values({ userId, appChallenge: flow.appChallenge, expiresAt: new Date(now() + config.authTicketTtlSeconds * 1000) })
+        .returning({ id: authTickets.id });
+      return reply.redirect(ticketUrl({ t: ticket!.id }), 302);
+    } catch (e) {
+      req.log.error({ err: e }, '로그인 처리 실패');
+      return reply.redirect(fail('server_error'), 302);
+    }
+  });
+
+  /** 아는 신원이면 그 사용자, 아니면 초대로 가입. 초대가 없거나 이미 쓰였으면 null. */
+  async function resolveUser(subject: string, email: string | null, inviteId: string | null): Promise<string | null> {
+    const find = async () => {
+      const [row] = await db
+        .select({ userId: authIdentities.userId })
+        .from(authIdentities)
+        .where(and(eq(authIdentities.provider, IDENTITY_PROVIDER), eq(authIdentities.subject, subject)))
+        .limit(1);
+      return row?.userId ?? null;
+    };
+    const known = await find();
+    if (known) return known;
+    if (!inviteId) return null;
+    try {
+      return await db.transaction(async (tx) => {
+        const [user] = await tx.insert(users).values({ onboardingStep: 'terms' }).returning({ id: users.id });
+        await tx.insert(authIdentities).values({ userId: user!.id, provider: IDENTITY_PROVIDER, subject, email });
+        if (!(await consumeInvite(tx, inviteId, user!.id))) throw new SignupRejected();
+        return user!.id;
+      });
+    } catch (e) {
+      if (e instanceof SignupRejected) return null;
+      // 같은 신원이 동시에 가입을 끝냈다면 그 사용자로 로그인한다.
+      if (isUniqueViolation(e)) return find();
+      throw e;
+    }
+  }
+
+}

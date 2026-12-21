@@ -1,0 +1,220 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { authFlows, authIdentities, authTickets, consumeInvite, hashInviteCode, invites, issueInvites, users } from '@pickle/db';
+import { signInviteToken } from '../src/tokens.js';
+import { appPair, createHarness, login, type Harness } from './helpers.js';
+
+describe('로그인 중개', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(() => h.close());
+
+  let seq = 0;
+  const sub = () => `sub-${++seq}`;
+
+  /** 새 초대 코드를 만들어 inviteToken 과 초대 id 를 돌려준다. */
+  async function newInvite() {
+    const [code] = await issueInvites(h.t.db, 1, 'test');
+    const [inv] = await h.t.db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code!)));
+    const token = await signInviteToken(h.config.sessionJwtSecret, inv!.id, 600, h.clock.now);
+    return { id: inv!.id, token };
+  }
+
+  describe('GET /auth/start', () => {
+    it('302 → 로그인 경로(공급자)와 같은 출처 next(/authorize?…), 진행 값 보관', async () => {
+      const { challenge } = appPair();
+      const res = await h.app.inject({ method: 'GET', url: `/auth/start?provider=kakao&app_challenge=${challenge}` });
+      expect(res.statusCode).toBe(302);
+      const loc = new URL(res.headers.location as string);
+      expect(loc.origin).toBe(h.idp.url);
+      expect(loc.pathname).toBe('/login/kakao');
+      const next = loc.searchParams.get('next')!;
+      expect(next.startsWith('/authorize?')).toBe(true);
+      expect(next.startsWith('//')).toBe(false);
+      const a = new URL(next, 'http://x').searchParams;
+      expect(a.get('response_type')).toBe('code');
+      expect(a.get('client_id')).toBe('client-1');
+      expect(a.get('redirect_uri')).toBe('https://pickle.test/auth/callback');
+      expect(a.get('code_challenge_method')).toBe('S256');
+      const [flow] = await h.t.db.select().from(authFlows).where(eq(authFlows.state, a.get('state')!));
+      expect(flow).toMatchObject({ appChallenge: challenge, nonce: a.get('nonce'), inviteId: null });
+    });
+
+    it('provider·app_challenge 가 틀리면 400', async () => {
+      const { challenge } = appPair();
+      expect((await h.app.inject({ method: 'GET', url: `/auth/start?provider=naver&app_challenge=${challenge}` })).statusCode).toBe(400);
+      expect((await h.app.inject({ method: 'GET', url: '/auth/start?provider=google&app_challenge=short' })).statusCode).toBe(400);
+    });
+
+    it('못 쓰는 inviteToken 은 invite_required 로 돌려보낸다', async () => {
+      const { challenge } = appPair();
+      const res = await h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${challenge}&invite_token=garbage` });
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBe('https://pickle.test/app/ticket?error=invite_required');
+    });
+  });
+
+  describe('GET /auth/callback', () => {
+    it('모르는 신원 + 유효한 초대 → 가입·초대 소모·terms, 티켓 발급(app_challenge 보관)', async () => {
+      const inv = await newInvite();
+      const { challenge } = appPair();
+      const s = sub();
+      const r = await login(h, { challenge, sub: s, inviteToken: inv.token });
+      expect(r.error).toBeNull();
+      expect(r.location.startsWith('https://pickle.test/app/ticket?t=')).toBe(true);
+      const [ident] = await h.t.db.select().from(authIdentities).where(eq(authIdentities.subject, s));
+      const [user] = await h.t.db.select().from(users).where(eq(users.id, ident!.userId));
+      expect(user!.onboardingStep).toBe('terms');
+      const [row] = await h.t.db.select().from(invites).where(eq(invites.id, inv.id));
+      expect(row!.usedBy).toBe(user!.id);
+      const [ticket] = await h.t.db.select().from(authTickets).where(eq(authTickets.id, r.ticket!));
+      expect(ticket).toMatchObject({ userId: user!.id, appChallenge: challenge, usedAt: null });
+      expect(ticket!.expiresAt.getTime()).toBe(h.clock.now + 60_000);
+    });
+
+    it('아는 신원 → 로그인만(초대 소모 안 함, 사용자 그대로)', async () => {
+      const first = await newInvite();
+      const s = sub();
+      await login(h, { challenge: appPair().challenge, sub: s, inviteToken: first.token });
+      const spare = await newInvite();
+      const r = await login(h, { challenge: appPair().challenge, sub: s, inviteToken: spare.token });
+      expect(r.ticket).not.toBeNull();
+      const [row] = await h.t.db.select().from(invites).where(eq(invites.id, spare.id));
+      expect(row!.usedBy).toBeNull();
+      expect(await h.t.db.select().from(authIdentities).where(eq(authIdentities.subject, s))).toHaveLength(1);
+    });
+
+    it('아는 신원은 초대 없이도 로그인', async () => {
+      const inv = await newInvite();
+      const s = sub();
+      await login(h, { challenge: appPair().challenge, sub: s, inviteToken: inv.token });
+      expect((await login(h, { challenge: appPair().challenge, sub: s })).ticket).not.toBeNull();
+    });
+
+    it('모르는 신원 + 초대 없음 → invite_required, 사용자 안 생김', async () => {
+      const s = sub();
+      const r = await login(h, { challenge: appPair().challenge, sub: s });
+      expect(r.location).toBe('https://pickle.test/app/ticket?error=invite_required');
+      expect(await h.t.db.select().from(authIdentities).where(eq(authIdentities.subject, s))).toHaveLength(0);
+    });
+
+    it('시작과 콜백 사이에 초대가 쓰였으면 invite_required, 가입이 되돌려진다', async () => {
+      const inv = await newInvite();
+      const [other] = await h.t.db.insert(users).values({}).returning();
+      const { challenge } = appPair();
+      const s = sub();
+      // start 까지만 간 뒤 다른 사람이 초대를 쓴다
+      const start = await h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${challenge}&invite_token=${inv.token}` });
+      const a = new URL(decodeURIComponent(new URL(start.headers.location as string).searchParams.get('next')!), 'http://x').searchParams;
+      expect(await consumeInvite(h.t.db, inv.id, other!.id)).toBe(true);
+      const code = h.idp.issueCode({ sub: s, nonce: a.get('nonce')!, challenge: a.get('code_challenge')! });
+      const cb = await h.app.inject({ method: 'GET', url: `/auth/callback?code=${code}&state=${a.get('state')}` });
+      expect(cb.headers.location).toBe('https://pickle.test/app/ticket?error=invite_required');
+      expect(await h.t.db.select().from(authIdentities).where(eq(authIdentities.subject, s))).toHaveLength(0);
+    });
+
+    it('같은 신원이 두 초대로 동시에 가입해도 사용자는 하나', async () => {
+      const [a, b] = [await newInvite(), await newInvite()];
+      const s = sub();
+      const rs = await Promise.all([
+        login(h, { challenge: appPair().challenge, sub: s, inviteToken: a.token }),
+        login(h, { challenge: appPair().challenge, sub: s, inviteToken: b.token }),
+      ]);
+      expect(rs.every((r) => r.ticket)).toBe(true);
+      expect(await h.t.db.select().from(authIdentities).where(eq(authIdentities.subject, s))).toHaveLength(1);
+    });
+
+    it('없는 state·재사용한 state → state_expired', async () => {
+      const inv = await newInvite();
+      const { challenge } = appPair();
+      const bad = await login(h, { challenge, sub: sub(), inviteToken: inv.token, stateOverride: 'nope' });
+      expect(bad.error).toBe('state_expired');
+      const ok = await login(h, { challenge, sub: sub(), inviteToken: inv.token });
+      expect(ok.ticket).not.toBeNull();
+      const replay = await h.app.inject({ method: 'GET', url: `/auth/callback?code=x&state=${ok.state}` });
+      expect(replay.headers.location).toBe('https://pickle.test/app/ticket?error=state_expired');
+    });
+
+    it('진행 값이 만료되면 state_expired, 토큰 교환은 부르지 않는다', async () => {
+      const inv = await newInvite();
+      const { challenge } = appPair();
+      const start = await h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${challenge}&invite_token=${inv.token}` });
+      const a = new URL(decodeURIComponent(new URL(start.headers.location as string).searchParams.get('next')!), 'http://x').searchParams;
+      const before = h.idp.tokenCalls;
+      h.clock.now += 601_000;
+      const cb = await h.app.inject({ method: 'GET', url: `/auth/callback?code=c&state=${a.get('state')}` });
+      expect(cb.headers.location).toBe('https://pickle.test/app/ticket?error=state_expired');
+      expect(h.idp.tokenCalls).toBe(before);
+    });
+
+    it('nonce 불일치·다른 대상(aud)·다른 발급자 → server_error, 사용자 안 생김', async () => {
+      for (const tamper of [{ nonce: 'other' }, { aud: 'someone-else' }, { iss: 'https://evil.test' }]) {
+        const inv = await newInvite();
+        const s = sub();
+        const r = await login(h, { challenge: appPair().challenge, sub: s, inviteToken: inv.token, tamper });
+        expect(r.error, JSON.stringify(tamper)).toBe('server_error');
+        expect(await h.t.db.select().from(authIdentities).where(eq(authIdentities.subject, s))).toHaveLength(0);
+      }
+    });
+
+    it('access_denied 는 그대로, 그 밖의 IdP 오류는 server_error', async () => {
+      const mk = async () => {
+        const start = await h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${appPair().challenge}` });
+        return new URL(decodeURIComponent(new URL(start.headers.location as string).searchParams.get('next')!), 'http://x').searchParams.get('state')!;
+      };
+      const denied = await h.app.inject({ method: 'GET', url: `/auth/callback?error=access_denied&state=${await mk()}` });
+      expect(denied.headers.location).toBe('https://pickle.test/app/ticket?error=access_denied');
+      const other = await h.app.inject({ method: 'GET', url: `/auth/callback?error=temporarily_unavailable&state=${await mk()}` });
+      expect(other.headers.location).toBe('https://pickle.test/app/ticket?error=server_error');
+    });
+
+    it('코드를 잘못 내면(가짜 IdP 가 거부) server_error', async () => {
+      const { challenge } = appPair();
+      const start = await h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${challenge}` });
+      const state = new URL(decodeURIComponent(new URL(start.headers.location as string).searchParams.get('next')!), 'http://x').searchParams.get('state');
+      const cb = await h.app.inject({ method: 'GET', url: `/auth/callback?code=unknown&state=${state}` });
+      expect(cb.headers.location).toBe('https://pickle.test/app/ticket?error=server_error');
+    });
+  });
+
+  describe('GET /app/ticket · assetlinks', () => {
+    it('티켓을 쓰지 않고 「앱에서 열기」 intent 링크만 둔다', async () => {
+      const inv = await newInvite();
+      const r = await login(h, { challenge: appPair().challenge, sub: sub(), inviteToken: inv.token });
+      const res = await h.app.inject({ method: 'GET', url: `/app/ticket?t=${r.ticket}` });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toContain('text/html');
+      expect(res.body).toContain('앱에서 열기');
+      expect(res.body).toContain(`intent://pickle.test/app/ticket?t=${r.ticket}#Intent;scheme=https;package=kr.co.sandcorp.pickle;end`);
+      const [t] = await h.t.db.select().from(authTickets).where(eq(authTickets.id, r.ticket!));
+      expect(t!.usedAt).toBeNull();
+    });
+
+    it('오류 코드는 문구로, 입력은 이스케이프', async () => {
+      const res = await h.app.inject({ method: 'GET', url: '/app/ticket?error=invite_required&t=%22%3E%3Cscript%3E' });
+      expect(res.body).toContain('초대 코드가 필요해요');
+      expect(res.body).not.toContain('<script>');
+    });
+
+    it('assetlinks: 릴리스 지문이 기본, 디버그 지문은 env 로 더한다', async () => {
+      const res = await h.app.inject({ method: 'GET', url: '/.well-known/assetlinks.json' });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: 'kr.co.sandcorp.pickle',
+            sha256_cert_fingerprints: ['90:69:6B:51:85:8F:DC:0D:7E:3C:E6:E0:C4:57:11:AD:B2:B5:DA:35:19:77:E9:98:73:7B:4D:20:0F:05:88:AB'],
+          },
+        },
+      ]);
+      const { loadConfig } = await import('../src/config.js');
+      const { TEST_ENV } = await import('./helpers.js');
+      const cfg = loadConfig({ ...TEST_ENV, ASSETLINKS_EXTRA_SHA256: 'aa:bb, cc:dd' });
+      expect(cfg.assetlinksFingerprints.slice(1)).toEqual(['AA:BB', 'CC:DD']);
+    });
+  });
+});
