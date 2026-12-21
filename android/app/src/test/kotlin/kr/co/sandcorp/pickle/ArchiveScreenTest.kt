@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -170,14 +171,14 @@ class ArchiveScreenTest {
     }
 
     @Test
-    fun 격리_WebView_는_어떤_요청도_통과시키지_않고_눌린_링크만_바깥으로_넘긴다() {
+    fun 격리_WebView_는_본문_문서만_싣고_다른_요청은_막고_눌린_링크만_바깥으로_넘긴다() {
         val web = WebView(ApplicationProvider.getApplicationContext())
         val links = mutableListOf<String>()
         configureIsolatedWebView(web) { links += it }
         val client = web.webViewClient
-        fun req(url: String, gesture: Boolean) = object : android.webkit.WebResourceRequest {
+        fun req(url: String, gesture: Boolean, mainFrame: Boolean = true) = object : android.webkit.WebResourceRequest {
             override fun getUrl() = android.net.Uri.parse(url)
-            override fun isForMainFrame() = true
+            override fun isForMainFrame() = mainFrame
             override fun isRedirect() = false
             override fun hasGesture() = gesture
             override fun getMethod() = "GET"
@@ -187,9 +188,12 @@ class ArchiveScreenTest {
         assertTrue(client.shouldOverrideUrlLoading(web, req("https://example.test/x", true)))
         assertTrue(client.shouldOverrideUrlLoading(web, req("https://evil.test/auto", false)))
         assertEquals(listOf("https://example.test/x"), links)
-        // 하위 요청(이미지·스타일·프레임 …)은 모두 403 으로 막는다.
-        val blocked = client.shouldInterceptRequest(web, req("https://evil.test/a.png", false))!!
-        assertEquals(403, blocked.statusCode)
+        // loadDataWithBaseURL 로 실은 본문 문서(최상위 data:)는 통과시킨다. 막으면 시트가 WebView 오류 페이지가 된다(B1).
+        assertNull(client.shouldInterceptRequest(web, req("data:text/html;charset=utf-8;base64,PGgxPg==", false)))
+        // 하위 요청(이미지·스타일·프레임 …)은 data: 든 http(s) 든 403 으로 막는다.
+        assertEquals(403, client.shouldInterceptRequest(web, req("https://evil.test/a.png", false, mainFrame = false))!!.statusCode)
+        assertEquals(403, client.shouldInterceptRequest(web, req("data:text/html,x", false, mainFrame = false))!!.statusCode)
+        assertEquals(403, client.shouldInterceptRequest(web, req("https://evil.test/page", false))!!.statusCode)
     }
 }
 
