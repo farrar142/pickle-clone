@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startDevIdp } from '../src/devIdp.js';
+import { devIdpOptionsFromEnv, startDevIdp } from '../src/devIdp.js';
 import { createIdpClient } from '../src/idp.js';
 import { appPair, createHarness, type Harness } from './helpers.js';
 
@@ -59,5 +59,29 @@ describe('개발용 가짜 IdP', () => {
   it('등록하지 않은 redirect_uri 는 거부', async () => {
     const res = await fetch(`${dev.url}/authorize?client_id=client-1&redirect_uri=https://evil.example/cb&response_type=code&state=s&code_challenge=c&code_challenge_method=S256`, { redirect: 'manual' });
     expect(res.status).toBe(400);
+  });
+});
+
+describe('가짜 IdP env', () => {
+  it('기본은 127.0.0.1 바인드', () => {
+    const r = devIdpOptionsFromEnv({});
+    expect(r.ok && r.options.host).toBe('127.0.0.1');
+    expect(r.ok && r.options.issuer).toBeUndefined();
+  });
+  it('운영(NODE_ENV=production)에서는 DEV_IDP_ALLOW=1 이 없으면 거절한다', () => {
+    expect(devIdpOptionsFromEnv({ NODE_ENV: 'production' }).ok).toBe(false);
+    expect(devIdpOptionsFromEnv({ NODE_ENV: 'production', DEV_IDP_ALLOW: '0' }).ok).toBe(false);
+  });
+  it('DEV_IDP_ALLOW=1 이면 host·issuer 를 env 로 받는다', () => {
+    const r = devIdpOptionsFromEnv({ NODE_ENV: 'production', DEV_IDP_ALLOW: '1', DEV_IDP_HOST: '0.0.0.0', DEV_IDP_ISSUER: 'http://100.82.54.49:55401/', DEV_IDP_PORT: '8090' });
+    expect(r.ok && r.options).toMatchObject({ host: '0.0.0.0', issuer: 'http://100.82.54.49:55401', port: 8090 });
+  });
+  it('issuer 를 정하면 그 값을 url 로 쓴다', async () => {
+    const d = await startDevIdp({ clientId: 'c', clientSecret: 's', redirectUri: 'http://x/cb', port: 0, issuer: 'http://idp.example:1' });
+    try {
+      expect(d.url).toBe('http://idp.example:1');
+    } finally {
+      await d.close();
+    }
   });
 });
