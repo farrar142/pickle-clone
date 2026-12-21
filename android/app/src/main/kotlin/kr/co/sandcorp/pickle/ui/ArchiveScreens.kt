@@ -62,7 +62,7 @@ import kr.co.sandcorp.pickle.protocol.ViewerState
 class ArchiveActions(
     val onRefresh: () -> Unit = {},
     val onLoadMore: () -> Unit = {},
-    val onOpen: (artifactId: String) -> Unit = {},
+    val onOpen: (artifactId: String, name: String?) -> Unit = { _, _ -> },
     val onCloseViewer: () -> Unit = {},
     val onSave: (Artifact) -> Unit = {},
     val onShare: (Artifact) -> Unit = {},
@@ -101,7 +101,7 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
         Modifier
             .fillMaxWidth()
             .heightIn(min = PickleTheme.sizes.touchTarget)
-            .clickable(role = Role.Button) { actions.onOpen(a.id) }
+            .clickable(role = Role.Button) { actions.onOpen(a.id, a.name) }
             .padding(start = PickleTheme.spacing.screenHorizontal, top = PickleTheme.spacing.sm, bottom = PickleTheme.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -151,6 +151,8 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
         is ViewerState.Loading -> viewer.artifact
         is ViewerState.Failed -> null
     }
+    val name = artifact?.name ?: (viewer as? ViewerState.Failed)?.name
+    val ready = viewer is ViewerState.Ready
     Column(
         Modifier
             .fillMaxSize()
@@ -159,14 +161,17 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
         Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             SheetButton(PickleIcons.Close, stringResource(R.string.artifact_close), true, actions.onCloseViewer)
             Text(
-                artifact?.name.orEmpty(),
+                name.orEmpty(),
                 modifier = Modifier.weight(1f).padding(horizontal = PickleTheme.spacing.sm),
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            SheetButton(PickleIcons.Download, stringResource(R.string.artifact_save), artifact != null) { artifact?.let(actions.onSave) }
-            SheetButton(PickleIcons.Share, stringResource(R.string.artifact_share), artifact != null) { artifact?.let(actions.onShare) }
+            // 내용을 받기 전(불러오는 중·실패)에는 저장·공유를 감춘다: 눌러도 아무 일이 없는 단추를 두지 않는다(S18).
+            if (ready) {
+                SheetButton(PickleIcons.Download, stringResource(R.string.artifact_save), true) { artifact?.let(actions.onSave) }
+                SheetButton(PickleIcons.Share, stringResource(R.string.artifact_share), true) { artifact?.let(actions.onShare) }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (viewer) {
@@ -176,11 +181,11 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
                 }
                 is ViewerState.Failed -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
                     Text(
-                        stringResource(if (viewer.notFound) R.string.artifact_not_found else R.string.artifact_failed),
+                        stringResource(if (viewer.notFound) R.string.artifact_not_found else if (viewer.offline) R.string.artifact_offline else R.string.artifact_failed),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!viewer.notFound) TextButton(onClick = { actions.onOpen(viewer.artifactId) }) { Text(stringResource(R.string.artifact_retry)) }
+                    if (!viewer.notFound) TextButton(onClick = { actions.onOpen(viewer.artifactId, viewer.name) }) { Text(stringResource(R.string.artifact_retry)) }
                 }
                 is ViewerState.Ready -> IsolatedHtml(viewer.html, actions.onOpenLink)
             }

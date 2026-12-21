@@ -48,7 +48,7 @@ data class CardsUi(
     val bundles: Map<String, Bundle> = emptyMap(),
     /** 식의 `now`(ISO 8601 UTC). 1초마다 바뀐다. */
     val now: String = NOW_FORMAT.format(Instant.EPOCH),
-    val onOpenArtifact: (String) -> Unit = {},
+    val onOpenArtifact: (artifactId: String, name: String?) -> Unit = { _, _ -> },
 )
 
 private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
@@ -89,14 +89,14 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         bundle,
         snapshot.state.toValue(),
         ui.now,
-        onAction = { action -> if (action is BundleAction.OpenArtifact) ui.onOpenArtifact(action.artifactId) },
+        onAction = { action -> if (action is BundleAction.OpenArtifact) ui.onOpenArtifact(action.artifactId, null) },
         modifier = Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth),
     )
 }
 
 /** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
 @Composable
-internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
+internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val id = (item.body["artifactId"] as? JsonPrimitive)?.content ?: return
     val name = (item.body["name"] as? JsonPrimitive)?.content ?: return
     val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
@@ -106,7 +106,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
         Modifier
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card)
-            .clickable(role = Role.Button) { onOpen(id) }
+            .clickable(role = Role.Button) { onOpen(id, name) }
             .padding(PickleTheme.spacing.cardPadding),
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,

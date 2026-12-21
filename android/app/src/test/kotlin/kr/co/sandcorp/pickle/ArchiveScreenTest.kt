@@ -52,7 +52,7 @@ class ArchiveScreenTest {
         fun actions() = ArchiveActions(
             onRefresh = { refreshed++ },
             onLoadMore = { more++ },
-            onOpen = { opened += it },
+            onOpen = { id, _ -> opened += id },
             onCloseViewer = { closed++ },
             onSave = { saved += it.id },
             onShare = { shared += it.id },
@@ -132,7 +132,7 @@ class ArchiveScreenTest {
 
     @Test
     fun 시트는_이름과_닫기_저장_공유를_갖고_각각_부른다() {
-        val calls = show(ArchiveState(items = listOf(a1), loaded = true), ViewerState.Loading("a1", a1))
+        val calls = show(ArchiveState(items = listOf(a1), loaded = true), ViewerState.Ready("a1", a1, "<p>본문</p>"))
         rule.onNodeWithContentDescription("닫기").performClick()
         assertEquals(1, calls.closed)
         rule.onNodeWithContentDescription("파일에 저장").performClick()
@@ -147,6 +147,15 @@ class ArchiveScreenTest {
         rule.onNodeWithText("문서를 열 수 없어요").assertExists()
         rule.onNodeWithText("다시 시도").performClick()
         assertEquals(listOf("a1"), calls.opened)
+    }
+
+    @Test
+    fun 시트_오프라인_실패는_파일_이름과_네트워크_문구를_보이고_저장_공유는_감춘다() {
+        show(ArchiveState(loaded = true), ViewerState.Failed("a1", notFound = false, name = "데이트_코스.md", offline = true))
+        rule.onNodeWithText("데이트_코스.md").assertExists()
+        rule.onNodeWithText("네트워크에 연결되지 않아 문서를 열 수 없어요").assertExists()
+        rule.onNodeWithContentDescription("파일에 저장").assertDoesNotExist()
+        rule.onNodeWithContentDescription("공유").assertDoesNotExist()
     }
 
     @Test

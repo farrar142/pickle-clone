@@ -42,7 +42,7 @@ class ChatCardsTest {
                     onSend = {},
                     onChoose = { _, _ -> },
                     onSignOut = {},
-                    archiveActions = ArchiveActions(onOpen = { opened += it }),
+                    archiveActions = ArchiveActions(onOpen = { id, _ -> opened += id }),
                     cards = CardsUi(mapOf("task-card@1" to bundle), now),
                 )
             }
