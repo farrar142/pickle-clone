@@ -41,6 +41,8 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
         identityTokenUrl: `${set('PICKLE_AUTH_ISSUER').replace(/\/+$/, '')}/token`,
         clientId: set('AI_IDENTITY_CLIENT_ID'),
         clientSecret: set('AI_IDENTITY_CLIENT_SECRET'),
+        scope: set('AI_IDENTITY_SCOPE') || 'inference',
+        ...(set('AI_IDENTITY_RESOURCE') ? { resource: set('AI_IDENTITY_RESOURCE') } : {}),
         ruleId: set('AI_FEDERATION_RULE_ID'),
         organizationId: set('AI_ORGANIZATION_ID'),
         ...(set('AI_SERVICE_ACCOUNT_ID') ? { serviceAccountId: set('AI_SERVICE_ACCOUNT_ID') } : {}),

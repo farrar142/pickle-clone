@@ -30,7 +30,7 @@ describe('loadLlmConfig', () => {
     expect(loadLlmConfig({ ANTHROPIC_API_KEY: 'k' }).auth).toEqual({ kind: 'api_key', apiKey: 'k' });
     expect(loadLlmConfig({ ...FED, AI_SERVICE_ACCOUNT_ID: 'svac_1', AI_WORKSPACE_ID: 'wrkspc_1' }).auth).toEqual({
       kind: 'federation',
-      federation: { identityTokenUrl: 'https://auth.test/token', clientId: 'cid', clientSecret: 'sec', ruleId: 'fdrl_1', organizationId: 'org-1', serviceAccountId: 'svac_1', workspaceId: 'wrkspc_1' },
+      federation: { identityTokenUrl: 'https://auth.test/token', clientId: 'cid', clientSecret: 'sec', scope: 'inference', ruleId: 'fdrl_1', organizationId: 'org-1', serviceAccountId: 'svac_1', workspaceId: 'wrkspc_1' },
     });
     // 페더레이션 칸이 있으면 API 키보다 우선한다
     expect(loadLlmConfig({ ...FED, ANTHROPIC_API_KEY: 'k' }).auth.kind).toBe('federation');

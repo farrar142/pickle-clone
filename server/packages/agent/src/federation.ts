@@ -19,6 +19,10 @@ export interface FederationConfig {
   identityTokenUrl: string;
   clientId: string;
   clientSecret: string;
+  /** 발급자 JWT 의 scope. 기계 클라이언트의 scope 와 맞아야 한다. */
+  scope?: string;
+  /** 발급자 JWT 의 대상(`resource`). 비우면 `FEDERATION_RESOURCE`. */
+  resource?: string;
   ruleId: string;
   organizationId: string;
   serviceAccountId?: string;
@@ -83,8 +87,9 @@ export function createFederationSession(config: FederationConfig, deps: Federati
       grant_type: 'client_credentials',
       client_id: config.clientId,
       client_secret: config.clientSecret,
-      resource: FEDERATION_RESOURCE,
+      resource: config.resource || FEDERATION_RESOURCE,
     });
+    if (config.scope) form.set('scope', config.scope);
     const res = await post('신원 발급자', config.identityTokenUrl, {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
