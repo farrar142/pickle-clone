@@ -4,7 +4,9 @@ import type { Redis } from 'ioredis';
 import type { ToolOutcome } from '@pickle/computer';
 import { cards, pickles, taskSteps, tasks, users, type Db } from '@pickle/db';
 import { buildSystemPrompt, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
+import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
@@ -22,6 +24,8 @@ export interface TaskDeps {
   redis: Redis;
   router: ModelRouter;
   computer: ComputerProvider;
+  /** 결과 md 를 보관할 객체 저장소. 없으면 결과 파일은 보관하지 않는다(답 말풍선만). */
+  store?: ObjectStore;
   /** 이 시간 안에 모델 호출·도구 실행 하나가 끝나지 않으면 멈춘 것(기본 5분). 시험에서 당긴다. */
   stallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
@@ -51,8 +55,13 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
   }
 }
 
-const errorCodeOf = (e: unknown): string => (e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StepLimitError ? 'step_limit' : 'error');
+const errorCodeOf = (e: unknown): string => (e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : 'error');
 class StepLimitError extends Error {}
+class StorageError extends Error {
+  constructor(readonly cause: unknown) {
+    super('결과 파일을 보관하지 못했다');
+  }
+}
 class ComputerOpenError extends Error {
   constructor(readonly cause: unknown) {
     super('컴퓨터를 열지 못했다');
@@ -115,6 +124,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     let pending: AgentCall[] = handoff.calls;
     let seq = 0;
     let answer = '';
+    const resultFiles = new ResultFiles();
 
     for (;;) {
       if (pending.length > 0) {
@@ -126,6 +136,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
           const outcome: ToolOutcome = isComputerToolName(call.name)
             ? await withStall(stallMs, () => session!.run(call.name, call.input, { seq }))
             : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+          resultFiles.record(call, outcome);
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           await patch([
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
@@ -145,7 +156,9 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     }
     if (!answer) throw new Error('모델이 빈 답을 돌려줬다');
 
+    // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
+    if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
     await patch([

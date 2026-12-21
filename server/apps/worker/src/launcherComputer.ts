@@ -4,21 +4,18 @@ import type { WorkspaceProvisioner } from './workspace.js';
 
 /** launcher 가 띄운 컴퓨터에 붙어 도구를 실행하는 쪽. 시험에서 가짜를 끼운다. */
 export interface ComputerBackend {
-  connect(ep: ComputerEndpoint, taskId: string): Promise<{ execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>; close(): Promise<void> }>;
+  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore): Promise<{ execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>; close(): Promise<void> }>;
 }
 
-/**
- * 스크린샷·접근성 트리 원문을 두는 곳이 아직 없을 때(MinIO 는 보관함 티켓): 저장하지 않고 단계 기록에 남을 이름만 만든다.
- * 모델에게는 결과 글·이미지가 그대로 가므로 작업은 영향이 없다.
- */
+/** 원문 보관소가 없는 배포(MINIO_ENDPOINT 없음): 저장하지 않고 단계 기록에 남을 이름만 만든다. 모델에게는 결과가 그대로 간다. */
 export const unstoredOutputs: OutputStore = {
   put: async (o) => `unstored:${o.taskId}/${o.seq}.${o.kind}`,
 };
 
 /** 기본 백엔드: CDP 로 브라우저에 붙고 `/fs`·`/process` API 로 파일을 쓴다. */
-export function cdpBackend(outputs: OutputStore = unstoredOutputs): ComputerBackend {
+export function cdpBackend(): ComputerBackend {
   return {
-    async connect(ep, taskId) {
+    async connect(ep, taskId, outputs) {
       const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`);
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
       return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close() };
@@ -33,6 +30,8 @@ export interface LauncherComputerOptions {
   readyTimeoutMs?: number;
   /** 준비 대기(시험에서 끼운다). 기본은 CDP·/fs 에 실제로 두드린다. */
   waitReady?: (ep: ComputerEndpoint) => Promise<void>;
+  /** 사용자별 단계 원문 보관소. 없으면 저장하지 않는다. */
+  outputsFor?: (userId: string) => OutputStore;
 }
 
 /**
@@ -57,7 +56,7 @@ export class LauncherComputer implements ComputerProvider {
     try {
       const ep = await launcher.create(taskId, userId);
       await (this.o.waitReady ?? ((p) => waitForComputer(p, { timeoutMs: this.o.readyTimeoutMs ?? 60_000 })))(ep);
-      const conn = await this.backend.connect(ep, taskId);
+      const conn = await this.backend.connect(ep, taskId, this.o.outputsFor?.(userId) ?? unstoredOutputs);
       let closed = false;
       return {
         run: (tool, input, ctx) => conn.execute(tool, input, ctx),

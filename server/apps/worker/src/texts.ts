@@ -39,6 +39,8 @@ export const taskFailedText = (code: string): string => {
       return '단계가 너무 많아져서 여기서 멈췄어요. 범위를 좁혀서 다시 부탁해 주세요.';
     case 'computer_unavailable':
       return '지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.';
+    case 'storage_failed':
+      return '결과 문서를 보관함에 저장하지 못했어요. 잠시 뒤에 다시 부탁해 주세요.';
     case 'model_unavailable':
       return '지금은 피클의 두뇌가 아직 연결되지 않았어요. 관리자에게 알려 주세요.';
     default:

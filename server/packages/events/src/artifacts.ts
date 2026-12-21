@@ -1,0 +1,38 @@
+import { eq } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { appendEvent, artifacts, type Db } from '@pickle/db';
+import type { WireArtifact } from '@pickle/protocol';
+import { publishEnvelope, type Envelope } from './bus.js';
+
+type ArtifactRow = typeof artifacts.$inferSelect;
+
+export function toWireArtifact(r: Pick<ArtifactRow, 'id' | 'taskId' | 'name' | 'mime' | 'size' | 'createdAt'>): WireArtifact {
+  return { id: r.id, taskId: r.taskId, name: r.name, mime: r.mime, size: r.size, createdAt: r.createdAt.toISOString() };
+}
+
+export interface NewArtifact {
+  userId: string;
+  taskId: string;
+  name: string;
+  mime: string;
+  size: number;
+  /** 객체 저장소에 이미 올린 키. */
+  objectKey: string;
+}
+
+/** 보관함 행과 `artifact.created` 이벤트를 한 트랜잭션에 쓴다. 발행은 커밋 뒤. */
+export async function recordArtifact(db: Db, redis: Redis, a: NewArtifact): Promise<WireArtifact> {
+  const { wire, env } = await db.transaction(async (tx) => {
+    const [row] = await tx.insert(artifacts).values(a).returning();
+    const wire = toWireArtifact(row!);
+    const ev = await appendEvent(tx, a.userId, 'artifact.created', { artifact: wire });
+    return { wire, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };
+  });
+  await publishEnvelope(redis, a.userId, env);
+  return wire;
+}
+
+/** 이 작업의 보관함 파일(이미 모았는지 볼 때). */
+export async function artifactsOfTask(db: Db, taskId: string): Promise<ArtifactRow[]> {
+  return db.select().from(artifacts).where(eq(artifacts.taskId, taskId));
+}

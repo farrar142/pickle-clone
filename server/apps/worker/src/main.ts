@@ -3,6 +3,8 @@ import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher } from '@pickle/computer';
+import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
+import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
 import { recoverInterruptedTasks } from './recovery.js';
@@ -18,6 +20,9 @@ const queues = createQueues(redis);
 const llm = loadLlmConfig();
 if (llm.auth.kind === 'none') console.warn(`[worker] 모델 자격이 없다(${llm.auth.reason}) — 대화에는 안내 말풍선만 나간다`);
 const router = createModelRouter(llm);
+const minio = minioConfigFromEnv();
+const store = minio ? new MinioStore(minio) : undefined;
+if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 보관하지 않는다');
 // launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
 if (!launcher) console.warn('[worker] LAUNCHER_URL 이 없다 — 컴퓨터 작업 없이 대화만 한다');
@@ -29,7 +34,8 @@ const workers = startWorkers({
   redis,
   chatConcurrency: config.chatConcurrency,
   router,
-  computer: launcher ? new LauncherComputer({ launcher }) : unavailableComputer,
+  ...(store ? { store } : {}),
+  computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
   runTurn: createTurnRunner(router, launcher ? { computerQueue: queues.computerQueue } : {}),
 });
