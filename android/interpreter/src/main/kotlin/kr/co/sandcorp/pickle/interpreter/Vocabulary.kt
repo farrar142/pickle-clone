@@ -89,7 +89,8 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                     Column {
                         Text(node.str("name"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         val size = node.props["size"]
-                        val sizeText = if (size is Value.Num) (callFunction("fmtBytes", listOf(size)) as Value.Str).v else node.str("size")
+                        // 그리는 중의 식 오류가 앱을 죽이면 안 된다: 크기를 못 읽으면 비워 둔다.
+                        val sizeText = if (size is Value.Num) runCatching { (callFunction("fmtBytes", listOf(size)) as Value.Str).v }.getOrDefault("") else node.str("size")
                         Text(
                             listOf(node.str("mime"), sizeText).filter { it.isNotEmpty() }.joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,

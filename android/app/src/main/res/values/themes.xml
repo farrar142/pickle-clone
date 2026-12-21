@@ -1,3 +1,6 @@
 <resources>
-    <style name="Theme.Pickle" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Pickle" parent="android:Theme.Material.Light.NoActionBar">
+        <!-- 밝은 배경 위에서 상태 표시줄 글자를 어둡게 -->
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

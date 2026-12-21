@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- debug 빌드 전용: 서버 주도 UI 번들(fixtures)을 깔린 앱에서 본다 -->
+        <activity
+            android:name=".debug.BundlePreviewActivity"
+            android:exported="true"
+            android:label="피클 번들 미리보기">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

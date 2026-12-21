@@ -90,4 +90,16 @@ class TaskCardScreenTest {
         assertEquals(listOf<BundleAction>(BundleAction.OpenArtifact("a1")), got)
         rule.onNodeWithText("text/markdown · 1.5 KB").assertExists()
     }
+
+    @Test
+    fun 파일_카드_크기가_음수나_무한대여도_죽지_않는다() {
+        val bundle = parseBundle(
+            """{"schema":1,"name":"t","version":1,"root":{"type":"Column","children":[
+              {"type":"FileCard","name":"음수.md","mime":"text/markdown","size":-1},
+              {"type":"FileCard","name":"무한.md","mime":"text/markdown","size":1e400}]}}""",
+        )!!
+        show(bundle, emptyMap())
+        rule.onNodeWithText("음수.md").assertExists()
+        rule.onNodeWithText("무한.md").assertExists()
+    }
 }
