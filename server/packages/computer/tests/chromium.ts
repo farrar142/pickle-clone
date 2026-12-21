@@ -1,0 +1,43 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+
+/** 시험에서 띄울 Chromium 실행 파일. CI 는 `CHROMIUM_PATH=google-chrome`, 로컬은 Playwright 가 받아 둔 것이나 Edge. */
+export function findChromium(): string | null {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  const candidates = [chromium.executablePath(), 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium'];
+  return candidates.find((p) => p && existsSync(p)) ?? null;
+}
+
+export interface RunningChromium {
+  cdpUrl: string;
+  stop(): Promise<void>;
+}
+
+/** 헤드리스 Chromium 을 띄우고 DevTools 주소가 나올 때까지 사건으로 기다린다. */
+export async function launchChromium(exe: string): Promise<RunningChromium> {
+  const dir = mkdtempSync(join(tmpdir(), 'pickle-chromium-'));
+  const child: ChildProcess = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-sandbox', '--disable-gpu', '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  const cdpUrl = await new Promise<string>((resolve, reject) => {
+    let buf = '';
+    child.once('error', reject);
+    child.once('exit', (code) => reject(new Error(`Chromium 이 바로 끝났다(${code}): ${buf.slice(-500)}`)));
+    child.stderr!.on('data', (d: Buffer) => {
+      buf += d.toString();
+      const m = /DevTools listening on ws:\/\/([\d.]+:\d+)\//.exec(buf);
+      if (m) resolve(`http://${m[1]}`);
+    });
+  });
+  child.removeAllListeners('exit');
+  return {
+    cdpUrl,
+    async stop() {
+      const done = new Promise<void>((r) => child.once('exit', () => r()));
+      child.kill();
+      await done;
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    },
+  };
+}
