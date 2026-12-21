@@ -40,6 +40,8 @@ describe('loadLlmConfig', () => {
     expect(partial.kind === 'none' && partial.reason).toContain('AI_FEDERATION_RULE_ID');
     expect(loadLlmConfig({}).auth.kind).toBe('none');
     expect(loadLlmConfig({ ANTHROPIC_AUTH: 'workload_identity' }).auth.kind).toBe('none');
+    expect(loadLlmConfig({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'http://127.0.0.1:8099/v1' }).baseUrl).toBe('http://127.0.0.1:8099/v1');
+    expect(loadLlmConfig({}).baseUrl).toBeUndefined();
     expect(loadLlmConfig({}).models).toEqual({ main: 'claude-sonnet-5-5', light: 'claude-haiku-5-5' });
     expect(loadLlmConfig({ MODEL_MAIN: 'a', MODEL_LIGHT: 'b' }).models).toEqual({ main: 'a', light: 'b' });
   });

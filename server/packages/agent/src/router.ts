@@ -35,7 +35,7 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
         createAnthropic({
           ...common,
           authToken: 'federated',
-          fetch: federatedFetch(createFederationSession({ ...auth.federation, ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}) }, { fetch: baseFetch, ...(deps.now ? { now: deps.now } : {}) }), baseFetch),
+          fetch: federatedFetch(createFederationSession(auth.federation, { fetch: baseFetch, ...(deps.now ? { now: deps.now } : {}) }), baseFetch),
         });
   return { model: (role) => provider(config.models[role]) };
 }

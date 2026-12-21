@@ -4,7 +4,6 @@ import type { WireMessage } from '@pickle/protocol';
 export const introTexts = (userName: string): string[] => [
   `안녕하세요! 저는 단순한 어시스턴트가 아니라, 직접 일을 처리하는 ${userName}님의 에이전트예요.`,
   '저는 저만의 컴퓨터가 있어서, 웹에서 조사하고 문서로 정리하는 일을 할 수 있어요.',
-  '본격적으로 일을 맡기시기 전에, 제가 어디까지 알아서 해도 될까요?',
 ];
 
 export const CHOICE_PROMPT = '제가 어디까지 알아서 해도 될까요?';

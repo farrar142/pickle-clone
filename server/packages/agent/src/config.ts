@@ -55,6 +55,7 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   return {
     auth,
     models: { main: env.MODEL_MAIN || DEFAULT_MODEL_MAIN, light: env.MODEL_LIGHT || DEFAULT_MODEL_LIGHT },
+    ...(env.ANTHROPIC_BASE_URL?.trim() ? { baseUrl: env.ANTHROPIC_BASE_URL.trim() } : {}),
   };
 }
 
@@ -63,5 +64,7 @@ export class LlmNotConfiguredError extends Error {}
 
 /** 자격이 없을 때 채팅에 나가는 말풍선. */
 export const NOT_CONFIGURED_TEXT = '지금은 피클의 두뇌가 아직 연결되지 않았어요. 관리자에게 알려 주세요.';
+/** 이 말풍선들은 모델 이력에 넣지 않는다(`body.system`). */
+export const SYSTEM_BODY_FLAG = 'system';
 /** 모델 호출이 실패했을 때 채팅에 나가는 말풍선. */
 export const TURN_FAILED_TEXT = '답을 만드는 중에 문제가 생겼어요. 잠시 뒤에 다시 말씀해 주세요.';

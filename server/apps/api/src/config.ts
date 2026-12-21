@@ -9,6 +9,8 @@ export interface Config {
   refreshTokenTtlSeconds: number;
   /** 직전 갱신 토큰을 한 번 더 받아 주는 시간(동시 갱신 대비). */
   refreshGraceSeconds: number;
+  /** 사용자당 1분에 보낼 수 있는 `message.send` 수. */
+  chatRatePerMinute: number;
   authTicketTtlSeconds: number;
   /** 로그인 중개 진행 값(state 등)의 수명. */
   authFlowTtlSeconds: number;
@@ -58,6 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
+    chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     authTicketTtlSeconds: int(env, 'AUTH_TICKET_TTL_SECONDS', 60),
     authFlowTtlSeconds: int(env, 'AUTH_FLOW_TTL_SECONDS', 600),
     inviteTokenTtlSeconds: int(env, 'INVITE_TOKEN_TTL_SECONDS', 600),
