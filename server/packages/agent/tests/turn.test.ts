@@ -71,6 +71,14 @@ describe('runChatTurn', () => {
     expect(p).toContain('말하지 않습니다');
   });
 
+  it('시스템 프롬프트는 [기록] 줄을 사실로 보고 도구 호출이 안 보인다고 자기 결과를 부인하지 말라고 한다(#124)', () => {
+    for (const computer of [true, false]) {
+      const p = buildSystemPrompt({ userName: 'a', pickleName: 'b', computer });
+      expect(p).toContain('「[기록]」 줄은 시스템이 남긴 사실 기록');
+      expect(p).toContain('부인하거나 믿지 말라고 하지 않습니다');
+    }
+  });
+
   it('빈 답이나 사용자 말로 끝나지 않는 이력은 오류', async () => {
     const router: ModelRouter = { model: () => new MockLanguageModelV4({ doGenerate: async () => reply('  ') }) };
     await expect(runChatTurn({ router, context: { userName: 'a', pickleName: 'b' }, history: [{ role: 'user', text: 'x' }] })).rejects.toThrow('빈 답');
