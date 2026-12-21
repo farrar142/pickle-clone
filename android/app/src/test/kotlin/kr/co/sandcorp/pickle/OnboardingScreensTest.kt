@@ -133,4 +133,17 @@ class OnboardingScreensTest {
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 입력해 주세요"), 3000)
     }
+
+    @Test
+    fun 이름_화면에서_뒤로_가면_앱을_뒤로_보내고_입력은_그대로다() {
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"profile"}""")
+        runBlocking { h.controller.start() }
+        var left = 0
+        rule.setContent { PickleTheme { PickleRoot(h.controller, onLeaveApp = { left++ }) } }
+        text("이름").performTextInput("민수")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(1, left)
+        rule.onNodeWithText("민수").assertExists()
+    }
 }
