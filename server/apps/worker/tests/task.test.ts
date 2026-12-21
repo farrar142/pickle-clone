@@ -115,6 +115,16 @@ describe('작업 넘김부터 완료까지', () => {
     expect(await e.t.db.select().from(cards).innerJoin(tasks, eq(tasks.id, cards.taskId)).where(eq(tasks.userId, userId))).toHaveLength(1);
   });
 
+  it('먼저 한마디 하고 일을 시작해도 제목 모델이 빈 글을 내면 사용자 말로 짓는다(F15)', async () => {
+    const userId = await readyUser();
+    const own = scriptedRouter(() => toolReply([SEARCH], '2027년 공휴일부터 웹에서 찾아볼게요.'), '');
+    const msg = await userSays(userId, '2027년 한국 공휴일과 대체공휴일 전체를 웹에서 찾아서 표 여러 개로 길게 정리해줘.', 'c1');
+    await createTurnRunner(own.router, { computerQueue: { enqueue: async () => {} } })({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    const [t] = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(t!.title).toBe('🔎 2027년 한국 공휴일');
+    expect((await cardState(t!.id)).state).toMatchObject({ title: '🔎 2027년 한국 공휴일' });
+  });
+
   it('큐에 못 넣으면 그 자리에서 실패로 닫고 안내한다', async () => {
     const userId = await readyUser();
     handler = () => toolReply([SEARCH]);

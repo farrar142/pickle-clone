@@ -3,7 +3,7 @@ import { cards, messages, pickles, tasks, users } from '@pickle/db';
 import {
   buildSystemPrompt,
   computerToolSet,
-  fallbackTitle,
+  keywordTitle,
   isComputerToolName,
   LlmNotConfiguredError,
   logFailure,
@@ -187,10 +187,8 @@ interface HandOffInput {
 async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
   const userTexts = o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
-  const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
-  // 빈 제목(다듬고 나니 남은 게 없음)도 기록한다 — 앞 판에서는 조용히 사용자 말을 자른 대체값이 들어가 원인을 못 봤다(리뷰 F4″).
-  if (suggested === '') logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'));
-  const title = suggested || fallbackTitle(o.handoff.calls);
+  const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'))).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
+  const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   if (o.leadIn) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
   const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
