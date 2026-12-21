@@ -420,7 +420,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 
 ### 피클 컴퓨터
 
-- 작업마다 `onkernel/kernel-images` 컨테이너(브라우저 + `/fs` + `/process`)를 띄운다. arm64 이미지. 구현 때 최신 릴리스 태그를 다이제스트로 고정한다. 라이브 뷰는 첫 조각에서 쓰지 않는다.
+- 작업마다 `onkernel/kernel-images` 가 만든 `onkernel/chromium-headless` 컨테이너(브라우저 + `/fs` + `/process`)를 띄운다. 공식 배포본에 arm64 가 있다. `docker-compose.prod.yml` 이 다이제스트로 고정한 값(`609b62c`, 2026-12-20)을 기본값으로 둔다. 라이브 뷰는 첫 조각에서 쓰지 않는다.
 - `/workspace` 는 사용자별 Docker 볼륨을 붙인다. 작업 폴더는 `/workspace/tasks/{taskId}/`.
 - 컨테이너 한 개의 `mem_limit` 은 1.5g. 동시 2개.
 - 컨테이너에는 비밀 환경 변수를 하나도 넘기지 않는다.
@@ -440,7 +440,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 #### 네트워크 격리
 
 - 작업마다 전용 네트워크라서 다른 사용자의 컨테이너 CDP 9222·`/fs`·`/process` 에 닿지 않는다.
-- 브라우저는 웹 페이지 내용에 조종되므로 SSRF 를 전제한다. 컴퓨터 네트워크의 송신은 공인 인터넷만 허용한다. oracle 호스트의 `DOCKER-USER` 체인에서 사설 대역(RFC1918)·`100.64.0.0/10`·`169.254.0.0/16`·호스트 주소를 막는다. 네트워크는 서브넷 풀 `172.30.0.0/16` 에서 작업별 `/24` 로 만들어 규칙이 그 풀에 걸린다. `DOCKER-USER` 송신 차단은 대장이 넣고 인터넷 송신만 연다.
+- 브라우저는 웹 페이지 내용에 조종되므로 SSRF 를 전제한다. 컴퓨터 네트워크의 송신은 공인 인터넷만 허용한다. oracle 호스트의 `DOCKER-USER` 체인에서 사설 대역(RFC1918)·`100.64.0.0/10`·`169.254.0.0/16`·호스트 주소를 막는다. 네트워크는 서브넷 풀 `10.240.0.0/16` 에서 작업별 `/24` 로 만들어 규칙이 그 풀에 걸린다. `DOCKER-USER` 송신 차단은 대장이 넣고 인터넷 송신만 연다.
 - launcher 는 GHCR 의 정해진 이미지만 정해진 옵션으로 띄운다. 동시 2개 × 1.5GB 이하. 끝나거나 시간 초과된 작업의 컨테이너와 네트워크는 반드시 지운다. 컨테이너와 네트워크 모두에 `pickle.task` 라벨을 붙인다.
 
 ## 10. 서버 주도 UI 규약 v1
@@ -599,14 +599,24 @@ ANTHROPIC_API_KEY=
 MODEL_MAIN=
 MODEL_LIGHT=
 LAUNCHER_URL=
-COMPUTER_IMAGE=
+COMPUTER_IMAGE=docker.io/onkernel/chromium-headless@sha256:615a5a50db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933
 COMPUTER_MEM_LIMIT=1536m
 COMPUTER_MAX_CONCURRENT=2
 COMPUTER_IDLE_SECONDS=300
-COMPUTER_NETWORK_SUBNET_POOL=
+COMPUTER_NETWORK_SUBNET_POOL=10.240.0.0/16
 
 # 푸시
 FCM_SERVICE_ACCOUNT_JSON=
+
+# 개발·시험(운영에는 필요 없음). 로컬 compose.yaml 과 통합 시험이 읽는다
+DB_HOST=127.0.0.1
+DB_PORT=45432
+TEST_DATABASE_URL=postgres://pickle:pickle@127.0.0.1:45432/postgres
+DEV_PROJECT_NAME=pickle-dev
+DEV_DB_PORT=45432
+DEV_REDIS_PORT=46379
+DEV_MINIO_PORT=49000
+DEV_MINIO_CONSOLE_PORT=49001
 ```
 
 `ANTHROPIC_API_KEY` 는 「워크로드 신원 연동 대 API 키」 결정에 따라 바뀔 수 있다(열린 질문 3). `ANTHROPIC_API_KEY`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
@@ -675,7 +685,7 @@ FCM_SERVICE_ACCOUNT_JSON=
 
 - Android `applicationId` 는 `kr.co.sandcorp.pickle`.
 - 서버는 Fastify, pnpm 워크스페이스, WebSocket 은 `ws`.
-- kernel-images 는 구현 때 최신 릴리스 태그를 다이제스트로 고정한다. 라이브 뷰는 첫 조각에서 쓰지 않는다.
+- 컴퓨터 이미지는 onkernel 공식 `chromium-headless` 를 다이제스트로 고정한다(`COMPUTER_IMAGE` 기본값). 라이브 뷰는 첫 조각에서 쓰지 않는다.
 - 「유휴 5분」: 작업이 끝나면 바로 내리고, 단계가 5분 없으면 멈춘 것으로 보고 실패 처리한다.
 - 검색은 `browser_open` 으로 Naver 검색 URL 을 열고, 단계 label 을 검색 문구로 바꾼다.
 - 진행형 알림은 뒤 조각이다.

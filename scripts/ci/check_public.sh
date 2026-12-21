@@ -35,6 +35,8 @@ for rule in "${rules[@]}"; do
   # docs/ 는 설계 문서라 내부 대역·역할 이야기가 정당하게 들어간다 — 토큰 꼴만 본다.
   ex=("${exclude[@]}")
   [ "$kind" = token ] || ex+=(':!docs/')
+  # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)만 사설 대역 표기를 허용한다.
+  [ "$kind" != ip ] || ex+=(':!.env.example')
   hits="$(git -C "$root" grep -n -I -P -e "$pattern" -- . "${ex[@]}" 2>/dev/null | cut -d: -f1,2)"
   if [ -n "$hits" ]; then
     echo "✗ $kind:" >&2

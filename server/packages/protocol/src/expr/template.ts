@@ -27,10 +27,16 @@ export function parseTemplate(src: string): Template {
         }
         j++;
       }
-      if (!closed) throw new ExprSyntaxError("'{{' 가 닫히지 않았다");
+      if (!closed) throw new ExprSyntaxError(inStr ? "'{{' 안의 작은따옴표 문자열이 닫히지 않았다" : "'{{' 가 '}}' 로 닫히지 않았다", i);
       if (lit) parts.push(lit);
       lit = '';
-      parts.push(parseExpression(src.slice(i + 2, j)));
+      try {
+        parts.push(parseExpression(src.slice(i + 2, j)));
+      } catch (e) {
+        // 위치를 문자열 전체 기준으로 옮긴다.
+        if (e instanceof ExprSyntaxError && e.pos !== undefined) throw new ExprSyntaxError(e.reason, e.pos + i + 2);
+        throw e;
+      }
       i = j + 2;
     } else {
       lit += src[i];
