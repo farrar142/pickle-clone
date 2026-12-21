@@ -28,8 +28,10 @@ export type MessageKind = WireMessage['kind'];
 /** 작업 카드 문구(명세 §8): 준비 중·진행·완료·실패는 번들이 그리고, 여기는 상태 줄과 안내 말풍선만. */
 export const STARTING_LABEL = '시작하는 중';
 
-/** 작업이 실패했을 때 채팅에 남기는 안내(오류 코드별). */
-export const taskFailedText = (code: string): string => {
+/** 작업이 실패했을 때 채팅에 남기는 안내(오류 코드별). 실패 전에 쓴 문서를 남겼으면 그 수를 덧붙인다. */
+export const taskFailedText = (code: string, kept = 0): string => (kept > 0 ? `${failedReason(code)} 여기까지 쓴 문서 ${kept}개는 남겨 뒀어요.` : failedReason(code));
+
+const failedReason = (code: string): string => {
   switch (code) {
     case 'stalled':
       return '작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.';

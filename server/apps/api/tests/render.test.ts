@@ -17,6 +17,11 @@ describe('md 렌더·정화', () => {
     expect(html).toContain('overflow-wrap:anywhere');
     expect(html).not.toContain('break-word');
   });
+  it('표 칸은 낱말 가운데서 갈리지 않고(anywhere 를 풀어 칸 최소 폭이 낱말 폭), 넘치면 표가 가로로 스크롤된다(S10 남은 부분)', () => {
+    const html = renderMarkdown('| 이름 | 날짜 |\n|---|---|\n| 대체공휴일 | 3월 2일 |');
+    expect(html).toMatch(/th,td\{[^}]*overflow-wrap:normal[^}]*word-break:keep-all/);
+    expect(html).toMatch(/table\{[^}]*display:block[^}]*overflow:auto/);
+  });
   it('<script>·이벤트 속성·javascript: 링크를 지운다', () => {
     const html = renderMarkdown('<script>alert(1)</script>\n\n<p onclick="x()" onmouseover="y()">hi</p>\n\n[눌러](javascript:alert(1))\n\n<a href="JaVaScRiPt:alert(1)" onclick="z()">b</a>');
     expect(html).not.toMatch(/<script/i);

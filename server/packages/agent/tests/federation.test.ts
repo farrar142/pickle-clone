@@ -1,6 +1,6 @@
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { createModelRouter, loadLlmConfig, refreshAfterSec } from '../src/index.js';
+import { createFederationSession, createModelRouter, FederationError, loadLlmConfig, networkErrorText, refreshAfterSec } from '../src/index.js';
 
 const ENV = {
   PICKLE_AUTH_ISSUER: 'https://auth.test',
@@ -142,5 +142,50 @@ describe('워크로드 신원 연동', () => {
     expect(refreshAfterSec(3600)).toBe(3480);
     expect(refreshAfterSec(100)).toBe(50);
     expect(refreshAfterSec(undefined)).toBe(30);
+  });
+
+  describe('교환 연결 실패(리뷰 F12)', () => {
+    const cfg = { identityTokenUrl: 'https://auth.test/token', clientId: 'c', clientSecret: 's', ruleId: 'r', organizationId: 'o' };
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    const reset = () => new TypeError('fetch failed', { cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) });
+
+    it('교환이 연결 단계에서 실패하면 새 JWT 로 한 번 더 교환하고, 요청마다 시간 한도 신호를 단다', async () => {
+      const seen: Array<{ url: string; signal: unknown }> = [];
+      let failNext = true;
+      const session = createFederationSession(cfg, {
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          seen.push({ url, signal: init?.signal });
+          if (url.endsWith('/v1/oauth/token') && failNext) {
+            failNext = false;
+            throw reset();
+          }
+          return url === 'https://auth.test/token' ? ok({ access_token: `h.p${seen.length}.s` }) : ok({ access_token: 'tok', token_type: 'Bearer', expires_in: 3600 });
+        }) as typeof fetch,
+      });
+      expect(await session.token()).toBe('tok');
+      expect(seen.map((x) => x.url.replace(/^https:\/\/[^/]+/, ''))).toEqual(['/token', '/v1/oauth/token', '/token', '/v1/oauth/token']);
+      expect(seen.every((x) => x.signal instanceof AbortSignal)).toBe(true);
+    });
+
+    it('두 번 다 실패하면 원인 코드가 든 FederationError 를 낸다(4xx 는 다시 하지 않는다)', async () => {
+      let n = 0;
+      const down = createFederationSession(cfg, { fetch: (async (input: RequestInfo | URL) => (String(input).endsWith('/v1/oauth/token') ? (n++, Promise.reject(reset())) : ok({ access_token: 'h.p.s' }))) as typeof fetch });
+      const err = await down.token().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(FederationError);
+      expect((err as FederationError).detail.errorMessage).toBe('fetch failed (ECONNRESET)');
+      expect(n).toBe(2);
+      let m = 0;
+      const refused = createFederationSession(cfg, {
+        fetch: (async (input: RequestInfo | URL) => (String(input).endsWith('/v1/oauth/token') ? (m++, new Response('{}', { status: 403 })) : ok({ access_token: 'h.p.s' }))) as typeof fetch,
+      });
+      await expect(refused.token()).rejects.toThrow('HTTP 403');
+      expect(m).toBe(1);
+    });
+
+    it('연결 오류 원인을 코드까지 한 줄로', () => {
+      expect(networkErrorText(new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) }))).toBe('fetch failed (UND_ERR_CONNECT_TIMEOUT)');
+      expect(networkErrorText(new DOMException('signal timed out', 'TimeoutError'))).toBe('TimeoutError');
+    });
   });
 });

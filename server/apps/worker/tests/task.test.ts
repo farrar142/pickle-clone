@@ -248,9 +248,9 @@ describe('실패·멈춤', () => {
       await run(taskId);
       expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'file_not_saved' });
       expect((await cardState(taskId)).state).toMatchObject({ status: 'failed', currentLabel: '공휴일.md 파일을 쓰지 못했어요' });
-      // 모델의 답(내용)은 남기고, 그 뒤에 실패 안내가 붙는다.
+      // 모델이 이미 사정을 말했으니 고정 실패 문구는 겹쳐 붙이지 않는다(S13). 카드의 「실패」로 충분하다.
       const said = await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq);
-      expect(said.filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text?: string }).text)).toEqual(['문서를 저장하지 못했어요', '결과 문서를 파일로 저장하지 못했어요. 범위를 나눠서 다시 부탁해 주세요.']);
+      expect(said.filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text?: string }).text)).toEqual(['문서를 저장하지 못했어요']);
     } finally {
       computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
     }
@@ -282,6 +282,51 @@ describe('실패·멈춤', () => {
     } finally {
       computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
     }
+  });
+
+  it('잘린 응답에 호출이 여럿이면 마지막(잘린 것)만 버리고 앞의 온전한 호출은 실행한다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.runs.length = 0;
+    handler = (p) =>
+      p.json.includes('"m2"')
+        ? textReply('나눠서 저장했어요')
+        : truncatedToolReply([
+            { id: 'm1', name: 'file_write', input: { path: '1부.md', content: '# 1부' } },
+            { id: 'm2', name: 'file_write', input: { path: '2부.md' } },
+          ]);
+    await run(taskId);
+    expect(computer.runs.filter((r) => r.taskId === taskId).map((r) => r.tool)).toEqual(['browser_open', 'file_write']);
+    expect(computer.runs.find((r) => r.taskId === taskId && r.tool === 'file_write')!.input).toMatchObject({ path: '1부.md' });
+    expect(scripted.seen.at(-1)!.json).toContain('append: true');
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('작업이 실패한 뒤의 차례는 이력에서 그 작업의 실패를 본다 — 「안녕」이 맡기지 않은 일을 다시 시작하지 않게(F12)', async () => {
+    // 같은 파일의 다른 시험이 남긴 배경 작업이 공용 목 모델을 부를 수 있어, 이 시험은 자기 목 모델을 쓴다.
+    let reply: (p: Prompt) => unknown = () => new Error('모델 오류');
+    const own = scriptedRouter((p) => reply(p), '📅 2027년 공휴일 정리');
+    const userId = await readyUser();
+    await userSays(userId, '2027년 공휴일 정리해줘', 'c1');
+    const { taskId } = await seedTask(userId);
+    const err = console.error;
+    console.error = () => {};
+    try {
+      await runTask({ db: e.t.db, redis: e.redis, router: own.router, computer }, taskId);
+    } finally {
+      console.error = err;
+    }
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed' });
+    reply = () => textReply('안녕하세요!');
+    const hello = await userSays(userId, '안녕', 'c2');
+    await createTurnRunner(own.router, { computerQueue: e.queues.computerQueue })({ db: e.t.db, redis: e.redis }, userId, hello.id);
+    const prompt = own.seen.at(-1)!;
+    expect(prompt.roles).toEqual(['user', 'assistant', 'user']);
+    expect(prompt.json).toContain('[기록] 작업 「');
+    expect(prompt.json).toContain('— 실패');
+    expect(prompt.json).toContain('[기록] 작업이 끝나지 못했다');
+    expect(prompt.system).toContain('다시 부탁하기 전에는 다시 시작하지 않습니다');
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toHaveLength(1);
   });
 
   it('출력 상한에 걸려 잘린 도구 호출은 실행하지 않고, 나눠 쓰라고 모델에 돌려준다(F1)', async () => {

@@ -35,8 +35,9 @@ export function computerToolSet(): ToolSet {
       inputSchema: obj({}, []),
     }),
     file_write: tool({
-      description: '작업 폴더(/workspace/tasks/{작업 id}/)에 파일을 쓴다. path 는 그 폴더 안의 상대 경로(예: 결과.md).',
-      inputSchema: obj({ path: { type: 'string' }, content: { type: 'string' } }, ['path', 'content']),
+      description:
+        '작업 폴더(/workspace/tasks/{작업 id}/)에 파일을 쓴다. path 는 그 폴더 안의 상대 경로(예: 결과.md). 한 번에 4,000자 안쪽으로 쓰고, 긴 문서는 같은 path 에 append: true 로 이어 쓴다. 한 응답에 file_write 는 하나만 부른다.',
+      inputSchema: obj({ path: { type: 'string' }, content: { type: 'string' }, append: { type: 'boolean', description: 'true 면 파일 끝에 이어 쓴다(기본은 새로 쓰기)' } }, ['path', 'content']),
     }),
   };
 }

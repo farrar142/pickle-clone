@@ -12,16 +12,23 @@ export interface ResultFile {
 
 /**
  * 성공한 `file_write` 호출에서 결과 md 를 모은다(명세 §9 「결과 파일」). 컨테이너를 다시 읽지 않고 호출 입력의 내용을 쓴다.
- * 같은 경로를 여러 번 썼으면 마지막 내용, 순서는 처음 쓴 순서.
+ * 같은 경로를 여러 번 썼으면 마지막 내용(append 면 이어 붙인 내용), 순서는 처음 쓴 순서.
  */
 export class ResultFiles {
   private readonly files = new Map<string, string>();
 
   record(call: { name: string; input: unknown }, outcome: ToolOutcome): void {
     if (call.name !== 'file_write' || !outcome.ok || !outcome.file) return;
-    const content = (call.input as { content?: unknown } | null)?.content;
+    const input = call.input as { content?: unknown; append?: unknown } | null;
+    const content = input?.content;
     if (typeof content !== 'string' || !/\.md$/i.test(outcome.file.path)) return;
-    this.files.set(outcome.file.path, content);
+    // append 는 컴퓨터 쪽과 같이 앞 내용에 이어 붙인다(긴 문서를 나눠 쓰는 길).
+    const prev = input?.append === true ? (this.files.get(outcome.file.path) ?? '') : '';
+    this.files.set(outcome.file.path, prev + content);
+  }
+
+  get size(): number {
+    return this.files.size;
   }
 
   list(): ResultFile[] {

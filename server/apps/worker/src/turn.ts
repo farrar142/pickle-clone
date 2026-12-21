@@ -25,6 +25,11 @@ import { taskFailedText } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
+/**
+ * 대화 차례 하나가 쓸 수 있는 시간. 넘으면 끊고 실패 말풍선을 낸다. 짧은 말에 몇 분씩 「생각 중...」이 이어지지 않게 한다
+ * (리뷰 F12: 연결이 늦게 실패하면 SDK 재시도까지 3분이 걸렸다).
+ */
+export const TURN_DEADLINE_MS = 60_000;
 
 const THINKING = '생각 중...';
 const TYPING = '입력 중…';
@@ -44,6 +49,8 @@ const CHAT_STEPS = new Set(['autonomy', 'done']);
 export interface TurnOptions {
   /** 있으면 컴퓨터 도구를 모델에 보이고, 첫 호출에서 차례를 끝내고 작업을 넘긴다. 없으면 도구 없이 답만 한다. */
   computerQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
+  /** 차례 하나의 시간 한도(ms). 시험에서 당긴다. */
+  deadlineMs?: number;
 }
 
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
@@ -70,10 +77,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
 
     const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
     const rows = await db.select().from(messages).where(eq(messages.userId, userId)).orderBy(desc(messages.seq)).limit(HISTORY_LIMIT);
-    const history: HistoryItem[] = rows
-      .reverse()
-      .filter((r) => r.kind === 'text' && typeof (r.body as { text?: unknown }).text === 'string' && !(r.body as Record<string, unknown>)[SYSTEM_BODY_FLAG])
-      .map((r) => ({ role: r.role as 'user' | 'pickle', text: (r.body as { text: string }).text }));
+    const history = await historyOf(deps, rows.reverse());
 
     let text: string;
     let system = false;
@@ -82,6 +86,8 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
     // 차례가 길어져도 상태가 TTL 로 사라지지 않게 갱신한다. worker 가 죽으면 TTL 뒤에 저절로 지워진다.
     const keepAlive = setInterval(() => void publishStatus(redis, userId, current).catch(() => undefined), (STATUS_TTL_SECONDS * 1000) / 3);
     keepAlive.unref();
+    const startedAt = Date.now();
+    const deadline = AbortSignal.timeout(opts.deadlineMs ?? TURN_DEADLINE_MS);
     try {
       try {
         const active = await activeTasks(deps, userId);
@@ -92,11 +98,12 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
           system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: p?.name ?? '피클', activeTasks: active, computer: opts.computerQueue !== undefined }),
           messages: modelMessages,
           tools: opts.computerQueue ? computerToolSet() : {},
+          abortSignal: deadline,
         });
         const calls = step.calls.filter((c) => isComputerToolName(c.name));
         if (calls.length > 0 && opts.computerQueue) {
           // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-          await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: (m.body as { text?: string }).text ?? '', leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}) } });
+          await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: (m.body as { text?: string }).text ?? '', deadline, leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}) } });
           return;
         }
         text = step.text;
@@ -106,7 +113,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
       } catch (e) {
         system = true;
         text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : TURN_FAILED_TEXT;
-        if (!(e instanceof LlmNotConfiguredError)) logFailure('turn_failed', { userId, messageId }, e);
+        if (!(e instanceof LlmNotConfiguredError)) logFailure('turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
       await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: system ? { text, [SYSTEM_BODY_FLAG]: true } : { text }, clientId: replyId });
     } finally {
@@ -114,6 +121,41 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
       await publishStatus(redis, userId, null);
     }
   };
+}
+
+const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
+  queued: '준비 중',
+  provisioning: '준비 중',
+  running: '진행 중',
+  succeeded: '완료',
+  failed: '실패',
+  interrupted: '중단',
+};
+
+/**
+ * 말풍선을 모델 이력으로 바꾼다. 사용자에게 보인 안내(실패·오류)는 원문 대신 짧은 기록으로 넣고, 작업 카드는 제목·상태 한 줄로 넣는다.
+ * 실패를 이력에서 통째로 빼면 모델은 맡은 일이 아직 안 끝난 줄 알고 「안녕」에도 그 일을 다시 시작했다(리뷰 F12).
+ * 오류로 답하지 못한 차례는 「답하지 못함」으로 닫는다 — 답 없는 요청으로 남아 다음 차례가 이어받지 않게.
+ */
+export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof messages.$inferSelect>): Promise<HistoryItem[]> {
+  const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
+  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state }).from(cards).where(inArray(cards.id, cardIds)) : [];
+  const cardState = new Map(cardRows.map((c) => [c.id, c.state as TaskCardState | null]));
+  const out: HistoryItem[] = [];
+  for (const r of rows) {
+    const body = r.body as Record<string, unknown>;
+    if (r.kind === 'text' && typeof body.text === 'string') {
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: body.text });
+      else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
+      else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
+    } else if (r.kind === 'card') {
+      const st = cardState.get(String(body.cardId));
+      if (st) out.push({ role: 'pickle', text: `[기록] 작업 「${st.title}」 — ${TASK_STATUS_TEXT[st.status] ?? st.status}` });
+    } else if (r.kind === 'file' && typeof body.name === 'string') {
+      out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
+    }
+  }
+  return out;
 }
 
 /** 진행 중인 작업의 제목과 현재 단계 줄(모델이 새 말에 답할 때 본다). */
@@ -136,6 +178,8 @@ interface HandOffInput {
   userText: string;
   /** 모델이 도구를 부르기 전에 한 말(있으면 말풍선으로 먼저 나간다). */
   leadIn: string;
+  /** 차례의 시간 한도. 제목 짓기도 이 안에서 끝낸다. */
+  deadline: AbortSignal;
   handoff: Handoff;
 }
 
@@ -143,7 +187,10 @@ interface HandOffInput {
 async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
   const userTexts = o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
-  const title = (await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls)).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), ''))) || fallbackTitle(o.userText);
+  const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
+  // 빈 제목(다듬고 나니 남은 게 없음)도 기록한다 — 앞 판에서는 조용히 사용자 말을 자른 대체값이 들어가 원인을 못 봤다(리뷰 F4″).
+  if (suggested === '') logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'));
+  const title = suggested || fallbackTitle(o.handoff.calls);
   if (o.leadIn) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
   const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };

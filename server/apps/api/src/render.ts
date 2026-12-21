@@ -33,7 +33,7 @@ pre{overflow:auto;padding:12px;border-radius:8px;background:rgba(127,127,127,.15
 code{font-family:monospace;font-size:.92em}
 blockquote{margin:0;padding-left:12px;border-left:3px solid rgba(127,127,127,.5)}
 table{border-collapse:collapse;display:block;overflow:auto}
-th,td{border:1px solid rgba(127,127,127,.4);padding:6px 10px}
+th,td{border:1px solid rgba(127,127,127,.4);padding:6px 10px;overflow-wrap:normal;word-break:keep-all}
 a{color:inherit}
 `;
 
