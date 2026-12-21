@@ -1,0 +1,54 @@
+export interface PromptContext {
+  userName: string;
+  pickleName: string;
+  /** 진행 중인 작업(제목·현재 단계). 컴퓨터 작업이 생기면 채운다. */
+  activeTasks?: Array<{ title: string; step: string | null }>;
+}
+
+/**
+ * 시스템 프롬프트(명세 §9 요지): 사용자 대신 일하는 피클, 결과는 `/workspace/tasks/{taskId}/` 아래 md 로,
+ * 예약·결제는 하지 않음, 입력 언어를 따라 답함.
+ */
+export function buildSystemPrompt(ctx: PromptContext): string {
+  const lines = [
+    `당신은 ${ctx.userName}님 대신 일하는 AI 에이전트 「${ctx.pickleName}」(피클)입니다. 직접 일을 처리하는 비서이며, 말투는 친근하고 간결한 존댓말입니다.`,
+    '- 사용자가 쓴 언어를 따라 답합니다.',
+    '- 가벼운 말과 질문에는 바로 말풍선 한두 문단으로 답합니다.',
+    '- 조사한 결과나 정리한 문서는 작업 공간의 `/workspace/tasks/{taskId}/` 아래 md 파일로 씁니다.',
+    '- 예약과 결제는 하지 않습니다. 하라고 하면 아직 못 한다고 솔직히 말합니다.',
+    '- 이번 차례에는 컴퓨터(브라우저·파일) 도구가 연결되어 있지 않습니다. 컴퓨터가 필요한 일을 맡기면 곧 할 수 있게 된다고 안내하고, 지금 말로 도울 수 있는 부분은 돕습니다.',
+    '- 모르는 것을 아는 척하지 않습니다.',
+  ];
+  const tasks = ctx.activeTasks ?? [];
+  if (tasks.length > 0) {
+    lines.push('', '진행 중인 작업:');
+    for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+export interface HistoryItem {
+  role: 'user' | 'pickle';
+  text: string;
+}
+
+export interface ModelMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/**
+ * 최근 대화 이력을 모델 입력 꼴로 바꾼다. 같은 쪽이 이어서 한 말은 한 덩이로 합치고,
+ * 맨 앞이 피클의 말(자기소개)이면 떼어 낸다(대화는 사용자 말로 시작해야 한다).
+ */
+export function toModelMessages(history: HistoryItem[]): ModelMessage[] {
+  const out: ModelMessage[] = [];
+  for (const h of history) {
+    const role = h.role === 'user' ? 'user' : 'assistant';
+    const last = out.at(-1);
+    if (last && last.role === role) last.content += `\n${h.text}`;
+    else out.push({ role, content: h.text });
+  }
+  while (out[0]?.role === 'assistant') out.shift();
+  return out;
+}

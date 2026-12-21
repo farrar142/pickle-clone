@@ -601,7 +601,11 @@ MINIO_ROOT_PASSWORD=
 MINIO_BUCKET=
 
 # 에이전트·컴퓨터
+# api_key(기본) 또는 workload_identity. 자격이 없으면 대화에 안내 말풍선만 나간다.
+ANTHROPIC_AUTH=api_key
 ANTHROPIC_API_KEY=
+# workload_identity 일 때 짧은 수명 토큰이 놓이는 파일 경로
+ANTHROPIC_AUTH_TOKEN_FILE=
 MODEL_MAIN=
 MODEL_LIGHT=
 LAUNCHER_URL=
