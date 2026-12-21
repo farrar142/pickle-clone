@@ -1,3 +1,4 @@
+import type { TaskCardState } from '@pickle/events';
 import type { WireMessage } from '@pickle/protocol';
 
 /** 자기소개 말풍선(명세 §2, 관찰 캡처 04에서 첫 조각에 있는 기능만 남김). */
@@ -53,3 +54,29 @@ const failedReason = (code: string): string => {
       return '작업하는 중에 문제가 생겨서 멈췄어요. 다시 부탁해 주세요.';
   }
 };
+
+const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
+  queued: '준비 중',
+  provisioning: '준비 중',
+  running: '진행 중',
+  succeeded: '완료',
+  failed: '실패',
+  interrupted: '중단',
+};
+
+/** 이력 한 줄에 넣는 작업 단계 수(같은 줄은 한 번). 넘으면 앞쪽을 줄이고 수만 적는다. */
+export const RECORD_STEP_LIMIT = 12;
+
+/**
+ * 작업 카드를 대화 이력 한 줄로 바꾼다. 작업의 도구 호출은 따로 돈 작업 실행에만 있고 대화 이력에는 실리지 않으므로,
+ * 카드에 보인 단계(「jumin.mois.go.kr 페이지를 읽었어요」 등)를 함께 적는다. 제목·상태만 넣으면 모델은 다음 차례에서
+ * 어떤 페이지를 열었는지 모르고 「도구 기록이 없다」며 자기 결과를 부인했다(#124).
+ */
+export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps'>): string {
+  const head = `[기록] 작업 「${st.title}」 — ${TASK_STATUS_TEXT[st.status] ?? st.status}`;
+  const labels = [...new Set((st.steps ?? []).map((s) => s.label).filter((l) => l.length > 0))];
+  if (labels.length === 0) return head;
+  const shown = labels.slice(-RECORD_STEP_LIMIT);
+  const more = labels.length - shown.length;
+  return `${head}. 컴퓨터 도구로 한 일: ${more > 0 ? `(앞의 ${more}개 줄임) ` : ''}${shown.join(' / ')}`;
+}

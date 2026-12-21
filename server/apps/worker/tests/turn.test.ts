@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig, NOT_CONFIGURED_TEXT, TURN_FAILED_TEXT, type ModelRouter } from '@pickle/agent';
-import { messages, users } from '@pickle/db';
-import { postMessage } from '@pickle/events';
+import { messages, tasks, users } from '@pickle/db';
+import { createTaskCard, postMessage } from '@pickle/events';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
 import { startWorkers, type Workers } from '../src/workers.js';
 import { createTurnRunner } from '../src/turn.js';
@@ -200,5 +200,21 @@ describe('선택 질문 이력(#118)', () => {
     const sent = JSON.stringify(prompts.at(-1));
     expect(sent).toContain('어디까지 알아서 해도 될까요?');
     expect(sent).toContain('2. 되돌리기 힘든 일만 허락 받기');
+  });
+});
+
+describe('끝난 웹 일 이력(#124)', () => {
+  it('웹 일을 끝낸 다음 차례의 모델 입력에 그 작업이 연 페이지가 [기록] 으로 들어간다', async () => {
+    const userId = await newChatUser();
+    await userSays(userId, '서울 인구를 웹에서 찾아줘', 'c1');
+    const [t] = await e.t.db.insert(tasks).values({ userId, title: '👥 서울 인구 조사', status: 'succeeded' }).returning({ id: tasks.id });
+    const steps = [{ seq: 1, tool: 'browser_open', label: 'jumin.mois.go.kr 페이지를 읽었어요' }];
+    await createTaskCard(e.t.db, e.redis, { userId, taskId: t!.id, state: { title: '👥 서울 인구 조사', status: 'succeeded', currentLabel: null, startedAt: null, finishedAt: null, steps } });
+    await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: '서울 인구는 약 930만 명이에요.' }, clientId: 'task-done:1' });
+    nextReply = () => 'jumin.mois.go.kr 를 봤어요';
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, (await userSays(userId, '어느 사이트를 열었어?', 'c2')).id);
+    const sent = JSON.stringify(prompts.at(-1));
+    expect(sent).toContain('[기록] 작업 「👥 서울 인구 조사」 — 완료. 컴퓨터 도구로 한 일: jumin.mois.go.kr 페이지를 읽었어요');
+    expect(sent).toContain('「[기록]」 줄은 시스템이 남긴 사실 기록');
   });
 });

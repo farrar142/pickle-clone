@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
-import { CHOICE_PROMPT, confirmText, introTexts } from '../src/texts.js';
+import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText } from '../src/texts.js';
 
 /** 첫 조각에 없는 기능. 고정 문구가 이런 일을 약속하면 안 된다(리뷰 F10 — #62 는 모델 프롬프트만 고쳤고 이 고정 문구가 남았다). */
 const NOT_IN_FIRST_SLICE = /메일|일정|캘린더|메시지|문자/;
@@ -12,5 +12,25 @@ describe('온보딩 고정 문구', () => {
   });
   it('3택 질문은 명세 §2 문장', () => {
     expect(CHOICE_PROMPT).toBe('본격적으로 일을 맡기시기 전에, 제가 어디까지 알아서 해도 될까요?');
+  });
+});
+
+describe('작업 기록 줄(#124)', () => {
+  const step = (seq: number, label: string) => ({ seq, tool: 'browser_open', label });
+
+  it('끝난 웹 일은 연 페이지를 함께 적어 다음 차례가 어디를 봤는지 안다', () => {
+    const t = taskRecordText({ title: '👥 서울 인구 조사', status: 'succeeded', steps: [step(1, 'search.naver.com 페이지를 읽었어요'), step(2, 'jumin.mois.go.kr 페이지를 읽었어요'), step(3, 'jumin.mois.go.kr 페이지를 읽었어요')] });
+    expect(t).toBe('[기록] 작업 「👥 서울 인구 조사」 — 완료. 컴퓨터 도구로 한 일: search.naver.com 페이지를 읽었어요 / jumin.mois.go.kr 페이지를 읽었어요');
+  });
+
+  it('단계가 없으면 제목·상태만', () => {
+    expect(taskRecordText({ title: '조사', status: 'failed', steps: [] })).toBe('[기록] 작업 「조사」 — 실패');
+  });
+
+  it('단계가 많으면 뒤쪽만 남기고 줄인 수를 적는다', () => {
+    const steps = Array.from({ length: RECORD_STEP_LIMIT + 3 }, (_, i) => step(i, `p${i}`));
+    const t = taskRecordText({ title: '조사', status: 'succeeded', steps });
+    expect(t).toContain('(앞의 3개 줄임) p3 / ');
+    expect(t).not.toContain('p2 /');
   });
 });

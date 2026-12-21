@@ -21,7 +21,7 @@ import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECON
 import type { ChatDeps } from './chat.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
-import { taskFailedText } from './texts.js';
+import { taskFailedText, taskRecordText } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -123,17 +123,8 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
   };
 }
 
-const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
-  queued: '준비 중',
-  provisioning: '준비 중',
-  running: '진행 중',
-  succeeded: '완료',
-  failed: '실패',
-  interrupted: '중단',
-};
-
 /**
- * 말풍선을 모델 이력으로 바꾼다. 사용자에게 보인 안내(실패·오류)는 원문 대신 짧은 기록으로 넣고, 작업 카드는 제목·상태 한 줄로 넣는다.
+ * 말풍선을 모델 이력으로 바꾼다. 사용자에게 보인 안내(실패·오류)는 원문 대신 짧은 기록으로 넣고, 작업 카드는 제목·상태·한 일(카드 단계) 한 줄로 넣는다.
  * 실패를 이력에서 통째로 빼면 모델은 맡은 일이 아직 안 끝난 줄 알고 「안녕」에도 그 일을 다시 시작했다(리뷰 F12).
  * 오류로 답하지 못한 차례는 「답하지 못함」으로 닫는다 — 답 없는 요청으로 남아 다음 차례가 이어받지 않게.
  */
@@ -154,7 +145,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const st = cardState.get(String(body.cardId));
-      if (st) out.push({ role: 'pickle', text: `[기록] 작업 「${st.title}」 — ${TASK_STATUS_TEXT[st.status] ?? st.status}` });
+      if (st) out.push({ role: 'pickle', text: taskRecordText(st) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
       out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
     }
