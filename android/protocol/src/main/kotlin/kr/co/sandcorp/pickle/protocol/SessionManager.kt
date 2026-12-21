@@ -30,6 +30,11 @@ interface SessionStore {
     fun archiveCache(): String? = null
 
     fun setArchiveCache(json: String?) {}
+
+    /** 마지막으로 받은 채팅 목록(JSON). 오프라인으로 열어도 지난 대화를 보이려고 둔다(S23). */
+    fun chatCache(): String? = null
+
+    fun setChatCache(json: String?) {}
 }
 
 class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
@@ -46,6 +51,15 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
         session = null
         ready = null
         archive = null
+        chat = null
+    }
+
+    private var chat: String? = null
+
+    override fun chatCache() = chat
+
+    override fun setChatCache(json: String?) {
+        chat = json
     }
 
     private var ready: String? = null

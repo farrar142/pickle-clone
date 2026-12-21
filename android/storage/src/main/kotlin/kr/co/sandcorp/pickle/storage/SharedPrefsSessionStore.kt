@@ -42,7 +42,7 @@ class SharedPrefsSessionStore(
     }
 
     override fun clear() {
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).apply()
+        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).apply()
     }
 
     override fun pendingVerifier(): String? = read(VERIFIER)
@@ -63,6 +63,12 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (json == null) remove(ARCHIVE) else write(ARCHIVE, json) }.apply()
     }
 
+    override fun chatCache(): String? = read(CHAT)
+
+    override fun setChatCache(json: String?) {
+        prefs.edit().apply { if (json == null) remove(CHAT) else write(CHAT, json) }.apply()
+    }
+
     override fun deviceId(): String = read(DEVICE) ?: UUID.randomUUID().toString().also { prefs.edit().write(DEVICE, it).apply() }
 
     companion object {
@@ -74,5 +80,6 @@ class SharedPrefsSessionStore(
         private const val DEVICE = "device"
         private const val READY = "ready_pickle"
         private const val ARCHIVE = "archive_cache"
+        private const val CHAT = "chat_cache"
     }
 }

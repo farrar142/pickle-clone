@@ -28,7 +28,7 @@ class PickleApp : Application() {
             serverBaseUrl = ServerConfig.BASE_URL,
             scope = scope,
             pushToken = { kr.co.sandcorp.pickle.push.Fcm.token(this) },
-            chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this)),
+            chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = kr.co.sandcorp.pickle.protocol.StoreChatCache(store)),
         )
     }
 }
