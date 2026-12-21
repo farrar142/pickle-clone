@@ -1,0 +1,166 @@
+# main push → 검사 ∥ 이미지 → production 승격. production 브랜치 머리 = 운영 버전.
+# production 은 fast-forward 로만 앞으로 간다(scripts/ci/promote.sh). 배포는 production push 로만 돈다.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    uses: ./.github/workflows/pr-check.yml
+    permissions:
+      contents: read
+
+  # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
+  image-plan:
+    runs-on: ubuntu-latest # docker CLI 가 필요하다
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      inputs: ${{ steps.inputs.outputs.tag }}
+      found: ${{ steps.found.outputs.found }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: inputs
+        run: |
+          tag=$(bash scripts/ci/image_inputs.sh)
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: found
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:${{ steps.inputs.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE" >/dev/null 2>&1; then found=true; else found=false; fi
+          echo "$IMAGE found=$found"
+          echo "found=$found" >>"$GITHUB_OUTPUT"
+
+  image-amd64:
+    needs: image-plan
+    if: needs.image-plan.outputs.found != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64,mode=max,compression=zstd
+
+  image-arm64:
+    needs: image-plan
+    if: needs.image-plan.outputs.found != 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/arm64
+          outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64,mode=max,compression=zstd
+
+  # 두 아키텍처를 한 태그로 묶거나(새로 구움), 같은 입력의 이미지에 이 커밋의 태그를 단다.
+  image:
+    needs: [image-plan, image-amd64, image-arm64]
+    if: ${{ !cancelled() && needs.image-plan.result == 'success' && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          SHA: ${{ github.sha }}
+          INPUTS: ${{ needs.image-plan.outputs.inputs }}
+          FOUND: ${{ needs.image-plan.outputs.found }}
+          AMD64: ${{ needs.image-amd64.outputs.digest }}
+          ARM64: ${{ needs.image-arm64.outputs.digest }}
+        run: |
+          if [ "$FOUND" = true ]; then
+            sources=("$IMAGE:$INPUTS")
+          else
+            [ -n "$AMD64" ] && [ -n "$ARM64" ]
+            sources=("$IMAGE@$AMD64" "$IMAGE@$ARM64")
+          fi
+          docker buildx imagetools create -t "$IMAGE:$SHA" -t "$IMAGE:latest" -t "$IMAGE:$INPUTS" "${sources[@]}"
+
+  promote:
+    needs: [check, image]
+    # 검사·이미지 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # 승격은 하나씩. 끊지 않고 줄 세운다.
+    concurrency:
+      group: production-branch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # 조상 관계를 보려면 이력이 있어야 한다
+      - name: production fast-forward
+        env:
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          bash scripts/ci/promote.sh ff "$SHA"
