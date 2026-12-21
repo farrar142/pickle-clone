@@ -1,26 +1,43 @@
 package kr.co.sandcorp.pickle.storage
 
 import android.content.Context
+import android.content.SharedPreferences
 import kr.co.sandcorp.pickle.protocol.SessionStore
 import kr.co.sandcorp.pickle.protocol.StoredSession
 import java.util.UUID
 
-/** 앱 전용 저장소(SharedPreferences, 다른 앱이 못 읽음)에 세션을 둔다. allowBackup 이 꺼져 있어 백업으로도 나가지 않는다. */
-class SharedPrefsSessionStore(context: Context) : SessionStore {
-    private val prefs = context.applicationContext.getSharedPreferences("pickle_session", Context.MODE_PRIVATE)
+/**
+ * 세션을 앱 전용 SharedPreferences 에 두되 값은 모두 [SecretBox] 로 봉인해서 쓴다.
+ * 파일은 백업·기기 간 이전에서도 뺀다(`data_extraction_rules.xml`). 옮겨져도 Keystore 키는 따라오지 않아 열 수 없고,
+ * 열 수 없는 값을 만나면 전부 지우고 로그아웃 상태로 시작한다.
+ */
+class SharedPrefsSessionStore(
+    private val prefs: SharedPreferences,
+    private val box: SecretBox,
+) : SessionStore {
+    constructor(context: Context, box: SecretBox = keystoreBox()) :
+        this(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE), box)
+
+    private fun read(key: String): String? = prefs.getString(key, null)?.let { box.open(it) }
+
+    private fun SharedPreferences.Editor.write(key: String, value: String) = putString(key, box.seal(value))
 
     override fun load(): StoredSession? {
-        val access = prefs.getString(ACCESS, null) ?: return null
-        val refresh = prefs.getString(REFRESH, null) ?: return null
-        val user = prefs.getString(USER, null) ?: return null
-        return StoredSession(access, refresh, user)
+        val raw = listOf(ACCESS, REFRESH, USER).map { prefs.getString(it, null) }
+        if (raw.all { it == null }) return null
+        val opened = raw.map { it?.let(box::open) }
+        if (opened.any { it == null }) {
+            prefs.edit().clear().apply()
+            return null
+        }
+        return StoredSession(opened[0]!!, opened[1]!!, opened[2]!!)
     }
 
     override fun save(session: StoredSession) {
         prefs.edit()
-            .putString(ACCESS, session.accessToken)
-            .putString(REFRESH, session.refreshToken)
-            .putString(USER, session.userId)
+            .write(ACCESS, session.accessToken)
+            .write(REFRESH, session.refreshToken)
+            .write(USER, session.userId)
             .apply()
     }
 
@@ -28,20 +45,20 @@ class SharedPrefsSessionStore(context: Context) : SessionStore {
         prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).apply()
     }
 
-    override fun pendingVerifier(): String? = prefs.getString(VERIFIER, null)
+    override fun pendingVerifier(): String? = read(VERIFIER)
 
     override fun setPendingVerifier(verifier: String?) {
-        prefs.edit().apply { if (verifier == null) remove(VERIFIER) else putString(VERIFIER, verifier) }.apply()
+        prefs.edit().apply { if (verifier == null) remove(VERIFIER) else write(VERIFIER, verifier) }.apply()
     }
 
-    override fun deviceId(): String =
-        prefs.getString(DEVICE, null) ?: UUID.randomUUID().toString().also { prefs.edit().putString(DEVICE, it).apply() }
+    override fun deviceId(): String = read(DEVICE) ?: UUID.randomUUID().toString().also { prefs.edit().write(DEVICE, it).apply() }
 
-    private companion object {
-        const val ACCESS = "access"
-        const val REFRESH = "refresh"
-        const val USER = "user"
-        const val VERIFIER = "verifier"
-        const val DEVICE = "device"
+    companion object {
+        const val FILE = "pickle_session"
+        private const val ACCESS = "access"
+        private const val REFRESH = "refresh"
+        private const val USER = "user"
+        private const val VERIFIER = "verifier"
+        private const val DEVICE = "device"
     }
 }

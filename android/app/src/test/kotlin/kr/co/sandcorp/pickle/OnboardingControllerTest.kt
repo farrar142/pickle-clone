@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -129,5 +130,62 @@ class OnboardingControllerTest {
         me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
         c.onPickleReady()
         assertEquals(Screen.Chat("삐뺘"), c.screen.value)
+    }
+
+    @Test
+    fun 생년월일은_숫자_8자리로도_받아_하이픈_꼴로_보낸다() = runBlocking {
+        me("profile")
+        c.start()
+        fake.on("POST", "/v1/onboarding/profile", """{"onboardingStep":"pickle_name"}""")
+        c.saveProfile("민수", "19900131")
+        assertEquals(Screen.PickleName(), c.screen.value)
+        assertTrue(fake.requests.last().body.readUtf8().contains("\"birthDate\":\"1990-01-31\""))
+    }
+
+    @Test
+    fun 프로세스가_죽었다_복원돼도_Loading_이면_시작한다() = runBlocking {
+        me("profile")
+        assertEquals(Screen.Loading, c.screen.value)
+        c.open(link = null, restored = true)
+        assertEquals(Screen.Profile(), c.screen.value)
+    }
+
+    @Test
+    fun 복원된_화면은_예전_링크를_다시_처리하지_않는다() = runBlocking {
+        me("profile")
+        c.open(link = "${fake.baseUrl}/app/ticket?t=OLD", restored = true)
+        assertEquals(0, fake.count("/v1/auth/ticket/redeem"))
+        assertEquals(Screen.Profile(), c.screen.value)
+    }
+
+    @Test
+    fun 로그인된_채_이미_쓴_티켓_링크가_와도_화면을_유지한다() = runBlocking {
+        me("profile")
+        c.start()
+        c.onLink("${fake.baseUrl}/app/ticket?t=USED")
+        assertEquals(Screen.Profile(), c.screen.value)
+        assertEquals(0, fake.count("/v1/auth/ticket/redeem"))
+    }
+
+    @Test
+    fun 로그아웃하면_서버_세션을_폐기하고_저장소를_비우고_초대_코드_화면() = runBlocking {
+        me("done")
+        c.start()
+        fake.on("POST", "/v1/auth/logout", "", 204)
+        c.signOut()
+        assertEquals(Screen.Invite(), c.screen.value)
+        assertNull(h.store.load())
+        assertEquals(1, fake.count("/v1/auth/logout"))
+    }
+
+    @Test
+    fun 서버가_로그아웃을_못_받아도_기기에서는_로그아웃된다() = runBlocking {
+        me("done")
+        c.start()
+        fake.shutdown()
+        c.signOut()
+        assertEquals(Screen.Invite(), c.screen.value)
+        assertNull(h.store.load())
+        fake = FakeServer()
     }
 }

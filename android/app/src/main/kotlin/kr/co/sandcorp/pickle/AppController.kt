@@ -86,6 +86,15 @@ class AppController(
     private val _effects = Channel<Effect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
+    /**
+     * 화면이 (다시) 만들어질 때 부른다. 프로세스가 죽었다 복원되면 컨트롤러는 새로 만들어져 Loading 인 채라서,
+     * 복원 여부와 상관없이 Loading 이면 시작한다. 링크는 새로 열린 경우에만 처리한다(회전으로 다시 만들어질 때 같은 링크를 또 쓰지 않게).
+     */
+    suspend fun open(link: String?, restored: Boolean) {
+        if (!restored && link != null) onLink(link)
+        if (_screen.value == Screen.Loading) start()
+    }
+
     /** 앱을 열 때. 저장된 세션이 있으면 서버 단계에서 이어 가고, 없으면 초대 코드 화면. */
     suspend fun start() {
         if (sessions.current() == null) {
@@ -108,6 +117,15 @@ class AppController(
     /** 「이미 가입했어요」: 코드 없이 로그인 화면으로. */
     fun haveAccount() {
         _screen.value = Screen.Login(inviteToken = null)
+    }
+
+    /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 초대 코드 화면으로. */
+    suspend fun signOut() {
+        settingPoll?.cancel()
+        sessions.signOut()
+        store.setPendingVerifier(null)
+        pickleName = null
+        _screen.value = Screen.Invite()
     }
 
     fun backToInvite() {
@@ -141,7 +159,8 @@ class AppController(
     private suspend fun redeem(ticket: String) {
         val verifier = store.pendingVerifier()
         if (verifier == null) {
-            failLogin(UiError.LoginExpired)
+            // 로그인 중이 아니고 이미 세션이 있으면 지난 링크(쓴 티켓)다. 화면을 그대로 둔다.
+            if (sessions.current() == null) failLogin(UiError.LoginExpired)
             return
         }
         val previous = _screen.value as? Screen.Login
@@ -213,11 +232,12 @@ class AppController(
 
     suspend fun saveProfile(name: String, birthDate: String) {
         val n = name.trim()
-        if (n.isEmpty() || n.length > 50 || !isValidBirthDate(birthDate.trim())) {
+        val birth = normalizeBirthDate(birthDate)
+        if (n.isEmpty() || n.length > 50 || !isValidBirthDate(birth)) {
             _screen.value = Screen.Profile(error = UiError.InvalidProfile)
             return
         }
-        submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birthDate.trim()) }
+        submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birth) }
     }
 
     suspend fun namePickle(name: String) {
@@ -254,6 +274,12 @@ class AppController(
         is Screen.Profile -> UiError.InvalidProfile
         is Screen.PickleName -> UiError.InvalidPickleName
         else -> UiError.SaveFailed
+    }
+
+    /** 숫자 8자리(19900131)도 받아 서버가 쓰는 YYYY-MM-DD 로 맞춘다. */
+    private fun normalizeBirthDate(v: String): String {
+        val t = v.trim()
+        return if (t.length == 8 && t.all { it.isDigit() }) "${t.take(4)}-${t.substring(4, 6)}-${t.substring(6)}" else t
     }
 
     private fun isValidBirthDate(v: String): Boolean = try {
