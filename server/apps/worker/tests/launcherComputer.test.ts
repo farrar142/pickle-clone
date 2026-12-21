@@ -12,11 +12,17 @@ const EP: ComputerEndpoint = { host: 'computer.test', cdpPort: 9222, apiPort: 10
 class FakeLauncher implements Launcher {
   calls: string[] = [];
   createError: Error | null = null;
+  /** 앞의 몇 번은 칸이 다 찼다고 답한다 */
+  busyFirst = 0;
   hangCreate = false;
   listing: LauncherListing = { containers: [], networks: [] };
   async create(taskId: string, userId: string) {
     this.calls.push(`create:${taskId}:${userId}`);
     if (this.hangCreate) await new Promise(() => {});
+    if (this.busyFirst > 0) {
+      this.busyFirst -= 1;
+      throw new LauncherError('busy', '컴퓨터 칸이 다 찼다');
+    }
     if (this.createError) throw this.createError;
     return EP;
   }
@@ -44,7 +50,7 @@ const backend: ComputerBackend = {
     return { execute: (tool) => exec(tool), close: async () => void (backendClosed += 1) };
   },
 };
-const computer = new LauncherComputer({ launcher, backend, waitReady: async () => {} });
+const computer = new LauncherComputer({ launcher, backend, waitReady: async () => {}, busyRetryMs: 1, busyWaitMs: 50 });
 const run = (taskId: string, stallMs?: number) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, stallMs }, taskId);
 const status = async (taskId: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!;
 
@@ -58,6 +64,7 @@ afterAll(async () => {
 const fresh = async () => {
   launcher.calls.length = 0;
   launcher.createError = null;
+  launcher.busyFirst = 0;
   launcher.hangCreate = false;
   connectError = null;
   backendClosed = 0;
@@ -108,6 +115,14 @@ describe('launcher 컴퓨터', () => {
       expect(texts).toContain('지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.');
       expect(launcher.calls.filter((c) => c.startsWith('delete'))).toHaveLength(1);
     }
+  });
+
+  it('칸이 잠깐 차 있다 나면 기다렸다가 컴퓨터를 받는다(바로 computer_unavailable 로 실패하지 않는다)', async () => {
+    const t = await fresh();
+    launcher.busyFirst = 3;
+    await run(t.taskId);
+    expect(await status(t.taskId)).toMatchObject({ status: 'succeeded' });
+    expect(launcher.calls.filter((c) => c.startsWith('create'))).toHaveLength(4);
   });
 
   it('붙기(CDP)에 실패해도 만든 컨테이너는 지운다', async () => {

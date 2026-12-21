@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Launcher, LauncherListing } from '@pickle/computer';
 import { cards, messages, tasks } from '@pickle/db';
-import { recoverInterruptedTasks } from '../src/recovery.js';
+import { recoverInterruptedTasks, sweepOrphanComputers } from '../src/recovery.js';
 import { seedTask } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -82,5 +82,27 @@ describe('worker 시작 때 정리', () => {
     await e.t.db.update(tasks).set({ status: 'provisioning' }).where(eq(tasks.id, b.taskId));
     const r2 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis });
     expect(r2).toEqual({ interrupted: [b.taskId], removed: [] });
+  });
+
+  it('주기 정리: 지우기가 한 번 실패한 고아는 다음 바퀴에 지우고, 활성 작업의 컴퓨터는 건드리지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const live = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, live.taskId));
+    const listing: LauncherListing = { containers: [container(live.taskId), container('stuck-1'), container('stuck-2')], networks: [] };
+    const deleted: string[] = [];
+    let failOnce = true;
+    const launcher: Launcher = {
+      ...launcherOf(listing, deleted),
+      delete: async (id) => {
+        if (id === 'stuck-1' && failOnce) {
+          failOnce = false;
+          throw new Error('docker 거절');
+        }
+        deleted.push(id);
+      },
+    };
+    expect((await sweepOrphanComputers({ db: e.t.db, launcher })).sort()).toEqual(['stuck-2']);
+    expect(await sweepOrphanComputers({ db: e.t.db, launcher })).toEqual(['stuck-1', 'stuck-2']);
+    expect(deleted).not.toContain(live.taskId);
   });
 });
