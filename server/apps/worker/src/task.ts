@@ -61,10 +61,12 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : 'error';
+  e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
 /** 문서를 쓰려 했는데(`file_write`) 하나도 남기지 못하고 끝났다. 완료로 닫지 않는다(리뷰 F1). */
 class FileNotSavedError extends Error {}
+/** 결과 파일이 없고 마지막 도구 단계가 실패로 끝났다 — 일을 이루지 못했는데 모델은 말로만 마무리했다(리뷰 F1′). */
+class NoResultError extends Error {}
 class StorageError extends Error {
   constructor(readonly cause: unknown) {
     super('결과 파일을 보관하지 못했다');
@@ -135,6 +137,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     let truncated = handoff.truncated === true;
     let fileWriteTried = false;
     let fileWritten = false;
+    let lastToolOk = true;
     let seq = 0;
     let answer = '';
     const resultFiles = new ResultFiles();
@@ -155,6 +158,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
           if (truncated) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
+          if (isComputerToolName(call.name)) lastToolOk = outcome.ok;
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           await patch([
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
@@ -178,6 +182,9 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
     if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
+    // 파일을 쓰려는 시도조차 없이, 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
+    // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
+    if (!fileWritten && !lastToolOk) throw new NoResultError('결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
