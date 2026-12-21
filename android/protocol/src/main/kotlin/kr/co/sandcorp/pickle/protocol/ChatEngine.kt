@@ -51,6 +51,8 @@ data class ChatState(
     val cards: Map<String, CardSnapshot> = emptyMap(),
     /** 서버 시각 − 폰 시각(ms). 카드의 경과 시간 `now` 를 서버 기준으로 맞출 때 더한다. */
     val clockOffsetMs: Long = 0,
+    /** `hello` 를 받은 횟수. 연결이 새로 붙을 때마다 늘며, 번들을 다시 확인할 때를 알린다. */
+    val helloCount: Int = 0,
 )
 
 /** 엔진이 화면 흐름에 알리는 일. */
@@ -298,7 +300,7 @@ class ChatEngine(
                 attempt = 0
                 resendPending() // 상태가 Online 으로 보이기 전에 다시 보낸다
                 noteServerTime(ev.serverTime)
-                update { it.copy(connection = ConnectionState.Online, status = ev.status) }
+                update { it.copy(connection = ConnectionState.Online, status = ev.status, helloCount = it.helloCount + 1) }
                 _events.tryEmit(ChatEvent.Connected)
             }
             is ServerEvent.MessageCreated -> upsert(ev.message)

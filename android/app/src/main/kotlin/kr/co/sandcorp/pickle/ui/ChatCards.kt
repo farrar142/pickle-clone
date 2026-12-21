@@ -54,7 +54,7 @@ data class CardsUi(
 private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
 
 /**
- * 채팅에 있는 카드의 번들을 받아 두고(처음 쓸 때 한 번, ETag 로 확인), 1초마다 `now` 를 서버 시각으로 맞춰 올린다.
+ * 채팅에 있는 카드의 번들을 받아 두고(처음 쓸 때와 연결이 새로 붙을 때마다 ETag 로 확인), 1초마다 `now` 를 서버 시각으로 맞춰 올린다.
  * 카드가 하나도 없으면 시계를 돌리지 않는다. 시험은 [deviceNow] 로 시각을 정한다.
  */
 @Composable
@@ -62,8 +62,8 @@ fun rememberCardsUi(state: ChatState, store: BundleStore, deviceNow: () -> Insta
     val bundles = remember { mutableStateMapOf<String, Bundle>() }
     val refs = state.items.mapNotNull { it.bundleRef }.toSet()
     refs.forEach { ref ->
-        LaunchedEffect(ref) {
-            val bundle = store.get(ref)?.let(::parseBundle)
+        LaunchedEffect(ref, state.helloCount) {
+            val bundle = store.get(ref, state.helloCount)?.let(::parseBundle)
             if (bundle != null) bundles[ref] = bundle
         }
     }
