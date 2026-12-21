@@ -17,7 +17,7 @@ val envKeyAlias = providers.environmentVariable("PICKLE_KEY_ALIAS").orNull
 val envKeyPassword = providers.environmentVariable("PICKLE_KEY_PASSWORD").orNull
 val hasReleaseKey = listOf(keystoreFile, keystorePassword, envKeyAlias, envKeyPassword).all { !it.isNullOrBlank() }
 
-// 서버 주소는 빌드 설정으로 바꾼다: -Ppickle.serverUrl=http://10.0.2.2:8080 또는 환경 변수 PICKLE_SERVER_URL.
+// 서버 주소는 빌드 설정으로 바꾼다: -Ppickle.serverUrl=http://127.0.0.1:8080 또는 환경 변수 PICKLE_SERVER_URL.
 val serverUrl = (providers.gradleProperty("pickle.serverUrl").orNull ?: providers.environmentVariable("PICKLE_SERVER_URL").orNull ?: "https://pickle.sandcorp.co.kr").trimEnd('/')
 val serverUri = URI(serverUrl)
 

@@ -84,7 +84,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 | 어디서 | 주소 |
 |---|---|
-| 앱 | 기본 `https://pickle.sandcorp.co.kr` (헬스 `/healthz`). 빌드 때 `./gradlew assembleDebug -Ppickle.serverUrl=http://10.0.2.2:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
+| 앱 | 기본 `https://pickle.sandcorp.co.kr` (헬스 `/healthz`). 빌드 때 `./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
 | 운영 | 프록시 → `127.0.0.1:18420`(`.env` 의 `API_BIND_PORT`) → 컨테이너 api 8080 |
 | 로컬 `pnpm start` | `127.0.0.1:8080`(`API_HOST`·`API_PORT`). 에뮬레이터에서는 Android 문서의 호스트 루프백 별칭으로 8080 |
 
