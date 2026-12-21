@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +61,7 @@ fun ChatHomeScreen(
     state: ChatState,
     onSend: (String) -> Unit,
     onChoose: (messageId: String, choiceId: String) -> Unit,
+    onSignOut: () -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -69,7 +71,7 @@ fun ChatHomeScreen(
                 MainTab.Archive -> ArchiveTab()
                 MainTab.Explore -> EmptyState(R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(R.string.empty_contacts)
-                MainTab.My -> EmptyState(R.string.empty_my)
+                MainTab.My -> MyTab(onSignOut)
             }
         }
         TabBar(tab) { tab = it }
@@ -116,6 +118,14 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
 private fun EmptyState(text: Int) {
     Box(Modifier.fillMaxSize(), Alignment.Center) {
         Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun MyTab(onSignOut: () -> Unit) {
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Text(stringResource(R.string.empty_my), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
     }
 }
 
@@ -272,7 +282,7 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose)
+    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut)
 }

@@ -587,8 +587,10 @@ INVITE_CHECK_MAX_ATTEMPTS=10
 INVITE_CHECK_WINDOW_SECONDS=600
 REFRESH_GRACE_SECONDS=10
 AUTH_FLOW_TTL_SECONDS=600
-# assetlinks.json 에 릴리스 지문 말고 더할 지문(쉼표로 구분, 디버그 서명용)
+# assetlinks.json 에는 릴리스 키와 저장소의 고정 debug 키 지문이 기본으로 들어간다. 그 밖에 더할 지문(쉼표로 구분)
 ASSETLINKS_EXTRA_SHA256=
+# 이 주소에서 온 연결의 X-Forwarded-For 만 믿는다(쉼표 목록, loopback·uniquelocal 같은 이름 가능)
+TRUSTED_PROXIES=loopback,uniquelocal
 
 # DB·큐·저장소
 DB_USER=
@@ -627,6 +629,7 @@ DEV_DB_PORT=45432
 DEV_REDIS_PORT=46379
 DEV_MINIO_PORT=49000
 DEV_MINIO_CONSOLE_PORT=49001
+DEV_IDP_PORT=8090
 ```
 
 `ANTHROPIC_API_KEY` 는 「워크로드 신원 연동 대 API 키」 결정에 따라 바뀔 수 있다(열린 질문 3). `ANTHROPIC_API_KEY`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.

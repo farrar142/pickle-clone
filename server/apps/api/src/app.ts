@@ -51,8 +51,9 @@ export interface AppContext {
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
-  // api 는 NPMplus 뒤에서 127.0.0.1 로만 열려 있어 X-Forwarded-For 를 믿는다.
-  const app = Fastify({ logger: false, trustProxy: true });
+  // 프록시(NPMplus)가 붙인 X-Forwarded-For 만 믿는다. 오른쪽부터 믿는 주소를 건너뛰어 처음 나오는 믿지 않는 주소가 클라이언트라서,
+  // 클라이언트가 왼쪽에 적은 값으로는 `req.ip` 를 바꿀 수 없다.
+  const app = Fastify({ logger: false, trustProxy: deps.config.trustedProxies });
   const subscriber = new Subscriber(deps.redis.duplicate());
   const ctx: AppContext = {
     db: deps.db,

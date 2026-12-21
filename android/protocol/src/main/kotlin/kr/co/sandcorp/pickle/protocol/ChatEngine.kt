@@ -135,6 +135,13 @@ class ChatEngine(
                 Msg.Stop -> {
                     conn?.close()
                     conn = null
+                    // 다른 계정이 이어 받을 수 있게 모두 비운다(남은 소켓의 늦은 알림은 옛 gen 이라 무시된다).
+                    gen++
+                    hello = false
+                    attempt = 0
+                    outbox.clear()
+                    pendingChoices.clear()
+                    _state.value = ChatState()
                     return
                 }
                 is Msg.Text -> if (m.gen == gen) onText(m.text)

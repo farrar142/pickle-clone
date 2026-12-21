@@ -1,13 +1,17 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authFlows, authIdentities, authTickets, consumeInvite, invites, users } from '@pickle/db';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { buildLoginUrl, PROVIDERS, randomToken, s256, type Provider } from '../idp.js';
+import { RateLimiter } from '../rateLimit.js';
 import { verifyInviteToken } from '../tokens.js';
 
 const IDENTITY_PROVIDER = 'sandcorp';
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // SHA-256 을 base64url 로(패딩 없이)
+
+const START_MAX_PER_WINDOW = 60;
+const START_WINDOW_MS = 10 * 60 * 1000;
 
 class SignupRejected extends Error {}
 
@@ -21,7 +25,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   const ticketUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/ticket?${new URLSearchParams(q)}`;
   const fail = (code: string) => ticketUrl({ error: code });
 
+  // 인증 없이 부를 수 있는 입구라 IP 당 횟수를 막고, 만료된 진행 값은 새로 만들 때 함께 지운다.
+  const startLimiter = new RateLimiter(START_MAX_PER_WINDOW, START_WINDOW_MS, now);
+
   app.get('/auth/start', async (req, reply) => {
+    const wait = startLimiter.hit(`ip:${req.ip}`);
+    if (wait !== null) return sendError(reply, new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) }));
     const q = req.query as Record<string, string | undefined>;
     const provider = q.provider as Provider | undefined;
     if (!provider || !PROVIDERS.includes(provider)) return sendError(reply, new ApiError(400, 'invalid_request', 'provider 는 google 또는 kakao 여야 한다.'));
@@ -40,6 +49,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const state = randomToken();
     const nonce = randomToken();
     const codeVerifier = randomToken();
+    await db.delete(authFlows).where(lt(authFlows.expiresAt, new Date(now())));
     await db.insert(authFlows).values({
       state,
       nonce,

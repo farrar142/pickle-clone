@@ -65,14 +65,14 @@ class AuthScreensTest {
         typeCode("GOOD")
         rule.onNodeWithText("확인").performClick()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Google로 계속하기"), 5000)
-        rule.onNodeWithText("Kakao로 계속하기").assertExists()
+        rule.onNodeWithText("카카오로 계속하기").assertExists()
     }
 
     @Test
     fun 이미_가입했어요는_코드_없이_로그인_경로로_가고_서버를_부르지_않는다() {
         rule.onNodeWithText("이미 가입했어요").performClick()
         rule.onNodeWithText("Google로 계속하기").assertExists()
-        rule.onNodeWithText("Kakao로 계속하기").assertExists()
+        rule.onNodeWithText("카카오로 계속하기").assertExists()
         assertEquals(0, fake.requests.size)
     }
 

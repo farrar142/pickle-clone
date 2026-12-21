@@ -56,7 +56,7 @@ class ChatScreenTest {
         sent: MutableList<String> = mutableListOf(),
         chosen: MutableList<Pair<String, String>> = mutableListOf(),
     ) = rule.setContent {
-        PickleTheme { ChatHomeScreen("삐뺘", state, { sent += it }, { m, c -> chosen += m to c }) }
+        PickleTheme { ChatHomeScreen("삐뺘", state, { sent += it }, { m, c -> chosen += m to c }, {}) }
     }
 
     @Test
@@ -69,7 +69,7 @@ class ChatScreenTest {
     @Test
     fun 상태가_바뀌면_줄이_바뀌고_없으면_사라진다() {
         var state by mutableStateOf(ChatState(status = "생각 중...", connection = ConnectionState.Online, loaded = true))
-        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }) } }
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}) } }
         rule.onNodeWithText("생각 중...").assertExists()
         state = state.copy(status = "입력 중…")
         rule.onNodeWithText("입력 중…").assertExists()

@@ -73,4 +73,33 @@ describe('초대 코드', () => {
     for (let i = 0; i < 3; i++) await check('ZZZZ-ZZZZ-ZZZZ', dev, `203.0.113.${i + 1}`);
     expect((await check('ZZZZ-ZZZZ-ZZZZ', dev, '203.0.113.9')).statusCode).toBe(429);
   });
+
+  it('맞는 코드는 한도에 세지 않는다(같은 공인 IP 의 다른 사용자)', async () => {
+    const codes = await issueInvites(h.t.db, 5, 'test');
+    for (const c of codes) expect((await check(c, {}, '198.51.100.21')).statusCode).toBe(200);
+    expect((await check('ZZZZ-ZZZZ-ZZZZ', {}, '198.51.100.21')).statusCode).toBe(400);
+  });
+
+  it('X-Forwarded-For 왼쪽에 값을 바꿔 적어도 프록시가 붙인 실제 주소로 센다', async () => {
+    // 프록시(믿는 연결)가 맨 오른쪽에 실제 클라이언트 주소를 덧붙인다.
+    for (let i = 0; i < 3; i++) await check('ZZZZ-ZZZZ-ZZZZ', {}, `203.0.113.${100 + i}, 198.51.100.31`);
+    const res = await check('ZZZZ-ZZZZ-ZZZZ', {}, '203.0.113.200, 198.51.100.31');
+    expect(res.statusCode).toBe(429);
+  });
+
+  it('믿는 프록시가 아닌 연결이 보낸 X-Forwarded-For 는 무시한다', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: '/v1/invites/check',
+      remoteAddress: '192.0.2.10',
+      payload: { code: 'ZZZZ-ZZZZ-ZZZZ' },
+      headers: { 'x-forwarded-for': '203.0.113.50' },
+    });
+    expect(res.statusCode).toBe(400);
+    for (let i = 0; i < 3; i++) {
+      await h.app.inject({ method: 'POST', url: '/v1/invites/check', remoteAddress: '192.0.2.10', payload: { code: 'ZZZZ-ZZZZ-ZZZZ' }, headers: { 'x-forwarded-for': `203.0.113.${60 + i}` } });
+    }
+    const blocked = await h.app.inject({ method: 'POST', url: '/v1/invites/check', remoteAddress: '192.0.2.10', payload: { code: 'ZZZZ-ZZZZ-ZZZZ' }, headers: { 'x-forwarded-for': '203.0.113.99' } });
+    expect(blocked.statusCode).toBe(429);
+  });
 });

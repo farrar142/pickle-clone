@@ -4,13 +4,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ import kr.co.sandcorp.pickle.ui.PickleRoot
 @Config(sdk = [35])
 class OnboardingScreensTest {
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private lateinit var fake: FakeServer
     private lateinit var h: Harness
@@ -67,7 +68,7 @@ class OnboardingScreensTest {
         text("이름").performTextInput("민수")
         text("생년월일").performTextInput("1990-13-40")
         rule.onNodeWithText("다음").performClick()
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("이름과 생년월일(예: 1990-01-31)을 확인해 주세요."), 3000)
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("이름과 생년월일(숫자 8자리, 예: 19900131)을 확인해 주세요."), 3000)
     }
 
     @Test
@@ -87,5 +88,39 @@ class OnboardingScreensTest {
         h.transport.next().pickleReady(1)
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("삐뺘"), 5000)
         assertEquals(Screen.Chat("삐뺘"), h.controller.screen.value)
+    }
+
+    @Test
+    fun 생년월일은_숫자_8자리를_넣으면_하이픈_꼴로_보이고_서버로_간다() {
+        fake.on("POST", "/v1/onboarding/profile", """{"onboardingStep":"pickle_name"}""")
+        open("profile")
+        text("이름").performTextInput("민수")
+        text("생년월일").performTextInput("19900131")
+        rule.onNodeWithText("1990-01-31").assertExists()
+        rule.onNodeWithText("다음").performClick()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("피클의 이름을 지어 주세요"), 3000)
+        val sent = fake.requests.first { it.path == "/v1/onboarding/profile" }.body.readUtf8()
+        assertTrue(sent, sent.contains("\"birthDate\":\"1990-01-31\""))
+    }
+
+    @Test
+    fun 나의_피클_탭에서_로그아웃하면_초대_코드_화면() {
+        fake.on("POST", "/v1/auth/logout", "", 204)
+        open("done")
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("로그아웃").performClick()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 입력해 주세요"), 3000)
+        assertEquals(null, h.store.load())
+    }
+
+    @Test
+    fun 로그인_화면에서_시스템_뒤로_가기는_초대_코드_화면으로() {
+        runBlocking { h.controller.start() }
+        h.store.clear()
+        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+        h.controller.haveAccount()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인"), 3000)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 입력해 주세요"), 3000)
     }
 }
