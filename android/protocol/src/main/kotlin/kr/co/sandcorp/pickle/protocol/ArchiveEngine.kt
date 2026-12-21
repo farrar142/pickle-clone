@@ -26,7 +26,8 @@ sealed interface ViewerState {
     /** `html` 은 서버가 정화한 문서. `artifact` 는 저장·공유에 쓰는 메타. */
     data class Ready(override val artifactId: String, val artifact: Artifact, val html: String) : ViewerState
 
-    data class Failed(override val artifactId: String, val notFound: Boolean) : ViewerState
+    /** `name` 은 실패했어도 머리에 보일 파일 이름(목록 메타나 카드가 알려 준 것). `offline` 은 네트워크가 안 닿아서다. */
+    data class Failed(override val artifactId: String, val notFound: Boolean, val name: String? = null, val offline: Boolean = false) : ViewerState
 }
 
 /**
@@ -63,19 +64,19 @@ class ArchiveEngine(
     }
 
     /** md 보기 시트를 연다. 목록에 없는 id(채팅 파일 카드)면 메타를 따로 받는다. */
-    fun open(artifactId: String) {
+    fun open(artifactId: String, nameHint: String? = null) {
         val known = _state.value.items.firstOrNull { it.id == artifactId }
         _viewer.value = ViewerState.Loading(artifactId, known)
         scope.launch {
             val meta = known ?: when (val r = sessions.authorized { api.artifact(it, artifactId) }) {
                 is ApiResult.Ok -> r.value
-                is ApiResult.Failure -> return@launch fail(artifactId, r.status == 404)
-                is ApiResult.NetworkError -> return@launch fail(artifactId, false)
+                is ApiResult.Failure -> return@launch fail(artifactId, r.status == 404, nameHint)
+                is ApiResult.NetworkError -> return@launch fail(artifactId, false, nameHint, offline = true)
             }
             when (val r = sessions.authorized { api.artifactRender(it, artifactId) }) {
                 is ApiResult.Ok -> setIfCurrent(artifactId, ViewerState.Ready(artifactId, meta, r.value))
-                is ApiResult.Failure -> fail(artifactId, r.status == 404)
-                is ApiResult.NetworkError -> fail(artifactId, false)
+                is ApiResult.Failure -> fail(artifactId, r.status == 404, meta.name)
+                is ApiResult.NetworkError -> fail(artifactId, false, meta.name, offline = true)
             }
         }
     }
@@ -93,7 +94,7 @@ class ArchiveEngine(
         _viewer.value = null
     }
 
-    private fun fail(id: String, notFound: Boolean) = setIfCurrent(id, ViewerState.Failed(id, notFound))
+    private fun fail(id: String, notFound: Boolean, name: String? = null, offline: Boolean = false) = setIfCurrent(id, ViewerState.Failed(id, notFound, name, offline))
 
     // 시트를 닫았거나 다른 문서로 바꿨으면 늦게 온 답은 버린다.
     private fun setIfCurrent(id: String, v: ViewerState) {
