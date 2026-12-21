@@ -84,7 +84,7 @@ class AppController(
     val chat: ChatEngine,
     /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
     val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope, StoreArchiveCache(store)),
-    val bundles: BundleStore = BundleStore(api),
+    val bundles: BundleStore = BundleStore(api, store),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,

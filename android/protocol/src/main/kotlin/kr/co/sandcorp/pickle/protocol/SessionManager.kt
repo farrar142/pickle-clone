@@ -35,6 +35,11 @@ interface SessionStore {
     fun chatCache(): String? = null
 
     fun setChatCache(json: String?) {}
+
+    /** 받아 둔 번들 원본(JSON). 카드는 번들이 있어야 그려지므로, 오프라인으로 처음 열어도 카드를 그리려고 둔다(#119). 계정과 무관해 로그아웃에도 남긴다. */
+    fun bundleCache(): String? = null
+
+    fun setBundleCache(json: String?) {}
 }
 
 class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
@@ -55,6 +60,13 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
     }
 
     private var chat: String? = null
+    private var bundles: String? = null
+
+    override fun bundleCache() = bundles
+
+    override fun setBundleCache(json: String?) {
+        bundles = json
+    }
 
     override fun chatCache() = chat
 
