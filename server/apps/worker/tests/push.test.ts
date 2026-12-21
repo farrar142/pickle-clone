@@ -1,0 +1,110 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { devices, users } from '@pickle/db';
+import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, type PushSender, type TaskDonePush } from '../src/push.js';
+import { runTask } from '../src/task.js';
+import { FakeComputer, scriptedRouter, seedTask, textReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+describe('순수', () => {
+  it('결과 한 줄: 첫 줄만, 길면 자른다', () => {
+    expect(oneLine('첫 줄\n둘째 줄')).toBe('첫 줄');
+    expect(oneLine('가'.repeat(100), 10)).toBe(`${'가'.repeat(9)}…`);
+  });
+  it('데이터 메시지 값은 모두 문자열이고 채팅 이동 정보를 담는다', () => {
+    const d = dataOf({ userId: 'u', taskId: 't', cardId: 'c', title: '제목', ok: false, summary: 's' });
+    expect(d).toEqual({ type: 'task_done', taskId: 't', cardId: 'c', title: '제목', status: 'failed', summary: 's' });
+  });
+  it('서비스 계정이 없거나 깨졌으면 null, env 가 없으면 아무것도 안 하는 발송기', () => {
+    expect(parseServiceAccount(undefined)).toBeNull();
+    expect(parseServiceAccount('')).toBeNull();
+    expect(parseServiceAccount('{깨짐')).toBeNull();
+    expect(createPush(null as never, {})).toBe(noopPush);
+  });
+});
+
+describe('FCM 발송(가짜 fetch)', () => {
+  let e: Env;
+  beforeAll(async () => {
+    e = await createEnv();
+  });
+  afterAll(() => e.close());
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const account = { project_id: 'proj', client_email: 'sa@proj.iam', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() };
+  const p = (userId: string): TaskDonePush => ({ userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' });
+
+  it('토큰 있는 기기마다 한 번 보내고, 등록이 풀린 토큰(404)은 지운다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values([{ userId, fcmToken: 'good' }, { userId, fcmToken: 'dead' }, { userId }]);
+    const calls: Array<{ url: string; body: { message: { token: string; data: unknown } } }> = [];
+    const fetchFn = (async (url: string, init: { body: string }) => {
+      if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }));
+      const body = JSON.parse(init.body);
+      calls.push({ url: String(url), body });
+      return new Response('{}', { status: body.message.token === 'dead' ? 404 : 200 });
+    }) as unknown as typeof fetch;
+    await new FcmPush({ db: e.t.db, account, fetchFn }).sendTaskDone(p(userId));
+    expect(calls.map((c) => c.body.message.token).sort()).toEqual(['dead', 'good']);
+    expect(calls[0]!.url).toBe('https://fcm.googleapis.com/v1/projects/proj/messages:send');
+    expect(calls[0]!.body.message.data).toMatchObject({ type: 'task_done', cardId: 'c' });
+    const left = await e.t.db.select({ t: devices.fcmToken }).from(devices).where(eq(devices.userId, userId));
+    expect(left.map((r) => r.t).filter(Boolean)).toEqual(['good']);
+  });
+
+  it('보내다 던져도 밖으로 안 던진다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, fcmToken: 'x' });
+    const fetchFn = (async () => { throw new Error('망'); }) as unknown as typeof fetch;
+    await expect(new FcmPush({ db: e.t.db, account, fetchFn }).sendTaskDone(p(userId))).resolves.toBeUndefined();
+  });
+});
+
+describe('작업 끝에 발송기가 정확히 한 번', () => {
+  let e: Env;
+  const computer = new FakeComputer();
+  let handler: (n: number) => unknown = () => textReply('기본');
+  const scripted = scriptedRouter((_p, n) => handler(n));
+  const sent: TaskDonePush[] = [];
+  const push: PushSender = { sendTaskDone: async (x) => void sent.push(x) };
+  beforeAll(async () => {
+    e = await createEnv();
+  });
+  afterAll(() => e.close());
+  const run = (taskId: string) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, push }, taskId);
+  const ready = async () => {
+    const id = await newSettingUser(e, '지은');
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, id));
+    return id;
+  };
+
+  it('성공', async () => {
+    const userId = await ready();
+    const { taskId, cardId } = await seedTask(e, userId);
+    handler = () => textReply('식당 세 곳을 찾았어요.\n자세한 건 아래에.');
+    sent.length = 0;
+    await run(taskId);
+    expect(sent).toEqual([{ userId, taskId, cardId, title: '맛집 조사', ok: true, summary: '식당 세 곳을 찾았어요.' }]);
+  });
+
+  it('실패', async () => {
+    const userId = await ready();
+    const { taskId, cardId } = await seedTask(e, userId);
+    computer.openError = new Error('열 수 없음');
+    sent.length = 0;
+    await run(taskId);
+    computer.openError = null;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ userId, taskId, cardId, ok: false });
+  });
+
+  it('이미 끝난 작업을 다시 돌려도 더 보내지 않는다', async () => {
+    const userId = await ready();
+    const { taskId } = await seedTask(e, userId);
+    handler = () => textReply('끝');
+    sent.length = 0;
+    await run(taskId);
+    await run(taskId);
+    expect(sent).toHaveLength(1);
+  });
+});

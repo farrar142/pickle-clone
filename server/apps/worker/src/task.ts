@@ -10,6 +10,7 @@ import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
+import { noopPush, oneLine, type PushSender } from './push.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
 export interface Handoff {
@@ -30,6 +31,8 @@ export interface TaskDeps {
   stallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
   maxSteps?: number;
+  /** 작업 끝(성공·실패) 푸시 발송기. 없으면 보내지 않는다. */
+  push?: PushSender;
   now?: () => Date;
 }
 
@@ -92,6 +95,8 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
   if (!card) throw new Error(`작업 카드가 없다: ${taskId}`);
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;
+  const push = deps.push ?? noopPush;
+  const notify = (ok: boolean, summary: string) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
 
   let session: ComputerSession | null = null;
@@ -165,6 +170,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
+    await notify(true, oneLine(answer));
   } catch (e) {
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
     console.error('[worker] 작업 실패', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);
@@ -175,6 +181,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
         { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
       ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
       await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: taskFailedText(code), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
+      await notify(false, oneLine(taskFailedText(code)));
     }
   } finally {
     // 끝났든 실패했든 컴퓨터는 바로 내린다.

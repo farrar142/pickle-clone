@@ -5,6 +5,7 @@ import type { ObjectStore } from '@pickle/storage';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
 import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
+import type { PushSender } from './push.js';
 import { runTask } from './task.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
@@ -30,6 +31,8 @@ export interface WorkersOptions {
   /** 작업의 모델 호출·도구 실행 하나가 이 시간 안에 안 끝나면 멈춘 것(ms, 기본 5분). */
   stallMs?: number;
   maxSteps?: number;
+  /** 작업 끝 푸시 발송기. 없으면 보내지 않는다. */
+  push?: PushSender;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
   onComputerJob?: (job: ComputerJob, phase: 'start' | 'end') => void;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
@@ -86,7 +89,7 @@ export function startWorkers(o: WorkersOptions): Workers {
       throw new LlmNotConfiguredError('router');
     },
   };
-  const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps };
+  const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.push ? { push: o.push } : {}) };
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
     async (job: Job<ComputerJob>, token?: string) => {
