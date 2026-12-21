@@ -11,6 +11,12 @@ describe('md 렌더·정화', () => {
     expect(html).toContain('<code>코드</code>');
   });
 
+  it('한국어는 어절 가운데서 줄이 바뀌지 않는다(keep-all), 넘치면 그래도 끊긴다(S10)', () => {
+    const html = renderMarkdown('# 2027년 공휴일 항목별 설명과 유래');
+    expect(html).toContain('word-break:keep-all');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).not.toContain('break-word');
+  });
   it('<script>·이벤트 속성·javascript: 링크를 지운다', () => {
     const html = renderMarkdown('<script>alert(1)</script>\n\n<p onclick="x()" onmouseover="y()">hi</p>\n\n[눌러](javascript:alert(1))\n\n<a href="JaVaScRiPt:alert(1)" onclick="z()">b</a>');
     expect(html).not.toMatch(/<script/i);

@@ -83,6 +83,12 @@ class OnboardingScreensTest {
     }
 
     @Test
+    fun 영문_이름은_조사를_빼고_세팅_중_문구() {
+        open("setting", """{"name":"Momo","readyAt":null}""")
+        rule.onNodeWithText("Momo\n세팅하는 중이에요").assertExists()
+    }
+
+    @Test
     fun 세팅이_끝나면_채팅_화면() {
         open("setting", """{"name":"삐뺘","readyAt":null}""")
         rule.onNodeWithText("삐뺘를\n세팅하는 중이에요").assertExists()

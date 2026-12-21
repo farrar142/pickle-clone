@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.ui.res.painterResource
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import androidx.compose.runtime.Composable
@@ -126,16 +126,15 @@ internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
 }
 
 /**
- * 권한 창이 막 생긴 카드를 덮지 않게, 어느 카드든 첫 단계 줄을 보였거나 끝난 뒤에 묻는다.
+ * 권한 창은 화면을 덮는다. 카드가 진행을 보이는 동안(`queued`·`running`)은 어느 때든 사용자가 지켜보는 그 카드를 가리므로,
+ * 어느 카드든 끝난(`succeeded`·`failed`) 뒤에 묻는다(리뷰 S11).
  */
 internal fun cardShownProgress(cards: Map<String, kr.co.sandcorp.pickle.protocol.CardSnapshot>): Boolean = cards.values.any { c ->
-    val o = c.state as? kotlinx.serialization.json.JsonObject ?: return@any false
-    val steps = o["steps"] as? kotlinx.serialization.json.JsonArray
-    val status = (o["status"] as? JsonPrimitive)?.content
-    !steps.isNullOrEmpty() || (status != null && status != "queued" && status != "running")
+    val status = ((c.state as? kotlinx.serialization.json.JsonObject)?.get("status") as? JsonPrimitive)?.content
+    status == "succeeded" || status == "failed"
 }
 
-/** 첫 작업 카드가 진행을 보이면 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
+/** 첫 작업 카드가 끝나면 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
 @Composable
 fun RequestNotificationPermissionOnFirstCard(hasCard: Boolean) {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
