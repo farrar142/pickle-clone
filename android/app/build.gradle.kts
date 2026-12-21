@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -15,6 +17,10 @@ val envKeyAlias = providers.environmentVariable("PICKLE_KEY_ALIAS").orNull
 val envKeyPassword = providers.environmentVariable("PICKLE_KEY_PASSWORD").orNull
 val hasReleaseKey = listOf(keystoreFile, keystorePassword, envKeyAlias, envKeyPassword).all { !it.isNullOrBlank() }
 
+// 서버 주소는 빌드 설정으로 바꾼다: -Ppickle.serverUrl=http://127.0.0.1:8080 또는 환경 변수 PICKLE_SERVER_URL.
+val serverUrl = (providers.gradleProperty("pickle.serverUrl").orNull ?: providers.environmentVariable("PICKLE_SERVER_URL").orNull ?: "https://pickle.sandcorp.co.kr").trimEnd('/')
+val serverUri = URI(serverUrl)
+
 android {
     namespace = "kr.co.sandcorp.pickle"
     compileSdk = 36
@@ -25,6 +31,12 @@ android {
         targetSdk = 36
         versionCode = providers.environmentVariable("PICKLE_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = "0.1.${versionCode}"
+
+        buildConfigField("String", "SERVER_BASE_URL", "\"$serverUrl\"")
+        // App Link 필터와 평문 허용(로컬 http 서버)이 이 값을 따른다.
+        manifestPlaceholders["serverScheme"] = serverUri.scheme
+        manifestPlaceholders["serverHost"] = serverUri.host
+        manifestPlaceholders["cleartext"] = (serverUri.scheme == "http").toString()
     }
 
     signingConfigs {
@@ -57,6 +69,10 @@ android {
             isMinifyEnabled = false
             signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     buildFeatures {
@@ -103,9 +119,14 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    implementation(libs.androidx.browser)
+    implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
+    debugImplementation(libs.compose.ui.test.manifest)
 }

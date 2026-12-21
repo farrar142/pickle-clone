@@ -1,0 +1,94 @@
+package kr.co.sandcorp.pickle
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.ui.PickleRoot
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AuthScreensTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private lateinit var fake: FakeServer
+    private lateinit var h: Harness
+
+    @Before
+    fun setUp() {
+        fake = FakeServer()
+        h = Harness(fake)
+        runBlocking { h.controller.start() }
+        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+    }
+
+    @After
+    fun tearDown() = fake.shutdown()
+
+    private fun typeCode(code: String) {
+        rule.onNode(hasSetTextAction()).performTextInput(code)
+    }
+
+    @Test
+    fun 틀린_코드는_오류_문구를_보인다() {
+        fake.on("POST", "/v1/invites/check", """{"error":{"code":"invite_invalid","message":"x"}}""", 400)
+        typeCode("WRONG")
+        rule.onNodeWithText("확인").performClick()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 확인해 주세요."), 5000)
+    }
+
+    @Test
+    fun 쓴_코드는_다른_문구() {
+        fake.on("POST", "/v1/invites/check", """{"error":{"code":"invite_used"}}""", 409)
+        typeCode("USED")
+        rule.onNodeWithText("확인").performClick()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("이미 사용된 초대 코드예요."), 5000)
+    }
+
+    @Test
+    fun 맞는_코드는_로그인_버튼으로_넘어간다() {
+        fake.on("POST", "/v1/invites/check", """{"inviteToken":"tok"}""")
+        typeCode("GOOD")
+        rule.onNodeWithText("확인").performClick()
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Google로 계속하기"), 5000)
+        rule.onNodeWithText("Kakao로 계속하기").assertExists()
+    }
+
+    @Test
+    fun 이미_가입했어요는_코드_없이_로그인_경로로_가고_서버를_부르지_않는다() {
+        rule.onNodeWithText("이미 가입했어요").performClick()
+        rule.onNodeWithText("Google로 계속하기").assertExists()
+        rule.onNodeWithText("Kakao로 계속하기").assertExists()
+        assertEquals(0, fake.requests.size)
+    }
+
+    @Test
+    fun 초대가_필요하다는_오류로_돌아오면_초대_코드_화면과_문구() {
+        rule.onNodeWithText("이미 가입했어요").performClick()
+        runBlocking { h.controller.onLink("${fake.baseUrl}/app/ticket?error=invite_required") }
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("가입하려면 초대 코드가 필요해요."), 5000)
+        rule.onNodeWithText("초대 코드를 입력해 주세요").assertExists()
+    }
+
+    @Test
+    fun 로그인_취소로_돌아오면_로그인_화면과_문구() {
+        rule.onNodeWithText("이미 가입했어요").performClick()
+        runBlocking { h.controller.onLink("${fake.baseUrl}/app/ticket?error=access_denied") }
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인이 취소됐어요."), 5000)
+        rule.onNodeWithText("Google로 계속하기").assertExists()
+    }
+}

@@ -4,17 +4,30 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
+        android:name=".PickleApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:theme="@style/Theme.Pickle">
+        android:theme="@style/Theme.Pickle"
+        android:usesCleartextTraffic="${cleartext}">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 로그인이 끝나면 서버가 이 주소로 보낸다. assetlinks.json 지문이 맞으면 브라우저 없이 앱이 바로 열린다. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="${serverScheme}"
+                    android:host="${serverHost}"
+                    android:path="/app/ticket" />
             </intent-filter>
         </activity>
     </application>

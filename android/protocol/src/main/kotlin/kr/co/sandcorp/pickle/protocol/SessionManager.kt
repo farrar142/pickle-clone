@@ -1,0 +1,111 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class StoredSession(val accessToken: String, val refreshToken: String, val userId: String)
+
+/** 세션·로그인 진행 값의 로컬 저장소. 안드로이드 구현은 storage 모듈에 있다. */
+interface SessionStore {
+    fun load(): StoredSession?
+
+    fun save(session: StoredSession)
+
+    fun clear()
+
+    /** 브라우저로 나간 동안 앱 프로세스가 죽어도 복귀 때 쓸 수 있게 app_verifier 를 보관한다. */
+    fun pendingVerifier(): String?
+
+    fun setPendingVerifier(verifier: String?)
+
+    /** 설치마다 한 번 만들어 계속 쓰는 기기 id(uuid). */
+    fun deviceId(): String
+}
+
+class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
+    private var session: StoredSession? = null
+    private var pending: String? = null
+
+    override fun load() = session
+
+    override fun save(session: StoredSession) {
+        this.session = session
+    }
+
+    override fun clear() {
+        session = null
+    }
+
+    override fun pendingVerifier() = pending
+
+    override fun setPendingVerifier(verifier: String?) {
+        pending = verifier
+    }
+
+    override fun deviceId() = deviceId
+}
+
+sealed interface RefreshOutcome {
+    data class Refreshed(val session: StoredSession) : RefreshOutcome
+
+    /** 갱신 토큰이 더는 안 된다. 저장한 세션을 지웠다. */
+    data object SignedOut : RefreshOutcome
+
+    /** 서버에 닿지 못했거나 서버 오류. 세션은 그대로 둔다. */
+    data object Unavailable : RefreshOutcome
+}
+
+/**
+ * 세션 보관과 토큰 갱신. 갱신은 단일 비행(single-flight)이다: 여러 호출이 동시에 만료를 만나도
+ * 서버에는 한 번만 가고, 나머지는 그 결과를 쓴다(서버가 갱신 토큰을 회전하므로 같은 토큰을 두 번 쓰면 안 된다).
+ */
+class SessionManager(private val api: PickleApi, private val store: SessionStore) {
+    private val mutex = Mutex()
+
+    fun current(): StoredSession? = store.load()
+
+    fun signIn(response: RedeemResponse) {
+        store.save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
+    }
+
+    /**
+     * @param staleAccess 만료됐다고 확인한 액세스 토큰. 그 사이 다른 호출이 이미 갱신했다면 서버를 부르지 않는다.
+     */
+    suspend fun refresh(staleAccess: String?): RefreshOutcome = mutex.withLock {
+        val cur = store.load() ?: return@withLock RefreshOutcome.SignedOut
+        if (staleAccess != null && cur.accessToken != staleAccess) return@withLock RefreshOutcome.Refreshed(cur)
+        when (val r = api.refresh(cur.refreshToken)) {
+            is ApiResult.Ok -> {
+                val next = cur.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken)
+                store.save(next)
+                RefreshOutcome.Refreshed(next)
+            }
+            is ApiResult.Failure ->
+                if (r.status == 401) {
+                    store.clear()
+                    RefreshOutcome.SignedOut
+                } else {
+                    RefreshOutcome.Unavailable
+                }
+            is ApiResult.NetworkError -> RefreshOutcome.Unavailable
+        }
+    }
+
+    /** 인증이 필요한 호출. 401 이면 한 번 갱신하고 다시 부른다. */
+    suspend fun <T> authorized(call: suspend (accessToken: String) -> ApiResult<T>): ApiResult<T> {
+        val first = store.load() ?: return ApiResult.Failure(401, ApiErrorBody("unauthorized"))
+        val result = call(first.accessToken)
+        if (result !is ApiResult.Failure || result.status != 401) return result
+        return when (val outcome = refresh(first.accessToken)) {
+            is RefreshOutcome.Refreshed -> call(outcome.session.accessToken)
+            RefreshOutcome.SignedOut -> result
+            RefreshOutcome.Unavailable -> result
+        }
+    }
+
+    suspend fun signOut() {
+        val cur = store.load()
+        if (cur != null) api.logout(cur.accessToken)
+        store.clear()
+    }
+}

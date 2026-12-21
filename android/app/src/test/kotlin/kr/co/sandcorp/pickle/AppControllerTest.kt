@@ -1,0 +1,171 @@
+package kr.co.sandcorp.pickle
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import kr.co.sandcorp.pickle.protocol.AppVerifier
+import kr.co.sandcorp.pickle.protocol.Provider
+import kr.co.sandcorp.pickle.protocol.StoredSession
+
+class AppControllerTest {
+    private lateinit var fake: FakeServer
+    private lateinit var h: Harness
+    private val c get() = h.controller
+
+    @Before
+    fun setUp() {
+        fake = FakeServer()
+        h = Harness(fake)
+    }
+
+    @After
+    fun tearDown() = fake.shutdown()
+
+    private suspend fun openedUrl(): String = withTimeout(2000) { (c.effects.first() as Effect.OpenUrl).url }
+
+    @Test
+    fun 틀린_코드는_오류_문구_상태로() = runBlocking {
+        fake.on("POST", "/v1/invites/check", """{"error":{"code":"invite_invalid","message":"x"}}""", 400)
+        c.submitInvite("WRONG")
+        assertEquals(Screen.Invite(error = UiError.InviteInvalid), c.screen.value)
+    }
+
+    @Test
+    fun 쓴_코드와_시도_초과도_각자_오류() = runBlocking {
+        fake.on("POST", "/v1/invites/check", """{"error":{"code":"invite_used"}}""", 409)
+        c.submitInvite("USED")
+        assertEquals(Screen.Invite(error = UiError.InviteUsed), c.screen.value)
+        fake.on("POST", "/v1/invites/check", """{"error":{"code":"rate_limited"}}""", 429)
+        c.submitInvite("X")
+        assertEquals(Screen.Invite(error = UiError.RateLimited), c.screen.value)
+    }
+
+    @Test
+    fun 맞는_코드는_inviteToken_을_들고_로그인으로_기기_id_를_보낸다() = runBlocking {
+        fake.on("POST", "/v1/invites/check", """{"inviteToken":"tok-1"}""")
+        c.submitInvite("  GOOD-CODE ")
+        assertEquals(Screen.Login(inviteToken = "tok-1"), c.screen.value)
+        val req = fake.requests.single()
+        assertEquals("""{"code":"GOOD-CODE"}""", req.body.readUtf8())
+        assertEquals(h.store.deviceId(), req.getHeader("X-Device-Id"))
+    }
+
+    @Test
+    fun 이미_가입했어요는_서버를_부르지_않고_코드_없이_로그인으로() = runBlocking {
+        c.haveAccount()
+        assertEquals(Screen.Login(inviteToken = null), c.screen.value)
+        assertEquals(0, fake.requests.size)
+        c.chooseProvider(Provider.KAKAO)
+        val url = openedUrl()
+        assertTrue(url.contains("/auth/start?provider=kakao&app_challenge="))
+        assertTrue(!url.contains("invite_token"))
+    }
+
+    @Test
+    fun 공급자를_고르면_챌린지는_저장한_verifier_의_해시() = runBlocking {
+        fake.on("POST", "/v1/invites/check", """{"inviteToken":"tok-1"}""")
+        c.submitInvite("GOOD")
+        c.chooseProvider(Provider.GOOGLE)
+        val url = openedUrl()
+        assertEquals("fixed-verifier", h.store.pendingVerifier())
+        assertTrue(url.contains("provider=google"))
+        assertTrue(url.contains("app_challenge=${AppVerifier.challenge("fixed-verifier")}"))
+        assertTrue(url.contains("invite_token=tok-1"))
+    }
+
+    @Test
+    fun 티켓으로_돌아오면_교환해_세션을_저장한다() = runBlocking {
+        fake.on("POST", "/v1/auth/ticket/redeem", """{"accessToken":"a1","refreshToken":"r1","expiresIn":900,"user":{"id":"u1","name":null,"onboardingStep":"terms"}}""")
+        c.haveAccount()
+        c.chooseProvider(Provider.GOOGLE)
+        c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
+        assertEquals(Screen.SignedIn("terms"), c.screen.value)
+        assertEquals(StoredSession("a1", "r1", "u1"), h.store.load())
+        assertNull(h.store.pendingVerifier())
+        val body = fake.requests.single().body.readUtf8()
+        assertTrue(body.contains(""""ticket":"T-1""""))
+        assertTrue(body.contains(""""appVerifier":"fixed-verifier""""))
+        assertTrue(body.contains(""""device":{"id":"${h.store.deviceId()}","model":"Pixel","appVersion":"0.1.1"}"""))
+    }
+
+    @Test
+    fun 티켓_없이_돌아오면_로그인_화면과_오류() = runBlocking {
+        c.haveAccount()
+        c.chooseProvider(Provider.GOOGLE)
+        c.onLink("${fake.baseUrl}/app/ticket")
+        assertEquals(Screen.Login(null, UiError.LoginFailed), c.screen.value)
+        assertEquals(0, fake.requests.size)
+        assertNull(h.store.pendingVerifier())
+    }
+
+    @Test
+    fun 오류_코드별_화면() = runBlocking {
+        for ((code, expected) in listOf(
+            "access_denied" to Screen.Login(null, UiError.AccessDenied),
+            "state_expired" to Screen.Login(null, UiError.LoginExpired),
+            "server_error" to Screen.Login(null, UiError.LoginFailed),
+            "invite_required" to Screen.Invite(error = UiError.InviteRequired),
+        )) {
+            c.haveAccount()
+            c.onLink("${fake.baseUrl}/app/ticket?error=$code")
+            assertEquals(code, expected, c.screen.value)
+        }
+    }
+
+    @Test
+    fun 로그인_복귀가_아닌_주소는_무시() = runBlocking {
+        c.haveAccount()
+        c.onLink("${fake.baseUrl}/something")
+        c.onLink(null)
+        assertEquals(Screen.Login(null), c.screen.value)
+    }
+
+    @Test
+    fun 프로세스가_죽어_verifier_를_잃었으면_다시_로그인() = runBlocking {
+        c.haveAccount()
+        c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
+        assertEquals(Screen.Login(null, UiError.LoginExpired), c.screen.value)
+        assertEquals(0, fake.requests.size)
+    }
+
+    @Test
+    fun 교환이_거부되면_다시_로그인_세션은_안_생김() = runBlocking {
+        fake.on("POST", "/v1/auth/ticket/redeem", """{"error":{"code":"ticket_invalid"}}""", 400)
+        c.haveAccount()
+        c.chooseProvider(Provider.GOOGLE)
+        c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
+        assertEquals(Screen.Login(null, UiError.LoginExpired), c.screen.value)
+        assertNull(h.store.load())
+    }
+
+    @Test
+    fun 시작할_때_저장된_세션이_있으면_서버_단계에서_이어_간다() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"profile"}""")
+        c.start()
+        assertEquals(Screen.SignedIn("profile"), c.screen.value)
+    }
+
+    @Test
+    fun 시작할_때_세션이_없으면_초대_코드_화면() = runBlocking {
+        c.start()
+        assertEquals(Screen.Invite(), c.screen.value)
+        assertEquals(0, fake.requests.size)
+    }
+
+    @Test
+    fun 시작할_때_갱신_토큰까지_거부되면_세션을_지우고_초대_코드_화면() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        fake.on("GET", "/v1/me", """{"error":{"code":"token_expired"}}""", 401)
+        fake.on("POST", "/v1/auth/refresh", """{"error":{"code":"invalid_refresh"}}""", 401)
+        c.start()
+        assertEquals(Screen.Invite(), c.screen.value)
+        assertNull(h.store.load())
+    }
+}
