@@ -165,7 +165,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
-          if (isComputerToolName(call.name)) lastToolOk = outcome.ok;
+          if (isComputerToolName(call.name) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           await patch([
