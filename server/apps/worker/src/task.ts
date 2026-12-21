@@ -165,7 +165,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
-          if (isComputerToolName(call.name)) lastToolOk = outcome.ok;
+          if (isComputerToolName(call.name) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           await patch([
@@ -191,9 +191,10 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
     answered = true;
     if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
-    // 파일을 쓰려는 시도조차 없이, 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
+    // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
     // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
-    if (!fileWritten && !lastToolOk) throw new NoResultError('결과 파일 없이 마지막 도구가 실패로 끝났다');
+    // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
+    if (!lastToolOk) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });

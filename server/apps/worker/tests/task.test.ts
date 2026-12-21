@@ -270,6 +270,21 @@ describe('실패·멈춤', () => {
     }
   });
 
+  it('문서를 쓴 뒤 마지막 도구가 실패하고 말로만 끝나면 완료가 아니다(S17)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.outcome = (tool, input) => (tool === 'browser_open' ? { ok: false, label: '페이지를 열지 못했어요', text: 'ERR_NAME_NOT_RESOLVED' } : { ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    try {
+      handler = (p) =>
+        p.json.includes('"o1"') ? textReply('페이지는 열지 못했어요') : p.json.includes('"w1"') ? toolReply([{ id: 'o1', name: 'browser_open', input: { url: 'http://x.invalid' } }]) : toolReply([{ id: 'w1', name: 'file_write', input: { path: '링크_메모.md', content: '조사 시작' } }]);
+      await run(taskId);
+      expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'no_result' });
+      expect((await cardState(taskId)).state).toMatchObject({ status: 'failed' });
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+  });
+
   it('중간에 도구가 한 번 실패해도 뒤 단계가 성공했으면 답만으로 완료다(F1′ 경계)', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(userId);
