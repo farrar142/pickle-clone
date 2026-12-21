@@ -1,0 +1,27 @@
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
+import pg from 'pg';
+import * as schema from './schema.js';
+
+export type Db = NodePgDatabase<typeof schema>;
+
+export interface DbHandle {
+  db: Db;
+  pool: pg.Pool;
+  close(): Promise<void>;
+}
+
+export function createDb(connectionString: string, opts: { max?: number } = {}): DbHandle {
+  const pool = new pg.Pool({ connectionString, max: opts.max ?? 10 });
+  const db = drizzle(pool, { schema });
+  return { db, pool, close: () => pool.end() };
+}
+
+/** 운영 .env 의 DB_* 키에서 접속 문자열을 만든다. DATABASE_URL 이 있으면 그것을 쓴다. */
+export function databaseUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.DATABASE_URL) return env.DATABASE_URL;
+  const { DB_USER, DB_PASSWORD, DB_NAME } = env;
+  if (!DB_USER || !DB_PASSWORD || !DB_NAME) throw new Error('DB_USER·DB_PASSWORD·DB_NAME 가 필요하다');
+  const host = env.DB_HOST ?? '127.0.0.1';
+  const port = env.DB_PORT ?? '5432';
+  return `postgres://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}@${host}:${port}/${encodeURIComponent(DB_NAME)}`;
+}
