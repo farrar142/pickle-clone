@@ -92,4 +92,22 @@ class ChatOfflineStartTest {
         // 서버 목록이 들어와도 아직 안 닿은 말이 사라지지 않는다는 것은 위 흐름(목록 도착 → 보냄)에서 이미 지나갔다.
         assertEquals(3, done.items.size)
     }
+
+    @Test
+    fun 연결된_동안_실시간으로_온_카드도_오프라인으로_열면_보인다() = wait {
+        down = false
+        val first = engine().also { it.start() }
+        val c = transport.next()
+        c.hello(8)
+        first.state.first { it.loaded && it.items.size == 2 }
+        c.say("""{"id":9,"type":"message.created","ts":"t","payload":{"message":{"id":"m3","seq":9,"role":"pickle","kind":"card","body":{"cardId":"c2","bundleRef":"task-card@1"},"createdAt":"t"}}}""")
+        c.say("""{"id":10,"type":"card.created","ts":"t","payload":{"cardId":"c2","messageId":"m3","bundleRef":"task-card@1","state":{"status":"failed"}}}""")
+        first.state.first { it.cards.containsKey("c2") && it.items.size == 3 }
+
+        down = true // 앱을 끄고(연결 끊김 처리 없이) 오프라인으로 새로 연다
+        val cold = engine().also { it.start() }
+        val s = cold.state.first { it.connection == ConnectionState.Offline }
+        assertEquals(3, s.items.size)
+        assertTrue(s.cards.containsKey("c2"))
+    }
 }
