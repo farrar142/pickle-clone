@@ -86,8 +86,10 @@ class ArchiveScreenTest {
     fun 목록은_이름과_MD_크기를_보이고_항목을_탭하면_시트를_연다() {
         val calls = show(ArchiveState(items = listOf(a1, a2), loaded = true))
         rule.onNodeWithText("데이트_코스.md").assertExists()
-        rule.onNodeWithText("MD · 1.5 KB").assertExists()
-        rule.onNodeWithText("MD · 512 B").assertExists()
+        rule.onNodeWithText("MD · 1.5 KB · ", substring = true).assertExists()
+        rule.onNodeWithText("MD · 512 B · ", substring = true).assertExists()
+        assertEquals("12월 3일 09:00", kr.co.sandcorp.pickle.ui.createdLabel("2026-12-03T00:00:00Z", java.time.ZoneId.of("Asia/Seoul")))
+        assertEquals(null, kr.co.sandcorp.pickle.ui.createdLabel(""))
         rule.onNodeWithText("맛집.md").performClick()
         assertEquals(listOf("a2"), calls.opened)
     }

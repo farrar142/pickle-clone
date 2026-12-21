@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -49,13 +50,16 @@ class AuthScreensTest {
         typeCode("WRONG")
         rule.onNodeWithText("확인").performClick()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 확인해 주세요."), 5000)
+        // 코드를 고치면 오류 문구는 사라진다.
+        typeCode("X")
+        rule.onNodeWithText("초대 코드를 확인해 주세요.").assertDoesNotExist()
     }
 
     @Test
-    fun 쓴_코드는_다른_문구() {
+    fun 쓴_코드는_다른_문구_키보드_완료로도_낸다() {
         fake.on("POST", "/v1/invites/check", """{"error":{"code":"invite_used"}}""", 409)
         typeCode("USED")
-        rule.onNodeWithText("확인").performClick()
+        rule.onNode(hasSetTextAction()).performImeAction()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("이미 사용된 초대 코드예요."), 5000)
     }
 

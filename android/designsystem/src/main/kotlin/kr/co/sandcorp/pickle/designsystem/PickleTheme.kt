@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.designsystem
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,12 +29,15 @@ fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable
         LocalShapes provides PickleShapes(),
         LocalAlpha provides PickleAlpha(),
     ) {
+        val colors = if (darkTheme) DarkColors else LightColors
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColors else LightColors,
+            colorScheme = colors,
             typography = PickleTypography,
             shapes = PickleMaterialShapes,
-            content = content,
-        )
+        ) {
+            // 색을 주지 않은 Text·Icon 의 기본색. 없으면 Material 기본(검정)이라 다크 모드에서 묻힌다(리뷰 F6).
+            CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+        }
     }
 }
 

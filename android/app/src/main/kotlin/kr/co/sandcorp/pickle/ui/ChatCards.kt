@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -109,14 +112,30 @@ internal fun FileRow(item: ChatItem, onOpen: (String) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileBadge(mime)
-        Column {
+        Column(Modifier.weight(1f, fill = false)) {
             Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).
+        Icon(
+            painterResource(PickleIcons.ChevronRight),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
-/** 첫 작업 카드가 생기면 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
+/**
+ * 권한 창이 막 생긴 카드를 덮지 않게, 어느 카드든 첫 단계 줄을 보였거나 끝난 뒤에 묻는다.
+ */
+internal fun cardShownProgress(cards: Map<String, kr.co.sandcorp.pickle.protocol.CardSnapshot>): Boolean = cards.values.any { c ->
+    val o = c.state as? kotlinx.serialization.json.JsonObject ?: return@any false
+    val steps = o["steps"] as? kotlinx.serialization.json.JsonArray
+    val status = (o["status"] as? JsonPrimitive)?.content
+    !steps.isNullOrEmpty() || (status != null && status != "queued" && status != "running")
+}
+
+/** 첫 작업 카드가 진행을 보이면 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
 @Composable
 fun RequestNotificationPermissionOnFirstCard(hasCard: Boolean) {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}

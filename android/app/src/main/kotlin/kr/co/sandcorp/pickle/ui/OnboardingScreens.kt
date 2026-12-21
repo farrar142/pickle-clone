@@ -164,3 +164,18 @@ fun SettingScreen(pickleName: String, onSignOut: () -> Unit) {
         TextButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sign_out)) }
     }
 }
+
+/** 세션은 있으나 서버에 닿지 못한 시작 화면. 연결이 돌아오면 저절로 넘어간다. */
+@Composable
+fun OfflineScreen(onRetry: () -> Unit) {
+    StepColumn(scroll = false) {
+        Text(
+            stringResource(R.string.error_network),
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator() }
+        TextButton(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect_retry)) }
+    }
+}

@@ -86,4 +86,14 @@ class ChatCardsTest {
         rule.onNodeWithText("데이트_코스.md").performClick()
         assertEquals(listOf("a1"), opened)
     }
+
+    @Test
+    fun 알림_권한은_카드가_첫_단계를_보인_뒤에_묻는다() {
+        fun card(json: String) = mapOf("c1" to kr.co.sandcorp.pickle.protocol.CardSnapshot(kotlinx.serialization.json.Json.parseToJsonElement(json), 1))
+        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(emptyMap()))
+        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"queued","steps":[]}""")))
+        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[]}""")))
+        assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[{"label":"찾는 중"}]}""")))
+        assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"failed","steps":[]}""")))
+    }
 }

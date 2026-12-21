@@ -55,11 +55,10 @@
     <string name="chat_input_hint">메시지를 입력하세요</string>
     <string name="chat_send">보내기</string>
     <string name="chat_offline">연결하는 중</string>
+    <string name="connect_retry">다시 시도</string>
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
     <string name="chat_failed">보내지 못했어요. 눌러서 다시 보내요</string>
-    <string name="chat_invite">초대</string>
-    <string name="chat_menu">메뉴</string>
     <string name="choice_picked">%1$s ✓</string>
     <string name="sign_out">로그아웃</string>
     <string name="artifact_more">더 보기</string>
@@ -72,5 +71,6 @@
     <string name="artifact_retry">다시 시도</string>
     <string name="artifact_list_error">목록을 불러오지 못했어요</string>
     <string name="artifact_save_failed">저장하지 못했어요</string>
+    <string name="artifact_saved">저장했어요</string>
     <string name="artifact_kind_md">MD</string>
 </resources>

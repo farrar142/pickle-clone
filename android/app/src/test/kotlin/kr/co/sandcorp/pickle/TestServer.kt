@@ -39,6 +39,11 @@ class FakeServer {
         routes["$method $path"] = MockResponse().setResponseCode(status).setHeader("content-type", "application/json").setBody(body)
     }
 
+    /** 그 경로는 연결을 끊어 네트워크 오류로 만든다. */
+    fun drop(method: String, path: String) {
+        routes["$method $path"] = MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START)
+    }
+
     fun count(path: String) = requests.count { it.path == path }
 
     fun shutdown() = server.shutdown()

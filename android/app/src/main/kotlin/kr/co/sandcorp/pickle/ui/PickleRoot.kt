@@ -35,6 +35,7 @@ fun PickleRoot(controller: AppController) {
         is Screen.Profile -> ProfileScreen(s.error, s.busy) { name, birth -> controller.launch { saveProfile(name, birth) } }
         is Screen.PickleName -> PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } }
         is Screen.Setting -> SettingScreen(s.pickleName) { controller.launch { signOut() } }
+        Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
         is Screen.Chat -> ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, chatRequests = controller.chatRequests.collectAsState().value) { controller.launch { signOut() } }
     }
 }
