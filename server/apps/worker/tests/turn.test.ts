@@ -50,7 +50,7 @@ const newChatUser = async (name = '지은') => {
 };
 
 describe('대화 차례', () => {
-  it('사용자 말 → 큐 → 목 모델 → 피클 말풍선 message.created, 상태 줄은 생각하는 중 → 쓰는 중 → 없음', async () => {
+  it('사용자 말 → 큐 → 목 모델 → 피클 말풍선 message.created, 상태 줄은 생각 중... → 입력 중… → 없음', async () => {
     const userId = await newChatUser('지은');
     await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: '자기소개' }, clientId: 'intro' });
     const c = await collectEvents(e, userId);
@@ -61,7 +61,7 @@ describe('대화 차례', () => {
     const bubble = await c.until(() => c.got.find((g) => g.type === 'message.created' && (g.payload as { message: { role: string } }).message.role === 'pickle'));
     expect((bubble.payload as { message: { body: { text: string } } }).message.body.text).toBe('네, 지은님! 무엇을 도와드릴까요?');
     await c.until(() => c.got.filter((g) => g.type === 'status.changed').length >= 3);
-    expect(c.got.filter((g) => g.type === 'status.changed').map((g) => (g.payload as { text: string | null }).text)).toEqual(['생각하는 중', '쓰는 중', null]);
+    expect(c.got.filter((g) => g.type === 'status.changed').map((g) => (g.payload as { text: string | null }).text)).toEqual(['생각 중...', '입력 중…', null]);
 
     // 모델이 받은 입력: 시스템 프롬프트 + 이력(맨 앞 피클 자기소개는 뗌) + 방금 한 말
     const p = prompts.at(-1)!;

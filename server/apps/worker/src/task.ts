@@ -1,9 +1,9 @@
 import { eq } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import type { ToolOutcome } from '@pickle/computer';
+import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, pickles, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
@@ -18,6 +18,8 @@ export interface Handoff {
   messages: ModelMessage[];
   /** 아직 실행하지 않은 도구 호출. */
   calls: AgentCall[];
+  /** 대화 차례의 모델 출력이 상한에 걸려 `calls` 의 입력이 잘려 있다. */
+  truncated?: boolean;
 }
 
 export interface TaskDeps {
@@ -58,8 +60,11 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
   }
 }
 
-const errorCodeOf = (e: unknown): string => (e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : 'error');
+const errorCodeOf = (e: unknown): string =>
+  e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : 'error';
 class StepLimitError extends Error {}
+/** 문서를 쓰려 했는데(`file_write`) 하나도 남기지 못하고 끝났다. 완료로 닫지 않는다(리뷰 F1). */
+class FileNotSavedError extends Error {}
 class StorageError extends Error {
   constructor(readonly cause: unknown) {
     super('결과 파일을 보관하지 못했다');
@@ -127,6 +132,9 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     const tools = computerToolSet();
     const messages: ModelMessage[] = [...handoff.messages];
     let pending: AgentCall[] = handoff.calls;
+    let truncated = handoff.truncated === true;
+    let fileWriteTried = false;
+    let fileWritten = false;
     let seq = 0;
     let answer = '';
     const resultFiles = new ResultFiles();
@@ -138,10 +146,15 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
         for (const call of pending) {
           seq += 1;
           const startedStep = now();
-          const outcome: ToolOutcome = isComputerToolName(call.name)
-            ? await withStall(stallMs, () => session!.run(call.name, call.input, { seq }))
-            : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+          if (call.name === 'file_write') fileWriteTried = true;
+          const outcome: ToolOutcome = truncated
+            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
+            : isComputerToolName(call.name)
+              ? await withStall(stallMs, () => session!.run(call.name, call.input, { seq }))
+              : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+          if (truncated) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
+          if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           await patch([
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
@@ -153,6 +166,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
       }
       const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal }));
       messages.push(...step.responseMessages);
+      truncated = step.truncated;
       if (step.calls.length === 0) {
         answer = step.text;
         break;
@@ -163,6 +177,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
+    if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });

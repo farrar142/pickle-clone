@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { buildSystemPrompt, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, runAgentStep, suggestTaskTitle, toolResultMessage, type ModelRouter } from '../src/index.js';
+import { buildSystemPrompt, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, runAgentStep, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
 
 const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
 const modelWith = (content: unknown[], finish: 'stop' | 'tool-calls', seen: unknown[] = []) =>
@@ -54,8 +54,23 @@ describe('제목', () => {
     const light = modelWith([{ type: 'text', text: '「데이트 코스 조사」\n다른 줄' }], 'stop');
     expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), '서울 데이트 코스 찾아줘')).toBe('데이트 코스 조사');
   });
+  it('제목 재료는 최근 사용자 말과 모델이 하려는 일(「hello」 뒤 문서 다시 쓰기도 그 일이 제목이 된다)', () => {
+    const s = titleSource(['2027년 공휴일 정리해줘', 'hello'], [{ name: 'file_write', input: { path: '2027_공휴일.md', content: '긴 내용' } }]);
+    expect(s).toContain('사용자: hello');
+    expect(s).toContain('할 일: file_write 2027_공휴일.md');
+    expect(s).not.toContain('긴 내용');
+  });
+  it('제목 지시에 「카드 제목」 같은 메타 낱말을 쓰지 않고, 이모지 예시를 준다', async () => {
+    const seen: Array<{ prompt: Array<{ content: unknown }> }> = [];
+    const light = modelWith([{ type: 'text', text: '📅 2027년 공휴일 정리' }], 'stop', seen);
+    expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), 'x')).toBe('📅 2027년 공휴일 정리');
+    const system = String(seen[0]!.prompt[0]!.content);
+    expect(system).not.toContain('카드');
+    expect(system).toContain('이모지');
+  });
   it('다듬기·대체 제목', () => {
     expect(cleanTitle('"제목".')).toBe('제목');
+    expect(cleanTitle('작업 카드 제목: 📅 공휴일 정리')).toBe('📅 공휴일 정리');
     expect(fallbackTitle('  아주 아주 아주 긴 부탁을 해 봅니다 이십 자를 넘겨요  ')).toBe('아주 아주 아주 긴 부탁을 해 봅니다…');
     expect(fallbackTitle('   ')).toBe('작업');
   });
