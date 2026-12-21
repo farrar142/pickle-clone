@@ -90,5 +90,13 @@ class Harness(val fake: FakeServer, scope: CoroutineScope = CoroutineScope(Super
         scope = scope,
         newVerifier = { "fixed-verifier" },
         chat = chat,
+        now = { clock },
+        pause = { paused += it; clock += it },
     )
+
+    /** 컨트롤러가 보는 시각(ms). 시험이 당긴다. */
+    @Volatile var clock = 0L
+
+    /** 세팅 화면에서 더 기다린 시간들. */
+    val paused = java.util.concurrent.CopyOnWriteArrayList<Long>()
 }

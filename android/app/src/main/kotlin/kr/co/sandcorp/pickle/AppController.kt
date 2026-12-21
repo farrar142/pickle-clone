@@ -86,7 +86,13 @@ class AppController(
     val bundles: BundleStore = BundleStore(api),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
+    private val now: () -> Long = System::currentTimeMillis,
+    /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
+    private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) {
+    /** 세팅 화면에 들어온 시각. 세팅이 일찍 끝나도 이 화면을 [SETTING_MIN_MS] 는 보인다. */
+    private var settingSince: Long? = null
+
     private var pickleName: String? = null
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
@@ -251,21 +257,32 @@ class AppController(
         enterSignedIn()
     }
 
-    private fun routeMe(me: MeResponse) {
+    private suspend fun routeMe(me: MeResponse) {
         pickleName = me.pickle?.name ?: pickleName
         // 이벤트를 놓쳐 단계가 setting 에 머물러도 readyAt 이 있으면 끝난 것이다.
         val step = if (me.onboardingStep == OnboardingStep.SETTING && me.pickle?.readyAt != null) OnboardingStep.AUTONOMY else me.onboardingStep
         route(step)
     }
 
-    private fun route(step: String) {
-        _screen.value = when (step) {
+    private suspend fun route(step: String) {
+        val next = when (step) {
             OnboardingStep.TERMS -> Screen.Terms()
             OnboardingStep.PROFILE -> Screen.Profile()
             OnboardingStep.PICKLE_NAME -> Screen.PickleName()
             OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty())
             else -> Screen.Chat(pickleName)
         }
+        if (next is Screen.Setting) {
+            if (_screen.value !is Screen.Setting) settingSince = now()
+        } else if (_screen.value is Screen.Setting) {
+            // 세팅이 곧바로 끝나도 「…세팅하는 중이에요」를 지나치지 않게, 들어온 뒤 지난 만큼을 빼고 기다린다.
+            val left = settingSince?.let { SETTING_MIN_MS - (now() - it) } ?: 0
+            if (left > 0) pause(left)
+            // 기다리는 동안 로그아웃 등으로 화면이 바뀌었으면 덮지 않는다.
+            if (_screen.value !is Screen.Setting) return
+            settingSince = null
+        }
+        _screen.value = next
         // 세팅부터는 실시간 연결을 둔다(여러 번 불러도 한 번만 시작).
         if (step == OnboardingStep.SETTING || _screen.value is Screen.Chat) chat.start()
     }
@@ -354,3 +371,6 @@ class AppController(
         scope.launch { block() }
     }
 }
+
+/** 세팅 화면을 보이는 최소 시간. */
+const val SETTING_MIN_MS = 1_500L
