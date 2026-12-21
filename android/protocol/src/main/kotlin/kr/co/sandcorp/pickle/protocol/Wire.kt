@@ -26,6 +26,9 @@ data class RedeemRequest(val ticket: String, val appVerifier: String, val device
 data class RefreshRequest(val refreshToken: String)
 
 @Serializable
+data class PushTokenRequest(val fcmToken: String)
+
+@Serializable
 data class UserSummary(val id: String, val name: String? = null, val onboardingStep: String)
 
 @Serializable

@@ -86,8 +86,11 @@ fun ChatHomeScreen(
     viewer: ViewerState? = null,
     archiveActions: ArchiveActions = ArchiveActions(),
     cards: CardsUi = CardsUi(),
+    /** 커질 때마다 채팅 탭으로 돌아간다(알림에서 들어올 때). */
+    chatRequests: Int = 0,
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) tab = MainTab.Chat }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
     BackHandler(enabled = tab != MainTab.Chat && viewer == null) { tab = MainTab.Chat }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
@@ -363,10 +366,10 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
     RequestNotificationPermissionOnFirstCard(state.cards.isNotEmpty())
-    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles))
+    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles), chatRequests = chatRequests)
 }

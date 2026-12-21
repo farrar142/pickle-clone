@@ -81,6 +81,8 @@ class AppController(
     /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
     val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope),
     val bundles: BundleStore = BundleStore(api),
+    /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
+    private val pushToken: suspend () -> String? = { null },
 ) {
     private var pickleName: String? = null
 
@@ -89,6 +91,22 @@ class AppController(
 
     private val _effects = Channel<Effect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
+
+    private val _chatRequests = MutableStateFlow(0)
+
+    /** 알림을 눌러 들어올 때마다 1씩 커진다. 채팅 화면이 보고 채팅 탭으로 돌아간다. */
+    val chatRequests: StateFlow<Int> = _chatRequests
+
+    fun showChat() {
+        _chatRequests.value += 1
+    }
+
+    /** 토큰을 서버에 등록한다(로그인 상태일 때만). 토큰이 갱신됐으면 `token` 으로 부른다. 실패해도 앱은 계속 돈다. */
+    suspend fun syncPushToken(token: String? = null) {
+        if (sessions.current() == null) return
+        val t = token ?: pushToken() ?: return
+        sessions.authorized { api.registerPushToken(it, t) }
+    }
 
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
@@ -206,7 +224,10 @@ class AppController(
     /** 서버의 현재 단계를 받아 그 화면으로. 앱을 껐다 켜거나 단계가 어긋났을 때 여기로 돌아온다. */
     suspend fun enterSignedIn() {
         when (val me = sessions.authorized { api.me(it) }) {
-            is ApiResult.Ok -> routeMe(me.value)
+            is ApiResult.Ok -> {
+                routeMe(me.value)
+                syncPushToken()
+            }
             is ApiResult.Failure -> {
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)

@@ -1,0 +1,32 @@
+package kr.co.sandcorp.pickle.push
+
+/** 서버가 작업 끝에 보내는 FCM 데이터 메시지(`type=task_done`). 모르는 종류나 빠진 값이면 null. */
+data class TaskDonePush(val taskId: String, val cardId: String, val title: String, val ok: Boolean, val summary: String) {
+    companion object {
+        fun from(data: Map<String, String>): TaskDonePush? {
+            if (data["type"] != "task_done") return null
+            val taskId = data["taskId"]?.takeIf { it.isNotBlank() } ?: return null
+            val cardId = data["cardId"]?.takeIf { it.isNotBlank() } ?: return null
+            return TaskDonePush(taskId, cardId, data["title"].orEmpty(), data["status"] != "failed", data["summary"].orEmpty())
+        }
+    }
+}
+
+/** 화면에 떠 있는 액티비티 수. 0 이면 앱은 후경이다. */
+object AppForeground {
+    @Volatile private var started = 0
+
+    val isForeground: Boolean get() = started > 0
+
+    fun onStart() {
+        started += 1
+    }
+
+    fun onStop() {
+        started = (started - 1).coerceAtLeast(0)
+    }
+
+    fun reset() {
+        started = 0
+    }
+}
