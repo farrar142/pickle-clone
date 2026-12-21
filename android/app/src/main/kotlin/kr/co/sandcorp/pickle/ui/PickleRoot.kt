@@ -3,7 +3,6 @@ package kr.co.sandcorp.pickle.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -11,6 +10,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kr.co.sandcorp.pickle.AppController
 import kr.co.sandcorp.pickle.Screen
+
+/** 약관 본문이 바뀌면 올린다. 서버는 동의한 판을 그대로 기록한다. */
+const val TERMS_VERSION = "2026-12-21"
 
 @Composable
 fun PickleRoot(controller: AppController) {
@@ -29,6 +31,10 @@ fun PickleRoot(controller: AppController) {
             onProvider = controller::chooseProvider,
             onBack = controller::backToInvite,
         )
-        is Screen.SignedIn -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text(s.onboardingStep) }
+        is Screen.Terms -> TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } }
+        is Screen.Profile -> ProfileScreen(s.error, s.busy) { name, birth -> controller.launch { saveProfile(name, birth) } }
+        is Screen.PickleName -> PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } }
+        is Screen.Setting -> SettingScreen(s.pickleName)
+        is Screen.Chat -> ChatPlaceholderScreen(s.pickleName)
     }
 }

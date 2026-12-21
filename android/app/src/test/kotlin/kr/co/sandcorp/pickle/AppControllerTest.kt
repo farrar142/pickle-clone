@@ -85,7 +85,7 @@ class AppControllerTest {
         c.haveAccount()
         c.chooseProvider(Provider.GOOGLE)
         c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
-        assertEquals(Screen.SignedIn("terms"), c.screen.value)
+        assertEquals(Screen.Terms(), c.screen.value)
         assertEquals(StoredSession("a1", "r1", "u1"), h.store.load())
         assertNull(h.store.pendingVerifier())
         val body = fake.requests.single().body.readUtf8()
@@ -149,7 +149,7 @@ class AppControllerTest {
         h.store.save(StoredSession("a1", "r1", "u1"))
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"profile"}""")
         c.start()
-        assertEquals(Screen.SignedIn("profile"), c.screen.value)
+        assertEquals(Screen.Profile(), c.screen.value)
     }
 
     @Test

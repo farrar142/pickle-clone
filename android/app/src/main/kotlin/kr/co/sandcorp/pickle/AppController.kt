@@ -5,12 +5,17 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.AppVerifier
 import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.Device
+import kr.co.sandcorp.pickle.protocol.MeResponse
+import kr.co.sandcorp.pickle.protocol.OnboardingStep
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.Provider
 import kr.co.sandcorp.pickle.protocol.RedeemRequest
@@ -29,6 +34,9 @@ enum class UiError {
     AccessDenied,
     LoginExpired,
     LoginFailed,
+    InvalidProfile,
+    InvalidPickleName,
+    SaveFailed,
 }
 
 sealed interface Screen {
@@ -39,8 +47,17 @@ sealed interface Screen {
     /** `inviteToken` 이 없으면 「이미 가입했어요」로 들어온 로그인. */
     data class Login(val inviteToken: String?, val error: UiError? = null, val busy: Boolean = false) : Screen
 
-    /** 로그인이 끝났다. 온보딩 단계별 화면은 이 위에서 이어진다. */
-    data class SignedIn(val onboardingStep: String) : Screen
+    data class Terms(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class Profile(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class PickleName(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    /** 「○○를 세팅하는 중이에요」. 서버가 끝나면(pickle.ready 또는 /v1/me 의 pickle.readyAt) 채팅으로 넘어간다. */
+    data class Setting(val pickleName: String) : Screen
+
+    /** 온보딩이 끝났다(세팅 이후). 채팅은 다음 티켓이라 자리 화면이다. */
+    data class Chat(val pickleName: String?) : Screen
 }
 
 sealed interface Effect {
@@ -57,7 +74,12 @@ class AppController(
     private val serverBaseUrl: String,
     private val scope: CoroutineScope,
     private val newVerifier: () -> String = AppVerifier::newVerifier,
+    /** 세팅 중 화면이 서버에 끝났는지 묻는 간격(이벤트 채널이 붙기 전까지의 안전망). */
+    private val settingPollMillis: Long = 3000,
 ) {
+    private var pickleName: String? = null
+    private var settingPoll: Job? = null
+
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen
 
@@ -129,7 +151,7 @@ class AppController(
             is ApiResult.Ok -> {
                 store.setPendingVerifier(null)
                 sessions.signIn(res.value)
-                _screen.value = Screen.SignedIn(res.value.user.onboardingStep)
+                route(res.value.user.onboardingStep)
             }
             is ApiResult.Failure -> {
                 store.setPendingVerifier(null)
@@ -139,15 +161,106 @@ class AppController(
         }
     }
 
-    private suspend fun enterSignedIn() {
+    /** 서버의 현재 단계를 받아 그 화면으로. 앱을 껐다 켜거나 단계가 어긋났을 때 여기로 돌아온다. */
+    suspend fun enterSignedIn() {
         when (val me = sessions.authorized { api.me(it) }) {
-            is ApiResult.Ok -> _screen.value = Screen.SignedIn(me.value.onboardingStep)
+            is ApiResult.Ok -> routeMe(me.value)
             is ApiResult.Failure -> {
                 // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
                 if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
             }
             is ApiResult.NetworkError -> _screen.value = Screen.Login(null, UiError.Network)
         }
+    }
+
+    private fun routeMe(me: MeResponse) {
+        pickleName = me.pickle?.name ?: pickleName
+        // 이벤트를 놓쳐 단계가 setting 에 머물러도 readyAt 이 있으면 끝난 것이다.
+        val step = if (me.onboardingStep == OnboardingStep.SETTING && me.pickle?.readyAt != null) OnboardingStep.AUTONOMY else me.onboardingStep
+        route(step)
+    }
+
+    private fun route(step: String) {
+        settingPoll?.cancel()
+        _screen.value = when (step) {
+            OnboardingStep.TERMS -> Screen.Terms()
+            OnboardingStep.PROFILE -> Screen.Profile()
+            OnboardingStep.PICKLE_NAME -> Screen.PickleName()
+            OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty()).also { watchSetting() }
+            else -> Screen.Chat(pickleName)
+        }
+    }
+
+    private fun watchSetting() {
+        settingPoll = scope.launch {
+            while (isActive) {
+                delay(settingPollMillis)
+                val me = sessions.authorized { api.me(it) }
+                if (me is ApiResult.Ok && me.value.pickle?.readyAt != null) {
+                    routeMe(me.value)
+                    return@launch
+                }
+            }
+        }
+    }
+
+    /** WebSocket 의 `pickle.ready` 이벤트가 오면 부른다. */
+    suspend fun onPickleReady() {
+        if (_screen.value is Screen.Setting) enterSignedIn()
+    }
+
+    suspend fun agreeTerms(version: String) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version) }
+
+    suspend fun saveProfile(name: String, birthDate: String) {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 50 || !isValidBirthDate(birthDate.trim())) {
+            _screen.value = Screen.Profile(error = UiError.InvalidProfile)
+            return
+        }
+        submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birthDate.trim()) }
+    }
+
+    suspend fun namePickle(name: String) {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 20) {
+            _screen.value = Screen.PickleName(error = UiError.InvalidPickleName)
+            return
+        }
+        pickleName = n
+        submit({ Screen.PickleName(it) }, { Screen.PickleName(busy = true) }) { t -> api.namePickle(t, n) }
+    }
+
+    /** 온보딩 호출 하나. 서버가 409(단계 어긋남)로 답하면 서버의 현재 단계 화면으로 맞춘다. */
+    private suspend fun submit(
+        onError: (UiError) -> Screen,
+        busy: () -> Screen,
+        call: suspend (String) -> ApiResult<kr.co.sandcorp.pickle.protocol.StepResponse>,
+    ) {
+        _screen.value = busy()
+        when (val r = sessions.authorized(call)) {
+            is ApiResult.Ok -> route(r.value.onboardingStep)
+            is ApiResult.Failure -> when {
+                r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
+                r.status == 401 -> enterSignedIn()
+                r.status == 400 -> _screen.value = onError(errorFor400())
+                else -> _screen.value = onError(UiError.SaveFailed)
+            }
+            is ApiResult.NetworkError -> _screen.value = onError(UiError.Network)
+        }
+    }
+
+    // 400 은 화면에서 이미 걸렀어야 할 입력 오류다. 어느 화면이든 같은 문구로 알린다.
+    private fun errorFor400() = when (_screen.value) {
+        is Screen.Profile -> UiError.InvalidProfile
+        is Screen.PickleName -> UiError.InvalidPickleName
+        else -> UiError.SaveFailed
+    }
+
+    private fun isValidBirthDate(v: String): Boolean = try {
+        val d = java.time.LocalDate.parse(v)
+        d.year >= 1900 && !d.isAfter(java.time.LocalDate.now())
+    } catch (_: Exception) {
+        false
     }
 
     private fun failLogin(error: UiError, keepVerifier: Boolean = false) {
