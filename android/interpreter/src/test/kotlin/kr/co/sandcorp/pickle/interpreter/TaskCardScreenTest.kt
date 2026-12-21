@@ -88,8 +88,8 @@ class TaskCardScreenTest {
 
     @Test
     fun 실패() {
-        show(taskCard, mapOf("title" to s("t"), "status" to s("failed")))
-        rule.onNodeWithText("실패").assertExists()
+        show(taskCard, mapOf("title" to s("t"), "status" to s("failed"), "finishedAt" to s("2026-12-21T04:00:00Z")))
+        rule.onNodeWithText("실패 · 방금").assertExists()
     }
 
     @Test

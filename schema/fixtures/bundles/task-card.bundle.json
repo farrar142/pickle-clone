@@ -13,7 +13,8 @@
       { "type": "Text", "text": "준비하는 중", "visible": "state.status == 'queued' || state.status == 'provisioning'" },
       { "type": "Text", "text": "그동안 다른 얘기 하셔도 돼요", "style": "caption", "visible": "state.status == 'running'" },
       { "type": "Text", "text": "완료 · {{ fmtAgo(state.finishedAt, now) }}", "visible": "state.status == 'succeeded'" },
-      { "type": "Text", "text": "실패", "visible": "state.status == 'failed'" }
+      { "type": "Text", "text": "실패 · {{ fmtAgo(state.finishedAt, now) }}", "visible": "state.status == 'failed' && state.finishedAt != null" },
+      { "type": "Text", "text": "실패", "visible": "state.status == 'failed' && state.finishedAt == null" }
     ]
   }
 }
