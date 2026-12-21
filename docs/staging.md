@@ -21,6 +21,7 @@
 | 가짜 IdP | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` · `PICKLE_AUTH_REDIRECT_URI` | api 와 같은 값 |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
+| api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
 | api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
 | api | `ANDROID_PACKAGE` | `kr.co.sandcorp.pickle.staging` |
 

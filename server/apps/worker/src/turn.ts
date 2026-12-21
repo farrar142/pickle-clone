@@ -6,6 +6,7 @@ import {
   fallbackTitle,
   isComputerToolName,
   LlmNotConfiguredError,
+  logFailure,
   NOT_CONFIGURED_TEXT,
   runAgentStep,
   suggestTaskTitle,
@@ -105,7 +106,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
       } catch (e) {
         system = true;
         text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : TURN_FAILED_TEXT;
-        if (!(e instanceof LlmNotConfiguredError)) console.error('[worker] 대화 차례 실패', { userId, messageId }, e);
+        if (!(e instanceof LlmNotConfiguredError)) logFailure('turn_failed', { userId, messageId }, e);
       }
       await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: system ? { text, [SYSTEM_BODY_FLAG]: true } : { text }, clientId: replyId });
     } finally {
@@ -141,7 +142,7 @@ interface HandOffInput {
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
 async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
-  const title = (await suggestTaskTitle(router, o.userText).catch(() => '')) || fallbackTitle(o.userText);
+  const title = (await suggestTaskTitle(router, o.userText).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), ''))) || fallbackTitle(o.userText);
   if (o.leadIn) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
   const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };

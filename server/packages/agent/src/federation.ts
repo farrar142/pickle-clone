@@ -15,7 +15,7 @@ const SHORT_LIFETIME_SEC = 240;
 const DEFAULT_LIFETIME_SEC = 60;
 
 export interface FederationConfig {
-  /** 발급자 token endpoint(`<PICKLE_AUTH_ISSUER>/token`). */
+  /** 신원 발급자 token endpoint. `AI_IDENTITY_TOKEN_URL`, 비면 `<PICKLE_AUTH_ISSUER>/token`. */
   identityTokenUrl: string;
   clientId: string;
   clientSecret: string;
@@ -32,7 +32,44 @@ export interface FederationConfig {
 }
 
 /** 토큰을 얻지 못했다. 메시지에는 단계와 상태만 있다. */
-export class FederationError extends Error {}
+export class FederationError extends Error {
+  constructor(
+    message: string,
+    /** 실패한 단계: 신원 발급자 JWT 받기·Anthropic 교환 모두 `token_exchange`. 어느 쪽인지는 `host`·`summary` 로 가린다. */
+    readonly stage: string = 'token_exchange',
+    /** 상대가 돌려준 HTTP 상태(연결 실패면 없음). */
+    readonly status?: number,
+    /** Anthropic/발급자 오류 type·message·요청 id. 비밀은 담지 않는다. */
+    readonly detail: { errorType?: string; errorMessage?: string; requestId?: string; host?: string } = {},
+  ) {
+    super(message);
+    this.name = 'FederationError';
+  }
+}
+
+/** 요청한 주소의 호스트만(경로·쿼리는 로그에 안 남긴다). */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'invalid-url';
+  }
+}
+
+/** 오류 응답 본문에서 로그에 남길 type·message·요청 id 만 뽑는다(길이·문자 제한). */
+export function errorDetail(body: Record<string, unknown> | null, res: Response, url?: string): { errorType?: string; errorMessage?: string; requestId?: string; host?: string } {
+  const err = body?.error;
+  const o = err && typeof err === 'object' ? (err as Record<string, unknown>) : null;
+  const type = typeof o?.type === 'string' ? o.type : typeof err === 'string' ? err : undefined;
+  const msg = typeof o?.message === 'string' ? o.message : typeof body?.error_description === 'string' ? body.error_description : undefined;
+  const rid = res.headers.get('request-id') ?? res.headers.get('x-request-id') ?? (typeof body?.request_id === 'string' ? body.request_id : undefined);
+  return {
+    ...(url ? { host: hostOf(url) } : {}),
+    ...(type && /^[\w.-]{1,64}$/.test(type) ? { errorType: type } : {}),
+    ...(msg ? { errorMessage: msg.slice(0, 300) } : {}),
+    ...(rid ? { requestId: rid.slice(0, 100) } : {}),
+  };
+}
 
 export interface FederationDeps {
   fetch?: typeof globalThis.fetch;
@@ -74,11 +111,11 @@ export function createFederationSession(config: FederationConfig, deps: Federati
     }
   }
 
-  async function post(stage: string, url: string, init: RequestInit): Promise<Response> {
+  async function post(stage: string, stageKey: string, url: string, init: RequestInit): Promise<Response> {
     try {
       return await doFetch(url, { method: 'POST', ...init });
     } catch (e) {
-      throw new FederationError(`${stage} 연결 실패(${e instanceof Error ? e.name : 'error'})`);
+      throw new FederationError(`${stage} 연결 실패(${e instanceof Error ? e.name : 'error'})`, stageKey, undefined, { host: hostOf(url), errorMessage: e instanceof Error ? e.message.slice(0, 300) : 'error' });
     }
   }
 
@@ -90,13 +127,13 @@ export function createFederationSession(config: FederationConfig, deps: Federati
       resource: config.resource || FEDERATION_RESOURCE,
     });
     if (config.scope) form.set('scope', config.scope);
-    const res = await post('신원 발급자', config.identityTokenUrl, {
+    const res = await post('신원 발급자', 'token_exchange', config.identityTokenUrl, {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
     });
-    if (res.status !== 200) throw new FederationError(`신원 발급자 거부(HTTP ${res.status})`);
     const body = await readJson(res);
-    if (!looksLikeJwt(body?.access_token)) throw new FederationError('신원 발급자 응답이 JWT 가 아니다');
+    if (res.status !== 200) throw new FederationError(`신원 발급자 거부(HTTP ${res.status})`, 'token_exchange', res.status, errorDetail(body, res, config.identityTokenUrl));
+    if (!looksLikeJwt(body?.access_token)) throw new FederationError('신원 발급자 응답이 JWT 가 아니다', 'token_exchange', res.status, { host: hostOf(config.identityTokenUrl) });
     return body.access_token as string;
   }
 
@@ -110,7 +147,7 @@ export function createFederationSession(config: FederationConfig, deps: Federati
     };
     if (config.serviceAccountId) payload.service_account_id = config.serviceAccountId;
     if (config.workspaceId) payload.workspace_id = config.workspaceId;
-    const res = await post('토큰 교환', exchangeUrl, {
+    const res = await post('토큰 교환', 'token_exchange', exchangeUrl, {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
     });
@@ -118,7 +155,7 @@ export function createFederationSession(config: FederationConfig, deps: Federati
     if (res.status !== 200) {
       const kind = (body?.error as { type?: unknown } | undefined)?.type;
       const shown = typeof kind === 'string' && /^[a-z_]{1,64}$/.test(kind) ? ` ${kind}` : '';
-      throw new FederationError(`토큰 교환 거부(HTTP ${res.status}${shown})`);
+      throw new FederationError(`토큰 교환 거부(HTTP ${res.status}${shown})`, 'token_exchange', res.status, errorDetail(body, res, exchangeUrl));
     }
     const token = body?.access_token;
     if (typeof token !== 'string' || token.length === 0) throw new FederationError('토큰 교환 응답에 access_token 이 없다');

@@ -1,3 +1,4 @@
+import { checkLlmConfig } from '@pickle/agent';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
@@ -76,7 +77,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     await subscriber.close();
   });
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
-  app.get('/healthz', async () => ({ status: 'ok' }));
+  app.get('/healthz', async (req) => ((req.query as { deep?: string }).deep ? { status: 'ok', llm: checkLlmConfig() } : { status: 'ok' }));
   registerInviteRoutes(app, ctx);
   registerAuthRoutes(app, ctx);
   registerAppTicketRoutes(app, ctx);
