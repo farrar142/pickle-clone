@@ -108,10 +108,11 @@ class OnboardingControllerTest {
     }
 
     @Test
-    fun 세팅이_끝나면_조회로_채팅으로_넘어간다() = runBlocking {
+    fun 세팅_중_연결이_붙으면_조회해서_끝났으면_채팅으로() = runBlocking {
         me("setting", """{"name":"삐뺘","readyAt":null}""")
         c.start()
         me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
+        h.transport.next().hello()
         withTimeout(3000) { while (c.screen.value !is Screen.Chat) delay(10) }
         assertEquals(Screen.Chat("삐뺘"), c.screen.value)
     }
@@ -124,11 +125,15 @@ class OnboardingControllerTest {
     }
 
     @Test
-    fun ready_이벤트가_오면_즉시_다시_조회() = runBlocking {
+    fun ready_이벤트가_오면_조회해서_채팅으로() = runBlocking {
         me("setting", """{"name":"삐뺘","readyAt":null}""")
         c.start()
+        val conn = h.transport.next()
+        conn.hello()
+        // 아직 세팅 중이면 그대로 둔다
         me("autonomy", """{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"}""")
-        c.onPickleReady()
+        conn.pickleReady(1)
+        withTimeout(3000) { while (c.screen.value !is Screen.Chat) delay(10) }
         assertEquals(Screen.Chat("삐뺘"), c.screen.value)
     }
 

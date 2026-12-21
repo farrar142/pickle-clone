@@ -34,5 +34,21 @@
     <string name="error_invalid_profile">이름과 생년월일(숫자 8자리, 예: 19900131)을 확인해 주세요.</string>
     <string name="error_invalid_pickle_name">피클 이름을 20자 이내로 입력해 주세요.</string>
     <string name="error_save_failed">저장하지 못했어요. 다시 시도해 주세요.</string>
+    <string name="tab_chat">채팅</string>
+    <string name="tab_explore">둘러보기</string>
+    <string name="tab_contacts">연락처</string>
+    <string name="tab_archive">보관함</string>
+    <string name="tab_my">나의 피클</string>
+    <string name="archive_artifacts">아티팩트</string>
+    <string name="archive_media">미디어</string>
+    <string name="archive_empty_artifacts">아직 생성한 문서가 없어요</string>
+    <string name="archive_empty_media">아직 생성한 미디어가 없어요</string>
+    <string name="empty_explore">준비 중이에요</string>
+    <string name="empty_contacts">준비 중이에요</string>
+    <string name="empty_my">준비 중이에요</string>
+    <string name="chat_input_hint">메시지를 입력하세요</string>
+    <string name="chat_send">보내기</string>
+    <string name="chat_offline">연결 중…</string>
+    <string name="chat_pending">전송 중</string>
     <string name="sign_out">로그아웃</string>
 </resources>

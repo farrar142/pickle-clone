@@ -7,6 +7,8 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import kr.co.sandcorp.pickle.protocol.ChatEngine
+import kr.co.sandcorp.pickle.protocol.ChatTransport
 import kr.co.sandcorp.pickle.protocol.InMemorySessionStore
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
@@ -21,11 +23,15 @@ class FakeServer {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
+                if (request.path!!.startsWith("/v1/messages")) return MockResponse().setHeader("content-type", "application/json").setBody(history)
                 return routes["${request.method} ${request.path}"] ?: MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found"}}""")
             }
         }
         server.start()
     }
+
+    /** `GET /v1/messages` 의 답. */
+    @Volatile var history = """{"messages":[],"lastEventId":0}"""
 
     val baseUrl: String get() = server.url("/").toString().trimEnd('/')
 
@@ -38,10 +44,38 @@ class FakeServer {
     fun shutdown() = server.shutdown()
 }
 
+/** 가짜 소켓. 엔진이 붙을 때마다 한 줄이 생기고 시험이 서버 쪽에서 말을 건다. */
+class TestTransport : ChatTransport {
+    class Conn(val listener: ChatTransport.Listener) : ChatTransport.Connection {
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+        override fun send(text: String): Boolean = sent.add(text)
+
+        override fun close(code: Int, reason: String) = Unit
+
+        fun say(json: String) = listener.onText(json)
+
+        fun hello(last: Long = 0, status: String? = null) =
+            say("""{"type":"hello","ts":"t","payload":{"lastEventId":$last,"serverTime":"t","status":${status?.let { "\"$it\"" } ?: "null"}}}""")
+
+        fun pickleReady(id: Long) = say("""{"id":$id,"type":"pickle.ready","ts":"t","payload":{"readyAt":"t"}}""")
+    }
+
+    private val waiters = java.util.concurrent.LinkedBlockingQueue<Conn>()
+
+    override fun connect(after: Long?, accessToken: String, listener: ChatTransport.Listener): ChatTransport.Connection =
+        Conn(listener).also { waiters.put(it) }
+
+    /** 다음 연결이 생길 때까지(사건) 기다린다. */
+    fun next(): Conn = waiters.poll(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("연결이 안 생겼다")
+}
+
 class Harness(val fake: FakeServer, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)) {
     val store = InMemorySessionStore()
     val api = PickleApi(fake.baseUrl)
     val sessions = SessionManager(api, store)
+    val transport = TestTransport()
+    val chat = ChatEngine(api, sessions, transport, scope, backoff = {})
     val controller = AppController(
         api = api,
         sessions = sessions,
@@ -50,6 +84,6 @@ class Harness(val fake: FakeServer, scope: CoroutineScope = CoroutineScope(Super
         serverBaseUrl = fake.baseUrl,
         scope = scope,
         newVerifier = { "fixed-verifier" },
-        settingPollMillis = 20,
+        chat = chat,
     )
 }

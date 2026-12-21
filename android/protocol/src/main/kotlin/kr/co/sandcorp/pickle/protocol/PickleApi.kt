@@ -73,6 +73,16 @@ class PickleApi(
             WireJson.decodeFromString<StepResponse>(it)
         }
 
+    /** 과거 말풍선(오래된 것부터). `before` 는 목록 맨 앞 말풍선의 seq. */
+    suspend fun messages(accessToken: String, before: Long? = null, limit: Int = 50): ApiResult<MessagesResponse> =
+        send(
+            Request.Builder()
+                .url(baseUrl.newBuilder().addPathSegments("v1/messages").addQueryParameter("limit", limit.toString()).apply { before?.let { addQueryParameter("before", it.toString()) } }.build())
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build(),
+        ) { WireJson.decodeFromString<MessagesResponse>(it) }
+
     private fun url(path: String) = baseUrl.newBuilder().addPathSegments(path).build()
 
     private fun post(path: String, json: String, token: String? = null, headers: Map<String, String> = emptyMap()): Request =

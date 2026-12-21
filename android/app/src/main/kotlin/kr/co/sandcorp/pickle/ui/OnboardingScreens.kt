@@ -139,18 +139,6 @@ fun SettingScreen(pickleName: String, onSignOut: () -> Unit) {
     }
 }
 
-@Composable
-fun ChatPlaceholderScreen(pickleName: String?, onSignOut: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(pickleName ?: stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-        TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
-    }
-}
-
 /** 숫자 8자리를 YYYY-MM-DD 꼴로 보여 준다(저장되는 값은 숫자만). */
 private object BirthDateTransformation : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {

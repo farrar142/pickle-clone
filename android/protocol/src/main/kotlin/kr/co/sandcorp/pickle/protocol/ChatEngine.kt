@@ -1,0 +1,304 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.UUID
+
+enum class ConnectionState { Connecting, Online, Offline }
+
+/** 화면에 그릴 말풍선 한 줄. 서버에 아직 안 닿은 내 말은 `pending`. */
+data class ChatItem(
+    val key: String,
+    val messageId: String?,
+    val clientId: String?,
+    val role: String,
+    val kind: String,
+    val body: JsonObject,
+    val seq: Long?,
+    val pending: Boolean = false,
+) {
+    val text: String? get() = (body["text"] as? JsonPrimitive)?.content
+    val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
+}
+
+data class ChatState(
+    val items: List<ChatItem> = emptyList(),
+    /** 피클 이름 아래 상태 줄. 없으면 null. */
+    val status: String? = null,
+    val connection: ConnectionState = ConnectionState.Connecting,
+    /** 마지막으로 처리한 이벤트 번호. 재접속 때 `after` 로 쓴다. */
+    val lastEventId: Long = 0,
+    /** 처음 목록을 받았다. */
+    val loaded: Boolean = false,
+)
+
+/** 엔진이 화면 흐름에 알리는 일. */
+sealed interface ChatEvent {
+    /** 연결이 붙고 `hello` 를 받았다(그 사이 놓친 `pickle.ready` 는 `/v1/me` 로 확인한다). */
+    data object Connected : ChatEvent
+
+    data object PickleReady : ChatEvent
+
+    /** 갱신 토큰도 거부됐다. 다시 로그인해야 한다. */
+    data object SignedOut : ChatEvent
+}
+
+/**
+ * 채팅 실시간 엔진. 상태는 한 코루틴(`run`)에서만 바꾼다 — 소켓 콜백과 화면 호출은 모두 받은편지함(`inbox`)으로 들어온다.
+ *
+ * - 시작: `GET /v1/messages` 로 목록·`lastEventId` 를 받고, 그 번호를 `after` 로 붙는다.
+ * - 이벤트 번호가 이미 처리한 번호 이하면 버린다(중복 제거).
+ * - 연결이 끊기면(또는 4401 이면 갱신 뒤) 마지막 번호로 다시 붙는다. 끊긴 동안 쓴 말은 보관했다가 `hello` 뒤 같은 `clientId` 로 다시 보낸다.
+ */
+class ChatEngine(
+    private val api: PickleApi,
+    private val sessions: SessionManager,
+    private val transport: ChatTransport,
+    private val scope: CoroutineScope,
+    private val newClientId: () -> String = { UUID.randomUUID().toString() },
+    /** 다시 붙기 전 기다림(시험에서 바꾼다). `attempt` 는 1부터. */
+    private val backoff: suspend (attempt: Int) -> Unit = { delay(minOf(1000L shl (it - 1).coerceAtMost(4), 15_000L)) },
+) {
+    private val _state = MutableStateFlow(ChatState())
+    val state: StateFlow<ChatState> = _state.asStateFlow()
+
+    private val _events = MutableSharedFlow<ChatEvent>(extraBufferCapacity = 16)
+    val events: SharedFlow<ChatEvent> = _events.asSharedFlow()
+
+    val cards = CardTracker()
+
+    private sealed interface Msg {
+        data class Text(val gen: Int, val text: String) : Msg
+
+        data class Closed(val gen: Int, val code: Int) : Msg
+
+        data class Failed(val gen: Int) : Msg
+
+        data class Reconnect(val gen: Int) : Msg
+
+        data class Send(val text: String) : Msg
+
+        data class Choose(val messageId: String, val choiceId: String) : Msg
+
+        data object Stop : Msg
+    }
+
+    private val inbox = Channel<Msg>(Channel.UNLIMITED)
+    private var job: Job? = null
+
+    // run() 안에서만 만진다.
+    private var gen = 0
+    private var conn: ChatTransport.Connection? = null
+    private var hello = false
+    private var attempt = 0
+    private var tokenInUse: String? = null
+    private val outbox = LinkedHashMap<String, String>() // clientId → text (보낸 순서)
+    private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
+
+    /** 시작한다(여러 번 불러도 한 번만). */
+    fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch { run() }
+    }
+
+    fun stop() {
+        inbox.trySend(Msg.Stop)
+    }
+
+    /** 말을 보낸다. 연결이 없으면 보관했다가 붙은 뒤 같은 `clientId` 로 다시 보낸다. */
+    fun send(text: String) {
+        val t = text.trim()
+        if (t.isNotEmpty()) inbox.trySend(Msg.Send(t))
+    }
+
+    /** 선택 카드의 항목을 고른다. */
+    fun choose(messageId: String, choiceId: String) {
+        inbox.trySend(Msg.Choose(messageId, choiceId))
+    }
+
+    private suspend fun run() {
+        loadHistory()
+        connect()
+        for (m in inbox) {
+            when (m) {
+                Msg.Stop -> {
+                    conn?.close()
+                    conn = null
+                    // 다른 계정이 이어 받을 수 있게 모두 비운다(남은 소켓의 늦은 알림은 옛 gen 이라 무시된다).
+                    gen++
+                    hello = false
+                    attempt = 0
+                    outbox.clear()
+                    pendingChoices.clear()
+                    _state.value = ChatState()
+                    return
+                }
+                is Msg.Text -> if (m.gen == gen) onText(m.text)
+                is Msg.Closed -> if (m.gen == gen) onDisconnected(m.code)
+                is Msg.Failed -> if (m.gen == gen) onDisconnected(null)
+                is Msg.Reconnect -> if (m.gen == gen) connect()
+                is Msg.Send -> {
+                    val id = newClientId()
+                    outbox[id] = m.text
+                    if (hello) conn?.send(ClientMessages.send(id, m.text))
+                    update { it.copy(items = it.items + ChatItem("c:$id", null, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(m.text))), null, pending = true)) }
+                }
+                is Msg.Choose -> {
+                    // 아직 안 고른 선택 카드만 받는다(이미 골랐으면 조용히 무시).
+                    val open = _state.value.items.any { it.messageId == m.messageId && it.choice?.selected == null && it.choice != null }
+                    if (open) {
+                        if (!(hello && conn?.send(ClientMessages.choose(m.messageId, m.choiceId)) == true)) pendingChoices[m.messageId] = m.choiceId
+                        update { s -> s.copy(items = s.items.map { if (it.messageId == m.messageId) it.withSelected(m.choiceId) else it }) }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadHistory() {
+        var tries = 0
+        while (true) {
+            val r = sessions.authorized { api.messages(it) }
+            if (r is ApiResult.Ok) {
+                val items = r.value.messages.map { it.toItem() }
+                update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, r.value.lastEventId), loaded = true) }
+                return
+            }
+            if (r is ApiResult.Failure && r.status == 401) {
+                _events.tryEmit(ChatEvent.SignedOut)
+                return
+            }
+            backoff(++tries)
+        }
+    }
+
+    private fun connect() {
+        val token = sessions.current()?.accessToken
+        if (token == null) {
+            _events.tryEmit(ChatEvent.SignedOut)
+            return
+        }
+        val g = ++gen
+        tokenInUse = token
+        hello = false
+        update { it.copy(connection = ConnectionState.Connecting) }
+        conn = transport.connect(
+            _state.value.lastEventId,
+            token,
+            object : ChatTransport.Listener {
+                override fun onText(text: String) {
+                    inbox.trySend(Msg.Text(g, text))
+                }
+
+                override fun onClosed(code: Int, reason: String) {
+                    inbox.trySend(Msg.Closed(g, code))
+                }
+
+                override fun onFailure(cause: Throwable) {
+                    inbox.trySend(Msg.Failed(g))
+                }
+            },
+        )
+    }
+
+    private fun onDisconnected(code: Int?) {
+        conn = null
+        hello = false
+        update { it.copy(connection = ConnectionState.Offline, status = null) }
+        val g = gen
+        scope.launch {
+            if (code == CLOSE_TOKEN_EXPIRED) {
+                // 갱신은 앱 안에서 동시에 하나만(SessionManager 가 보장). 거부되면 로그아웃이다.
+                when (sessions.refresh(tokenInUse)) {
+                    is RefreshOutcome.SignedOut -> {
+                        _events.tryEmit(ChatEvent.SignedOut)
+                        return@launch
+                    }
+                    else -> Unit
+                }
+                attempt = 0
+            } else {
+                backoff(++attempt)
+            }
+            inbox.trySend(Msg.Reconnect(g))
+        }
+    }
+
+    private fun onText(text: String) {
+        val ev = parseServerEvent(text) ?: return
+        ev.id?.let { id ->
+            if (id <= _state.value.lastEventId) return // 이미 처리한 번호
+            update { it.copy(lastEventId = id) }
+        }
+        when (ev) {
+            is ServerEvent.Hello -> {
+                hello = true
+                attempt = 0
+                resendPending() // 상태가 Online 으로 보이기 전에 다시 보낸다
+                update { it.copy(connection = ConnectionState.Online, status = ev.status) }
+                _events.tryEmit(ChatEvent.Connected)
+            }
+            is ServerEvent.MessageCreated -> upsert(ev.message)
+            is ServerEvent.MessageAck -> onAck(ev)
+            is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
+            is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
+            is ServerEvent.CardCreated -> cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)
+            is ServerEvent.CardPatch -> cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)
+            is ServerEvent.ArtifactCreated, is ServerEvent.Unknown -> Unit
+        }
+    }
+
+    /** 붙은 뒤 못 보낸 것을 같은 `clientId` 로 다시 보낸다(서버가 중복을 막는다). */
+    private fun resendPending() {
+        val c = conn ?: return
+        for ((clientId, text) in outbox) c.send(ClientMessages.send(clientId, text))
+        // 선택은 서버가 한 번만 받으므로 보낸 뒤에는 잊는다.
+        for ((messageId, choiceId) in pendingChoices) c.send(ClientMessages.choose(messageId, choiceId))
+        pendingChoices.clear()
+    }
+
+    private fun onAck(ev: ServerEvent.MessageAck) {
+        outbox.remove(ev.clientId)
+        update { s ->
+            val already = s.items.any { it.messageId == ev.messageId }
+            val items = if (already) s.items.filterNot { it.clientId == ev.clientId && it.messageId == null } else s.items.map {
+                if (it.clientId == ev.clientId && it.messageId == null) it.copy(messageId = ev.messageId, pending = false) else it
+            }
+            s.copy(items = items)
+        }
+    }
+
+    private fun upsert(m: WireMessage) {
+        update { s ->
+            val idx = s.items.indexOfFirst { it.messageId == m.id }
+            val item = m.toItem()
+            when {
+                idx >= 0 -> s.copy(items = s.items.toMutableList().also { it[idx] = item })
+                else -> {
+                    // 서버가 알려 준 새 말풍선은 아직 서버에 안 닿은 내 말들 앞에 둔다(그 말들은 항상 맨 끝).
+                    val pendings = s.items.filter { it.pending }
+                    s.copy(items = s.items.filterNot { it.pending } + item + pendings)
+                }
+            }
+        }
+    }
+
+    private fun WireMessage.toItem() = ChatItem("m:$id", id, null, role, kind, body, seq)
+
+    private fun ChatItem.withSelected(choiceId: String) = copy(body = JsonObject(body + ("selected" to JsonPrimitive(choiceId))))
+
+    private inline fun update(f: (ChatState) -> ChatState) {
+        _state.value = f(_state.value)
+    }
+}
