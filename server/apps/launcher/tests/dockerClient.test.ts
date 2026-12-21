@@ -37,7 +37,7 @@ afterAll(() => new Promise<void>((r) => { server.close(() => r()); server.closeA
 describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
   it('컨테이너: 고정 옵션만, 환경 변수·호스트 포트·특권 없음', async () => {
     // 이 프로세스에 비밀이 있어도 컨테이너로 새지 않는다.
-    process.env.ANTHROPIC_API_KEY = 'sk-secret-should-not-leak';
+    process.env.ANTHROPIC_API_KEY = 'canary-should-not-leak';
     process.env.SESSION_JWT_SECRET = 'jwt-secret-should-not-leak';
     seen.length = 0;
     reply.push({ status: 201, json: { Id: 'abc' } });
@@ -59,7 +59,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
     expect(b.Env).toBeUndefined();
     expect(b.Cmd).toBeUndefined();
     expect(b.Entrypoint).toBeUndefined();
-    expect(JSON.stringify(s.body)).not.toMatch(/sk-secret|jwt-secret|ANTHROPIC|SECRET|PASSWORD/);
+    expect(JSON.stringify(s.body)).not.toMatch(/canary|jwt-secret|ANTHROPIC|SECRET|PASSWORD/);
     expect(b.HostConfig).toMatchObject({
       Memory: 1536 * 1024 ** 2,
       MemorySwap: 1536 * 1024 ** 2,
