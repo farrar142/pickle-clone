@@ -79,6 +79,7 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: "5432"
+      LAUNCHER_URL: http://launcher:8090
     depends_on:
       db:
         condition: service_healthy
@@ -93,15 +94,28 @@ services:
     stop_grace_period: 60s
 
   launcher:
-    # docker.sock 을 쥔 유일한 서비스. worker 와만 이어진다.
+    # docker.sock 을 쥔 유일한 서비스. worker 와만 이어지고, 바깥 네트워크에도 컴퓨터 네트워크에도 붙지 않는다.
+    # 비밀이 든 .env 를 통째로 받지 않고 컴퓨터 설정만 받는다. 소켓은 root 만 쓸 수 있어 root 로 돈다.
     image: ${APP_IMAGE:?APP_IMAGE 가 없다}
     command: ["launcher"]
-    env_file: .env
+    user: "0:0"
+    environment:
+      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
+      COMPUTER_MEM_LIMIT: ${COMPUTER_MEM_LIMIT:-1536m}
+      COMPUTER_MAX_CONCURRENT: ${COMPUTER_MAX_CONCURRENT:-2}
+      COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
+      LAUNCHER_PORT: "8090"
     networks: [launcher]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     mem_limit: 128m
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
 
   # 배포 스크립트가 컴퓨터 이미지를 미리 받아 두는 자리(profile 이라 평소엔 안 뜬다). 기본값은 onkernel 공식 chromium-headless(arm64 포함)의 다이제스트 고정판이다. 작업 시작 때 받지 않는다.
   computer-image:

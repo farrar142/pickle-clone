@@ -73,6 +73,15 @@ importers:
         specifier: ^8.18.3
         version: 8.23.4
 
+  server/apps/launcher:
+    dependencies:
+      '@pickle/computer':
+        specifier: workspace:*
+        version: link:../../packages/computer
+      fastify:
+        specifier: ^5.12.10
+        version: 5.12.10
+
   server/apps/worker:
     dependencies:
       '@pickle/agent':

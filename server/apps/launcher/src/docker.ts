@@ -1,0 +1,239 @@
+import http from 'node:http';
+
+/** 도커 엔진 호출 중 launcher 가 쓰는 것만. 시험에서 가짜를 끼운다. */
+export interface NetworkInfo {
+  id: string;
+  name: string;
+  labels: Record<string, string>;
+  subnets: string[];
+  /** 붙어 있는 컨테이너 id */
+  containerIds: string[];
+}
+
+export interface ContainerInfo {
+  id: string;
+  name: string;
+  labels: Record<string, string>;
+  state: string;
+  /** 만든 시각(ms) */
+  createdMs: number;
+  /** 네트워크 이름 → 그 안의 IP */
+  ips: Record<string, string>;
+}
+
+export interface NetworkSpec {
+  name: string;
+  subnet: string;
+  gateway: string;
+  labels: Record<string, string>;
+}
+
+export interface ContainerSpec {
+  name: string;
+  image: string;
+  labels: Record<string, string>;
+  network: string;
+  volume: { name: string; target: string };
+  memoryBytes: number;
+  shmBytes: number;
+  pidsLimit: number;
+  dropCaps: string[];
+}
+
+export class DockerError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DockerError';
+  }
+}
+
+export interface DockerEngine {
+  /** 모든 네트워크(도커 기본 포함)의 서브넷. 풀에서 겹치지 않는 것을 고를 때 쓴다. */
+  allSubnets(): Promise<string[]>;
+  listNetworks(label: string): Promise<NetworkInfo[]>;
+  createNetwork(spec: NetworkSpec): Promise<string>;
+  removeNetwork(id: string): Promise<void>;
+  connect(networkId: string, containerId: string): Promise<void>;
+  disconnect(networkId: string, containerId: string): Promise<void>;
+  listContainers(filters: { label?: string[]; status?: string[]; name?: string; id?: string }): Promise<ContainerInfo[]>;
+  createContainer(spec: ContainerSpec): Promise<string>;
+  start(id: string): Promise<void>;
+  removeContainer(id: string): Promise<void>;
+  ensureVolume(name: string, labels: Record<string, string>): Promise<void>;
+}
+
+export interface DockerClientOptions {
+  /** 유닉스 소켓 경로나 윈도 파이프(`//./pipe/docker_engine`). */
+  socketPath?: string;
+  /** 시험용: `http://127.0.0.1:1234` */
+  baseUrl?: string;
+  timeoutMs?: number;
+}
+
+/** 도커 엔진 HTTP API 클라이언트(소켓). 필요한 호출만 얇게 감쌌다. */
+export class DockerClient implements DockerEngine {
+  constructor(private readonly o: DockerClientOptions) {}
+
+  private request(method: string, path: string, body?: unknown, okStatuses: number[] = []): Promise<{ status: number; json: unknown }> {
+    return new Promise((resolve, reject) => {
+      const payload = body === undefined ? undefined : JSON.stringify(body);
+      const target = this.o.baseUrl ? { ...urlParts(this.o.baseUrl) } : { socketPath: this.o.socketPath };
+      const req = http.request(
+        { ...target, method, path, timeout: this.o.timeoutMs ?? 60_000, headers: payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {} },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => {
+            const text = Buffer.concat(chunks).toString('utf8');
+            let json: unknown;
+            try {
+              json = text ? JSON.parse(text) : null;
+            } catch {
+              json = text;
+            }
+            const status = res.statusCode ?? 0;
+            if (status >= 400 && !okStatuses.includes(status)) {
+              const msg = (json && typeof json === 'object' && 'message' in json ? String((json as { message: unknown }).message) : text).slice(0, 300);
+              reject(new DockerError(status, `docker ${method} ${path.split('?')[0]} → ${status}: ${msg}`));
+            } else resolve({ status, json });
+          });
+        },
+      );
+      req.on('timeout', () => req.destroy(new Error('docker 요청 시간 초과')));
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+  }
+
+  async allSubnets(): Promise<string[]> {
+    const { json } = await this.request('GET', '/networks');
+    return (json as RawNetwork[]).flatMap(subnetsOf);
+  }
+
+  async listNetworks(label: string): Promise<NetworkInfo[]> {
+    const { json } = await this.request('GET', `/networks?filters=${encodeURIComponent(JSON.stringify({ label: [label] }))}`);
+    // 목록 응답에는 붙은 컨테이너가 없다 — 하나씩 들여다봐야 안다(붙은 채로는 네트워크를 못 지운다).
+    return Promise.all(
+      (json as RawNetwork[]).map(async (n) => {
+        const { json: detail } = await this.request('GET', `/networks/${encodeURIComponent(n.Id)}`, undefined, [404]);
+        const d = (detail && typeof detail === 'object' && 'Id' in detail ? detail : n) as RawNetwork;
+        return { id: n.Id, name: n.Name, labels: n.Labels ?? {}, subnets: subnetsOf(n), containerIds: Object.keys(d.Containers ?? {}) };
+      }),
+    );
+  }
+
+  async createNetwork(s: NetworkSpec): Promise<string> {
+    const { json } = await this.request('POST', '/networks/create', {
+      Name: s.name,
+      Driver: 'bridge',
+      CheckDuplicate: true,
+      Internal: false,
+      EnableIPv6: false,
+      Labels: s.labels,
+      IPAM: { Driver: 'default', Config: [{ Subnet: s.subnet, Gateway: s.gateway }] },
+    });
+    return (json as { Id: string }).Id;
+  }
+
+  async removeNetwork(id: string): Promise<void> {
+    await this.request('DELETE', `/networks/${encodeURIComponent(id)}`, undefined, [404]);
+  }
+
+  async connect(networkId: string, containerId: string): Promise<void> {
+    try {
+      await this.request('POST', `/networks/${encodeURIComponent(networkId)}/connect`, { Container: containerId });
+    } catch (e) {
+      // 이미 붙어 있으면 그대로 둔다.
+      if (!(e instanceof DockerError && /already exists in network|endpoint with name .* already exists/i.test(e.message))) throw e;
+    }
+  }
+
+  async disconnect(networkId: string, containerId: string): Promise<void> {
+    try {
+      await this.request('POST', `/networks/${encodeURIComponent(networkId)}/disconnect`, { Container: containerId, Force: true });
+    } catch (e) {
+      // 이미 떨어졌거나 없어졌으면 목적은 이뤄졌다.
+      if (!(e instanceof DockerError && (e.status === 404 || /is not connected|No such/i.test(e.message)))) throw e;
+    }
+  }
+
+  async listContainers(f: { label?: string[]; status?: string[]; name?: string; id?: string }): Promise<ContainerInfo[]> {
+    const filters: Record<string, string[]> = {};
+    if (f.label) filters.label = f.label;
+    if (f.status) filters.status = f.status;
+    if (f.name) filters.name = [f.name];
+    if (f.id) filters.id = [f.id];
+    const { json } = await this.request('GET', `/containers/json?all=true&filters=${encodeURIComponent(JSON.stringify(filters))}`);
+    return (json as RawContainer[]).map((c) => ({
+      id: c.Id,
+      name: (c.Names?.[0] ?? '').replace(/^\//, ''),
+      labels: c.Labels ?? {},
+      state: c.State,
+      createdMs: c.Created * 1000,
+      ips: Object.fromEntries(Object.entries(c.NetworkSettings?.Networks ?? {}).map(([k, v]) => [k, v.IPAddress])),
+    }));
+  }
+
+  async createContainer(s: ContainerSpec): Promise<string> {
+    const { json } = await this.request('POST', `/containers/create?name=${encodeURIComponent(s.name)}`, {
+      Image: s.image,
+      // 환경 변수는 하나도 넘기지 않는다(이미지 기본값만).
+      Labels: s.labels,
+      HostConfig: {
+        Memory: s.memoryBytes,
+        MemorySwap: s.memoryBytes,
+        ShmSize: s.shmBytes,
+        PidsLimit: s.pidsLimit,
+        NetworkMode: s.network,
+        Mounts: [{ Type: 'volume', Source: s.volume.name, Target: s.volume.target }],
+        Privileged: false,
+        PublishAllPorts: false,
+        PortBindings: {},
+        CapDrop: s.dropCaps,
+        SecurityOpt: ['no-new-privileges:true'],
+        RestartPolicy: { Name: 'no' },
+        AutoRemove: false,
+      },
+    });
+    return (json as { Id: string }).Id;
+  }
+
+  async start(id: string): Promise<void> {
+    await this.request('POST', `/containers/${encodeURIComponent(id)}/start`, undefined, [304]);
+  }
+
+  async removeContainer(id: string): Promise<void> {
+    await this.request('DELETE', `/containers/${encodeURIComponent(id)}?force=true&v=true`, undefined, [404]);
+  }
+
+  async ensureVolume(name: string, labels: Record<string, string>): Promise<void> {
+    await this.request('POST', '/volumes/create', { Name: name, Labels: labels });
+  }
+}
+
+interface RawNetwork {
+  Id: string;
+  Name: string;
+  Labels?: Record<string, string>;
+  IPAM?: { Config?: Array<{ Subnet?: string }> };
+  Containers?: Record<string, unknown>;
+}
+interface RawContainer {
+  Id: string;
+  Names?: string[];
+  Labels?: Record<string, string>;
+  State: string;
+  Created: number;
+  NetworkSettings?: { Networks?: Record<string, { IPAddress: string }> };
+}
+
+const subnetsOf = (n: RawNetwork): string[] => (n.IPAM?.Config ?? []).flatMap((c) => (c.Subnet ? [c.Subnet] : []));
+
+function urlParts(base: string): { host: string; port: number } {
+  const u = new URL(base);
+  return { host: u.hostname, port: Number(u.port) };
+}
