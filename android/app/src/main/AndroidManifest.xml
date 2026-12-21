@@ -35,6 +35,9 @@
                     android:path="/app/ticket" />
             </intent-filter>
         </activity>
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
         <!-- FCM 데이터 메시지·토큰 갱신. google-services.json 이 없으면 FirebaseApp 이 없어 불리지 않는다 -->
         <service
             android:name=".push.PickleMessagingService"

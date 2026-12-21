@@ -55,6 +55,18 @@ class PushNotifyTest {
     }
 
     @Test
+    fun 작은_아이콘은_단색_알림_아이콘이다() {
+        TaskDoneNotifier(context).handle(DONE)
+        assertEquals(R.drawable.ic_notification, nm.allNotifications.single().smallIcon.resId)
+    }
+
+    @Test
+    fun FCM_기본_알림_아이콘도_같은_아이콘이다() {
+        val info = context.packageManager.getApplicationInfo(context.packageName, android.content.pm.PackageManager.GET_META_DATA)
+        assertEquals(R.drawable.ic_notification, info.metaData.getInt("com.google.firebase.messaging.default_notification_icon"))
+    }
+
+    @Test
     fun 실패_알림도_뜬다() {
         TaskDoneNotifier(context).handle(DONE + ("status" to "failed"))
         assertEquals("작업 실패", nm.allNotifications.single().extras.getString(android.app.Notification.EXTRA_SUB_TEXT))
