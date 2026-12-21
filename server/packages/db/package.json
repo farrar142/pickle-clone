@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "scripts": {
@@ -15,7 +19,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
     "test": "pnpm build && vitest run",
-    "migrate": "node --env-file-if-exists=../../../.env dist/migrate-cli.js"
+    "migrate": "node --env-file-if-exists=../../../.env dist/migrate-cli.js",
+    "invite": "node --env-file-if-exists=../../../.env dist/invite-cli.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

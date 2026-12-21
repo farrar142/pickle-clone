@@ -7,7 +7,7 @@
   },
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "typecheck": "pnpm build && pnpm -r --workspace-concurrency=1 typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
     "dev:up": "docker compose up -d --wait",
