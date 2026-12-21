@@ -1,0 +1,69 @@
+import { MockLanguageModelV4 } from 'ai/test';
+import { describe, expect, it } from 'vitest';
+import { buildSystemPrompt, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, runAgentStep, suggestTaskTitle, toolResultMessage, type ModelRouter } from '../src/index.js';
+
+const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
+const modelWith = (content: unknown[], finish: 'stop' | 'tool-calls', seen: unknown[] = []) =>
+  new MockLanguageModelV4({
+    doGenerate: async (o) => {
+      seen.push(o);
+      return { content, finishReason: { unified: finish, raw: finish }, usage, warnings: [] } as never;
+    },
+  });
+const routerOf = (main: MockLanguageModelV4, light = main): ModelRouter => ({ model: (r) => (r === 'main' ? main : light) });
+
+describe('runAgentStep', () => {
+  it('도구를 부르면 실행하지 않고 호출과 이력에 더할 메시지만 돌려준다', async () => {
+    const seen: Array<{ tools?: Array<{ name: string }> }> = [];
+    const m = modelWith(
+      [{ type: 'text', text: '찾아볼게요.' }, { type: 'tool-call', toolCallId: 'c1', toolName: 'browser_open', input: JSON.stringify({ url: 'https://search.naver.com/search.naver?query=a' }) }],
+      'tool-calls',
+      seen,
+    );
+    const r = await runAgentStep({ router: routerOf(m), system: 's', messages: [{ role: 'user', content: '찾아줘' }], tools: computerToolSet() });
+    expect(r.text).toBe('찾아볼게요.');
+    expect(r.calls).toEqual([{ id: 'c1', name: 'browser_open', input: { url: 'https://search.naver.com/search.naver?query=a' } }]);
+    expect(r.responseMessages.at(-1)).toMatchObject({ role: 'assistant' });
+    expect(seen[0]!.tools!.map((t) => t.name).sort()).toEqual([...COMPUTER_TOOL_NAMES].sort());
+  });
+
+  it('도구 없이 끝나면 호출이 비어 있다', async () => {
+    const r = await runAgentStep({ router: routerOf(modelWith([{ type: 'text', text: '끝' }], 'stop')), system: 's', messages: [{ role: 'user', content: 'x' }], tools: computerToolSet() });
+    expect(r).toMatchObject({ text: '끝', calls: [] });
+  });
+
+  it('도구 결과 메시지를 이어 붙여 다음 호출에 넣을 수 있다(이미지 포함)', async () => {
+    const seen: Array<{ prompt: unknown }> = [];
+    const m = modelWith([{ type: 'text', text: '봤어요' }], 'stop', seen);
+    const call = { id: 'c1', name: 'browser_screenshot', input: {} };
+    const tr = toolResultMessage([{ call, ok: true, text: '찍었어요', image: { data: new Uint8Array([1, 2, 3]), mime: 'image/png' } }, { call: { id: 'c2', name: 'browser_click', input: {} }, ok: false, text: 'ref 가 없다' }]);
+    await runAgentStep({
+      router: routerOf(m),
+      system: 's',
+      messages: [{ role: 'user', content: 'x' }, { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'c1', toolName: 'browser_screenshot', input: {} }, { type: 'tool-call', toolCallId: 'c2', toolName: 'browser_click', input: {} }] }, tr],
+      tools: computerToolSet(),
+    });
+    const json = JSON.stringify(seen[0]!.prompt);
+    expect(json).toContain('AQID'); // 이미지 base64
+    expect(json).toContain('ref 가 없다');
+  });
+});
+
+describe('제목', () => {
+  it('가벼운 모델 답을 한 줄로 다듬는다', async () => {
+    const light = modelWith([{ type: 'text', text: '「데이트 코스 조사」\n다른 줄' }], 'stop');
+    expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), '서울 데이트 코스 찾아줘')).toBe('데이트 코스 조사');
+  });
+  it('다듬기·대체 제목', () => {
+    expect(cleanTitle('"제목".')).toBe('제목');
+    expect(fallbackTitle('  아주 아주 아주 긴 부탁을 해 봅니다 이십 자를 넘겨요  ')).toBe('아주 아주 아주 긴 부탁을 해 봅니다…');
+    expect(fallbackTitle('   ')).toBe('작업');
+  });
+});
+
+describe('시스템 프롬프트', () => {
+  it('컴퓨터 도구가 있으면 도구 안내가, 없으면 안내 문구가 들어간다', () => {
+    expect(buildSystemPrompt({ userName: 'a', pickleName: 'b', computer: true })).toContain('browser_open');
+    expect(buildSystemPrompt({ userName: 'a', pickleName: 'b' })).toContain('연결되어 있지 않습니다');
+  });
+});

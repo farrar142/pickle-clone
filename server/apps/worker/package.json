@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @pickle/db build && pnpm --filter @pickle/protocol build && pnpm --filter @pickle/events build && pnpm --filter @pickle/queues build && pnpm --filter @pickle/agent build && vitest run",
+    "test": "pnpm --filter @pickle/db build && pnpm --filter @pickle/protocol build && pnpm --filter @pickle/events build && pnpm --filter @pickle/queues build && pnpm --filter @pickle/agent build && pnpm --filter @pickle/computer build && vitest run",
     "start": "node --env-file-if-exists=../../../.env dist/main.js"
   },
   "dependencies": {
@@ -16,7 +16,8 @@
     "bullmq": "^5.58.0",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^5.6.1",
-    "@pickle/agent": "workspace:*"
+    "@pickle/agent": "workspace:*",
+    "@pickle/computer": "workspace:*"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

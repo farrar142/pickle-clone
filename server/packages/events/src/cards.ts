@@ -1,0 +1,119 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { appendEvent, cards, messages, tasks, type Db } from '@pickle/db';
+import { TASK_CARD_REF, type PatchOp } from '@pickle/protocol';
+import { publishEnvelope, type Envelope } from './bus.js';
+import { toWireMessage } from './messages.js';
+
+/** 작업 카드 상태(`task-card@1` 번들이 읽는 값). */
+export interface TaskCardState {
+  title: string;
+  status: 'queued' | 'provisioning' | 'running' | 'succeeded' | 'failed';
+  currentLabel: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  steps: Array<{ seq: number; tool: string; label: string }>;
+}
+
+export interface CreatedCard {
+  cardId: string;
+  messageId: string;
+  /** `card.created` 이벤트 번호. 카드 상태가 반영한 번호의 처음 값이다. */
+  eventSeq: number;
+}
+
+/**
+ * 작업 카드를 만든다: 카드 말풍선(`message.created`, kind=card) 과 `card.created` 이벤트를 한 트랜잭션에 쓴다.
+ * 같은 작업에는 카드가 하나(`cards.task_id` 유일) — 다시 부르면 있던 카드를 돌려준다.
+ */
+export async function createTaskCard(db: Db, redis: Redis, o: { userId: string; taskId: string; state: TaskCardState }): Promise<CreatedCard & { created: boolean }> {
+  const out = await db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(cards).where(eq(cards.taskId, o.taskId)).limit(1);
+    if (existing) return { card: { cardId: existing.id, messageId: existing.messageId!, eventSeq: existing.eventSeq }, envs: [] as Envelope[], created: false };
+    const cardId = randomUUID();
+    const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: TASK_CARD_REF } }).returning();
+    const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
+    await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
+    const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: TASK_CARD_REF, state: o.state });
+    await tx.insert(cards).values({ id: cardId, taskId: o.taskId, messageId: row!.id, bundleRef: TASK_CARD_REF, state: o.state, eventSeq: c.seq });
+    const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
+    return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)], created: true };
+  });
+  for (const env of out.envs) await publishEnvelope(redis, o.userId, env);
+  return { ...out.card, created: out.created };
+}
+
+/**
+ * 카드 상태에 연산을 적용하고 `card.patch` 를 낸다. 카드 행을 잠가 같은 카드의 패치를 직렬화하므로
+ * 번호 순서와 상태에 반영된 순서가 같다. 스냅샷의 `eventSeq` 이하 패치는 앱이 버린다.
+ */
+export async function patchCard(db: Db, redis: Redis, o: { userId: string; cardId: string; ops: PatchOp[] }): Promise<number> {
+  const { env, seq } = await db.transaction(async (tx) => {
+    const [c] = await tx.select().from(cards).where(eq(cards.id, o.cardId)).for('update').limit(1);
+    if (!c) throw new Error(`카드가 없다: ${o.cardId}`);
+    const state = applyOps(c.state, o.ops);
+    const ev = await appendEvent(tx, o.userId, 'card.patch', { cardId: o.cardId, ops: o.ops });
+    await tx.update(cards).set({ state, eventSeq: ev.seq }).where(eq(cards.id, o.cardId));
+    return { seq: ev.seq, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };
+  });
+  await publishEnvelope(redis, o.userId, env);
+  return seq;
+}
+
+export interface CardSnapshot {
+  cardId: string;
+  bundleRef: string;
+  state: unknown;
+  eventSeq: number;
+}
+
+/** 요청한 사용자의 카드만 돌려준다(남의 카드는 없는 것). */
+export async function getCardSnapshot(db: Db, userId: string, cardId: string): Promise<CardSnapshot | null> {
+  const [r] = await db
+    .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
+    .from(cards)
+    .innerJoin(tasks, eq(tasks.id, cards.taskId))
+    .where(and(eq(cards.id, cardId), eq(tasks.userId, userId)))
+    .limit(1);
+  return r ?? null;
+}
+
+/** 카드 메시지 목록에 붙일 스냅샷(`cardId` → 스냅샷). */
+export async function getCardSnapshots(db: Db, userId: string, cardIds: string[]): Promise<Map<string, CardSnapshot>> {
+  const out = new Map<string, CardSnapshot>();
+  for (const id of cardIds) {
+    const s = await getCardSnapshot(db, userId, id);
+    if (s) out.set(id, s);
+  }
+  return out;
+}
+
+const unescape = (s: string): string => s.replace(/~1/g, '/').replace(/~0/g, '~');
+
+/** RFC 6902 의 add·replace·remove 만(카드가 쓰는 만큼). 입력은 바꾸지 않는다. */
+export function applyOps(state: unknown, ops: PatchOp[]): unknown {
+  const root = structuredClone(state) as Record<string, unknown>;
+  for (const op of ops) {
+    const parts = op.path.split('/').slice(1).map(unescape);
+    if (parts.length === 0) throw new Error('루트 경로는 바꿀 수 없다');
+    let parent: unknown = root;
+    for (const p of parts.slice(0, -1)) parent = (parent as Record<string, unknown>)[p];
+    if (parent === null || typeof parent !== 'object') throw new Error(`경로가 없다: ${op.path}`);
+    const key = parts.at(-1)!;
+    if (Array.isArray(parent)) {
+      const i = key === '-' ? parent.length : Number(key);
+      if (!Number.isInteger(i) || i < 0 || i > parent.length) throw new Error(`배열 위치가 맞지 않다: ${op.path}`);
+      if (op.op === 'add') parent.splice(i, 0, op.value);
+      else if (op.op === 'replace') parent[i] = op.value;
+      else if (op.op === 'remove') parent.splice(i, 1);
+      else throw new Error(`지원하지 않는 연산: ${op.op}`);
+    } else {
+      const o = parent as Record<string, unknown>;
+      if (op.op === 'add' || op.op === 'replace') o[key] = op.value;
+      else if (op.op === 'remove') delete o[key];
+      else throw new Error(`지원하지 않는 연산: ${op.op}`);
+    }
+  }
+  return root;
+}

@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 
 export const QUEUE_SETUP = 'setup';
 export const QUEUE_CHAT = 'chat';
+export const QUEUE_COMPUTER = 'computer';
 
 /** BullMQ 키 접두사. 시험은 실행마다 다른 값을 쓴다. */
 export const DEFAULT_PREFIX = 'pickle';
@@ -17,6 +18,12 @@ export type ChatJob =
   /** 자율 수준 3택을 골랐다 → 확인 말풍선 */
   | { kind: 'choice-confirm'; userId: string; messageId: string; choiceId: string };
 
+/** 컴퓨터 작업 하나. 이력·대기 중인 도구 호출은 `tasks.handoff` 에 있다. */
+export interface ComputerJob {
+  taskId: string;
+  userId: string;
+}
+
 export interface QueueOptions {
   prefix?: string;
 }
@@ -24,6 +31,9 @@ export interface QueueOptions {
 export interface Queues {
   setup: Queue<SetupJob>;
   chat: Queue<ChatJob>;
+  computer: Queue<ComputerJob>;
+  /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
+  computerQueue: { enqueue(taskId: string, userId: string): Promise<void> };
   /** api 가 쓰는 꼴(`SetupQueue`·`ChatQueue`)로 감싼 생산자. */
   setupQueue: { enqueue(userId: string): Promise<void> };
   chatQueue: {
@@ -49,9 +59,17 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     prefix,
     defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
   });
+  // 에이전트 작업은 재시도하지 않는다(명세 §8).
+  const computer = new Queue<ComputerJob>(QUEUE_COMPUTER, {
+    connection: conn(redis),
+    prefix,
+    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+  });
   return {
     setup,
     chat,
+    computer,
+    computerQueue: { enqueue: async (taskId, userId) => void (await computer.add('task', { taskId, userId }, { jobId: `task-${taskId}` })) },
     setupQueue: {
       // 같은 사용자의 세팅은 하나만 줄 선다(시작 때 다시 넣어도 겹치지 않는다).
       enqueue: async (userId) => void (await setup.add('setup', { userId }, { jobId: `setup-${userId}` })),
@@ -62,7 +80,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close()]);
     },
   };
 }

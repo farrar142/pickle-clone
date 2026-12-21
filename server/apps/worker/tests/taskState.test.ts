@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest';
+import { canTransition, isTerminal, type TaskStatus } from '../src/taskState.js';
+
+const ALL: TaskStatus[] = ['queued', 'provisioning', 'running', 'succeeded', 'failed'];
+const ALLOWED = new Set(['queued>provisioning', 'queued>failed', 'provisioning>running', 'provisioning>failed', 'running>succeeded', 'running>failed']);
+
+describe('작업 상태 기계', () => {
+  it('명세 §8 의 전이만 허용한다(나머지 전부 거부)', () => {
+    for (const from of ALL) for (const to of ALL) expect(canTransition(from, to), `${from}>${to}`).toBe(ALLOWED.has(`${from}>${to}`));
+  });
+  it('끝난 상태(succeeded·failed)에서는 어디로도 못 간다', () => {
+    expect(ALL.filter(isTerminal)).toEqual(['succeeded', 'failed']);
+  });
+});

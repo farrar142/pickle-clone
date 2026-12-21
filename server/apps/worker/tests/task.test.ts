@@ -1,0 +1,239 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cards, messages, taskSteps, tasks, users } from '@pickle/db';
+import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
+import { runTask } from '../src/task.js';
+import { createTurnRunner } from '../src/turn.js';
+import { startWorkers, type Workers } from '../src/workers.js';
+import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask as seed, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+
+let e: Env;
+const computer = new FakeComputer();
+let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+let workers: Workers;
+
+beforeAll(async () => {
+  e = await createEnv();
+  workers = startWorkers({
+    db: e.t.db,
+    redis: e.redis,
+    prefix: e.prefix,
+    router: scripted.router,
+    computer,
+    runTurn: createTurnRunner(scripted.router, { computerQueue: e.queues.computerQueue }),
+    busyRetryMs: 20,
+  });
+});
+afterAll(async () => {
+  await workers.close();
+  await e.close();
+});
+
+const readyUser = async () => {
+  const id = await newSettingUser(e, '지은');
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, id));
+  return id;
+};
+const userSays = async (userId: string, text: string, clientId: string) => (await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId })).message;
+const types = (got: Envelope[]) => got.map((g) => g.type);
+const patchesOf = (got: Envelope[]) => got.filter((g) => g.type === 'card.patch').map((g) => (g.payload as { ops: Array<{ op: string; path: string; value?: unknown }> }).ops);
+const pickleTexts = (got: Envelope[]) =>
+  got.filter((g) => g.type === 'message.created').map((g) => (g.payload as { message: { role: string; kind: string; body: { text?: string } } }).message).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => m.body.text);
+
+const seedTask = (userId: string, calls?: Parameters<typeof seed>[2]) => seed(e, userId, calls);
+const run = (taskId: string, over: { stallMs?: number; maxSteps?: number } = {}) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, ...over }, taskId);
+const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const cardState = async (taskId: string) => (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId)))[0]!;
+
+describe('도구 없이 끝나는 차례', () => {
+  it('컴퓨터 도구를 안 부르면 말풍선만 나가고 작업·카드는 생기지 않는다', async () => {
+    const userId = await readyUser();
+    handler = () => textReply('안녕하세요, 지은님!');
+    const c = await collectEvents(e, userId);
+    const msg = await userSays(userId, '안녕', 'c1');
+    await e.queues.chatQueue.enqueueTurn(userId, msg.id);
+    await c.until(() => pickleTexts(c.got).includes('안녕하세요, 지은님!'));
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toHaveLength(0);
+    expect(types(c.got)).not.toContain('card.created');
+  });
+});
+
+describe('작업 넘김부터 완료까지', () => {
+  it('첫 컴퓨터 도구 호출에서 차례가 끝나고 카드가 생기며, 단계마다 task_steps·card.patch 가 쌓이고 최종 답으로 끝난다', async () => {
+    const userId = await readyUser();
+    computer.opened.length = computer.closed.length = computer.runs.length = 0;
+    handler = (p) => (p.roles.at(-1) === 'tool' ? textReply('서울 맛집 세 곳을 찾았어요.') : toolReply([SEARCH], '찾아볼게요.'));
+    const c = await collectEvents(e, userId);
+    const msg = await userSays(userId, '서울 맛집 찾아줘', 'c1');
+    await e.queues.chatQueue.enqueueTurn(userId, msg.id);
+
+    await c.until(() => pickleTexts(c.got).includes('서울 맛집 세 곳을 찾았어요.'));
+    await c.until(() => patchesOf(c.got).some((ops) => ops.some((o) => o.path === '/finishedAt')));
+
+    // 이벤트 순서: 첫 한마디 → 카드 말풍선 → card.created → 준비·진행·단계·완료 패치 → 최종 답
+    const seq = c.got.filter((g) => g.id !== undefined).map((g) => g.id!);
+    expect(seq).toEqual([...seq].sort((a, b) => a - b)); // 번호는 순서대로
+    expect(types(c.got).filter((t) => t !== 'status.changed')).toEqual(['message.created', 'message.created', 'message.created', 'card.created', 'card.patch', 'card.patch', 'card.patch', 'message.created', 'card.patch']);
+    expect(pickleTexts(c.got)).toEqual(['찾아볼게요.', '서울 맛집 세 곳을 찾았어요.']);
+    const created = c.got.find((g) => g.type === 'card.created')!.payload as { bundleRef: string; state: TaskCardState };
+    expect(created).toMatchObject({ bundleRef: 'task-card@1', state: { title: '데이트 코스 조사', status: 'queued', steps: [] } });
+    const ops = patchesOf(c.got);
+    expect(ops[0]).toEqual([{ op: 'replace', path: '/status', value: 'provisioning' }]);
+    expect(ops[1]!.map((o) => [o.path, o.value === undefined ? undefined : typeof o.value])).toEqual([['/status', 'string'], ['/startedAt', 'string'], ['/currentLabel', 'string']]);
+    expect(ops[2]).toEqual([{ op: 'add', path: '/steps/-', value: { seq: 1, tool: 'browser_open', label: 'browser_open 했어요' } }, { op: 'replace', path: '/currentLabel', value: 'browser_open 했어요' }]);
+    expect(ops[3]!.map((o) => o.path)).toEqual(['/status', '/finishedAt']);
+
+    const [t] = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(t).toMatchObject({ status: 'succeeded', title: '데이트 코스 조사', errorCode: null, handoff: null });
+    expect(t!.startedAt).not.toBeNull();
+    expect(t!.finishedAt).not.toBeNull();
+    const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, t!.id));
+    expect(steps).toMatchObject([{ seq: 1, tool: 'browser_open', label: 'browser_open 했어요', input: SEARCH.input }]);
+    // 카드 행: 스냅샷이 마지막 패치 번호까지 반영
+    const card = await cardState(t!.id);
+    expect(card.eventSeq).toBe(Math.max(...seq.filter((_, i) => c.got.filter((g) => g.id !== undefined)[i]!.type.startsWith('card.'))));
+    expect(card.state).toMatchObject({ status: 'succeeded', currentLabel: 'browser_open 했어요', steps: [{ seq: 1 }] });
+    // 컴퓨터는 끝나고 바로 내려갔고, 대기 중이던 호출이 먼저 실행됐다
+    expect(computer.closed).toEqual([t!.id]);
+    expect(computer.runs).toEqual([{ taskId: t!.id, tool: 'browser_open', input: SEARCH.input }]);
+    // 모델은 도구 결과를 받아 다음 호출을 했다
+    const last = scripted.seen.at(-1)!;
+    expect(last.roles.at(-1)).toBe('tool');
+    expect(last.system).toContain('browser_open');
+  });
+
+  it('같은 말을 다시 처리해도 작업은 하나', async () => {
+    const userId = await readyUser();
+    handler = (p) => (p.roles.at(-1) === 'tool' ? textReply('끝') : toolReply([SEARCH]));
+    const msg = await userSays(userId, '찾아줘', 'c1');
+    const turn = createTurnRunner(scripted.router, { computerQueue: { enqueue: async () => {} } });
+    await turn({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    await turn({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, userId))).toHaveLength(1);
+    expect(await e.t.db.select().from(cards).innerJoin(tasks, eq(tasks.id, cards.taskId)).where(eq(tasks.userId, userId))).toHaveLength(1);
+  });
+
+  it('큐에 못 넣으면 그 자리에서 실패로 닫고 안내한다', async () => {
+    const userId = await readyUser();
+    handler = () => toolReply([SEARCH]);
+    const msg = await userSays(userId, '찾아줘', 'c1');
+    const turn = createTurnRunner(scripted.router, { computerQueue: { enqueue: async () => Promise.reject(new Error('redis 끊김')) } });
+    await turn({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    const [t] = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(t).toMatchObject({ status: 'failed', errorCode: 'queue_error', handoff: null });
+    expect((await cardState(t!.id)).state).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('작업 중 새 말', () => {
+  it('작업이 도는 동안 새 말에는 진행 중 작업을 알고 바로 답한다', async () => {
+    const userId = await readyUser();
+    const gate = deferred();
+    computer.gates = new Map();
+    handler = (p) => {
+      if (p.roles.at(-1) === 'tool') return textReply('작업 끝');
+      if (p.system.includes('진행 중인 작업')) return textReply('지금 맛집을 찾고 있어요. 곧 알려 드릴게요.');
+      return toolReply([SEARCH]);
+    };
+    const c = await collectEvents(e, userId);
+    const first = await userSays(userId, '서울 맛집 찾아줘', 'c1');
+    await e.queues.chatQueue.enqueueTurn(userId, first.id);
+    // 카드가 만들어지면(작업 행이 생기면) 그 작업의 컴퓨터 실행을 붙잡는다.
+    await c.until(() => c.got.find((g) => g.type === 'card.created'));
+    const [{ id: taskId }] = (await e.t.db.select({ id: tasks.id }).from(tasks).where(eq(tasks.userId, userId))) as [{ id: string }];
+    computer.gates.set(taskId, gate);
+    await c.until(() => patchesOf(c.got).some((ops) => ops.some((o) => o.path === '/startedAt')));
+
+    const second = await userSays(userId, '어떻게 돼가?', 'c2');
+    await e.queues.chatQueue.enqueueTurn(userId, second.id);
+    await c.until(() => pickleTexts(c.got).includes('지금 맛집을 찾고 있어요. 곧 알려 드릴게요.'));
+    const sys = scripted.seen.find((p) => p.roles.at(-1) === 'user' && p.system.includes('진행 중인 작업'))!.system;
+    expect(sys).toContain('- 데이트 코스 조사');
+    expect((await taskRow(taskId)).status).toBe('running'); // 답이 나가는 동안에도 작업은 그대로
+
+    gate.resolve();
+    await c.until(() => patchesOf(c.got).some((ops) => ops.some((o) => o.path === '/finishedAt')));
+    expect(pickleTexts(c.got)).toContain('작업 끝');
+    expect((await taskRow(taskId)).status).toBe('succeeded');
+  });
+});
+
+describe('실패·멈춤', () => {
+  it('도구 실행이 멈추면(5분 → 시험에서는 당겨서) stalled 로 닫고 컴퓨터를 내린다', async () => {
+    const userId = await readyUser();
+    const { taskId, cardId } = await seedTask(userId);
+    computer.closed.length = 0;
+    computer.hang = true;
+    try {
+      await run(taskId, { stallMs: 40 });
+    } finally {
+      computer.hang = false;
+    }
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled', handoff: null });
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'failed' });
+    expect(computer.closed).toEqual([taskId]);
+    const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
+    expect(texts).toContain('작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.');
+    expect(cardId).toBeTruthy();
+  });
+
+  it('모델 호출이 멈춰도 stalled', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    handler = () => new Promise(() => {}) as never;
+    await run(taskId, { stallMs: 40 });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled' });
+  });
+
+  it('모델 오류는 error 로, 컴퓨터를 못 열면 computer_unavailable 로 닫는다', async () => {
+    const userId = await readyUser();
+    const a = await seedTask(userId);
+    handler = () => new Error('모델 500');
+    await run(a.taskId);
+    expect(await taskRow(a.taskId)).toMatchObject({ status: 'failed', errorCode: 'error' });
+
+    const b = await seedTask(userId);
+    computer.openError = new Error('launcher 꺼짐');
+    try {
+      await run(b.taskId);
+    } finally {
+      computer.openError = null;
+    }
+    expect(await taskRow(b.taskId)).toMatchObject({ status: 'failed', errorCode: 'computer_unavailable' });
+    expect((await cardState(b.taskId)).state).toMatchObject({ status: 'failed' });
+  });
+
+  it('도구 호출이 상한을 넘으면 step_limit 으로 멈춘다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let n = 0;
+    handler = () => toolReply([{ id: `x${++n}`, name: 'browser_read', input: {} }]);
+    await run(taskId, { maxSteps: 3 });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'step_limit' });
+    expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId))).toHaveLength(3);
+  });
+
+  it('이미 닫힌 작업은 다시 돌리지 않는다(상태 조건)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    await e.t.db.update(tasks).set({ status: 'failed' }).where(eq(tasks.id, taskId));
+    computer.opened.length = 0;
+    await run(taskId);
+    expect(computer.opened).toEqual([]);
+  });
+
+  it('모르는 도구·빈 답은 모델이 고치거나 실패로 닫힌다', async () => {
+    const userId = await readyUser();
+    const a = await seedTask(userId, [{ id: 'u1', name: 'rm_rf', input: {} }]);
+    handler = (p) => (p.roles.at(-1) === 'tool' ? textReply('알겠어요') : textReply(''));
+    await run(a.taskId);
+    expect(await taskRow(a.taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, a.taskId))).toMatchObject([{ tool: 'rm_rf' }]);
+    const b = await seedTask(userId);
+    handler = () => textReply('');
+    await run(b.taskId);
+    expect(await taskRow(b.taskId)).toMatchObject({ status: 'failed', errorCode: 'error' });
+  });
+});
