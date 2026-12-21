@@ -1,0 +1,93 @@
+package kr.co.sandcorp.pickle.interpreter
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class TaskCardScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val taskCard = parseBundle(Fixtures.text("bundles/task-card.bundle.json"))!!
+    private val now = "2026-12-21T04:00:23.000Z"
+
+    private fun show(bundle: Bundle, state: Map<String, Value>, onAction: (BundleAction) -> Unit = {}) {
+        rule.setContent { BundleView(bundle, Value.Obj(state), now, onAction) }
+    }
+
+    private fun s(v: String) = Value.Str(v)
+
+    @Test
+    fun 준비하는_중() {
+        show(taskCard, mapOf("title" to s("데이트 코스 조사"), "status" to s("queued")))
+        rule.onNodeWithText("데이트 코스 조사").assertExists()
+        rule.onNodeWithText("준비하는 중").assertExists()
+        rule.onNodeWithText("그동안 다른 얘기 하셔도 돼요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 진행_중에는_단계와_경과를_보인다() {
+        show(
+            taskCard,
+            mapOf(
+                "title" to s("데이트 코스 조사"),
+                "status" to s("running"),
+                "currentLabel" to s("검색: 서울 데이트 코스"),
+                "startedAt" to s("2026-12-21T04:00:00Z"),
+            ),
+        )
+        rule.onNodeWithText("검색: 서울 데이트 코스").assertExists()
+        rule.onNodeWithText("· 0:23").assertExists()
+        rule.onNodeWithText("그동안 다른 얘기 하셔도 돼요").assertExists()
+        rule.onNodeWithText("준비하는 중").assertDoesNotExist()
+    }
+
+    @Test
+    fun 완료와_실패() {
+        show(taskCard, mapOf("title" to s("t"), "status" to s("succeeded"), "finishedAt" to s("2026-12-21T04:00:00Z")))
+        rule.onNodeWithText("완료 · 방금").assertExists()
+        rule.onNodeWithText("실패").assertDoesNotExist()
+    }
+
+    @Test
+    fun 실패() {
+        show(taskCard, mapOf("title" to s("t"), "status" to s("failed")))
+        rule.onNodeWithText("실패").assertExists()
+    }
+
+    @Test
+    fun 오류_노드와_모르는_type_은_숨기고_나머지를_그린다() {
+        val bundle = parseBundle(
+            """{"schema":1,"name":"t","version":1,"root":{"type":"Column","children":[
+              {"type":"Hologram","text":"숨김1"},
+              {"type":"Text","text":"숨김2","visible":"state.a =="},
+              {"type":"Text","text":"{{ state.list }}"},
+              {"type":"Text","text":"남음"}]}}""",
+        )!!
+        show(bundle, mapOf("list" to Value.Arr(listOf(Value.Num(1.0)))))
+        rule.onNodeWithText("남음").assertExists()
+        rule.onNodeWithText("숨김1").assertDoesNotExist()
+        rule.onNodeWithText("숨김2").assertDoesNotExist()
+    }
+
+    @Test
+    fun 파일_카드를_누르면_openArtifact() {
+        val bundle = parseBundle(
+            """{"schema":1,"name":"t","version":1,"root":{"type":"FileCard","name":"{{ state.name }}","mime":"text/markdown","size":1536,
+              "onTap":{"action":"openArtifact","artifactId":"{{ state.id }}"}}}""",
+        )!!
+        val got = mutableListOf<BundleAction>()
+        show(bundle, mapOf("name" to s("결과.md"), "id" to s("a1")), got::add)
+        rule.onNodeWithText("결과.md").performClick()
+        assertEquals(listOf<BundleAction>(BundleAction.OpenArtifact("a1")), got)
+        rule.onNodeWithText("text/markdown · 1.5 KB").assertExists()
+    }
+}
