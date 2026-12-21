@@ -42,10 +42,16 @@ afterAll(async () => {
 
 const userSays = async (userId: string, text: string, clientId: string) => (await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId })).message;
 
+/** 대화가 열린 사용자(자율 수준 고르기 이후). */
+const newChatUser = async (name = '지은') => {
+  const userId = await newSettingUser(e, name);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  return userId;
+};
+
 describe('대화 차례', () => {
-  it('사용자 말 → 큐 → 목 모델 → 피클 말풍선 message.created, 상태 줄은 생각 중 → 입력 중 → 없음', async () => {
-    const userId = await newSettingUser(e, '지은');
-    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  it('사용자 말 → 큐 → 목 모델 → 피클 말풍선 message.created, 상태 줄은 생각하는 중 → 쓰는 중 → 없음', async () => {
+    const userId = await newChatUser('지은');
     await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: '자기소개' }, clientId: 'intro' });
     const c = await collectEvents(e, userId);
     nextReply = () => '네, 지은님! 무엇을 도와드릴까요?';
@@ -55,7 +61,7 @@ describe('대화 차례', () => {
     const bubble = await c.until(() => c.got.find((g) => g.type === 'message.created' && (g.payload as { message: { role: string } }).message.role === 'pickle'));
     expect((bubble.payload as { message: { body: { text: string } } }).message.body.text).toBe('네, 지은님! 무엇을 도와드릴까요?');
     await c.until(() => c.got.filter((g) => g.type === 'status.changed').length >= 3);
-    expect(c.got.filter((g) => g.type === 'status.changed').map((g) => (g.payload as { text: string | null }).text)).toEqual(['생각 중...', '입력 중…', null]);
+    expect(c.got.filter((g) => g.type === 'status.changed').map((g) => (g.payload as { text: string | null }).text)).toEqual(['생각하는 중', '쓰는 중', null]);
 
     // 모델이 받은 입력: 시스템 프롬프트 + 이력(맨 앞 피클 자기소개는 뗌) + 방금 한 말
     const p = prompts.at(-1)!;
@@ -65,7 +71,7 @@ describe('대화 차례', () => {
   });
 
   it('같은 말에 대한 차례가 다시 돌아도 답은 한 번', async () => {
-    const userId = await newSettingUser(e);
+    const userId = await newChatUser();
     nextReply = () => '한 번만';
     const msg = await userSays(userId, '질문', 'c1');
     const deps = { db: e.t.db, redis: e.redis };
@@ -79,7 +85,7 @@ describe('대화 차례', () => {
   });
 
   it('모델이 실패하면 안내 말풍선을 낸다', async () => {
-    const userId = await newSettingUser(e);
+    const userId = await newChatUser();
     nextReply = () => new Error('boom');
     const msg = await userSays(userId, '질문', 'c1');
     const err = console.error;
@@ -90,14 +96,71 @@ describe('대화 차례', () => {
       console.error = err;
     }
     const [r] = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle');
-    expect(r!.body).toEqual({ text: TURN_FAILED_TEXT });
+    expect(r!.body).toEqual({ text: TURN_FAILED_TEXT, system: true });
   });
 
   it('자격이 없으면 앱에 보일 안내 말풍선을 낸다', async () => {
-    const userId = await newSettingUser(e);
+    const userId = await newChatUser();
     const msg = await userSays(userId, '질문', 'c1');
     await createTurnRunner(createModelRouter(loadLlmConfig({})))({ db: e.t.db, redis: e.redis }, userId, msg.id);
     const [r] = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle');
-    expect(r!.body).toEqual({ text: NOT_CONFIGURED_TEXT });
+    expect(r!.body).toEqual({ text: NOT_CONFIGURED_TEXT, system: true });
+  });
+
+  it('온보딩 전에는 모델을 부르지 않는다', async () => {
+    const userId = await newSettingUser(e); // setting 단계
+    const msg = await userSays(userId, '질문', 'c1');
+    const calls = prompts.length;
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    expect(prompts.length).toBe(calls);
+    expect((await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle')).toHaveLength(0);
+  });
+
+  it('연달아 보낸 말은 마지막 말의 차례가 한 번만 답한다(앞 말의 차례는 건너뜀)', async () => {
+    const userId = await newChatUser();
+    nextReply = () => '모두 봤어요';
+    const first = await userSays(userId, '하나', 'c1');
+    const second = await userSays(userId, '둘', 'c2');
+    const third = await userSays(userId, '셋', 'c3');
+    const run = createTurnRunner(router);
+    const deps = { db: e.t.db, redis: e.redis };
+    const calls = prompts.length;
+    await run(deps, userId, first.id);
+    await run(deps, userId, second.id);
+    expect(prompts.length).toBe(calls); // 뒤에 말이 더 있으니 모델을 부르지 않는다
+    await run(deps, userId, third.id);
+    expect(prompts.length).toBe(calls + 1);
+    const last = JSON.stringify(prompts.at(-1)!.at(-1));
+    for (const t of ['하나', '둘', '셋']) expect(last).toContain(t);
+    expect((await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle')).toHaveLength(1);
+  });
+
+  it('앞 차례의 답은 다음 차례의 이력에 들어가 같은 말에 거듭 답하지 않는다', async () => {
+    const userId = await newChatUser();
+    const run = createTurnRunner(router);
+    const deps = { db: e.t.db, redis: e.redis };
+    nextReply = () => '첫 답';
+    await run(deps, userId, (await userSays(userId, '질문1', 'c1')).id);
+    nextReply = () => '둘째 답';
+    await run(deps, userId, (await userSays(userId, '질문2', 'c2')).id);
+    expect(prompts.at(-1)!.slice(1).map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(JSON.stringify(prompts.at(-1))).toContain('첫 답');
+  });
+
+  it('안내·실패 말풍선은 이력에 넣지 않는다', async () => {
+    const userId = await newChatUser();
+    const run = createTurnRunner(router);
+    const deps = { db: e.t.db, redis: e.redis };
+    nextReply = () => new Error('boom');
+    const err = console.error;
+    console.error = () => {};
+    try {
+      await run(deps, userId, (await userSays(userId, '질문1', 'c1')).id);
+    } finally {
+      console.error = err;
+    }
+    nextReply = () => '정상';
+    await run(deps, userId, (await userSays(userId, '질문2', 'c2')).id);
+    expect(JSON.stringify(prompts.at(-1))).not.toContain(TURN_FAILED_TEXT);
   });
 });

@@ -9,6 +9,9 @@ import { ApiError, sendError } from '../http.js';
 export const ONBOARDING_STEPS = ['terms', 'profile', 'pickle_name', 'setting', 'autonomy', 'done'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
+/** 지금 약관 판. 약관 본문이 바뀌면 앱의 TERMS_VERSION 과 함께 올린다. */
+export const TERMS_VERSION = '2026-12-21';
+
 const invalid = (message: string) => new ApiError(400, 'invalid_request', message);
 
 function cleanText(v: unknown, max: number): string | null {
@@ -48,7 +51,7 @@ export function registerOnboardingRoutes(app: FastifyInstance, ctx: AppContext):
 
   app.post('/v1/onboarding/terms', { preHandler: auth }, async (req, reply) => {
     const termsVersion = cleanText((req.body as { termsVersion?: unknown } | null)?.termsVersion, 50);
-    if (!termsVersion) return sendError(reply, invalid('termsVersion 이 필요해요.'));
+    if (!termsVersion || termsVersion !== TERMS_VERSION) return sendError(reply, invalid('약관 판이 맞지 않아요.'));
     const userId = req.auth!.userId;
     const [row] = await db
       .update(users)

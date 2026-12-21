@@ -10,6 +10,10 @@ import { requireAuth } from '../auth.js';
 /** 액세스 토큰이 만료된 연결을 닫는 코드. 앱은 갱신한 뒤 마지막 이벤트 번호로 다시 붙는다. */
 export const CLOSE_TOKEN_EXPIRED = 4401;
 const MAX_TEXT = 4000;
+/** 사용자가 정하는 clientId 는 UUID 만 받는다(서버가 만드는 `setup:`·`turn:`·`confirm:` 이름과 겹치지 않게). */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 대화가 열리는 온보딩 단계(자율 수준 고르기부터). */
+const CHAT_STEPS = new Set(['autonomy', 'done']);
 /** setTimeout 의 상한(약 24.8일). 넘기면 즉시 실행된다. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -118,6 +122,15 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         const text = String(msg.payload.text ?? '').trim();
         if (!text || text.length > MAX_TEXT) return closeSocket(1008, 'invalid text');
         const clientId = msg.payload.clientId!;
+        if (!UUID.test(clientId)) return closeSocket(1008, 'invalid clientId');
+        const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, clientId } }));
+        const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
+        if (!u || !CHAT_STEPS.has(u.step)) return reject('onboarding_required');
+        // 사용자당 분당 한도(고정 창). 넘으면 저장도 모델 호출도 하지 않는다.
+        const key = `pickle:rate:${userId}:${Math.floor(now() / 60_000)}`;
+        const count = await redis.incr(key);
+        if (count === 1) await redis.expire(key, 120);
+        if (count > ctx.config.chatRatePerMinute) return reject('rate_limited');
         const posted = await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text }, clientId });
         // 같은 clientId 의 재전송은 같은 ack. 이미 있던 메시지는 대화 차례를 다시 만들지 않는다.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: posted.message.id } }));
@@ -145,7 +158,12 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         await tx.update(users).set({ onboardingStep: 'done' }).where(and(eq(users.id, userId), eq(users.onboardingStep, 'autonomy')));
         return true;
       });
-      if (won) await ctx.chatQueue.enqueueChoiceConfirm(userId, messageId, choiceId);
+      if (won) {
+        // 고른 것이 내 말풍선으로 남는다(관찰: 「제목: 설명」). 대화 차례는 만들지 않는다.
+        const option = body.options.find((o) => o.id === choiceId)!;
+        await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text: `${option.title}: ${option.description}` }, clientId: `choice:${messageId}` });
+        await ctx.chatQueue.enqueueChoiceConfirm(userId, messageId, choiceId);
+      }
     }
 
   });

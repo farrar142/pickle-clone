@@ -6,7 +6,8 @@ import type { ServerEventType } from '@pickle/protocol';
 export const eventChannel = (userId: string): string => `pickle:events:${userId}`;
 const statusKey = (userId: string): string => `pickle:status:${userId}`;
 /** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
-const STATUS_TTL_SECONDS = 600;
+/** worker 가 차례 도중 갱신한다. 죽으면 이 시간 뒤에 사라진다. */
+export const STATUS_TTL_SECONDS = 60;
 
 /** Redis 로 나가는 봉투. `id` 가 없으면 일시적인 이벤트(재생 대상 아님). */
 export interface Envelope {

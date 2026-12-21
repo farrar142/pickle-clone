@@ -13,7 +13,8 @@
     "dev:up": "docker compose up -d --wait",
     "dev:down": "docker compose down",
     "dev:idp": "pnpm build && pnpm --filter @pickle/api dev:idp",
-    "migrate": "pnpm --filter @pickle/db migrate",
+    "migrate": "pnpm --filter @pickle/db build && pnpm --filter @pickle/db migrate",
+    "dev:fake-llm": "node scripts/dev/fake-anthropic.mjs",
     "start": "pnpm build && pnpm --filter @pickle/api start"
   },
   "devDependencies": {

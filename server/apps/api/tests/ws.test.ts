@@ -118,19 +118,54 @@ describe('인증', () => {
   });
 });
 
+const CID1 = '00000000-0000-4000-8000-000000000001';
+const CID2 = '00000000-0000-4000-8000-000000000002';
+const setStep = (s: Session, step: string) => h.t.db.update(users).set({ onboardingStep: step }).where(eq(users.id, s.user.id));
+
 describe('message.send', () => {
-  it('같은 clientId 재전송은 같은 ack 이고 메시지는 한 줄, 대화 차례도 한 번', async () => {
-    const s = await newSession(h);
+  it('온보딩 전(autonomy 이전)에는 받지 않고 오류 프레임만 보낸다(저장·대화 차례 없음)', async () => {
+    const s = await newSession(h); // terms 단계
     const c = await connect(s, 0);
     await c.waitForFrame('hello');
-    c.send('message.send', { clientId: 'c-1', text: '안녕' });
+    c.send('message.send', { clientId: CID1, text: '안녕' });
+    expect((await c.waitForFrame('error')).payload).toEqual({ code: 'onboarding_required', clientId: CID1 });
+    expect(await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))).toHaveLength(0);
+    expect(h.chatJobs.filter((j) => j.userId === s.user.id)).toHaveLength(0);
+  });
+
+  it('사용자당 분당 한도를 넘으면 저장도 대화 차례도 없이 rate_limited', async () => {
+    const s = await newSession(h);
+    await setStep(s, 'done');
+    await h.redis.set(`pickle:rate:${s.user.id}:${Math.floor(h.clock.now / 60_000)}`, String(h.config.chatRatePerMinute), 'EX', 120);
+    const c = await connect(s, 0);
+    await c.waitForFrame('hello');
+    c.send('message.send', { clientId: CID1, text: '안녕' });
+    expect((await c.waitForFrame('error')).payload).toEqual({ code: 'rate_limited', clientId: CID1 });
+    expect(await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))).toHaveLength(0);
+  });
+
+  it('UUID 가 아닌 clientId(서버가 쓰는 setup:choice 같은 이름)는 1008', async () => {
+    const s = await newSession(h);
+    await setStep(s, 'done');
+    const c = await connect(s, 0);
+    await c.waitForFrame('hello');
+    c.send('message.send', { clientId: 'setup:choice', text: '안녕' });
+    expect(await c.waitClosed()).toMatchObject({ code: 1008 });
+  });
+
+  it('같은 clientId 재전송은 같은 ack 이고 메시지는 한 줄, 대화 차례도 한 번', async () => {
+    const s = await newSession(h);
+    await setStep(s, 'done');
+    const c = await connect(s, 0);
+    await c.waitForFrame('hello');
+    c.send('message.send', { clientId: CID1, text: '안녕' });
     const ack1 = await c.waitForFrame('message.ack');
-    c.send('message.send', { clientId: 'c-1', text: '안녕' });
+    c.send('message.send', { clientId: CID1, text: '안녕' });
     const ack2 = await c.until(() => c.frames.filter((f) => f.type === 'message.ack')[1]);
     expect(ack2.payload).toEqual(ack1.payload);
     const rows = await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ role: 'user', kind: 'text', body: { text: '안녕' }, clientId: 'c-1' });
+    expect(rows[0]).toMatchObject({ role: 'user', kind: 'text', body: { text: '안녕' }, clientId: CID1 });
     expect(h.chatJobs.filter((j) => j.userId === s.user.id)).toEqual([{ kind: 'turn', userId: s.user.id, messageId: ack1.payload.messageId }]);
     // 내 말도 message.created 이벤트로 나간다(다른 기기·재생용)
     expect((await c.waitForFrame('message.created')).payload).toMatchObject({ message: { id: ack1.payload.messageId, role: 'user', seq: 1 } });
@@ -160,9 +195,12 @@ describe('choice.select', () => {
     await c.waitForFrame('hello');
     c.send('choice.select', { messageId, choiceId: 'ask_irreversible' });
     c.send('choice.select', { messageId, choiceId: 'ask_always' }); // 두 번째는 무시
-    c.send('message.send', { clientId: 'after', text: '끝' }); // 앞 둘이 처리된 뒤에야 ack 가 온다
+    c.send('message.send', { clientId: CID2, text: '끝' }); // 앞 둘이 처리된 뒤에야 ack 가 온다
     await c.waitForFrame('message.ack');
     const jobs = await h.waitJobs(s.user.id, 2);
+    // 고른 것이 내 말풍선으로 남는다(「제목: 설명」)
+    const [bubble] = (await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))).filter((m) => m.clientId === `choice:${messageId}`);
+    expect(bubble).toMatchObject({ role: 'user', kind: 'text', body: { text: `${AUTONOMY_OPTIONS[1]!.title}: ${AUTONOMY_OPTIONS[1]!.description}` } });
     expect(jobs.filter((j) => j.kind === 'choice')).toEqual([{ kind: 'choice', userId: s.user.id, messageId, choiceId: 'ask_irreversible' }]);
     const [p] = await h.t.db.select().from(pickles).where(eq(pickles.userId, s.user.id));
     expect(p!.autonomy).toBe('ask_irreversible');

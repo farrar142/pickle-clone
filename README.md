@@ -37,6 +37,8 @@ pnpm dev:down
 pnpm migrate     # server/packages/db/drizzle 의 SQL 을 적용. 다시 실행해도 변화 없음
 ```
 
+(`migrate` 가 db 패키지를 먼저 빌드하므로 새로 받은 직후에도 된다.)
+
 스키마(`server/packages/db/src/schema.ts`)를 바꾼 뒤에는 `pnpm --filter @pickle/db generate` 로 새 마이그레이션을 만든다. 접속 정보는 `DATABASE_URL`, 없으면 `DB_USER`·`DB_PASSWORD`·`DB_NAME`(+`DB_HOST`·`DB_PORT`).
 
 ## 초대 코드 발급
@@ -67,6 +69,14 @@ curl http://127.0.0.1:8080/healthz
 ```
 
 주소·포트는 아래 「서버 주소와 포트」.
+
+### 키 없이 대화 시험
+
+```sh
+pnpm dev:fake-llm     # 가짜 Anthropic(127.0.0.1:8099). 마크다운이 든 답을 돌려준다
+```
+
+worker 의 `.env` 에 `ANTHROPIC_API_KEY=아무값`, `ANTHROPIC_BASE_URL=http://127.0.0.1:8099/v1` 을 둔다.
 
 ### 에뮬레이터로 가입까지
 

@@ -25,7 +25,7 @@ export async function runSetup(deps: SetupDeps, userId: string): Promise<void> {
 
   await deps.workspace.ensure(userId);
 
-  await publishStatus(redis, userId, '입력 중…');
+  await publishStatus(redis, userId, '쓰는 중');
   try {
     for (const [i, text] of introTexts(u.name ?? '').entries()) {
       await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `setup:intro:${i}` });
