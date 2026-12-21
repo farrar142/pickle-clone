@@ -336,6 +336,37 @@ class ChatEngineTest {
         assertEquals(listOf(OutboxEntry("cid-1", "한도")), outboxStore.load())
     }
 
+    private fun cardCreated(id: Long, state: String) =
+        """{"id":$id,"type":"card.created","ts":"t","payload":{"cardId":"c1","messageId":"m9","bundleRef":"task-card@1","state":$state}}"""
+
+    private fun cardPatch(id: Long, ops: String) =
+        """{"id":$id,"type":"card.patch","ts":"t","payload":{"cardId":"c1","ops":$ops}}"""
+
+    @Test
+    fun 카드_패치는_상태에_적용되고_이전_번호는_버린다() = wait {
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        c.say(cardCreated(5, """{"status":"queued","steps":[]}"""))
+        c.say(cardPatch(6, """[{"op":"replace","path":"/status","value":"running"},{"op":"add","path":"/steps/-","value":{"label":"검색"}}]"""))
+        c.say(cardPatch(4, """[{"op":"replace","path":"/status","value":"failed"}]"""))
+        val s = until { it.cards["c1"]?.eventSeq == 6L }
+        assertEquals("""{"status":"running","steps":[{"label":"검색"}]}""", s.cards["c1"]!!.state.toString())
+    }
+
+    @Test
+    fun 다시_붙어_이력을_받아도_카드는_스냅샷_번호_이하_패치를_적용하지_않는다() = wait {
+        history = """{"messages":[{"id":"m9","seq":3,"role":"pickle","kind":"card","body":{"cardId":"c1","bundleRef":"task-card@1","state":{"status":"running"},"eventSeq":6},"createdAt":"t"}],"lastEventId":6}"""
+        engine.start()
+        val c = transport.next()
+        assertEquals("running", (engine.state.value.cards["c1"]!!.state as kotlinx.serialization.json.JsonObject)["status"].let { (it as JsonPrimitive).content })
+        c.hello(6)
+        c.say(cardPatch(6, """[{"op":"replace","path":"/status","value":"queued"}]"""))
+        c.say(cardPatch(7, """[{"op":"replace","path":"/status","value":"succeeded"}]"""))
+        val s = until { it.cards["c1"]?.eventSeq == 7L }
+        assertEquals("succeeded", ((s.cards["c1"]!!.state as kotlinx.serialization.json.JsonObject)["status"] as JsonPrimitive).content)
+    }
+
     @Test
     fun 카드_패치는_스냅샷_번호_이하면_버린다() {
         val t = CardTracker()

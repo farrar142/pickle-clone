@@ -56,6 +56,12 @@ import kr.co.sandcorp.pickle.protocol.ArchiveState
 import kr.co.sandcorp.pickle.protocol.ViewerState
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.interpreter.Bundle
+import kr.co.sandcorp.pickle.interpreter.BundleAction
+import kr.co.sandcorp.pickle.interpreter.BundleView
+import kr.co.sandcorp.pickle.interpreter.FileBadge
+import kr.co.sandcorp.pickle.interpreter.formatBytes
+import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.ConnectionState
 import kr.co.sandcorp.pickle.protocol.awaitingReply
 
@@ -79,6 +85,7 @@ fun ChatHomeScreen(
     archive: ArchiveState = ArchiveState(loaded = true),
     viewer: ViewerState? = null,
     archiveActions: ArchiveActions = ArchiveActions(),
+    cards: CardsUi = CardsUi(),
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
@@ -95,7 +102,7 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry)
+                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen))
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(R.string.empty_contacts)
@@ -185,7 +192,7 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
+private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi) {
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
         val listState = rememberLazyListState()
@@ -200,7 +207,7 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
             contentPadding = androidx.compose.foundation.layout.PaddingValues(PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
         ) {
-            items(state.items, key = { it.key }) { item -> MessageRow(item, onChoose, onRetry) }
+            items(state.items, key = { it.key }) { item -> MessageRow(item, state, cards, onChoose, onRetry) }
             if (waiting) item(key = "typing") { TypingBubble() }
         }
         InputBar(onSend)
@@ -236,8 +243,12 @@ private fun ChatHeader(pickleName: String?, state: ChatState) {
 }
 
 @Composable
-private fun MessageRow(item: ChatItem, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
+private fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
     val mine = item.role == "user"
+    when (item.kind) {
+        "card" -> { CardRow(item, state, cards); return }
+        "file" -> { FileRow(item, cards.onOpenArtifact); return }
+    }
     val choice = item.choice
     if (choice != null) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
@@ -245,6 +256,8 @@ private fun MessageRow(item: ChatItem, onChoose: (String, String) -> Unit, onRet
         }
         return
     }
+    // 글이 없는 말풍선(모르는 종류의 이벤트)은 빈 말풍선 대신 그리지 않는다.
+    if (item.text.isNullOrBlank()) return
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
         val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
         val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
@@ -350,9 +363,10 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive))
+    RequestNotificationPermissionOnFirstCard(state.cards.isNotEmpty())
+    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles))
 }

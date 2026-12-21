@@ -104,6 +104,22 @@ class PickleApi(
     suspend fun artifactDownload(accessToken: String, id: String): ApiResult<ByteArray> =
         sendBytes(authorizedGet("v1/artifacts/$id/download", accessToken))
 
+    /** 서버 주도 UI 번들 원본. `etag` 를 주면 조건부 요청이고 안 바뀌었으면 [BundleFetch.NotModified]. */
+    suspend fun bundle(ref: String, etag: String? = null): ApiResult<BundleFetch> = withContext(Dispatchers.IO) {
+        try {
+            val req = Request.Builder().url(url("v1/bundles/$ref")).apply { etag?.let { header("If-None-Match", it) } }.get().build()
+            http.newCall(req).execute().use { res ->
+                when {
+                    res.code == 304 -> ApiResult.Ok(BundleFetch.NotModified)
+                    res.isSuccessful -> ApiResult.Ok(BundleFetch.Fresh(res.body.string(), res.header("ETag")))
+                    else -> ApiResult.Failure(res.code, null)
+                }
+            }
+        } catch (e: IOException) {
+            ApiResult.NetworkError(e)
+        }
+    }
+
     private fun authorizedGet(path: String, accessToken: String): Request =
         Request.Builder().url(url(path)).header("Authorization", "Bearer $accessToken").get().build()
 
@@ -150,4 +166,9 @@ class PickleApi(
             ApiResult.NetworkError(e)
         }
     }
+}
+
+sealed interface BundleFetch {
+    data object NotModified : BundleFetch
+    class Fresh(val text: String, val etag: String?) : BundleFetch
 }

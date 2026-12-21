@@ -130,3 +130,11 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
 }
+
+// 서버·앱이 같이 읽는 공용 시험 데이터.
+val fixturesDir = rootProject.layout.projectDirectory.dir("../schema/fixtures")
+
+tasks.withType<Test>().configureEach {
+    systemProperty("pickle.fixtures", fixturesDir.asFile.absolutePath)
+    inputs.dir(fixturesDir)
+}
