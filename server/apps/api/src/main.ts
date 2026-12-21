@@ -1,3 +1,4 @@
+import { checkLlmConfig } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
@@ -15,6 +16,9 @@ const redis = createRedis(config.redisUrl);
 const queues = createQueues(redis);
 const minio = minioConfigFromEnv();
 if (!minio) console.warn('[api] MINIO_ENDPOINT 가 없다 — 보관함 본문(render·download)은 503');
+const llmCheck = checkLlmConfig();
+console.log(JSON.stringify({ event: 'llm_config', ...llmCheck }));
+if (!llmCheck.ok) console.warn(`[api] 모델 설정이 비어 있다 — 빠진 키: ${llmCheck.missing.join(', ')}`);
 const app = buildApp({ db: handle.db, config, redis, ...(minio ? { store: new MinioStore(minio) } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue });
 await app.listen({ host, port });
 

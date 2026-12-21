@@ -35,13 +35,13 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   if (present.length > 0 && present.length < FEDERATION_KEYS.length) {
     const missing = FEDERATION_KEYS.filter((k) => !set(k)).join(', ');
     auth = { kind: 'none', reason: `페더레이션 설정이 덜 채워졌다: ${missing}` };
-  } else if (present.length === FEDERATION_KEYS.length && !set('PICKLE_AUTH_ISSUER')) {
-    auth = { kind: 'none', reason: '페더레이션에는 PICKLE_AUTH_ISSUER 도 필요하다' };
+  } else if (present.length === FEDERATION_KEYS.length && !set('AI_IDENTITY_TOKEN_URL') && !set('PICKLE_AUTH_ISSUER')) {
+    auth = { kind: 'none', reason: '페더레이션에는 AI_IDENTITY_TOKEN_URL 또는 PICKLE_AUTH_ISSUER 가 필요하다' };
   } else if (present.length === FEDERATION_KEYS.length) {
     auth = {
       kind: 'federation',
       federation: {
-        identityTokenUrl: `${set('PICKLE_AUTH_ISSUER').replace(/\/+$/, '')}/token`,
+        identityTokenUrl: set('AI_IDENTITY_TOKEN_URL') || `${set('PICKLE_AUTH_ISSUER').replace(/\/+$/, '')}/token`,
         clientId: set('AI_IDENTITY_CLIENT_ID'),
         clientSecret: set('AI_IDENTITY_CLIENT_SECRET'),
         scope: set('AI_IDENTITY_SCOPE') || 'inference',
@@ -71,3 +71,34 @@ export const NOT_CONFIGURED_TEXT = '지금은 피클의 두뇌가 아직 연결�
 export const SYSTEM_BODY_FLAG = 'system';
 /** 모델 호출이 실패했을 때 채팅에 나가는 말풍선. */
 export const TURN_FAILED_TEXT = '답을 만드는 중에 문제가 생겼어요. 잠시 뒤에 다시 말씀해 주세요.';
+
+export interface LlmConfigCheck {
+  /** 모델을 부를 수 있는 설정인가. */
+  ok: boolean;
+  mode: 'federation' | 'api_key' | 'none';
+  /** 채워야 하는데 빈 키 이름(값은 담지 않는다). */
+  missing: string[];
+  /** 비어 있어 기본값으로 대신하는 키 → 기본값. */
+  defaulted: Record<string, string>;
+  /** 한 줄 설명(키 이름만, 값 없음). */
+  reason?: string;
+}
+
+/** 기동 때·`/healthz?deep=1` 용 설정 검사. 비밀 값은 읽기만 하고 내보내지 않는다. */
+export function checkLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfigCheck {
+  const set = (k: string) => (env[k] ?? '').trim();
+  const cfg = loadLlmConfig(env);
+  const defaulted: Record<string, string> = {};
+  if (cfg.auth.kind === 'federation') {
+    if (!set('AI_IDENTITY_SCOPE')) defaulted.AI_IDENTITY_SCOPE = 'inference';
+    // 비면 발급자 JWT 의 대상은 운영과 같은 https://api.anthropic.com (명세 §환경 변수 기본값).
+    if (!set('AI_IDENTITY_RESOURCE')) defaulted.AI_IDENTITY_RESOURCE = 'https://api.anthropic.com';
+    if (!set('ANTHROPIC_BASE_URL')) defaulted.ANTHROPIC_BASE_URL = 'https://api.anthropic.com';
+    return { ok: true, mode: 'federation', missing: [], defaulted };
+  }
+  if (cfg.auth.kind === 'api_key') return { ok: true, mode: 'api_key', missing: [], defaulted };
+  const fedMissing = FEDERATION_KEYS.filter((k) => !set(k));
+  const partial = fedMissing.length < FEDERATION_KEYS.length;
+  const missing = partial ? [...fedMissing, ...(set('PICKLE_AUTH_ISSUER') || set('AI_IDENTITY_TOKEN_URL') ? [] : ['AI_IDENTITY_TOKEN_URL|PICKLE_AUTH_ISSUER'])] : ['ANTHROPIC_API_KEY', ...FEDERATION_KEYS];
+  return { ok: false, mode: 'none', missing, defaulted, reason: cfg.auth.reason };
+}

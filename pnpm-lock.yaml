@@ -35,6 +35,9 @@ importers:
       '@fastify/websocket':
         specifier: ^11.2.0
         version: 11.3.8
+      '@pickle/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@pickle/db':
         specifier: workspace:*
         version: link:../../packages/db

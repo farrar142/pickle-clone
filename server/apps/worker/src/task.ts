@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import type { ToolOutcome } from '@pickle/computer';
 import { cards, pickles, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
@@ -173,7 +173,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     await notify(true, oneLine(answer));
   } catch (e) {
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
-    console.error('[worker] 작업 실패', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);
+    logFailure('task_failed', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);
     const finishedAt = now();
     if (await transitionTask(db, taskId, 'failed', { errorCode: code, finishedAt })) {
       await patch([

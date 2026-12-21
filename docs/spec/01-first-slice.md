@@ -608,6 +608,8 @@ ANTHROPIC_API_KEY=
 ANTHROPIC_BASE_URL=
 AI_IDENTITY_CLIENT_ID=
 AI_IDENTITY_CLIENT_SECRET=
+# 신원 발급자 token 주소. 비우면 PICKLE_AUTH_ISSUER 의 /token.
+AI_IDENTITY_TOKEN_URL=
 AI_IDENTITY_SCOPE=inference
 AI_IDENTITY_RESOURCE=
 AI_FEDERATION_RULE_ID=
@@ -639,7 +641,7 @@ DEV_MINIO_CONSOLE_PORT=49001
 DEV_IDP_PORT=8090
 ```
 
-Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENTITY_CLIENT_SECRET`(Sandcorp-Auth 기계 클라이언트, `AI_IDENTITY_SCOPE` 기본 `inference`·`AI_IDENTITY_RESOURCE` 기본 `https://api.anthropic.com` 은 선택)·`AI_FEDERATION_RULE_ID`·`AI_ORGANIZATION_ID`(필수, `AI_SERVICE_ACCOUNT_ID`·`AI_WORKSPACE_ID` 는 선택)와 `PICKLE_AUTH_ISSUER` 가 모두 있으면 워크로드 신원 연동이다: 발급자 `/token` 에 `client_credentials`(`resource=https://api.anthropic.com`)로 JWT 를 받아 `https://api.anthropic.com/v1/oauth/token` 에서 액세스 토큰으로 교환하고(교환마다 새 JWT), `Authorization: Bearer` 로 부르며 401 이면 한 번 다시 교환한다. 일부만 있으면 자격 없음으로 보고 안내 말풍선이 나간다. 없으면 `ANTHROPIC_API_KEY`(`x-api-key`). `ANTHROPIC_API_KEY`·`AI_IDENTITY_CLIENT_SECRET`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
+Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENTITY_CLIENT_SECRET`(Sandcorp-Auth 기계 클라이언트, `AI_IDENTITY_TOKEN_URL` 기본 `<PICKLE_AUTH_ISSUER>/token`·`AI_IDENTITY_SCOPE` 기본 `inference`·`AI_IDENTITY_RESOURCE` 기본 `https://api.anthropic.com` 은 선택)·`AI_FEDERATION_RULE_ID`·`AI_ORGANIZATION_ID`(필수, `AI_SERVICE_ACCOUNT_ID`·`AI_WORKSPACE_ID` 는 선택)와 (`AI_IDENTITY_TOKEN_URL` 또는 `PICKLE_AUTH_ISSUER`)가 모두 있으면 워크로드 신원 연동이다: 발급자 `/token`(`AI_IDENTITY_TOKEN_URL` 이 있으면 그 주소)에 `client_credentials`(`resource=https://api.anthropic.com`)로 JWT 를 받아 `https://api.anthropic.com/v1/oauth/token` 에서 액세스 토큰으로 교환하고(교환마다 새 JWT), `Authorization: Bearer` 로 부르며 401 이면 한 번 다시 교환한다. 일부만 있으면 자격 없음으로 보고 안내 말풍선이 나간다. 없으면 `ANTHROPIC_API_KEY`(`x-api-key`). `ANTHROPIC_API_KEY`·`AI_IDENTITY_CLIENT_SECRET`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
 
 ### CI/CD 파일
 
