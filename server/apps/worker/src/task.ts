@@ -159,6 +159,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
           resultFiles.record(call, outcome);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (isComputerToolName(call.name)) lastToolOk = outcome.ok;
+          await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           await patch([
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },

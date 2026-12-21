@@ -370,7 +370,7 @@ stateDiagram-v2
 ### worker 중단·배포
 
 - worker 는 SIGTERM 을 받으면 새 작업을 받지 않는다.
-- worker 시작 때 정리: 라벨 `pickle.task` 가 붙은 컨테이너(launcher 의 `list()`)와 전용 네트워크 가운데 활성 작업이 아닌 것을 지우고, `provisioning`·`running` 으로 남은 작업은 `failed(error_code=interrupted)` 로 닫으며 카드를 패치하고 안내 말풍선을 남긴다.
+- worker 는 작업을 돌리는 동안 단계마다 `tasks.heartbeat_at` 을 갱신한다. 시작 때(그리고 1분마다) 정리: 라벨 `pickle.task` 가 붙은 컨테이너(launcher 의 `list()`)와 전용 네트워크 가운데 활성 작업이 아닌 것을 지우고, `provisioning`·`running` 으로 남았는데 소식이 10분(멈춤 한도의 두 배) 넘게 없는 작업은 `failed(error_code=interrupted)` 로 닫으며 카드를 패치하고 안내 말풍선을 남긴다. 소식이 최근인 작업은 다른 worker 가 돌리는 것이라 건드리지 않는다.
 
 ## 9. 에이전트
 
