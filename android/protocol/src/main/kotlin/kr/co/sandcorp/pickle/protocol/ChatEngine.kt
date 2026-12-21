@@ -82,6 +82,11 @@ class ChatEngine(
 
     val cards = CardTracker()
 
+    private val _artifacts = MutableSharedFlow<Artifact>(extraBufferCapacity = 16)
+
+    /** 서버가 보관함에 파일을 더했다(`artifact.created`). 번호로 중복은 이미 걸렀다. */
+    val artifacts: SharedFlow<Artifact> = _artifacts.asSharedFlow()
+
     private sealed interface Msg {
         data class Text(val gen: Int, val text: String) : Msg
 
@@ -290,7 +295,8 @@ class ChatEngine(
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
             is ServerEvent.CardCreated -> cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)
             is ServerEvent.CardPatch -> cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)
-            is ServerEvent.ArtifactCreated, is ServerEvent.Unknown -> Unit
+            is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
+            is ServerEvent.Unknown -> Unit
         }
     }
 

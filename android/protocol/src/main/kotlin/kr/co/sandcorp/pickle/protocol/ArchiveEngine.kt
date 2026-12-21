@@ -1,0 +1,116 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/** 보관함 > 아티팩트 목록. */
+data class ArchiveState(
+    val items: List<Artifact> = emptyList(),
+    /** 다음 쪽 커서. 없으면 끝. */
+    val next: String? = null,
+    val loading: Boolean = false,
+    /** 처음 목록을 받았다(그 전에는 「비었어요」를 보이지 않는다). */
+    val loaded: Boolean = false,
+    val error: Boolean = false,
+)
+
+/** md 보기 시트. */
+sealed interface ViewerState {
+    val artifactId: String
+
+    data class Loading(override val artifactId: String, val artifact: Artifact?) : ViewerState
+
+    /** `html` 은 서버가 정화한 문서. `artifact` 는 저장·공유에 쓰는 메타. */
+    data class Ready(override val artifactId: String, val artifact: Artifact, val html: String) : ViewerState
+
+    data class Failed(override val artifactId: String, val notFound: Boolean) : ViewerState
+}
+
+/**
+ * 보관함 목록과 md 보기. 안드로이드에 기대지 않아 JVM 에서 시험한다.
+ * 새로 만들어진 파일(`artifact.created`)은 목록 맨 위에 붙고, 이미 있는 id 는 다시 붙이지 않는다.
+ */
+class ArchiveEngine(
+    private val api: PickleApi,
+    private val sessions: SessionManager,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow(ArchiveState())
+    val state: StateFlow<ArchiveState> = _state.asStateFlow()
+
+    private val _viewer = MutableStateFlow<ViewerState?>(null)
+    val viewer: StateFlow<ViewerState?> = _viewer.asStateFlow()
+
+    /** 처음 쪽부터 다시 받는다. 받는 동안에도 이미 보이는 목록은 그대로 둔다. */
+    fun refresh() {
+        scope.launch { fetch(cursor = null, replace = true) }
+    }
+
+    /** 다음 쪽(「더 보기」 스크롤 끝). 이미 받는 중이거나 끝이면 아무 일도 안 한다. */
+    fun loadMore() {
+        val s = _state.value
+        val cursor = s.next ?: return
+        if (s.loading) return
+        scope.launch { fetch(cursor, replace = false) }
+    }
+
+    /** `artifact.created`: 맨 위에 붙인다. */
+    fun onCreated(a: Artifact) {
+        _state.value = _state.value.let { s -> if (s.items.any { it.id == a.id }) s else s.copy(items = listOf(a) + s.items) }
+    }
+
+    /** md 보기 시트를 연다. 목록에 없는 id(채팅 파일 카드)면 메타를 따로 받는다. */
+    fun open(artifactId: String) {
+        val known = _state.value.items.firstOrNull { it.id == artifactId }
+        _viewer.value = ViewerState.Loading(artifactId, known)
+        scope.launch {
+            val meta = known ?: when (val r = sessions.authorized { api.artifact(it, artifactId) }) {
+                is ApiResult.Ok -> r.value
+                is ApiResult.Failure -> return@launch fail(artifactId, r.status == 404)
+                is ApiResult.NetworkError -> return@launch fail(artifactId, false)
+            }
+            when (val r = sessions.authorized { api.artifactRender(it, artifactId) }) {
+                is ApiResult.Ok -> setIfCurrent(artifactId, ViewerState.Ready(artifactId, meta, r.value))
+                is ApiResult.Failure -> fail(artifactId, r.status == 404)
+                is ApiResult.NetworkError -> fail(artifactId, false)
+            }
+        }
+    }
+
+    fun closeViewer() {
+        _viewer.value = null
+    }
+
+    /** 원본 md. 저장·공유가 쓴다. 실패하면 null. */
+    suspend fun download(artifactId: String): ByteArray? = (sessions.authorized { api.artifactDownload(it, artifactId) } as? ApiResult.Ok)?.value
+
+    /** 로그아웃: 다른 계정에 남지 않게 비운다. */
+    fun clear() {
+        _state.value = ArchiveState()
+        _viewer.value = null
+    }
+
+    private fun fail(id: String, notFound: Boolean) = setIfCurrent(id, ViewerState.Failed(id, notFound))
+
+    // 시트를 닫았거나 다른 문서로 바꿨으면 늦게 온 답은 버린다.
+    private fun setIfCurrent(id: String, v: ViewerState) {
+        if (_viewer.value?.artifactId == id) _viewer.value = v
+    }
+
+    private suspend fun fetch(cursor: String?, replace: Boolean) {
+        _state.value = _state.value.copy(loading = true, error = false)
+        when (val r = sessions.authorized { api.artifacts(it, cursor) }) {
+            is ApiResult.Ok -> _state.value = _state.value.let { s ->
+                val known = if (replace) emptySet() else s.items.mapTo(HashSet()) { it.id }
+                // 새로고침은 서버 순서를 따르되, 그 사이 이벤트로 붙은 더 새 것은 앞에 남긴다.
+                val fresh = r.value.items.filter { it.id !in known }
+                val keptNewer = if (replace) s.items.filter { it.id !in r.value.items.mapTo(HashSet()) { a -> a.id } && it.createdAt > (r.value.items.firstOrNull()?.createdAt ?: "") } else emptyList()
+                s.copy(items = if (replace) keptNewer + fresh else s.items + fresh, next = r.value.next, loading = false, loaded = true)
+            }
+            else -> _state.value = _state.value.copy(loading = false, error = true)
+        }
+    }
+}

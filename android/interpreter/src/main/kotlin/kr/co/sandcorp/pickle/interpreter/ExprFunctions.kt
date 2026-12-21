@@ -76,3 +76,6 @@ internal fun callFunction(name: String, args: List<Value>): Value = when (name) 
     "fmtBytes" -> fmtBytes(args[0])
     else -> throw ExprTypeError("모르는 함수: $name")
 }
+
+/** 파일 크기 표기(`fmtBytes` 와 같다): 512 B · 1.5 KB. 목록·채팅 파일 카드가 쓴다. */
+fun formatBytes(n: Long): String = (fmtBytes(Value.Num(n.coerceAtLeast(0).toDouble())) as Value.Str).v

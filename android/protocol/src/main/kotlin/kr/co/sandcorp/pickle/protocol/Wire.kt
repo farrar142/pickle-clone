@@ -75,3 +75,17 @@ object OnboardingStep {
     const val AUTONOMY = "autonomy"
     const val DONE = "done"
 }
+
+/** 보관함 파일 한 줄(`/v1/artifacts`, `artifact.created`). */
+@Serializable
+data class Artifact(
+    val id: String,
+    val taskId: String? = null,
+    val name: String,
+    val mime: String = "text/markdown",
+    val size: Long = 0,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class ArtifactsPage(val items: List<Artifact>, val next: String? = null)

@@ -146,7 +146,7 @@ private fun BundleCard(node: ResolvedNode, onAction: (BundleAction) -> Unit, mod
 
 /** 파일 종류 표지. 그림이면 그림 아이콘, 나머지는 문서 아이콘. */
 @Composable
-private fun FileBadge(mime: String) {
+fun FileBadge(mime: String) {
     Box(
         Modifier
             .size(PickleTheme.sizes.fileBadge)

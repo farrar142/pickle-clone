@@ -51,6 +51,9 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.MarkdownText
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.protocol.ArchiveEngine
+import kr.co.sandcorp.pickle.protocol.ArchiveState
+import kr.co.sandcorp.pickle.protocol.ViewerState
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.ConnectionState
@@ -72,10 +75,15 @@ fun ChatHomeScreen(
     onChoose: (messageId: String, choiceId: String) -> Unit,
     onSignOut: () -> Unit,
     onRetry: (clientId: String) -> Unit = {},
+    archive: ArchiveState = ArchiveState(loaded = true),
+    viewer: ViewerState? = null,
+    archiveActions: ArchiveActions = ArchiveActions(),
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
-    BackHandler(enabled = tab != MainTab.Chat) { tab = MainTab.Chat }
+    BackHandler(enabled = tab != MainTab.Chat && viewer == null) { tab = MainTab.Chat }
+    // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
+    BackHandler(enabled = viewer != null) { archiveActions.onCloseViewer() }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
         Modifier
@@ -87,13 +95,17 @@ fun ChatHomeScreen(
         Box(Modifier.weight(1f)) {
             when (tab) {
                 MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry)
-                MainTab.Archive -> ArchiveTab()
+                MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(R.string.empty_contacts)
                 MainTab.My -> MyTab(onSignOut)
             }
         }
         if (!keyboardOpen) TabBar(tab) { tab = it }
+    }
+    // 시트는 탭 막대까지 덮는다.
+    if (viewer != null) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
     }
 }
 
@@ -149,7 +161,7 @@ private fun MyTab(onSignOut: () -> Unit) {
 }
 
 @Composable
-private fun ArchiveTab() {
+private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
     var sub by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxl)) {
@@ -165,7 +177,9 @@ private fun ArchiveTab() {
                 )
             }
         }
-        Box(Modifier.weight(1f)) { EmptyState(if (sub == 0) R.string.archive_empty_artifacts else R.string.archive_empty_media) }
+        Box(Modifier.weight(1f)) {
+            if (sub == 0) ArtifactList(archive, actions) else EmptyState(R.string.archive_empty_media)
+        }
     }
 }
 
@@ -332,7 +346,9 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry)
+    val list by archive.state.collectAsState()
+    val viewer by archive.viewer.collectAsState()
+    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive))
 }

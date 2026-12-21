@@ -32,5 +32,15 @@
                     android:path="/app/ticket" />
             </intent-filter>
         </activity>
+        <!-- md 공유: 캐시의 shared/ 파일만 다른 앱에 읽기로 건넨다 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>
