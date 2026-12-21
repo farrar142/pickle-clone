@@ -1,12 +1,14 @@
+import { type FederationConfig } from './federation.js';
+
 /**
  * Anthropic 인증 방식. 같은 인터페이스(`ModelRouter`) 뒤에서 설정만 바꿔 고른다.
+ * - `federation`: 발급자 JWT 를 Anthropic 액세스 토큰으로 교환해 `Authorization: Bearer`(워크로드 신원 연동).
  * - `api_key`: `x-api-key` 헤더.
- * - `workload_identity`: 워크로드 신원 연동이 파일로 내려 주는 짧은 수명의 토큰을 요청마다 읽어 `Authorization: Bearer` 로 보낸다.
- * - `none`: 자격이 없다(키 미설정). 모델을 쓰려 하면 `LlmNotConfiguredError`.
+ * - `none`: 자격이 없다. 모델을 쓰려 하면 `LlmNotConfiguredError`.
  */
 export type AuthConfig =
+  | { kind: 'federation'; federation: FederationConfig }
   | { kind: 'api_key'; apiKey: string }
-  | { kind: 'workload_identity'; tokenFile: string }
   | { kind: 'none'; reason: string };
 
 export interface LlmConfig {
@@ -19,18 +21,34 @@ export interface LlmConfig {
 export const DEFAULT_MODEL_MAIN = 'claude-sonnet-5-5';
 export const DEFAULT_MODEL_LIGHT = 'claude-haiku-5-5';
 
-/** 환경 변수에서 읽는다. 자격이 비어도 던지지 않는다(worker 는 키 없이도 떠야 한다) — 쓸 때 알린다. */
+const FEDERATION_REQUIRED = ['AI_IDENTITY_CLIENT_ID', 'AI_IDENTITY_CLIENT_SECRET', 'AI_FEDERATION_RULE_ID', 'AI_ORGANIZATION_ID', 'PICKLE_AUTH_ISSUER'] as const;
+
+/**
+ * 환경 변수에서 읽는다. 페더레이션 칸이 있으면 페더레이션, 없으면 `ANTHROPIC_API_KEY`.
+ * 자격이 비어도 던지지 않는다(worker 는 키 없이도 떠야 한다) — 쓸 때 알린다.
+ */
 export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
-  const mode = (env.ANTHROPIC_AUTH || 'api_key').trim();
+  const set = (k: string) => (env[k] ?? '').trim();
+  const present = FEDERATION_REQUIRED.filter((k) => set(k));
   let auth: AuthConfig;
-  if (mode === 'api_key') {
-    auth = env.ANTHROPIC_API_KEY ? { kind: 'api_key', apiKey: env.ANTHROPIC_API_KEY } : { kind: 'none', reason: 'ANTHROPIC_API_KEY 가 비어 있다' };
-  } else if (mode === 'workload_identity') {
-    auth = env.ANTHROPIC_AUTH_TOKEN_FILE
-      ? { kind: 'workload_identity', tokenFile: env.ANTHROPIC_AUTH_TOKEN_FILE }
-      : { kind: 'none', reason: 'ANTHROPIC_AUTH_TOKEN_FILE 이 비어 있다' };
+  if (present.length > 0 && present.length < FEDERATION_REQUIRED.length) {
+    const missing = FEDERATION_REQUIRED.filter((k) => !set(k)).join(', ');
+    auth = { kind: 'none', reason: `페더레이션 설정이 덜 채워졌다: ${missing}` };
+  } else if (present.length === FEDERATION_REQUIRED.length) {
+    auth = {
+      kind: 'federation',
+      federation: {
+        identityTokenUrl: `${set('PICKLE_AUTH_ISSUER').replace(/\/+$/, '')}/token`,
+        clientId: set('AI_IDENTITY_CLIENT_ID'),
+        clientSecret: set('AI_IDENTITY_CLIENT_SECRET'),
+        ruleId: set('AI_FEDERATION_RULE_ID'),
+        organizationId: set('AI_ORGANIZATION_ID'),
+        ...(set('AI_SERVICE_ACCOUNT_ID') ? { serviceAccountId: set('AI_SERVICE_ACCOUNT_ID') } : {}),
+        ...(set('AI_WORKSPACE_ID') ? { workspaceId: set('AI_WORKSPACE_ID') } : {}),
+      },
+    };
   } else {
-    throw new Error(`ANTHROPIC_AUTH 는 api_key 또는 workload_identity 여야 한다: ${mode}`);
+    auth = set('ANTHROPIC_API_KEY') ? { kind: 'api_key', apiKey: set('ANTHROPIC_API_KEY') } : { kind: 'none', reason: 'ANTHROPIC_API_KEY 도 페더레이션 설정도 비어 있다' };
   }
   return {
     auth,

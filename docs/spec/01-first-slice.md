@@ -603,11 +603,14 @@ MINIO_ROOT_PASSWORD=
 MINIO_BUCKET=
 
 # 에이전트·컴퓨터
-# api_key(기본) 또는 workload_identity. 자격이 없으면 대화에 안내 말풍선만 나간다.
-ANTHROPIC_AUTH=api_key
+# 아래 페더레이션 칸이 모두 있으면 워크로드 신원 연동(발급자는 PICKLE_AUTH_ISSUER 의 /token), 없으면 ANTHROPIC_API_KEY. 자격이 없으면 대화에 안내 말풍선만 나간다.
 ANTHROPIC_API_KEY=
-# workload_identity 일 때 짧은 수명 토큰이 놓이는 파일 경로
-ANTHROPIC_AUTH_TOKEN_FILE=
+AI_IDENTITY_CLIENT_ID=
+AI_IDENTITY_CLIENT_SECRET=
+AI_FEDERATION_RULE_ID=
+AI_ORGANIZATION_ID=
+AI_SERVICE_ACCOUNT_ID=
+AI_WORKSPACE_ID=
 MODEL_MAIN=
 MODEL_LIGHT=
 LAUNCHER_URL=
@@ -632,7 +635,7 @@ DEV_MINIO_CONSOLE_PORT=49001
 DEV_IDP_PORT=8090
 ```
 
-`ANTHROPIC_API_KEY` 는 「워크로드 신원 연동 대 API 키」 결정에 따라 바뀔 수 있다(열린 질문 3). `ANTHROPIC_API_KEY`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
+Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENTITY_CLIENT_SECRET`(Sandcorp-Auth 기계 클라이언트)·`AI_FEDERATION_RULE_ID`·`AI_ORGANIZATION_ID`(필수, `AI_SERVICE_ACCOUNT_ID`·`AI_WORKSPACE_ID` 는 선택)와 `PICKLE_AUTH_ISSUER` 가 모두 있으면 워크로드 신원 연동이다: 발급자 `/token` 에 `client_credentials`(`resource=https://api.anthropic.com`)로 JWT 를 받아 `https://api.anthropic.com/v1/oauth/token` 에서 액세스 토큰으로 교환하고(교환마다 새 JWT), `Authorization: Bearer` 로 부르며 401 이면 한 번 다시 교환한다. 일부만 있으면 자격 없음으로 보고 안내 말풍선이 나간다. 없으면 `ANTHROPIC_API_KEY`(`x-api-key`). `ANTHROPIC_API_KEY`·`AI_IDENTITY_CLIENT_SECRET`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
 
 ### CI/CD 파일
 
@@ -716,4 +719,4 @@ DEV_IDP_PORT=8090
 
 ## 15. 열린 질문
 
-3. **Anthropic 연결 방식**: 워크로드 신원 연동 대 API 키(대장이 대표에게 묻는 중). 답에 따라 `.env.example` 의 `ANTHROPIC_API_KEY` 가 바뀐다. 답할 몫은 대장이고, 번호는 이전 판과 같다.
+3. **Anthropic 연결 방식**: 두 방식(워크로드 신원 연동·API 키)을 모두 구현했고 `.env` 에 어느 칸이 있느냐로 고른다(§11). 운영에서 쓸 방식과 규칙·서비스 계정 발급은 바깥 몫이다.
