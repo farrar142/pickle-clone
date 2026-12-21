@@ -29,6 +29,9 @@ export function buildLauncherApp(service: Launcher): FastifyInstance {
     if (err instanceof LauncherError) return reply.code(STATUS[err.code]).send({ error: { code: err.code, message: err.message } });
     const validation = (err as { validation?: unknown }).validation;
     if (validation) return reply.code(400).send({ error: { code: 'bad_request', message: '입력이 올바르지 않다(id 만 받는다)' } });
+    // 깨진 JSON 같은 요청 쪽 오류는 서버 오류(500)가 아니라 그 4xx 로 돌려준다.
+    const status = (err as { statusCode?: unknown }).statusCode;
+    if (typeof status === 'number' && status >= 400 && status < 500) return reply.code(status).send({ error: { code: 'bad_request', message: '요청이 올바르지 않다' } });
     console.error('[launcher]', err);
     return reply.code(500).send({ error: { code: 'internal', message: '내부 오류' } });
   });

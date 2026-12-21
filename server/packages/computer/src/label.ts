@@ -23,7 +23,10 @@ export function naverSearchQuery(rawUrl: string): string | null {
 export function siteName(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
   try {
-    const host = new URL(rawUrl).hostname.replace(/^www\./, '');
+    const u = new URL(rawUrl);
+    // chrome-error://chromewebdata 같은 브라우저 내부 페이지는 사이트가 아니다.
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const host = u.hostname.replace(/^www\./, '');
     return host || null;
   } catch {
     return null;
@@ -33,11 +36,14 @@ export function siteName(rawUrl: string | null | undefined): string | null {
 export interface LabelContext {
   /** 도구를 부른 뒤(또는 읽는 시점)의 페이지 주소. `browser_read` 가 어느 사이트를 읽었는지 말할 때 쓴다. */
   pageUrl?: string | null;
+  /** 단계가 실패했다(`ok:false`) — 「읽었어요」라고 말하지 않는다. */
+  failed?: boolean;
 }
 
 /**
  * 단계 `label`(명세 §9). 카드의 현재 단계 줄에 그대로 나온다.
- * 열기·읽기는 「{사이트}를 읽었어요」, 검색 주소를 연 것은 「“{검색어}”을 검색했어요」, 파일 쓰기는 「{파일명} 파일을 썼어요」,
+ * 열기·읽기는 「{사이트} 페이지를 읽었어요」, 검색 주소를 연 것은 「“{검색어}” 검색을 했어요」(받침에 따라 달라지는 조사를 피한 문형),
+ * 실패한 열기·읽기는 「… 열지 못했어요」, 파일 쓰기는 「{파일명} 파일을 썼어요」,
  * 그 밖의 도구 단계는 영어 문장.
  */
 export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}): string {
@@ -46,15 +52,17 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
     case 'browser_open': {
       const url = typeof i.url === 'string' ? i.url : '';
       const q = naverSearchQuery(url);
-      if (q) return `“${q}”을 검색했어요`;
+      if (q) return ctx.failed ? `“${q}” 검색을 하지 못했어요` : `“${q}” 검색을 했어요`;
       const site = siteName(url);
-      return site ? `${site}를 읽었어요` : 'Opened a web page';
+      if (ctx.failed) return site ? `${site} 페이지를 열지 못했어요` : '웹 페이지를 열지 못했어요';
+      return site ? `${site} 페이지를 읽었어요` : 'Opened a web page';
     }
     case 'browser_read': {
-      const q = ctx.pageUrl ? naverSearchQuery(ctx.pageUrl) : null;
-      if (q) return `“${q}”을 검색했어요`;
+      const q = ctx.pageUrl && !ctx.failed ? naverSearchQuery(ctx.pageUrl) : null;
+      if (q) return `“${q}” 검색을 했어요`;
       const site = siteName(ctx.pageUrl);
-      return site ? `${site}를 읽었어요` : 'Read the page';
+      if (ctx.failed) return site ? `${site} 페이지를 읽지 못했어요` : '페이지를 읽지 못했어요';
+      return site ? `${site} 페이지를 읽었어요` : 'Read the page';
     }
     case 'file_write': {
       const p = typeof i.path === 'string' ? i.path : '';

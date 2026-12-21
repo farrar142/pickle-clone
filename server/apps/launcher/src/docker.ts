@@ -35,6 +35,8 @@ export interface ContainerSpec {
   network: string;
   volume: { name: string; target: string };
   memoryBytes: number;
+  /** CPU 코어 수(소수 가능) → `NanoCpus` */
+  cpus: number;
   shmBytes: number;
   pidsLimit: number;
   dropCaps: string[];
@@ -186,6 +188,7 @@ export class DockerClient implements DockerEngine {
       HostConfig: {
         Memory: s.memoryBytes,
         MemorySwap: s.memoryBytes,
+        NanoCpus: Math.round(s.cpus * 1e9),
         ShmSize: s.shmBytes,
         PidsLimit: s.pidsLimit,
         NetworkMode: s.network,

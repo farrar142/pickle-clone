@@ -116,6 +116,23 @@ adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 - GitHub Release 에서 받은 APK 도 `adb install -r` 로 판끼리 업데이트된다. 릴리스 키가 등록되기 전에는 저장소의 고정 debug 키(`android/app/pickle-debug.keystore`, 공개 값)로 서명하고, 등록된 뒤에는 릴리스 키로 서명하므로 그 전환 때 한 번은 지우고 다시 깔아야 한다.
 - `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.
 
+## 컴퓨터 작업(로컬)
+
+컴퓨터 작업(브라우저·파일)을 로컬에서 돌리려면 worker 와 launcher 를 컨테이너로 띄운다. 윈도·맥 호스트에서는 작업마다 뜨는 컴퓨터 컨테이너의 IP 에 닿을 수 없어서, 그 컨테이너에 붙는 worker 도 같은 docker 안에 있어야 한다. API 서버(`pnpm start`)와 가짜 IdP 는 호스트에서 그대로 돈다.
+
+```sh
+pnpm dev:up
+pnpm migrate
+docker pull docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933   # 컴퓨터 이미지(.env 의 COMPUTER_IMAGE 와 같은 값). 작업 시작 때는 받지 않는다
+docker compose --profile computer up -d --build                         # launcher·worker
+```
+
+- `.env` 에 모델 키(`ANTHROPIC_API_KEY` 또는 `AI_*` 페더레이션 값과 `PICKLE_AUTH_ISSUER`)가 있어야 작업이 돈다. 컨테이너 안에서 DB·Redis·MinIO·launcher 주소는 compose 가 `db`·`redis`·`minio`·`launcher` 로 덮어쓴다.
+- launcher 는 8090 을 호스트에 열지 않는다(가짜 IdP 의 `DEV_IDP_PORT=8090` 과 겹치지 않는다). worker 와는 `launcher` 내부 네트워크로만 이어진다.
+- launcher 는 같은 compose 프로젝트의 `worker` 컨테이너를 작업 네트워크에 붙인다. 프로젝트 이름은 `DEV_PROJECT_NAME`(기본 `pickle-dev`).
+- 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`.
+- 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 거둔다.
+
 ## 서버 주소와 포트
 
 | 어디서 | 주소 |

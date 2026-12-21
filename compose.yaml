@@ -1,6 +1,7 @@
-# 로컬 개발용 Postgres·Redis·MinIO. 호스트 쪽 포트는 127.0.0.1 에만 열고 흔한 포트와 겹치지 않게 잡는다.
+# 로컬 개발용 Postgres·Redis·MinIO(+ profile computer: worker·launcher). 호스트 쪽 포트는 127.0.0.1 에만 열고 흔한 포트와 겹치지 않게 잡는다.
 # 프로젝트 이름·포트·DB 계정은 .env 의 DEV_*·DB_* 로 바꾼다(.env.example 참고). 값이 없으면 아래 기본값.
 #   docker compose up -d
+#   컴퓨터 작업: docker pull <COMPUTER_IMAGE> && docker compose --profile computer up -d --build  (README 「컴퓨터 작업(로컬)」)
 name: ${DEV_PROJECT_NAME:-pickle-dev}
 services:
   db:
@@ -39,6 +40,49 @@ services:
       - "127.0.0.1:${DEV_MINIO_CONSOLE_PORT:-49001}:9001"
     volumes:
       - miniodata:/data
+
+  # --- profile computer: 컴퓨터 작업을 로컬에서 돌리는 worker 와 launcher ---
+  # 윈도·맥 호스트에서는 컴퓨터 컨테이너 IP 에 닿을 수 없어 worker 도 컨테이너여야 한다. API 서버(pnpm start)와 가짜 IdP 는 호스트에서 그대로 돈다.
+  launcher:
+    profiles: [computer]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["launcher"]
+    user: "0:0"
+    environment:
+      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
+      COMPUTER_MEM_LIMIT: ${COMPUTER_MEM_LIMIT:-1536m}
+      COMPUTER_CPUS: ${COMPUTER_CPUS:-1}
+      COMPUTER_MAX_CONCURRENT: ${COMPUTER_MAX_CONCURRENT:-2}
+      LAUNCHER_PORT: "8090"  # 호스트에 열지 않는다(가짜 IdP 의 8090 과 겹치지 않는다)
+    networks: [launcher]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  worker:
+    profiles: [computer]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["worker"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://${DB_USER:-pickle}:${DB_PASSWORD:-pickle}@db:5432/${DB_NAME:-pickle}
+      DB_HOST: db
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379
+      MINIO_ENDPOINT: minio:9000
+      LAUNCHER_URL: http://launcher:8090
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+      launcher: { condition: service_started }
+    networks: [default, launcher]
+
+networks:
+  launcher:
+    internal: true
 
 volumes:
   pgdata:

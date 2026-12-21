@@ -48,8 +48,8 @@ export class ComputerTools {
     try {
       return await this.run(tool, i, ctx, (u) => (pageUrl = u));
     } catch (e) {
-      if (e instanceof PathRejected || e instanceof BrowserToolError) return { ok: false, label: stepLabel(tool, i, { pageUrl }), text: e.message };
-      return { ok: false, label: stepLabel(tool, i, { pageUrl }), text: `도구 실행 실패: ${firstLine(e)}` };
+      if (e instanceof PathRejected || e instanceof BrowserToolError) return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: e.message };
+      return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: `도구 실행 실패: ${firstLine(e)}` };
     }
   }
 
@@ -59,7 +59,9 @@ export class ComputerTools {
       case 'browser_open': {
         const r = await browser.open(i.url);
         seePage(r.url);
-        return { ok: true, label: stepLabel(tool, i), text: `열었다: ${r.title || '(제목 없음)'} — ${r.url}${r.status ? ` (HTTP ${r.status})` : ''}` };
+        // 주소를 못 찾는 등으로 브라우저가 오류 페이지(chrome-error://)에 있으면 열린 것이 아니다.
+        const errorPage = /^chrome-error:/.test(r.url);
+        return { ok: true, label: stepLabel(tool, i, { failed: errorPage }), text: `열었다: ${r.title || '(제목 없음)'} — ${r.url}${r.status ? ` (HTTP ${r.status})` : ''}` };
       }
       case 'browser_read': {
         const r = await browser.read(i.scope);

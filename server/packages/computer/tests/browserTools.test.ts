@@ -44,7 +44,7 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
 
   it('열기 → 읽기 → 입력 → 클릭 → 스크린샷 → 파일 쓰기', async () => {
     const open = await tools.execute('browser_open', { url: `${site.origin}/` }, { seq: 1 });
-    expect(open).toMatchObject({ ok: true, label: '127.0.0.1를 읽었어요' });
+    expect(open).toMatchObject({ ok: true, label: '127.0.0.1 페이지를 읽었어요' });
     expect(open.text).toContain('홈');
 
     const read = await tools.execute('browser_read', {}, { seq: 2 });
