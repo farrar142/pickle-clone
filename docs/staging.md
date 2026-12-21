@@ -2,8 +2,9 @@
 
 | 항목 | 값 |
 |---|---|
-| api | `http://100.82.54.49:55400` |
-| 가짜 IdP | `http://100.82.54.49:55401` |
+| `<STAGING_HOST>` | 저장소 Secret `STAGING_SERVER_URL` · 대장의 `review-env readme pickle` |
+| api | `http://<STAGING_HOST>:55400` |
+| 가짜 IdP | `http://<STAGING_HOST>:55401` |
 | 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
 | APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`kr.co.sandcorp.pickle.staging`, 앱 이름 「피클 스테이징」) |
 | APK 서버 주소 | 빌드 때 `PICKLE_STAGING_URL`(CI 는 Secret `STAGING_SERVER_URL`). 평문은 그 호스트만 허용 |
@@ -16,11 +17,11 @@
 | 가짜 IdP | `DEV_IDP_ALLOW` | `1` (없으면 멈춘다) |
 | 가짜 IdP | `DEV_IDP_HOST` | `0.0.0.0` |
 | 가짜 IdP | `DEV_IDP_PORT` | `8090` |
-| 가짜 IdP | `DEV_IDP_ISSUER` | `http://100.82.54.49:55401` |
+| 가짜 IdP | `DEV_IDP_ISSUER` | `http://<STAGING_HOST>:55401` |
 | 가짜 IdP | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` · `PICKLE_AUTH_REDIRECT_URI` | api 와 같은 값 |
-| api | `PUBLIC_BASE_URL` | `http://100.82.54.49:55400` |
-| api | `PICKLE_AUTH_ISSUER` | `http://100.82.54.49:55401` (`DEV_IDP_ISSUER` 와 같게) |
-| api | `PICKLE_AUTH_REDIRECT_URI` | `http://100.82.54.49:55400/auth/callback` |
+| api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
+| api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
+| api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
 | api | `ANDROID_PACKAGE` | `kr.co.sandcorp.pickle.staging` |
 
 ## 띄우기
