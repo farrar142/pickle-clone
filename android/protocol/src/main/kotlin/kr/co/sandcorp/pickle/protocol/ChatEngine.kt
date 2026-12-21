@@ -257,7 +257,10 @@ class ChatEngine(
         saveCache()
     }
 
-    /** 확정된 말풍선 마지막 쪽을 카드 상태와 함께 기기에 둔다. */
+    /**
+     * 확정된 말풍선 마지막 쪽을 카드 상태와 함께 기기에 둔다. 목록을 받을 때·끊길 때만 두면 그 뒤 실시간으로 온 카드·답이
+     * 빠진 채로 남아 앱을 끄고 오프라인으로 열면 사라진다(#119). 그래서 새 말풍선·카드 변화마다 둔다.
+     */
     private fun saveCache() {
         val st = _state.value
         val msgs = st.items.filter { it.messageId != null && !it.pending && !it.failed }.takeLast(CACHE_LIMIT).map { it ->
@@ -336,13 +339,13 @@ class ChatEngine(
                 update { it.copy(connection = ConnectionState.Online, status = ev.status, helloCount = it.helloCount + 1) }
                 _events.tryEmit(ChatEvent.Connected)
             }
-            is ServerEvent.MessageCreated -> upsert(ev.message)
+            is ServerEvent.MessageCreated -> { upsert(ev.message); saveCache() }
             is ServerEvent.MessageAck -> onAck(ev)
             is ServerEvent.Error -> onRejected(ev)
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
-            is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) publishCards()
-            is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) publishCards()
+            is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards() }
+            is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards() }
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.Unknown -> Unit
         }
