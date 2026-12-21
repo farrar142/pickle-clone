@@ -66,9 +66,11 @@ class OnboardingScreensTest {
     fun 잘못된_생년월일은_오류_문구() {
         open("profile")
         text("이름").performTextInput("민수")
-        text("생년월일").performTextInput("1990-13-40")
-        rule.onNodeWithText("다음").performClick()
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("이름과 생년월일(숫자 8자리, 예: 19900131)을 확인해 주세요."), 3000)
+        text("년").performTextInput("1990")
+        text("월").performTextInput("13")
+        text("일").performTextInput("40")
+        rule.onNodeWithText("없는 날짜예요. 년·월·일을 확인해 주세요.").assertExists()
+        rule.onNodeWithText("다음").assertIsNotEnabled()
     }
 
     @Test
@@ -91,12 +93,14 @@ class OnboardingScreensTest {
     }
 
     @Test
-    fun 생년월일은_숫자_8자리를_넣으면_하이픈_꼴로_보이고_서버로_간다() {
+    fun 생년월일은_년월일_세_칸으로_받아_칸이_차면_다음_칸으로_가고_서버로_간다() {
         fake.on("POST", "/v1/onboarding/profile", """{"onboardingStep":"pickle_name"}""")
         open("profile")
         text("이름").performTextInput("민수")
-        text("생년월일").performTextInput("19900131")
-        rule.onNodeWithText("1990-01-31").assertExists()
+        // 년 칸에 4자리, 월 칸에 2자리를 넣으면 초점이 다음 칸으로 넘어가 이어서 입력된다.
+        text("년").performTextInput("1990")
+        text("월").performTextInput("01")
+        text("일").performTextInput("31")
         rule.onNodeWithText("다음").performClick()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("피클의 이름을 지어 주세요"), 3000)
         val sent = fake.requests.first { it.path == "/v1/onboarding/profile" }.body.readUtf8()

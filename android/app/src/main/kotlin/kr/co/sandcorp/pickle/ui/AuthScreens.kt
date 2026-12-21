@@ -82,7 +82,7 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
 
 @Composable
 fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (Provider) -> Unit, onBack: () -> Unit) {
-    // 시스템 뒤로 가기도 화면의 「초대 코드 입력으로」와 같다.
+    // 시스템 뒤로 가기도 화면의 「초대 코드 다시 입력」와 같다.
     BackHandler(onBack = onBack)
     Column(
         Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),

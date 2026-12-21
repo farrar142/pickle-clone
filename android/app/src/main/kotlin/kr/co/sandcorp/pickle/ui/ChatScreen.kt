@@ -57,6 +57,7 @@ import kr.co.sandcorp.pickle.protocol.ViewerState
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.ConnectionState
+import kr.co.sandcorp.pickle.protocol.awaitingReply
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
     Chat(PickleIcons.Tab.Chat, R.string.tab_chat),
@@ -188,8 +189,10 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
         val listState = rememberLazyListState()
-        LaunchedEffect(state.items.size) {
-            if (state.items.isNotEmpty()) listState.animateScrollToItem(state.items.lastIndex)
+        val waiting = state.awaitingReply
+        LaunchedEffect(state.items.size, waiting) {
+            val last = state.items.size - 1 + if (waiting) 1 else 0
+            if (last >= 0) listState.animateScrollToItem(last)
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
@@ -198,6 +201,7 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
         ) {
             items(state.items, key = { it.key }) { item -> MessageRow(item, onChoose, onRetry) }
+            if (waiting) item(key = "typing") { TypingBubble() }
         }
         InputBar(onSend)
     }
