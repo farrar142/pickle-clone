@@ -57,7 +57,7 @@ jobs:
 
   server:
     needs: plan
-    if: needs.plan.outputs.skip != true && needs.plan.outputs.server == true
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
