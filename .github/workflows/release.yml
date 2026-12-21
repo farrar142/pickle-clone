@@ -18,6 +18,90 @@ jobs:
     permissions:
       contents: read
 
+  # android/ 나 schema/ 가 바뀐 푸시에서만 APK 를 낸다(앞 커밋과 비교, 모르면 낸다).
+  app-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      app: ${{ steps.changed.outputs.app }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: changed
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          if out=$(bash scripts/ci/changed.sh "$BEFORE" "$SHA" 2>/dev/null); then
+            echo "$out" | grep -E '^app=' >>"$GITHUB_OUTPUT"
+          else
+            echo "app=true" >>"$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  # 서명 Secrets 가 모두 있으면 릴리스 키로, 없으면 디버그 서명으로 GitHub Release 에 올린다.
+  # google-services.json 은 Secret 이 있을 때만 쓰고, 없으면 FCM 없이 빌드한다.
+  apk:
+    needs: app-plan
+    if: needs.app-plan.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: 서명 키·google-services.json 풀기
+        id: secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          signed=false
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d >"$RUNNER_TEMP/release.keystore"
+            signed=true
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d >android/app/google-services.json
+          fi
+          echo "signed=$signed" >>"$GITHUB_OUTPUT"
+      - name: APK 빌드
+        working-directory: android
+        env:
+          PICKLE_VERSION_CODE: ${{ github.run_number }}
+          PICKLE_KEYSTORE_FILE: ${{ steps.secrets.outputs.signed == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
+          PICKLE_KEYSTORE_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          PICKLE_KEY_ALIAS: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+          PICKLE_KEY_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
+        run: ./gradlew --no-daemon assembleRelease
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+          SHA: ${{ github.sha }}
+          SIGNED: ${{ steps.secrets.outputs.signed }}
+        run: |
+          apk="pickle-0.1.$RUN.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          if [ "$SIGNED" = true ]; then
+            flags=(); note="릴리스 키로 서명한 APK."
+          else
+            flags=(--prerelease); note="디버그 서명 APK(릴리스 키 등록 전)."
+          fi
+          gh release create "android-$RUN" "$apk" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
+
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:
     runs-on: ubuntu-latest # docker CLI 가 필요하다
