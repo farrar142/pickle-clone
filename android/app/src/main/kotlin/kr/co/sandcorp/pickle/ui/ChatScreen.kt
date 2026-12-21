@@ -283,7 +283,7 @@ private data class BottomShape(val count: Int, val viewport: Int, val lastSize: 
 @Composable
 private fun ChatHeader(pickleName: String?, state: ChatState) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
-    val line = state.status ?: if (state.connection == ConnectionState.Online || !state.loaded) null else stringResource(R.string.chat_offline)
+    val line = state.status ?: if (state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline)) null else stringResource(R.string.chat_offline)
     val name = pickleName ?: stringResource(R.string.app_name)
     Box(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.sm)) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {

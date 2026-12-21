@@ -85,6 +85,8 @@ class ChatEngine(
     private val backoff: suspend (attempt: Int) -> Unit = { delay(minOf(1000L shl (it - 1).coerceAtMost(4), 15_000L)) },
     /** 폰의 지금(ms). 서버 시계와의 차이를 잴 때 쓴다(시험에서 바꾼다). */
     private val deviceNowMs: () -> Long = System::currentTimeMillis,
+    /** 마지막으로 받은 대화 목록의 기기 보관. 오프라인으로 열어도 지난 대화를 보이는 데 쓴다(S23). */
+    private val cache: ChatCache = ChatCache.None,
 ) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -113,6 +115,9 @@ class ChatEngine(
         data class Retry(val clientId: String) : Msg
 
         data class Choose(val messageId: String, val choiceId: String) : Msg
+
+        /** 서버에서 대화 목록을 받았다(`null` 이면 로그아웃). */
+        data class History(val resp: MessagesResponse?) : Msg
 
         data object Stop : Msg
     }
@@ -157,8 +162,9 @@ class ChatEngine(
 
     private suspend fun run() {
         restoreOutbox()
-        loadHistory()
-        connect()
+        showCached()
+        // 목록을 받는 동안(오프라인이면 계속) 보낸 말이 막히지 않게, 받기는 따로 돌리고 이 루프는 바로 연다.
+        scope.launch { inbox.trySend(Msg.History(fetchHistory())) }
         for (m in inbox) {
             when (m) {
                 Msg.Stop -> {
@@ -172,7 +178,14 @@ class ChatEngine(
                     outboxStore.save(emptyList())
                     pendingChoices.clear()
                     _state.value = ChatState()
+                    cache.save(null)
                     return
+                }
+                is Msg.History -> {
+                    if (m.resp == null) _events.tryEmit(ChatEvent.SignedOut) else {
+                        applyHistory(m.resp)
+                        connect()
+                    }
                 }
                 is Msg.Text -> if (m.gen == gen) onText(m.text)
                 is Msg.Closed -> if (m.gen == gen) onDisconnected(m.code)
@@ -217,23 +230,42 @@ class ChatEngine(
         update { s -> s.copy(items = s.items + saved.map { ChatItem("c:${it.clientId}", null, it.clientId, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(it.text))), null, pending = true) }) }
     }
 
-    private suspend fun loadHistory() {
+    /** 기기에 둔 지난 대화를 먼저 그린다(서버 목록이 오면 바뀐다). 연결 번호는 받은 목록으로만 정한다. */
+    private fun showCached() {
+        val saved = cache.load() ?: return
+        for (m in saved.messages) loadCardFromBody(m)
+        update { it.copy(items = saved.messages.map { m -> m.toItem() } + it.items.filter { p -> p.pending }, loaded = true, cards = cards.all()) }
+    }
+
+    /** 서버에서 대화 목록을 받는다. 못 받으면(오프라인) 받을 때까지 다시 시도한다. `null` 은 로그아웃. */
+    private suspend fun fetchHistory(): MessagesResponse? {
         var tries = 0
         while (true) {
             val r = sessions.authorized { api.messages(it) }
-            if (r is ApiResult.Ok) {
-                val items = r.value.messages.map { it.toItem() }
-                for (m in r.value.messages) loadCardFromBody(m)
-                noteServerTime(r.value.serverTime)
-                update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, r.value.lastEventId), loaded = true, cards = cards.all()) }
-                return
-            }
-            if (r is ApiResult.Failure && r.status == 401) {
-                _events.tryEmit(ChatEvent.SignedOut)
-                return
-            }
+            if (r is ApiResult.Ok) return r.value
+            if (r is ApiResult.Failure && r.status == 401) return null
+            update { it.copy(connection = ConnectionState.Offline) }
             backoff(++tries)
         }
+    }
+
+    private fun applyHistory(resp: MessagesResponse) {
+        val items = resp.messages.map { it.toItem() }
+        for (m in resp.messages) loadCardFromBody(m)
+        noteServerTime(resp.serverTime)
+        update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all()) }
+        saveCache()
+    }
+
+    /** 확정된 말풍선 마지막 쪽을 카드 상태와 함께 기기에 둔다. */
+    private fun saveCache() {
+        val st = _state.value
+        val msgs = st.items.filter { it.messageId != null && !it.pending && !it.failed }.takeLast(CACHE_LIMIT).map { it ->
+            val snap = it.cardId?.let { id -> cards.snapshot(id) }
+            val body = if (snap == null) it.body else JsonObject(it.body + ("state" to snap.state) + ("eventSeq" to JsonPrimitive(snap.eventSeq)))
+            WireMessage(it.messageId!!, it.seq, it.role, it.kind, body)
+        }
+        cache.save(ChatSnapshot(msgs))
     }
 
     private fun connect() {
@@ -269,6 +301,7 @@ class ChatEngine(
         conn = null
         hello = false
         update { it.copy(connection = ConnectionState.Offline, status = null) }
+        saveCache()
         val g = gen
         scope.launch {
             if (code == CLOSE_TOKEN_EXPIRED) {
@@ -381,4 +414,29 @@ class ChatEngine(
     private inline fun update(f: (ChatState) -> ChatState) {
         _state.value = f(_state.value)
     }
+}
+
+private const val CACHE_LIMIT = 50
+
+/** 기기에 두는 대화 목록(확정된 말풍선만. 카드는 `state`·`eventSeq` 를 몸에 실어 서버 응답과 같은 모양). */
+@kotlinx.serialization.Serializable
+data class ChatSnapshot(val messages: List<WireMessage>)
+
+interface ChatCache {
+    fun load(): ChatSnapshot?
+
+    fun save(snapshot: ChatSnapshot?)
+
+    object None : ChatCache {
+        override fun load(): ChatSnapshot? = null
+
+        override fun save(snapshot: ChatSnapshot?) {}
+    }
+}
+
+/** [SessionStore] 에 JSON 으로 둔다. 깨졌거나 모르는 값이면 없는 것으로 친다. */
+class StoreChatCache(private val store: SessionStore) : ChatCache {
+    override fun load(): ChatSnapshot? = store.chatCache()?.let { runCatching { WireJson.decodeFromString(ChatSnapshot.serializer(), it) }.getOrNull() }?.takeIf { it.messages.isNotEmpty() }
+
+    override fun save(snapshot: ChatSnapshot?) = store.setChatCache(snapshot?.let { WireJson.encodeToString(ChatSnapshot.serializer(), it) })
 }
