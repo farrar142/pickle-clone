@@ -56,6 +56,15 @@ class TaskCardScreenTest {
     }
 
     @Test
+    fun 단계_줄과_경과_시간_사이는_띄운다() {
+        show(taskCard, mapOf("title" to s("t"), "status" to s("running"), "currentLabel" to s("페이지를 읽었어요"), "startedAt" to s("2026-12-21T04:00:00Z")))
+        val label = rule.onNodeWithText("페이지를 읽었어요").fetchSemanticsNode().boundsInRoot
+        val elapsed = rule.onNodeWithText("· 0:23").fetchSemanticsNode().boundsInRoot
+        val gap = with(rule.density) { (elapsed.left - label.right).toDp() }
+        assert(gap >= 4.dp) { "간격 $gap" }
+    }
+
+    @Test
     fun 단계_줄이_길어도_경과_시간은_한_줄로_제_폭을_갖는다() {
         // Robolectric 글꼴은 글자당 1px 안팎이라 폭을 넘기려면 아주 길어야 한다.
         var label by mutableStateOf("검색을 했어요")

@@ -17,6 +17,7 @@ export const TASK_CARD_BUNDLE: Bundle = {
       {
         "type": "Row",
         "visible": "state.status == 'running'",
+        "spacing": 4,
         "children": [
           {
             "type": "Text",

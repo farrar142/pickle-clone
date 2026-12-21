@@ -88,12 +88,13 @@ class ChatCardsTest {
     }
 
     @Test
-    fun 알림_권한은_진행_카드를_가리지_않게_카드가_끝난_뒤에_묻는다() {
+    fun 알림_권한은_진행이_움직인_뒤_진행_중에_묻고_완료_요약은_가리지_않는다() {
         fun card(json: String) = mapOf("c1" to kr.co.sandcorp.pickle.protocol.CardSnapshot(kotlinx.serialization.json.Json.parseToJsonElement(json), 1))
         assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(emptyMap()))
         assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"queued","steps":[]}""")))
         assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[]}""")))
         assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[{"label":"찾는 중"}]}""")))
+        assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[{"label":"찾는 중"},{"label":"읽는 중"}]}""")))
         assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"succeeded","steps":[{"label":"찾는 중"}]}""")))
         assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"failed","steps":[]}""")))
     }

@@ -26,7 +26,7 @@
       "now": "2026-12-21T04:00:23Z",
       "expect": { "type": "Card", "children": [
         { "type": "Text", "text": "데이트 코스 조사", "style": "title" },
-        { "type": "Row", "children": [
+        { "type": "Row", "spacing": 4, "children": [
           { "type": "Text", "text": "검색: 서울 데이트 코스" },
           { "type": "Text", "text": "· 0:23", "style": "caption" }
         ] },
@@ -39,7 +39,7 @@
       "now": "2026-12-21T04:00:23Z",
       "expect": { "type": "Card", "children": [
         { "type": "Text", "text": "데이트 코스 조사", "style": "title" },
-        { "type": "Row", "children": [
+        { "type": "Row", "spacing": 4, "children": [
           { "type": "Text", "text": "시작하는 중" },
           { "type": "Text", "text": "· ", "style": "caption" }
         ] },
