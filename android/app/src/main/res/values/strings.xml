@@ -19,4 +19,19 @@
     <string name="error_access_denied">로그인이 취소됐어요.</string>
     <string name="error_login_expired">로그인 시간이 지났어요. 다시 시도해 주세요.</string>
     <string name="error_login_failed">로그인을 마치지 못했어요. 다시 시도해 주세요.</string>
+
+    <string name="next">다음</string>
+    <string name="terms_title">이용 약관</string>
+    <string name="terms_body">제1조 (목적) 이 약관은 피클 클론 서비스의 이용 조건과 절차, 이용자와 운영자의 권리와 의무를 정합니다.\n\n제2조 (개인정보) 서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.</string>
+    <string name="terms_agree">약관에 동의해요</string>
+    <string name="profile_title">이름과 생년월일을 알려 주세요</string>
+    <string name="profile_name">이름</string>
+    <string name="profile_birth">생년월일</string>
+    <string name="profile_birth_example">1990-01-31</string>
+    <string name="pickle_name_title">피클의 이름을 지어 주세요</string>
+    <string name="pickle_name_hint">피클 이름</string>
+    <string name="setting_in_progress">%1$s를\n세팅하는 중이에요</string>
+    <string name="error_invalid_profile">이름과 생년월일(예: 1990-01-31)을 확인해 주세요.</string>
+    <string name="error_invalid_pickle_name">피클 이름을 20자 이내로 입력해 주세요.</string>
+    <string name="error_save_failed">저장하지 못했어요. 다시 시도해 주세요.</string>
 </resources>

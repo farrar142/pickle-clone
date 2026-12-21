@@ -36,6 +36,9 @@ internal fun errorText(error: UiError): String = stringResource(
         UiError.AccessDenied -> R.string.error_access_denied
         UiError.LoginExpired -> R.string.error_login_expired
         UiError.LoginFailed -> R.string.error_login_failed
+        UiError.InvalidProfile -> R.string.error_invalid_profile
+        UiError.InvalidPickleName -> R.string.error_invalid_pickle_name
+        UiError.SaveFailed -> R.string.error_save_failed
     },
 )
 

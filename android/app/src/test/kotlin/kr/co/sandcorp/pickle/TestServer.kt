@@ -50,5 +50,6 @@ class Harness(val fake: FakeServer, scope: CoroutineScope = CoroutineScope(Super
         serverBaseUrl = fake.baseUrl,
         scope = scope,
         newVerifier = { "fixed-verifier" },
+        settingPollMillis = 20,
     )
 }
