@@ -22,6 +22,7 @@ object PickleIcons {
     val Call = R.drawable.ic_call
     val Menu = R.drawable.ic_menu
     val Close = R.drawable.ic_close
+    val MoreVert = R.drawable.ic_more_vert
     val ChevronRight = R.drawable.ic_chevron_right
     val Share = R.drawable.ic_share
     val Download = R.drawable.ic_download

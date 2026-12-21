@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 공유할 md 를 잠깐 두는 곳(앱 캐시 아래 shared/) -->
+    <cache-path name="shared" path="shared/" />
+</paths>

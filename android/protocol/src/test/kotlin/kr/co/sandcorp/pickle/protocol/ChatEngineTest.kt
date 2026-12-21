@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
@@ -119,6 +120,21 @@ class ChatEngineTest {
         assertEquals(7L, c.after)
         assertEquals("a1", c.token)
         assertEquals(listOf<String?>("안녕"), texts())
+    }
+
+    @Test
+    fun artifact_created_는_보관함_흐름으로_나가고_이미_처리한_번호는_버린다() = wait {
+        history = """{"messages":[],"lastEventId":5}"""
+        val got = java.util.concurrent.LinkedBlockingQueue<Artifact>()
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.artifacts.collect { got.put(it) } }
+        engine.start()
+        val c = transport.next()
+        c.hello(5)
+        c.say("""{"id":5,"type":"artifact.created","ts":"t","payload":{"artifact":{"id":"old","name":"옛.md","mime":"text/markdown","size":1,"createdAt":"t"}}}""")
+        c.say("""{"id":6,"type":"artifact.created","ts":"t","payload":{"artifact":{"id":"new","name":"새.md","mime":"text/markdown","size":10,"createdAt":"t"}}}""")
+        assertEquals("new", got.poll(5, java.util.concurrent.TimeUnit.SECONDS)!!.id)
+        assertTrue(got.isEmpty())
+        job.cancel()
     }
 
     @Test

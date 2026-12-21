@@ -1,0 +1,83 @@
+package kr.co.sandcorp.pickle.ui
+
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.FileProvider
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.protocol.ArchiveEngine
+import kr.co.sandcorp.pickle.protocol.Artifact
+
+private const val MD_MIME = "text/markdown"
+
+/** 공유할 파일을 캐시 `shared/` 에 쓴다. 이름은 경로 없이 마지막 조각만(서버가 이미 정리했지만 한 번 더). */
+internal fun writeShareFile(context: Context, name: String, bytes: ByteArray): File {
+    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+    // 지난 공유 파일은 지운다(캐시에 쌓이지 않게).
+    dir.listFiles()?.forEach { it.delete() }
+    return File(dir, File(name).name.ifBlank { "document.md" }).also { it.writeBytes(bytes) }
+}
+
+/** 보관함·md 시트의 실제 동작: 열기·저장(`CreateDocument`)·공유(`ACTION_SEND` + FileProvider)·링크(Custom Tabs). */
+@Composable
+fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val openLink = rememberOpenLink()
+    var saving by remember { mutableStateOf<Artifact?>(null) }
+    val toast = { id: Int -> Toast.makeText(context, id, Toast.LENGTH_SHORT).show() }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(MD_MIME)) { uri ->
+        val a = saving
+        saving = null
+        if (uri == null || a == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = archive.download(a.id)?.let { bytes ->
+                runCatching { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null } }.getOrDefault(false)
+            } ?: false
+            if (!ok) toast(R.string.artifact_save_failed)
+        }
+    }
+    return remember(archive, openLink) {
+        ArchiveActions(
+            onRefresh = archive::refresh,
+            onLoadMore = archive::loadMore,
+            onOpen = archive::open,
+            onCloseViewer = archive::closeViewer,
+            onSave = { a ->
+                saving = a
+                saver.launch(a.name)
+            },
+            onShare = { a ->
+                scope.launch {
+                    val bytes = archive.download(a.id)
+                    if (bytes == null) {
+                        toast(R.string.artifact_failed)
+                        return@launch
+                    }
+                    val file = withContext(Dispatchers.IO) { writeShareFile(context, a.name, bytes) }
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = MD_MIME
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(send, a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            },
+            onOpenLink = openLink,
+        )
+    }
+}

@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.AppVerifier
+import kr.co.sandcorp.pickle.protocol.ArchiveEngine
 import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
@@ -76,6 +77,8 @@ class AppController(
     private val newVerifier: () -> String = AppVerifier::newVerifier,
     /** 세팅 이후(채팅) 실시간 연결. 세팅 중 화면은 이 연결의 `hello`·`pickle.ready` 로 끝난 것을 안다. */
     val chat: ChatEngine,
+    /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
+    val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope),
 ) {
     private var pickleName: String? = null
 
@@ -86,6 +89,7 @@ class AppController(
     val effects = _effects.receiveAsFlow()
 
     init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
         // 구독이 먼저 걸려야 첫 `hello` 를 놓치지 않는다.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             chat.events.collect { ev ->
@@ -94,6 +98,7 @@ class AppController(
                     ChatEvent.Connected, ChatEvent.PickleReady -> if (_screen.value is Screen.Setting) enterSignedIn()
                     ChatEvent.SignedOut -> {
                         chat.stop()
+                        archive.clear()
                         _screen.value = if (sessions.current() == null) Screen.Invite() else Screen.Login(null, UiError.LoginFailed)
                     }
                 }
@@ -137,6 +142,7 @@ class AppController(
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 초대 코드 화면으로. */
     suspend fun signOut() {
         chat.stop()
+        archive.clear()
         sessions.signOut()
         store.setPendingVerifier(null)
         pickleName = null

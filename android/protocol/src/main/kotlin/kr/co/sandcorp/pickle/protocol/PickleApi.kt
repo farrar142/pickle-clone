@@ -83,6 +83,44 @@ class PickleApi(
                 .build(),
         ) { WireJson.decodeFromString<MessagesResponse>(it) }
 
+    /** 보관함 목록(최신 순). `cursor` 는 이전 쪽의 `next`. */
+    suspend fun artifacts(accessToken: String, cursor: String? = null): ApiResult<ArtifactsPage> =
+        send(
+            Request.Builder()
+                .url(baseUrl.newBuilder().addPathSegments("v1/artifacts").apply { cursor?.let { addQueryParameter("cursor", it) } }.build())
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build(),
+        ) { WireJson.decodeFromString<ArtifactsPage>(it) }
+
+    suspend fun artifact(accessToken: String, id: String): ApiResult<Artifact> =
+        send(authorizedGet("v1/artifacts/$id", accessToken)) { WireJson.decodeFromString<Artifact>(it) }
+
+    /** 서버가 정화한 HTML 문서(md 보기 시트가 격리 WebView 에 연다). */
+    suspend fun artifactRender(accessToken: String, id: String): ApiResult<String> =
+        send(authorizedGet("v1/artifacts/$id/render", accessToken)) { it }
+
+    /** 원본 md 바이트(저장·공유). */
+    suspend fun artifactDownload(accessToken: String, id: String): ApiResult<ByteArray> =
+        sendBytes(authorizedGet("v1/artifacts/$id/download", accessToken))
+
+    private fun authorizedGet(path: String, accessToken: String): Request =
+        Request.Builder().url(url(path)).header("Authorization", "Bearer $accessToken").get().build()
+
+    private suspend fun sendBytes(request: Request): ApiResult<ByteArray> = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(request).execute().use { res ->
+                if (res.isSuccessful) {
+                    ApiResult.Ok(res.body.bytes())
+                } else {
+                    ApiResult.Failure(res.code, runCatching { WireJson.decodeFromString<ErrorEnvelope>(res.body.string()).error }.getOrNull())
+                }
+            }
+        } catch (e: IOException) {
+            ApiResult.NetworkError(e)
+        }
+    }
+
     private fun url(path: String) = baseUrl.newBuilder().addPathSegments(path).build()
 
     private fun post(path: String, json: String, token: String? = null, headers: Map<String, String> = emptyMap()): Request =
