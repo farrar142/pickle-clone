@@ -30,14 +30,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null) {
-            lifecycleScope.launch {
-                // 처음 열린 주소가 로그인 복귀면 그것부터, 아니면 저장된 세션으로 시작한다.
-                val link = intent?.data?.toString()
-                if (link != null) controller.onLink(link)
-                if (controller.screen.value == Screen.Loading) controller.start()
-            }
-        }
+        // 처음 열린 주소가 로그인 복귀면 그것부터, 아니면 저장된 세션으로 시작한다. 프로세스가 죽었다 복원돼도(savedInstanceState 가 있어도) 컨트롤러는 새로라 시작해야 한다.
+        lifecycleScope.launch { controller.open(intent?.data?.toString(), restored = savedInstanceState != null) }
     }
 
     override fun onNewIntent(intent: Intent) {

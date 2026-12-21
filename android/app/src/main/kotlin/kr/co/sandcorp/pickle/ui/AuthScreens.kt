@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -53,10 +57,10 @@ internal fun ErrorLine(error: UiError?) {
 fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
     Column(
-        Modifier.fillMaxSize().padding(PickleTheme.spacing.xxl),
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterVertically),
     ) {
-        Text(stringResource(R.string.invite_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.invite_title), style = MaterialTheme.typography.displaySmall)
         OutlinedTextField(
             value = code,
             onValueChange = { code = it },
@@ -78,11 +82,13 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
 
 @Composable
 fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (Provider) -> Unit, onBack: () -> Unit) {
+    // 시스템 뒤로 가기도 화면의 「초대 코드 입력으로」와 같다.
+    BackHandler(onBack = onBack)
     Column(
-        Modifier.fillMaxSize().padding(PickleTheme.spacing.xxl),
+        Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterVertically),
     ) {
-        Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.login_title), style = MaterialTheme.typography.displaySmall)
         ErrorLine(error)
         Button(onClick = { onProvider(Provider.GOOGLE) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.login_google))
