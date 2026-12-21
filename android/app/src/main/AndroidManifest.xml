@@ -34,6 +34,14 @@
                     android:path="/app/ticket" />
             </intent-filter>
         </activity>
+        <!-- FCM 데이터 메시지·토큰 갱신. google-services.json 이 없으면 FirebaseApp 이 없어 불리지 않는다 -->
+        <service
+            android:name=".push.PickleMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
         <!-- md 공유: 캐시의 shared/ 파일만 다른 앱에 읽기로 건넨다 -->
         <provider
             android:name="androidx.core.content.FileProvider"

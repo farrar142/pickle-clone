@@ -155,6 +155,9 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.androidx.browser)
+    // FCM. google-services.json 이 없는 빌드에서는 FirebaseApp 이 안 만들어져 이 경로 전체가 꺼진 채로 돈다.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
     implementation(libs.kotlinx.coroutines.android)
 
     testImplementation(libs.junit)

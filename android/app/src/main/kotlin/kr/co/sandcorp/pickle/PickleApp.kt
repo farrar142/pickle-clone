@@ -27,6 +27,7 @@ class PickleApp : Application() {
             install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME),
             serverBaseUrl = ServerConfig.BASE_URL,
             scope = scope,
+            pushToken = { kr.co.sandcorp.pickle.push.Fcm.token(this) },
             chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this)),
         )
     }

@@ -53,6 +53,10 @@ class PickleApi(
     suspend fun refresh(refreshToken: String): ApiResult<TokenPair> =
         send(post("v1/auth/refresh", WireJson.encodeToString(RefreshRequest(refreshToken)))) { WireJson.decodeFromString<TokenPair>(it) }
 
+    /** 이 기기의 FCM 토큰을 등록·갱신한다(204). */
+    suspend fun registerPushToken(accessToken: String, fcmToken: String): ApiResult<Unit> =
+        send(post("v1/devices/push-token", WireJson.encodeToString(PushTokenRequest(fcmToken)), accessToken)) { }
+
     suspend fun logout(accessToken: String): ApiResult<Unit> = send(post("v1/auth/logout", "{}", accessToken)) { }
 
     suspend fun me(accessToken: String): ApiResult<MeResponse> =

@@ -1,0 +1,141 @@
+package kr.co.sandcorp.pickle
+
+import android.app.Application
+import android.app.NotificationManager
+import android.content.ComponentName
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kr.co.sandcorp.pickle.protocol.StoredSession
+import kr.co.sandcorp.pickle.push.AppForeground
+import kr.co.sandcorp.pickle.push.TaskDoneNotifier
+import kr.co.sandcorp.pickle.push.TaskDonePush
+
+private val DONE = mapOf("type" to "task_done", "taskId" to "t1", "cardId" to "c1", "title" to "맛집 조사", "status" to "succeeded", "summary" to "식당 세 곳을 찾았어요.")
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PushNotifyTest {
+    private val context: Application = ApplicationProvider.getApplicationContext()
+    private val nm get() = shadowOf(context.getSystemService(NotificationManager::class.java))
+
+    @Before
+    fun setUp() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+    }
+
+    @Test
+    fun 전경이면_표시하지_않는다() {
+        AppForeground.onStart()
+        assertEquals(false, TaskDoneNotifier(context).handle(DONE))
+        assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun 후경이면_작업_제목과_결과_한_줄로_알림을_만든다() {
+        assertEquals(true, TaskDoneNotifier(context).handle(DONE))
+        assertEquals(1, nm.size())
+        val n = nm.allNotifications.single()
+        assertEquals("맛집 조사", shadowOf(n).contentTitle.toString())
+        assertEquals("식당 세 곳을 찾았어요.", shadowOf(n).contentText.toString())
+    }
+
+    @Test
+    fun 실패_알림도_뜬다() {
+        TaskDoneNotifier(context).handle(DONE + ("status" to "failed"))
+        assertEquals("작업 실패", nm.allNotifications.single().extras.getString(android.app.Notification.EXTRA_SUB_TEXT))
+    }
+
+    @Test
+    fun 알림을_누르면_채팅으로_가는_인텐트() {
+        TaskDoneNotifier(context).handle(DONE)
+        val intent = shadowOf(nm.allNotifications.single().contentIntent).savedIntent
+        assertEquals(ComponentName(context, MainActivity::class.java), intent.component)
+        assertEquals(TaskDoneNotifier.ACTION_OPEN_CHAT, intent.action)
+        assertEquals("c1", intent.getStringExtra(TaskDoneNotifier.EXTRA_CARD_ID))
+    }
+
+    @Test
+    fun 권한이_없거나_모르는_메시지는_조용히_건너뛴다() {
+        assertEquals(false, TaskDoneNotifier(context).handle(mapOf("type" to "other")))
+        assertEquals(false, TaskDoneNotifier(context).handle(DONE - "cardId"))
+        shadowOf(context).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        assertEquals(false, TaskDoneNotifier(context).handle(DONE))
+        assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun 데이터_메시지_읽기() {
+        assertEquals(TaskDonePush("t1", "c1", "맛집 조사", true, "식당 세 곳을 찾았어요."), TaskDonePush.from(DONE))
+        assertEquals(false, TaskDonePush.from(DONE + ("status" to "failed"))!!.ok)
+        assertNull(TaskDonePush.from(emptyMap()))
+    }
+}
+
+class PushTokenTest {
+    private lateinit var fake: FakeServer
+
+    @Before
+    fun setUp() {
+        fake = FakeServer()
+    }
+
+    @After
+    fun tearDown() = fake.shutdown()
+
+    private fun controller(h: Harness, token: String?) = AppController(
+        api = h.api, sessions = h.sessions, store = h.store, install = InstallInfo(h.store.deviceId(), "Pixel", "0.1.1"),
+        serverBaseUrl = fake.baseUrl, scope = CoroutineScope(SupervisorJob() + Dispatchers.Default), chat = h.chat, pushToken = { token },
+    )
+
+    @Test
+    fun 토큰이_갱신되면_서버에_등록한다() = runBlocking {
+        val h = Harness(fake).also { it.store.save(StoredSession("a1", "r1", "u1")) }
+        fake.on("POST", "/v1/devices/push-token", "", 204)
+        controller(h, null).syncPushToken("new-token")
+        val req = fake.requests.single { it.path == "/v1/devices/push-token" }
+        assertEquals("Bearer a1", req.getHeader("Authorization"))
+        assertTrue(req.body.readUtf8().contains("\"fcmToken\":\"new-token\""))
+    }
+
+    @Test
+    fun 로그인하면_가진_토큰을_등록한다() = runBlocking {
+        val h = Harness(fake).also { it.store.save(StoredSession("a1", "r1", "u1")) }
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"terms"}""")
+        fake.on("POST", "/v1/devices/push-token", "", 204)
+        controller(h, "cur-token").start()
+        assertTrue(fake.requests.single { it.path == "/v1/devices/push-token" }.body.readUtf8().contains("cur-token"))
+    }
+
+    @Test
+    fun FCM_이_꺼진_빌드나_로그아웃_상태는_호출하지_않는다() = runBlocking {
+        val h = Harness(fake)
+        controller(h, "t").syncPushToken()
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        controller(h, null).syncPushToken()
+        assertEquals(0, fake.count("/v1/devices/push-token"))
+    }
+
+    @Test
+    fun 알림에서_들어오면_채팅_요청이_커진다() {
+        val c = controller(Harness(fake), null)
+        assertEquals(0, c.chatRequests.value)
+        c.showChat()
+        assertEquals(1, c.chatRequests.value)
+        assertNotNull(c)
+    }
+}
