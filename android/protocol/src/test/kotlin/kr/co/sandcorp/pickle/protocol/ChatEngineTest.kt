@@ -129,7 +129,7 @@ class ChatEngineTest {
         c.say(created(6, "m6", "pickle", "여섯"))
         c.say(created(6, "m6", "pickle", "여섯")) // 같은 번호 두 번
         c.say(created(7, "m7", "pickle", "일곱"))
-        until { it.lastEventId == 7L }
+        until { it.lastEventId == 7L && it.items.size == 2 }
         assertEquals(listOf<String?>("여섯", "일곱"), texts())
     }
 
@@ -148,7 +148,7 @@ class ChatEngineTest {
         second.say(created(1, "m1", "pickle", "하나"))
         second.say(created(2, "m2", "pickle", "둘"))
         second.say(created(3, "m3", "pickle", "셋"))
-        until { it.lastEventId == 3L }
+        until { it.lastEventId == 3L && it.items.size == 3 }
         assertEquals(listOf<String?>("하나", "둘", "셋"), texts())
     }
 
@@ -207,7 +207,7 @@ class ChatEngineTest {
         until { it.items.size == 2 }
         c.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-2","messageId":"u2"}}""")
         c.say(created(2, "u2", "user", "나"))
-        until { it.lastEventId == 2L }
+        until { it.lastEventId == 2L && it.items.size == 2 && it.items.none { i -> i.pending } }
         assertEquals(listOf<String?>("가", "나"), texts())
         assertTrue(engine.state.value.items.none { it.pending })
     }

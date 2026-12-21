@@ -151,15 +151,15 @@ class ChatEngine(
                 is Msg.Send -> {
                     val id = newClientId()
                     outbox[id] = m.text
-                    update { it.copy(items = it.items + ChatItem("c:$id", null, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(m.text))), null, pending = true)) }
                     if (hello) conn?.send(ClientMessages.send(id, m.text))
+                    update { it.copy(items = it.items + ChatItem("c:$id", null, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(m.text))), null, pending = true)) }
                 }
                 is Msg.Choose -> {
                     // 아직 안 고른 선택 카드만 받는다(이미 골랐으면 조용히 무시).
                     val open = _state.value.items.any { it.messageId == m.messageId && it.choice?.selected == null && it.choice != null }
                     if (open) {
-                        update { s -> s.copy(items = s.items.map { if (it.messageId == m.messageId) it.withSelected(m.choiceId) else it }) }
                         if (!(hello && conn?.send(ClientMessages.choose(m.messageId, m.choiceId)) == true)) pendingChoices[m.messageId] = m.choiceId
+                        update { s -> s.copy(items = s.items.map { if (it.messageId == m.messageId) it.withSelected(m.choiceId) else it }) }
                     }
                 }
             }
@@ -245,8 +245,8 @@ class ChatEngine(
             is ServerEvent.Hello -> {
                 hello = true
                 attempt = 0
+                resendPending() // 상태가 Online 으로 보이기 전에 다시 보낸다
                 update { it.copy(connection = ConnectionState.Online, status = ev.status) }
-                resendPending()
                 _events.tryEmit(ChatEvent.Connected)
             }
             is ServerEvent.MessageCreated -> upsert(ev.message)
