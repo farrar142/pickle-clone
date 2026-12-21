@@ -1,0 +1,93 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.UiError
+import kr.co.sandcorp.pickle.protocol.Provider
+
+@Composable
+internal fun errorText(error: UiError): String = stringResource(
+    when (error) {
+        UiError.InviteInvalid -> R.string.error_invite_invalid
+        UiError.InviteUsed -> R.string.error_invite_used
+        UiError.RateLimited -> R.string.error_rate_limited
+        UiError.Network -> R.string.error_network
+        UiError.InviteRequired -> R.string.error_invite_required
+        UiError.AccessDenied -> R.string.error_access_denied
+        UiError.LoginExpired -> R.string.error_login_expired
+        UiError.LoginFailed -> R.string.error_login_failed
+    },
+)
+
+@Composable
+internal fun ErrorLine(error: UiError?) {
+    if (error != null) {
+        Text(errorText(error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    Column(
+        Modifier.fillMaxSize().padding(PickleTheme.spacing.xxl),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterVertically),
+    ) {
+        Text(stringResource(R.string.invite_title), style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            value = code,
+            onValueChange = { code = it },
+            label = { Text(stringResource(R.string.invite_hint)) },
+            singleLine = true,
+            isError = error != null,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Done),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        ErrorLine(error)
+        Button(onClick = { onSubmit(code) }, enabled = !busy && code.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            if (busy) CircularProgressIndicator() else Text(stringResource(R.string.invite_confirm))
+        }
+        TextButton(onClick = onHaveAccount, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.invite_have_account))
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (Provider) -> Unit, onBack: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(PickleTheme.spacing.xxl),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg, Alignment.CenterVertically),
+    ) {
+        Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineSmall)
+        ErrorLine(error)
+        Button(onClick = { onProvider(Provider.GOOGLE) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.login_google))
+        }
+        Button(onClick = { onProvider(Provider.KAKAO) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.login_kakao))
+        }
+        if (busy) CircularProgressIndicator()
+        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.login_back)) }
+    }
+}

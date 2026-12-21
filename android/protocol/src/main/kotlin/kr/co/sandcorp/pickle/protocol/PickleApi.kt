@@ -1,0 +1,105 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+
+sealed interface ApiResult<out T> {
+    data class Ok<T>(val value: T) : ApiResult<T>
+
+    /** 서버가 오류로 답했다. `error` 는 `{error:{code,…}}` 본문(없으면 null). */
+    data class Failure(val status: Int, val error: ApiErrorBody?) : ApiResult<Nothing>
+
+    /** 서버에 닿지 못했다. */
+    data class NetworkError(val cause: Throwable) : ApiResult<Nothing>
+}
+
+enum class Provider(val wire: String) { GOOGLE("google"), KAKAO("kakao") }
+
+/** 서버 REST 호출. 인증이 필요한 호출은 액세스 토큰을 받는다(갱신은 [SessionManager] 가 맡는다). */
+class PickleApi(
+    baseUrl: String,
+    private val http: OkHttpClient = OkHttpClient(),
+) {
+    val baseUrl: HttpUrl = baseUrl.toHttpUrl()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    /** Custom Tabs 로 열 로그인 시작 주소. */
+    fun startUrl(provider: Provider, appChallenge: String, inviteToken: String?): String =
+        baseUrl.newBuilder()
+            .addPathSegments("auth/start")
+            .addQueryParameter("provider", provider.wire)
+            .addQueryParameter("app_challenge", appChallenge)
+            .apply { if (inviteToken != null) addQueryParameter("invite_token", inviteToken) }
+            .build()
+            .toString()
+
+    suspend fun checkInvite(code: String, deviceId: String): ApiResult<InviteCheckResponse> =
+        send(post("v1/invites/check", WireJson.encodeToString(InviteCheckRequest(code)), null, mapOf("X-Device-Id" to deviceId))) {
+            WireJson.decodeFromString<InviteCheckResponse>(it)
+        }
+
+    suspend fun redeem(request: RedeemRequest): ApiResult<RedeemResponse> =
+        send(post("v1/auth/ticket/redeem", WireJson.encodeToString(request))) { WireJson.decodeFromString<RedeemResponse>(it) }
+
+    suspend fun refresh(refreshToken: String): ApiResult<TokenPair> =
+        send(post("v1/auth/refresh", WireJson.encodeToString(RefreshRequest(refreshToken)))) { WireJson.decodeFromString<TokenPair>(it) }
+
+    suspend fun logout(accessToken: String): ApiResult<Unit> = send(post("v1/auth/logout", "{}", accessToken)) { }
+
+    suspend fun me(accessToken: String): ApiResult<MeResponse> =
+        send(Request.Builder().url(url("v1/me")).header("Authorization", "Bearer $accessToken").get().build()) {
+            WireJson.decodeFromString<MeResponse>(it)
+        }
+
+    suspend fun agreeTerms(accessToken: String, version: String): ApiResult<StepResponse> =
+        send(post("v1/onboarding/terms", WireJson.encodeToString(TermsRequest(version)), accessToken)) { WireJson.decodeFromString<StepResponse>(it) }
+
+    suspend fun saveProfile(accessToken: String, name: String, birthDate: String): ApiResult<StepResponse> =
+        send(post("v1/onboarding/profile", WireJson.encodeToString(ProfileRequest(name, birthDate)), accessToken)) {
+            WireJson.decodeFromString<StepResponse>(it)
+        }
+
+    suspend fun namePickle(accessToken: String, name: String): ApiResult<StepResponse> =
+        send(post("v1/onboarding/pickle-name", WireJson.encodeToString(PickleNameRequest(name)), accessToken)) {
+            WireJson.decodeFromString<StepResponse>(it)
+        }
+
+    private fun url(path: String) = baseUrl.newBuilder().addPathSegments(path).build()
+
+    private fun post(path: String, json: String, token: String? = null, headers: Map<String, String> = emptyMap()): Request =
+        Request.Builder()
+            .url(url(path))
+            .apply {
+                token?.let { header("Authorization", "Bearer $it") }
+                headers.forEach { (k, v) -> header(k, v) }
+            }
+            .post(json.toRequestBody(jsonType))
+            .build()
+
+    private suspend fun <T> send(request: Request, parse: (String) -> T): ApiResult<T> = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(request).execute().use { res ->
+                val body = res.body.string()
+                if (res.isSuccessful) {
+                    ApiResult.Ok(parse(body))
+                } else {
+                    val err = runCatching { WireJson.decodeFromString<ErrorEnvelope>(body).error }.getOrNull()
+                    ApiResult.Failure(res.code, err)
+                }
+            }
+        } catch (e: IOException) {
+            ApiResult.NetworkError(e)
+        } catch (e: SerializationException) {
+            ApiResult.NetworkError(e)
+        }
+    }
+}
