@@ -20,6 +20,16 @@ interface SessionStore {
 
     /** 설치마다 한 번 만들어 계속 쓰는 기기 id(uuid). */
     fun deviceId(): String
+
+    /** 한 번이라도 채팅까지 들어온 계정의 피클 이름(이름이 없어도 빈 글). null 이면 아직 온보딩 중이다. 오프라인 첫 실행의 갈림길이다(S20). */
+    fun readyPickleName(): String? = null
+
+    fun setReadyPickleName(name: String?) {}
+
+    /** 마지막으로 받은 보관함 첫 쪽(JSON). 오프라인으로 앱을 열어도 지난 목록을 보이려고 둔다(S20). */
+    fun archiveCache(): String? = null
+
+    fun setArchiveCache(json: String?) {}
 }
 
 class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
@@ -34,6 +44,23 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun clear() {
         session = null
+        ready = null
+        archive = null
+    }
+
+    private var ready: String? = null
+    private var archive: String? = null
+
+    override fun readyPickleName() = ready
+
+    override fun setReadyPickleName(name: String?) {
+        ready = name
+    }
+
+    override fun archiveCache() = archive
+
+    override fun setArchiveCache(json: String?) {
+        archive = json
     }
 
     override fun pendingVerifier() = pending

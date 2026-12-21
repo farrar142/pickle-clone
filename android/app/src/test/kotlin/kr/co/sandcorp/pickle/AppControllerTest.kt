@@ -194,6 +194,26 @@ class AppControllerTest {
     }
 
     @Test
+    fun 채팅까지_들어온_적이_있으면_오프라인으로_앱을_열어도_연결_대기_화면에_갇히지_않는다() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        h.store.setReadyPickleName("Pico")
+        fake.drop("GET", "/v1/me")
+        c.start()
+        assertEquals(Screen.Chat("Pico"), c.screen.value)
+        assertEquals(StoredSession("a1", "r1", "u1"), h.store.load())
+    }
+
+    @Test
+    fun 채팅에_들어오면_그_계정을_기억하고_로그아웃하면_잊는다() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":{"name":"Pico","readyAt":"2026-12-21T00:00:00Z"},"onboardingStep":"done"}""")
+        c.start()
+        assertEquals("Pico", h.store.readyPickleName())
+        c.signOut()
+        assertNull(h.store.readyPickleName())
+    }
+
+    @Test
     fun 연결_대기_화면의_다시_시도는_서버_단계로() = runBlocking {
         h.store.save(StoredSession("a1", "r1", "u1"))
         fake.drop("GET", "/v1/me")

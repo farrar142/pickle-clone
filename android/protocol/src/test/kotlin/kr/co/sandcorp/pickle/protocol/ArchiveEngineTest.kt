@@ -77,6 +77,25 @@ class ArchiveEngineTest {
     }
 
     @Test
+    fun 오프라인으로_처음_열어도_마지막으로_받은_목록을_보인다() = wait {
+        val store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
+        val api = PickleApi(server.url("/").toString().trimEnd('/'))
+        val first = ArchiveEngine(api, SessionManager(api, store), scope, StoreArchiveCache(store))
+        first.refresh()
+        first.state.first { it.loaded }
+        server.shutdown()
+        val cold = ArchiveEngine(api, SessionManager(api, store), scope, StoreArchiveCache(store))
+        cold.refresh()
+        val s = cold.state.first { it.loaded }
+        assertEquals(listOf("a3", "a2"), s.items.map { it.id })
+        assertTrue(s.error)
+        store.setArchiveCache(null)
+        val empty = ArchiveEngine(api, SessionManager(api, store), scope, StoreArchiveCache(store))
+        empty.refresh()
+        assertTrue(empty.state.first { it.error }.let { !it.loaded && it.items.isEmpty() })
+    }
+
+    @Test
     fun 더_보기는_커서로_다음_쪽을_이어_붙이고_끝에서는_멈춘다() = wait {
         engine.refresh()
         engine.state.first { it.loaded }

@@ -42,13 +42,25 @@ class SharedPrefsSessionStore(
     }
 
     override fun clear() {
-        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).apply()
+        prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).apply()
     }
 
     override fun pendingVerifier(): String? = read(VERIFIER)
 
     override fun setPendingVerifier(verifier: String?) {
         prefs.edit().apply { if (verifier == null) remove(VERIFIER) else write(VERIFIER, verifier) }.apply()
+    }
+
+    override fun readyPickleName(): String? = read(READY)
+
+    override fun setReadyPickleName(name: String?) {
+        prefs.edit().apply { if (name == null) remove(READY) else write(READY, name) }.apply()
+    }
+
+    override fun archiveCache(): String? = read(ARCHIVE)
+
+    override fun setArchiveCache(json: String?) {
+        prefs.edit().apply { if (json == null) remove(ARCHIVE) else write(ARCHIVE, json) }.apply()
     }
 
     override fun deviceId(): String = read(DEVICE) ?: UUID.randomUUID().toString().also { prefs.edit().write(DEVICE, it).apply() }
@@ -60,5 +72,7 @@ class SharedPrefsSessionStore(
         private const val USER = "user"
         private const val VERIFIER = "verifier"
         private const val DEVICE = "device"
+        private const val READY = "ready_pickle"
+        private const val ARCHIVE = "archive_cache"
     }
 }

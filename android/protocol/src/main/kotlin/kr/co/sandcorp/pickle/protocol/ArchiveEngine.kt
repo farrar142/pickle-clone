@@ -58,6 +58,8 @@ class ArchiveEngine(
     private val api: PickleApi,
     private val sessions: SessionManager,
     private val scope: CoroutineScope,
+    /** 마지막으로 받은 첫 쪽을 읽고 쓴다. 오프라인 첫 실행에서 지난 목록을 보이는 데 쓴다(S20). */
+    private val cache: ArchiveCache = ArchiveCache.None,
 ) {
     private val _state = MutableStateFlow(ArchiveState())
     val state: StateFlow<ArchiveState> = _state.asStateFlow()
@@ -124,14 +126,45 @@ class ArchiveEngine(
     private suspend fun fetch(cursor: String?, replace: Boolean) {
         _state.value = _state.value.copy(loading = true, error = false)
         when (val r = sessions.authorized { api.artifacts(it, cursor) }) {
-            is ApiResult.Ok -> _state.value = _state.value.let { s ->
+            is ApiResult.Ok -> {
+                if (cursor == null) cache.save(r.value.items)
+                _state.value = _state.value.let { s ->
                 val known = if (replace) emptySet() else s.items.mapTo(HashSet()) { it.id }
                 // 새로고침은 서버 순서를 따르되, 그 사이 이벤트로 붙은 더 새 것은 앞에 남긴다.
                 val fresh = r.value.items.filter { it.id !in known }
                 val keptNewer = if (replace) s.items.filter { it.id !in r.value.items.mapTo(HashSet()) { a -> a.id } && it.createdAt > (r.value.items.firstOrNull()?.createdAt ?: "") } else emptyList()
                 s.copy(items = if (replace) keptNewer + fresh else s.items + fresh, next = r.value.next, loading = false, loaded = true)
+                }
+            }
+            is ApiResult.NetworkError -> _state.value = _state.value.let { s ->
+                // 앱을 오프라인으로 처음 열었으면 마지막으로 받아 둔 목록을 보인다. 오류 표시는 남겨 다시 받을 수 있다.
+                val cached = if (cursor == null && !s.loaded) cache.load() else emptyList()
+                if (cached.isEmpty()) s.copy(loading = false, error = true) else s.copy(items = cached, loading = false, loaded = true, error = true)
             }
             else -> _state.value = _state.value.copy(loading = false, error = true)
         }
     }
+}
+
+/** 보관함 첫 쪽의 기기 보관. */
+interface ArchiveCache {
+    fun load(): List<Artifact>
+
+    fun save(items: List<Artifact>)
+
+    object None : ArchiveCache {
+        override fun load() = emptyList<Artifact>()
+
+        override fun save(items: List<Artifact>) {}
+    }
+}
+
+/** [SessionStore] 에 JSON 으로 둔다. 깨졌거나 모르는 값이면 없는 것으로 친다. */
+class StoreArchiveCache(private val store: SessionStore) : ArchiveCache {
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val ser = kotlinx.serialization.builtins.ListSerializer(Artifact.serializer())
+
+    override fun load(): List<Artifact> = store.archiveCache()?.let { runCatching { json.decodeFromString(ser, it) }.getOrNull() } ?: emptyList()
+
+    override fun save(items: List<Artifact>) = store.setArchiveCache(json.encodeToString(ser, items))
 }
