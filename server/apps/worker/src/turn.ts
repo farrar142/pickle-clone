@@ -148,6 +148,10 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: body.text });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
+    } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {
+      // 선택 말풍선도 피클이 한 질문이다. 사용자가 버튼 대신 번호로 답해도 무슨 질문이었는지 알게 번호를 붙여 넣는다(#118).
+      const opts = (body.options as Array<{ title?: string; description?: string }>).map((o, i) => `${i + 1}. ${o.title ?? ''}: ${o.description ?? ''}`);
+      out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const st = cardState.get(String(body.cardId));
       if (st) out.push({ role: 'pickle', text: `[기록] 작업 「${st.title}」 — ${TASK_STATUS_TEXT[st.status] ?? st.status}` });

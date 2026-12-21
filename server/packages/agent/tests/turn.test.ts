@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { buildSystemPrompt, runChatTurn, toModelMessages, type ModelRouter } from '../src/index.js';
+import { CONVERSATION_START, buildSystemPrompt, runChatTurn, toModelMessages, type ModelRouter } from '../src/index.js';
 
 const reply = (text: string) =>
   ({
@@ -11,7 +11,7 @@ const reply = (text: string) =>
   }) as never;
 
 describe('toModelMessages', () => {
-  it('이어진 같은 쪽 말은 합치고 맨 앞 피클 말(자기소개)은 뗀다', () => {
+  it('이어진 같은 쪽 말은 합치고 맨 앞 피클 말은 자리표시 사용자 말 뒤에 남긴다', () => {
     expect(
       toModelMessages([
         { role: 'pickle', text: '안녕하세요' },
@@ -22,6 +22,8 @@ describe('toModelMessages', () => {
         { role: 'user', text: '고마워' },
       ]),
     ).toEqual([
+      { role: 'user', content: CONVERSATION_START },
+      { role: 'assistant', content: '안녕하세요\n무엇을 도와드릴까요' },
       { role: 'user', content: '날씨\n알려줘' },
       { role: 'assistant', content: '맑아요' },
       { role: 'user', content: '고마워' },
