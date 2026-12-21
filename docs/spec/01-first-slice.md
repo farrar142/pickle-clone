@@ -130,7 +130,7 @@ sequenceDiagram
   Note over App: app_verifier 를 만들고 SHA-256 을 app_challenge 로
   App->>CT: GET /auth/start?provider&app_challenge[&invite_token]
   CT->>S: /auth/start
-  S-->>CT: 302 → auth 인가 엔드포인트 (state·PKCE·nonce 와 app_challenge 를 서버 보관)
+  S-->>CT: 302 → auth.sandcorp.co.kr/login/{provider}?next=/authorize?… (state·PKCE·nonce 와 app_challenge 를 서버 보관)
   CT->>A: 로그인(Google·Kakao)
   A-->>CT: 302 → /auth/callback?code&state
   CT->>S: /auth/callback
@@ -237,7 +237,7 @@ pickle-clone/
 | 메서드·경로 | 요청 | 응답 | 비고 |
 |---|---|---|---|
 | `POST /v1/invites/check` | `{code}` | `{inviteToken}` | 인증 없음. IP·기기당 시도 횟수를 제한한다. 토큰은 일회성·짧은 수명 |
-| `GET /auth/start` | 쿼리 `provider`(`google`\|`kakao`), `app_challenge`, `invite_token?` | 302 | Sandcorp-Auth 인가 엔드포인트로. state·PKCE·nonce·`app_challenge` 는 서버가 보관. 공급자 지정 인자는 열린 질문 6 |
+| `GET /auth/start` | 쿼리 `provider`(`google`\|`kakao`), `app_challenge`, `invite_token?` | 302 | `https://auth.sandcorp.co.kr/login/{google\|kakao}?next=<URL 인코딩한 /authorize?…>` 로. `next` 는 같은 출처만 받는다(Sandcorp-Auth 에 공급자 지정 인자가 없어 로그인 경로로 공급자를 고른다). state·PKCE·nonce·`app_challenge` 는 서버가 보관 |
 | `GET /auth/callback` | 쿼리 `code`, `state` | 302 | 코드 교환·id_token 검증 뒤 신원으로 분기: 아는 신원 → 로그인(초대 소모 안 함) / 모르는 신원 + 유효한 초대 → 가입·초대 소모 / 모르는 신원 + 초대 없음 → `error=invite_required`. 성공이면 `/app/ticket?t=` , 실패(`access_denied`·`state_expired`·`invite_required`·`server_error`)는 `/app/ticket?error=` 로 보낸다 |
 | `GET /app/ticket` | 쿼리 `t` 또는 `error` | HTML | App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. 티켓을 쓰지 않고 「앱에서 열기」(intent URI) 버튼만 둔다 |
 | `GET /.well-known/assetlinks.json` | — | JSON | App Link 검증 |
@@ -274,7 +274,7 @@ pickle-clone/
 
 ## 6. WebSocket
 
-`GET /v1/ws?after=<마지막 이벤트 번호>` 업그레이드. 인증은 `Authorization` 헤더. 앱 OkHttp `pingInterval` 은 20초. NPMplus 프록시 호스트는 WebSocket 지원을 켜고 읽기 시간 제한을 ping 간격보다 길게 둔다(대장 요청 항목, 열린 질문 4).
+`GET /v1/ws?after=<마지막 이벤트 번호>` 업그레이드. 인증은 `Authorization` 헤더. 앱 OkHttp `pingInterval` 은 20초. NPMplus 는 WebSocket 이 이미 켜져 있고 읽기 제한이 60초라 20초 ping 이면 된다.
 
 앱은 처음 열 때 `GET /v1/messages` 를 받고 그 응답의 `lastEventId` 를 `after` 로 쓴다. 그 뒤로는 마지막으로 처리한 이벤트 번호를 쓴다.
 
@@ -440,7 +440,8 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 #### 네트워크 격리
 
 - 작업마다 전용 네트워크라서 다른 사용자의 컨테이너 CDP 9222·`/fs`·`/process` 에 닿지 않는다.
-- 브라우저는 웹 페이지 내용에 조종되므로 SSRF 를 전제한다. 컴퓨터 네트워크의 송신은 공인 인터넷만 허용한다. oracle 호스트의 `DOCKER-USER` 체인에서 사설 대역(RFC1918)·`100.64.0.0/10`·`169.254.0.0/16`·호스트 주소를 막는다. 네트워크는 고정된 서브넷 풀에서 만들어 규칙이 그 풀에 걸린다. 이 규칙은 oracle 호스트 몫이라 대장과 맞춘다(열린 질문 4).
+- 브라우저는 웹 페이지 내용에 조종되므로 SSRF 를 전제한다. 컴퓨터 네트워크의 송신은 공인 인터넷만 허용한다. oracle 호스트의 `DOCKER-USER` 체인에서 사설 대역(RFC1918)·`100.64.0.0/10`·`169.254.0.0/16`·호스트 주소를 막는다. 네트워크는 서브넷 풀 `172.30.0.0/16` 에서 작업별 `/24` 로 만들어 규칙이 그 풀에 걸린다. `DOCKER-USER` 송신 차단은 대장이 넣고 인터넷 송신만 연다.
+- launcher 는 GHCR 의 정해진 이미지만 정해진 옵션으로 띄운다. 동시 2개 × 1.5GB 이하. 끝나거나 시간 초과된 작업의 컨테이너와 네트워크는 반드시 지운다. 컨테이너와 네트워크 모두에 `pickle.task` 라벨을 붙인다.
 
 ## 10. 서버 주도 UI 규약 v1
 
@@ -615,7 +616,7 @@ FCM_SERVICE_ACCOUNT_JSON=
 | 파일 | 내용 |
 |---|---|
 | `.github/workflows/pr-check.yml` | PR(→main) 검사 10분 안. 문서만 바뀌면 건너뜀. `changed.sh` 로 서버 잡·앱 잡을 나눠 바뀐 쪽만 돌린다. 서버 린트·타입·시험, 앱 린트·JVM 시험, 공개 저장소 검사 |
-| `.github/workflows/release.yml` | main push → 검사 ∥ 이미지(amd64·arm64 `ubuntu-24.04-arm` 나란히 → 한 태그로 묶기) ∥ APK 서명·GitHub Release → production 승격(fast-forward) |
+| `.github/workflows/release.yml` | main push → 검사 ∥ 이미지(amd64·arm64 `ubuntu-24.04-arm` 나란히 → 한 태그로 묶기) ∥ APK 서명·GitHub Release(Secrets `ANDROID_KEYSTORE_BASE64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`, `GOOGLE_SERVICES_JSON_BASE64` 를 풀어 `google-services.json` 으로 씀) → production 승격(fast-forward) |
 | `scripts/ci/*.sh` | `changed.sh`(바뀐 부분 판단) · `image_inputs.sh`(같은 입력 이미지 재사용) · `promote.sh` · `check_public.sh` 등 sandcorp-ax 에서 가져와 맞춘다 |
 | `server/Dockerfile` | api·worker·launcher 공용 이미지(arm64 포함) |
 | `docker-compose.prod.yml` | §11 표 |
@@ -624,7 +625,7 @@ FCM_SERVICE_ACCOUNT_JSON=
 | `deploy/deploy.sh` | 이미지 받기·마이그레이션·교체·헬스 |
 | `.env.example` | 위 키 이름 |
 
-우리 쪽 몫은 위 파일들이고, Jenkins 잡·웹훅·ruleset·운영 `.env`(`env-set.sh`)는 대장 몫이다. oracle 호스트 규칙(`DOCKER-USER` 송신 차단, NPMplus 프록시 호스트의 WebSocket 지원)도 대장 몫이다. 스테이징은 두지 않는다(필요하면 oracle-tokyo, `pickle-staging.sandcorp.co.kr`).
+우리 쪽 몫은 위 파일들이고, Jenkins 잡·웹훅·ruleset·운영 `.env`(`env-set.sh`)는 대장 몫이다. oracle 호스트 규칙(`DOCKER-USER` 송신 차단)과 APK 서명 키스토어 보관, GitHub Secrets 등록도 대장 몫이다. 저장소가 공개라 `google-services.json` 은 커밋하지 않고 `.gitignore` 에 넣는다. 개발 빌드는 FCM 없이 돈다. 서버의 FCM 은 운영 `.env` 의 `FCM_SERVICE_ACCOUNT_JSON` 을 쓴다. `assetlinks.json` 의 SHA-256 지문은 대장이 키를 만든 뒤 알려 주며, 그때까지 자리표시자로 둔다. 스테이징은 두지 않는다(필요하면 oracle-tokyo, `pickle-staging.sandcorp.co.kr`).
 
 ### 푸시(FCM)
 
@@ -647,7 +648,7 @@ FCM_SERVICE_ACCOUNT_JSON=
 | 계약 | `schema/` 의 스키마·fixtures 가 서버 타입·앱 타입과 어긋나지 않는지 | PR 검사 |
 | 컴퓨터 스모크 | 실제 kernel-images 컨테이너를 띄워 CDP 연결·파일 쓰기·종료. 컴퓨터 A 에서 컴퓨터 B 의 9222 에 닿지 않음, 컴퓨터에서 `169.254.169.254`·`100.x`·사설 대역에 닿지 않음. arm64 이미지라 `ubuntu-24.04-arm` 러너 | 수동 실행 워크플로(10분 한도 밖) |
 | 실제 모델 | 실제 Anthropic 으로 「데이트 코스 조사」 한 건 돌려 단계·결과 md 확인 | 손으로, 배포 전 |
-| 기기 | 폰에 APK 를 깔아 초대 코드·로그아웃 뒤 재로그인·FCM 알림까지 | 손으로, 배포 뒤 |
+| 기기 | 폰에 APK 를 깔아 초대 코드·Google·Kakao 버튼을 실제로 눌러 로그인(`/login/{google\|kakao}?next=` 경로 확인)·로그아웃 뒤 재로그인·FCM 알림까지 | 손으로, 배포 뒤 |
 
 - 시험 하나마다 시간 한도를 건다. 고정 sleep 대신 사건(이벤트·상태)을 기다린다.
 - 실제 LLM·실제 Sandcorp-Auth·FCM 은 PR 검사에서 부르지 않는다.
@@ -692,15 +693,4 @@ FCM_SERVICE_ACCOUNT_JSON=
 
 ## 15. 열린 질문
 
-모두 대장이 답할 몫이다. 번호는 이전 판과 같다.
-
-1. **앱 서명 키**: App Link 검증용 `assetlinks.json` 에 쓸 서명 인증서 지문과 APK 서명 키스토어를 누가 만들고 어디에 보관하나(GitHub Secrets 로 대장에게 받는지). `applicationId` 는 `kr.co.sandcorp.pickle` 로 정했다.
-
-2. **Firebase 프로젝트**: FCM 을 쓸 Firebase 프로젝트·서비스 계정 키를 누가 만들고 `FCM_SERVICE_ACCOUNT_JSON` 을 어떻게 주나.
-
-3. **Anthropic 연결 방식**: 워크로드 신원 연동 대 API 키(대장이 대표에게 묻는 중). 답에 따라 `.env.example` 의 `ANTHROPIC_API_KEY` 가 바뀐다.
-
-4. **oracle 호스트 규칙(대장)**: (a) 작은 `launcher` 서비스만 `docker.sock` 을 쥐는 방식이 oracle 규칙상 되는지, (b) 컴퓨터 네트워크용 서브넷 풀과 호스트 `DOCKER-USER` 송신 차단(사설 대역·`100.64.0.0/10`·`169.254.0.0/16`·호스트 주소)을 대장이 넣어 줄 수 있는지, (c) NPMplus 프록시 호스트의 WebSocket 지원과 읽기 시간 제한.
-
-6. **Sandcorp-Auth 공급자 지정 인자**: Google·Kakao 를 앱 화면에서 고른 뒤 Sandcorp-Auth 가 그 공급자로 바로 가게 하는 인자(idp hint)가 있는지. 없으면 `provider` 를 빼고 로그인 버튼 하나로 바꾼다.
-
+3. **Anthropic 연결 방식**: 워크로드 신원 연동 대 API 키(대장이 대표에게 묻는 중). 답에 따라 `.env.example` 의 `ANTHROPIC_API_KEY` 가 바뀐다. 답할 몫은 대장이고, 번호는 이전 판과 같다.
