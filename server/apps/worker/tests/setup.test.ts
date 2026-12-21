@@ -32,12 +32,12 @@ describe('세팅 작업', () => {
     await c.until(() => c.got.find((g) => g.type === 'pickle.ready'));
 
     const created = c.got.filter((g) => g.type === 'message.created').map((g) => (g.payload as { message: { kind: string; body: Record<string, unknown> } }).message);
-    expect(created.map((m) => m.kind)).toEqual(['text', 'text', 'text', 'choice']);
+    expect(created.map((m) => m.kind)).toEqual(['text', 'text', 'choice']);
     expect(created[0]!.body.text).toBe('안녕하세요! 저는 단순한 어시스턴트가 아니라, 직접 일을 처리하는 지은님의 에이전트예요.');
-    expect(created[3]!.body).toMatchObject({ purpose: 'autonomy', options: AUTONOMY_OPTIONS });
+    expect(created[2]!.body).toMatchObject({ purpose: 'autonomy', options: AUTONOMY_OPTIONS });
     // 번호는 1부터 빈틈 없이, pickle.ready 가 마지막
     const ids = c.got.filter((g) => g.id !== undefined).map((g) => g.id);
-    expect(ids).toEqual([1, 2, 3, 4, 5]);
+    expect(ids).toEqual([1, 2, 3, 4]);
     expect(c.got.filter((g) => g.id !== undefined).at(-1)!.type).toBe('pickle.ready');
 
     const [p] = await e.t.db.select().from(pickles).where(eq(pickles.userId, userId));
@@ -45,9 +45,9 @@ describe('세팅 작업', () => {
     const [u] = await e.t.db.select().from(users).where(eq(users.id, userId));
     expect(u!.onboardingStep).toBe('autonomy');
     expect(provisioned).toContain(userId);
-    // 말풍선을 쓰는 동안 「입력 중…」이 떴다가 사라졌다(번호 없음)
+    // 말풍선을 쓰는 동안 「쓰는 중」이 떴다가 사라졌다(번호 없음)
     const statuses = c.got.filter((g) => g.type === 'status.changed');
-    expect(statuses.map((s) => (s.payload as { text: string | null }).text)).toEqual(['입력 중…', null]);
+    expect(statuses.map((s) => (s.payload as { text: string | null }).text)).toEqual(['쓰는 중', null]);
     expect(statuses.every((s) => s.id === undefined)).toBe(true);
   });
 
@@ -56,7 +56,7 @@ describe('세팅 작업', () => {
     const deps = { db: e.t.db, redis: e.redis, workspace: { ensure: async () => {} } };
     await runSetup(deps, userId);
     await runSetup(deps, userId);
-    expect(await textsOf(userId)).toHaveLength(4);
+    expect(await textsOf(userId)).toHaveLength(3);
     const evs = await e.t.db.select().from(events).where(eq(events.userId, userId));
     expect(evs.filter((x) => x.type === 'pickle.ready')).toHaveLength(1);
   });
@@ -66,7 +66,7 @@ describe('세팅 작업', () => {
     await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: 'x' }, clientId: 'setup:intro:0' });
     await runSetup({ db: e.t.db, redis: e.redis, workspace: { ensure: async () => {} } }, userId);
     const msgs = await textsOf(userId);
-    expect(msgs).toHaveLength(4);
+    expect(msgs).toHaveLength(3);
     expect(msgs[0]!.body.text).toBe('x'); // 이미 나간 말풍선은 그대로
     const [u] = await e.t.db.select().from(users).where(eq(users.id, userId));
     expect(u!.onboardingStep).toBe('autonomy');

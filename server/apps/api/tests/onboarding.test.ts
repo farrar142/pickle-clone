@@ -100,6 +100,12 @@ describe('온보딩', () => {
     expect((await me(s)).onboardingStep).toBe('pickle_name');
   });
 
+  it('지금 약관 판이 아니면 400 이고 단계는 그대로', async () => {
+    const s = await newSession(h);
+    expect((await post('terms', s, { termsVersion: 'anything' })).statusCode).toBe(400);
+    expect((await me(s)).onboardingStep).toBe('terms');
+  });
+
   it('인증 없이는 401', async () => {
     expect((await h.app.inject({ method: 'POST', url: '/v1/onboarding/terms', payload: { termsVersion: 'x' } })).statusCode).toBe(401);
   });

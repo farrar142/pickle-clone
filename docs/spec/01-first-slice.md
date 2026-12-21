@@ -605,6 +605,7 @@ MINIO_BUCKET=
 # 에이전트·컴퓨터
 # 아래 페더레이션 칸이 모두 있으면 워크로드 신원 연동(발급자는 PICKLE_AUTH_ISSUER 의 /token), 없으면 ANTHROPIC_API_KEY. 자격이 없으면 대화에 안내 말풍선만 나간다.
 ANTHROPIC_API_KEY=
+ANTHROPIC_BASE_URL=
 AI_IDENTITY_CLIENT_ID=
 AI_IDENTITY_CLIENT_SECRET=
 AI_IDENTITY_SCOPE=inference
