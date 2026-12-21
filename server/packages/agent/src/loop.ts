@@ -69,7 +69,8 @@ export function toolResultMessage(calls: Array<{ call: AgentCall; ok: boolean; t
 }
 
 /** 출력 상한에 걸려 실행하지 않은 도구 호출에 모델이 받는 말. */
-export const TRUNCATED_CALL_TEXT = '출력 길이 한도에 걸려 도구 입력이 잘렸다. 실행하지 않았다. 문서가 길면 여러 md 파일(예: 1부.md, 2부.md)로 나눠 file_write 를 다시 부른다.';
+export const TRUNCATED_CALL_TEXT =
+  '출력 길이 한도에 걸려 이 도구 입력이 잘렸다. 실행하지 않았다. 한 번의 응답에는 file_write 를 하나만 부르고, 한 번에 4,000자 안쪽으로 쓴다. 문서가 길면 처음 부분을 쓰고 같은 path 에 append: true 로 이어 쓴다.';
 
 /** 제목 재료에는 도구 이름(`browser_open`)이 아니라 사람 말로 한 일을 준다 — 모델이 이름을 제목에 옮긴다(리뷰 F4′). */
 const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
@@ -103,30 +104,51 @@ const TITLE_SYSTEM = [
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
 ].join('\n');
 
-/** 작업 카드 제목(이모지+제목)을 가벼운 모델로 뽑는다. 실패하면 부르는 쪽이 사용자 말을 잘라 쓴다. */
+/**
+ * 작업 카드 제목(이모지+제목)을 가벼운 모델로 뽑는다. 다듬은 뒤 비면 한 번 더 묻는다.
+ * 그래도 비면 빈 문자열 — 부르는 쪽이 `fallbackTitle`(정해 둔 제목)을 쓴다. 던지면 부르는 쪽이 기록하고 같은 대체값을 쓴다.
+ */
 export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
-  const r = await generateText({
-    model: router.model('light'),
-    system: TITLE_SYSTEM,
-    messages: [{ role: 'user', content: source }],
-    maxOutputTokens: 60,
-    abortSignal,
-  });
-  return cleanTitle(r.text);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await generateText({
+      model: router.model('light'),
+      system: TITLE_SYSTEM,
+      messages: [{ role: 'user', content: source }],
+      maxOutputTokens: 60,
+      abortSignal,
+    });
+    const title = cleanTitle(r.text);
+    if (title) return title;
+  }
+  return '';
 }
 
-/** 모델이 준 제목을 한 줄로 다듬는다. */
+/**
+ * 모델이 준 제목을 한 줄로 다듬는다. 첫 줄이 「제목:」·빈 줄·마크다운 머리뿐이어도 다음 줄에서 찾는다
+ * (첫 줄만 보면 빈 값이 되어 사용자 말을 자른 대체값이 카드에 남았다 — 리뷰 F4″).
+ */
 export function cleanTitle(raw: string): string {
-  return raw
-    .split('\n')[0]!
-    .replace(/^\s*(?:작업\s*)?(?:카드\s*)?제목\s*[:：]\s*/, '')
-    .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b\s*/g, '')
-    .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
-    .slice(0, 40);
+  for (const line of raw.split('\n')) {
+    const t = line
+      .replace(/^\s*#+\s*/, '')
+      .replace(/\*\*/g, '')
+      .replace(/^\s*(?:작업\s*)?(?:카드\s*)?제목\s*[:：]\s*/, '')
+      .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b\s*/g, '')
+      .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
+      .slice(0, 40);
+    if (/[\p{L}\p{N}]/u.test(t)) return t;
+  }
+  return '';
 }
 
-/** 모델 없이 쓰는 제목: 사용자 말의 앞부분. */
-export function fallbackTitle(userText: string): string {
-  const t = userText.replace(/\s+/g, ' ').trim();
-  return t.length > 20 ? `${t.slice(0, 20)}…` : t || '작업';
+/**
+ * 모델 없이 쓰는 제목: 하려던 일로 정해 둔 「이모지 + 제목」. 사용자 말을 잘라 쓰지 않는다(리뷰 F4″).
+ */
+export function fallbackTitle(calls: Array<{ name: string; input: unknown }>): string {
+  const first = calls[0];
+  const url = first && first.input && typeof first.input === 'object' ? (first.input as { url?: unknown }).url : undefined;
+  if (first?.name === 'file_write') return '📄 문서 정리';
+  if (typeof url === 'string' && /^https?:\/\/search\.naver\.com\//.test(url)) return '🔎 웹 조사';
+  if (first?.name.startsWith('browser_')) return '🌐 링크 페이지 정리';
+  return '📄 문서 정리';
 }

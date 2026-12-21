@@ -73,10 +73,25 @@ describe('제목', () => {
   it('다듬기·대체 제목', () => {
     expect(cleanTitle('"제목".')).toBe('제목');
     expect(cleanTitle('작업 카드 제목: 📅 공휴일 정리')).toBe('📅 공휴일 정리');
-    expect(fallbackTitle('  아주 아주 아주 긴 부탁을 해 봅니다 이십 자를 넘겨요  ')).toBe('아주 아주 아주 긴 부탁을 해 봅니다…');
     // 모델이 도구 이름을 옮겨 적어도 제목에는 남지 않는다(F4′).
     expect(cleanTitle('🌐 browser_open 페이지 내용 문서화')).toBe('🌐 페이지 내용 문서화');
-    expect(fallbackTitle('   ')).toBe('작업');
+    // 첫 줄이 「제목:」·빈 줄·머리표뿐이어도 다음 줄에서 찾는다(F4″).
+    expect(cleanTitle('제목:\n📅 2027년 공휴일 정리')).toBe('📅 2027년 공휴일 정리');
+    expect(cleanTitle('\n\n## **🌐 링크 페이지 정리**')).toBe('🌐 링크 페이지 정리');
+    expect(cleanTitle(' \n「」\n')).toBe('');
+  });
+  it('대체 제목은 사용자 말을 자르지 않고, 하려던 일로 정해 둔 이모지+제목(F4″)', () => {
+    expect(fallbackTitle([{ name: 'browser_open', input: { url: 'http://no-such-site.invalid/report' } }])).toBe('🌐 링크 페이지 정리');
+    expect(fallbackTitle([{ name: 'browser_open', input: { url: 'https://search.naver.com/search.naver?query=a' } }])).toBe('🔎 웹 조사');
+    expect(fallbackTitle([{ name: 'file_write', input: { path: 'a.md' } }])).toBe('📄 문서 정리');
+    expect(fallbackTitle([])).toBe('📄 문서 정리');
+  });
+  it('다듬어 빈 제목이면 한 번 더 묻고, 그래도 비면 빈 값', async () => {
+    let n = 0;
+    const light = new MockLanguageModelV4({ doGenerate: async () => ({ content: [{ type: 'text', text: ++n === 1 ? '제목:' : '🌤️ 서울 날씨' }], finishReason: { unified: 'stop', raw: 'stop' }, usage, warnings: [] }) as never });
+    expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), 'x')).toBe('🌤️ 서울 날씨');
+    expect(n).toBe(2);
+    expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), modelWith([{ type: 'text', text: ' ' }], 'stop')), 'x')).toBe('');
   });
 });
 

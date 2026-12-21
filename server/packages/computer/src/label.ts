@@ -68,6 +68,7 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       const p = typeof i.path === 'string' ? i.path : '';
       const name = p.split('/').filter(Boolean).at(-1);
       if (ctx.failed) return name ? `${name} 파일을 쓰지 못했어요` : '파일을 쓰지 못했어요';
+      if (i.append === true) return name ? `${name} 파일에 이어 썼어요` : 'Appended to a file';
       return name ? `${name} 파일을 썼어요` : 'Wrote a file';
     }
     case 'browser_click':

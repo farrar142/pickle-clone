@@ -73,6 +73,8 @@ export function errorDetail(body: Record<string, unknown> | null, res: Response,
 
 export interface FederationDeps {
   fetch?: typeof globalThis.fetch;
+  /** 발급자·교환 요청 하나의 시간 한도(ms). 없으면 연결이 늦게 실패할 때 대화 차례가 몇 분씩 붙잡혔다(리뷰 F12). */
+  requestTimeoutMs?: number;
   /** 만료 계산 시각(시험에서 당긴다). 밀리초. */
   now?: () => number;
 }
@@ -94,8 +96,27 @@ export function refreshAfterSec(expiresIn: unknown): number {
   return life < SHORT_LIFETIME_SEC ? life / 2 : life - REFRESH_MARGIN_SEC;
 }
 
+/** 요청 하나의 기본 시간 한도. */
+export const FEDERATION_REQUEST_TIMEOUT_MS = 15_000;
+
+/** 연결 단계 실패(응답을 못 받음)를 한 줄로: `fetch failed (ECONNRESET)` 꼴. 원인 코드가 있어야 망·DNS·시간 초과를 가린다. */
+export function networkErrorText(e: unknown): string {
+  if (!(e instanceof Error)) return 'error';
+  const codes: string[] = [];
+  let cur: unknown = e.cause;
+  for (let depth = 0; cur && typeof cur === 'object' && depth < 4; depth++) {
+    const c = cur as { code?: unknown; name?: unknown; cause?: unknown };
+    const label = typeof c.code === 'string' ? c.code : typeof c.name === 'string' && c.name !== 'Error' ? c.name : null;
+    if (label && !codes.includes(label)) codes.push(label);
+    cur = c.cause;
+  }
+  const head = e.name === 'TimeoutError' || e.name === 'AbortError' ? `${e.name}` : e.message;
+  return `${head}${codes.length > 0 ? ` (${codes.join(' ← ')})` : ''}`.slice(0, 300);
+}
+
 export function createFederationSession(config: FederationConfig, deps: FederationDeps = {}): FederationSession {
   const doFetch = deps.fetch ?? globalThis.fetch;
+  const requestTimeoutMs = deps.requestTimeoutMs ?? FEDERATION_REQUEST_TIMEOUT_MS;
   const now = deps.now ?? Date.now;
   const exchangeUrl = `${(config.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL).replace(/\/+$/, '')}/v1/oauth/token`;
 
@@ -113,9 +134,9 @@ export function createFederationSession(config: FederationConfig, deps: Federati
 
   async function post(stage: string, stageKey: string, url: string, init: RequestInit): Promise<Response> {
     try {
-      return await doFetch(url, { method: 'POST', ...init });
+      return await doFetch(url, { method: 'POST', ...init, signal: AbortSignal.timeout(requestTimeoutMs) });
     } catch (e) {
-      throw new FederationError(`${stage} 연결 실패(${e instanceof Error ? e.name : 'error'})`, stageKey, undefined, { host: hostOf(url), errorMessage: e instanceof Error ? e.message.slice(0, 300) : 'error' });
+      throw new FederationError(`${stage} 연결 실패(${e instanceof Error ? e.name : 'error'})`, stageKey, undefined, { host: hostOf(url), errorMessage: networkErrorText(e) });
     }
   }
 
@@ -168,9 +189,15 @@ export function createFederationSession(config: FederationConfig, deps: Federati
   return {
     token() {
       if (cached && now() < cached.refreshAt) return Promise.resolve(cached.token);
-      inflight ??= exchange().finally(() => {
-        inflight = null;
-      });
+      // 연결 단계 실패(HTTP 응답 없음)는 새 JWT 로 한 번 더 교환한다. 같은 JWT 를 다시 보내지 않는다(jti 는 한 번만 쓴다).
+      inflight ??= exchange()
+        .catch((e: unknown) => {
+          if (e instanceof FederationError && e.status === undefined && e.message.includes('연결 실패')) return exchange();
+          throw e;
+        })
+        .finally(() => {
+          inflight = null;
+        });
       return inflight;
     },
     invalidate() {

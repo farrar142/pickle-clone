@@ -107,6 +107,10 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
 
   let session: ComputerSession | null = null;
+  // 실패해도 이미 쓴 md 는 남긴다(명세 §8 — 리뷰 F13). 그래서 try 밖에 둔다.
+  const resultFiles = new ResultFiles();
+  /** 모델의 마지막 답 말풍선이 이미 나갔다(실패 고정 문구를 겹쳐 붙이지 않는다 — 리뷰 S13). */
+  let answered = false;
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
     await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
@@ -140,22 +144,25 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     let lastToolOk = true;
     let seq = 0;
     let answer = '';
-    const resultFiles = new ResultFiles();
 
     for (;;) {
       if (pending.length > 0) {
         if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const results: Parameters<typeof toolResultMessage>[0] = [];
-        for (const call of pending) {
+        // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면
+        // 나눠 쓴 문서를 한 응답에 몰아 쓴 경우 매번 전부 버려져 같은 시도를 되풀이하다 단계 상한에 닿는다.
+        const cutIndex = truncated ? pending.length - 1 : -1;
+        for (const [index, call] of pending.entries()) {
+          const cut = index === cutIndex;
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
-          const outcome: ToolOutcome = truncated
+          const outcome: ToolOutcome = cut
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
               ? await withStall(stallMs, () => session!.run(call.name, call.input, { seq }))
               : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
-          if (truncated) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
+          if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (isComputerToolName(call.name)) lastToolOk = outcome.ok;
@@ -182,6 +189,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
+    answered = true;
     if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
     // 파일을 쓰려는 시도조차 없이, 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
     // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
@@ -203,8 +211,14 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
         { op: 'replace', path: '/status', value: 'failed' },
         { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
       ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
-      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: taskFailedText(code), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
-      await notify(false, oneLine(taskFailedText(code)));
+      // 이미 쓴 md 는 실패해도 보관함·파일 카드로 남긴다(보관이 실패해 닫힌 경우는 다시 하지 않는다).
+      const kept = deps.store && code !== 'storage_failed' ? resultFiles.size : 0;
+      // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하다.
+      const silent = answered && kept === 0 && (code === 'no_result' || code === 'file_not_saved');
+      const text = taskFailedText(code, kept);
+      if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
+      if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: resultFiles.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));
+      await notify(false, oneLine(text));
     }
   } finally {
     // 끝났든 실패했든 컴퓨터는 바로 내린다.

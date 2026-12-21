@@ -17,6 +17,12 @@ describe('결과 파일 모으기·이름 정하기(순수)', () => {
     r.record({ name: 'browser_open', input: {} }, { ok: true, label: '', text: '' });
     expect(r.list()).toEqual([{ path: 'a.md', content: '2' }, { path: 'd/e.MD', content: '3' }]);
   });
+  it('append 로 나눠 쓴 md 는 이어 붙인 내용 하나로 모은다', () => {
+    const r = new ResultFiles();
+    r.record({ name: 'file_write', input: { path: 'a.md', content: '1부\n' } }, { ok: true, label: 'x', text: '', file: { path: 'a.md', size: 1 } });
+    r.record({ name: 'file_write', input: { path: 'a.md', content: '2부', append: true } }, { ok: true, label: 'x', text: '', file: { path: 'a.md', size: 1 } });
+    expect(r.list()).toEqual([{ path: 'a.md', content: '1부\n2부' }]);
+  });
   it('허용 문자만 남기고, 겹치면 -2·-3', () => {
     expect(artifactNames(['데이트 코스!.md', 'a/plan.md', 'b/plan.md', 'c/Plan.md', '???.md'])).toEqual(['데이트_코스_.md', 'plan.md', 'plan-2.md', 'Plan-3.md', 'file.md']);
   });
@@ -94,13 +100,16 @@ describe('작업 끝 → 보관', () => {
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ status: 'succeeded' });
   });
 
-  it('실패하면 아티팩트를 만들지 않는다(쓴 md 가 있어도)', async () => {
+  it('실패해도 이미 쓴 md 는 보관함·파일 카드로 남기고, 안내에 남긴 수를 적는다(F13)', async () => {
     const userId = await newSettingUser(e);
-    const { taskId } = await seedTask(e, userId, [WRITE('w', 'a.md', 'x')]);
+    const { taskId } = await seedTask(e, userId, [WRITE('w1', '1부.md', '# 1부'), WRITE('w2', '2부.md', '# 2부')]);
     handler = () => new Error('모델 오류');
     await run(taskId);
-    expect(await e.t.db.select().from(artifacts).where(eq(artifacts.taskId, taskId))).toHaveLength(0);
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ status: 'failed' });
+    expect((await e.t.db.select().from(artifacts).where(eq(artifacts.taskId, taskId))).map((a) => a.name).sort()).toEqual(['1부.md', '2부.md']);
+    const said = (await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq)).filter((m) => m.role === 'pickle' && m.kind !== 'card');
+    expect(said.map((m) => m.kind)).toEqual(['text', 'file', 'file']);
+    expect((said[0]!.body as { text: string }).text).toContain('여기까지 쓴 문서 2개는 남겨 뒀어요.');
   });
 
   it('보관에 실패하면 storage_failed 로 닫고 카드도 실패', async () => {

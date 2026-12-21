@@ -1,6 +1,6 @@
 import { BrowserSession, BrowserToolError } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
-import { PathRejected } from './paths.js';
+import { normalizeTaskPath, PathRejected } from './paths.js';
 import { isComputerTool, stepLabel, type ComputerToolName } from './label.js';
 
 /** 큰 원문(스크린샷·접근성 트리)을 두는 곳. 반환한 참조가 `task_steps.output_ref` 가 된다. */
@@ -39,6 +39,9 @@ export interface ComputerToolsOptions {
 
 /** 컴퓨터 도구 6종을 한 군데서 실행한다. 도구 오류는 던지지 않고 `ok:false` 로 모델에 돌려준다(모델이 고쳐 쓰게). */
 export class ComputerTools {
+  /** 이 작업에서 쓴 파일의 지금 내용(작업 폴더 기준 경로 → 내용). `append` 는 여기에 이어 붙여 통째로 다시 쓴다. */
+  private readonly written = new Map<string, string>();
+
   constructor(private readonly o: ComputerToolsOptions) {}
 
   async execute(tool: string, input: unknown, ctx: Pick<ToolContext, 'seq'>): Promise<ToolOutcome> {
@@ -88,8 +91,13 @@ export class ComputerTools {
         return { ok: true, label: stepLabel(tool, i), text: '스크린샷을 찍었다', image: { data, mime: 'image/png' }, outputRef };
       }
       case 'file_write': {
-        const w = await writeTaskFile(fs, taskId, i.path, i.content);
-        return { ok: true, label: stepLabel(tool, { path: w.rel }), text: `썼다: ${w.rel} (${w.size}바이트)`, file: { path: w.rel, size: w.size } };
+        const append = i.append === true;
+        const rel = normalizeTaskPath(taskId, i.path).rel;
+        const prev = append ? (this.written.get(rel) ?? '') : '';
+        const content = typeof i.content === 'string' ? prev + i.content : i.content;
+        const w = await writeTaskFile(fs, taskId, i.path, content);
+        this.written.set(w.rel, content as string);
+        return { ok: true, label: stepLabel(tool, { path: w.rel, append }), text: `${append ? '이어 썼다' : '썼다'}: ${w.rel} (모두 ${w.size}바이트)`, file: { path: w.rel, size: w.size } };
       }
     }
   }

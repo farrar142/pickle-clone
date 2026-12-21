@@ -62,3 +62,20 @@ describe('writeTaskFile', () => {
     await expect(writeTaskFile(fs, 't1', '../x.md', 'x')).rejects.toThrow(PathRejected);
   });
 });
+
+describe('file_write append', () => {
+  it('append 는 같은 작업에서 앞서 쓴 내용 뒤에 이어 붙여 통째로 쓰고, 단계 줄은 「이어 썼어요」', async () => {
+    const { ComputerTools } = await import('../src/tools.js');
+    const { fs, written } = fakeFs();
+    const tools = new ComputerTools({ taskId: 't1', browser: {} as never, fs, outputs: {} as never });
+    await tools.execute('file_write', { path: '긴문서.md', content: '# 1부\n' }, { seq: 1 });
+    const r = await tools.execute('file_write', { path: '긴문서.md', content: '# 2부\n', append: true }, { seq: 2 });
+    expect(r).toMatchObject({ ok: true, label: '긴문서.md 파일에 이어 썼어요', file: { path: '긴문서.md' } });
+    expect(written.get('/workspace/tasks/t1/긴문서.md')).toBe('# 1부\n# 2부\n');
+    // append 없이 다시 쓰면 새로 쓴다. 처음 쓰는 파일에 append 는 그냥 쓰기다.
+    await tools.execute('file_write', { path: '긴문서.md', content: '새로' }, { seq: 3 });
+    await tools.execute('file_write', { path: '다른.md', content: '처음', append: true }, { seq: 4 });
+    expect(written.get('/workspace/tasks/t1/긴문서.md')).toBe('새로');
+    expect(written.get('/workspace/tasks/t1/다른.md')).toBe('처음');
+  });
+});

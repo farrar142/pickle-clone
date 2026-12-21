@@ -391,13 +391,13 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 | `browser_type` | `ref`, `text`, `submit?` | 입력 |
 | `browser_read` | `scope?` | 페이지의 접근성 트리를 `ref` 와 함께 읽는다 |
 | `browser_screenshot` | — | 스크린샷(모델에 이미지로 돌려줌) |
-| `file_write` | `path`, `content` | 컨테이너 `/workspace` 에 파일을 쓴다(결과 md). 컨테이너 `/fs` API 로 쓴다. 결정 목록의 도구 5종에 더한 것 |
+| `file_write` | `path`, `content`, `append`(선택) | 컨테이너 `/workspace` 에 파일을 쓴다(결과 md). `append: true` 면 같은 작업에서 앞서 쓴 내용 뒤에 이어 쓴다(긴 문서를 한 응답 출력 상한 안에서 나눠 쓰는 길). 컨테이너 `/fs` API 로 쓴다. 결정 목록의 도구 5종에 더한 것 |
 
 `file_write` 의 `path` 는 `/workspace/tasks/{taskId}/` 아래로 정규화해 검증한다(상위 경로·절대 경로·심볼릭 링크 탈출 거부). 파일명은 허용 문자(한글·영문·숫자·`-_.`)만 남기고 거른다.
 
 ### 결과 파일
 
-작업 동안 `file_write` 로 쓴 `.md` 는 모두 단계 기록에서 모아 아티팩트로 올린다(MinIO 복사 + `artifacts` 한 줄). 하나도 없으면 아티팩트 없이 끝난다.
+작업 동안 `file_write` 로 쓴 `.md` 는 모두 단계 기록에서 모아 아티팩트로 올린다(MinIO 복사 + `artifacts` 한 줄). 하나도 없으면 아티팩트 없이 끝난다. 작업이 실패로 끝나도 그때까지 쓴 `.md` 는 올리고, 실패 안내에 남긴 수를 적는다.
 
 ### 단계 기록 꼴
 

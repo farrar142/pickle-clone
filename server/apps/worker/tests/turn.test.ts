@@ -12,7 +12,7 @@ let e: Env;
 let workers: Workers;
 let router: ModelRouter;
 const prompts: Array<Array<{ role: string; content: unknown }>> = [];
-let nextReply: () => string | Error = () => '안녕하세요!';
+let nextReply: () => string | Error | 'hang' = () => '안녕하세요!';
 
 const reply = (text: string) =>
   ({
@@ -29,6 +29,10 @@ beforeAll(async () => {
       prompts.push(o.prompt as never);
       const r = nextReply();
       if (r instanceof Error) throw r;
+      if (r === 'hang') {
+        // 응답이 오지 않는 연결: 차례의 시간 한도 신호가 끊을 때까지 붙잡힌다.
+        await new Promise((_, reject) => o.abortSignal?.addEventListener('abort', () => reject(o.abortSignal!.reason), { once: true }));
+      }
       return reply(r);
     },
   });
@@ -147,7 +151,24 @@ describe('대화 차례', () => {
     expect(JSON.stringify(prompts.at(-1))).toContain('첫 답');
   });
 
-  it('안내·실패 말풍선은 이력에 넣지 않는다', async () => {
+  it('응답이 오지 않으면 차례의 시간 한도에서 끊고 실패 말풍선을 낸다(F12)', async () => {
+    const userId = await newChatUser();
+    nextReply = () => 'hang';
+    const msg = await userSays(userId, '고마워. 다 되면 알려줘', 'c1');
+    const err = console.error;
+    const logged: string[] = [];
+    console.error = (line: string) => void logged.push(String(line));
+    try {
+      await createTurnRunner(router, { deadlineMs: 30 })({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    } finally {
+      console.error = err;
+    }
+    const [r] = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle');
+    expect(r!.body).toEqual({ text: TURN_FAILED_TEXT, system: true });
+    expect(JSON.parse(logged.find((l) => l.includes('turn_failed'))!)).toMatchObject({ deadlineHit: true });
+  });
+
+  it('실패 안내 원문은 이력에 넣지 않고, 답하지 못한 차례는 「답하지 못함」 기록으로 닫는다(F12)', async () => {
     const userId = await newChatUser();
     const run = createTurnRunner(router);
     const deps = { db: e.t.db, redis: e.redis };
@@ -162,5 +183,8 @@ describe('대화 차례', () => {
     nextReply = () => '정상';
     await run(deps, userId, (await userSays(userId, '질문2', 'c2')).id);
     expect(JSON.stringify(prompts.at(-1))).not.toContain(TURN_FAILED_TEXT);
+    const last = prompts.at(-1)!.slice(1);
+    expect(last.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(JSON.stringify(last[1])).toContain('[기록] 이 말에는 오류로 답하지 못했다.');
   });
 });
