@@ -1,6 +1,7 @@
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
+import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 
@@ -12,7 +13,9 @@ const config = loadConfig();
 const handle = createDb(databaseUrlFromEnv());
 const redis = createRedis(config.redisUrl);
 const queues = createQueues(redis);
-const app = buildApp({ db: handle.db, config, redis, setupQueue: queues.setupQueue, chatQueue: queues.chatQueue });
+const minio = minioConfigFromEnv();
+if (!minio) console.warn('[api] MINIO_ENDPOINT 가 없다 — 보관함 본문(render·download)은 503');
+const app = buildApp({ db: handle.db, config, redis, ...(minio ? { store: new MinioStore(minio) } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue });
 await app.listen({ host, port });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

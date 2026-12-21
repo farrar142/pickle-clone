@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { hashInviteCode, invites, issueInvites } from '@pickle/db';
 import { signInviteToken } from '../src/tokens.js';
 import { createTestDb, type TestDb } from '@pickle/db/testing';
+import { MemoryStore } from '@pickle/storage';
 import { buildApp } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { startFakeIdp, type CodeSpec, type FakeIdp } from './fakeIdp.js';
@@ -34,6 +35,8 @@ export interface Harness {
   /** 세팅 큐에 들어간 사용자 id 들 */
   setups: string[];
   redis: Redis;
+  /** 보관함 객체 저장소(시험은 메모리). */
+  store: MemoryStore;
   /** 사용자의 chat 작업이 n 개 쌓일 때까지 사건으로 기다린다. */
   waitJobs(userId: string, n: number): Promise<Harness['chatJobs']>;
   chatJobs: Array<{ kind: 'turn' | 'choice'; userId: string; messageId: string; choiceId?: string }>;
@@ -53,10 +56,11 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
     jobWaiters = [];
     for (const f of w) f();
   };
+  const store = new MemoryStore();
   const idp = await startFakeIdp();
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const config = testConfig({ authIssuer: idp.url, ...over });
-  const app = buildApp({ db: t.db, config, now: () => clock.now, redis, setupQueue: { enqueue: async (id) => void setups.push(id) },
+  const app = buildApp({ db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
     chatQueue: {
       enqueueTurn: async (userId, messageId) => pushJob({ kind: 'turn', userId, messageId }),
       enqueueChoiceConfirm: async (userId, messageId, choiceId) => pushJob({ kind: 'choice', userId, messageId, choiceId }),
@@ -71,6 +75,7 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
     clock,
     setups,
     redis,
+    store,
     chatJobs,
     async waitJobs(userId, n) {
       for (;;) {
