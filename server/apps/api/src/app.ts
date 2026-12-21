@@ -3,8 +3,10 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber } from '@pickle/events';
+import type { ObjectStore } from '@pickle/storage';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
+import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMessageRoutes } from './routes/messages.js';
@@ -37,6 +39,8 @@ export interface AppDeps {
   idp?: IdpClient;
   setupQueue?: SetupQueue;
   chatQueue?: ChatQueue;
+  /** 보관함 객체 저장소(MinIO). 없으면 보관함 본문 API 는 503. */
+  store?: ObjectStore;
 }
 
 export interface AppContext {
@@ -48,6 +52,7 @@ export interface AppContext {
   idp: IdpClient;
   setupQueue: SetupQueue;
   chatQueue: ChatQueue;
+  store: ObjectStore | null;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -63,6 +68,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     now: deps.now ?? Date.now,
     idp: deps.idp ?? createIdpClient(deps.config),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
+    store: deps.store ?? null,
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
   app.addHook('onClose', async () => {
@@ -76,6 +82,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerSessionRoutes(app, ctx);
   registerOnboardingRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
+  registerArtifactRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

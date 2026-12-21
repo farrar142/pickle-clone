@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "pnpm --filter @pickle/db build && pnpm --filter @pickle/protocol build && pnpm --filter @pickle/events build && vitest run",
+    "test": "pnpm --filter @pickle/storage build && pnpm --filter @pickle/db build && pnpm --filter @pickle/protocol build && pnpm --filter @pickle/events build && vitest run",
     "start": "node --env-file-if-exists=../../../.env dist/main.js",
     "dev:idp": "node --env-file-if-exists=../../../.env dist/devIdpMain.js"
   },
@@ -18,11 +18,15 @@
     "@pickle/protocol": "workspace:*",
     "@fastify/websocket": "^11.2.0",
     "ioredis": "^5.6.1",
-    "@pickle/queues": "workspace:*"
+    "@pickle/queues": "workspace:*",
+    "@pickle/storage": "workspace:*",
+    "marked": "^16.0.0",
+    "sanitize-html": "^2.17.0"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
+    "@types/sanitize-html": "^2.16.0",
     "@types/ws": "^8.18.1",
     "ws": "^8.18.3"
   }

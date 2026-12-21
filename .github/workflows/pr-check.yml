@@ -68,6 +68,10 @@ jobs:
       # 통합 시험이 시험마다 데이터베이스를 새로 만든다.
       TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
       TEST_REDIS_URL: redis://127.0.0.1:6379
+      # 보관함 시험이 붙을 MinIO(아래 단계에서 띄운다).
+      TEST_MINIO_ENDPOINT: 127.0.0.1:9000
+      MINIO_ROOT_USER: pickle
+      MINIO_ROOT_PASSWORD: pickle-ci-only
       # 컴퓨터 도구 시험이 CDP 로 붙을 Chromium(러너에 미리 깔려 있다).
       CHROMIUM_PATH: google-chrome
     services:
@@ -96,6 +100,13 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      # 서비스 컨테이너는 실행 명령을 못 바꿔서 직접 띄운다(운영 compose 와 같은 이미지·다이제스트).
+      - name: MinIO 시작
+        run: |
+          docker run -d --name minio --user 0:0 -p 127.0.0.1:9000:9000 -e MINIO_ROOT_USER -e MINIO_ROOT_PASSWORD \
+            cgr.dev/chainguard/minio@sha256:c20251e189233dc49ed79646784d8ffa01ce5571f9a77754d2a53af0447ab904 server /data
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && exit 0; sleep 1; done
+          docker logs minio; exit 1
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
