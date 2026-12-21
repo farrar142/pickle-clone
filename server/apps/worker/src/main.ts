@@ -2,7 +2,10 @@ import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
+import { HttpLauncher } from '@pickle/computer';
 import { unavailableComputer } from './computer.js';
+import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
+import { recoverInterruptedTasks } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
 import { recoverSetups } from './setup.js';
 import { createTurnRunner } from './turn.js';
@@ -15,7 +18,21 @@ const queues = createQueues(redis);
 const llm = loadLlmConfig();
 if (llm.auth.kind === 'none') console.warn(`[worker] 모델 자격이 없다(${llm.auth.reason}) — 대화에는 안내 말풍선만 나간다`);
 const router = createModelRouter(llm);
-const workers = startWorkers({ db: handle.db, redis, chatConcurrency: config.chatConcurrency, router, computer: unavailableComputer, runTurn: createTurnRunner(router, { computerQueue: queues.computerQueue }) });
+// launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
+const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
+if (!launcher) console.warn('[worker] LAUNCHER_URL 이 없다 — 컴퓨터 작업 없이 대화만 한다');
+// 큐를 받기 전에: 끊긴 작업을 닫고 주인 없는 컨테이너·네트워크를 지운다.
+const recovery = await recoverInterruptedTasks({ db: handle.db, redis, launcher });
+if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[worker] 정리 — 중단 ${recovery.interrupted.length}건, 컴퓨터 ${recovery.removed.length}개 지움`);
+const workers = startWorkers({
+  db: handle.db,
+  redis,
+  chatConcurrency: config.chatConcurrency,
+  router,
+  computer: launcher ? new LauncherComputer({ launcher }) : unavailableComputer,
+  ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
+  runTurn: createTurnRunner(router, launcher ? { computerQueue: queues.computerQueue } : {}),
+});
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
 const recovered = await recoverSetups(handle.db, queues.setupQueue.enqueue);

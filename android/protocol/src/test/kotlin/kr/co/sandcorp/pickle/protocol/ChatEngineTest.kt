@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -313,6 +314,8 @@ class ChatEngineTest {
         assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
         engine.retry("cid-1")
         until { it.items.single().pending }
+        // pending 표시와 전송·보관은 다른 스레드에서 이어진다: 둘 다 끝날 때까지 기다린다(상태가 바뀌는 사건이 따로 없다).
+        while (c.sent.size < 2 || outboxStore.load().isEmpty()) yield()
         assertEquals(listOf(ClientMessages.send("cid-1", "한도"), ClientMessages.send("cid-1", "한도")), c.sent.toList())
         assertEquals(listOf(OutboxEntry("cid-1", "한도")), outboxStore.load())
     }

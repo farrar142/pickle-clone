@@ -1,0 +1,142 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { LauncherError, type ComputerEndpoint, type Launcher, type LauncherListing, type ToolOutcome } from '@pickle/computer';
+import { cards, messages, tasks } from '@pickle/db';
+import { LauncherComputer, launcherWorkspace, type ComputerBackend } from '../src/launcherComputer.js';
+import { runTask } from '../src/task.js';
+import { scriptedRouter, seedTask, textReply, type Prompt } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+const EP: ComputerEndpoint = { host: 'computer.test', cdpPort: 9222, apiPort: 10001 };
+
+class FakeLauncher implements Launcher {
+  calls: string[] = [];
+  createError: Error | null = null;
+  hangCreate = false;
+  listing: LauncherListing = { containers: [], networks: [] };
+  async create(taskId: string, userId: string) {
+    this.calls.push(`create:${taskId}:${userId}`);
+    if (this.hangCreate) await new Promise(() => {});
+    if (this.createError) throw this.createError;
+    return EP;
+  }
+  async delete(taskId: string) {
+    this.calls.push(`delete:${taskId}`);
+  }
+  async list() {
+    return this.listing;
+  }
+  async ensureVolume(userId: string) {
+    this.calls.push(`volume:${userId}`);
+  }
+}
+
+let e: Env;
+let handler: (p: Prompt, n: number) => unknown = () => textReply('끝');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+const launcher = new FakeLauncher();
+let exec: (tool: string) => Promise<ToolOutcome> = async (tool) => ({ ok: true, label: `${tool} 했어요`, text: '본문' });
+let connectError: Error | null = null;
+let backendClosed = 0;
+const backend: ComputerBackend = {
+  async connect() {
+    if (connectError) throw connectError;
+    return { execute: (tool) => exec(tool), close: async () => void (backendClosed += 1) };
+  },
+};
+const computer = new LauncherComputer({ launcher, backend, waitReady: async () => {} });
+const run = (taskId: string, stallMs?: number) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, stallMs }, taskId);
+const status = async (taskId: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!;
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const fresh = async () => {
+  launcher.calls.length = 0;
+  launcher.createError = null;
+  launcher.hangCreate = false;
+  connectError = null;
+  backendClosed = 0;
+  handler = () => textReply('끝');
+  const userId = await newSettingUser(e);
+  return { userId, ...(await seedTask(e, userId)) };
+};
+
+describe('launcher 컴퓨터', () => {
+  it('성공: 만들고(작업 id·사용자 id) 일하고 끝나면 지운다', async () => {
+    const t = await fresh();
+    await run(t.taskId);
+    expect((await status(t.taskId)).status).toBe('succeeded');
+    expect(launcher.calls).toEqual([`create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`]);
+    expect(backendClosed).toBe(1);
+  });
+
+  it('실패(모델 오류): 그래도 지운다', async () => {
+    const t = await fresh();
+    handler = () => new Error('모델 500');
+    await run(t.taskId);
+    expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'error' });
+    expect(launcher.calls.at(-1)).toBe(`delete:${t.taskId}`);
+    expect(launcher.calls.filter((c) => c.startsWith('delete'))).toHaveLength(1);
+  });
+
+  it('시간 초과(도구가 멈춤 → stalled): 지운다', async () => {
+    const t = await fresh();
+    exec = () => new Promise(() => {});
+    try {
+      await run(t.taskId, 40);
+    } finally {
+      exec = async (tool) => ({ ok: true, label: `${tool} 했어요`, text: '본문' });
+    }
+    expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled' });
+    expect(launcher.calls.filter((c) => c.startsWith('delete'))).toEqual([`delete:${t.taskId}`]);
+  });
+
+  it('컨테이너가 안 떠도(칸 없음·docker 오류) failed 카드와 안내가 가고 흔적을 지운다', async () => {
+    for (const err of [new LauncherError('busy', '컴퓨터 칸이 다 찼다'), new LauncherError('docker', '이미지 없음')]) {
+      const t = await fresh();
+      launcher.createError = err;
+      await run(t.taskId);
+      expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'computer_unavailable', handoff: null });
+      const [card] = await e.t.db.select().from(cards).where(eq(cards.taskId, t.taskId));
+      expect(card!.state).toMatchObject({ status: 'failed' });
+      const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, t.userId))).map((m) => (m.body as { text?: string }).text);
+      expect(texts).toContain('지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.');
+      expect(launcher.calls.filter((c) => c.startsWith('delete'))).toHaveLength(1);
+    }
+  });
+
+  it('붙기(CDP)에 실패해도 만든 컨테이너는 지운다', async () => {
+    const t = await fresh();
+    connectError = new Error('CDP 거절');
+    await run(t.taskId);
+    expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'computer_unavailable' });
+    expect(launcher.calls).toEqual([`create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`]);
+  });
+
+  it('준비 대기에 실패해도 지운다', async () => {
+    const t = await fresh();
+    const slow = new LauncherComputer({ launcher, backend, waitReady: async () => Promise.reject(new LauncherError('unreachable', '제때 준비되지 않았다')) });
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: slow }, t.taskId);
+    expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'computer_unavailable' });
+    expect(launcher.calls).toEqual([`create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`]);
+  });
+
+  it('컨테이너를 만드는 중에 멈추면(stalled) 흔적을 지운다', async () => {
+    const t = await fresh();
+    launcher.hangCreate = true;
+    await run(t.taskId, 40);
+    expect((await status(t.taskId)).status).toBe('failed');
+    expect(launcher.calls).toEqual([`create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`]);
+  });
+
+  it('세팅의 작업 공간은 launcher 로 볼륨을 만든다', async () => {
+    launcher.calls.length = 0;
+    await launcherWorkspace(launcher).ensure('u-1');
+    expect(launcher.calls).toEqual(['volume:u-1']);
+  });
+});

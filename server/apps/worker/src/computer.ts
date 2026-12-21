@@ -9,6 +9,8 @@ export interface ComputerSession {
 /** 작업마다 컴퓨터를 하나 연다. 실제 구현은 launcher 와 CDP 로 붙고, 시험은 가짜를 끼운다. */
 export interface ComputerProvider {
   open(o: { taskId: string; userId: string }): Promise<ComputerSession>;
+  /** 세션을 못 받고 끝난 작업의 뒷정리(여는 도중 멈춘 경우 등). */
+  cleanup?(o: { taskId: string }): Promise<void>;
 }
 
 /** 컴퓨터가 연결되지 않은 배포: 작업은 `computer_unavailable` 로 닫힌다. */

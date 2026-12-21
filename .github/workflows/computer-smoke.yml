@@ -58,6 +58,10 @@ jobs:
           else
             node server/apps/launcher/dist/smoke.js
           fi
+      - name: 작업 경로 스모크(네이버 검색 → 페이지 읽기)
+        env:
+          LAUNCHER_URL: http://127.0.0.1:8090
+        run: node server/apps/worker/dist/smokeComputer.js
       - name: 실패하면 남은 것
         if: failure()
         run: |

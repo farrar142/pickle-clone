@@ -1,0 +1,82 @@
+import { BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type ToolOutcome } from '@pickle/computer';
+import type { ComputerProvider, ComputerSession } from './computer.js';
+import type { WorkspaceProvisioner } from './workspace.js';
+
+/** launcher 가 띄운 컴퓨터에 붙어 도구를 실행하는 쪽. 시험에서 가짜를 끼운다. */
+export interface ComputerBackend {
+  connect(ep: ComputerEndpoint, taskId: string): Promise<{ execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>; close(): Promise<void> }>;
+}
+
+/**
+ * 스크린샷·접근성 트리 원문을 두는 곳이 아직 없을 때(MinIO 는 보관함 티켓): 저장하지 않고 단계 기록에 남을 이름만 만든다.
+ * 모델에게는 결과 글·이미지가 그대로 가므로 작업은 영향이 없다.
+ */
+export const unstoredOutputs: OutputStore = {
+  put: async (o) => `unstored:${o.taskId}/${o.seq}.${o.kind}`,
+};
+
+/** 기본 백엔드: CDP 로 브라우저에 붙고 `/fs`·`/process` API 로 파일을 쓴다. */
+export function cdpBackend(outputs: OutputStore = unstoredOutputs): ComputerBackend {
+  return {
+    async connect(ep, taskId) {
+      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`);
+      const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
+      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close() };
+    },
+  };
+}
+
+export interface LauncherComputerOptions {
+  launcher: Launcher;
+  backend?: ComputerBackend;
+  /** 컨테이너가 CDP·`/fs` 에 답할 때까지 기다리는 한도(ms). */
+  readyTimeoutMs?: number;
+  /** 준비 대기(시험에서 끼운다). 기본은 CDP·/fs 에 실제로 두드린다. */
+  waitReady?: (ep: ComputerEndpoint) => Promise<void>;
+}
+
+/**
+ * 작업마다 launcher 로 컴퓨터를 만들어 붙인다(명세 §9). 어떤 길로 끝나든(성공·실패·시간 초과·붙기 실패)
+ * 컨테이너와 전용 네트워크는 `delete` 로 내린다. 내리기가 실패해도 launcher 의 오래된 것 정리가 안전망이다.
+ */
+export class LauncherComputer implements ComputerProvider {
+  private readonly backend: ComputerBackend;
+
+  constructor(private readonly o: LauncherComputerOptions) {
+    this.backend = o.backend ?? cdpBackend();
+  }
+
+  /** 컴퓨터를 못 받은 채 끝난 작업의 흔적(만들다 만 컨테이너·네트워크)을 지운다. */
+  async cleanup({ taskId }: { taskId: string }): Promise<void> {
+    await this.o.launcher.delete(taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId }, e));
+  }
+
+  async open({ taskId, userId }: { taskId: string; userId: string }): Promise<ComputerSession> {
+    const { launcher } = this.o;
+    const teardown = () => launcher.delete(taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId }, e));
+    try {
+      const ep = await launcher.create(taskId, userId);
+      await (this.o.waitReady ?? ((p) => waitForComputer(p, { timeoutMs: this.o.readyTimeoutMs ?? 60_000 })))(ep);
+      const conn = await this.backend.connect(ep, taskId);
+      let closed = false;
+      return {
+        run: (tool, input, ctx) => conn.execute(tool, input, ctx),
+        close: async () => {
+          if (closed) return;
+          closed = true;
+          await conn.close().catch(() => {});
+          await teardown();
+        },
+      };
+    } catch (e) {
+      // 만들다 만 컨테이너·네트워크도 남기지 않는다.
+      await teardown();
+      throw e;
+    }
+  }
+}
+
+/** 사용자 `/workspace` 볼륨을 launcher 로 만든다(세팅 작업). */
+export function launcherWorkspace(launcher: Launcher): WorkspaceProvisioner {
+  return { ensure: (userId) => launcher.ensureVolume(userId) };
+}
