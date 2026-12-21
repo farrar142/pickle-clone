@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
@@ -15,7 +16,7 @@ import kr.co.sandcorp.pickle.Screen
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController) {
+fun PickleRoot(controller: AppController, onLeaveApp: () -> Unit = rememberLeaveApp()) {
     val screen by controller.screen.collectAsState()
     when (val s = screen) {
         Screen.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -31,11 +32,27 @@ fun PickleRoot(controller: AppController) {
             onProvider = controller::chooseProvider,
             onBack = controller::backToInvite,
         )
-        is Screen.Terms -> TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } }
-        is Screen.Profile -> ProfileScreen(s.error, s.busy) { name, birth -> controller.launch { saveProfile(name, birth) } }
-        is Screen.PickleName -> PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } }
-        is Screen.Setting -> SettingScreen(s.pickleName) { controller.launch { signOut() } }
+        // 온보딩 단계의 뒤로 가기는 앱을 닫지 않고 뒤로 보낸다: 활동이 살아 있어 다시 열면 쓰던 입력이 그대로다(S19).
+        // 로그인을 브라우저로 마쳐 뒤로 가기 스택 아래에 Chrome 이 있어도 거기로 끌려가지 않는다.
+        is Screen.Terms -> { BackHandler(onBack = onLeaveApp); TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } } }
+        is Screen.Profile -> { BackHandler(onBack = onLeaveApp); ProfileScreen(s.error, s.busy) { name, birth -> controller.launch { saveProfile(name, birth) } } }
+        is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
+        is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
         is Screen.Chat -> ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, chatRequests = controller.chatRequests.collectAsState().value) { controller.launch { signOut() } }
+    }
+}
+
+/** 앱을 닫지 않고 작업(task)째 뒤로 보낸다. 활동은 살아 있어 입력 상태가 남는다. */
+@Composable
+fun rememberLeaveApp(): () -> Unit {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return androidx.compose.runtime.remember(context) {
+        {
+            var c = context
+            while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+            (c as? android.app.Activity)?.moveTaskToBack(true)
+            Unit
+        }
     }
 }
