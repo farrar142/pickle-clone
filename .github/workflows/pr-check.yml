@@ -22,6 +22,7 @@ jobs:
     outputs:
       skip: ${{ steps.changed.outputs.docs_only == 'true' }}
       server: ${{ steps.changed.outputs.server || 'true' }}
+      app: ${{ steps.changed.outputs.app || 'true' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -98,9 +99,29 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  # 앱: 린트·JVM 시험(Compose 화면 시험 포함). google-services.json 이 없어 FCM 없이 돈다.
+  app:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - run: ./gradlew --no-daemon lintDebug testDebugUnitTest assembleDebug
+
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
-    needs: [plan, scripts, server]
+    needs: [plan, scripts, server, app]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -112,11 +133,14 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           SKIP: ${{ needs.plan.outputs.skip }}
           WANT_SERVER: ${{ needs.plan.outputs.server }}
+          WANT_APP: ${{ needs.plan.outputs.app }}
           SCRIPTS: ${{ needs.scripts.result }}
           SERVER: ${{ needs.server.result }}
+          APP: ${{ needs.app.result }}
         run: |
-          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER(want=$WANT_SERVER)"
+          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER(want=$WANT_SERVER) app=$APP(want=$WANT_APP)"
           [ "$PLAN" = success ] || exit 1
           [ "$SKIP" = true ] && exit 0
           [ "$SCRIPTS" = success ] || exit 1
-          [ "$WANT_SERVER" != true ] || [ "$SERVER" = success ]
+          [ "$WANT_SERVER" != true ] || [ "$SERVER" = success ] || exit 1
+          [ "$WANT_APP" != true ] || [ "$APP" = success ]
