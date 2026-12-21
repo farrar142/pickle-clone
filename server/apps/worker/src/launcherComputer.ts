@@ -1,4 +1,4 @@
-import { BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type ToolOutcome } from '@pickle/computer';
+import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type ToolOutcome } from '@pickle/computer';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
 
@@ -30,6 +30,10 @@ export interface LauncherComputerOptions {
   readyTimeoutMs?: number;
   /** 준비 대기(시험에서 끼운다). 기본은 CDP·/fs 에 실제로 두드린다. */
   waitReady?: (ep: ComputerEndpoint) => Promise<void>;
+  /** launcher 칸이 다 찼을 때(`busy`) 실패하지 않고 다시 두드리는 간격(ms, 기본 2초). */
+  busyRetryMs?: number;
+  /** 칸이 날 때까지 기다리는 한도(ms, 기본 2분). 넘으면 `busy` 로 실패한다. */
+  busyWaitMs?: number;
   /** 사용자별 단계 원문 보관소. 없으면 저장하지 않는다. */
   outputsFor?: (userId: string) => OutputStore;
 }
@@ -50,11 +54,25 @@ export class LauncherComputer implements ComputerProvider {
     await this.o.launcher.delete(taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId }, e));
   }
 
+  /** 칸이 다 찼으면(다른 작업의 컴퓨터가 내려가는 중이거나 지우기가 늦은 고아) 바로 실패하지 않고 잠깐 기다린다. */
+  private async createWhenFree(taskId: string, userId: string): Promise<ComputerEndpoint> {
+    const retryMs = this.o.busyRetryMs ?? 2_000;
+    const deadline = Date.now() + (this.o.busyWaitMs ?? 120_000);
+    for (;;) {
+      try {
+        return await this.o.launcher.create(taskId, userId);
+      } catch (e) {
+        if (!(e instanceof LauncherError && e.code === 'busy') || Date.now() + retryMs > deadline) throw e;
+        await new Promise((r) => setTimeout(r, retryMs));
+      }
+    }
+  }
+
   async open({ taskId, userId }: { taskId: string; userId: string }): Promise<ComputerSession> {
     const { launcher } = this.o;
     const teardown = () => launcher.delete(taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId }, e));
     try {
-      const ep = await launcher.create(taskId, userId);
+      const ep = await this.createWhenFree(taskId, userId);
       await (this.o.waitReady ?? ((p) => waitForComputer(p, { timeoutMs: this.o.readyTimeoutMs ?? 60_000 })))(ep);
       const conn = await this.backend.connect(ep, taskId, this.o.outputsFor?.(userId) ?? unstoredOutputs);
       let closed = false;

@@ -90,6 +90,8 @@ export function startWorkers(o: WorkersOptions): Workers {
     },
   };
   const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.push ? { push: o.push } : {}) };
+  // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
+  const busyCount = new Map<string, number>();
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
     async (job: Job<ComputerJob>, token?: string) => {
@@ -97,6 +99,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         await computerLock.run(job.data.userId, async () => {
           o.onComputerJob?.(job.data, 'start');
           try {
+            busyCount.delete(job.data.taskId);
             await runTask(taskDeps, job.data.taskId);
           } finally {
             o.onComputerJob?.(job.data, 'end');
@@ -104,7 +107,9 @@ export function startWorkers(o: WorkersOptions): Workers {
         });
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
-        await job.moveToDelayed(Date.now() + busyRetryMs, token);
+        const n = busyCount.get(job.data.taskId) ?? 0;
+        busyCount.set(job.data.taskId, n + 1);
+        await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, Math.max(busyRetryMs, 5_000)), token);
         throw new DelayedError();
       }
     },

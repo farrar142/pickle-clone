@@ -38,6 +38,12 @@ describe('loadLlmConfig', () => {
     const partial = loadLlmConfig({ AI_IDENTITY_CLIENT_ID: 'cid' }).auth;
     expect(partial.kind).toBe('none');
     expect(partial.kind === 'none' && partial.reason).toContain('AI_FEDERATION_RULE_ID');
+    // 로그인용 발급자(늘 차 있다)만 있고 AI_ 칸이 없으면 API 키 경로다
+    expect(loadLlmConfig({ PICKLE_AUTH_ISSUER: 'https://auth.test/', ANTHROPIC_API_KEY: 'k' }).auth).toEqual({ kind: 'api_key', apiKey: 'k' });
+    expect(loadLlmConfig({ PICKLE_AUTH_ISSUER: 'https://auth.test/' }).auth.kind).toBe('none');
+    // AI_ 칸이 다 찼는데 발급자가 없으면 그 이유를 알린다
+    const noIssuer = loadLlmConfig({ ...FED, PICKLE_AUTH_ISSUER: '' }).auth;
+    expect(noIssuer.kind === 'none' && noIssuer.reason).toContain('PICKLE_AUTH_ISSUER');
     expect(loadLlmConfig({}).auth.kind).toBe('none');
     expect(loadLlmConfig({ ANTHROPIC_AUTH: 'workload_identity' }).auth.kind).toBe('none');
     expect(loadLlmConfig({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: 'http://127.0.0.1:8099/v1' }).baseUrl).toBe('http://127.0.0.1:8099/v1');

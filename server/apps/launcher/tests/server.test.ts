@@ -40,6 +40,14 @@ describe('launcher HTTP ↔ worker 쪽 클라이언트', () => {
     await expect(client.create('task-c', U1)).rejects.toMatchObject({ code: 'busy' });
   });
 
+  it('깨진 JSON 본문은 500 이 아니라 400', async () => {
+    const { app, docker } = await start();
+    const r = await app.inject({ method: 'POST', url: '/v1/create', payload: '{"taskId":', headers: { 'content-type': 'application/json' } });
+    expect(r.statusCode).toBe(400);
+    expect(r.json()).toMatchObject({ error: { code: 'bad_request' } });
+    expect(docker.calls).toEqual([]);
+  });
+
   it('id 외의 필드(이미지·옵션 바꾸기 시도)와 이상한 id 는 400', async () => {
     const { app, docker } = await start();
     const post = (url: string, payload: object) => app.inject({ method: 'POST', url, payload });

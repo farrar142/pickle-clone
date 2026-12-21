@@ -21,7 +21,8 @@ export interface LlmConfig {
 export const DEFAULT_MODEL_MAIN = 'claude-sonnet-5-5';
 export const DEFAULT_MODEL_LIGHT = 'claude-haiku-5-5';
 
-const FEDERATION_REQUIRED = ['AI_IDENTITY_CLIENT_ID', 'AI_IDENTITY_CLIENT_SECRET', 'AI_FEDERATION_RULE_ID', 'AI_ORGANIZATION_ID', 'PICKLE_AUTH_ISSUER'] as const;
+/** 페더레이션을 쓰겠다는 표시가 되는 칸. 로그인 때문에 늘 차 있는 `PICKLE_AUTH_ISSUER` 는 여기에 넣지 않는다(넣으면 API 키만 둔 배포가 늘 「덜 채워짐」이 된다). */
+const FEDERATION_KEYS = ['AI_IDENTITY_CLIENT_ID', 'AI_IDENTITY_CLIENT_SECRET', 'AI_FEDERATION_RULE_ID', 'AI_ORGANIZATION_ID'] as const;
 
 /**
  * 환경 변수에서 읽는다. 페더레이션 칸이 있으면 페더레이션, 없으면 `ANTHROPIC_API_KEY`.
@@ -29,12 +30,14 @@ const FEDERATION_REQUIRED = ['AI_IDENTITY_CLIENT_ID', 'AI_IDENTITY_CLIENT_SECRET
  */
 export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   const set = (k: string) => (env[k] ?? '').trim();
-  const present = FEDERATION_REQUIRED.filter((k) => set(k));
+  const present = FEDERATION_KEYS.filter((k) => set(k));
   let auth: AuthConfig;
-  if (present.length > 0 && present.length < FEDERATION_REQUIRED.length) {
-    const missing = FEDERATION_REQUIRED.filter((k) => !set(k)).join(', ');
+  if (present.length > 0 && present.length < FEDERATION_KEYS.length) {
+    const missing = FEDERATION_KEYS.filter((k) => !set(k)).join(', ');
     auth = { kind: 'none', reason: `페더레이션 설정이 덜 채워졌다: ${missing}` };
-  } else if (present.length === FEDERATION_REQUIRED.length) {
+  } else if (present.length === FEDERATION_KEYS.length && !set('PICKLE_AUTH_ISSUER')) {
+    auth = { kind: 'none', reason: '페더레이션에는 PICKLE_AUTH_ISSUER 도 필요하다' };
+  } else if (present.length === FEDERATION_KEYS.length) {
     auth = {
       kind: 'federation',
       federation: {

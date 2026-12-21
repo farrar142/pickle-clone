@@ -41,18 +41,31 @@ export async function recoverInterruptedTasks(deps: { db: Db; redis: Redis; laun
     );
   }
 
-  if (deps.launcher) {
-    try {
-      const active = new Set((await db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.status, [...ACTIVE_STATUSES]))).map((t) => t.id));
-      const listing = await deps.launcher.list();
-      const orphans = new Set([...listing.containers.map((c) => c.taskId), ...listing.networks.map((n) => n.taskId)].filter((id) => !active.has(id)));
-      for (const taskId of orphans) {
-        await deps.launcher.delete(taskId);
-        result.removed.push(taskId);
-      }
-    } catch (e) {
-      console.error('[worker] launcher 정리 실패', e);
-    }
-  }
+  if (deps.launcher) result.removed = await sweepOrphanComputers({ db, launcher: deps.launcher });
   return result;
+}
+
+/**
+ * 활성 작업이 아닌 컨테이너·네트워크를 지운다. 지우기가 한 번 실패해 남은 고아가 동시 실행 칸을 TTL(1시간)까지
+ * 잡고 있으면 다른 사용자 작업이 못 뜨므로, worker 가 시작 때와 주기적으로 부른다.
+ * 순서: launcher 목록을 먼저, 활성 작업을 나중에 읽는다(그 사이 막 시작한 작업의 컴퓨터를 고아로 오인하지 않게).
+ */
+export async function sweepOrphanComputers(deps: { db: Db; launcher: Launcher }): Promise<string[]> {
+  const removed: string[] = [];
+  try {
+    const listing = await deps.launcher.list();
+    const active = new Set((await deps.db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.status, [...ACTIVE_STATUSES]))).map((t) => t.id));
+    const orphans = new Set([...listing.containers.map((c) => c.taskId), ...listing.networks.map((n) => n.taskId)].filter((id) => !active.has(id)));
+    for (const taskId of orphans) {
+      try {
+        await deps.launcher.delete(taskId);
+        removed.push(taskId);
+      } catch (e) {
+        console.error('[worker] 고아 컴퓨터 지우기 실패', { taskId }, e);
+      }
+    }
+  } catch (e) {
+    console.error('[worker] launcher 정리 실패', e);
+  }
+  return removed;
 }

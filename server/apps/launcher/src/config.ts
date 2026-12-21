@@ -18,6 +18,8 @@ export interface LauncherConfig {
   /** 이 이미지만 띄운다. 다이제스트로 고정된 값이어야 한다. */
   image: string;
   memLimitBytes: number;
+  /** 컨테이너 하나가 쓸 수 있는 CPU 코어 수(소수 가능). 한 작업이 호스트를 다 먹지 않게 한다. */
+  cpus: number;
   maxConcurrent: number;
   /** 작업 네트워크를 /24 로 떼어 내는 풀(CIDR). */
   subnetPool: string;
@@ -50,6 +52,14 @@ function positiveInt(env: NodeJS.ProcessEnv, key: string, dflt: number): number 
   return n;
 }
 
+function positiveNumber(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+  const raw = env[key];
+  if (raw === undefined || raw === '') return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${key} 는 0 보다 큰 수여야 한다: ${raw}`);
+  return n;
+}
+
 /** 환경 변수에서 읽는다. 이미지가 다이제스트로 고정돼 있지 않으면 시작하지 않는다. */
 export function loadLauncherConfig(env: NodeJS.ProcessEnv = process.env): LauncherConfig {
   const image = env.COMPUTER_IMAGE || DEFAULT_IMAGE;
@@ -57,6 +67,7 @@ export function loadLauncherConfig(env: NodeJS.ProcessEnv = process.env): Launch
   return {
     image,
     memLimitBytes: parseSize(env.COMPUTER_MEM_LIMIT || '1536m'),
+    cpus: positiveNumber(env, 'COMPUTER_CPUS', 1),
     maxConcurrent: positiveInt(env, 'COMPUTER_MAX_CONCURRENT', 2),
     subnetPool: env.COMPUTER_NETWORK_SUBNET_POOL || '10.240.0.0/16',
     host: env.LAUNCHER_HOST || '0.0.0.0',

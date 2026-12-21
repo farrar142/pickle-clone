@@ -26,7 +26,7 @@ try {
   try {
     const open = await session.run('browser_open', { url: `https://search.naver.com/search.naver?query=${encodeURIComponent(query)}` }, { seq: 1 });
     check('검색 열기', open.ok, open.text.slice(0, 120));
-    check('단계 라벨은 검색 문구', open.label === `“${query}”을 검색했어요`, open.label);
+    check('단계 라벨은 검색 문구', open.label === `“${query}” 검색을 했어요`, open.label);
     const read = await session.run('browser_read', {}, { seq: 2 });
     check('페이지 읽기(접근성 트리에 ref 와 본문)', read.ok && read.text.includes('[ref=') && read.text.length > 500, `${read.text.length}자`);
     check('검색어가 페이지에 있다', read.text.includes('서울'), '');

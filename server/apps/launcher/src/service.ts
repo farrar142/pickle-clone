@@ -77,6 +77,7 @@ export class LauncherService implements Launcher {
         network: networkName(taskId),
         volume: { name: volumeName(userId), target: '/workspace' },
         memoryBytes: this.cfg.memLimitBytes,
+        cpus: this.cfg.cpus,
         shmBytes: SHM_BYTES,
         pidsLimit: PIDS_LIMIT,
         dropCaps: DROP_CAPS,

@@ -6,7 +6,7 @@ const repo = (p: string) => readFileSync(new URL(`../../../../${p}`, import.meta
 
 describe('loadLauncherConfig', () => {
   it('기본값', () => {
-    expect(loadLauncherConfig({})).toMatchObject({ image: DEFAULT_IMAGE, memLimitBytes: 1536 * 1024 * 1024, maxConcurrent: 2, subnetPool: '10.240.0.0/16', port: 8090 });
+    expect(loadLauncherConfig({})).toMatchObject({ image: DEFAULT_IMAGE, memLimitBytes: 1536 * 1024 * 1024, cpus: 1, maxConcurrent: 2, subnetPool: '10.240.0.0/16', port: 8090 });
   });
   it('다이제스트로 고정되지 않은 이미지는 시작하지 않는다', () => {
     expect(() => loadLauncherConfig({ COMPUTER_IMAGE: 'docker.io/onkernel/chromium-headless:latest' })).toThrow(/다이제스트/);

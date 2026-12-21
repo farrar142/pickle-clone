@@ -8,7 +8,7 @@ import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
 import { createPush } from './push.js';
-import { recoverInterruptedTasks } from './recovery.js';
+import { recoverInterruptedTasks, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
 import { recoverSetups } from './setup.js';
 import { createTurnRunner } from './turn.js';
@@ -46,11 +46,16 @@ const workers = startWorkers({
 const recovered = await recoverSetups(handle.db, queues.setupQueue.enqueue);
 console.log(`[worker] 시작 — 세팅 재개 ${recovered}명`);
 
+// 지우기가 한 번 실패해 남은 컨테이너가 동시 실행 칸을 TTL 까지 잡지 않게 주기적으로 거둔다.
+const sweeper = launcher ? setInterval(() => void sweepOrphanComputers({ db: handle.db, launcher }), 60_000) : undefined;
+sweeper?.unref();
+
 let stopping = false;
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     if (stopping) return;
     stopping = true;
+    if (sweeper) clearInterval(sweeper);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
     void workers
       .close()

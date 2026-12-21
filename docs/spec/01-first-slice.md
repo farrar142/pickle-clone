@@ -407,7 +407,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 {
   "seq": 7,
   "tool": "browser_open",
-  "label": "popga.co.kr를 읽었어요",
+  "label": "popga.co.kr 페이지를 읽었어요",
   "input": { "url": "https://popga.co.kr/..." },
   "startedAt": "2026-12-21T04:00:12Z",
   "endedAt": "2026-12-21T04:00:19Z",
@@ -415,7 +415,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 }
 ```
 
-- `label` 은 카드의 현재 단계 줄에 그대로 나온다. 관찰한 틀: 열기·읽기는 「{사이트}를 읽었어요」, 검색은 「“{검색어}”을 검색했어요」, 파일 쓰기는 「`{파일명}` 파일을 썼어요」, 그 밖의 도구 단계는 영어 문장. `browser_open` 의 URL 이 Naver 검색 주소이면 label 을 검색 문구(「“{검색어}”을 검색했어요」)로 바꿔 쓴다.
+- `label` 은 카드의 현재 단계 줄에 그대로 나온다. 관찰한 틀: 열기·읽기는 「{사이트} 페이지를 읽었어요」(실패하면 「… 열지 못했어요」), 검색은 「“{검색어}” 검색을 했어요」, 파일 쓰기는 「`{파일명}` 파일을 썼어요」, 그 밖의 도구 단계는 영어 문장. `browser_open` 의 URL 이 Naver 검색 주소이면 label 을 검색 문구(「“{검색어}” 검색을 했어요」)로 바꿔 쓴다.
 - 스크린샷·접근성 트리 원문은 MinIO 에 두고 `output_ref` 로 가리킨다(DB 에 큰 값을 넣지 않는다).
 
 ### 피클 컴퓨터
@@ -619,6 +619,7 @@ MODEL_LIGHT=
 LAUNCHER_URL=
 COMPUTER_IMAGE=docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933
 COMPUTER_MEM_LIMIT=1536m
+COMPUTER_CPUS=1
 COMPUTER_MAX_CONCURRENT=2
 COMPUTER_IDLE_SECONDS=300
 COMPUTER_NETWORK_SUBNET_POOL=10.240.0.0/16

@@ -48,6 +48,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
       network: 'pickle-net-t1',
       volume: { name: 'pickle-ws-u1', target: '/workspace' },
       memoryBytes: 1536 * 1024 ** 2,
+      cpus: 1.5,
       shmBytes: SHM_BYTES,
       pidsLimit: PIDS_LIMIT,
       dropCaps: DROP_CAPS,
@@ -63,6 +64,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
     expect(b.HostConfig).toMatchObject({
       Memory: 1536 * 1024 ** 2,
       MemorySwap: 1536 * 1024 ** 2,
+      NanoCpus: 1_500_000_000,
       ShmSize: SHM_BYTES,
       NetworkMode: 'pickle-net-t1',
       Privileged: false,
