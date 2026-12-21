@@ -245,10 +245,21 @@ fun configureIsolatedWebView(web: WebView, onLink: (String) -> Unit) {
             return true
         }
 
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
-            WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+            if (isLoadedDocument(request)) null else blockedResponse()
     }
 }
+
+/**
+ * `loadDataWithBaseURL` 로 실은 본문 문서 자체인가. WebView 는 그 문서를 `data:` 주소로 싣고 이 요청도
+ * `shouldInterceptRequest` 로 넘기므로, 이것까지 막으면 본문이 ERR_HTTP_RESPONSE_CODE_FAILURE 로 바뀐다.
+ * 바깥 이동은 `shouldOverrideUrlLoading` 이 막으니, 최상위 프레임의 `data:` 만 통과시킨다.
+ */
+internal fun isLoadedDocument(request: WebResourceRequest): Boolean =
+    request.isForMainFrame && request.url.scheme == "data"
+
+private fun blockedResponse() =
+    WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
 /** http(s) 링크만 Custom Tabs 로 연다(javascript:·intent: 같은 것은 버린다). */
 fun openExternalLink(context: android.content.Context, url: String) {
