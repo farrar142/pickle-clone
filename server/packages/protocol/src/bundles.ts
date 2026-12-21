@@ -48,8 +48,13 @@ export const TASK_CARD_BUNDLE: Bundle = {
       },
       {
         "type": "Text",
+        "text": "실패 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'failed' && state.finishedAt != null"
+      },
+      {
+        "type": "Text",
         "text": "실패",
-        "visible": "state.status == 'failed'"
+        "visible": "state.status == 'failed' && state.finishedAt == null"
       }
     ]
   }

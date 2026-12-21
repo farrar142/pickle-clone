@@ -56,7 +56,16 @@
       ] }
     },
     {
-      "name": "실패(failed)",
+      "name": "실패(failed)는 완료처럼 시각이 붙는다",
+      "state": { "title": "데이트 코스 조사", "status": "failed", "finishedAt": "2026-12-21T04:00:00Z" },
+      "now": "2026-12-21T04:00:20Z",
+      "expect": { "type": "Card", "children": [
+        { "type": "Text", "text": "데이트 코스 조사", "style": "title" },
+        { "type": "Text", "text": "실패 · 방금" }
+      ] }
+    },
+    {
+      "name": "실패인데 finishedAt 이 없으면 시각 없이 「실패」만",
       "state": { "title": "데이트 코스 조사", "status": "failed" },
       "now": "2026-12-21T04:03:10Z",
       "expect": { "type": "Card", "children": [
