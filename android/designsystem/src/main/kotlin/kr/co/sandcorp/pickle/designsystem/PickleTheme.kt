@@ -11,6 +11,7 @@ private val LocalSemantic = staticCompositionLocalOf { LightSemantic }
 private val LocalSpacing = staticCompositionLocalOf { PickleSpacing() }
 private val LocalSizes = staticCompositionLocalOf { PickleSizes() }
 private val LocalElevation = staticCompositionLocalOf { PickleElevation() }
+private val LocalAlpha = staticCompositionLocalOf { PickleAlpha() }
 private val LocalShapes = staticCompositionLocalOf { PickleShapes() }
 
 /**
@@ -25,6 +26,7 @@ fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable
         LocalSizes provides PickleSizes(),
         LocalElevation provides PickleElevation(),
         LocalShapes provides PickleShapes(),
+        LocalAlpha provides PickleAlpha(),
     ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColors else LightColors,
@@ -45,6 +47,8 @@ object PickleTheme {
         @Composable @ReadOnlyComposable get() = LocalSizes.current
     val elevation: PickleElevation
         @Composable @ReadOnlyComposable get() = LocalElevation.current
+    val alpha: PickleAlpha
+        @Composable @ReadOnlyComposable get() = LocalAlpha.current
     val shapes: PickleShapes
         @Composable @ReadOnlyComposable get() = LocalShapes.current
 }

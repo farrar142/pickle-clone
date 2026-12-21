@@ -27,6 +27,8 @@ data class ChatItem(
     val body: JsonObject,
     val seq: Long?,
     val pending: Boolean = false,
+    /** 서버가 받지 않았다. 눌러서 다시 보낸다. */
+    val failed: Boolean = false,
 ) {
     val text: String? get() = (body["text"] as? JsonPrimitive)?.content
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
@@ -66,6 +68,8 @@ class ChatEngine(
     private val sessions: SessionManager,
     private val transport: ChatTransport,
     private val scope: CoroutineScope,
+    /** 못 보낸 말 보관함. 기본은 메모리뿐이고, 앱은 파일에 두는 것을 넘긴다. */
+    private val outboxStore: OutboxStore = InMemoryOutboxStore(),
     private val newClientId: () -> String = { UUID.randomUUID().toString() },
     /** 다시 붙기 전 기다림(시험에서 바꾼다). `attempt` 는 1부터. */
     private val backoff: suspend (attempt: Int) -> Unit = { delay(minOf(1000L shl (it - 1).coerceAtMost(4), 15_000L)) },
@@ -88,6 +92,8 @@ class ChatEngine(
         data class Reconnect(val gen: Int) : Msg
 
         data class Send(val text: String) : Msg
+
+        data class Retry(val clientId: String) : Msg
 
         data class Choose(val messageId: String, val choiceId: String) : Msg
 
@@ -122,12 +128,18 @@ class ChatEngine(
         if (t.isNotEmpty()) inbox.trySend(Msg.Send(t))
     }
 
+    /** 서버가 받지 않은 말을 다시 보낸다. */
+    fun retry(clientId: String) {
+        inbox.trySend(Msg.Retry(clientId))
+    }
+
     /** 선택 카드의 항목을 고른다. */
     fun choose(messageId: String, choiceId: String) {
         inbox.trySend(Msg.Choose(messageId, choiceId))
     }
 
     private suspend fun run() {
+        restoreOutbox()
         loadHistory()
         connect()
         for (m in inbox) {
@@ -140,6 +152,7 @@ class ChatEngine(
                     hello = false
                     attempt = 0
                     outbox.clear()
+                    outboxStore.save(emptyList())
                     pendingChoices.clear()
                     _state.value = ChatState()
                     return
@@ -151,8 +164,19 @@ class ChatEngine(
                 is Msg.Send -> {
                     val id = newClientId()
                     outbox[id] = m.text
+                    persistOutbox()
                     if (hello) conn?.send(ClientMessages.send(id, m.text))
                     update { it.copy(items = it.items + ChatItem("c:$id", null, id, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(m.text))), null, pending = true)) }
+                }
+                is Msg.Retry -> {
+                    val item = _state.value.items.firstOrNull { it.clientId == m.clientId && it.failed }
+                    if (item != null) {
+                        val text = item.text.orEmpty()
+                        outbox[m.clientId] = text
+                        persistOutbox()
+                        update { s -> s.copy(items = s.items.map { if (it.clientId == m.clientId) it.copy(failed = false, pending = true) else it }) }
+                        if (hello) conn?.send(ClientMessages.send(m.clientId, text))
+                    }
                 }
                 is Msg.Choose -> {
                     // 아직 안 고른 선택 카드만 받는다(이미 골랐으면 조용히 무시).
@@ -164,6 +188,16 @@ class ChatEngine(
                 }
             }
         }
+    }
+
+    private fun persistOutbox() = outboxStore.save(outbox.map { (id, text) -> OutboxEntry(id, text) })
+
+    /** 지난번에 못 보낸 말을 보내는 중 말풍선으로 되살린다(연결되면 같은 clientId 로 다시 보낸다). */
+    private fun restoreOutbox() {
+        val saved = outboxStore.load()
+        if (saved.isEmpty()) return
+        for (e in saved) outbox[e.clientId] = e.text
+        update { s -> s.copy(items = s.items + saved.map { ChatItem("c:${it.clientId}", null, it.clientId, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(it.text))), null, pending = true) }) }
     }
 
     private suspend fun loadHistory() {
@@ -251,6 +285,7 @@ class ChatEngine(
             }
             is ServerEvent.MessageCreated -> upsert(ev.message)
             is ServerEvent.MessageAck -> onAck(ev)
+            is ServerEvent.Error -> onRejected(ev)
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
             is ServerEvent.CardCreated -> cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)
@@ -268,8 +303,16 @@ class ChatEngine(
         pendingChoices.clear()
     }
 
+    private fun onRejected(ev: ServerEvent.Error) {
+        val id = ev.clientId ?: return
+        if (outbox.remove(id) == null) return
+        persistOutbox()
+        update { s -> s.copy(items = s.items.map { if (it.clientId == id && it.messageId == null) it.copy(pending = false, failed = true) else it }) }
+    }
+
     private fun onAck(ev: ServerEvent.MessageAck) {
         outbox.remove(ev.clientId)
+        persistOutbox()
         update { s ->
             val already = s.items.any { it.messageId == ev.messageId }
             val items = if (already) s.items.filterNot { it.clientId == ev.clientId && it.messageId == null } else s.items.map {

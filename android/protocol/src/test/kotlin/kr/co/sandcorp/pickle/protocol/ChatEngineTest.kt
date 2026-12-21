@@ -73,6 +73,7 @@ class ChatEngineTest {
     private val refreshCalls = CopyOnWriteArrayList<String>()
     private var history = """{"messages":[],"lastEventId":0}"""
     private var ids = 0
+    private val outboxStore = InMemoryOutboxStore()
     @Volatile private var hold = false
     private val gate = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
@@ -94,7 +95,7 @@ class ChatEngineTest {
         store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
         transport = FakeTransport()
         val api = PickleApi(server.url("/").toString().trimEnd('/'))
-        engine = ChatEngine(api, SessionManager(api, store), transport, scope, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() })
+        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() })
     }
 
     @After
@@ -273,6 +274,47 @@ class ChatEngineTest {
         until { it.items.size == 2 }
         assertEquals("b", engine.state.value.items.first().choice?.selected)
         assertEquals(2, c.sent.size) // choice.select 하나 + 방금 보낸 말(재선택은 조용히 서버가 무시하지만 보내진 않는다)
+    }
+
+    @Test
+    fun 못_보낸_말은_저장돼_다시_켜도_보내는_중으로_남고_붙으면_같은_clientId_로_보낸다() = wait {
+        outboxStore.save(listOf(OutboxEntry("cid-old", "껐다 켜기 전에 쓴 말")))
+        engine.start()
+        val c = transport.next()
+        until { it.loaded }
+        assertTrue(engine.state.value.items.single().pending)
+        c.hello(0)
+        until { it.connection == ConnectionState.Online }
+        assertEquals(ClientMessages.send("cid-old", "껐다 켜기 전에 쓴 말"), c.sent.single())
+        c.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-old","messageId":"u9"}}""")
+        until { it.items.single().messageId == "u9" }
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load()) // ack 뒤에는 보관함에서 빠진다
+    }
+
+    @Test
+    fun 쓴_말은_바로_보관함에_저장된다() = wait {
+        engine.start()
+        transport.next()
+        engine.send("저장")
+        until { it.items.isNotEmpty() }
+        assertEquals(listOf(OutboxEntry("cid-1", "저장")), outboxStore.load())
+    }
+
+    @Test
+    fun 서버가_받지_않으면_실패로_표시하고_눌러서_다시_보낸다() = wait {
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        engine.send("한도")
+        until { it.items.size == 1 }
+        c.say("""{"type":"error","ts":"t","payload":{"code":"rate_limited","clientId":"cid-1"}}""")
+        until { it.items.single().failed }
+        assertFalse(engine.state.value.items.single().pending)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+        engine.retry("cid-1")
+        until { it.items.single().pending }
+        assertEquals(listOf(ClientMessages.send("cid-1", "한도"), ClientMessages.send("cid-1", "한도")), c.sent.toList())
+        assertEquals(listOf(OutboxEntry("cid-1", "한도")), outboxStore.load())
     }
 
     @Test
