@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "pickle"
 
-include(":app", ":protocol", ":interpreter", ":storage")
+include(":app", ":designsystem", ":protocol", ":interpreter", ":storage")

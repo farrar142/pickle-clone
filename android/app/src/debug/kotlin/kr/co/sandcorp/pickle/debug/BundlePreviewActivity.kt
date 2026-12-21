@@ -3,6 +3,7 @@ package kr.co.sandcorp.pickle.debug
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,7 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -32,7 +33,7 @@ import kr.co.sandcorp.pickle.interpreter.toValue
 class BundlePreviewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Preview() } }
+        setContent { PickleTheme { Preview() } }
     }
 }
 
@@ -50,7 +51,10 @@ private fun Preview() {
         }
     }
     var last by remember { mutableStateOf("") }
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(PickleTheme.spacing.screenHorizontal),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+    ) {
         item { Text("작업 카드 · fixtures", style = MaterialTheme.typography.titleLarge) }
         items(samples) { s ->
             Text(s.title, style = MaterialTheme.typography.labelMedium)

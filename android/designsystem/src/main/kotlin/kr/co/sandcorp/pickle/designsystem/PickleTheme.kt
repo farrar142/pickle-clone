@@ -1,0 +1,50 @@
+package kr.co.sandcorp.pickle.designsystem
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+
+private val LocalSemantic = staticCompositionLocalOf { LightSemantic }
+private val LocalSpacing = staticCompositionLocalOf { PickleSpacing() }
+private val LocalSizes = staticCompositionLocalOf { PickleSizes() }
+private val LocalElevation = staticCompositionLocalOf { PickleElevation() }
+private val LocalShapes = staticCompositionLocalOf { PickleShapes() }
+
+/**
+ * 앱 전체 테마. 색은 기기 배경화면 색(dynamic color)을 따르지 않고 피클 클론 고유 색을 쓴다.
+ * 화면 코드는 색·글꼴·모양을 [MaterialTheme] 와 [PickleTheme] 객체에서만 읽는다.
+ */
+@Composable
+fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    CompositionLocalProvider(
+        LocalSemantic provides if (darkTheme) DarkSemantic else LightSemantic,
+        LocalSpacing provides PickleSpacing(),
+        LocalSizes provides PickleSizes(),
+        LocalElevation provides PickleElevation(),
+        LocalShapes provides PickleShapes(),
+    ) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            typography = PickleTypography,
+            shapes = PickleMaterialShapes,
+            content = content,
+        )
+    }
+}
+
+/** Material 역할 밖의 토큰. `PickleTheme.spacing.lg` 처럼 읽는다. */
+object PickleTheme {
+    val colors: PickleSemanticColors
+        @Composable @ReadOnlyComposable get() = LocalSemantic.current
+    val spacing: PickleSpacing
+        @Composable @ReadOnlyComposable get() = LocalSpacing.current
+    val sizes: PickleSizes
+        @Composable @ReadOnlyComposable get() = LocalSizes.current
+    val elevation: PickleElevation
+        @Composable @ReadOnlyComposable get() = LocalElevation.current
+    val shapes: PickleShapes
+        @Composable @ReadOnlyComposable get() = LocalShapes.current
+}
