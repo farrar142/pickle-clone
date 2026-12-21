@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BrowserSession } from '../src/browser.js';
+import { ComputerTools, type OutputStore } from '../src/tools.js';
+import type { ComputerFs } from '../src/fs.js';
+import { findChromium, launchChromium, type RunningChromium } from './chromium.js';
+import { startSite } from './site.js';
+
+const exe = findChromium();
+
+// CI 에서 Chromium 이 없어 시험이 조용히 건너뛰어지면 안 된다.
+it.runIf(process.env.CI)('CI 에는 시험용 Chromium 이 있다', () => {
+  expect(exe).toBeTruthy();
+});
+
+describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 로컬 고정 사이트를 다룬다', () => {
+  let chrome: RunningChromium;
+  let site: Awaited<ReturnType<typeof startSite>>;
+  let session: BrowserSession;
+  const stored: Array<{ kind: string; size: number; seq: number }> = [];
+  const outputs: OutputStore = {
+    async put(o) {
+      stored.push({ kind: o.kind, size: o.data.byteLength, seq: o.seq });
+      return `outputs/${o.taskId}/${o.seq}.${o.kind}`;
+    },
+  };
+  const written = new Map<string, string>();
+  const fs: ComputerFs = {
+    exec: async (_c, args) => ({ exitCode: 0, stdout: `${args.at(-1)}\n`, stderr: '' }),
+    writeFile: async (p, d) => void written.set(p, new TextDecoder().decode(d)),
+  };
+  let tools: ComputerTools;
+
+  beforeAll(async () => {
+    site = await startSite();
+    chrome = await launchChromium(exe!);
+    session = await BrowserSession.connect(chrome.cdpUrl);
+    tools = new ComputerTools({ taskId: 'task-1', browser: session, fs, outputs });
+  });
+  afterAll(async () => {
+    await session?.close();
+    await chrome?.stop();
+    await site?.stop();
+  });
+
+  it('열기 → 읽기 → 입력 → 클릭 → 스크린샷 → 파일 쓰기', async () => {
+    const open = await tools.execute('browser_open', { url: `${site.origin}/` }, { seq: 1 });
+    expect(open).toMatchObject({ ok: true, label: '127.0.0.1를 읽었어요' });
+    expect(open.text).toContain('홈');
+
+    const read = await tools.execute('browser_read', {}, { seq: 2 });
+    expect(read.ok).toBe(true);
+    expect(read.outputRef).toBe('outputs/task-1/2.a11y');
+    const input = /textbox[^\n]*\[ref=(\w+)\]/.exec(read.text)?.[1];
+    const button = /button "찾기"[^\n]*\[ref=(\w+)\]/.exec(read.text)?.[1];
+    expect(input, read.text).toBeTruthy();
+    expect(button, read.text).toBeTruthy();
+
+    const typed = await tools.execute('browser_type', { ref: input, text: '피클' }, { seq: 3 });
+    expect(typed.ok).toBe(true);
+    const clicked = await tools.execute('browser_click', { ref: button }, { seq: 4 });
+    expect(clicked.ok).toBe(true);
+    expect(clicked.text).toContain('검색 결과');
+    expect(site.hits).toContain(`/search?q=${encodeURIComponent('피클')}`);
+
+    const after = await tools.execute('browser_read', {}, { seq: 5 });
+    expect(after.text).toContain('결과: 피클');
+
+    const shot = await tools.execute('browser_screenshot', {}, { seq: 6 });
+    expect(shot.image?.mime).toBe('image/png');
+    expect(shot.image!.data.byteLength).toBeGreaterThan(100);
+    expect(shot.outputRef).toBe('outputs/task-1/6.screenshot');
+
+    const w = await tools.execute('file_write', { path: 'report.md', content: '# 결과' }, { seq: 7 });
+    expect(w).toMatchObject({ ok: true, label: 'report.md 파일을 썼어요', file: { path: 'report.md' } });
+    expect(written.get('/workspace/tasks/task-1/report.md')).toBe('# 결과');
+  });
+
+  it('링크 클릭과 type submit 으로 이동한다', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/` }, { seq: 10 });
+    const read = await tools.execute('browser_read', {}, { seq: 11 });
+    const link = /link "소개로 가기"[^\n]*\[ref=(\w+)\]/.exec(read.text)?.[1];
+    const c = await tools.execute('browser_click', { ref: link }, { seq: 12 });
+    expect(c.text).toContain('소개 페이지');
+
+    await tools.execute('browser_open', { url: `${site.origin}/` }, { seq: 13 });
+    const r2 = await tools.execute('browser_read', {}, { seq: 14 });
+    const input = /textbox[^\n]*\[ref=(\w+)\]/.exec(r2.text)?.[1];
+    const t = await tools.execute('browser_type', { ref: input, text: '엔터', submit: true }, { seq: 15 });
+    expect(t.text).toContain('검색 결과');
+  });
+
+  it('도구 오류는 던지지 않고 ok:false 로 돌려준다', async () => {
+    expect(await tools.execute('browser_open', { url: 'file:///etc/passwd' }, { seq: 20 })).toMatchObject({ ok: false });
+    expect(await tools.execute('browser_open', { url: 'javascript:alert(1)' }, { seq: 21 })).toMatchObject({ ok: false });
+    expect(await tools.execute('browser_click', { ref: 'e9999' }, { seq: 22 })).toMatchObject({ ok: false });
+    expect(await tools.execute('browser_click', { ref: '"; drop' }, { seq: 23 })).toMatchObject({ ok: false });
+    expect(await tools.execute('file_write', { path: '../x.md', content: 'x' }, { seq: 24 })).toMatchObject({ ok: false });
+    expect(await tools.execute('nope', {}, { seq: 25 })).toMatchObject({ ok: false });
+  });
+
+  it('긴 접근성 트리는 모델 글만 자르고 원문은 저장소로 간다', async () => {
+    await tools.execute('browser_open', { url: `data:text/html,x` }, { seq: 30 }); // 거부(data:)
+    const big = await startBigSite();
+    try {
+      await tools.execute('browser_open', { url: `${big.origin}/` }, { seq: 31 });
+      stored.length = 0;
+      const r = await tools.execute('browser_read', {}, { seq: 32 });
+      expect(r.text.length).toBeLessThan(21_000);
+      expect(r.text).toContain('길어서');
+      expect(stored.find((s) => s.seq === 32)!.size).toBeGreaterThan(20_000);
+    } finally {
+      await big.stop();
+    }
+  });
+});
+
+async function startBigSite() {
+  const { createServer } = await import('node:http');
+  const server = createServer((_req, res) => {
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    res.end(`<!doctype html><title>큼</title><body>${Array.from({ length: 1500 }, (_, i) => `<p>문단 ${i} 가나다라마바사 아자차카타파하</p>`).join('')}</body>`);
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as import('node:net').AddressInfo).port;
+  return { origin: `http://127.0.0.1:${port}`, stop: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }) };
+}

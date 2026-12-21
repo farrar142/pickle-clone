@@ -1,0 +1,96 @@
+import { BrowserSession, BrowserToolError } from './browser.js';
+import { writeTaskFile, type ComputerFs } from './fs.js';
+import { PathRejected } from './paths.js';
+import { isComputerTool, stepLabel, type ComputerToolName } from './label.js';
+
+/** 큰 원문(스크린샷·접근성 트리)을 두는 곳. 반환한 참조가 `task_steps.output_ref` 가 된다. */
+export interface OutputStore {
+  put(o: { taskId: string; seq: number; kind: 'a11y' | 'screenshot'; mime: string; data: Uint8Array }): Promise<string>;
+}
+
+export interface ToolContext {
+  taskId: string;
+  /** 단계 번호(`task_steps.seq`). 원문 보관 키에 쓴다. */
+  seq: number;
+}
+
+export interface ToolOutcome {
+  ok: boolean;
+  label: string;
+  /** 모델에게 돌려줄 글. 길면 잘려 있다. */
+  text: string;
+  /** 모델에게 이미지로 돌려줄 것(스크린샷). */
+  image?: { data: Uint8Array; mime: string };
+  /** 큰 원문의 저장소 참조. */
+  outputRef?: string;
+  /** `file_write` 가 쓴 파일(결과 md 모으기용). */
+  file?: { path: string; size: number };
+}
+
+/** 모델에게 한 번에 돌려주는 접근성 트리 글자 수. 넘는 부분은 저장소 참조로만 남는다. */
+export const MODEL_TEXT_LIMIT = 20_000;
+
+export interface ComputerToolsOptions {
+  taskId: string;
+  browser: BrowserSession;
+  fs: ComputerFs;
+  outputs: OutputStore;
+}
+
+/** 컴퓨터 도구 6종을 한 군데서 실행한다. 도구 오류는 던지지 않고 `ok:false` 로 모델에 돌려준다(모델이 고쳐 쓰게). */
+export class ComputerTools {
+  constructor(private readonly o: ComputerToolsOptions) {}
+
+  async execute(tool: string, input: unknown, ctx: Pick<ToolContext, 'seq'>): Promise<ToolOutcome> {
+    if (!isComputerTool(tool)) return { ok: false, label: stepLabel(tool, input), text: `알 수 없는 도구: ${tool}` };
+    const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+    let pageUrl: string | null = null;
+    try {
+      return await this.run(tool, i, ctx, (u) => (pageUrl = u));
+    } catch (e) {
+      if (e instanceof PathRejected || e instanceof BrowserToolError) return { ok: false, label: stepLabel(tool, i, { pageUrl }), text: e.message };
+      return { ok: false, label: stepLabel(tool, i, { pageUrl }), text: `도구 실행 실패: ${firstLine(e)}` };
+    }
+  }
+
+  private async run(tool: ComputerToolName, i: Record<string, unknown>, ctx: Pick<ToolContext, 'seq'>, seePage: (u: string) => void): Promise<ToolOutcome> {
+    const { browser, fs, outputs, taskId } = this.o;
+    switch (tool) {
+      case 'browser_open': {
+        const r = await browser.open(i.url);
+        seePage(r.url);
+        return { ok: true, label: stepLabel(tool, i), text: `열었다: ${r.title || '(제목 없음)'} — ${r.url}${r.status ? ` (HTTP ${r.status})` : ''}` };
+      }
+      case 'browser_read': {
+        const r = await browser.read(i.scope);
+        seePage(r.url);
+        const data = new TextEncoder().encode(r.snapshot);
+        const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
+        const cut = r.snapshot.length > MODEL_TEXT_LIMIT;
+        const body = cut ? `${r.snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : r.snapshot;
+        return { ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef };
+      }
+      case 'browser_click': {
+        const r = await browser.click(i.ref);
+        seePage(r.url);
+        return { ok: true, label: stepLabel(tool, i), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` };
+      }
+      case 'browser_type': {
+        const r = await browser.type(i.ref, i.text, i.submit);
+        seePage(r.url);
+        return { ok: true, label: stepLabel(tool, i), text: `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` };
+      }
+      case 'browser_screenshot': {
+        const data = await browser.screenshot();
+        const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'screenshot', mime: 'image/png', data });
+        return { ok: true, label: stepLabel(tool, i), text: '스크린샷을 찍었다', image: { data, mime: 'image/png' }, outputRef };
+      }
+      case 'file_write': {
+        const w = await writeTaskFile(fs, taskId, i.path, i.content);
+        return { ok: true, label: stepLabel(tool, { path: w.rel }), text: `썼다: ${w.rel} (${w.size}바이트)`, file: { path: w.rel, size: w.size } };
+      }
+    }
+  }
+}
+
+const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0]!.slice(0, 300);

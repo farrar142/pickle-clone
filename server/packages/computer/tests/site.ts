@@ -1,0 +1,30 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+const page = (title: string, body: string) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+
+/** 로컬 고정 사이트: 홈(링크·입력·검색 폼)과 결과 페이지. */
+export async function startSite(): Promise<{ origin: string; hits: string[]; stop(): Promise<void> }> {
+  const hits: string[] = [];
+  const server: Server = createServer((req, res) => {
+    const u = new URL(req.url ?? '/', 'http://x');
+    hits.push(u.pathname + u.search);
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    if (u.pathname === '/about') {
+      res.end(page('소개 페이지', '<h1>소개</h1><p>피클 시험용 사이트입니다.</p>'));
+    } else if (u.pathname === '/search') {
+      res.end(page('검색 결과', `<h1>결과: ${u.searchParams.get('q') ?? ''}</h1>`));
+    } else {
+      res.end(
+        page(
+          '홈',
+          '<h1>시험 사이트</h1><a href="/about">소개로 가기</a>' +
+            '<form action="/search"><label>검색어 <input name="q" type="text"></label><button type="submit">찾기</button></form>',
+        ),
+      );
+    }
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return { origin, hits, stop: () => new Promise<void>((r) => { server.close(() => r()); server.closeAllConnections(); }) };
+}
