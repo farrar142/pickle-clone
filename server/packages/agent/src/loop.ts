@@ -104,22 +104,47 @@ const TITLE_SYSTEM = [
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
 ].join('\n');
 
+/** 제목 모델 한 번의 결과 요약. 빈 제목이 나오면 이유를 로그에 남기려고 쓴다. */
+export interface TitleAttempt {
+  finishReason: string;
+  /** 모델이 낸 글(앞 80자). */
+  text: string;
+}
+
+/** 제목 재료를 모델에 넘기는 말. 사용자 말을 대화로 이어 붙이면 긴 지시문을 제목 대신 「수행」하려 든다 — 인용한 자료로 감싼다. */
+function titleRequest(source: string): string {
+  return `<일>\n${source}\n</일>\n위 일의 제목 한 줄만 써라. 일 자체를 하지 않는다.`;
+}
+
+/** 둘째 시도: 긴 사용자 말을 앞 80자로 줄여, 지시문이 길어 제목 요청이 묻히는 경우를 피한다. */
+function shortenSource(source: string): string {
+  return source
+    .split('\n')
+    .map((l) => (l.startsWith('사용자: ') ? `사용자: ${l.slice(5, 85)}` : l))
+    .join('\n');
+}
+
 /**
- * 작업 카드 제목(이모지+제목)을 가벼운 모델로 뽑는다. 다듬은 뒤 비면 한 번 더 묻는다.
- * 그래도 비면 빈 문자열 — 부르는 쪽이 `fallbackTitle`(정해 둔 제목)을 쓴다. 던지면 부르는 쪽이 기록하고 같은 대체값을 쓴다.
+ * 작업 카드 제목(이모지+제목)을 가벼운 모델로 뽑는다. 다듬은 뒤 비면 줄인 재료로 한 번 더 묻는다.
+ * 그래도 비면 빈 문자열 — 부르는 쪽이 대체 제목을 쓴다. 던지면 부르는 쪽이 기록하고 같은 대체값을 쓴다.
+ * 출력 상한은 넉넉히 둔다: 60 토큰일 때 긴 요청에서 글이 비어 나왔다(리뷰 F15). 생각은 끈다(제목에 필요 없다).
  */
-export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal, onEmpty?: (attempts: TitleAttempt[]) => void): Promise<string> {
+  const attempts: TitleAttempt[] = [];
+  for (const src of [source, shortenSource(source)]) {
     const r = await generateText({
       model: router.model('light'),
       system: TITLE_SYSTEM,
-      messages: [{ role: 'user', content: source }],
-      maxOutputTokens: 60,
+      messages: [{ role: 'user', content: titleRequest(src) }],
+      maxOutputTokens: 200,
+      providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
       abortSignal,
     });
     const title = cleanTitle(r.text);
     if (title) return title;
+    attempts.push({ finishReason: String(r.finishReason), text: r.text.slice(0, 80) });
   }
+  onEmpty?.(attempts);
   return '';
 }
 
@@ -151,4 +176,31 @@ export function fallbackTitle(calls: Array<{ name: string; input: unknown }>): s
   if (typeof url === 'string' && /^https?:\/\/search\.naver\.com\//.test(url)) return '🔎 웹 조사';
   if (first?.name.startsWith('browser_')) return '🌐 링크 페이지 정리';
   return '📄 문서 정리';
+}
+
+const EMOJI_RE = /^\p{Extended_Pictographic}\uFE0F?/u;
+const TRAILING_PARTICLE = /(?:에서|부터|까지|으로|에게|이랑|하고|과|와|을|를|은|는|이|가|의|에|로|도)$/;
+
+/**
+ * 제목 모델이 끝내 빈 글을 낼 때 쓰는 제목: 하려던 일의 이모지 + 사용자 첫 문장의 앞 낱말들(낱말을 자르지 않고 18자 안쪽).
+ * 사용자 말이 없거나 낱말이 안 나오면 정해 둔 대체 제목(`fallbackTitle`)이다(리뷰 F15).
+ */
+export function keywordTitle(userText: string, calls: Array<{ name: string; input: unknown }>): string {
+  const base = fallbackTitle(calls);
+  const emoji = EMOJI_RE.exec(base)?.[0] ?? '📄';
+  const sentence = userText.replace(/\s+/g, ' ').trim().split(/(?<=[.!?。])\s/)[0] ?? '';
+  const words: string[] = [];
+  let len = 0;
+  for (const raw of sentence.split(' ')) {
+    const w = raw.replace(/[「」"'“”‘’,，.。]/g, '');
+    if (!w) continue;
+    const next = len + w.length + (words.length ? 1 : 0);
+    if (next > 18) break;
+    words.push(w);
+    len = next;
+  }
+  const last = words.at(-1);
+  if (last) words[words.length - 1] = last.replace(TRAILING_PARTICLE, '') || last;
+  const phrase = words.join(' ');
+  return /[\p{L}\p{N}]/u.test(phrase) ? `${emoji} ${phrase}` : base;
 }

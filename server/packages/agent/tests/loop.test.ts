@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { buildSystemPrompt, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, runAgentStep, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
+import { buildSystemPrompt, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, keywordTitle, runAgentStep, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
 
 const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
 const modelWith = (content: unknown[], finish: 'stop' | 'tool-calls', seen: unknown[] = []) =>
@@ -92,6 +92,42 @@ describe('제목', () => {
     expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), 'x')).toBe('🌤️ 서울 날씨');
     expect(n).toBe(2);
     expect(await suggestTaskTitle(routerOf(modelWith([], 'stop'), modelWith([{ type: 'text', text: ' ' }], 'stop')), 'x')).toBe('');
+  });
+});
+
+describe('제목: 먼저 한 줄 말한 뒤 작업(F15)', () => {
+  const LONG = '2027년 한국 공휴일과 대체공휴일 전체를 웹에서 찾아서 표 여러 개로 길게 정리해줘. 1편 월별 공휴일 표, 2편 국경일 표와 유래, 3편 연휴 계획 표로 문서 세 개로 나눠 줘.';
+  const SEARCH_CALL = [{ name: 'browser_open', input: { url: 'https://search.naver.com/search.naver?query=a' } }];
+  it('재료는 인용한 자료로 감싸 보내고, 생각은 끄고 출력 여유를 둔다', async () => {
+    const seen: Array<{ prompt: Array<{ content: unknown }>; providerOptions?: unknown; maxOutputTokens?: number }> = [];
+    const light = modelWith([{ type: 'text', text: '📅 2027 공휴일 정리' }], 'stop', seen as never);
+    await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), titleSource([LONG], SEARCH_CALL));
+    const user = JSON.stringify(seen[0]!.prompt.at(-1));
+    expect(user).toContain('<일>');
+    expect(user).toContain('일 자체를 하지 않는다');
+    expect(seen[0]!.maxOutputTokens).toBeGreaterThanOrEqual(150);
+    expect(JSON.stringify(seen[0]!.providerOptions)).toContain('disabled');
+  });
+  it('첫 시도가 비면 둘째는 긴 사용자 말을 줄여 묻고, 둘 다 비면 이유(끝난 까닭·글)를 알린다', async () => {
+    const prompts: string[] = [];
+    const light = new MockLanguageModelV4({
+      doGenerate: async (o) => {
+        prompts.push(JSON.stringify(o.prompt));
+        return { content: [{ type: 'text', text: '' }], finishReason: { unified: 'length', raw: 'max_tokens' }, usage, warnings: [] } as never;
+      },
+    });
+    let got: Array<{ finishReason: string; text: string }> = [];
+    const r = await suggestTaskTitle(routerOf(modelWith([], 'stop'), light), titleSource([LONG], SEARCH_CALL), undefined, (a) => (got = a));
+    expect(r).toBe('');
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]!.length).toBeLessThan(prompts[0]!.length);
+    expect(got).toEqual([{ finishReason: 'length', text: '' }, { finishReason: 'length', text: '' }]);
+  });
+  it('끝내 비면 하려던 일의 이모지와 사용자 말의 앞 낱말로 짓는다(고정 「🔎 웹 조사」로 떨어지지 않는다)', () => {
+    expect(keywordTitle(LONG, SEARCH_CALL)).toBe('🔎 2027년 한국 공휴일');
+    expect(keywordTitle('2027년 서울 벚꽃 개화 예상 시기와 명소를 조사해서 문서 하나로 써 줘.', SEARCH_CALL)).toBe('🔎 2027년 서울 벚꽃 개화 예상');
+    expect(keywordTitle('', SEARCH_CALL)).toBe('🔎 웹 조사');
+    expect(keywordTitle('!!!', [{ name: 'file_write', input: { path: 'a.md' } }])).toBe('📄 문서 정리');
   });
 });
 
