@@ -1,20 +1,20 @@
 # 로컬 개발용 Postgres·Redis·MinIO. 호스트 쪽 포트는 127.0.0.1 에만 열고 흔한 포트와 겹치지 않게 잡는다.
+# 프로젝트 이름·포트·DB 계정은 .env 의 DEV_*·DB_* 로 바꾼다(.env.example 참고). 값이 없으면 아래 기본값.
 #   docker compose up -d
-#   TEST_DATABASE_URL=postgres://pickle:pickle@127.0.0.1:45432/postgres pnpm test
-name: pickle-dev
+name: ${DEV_PROJECT_NAME:-pickle-dev}
 services:
   db:
     image: mirror.gcr.io/library/postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     environment:
-      POSTGRES_USER: pickle
-      POSTGRES_PASSWORD: pickle
-      POSTGRES_DB: pickle
+      POSTGRES_USER: ${DB_USER:-pickle}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-pickle}
+      POSTGRES_DB: ${DB_NAME:-pickle}
     ports:
-      - "127.0.0.1:45432:5432"
+      - "127.0.0.1:${DEV_DB_PORT:-45432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pickle -d pickle"]
+      test: ["CMD-SHELL", "pg_isready -U \"${POSTGRES_USER}\" -d \"${POSTGRES_DB}\""]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -23,7 +23,7 @@ services:
     image: mirror.gcr.io/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     ports:
-      - "127.0.0.1:46379:6379"
+      - "127.0.0.1:${DEV_REDIS_PORT:-46379}:6379"
     volumes:
       - redisdata:/data
 
@@ -32,11 +32,11 @@ services:
     user: "0:0"
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: pickle
-      MINIO_ROOT_PASSWORD: pickle-local-only
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pickle}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-pickle-local-only}
     ports:
-      - "127.0.0.1:49000:9000"
-      - "127.0.0.1:49001:9001"
+      - "127.0.0.1:${DEV_MINIO_PORT:-49000}:9000"
+      - "127.0.0.1:${DEV_MINIO_CONSOLE_PORT:-49001}:9001"
     volumes:
       - miniodata:/data
 

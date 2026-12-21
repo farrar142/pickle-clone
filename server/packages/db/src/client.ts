@@ -20,8 +20,8 @@ export function createDb(connectionString: string, opts: { max?: number } = {}):
 export function databaseUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
   if (env.DATABASE_URL) return env.DATABASE_URL;
   const { DB_USER, DB_PASSWORD, DB_NAME } = env;
-  if (!DB_USER || !DB_PASSWORD || !DB_NAME) throw new Error('DB_USER·DB_PASSWORD·DB_NAME 가 필요하다');
-  const host = env.DB_HOST ?? '127.0.0.1';
-  const port = env.DB_PORT ?? '5432';
+  if (!DB_USER || !DB_PASSWORD || !DB_NAME) throw new Error('DATABASE_URL 이 없고 DB_USER·DB_PASSWORD·DB_NAME 도 비어 있다 — 둘 중 하나를 .env 에 채운다');
+  const host = env.DB_HOST || '127.0.0.1';
+  const port = env.DB_PORT || '5432';
   return `postgres://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}@${host}:${port}/${encodeURIComponent(DB_NAME)}`;
 }

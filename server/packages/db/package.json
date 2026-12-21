@@ -14,7 +14,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
-    "test": "pnpm build && vitest run"
+    "test": "pnpm build && vitest run",
+    "migrate": "node --env-file-if-exists=../../../.env dist/migrate-cli.js"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

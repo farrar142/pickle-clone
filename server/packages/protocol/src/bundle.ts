@@ -1,3 +1,4 @@
+import { translateErrors } from './errors.js';
 import { ExprSyntaxError, parseExpression, parseTemplate } from './expr/index.js';
 import { validateBundleSchema } from './schemas.js';
 
@@ -73,8 +74,7 @@ function checkNode(node: BundleNode, path: string, issues: BundleIssue[]): void 
 /** 번들을 낼 때 검사한다: JSON 스키마 + 모든 식의 문법. 하나라도 틀리면 거부. */
 export function validateBundle(input: unknown): BundleValidation {
   if (!validateBundleSchema(input)) {
-    const issues = (validateBundleSchema.errors ?? []).map((e) => ({ path: e.instancePath, message: e.message ?? '' }));
-    return { ok: false, issues };
+    return { ok: false, issues: translateErrors(validateBundleSchema.errors) };
   }
   const bundle = input as unknown as Bundle;
   const issues: BundleIssue[] = [];

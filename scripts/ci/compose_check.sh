@@ -15,7 +15,7 @@ if [ "$spec_keys" != "$env_keys" ]; then
   exit 1
 fi
 # 값은 키 이름만 — 비밀이 들어 있으면 안 된다(기본값 있는 키는 허용)
-if grep -E '^[A-Z0-9_]+=.*[A-Za-z]{12,}' .env.example | grep -vE '^(COMPUTER_MEM_LIMIT)=' >/dev/null; then
+if grep -E '^[A-Z0-9_]+=.*[A-Za-z]{12,}' .env.example | grep -vE '^(COMPUTER_MEM_LIMIT|COMPUTER_IMAGE|TEST_DATABASE_URL)=' >/dev/null; then
   echo "✗ .env.example 에 값처럼 보이는 것이 있다" >&2
   exit 1
 fi
@@ -26,6 +26,11 @@ trap 'rm -rf "$tmp"' EXIT
 sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"
 export APP_IMAGE=ghcr.io/example/app:test
 cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch config --format json)"
+
+# COMPUTER_IMAGE 가 비어도(없어도) 고정된 기본값으로 보간된다.
+grep -v '^COMPUTER_IMAGE=' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
+docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch config --format json \
+  | grep -q '"image": "docker.io/onkernel/chromium-headless@sha256:' || { echo "✗ COMPUTER_IMAGE 기본값이 다이제스트로 고정돼 있지 않다" >&2; exit 1; }
 
 # 3) 바깥에 여는 포트는 api 의 127.0.0.1 하나. docker.sock 은 launcher 만.
 node -e '

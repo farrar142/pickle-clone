@@ -9,7 +9,11 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
     "test": "pnpm -r test",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "dev:up": "docker compose up -d --wait",
+    "dev:down": "docker compose down",
+    "migrate": "pnpm --filter @pickle/db migrate",
+    "start": "pnpm build && pnpm --filter @pickle/api start"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

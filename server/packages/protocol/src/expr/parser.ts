@@ -1,10 +1,11 @@
 import { ExprSyntaxError, type Expr } from './ast.js';
 
-type Tok =
+type Tok = { pos: number } & (
   | { t: 'num'; v: number }
   | { t: 'str'; v: string }
   | { t: 'id'; v: string }
-  | { t: 'p'; v: string };
+  | { t: 'p'; v: string }
+);
 
 const PUNCT2 = ['&&', '||', '==', '!=', '<=', '>='];
 const PUNCT1 = '()[].,?:!<>+';
@@ -17,14 +18,15 @@ function lex(src: string): Tok[] {
     if (c === ' ' || c === '\t' || c === '\n' || c === '\r') {
       i++;
     } else if (c === "'") {
+      const start = i;
       let s = '';
       i++;
       for (;;) {
-        if (i >= src.length) throw new ExprSyntaxError('문자열이 닫히지 않았다');
+        if (i >= src.length) throw new ExprSyntaxError("작은따옴표 문자열이 닫히지 않았다(여는 따옴표)", start);
         const d = src[i]!;
         if (d === '\\') {
           const e = src[i + 1];
-          if (e !== "'" && e !== '\\') throw new ExprSyntaxError('알 수 없는 이스케이프');
+          if (e !== "'" && e !== '\\') throw new ExprSyntaxError('알 수 없는 이스케이프(\\\' 와 \\\\ 만 쓴다)', i);
           s += e;
           i += 2;
         } else if (d === "'") {
@@ -35,7 +37,7 @@ function lex(src: string): Tok[] {
           i++;
         }
       }
-      out.push({ t: 'str', v: s });
+      out.push({ t: 'str', v: s, pos: start });
     } else if (c >= '0' && c <= '9') {
       let j = i;
       while (j < src.length && src[j]! >= '0' && src[j]! <= '9') j++;
@@ -43,21 +45,21 @@ function lex(src: string): Tok[] {
         j++;
         while (j < src.length && src[j]! >= '0' && src[j]! <= '9') j++;
       }
-      out.push({ t: 'num', v: Number(src.slice(i, j)) });
+      out.push({ t: 'num', v: Number(src.slice(i, j)), pos: i });
       i = j;
     } else if (/[A-Za-z_]/.test(c)) {
       let j = i + 1;
       while (j < src.length && /[A-Za-z0-9_]/.test(src[j]!)) j++;
-      out.push({ t: 'id', v: src.slice(i, j) });
+      out.push({ t: 'id', v: src.slice(i, j), pos: i });
       i = j;
     } else if (PUNCT2.includes(src.slice(i, i + 2))) {
-      out.push({ t: 'p', v: src.slice(i, i + 2) });
+      out.push({ t: 'p', v: src.slice(i, i + 2), pos: i });
       i += 2;
     } else if (PUNCT1.includes(c)) {
-      out.push({ t: 'p', v: c });
+      out.push({ t: 'p', v: c, pos: i });
       i++;
     } else {
-      throw new ExprSyntaxError(`알 수 없는 글자: ${c}`);
+      throw new ExprSyntaxError(`알 수 없는 글자: ${c}`, i);
     }
   }
   return out;
@@ -74,7 +76,14 @@ export const FUNCTION_ARITY: Record<string, number> = {
 
 class Parser {
   private pos = 0;
-  constructor(private readonly toks: Tok[]) {}
+  constructor(
+    private readonly toks: Tok[],
+    private readonly len: number,
+  ) {}
+
+  private at(): number {
+    return this.toks[this.pos]?.pos ?? this.len;
+  }
 
   private peekP(v: string): boolean {
     const t = this.toks[this.pos];
@@ -88,12 +97,12 @@ class Parser {
     return false;
   }
   private expectP(v: string): void {
-    if (!this.eatP(v)) throw new ExprSyntaxError(`'${v}' 가 필요하다`);
+    if (!this.eatP(v)) throw new ExprSyntaxError(`'${v}' 가 필요하다`, this.at());
   }
 
   parseAll(): Expr {
     const e = this.expr();
-    if (this.pos < this.toks.length) throw new ExprSyntaxError('식 뒤에 남는 것이 있다');
+    if (this.pos < this.toks.length) throw new ExprSyntaxError('식 뒤에 남는 것이 있다', this.at());
     return e;
   }
 
@@ -131,7 +140,7 @@ class Parser {
 
   private primary(): Expr {
     const t = this.toks[this.pos];
-    if (!t) throw new ExprSyntaxError('식이 끝났다');
+    if (!t) throw new ExprSyntaxError('식이 끝났다', this.len);
     if (t.t === 'num' || t.t === 'str') {
       this.pos++;
       return { kind: 'lit', value: t.v };
@@ -143,7 +152,7 @@ class Parser {
         this.expectP(')');
         return e;
       }
-      throw new ExprSyntaxError(`뜻밖의 '${t.v}'`);
+      throw new ExprSyntaxError(`뜻밖의 '${t.v}'`, t.pos);
     }
     this.pos++;
     if (t.v === 'true') return { kind: 'lit', value: true };
@@ -158,15 +167,15 @@ class Parser {
       }
       this.expectP(')');
       const arity = Object.hasOwn(FUNCTION_ARITY, t.v) ? FUNCTION_ARITY[t.v] : undefined;
-      if (arity === undefined) throw new ExprSyntaxError(`모르는 함수: ${t.v}`);
-      if (args.length !== arity) throw new ExprSyntaxError(`${t.v} 는 인자가 ${arity}개다`);
+      if (arity === undefined) throw new ExprSyntaxError(`모르는 함수: ${t.v}`, t.pos);
+      if (args.length !== arity) throw new ExprSyntaxError(`${t.v} 는 인자가 ${arity}개다`, t.pos);
       return { kind: 'call', name: t.v, args };
     }
     let e: Expr = { kind: 'ident', name: t.v };
     for (;;) {
       if (this.eatP('.')) {
         const n = this.toks[this.pos];
-        if (n?.t !== 'id') throw new ExprSyntaxError("'.' 뒤에는 이름이 온다");
+        if (n?.t !== 'id') throw new ExprSyntaxError("'.' 뒤에는 이름이 온다", this.at());
         this.pos++;
         e = { kind: 'member', object: e, name: n.v };
       } else if (this.eatP('[')) {
@@ -180,5 +189,5 @@ class Parser {
 
 /** 식 하나를 파싱한다. 문법이 틀리면 ExprSyntaxError. */
 export function parseExpression(src: string): Expr {
-  return new Parser(lex(src)).parseAll();
+  return new Parser(lex(src), src.length).parseAll();
 }
