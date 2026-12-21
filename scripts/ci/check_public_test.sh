@@ -68,11 +68,14 @@ done
 git -C "$repo" rm -q -f bad.txt
 expect '지우면 다시 통과' 0 env ROOT="$repo" bash "$script"
 
-# docs/ 는 내부 대역·역할 이야기를 허용하되 토큰 꼴은 막는다.
+# docs/ 는 역할 이야기와 대역 표기만 허용하고 IP·호스트·토큰 꼴은 막는다.
 mkdir -p "$repo/docs"
-printf '%s 몫 172.30.0.0 10.1.2.3\n' "대""장" >"$repo/docs/a.md"
+printf '%s 몫 172.30.0.0/16 100.64.0.0/10\n' "대""장" >"$repo/docs/a.md"
 git -C "$repo" add docs/a.md
-expect 'docs 는 역할·IP 허용' 0 env ROOT="$repo" bash "$script"
+expect 'docs 는 역할·대역 표기 허용' 0 env ROOT="$repo" bash "$script"
+printf 'api http://100.82.54.%s:55400\n' 49 >"$repo/docs/a.md"
+git -C "$repo" add docs/a.md
+expect 'docs 도 IP 는 막음' 1 env ROOT="$repo" bash "$script"
 printf 'x %s%s\n' gh p_abcdefghijklmnopqrstuvwxyz0123 >"$repo/docs/a.md"
 git -C "$repo" add docs/a.md
 expect 'docs 도 토큰은 막음' 1 env ROOT="$repo" bash "$script"

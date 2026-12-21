@@ -3,8 +3,9 @@
 # 걸리면 파일:줄과 종류만 알리고 실패한다(걸린 값은 로그에 다시 찍지 않는다).
 #
 # 막는 것은 「꼴」로 적는다 — 실제 호스트·도메인 값은 이 목록에 넣지 않는다.
-#   ip     IPv4 주소(루프백 127.*, 0.0.0.0, 문서용 192.0.2.*·198.51.100.*·203.0.113.* 는 허용,
+#   ip     IPv4 주소(루프백 127.*, 0.0.0.0, 문서용 192.0.2.*·198.51.100.*·203.0.113.* 와 클라우드 메타데이터 169.254.169.254 는 허용,
 #          네 마디 판 번호 `version = "1.2.1.0"`·`이름-1.2.1.0` 은 주소가 아님)
+#          대역 표기(`10.240.0.0/16` 처럼 .0 으로 끝나고 /접두가 붙은 것)는 주소가 아니라 범위라 허용
 #   host   내부 호스트 꼴(*.internal·*.lan·*.home.arpa·*.ts.net)
 #   token  토큰·키 꼴(GitHub·Slack·AWS·Anthropic·OpenAI 토큰, 개인 키, Discord 웹훅 URL)
 #   role   내부 역할 이름
@@ -21,7 +22,7 @@ exclude=(':!scripts/ci/check_public.sh' ':!scripts/ci/check_public_test.sh')
 
 octet='(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
 rules=(
-  "ip|(?<![0-9.-])(?<!version = \")(?!127\.|0\.0\.0\.0(?![0-9])|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)(?:${octet}\.){3}${octet}(?![0-9.])"
+  "ip|(?<![0-9.-])(?<!version = \")(?!(?:[0-9]{1,3}\.){3}0/[0-9]{1,2}(?![0-9]))(?!127\.|0\.0\.0\.0(?![0-9])|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|169\.254\.169\.254(?![0-9]))(?:${octet}\.){3}${octet}(?![0-9.])"
   'host|[A-Za-z0-9-]\.(?:internal|lan|home\.arpa|ts\.net)\b'
   'token|\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|sk-(?:ant-)?[A-Za-z0-9_-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----|discord(?:app)?\.com/api/webhooks/'
   'role|대표|대장|조율자'
@@ -32,9 +33,9 @@ fail=0
 for rule in "${rules[@]}"; do
   kind="${rule%%|*}"
   pattern="${rule#*|}"
-  # docs/ 는 설계 문서라 내부 대역·역할 이야기가 정당하게 들어간다 — 토큰 꼴만 본다.
+  # docs/ 는 설계 문서라 역할 이야기가 정당하게 들어간다 — 토큰·IP·호스트 꼴은 본다(스테이징 tailnet 주소가 docs 로 샌 적 있다).
   ex=("${exclude[@]}")
-  [ "$kind" = token ] || ex+=(':!docs/')
+  case "$kind" in role|path) ex+=(':!docs/') ;; esac
   # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher 앱만 주소 표기를 허용한다.
   [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/')
   hits="$(git -C "$root" grep -n -I -P -e "$pattern" -- . "${ex[@]}" 2>/dev/null | cut -d: -f1,2)"
