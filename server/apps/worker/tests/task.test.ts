@@ -5,7 +5,7 @@ import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
 import { runTask } from '../src/task.js';
 import { createTurnRunner } from '../src/turn.js';
 import { startWorkers, type Workers } from '../src/workers.js';
-import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask as seed, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask as seed, textReply, toolReply, truncatedToolReply, type Prompt } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
@@ -235,5 +235,38 @@ describe('실패·멈춤', () => {
     handler = () => textReply('');
     await run(b.taskId);
     expect(await taskRow(b.taskId)).toMatchObject({ status: 'failed', errorCode: 'error' });
+  });
+
+  it('파일을 쓰려다 하나도 못 쓰고 끝나면 완료가 아니라 file_not_saved 로 닫고, 단계 줄도 「쓰지 못했어요」(F1)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    const write = { id: 'w1', name: 'file_write', input: { path: '공휴일.md' } };
+    computer.outcome = (tool, input) =>
+      tool === 'file_write' ? { ok: false, label: '공휴일.md 파일을 쓰지 못했어요', text: 'content 는 문자열이어야 한다' } : { ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` };
+    try {
+      handler = (p) => (p.json.includes('"w1"') ? textReply('문서를 저장하지 못했어요') : toolReply([write]));
+      await run(taskId);
+      expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'file_not_saved' });
+      expect((await cardState(taskId)).state).toMatchObject({ status: 'failed', currentLabel: '공휴일.md 파일을 쓰지 못했어요' });
+      // 모델의 답(내용)은 남기고, 그 뒤에 실패 안내가 붙는다.
+      const said = await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq);
+      expect(said.filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text?: string }).text)).toEqual(['문서를 저장하지 못했어요', '결과 문서를 파일로 저장하지 못했어요. 범위를 나눠서 다시 부탁해 주세요.']);
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+  });
+
+  it('출력 상한에 걸려 잘린 도구 호출은 실행하지 않고, 나눠 쓰라고 모델에 돌려준다(F1)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.runs.length = 0;
+    handler = (p) =>
+      p.json.includes('"t2"') ? textReply('나눠서 저장했어요') : p.json.includes('"t1"') ? toolReply([{ id: 't2', name: 'file_write', input: { path: '1부.md', content: '# 1부' } }]) : truncatedToolReply([{ id: 't1', name: 'file_write', input: { path: '긴문서.md' } }]);
+    await run(taskId);
+    expect(scripted.seen.at(-2)!.json).toContain('출력 길이 한도에 걸려');
+    expect(computer.runs.filter((r) => r.taskId === taskId).map((r) => r.tool)).toEqual(['browser_open', 'file_write']);
+    const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(taskSteps.seq);
+    expect(steps.map((s) => s.label)).toEqual(['browser_open 했어요', '긴문서.md 파일을 쓰지 못했어요', 'file_write 했어요']);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
   });
 });

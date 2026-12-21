@@ -29,6 +29,8 @@ describe('stepLabel', () => {
 
   it('file_write 는 파일명', () => {
     expect(stepLabel('file_write', { path: '서울/report.md' })).toBe('report.md 파일을 썼어요');
+    expect(stepLabel('file_write', { path: '서울/report.md' }, { failed: true })).toBe('report.md 파일을 쓰지 못했어요');
+    expect(stepLabel('file_write', {}, { failed: true })).toBe('파일을 쓰지 못했어요');
   });
 
   it('그 밖의 도구 단계는 영어 문장', () => {

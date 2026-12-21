@@ -10,6 +10,7 @@ import {
   NOT_CONFIGURED_TEXT,
   runAgentStep,
   suggestTaskTitle,
+  titleSource,
   SYSTEM_BODY_FLAG,
   toModelMessages,
   TURN_FAILED_TEXT,
@@ -25,15 +26,15 @@ import { taskFailedText } from './texts.js';
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
 
-const THINKING = '생각하는 중';
-const TYPING = '쓰는 중';
+const THINKING = '생각 중...';
+const TYPING = '입력 중…';
 
 /** 대화가 열린 온보딩 단계(자율 수준 고르기부터). */
 const CHAT_STEPS = new Set(['autonomy', 'done']);
 
 /**
  * 대화 차례(명세 §8): 지금까지의 이력으로 모델 호출(컴퓨터 도구 없음) → 피클 말풍선.
- * 상태 줄은 「생각하는 중」 → 「쓰는 중」 → 없음. 같은 말에는 답이 한 번만 나간다(고정 clientId).
+ * 상태 줄은 「생각 중...」 → 「입력 중…」 → 없음. 같은 말에는 답이 한 번만 나간다(고정 clientId).
  *
  * 이력은 말풍선 하나 기준이 아니라 지금까지의 전체(최근 HISTORY_LIMIT 개)다. 앞 차례의 답도 보여야 모델이
  * 이미 답한 말에 거듭 답하지 않는다. 더 나중 사용자 말이 이미 있으면 이 차례는 건너뛴다 — 그 말의 차례가
@@ -91,12 +92,11 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
           system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: p?.name ?? '피클', activeTasks: active, computer: opts.computerQueue !== undefined }),
           messages: modelMessages,
           tools: opts.computerQueue ? computerToolSet() : {},
-          maxOutputTokens: 1024,
         });
         const calls = step.calls.filter((c) => isComputerToolName(c.name));
         if (calls.length > 0 && opts.computerQueue) {
           // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-          await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: (m.body as { text?: string }).text ?? '', leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls } });
+          await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: (m.body as { text?: string }).text ?? '', leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}) } });
           return;
         }
         text = step.text;
@@ -142,7 +142,8 @@ interface HandOffInput {
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
 async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
-  const title = (await suggestTaskTitle(router, o.userText).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), ''))) || fallbackTitle(o.userText);
+  const userTexts = o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
+  const title = (await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls)).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), ''))) || fallbackTitle(o.userText);
   if (o.leadIn) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
   const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };

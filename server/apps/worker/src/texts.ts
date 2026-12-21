@@ -6,7 +6,7 @@ export const introTexts = (userName: string): string[] => [
   '저는 저만의 컴퓨터가 있어서, 웹에서 조사하고 문서로 정리하는 일을 할 수 있어요.',
 ];
 
-export const CHOICE_PROMPT = '제가 어디까지 알아서 해도 될까요?';
+export const CHOICE_PROMPT = '본격적으로 일을 맡기시기 전에, 제가 어디까지 알아서 해도 될까요?';
 
 /** 3택을 고른 뒤의 확인 말풍선(관찰 캡처 10의 「좋아요! 앞으로 …」 꼴). */
 export const confirmText = (choiceId: string): string | null => {
@@ -15,7 +15,7 @@ export const confirmText = (choiceId: string): string | null => {
     case 'ask_always':
       return `좋아요! 앞으로 부탁하신 일만 하고, 모든 작업은 시작하기 전에 꼭 먼저 여쭤볼게요.${tail}`;
     case 'ask_irreversible':
-      return `좋아요! 앞으로 메일·일정 확인이나 조사 같은 가벼운 일은 제가 알아서 챙기고, 결제나 전화, 메시지 발송처럼 되돌리기 힘든 일은 꼭 먼저 여쭤볼게요.${tail}`;
+      return `좋아요! 앞으로 웹 조사나 문서 정리 같은 일은 제가 알아서 하고, 되돌리기 힘든 일은 꼭 먼저 여쭤볼게요.${tail}`;
     case 'ask_when_needed':
       return `좋아요! 앞으로 스스로 판단해서 일을 처리하고, 허락이 필요하다고 생각할 때만 여쭤볼게요.${tail}`;
     default:
@@ -41,6 +41,8 @@ export const taskFailedText = (code: string): string => {
       return '지금은 피클의 컴퓨터를 켤 수 없어요. 잠시 뒤에 다시 부탁해 주세요.';
     case 'storage_failed':
       return '결과 문서를 보관함에 저장하지 못했어요. 잠시 뒤에 다시 부탁해 주세요.';
+    case 'file_not_saved':
+      return '결과 문서를 파일로 저장하지 못했어요. 범위를 나눠서 다시 부탁해 주세요.';
     case 'model_unavailable':
       return '지금은 피클의 두뇌가 아직 연결되지 않았어요. 관리자에게 알려 주세요.';
     default:

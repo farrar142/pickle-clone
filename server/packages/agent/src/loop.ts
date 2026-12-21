@@ -14,7 +14,15 @@ export interface AgentStep {
   calls: AgentCall[];
   /** 이 호출이 이력에 더하는 메시지(도구 호출 포함). 다음 호출에 이어 붙인다. */
   responseMessages: ModelMessage[];
+  /** 출력 상한에 걸려 끊겼다. 이때 도구 입력(긴 `content` 등)은 잘려 있으니 실행하지 않는다. */
+  truncated: boolean;
 }
+
+/**
+ * 한 번의 모델 호출이 낼 수 있는 출력 토큰. 긴 문서는 `file_write` 의 입력으로 한 번에 나오므로
+ * 문서 길이만큼 넉넉해야 한다(4,096 이면 긴 한국어 문서가 도구 입력 중간에서 잘렸다 — 리뷰 F1).
+ */
+export const AGENT_MAX_OUTPUT_TOKENS = 16_000;
 
 export interface AgentStepInput {
   router: ModelRouter;
@@ -32,13 +40,14 @@ export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
     system: i.system,
     messages: i.messages,
     tools: i.tools,
-    maxOutputTokens: i.maxOutputTokens ?? 4096,
+    maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
     abortSignal: i.abortSignal,
   });
   return {
     text: r.text.trim(),
     calls: r.toolCalls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input })),
     responseMessages: r.response.messages as ModelMessage[],
+    truncated: r.finishReason === 'length',
   };
 }
 
@@ -59,12 +68,36 @@ export function toolResultMessage(calls: Array<{ call: AgentCall; ok: boolean; t
   } as ModelMessage;
 }
 
-/** 작업 카드 제목을 가벼운 모델로 뽑는다. 실패하면 부르는 쪽이 사용자 말을 잘라 쓴다. */
-export async function suggestTaskTitle(router: ModelRouter, userText: string, abortSignal?: AbortSignal): Promise<string> {
+/** 출력 상한에 걸려 실행하지 않은 도구 호출에 모델이 받는 말. */
+export const TRUNCATED_CALL_TEXT = '출력 길이 한도에 걸려 도구 입력이 잘렸다. 실행하지 않았다. 문서가 길면 여러 md 파일(예: 1부.md, 2부.md)로 나눠 file_write 를 다시 부른다.';
+
+/**
+ * 제목을 지을 재료: 맡겨진 일의 최근 사용자 말과 모델이 하려는 도구 호출.
+ * 사용자 마지막 말이 「hello」여도 모델이 문서를 다시 쓰려 하면 그 일이 제목이 되게 한다(리뷰 F4).
+ */
+export function titleSource(userTexts: string[], calls: Array<{ name: string; input: unknown }>): string {
+  const lines = userTexts.slice(-3).map((t) => `사용자: ${t.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
+  for (const c of calls) {
+    const i = (c.input && typeof c.input === 'object' ? c.input : {}) as Record<string, unknown>;
+    const what = typeof i.path === 'string' ? i.path : typeof i.url === 'string' ? i.url : '';
+    lines.push(`할 일: ${c.name}${what ? ` ${what.slice(0, 200)}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
+const TITLE_SYSTEM = [
+  '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
+  '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
+  '예: 📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사',
+  '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
+].join('\n');
+
+/** 작업 카드 제목(이모지+제목)을 가벼운 모델로 뽑는다. 실패하면 부르는 쪽이 사용자 말을 잘라 쓴다. */
+export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
   const r = await generateText({
     model: router.model('light'),
-    system: '사용자의 부탁을 보고 작업 카드 제목을 한국어로 짓는다. 20자 이내 명사구 한 줄만 쓴다. 따옴표·마침표·설명은 쓰지 않는다.',
-    messages: [{ role: 'user', content: userText }],
+    system: TITLE_SYSTEM,
+    messages: [{ role: 'user', content: source }],
     maxOutputTokens: 60,
     abortSignal,
   });
@@ -73,7 +106,11 @@ export async function suggestTaskTitle(router: ModelRouter, userText: string, ab
 
 /** 모델이 준 제목을 한 줄로 다듬는다. */
 export function cleanTitle(raw: string): string {
-  return raw.split('\n')[0]!.replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '').slice(0, 40);
+  return raw
+    .split('\n')[0]!
+    .replace(/^\s*(?:작업\s*)?(?:카드\s*)?제목\s*[:：]\s*/, '')
+    .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
+    .slice(0, 40);
 }
 
 /** 모델 없이 쓰는 제목: 사용자 말의 앞부분. */

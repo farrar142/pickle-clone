@@ -11,6 +11,9 @@ const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1,
 const result = (content: unknown[], tool: boolean) => ({ content, finishReason: { unified: tool ? 'tool-calls' : 'stop', raw: 'x' }, usage, warnings: [] }) as never;
 
 export const textReply = (text: string) => result([{ type: 'text', text }], false);
+/** 출력 상한에 걸려 끊긴 도구 호출(입력의 긴 content 가 빠진 꼴). */
+export const truncatedToolReply = (calls: Array<{ id: string; name: string; input: unknown }>) =>
+  ({ content: calls.map((c) => ({ type: 'tool-call', toolCallId: c.id, toolName: c.name, input: JSON.stringify(c.input) })), finishReason: { unified: 'length', raw: 'max_tokens' }, usage, warnings: [] }) as never;
 export const toolReply = (calls: Array<{ id: string; name: string; input: unknown }>, lead?: string) =>
   result([...(lead ? [{ type: 'text', text: lead }] : []), ...calls.map((c) => ({ type: 'tool-call', toolCallId: c.id, toolName: c.name, input: JSON.stringify(c.input) }))], true);
 

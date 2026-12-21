@@ -43,7 +43,7 @@ export interface LabelContext {
 /**
  * 단계 `label`(명세 §9). 카드의 현재 단계 줄에 그대로 나온다.
  * 열기·읽기는 「{사이트} 페이지를 읽었어요」, 검색 주소를 연 것은 「“{검색어}” 검색을 했어요」(받침에 따라 달라지는 조사를 피한 문형),
- * 실패한 열기·읽기는 「… 열지 못했어요」, 파일 쓰기는 「{파일명} 파일을 썼어요」,
+ * 실패한 열기·읽기는 「… 열지 못했어요」, 파일 쓰기는 「{파일명} 파일을 썼어요」(실패하면 「… 쓰지 못했어요」),
  * 그 밖의 도구 단계는 영어 문장.
  */
 export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}): string {
@@ -67,6 +67,7 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
     case 'file_write': {
       const p = typeof i.path === 'string' ? i.path : '';
       const name = p.split('/').filter(Boolean).at(-1);
+      if (ctx.failed) return name ? `${name} 파일을 쓰지 못했어요` : '파일을 쓰지 못했어요';
       return name ? `${name} 파일을 썼어요` : 'Wrote a file';
     }
     case 'browser_click':
