@@ -1,5 +1,10 @@
 package kr.co.sandcorp.pickle.interpreter
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,6 +53,21 @@ class TaskCardScreenTest {
         rule.onNodeWithText("· 0:23").assertExists()
         rule.onNodeWithText("그동안 다른 얘기 하셔도 돼요").assertExists()
         rule.onNodeWithText("준비하는 중").assertDoesNotExist()
+    }
+
+    @Test
+    fun 단계_줄이_길어도_경과_시간은_한_줄로_제_폭을_갖는다() {
+        // Robolectric 글꼴은 글자당 1px 안팎이라 폭을 넘기려면 아주 길어야 한다.
+        var label by mutableStateOf("검색을 했어요")
+        rule.setContent {
+            val state = Value.Obj(mapOf("title" to s("t"), "status" to s("running"), "currentLabel" to s(label), "startedAt" to s("2026-12-21T04:00:00Z")))
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(300.dp)) { BundleView(taskCard, state, now, {}) }
+        }
+        fun elapsedSize(): Pair<Int, Int> = rule.onNodeWithText("· 0:23").fetchSemanticsNode().size.let { it.width to it.height }
+        val short = elapsedSize()
+        label = "“국경일 공휴일 유래 삼일절 제헌절 광복절 개천절 한글날 의미” 검색을 했어요 그리고 또 한참 더 긴 단계 줄 ".repeat(30)
+        rule.waitForIdle()
+        assertEquals(short, elapsedSize())
     }
 
     @Test

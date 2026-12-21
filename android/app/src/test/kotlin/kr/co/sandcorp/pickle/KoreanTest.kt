@@ -14,8 +14,8 @@ class KoreanTest {
     }
 
     @Test
-    fun 한글로_안_끝나면_을_를_둘_다() {
-        assertEquals("을(를)", objectParticle("Bob"))
-        assertEquals("을(를)", objectParticle("피클2"))
+    fun 한글로_안_끝나면_조사를_뺀다() {
+        assertEquals("", objectParticle("Bob"))
+        assertEquals("", objectParticle("피클2"))
     }
 }

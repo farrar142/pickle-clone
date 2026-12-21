@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,7 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -66,7 +67,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                 "end" -> Alignment.Bottom
                 else -> Alignment.CenterVertically
             },
-        ) { Children(node, onAction) }
+        ) { RowChildren(node, onAction) }
         "Card" -> BundleCard(node, onAction, modifier) {
             Column(
                 Modifier.padding(PickleTheme.spacing.cardPadding),
@@ -160,6 +161,16 @@ fun FileBadge(mime: String) {
             tint = MaterialTheme.colorScheme.onPrimaryContainer,
         )
     }
+}
+
+/**
+ * 행의 자식: 마지막 칸은 제 폭만큼 먼저 잡고, 앞 칸들이 남은 폭을 나눠 쓴다(`weight(fill=false)` — 내용이 짧으면 짧은 대로).
+ * 그렇지 않으면 앞의 긴 글이 폭을 다 가져가 「· 0:23」 같은 마지막 칸이 한 글자 폭으로 쪼개진다(리뷰 N1).
+ */
+@Composable
+private fun RowScope.RowChildren(node: ResolvedNode, onAction: (BundleAction) -> Unit) {
+    val children = node.children ?: return
+    children.forEachIndexed { i, child -> RenderNode(child, onAction, if (i < children.lastIndex) Modifier.weight(1f, fill = false) else Modifier) }
 }
 
 @Composable

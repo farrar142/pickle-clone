@@ -27,7 +27,7 @@ const SANITIZE: sanitizeHtml.IOptions = {
 
 const STYLE = `
 :root{color-scheme:light dark}
-body{margin:0;padding:16px;font:16px/1.65 sans-serif;word-break:break-word;overflow-wrap:anywhere}
+body{margin:0;padding:16px;font:16px/1.65 sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 h1,h2,h3{line-height:1.3}
 pre{overflow:auto;padding:12px;border-radius:8px;background:rgba(127,127,127,.15)}
 code{font-family:monospace;font-size:.92em}

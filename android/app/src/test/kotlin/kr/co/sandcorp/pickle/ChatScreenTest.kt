@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -150,8 +151,18 @@ class ChatScreenTest {
         rule.onNodeWithText("아직 생성한 문서가 없어요").assertExists()
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()
-        rule.onNodeWithText("둘러보기").performClick()
-        rule.onNodeWithText("준비 중이에요").assertExists()
+        // 빈 탭에도 탭 이름이 화면 제목으로 있다(탭 막대의 이름과 둘).
+        listOf("둘러보기", "연락처").forEach { name ->
+            rule.onNodeWithText(name).performClick()
+            rule.onAllNodesWithText(name).assertCountEquals(2)
+            rule.onNodeWithText("준비 중이에요").assertExists()
+            // 제목은 화면 맨 위, 「준비 중이에요」보다 위에 보인다(탭 막대의 같은 이름은 맨 아래).
+            val title = rule.onAllNodesWithText(name)[0]
+            title.assertIsDisplayed()
+            assertTrue(title.fetchSemanticsNode().positionInRoot.y < rule.onNodeWithText("준비 중이에요").fetchSemanticsNode().positionInRoot.y)
+        }
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onAllNodesWithText("나의 피클").assertCountEquals(2)
     }
 
     @Test
