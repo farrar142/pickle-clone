@@ -1,0 +1,147 @@
+import { TASK_ID_PATTERN } from './paths.js';
+
+/** 작업 컴퓨터에 닿는 곳(launcher 가 알려 준다). 같은 작업 네트워크 안의 주소다. */
+export interface ComputerEndpoint {
+  host: string;
+  cdpPort: number;
+  apiPort: number;
+}
+
+export interface ListedContainer {
+  taskId: string;
+  id: string;
+  state: string;
+  /** ISO 8601 */
+  createdAt: string;
+}
+
+export interface ListedNetwork {
+  taskId: string;
+  id: string;
+  name: string;
+}
+
+export interface LauncherListing {
+  containers: ListedContainer[];
+  networks: ListedNetwork[];
+}
+
+/** launcher 에 거는 호출 넷(명세 §9). 입력은 id 뿐이다. */
+export interface Launcher {
+  create(taskId: string, userId: string): Promise<ComputerEndpoint>;
+  delete(taskId: string): Promise<void>;
+  list(): Promise<LauncherListing>;
+  /** 사용자 `/workspace` 볼륨(`pickle-ws-{userId}`)을 만든다. 이미 있으면 그대로 둔다. */
+  ensureVolume(userId: string): Promise<void>;
+}
+
+export const USER_ID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+export const isTaskId = (v: unknown): v is string => typeof v === 'string' && TASK_ID_PATTERN.test(v);
+export const isUserId = (v: unknown): v is string => typeof v === 'string' && USER_ID_PATTERN.test(v);
+
+/** launcher 가 거절하거나 실패했다. `busy` 면 칸이 다 찼다(나중에 다시). */
+export class LauncherError extends Error {
+  constructor(
+    readonly code: 'busy' | 'bad_request' | 'docker' | 'unreachable',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'LauncherError';
+  }
+}
+
+export interface HttpLauncherOptions {
+  /** 예: `http://launcher:8090` */
+  baseUrl: string;
+  fetch?: typeof globalThis.fetch;
+  /** 요청 하나의 제한(ms). 컨테이너를 띄우는 `create` 는 더 길게 본다. */
+  timeoutMs?: number;
+}
+
+/** worker 쪽 launcher 클라이언트. */
+export class HttpLauncher implements Launcher {
+  private readonly base: string;
+  private readonly doFetch: typeof globalThis.fetch;
+  private readonly timeoutMs: number;
+
+  constructor(o: HttpLauncherOptions) {
+    this.base = o.baseUrl.replace(/\/+$/, '');
+    this.doFetch = o.fetch ?? globalThis.fetch;
+    this.timeoutMs = o.timeoutMs ?? 60_000;
+  }
+
+  create(taskId: string, userId: string): Promise<ComputerEndpoint> {
+    return this.call<ComputerEndpoint>('POST', '/v1/create', { taskId, userId });
+  }
+
+  async delete(taskId: string): Promise<void> {
+    await this.call('POST', '/v1/delete', { taskId });
+  }
+
+  list(): Promise<LauncherListing> {
+    return this.call<LauncherListing>('GET', '/v1/list');
+  }
+
+  async ensureVolume(userId: string): Promise<void> {
+    await this.call('POST', '/v1/volumes/ensure', { userId });
+  }
+
+  private async call<T>(method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
+    let res: Response;
+    try {
+      res = await this.doFetch(`${this.base}${path}`, {
+        method,
+        ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+    } catch (e) {
+      throw new LauncherError('unreachable', `launcher 에 닿지 못했다: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const text = await res.text();
+    if (!res.ok) {
+      let msg = text.slice(0, 300);
+      let code: LauncherError['code'] = res.status === 429 ? 'busy' : res.status === 400 ? 'bad_request' : 'docker';
+      try {
+        const j = JSON.parse(text) as { error?: { code?: string; message?: string } };
+        if (j.error?.message) msg = j.error.message;
+        if (j.error?.code === 'busy') code = 'busy';
+      } catch {
+        // 본문이 JSON 이 아니면 그대로 쓴다.
+      }
+      throw new LauncherError(code, `launcher ${method} ${path} → ${res.status}: ${msg}`);
+    }
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+}
+
+export interface WaitReadyOptions {
+  timeoutMs?: number;
+  intervalMs?: number;
+  fetch?: typeof globalThis.fetch;
+}
+
+/**
+ * 컴퓨터가 뜰 때까지 CDP(`/json/version`)와 `/fs` API 가 답하길 기다린다. 컨테이너가 방금 시작돼서 한동안은 연결이 거절된다 —
+ * 짧은 간격으로 다시 두드린다(제한 시간까지).
+ */
+export async function waitForComputer(ep: ComputerEndpoint, o: WaitReadyOptions = {}): Promise<void> {
+  const doFetch = o.fetch ?? globalThis.fetch;
+  const deadline = Date.now() + (o.timeoutMs ?? 60_000);
+  const interval = o.intervalMs ?? 250;
+  const targets = [`http://${ep.host}:${ep.cdpPort}/json/version`, `http://${ep.host}:${ep.apiPort}/fs/list_files?path=%2F`];
+  let last: string;
+  for (const url of targets) {
+    for (;;) {
+      try {
+        const res = await doFetch(url, { signal: AbortSignal.timeout(2_000) });
+        await res.arrayBuffer();
+        if (res.ok) break;
+        last = `HTTP ${res.status}`;
+      } catch (e) {
+        last = e instanceof Error ? e.message : String(e);
+      }
+      if (Date.now() >= deadline) throw new LauncherError('unreachable', `컴퓨터가 제때 준비되지 않았다(${url.replace(/\?.*/, '')}): ${last}`);
+      await new Promise((r) => setTimeout(r, interval));
+    }
+  }
+}

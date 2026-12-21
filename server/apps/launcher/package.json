@@ -1,0 +1,15 @@
+{
+  "name": "@pickle/launcher",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "pnpm --filter @pickle/computer build && vitest run",
+    "start": "node --env-file-if-exists=../../../.env dist/main.js"
+  },
+  "dependencies": {
+    "@pickle/computer": "workspace:*",
+    "fastify": "^5.12.10"
+  }
+}

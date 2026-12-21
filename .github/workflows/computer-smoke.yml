@@ -1,0 +1,71 @@
+# 컴퓨터 스모크(수동). 실제 launcher 와 실제 kernel-images 컨테이너(arm64)를 띄워
+# CDP 연결·파일 쓰기·종료·컴퓨터 A→B 차단·비밀 환경 변수 없음을 본다. PR 검사 10분 한도 밖이라 손으로 돌린다.
+# check_egress: 사설·메타데이터·호스트 주소 송신 차단까지 본다 — DOCKER-USER 규칙이 들어간 호스트에서만 통과한다(규칙 적용 후 확인).
+name: computer-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_egress:
+        description: 송신 차단까지 확인(규칙이 들어간 호스트에서만 통과)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      COMPUTER_IMAGE: docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933
+      LAUNCHER_PORT: "8090"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # 배포 스크립트가 미리 받아 두는 것과 같은 이미지(다이제스트 고정).
+      - run: docker pull "$COMPUTER_IMAGE"
+      - name: launcher 시작
+        env:
+          # launcher 프로세스에만 있는 값. 컴퓨터 컨테이너로 새면 스모크가 실패한다.
+          SMOKE_CANARY_SECRET: canary-${{ github.run_id }}-not-a-real-secret
+          ANTHROPIC_API_KEY: canary-${{ github.run_id }}-not-a-real-secret
+        run: |
+          nohup node server/apps/launcher/dist/main.js >launcher.log 2>&1 &
+          for _ in $(seq 1 50); do
+            curl -fsS "http://127.0.0.1:$LAUNCHER_PORT/healthz" >/dev/null 2>&1 && exit 0
+            sleep 0.2
+          done
+          cat launcher.log
+          exit 1
+      - name: 스모크
+        env:
+          LAUNCHER_URL: http://127.0.0.1:8090
+          SMOKE_CANARY: canary-${{ github.run_id }}-not-a-real-secret
+          CHECK_EGRESS: ${{ inputs.check_egress }}
+        run: |
+          if [ "$CHECK_EGRESS" = true ]; then
+            node server/apps/launcher/dist/smoke.js --egress
+          else
+            node server/apps/launcher/dist/smoke.js
+          fi
+      - name: 실패하면 남은 것
+        if: failure()
+        run: |
+          cat launcher.log || true
+          docker ps -a --filter label=pickle.task || true
+          docker network ls --filter label=pickle.task || true
+      - name: 정리
+        if: always()
+        run: |
+          docker ps -aq --filter label=pickle.task | xargs -r docker rm -f
+          docker network ls -q --filter label=pickle.task | xargs -r docker network rm
