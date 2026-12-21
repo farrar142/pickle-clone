@@ -1,0 +1,31 @@
+import { createDb, databaseUrlFromEnv } from '@pickle/db';
+import { createRedis } from '@pickle/events';
+import { createQueues } from '@pickle/queues';
+import { loadWorkerConfig } from './config.js';
+import { recoverSetups } from './setup.js';
+import { startWorkers } from './workers.js';
+
+const config = loadWorkerConfig();
+const handle = createDb(databaseUrlFromEnv());
+const redis = createRedis(config.redisUrl);
+const queues = createQueues(redis);
+const workers = startWorkers({ db: handle.db, redis, chatConcurrency: config.chatConcurrency });
+
+// 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
+const recovered = await recoverSetups(handle.db, queues.setupQueue.enqueue);
+console.log(`[worker] 시작 — 세팅 재개 ${recovered}명`);
+
+let stopping = false;
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(sig, () => {
+    if (stopping) return;
+    stopping = true;
+    // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
+    void workers
+      .close()
+      .then(() => queues.close())
+      .then(() => redis.quit())
+      .then(() => handle.close())
+      .then(() => process.exit(0));
+  });
+}

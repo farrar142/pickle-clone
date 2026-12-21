@@ -16,7 +16,8 @@
     "@pickle/events": "workspace:*",
     "@pickle/protocol": "workspace:*",
     "@fastify/websocket": "^11.2.0",
-    "ioredis": "^5.6.1"
+    "ioredis": "^5.6.1",
+    "@pickle/queues": "workspace:*"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
