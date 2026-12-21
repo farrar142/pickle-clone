@@ -91,15 +91,15 @@ describe('초대 코드', () => {
     const res = await h.app.inject({
       method: 'POST',
       url: '/v1/invites/check',
-      remoteAddress: '8.8.8.8',
+      remoteAddress: '192.0.2.10',
       payload: { code: 'ZZZZ-ZZZZ-ZZZZ' },
       headers: { 'x-forwarded-for': '203.0.113.50' },
     });
     expect(res.statusCode).toBe(400);
     for (let i = 0; i < 3; i++) {
-      await h.app.inject({ method: 'POST', url: '/v1/invites/check', remoteAddress: '8.8.8.8', payload: { code: 'ZZZZ-ZZZZ-ZZZZ' }, headers: { 'x-forwarded-for': `203.0.113.${60 + i}` } });
+      await h.app.inject({ method: 'POST', url: '/v1/invites/check', remoteAddress: '192.0.2.10', payload: { code: 'ZZZZ-ZZZZ-ZZZZ' }, headers: { 'x-forwarded-for': `203.0.113.${60 + i}` } });
     }
-    const blocked = await h.app.inject({ method: 'POST', url: '/v1/invites/check', remoteAddress: '8.8.8.8', payload: { code: 'ZZZZ-ZZZZ-ZZZZ' }, headers: { 'x-forwarded-for': '203.0.113.99' } });
+    const blocked = await h.app.inject({ method: 'POST', url: '/v1/invites/check', remoteAddress: '192.0.2.10', payload: { code: 'ZZZZ-ZZZZ-ZZZZ' }, headers: { 'x-forwarded-for': '203.0.113.99' } });
     expect(blocked.statusCode).toBe(429);
   });
 });
