@@ -8,3 +8,4 @@ coverage/
 google-services.json
 .ci-cache/
 junit.xml
+test-results/

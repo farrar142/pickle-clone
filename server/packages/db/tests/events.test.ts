@@ -7,15 +7,40 @@ import { createTestDb, type TestDb } from './helpers.js';
 
 const worker = fileURLToPath(new URL('./append-worker.mjs', import.meta.url));
 
-function runWorker(env: Record<string, string>): Promise<number[]> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [worker], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => (out += d));
-    child.stderr.on('data', (d) => (err += d));
-    child.on('close', (code) => (code === 0 ? resolve(JSON.parse(out)) : reject(new Error(`worker ${code}: ${err}`))));
+interface Worker {
+  ready: Promise<void>;
+  start(): void;
+  result: Promise<number[]>;
+}
+
+/** 자식 프로세스를 띄운다. 연결을 맺고 `ready` 를 알리면 `start()` 로 시작 신호를 보낸다. */
+function runWorker(env: Record<string, string>): Worker {
+  const child = spawn(process.execPath, [worker], { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  let out = '';
+  let err = '';
+  let onReady: () => void;
+  let onFail: (e: Error) => void;
+  const ready = new Promise<void>((resolve, reject) => {
+    onReady = resolve;
+    onFail = reject;
   });
+  child.stdout.on('data', (d) => {
+    out += d;
+    if (out.startsWith('ready\n')) {
+      out = out.slice('ready\n'.length);
+      onReady();
+    }
+  });
+  child.stderr.on('data', (d) => (err += d));
+  const result = new Promise<number[]>((resolve, reject) => {
+    child.on('close', (code) => {
+      if (code === 0) return resolve(JSON.parse(out));
+      const error = new Error(`worker ${code}: ${err}`);
+      onFail(error); // 준비 전에 죽었으면 준비 대기도 끝낸다
+      reject(error);
+    });
+  });
+  return { ready, start: () => child.stdin.write('go\n'), result };
 }
 
 describe('appendEvent', () => {
@@ -60,13 +85,16 @@ describe('appendEvent', () => {
   it('서로 다른 프로세스 둘이 동시에 써도 번호가 빠짐·중복 없이 이어진다', async () => {
     const a = await newUser();
     const count = 40;
-    const startAt = String(Date.now() + 1500);
-    const base = { DATABASE_URL: t.url, USER_ID: a.id, COUNT: String(count), START_AT: startAt };
-    const [x, y] = await Promise.all([runWorker({ ...base, TAG: 'x' }), runWorker({ ...base, TAG: 'y' })]);
+    const base = { DATABASE_URL: t.url, USER_ID: a.id, COUNT: String(count) };
+    const workers = [runWorker({ ...base, TAG: 'x' }), runWorker({ ...base, TAG: 'y' })];
+    // 둘 다 연결을 맺은 뒤 동시에 시작시킨다.
+    await Promise.all(workers.map((w) => w.ready));
+    for (const w of workers) w.start();
+    const [x, y] = await Promise.all(workers.map((w) => w.result));
     // 각 프로세스가 받은 번호는 자기 안에서 늘어난다.
-    for (const seqs of [x, y]) expect([...seqs].sort((p, q) => p - q)).toEqual(seqs);
+    for (const seqs of [x!, y!]) expect([...seqs].sort((p, q) => p - q)).toEqual(seqs);
     // 합치면 1..2*count 가 한 번씩.
-    expect([...x, ...y].sort((p, q) => p - q)).toEqual(Array.from({ length: count * 2 }, (_, i) => i + 1));
+    expect([...x!, ...y!].sort((p, q) => p - q)).toEqual(Array.from({ length: count * 2 }, (_, i) => i + 1));
     // 번호 순서대로 저장돼 있고, 한 프로세스의 쓰기 순서(i)도 번호 순서를 따른다.
     const rows = await t.db.select().from(events).where(eq(events.userId, a.id)).orderBy(events.seq);
     expect(rows).toHaveLength(count * 2);
