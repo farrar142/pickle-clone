@@ -5,14 +5,14 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.AppVerifier
 import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
+import kr.co.sandcorp.pickle.protocol.ChatEngine
+import kr.co.sandcorp.pickle.protocol.ChatEvent
 import kr.co.sandcorp.pickle.protocol.Device
 import kr.co.sandcorp.pickle.protocol.MeResponse
 import kr.co.sandcorp.pickle.protocol.OnboardingStep
@@ -56,7 +56,7 @@ sealed interface Screen {
     /** 「○○를 세팅하는 중이에요」. 서버가 끝나면(pickle.ready 또는 /v1/me 의 pickle.readyAt) 채팅으로 넘어간다. */
     data class Setting(val pickleName: String) : Screen
 
-    /** 온보딩이 끝났다(세팅 이후). 채팅은 다음 티켓이라 자리 화면이다. */
+    /** 온보딩이 끝났다(세팅 이후). */
     data class Chat(val pickleName: String?) : Screen
 }
 
@@ -74,17 +74,32 @@ class AppController(
     private val serverBaseUrl: String,
     private val scope: CoroutineScope,
     private val newVerifier: () -> String = AppVerifier::newVerifier,
-    /** 세팅 중 화면이 서버에 끝났는지 묻는 간격(이벤트 채널이 붙기 전까지의 안전망). */
-    private val settingPollMillis: Long = 3000,
+    /** 세팅 이후(채팅) 실시간 연결. 세팅 중 화면은 이 연결의 `hello`·`pickle.ready` 로 끝난 것을 안다. */
+    val chat: ChatEngine,
 ) {
     private var pickleName: String? = null
-    private var settingPoll: Job? = null
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen
 
     private val _effects = Channel<Effect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
+
+    init {
+        // 구독이 먼저 걸려야 첫 `hello` 를 놓치지 않는다.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            chat.events.collect { ev ->
+                when (ev) {
+                    // 붙기 전에 끝났을 수도 있어 한 번 /v1/me 로 확인한다.
+                    ChatEvent.Connected, ChatEvent.PickleReady -> if (_screen.value is Screen.Setting) enterSignedIn()
+                    ChatEvent.SignedOut -> {
+                        chat.stop()
+                        _screen.value = if (sessions.current() == null) Screen.Invite() else Screen.Login(null, UiError.LoginFailed)
+                    }
+                }
+            }
+        }
+    }
 
     /** 앱을 열 때. 저장된 세션이 있으면 서버 단계에서 이어 가고, 없으면 초대 코드 화면. */
     suspend fun start() {
@@ -181,32 +196,15 @@ class AppController(
     }
 
     private fun route(step: String) {
-        settingPoll?.cancel()
         _screen.value = when (step) {
             OnboardingStep.TERMS -> Screen.Terms()
             OnboardingStep.PROFILE -> Screen.Profile()
             OnboardingStep.PICKLE_NAME -> Screen.PickleName()
-            OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty()).also { watchSetting() }
+            OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty())
             else -> Screen.Chat(pickleName)
         }
-    }
-
-    private fun watchSetting() {
-        settingPoll = scope.launch {
-            while (isActive) {
-                delay(settingPollMillis)
-                val me = sessions.authorized { api.me(it) }
-                if (me is ApiResult.Ok && me.value.pickle?.readyAt != null) {
-                    routeMe(me.value)
-                    return@launch
-                }
-            }
-        }
-    }
-
-    /** WebSocket 의 `pickle.ready` 이벤트가 오면 부른다. */
-    suspend fun onPickleReady() {
-        if (_screen.value is Screen.Setting) enterSignedIn()
+        // 세팅부터는 실시간 연결을 둔다(여러 번 불러도 한 번만 시작).
+        if (step == OnboardingStep.SETTING || _screen.value is Screen.Chat) chat.start()
     }
 
     suspend fun agreeTerms(version: String) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version) }

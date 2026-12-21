@@ -80,10 +80,11 @@ class OnboardingScreensTest {
     }
 
     @Test
-    fun 세팅이_끝나면_채팅_자리_화면() {
+    fun 세팅이_끝나면_채팅_화면() {
         open("setting", """{"name":"삐뺘","readyAt":null}""")
         rule.onNodeWithText("삐뺘를\n세팅하는 중이에요").assertExists()
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"},"onboardingStep":"autonomy"}""")
+        h.transport.next().pickleReady(1)
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("삐뺘"), 5000)
         assertEquals(Screen.Chat("삐뺘"), h.controller.screen.value)
     }

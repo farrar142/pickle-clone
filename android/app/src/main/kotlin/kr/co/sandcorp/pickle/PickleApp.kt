@@ -5,6 +5,9 @@ import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import kr.co.sandcorp.pickle.protocol.ChatEngine
+import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
@@ -14,13 +17,16 @@ class PickleApp : Application() {
     val controller: AppController by lazy {
         val store = SharedPrefsSessionStore(this)
         val api = PickleApi(ServerConfig.BASE_URL)
+        val sessions = SessionManager(api, store)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         AppController(
             api = api,
-            sessions = SessionManager(api, store),
+            sessions = sessions,
             store = store,
             install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME),
             serverBaseUrl = ServerConfig.BASE_URL,
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            scope = scope,
+            chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default)),
         )
     }
 }

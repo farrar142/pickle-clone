@@ -1,0 +1,109 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
+
+/** 서버의 말풍선 한 줄(`message.kind`: text·card·file·choice). */
+@Serializable
+data class WireMessage(
+    val id: String,
+    val seq: Long? = null,
+    val role: String,
+    val kind: String,
+    val body: JsonObject = JsonObject(emptyMap()),
+    val createdAt: String = "",
+) {
+    /** `kind: text` 의 글. */
+    val text: String? get() = body["text"]?.jsonPrimitive?.contentOrNull
+}
+
+@Serializable
+data class MessagesResponse(val messages: List<WireMessage>, val lastEventId: Long, val serverTime: String = "")
+
+/** 서버 → 앱. 번호(`id`)가 있는 것만 재생 대상이다(`status.changed` 와 `message.ack` 는 없다). */
+sealed class ServerEvent(val id: Long?) {
+    class Hello(val lastEventId: Long, val status: String?) : ServerEvent(null)
+
+    class MessageCreated(id: Long?, val message: WireMessage) : ServerEvent(id)
+
+    class MessageAck(val clientId: String, val messageId: String) : ServerEvent(null)
+
+    class StatusChanged(val text: String?) : ServerEvent(null)
+
+    class PickleReady(id: Long?) : ServerEvent(id)
+
+    class CardCreated(id: Long?, val cardId: String, val messageId: String, val bundleRef: String, val state: JsonElement) : ServerEvent(id)
+
+    class CardPatch(id: Long?, val cardId: String, val ops: JsonArray) : ServerEvent(id)
+
+    class ArtifactCreated(id: Long?, val artifact: JsonObject) : ServerEvent(id)
+
+    /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
+    class Unknown(id: Long?, val type: String) : ServerEvent(id)
+}
+
+/** 틀이 깨졌거나 모르는 꼴이면 null. */
+fun parseServerEvent(text: String): ServerEvent? = try {
+    val o = WireJson.parseToJsonElement(text).jsonObject
+    val type = o["type"]?.jsonPrimitive?.content ?: return null
+    val id = o["id"]?.jsonPrimitive?.longOrNull
+    val p = (o["payload"] as? JsonObject) ?: JsonObject(emptyMap())
+    when (type) {
+        "hello" -> ServerEvent.Hello(p["lastEventId"]!!.jsonPrimitive.long, p["status"].asStringOrNull())
+        "message.created" -> ServerEvent.MessageCreated(id, WireJson.decodeFromJsonElement(WireMessage.serializer(), p["message"]!!))
+        "message.ack" -> ServerEvent.MessageAck(p["clientId"]!!.jsonPrimitive.content, p["messageId"]!!.jsonPrimitive.content)
+        "status.changed" -> ServerEvent.StatusChanged(p["text"].asStringOrNull())
+        "pickle.ready" -> ServerEvent.PickleReady(id)
+        "card.created" -> ServerEvent.CardCreated(
+            id,
+            p["cardId"]!!.jsonPrimitive.content,
+            p["messageId"]!!.jsonPrimitive.content,
+            p["bundleRef"]!!.jsonPrimitive.content,
+            p["state"] ?: JsonNull,
+        )
+        "card.patch" -> ServerEvent.CardPatch(id, p["cardId"]!!.jsonPrimitive.content, p["ops"] as? JsonArray ?: JsonArray(emptyList()))
+        "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
+        else -> ServerEvent.Unknown(id, type)
+    }
+} catch (_: Exception) {
+    null
+}
+
+private fun JsonElement?.asStringOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+
+
+/** 앱 → 서버. */
+object ClientMessages {
+    fun send(clientId: String, text: String): String =
+        """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}}}"""
+
+    fun choose(messageId: String, choiceId: String): String =
+        """{"type":"choice.select","payload":{"messageId":${JsonPrimitive(messageId)},"choiceId":${JsonPrimitive(choiceId)}}}"""
+}
+
+/** 자율 수준 3택 같은 선택 카드 본문(`kind: choice`). */
+data class ChoiceOption(val id: String, val title: String, val description: String)
+
+data class ChoiceCard(val text: String, val options: List<ChoiceOption>, val selected: String?)
+
+fun WireMessage.choiceCard(): ChoiceCard? {
+    if (kind != "choice") return null
+    val options = (body["options"] as? JsonArray)?.mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        ChoiceOption(
+            o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null,
+            o["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            o["description"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        )
+    }.orEmpty()
+    return ChoiceCard(body["text"]?.jsonPrimitive?.contentOrNull.orEmpty(), options, body["selected"]?.jsonPrimitive?.contentOrNull)
+}

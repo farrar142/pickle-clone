@@ -1,0 +1,292 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** 가짜 소켓. 엔진이 붙을 때마다 한 줄이 생기고, 시험이 서버 쪽에서 말을 걸거나 끊는다. */
+class FakeTransport : ChatTransport {
+    class Conn(val after: Long?, val token: String, val listener: ChatTransport.Listener) : ChatTransport.Connection {
+        val sent = CopyOnWriteArrayList<String>()
+
+        @Volatile var closed = false
+
+        override fun send(text: String): Boolean = if (closed) false else sent.add(text)
+
+        override fun close(code: Int, reason: String) {
+            closed = true
+        }
+
+        fun say(json: String) = listener.onText(json)
+
+        fun hello(last: Long, status: String? = null) =
+            say("""{"type":"hello","ts":"t","payload":{"lastEventId":$last,"serverTime":"t","status":${status?.let { JsonPrimitive(it).toString() } ?: "null"}}}""")
+
+        fun drop() = listener.onFailure(RuntimeException("끊김"))
+
+        fun close4401() = listener.onClosed(CLOSE_TOKEN_EXPIRED, "token_expired")
+    }
+
+    val conns = CopyOnWriteArrayList<Conn>()
+    private val waiters = java.util.concurrent.LinkedBlockingQueue<Conn>()
+
+    override fun connect(after: Long?, accessToken: String, listener: ChatTransport.Listener): ChatTransport.Connection {
+        val c = Conn(after, accessToken, listener)
+        conns += c
+        waiters.put(c)
+        return c
+    }
+
+    /** 다음 연결이 생길 때까지(사건) 기다린다. */
+    fun next(): Conn = waiters.poll(5, java.util.concurrent.TimeUnit.SECONDS) ?: error("연결이 안 생겼다")
+}
+
+fun created(id: Long, msgId: String, role: String, text: String, seq: Long = id) =
+    """{"id":$id,"type":"message.created","ts":"t","payload":{"message":{"id":"$msgId","seq":$seq,"role":"$role","kind":"text","body":{"text":${JsonPrimitive(text)}},"createdAt":"t"}}}"""
+
+class ChatEngineTest {
+    private lateinit var server: MockWebServer
+    private lateinit var scope: CoroutineScope
+    private lateinit var store: InMemorySessionStore
+    private lateinit var transport: FakeTransport
+    private lateinit var engine: ChatEngine
+    private val refreshCalls = CopyOnWriteArrayList<String>()
+    private var history = """{"messages":[],"lastEventId":0}"""
+    private var ids = 0
+    @Volatile private var hold = false
+    private val gate = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when {
+                request.path!!.startsWith("/v1/messages") -> MockResponse().setBody(history)
+                request.path == "/v1/auth/refresh" -> {
+                    refreshCalls += request.body.readUtf8()
+                    MockResponse().setBody("""{"accessToken":"a2","refreshToken":"r2"}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
+        transport = FakeTransport()
+        val api = PickleApi(server.url("/").toString().trimEnd('/'))
+        engine = ChatEngine(api, SessionManager(api, store), transport, scope, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() })
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        server.shutdown()
+    }
+
+    private fun wait(block: suspend () -> Unit): Unit = runBlocking { withTimeout(5000) { block() } }
+
+    private fun texts() = engine.state.value.items.map { it.text }
+
+    private suspend fun until(pred: (ChatState) -> Boolean) = engine.state.first(pred)
+
+    @Test
+    fun 시작하면_목록을_받고_그_번호로_붙는다() = wait {
+        history = """{"messages":[{"id":"m1","seq":7,"role":"pickle","kind":"text","body":{"text":"안녕"},"createdAt":"t"}],"lastEventId":7}"""
+        engine.start()
+        val c = transport.next()
+        assertEquals(7L, c.after)
+        assertEquals("a1", c.token)
+        assertEquals(listOf<String?>("안녕"), texts())
+    }
+
+    @Test
+    fun 이미_처리한_번호의_이벤트는_버린다() = wait {
+        history = """{"messages":[],"lastEventId":5}"""
+        engine.start()
+        val c = transport.next()
+        c.hello(5)
+        c.say(created(5, "old", "pickle", "옛날"))
+        c.say(created(6, "m6", "pickle", "여섯"))
+        c.say(created(6, "m6", "pickle", "여섯")) // 같은 번호 두 번
+        c.say(created(7, "m7", "pickle", "일곱"))
+        until { it.lastEventId == 7L }
+        assertEquals(listOf<String?>("여섯", "일곱"), texts())
+    }
+
+    @Test
+    fun 끊기면_마지막_번호로_다시_붙고_놓친_것은_한_번씩만_온다() = wait {
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
+        first.say(created(1, "m1", "pickle", "하나"))
+        until { it.lastEventId == 1L }
+        first.drop()
+        val second = transport.next()
+        assertEquals(1L, second.after)
+        // 서버가 after=1 이후를 재생한다 — 겹치는 1번이 또 와도 중복되지 않는다
+        second.hello(3)
+        second.say(created(1, "m1", "pickle", "하나"))
+        second.say(created(2, "m2", "pickle", "둘"))
+        second.say(created(3, "m3", "pickle", "셋"))
+        until { it.lastEventId == 3L }
+        assertEquals(listOf<String?>("하나", "둘", "셋"), texts())
+    }
+
+    @Test
+    fun 끊긴_동안_쓴_말은_붙은_뒤_같은_clientId_로_다시_보낸다() = wait {
+        hold = true
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
+        first.drop()
+        until { it.connection == ConnectionState.Offline }
+        engine.send("오프라인에서 쓴 말")
+        until { it.items.isNotEmpty() }
+        assertTrue(engine.state.value.items.single().pending)
+        gate.trySend(Unit)
+        val second = transport.next()
+        assertTrue("hello 전에는 보내지 않는다", second.sent.isEmpty())
+        second.hello(0)
+        until { it.connection == ConnectionState.Online }
+        assertEquals(ClientMessages.send("cid-1", "오프라인에서 쓴 말"), second.sent.single())
+        // 또 끊겼다 붙으면(ack 전) 같은 clientId 로 한 번 더
+        second.drop()
+        until { it.connection == ConnectionState.Offline }
+        gate.trySend(Unit)
+        val third = transport.next()
+        third.hello(0)
+        until { it.connection == ConnectionState.Online }
+        assertEquals(ClientMessages.send("cid-1", "오프라인에서 쓴 말"), third.sent.single())
+        // ack → 보관 해제
+        third.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-1","messageId":"u1"}}""")
+        until { it.items.single().messageId == "u1" }
+        assertFalse(engine.state.value.items.single().pending)
+        third.drop()
+        until { it.connection == ConnectionState.Offline }
+        gate.trySend(Unit)
+        val fourth = transport.next()
+        fourth.hello(0)
+        until { it.connection == ConnectionState.Online }
+        assertTrue("ack 받은 말은 다시 보내지 않는다", fourth.sent.isEmpty())
+    }
+
+    @Test
+    fun 내_말은_ack_와_message_created_의_순서와_상관없이_한_줄() = wait {
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        engine.send("가")
+        until { it.items.size == 1 }
+        // created 가 ack 보다 먼저
+        c.say(created(1, "u1", "user", "가"))
+        c.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-1","messageId":"u1"}}""")
+        until { it.items.size == 1 && it.items[0].messageId == "u1" && !it.items[0].pending }
+        assertEquals(listOf<String?>("가"), texts())
+        // ack 가 created 보다 먼저
+        engine.send("나")
+        until { it.items.size == 2 }
+        c.say("""{"type":"message.ack","ts":"t","payload":{"clientId":"cid-2","messageId":"u2"}}""")
+        c.say(created(2, "u2", "user", "나"))
+        until { it.lastEventId == 2L }
+        assertEquals(listOf<String?>("가", "나"), texts())
+        assertTrue(engine.state.value.items.none { it.pending })
+    }
+
+    @Test
+    fun 만료로_4401_이면_갱신한_뒤_마지막_번호로_새_토큰으로_붙는다() = wait {
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
+        first.say(created(1, "m1", "pickle", "하나"))
+        until { it.lastEventId == 1L }
+        first.close4401()
+        val second = transport.next()
+        assertEquals(1, refreshCalls.size)
+        assertEquals("a2", second.token)
+        assertEquals(1L, second.after)
+    }
+
+    @Test
+    fun 갱신도_거부되면_로그아웃_알림() = wait {
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(401).setBody("""{"error":{"code":"unauthorized"}}""")
+        }
+        val signedOut = scope.async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.events.first { it == ChatEvent.SignedOut } }
+        first.close4401()
+        signedOut.await()
+        assertNull(store.load())
+    }
+
+    @Test
+    fun 상태_줄은_이벤트로_바뀌고_끊기면_지운다() = wait {
+        hold = true
+        engine.start()
+        val c = transport.next()
+        c.hello(0, status = "생각 중...")
+        until { it.status == "생각 중..." }
+        c.say("""{"type":"status.changed","ts":"t","payload":{"text":"입력 중…"}}""")
+        until { it.status == "입력 중…" }
+        c.say("""{"type":"status.changed","ts":"t","payload":{"text":null}}""")
+        until { it.status == null && it.connection == ConnectionState.Online }
+        c.say("""{"type":"status.changed","ts":"t","payload":{"text":"다시"}}""")
+        until { it.status == "다시" }
+        c.drop()
+        until { it.status == null && it.connection == ConnectionState.Offline }
+        gate.trySend(Unit)
+    }
+
+    @Test
+    fun 선택을_고르면_바로_표시하고_choice_select_를_보낸다_끊겼으면_붙은_뒤_한_번() = wait {
+        history = """{"messages":[{"id":"ch1","seq":1,"role":"pickle","kind":"choice","body":{"purpose":"autonomy","text":"q","options":[{"id":"a","title":"A","description":"d"},{"id":"b","title":"B","description":"d"}]},"createdAt":"t"}],"lastEventId":1}"""
+        engine.start()
+        val c = transport.next()
+        c.hello(1)
+        engine.choose("ch1", "b")
+        until { it.items.single().choice?.selected == "b" }
+        assertEquals(ClientMessages.choose("ch1", "b"), c.sent.single())
+        // 이미 고른 카드는 다시 고를 수 없다
+        engine.choose("ch1", "a")
+        engine.send("끝") // 앞의 선택이 처리된 뒤에야 이 말이 처리된다
+        until { it.items.size == 2 }
+        assertEquals("b", engine.state.value.items.first().choice?.selected)
+        assertEquals(2, c.sent.size) // choice.select 하나 + 방금 보낸 말(재선택은 조용히 서버가 무시하지만 보내진 않는다)
+    }
+
+    @Test
+    fun 카드_패치는_스냅샷_번호_이하면_버린다() {
+        val t = CardTracker()
+        val ops = JsonArray(listOf(JsonObject(mapOf("op" to JsonPrimitive("replace"), "path" to JsonPrimitive("/status"), "value" to JsonPrimitive("running")))))
+        assertFalse("스냅샷 전 패치는 받을 곳이 없다", t.onPatch("c1", 5, ops))
+        t.loadSnapshot("c1", JsonObject(emptyMap()), eventSeq = 10)
+        assertFalse(t.onPatch("c1", 10, ops))
+        assertFalse(t.onPatch("c1", 9, ops))
+        assertTrue(t.onPatch("c1", 11, ops))
+        assertEquals(11L, t.snapshot("c1")!!.eventSeq)
+        assertFalse("같은 번호를 두 번 적용하지 않는다", t.onPatch("c1", 11, ops))
+        t.loadSnapshot("c1", JsonObject(emptyMap()), eventSeq = 8) // 더 낡은 스냅샷은 무시
+        assertEquals(11L, t.snapshot("c1")!!.eventSeq)
+    }
+}

@@ -129,13 +129,3 @@ fun SettingScreen(pickleName: String) {
         Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator() }
     }
 }
-
-@Composable
-fun ChatPlaceholderScreen(pickleName: String?) {
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Text(
-            pickleName ?: stringResource(R.string.app_name),
-            style = MaterialTheme.typography.titleLarge,
-        )
-    }
-}
