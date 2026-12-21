@@ -84,7 +84,7 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
                 Text(stringResource(R.string.archive_empty_artifacts), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = PickleTheme.spacing.sm)) {
-                items(state.items, key = { it.id }) { a -> ArtifactRow(a, actions) }
+                items(state.shown, key = { it.id }) { a -> ArtifactRow(a, actions) }
                 // 맨 끝에 닿으면 다음 쪽을 받는다.
                 if (state.next != null) item(key = "more:${state.next}") { LaunchedEffect(state.next) { actions.onLoadMore() } }
             }

@@ -15,7 +15,27 @@ data class ArchiveState(
     /** 처음 목록을 받았다(그 전에는 「비었어요」를 보이지 않는다). */
     val loaded: Boolean = false,
     val error: Boolean = false,
-)
+) {
+    /** 화면에 그리는 순서: 최신 묶음이 위, 한 작업에서 나온 문서끼리는 쓴 순서(1편이 위)(S16). */
+    val shown: List<Artifact> get() = seriesInWriteOrder(items)
+}
+
+/**
+ * 최신 순 목록에서 같은 작업(`taskId`)의 문서가 이어진 덩어리만 뒤집는다. 묶음끼리는 최신 순 그대로라
+ * 한 작업이 쓴 1·2·3편이 3→2→1 이 아니라 1→2→3 으로 선다. `taskId` 가 없는 문서는 그대로 둔다.
+ */
+fun seriesInWriteOrder(newestFirst: List<Artifact>): List<Artifact> {
+    val out = ArrayList<Artifact>(newestFirst.size)
+    var i = 0
+    while (i < newestFirst.size) {
+        val task = newestFirst[i].taskId
+        var j = i + 1
+        if (task != null) while (j < newestFirst.size && newestFirst[j].taskId == task) j++
+        out.addAll(if (j - i > 1) newestFirst.subList(i, j).asReversed() else newestFirst.subList(i, j))
+        i = j
+    }
+    return out
+}
 
 /** md 보기 시트. */
 sealed interface ViewerState {

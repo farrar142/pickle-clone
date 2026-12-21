@@ -150,4 +150,12 @@ class ArchiveEngineTest {
         engine.clear()
         assertEquals(ArchiveState(), engine.state.value)
     }
+
+    @Test
+    fun 한_작업의_문서는_쓴_순서로_서고_묶음끼리는_최신_순이다() {
+        fun a(id: String, task: String?) = Artifact(id = id, taskId = task, name = "$id.md")
+        val newestFirst = listOf(a("3", "t2"), a("2", "t2"), a("1", "t2"), a("x", null), a("y", null), a("b", "t1"), a("a", "t1"))
+        assertEquals(listOf("1", "2", "3", "x", "y", "a", "b"), seriesInWriteOrder(newestFirst).map { it.id })
+        assertEquals(emptyList<Artifact>(), seriesInWriteOrder(emptyList()))
+    }
 }
