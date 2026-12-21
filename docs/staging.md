@@ -41,5 +41,5 @@ adb shell am start -n kr.co.sandcorp.pickle.staging/kr.co.sandcorp.pickle.MainAc
 | 로그인 | 방법 |
 |---|---|
 | 사용자 고르기 | 앱 로그인 버튼 → 가짜 IdP 화면에서 `dev-user-1`~`3` |
-| 바로 로그인 | 가짜 IdP 화면의 주소에 `sub=dev-user-1` 을 붙인다: `/login/google?sub=dev-user-1&next=…` |
+| 바로 로그인 | 가짜 IdP 화면의 주소에 `dev_sub=dev-user-1` 을 붙인다: `/login/google?dev_sub=dev-user-1&next=…`(매개변수 이름은 `sub` 가 아니라 `dev_sub` 다. `sub` 는 무시되어 앞서 고른 사용자로 로그인된다) |
 | 앱으로 돌아오기 | 브라우저의 「앱에서 열기」 |
