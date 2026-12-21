@@ -29,16 +29,19 @@ export interface Harness {
   idp: FakeIdp;
   config: Config;
   clock: { now: number };
+  /** 세팅 큐에 들어간 사용자 id 들 */
+  setups: string[];
   close(): Promise<void>;
 }
 
 /** 시험 파일마다 새 DB·가짜 인가 서버·앱을 만든다. 시각은 `clock.now` 로 당긴다. */
 export async function createHarness(over: Partial<Config> = {}): Promise<Harness> {
+  const setups: string[] = [];
   const t = await createTestDb();
   const idp = await startFakeIdp();
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const config = testConfig({ authIssuer: idp.url, ...over });
-  const app = buildApp({ db: t.db, config, now: () => clock.now });
+  const app = buildApp({ db: t.db, config, now: () => clock.now, setupQueue: { enqueue: async (id) => void setups.push(id) } });
   await app.ready();
   return {
     t,
@@ -46,6 +49,7 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
     idp,
     config,
     clock,
+    setups,
     async close() {
       await app.close();
       await idp.close();
