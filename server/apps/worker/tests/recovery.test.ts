@@ -1,0 +1,86 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Launcher, LauncherListing } from '@pickle/computer';
+import { cards, messages, tasks } from '@pickle/db';
+import { recoverInterruptedTasks } from '../src/recovery.js';
+import { seedTask } from './computerHelpers.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+
+let e: Env;
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const launcherOf = (listing: LauncherListing, deleted: string[] = [], failList = false): Launcher => ({
+  create: async () => {
+    throw new Error('쓰지 않는다');
+  },
+  delete: async (id) => void deleted.push(id),
+  list: async () => {
+    if (failList) throw new Error('launcher 꺼짐');
+    return listing;
+  },
+  ensureVolume: async () => {},
+});
+const container = (taskId: string) => ({ taskId, id: `c-${taskId}`, state: 'running', createdAt: '2026-12-21T00:00:00Z' });
+
+describe('worker 시작 때 정리', () => {
+  it('provisioning·running 으로 남은 작업은 interrupted 로 닫고 카드를 패치하고 안내를 남기며, 활성이 아닌 컨테이너·네트워크를 지운다', async () => {
+    const userId = await newSettingUser(e);
+    const prov = await seedTask(e, userId);
+    const run = await seedTask(e, userId);
+    const queued = await seedTask(e, userId);
+    const done = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'provisioning' }).where(eq(tasks.id, prov.taskId));
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, run.taskId));
+    await e.t.db.update(tasks).set({ status: 'succeeded', handoff: null }).where(eq(tasks.id, done.taskId));
+    const c = await collectEvents(e, userId);
+
+    const deleted: string[] = [];
+    const listing: LauncherListing = {
+      containers: [container(prov.taskId), container(run.taskId), container(done.taskId), container('orphan-1')],
+      networks: [{ taskId: 'orphan-2', id: 'n1', name: 'pickle-net-orphan-2' }, { taskId: queued.taskId, id: 'n2', name: 'x' }],
+    };
+    const r = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: launcherOf(listing, deleted) });
+
+    expect(r.interrupted.sort()).toEqual([prov.taskId, run.taskId].sort());
+    expect(deleted.sort()).toEqual([prov.taskId, run.taskId, done.taskId, 'orphan-1', 'orphan-2'].sort()); // queued 인 작업의 것은 건드리지 않는다
+    for (const t of [prov, run]) {
+      expect((await e.t.db.select().from(tasks).where(eq(tasks.id, t.taskId)))[0]).toMatchObject({ status: 'failed', errorCode: 'interrupted', handoff: null });
+      expect((await e.t.db.select().from(cards).where(eq(cards.taskId, t.taskId)))[0]!.state).toMatchObject({ status: 'failed' });
+    }
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, queued.taskId)))[0]!.status).toBe('queued');
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, done.taskId)))[0]!.status).toBe('succeeded');
+    const notices = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => (m.body as { text?: string }).text?.includes('서버가 다시 시작'));
+    expect(notices).toHaveLength(2);
+    expect(notices.every((m) => (m.body as { system?: boolean }).system === true)).toBe(true);
+    // 카드 패치가 이벤트로 나갔다
+    await c.until(() => c.got.filter((g) => g.type === 'card.patch').length >= 2);
+  });
+
+  it('다시 돌려도(재시작 반복) 말풍선·패치가 겹치지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const t = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, t.taskId));
+    const l = launcherOf({ containers: [], networks: [] });
+    await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: l });
+    const second = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: l });
+    expect(second.interrupted).toEqual([]);
+    expect((await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((m) => m.role === 'pickle' && m.kind === 'text')).toHaveLength(1);
+  });
+
+  it('launcher 가 안 닿아도 작업은 닫고, launcher 가 없는 배포도 된다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await seedTask(e, userId);
+    const b = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, a.taskId));
+    const r1 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis, launcher: launcherOf({ containers: [], networks: [] }, [], true) });
+    expect(r1.interrupted).toEqual([a.taskId]);
+    await e.t.db.update(tasks).set({ status: 'provisioning' }).where(eq(tasks.id, b.taskId));
+    const r2 = await recoverInterruptedTasks({ db: e.t.db, redis: e.redis });
+    expect(r2).toEqual({ interrupted: [b.taskId], removed: [] });
+  });
+});

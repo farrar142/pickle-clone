@@ -94,6 +94,8 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     try {
       session = await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
     } catch (e) {
+      // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
+      if (e instanceof StalledError) await deps.computer.cleanup?.({ taskId }).catch(() => {});
       throw new ComputerOpenError(e);
     }
     const startedAt = now();
