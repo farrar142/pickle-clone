@@ -1,8 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authFlows, authIdentities, authTickets, consumeInvite, hashInviteCode, invites, issueInvites, users } from '@pickle/db';
-import { signInviteToken } from '../src/tokens.js';
-import { appPair, createHarness, login, type Harness } from './helpers.js';
+import { authFlows, authIdentities, authTickets, consumeInvite, invites, users } from '@pickle/db';
+import { appPair, createHarness, login, newInvite as helperNewInvite, type Harness } from './helpers.js';
 
 describe('로그인 중개', () => {
   let h: Harness;
@@ -14,13 +13,7 @@ describe('로그인 중개', () => {
   let seq = 0;
   const sub = () => `sub-${++seq}`;
 
-  /** 새 초대 코드를 만들어 inviteToken 과 초대 id 를 돌려준다. */
-  async function newInvite() {
-    const [code] = await issueInvites(h.t.db, 1, 'test');
-    const [inv] = await h.t.db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code!)));
-    const token = await signInviteToken(h.config.sessionJwtSecret, inv!.id, 600, h.clock.now);
-    return { id: inv!.id, token };
-  }
+  const newInvite = () => helperNewInvite(h);
 
   describe('GET /auth/start', () => {
     it('302 → 로그인 경로(공급자)와 같은 출처 next(/authorize?…), 진행 값 보관', async () => {

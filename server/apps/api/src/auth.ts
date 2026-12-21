@@ -1,0 +1,51 @@
+import { and, eq, gt, isNull } from 'drizzle-orm';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { sessions } from '@pickle/db';
+import type { AppContext } from './app.js';
+import { ApiError, sendError } from './http.js';
+import { verifyAccessToken } from './session.js';
+
+export interface AuthInfo {
+  userId: string;
+  sessionId: string;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    auth?: AuthInfo;
+  }
+}
+
+/** Bearer 토큰을 검증하고(서명·만료) 세션이 아직 살아 있는지 본다. 로그아웃한 세션의 토큰은 만료 전이어도 거부된다. */
+export async function authenticate(ctx: AppContext, req: FastifyRequest): Promise<AuthInfo> {
+  const header = req.headers.authorization;
+  const m = header ? /^Bearer (\S+)$/.exec(header) : null;
+  if (!m) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
+  const check = await verifyAccessToken(ctx.config, m[1]!, ctx.now());
+  if (!check.ok) throw new ApiError(401, check.reason === 'expired' ? 'token_expired' : 'unauthorized', '로그인이 필요해요.');
+  const [s] = await ctx.db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(and(eq(sessions.id, check.sessionId), eq(sessions.userId, check.userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(ctx.now()))))
+    .limit(1);
+  if (!s) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
+  return { userId: check.userId, sessionId: check.sessionId };
+}
+
+/** 라우트 옵션의 preHandler 로 쓴다. 통과하면 `req.auth` 가 채워진다. */
+export function requireAuth(ctx: AppContext) {
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<FastifyReply | void> => {
+    try {
+      req.auth = await authenticate(ctx, req);
+    } catch (e) {
+      if (e instanceof ApiError) return sendError(reply, e);
+      throw e;
+    }
+  };
+}
+
+/** 사용자 소유 자원 규칙: 없거나 남의 것이면 똑같이 404. 존재 여부를 흘리지 않는다. */
+export function ownedOr404<T extends { userId: string }>(row: T | undefined | null, userId: string): T {
+  if (!row || row.userId !== userId) throw new ApiError(404, 'not_found', '찾을 수 없어요.');
+  return row;
+}

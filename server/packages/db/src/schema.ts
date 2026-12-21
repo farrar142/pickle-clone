@@ -93,6 +93,9 @@ export const sessions = pgTable(
     deviceId: uuid('device_id').references(() => devices.id, { onDelete: 'set null' }),
     refreshHash: text('refresh_hash').notNull().unique(),
     prevRefreshHash: text('prev_refresh_hash'),
+    // 갱신 토큰 세대. 토큰은 (세션, 세대)에서 결정적으로 만들어져 유예 안 재사용에도 같은 새 토큰을 돌려줄 수 있다.
+    refreshGen: integer('refresh_gen').notNull().default(0),
+    rotatedAt: ts('rotated_at'),
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
   },
