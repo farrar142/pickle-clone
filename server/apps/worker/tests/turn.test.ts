@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig, NOT_CONFIGURED_TEXT, TURN_FAILED_TEXT, type ModelRouter } from '@pickle/agent';
 import { messages, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
+import { AUTONOMY_OPTIONS } from '@pickle/protocol';
 import { startWorkers, type Workers } from '../src/workers.js';
 import { createTurnRunner } from '../src/turn.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
@@ -67,10 +68,10 @@ describe('대화 차례', () => {
     await c.until(() => c.got.filter((g) => g.type === 'status.changed').length >= 3);
     expect(c.got.filter((g) => g.type === 'status.changed').map((g) => (g.payload as { text: string | null }).text)).toEqual(['생각 중...', '입력 중…', null]);
 
-    // 모델이 받은 입력: 시스템 프롬프트 + 이력(맨 앞 피클 자기소개는 뗌) + 방금 한 말
+    // 모델이 받은 입력: 시스템 프롬프트 + 이력(맨 앞 피클 자기소개는 자리표시 사용자 말 뒤에 남김) + 방금 한 말
     const p = prompts.at(-1)!;
     expect(String(p[0]!.content)).toContain('지은님 대신 일하는');
-    expect(p.slice(1).map((m) => m.role)).toEqual(['user']);
+    expect(p.slice(1).map((m) => m.role)).toEqual(['user', 'assistant', 'user']); // 자리표시 · 자기소개 · 방금 한 말
     expect(JSON.stringify(p.at(-1))).toContain('안녕 피클');
   });
 
@@ -186,5 +187,18 @@ describe('대화 차례', () => {
     const last = prompts.at(-1)!.slice(1);
     expect(last.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
     expect(JSON.stringify(last[1])).toContain('[기록] 이 말에는 오류로 답하지 못했다.');
+  });
+});
+
+describe('선택 질문 이력(#118)', () => {
+  it('선택 말풍선의 질문과 번호 붙은 선택지가 모델 입력에 들어가 번호 답을 알아듣는다', async () => {
+    const userId = await newChatUser();
+    await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'choice', body: { purpose: 'autonomy', text: '어디까지 알아서 해도 될까요?', options: [...AUTONOMY_OPTIONS] }, clientId: 'setup:choice' });
+    nextReply = () => '2번으로 할게요';
+    const msg = await userSays(userId, '2', 'c1');
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, msg.id);
+    const sent = JSON.stringify(prompts.at(-1));
+    expect(sent).toContain('어디까지 알아서 해도 될까요?');
+    expect(sent).toContain('2. 되돌리기 힘든 일만 허락 받기');
   });
 });

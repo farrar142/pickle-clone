@@ -51,8 +51,12 @@ export interface ModelMessage {
 
 /**
  * 최근 대화 이력을 모델 입력 꼴로 바꾼다. 같은 쪽이 이어서 한 말은 한 덩이로 합치고,
- * 맨 앞이 피클의 말(자기소개)이면 떼어 낸다(대화는 사용자 말로 시작해야 한다).
+ * 대화는 사용자 말로 시작해야 하므로 맨 앞이 피클의 말(자기소개·첫 질문)이면 자리표시 사용자 말을 앞에 둔다.
+ * 떼어 내면 첫 대화의 권한 질문을 모델이 모르게 된다(이슈 #118).
  */
+/** 피클의 말로 시작하는 이력 앞에 두는 자리표시. */
+export const CONVERSATION_START = '[대화 시작]';
+
 export function toModelMessages(history: HistoryItem[]): ModelMessage[] {
   const out: ModelMessage[] = [];
   for (const h of history) {
@@ -61,6 +65,6 @@ export function toModelMessages(history: HistoryItem[]): ModelMessage[] {
     if (last && last.role === role) last.content += `\n${h.text}`;
     else out.push({ role, content: h.text });
   }
-  while (out[0]?.role === 'assistant') out.shift();
+  if (out[0]?.role === 'assistant') out.unshift({ role: 'user', content: CONVERSATION_START });
   return out;
 }
