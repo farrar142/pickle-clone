@@ -47,12 +47,38 @@ pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드�
 
 ## 실행
 
+로컬 `.env` 에 아래 값을 더 채운다(진짜 Sandcorp-Auth 는 로컬 redirect_uri 를 받지 않아, 로컬에서는 개발용 가짜 IdP 를 쓴다).
+
+| 키 | 로컬 값 |
+|---|---|
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` |
+| `PICKLE_AUTH_ISSUER` | `http://127.0.0.1:8090` (가짜 IdP, `DEV_IDP_PORT`) |
+| `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` | 아무 값(`dev-client` · `dev-secret`) |
+| `PICKLE_AUTH_REDIRECT_URI` | `http://127.0.0.1:8080/auth/callback` |
+| `SESSION_JWT_SECRET` | 32자 이상 아무 문자열 |
+| `REDIS_URL` | `redis://127.0.0.1:46379` (`pnpm dev:up` 의 Redis) |
+
 ```sh
-pnpm start       # 빌드 후 API 서버. 기본 127.0.0.1:8080
+pnpm dev:up
+pnpm migrate
+pnpm dev:idp     # 가짜 IdP(127.0.0.1:8090). 로그인 화면에서 dev-user-1~3 을 고른다. 운영에서는 띄우지 않는다
+pnpm start       # 다른 터미널에서. 빌드 후 API 서버, 기본 127.0.0.1:8080
 curl http://127.0.0.1:8080/healthz
 ```
 
 주소·포트는 아래 「서버 주소와 포트」.
+
+### 에뮬레이터로 가입까지
+
+```sh
+pnpm build && pnpm --filter @pickle/db invite --count 1 --by 나     # 초대 코드
+adb reverse tcp:8080 tcp:8080                                       # 앱·Custom Tab 이 서버를 본다
+adb reverse tcp:8090 tcp:8090                                       # Custom Tab 이 가짜 IdP 를 본다
+cd android && ./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+초대 코드 입력 → Google·카카오 → 가짜 IdP 의 사용자 고르기 → 약관 → 이름·생년월일 → 피클 이름 순으로 간다. 세팅이 끝나는 것은 worker 가 처리한다(`pnpm --filter @pickle/worker start`).
 
 ## 시험·검사
 
@@ -76,7 +102,7 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-- debug 빌드에는 런처 아이콘이 둘 있다. 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 debug 전용 화면이다. 일반 「피클」은 아직 빈 화면이다.
+- debug 빌드에는 런처 아이콘이 둘 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 debug 전용 화면이다.
 - GitHub Release 에서 받은 APK 도 `adb install -r` 로 판끼리 업데이트된다. 릴리스 키가 등록되기 전에는 저장소의 고정 debug 키(`android/app/pickle-debug.keystore`, 공개 값)로 서명하고, 등록된 뒤에는 릴리스 키로 서명하므로 그 전환 때 한 번은 지우고 다시 깔아야 한다.
 - `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.
 
@@ -87,8 +113,6 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 | 앱 | 기본 `https://pickle.sandcorp.co.kr` (헬스 `/healthz`). 빌드 때 `./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
 | 운영 | 프록시 → `127.0.0.1:18420`(`.env` 의 `API_BIND_PORT`) → 컨테이너 api 8080 |
 | 로컬 `pnpm start` | `127.0.0.1:8080`(`API_HOST`·`API_PORT`). 에뮬레이터에서는 Android 문서의 호스트 루프백 별칭으로 8080 |
-
-앱이 로컬 서버를 보게 하는 설정(debug 전용 `BASE_URL`·cleartext 예외)은 앱이 서버를 부르기 시작하는 티켓에서 넣는다.
 
 ## 구성
 

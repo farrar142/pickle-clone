@@ -30,7 +30,7 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
       .type('text/html; charset=utf-8')
       .send(`<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>피클</title>
-<style>body{font-family:system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1b5e20;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}</style></head>
+<style>body{font-family:system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}</style></head>
 <body>${message ? `<p>${escapeHtml(message)}</p>` : ''}<a class="open" href="${escapeHtml(href)}">앱에서 열기</a></body></html>`);
   });
 

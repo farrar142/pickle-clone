@@ -12,6 +12,7 @@
     "build": "pnpm -r build",
     "dev:up": "docker compose up -d --wait",
     "dev:down": "docker compose down",
+    "dev:idp": "pnpm build && pnpm --filter @pickle/api dev:idp",
     "migrate": "pnpm --filter @pickle/db migrate",
     "start": "pnpm build && pnpm --filter @pickle/api start"
   },

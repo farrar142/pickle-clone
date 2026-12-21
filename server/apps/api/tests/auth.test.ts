@@ -35,6 +35,21 @@ describe('로그인 중개', () => {
       expect(flow).toMatchObject({ appChallenge: challenge, nonce: a.get('nonce'), inviteId: null });
     });
 
+    it('만료된 진행 값은 새로 시작할 때 지운다', async () => {
+      const old = await h.t.db.insert(authFlows).values({ state: 'old-state', nonce: 'n', codeVerifier: 'v', appChallenge: 'c', expiresAt: new Date(h.clock.now - 1000) }).returning();
+      expect(old).toHaveLength(1);
+      await h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${appPair().challenge}` });
+      expect(await h.t.db.select().from(authFlows).where(eq(authFlows.state, 'old-state'))).toHaveLength(0);
+    });
+
+    it('같은 IP 가 너무 자주 부르면 429', async () => {
+      const { challenge } = appPair();
+      const go = () => h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${challenge}`, headers: { 'x-forwarded-for': '198.51.100.77' } });
+      let last = 302;
+      for (let i = 0; i < 61; i++) last = (await go()).statusCode;
+      expect(last).toBe(429);
+    });
+
     it('provider·app_challenge 가 틀리면 400', async () => {
       const { challenge } = appPair();
       expect((await h.app.inject({ method: 'GET', url: `/auth/start?provider=naver&app_challenge=${challenge}` })).statusCode).toBe(400);
@@ -191,7 +206,7 @@ describe('로그인 중개', () => {
       expect(res.body).not.toContain('<script>');
     });
 
-    it('assetlinks: 릴리스 지문이 기본, 디버그 지문은 env 로 더한다', async () => {
+    it('assetlinks: 릴리스·고정 debug 지문이 기본, 다른 지문은 env 로 더한다', async () => {
       const res = await h.app.inject({ method: 'GET', url: '/.well-known/assetlinks.json' });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual([
@@ -200,14 +215,17 @@ describe('로그인 중개', () => {
           target: {
             namespace: 'android_app',
             package_name: 'kr.co.sandcorp.pickle',
-            sha256_cert_fingerprints: ['90:69:6B:51:85:8F:DC:0D:7E:3C:E6:E0:C4:57:11:AD:B2:B5:DA:35:19:77:E9:98:73:7B:4D:20:0F:05:88:AB'],
+            sha256_cert_fingerprints: [
+              '90:69:6B:51:85:8F:DC:0D:7E:3C:E6:E0:C4:57:11:AD:B2:B5:DA:35:19:77:E9:98:73:7B:4D:20:0F:05:88:AB',
+              '92:E2:23:C8:2F:8C:7D:0C:35:D9:63:77:7C:92:FD:BD:45:3E:94:E1:65:84:49:2D:E6:17:BF:E5:71:D9:75:EC',
+            ],
           },
         },
       ]);
       const { loadConfig } = await import('../src/config.js');
       const { TEST_ENV } = await import('./helpers.js');
       const cfg = loadConfig({ ...TEST_ENV, ASSETLINKS_EXTRA_SHA256: 'aa:bb, cc:dd' });
-      expect(cfg.assetlinksFingerprints.slice(1)).toEqual(['AA:BB', 'CC:DD']);
+      expect(cfg.assetlinksFingerprints.slice(2)).toEqual(['AA:BB', 'CC:DD']);
     });
   });
 });
