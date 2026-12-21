@@ -57,6 +57,13 @@ data class PickleElevation(
     val overlay: Dp = 6.dp,
 )
 
+/** 투명도. */
+@Immutable
+data class PickleAlpha(
+    /** 서버에 아직 안 닿은 내 말풍선. */
+    val pending: Float = 0.6f,
+)
+
 /** Material Shapes 밖의 모양. */
 @Immutable
 data class PickleShapes(

@@ -10,6 +10,7 @@ import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
+import kr.co.sandcorp.pickle.storage.SharedPrefsOutboxStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
 
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
@@ -26,7 +27,7 @@ class PickleApp : Application() {
             install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME),
             serverBaseUrl = ServerConfig.BASE_URL,
             scope = scope,
-            chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default)),
+            chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this)),
         )
     }
 }

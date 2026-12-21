@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -82,8 +83,8 @@ class ChatScreenTest {
         val chosen = mutableListOf<Pair<String, String>>()
         show(ChatState(items = listOf(text("t1", "pickle", "안녕하세요"), choice("ch1")), connection = ConnectionState.Online, loaded = true), chosen = chosen)
         rule.onNodeWithText("안녕하세요").assertExists()
-        rule.onNodeWithText("어디까지 맡길까요?").assertExists()
-        rule.onNodeWithText("필요할 때만 물어봐요").performScrollTo().performClick()
+        rule.onAllNodesWithText("어디까지 맡길까요?").assertCountEquals(1)
+        rule.onNodeWithText("3. 필요할 때만 물어봐요", substring = true).performScrollTo().performClick()
         assertEquals(listOf("ch1" to "c"), chosen)
     }
 
@@ -91,8 +92,27 @@ class ChatScreenTest {
     fun 이미_고른_카드는_다시_알리지_않는다() {
         val chosen = mutableListOf<Pair<String, String>>()
         show(ChatState(items = listOf(choice("ch1", selected = "b")), connection = ConnectionState.Online, loaded = true), chosen = chosen)
-        rule.onNodeWithText("항상 물어봐요").performClick()
+        rule.onNodeWithText("항상 물어봐요", substring = true).performClick()
         assertEquals(emptyList<Pair<String, String>>(), chosen)
+    }
+
+    @Test
+    fun 못_보낸_말풍선은_표시되고_누르면_다시_보낸다() {
+        val retried = mutableListOf<String>()
+        val pending = ChatItem("c:1", null, "c1", "user", "text", JsonObject(mapOf("text" to JsonPrimitive("대기 글"))), null, pending = true)
+        val failed = ChatItem("c:2", null, "c2", "user", "text", JsonObject(mapOf("text" to JsonPrimitive("실패 글"))), null, failed = true)
+        rule.setContent {
+            PickleTheme { ChatHomeScreen("삐뺘", ChatState(items = listOf(pending, failed), connection = ConnectionState.Online, loaded = true), {}, { _, _ -> }, {}, { retried += it }) }
+        }
+        rule.onNodeWithText("보내는 중").assertExists()
+        rule.onNodeWithText("보내지 못했어요. 눌러서 다시 보내요").performClick()
+        assertEquals(listOf("c2"), retried)
+    }
+
+    @Test
+    fun 피클_말풍선의_마크다운은_기호_없이_그려진다() {
+        show(ChatState(items = listOf(text("t1", "pickle", "**굵게** 와 `코드`")), connection = ConnectionState.Online, loaded = true))
+        rule.onNodeWithText("굵게 와 코드").assertExists()
     }
 
     @Test

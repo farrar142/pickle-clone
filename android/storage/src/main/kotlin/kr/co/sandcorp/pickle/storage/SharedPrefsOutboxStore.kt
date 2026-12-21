@@ -1,0 +1,49 @@
+package kr.co.sandcorp.pickle.storage
+
+import android.content.Context
+import android.content.SharedPreferences
+import kr.co.sandcorp.pickle.protocol.OutboxEntry
+import kr.co.sandcorp.pickle.protocol.OutboxStore
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * 못 보낸 말을 [SecretBox] 로 봉인해 앱 전용 SharedPreferences 에 둔다(대화 내용이라 세션과 같이 평문으로 두지 않는다).
+ * 열 수 없는 값(키가 없어졌거나 깨짐)은 버린다.
+ */
+class SharedPrefsOutboxStore(
+    private val prefs: SharedPreferences,
+    private val box: SecretBox,
+) : OutboxStore {
+    constructor(context: Context, box: SecretBox = keystoreBox()) :
+        this(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE), box)
+
+    override fun load(): List<OutboxEntry> {
+        val sealed = prefs.getString(KEY, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(box.open(sealed) ?: return clearAndEmpty())
+            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text")) } }
+        } catch (_: Exception) {
+            clearAndEmpty()
+        }
+    }
+
+    override fun save(entries: List<OutboxEntry>) {
+        if (entries.isEmpty()) {
+            prefs.edit().remove(KEY).apply()
+            return
+        }
+        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text)) } }
+        prefs.edit().putString(KEY, box.seal(arr.toString())).apply()
+    }
+
+    private fun clearAndEmpty(): List<OutboxEntry> {
+        prefs.edit().remove(KEY).apply()
+        return emptyList()
+    }
+
+    companion object {
+        const val FILE = "pickle_outbox"
+        private const val KEY = "entries"
+    }
+}

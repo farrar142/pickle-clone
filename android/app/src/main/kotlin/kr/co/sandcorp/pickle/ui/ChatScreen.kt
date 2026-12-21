@@ -8,6 +8,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +49,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.MarkdownText
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
@@ -62,19 +71,29 @@ fun ChatHomeScreen(
     onSend: (String) -> Unit,
     onChoose: (messageId: String, choiceId: String) -> Unit,
     onSignOut: () -> Unit,
+    onRetry: (clientId: String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
+    BackHandler(enabled = tab != MainTab.Chat) { tab = MainTab.Chat }
+    val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .imePadding(),
+    ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose)
+                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry)
                 MainTab.Archive -> ArchiveTab()
                 MainTab.Explore -> EmptyState(R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(R.string.empty_contacts)
                 MainTab.My -> MyTab(onSignOut)
             }
         }
-        TabBar(tab) { tab = it }
+        if (!keyboardOpen) TabBar(tab) { tab = it }
     }
 }
 
@@ -151,7 +170,7 @@ private fun ArchiveTab() {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit) {
+private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
         val listState = rememberLazyListState()
@@ -164,40 +183,67 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
             contentPadding = androidx.compose.foundation.layout.PaddingValues(PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
         ) {
-            items(state.items, key = { it.key }) { item -> MessageRow(item, onChoose) }
+            items(state.items, key = { it.key }) { item -> MessageRow(item, onChoose, onRetry) }
         }
         InputBar(onSend)
     }
 }
 
+/** 상단: 왼쪽 메뉴, 가운데 아바타·이름·상태 줄, 오른쪽 「초대」. 메뉴와 초대는 자리만 있다. */
 @Composable
 private fun ChatHeader(pickleName: String?, state: ChatState) {
-    // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결 중임을 알린다.
+    // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val line = state.status ?: if (state.connection == ConnectionState.Online || !state.loaded) null else stringResource(R.string.chat_offline)
-    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)) {
-        Text(pickleName ?: stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
-        if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val name = pickleName ?: stringResource(R.string.app_name)
+    Box(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.sm)) {
+        Image(
+            painterResource(PickleIcons.Menu),
+            contentDescription = stringResource(R.string.chat_menu),
+            modifier = Modifier.align(Alignment.CenterStart).size(PickleTheme.sizes.touchTarget).padding(PickleTheme.spacing.md),
+        )
+        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(PickleTheme.sizes.avatar).background(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
+                Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Text(name, style = MaterialTheme.typography.titleMedium)
+            if (line != null) Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(
+            stringResource(R.string.chat_invite),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(horizontal = PickleTheme.spacing.md),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
 @Composable
-private fun MessageRow(item: ChatItem, onChoose: (String, String) -> Unit) {
+private fun MessageRow(item: ChatItem, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
     val mine = item.role == "user"
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-        val choice = item.choice
-        if (choice != null) {
+    val choice = item.choice
+    if (choice != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
             ChoiceCardView(choice, onPick = { id -> item.messageId?.let { onChoose(it, id) } })
-        } else {
-            val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
-            val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
+        }
+        return
+    }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+        val bg = if (mine) PickleTheme.colors.bubbleMine else PickleTheme.colors.bubbleAgent
+        val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
+        val bubble = Modifier
+            .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
+            .let { if (item.pending) it.alpha(PickleTheme.alpha.pending) else it }
+            .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
+            .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
+        if (mine) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
+        else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
+        if (item.pending) Text(stringResource(R.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.failed) {
             Text(
-                item.text.orEmpty(),
-                modifier = Modifier
-                    .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
-                    .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
-                    .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md),
-                style = MaterialTheme.typography.bodyMedium,
-                color = fg,
+                stringResource(R.string.chat_failed),
+                modifier = Modifier.clickable(role = Role.Button) { item.clientId?.let(onRetry) },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
             )
         }
     }
@@ -213,7 +259,7 @@ private fun ChoiceCardView(choice: kr.co.sandcorp.pickle.protocol.ChoiceCard, on
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
         Text(choice.text, style = MaterialTheme.typography.bodyMedium)
-        for (o in choice.options) {
+        for ((index, o) in choice.options.withIndex()) {
             val picked = choice.selected == o.id
             val answered = choice.selected != null
             Column(
@@ -228,8 +274,12 @@ private fun ChoiceCardView(choice: kr.co.sandcorp.pickle.protocol.ChoiceCard, on
                     .clickable(enabled = !answered, role = Role.Button) { onPick(o.id) }
                     .padding(PickleTheme.spacing.md),
             ) {
-                Text(o.title, style = MaterialTheme.typography.titleSmall, color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                if (o.description.isNotEmpty()) Text(o.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val label = "${index + 1}. ${o.title}" + if (o.description.isNotEmpty()) ": ${o.description}" else ""
+                Text(
+                    if (picked) stringResource(R.string.choice_picked, label) else label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -284,5 +334,5 @@ private fun InputBar(onSend: (String) -> Unit) {
 @Composable
 fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut)
+    ChatHomeScreen(pickleName, state, onSend = chat::send, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry)
 }

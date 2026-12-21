@@ -37,6 +37,9 @@ sealed class ServerEvent(val id: Long?) {
 
     class MessageAck(val clientId: String, val messageId: String) : ServerEvent(null)
 
+    /** 서버가 이 말을 받지 않았다(`onboarding_required`·`rate_limited` 등). */
+    class Error(val code: String, val clientId: String?) : ServerEvent(null)
+
     class StatusChanged(val text: String?) : ServerEvent(null)
 
     class PickleReady(id: Long?) : ServerEvent(id)
@@ -61,6 +64,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "hello" -> ServerEvent.Hello(p["lastEventId"]!!.jsonPrimitive.long, p["status"].asStringOrNull())
         "message.created" -> ServerEvent.MessageCreated(id, WireJson.decodeFromJsonElement(WireMessage.serializer(), p["message"]!!))
         "message.ack" -> ServerEvent.MessageAck(p["clientId"]!!.jsonPrimitive.content, p["messageId"]!!.jsonPrimitive.content)
+        "error" -> ServerEvent.Error(p["code"]?.jsonPrimitive?.content.orEmpty(), p["clientId"].asStringOrNull())
         "status.changed" -> ServerEvent.StatusChanged(p["text"].asStringOrNull())
         "pickle.ready" -> ServerEvent.PickleReady(id)
         "card.created" -> ServerEvent.CardCreated(
