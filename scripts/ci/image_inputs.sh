@@ -4,6 +4,6 @@
 #   bash scripts/ci/image_inputs.sh   →  in-<16진수 32자>
 set -euo pipefail
 mapfile -t allowed < <(sed -n 's/^!//p' .dockerignore)
-files="$(git ls-tree -r HEAD -- server/Dockerfile .dockerignore "${allowed[@]}" | grep -v "/tests/")"
+files="$(git ls-tree -r HEAD -- server/Dockerfile .dockerignore "${allowed[@]}" | grep -v -e "/tests/" -e "/fixtures/")"
 [ -n "$files" ] || { echo "이미지 입력이 없다" >&2; exit 1; }
 printf 'in-%s\n' "$(sha256sum <<<"$files" | cut -c1-32)"

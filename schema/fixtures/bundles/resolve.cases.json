@@ -1,0 +1,125 @@
+{
+  "description": "번들 풀기 경계: 오류 노드 숨김, 모르는 type·schema 건너뜀, fallback, forEach, scripts 무시. 결과가 null 이면 아무것도 그리지 않는다.",
+  "cases": [
+    {
+      "name": "visible 식이 문법 오류면 그 노드만 숨긴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Text", "text": "앞" },
+        { "type": "Text", "text": "숨김", "visible": "state.a ==" },
+        { "type": "Text", "text": "뒤" }
+      ] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "앞" }, { "type": "Text", "text": "뒤" }] }
+    },
+    {
+      "name": "속성 식이 타입 오류면 그 노드를 숨긴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Text", "text": "값: {{ state.list }}" },
+        { "type": "Text", "text": "남음" }
+      ] } },
+      "state": { "list": [1, 2] }, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "남음" }] }
+    },
+    {
+      "name": "속성 식이 문법 오류면 그 노드를 숨긴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Text", "text": "{{ nope( }}" },
+        { "type": "Text", "text": "남음" }
+      ] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "남음" }] }
+    },
+    {
+      "name": "오류 노드는 아래 자식까지 통째로 숨긴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Row", "visible": "count('x')", "children": [{ "type": "Text", "text": "자식" }] },
+        { "type": "Text", "text": "남음" }
+      ] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "남음" }] }
+    },
+    {
+      "name": "루트가 오류면 아무것도 그리지 않는다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Card", "visible": "1 +", "children": [] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": null
+    },
+    {
+      "name": "모르는 type 은 건너뛴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Hologram", "text": "{{ nope( }}" },
+        { "type": "Text", "text": "남음" }
+      ] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "남음" }] }
+    },
+    {
+      "name": "모르는 type 에 fallback 이 있으면 그것을 그린다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Hologram", "fallback": { "type": "Text", "text": "대신 {{ state.n }}" } }
+      ] } },
+      "state": { "n": 1 }, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "대신 1" }] }
+    },
+    {
+      "name": "fallback 도 모르는 type 이면 건너뛴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Hologram", "fallback": { "type": "Hologram2" } }
+      ] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [] }
+    },
+    {
+      "name": "모르는 schema 번호는 건너뛴다",
+      "bundle": { "schema": 2, "name": "t", "version": 1, "root": { "type": "Text", "text": "x" } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": null
+    },
+    {
+      "name": "scripts 자리는 무시한다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "scripts": { "main": "1+1" }, "root": { "type": "Text", "text": "x" } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Text", "text": "x" }
+    },
+    {
+      "name": "forEach 는 children 을 항목마다 반복한다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "forEach": "state.steps", "as": "step", "children": [
+        { "type": "Text", "text": "{{ index }}. {{ step.label }} / {{ item.label }}" }
+      ] } },
+      "state": { "steps": [{ "label": "a" }, { "label": "b" }] }, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [
+        { "type": "Text", "text": "0. a / a" },
+        { "type": "Text", "text": "1. b / b" }
+      ] }
+    },
+    {
+      "name": "forEach 대상이 null 이면 자식 없음",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "forEach": "state.steps", "children": [{ "type": "Text", "text": "x" }] } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [] }
+    },
+    {
+      "name": "forEach 대상이 배열이 아니면 노드를 숨긴다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "children": [
+        { "type": "Column", "forEach": "state.n", "children": [{ "type": "Text", "text": "x" }] },
+        { "type": "Text", "text": "남음" }
+      ] } },
+      "state": { "n": 3 }, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": "남음" }] }
+    },
+    {
+      "name": "forEach 안의 visible 은 항목 범위를 본다",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "Column", "forEach": "state.xs", "children": [
+        { "type": "Text", "text": "{{ item }}", "visible": "item > 1" }
+      ] } },
+      "state": { "xs": [1, 2, 3] }, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "Column", "children": [{ "type": "Text", "text": 2 }, { "type": "Text", "text": 3 }] }
+    },
+    {
+      "name": "FileCard 와 onTap 의 식",
+      "bundle": { "schema": 1, "name": "t", "version": 1, "root": { "type": "FileCard", "name": "{{ item.name }}", "mime": "text/markdown", "size": "{{ item.size }}", "onTap": { "action": "openArtifact", "artifactId": "{{ item.id }}" } } },
+      "state": {}, "now": "2026-12-21T04:00:00Z",
+      "expect": { "type": "FileCard", "name": null, "mime": "text/markdown", "size": null, "onTap": { "action": "openArtifact", "artifactId": null } }
+    }
+  ]
+}
