@@ -8,5 +8,5 @@ try {
 }
 
 export default defineConfig({
-  test: { globalSetup: ['tests/global-setup.ts'], include: ['tests/**/*.test.ts'], testTimeout: 20000, hookTimeout: 30000, fileParallelism: false },
+  test: { globalSetup: ['src/testing.ts'], include: ['tests/**/*.test.ts'], testTimeout: 20000, hookTimeout: 30000, fileParallelism: false },
 });

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runMigrations } from '../src/index.js';
-import { createTestDb, type TestDb } from './helpers.js';
+import { createTestDb, type TestDb } from '../src/testing.js';
 
 const TABLES = [
   'users', 'auth_identities', 'invites', 'auth_flows', 'auth_tickets', 'devices', 'sessions',

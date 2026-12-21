@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendEvent, events, users } from '../src/index.js';
 import { eq } from 'drizzle-orm';
-import { createTestDb, type TestDb } from './helpers.js';
+import { createTestDb, type TestDb } from '../src/testing.js';
 
 const worker = fileURLToPath(new URL('./append-worker.mjs', import.meta.url));
 

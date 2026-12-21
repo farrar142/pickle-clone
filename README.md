@@ -39,6 +39,12 @@ pnpm migrate     # server/packages/db/drizzle 의 SQL 을 적용. 다시 실행�
 
 스키마(`server/packages/db/src/schema.ts`)를 바꾼 뒤에는 `pnpm --filter @pickle/db generate` 로 새 마이그레이션을 만든다. 접속 정보는 `DATABASE_URL`, 없으면 `DB_USER`·`DB_PASSWORD`·`DB_NAME`(+`DB_HOST`·`DB_PORT`).
 
+## 초대 코드 발급
+
+```sh
+pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드를 화면에 한 번만 찍는다(DB 에는 해시만 남는다)
+```
+
 ## 실행
 
 ```sh

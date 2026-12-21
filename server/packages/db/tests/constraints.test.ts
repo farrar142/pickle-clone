@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { consumeInvite, events, invites, messages, users } from '../src/index.js';
-import { createTestDb, type TestDb } from './helpers.js';
+import { createTestDb, type TestDb } from '../src/testing.js';
 
 // pg 오류 코드를 꺼낸다(drizzle 이 원인을 cause 에 싸 둔다).
 async function pgCode(p: Promise<unknown>): Promise<string | undefined> {
