@@ -20,8 +20,21 @@ val hasReleaseKey = listOf(keystoreFile, keystorePassword, envKeyAlias, envKeyPa
 // 서버 주소는 빌드 설정으로 바꾼다: -Ppickle.serverUrl=http://127.0.0.1:8080 또는 환경 변수 PICKLE_SERVER_URL.
 val serverUrl = (providers.gradleProperty("pickle.serverUrl").orNull ?: providers.environmentVariable("PICKLE_SERVER_URL").orNull ?: "https://pickle.sandcorp.co.kr").trimEnd('/')
 val serverUri = URI(serverUrl)
-val stagingServerUrl = "http://100.82.54.49:55400"
+// 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
+val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
 val stagingUri = URI(stagingServerUrl)
+// 평문은 스테이징 서버 호스트 하나만 허용한다. 설정 파일은 그 호스트로 빌드 때 만든다.
+val stagingResDir = layout.buildDirectory.dir("generated/stagingRes").get().asFile
+File(stagingResDir, "xml").apply { mkdirs() }.resolve("network_security_config.xml").writeText(
+    """<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">${stagingUri.host}</domain>
+    </domain-config>
+</network-security-config>
+""",
+)
 
 android {
     namespace = "kr.co.sandcorp.pickle"
@@ -78,6 +91,9 @@ android {
 
     sourceSets {
         // debug 빌드의 번들 미리보기가 읽는 공용 fixtures
+        getByName("staging") {
+            res.srcDir(stagingResDir)
+        }
         getByName("debug") {
             assets.directories.add("../../schema/fixtures")
         }

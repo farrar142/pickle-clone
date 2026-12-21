@@ -73,8 +73,8 @@ describe('가짜 IdP env', () => {
     expect(devIdpOptionsFromEnv({ NODE_ENV: 'production', DEV_IDP_ALLOW: '0' }).ok).toBe(false);
   });
   it('DEV_IDP_ALLOW=1 이면 host·issuer 를 env 로 받는다', () => {
-    const r = devIdpOptionsFromEnv({ NODE_ENV: 'production', DEV_IDP_ALLOW: '1', DEV_IDP_HOST: '0.0.0.0', DEV_IDP_ISSUER: 'http://100.82.54.49:55401/', DEV_IDP_PORT: '8090' });
-    expect(r.ok && r.options).toMatchObject({ host: '0.0.0.0', issuer: 'http://100.82.54.49:55401', port: 8090 });
+    const r = devIdpOptionsFromEnv({ NODE_ENV: 'production', DEV_IDP_ALLOW: '1', DEV_IDP_HOST: '0.0.0.0', DEV_IDP_ISSUER: 'http://idp.example.test:55401/', DEV_IDP_PORT: '8090' });
+    expect(r.ok && r.options).toMatchObject({ host: '0.0.0.0', issuer: 'http://idp.example.test:55401', port: 8090 });
   });
   it('issuer 를 정하면 그 값을 url 로 쓴다', async () => {
     const d = await startDevIdp({ clientId: 'c', clientSecret: 's', redirectUri: 'http://x/cb', port: 0, issuer: 'http://idp.example:1' });
