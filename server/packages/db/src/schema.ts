@@ -1,0 +1,197 @@
+import { sql } from 'drizzle-orm';
+import {
+  bigint,
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+const id = () => uuid('id').primaryKey().defaultRandom();
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const createdAt = () => ts('created_at').notNull().defaultNow();
+
+export const users = pgTable('users', {
+  id: id(),
+  name: text('name'),
+  birthDate: date('birth_date'),
+  termsVersion: text('terms_version'),
+  termsAgreedAt: ts('terms_agreed_at'),
+  onboardingStep: text('onboarding_step').notNull().default('invite'),
+  // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
+  lastEventSeq: bigint('last_event_seq', { mode: 'number' }).notNull().default(0),
+  createdAt: createdAt(),
+});
+
+export const authIdentities = pgTable(
+  'auth_identities',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    provider: text('provider').notNull(),
+    subject: text('subject').notNull(),
+    email: text('email'),
+  },
+  (t) => [unique('auth_identities_provider_subject_key').on(t.provider, t.subject), index('auth_identities_user_idx').on(t.userId)],
+);
+
+export const invites = pgTable(
+  'invites',
+  {
+    id: id(),
+    codeHash: text('code_hash').notNull().unique(),
+    createdBy: text('created_by'),
+    usedBy: uuid('used_by').references(() => users.id),
+    usedAt: ts('used_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [check('invites_used_pair', sql`(${t.usedBy} IS NULL) = (${t.usedAt} IS NULL)`)],
+);
+
+export const authFlows = pgTable('auth_flows', {
+  state: text('state').primaryKey(),
+  nonce: text('nonce').notNull(),
+  codeVerifier: text('code_verifier').notNull(),
+  appChallenge: text('app_challenge').notNull(),
+  inviteId: uuid('invite_id').references(() => invites.id),
+  expiresAt: ts('expires_at').notNull(),
+});
+
+export const authTickets = pgTable('auth_tickets', {
+  id: id(),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  appChallenge: text('app_challenge').notNull(),
+  expiresAt: ts('expires_at').notNull(),
+  usedAt: ts('used_at'),
+});
+
+export const devices = pgTable(
+  'devices',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    model: text('model'),
+    appVersion: text('app_version'),
+    fcmToken: text('fcm_token'),
+    lastSeenAt: ts('last_seen_at'),
+  },
+  (t) => [index('devices_user_idx').on(t.userId)],
+);
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id').references(() => devices.id, { onDelete: 'set null' }),
+    refreshHash: text('refresh_hash').notNull().unique(),
+    prevRefreshHash: text('prev_refresh_hash'),
+    expiresAt: ts('expires_at').notNull(),
+    revokedAt: ts('revoked_at'),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+export const pickles = pgTable('pickles', {
+  id: id(),
+  userId: uuid('user_id').notNull().unique().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name'),
+  autonomy: text('autonomy'),
+  readyAt: ts('ready_at'),
+});
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    clientId: text('client_id'),
+    role: text('role').notNull(),
+    kind: text('kind').notNull(),
+    body: jsonb('body').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('messages_user_client_key').on(t.userId, t.clientId),
+    check('messages_role_check', sql`${t.role} IN ('user', 'pickle')`),
+    index('messages_user_created_idx').on(t.userId, t.createdAt),
+  ],
+);
+
+export const tasks = pgTable(
+  'tasks',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id').references(() => messages.id),
+    title: text('title'),
+    status: text('status').notNull().default('queued'),
+    errorCode: text('error_code'),
+    queuedAt: ts('queued_at').notNull().defaultNow(),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    check('tasks_status_check', sql`${t.status} IN ('queued', 'provisioning', 'running', 'succeeded', 'failed')`),
+    index('tasks_user_status_idx').on(t.userId, t.status),
+  ],
+);
+
+export const taskSteps = pgTable(
+  'task_steps',
+  {
+    id: id(),
+    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    tool: text('tool').notNull(),
+    label: text('label').notNull(),
+    input: jsonb('input'),
+    outputRef: text('output_ref'),
+    startedAt: ts('started_at'),
+    endedAt: ts('ended_at'),
+  },
+  (t) => [unique('task_steps_task_seq_key').on(t.taskId, t.seq)],
+);
+
+export const cards = pgTable('cards', {
+  id: id(),
+  taskId: uuid('task_id').notNull().unique().references(() => tasks.id, { onDelete: 'cascade' }),
+  messageId: uuid('message_id').references(() => messages.id),
+  bundleRef: text('bundle_ref').notNull(),
+  state: jsonb('state').notNull(),
+  eventSeq: bigint('event_seq', { mode: 'number' }).notNull().default(0),
+});
+
+export const artifacts = pgTable(
+  'artifacts',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    size: bigint('size', { mode: 'number' }).notNull(),
+    objectKey: text('object_key').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('artifacts_user_created_idx').on(t.userId, t.createdAt)],
+);
+
+export const events = pgTable(
+  'events',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    seq: bigint('seq', { mode: 'number' }).notNull(),
+    type: text('type').notNull(),
+    payload: jsonb('payload').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.seq] })],
+);
