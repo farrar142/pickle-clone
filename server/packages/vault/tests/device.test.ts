@@ -9,6 +9,7 @@ import {
   logBuckets,
   logPrefix,
   openSigned,
+  sealRecord,
   signed,
   unb64u,
   x25519PublicOf,
@@ -68,5 +69,12 @@ describe.runIf(vectors)('업스트림 벡터', () => {
     expect(logPrefix(log.key_id)).toBe(log.prefix);
     const one = log.buckets.find((b: { log: { buckets: number } }) => b.log.buckets === 1);
     expect(logBuckets(one.log.name)).toEqual({ numbered: one.bucket, hashed: one.hashed_bucket });
+  });
+
+  it('저장 기록', () => {
+    for (const c of v().record.cases) {
+      const sealed = sealRecord({ userKey: unb64u(c.user_key), id: unb64u(c.id), nonce: unb64u(c.nonce), userId: c.user_id, keyId: c.key_id, kind: c.kind, plaintext: unb64u(c.plaintext) });
+      if (c.record.provider === 'vault') expect(sealed).toEqual(c.record);
+    }
   });
 });

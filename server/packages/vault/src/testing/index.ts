@@ -1,6 +1,7 @@
 // 시험에서 기기 노릇을 하는 클라이언트. 프로토콜 형식 4.
-import { createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, randomBytes, sign, verify } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, randomBytes, sign, verify } from 'node:crypto';
 import { hpkeOpen, hpkeSeal, x25519PublicOf } from '../hpke.js';
+import type { VaultRecord } from '../record.js';
 
 export { hpkeOpen, hpkeSeal, x25519PublicOf } from '../hpke.js';
 export { logBuckets, logPrefix } from '../logNames.js';
@@ -121,4 +122,35 @@ export function verifyLogName(keys: DeviceKeys, name: string, content: Uint8Arra
 export function openLogBody<T>(keys: DeviceKeys, content: Uint8Array): T {
   const bytes = Buffer.from(content);
   return JSON.parse(hpkeOpen(keys.logPrivate, bytes.subarray(0, 32), 'pickle.secure.v4.log-body', '', bytes.subarray(32)).toString()) as T;
+}
+
+/** 기기가 저장할 때 만드는 기록(업스트림 「The credential record」). */
+export function sealRecord(o: {
+  userKey: Uint8Array;
+  userId: string;
+  keyId: string;
+  kind: VaultRecord['kind'];
+  plaintext: Uint8Array;
+  id?: Uint8Array;
+  nonce?: Uint8Array;
+}): VaultRecord {
+  const idBytes = o.id ?? randomBytes(16);
+  const nonce = o.nonce ?? randomBytes(12);
+  const id = b64u(idBytes);
+  const key = Buffer.from(hkdfSync('sha256', o.userKey, idBytes, 'pickle.secure.v1.record', 32));
+  const cipher = createCipheriv('chacha20-poly1305', key, nonce, { authTagLength: 16 });
+  cipher.setAAD(Buffer.from(['pickle.secure.v1.record', '1', id, o.userId, o.keyId, 'enclave', o.kind, 'vault'].join('\n')), { plaintextLength: o.plaintext.length });
+  const ct = Buffer.concat([cipher.update(o.plaintext), cipher.final(), cipher.getAuthTag()]);
+  return { v: 1, id, user_id: o.userId, key_id: o.keyId, custody: 'enclave', kind: o.kind, provider: 'vault', nonce: b64u(nonce), ct: b64u(ct) };
+}
+
+const PADDED_BYTES = [256, 512, 1024, 2048, 4096, 8192, 12_272];
+
+/** `vault_secret` 의 평문. 앱처럼 길이가 정한 단계 중 하나가 되게 `pad` 를 붙인다. */
+export function secretPlaintext(value: string, name: string, sites: string[]): Buffer {
+  const written = (pad: number) => Buffer.from(JSON.stringify({ value, name, sites, source: 'device', pad: '.'.repeat(pad) }));
+  const unpadded = written(0).length;
+  const padded = PADDED_BYTES.find((n) => n >= unpadded);
+  if (!padded) throw new Error('값이 너무 길다');
+  return written(padded - unpadded);
 }
