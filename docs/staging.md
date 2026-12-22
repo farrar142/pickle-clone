@@ -53,6 +53,7 @@ node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
 
 | 시험 값 | |
 |---|---|
+| 문자 인증번호 | `GET http://<SHOP_HOST>:8091/__code` — `sms@example.test` 에 마지막으로 낸 번호(`{"code":"…"}`, 없으면 404) |
 | 계정 | `shopper@example.test`(2단계 없음) · `totp@example.test`(TOTP) · `sms@example.test`(화면에 번호) |
 | 비밀번호 | `fake-password-not-real` |
 | TOTP 키 | `PICKLEFAKETOTPSECRET` |

@@ -2,9 +2,9 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECRET, VAULT_FILL, type VaultSecret } from '@pickle/agent';
-import { permissionRequests, tasks, vaultCardSites, vaultItems, type Db } from '@pickle/db';
+import { permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, type Db } from '@pickle/db';
 import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx } from '@pickle/events';
-import { VAULT_LIMITS, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
+import { VAULT_LIMITS, VaultError, type SecretVault, type VaultAskReason, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { openWait, requestCount, tooManyWaiting, type Opened, type PermissionLimits, type WaitInput } from './permission.js';
 
 export const INPUT_WAITING_LABEL = '입력을 기다리는 중';
@@ -37,6 +37,9 @@ export interface InputRequest {
   chain?: string[];
   cardLast4?: string;
   purchase?: VaultRequestData['purchase'];
+  reason?: VaultAskReason;
+  username?: string;
+  channel?: VaultCardState['channel'];
 }
 
 export function inputTitle(a: Pick<InputRequest, 'form' | 'site' | 'label'>): string {
@@ -70,14 +73,14 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask) };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting) };
 
-  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase } = a.request;
+  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase, reason, username, channel } = a.request;
   const title = inputTitle({ form, site, label });
   const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : {};
   const vault: VaultRequestData = { form, site, label, once, result: null, ...(itemId ? { itemId } : {}), ...cardSite };
   return openWait(deps, limits, a, {
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
     createCard: (tx, requestId) => {
-      const state: VaultCardState = { requestId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...cardSite };
+      const state: VaultCardState = { requestId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...cardSite };
       return createVaultCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state });
     },
     // 확인 카드를 여쭌 것은 값을 넣은 것이 아니다: 「이미 한 일」에 들지 않는 이름으로 남긴다.
@@ -101,6 +104,54 @@ export async function expireCode(deps: { db: Db; redis: Redis }, a: { userId: st
   if (!envs) return false;
   await announcePermissionAnswer(deps.redis, { userId: a.userId, taskId: a.taskId, requestId: a.requestId, envs });
   return true;
+}
+
+export const ACCESS_ON_TEXT = '접근은 이미 켜져 있어 접근 카드를 띄우지 않았다. 하던 일을 잇는다: 로그인 화면이면 저장한 로그인은 vault_fill 로 넣고, 없으면 request_login 을 부른다.';
+export const ACCESS_UNKNOWN_TEXT = '보안 서버를 쓸 수 없어 접근 상태를 확인하지 못했다. 접근 카드를 띄우지 않았다. 여기서 멈추고 사용자에게 말한다.';
+
+/** 접근 카드를 띄워도 되는가. 노드에 살아 있는 위임이 있으면 켜져 있다. 키가 없으면 꺼진 것이다. */
+export async function accessState(db: Db, vault: SecretVault, userId: string, now: Date): Promise<'on' | 'off' | 'unknown'> {
+  const [key] = await db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
+  if (!key) return 'off';
+  try {
+    const { delegations } = await vault.query({ userId, keyIds: [key.keyId] });
+    return delegations.some((d) => d.keyId === key.keyId && d.present && d.deadlineMs > now.getTime()) ? 'on' : 'off';
+  } catch (e) {
+    if (e instanceof VaultError) return 'unknown';
+    throw e;
+  }
+}
+
+/** 이 작업에서 값을 넣는 데 성공한 `vault_fill` 의 (항목, 칸). */
+async function filledIn(db: Db, taskId: string): Promise<Array<{ item: string; field: string }>> {
+  const rows = await db.select({ input: taskSteps.input, label: taskSteps.label }).from(taskSteps).where(and(eq(taskSteps.taskId, taskId), eq(taskSteps.tool, VAULT_FILL)));
+  return rows.filter((r) => r.label.endsWith('넣었어요')).map((r) => r.input as { item: string; field: string });
+}
+
+const covers = (saved: string, host: string): boolean => host === saved || host.endsWith(`.${saved}`);
+
+/** 이 작업에서 이 화면에 넣은 저장 비밀번호가 있는데 로그인 카드를 다시 부르면 그 비밀번호가 맞지 않은 것이다. */
+export async function wrongPassword(db: Db, userId: string, taskId: string, host: string): Promise<{ reason: VaultAskReason; username?: string } | null> {
+  const ids = (await filledIn(db, taskId)).filter((f) => f.field === 'password').map((f) => f.item);
+  if (ids.length === 0) return null;
+  const items = await db.select({ id: vaultItems.id, site: vaultItems.site, username: vaultItems.username }).from(vaultItems).where(and(eq(vaultItems.userId, userId), inArray(vaultItems.id, ids)));
+  const item = ids.map((id) => items.find((i) => i.id === id)).findLast((i) => i?.site && covers(i.site, host));
+  return item ? { reason: 'wrong_password', ...(item.username ? { username: item.username } : {}) } : null;
+}
+
+/** 모델이 틀렸다고 했어도, 이 작업에서 이 화면에 인증번호를 넣은 적이 있을 때만 까닭을 보인다. */
+export async function codeFilled(db: Db, taskId: string, host: string): Promise<boolean> {
+  const asked = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'vault')));
+  const codes = new Set(asked.map((r) => r.vault as VaultRequestData).filter((v) => v.form === 'code' && v.site === host).map((v) => v.itemId));
+  return (await filledIn(db, taskId)).some((f) => codes.has(f.item));
+}
+
+/** 로그인·인증번호 카드가 입력 없이 닫힌 채다(그 뒤에 그 값을 넣은 적이 없다). */
+export async function loginBlocked(db: Db, taskId: string): Promise<boolean> {
+  const asked = await db.select({ vault: permissionRequests.vault, answeredBy: permissionRequests.answeredBy }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'vault'))).orderBy(asc(permissionRequests.createdAt), asc(permissionRequests.id));
+  const last = asked.filter((r) => ['login', 'code'].includes((r.vault as VaultRequestData).form)).at(-1);
+  if (!last || last.answeredBy === 'chat') return false;
+  return ['dismissed', 'forgot', 'expired'].includes((last.vault as VaultRequestData).result ?? '');
 }
 
 /** 시스템 프롬프트의 비밀 목록. 값·암호문은 읽지 않는다. */

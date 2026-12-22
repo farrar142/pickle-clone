@@ -142,6 +142,18 @@ describe('가짜 가게 — 로그인·인증·결제', () => {
     expect(await hits()).toMatchObject({ '/notice': 1, '/notice/ok': 1, '/notice/leak': 1 });
   });
 
+  it('GET /__code 는 마지막으로 낸 문자 인증번호를 준다', async () => {
+    const own = await startDevShop({ port: 0 });
+    expect((await fetch(`${own.url}/__code`)).status).toBe(404);
+    const res = await fetch(`${own.url}/login`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ username: 'sms@example.test', password: DEV_SHOP_PASSWORD }) });
+    const cookie = res.headers.getSetCookie()[0]!.split(';')[0]!;
+    const { code } = (await (await fetch(`${own.url}/__code`)).json()) as { code: string };
+    const form = new URLSearchParams([...code].map((d, i) => [`d${i + 1}`, d]));
+    const ok = await fetch(`${own.url}/login/otp`, { method: 'POST', redirect: 'manual', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: form });
+    expect(ok.headers.get('location')).toBe('/account');
+    await own.close();
+  });
+
   it('결제 대행 이름이 없으면 결제 화면만 503 이다', async () => {
     const bare = await startDevShop({ port: 0 });
     expect((await fetch(`${bare.url}/checkout`)).status).toBe(503);

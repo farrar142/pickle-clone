@@ -149,7 +149,10 @@
         "cardLast4": { "type": "string" },
         "recordId": { "type": "string" },
         "chain": { "type": "string" },
-        "purchase": { "type": "string" }
+        "purchase": { "type": "string" },
+        "reason": { "type": "string" },
+        "username": { "type": "string" },
+        "channel": { "type": "string" }
       },
       "unevaluatedProperties": false
     },

@@ -34,6 +34,10 @@ const errorText = (e: VaultError): string => {
 const CONTEXT_LIMIT = 256;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 접근 기록에서 맡긴 인증번호를 비밀 정보와 가르는 표시. 맨 앞에 두어 작업 제목이 흉내 내지 못한다. */
+export const CODE_MARK = '[인증번호] ';
+const DISCARD_CONTEXT = '쓴 값 지우기';
+
 /** 단계 줄에 적는 값의 이름(조사까지). */
 const NOUN = { password: '비밀번호를', value: '비밀 정보를', totp: '인증번호를', card_number: '카드 번호를', card_cvc: 'CVC를', code: '인증번호를' };
 
@@ -59,7 +63,7 @@ interface Target {
   allowPlain: boolean;
   noun: string;
   card?: { itemId: string; recordId: string; last4: string };
-  oneTime?: { id: string; keyId: string };
+  oneTime?: { id: string; keyId: string; code: boolean };
 }
 
 /** 항목·키·서명·칸을 확인한다. 넣을 수 없으면 모델에게 줄 글. */
@@ -78,7 +82,7 @@ async function targetOf(d: VaultFillDeps, input: VaultFillInput, signPk: string 
       .from(permissionRequests)
       .where(and(eq(permissionRequests.taskId, d.taskId), sql`${permissionRequests.vault}->>'form' = 'code'`, sql`${permissionRequests.vault}->>'itemId' = ${held.id}`))
       .limit(1);
-    return { source: { oneTime: { keyId: held.keyId, id: held.id } }, field: 'value', sites: [held.site], allowPlain: !!code, noun: code ? NOUN.code : NOUN.value, oneTime: { id: held.id, keyId: held.keyId } };
+    return { source: { oneTime: { keyId: held.keyId, id: held.id } }, field: 'value', sites: [held.site], allowPlain: !!code, noun: code ? NOUN.code : NOUN.value, oneTime: { id: held.id, keyId: held.keyId, code: !!code } };
   }
   const fits = item.kind === 'login' ? field === 'password' || (field === 'totp' && item.totpRecord !== null) : item.kind === 'card' ? field === 'card_number' || field === 'card_cvc' : field === 'value';
   if (!fits) return WRONG_FIELD_TEXT;
@@ -117,7 +121,8 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
         }
         if (input.purchase) return { ok: true, label: '구매 허락은 따로 여쭤야 해요', text: NEEDS_PERMISSION_TEXT };
       }
-      const context = [...`${await d.computer.redact(d.title)} · ${held.site.topHost}`].slice(0, CONTEXT_LIMIT).join('');
+      const title = (await d.computer.redact(d.title)).replaceAll(CODE_MARK.trim(), '');
+      const context = [...`${target.oneTime?.code ? CODE_MARK : ''}${title} · ${held.site.topHost}`].slice(0, CONTEXT_LIMIT).join('');
       const release = () => d.vault.release({ userId: d.userId, source: target.source, field: target.field, origin: held.site.origin, context });
       const { value } = await release().catch(async (e) => {
         if (!(e instanceof VaultError) || !e.retryable) throw e;
@@ -154,7 +159,8 @@ export async function discardOneTime(db: Db, vault: SecretVault, o: { ids?: stri
         .where(and(notInArray(tasks.status, OPEN_STATUSES as Array<typeof tasks.$inferSelect.status>), o.taskId ? eq(tasks.id, o.taskId) : undefined));
   for (const r of rows) {
     try {
-      await vault.discard({ userId: r.userId, keyId: r.keyId, ids: [r.id], context: '쓴 값 지우기' });
+      const [code] = await db.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.userId, r.userId), sql`${permissionRequests.vault}->>'form' = 'code'`, sql`${permissionRequests.vault}->>'itemId' = ${r.id}`)).limit(1);
+      await vault.discard({ userId: r.userId, keyId: r.keyId, ids: [r.id], context: `${code ? CODE_MARK : ''}${DISCARD_CONTEXT}` });
       await db.delete(vaultOneTime).where(eq(vaultOneTime.id, r.id));
     } catch (e) {
       console.error('[worker] 맡긴 값 지우기 실패', { userId: r.userId, code: e instanceof VaultError ? e.code : 'error' });

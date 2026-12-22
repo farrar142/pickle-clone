@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, stepLabel } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus, waitNonePending, type TaskCardState } from '@pickle/events';
@@ -19,7 +19,7 @@ import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
-import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest } from './vaultInput.js';
+import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword } from './vaultInput.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
@@ -340,6 +340,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const prepareWait = async (call: AgentCall): Promise<{ error: string } | Prepared> => {
       const form = inputFormOf(call.name);
       if (form) {
+        // 켜져 있는지는 모델의 말이 아니라 노드에 묻는다.
+        if (form === 'access') {
+          const state = await accessState(db, vault!, userId, now());
+          if (state !== 'off') return { error: state === 'on' ? ACCESS_ON_TEXT : ACCESS_UNKNOWN_TEXT };
+        }
         if (form === 'access' || form === 'card') return inputWait({ form, site: null });
         let secret: { label: string; once: boolean } | undefined;
         if (form === 'secret') {
@@ -349,7 +354,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         }
         if (!session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.' };
         try {
-          return inputWait({ form, site: (await session.vault.currentSite()).host, ...secret });
+          const site = (await session.vault.currentSite()).host;
+          let again: Pick<InputRequest, 'reason' | 'username' | 'channel'> = {};
+          if (form === 'login') again = (await wrongPassword(db, userId, taskId, site)) ?? {};
+          if (form === 'code') {
+            const { channel, wrong } = parseRequestCodeInput(call.input);
+            again = { ...(channel ? { channel } : {}), ...(wrong && (await codeFilled(db, taskId, site)) ? { reason: 'wrong_code' as const } : {}) };
+          }
+          return inputWait({ form, site, ...secret, ...again });
         } catch (e) {
           if (e instanceof BrowserToolError) return { error: e.message };
           throw e;
@@ -548,6 +560,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
+    // 로그인 카드가 닫힌 채 결과물 없이 끝난 일은 완료가 아니다(#286).
+    if (vault && !fileWritten && !acted && (await loginBlocked(db, taskId))) declined = true;
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
     const unable = declined && !permissionAnswered && !changed;
     const finishedAt = now();

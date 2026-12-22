@@ -190,6 +190,7 @@ describe('입력 대기', () => {
 
   it('request_access: 컴퓨터 없이 묻고, 켜지면 「on」을 받아 이어 간다', async () => {
     const { userId } = await userWithItem();
+    vault.off.add(userId);
     handler = (p) => (p.json.includes('접근이 켜졌다') ? textReply('켜졌네요') : toolReply([access]));
     const { taskId } = await seedTask(e, userId, [access]);
     computer.opened.length = 0;
@@ -207,6 +208,7 @@ describe('입력 대기', () => {
   it('forgot·dismissed 도 도구 결과로 받는다', async () => {
     for (const [result, text] of [['forgot', '비밀번호를 모른다'], ['dismissed', '입력하지 않고 닫았다']] as const) {
       const { userId } = await userWithItem();
+      vault.off.add(userId);
       handler = (p) => (p.json.includes(text) ? textReply('로그인 없이 마쳤어요') : toolReply([access]));
       const { taskId } = await seedTask(e, userId, [access]);
       await runTask(deps(), taskId);
@@ -218,8 +220,54 @@ describe('입력 대기', () => {
     }
   });
 
+  it('접근이 켜져 있으면 request_access 를 불러도 카드를 띄우지 않고 그렇다고 돌려준다(#286)', async () => {
+    const { userId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    handler = (p) => (p.json.includes('접근은 이미 켜져 있') ? textReply('이어서 할게요') : toolReply([access]));
+    const { taskId } = await seedTask(e, userId, [access]);
+    await runTask(deps(), taskId);
+    expect(await requestsOf(taskId)).toEqual([]);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(scripted.seen.at(-1)!.json).toContain('접근은 이미 켜져 있');
+  });
+
+  it('앞에서 기능이 없다고 말한 이력이 있어도 작업의 지시문은 가진 도구를 알린다(#286)', async () => {
+    const { userId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    handler = () => textReply('네');
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    await e.t.db.update(tasks).set({ handoff: { messages: [{ role: 'user', content: '로그인해 줘' }, { role: 'assistant', content: '로그인 카드를 띄우는 기능을 쓸 수 없는 상태예요' }, { role: 'user', content: '다시 해 줘' }, { role: 'assistant', content: [{ type: 'tool-call', toolCallId: SEARCH.id, toolName: SEARCH.name, input: SEARCH.input }] }], calls: [SEARCH] } }).where(eq(tasks.id, taskId));
+    await runTask(deps(), taskId);
+    const last = scripted.seen.at(-1)!;
+    expect(last.tools).toEqual(expect.arrayContaining(['request_login', 'vault_fill', 'request_code']));
+    expect(last.system).toContain('기능이 없거나 쓸 수 없다고 말했거나 생각했어도 틀린 것이다');
+  });
+
+  it('저장한 비밀번호를 넣은 뒤 다시 띄운 로그인 카드만 까닭과 아이디를 싣고, 닫히면 「하지 못했어요」다(#286)', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    let n = 0;
+    const calls = [[fill(itemId)], [login()]];
+    handler = () => (n < calls.length ? toolReply(calls[n++]!) : textReply('로그인하지 못했어요'));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    await runTask({ ...deps(), permission: { maxHolding: 0 } }, taskId);
+    const [request] = await requestsOf(taskId);
+    expect((await cardsOf(taskId)).input!.state).toMatchObject({ form: 'login', reason: 'wrong_password', username: 'fake-user' });
+    await complete(request!.id, 'dismissed');
+    await resumeTask(deps(), taskId, request!.id);
+    expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+
+    const first = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    handler = () => toolReply([login()]);
+    const other = await seedTask(e, first.userId, [SEARCH]);
+    await runTask({ ...deps(), permission: { maxHolding: 0 } }, other.taskId);
+    expect((await cardsOf(other.taskId)).input!.state).not.toHaveProperty('reason');
+  });
+
   it('입력 요청은 허락과 따로 세고, 다른 도구와 함께 부르면 실행하지 않는다', async () => {
     const { userId } = await userWithItem();
+    vault.off.add(userId);
     handler = (p) => (p.json.includes('입력 요청은 한 작업에') ? textReply('그만할게요') : toolReply([{ ...access, id: `a${p.roles.length}` }]));
     const { taskId } = await seedTask(e, userId, [access]);
     await runTask(deps(), taskId);
@@ -307,6 +355,7 @@ describe('입력 대기와 채팅', () => {
   /** 입력 대기 중인 사용자가 채팅으로 말한다. */
   const waitingSays = async (text: string) => {
     const { userId } = await userWithItem();
+    vault.off.add(userId);
     await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
     handler = () => toolReply([access]);
     const { taskId } = await seedTask(e, userId, [access]);
@@ -360,6 +409,10 @@ describe('입력 대기와 채팅', () => {
       expect(seen!.system.includes(itemId)).toBe(on);
       expect(seen!.tools.includes('request_access')).toBe(on);
       expect(seen!.tools).not.toContain('vault_fill');
+      // 지시문이 없는 도구를 부르라고 하지 않는다(#286).
+      expect(seen!.system).not.toContain('request_login 을 부른다');
+      expect(seen!.system).not.toContain('vault_fill 로 넣고');
+      expect(seen!.system.includes('로그인 카드를 띄워 달라면 그 사이트를 browser_open 으로 연다')).toBe(on);
       expect(seen!.json).not.toContain(PASSWORD);
     }
   });

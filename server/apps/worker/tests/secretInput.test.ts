@@ -209,6 +209,32 @@ describe('입력 카드', () => {
     expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId))).toHaveLength(0);
   });
 
+  it('맡긴 인증번호의 기록은 앞에 표시를 두고, 틀려 다시 띄운 카드는 까닭과 보낸 곳을 싣는다(#286)', async () => {
+    const userId = await newUser();
+    const oneTimeId = `fake-once-${randomBytes(4).toString('hex')}`;
+    const taskId = await start(userId);
+    const ask = (wrong: boolean) => ({ id: wrong ? 'c2' : 'c1', name: 'request_code', input: { channel: 'sms', wrong } });
+    script([ask(false)], [fill('f1', oneTimeId, 'value')], [ask(true)]);
+    const running = runTask({ ...deps(), permission: { maxHolding: 100 } }, taskId);
+    const opened = async (n: number) => {
+      let rows;
+      while ((rows = await requestsOf(taskId)).length < n) await new Promise((resolve) => setImmediate(resolve));
+      return rows[n - 1]!;
+    };
+    const first = await opened(1);
+    expect(await inputCard(taskId)).toMatchObject({ form: 'code', channel: 'sms' });
+    expect(await inputCard(taskId)).not.toHaveProperty('reason');
+    await e.t.db.insert(vaultOneTime).values({ id: oneTimeId, userId, taskId, keyId: keys.keyId, label: '인증번호', site: 'shop.example', expiresAt: new Date(Date.now() + 60_000) });
+    vault.put(userId, oneTimeId, 'value', CODE);
+    await answer(first.id, 'ready', oneTimeId);
+    const second = await opened(2);
+    expect(await inputCard(taskId)).toMatchObject({ form: 'code', reason: 'wrong_code', channel: 'sms' });
+    await answer(second.id, 'dismissed');
+    await running;
+    expect(releases().at(-1)!.args).toMatchObject({ context: '[인증번호] 맛집 조사 · shop.example' });
+    expect(vault.calls.find((c) => c.method === 'discard')!.args).toMatchObject({ context: '[인증번호] 쓴 값 지우기' });
+  });
+
   it('totp 는 묻지 않고 넣고, 작업이 끝나면 남은 맡긴 값을 지운다', async () => {
     const userId = await newUser();
     const password = record(userId);

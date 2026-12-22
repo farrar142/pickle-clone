@@ -25,6 +25,9 @@ export interface VaultRequestData {
   purchase?: Purchase | null;
 }
 
+/** 다시 묻는 까닭. 정해진 값뿐이고 앱이 문구를 정한다. */
+export type VaultAskReason = 'wrong_password' | 'wrong_code';
+
 export interface VaultCardState {
   requestId: string;
   form: VaultForm;
@@ -33,6 +36,11 @@ export interface VaultCardState {
   once: boolean;
   status: 'open' | 'done' | 'closed' | 'expired';
   doneText: string | null;
+  reason?: VaultAskReason;
+  /** `wrong_password` 면 쓰던 아이디. */
+  username?: string;
+  /** 인증번호를 보낸 곳. */
+  channel?: 'sms' | 'email' | 'app';
   cardLast4?: string;
   recordId?: string;
   chain?: string[];
