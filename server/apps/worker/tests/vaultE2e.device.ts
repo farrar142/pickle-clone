@@ -1,12 +1,23 @@
 /** e2e 의 시험용 기기: 앱이 하는 호출만 api 에 보낸다(명세 §4·§8). 받은 답과 WS 프레임을 모두 남긴다. */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { itemBindBytes, keyProofBytes, type CommandEnvelope, type VaultNodeInfo } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, keyProofBytes, type CommandEnvelope, type VaultNodeInfo } from '@pickle/vault';
 import { b64u, commandEnvelope, deviceKeys, openSigned, sealRecord, secretPlaintext, signed, unb64u, type NodeIdentity, type Signed } from '@pickle/vault/testing';
 import type { Stack } from './vaultE2e.stack.js';
 
 export interface Frame {
   type: string;
   payload: Record<string, unknown>;
+}
+
+type VaultForm = 'login' | 'access' | 'card' | 'code' | 'card_site';
+interface CardState {
+  requestId: string;
+  form: VaultForm;
+  site: string | null;
+  recordId?: string;
+  chain?: string[];
+  cardLast4?: string;
+  purchase?: { title: string; lines: string[] } | null;
 }
 
 export async function createDevice(stack: Stack) {
@@ -76,6 +87,11 @@ export async function createDevice(stack: Stack) {
 
   const sign = (bytes: Uint8Array) => signed(keys, '', bytes).sig;
 
+  async function cardState(from: number, form: VaultForm): Promise<CardState> {
+    const f = await frame(from, (f) => f.type === 'card.created' && f.payload.bundleRef === 'vault-card@1' && (f.payload.state as { form: string }).form === form);
+    return f.payload.state as CardState;
+  }
+
   return {
     userId,
     keys,
@@ -100,11 +116,32 @@ export async function createDevice(stack: Stack) {
       return from;
     },
 
-    /** 입력 카드가 뜰 때까지 기다려 요청 id 를 돌려준다. */
-    async inputCard(from: number, form: 'login' | 'access'): Promise<string> {
-      const f = await frame(from, (f) => f.type === 'card.created' && f.payload.bundleRef === 'vault-card@1' && (f.payload.state as { form: string }).form === form);
-      return (f.payload.state as { requestId: string }).requestId;
+    /** 입력 카드가 뜰 때까지 기다려 그 상태를 돌려준다. */
+    cardState,
+    inputCard: async (from: number, form: VaultForm) => (await cardState(from, form)).requestId,
+
+    /** 결제 수단 카드의 「저장」. 번호·CVC 만 암호문에 넣는다. */
+    async saveCard(requestId: string, card: { number: string; expiry: string; cvc: string; holder: string }) {
+      const plaintext = Buffer.from(JSON.stringify({ number: card.number, cvc: card.cvc }));
+      const record = sealRecord({ userKey: keys.userKey, userId, keyId: keys.keyId, kind: 'vault_card', plaintext });
+      await call('POST', `/v1/vault/requests/${requestId}/complete`, { kind: 'card', record, card: { last4: card.number.slice(-4), exp: card.expiry, holder: card.holder } });
     },
+
+    /** 인증번호의 「확인」: 접근을 늘리고 노드에 맡긴 뒤 api 에는 id 만 답한다. */
+    async handOver(requestId: string, site: string, value: string): Promise<string> {
+      const id = b64u(randomBytes(16));
+      await command({ type: 'renew', log_pk: b64u(keys.logPk), user_key: b64u(keys.userKey) });
+      await command({ type: 'deposit', one_time: { id, name: `ONCE_${randomBytes(4).toString('hex').toUpperCase()}`, sites: [site], value } });
+      await call('POST', `/v1/vault/requests/${requestId}/complete`, { oneTimeId: id });
+      return id;
+    },
+
+    /** 「이곳에 넣기」: 카드에 보인 호스트를 그대로 서명한다. */
+    confirmCardSite: (card: { requestId: string; recordId?: string; chain?: string[] }) =>
+      call('POST', `/v1/vault/requests/${card.requestId}/complete`, { bind: sign(cardSiteBindBytes({ userId, recordId: card.recordId!, chain: card.chain! })) }),
+
+    /** 「넣지 않기」·✕. */
+    dismiss: (requestId: string) => call('POST', `/v1/vault/requests/${requestId}/dismiss`, { reason: 'closed' }),
 
     /** 로그인 카드에 입력하고 저장한다. 값은 여기서 암호화돼 나간다. */
     async saveLogin(requestId: string, o: { site: string; username: string; password: string }) {

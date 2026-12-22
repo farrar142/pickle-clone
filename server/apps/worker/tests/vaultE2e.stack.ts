@@ -23,7 +23,13 @@ const env = process.env;
 export const SHOP_HOST = 'shop.pickle.test';
 export const LOOKALIKE_HOST = 'shop-pickle.test';
 export const PLAIN_HTTP_HOST = 'www.shop.pickle.test';
-const HOSTS = [SHOP_HOST, LOOKALIKE_HOST, PLAIN_HTTP_HOST];
+/** 결제: 가게·결제 대행·다른 가게. 등록 도메인이 서로 다르다. */
+export const SITE_HOST = 'cookie-store.test';
+export const PAY_HOST = 'pay-agency.test';
+export const OTHER_HOST = 'other-store.test';
+/** 누가 봐도 가짜인 CVC. 가짜 가게의 기본값(`000`)은 뒤질 수 없게 흔하다. */
+export const CARD_CVC = '739';
+const HOSTS = [SHOP_HOST, LOOKALIKE_HOST, PLAIN_HTTP_HOST, SITE_HOST, PAY_HOST, OTHER_HOST];
 
 const SESSION_SECRET = 'fake-session-secret-for-tests-only';
 const TOKENS = { api: 'fake-api-token', worker: 'fake-worker-token' };
@@ -232,6 +238,14 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+export const compose = (...args: string[]) => {
+  const [command, ...base] = env.VAULT_COMPOSE!.split(' ');
+  return execFileSync(command!, [...base, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+};
+
+/** 호스트 포트를 정해 두지 않아, 앞선 시험이 노드를 다시 시작했으면 env 의 주소는 옛것이다. */
+export const nodeUrl = () => new URL(env.VAULT_COMPOSE ? `http://${compose('port', 'vault-node', '8080')}` : env.VAULT_NODE_URL!);
+
 export async function createStack() {
   const db: TestDb = await createTestDb();
   const redisUrl = new URL(env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379');
@@ -240,11 +254,11 @@ export async function createStack() {
   const redis = new Redis(redisUrl.toString());
   await redis.flushdb();
 
-  const shop = await startDevShop({ port: 0, host: env.E2E_COMPUTER_IMAGE ? '0.0.0.0' : '127.0.0.1' });
+  const shop = await startDevShop({ port: 0, host: env.E2E_COMPUTER_IMAGE ? '0.0.0.0' : '127.0.0.1', payHost: PAY_HOST, cardCvc: CARD_CVC });
   const shopPort = new URL(shop.url).port;
 
   // 노드를 다시 시작하면 주소가 바뀌어 `nodeUrl` 을 갈아 끼운다.
-  const gateConfig: GateConfig = { apiToken: TOKENS.api, workerToken: TOKENS.worker, nodeUrl: new URL(env.VAULT_NODE_URL!), logStoreUrl: new URL(env.VAULT_MINIO_URL!), port: 0, logPort: 0 };
+  const gateConfig: GateConfig = { apiToken: TOKENS.api, workerToken: TOKENS.worker, nodeUrl: nodeUrl(), logStoreUrl: new URL(env.VAULT_MINIO_URL!), port: 0, logPort: 0 };
   const gate = createCallerServer(gateConfig);
   const gateUrl = `http://127.0.0.1:${await listen(gate)}`;
 
@@ -259,7 +273,7 @@ export async function createStack() {
     MINIO_ROOT_USER: env.VAULT_ROOT_USER!,
     MINIO_ROOT_PASSWORD: env.VAULT_ROOT_PASSWORD!,
     VAULT_GATE_URL: gateUrl,
-    VAULT_ALLOW_HTTP_HOSTS: `${SHOP_HOST},${LOOKALIKE_HOST}`,
+    VAULT_ALLOW_HTTP_HOSTS: [SHOP_HOST, LOOKALIKE_HOST, SITE_HOST, PAY_HOST, OTHER_HOST].join(),
     ANTHROPIC_API_KEY: 'fake-llm-key',
     ANTHROPIC_BASE_URL: llmUrl,
     MODEL_MAIN: 'fake-main',
