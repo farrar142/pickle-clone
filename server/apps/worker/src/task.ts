@@ -3,13 +3,14 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, pickles, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionAnswerText, permissionToolSet, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, type PermissionLimits } from './permission.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
@@ -36,6 +37,8 @@ export interface TaskDeps {
   /** 작업 끝(성공·실패) 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   now?: () => Date;
+  /** 허락 요청 한도와 다시 읽는 간격. */
+  permission?: Partial<PermissionLimits>;
 }
 
 export const DEFAULT_STALL_MS = 5 * 60_000;
@@ -123,7 +126,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
       if (e instanceof StalledError) await deps.computer.cleanup?.({ taskId }).catch(() => {});
       throw new ComputerOpenError(e);
     }
-    const startedAt = now();
+    let startedAt = now();
     await transitionTask(db, taskId, 'running', { startedAt });
     await patch([
       { op: 'replace', path: '/status', value: 'running' },
@@ -138,7 +141,8 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
       const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
       return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: p?.autonomy });
     };
-    const tools = computerToolSet();
+    const tools = { ...computerToolSet(), ...permissionToolSet() };
+    const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
     const messages: ModelMessage[] = [...handoff.messages];
     let pending: AgentCall[] = handoff.calls;
     let truncated = handoff.truncated === true;
@@ -149,7 +153,44 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     let answer = '';
 
     for (;;) {
-      if (pending.length > 0) {
+      if (pending.some((c) => c.name === ASK_PERMISSION)) {
+        if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        const refuse = (text: string) => messages.push(toolResultMessage(pending.map((call) => ({ call, ok: false, text }))));
+        const call = pending[0]!;
+        seq += pending.length;
+        if (truncated) refuse(TRUNCATED_CALL_TEXT);
+        else if (pending.length > 1) refuse(PERMISSION_ALONE_TEXT);
+        else {
+          const parsed = parsePermissionInput(call.input);
+          if (!parsed.ok) refuse(parsed.error);
+          else {
+            const askedAt = now();
+            const asked = await askPermission({ db, redis }, limits, {
+              userId,
+              taskId,
+              taskCardId: card.id,
+              callId: call.id,
+              input: parsed.value,
+              resume: { messages, state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk }, stepCount: seq } },
+              now: askedAt,
+            });
+            if ('error' in asked) refuse(asked.error);
+            else {
+              await publishStatus(redis, userId, null);
+              const resumed = await awaitAnswer({ db, redis }, { taskId, requestId: asked.requestId, startedAt, askedAt, pollMs: limits.pollMs, now });
+              // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다.
+              if (!resumed) return;
+              startedAt = resumed.startedAt;
+              await patch([
+                { op: 'replace', path: '/status', value: 'running' },
+                { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
+              ]);
+              await publishStatus(redis, userId, task.title ?? null);
+              messages.push(toolResultMessage([{ call, ok: true, text: permissionAnswerText(resumed.answer) }]));
+            }
+          }
+        }
+      } else if (pending.length > 0) {
         if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const results: Parameters<typeof toolResultMessage>[0] = [];
         // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면

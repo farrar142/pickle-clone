@@ -1,4 +1,4 @@
-import type { TaskCardState } from '@pickle/events';
+import type { PermissionCardState, TaskCardState } from '@pickle/events';
 import type { WireMessage } from '@pickle/protocol';
 
 /** 자기소개 말풍선(명세 §2, 관찰 캡처 04에서 첫 조각에 있는 기능만 남김). */
@@ -80,4 +80,9 @@ export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'ste
   const shown = labels.slice(-RECORD_STEP_LIMIT);
   const more = labels.length - shown.length;
   return `${head}. 컴퓨터 도구로 한 일: ${more > 0 ? `(앞의 ${more}개 줄임) ` : ''}${shown.join(' / ')}`;
+}
+
+/** 대화 이력에 넣는 허락 카드 한 줄. */
+export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'status' | 'answerText'>): string {
+  return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? `답: ${st.answerText}` : '답을 기다리는 중'}`;
 }

@@ -4,6 +4,8 @@ import type { ServerEventType } from '@pickle/protocol';
 
 /** 사용자 하나의 이벤트 채널. api 는 연결마다 이 채널을 구독한다. */
 export const eventChannel = (userId: string): string => `pickle:events:${userId}`;
+/** 허락 답이 확정됐음을 기다리는 job 에 알리는 채널. */
+export const permissionChannel = (taskId: string): string => `pickle:permission:${taskId}`;
 const statusKey = (userId: string): string => `pickle:status:${userId}`;
 /** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
 /** worker 가 차례 도중 갱신한다. 죽으면 이 시간 뒤에 사라진다. */
