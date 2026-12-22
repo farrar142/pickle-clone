@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gateJudgement, isSmallTalk } from '../src/gate.js';
+import { followUpOfReply, gateJudgement, isApartOrder, isBlanketDelegation, isSmallTalk, pickFollowUp, replacedBy } from '../src/gate.js';
 import { JUDGE_EXAMPLES, type AnswerJudgement, type OpenPermission } from '../src/judge.js';
 
 const card = (requestId: string, item: string, qty: string): OpenPermission => ({
@@ -76,5 +76,41 @@ describe('판정 다시 보기(#299)', () => {
   it('감사뿐인 말', () => {
     expect(['고마워', '응 고마워!', '정말 감사합니다 ㅎㅎ'].every(isSmallTalk)).toBe(true);
     expect(['응', '좋아', '고마워, 차도 주문해 줘'].some(isSmallTalk)).toBe(false);
+  });
+});
+
+describe('되물음에 답해 바꾸기(#306)', () => {
+  const mug = card('m', '머그컵', '3개');
+  const cookie = card('c', '쿠키', '2개');
+  const both = [mug, cookie];
+  const asked = '아니 차로 해 줘';
+  const followUp = { asked, ids: ['m', 'c'] };
+
+  it.each(['머그컵', '2개짜리', '두 번째 거'])('「%s」는 후보 하나를 고른다', (say) => {
+    expect(pickFollowUp(say, followUp, both)).toEqual({ kind: 'one', id: say === '머그컵' ? 'm' : 'c' });
+  });
+
+  it.each(['배송비가 얼마였지?', '고마워', '우산 주문해 줘'])('「%s」는 고르는 말이 아니다', (say) => {
+    expect(pickFollowUp(say, followUp, both)).toBeNull();
+  });
+
+  it('새 작업이 카드를 대신하는지 글로 본다', () => {
+    expect(replacedBy('쿠키 말고 차로', both)).toEqual({ kind: 'one', id: 'c' });
+    expect(replacedBy(asked, both)).toMatchObject({ kind: 'ask' });
+    expect(replacedBy('우산 1개 주문해 줘', both)).toBeNull();
+    expect(replacedBy('쿠키 따로 하나 더', both)).toBeNull();
+  });
+
+  it('바꾸는 말에 대한 물음만 다음 말로 잇는다', () => {
+    expect(followUpOfReply(asked, '머그컵 주문을 차로 바꿀까요?', both)).toEqual({ asked, ids: ['m'], confirm: true });
+    expect(followUpOfReply('배송비 얼마야?', '어느 주문 말씀이세요?', both)).toBeNull();
+    expect(followUpOfReply(asked, '알겠어요.', both)).toBeNull();
+  });
+
+  it('「따로」 시키는 말과 두루 맡기는 말', () => {
+    expect(isApartOrder('쿠키 1개 따로 주문해 줘')).toBe(true);
+    expect(isApartOrder('따로 주문했어?')).toBe(false);
+    expect(isBlanketDelegation('앞으로는 묻지 말고 해')).toBe(true);
+    expect(isBlanketDelegation('앞으로 이메일은 묻지 말고 보내')).toBe(false);
   });
 });

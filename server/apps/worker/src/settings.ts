@@ -1,6 +1,6 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { AUTONOMY_NOTICES, autonomyName, DROP_WAITING, parseDropInput, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
+import { AUTONOMY_NOTICES, autonomyName, DROP_WAITING, isBlanketDelegation, parseDropInput, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
 import { cards, permissionRequests, permissionRules, tasks, users, type Db } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, changeAutonomyTx, patchCardTx, postMessageTx, publishEnvelope } from '@pickle/events';
 import { clipAnswer } from './chatAnswer.js';
@@ -131,6 +131,11 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
   const input = parsed.value;
   if (!c.userText.includes(input.quote)) return fail(QUOTE_MISMATCH_TEXT);
   if (parsed.value.op === 'add' && !c.userText.includes(parsed.value.lasting)) return fail(NOT_LASTING_TEXT);
+  // 대상 없는 「묻지 말고 해」는 예외가 아니라 자율 수준이다(#306).
+  if (input.op === 'add' && isBlanketDelegation(input.text)) {
+    const changed = await applyLevel(c, 'ask_when_needed');
+    return { call, ok: true, ...(changed ? { noticed: true } : {}), text: `${JSON.stringify({ ok: true, level: 'ask_when_needed', ruleSaved: false })}\n${LEVEL_HANDLED_TEXT}${changed ? `\n${NOTICE_SENT_TEXT}` : ''}` };
+  }
   if (input.op === 'add') {
     if ((await addRule(c.db, c.userId, input.text)) === 'full') return fail(`예외가 ${PERMISSION_RULE_LIMIT}개라 저장하지 않았다. 사용자에게 「예외가 가득 찼어요. 지울 것을 고르세요」라고 전한다.`);
   } else {

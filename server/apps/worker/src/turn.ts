@@ -24,6 +24,10 @@ import {
   TURN_NO_RESPONSE_TEXT,
   isSettingToolName,
   isSmallTalk,
+  followUpOfReply,
+  replacedBy,
+  isApartOrder,
+  type FollowUp,
   settingToolSet,
   dropWaitingToolSet,
   SETTING_GUIDE,
@@ -35,7 +39,7 @@ import { VAULT_CARD_REF } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
-import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
+import { answerByChat, applyChange, askBack, CLASSIFY_TIMEOUT_MS, type Ask } from './chatAnswer.js';
 import { doneWork, promptState } from './promptState.js';
 import { actionsDone, runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
@@ -136,6 +140,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
 
     let text: string;
     let system = false;
+    let reasked: FollowUp | null = null;
     let current: string | null = THINKING;
     await publishStatus(redis, userId, current);
     // 차례가 길어져도 상태가 TTL 로 사라지지 않게 갱신한다. worker 가 죽으면 TTL 뒤에 저절로 지워진다.
@@ -153,18 +158,26 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         let judgeFailed = false;
         /** 아직 답하지 않은 말 전부. */
         let pendingText = (m.body as { text?: string }).text ?? '';
-        let ask: string | null = null;
+        let ask: Ask | null = null;
+        /** 직전 피클 말풍선이 되묻고 남긴 것. */
+        let followUp: FollowUp | undefined;
+        /** 판정·바꾸는 말 전달에 넘기는 입력. */
+        let answering: Parameters<typeof answerByChat>[1] | undefined;
+        let saidIds: string[] = [];
         if (state.open.length > 0 || running.length > 0) {
           // 답하기 전에 이어 보낸 말은 함께 판정한다(앞 차례는 건너뛰었다).
           const { rows, pending: said } = await answeringView(db, m);
           const text = said.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
           pendingText = text;
-          const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string } | undefined;
-          const judged = await answerByChat(deps, { router, userId, messageId, text, open: state.open, running, before: before?.text, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue });
+          const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string; followUp?: FollowUp } | undefined;
+          followUp = before?.followUp;
+          saidIds = said.map((r) => r.id);
+          answering = { router, userId, messageId, text, open: state.open, running, before: before?.text, followUp, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue };
+          const judged = await answerByChat(deps, answering);
           judgeFailed = judged === 'failed';
           if (typeof judged === 'object') {
-            await markAlso(db, messageId, said.map((r) => r.id));
-            ask = judged.ask;
+            await markAlso(db, messageId, saidIds);
+            ask = judged;
           }
           if (judged === 'handled') {
             await markAlso(db, messageId, said.map((r) => r.id));
@@ -175,7 +188,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         }
         if (ask) {
           await clearPending(redis, 'judging', userId, messageId);
-          await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: ask }, clientId: replyId });
+          await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: ask.ask, ...(ask.followUp ? { followUp: ask.followUp } : {}) }, clientId: replyId });
           return;
         }
         // 판정이 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태로 답한다.
@@ -201,7 +214,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const canDrop = judgeFailed && state.open.length > 0;
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, notDelivered: true, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, dropWaiting: canDrop, lateAnswers, running: running.length > 0, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, notDelivered: true, apart: isApartOrder(pendingText), autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, dropWaiting: canDrop, lateAnswers, running: running.length > 0, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
             tools: canDrop ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
@@ -217,6 +230,20 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           // 서버 알림 말풍선이 나간 응답에서 모델이 도구 앞에 한 말은 같은 안내다(#192).
           const spoken = results.some((r) => r.noticed) ? '' : step.text;
           if (calls.length > 0 && opts.computerQueue) {
+            // 새 작업이 열린 카드를 대신하면 옛 카드의 바꾸는 말로 전한다. 어느 것인지 모르면 새 카드를 띄우지 않고 되묻는다(#306).
+            const replaced = answering && dropped.length === 0 ? replacedBy(pendingText, state.open, running) : null;
+            if (replaced?.kind === 'one') {
+              if ((await applyChange(deps, answering!, replaced.id, pendingText)) === 'handled') {
+                await markAlso(db, messageId, saidIds);
+                return;
+              }
+              // 그사이 카드가 닫혔다: 새 일로 넘긴다.
+            } else if (replaced) {
+              const again = askBack(replaced.ask, pendingText);
+              await markAlso(db, messageId, saidIds);
+              await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: again.ask, followUp: again.followUp }, clientId: replyId });
+              return;
+            }
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
             await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: dropped.length > 0, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
@@ -231,6 +258,12 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           state = await promptState(db, userId);
         }
         text = said;
+        // 대화 모델이 바꾸는 말을 두고 되물었으면 다음 말이 그 답인지 볼 수 있게 남긴다.
+        if (answering && dropped.length === 0) {
+          // 앞의 되물음에 답하다 다시 「바꿀까요?」라고 물었으면 앞의 부탁을 잇는다(두 번 되묻기).
+          const chained = followUp && /바꿀|바꿔|변경|대신/.test(text) && !/주문해|시켜|알려/.test(pendingText) ? followUp.asked : undefined;
+          reasked = followUpOfReply(pendingText, text, state.open, running, chained);
+        }
         // 카드를 닫고 모델이 말이 없으면 닫았다는 것을 알린다: 버튼 거절에는 답이 오는데 채팅 거절만 조용했다(#274).
         if (!text) text = (await Promise.all(dropped.map(async (d) => stoppedText(d.task, await actionsDone(db, d.taskId))))).join('\n');
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
@@ -249,7 +282,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : noResponse ? TURN_NO_RESPONSE_TEXT : TURN_FAILED_TEXT;
         if (!(e instanceof LlmNotConfiguredError)) logFailure('turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
-      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: system ? { text, [SYSTEM_BODY_FLAG]: true } : { text }, clientId: replyId });
+      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: system ? { text, [SYSTEM_BODY_FLAG]: true } : { text, ...(reasked ? { followUp: reasked } : {}) }, clientId: replyId });
     } finally {
       clearInterval(keepAlive);
       await publishStatus(redis, userId, null);
@@ -339,7 +372,7 @@ async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): 
 /** 진행 중인 작업의 제목과 현재 단계 줄(모델이 새 말에 답할 때 본다). */
 async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ title: string; step: string | null; told?: string }>> {
   const rows = await deps.db
-    .select({ id: tasks.id, title: tasks.title, status: tasks.status, state: cards.state })
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, state: cards.state, interrupt: tasks.interrupt })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, [...ACTIVE_STATUSES])))
@@ -348,7 +381,8 @@ async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ titl
   return rows.map((r) => ({
     ...(told.has(r.id) ? { told: told.get(r.id) } : {}),
     title: r.title ?? '작업',
-    step: r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
+    // 그만두라고 전한 일은 아직 안 닫혔어도 「준비하는 중」이 아니다(#306).
+    step: r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
   }));
 }
 

@@ -339,12 +339,15 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let fileWritten = false;
     let lastToolOk = true;
     let seq = 0;
+    /** 도구 호출 한도를 세기 시작한 곳. 사용자가 바꾸라고 답할 때마다 새로 센다(#306). */
+    let stepBase = 0;
     let answer = '';
     /** 지금 연 가게 페이지(허락 카드의 사이트 줄). */
     let pageUrl: string | null = null;
     if (request && saved) {
       const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
+      stepBase = request.answeredBy === 'chat' && !request.optionId ? seq : (saved.state.flags.stepBase ?? 0);
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
       acted = saved.state.flags.acted === true;
       touchedAfterAnswer = saved.state.flags.touched === true;
@@ -484,7 +487,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         resume: {
           messages: shrinkHistory(messages),
           ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, stepBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
         },
         now: askedAt,
         noContainer: !session,
@@ -512,6 +515,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       startedAt = resumed.startedAt;
       declined = false;
       freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
+      if (freeAnswer) stepBase = seq;
       if (prepared.input) {
         const [r] = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(eq(permissionRequests.id, asked.requestId));
         const data = r!.vault as VaultRequestData;
@@ -529,7 +533,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     for (;;) {
       if (pending.some((c) => isAsk(c.name))) {
-        if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const refuse = (text: string) => messages.push(toolResultMessage(pending.map((call) => ({ call, ok: false, text }))));
         const call = pending[0]!;
         seq += pending.length;
@@ -542,7 +546,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           else if (!(await waitFor(call, prepared, []))) return;
         }
       } else if (pending.length > 0) {
-        if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const results: ToolResults = [];
         /** 이 호출은 확인 카드를 띄운다. 남은 호출은 실행하지 않는다. */
         let confirm: { call: AgentCall; request: InputRequest } | null = null;
@@ -618,6 +622,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (note) {
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         changedAt = now();
+        stepBase = seq;
         declined = false;
         changed = true;
       }
