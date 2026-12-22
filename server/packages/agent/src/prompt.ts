@@ -130,7 +130,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     lines.push('', '진행 중인 작업:');
     for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}${t.told ? ` · 사용자의 말 「${t.told}」을 이 작업에 전했음` : ''}`);
     if (tasks.some((t) => t.told)) lines.push('- 작업에 전한 말은 그 작업이 반영해 이어 갑니다. 반영되는지 모른다거나 바꿀 수 없다고 말하지 않습니다.');
-    if (ctx.running) lines.push('- 위에 「전했음」이 없는 한 이번 말로 바뀌거나 멈춘 작업은 없습니다. 내부 사정은 말하지 않습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
+    if (ctx.running) lines.push('- 이번 말로 바뀌거나 멈춘 작업은 없습니다(「전했음」은 앞선 말의 기록입니다). 내부 사정은 말하지 않습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
   }
   return lines.join('\n');
 }
