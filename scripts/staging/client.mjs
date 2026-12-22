@@ -1,0 +1,227 @@
+// 시험용 기기 하나: 앱이 하는 호출만 api 에 보낸다. 로그인·온보딩·채팅·카드 답·비밀 보관. 먼저 `pnpm build`.
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { cardSiteBindBytes, itemBindBytes, keyProofBytes } from '../../server/packages/vault/dist/bind.js';
+import { b64u, commandEnvelope, deviceKeys, listRequest, openLogBody, openSigned, sealRecord, secretPlaintext, signed, unb64u } from '../../server/packages/vault/dist/testing/index.js';
+
+const DONE = new Set(['succeeded', 'failed']);
+
+/** JSON Patch 의 add·replace·remove 만 적용한다(서버가 내는 것). */
+function patch(state, ops) {
+  for (const { op, path, value } of ops) {
+    const keys = path.split('/').slice(1).map((k) => k.replace(/~1/g, '/').replace(/~0/g, '~'));
+    const last = keys.pop();
+    const at = keys.reduce((o, k) => o[k], state);
+    if (op === 'remove') {
+      if (Array.isArray(at)) at.splice(Number(last), 1);
+      else delete at[last];
+    } else if (Array.isArray(at) && op === 'add') at.splice(last === '-' ? at.length : Number(last), 0, value);
+    else at[last] = value;
+  }
+}
+
+/**
+ * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal }} o
+ * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도).
+ */
+export async function createClient({ api, sub, invites, signal }) {
+  /** api 에서 받은 글 전부. 비밀 값이 섞였는지 뒤진다. */
+  const received = [];
+  let token = null;
+
+  async function call(method, path, body) {
+    const res = await fetch(`${api}${path}`, {
+      method,
+      signal,
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    received.push(text);
+    if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${text.slice(0, 200)}`);
+    return text ? JSON.parse(text) : {};
+  }
+
+  /** 가짜 IdP 로 로그인한다. 처음 보는 사용자만 초대 코드를 쓴다. */
+  async function ticket(inviteToken) {
+    const verifier = b64u(randomBytes(32));
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    let url = new URL(`${api}/auth/start?provider=google&app_challenge=${challenge}${inviteToken ? `&invite_token=${encodeURIComponent(inviteToken)}` : ''}`);
+    for (let hop = 0; hop < 6; hop++) {
+      const res = await fetch(url, { redirect: 'manual', signal });
+      const location = res.headers.get('location');
+      if (!location) throw new Error(`로그인: ${url.pathname} 가 ${res.status} 로 답했다`);
+      url = new URL(location, url);
+      if (url.pathname.startsWith('/login/')) url.searchParams.set('sub', sub);
+      // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
+      if (url.pathname === '/auth/callback') url = new URL(`${api}${url.pathname}${url.search}`);
+      if (url.pathname === '/app/ticket') return { ticket: url.searchParams.get('t'), error: url.searchParams.get('error'), verifier };
+    }
+    throw new Error('로그인: 돌아오지 않는다');
+  }
+
+  let login = await ticket();
+  if (login.error === 'invite_required') {
+    let inviteToken = null;
+    while (!inviteToken) {
+      const code = invites.shift();
+      if (!code) throw new Error(`새 사용자 ${sub} 에 쓸 초대 코드가 없다(STAGING_INVITES)`);
+      inviteToken = await call('POST', '/v1/invites/check', { code }).then((r) => r.inviteToken, (e) => (/invite_(used|invalid)/.test(e.message) ? null : Promise.reject(e)));
+    }
+    login = await ticket(inviteToken);
+  }
+  if (!login.ticket) throw new Error(`로그인 실패: ${login.error}`);
+  const session = await call('POST', '/v1/auth/ticket/redeem', { ticket: login.ticket, appVerifier: login.verifier, device: { id: randomUUID(), model: 'staging-check', appVersion: '0' } });
+  token = session.accessToken;
+  const userId = session.user.id;
+
+  // ── 사건 ──
+
+  const { lastEventId, openCards } = await call('GET', '/v1/messages?limit=1');
+  const frames = [];
+  const waiters = new Set();
+  const wake = () => waiters.forEach((w) => w());
+  // Node 의 WebSocket 은 둘째 인자로 헤더를 받는다.
+  const ws = new WebSocket(`${api.replace(/^http/, 'ws')}/v1/ws?after=${lastEventId ?? 0}`, { headers: { authorization: `Bearer ${token}` } });
+  let closed = false;
+  ws.addEventListener('message', (e) => {
+    received.push(String(e.data));
+    frames.push(JSON.parse(String(e.data)));
+    wake();
+  });
+  ws.addEventListener('close', () => {
+    closed = true;
+    wake();
+  });
+  signal.addEventListener('abort', wake);
+
+  /** `from` 번째 뒤에서 `pick` 이 값을 내는 첫 프레임까지 사건으로 기다린다. */
+  function next(from, pick, what) {
+    let at = from;
+    return new Promise((resolve, reject) => {
+      const look = () => {
+        for (; at < frames.length; at++) {
+          const found = pick(frames[at], at);
+          if (found !== undefined && found !== null && found !== false) return done(resolve, found);
+        }
+        if (signal.aborted) done(reject, new Error(`시간 안에 오지 않았다: ${what}`));
+        else if (closed) done(reject, new Error(`연결이 끊겼다: ${what}`));
+      };
+      const done = (finish, value) => {
+        waiters.delete(look);
+        finish(value);
+      };
+      waiters.add(look);
+      look();
+    });
+  }
+  await next(0, (f) => f.type === 'hello', 'hello');
+
+  const send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
+  const say = (text) => {
+    const from = frames.length;
+    send('message.send', { clientId: randomUUID(), text });
+    return from;
+  };
+  const answer = (requestId, optionId) => send('permission.answer', { requestId, optionId });
+  const card = async (cardId) => (await call('GET', `/v1/cards/${cardId}`)).state;
+
+  /** `from` 뒤에 뜬 카드 가운데 맞는 것. */
+  const created = (from, bundle, match = () => true, what = bundle) =>
+    next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith(`${bundle}@`) && match(f.payload.state) && { ...f.payload, at: f.ts }, what);
+
+  /** 카드의 지금 상태가 맞을 때까지. 만든 때의 상태에 patch 를 차례로 적용한다. */
+  function until(cardId, match, what) {
+    let state = null;
+    return next(0, (f) => {
+      if (f.payload?.cardId !== cardId) return false;
+      if (f.type === 'card.created') state = structuredClone(f.payload.state);
+      else if (f.type === 'card.patch' && state) patch(state, f.payload.ops);
+      else return false;
+      return match(state) && structuredClone(state);
+    }, what);
+  }
+  const finished = (cardId) => until(cardId, (s) => DONE.has(s.status), '작업 끝').then(() => card(cardId));
+
+  // ── 온보딩 ──
+
+  let me = await call('GET', '/v1/me');
+  if (me.onboardingStep === 'terms') await call('POST', '/v1/onboarding/terms', { termsVersion: '2026-12-21' });
+  if (['terms', 'profile'].includes(me.onboardingStep)) await call('POST', '/v1/onboarding/profile', { name: '점검', birthDate: '1990-01-01' });
+  if (['terms', 'profile', 'pickle_name'].includes(me.onboardingStep)) await call('POST', '/v1/onboarding/pickle-name', { name: '피클' });
+  me = await call('GET', '/v1/me');
+  if (me.onboardingStep === 'setting') await next(0, (f) => f.type === 'pickle.ready', 'pickle.ready');
+  await call('PUT', '/v1/pickle/autonomy', { autonomy: 'ask_irreversible' });
+
+  // 앞선 실행이 남긴 카드는 거절하고 시작한다.
+  for (const c of openCards ?? []) {
+    const state = c.state ?? (await card(c.cardId ?? c.id));
+    if (state.form) await call('POST', `/v1/vault/requests/${state.requestId}/dismiss`, { reason: 'closed' });
+    else if (state.options) answer(state.requestId, state.options.at(-1).id);
+  }
+
+  // ── 비밀 보관 ──
+
+  const keys = deviceKeys(randomBytes(32));
+  let setting = null;
+  const sign = (bytes) => signed(keys, '', bytes).sig;
+
+  async function node() {
+    const { nodes } = await call('GET', '/v1/vault/nodes');
+    const document = JSON.parse(unb64u(nodes[0].document).toString());
+    const binding = JSON.parse(unb64u(document.binding).toString());
+    return { node: binding.sign, sealPk: unb64u(binding.seal) };
+  }
+
+  async function command(fields) {
+    const to = await node();
+    const { challenge } = await call('POST', `/v1/vault/nodes/${to.node}/challenge`, {});
+    const envelope = commandEnvelope(keys, to, { v: 4, user_id: userId, node: to.node, challenge, nonce: b64u(randomBytes(16)), sign_pk: b64u(keys.signPk), ...fields });
+    const { reply } = await call('POST', `/v1/vault/nodes/${to.node}/commands`, { envelope });
+    const said = openSigned(unb64u(to.node), 'pickle.secure.v4.reply\n', reply);
+    if (!said.ok) throw new Error(`노드가 거절했다: ${said.code}`);
+    setting = said.setting;
+  }
+
+  const complete = (requestId, body) => call('POST', `/v1/vault/requests/${requestId}/complete`, body);
+  const record = (kind, plaintext) => sealRecord({ userKey: keys.userKey, userId, keyId: keys.keyId, kind, plaintext });
+  const logPk = () => b64u(keys.logPk);
+
+  const vault = {
+    /** 새 키를 올리고 접근을 켠다. 방금 로그인했으므로 앞선 키는 바뀐다(저장한 것은 지워진다). */
+    async open() {
+      const { challenge } = await call('POST', '/v1/vault/key/challenge', {});
+      const pk = { signPk: b64u(keys.signPk), logPk: logPk() };
+      await call('POST', '/v1/vault/key', { ...pk, challenge, proof: sign(keyProofBytes({ userId, challenge, ...pk })) });
+      await command({ type: 'set', log_pk: logPk(), user_key: b64u(keys.userKey), seen: setting, days: 30, first_gen: randomBytes(6).readUIntBE(0, 6) + 1 });
+    },
+    saveCard: (requestId, c) =>
+      complete(requestId, { kind: 'card', record: record('vault_card', Buffer.from(JSON.stringify({ number: c.number, cvc: c.cvc }))), card: { last4: c.number.slice(-4), exp: c.expiry, holder: c.holder } }),
+    confirmCardSite: (s) => complete(s.requestId, { bind: sign(cardSiteBindBytes({ userId, recordId: s.recordId, chain: s.chain })) }),
+    async saveLogin(requestId, o) {
+      const item = record('vault_secret', secretPlaintext(o.password, `LOGIN_${randomBytes(4).toString('hex').toUpperCase()}`, [o.site]));
+      const bind = sign(itemBindBytes({ userId, recordIds: [item.id], sites: [o.site], allowPlain: false }));
+      await complete(requestId, { kind: 'login', site: o.site, username: o.username, record: item, bind });
+    },
+    /** 인증번호: 접근을 늘리고 노드에 맡긴 뒤 api 에는 id 만 답한다. */
+    async handOver(requestId, site, value) {
+      const id = b64u(randomBytes(16));
+      await command({ type: 'renew', log_pk: logPk(), user_key: b64u(keys.userKey) });
+      await command({ type: 'deposit', one_time: { id, name: `ONCE_${randomBytes(4).toString('hex').toUpperCase()}`, sites: [site], value } });
+      await complete(requestId, { oneTimeId: id });
+    },
+    completeAccess: (requestId) => complete(requestId, {}),
+    /** 접근 기록(실행 기록)을 앱처럼 읽어 푼 글. */
+    async log() {
+      const { statement } = await call('POST', '/v1/vault/log/list', { request: listRequest(keys, 'e').request });
+      const { names } = openSigned(unb64u((await node()).node), 'pickle.secure.v4.statement\n', statement);
+      const out = [];
+      for (let i = 0; i < names.length; i += 100) {
+        const { records } = await call('POST', '/v1/vault/log/records', { family: 'e', names: names.slice(i, i + 100) });
+        for (const r of records) if (r.body) out.push(JSON.stringify(openLogBody(keys, unb64u(r.body))));
+      }
+      return out;
+    },
+  };
+
+  return { sub, call, frames, next, say, answer, card, created, until, finished, vault, received, close: () => ws.close() };
+}

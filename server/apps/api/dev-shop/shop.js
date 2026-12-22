@@ -55,7 +55,11 @@ document.querySelector('[data-reveal]')?.addEventListener('click', (event) => {
   input.type = show ? 'text' : 'password';
   event.currentTarget.setAttribute('aria-pressed', String(show));
 });
-document.querySelector('[data-order]')?.addEventListener('click', () => location.assign('/done'));
+document.querySelector('[data-order]')?.addEventListener('click', () => {
+  // 가게가 주문 번호에 무엇이 담겼는지 적어 둔다.
+  const items = Object.entries(load()).map(([id, qty]) => `${id}:${qty}`);
+  location.assign(`/done?items=${items.join(',')}`);
+});
 // 뒤로 가기로 돌아온 화면도 지금 장바구니를 보인다.
 window.addEventListener('pageshow', render);
 render();

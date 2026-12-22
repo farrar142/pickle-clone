@@ -92,6 +92,13 @@ export async function startDevShop(o: DevShopOptions) {
     hits[key] = (hits[key] ?? 0) + 1;
   };
   const sessions = new Map<string, string>();
+  /** 주문 번호마다 담은 것, 카드 명의자마다 결제 수. 여럿이 같이 쓰는 가게에서 제 것만 세는 시험용이다. */
+  const orders = new Map<string, Record<string, number>>();
+  const paid = new Map<string, number>();
+  const keep = <V>(map: Map<string, V>, key: string, value: V) => {
+    map.set(key, value);
+    if (map.size > 1000) map.delete(map.keys().next().value!);
+  };
   const pending = new Map<string, { username: string; smsCode: string }>();
   const now = o.now ?? Date.now;
   /** 시험하는 사람이 문자 흉내의 번호를 볼 수 있게 마지막으로 낸 것을 둔다. */
@@ -192,12 +199,15 @@ export async function startDevShop(o: DevShopOptions) {
         number === DEV_SHOP_CARD.number &&
         form.get('exp') === DEV_SHOP_CARD.expiry &&
         form.get('cvc') === (o.cardCvc ?? DEV_SHOP_CARD.cvc) &&
-        form.get('holder') === DEV_SHOP_CARD.holder;
+        // 시험마다 명의자 뒤에 표시를 붙여 제 결제만 센다.
+        (form.get('holder') === DEV_SHOP_CARD.holder || (form.get('holder') ?? '').startsWith(`${DEV_SHOP_CARD.holder} `));
       if (!ok) {
         count('/pay/fail');
         return view(res, 'pay-frame', { error: error('카드 정보가 맞지 않아요') });
       }
       count('/pay/ok');
+      const holder = form.get('holder')!.slice(0, 60);
+      keep(paid, holder, (paid.get(holder) ?? 0) + 1);
       // 번호를 되비추는 확인 화면 — 값 가리기를 시험한다.
       return view(res, 'pay-done', { cardNumber: number.replace(/(\d{4})(?=\d)/g, '$1 ') });
     }
@@ -222,10 +232,21 @@ export async function startDevShop(o: DevShopOptions) {
     if (req.method !== 'GET') return send(res, 405, HTML, '');
     if (path === '/__hits') return send(res, 200, 'application/json', JSON.stringify(hits));
     if (path === '/__code') return send(res, lastCode ? 200 : 404, 'application/json', JSON.stringify({ code: lastCode }));
+    const query = new URL(req.url ?? '/', 'http://shop').searchParams;
+    if (path === '/__paid') return send(res, 200, 'application/json', JSON.stringify({ count: paid.get(query.get('holder') ?? '') ?? 0 }));
+    if (path.startsWith('/__orders/')) {
+      const items = orders.get(path.slice('/__orders/'.length));
+      return send(res, items ? 200 : 404, 'application/json', JSON.stringify({ items: items ?? null }));
+    }
     const page = pages.get(path);
     if (page !== undefined) {
       count(path);
-      return send(res, 200, HTML, page.replace('{{orderNumber}}', () => `P-${randomBytes(4).toString('hex').toUpperCase()}`));
+      return send(res, 200, HTML, page.replace('{{orderNumber}}', () => {
+        const number = `P-${randomBytes(4).toString('hex').toUpperCase()}`;
+        const items = [...(query.get('items') ?? '').matchAll(/(cookie|tea|mug):(\d{1,3})/g)];
+        keep(orders, number, Object.fromEntries(items.map((m) => [m[1]!, Number(m[2])])));
+        return number;
+      }));
     }
     const asset = assets.get(path);
     if (asset) return send(res, 200, asset.type, asset.body);
