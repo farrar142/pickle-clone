@@ -214,6 +214,8 @@ export const permissionRequests = pgTable(
     // 'vault' 는 입력 대기(셋째 조각 명세 §8). `vault` 의 꼴은 `@pickle/vault` 의 `VaultRequestData`.
     kind: text('kind').notNull().default('permission'),
     vault: jsonb('vault'),
+    // 물을 때의 자율 수준. 이 열이 생기기 전의 행은 비어 있다.
+    autonomy: text('autonomy'),
     createdAt: createdAt(),
   },
   (t) => [

@@ -323,13 +323,13 @@ describe('입력 대기와 채팅', () => {
 
   it('「저장했어」처럼 답으로 판정돼도 카드는 남는다', async () => {
     const w = await waitingSays('저장했어');
-    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, null), userId: w.userId, messageId: w.messageId, text: '저장했어', open: w.open, timeoutMs: 1000 })).toBe(false);
+    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, null), userId: w.userId, messageId: w.messageId, text: '저장했어', open: w.open, timeoutMs: 1000 })).toBe('judged');
     expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'open' });
   });
 
   it('「그만둬」는 카드를 닫고 작업이 dismissed 를 받아 이어 간다', async () => {
     const w = await waitingSays('그만둬');
-    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, 'stop'), userId: w.userId, messageId: w.messageId, text: '그만둬', open: w.open, timeoutMs: 1000 })).toBe(true);
+    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, 'stop'), userId: w.userId, messageId: w.messageId, text: '그만둬', open: w.open, timeoutMs: 1000 })).toBe('handled');
     expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: 'dismissed' } });
     expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
     handler = () => textReply('그만뒀어요');

@@ -163,7 +163,7 @@ describe('채팅으로 한 허락 답', () => {
     expect(systems.at(-1)).not.toContain('· 이미 알림\n');
     const { message } = await postMessage(e.t.db, e.redis, { userId: w.userId, role: 'user', kind: 'text', body: { text: '고마워' }, clientId: 'again' });
     await turn({ userId: w.userId, messageId: message.id });
-    expect(systems.at(-1)).toContain('(선택지: 「주문하기」 / 「그만두기」) · 이미 알림\n');
+    expect(systems.at(-1)).toContain('(선택지: 「주문하기」 / 「그만두기」) · 물을 때 자율 수준: 「매번 허락 받기」 · 이미 알림\n');
   });
 
   it('판정하는 사이에 버튼이 먼저 확정하면 채팅은 지고 일반 대화 차례로 간다', async () => {
@@ -242,9 +242,43 @@ describe('채팅으로 한 허락 답', () => {
     expect(kinds).toMatchObject({ '하나 더 추가해서 해 줘': 'change', '차도 같이 주문해 줘': 'change', '차도 2개 따로 주문해 줘': 'other' });
   });
 
+  it('판정이 other 면 모델이 drop_waiting 을 불러도 카드가 남는다(#274)', async () => {
+    const w = await waitingUserSays('차 1개만 주문해 줘');
+    judge = async () => verdict(null);
+    let n = 0;
+    let offered: string[] = [];
+    let second = '';
+    chat = (names, prompt) => {
+      if (n++ === 0) {
+        offered = names;
+        return toolReply([{ id: 'd', name: 'drop_waiting', input: { no: 1, quote: '차 1개만' } }]);
+      }
+      second = prompt;
+      return textReply('차를 알아볼게요');
+    };
+    await turn(w);
+    chat = () => textReply('일반 답');
+
+    expect(offered).not.toContain('drop_waiting');
+    expect((await request(w.requestId)).status).toBe('open');
+    expect(second.match(/"type":"tool-result","toolCallId":"d"/g)).toHaveLength(1);
+    expect(systems.at(-1)).toContain('물을 때 자율 수준: 「');
+  });
+
+  it('판정하지 못해 모델이 카드를 닫고 말이 없으면 그만뒀다고 알린다(#274)', async () => {
+    const w = await waitingUserSays('귤 주문은 하지 마');
+    judge = () => Promise.reject(new Error('판정 실패'));
+    let n = 0;
+    chat = () => (n++ === 0 ? toolReply([{ id: 'd', name: 'drop_waiting', input: { no: 1, quote: '하지 마' } }]) : textReply(''));
+    await turn(w);
+    chat = () => textReply('일반 답');
+
+    expect((await bubbles(w.userId)).filter((m) => m.role === 'pickle').map((m) => (m.body as { text: string }).text)).toEqual([expect.stringContaining('그만뒀어요')]);
+  });
+
   it('새 부탁이 대신한다고 피클이 판단하면 그 일만 닫고, 다른 일의 카드는 남는다', async () => {
     const w = await waitingUserSays('귤 말고 배를 알아봐 줘', '꽃 주문');
-    judge = async () => verdict(null);
+    judge = () => Promise.reject(new Error('판정 실패'));
     let n = 0;
     chat = (names) => (names.includes('drop_waiting') && n++ === 0 ? toolReply([{ id: 'd', name: 'drop_waiting', input: { no: 1, quote: '귤 말고' } }]) : textReply('귤 주문은 닫았어요'));
     await turn(w);
@@ -259,8 +293,8 @@ describe('채팅으로 한 허락 답', () => {
   });
 
   it('따로 시킨 새 일의 제목 재료에는 기다리는 일의 부탁이 없고, 대신하는 부탁이면 남는다', async () => {
-    judge = async () => verdict(null);
     for (const merged of [false, true]) {
+      judge = merged ? () => Promise.reject(new Error('판정 실패')) : async () => verdict(null);
       const userId = await newSettingUser(e);
       await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
       const { message: first } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '쿠키 세트 2개 주문해 줘' }, clientId: 'first' });

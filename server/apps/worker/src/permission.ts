@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
-import { cards, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { cards, permissionRequests, pickles, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { INTERRUPTED_CALL_TEXT } from './texts.js';
@@ -100,9 +100,11 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     }
     await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
+    // 「왜 허락 받았어?」에 답할 수 있게 물을 때의 수준을 남긴다(#274).
+    const [p] = await tx.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, a.userId));
     const [request] = await tx
       .insert(permissionRequests)
-      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, ...spec.request, holdUntil, containerReleasedAt: held ? null : a.now })
+      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, ...spec.request, autonomy: p?.autonomy ?? 'ask_always', holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
     const { card, envs } = await spec.createCard(tx, requestId);
