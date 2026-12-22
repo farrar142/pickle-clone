@@ -75,6 +75,8 @@ describe.skipIf(!exe)('허락 카드 e2e', () => {
       ]);
       expect((await shop.hits())['/done']).toBe(0);
       const [request] = await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
+      // 모델이 빠뜨린 가게 줄은 지금 연 페이지에서 채운다(#252).
+      expect((request!.rows as unknown[])[0]).toEqual({ label: '사이트', value: new URL(shop.url).hostname });
       expect(await answerPermission({ db: e.t.db, redis: e.redis, now: Date.now }, { userId, requestId: request!.id, optionId })).toBe('ok');
       await done;
 
