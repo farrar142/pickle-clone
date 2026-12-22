@@ -85,6 +85,7 @@
     <string name="connect_retry">다시 시도</string>
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
+    <string name="permission_answer_failed">보내지 못했어요</string>
     <string name="chat_failed">보내지 못했어요. 눌러서 다시 보내요</string>
     <string name="choice_picked">%1$s ✓</string>
     <string name="sign_out">로그아웃</string>
