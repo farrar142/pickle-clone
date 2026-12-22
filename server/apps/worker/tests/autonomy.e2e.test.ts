@@ -39,6 +39,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
 
   /** 대화 차례가 부를 `set_*`. 없으면 말풍선으로 답한다. */
   let setting: { name: string; input: unknown } | null = null;
+  let pressedAfterChange = false;
   let orders = 0;
   let step = 0;
   let taskSystem = '';
@@ -63,6 +64,11 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
           : call(id, 'ask_permission', { emoji: '🛒', title: '쿠키 세트를 주문할까요?', rows: [{ label: '합계', value: '12,000원' }], options: [{ label: '주문하기' }, { label: '그만두기' }] });
       case 6:
         if (free) return call(id, 'browser_read');
+        // 바꾼 답 뒤에 새 허락 없이 주문 버튼을 누르려 한다.
+        if (p.json.includes('바꾼 뒤에 할 일')) {
+          pressedAfterChange = true;
+          return call(id, 'browser_click', { ref: lastRef(p, 'button', '주문하기') });
+        }
         return p.json.includes('「주문하기」에 해당') ? call(id, 'browser_click', { ref: lastRef(p, 'button', '주문하기') }) : textReply('주문하지 않았어요');
       case 7:
         return free ? textReply('주문했어요') : call(id, 'browser_read');
@@ -85,22 +91,20 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
         return call(`t${orders}-0`, 'browser_open', { url: `${shop.url}/` }) as never;
       }
       if (setting) return toolReply([{ id: 's', ...setting }]) as never;
+      if (said.includes('주문해"') || said.includes('쿠키 주문해')) {
+        const card = /id ([0-9a-f-]{36})/.exec(p.system);
+        if (card) return toolReply([{ id: 'ok', name: 'approve_card', input: { card: card[1], option_id: 'o1', quote: '주문해' } }]) as never;
+      }
+      if (said.includes('2개로 바꿔')) {
+        const card = /id ([0-9a-f-]{36})/.exec(p.system)!;
+        return toolReply([{ id: 'ch', name: 'change_work', input: { id: card[1], instruction: '쿠키 세트 2개 주문', quote: '2개로 바꿔' } }]) as never;
+      }
+      if (said.includes('아니 그만둬')) return toolReply([{ id: 'x', name: 'cancel_work', input: { all: true, quote: '그만둬' } }]) as never;
       return textReply('주문할까요, 그만둘까요?') as never;
     },
   });
-  /** 가벼운 모델: 채팅 답 판정, 작업 제목. */
-  const light = new MockLanguageModelV4({
-    doGenerate: async (o) => {
-      const names = (o.tools ?? []).map((t) => t.name);
-      if (names.includes('judge')) {
-        const json = JSON.stringify(o.prompt);
-        const requestId = /requestId=([0-9a-f-]{36})/.exec(json)![1]!;
-        const optionId = json.includes('응 주문해') ? 'o1' : json.includes('아니 그만둬') ? 'o2' : null;
-        return toolReply([{ id: 'j', name: 'judge', input: { kind: optionId ? 'answer' : 'other', requestId: optionId ? requestId : null, optionId } }]);
-      }
-      return textReply(names.length > 0 ? '' : '쿠키 주문');
-    },
-  });
+  /** 가벼운 모델: 작업 제목. */
+  const light = new MockLanguageModelV4({ doGenerate: async (o) => textReply((o.tools ?? []).length > 0 ? '' : '쿠키 주문') });
   const router: ModelRouter = { model: (role) => (role === 'main' ? main : light) };
 
   async function newChat() {
@@ -146,7 +150,8 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
     expect((await o.request())!.status).toBe('open');
     expect(await done()).toBe(0);
 
-    await chat.say('응 주문해');
+    // 피클이 되물은 뒤에는 「응」만으로 승인하지 않는다: 물건을 부른다.
+    await chat.say('응 쿠키 주문해');
     await o.done;
     expect(await o.request()).toMatchObject({ answeredBy: 'chat', optionId: 'o1' });
     expect(await done()).toBe(1);
@@ -159,9 +164,19 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
     const o = await chat.order();
     await chat.say('아니 그만둬');
     await o.done;
-    expect(await o.request()).toMatchObject({ answeredBy: 'chat', optionId: 'o2' });
+    expect(await o.request()).toMatchObject({ status: 'answered', answeredBy: 'chat' });
     expect(await done()).toBe(0);
     expect(await o.status()).toBe('succeeded');
+  }, 20_000);
+
+  it('바꾸라는 말 뒤에는 새 허락 없이 주문 버튼이 눌리지 않는다', async () => {
+    setting = null;
+    const chat = await newChat();
+    const o = await chat.order();
+    await chat.say('2개로 바꿔 줘');
+    await o.done;
+    expect(pressedAfterChange).toBe(true);
+    expect(await done()).toBe(0);
   }, 20_000);
 
   it('예외를 저장하면 허락 없이 주문하고, 지우면 다시 묻는다', async () => {
@@ -182,6 +197,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
 
     const again = await chat.order();
     expect(again.asked).toBe(true);
+    setting = null;
     await chat.say('아니 그만둬');
     await again.done;
     expect(await done()).toBe(1);

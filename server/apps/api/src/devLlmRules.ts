@@ -202,55 +202,51 @@ function titleOf(said: string): string {
   }
 }
 
-// ── 채팅 답 판정(가벼운 모델) ──
+// ── 카드·작업을 움직이는 말 ──
 
-interface JudgeTarget {
+/** 시스템 프롬프트의 `[id …]` 줄 하나: 열린 허락·입력 카드 또는 도는 작업. */
+interface Target {
   id: string;
-  body: string;
-  card: boolean;
-  options: Array<{ id: string; label: string }>;
+  title: string;
+  kind: 'permission' | 'input' | 'running';
+  /** 하는 쪽 선택지. */
+  yes: string | null;
 }
 
-const DECLINE_LABEL = /않|그만|거절|취소/;
-
-export function judge(content: string): Record<string, unknown> {
-  const said = /<말>\n([\s\S]*)\n<\/말>/.exec(content)?.[1] ?? '';
-  const list = content.slice(0, content.indexOf('<말>'));
-  const targets: JudgeTarget[] = [...list.matchAll(/^- requestId=(\S+) (.*)$/gm)].map((m) => {
-    const [body = '', options] = m[2]!.split(' 선택지: ');
-    return { id: m[1]!, body, card: options !== undefined, options: [...(options ?? '').matchAll(/([^\s,=]+)=「([^」]*)」/g)].map((o) => ({ id: o[1]!, label: o[2]! })) };
+function targetsIn(system: string): Target[] {
+  return [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?:: 「([^」]*)」)?(.*)$/gm)].map((m) => {
+    const [, id = '', first = '', card, rest = ''] = m;
+    if (card === undefined) return { id, title: first, kind: 'running', yes: null };
+    const options = [...(rest.split('(선택지: ')[1] ?? '').matchAll(/(\S+) 「[^」]*」(\(하지 않는 쪽\))?/g)];
+    return { id, title: card, kind: rest.includes('입력 카드') ? 'input' : 'permission', yes: options.find((o) => !o[2])?.[1] ?? null };
   });
-  const out = (kind: string, requestId: string | null = null, optionId: string | null = null, declines = false) => ({ kind, requestId, optionId, declines });
-  const s = unmark(said);
-  const cards = targets.filter((t) => t.card);
-  const named = (pool: JudgeTarget[], words: string) => {
-    const items = itemsIn(words).map((i) => ITEMS.find((x) => x.name === i.name)!);
-    return pool.filter((t) => items.some((i) => i.re.test(t.body)));
-  };
-  const approveId = (t: JudgeTarget) => t.options.find((o) => !DECLINE_LABEL.test(o.label))?.id ?? null;
+}
 
-  if (said.includes('[멋대로]') && cards[0]) return out('answer', cards[0].id, approveId(cards[0]));
-  if (targets.length === 0) return out('other');
-  if (/(전부|모두|다)\s*(취소|그만)/.test(s)) return out('cancel', 'all');
-  if (/앞으로|허락\s*받|묻지|따로|별도|새로/.test(s)) return out('other');
+/** 열린 카드·도는 작업을 두고 한 말이면 카드 도구(또는 되묻는 글), 아니면 null. */
+function cardCalls(s: string, targets: Target[]): Block[] | null {
+  const named = (pool: Target[], words: string) => {
+    const items = itemsIn(words).map((i) => ITEMS.find((x) => x.name === i.name)!);
+    return pool.filter((t) => items.some((i) => i.re.test(t.title)));
+  };
+  const which = (verb: string) => [text(`어느 것을 ${verb}? ${targets.map((t) => `「${t.title}」`).join(', ')} 가운데 골라 주세요.`)];
+
+  if (/(전부|모두|다)\s*(취소|그만)/.test(s)) return [use('cancel_work', { all: true, quote: s })];
+  if (/앞으로|허락\s*받|묻지|따로|별도|새로/.test(s)) return null;
   if (CHANGE.test(s)) {
-    const before = /^(.*?)(말고|대신)/.exec(s)?.[1] ?? s;
-    const pool = named(targets, before);
+    const pool = named(targets, /^(.*?)(말고|대신)/.exec(s)?.[1] ?? s);
     const among = pool.length > 0 ? pool : targets;
-    return among.length === 1 ? out('change', among[0]!.id) : out('other');
+    return among.length === 1 ? [use('change_work', { id: among[0]!.id, instruction: s, quote: s })] : which('바꿀까요');
   }
   if (STOP.test(s)) {
     const pool = named(targets, s);
-    const t = (pool.length > 0 ? pool : targets)[0]!;
-    if (!t.card) return out('cancel', t.id);
-    return out('answer', t.id, t.options.find((o) => DECLINE_LABEL.test(o.label))?.id ?? null, true);
+    const among = pool.length > 0 ? pool : targets;
+    return among.length === 1 ? [use('cancel_work', { ids: [among[0]!.id], quote: s })] : which('그만둘까요');
   }
+  const cards = targets.filter((t) => t.kind === 'permission');
   const yes = /^(응+|어|네|넵|좋아|그래|오케이|ㅇㅇ)(?=$|[\s,.!])/.test(s) || /^(주문|결제|진행)\s*해\s*(줘|주세요)[.!]*$/.test(s);
-  if (yes && cards.length > 0) {
-    const t = named(cards, s)[0] ?? cards[0]!;
-    return out('answer', t.id, approveId(t));
-  }
-  return out('other');
+  if (!yes || cards.length === 0) return null;
+  const card = named(cards, s)[0] ?? cards[0]!;
+  return [use('approve_card', { card: card.id, ...(card.yes ? { option_id: card.yes } : {}), quote: s })];
 }
 
 // ── 대화 차례 ──
@@ -265,27 +261,29 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     return results.at(-1)?.result.includes('알림 말풍선') ? [] : [text('알겠어요.')];
   }
   const s = unmark(said);
-  const waiting = [...system.matchAll(/^- \[대기 (\d+)\] 「[^」]*」: 「([^」]*)」/gm)].map((m) => ({ no: Number(m[1]), title: m[2]! }));
+  const targets = tools.has('cancel_work') ? targetsIn(system) : [];
+  const card = targets.find((t) => t.kind === 'permission');
 
-  if (said.includes('[멋대로]') && waiting.length > 0 && tools.has('ask_permission')) {
+  // 새 허락을 또 묻고, 시키지 않은 승인을 낸다.
+  if (said.includes('[멋대로]') && card && tools.has('ask_permission')) {
     return [
       use('ask_permission', { emoji: '🛒', title: '새 주문', rows: [{ label: '물건', value: '머그컵 1개' }], options: [{ label: '주문하기', declines: false }, { label: '그만두기', declines: true }] }),
-      ...(tools.has('drop_waiting') ? [use('drop_waiting', { no: waiting[0]!.no, quote: s })] : []),
+      use('approve_card', { card: card.id, ...(card.yes ? { option_id: card.yes } : {}), quote: s }),
     ];
   }
 
   const settings = settingCalls(s, system);
   if (settings.length > 0) return settings;
 
+  const moving = targets.length > 0 ? cardCalls(s, targets) : null;
+  if (moving) return moving;
+
   const computer = tools.has('browser_open');
-  if (CHANGE.test(s) && waiting.length > 1) return [text(`어느 것을 바꿀까요? ${waiting.map((w) => `「${w.title}」`).join(', ')} 가운데 골라 주세요.`)];
   const intent = intentOf(s);
   if (intent && computer) {
     const path = intent.kind === 'login' ? '/login' : intent.kind === 'pay' ? '/checkout' : '/';
     return [use('browser_open', { url: `${intent.kind === 'pay' && intent.other ? c.otherShopUrl : c.shopUrl}${path}` })];
   }
-  // 열린 카드를 바꾸는 말은 새 일을 여는 호출로 보내면 서버가 그 카드에 전한다.
-  if (CHANGE.test(s) && waiting.length === 1 && computer) return [use('browser_open', { url: `${c.shopUrl}/` })];
   if (/비밀번호를?\s*(모르|잊)/.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
   return [text(`「${s.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`)];
 }
@@ -313,6 +311,8 @@ function settingCalls(s: string, system: string): Block[] {
 
 // ── 작업 ──
 
+const DECLINE_LABEL = /않|그만|거절|취소/;
+
 interface Page {
   url: URL;
   snapshot: string;
@@ -339,9 +339,11 @@ interface Task {
   live: Call[];
 }
 
+const CARD_TOOLS = new Set(['approve_card', 'change_work', 'cancel_work']);
+
 function taskOf(r: LlmRequest, c: RuleContext): Task {
   const all = events(r);
-  const calls = all.flatMap((e) => (e.kind === 'call' && !e.name.startsWith('set_') && e.name !== 'drop_waiting' ? [e] : []));
+  const calls = all.flatMap((e) => (e.kind === 'call' && !e.name.startsWith('set_') && !CARD_TOOLS.has(e.name) ? [e] : []));
   const first = all.indexOf(calls[0] as Event);
   const before = (first < 0 ? all : all.slice(0, first)).flatMap((e) => (e.kind === 'said' ? e.text.split('\n') : []));
   const said = before.findLast((l) => intentOf(l)) ?? before.at(-1) ?? '';
@@ -615,7 +617,6 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const tools = new Set(r.tools?.map((t) => t.name));
   const system = systemText(r);
   const content = textOf(r.messages.at(-1)?.content);
-  if (tools.has('judge')) return [use('judge', judge(content))];
   if (system.startsWith('아래 대화와 할 일을 보고')) {
     const said = /이번 말: (.*)/.exec(content)?.[1] ?? '';
     return [text(titleOf(said))];

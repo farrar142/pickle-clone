@@ -16,14 +16,18 @@ export interface WaitingPermission extends OpenPermission {
   task: string;
   /** 입력 대기: 채팅 말로는 그만두기·바꾸기만 닿는다. */
   input?: boolean;
+  /** 카드 말풍선의 번호. */
+  seq: number | null;
 }
 
 /** 답을 기다리는(작업이 허락 대기인) 요청들. */
 export async function openPermissions(db: Db, userId: string): Promise<WaitingPermission[]> {
   const rows = await db
-    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows, autonomy: permissionRequests.autonomy, kind: permissionRequests.kind })
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows, autonomy: permissionRequests.autonomy, kind: permissionRequests.kind, seq: messages.seq })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .leftJoin(cards, eq(cards.requestId, permissionRequests.id))
+    .leftJoin(messages, eq(messages.id, cards.messageId))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission')))
     .orderBy(asc(permissionRequests.createdAt));
   return rows.map(({ kind, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
@@ -172,7 +176,7 @@ export async function promptState(db: Db, userId: string, taskId?: string) {
     rules: await listRules(db, userId),
     records: await permissionRecords(db, userId, taskId),
     addresses: await visitedAddresses(db, userId),
-    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label), askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}) })),
+    waiting: waiting.map((w) => ({ id: w.requestId, task: w.task, title: w.title, rows: w.rows, options: w.options, askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}) })),
     open: waiting,
   };
 }

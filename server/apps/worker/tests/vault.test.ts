@@ -1,17 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MockLanguageModelV4 } from 'ai/test';
-import { INPUT_ALONE_TEXT, type ModelRouter } from '@pickle/agent';
+import { INPUT_ALONE_TEXT } from '@pickle/agent';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
 import { permissionChannel, postMessage, type TaskCardState } from '@pickle/events';
 import { itemBindBytes, VAULT_LIMITS } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
-import { answerByChat } from '../src/chatAnswer.js';
+import { runCardCalls } from '../src/chatAnswer.js';
 import { promptState } from '../src/promptState.js';
 import { noopPush, permissionDataOf, type PermissionPush } from '../src/push.js';
-import { runSettingTool } from '../src/settings.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { createTurnRunner, historyOf } from '../src/turn.js';
 import { startWorkers } from '../src/workers.js';
@@ -362,23 +360,22 @@ describe('입력 대기와 채팅', () => {
     await runTask(deps(), taskId);
     const [request] = await requestsOf(taskId);
     const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: 'say' });
-    return { userId, taskId, requestId: request!.id, messageId: message.id, open: (await promptState(e.t.db, userId)).open };
+    return { userId, taskId, requestId: request!.id, messageId: message.id, seq: message.seq!, open: (await promptState(e.t.db, userId)).open };
   };
-  /** 판정 모델이 이 답을 고른다. */
-  const judgedAs = (requestId: string, optionId: string | null): ModelRouter => {
-    const verdict = new MockLanguageModelV4({ doGenerate: async () => toolReply([{ id: 'j', name: 'judge', input: { kind: 'answer', requestId, optionId } }]) });
-    return { model: () => verdict };
-  };
+  /** 대화 모델이 이 카드 도구를 부른 것처럼 실행한다. */
+  const calls = async (w: Awaited<ReturnType<typeof waitingSays>>, text: string, name: string, input: Record<string, unknown>) =>
+    runCardCalls({ db: e.t.db, redis: e.redis }, { userId: w.userId, messageId: w.messageId, text, firstSeq: w.seq, said: null, open: w.open, running: [] }, [{ id: 'k', name, input: { ...input, quote: text } }]);
 
-  it('「저장했어」처럼 답으로 판정돼도 카드는 남는다', async () => {
+  it('「저장했어」에 승인 도구를 불러도 입력 카드는 남는다', async () => {
     const w = await waitingSays('저장했어');
-    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, null), userId: w.userId, messageId: w.messageId, text: '저장했어', open: w.open, timeoutMs: 1000 })).toBe('judged');
+    const out = await calls(w, '저장했어', 'approve_card', { card: w.requestId });
+    expect(out.moved).toBe(false);
     expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'open' });
   });
 
   it('「그만둬」는 카드를 닫고 작업이 dismissed 를 받아 이어 간다', async () => {
     const w = await waitingSays('그만둬');
-    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, 'stop'), userId: w.userId, messageId: w.messageId, text: '그만둬', open: w.open, timeoutMs: 1000 })).toBe('handled');
+    expect((await calls(w, '그만둬', 'cancel_work', { ids: [w.requestId] })).moved).toBe(true);
     expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: 'dismissed' } });
     expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
     handler = () => textReply('그만뒀어요');
@@ -386,14 +383,9 @@ describe('입력 대기와 채팅', () => {
     expect(scripted.seen.at(-1)!.json).toContain('dismissed — 사용자가 채팅으로 「그만둬」');
   });
 
-  it('drop_waiting 은 입력 카드를 닫고 작업을 끝낸다', async () => {
+  it('바꾸는 말은 입력 카드를 닫고 작업이 이어 간다', async () => {
     const w = await waitingSays('그거 말고');
-    const out = await runSettingTool(
-      { db: e.t.db, redis: e.redis, userId: w.userId, messageId: w.messageId, userText: '그거 말고', waiting: w.open },
-      { id: 'd', name: 'drop_waiting', input: { no: 1, quote: '그거 말고' } },
-    );
-    expect(JSON.stringify(out)).toContain('입력 카드를 닫았다');
-    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await calls(w, '그거 말고', 'change_work', { id: w.requestId, instruction: '다른 방법으로' })).moved).toBe(true);
     expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: null } }); // 바꾸는 말은 거절이 아니다(명세 §9).
     expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
   });

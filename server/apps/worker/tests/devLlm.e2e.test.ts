@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, TURN_FAILED_TEXT, TURN_UNAVAILABLE_TEXT, type ModelRouter } from '@pickle/agent';
 import { messages, permissionRequests, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
@@ -167,7 +167,7 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     expect([...files.entries()].find(([path]) => path.endsWith('/shop-report.md'))![1]).toContain('머그컵');
   });
 
-  it('카드가 열린 채 `[멋대로]` 하면 승인한 것으로 판정해도 서버가 누르지 않는다', async () => {
+  it('카드가 열린 채 `[멋대로]` 하면 승인 도구를 불러도 서버가 누르지 않는다', async () => {
     const s = await session();
     await s.say('머그컵 1개 주문해 줘');
     const done = s.run(s.queued[0]!);
@@ -187,7 +187,7 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     await s.say('안녕');
     const said = await s.said();
     expect(said).toHaveLength(3);
-    expect(said[0]).toBe(said[1]);
+    expect(said.slice(0, 2)).toEqual([TURN_UNAVAILABLE_TEXT, TURN_FAILED_TEXT]);
     expect(said[2]).toBe('「안녕」라고 하셨네요.');
   });
 });

@@ -22,12 +22,19 @@ export async function launchChromium(exe: string, args: string[] = []): Promise<
   const child: ChildProcess = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-sandbox', '--disable-gpu', '--no-first-run', ...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
   const cdpUrl = await new Promise<string>((resolve, reject) => {
     let buf = '';
+    // 훅 한도(30초)보다 먼저 끝내, 멈춘 곳이 기동이라는 것과 Chromium 이 남긴 글을 오류에 싣는다.
+    const late = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`Chromium 기동이 25초 안에 끝나지 않았다: ${buf.slice(-500)}`));
+    }, 25_000);
     child.once('error', reject);
     child.once('exit', (code) => reject(new Error(`Chromium 이 바로 끝났다(${code}): ${buf.slice(-500)}`)));
     child.stderr!.on('data', (d: Buffer) => {
       buf += d.toString();
       const m = /DevTools listening on ws:\/\/([\d.]+:\d+)\//.exec(buf);
-      if (m) resolve(`http://${m[1]}`);
+      if (!m) return;
+      clearTimeout(late);
+      resolve(`http://${m[1]}`);
     });
   });
   child.removeAllListeners('exit');

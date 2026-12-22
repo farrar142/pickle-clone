@@ -66,7 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
-    judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 20_000),
+    judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),
     authTicketTtlSeconds: int(env, 'AUTH_TICKET_TTL_SECONDS', 60),
     authFlowTtlSeconds: int(env, 'AUTH_FLOW_TTL_SECONDS', 600),
     inviteTokenTtlSeconds: int(env, 'INVITE_TOKEN_TTL_SECONDS', 600),

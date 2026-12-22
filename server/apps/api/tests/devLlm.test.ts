@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEV_LLM_API_KEY, devLlmOptionsFromEnv, startDevLlm } from '../src/devLlm.js';
-import { asksBeforeOrder, changeCart, intentOf, judge, markerOf, reply, type LlmRequest } from '../src/devLlmRules.js';
+import { asksBeforeOrder, changeCart, intentOf, markerOf, reply, type LlmRequest } from '../src/devLlmRules.js';
 
 const ctx = { shopUrl: 'http://shop.test', otherShopUrl: 'http://other.test' };
 const tools = (...names: string[]) => names.map((name) => ({ name }));
-const CHAT = tools('set_autonomy_level', 'set_permission_rule', 'browser_open', 'ask_permission', 'drop_waiting');
+const CHAT = tools('set_autonomy_level', 'set_permission_rule', 'browser_open', 'ask_permission', 'approve_card', 'change_work', 'cancel_work');
 const said = (text: string, system = ''): LlmRequest => ({ system, tools: CHAT, messages: [{ role: 'user', content: text }] });
 
 describe('가짜 모델 서버 — 환경 변수', () => {
@@ -58,22 +58,29 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(asksBeforeOrder('(ask_always)\n[1] 주문은 묻지 말고 해')).toBe(false);
   });
 
-  it('열린 카드가 둘 이상이면 바꾸는 말에 어느 것인지 되묻는다', () => {
-    const system = '- [대기 1] 「머그컵 주문해 줘」: 「머그컵 1개 주문」\n- [대기 2] 「차 주문해 줘」: 「차 1개 주문」';
-    expect(reply(said('3개로 바꿔 줘', system), ctx)).toEqual([{ type: 'text', text: '어느 것을 바꿀까요? 「머그컵 1개 주문」, 「차 1개 주문」 가운데 골라 주세요.' }]);
+  const cardLine = (id: string, title: string) => `- [id ${id}] 「${title} 해 줘」: 「${title}」 (가게=쿠키 가게) 에 대한 답을 기다리는 중 (선택지: o1 「주문하기」 / o2 「주문하지 않기」(하지 않는 쪽))`;
+  const mug = cardLine('r1', '머그컵 1개 주문');
+  const tea = cardLine('r2', '차 1개 주문');
+
+  it('카드가 열린 채 한 말은 카드 도구를 부른다: 승인·바꿈·거절·전부·따로', () => {
+    const call = (words: string, system = mug) => reply(said(words, system), ctx)[0];
+    expect(call('응 주문해 줘')).toEqual({ type: 'tool_use', name: 'approve_card', input: { card: 'r1', option_id: 'o1', quote: '응 주문해 줘' } });
+    expect(call('머그컵 말고 차로')).toMatchObject({ name: 'change_work', input: { id: 'r1', instruction: '머그컵 말고 차로', quote: '머그컵 말고 차로' } });
+    expect(call('하지 마')).toMatchObject({ name: 'cancel_work', input: { ids: ['r1'] } });
+    expect(call('전부 취소해', `${mug}\n${tea}`)).toMatchObject({ name: 'cancel_work', input: { all: true } });
+    expect(call('차 1개 따로 주문해 줘')).toMatchObject({ name: 'browser_open' });
+    expect(call('3개로 바꿔 줘', '- [id t1] 「🛒 차 1개 주문」 · 부탁한 말 「차 주문해 줘」')).toMatchObject({ name: 'change_work', input: { id: 't1' } });
   });
 
-  it('채팅 답 판정: 승인·거절·전부 취소·따로', () => {
-    const ask = (words: string) => judge(`- requestId=r1 머그컵 1개 주문 선택지: o1=「주문하기」, o2=「주문하지 않기」\n<말>\n${words}\n</말>`);
-    expect(ask('응')).toMatchObject({ kind: 'answer', requestId: 'r1', optionId: 'o1' });
-    expect(ask('하지 마')).toMatchObject({ kind: 'answer', optionId: 'o2', declines: true });
-    expect(ask('전부 취소해')).toMatchObject({ kind: 'cancel', requestId: 'all' });
-    expect(ask('차 1개 따로 주문해 줘')).toMatchObject({ kind: 'other' });
+  it('열린 카드가 둘 이상이면 바꾸는 말에 어느 것인지 되묻고, 이름을 들면 그 카드를 바꾼다', () => {
+    const system = `${mug}\n${tea}`;
+    expect(reply(said('3개로 바꿔 줘', system), ctx)).toEqual([{ type: 'text', text: '어느 것을 바꿀까요? 「머그컵 1개 주문」, 「차 1개 주문」 가운데 골라 주세요.' }]);
+    expect(reply(said('차는 3개로 바꿔 줘', system), ctx)[0]).toMatchObject({ name: 'change_work', input: { id: 'r2' } });
   });
 
   it('틀리기 표시는 대화 차례의 말에만 건다', () => {
     expect(markerOf(said('안녕 [오류]'))).toBe('오류');
-    expect(markerOf({ ...said('안녕 [오류]'), tools: tools('judge') })).toBeNull();
+    expect(markerOf({ ...said('안녕 [오류]'), tools: tools('set_permission_rule') })).toBeNull();
     expect(markerOf({ ...said('안녕 [오류]'), tools: [...CHAT, { name: 'end_declined' }] })).toBeNull();
   });
 });

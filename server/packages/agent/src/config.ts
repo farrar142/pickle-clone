@@ -87,6 +87,9 @@ export class LlmNotConfiguredError extends Error {}
 export const NOT_CONFIGURED_TEXT = '지금은 피클의 두뇌가 아직 연결되지 않았어요. 관리자에게 알려 주세요.';
 /** 이 말풍선들은 모델 이력에 넣지 않는다(`body.system`). */
 export const SYSTEM_BODY_FLAG = 'system';
+/** 다시 해도 안 되는 모델 API 오류. */
+export const TURN_UNAVAILABLE_TEXT = '지금은 답할 수 없어요. 고쳐질 때까지 답을 드리기 어려워요.';
+
 /** 모델 호출이 실패했을 때 채팅에 나가는 말풍선. */
 export const TURN_FAILED_TEXT = '답을 만드는 중에 문제가 생겼어요. 잠시 뒤에 다시 말씀해 주세요.';
 /** 모델 응답이 끝내 오지 않은 대화 차례. 작업을 넘기기 전이라 아무 동작도 하지 않았다. */

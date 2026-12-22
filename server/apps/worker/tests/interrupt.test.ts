@@ -14,13 +14,13 @@ import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
 let computer: FakeComputer;
-/** 가벼운 모델의 판정 도구 입력. */
-let judge: (prompt: string) => Record<string, unknown>;
-/** 주 모델(작업과 대화 차례). */
+/** 대화 차례의 모델. 카드 도구를 부르거나 말한다. */
+let chat: (prompt: string) => unknown;
+/** 작업의 모델. */
 let main: (prompt: string, n: number) => unknown;
 let calls: string[] = [];
-let judgeSaw: string[] = [];
-/** 판정 말고 가벼운 모델(제목)이 받은 입력. */
+let chatSaw: string[] = [];
+/** 가벼운 모델(제목)이 받은 입력. */
 let titleSaw: string[] = [];
 
 const router: ModelRouter = {
@@ -28,25 +28,30 @@ const router: ModelRouter = {
     role === 'main'
       ? new MockLanguageModelV4({
           doGenerate: async (o) => {
-            calls.push(JSON.stringify(o.prompt));
-            return (await main(calls.at(-1)!, calls.length)) as never;
+            const prompt = JSON.stringify(o.prompt);
+            // 대화 차례만 설정 도구를 받는다.
+            if ((o.tools ?? []).some((t) => t.name === 'set_autonomy_level')) {
+              chatSaw.push(prompt);
+              return (await chat(prompt)) as never;
+            }
+            calls.push(prompt);
+            return (await main(prompt, calls.length)) as never;
           },
         })
       : new MockLanguageModelV4({
           doGenerate: async (o) => {
-            if (!(o.tools ?? []).some((t) => t.name === 'judge')) {
-              titleSaw.push(JSON.stringify(o.prompt));
-              return textReply('제목') as never;
-            }
-            judgeSaw.push(JSON.stringify(o.prompt));
-            return toolReply([{ id: 'j', name: 'judge', input: judge(judgeSaw.at(-1)!) }]) as never;
+            titleSaw.push(JSON.stringify(o.prompt));
+            return textReply('제목') as never;
           },
         }),
 };
 
 const CLICK = { id: 'c2', name: 'browser_click', input: { ref: 'e1' } };
 const ASK = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '차 주문', rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기', declines: true }] } };
-const verdict = (kind: string, requestId: string | null) => ({ kind, requestId, optionId: null });
+const card = (name: string, input: Record<string, unknown>) => toolReply([{ id: `card-${chatSaw.length}`, name, input }]);
+const cancels = (quote: string, ...ids: string[]) => () => card('cancel_work', ids.length > 0 ? { ids, quote } : { all: true, quote });
+const changes = (quote: string, id: string) => () => card('change_work', { id, instruction: quote, quote });
+const says = (text: string) => () => textReply(text);
 
 beforeAll(async () => {
   e = await createEnv();
@@ -57,8 +62,9 @@ afterAll(async () => {
 beforeEach(() => {
   computer = new FakeComputer();
   calls = [];
-  judgeSaw = [];
+  chatSaw = [];
   titleSaw = [];
+  chat = says('네.');
   main = () => textReply('다 했어요.');
 });
 
@@ -102,10 +108,10 @@ describe('도는 작업에 온 말', () => {
     const job = run(taskId);
     await g.started;
 
-    judge = () => verdict('cancel', taskId);
+    chat = cancels('됐어', taskId);
     const messageId = await say(userId, '아니 됐어');
     await turn(userId, messageId);
-    expect(judgeSaw[0]).toContain(`requestId=${taskId}`);
+    expect(chatSaw[0]).toContain(`[id ${taskId}]`);
     const [said] = await e.t.db.select().from(messages).where(eq(messages.id, messageId));
     expect(said!.body).toMatchObject({ answered: { taskId } });
     g.release();
@@ -126,7 +132,7 @@ describe('도는 작업에 온 말', () => {
     main = () => toolReply([ASK]);
     const job = run(taskId);
     await g.started;
-    judge = () => verdict('change', taskId);
+    chat = changes('아니 차로 해 줘', taskId);
     await turn(userId, await say(userId, '아니 차로 해 줘'));
     g.release();
     await job;
@@ -149,10 +155,9 @@ describe('도는 작업에 온 말', () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(e, userId);
     if (!finished) await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
-    judge = () => verdict('cancel', taskId);
+    chat = cancels('됐어', taskId);
     await turn(userId, await say(userId, '귤은 됐어'));
-    judge = () => verdict('other', null);
-    main = () => toolReply([SEARCH]);
+    chat = () => toolReply([SEARCH]);
     const computerQueue = { enqueue: async () => {} };
     await createTurnRunner(router, { computerQueue })({ db: e.t.db, redis: e.redis }, userId, await say(userId, '부산 숙소 찾아줘'));
     expect(titleSaw.at(-1)).toContain('부산 숙소');
@@ -196,7 +201,7 @@ describe('도는 작업에 온 말', () => {
     expect(await requestsOf(taskId)).toHaveLength(0);
   });
 
-  it('새 말을 판정하는 동안에는 누르지 않는다', async () => {
+  it('새 말의 첫 응답을 기다리는 동안에는 누르지 않는다', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(e, userId, [CLICK]);
     await markPending(e.redis, 'judging', userId, 'm1', 20_000);
@@ -220,7 +225,7 @@ describe('도는 작업에 온 말', () => {
     expect(await pickleTexts(userId)).toHaveLength(1);
   });
 
-  it('판정하는 사이 뜬 카드는 닫고 그만둔다', async () => {
+  it('말을 처리하는 사이 뜬 카드는 닫고 그만둔다', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(e, userId);
     main = () => toolReply([ASK]);
@@ -240,18 +245,23 @@ describe('도는 작업에 온 말', () => {
     expect(await tell(userId, taskId, 'cancel', '그만')).toBe(false);
   });
 
-  it('작업이 둘이면 판정한 것만 그만두고, 상관없는 말은 아무것도 건드리지 않는다', async () => {
+  it('작업이 둘이면 이름을 부른 것만 그만두고, 가리키지 않는 말은 아무것도 건드리지 않는다', async () => {
     const userId = await readyUser();
     const a = await seedTask(e, userId);
     const b = await seedTask(e, userId);
-    judge = () => verdict('other', null);
-    main = () => textReply('어느 일 말씀이세요?');
+    await e.t.db.update(tasks).set({ title: '숙소 예약' }).where(eq(tasks.id, b.taskId));
+    chat = says('어느 일 말씀이세요?');
     await turn(userId, await say(userId, '그거 말고'));
     expect((await taskRow(a.taskId)).status).toBe('queued');
-    expect(calls[0]).toContain('이번 말로 바뀌거나 멈춘 작업은 없습니다');
+    expect(chatSaw[0]).toContain(`[id ${a.taskId}]`);
 
-    judge = () => verdict('cancel', b.taskId);
-    await turn(userId, await say(userId, '두 번째 거 그만둬'));
+    let n = 0;
+    chat = () => (n++ === 0 ? cancels('그만둬', a.taskId)() : textReply('어느 것인가요?'));
+    await turn(userId, await say(userId, '숙소는 그만둬'));
+    expect((await taskRow(a.taskId)).status).toBe('queued');
+
+    chat = cancels('그만둬', b.taskId);
+    await turn(userId, await say(userId, '숙소 예약 그만둬'));
     expect((await taskRow(a.taskId)).status).toBe('queued');
     expect((await taskRow(b.taskId)).status).toBe('succeeded');
   });
@@ -271,10 +281,10 @@ describe('도는 작업에 온 말', () => {
   ])('작업 카드가 뒤에 저장돼도 이어 보낸 「%s」가 작업에 닿는다', async (text, kind) => {
     const userId = await readyUser();
     const { taskId, next } = await followUp(userId, text);
-    // 말이 실제로 판정에 들어갔을 때만 그 뜻으로 판정한다.
-    judge = (p) => (p.includes(text) ? verdict(kind, taskId) : verdict('other', null));
+    // 말이 실제로 모델에 들어갔을 때만 그 도구를 부른다.
+    chat = (p) => (p.includes(text) ? (kind === 'cancel' ? cancels(text, taskId) : changes(text, taskId))() : textReply('네.'));
     await turn(userId, next);
-    expect(judgeSaw[0]).toContain(text);
+    expect(chatSaw[0]).toContain(text);
     const [said] = await e.t.db.select().from(messages).where(eq(messages.id, next));
     expect(said!.body).toMatchObject({ answered: { taskId } });
     expect(await pickleTexts(userId)).not.toContain(TURN_FAILED_TEXT);
@@ -285,36 +295,36 @@ describe('도는 작업에 온 말', () => {
     const { taskId, next } = await followUp(userId, '다 그만둬');
     main = () => toolReply([ASK]);
     await run(taskId);
-    judge = (p) => (p.includes('다 그만둬') ? verdict('cancel', 'all') : verdict('other', null));
+    chat = cancels('다 그만둬');
     await turn(userId, next);
+    // 카드 한 장의 그만두기는 버튼 거절과 같은 길이다: 작업은 재개 job 이 마무리한다.
     expect((await requestsOf(taskId)).map((r) => r.status)).toEqual(['answered']);
-    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).find((c) => c.requestId)!.state).toMatchObject({ declined: true });
     expect(await pickleTexts(userId)).not.toContain(TURN_FAILED_TEXT);
   });
 
   it('「고마워」에는 답하고, 뒤에 저장된 카드는 모델 이력에서 빠지지 않는다', async () => {
     const userId = await readyUser();
     const { next } = await followUp(userId, '고마워');
-    judge = () => verdict('other', null);
-    main = () => textReply('천만에요.');
+    chat = says('천만에요.');
     await turn(userId, next);
-    expect(judgeSaw[0]).toContain('고마워');
-    expect(calls[0]!.indexOf('[기록] 작업')).toBeGreaterThan(-1);
-    expect(calls[0]!.indexOf('[기록] 작업')).toBeLessThan(calls[0]!.lastIndexOf('고마워'));
+    expect(chatSaw[0]!.indexOf('[기록] 작업')).toBeGreaterThan(-1);
+    expect(chatSaw[0]!.indexOf('[기록] 작업')).toBeLessThan(chatSaw[0]!.lastIndexOf('고마워'));
     expect(await pickleTexts(userId)).toEqual(['천만에요.']);
   });
 
-  it('「다 그만둬」는 모두 그만두고, 답하기 전에 이어 보낸 말은 함께 판정한다', async () => {
+  it('「다 그만둬」는 모두 그만두고, 답하기 전에 이어 보낸 말은 함께 본다', async () => {
     const userId = await readyUser();
     const a = await seedTask(e, userId);
     const b = await seedTask(e, userId, [SEARCH]);
-    judge = () => verdict('cancel', 'all');
+    let n = 0;
+    chat = () => (n++ === 0 ? card('cancel_work', { all: true, quote: '다 그만둬', other_request: true }) : textReply('맑아요.'));
     const first = await say(userId, '다 그만둬');
     const second = await say(userId, '내일 날씨 알려줘');
     await turn(userId, first);
     await turn(userId, second);
-    expect(judgeSaw).toHaveLength(1);
-    expect(judgeSaw[0]).toContain('다 그만둬');
+    expect(chatSaw).toHaveLength(2);
+    expect(chatSaw[0]).toContain('다 그만둬');
     expect((await taskRow(a.taskId)).status).toBe('succeeded');
     expect((await taskRow(b.taskId)).status).toBe('succeeded');
   });

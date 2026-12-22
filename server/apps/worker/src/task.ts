@@ -6,7 +6,8 @@ import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pi
 import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { patchCard, postMessage, publishStatus, waitNonePending, type TaskCardState } from '@pickle/events';
+import { patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
+import { changeInstruction } from './chatAnswer.js';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
@@ -17,7 +18,7 @@ import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
-import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
+import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, ASK_FIRST_TEXT } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
@@ -117,7 +118,7 @@ const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 
 /** 사용자가 채팅으로 그만두라고 했다. */
 class StoppedError extends Error {}
 /** 새 말의 판정을 기다리는 상한. 표시 자체의 수명이 더 짧다. */
-const JUDGE_WAIT_MS = 20_000;
+const JUDGE_WAIT_MS = 60_000;
 /** 문서를 쓰려 했는데(`file_write`) 하나도 남기지 못하고 끝났다. 완료로 닫지 않는다(리뷰 F1). */
 class FileNotSavedError extends Error {}
 /** 결과 파일이 없고 마지막 도구 단계가 실패로 끝났다 — 일을 이루지 못했는데 모델은 말로만 마무리했다(리뷰 F1′). */
@@ -203,6 +204,16 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   let permissionAnswered = request?.kind === 'permission' || saved?.state.flags.permitted === true;
   /** 사용자가 마지막으로 바꿔 말한 때. */
   let changedAt = saved?.state.flags.changedAt ? new Date(saved.state.flags.changedAt) : null;
+  /** 바꿔 말한 뒤 새 허락을 아직 받지 않았다: 결제 단추를 누르지 않는다. */
+  let mustAsk = saved?.state.flags.mustAsk === true;
+  /** 답 [requestId] 를 반영해 [mustAsk] 를 고치고, 바꾸는 답이면 모델에 덧붙일 글을 낸다. */
+  const afterAnswer = async (requestId: string): Promise<string> => {
+    const [r] = await db.select().from(permissionRequests).where(eq(permissionRequests.id, requestId));
+    if (r?.answeredBy === 'chat' && !r.optionId) mustAsk = true;
+    else if (r?.kind === 'vault' ? (r.vault as VaultRequestData).result === 'confirmed' : r?.optionId && !declinesOption(r.options, r.optionId)) mustAsk = false;
+    const instruction = await changeInstruction(db, userId, requestId);
+    return instruction ? `\n바꾼 뒤에 할 일: 「${instruction}」` : '';
+  };
   /** 「이미 허락받았다」고 한 번 돌려보낸 승인. 다시 물으면 카드를 띄운다. */
   const reminded = new Set<string>();
   const vault = deps.vault;
@@ -359,6 +370,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const result = input
         ? { name: toolOfForm(input.form), text: await inputResultText(db, userId, request.id, { resumed: true }) }
         : { name: ASK_PERMISSION, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) };
+      result.text += await afterAnswer(request.id);
       // 확인 카드로 받은 구매 승인은 허락이다.
       if (input?.result === 'confirmed' && input.purchase) permissionAnswered = true;
       messages = [
@@ -490,7 +502,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         resume: {
           messages: shrinkHistory(messages),
           ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(mustAsk ? { mustAsk } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
         },
         now: askedAt,
         noContainer: !session,
@@ -533,7 +545,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
       ]);
       await publishStatus(redis, userId, task.title ?? null);
-      answered(true, prepared.input ? await inputResultText(db, userId, asked.requestId) : permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel));
+      const changedTo = await afterAnswer(asked.requestId);
+      answered(true, prepared.input ? await inputResultText(db, userId, asked.requestId) : `${permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel)}${changedTo}`);
       return true;
     };
 
@@ -576,17 +589,18 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             results.push({ call, ok: true, text: END_DECLINED_RESULT });
             continue;
           }
+          const held = !cut && mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, messages);
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
           const isAction = ACTION_TOOLS.includes(call.name);
-          if (!cut && isAction) {
+          if (!cut && !held && isAction) {
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = true;
           }
-          if (!cut && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
-          const ran: VaultFillOutcome = cut
-            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
+          if (!cut && !held && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
+          const ran: VaultFillOutcome = cut || held
+            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: cut ? TRUNCATED_CALL_TEXT : ASK_FIRST_TEXT }
             : isComputerToolName(call.name)
               ? await runTool(call, seq, isAction)
               : call.name === VAULT_FILL && vault
@@ -604,7 +618,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && isAction) acted = true;
-          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
+          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
@@ -628,6 +642,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (note) {
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         changedAt = now();
+        mustAsk ||= permissionAnswered;
         stepBase = seq;
         askBase = await requestCount(db, taskId, 'permission');
         declined = false;
