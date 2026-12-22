@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertFalse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -42,6 +43,16 @@ class PushNotifyTest {
     fun setUp() {
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         AppForeground.reset()
+    }
+
+    @Test
+    fun 뒤에_갔다가_돌아올_때만_돌아온_것이다() {
+        AppForeground.reset()
+        assertFalse(AppForeground.onStart()) // 처음 켬
+        AppForeground.onStop(rotating = true)
+        assertFalse(AppForeground.onStart())
+        AppForeground.onStop()
+        assertTrue(AppForeground.onStart())
     }
 
     @Test

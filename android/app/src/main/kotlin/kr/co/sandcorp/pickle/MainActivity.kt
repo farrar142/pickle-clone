@@ -53,11 +53,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        AppForeground.onStart()
+        // 어느 탭이든 돌아오면 바로 다시 맞춘다(#347).
+        if (AppForeground.onStart()) controller.chat.resume()
     }
 
     override fun onStop() {
-        AppForeground.onStop()
+        AppForeground.onStop(isChangingConfigurations)
         super.onStop()
     }
 
