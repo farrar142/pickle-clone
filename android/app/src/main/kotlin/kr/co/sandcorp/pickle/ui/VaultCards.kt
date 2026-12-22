@@ -173,11 +173,11 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
                     "access" -> Button(onClick = { actions.save({ vault.approveAccess(requestId) }) }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.vault_access_on))
                     }
-                    "code" -> CodeForm(vault, actions, requestId, site)
+                    "code" -> CodeForm(vault, actions, requestId, site, node.text("reason"), node.text("channel"))
                     "card" -> CardForm(vault, actions, requestId)
                     "secret" -> SecretValueForm(vault, actions, requestId, node.text("label").orEmpty(), site, once)
                     "card_site" -> cardSite?.let { CardSiteButtons(vault, actions, requestId, it) }
-                    else -> LoginForm(vault, actions, requestId, site)
+                    else -> LoginForm(vault, actions, requestId, site, node.text("reason"), node.text("username"))
                 }
             }
         }
@@ -201,15 +201,23 @@ private fun Muted(text: String) {
     Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** 앞서 넣은 값이 틀려 다시 뜬 카드의 이유. */
+@Composable
+private fun Refused(message: Int) {
+    Text(stringResource(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
 @Composable
 private fun Submit(label: Int, enabled: Boolean, onClick: () -> Unit) {
     Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
 }
 
 @Composable
-private fun LoginForm(vault: Vault, actions: CardActions, requestId: String, site: String) {
-    var username by remember(requestId) { mutableStateOf("") }
+private fun LoginForm(vault: Vault, actions: CardActions, requestId: String, site: String, reason: String?, used: String?) {
+    val wrong = reason == "wrong_password"
+    var username by remember(requestId) { mutableStateOf(used.takeIf { wrong }.orEmpty()) }
     var password by remember(requestId) { mutableStateOf("") }
+    if (wrong) Refused(R.string.vault_wrong_password)
     SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !actions.busy)
     SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !actions.busy)
     Submit(R.string.vault_save, !actions.busy && username.isNotBlank() && password.isNotEmpty()) {
@@ -224,8 +232,15 @@ private fun LoginForm(vault: Vault, actions: CardActions, requestId: String, sit
 }
 
 @Composable
-private fun CodeForm(vault: Vault, actions: CardActions, requestId: String, site: String) {
+private fun CodeForm(vault: Vault, actions: CardActions, requestId: String, site: String, reason: String?, channel: String?) {
     var code by remember(requestId) { mutableStateOf("") }
+    if (reason == "wrong_code") Refused(R.string.vault_wrong_code)
+    when (channel) {
+        "sms" -> R.string.vault_code_by_sms
+        "email" -> R.string.vault_code_by_email
+        "app" -> R.string.vault_code_by_app
+        else -> null
+    }?.let { Muted(stringResource(it)) }
     SecureField(code, { code = it }, stringResource(R.string.vault_code), enabled = !actions.busy)
     Submit(R.string.confirm, !actions.busy && code.isNotBlank()) {
         actions.save({ vault.handOver(requestId, site, code.trim()) }) { code = "" }
@@ -328,9 +343,17 @@ internal fun KeyGate(vault: Vault, subject: SetupSubject = SetupSubject.LOGIN, c
         }
         is VaultResult.Ok -> when (s.value) {
             KeyState.Ready -> content()
-            KeyState.NoServerKey -> Button(onClick = { vault.openSetup(subject) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_create_key)) }
-            KeyState.Mismatch -> Button(onClick = { vault.openSetup(subject) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_key_mismatch)) }
+            KeyState.NoServerKey -> KeyNotice(R.string.vault_key_needed, R.string.vault_create_key) { vault.openSetup(subject) }
+            KeyState.Mismatch -> KeyNotice(R.string.vault_key_mismatch, R.string.vault_new_key) { vault.openSetup(subject) }
         }
+    }
+}
+
+@Composable
+private fun KeyNotice(message: Int, action: Int, onClick: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+        Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(stringResource(action)) }
     }
 }
 

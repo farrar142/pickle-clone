@@ -143,7 +143,14 @@
     <string name="vault_key_searching">암호화 키를 찾고 있어요</string>
     <string name="vault_new_key">새 키 만들기</string>
     <string name="vault_new_key_confirm">새 키를 만들까요?</string>
-    <string name="vault_new_key_warning">저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요.</string>
+    <string name="vault_new_key_warning">저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 다시 로그인한 뒤 새 키를 만들어요.</string>
+    <string name="vault_key_needed">넣는 값을 암호화하려면 이 휴대폰에 키가 있어야 해요</string>
+    <string name="vault_new_key_done">새 키를 만들었어요</string>
+    <string name="vault_wrong_password">저장한 비밀번호가 맞지 않아요</string>
+    <string name="vault_wrong_code">인증번호가 맞지 않아요</string>
+    <string name="vault_code_by_sms">문자로 온 번호예요</string>
+    <string name="vault_code_by_email">메일로 온 번호예요</string>
+    <string name="vault_code_by_app">인증 앱에 뜬 번호예요</string>
     <string name="vault_admin_can_see">지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.</string>
     <string name="vault_key_failed">암호화 키를 만들지 못했어요</string>
     <string name="vault_load_failed">불러오지 못했어요</string>
@@ -225,12 +232,15 @@
     <string name="vault_log_card">카드</string>
     <string name="vault_log_secret">비밀 정보</string>
     <string name="vault_log_at_least">%1$d 이상</string>
-    <string name="vault_log_code">인증번호</string>
-    <string name="vault_log_card_number">카드 번호</string>
-    <string name="vault_log_card_cvc">CVC</string>
     <string name="vault_log_state">로그인 상태</string>
     <string name="vault_log_state_stored">로그인 상태를 저장했어요</string>
-    <string name="vault_log_release">값 사용</string>
+    <string name="vault_log_used_password">비밀번호를 넣었어요</string>
+    <string name="vault_log_used_code">인증번호를 넣었어요</string>
+    <string name="vault_log_used_card">카드를 넣었어요</string>
+    <string name="vault_log_used_card_number">카드 번호를 넣었어요</string>
+    <string name="vault_log_used_card_cvc">CVC를 넣었어요</string>
+    <string name="vault_log_used_secret">비밀 정보를 넣었어요</string>
+    <string name="vault_log_release">값을 넣었어요</string>
     <string name="vault_log_memo">서버 메모</string>
     <string name="vault_log_today">오늘</string>
     <string name="vault_log_yesterday">어제</string>
@@ -246,6 +256,8 @@
     <string name="vault_log_failed">기록을 불러오지 못했어요</string>
     <string name="vault_log_incomplete">서버의 기록이 완전하지 않을 수 있어요</string>
     <string name="vault_log_settings">설정</string>
+    <string name="vault_access_period">접근 유지 기간</string>
+    <string name="vault_access_period_days">%1$d일</string>
     <string name="vault_log_days">%1$s을 %2$d일 동안 열지 않으면 저절로 꺼져요.</string>
     <string name="vault_log_turn_off">카드·연결 접근 끄기</string>
 </resources>
