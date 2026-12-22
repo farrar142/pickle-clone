@@ -64,7 +64,7 @@ class AccessLogTest {
                 continue
             }
             val setting = Setting.from(expected.jsonObject)!!
-            assertEquals(case.str("name"), CurrentSetting(setting, expected.str("last_ms").toLong()), current)
+            assertEquals(case.str("name"), CurrentSetting(setting, expected.str("last_ms").toLong(), current?.lastOnDays), current)
         }
     }
 

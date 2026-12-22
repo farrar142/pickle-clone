@@ -156,6 +156,8 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         // 서버가 닫은 카드는 서버의 말을 따른다. 내가 방금 한 것은 상태가 오기 전까지만 앱이 적는다.
         val ended = when {
             status == "done" -> node.text("doneText") ?: doneText(form, once)
+            // 서버가 시간이 지나 닫은 카드에는 말이 없다.
+            status == "expired" -> node.text("doneText") ?: stringResource(R.string.vault_expired)
             status != "open" -> node.text("doneText")
             actions.saved -> doneText(form, once)
             actions.dismissed -> refused
@@ -189,7 +191,8 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
 private fun doneText(form: String?, once: Boolean): String = stringResource(
     when (form) {
         "access" -> R.string.vault_access_done
-        "code", "card_site" -> R.string.vault_confirmed
+        "code" -> R.string.vault_code_sent
+        "card_site" -> R.string.vault_confirmed
         "card" -> R.string.vault_card_saved
         "secret" -> if (once) R.string.vault_handed else R.string.vault_saved
         else -> R.string.vault_saved
@@ -258,7 +261,7 @@ private fun CardForm(vault: Vault, actions: CardActions, requestId: String) {
     CardFields(card, vault, !actions.busy)
     Submit(R.string.vault_update, !actions.busy) {
         card.checked = true
-        if (vault.cardProblems(card.input()).isEmpty()) actions.save({ vault.saveCard(requestId, card.input()) }, card::clear)
+        if (vault.cardProblems(card.input()).isEmpty()) actions.save({ card.note(vault.saveCard(requestId, card.input())) }, card::clear)
     }
 }
 
@@ -304,7 +307,8 @@ private fun FieldRow(label: String, value: String) {
 
 @Composable
 private fun CardSiteButtons(vault: Vault, actions: CardActions, requestId: String, site: CardSite) {
-    Text(stringResource(R.string.vault_check_address), style = MaterialTheme.typography.bodySmall)
+    // 같은 곳은 (카드, 거쳐 온 화면 전체)다(명세 §5). 다른 가게를 거쳐 오면 같은 주소여도 다시 묻는다.
+    Text(stringResource(if (site.chain.size > 1) R.string.vault_check_address_through else R.string.vault_check_address), style = MaterialTheme.typography.bodySmall)
     Submit(if (site.purchaseTitle != null) R.string.vault_pay_and_fill else R.string.vault_fill_here, !actions.busy) {
         actions.save({ vault.confirmCardSite(requestId, site.recordId, site.chain) })
     }
@@ -315,6 +319,8 @@ private fun CardSiteButtons(vault: Vault, actions: CardActions, requestId: Strin
 
 @Composable
 internal fun VaultErrorText(error: VaultError, fallback: Int) {
+    // 이미 저장한 카드는 번호 칸 아래에서 말한다.
+    if (error == VaultError.CardExists) return
     val message = when (error) {
         VaultError.Network -> R.string.vault_error_network
         VaultError.Invalid -> R.string.vault_error_invalid

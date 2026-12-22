@@ -3,11 +3,16 @@ package kr.co.sandcorp.pickle.push
 /** 서버가 작업 끝에 보내는 FCM 데이터 메시지(`type=task_done`). 모르는 종류나 빠진 값이면 null. */
 data class TaskDonePush(val taskId: String, val cardId: String, val title: String, val ok: Boolean, val summary: String) {
     companion object {
+        private const val UNABLE = "하지 못했어요"
+
         fun from(data: Map<String, String>): TaskDonePush? {
             if (data["type"] != "task_done") return null
             val taskId = data["taskId"]?.takeIf { it.isNotBlank() } ?: return null
             val cardId = data["cardId"]?.takeIf { it.isNotBlank() } ?: return null
-            return TaskDonePush(taskId, cardId, data["title"].orEmpty(), data["status"] != "failed", data["summary"].orEmpty())
+            val summary = data["summary"].orEmpty()
+            // 서버는 하지 못하고 끝난 일도 `succeeded` 로 보내고 결과 줄 앞에 [UNABLE] 를 붙인다. 제목이 그 말을 하므로 본문에서는 뗀다.
+            val ok = data["status"] != "failed" && !summary.startsWith(UNABLE)
+            return TaskDonePush(taskId, cardId, data["title"].orEmpty(), ok, summary.removePrefix(UNABLE).removePrefix(" · "))
         }
     }
 }

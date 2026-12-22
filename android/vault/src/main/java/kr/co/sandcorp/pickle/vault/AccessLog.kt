@@ -9,8 +9,8 @@ import kotlinx.serialization.json.JsonObject
 /** 설정 기록의 이름이 말하는 것. */
 data class SettingRecord(val setting: Setting, val timeMs: Long)
 
-/** 지금 설정. [lastMs] 는 그 설정을 말하는 가장 늦은 기록의 시각. */
-data class CurrentSetting(val setting: Setting, val lastMs: Long)
+/** 지금 설정. [lastMs] 는 그 설정을 말하는 가장 늦은 기록의 시각, [lastOnDays] 는 마지막으로 켠 설정의 유지 기간. */
+data class CurrentSetting(val setting: Setting, val lastMs: Long, val lastOnDays: Int?)
 
 /** 사용 기록의 이름이 말하는 것. [name] 은 접두어를 뗀 이름, [kinds] 는 종류별 이벤트 수. */
 data class EventRecord(val name: String, val timeMs: Long, val kinds: Map<String, Int>, val bodyHash: String)
@@ -101,7 +101,8 @@ class AccessLog(private val keys: AccountKeys) {
         ) ?: return null
         val last = records.filter { it.setting == top }.maxOf { it.timeMs }
         val lapsed = top.on && nowMs - last >= SETTING_ON_DAYS * DAY_MS
-        return CurrentSetting(if (lapsed) Setting(top.gen, false, 0) else top, last)
+        val lastOn = records.map { it.setting }.filter { it.on }.minWithOrNull(compareByDescending<Setting> { it.gen }.thenBy { it.days })
+        return CurrentSetting(if (lapsed) Setting(top.gen, false, 0) else top, last, lastOn?.days)
     }
 
     /** `body_hash` 가 같고 로그 키로 풀리는 내용의 이벤트들. 아니면 null. */

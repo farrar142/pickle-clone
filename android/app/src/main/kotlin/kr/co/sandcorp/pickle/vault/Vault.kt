@@ -1,5 +1,8 @@
 package kr.co.sandcorp.pickle.vault
 
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +31,8 @@ enum class VaultError {
     Invalid,
     /** 접근이 꺼져 있다. 켜고 다시 한다. */
     AccessOff,
+    /** 번호와 유효기간이 같은 카드를 이미 저장했다. */
+    CardExists,
 }
 
 /** 서버 키와 이 기기 키를 맞춰 본 것(명세 §2 「키 설정 화면」). */
@@ -227,14 +232,14 @@ class Vault(
         }
     }
 
-    /** 접근을 켠다. 기간은 지금 설정의 것, 없거나 꺼져 있으면 30일. */
+    /** 접근을 켠다. 기간은 마지막으로 켰을 때의 것(끈 뒤에도), 기록이 없으면 30일. */
     suspend fun turnOn(): VaultError? = withReadyKeys { keys, userId, overview ->
         commands.withLock {
             val node = node(overview) ?: return@withLock VaultError.Failed
-            when (val current = currentSetting(keys, node)) {
+            when (val current = readSettings(keys, node)) {
                 is VaultResult.Failed -> current.error
-                is VaultResult.Ok -> change(keys, userId, node, current.value) { seen ->
-                    Command.Set(seen, seen?.days?.takeIf { seen.on } ?: DEFAULT_DAYS)
+                is VaultResult.Ok -> change(keys, userId, node, current.value?.setting) { seen ->
+                    Command.Set(seen, seen?.takeIf { it.on }?.days ?: current.value?.lastOnDays ?: DEFAULT_DAYS)
                 }
             }
         }
@@ -389,7 +394,8 @@ class Vault(
         val expiry = cardExpiry(card.expiry)
         val holder = card.holder.trim()
         if (expiry == null || cardProblems(card).isNotEmpty()) return VaultError.Invalid
-        return withReadyKeys { keys, userId, _ ->
+        return withReadyKeys { keys, userId, overview ->
+            if (hasCard(keys, overview, number, expiry)) return@withReadyKeys VaultError.CardExists
             val plaintext = VaultValues.cardPlaintext(number, card.cvc)
             val record = try {
                 Records.seal(keys, userId, RecordKind.VAULT_CARD, plaintext)
@@ -399,6 +405,19 @@ class Vault(
             save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder)))
         }
     }
+
+    /** 끝 네 자리와 유효기간이 같은 카드만 이 기기에서 풀어 번호를 맞춰 본다. 값은 밖으로 나가지 않는다. 못 푸는 기록은 다른 카드로 본다. */
+    private fun hasCard(keys: AccountKeys, overview: VaultOverview, number: String, expiry: String): Boolean =
+        overview.items.any { item ->
+            item.kind == "card" && item.card?.last4 == number.takeLast(4) && item.card.exp == expiry && runCatching {
+                val plaintext = Records.open(keys, item.record)
+                try {
+                    Json.parseToJsonElement(plaintext.decodeToString()).jsonObject["number"]?.jsonPrimitive?.content == number
+                } finally {
+                    plaintext.fill(0)
+                }
+            }.getOrDefault(false)
+        }
 
     /** 비밀 정보 카드의 「저장」([requestId])과 「비밀 정보 추가」. */
     suspend fun saveSecret(requestId: String?, label: String, value: String, sites: List<String>, allowPlain: Boolean): VaultError? {
@@ -557,7 +576,12 @@ class Vault(
     }
 
     /** 설정 목록을 끝까지 읽어 지금 설정을 정한다. 기록이 없으면 `Ok(null)`. */
-    private suspend fun currentSetting(keys: AccountKeys, node: VerifiedNode): VaultResult<Setting?> {
+    private suspend fun currentSetting(keys: AccountKeys, node: VerifiedNode): VaultResult<Setting?> = when (val r = readSettings(keys, node)) {
+        is VaultResult.Ok -> VaultResult.Ok(r.value?.setting)
+        is VaultResult.Failed -> r
+    }
+
+    private suspend fun readSettings(keys: AccountKeys, node: VerifiedNode): VaultResult<CurrentSetting?> {
         val names = mutableListOf<String>()
         var after = ""
         repeat(MAX_LIST_PAGES) {
@@ -568,7 +592,7 @@ class Vault(
             }
             val page = request.openList(node, statement)
             names += page.names
-            if (page.complete) return VaultResult.Ok(AccessLog(keys).currentSetting(names, page.timeMs)?.setting)
+            if (page.complete) return VaultResult.Ok(AccessLog(keys).currentSetting(names, page.timeMs))
             after = page.scanned
         }
         return VaultResult.Failed(VaultError.Failed)

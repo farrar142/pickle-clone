@@ -22,6 +22,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.CardField
 import kr.co.sandcorp.pickle.vault.CardInput
 import kr.co.sandcorp.pickle.vault.CardProblem
+import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.Vault
 
 /** 카드 입력칸의 값. `remember` 로만 든다. */
@@ -33,6 +34,15 @@ internal class CardFieldsState {
 
     /** 「저장」을 한 번 누른 뒤에는 칸의 문제를 보인다. */
     var checked by mutableStateOf(false)
+
+    /** 이미 저장했다고 답이 온 번호와 유효기간. 둘 중 하나를 고치면 말이 사라진다. */
+    var existing by mutableStateOf<Pair<String, String>?>(null)
+
+    /** 저장의 답을 칸에 남긴다. */
+    fun note(result: VaultError?): VaultError? {
+        existing = if (result == VaultError.CardExists) number to expiry else null
+        return result
+    }
 
     fun input() = CardInput(number, expiry, cvc, holder)
 
@@ -52,7 +62,7 @@ internal fun CardFields(state: CardFieldsState, vault: Vault, enabled: Boolean) 
     @Composable
     fun error(field: CardField) = problems[field]?.let { stringResource(message(field, it)) }
 
-    SecureField(state.number, { state.number = it }, stringResource(R.string.vault_card_number), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.NUMBER))
+    SecureField(state.number, { state.number = it }, stringResource(R.string.vault_card_number), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.NUMBER) ?: if (state.existing == state.number to state.expiry) stringResource(R.string.vault_card_exists) else null)
     SecureField(state.expiry, { state.expiry = it }, stringResource(R.string.vault_card_expiry), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.EXPIRY))
     SecureField(state.cvc, { state.cvc = it }, stringResource(R.string.vault_card_cvc), secret = true, keyboardType = KeyboardType.NumberPassword, enabled = enabled, error = error(CardField.CVC))
     SecureField(state.holder, { state.holder = it }, stringResource(R.string.vault_card_holder), enabled = enabled, error = error(CardField.HOLDER))

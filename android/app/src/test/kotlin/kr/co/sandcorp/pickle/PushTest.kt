@@ -86,12 +86,6 @@ class PushNotifyTest {
     }
 
     @Test
-    fun 실패_알림도_뜬다() {
-        PushNotifier(context).handle(DONE + ("status" to "failed"))
-        assertEquals("작업 실패", nm.allNotifications.single().extras.getString(android.app.Notification.EXTRA_SUB_TEXT))
-    }
-
-    @Test
     fun 알림을_누르면_채팅으로_가는_인텐트() {
         PushNotifier(context).handle(DONE)
         val intent = shadowOf(nm.allNotifications.single().contentIntent).savedIntent
@@ -150,6 +144,18 @@ class PushNotifyTest {
         assertEquals(PermissionPush("r1", "t1", "p1", "귤을 주문할까요?"), PermissionPush.from(ASK))
         assertNull(PermissionPush.from(ASK - "cardId"))
         assertNull(PermissionPush.from(DONE))
+    }
+
+    @Test
+    fun 하지_못한_일은_제목이_하지_못했어요이고_본문에서_되풀이하지_않는다() {
+        for (data in listOf(DONE + ("summary" to "하지 못했어요 · 가게가 닫혀 있었어요."), DONE + ("status" to "failed") + ("summary" to "가게가 닫혀 있었어요."))) {
+            context.getSystemService(NotificationManager::class.java).cancelAll()
+            PushNotifier(context).handle(data)
+            val n = nm.allNotifications.single()
+            assertEquals("하지 못했어요", shadowOf(n).contentTitle.toString())
+            assertEquals("가게가 닫혀 있었어요.", shadowOf(n).contentText.toString())
+            assertEquals("맛집 조사", n.extras.getCharSequence(android.app.Notification.EXTRA_SUB_TEXT).toString())
+        }
     }
 
     @Test

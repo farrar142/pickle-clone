@@ -239,7 +239,7 @@ private fun AddCard(vault: Vault, onDone: () -> Unit) {
     Button(
         onClick = {
             card.checked = true
-            if (vault.cardProblems(card.input()).isEmpty()) actions.run { vault.saveCard(null, card.input()) }
+            if (vault.cardProblems(card.input()).isEmpty()) actions.run { card.note(vault.saveCard(null, card.input())) }
         },
         enabled = !actions.busy,
         modifier = Modifier.fillMaxWidth(),
