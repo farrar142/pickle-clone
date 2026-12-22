@@ -24,7 +24,7 @@ export const WAITING_LABEL = '허락을 기다리는 중';
 /** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
 export interface ResumeState {
   messages: ModelMessage[];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean }; stepCount: number };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; }; stepCount: number };
 }
 
 export interface AskInput {

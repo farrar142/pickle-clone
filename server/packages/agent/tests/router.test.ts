@@ -1,6 +1,7 @@
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { createModelRouter, LlmNotConfiguredError, loadLlmConfig } from '../src/index.js';
+import { sseText } from './sse.js';
 
 interface Seen {
   url: string;
@@ -14,10 +15,7 @@ function fakeFetch(seen: Seen[]): typeof globalThis.fetch {
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
     seen.push({ url: String(input), headers, body: JSON.parse(String(init?.body)) });
-    return new Response(
-      JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: '안녕하세요' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
-    );
+    return sseText('안녕하세요');
   }) as typeof globalThis.fetch;
 }
 
@@ -56,7 +54,7 @@ describe('loadLlmConfig', () => {
 describe('createModelRouter', () => {
   it('api_key 는 x-api-key 로 보내고 역할마다 다른 모델을 고른다', async () => {
     const seen: Seen[] = [];
-    const router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: 'sk-test', MODEL_MAIN: 'main-model', MODEL_LIGHT: 'light-model' }), { fetch: fakeFetch(seen) });
+    const router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: 'sk-test', MODEL_MAIN: 'main-model', MODEL_LIGHT: 'light-model' }), { fetch: fakeFetch(seen), log: () => {} });
     await ask(router, 'main');
     await ask(router, 'light');
     expect(seen.map((s) => s.body.model)).toEqual(['main-model', 'light-model']);

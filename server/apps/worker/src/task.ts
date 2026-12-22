@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
@@ -71,7 +71,7 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError ? 'stalled' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
+  e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
 /** 문서를 쓰려 했는데(`file_write`) 하나도 남기지 못하고 끝났다. 완료로 닫지 않는다(리뷰 F1). */
 class FileNotSavedError extends Error {}
@@ -140,6 +140,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const resultFiles = new ResultFiles();
   /** 모델의 마지막 답 말풍선이 이미 나갔다(실패 고정 문구를 겹쳐 붙이지 않는다 — 리뷰 S13). */
   let answered = false;
+  /** 사이트에서 누르거나 입력하려 한 적(실패한 것 포함): 한 번이라도 / 허락 답을 받은 뒤. */
+  let touched = false;
+  let touchedAfterAnswer = false;
+  let permissionAnswered = Boolean(request);
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
     await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
@@ -178,7 +182,6 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet() };
-    let permissionAnswered = Boolean(request);
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
@@ -199,6 +202,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
       acted = saved.state.flags.acted === true;
+      touched = touchedAfterAnswer = saved.state.flags.touched === true;
       messages = [
         ...saved.messages,
         toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) }]),
@@ -230,7 +234,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               taskCardId: card.id,
               callId: call.id,
               input: parsed.value,
-              resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted }, stepCount: seq } },
+              resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer }, stepCount: seq } },
               now: askedAt,
               noContainer: !session,
             });
@@ -280,6 +284,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
+          if (!cut && (call.name === 'browser_click' || call.name === 'browser_type')) {
+            touched = true;
+            if (permissionAnswered) touchedAfterAnswer = true;
+          }
           const outcome: ToolOutcome = cut
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
@@ -350,7 +358,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하고,
       // 남긴 문서는 뒤따르는 파일 카드가 보여 준다(문서가 남았을 때도 말풍선이 둘이 되어 뜻이 겹쳤다, S22).
       const silent = answered && (code === 'no_result' || code === 'file_not_saved');
-      const text = taskFailedText(code, kept);
+      const text = taskFailedText(code, kept, !(permissionAnswered ? touchedAfterAnswer : touched));
       if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
       if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: resultFiles.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));
       await notify(false, oneLine(text));

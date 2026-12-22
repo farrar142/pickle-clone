@@ -1,3 +1,4 @@
+import { ModelTimeoutError } from '@pickle/agent';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, pickles, taskSteps, tasks, users } from '@pickle/db';
@@ -195,6 +196,21 @@ describe('실패·멈춤', () => {
     handler = () => new Promise(() => {}) as never;
     await run(taskId, { stallMs: 40 });
     expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled' });
+  });
+
+  it.each([
+    ['browser_open', { url: 'https://example.com' }, 'AI 응답이 오지 않아 중단했어요. 주문이나 전송은 하지 않았어요. 다시 부탁해 주세요.'],
+    ['browser_click', { ref: 'e1' }, 'AI 응답이 오지 않아 중단했어요. 일부는 이미 실행됐을 수 있으니 확인한 뒤 다시 부탁해 주세요.'],
+  ])('모델 응답이 끝내 오지 않으면 model_timeout 이고, 나간 것이 있을 수 있는지 말한다(%s 뒤)', async (name, input, text) => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, [{ id: 'c1', name, input }]);
+    handler = () => {
+      throw new ModelTimeoutError('x');
+    };
+    await run(taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'model_timeout' });
+    const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
+    expect(texts).toContain(text);
   });
 
   it('모델 오류는 error 로, 컴퓨터를 못 열면 computer_unavailable 로 닫는다', async () => {

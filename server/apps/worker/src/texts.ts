@@ -30,7 +30,16 @@ export type MessageKind = WireMessage['kind'];
 export const STARTING_LABEL = '시작하는 중';
 
 /** 작업이 실패했을 때 채팅에 남기는 안내(오류 코드별). 실패 전에 쓴 문서를 남겼으면 그 수를 덧붙인다. */
-export const taskFailedText = (code: string, kept = 0): string => (kept > 0 ? `${failedReason(code)} 여기까지 쓴 문서 ${kept}개는 남겨 뒀어요.` : failedReason(code));
+/** `untouched`: 사이트에서 누르거나 입력해 무언가 나갔을 수 있는 동작이 없었다. */
+export const taskFailedText = (code: string, kept = 0, untouched = false): string => {
+  const reason = code === 'model_timeout' ? modelTimeoutReason(untouched) : failedReason(code);
+  return kept > 0 ? `${reason} 여기까지 쓴 문서 ${kept}개는 남겨 뒀어요.` : reason;
+};
+
+const modelTimeoutReason = (untouched: boolean): string =>
+  untouched
+    ? 'AI 응답이 오지 않아 중단했어요. 주문이나 전송은 하지 않았어요. 다시 부탁해 주세요.'
+    : 'AI 응답이 오지 않아 중단했어요. 일부는 이미 실행됐을 수 있으니 확인한 뒤 다시 부탁해 주세요.';
 
 const failedReason = (code: string): string => {
   switch (code) {

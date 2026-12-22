@@ -10,6 +10,7 @@ import {
   isComputerToolName,
   LlmNotConfiguredError,
   logFailure,
+  ModelTimeoutError,
   NOT_CONFIGURED_TEXT,
   runAgentStep,
   suggestTaskTitle,
@@ -17,6 +18,7 @@ import {
   SYSTEM_BODY_FLAG,
   toModelMessages,
   TURN_FAILED_TEXT,
+  TURN_NO_RESPONSE_TEXT,
   isSettingToolName,
   settingToolSet,
   dropWaitingToolSet,
@@ -190,7 +192,8 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         await publishStatus(redis, userId, current);
       } catch (e) {
         system = true;
-        text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : TURN_FAILED_TEXT;
+        const noResponse = e instanceof ModelTimeoutError || (deadline.aborted && e === deadline.reason);
+        text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : noResponse ? TURN_NO_RESPONSE_TEXT : TURN_FAILED_TEXT;
         if (!(e instanceof LlmNotConfiguredError)) logFailure('turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
       await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: system ? { text, [SYSTEM_BODY_FLAG]: true } : { text }, clientId: replyId });
