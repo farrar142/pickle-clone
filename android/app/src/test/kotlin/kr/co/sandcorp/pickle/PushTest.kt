@@ -106,6 +106,16 @@ class PushNotifyTest {
     }
 
     @Test
+    fun 입력_카드_푸시는_입력이_필요해요로_띄우고_누르면_그_카드로_간다() {
+        assertEquals(true, PushNotifier(context).handle(ASK + ("input" to "1")))
+        val n = nm.allNotifications.single()
+        assertEquals("입력이 필요해요", shadowOf(n).contentTitle.toString())
+        val intent = shadowOf(n.contentIntent).savedIntent
+        assertEquals(PushNotifier.ACTION_OPEN_CARD, intent.action)
+        assertEquals("p1", intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+    }
+
+    @Test
     fun 허락_요청도_전경이면_띄우지_않는다() {
         AppForeground.onStart()
         assertEquals(false, PushNotifier(context).handle(ASK))

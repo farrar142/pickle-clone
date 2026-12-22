@@ -46,7 +46,7 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
 
     private fun permissionRequest(push: PermissionPush): Notification =
         builder(PERMISSION_CHANNEL_ID, push.requestId, openCardIntent(context, push.cardId))
-            .setContentTitle(context.getString(R.string.push_permission))
+            .setContentTitle(context.getString(if (push.input) R.string.push_input else R.string.push_permission))
             .setContentText(push.title)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()

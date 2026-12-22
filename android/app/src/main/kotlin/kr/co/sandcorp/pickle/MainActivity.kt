@@ -10,6 +10,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.push.PushNotifier
@@ -22,13 +24,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             PickleTheme {
-                PickleRoot(controller)
+                PickleRoot(controller, vault = (application as PickleApp).vault)
             }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 controller.effects.collect { effect ->
                     if (effect is Effect.OpenUrl) CustomTabsIntent.Builder().build().launchUrl(this@MainActivity, Uri.parse(effect.url))
+                }
+            }
+        }
+        // 금고: 채팅에 들어온 때와 다시 앞으로 올 때마다 접근을 이어 간다(명세 03 §4).
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                controller.screen.map { it is Screen.Chat }.distinctUntilChanged().collect { inChat ->
+                    if (inChat) controller.launch { (application as PickleApp).vault.onForeground() }
                 }
             }
         }
