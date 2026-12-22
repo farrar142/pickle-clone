@@ -42,7 +42,7 @@ const workers = startWorkers({
   ...(store ? { store } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, launcher ? { computerQueue: queues.computerQueue } : {}),
+  runTurn: createTurnRunner(router, { classifyTimeoutMs: config.classifyTimeoutMs, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
 });
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).

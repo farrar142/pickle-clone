@@ -116,6 +116,10 @@ export async function isResumable(db: Db, taskId: string, requestId: string): Pr
   return last?.id === requestId && last.status === 'answered' && last.task === 'awaiting_permission';
 }
 
+/** 확정된 답이 가리키는 선택지의 문구. */
+export const optionLabelOf = (r: { options: unknown; optionId: string | null }): string | undefined =>
+  (r.options as Array<{ id: string; label: string }>).find((x) => x.id === r.optionId)?.label;
+
 /** 답이 온 지 [olderThanMs] 넘었는데 작업이 아직 허락 대기인 요청: 재개 job 이 못 들어갔거나 잃었다. */
 export async function stuckAnswers(db: Db, before: Date): Promise<Array<{ requestId: string; taskId: string; userId: string }>> {
   const rows = await db
@@ -149,7 +153,7 @@ export interface AwaitInput {
  * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·비켜 달라는 신호·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
  * 작업은 허락 대기에 남고 부른 쪽이 컨테이너를 내린다.
  */
-export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; startedAt: Date } | null> {
+export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionLabel?: string; startedAt: Date } | null> {
   const { db, redis } = deps;
   const sub = redis.duplicate();
   let wake = (): void => {};
@@ -195,7 +199,8 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
             .set({ status: 'running', startedAt, heartbeatAt: at })
             .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission'), exists(held)))
             .returning({ id: tasks.id });
-          return won.length > 0 ? { answer: r.answerText!, answeredBy: r.answeredBy, startedAt } : null;
+          if (won.length === 0) return null;
+          return { answer: r.answerText!, answeredBy: r.answeredBy, optionLabel: optionLabelOf(r), startedAt };
         }
         if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
           if (await releaseContainer(db, o.requestId, o.now())) return null;

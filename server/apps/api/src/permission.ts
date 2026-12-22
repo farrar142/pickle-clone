@@ -1,10 +1,10 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
+import { permissionRequests, tasks, type Db } from '@pickle/db';
 import type { ComputerQueue } from './app.js';
-import { patchCardTx, permissionChannel, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
+import { announcePermissionAnswer, applyPermissionAnswerTx, postMessageTx, type Envelope } from '@pickle/events';
 
-export const ANSWERED_LABEL = '답을 받았어요';
+export { ANSWERED_LABEL } from '@pickle/events';
 
 export type AnswerResult = 'ok' | 'permission_not_found' | 'permission_closed' | 'invalid_option';
 
@@ -23,31 +23,13 @@ export async function answerPermission(deps: { db: Db; redis: Redis; now: () => 
     if (r.status === 'answered') return { result: r.optionId === optionId ? 'ok' : 'permission_closed' };
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return { result: 'permission_closed' };
-    await tx
-      .update(permissionRequests)
-      .set({ status: 'answered', optionId, answerText: option.label, answeredBy: 'button', answeredAt: new Date(deps.now()) })
-      .where(eq(permissionRequests.id, requestId));
-    // 카드 → 사용자 순서로 잠근다(허락을 여쭙는 쪽과 같은 순서).
-    const [permissionCard] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.requestId, requestId)).for('update');
-    const [taskCard] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, r.taskId), isNull(cards.requestId))).for('update');
-    const bubble = await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: option.label, permission: { requestId, optionId } }, clientId: `perm:${requestId}` });
-    const envs: Envelope[] = bubble.env ? [bubble.env] : [];
-    const answered = await patchCardTx(tx, {
-      userId,
-      cardId: permissionCard!.id,
-      ops: [
-        { op: 'replace', path: '/status', value: 'answered' },
-        { op: 'replace', path: '/answerText', value: option.label },
-        { op: 'replace', path: '/answeredBy', value: 'button' },
-      ],
-    });
-    envs.push(answered.env);
-    if (taskCard) envs.push((await patchCardTx(tx, { userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: ANSWERED_LABEL }] })).env);
+    const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId, answerText: option.label, answeredBy: 'button', at: new Date(deps.now()) }, async () =>
+      (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: option.label, permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
+    );
     return { result: 'ok', taskId: r.taskId, envs };
   });
   if (out.envs) {
-    for (const env of out.envs) await publishEnvelope(redis, userId, env);
-    await redis.publish(permissionChannel(out.taskId!), requestId);
+    await announcePermissionAnswer(redis, { userId, taskId: out.taskId!, requestId, envs: out.envs });
     // 컨테이너를 이미 내렸으면 이 job 이 잇는다. 못 넣어도 답은 확정됐고 worker 의 1분 정리가 다시 넣는다.
     await deps.computerQueue?.enqueueResume(out.taskId!, userId, requestId).catch((e) => console.error('[api] 재개 job 을 넣지 못했다', { taskId: out.taskId }, e));
   }

@@ -2,15 +2,16 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { cards, permissionRequests, pickles, taskSteps, tasks, users, type Db } from '@pickle/db';
+import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
 import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
+import { promptState } from './promptState.js';
 import { STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
-import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, type PermissionLimits, type ResumeState } from './permission.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
@@ -167,8 +168,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
-      const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
-      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: p?.autonomy });
+      const { pickleName, autonomy, waiting } = await promptState(db, userId);
+      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, waiting });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet() };
     const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
@@ -186,7 +187,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
       messages = [
         ...saved.messages,
-        toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!) }]),
+        toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) }]),
         { role: 'user', content: resumeNotice(steps.filter((s) => s.tool !== ASK_PERMISSION)) },
       ];
     } else {
@@ -237,7 +238,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
                 { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
               ]);
               await publishStatus(redis, userId, task.title ?? null);
-              messages.push(toolResultMessage([{ call, ok: true, text: permissionResultText(resumed.answeredBy, resumed.answer) }]));
+              messages.push(toolResultMessage([{ call, ok: true, text: permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel) }]));
             }
           }
         }

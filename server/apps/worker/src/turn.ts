@@ -1,5 +1,5 @@
 import { and, desc, eq, inArray, isNull, notLike, or } from 'drizzle-orm';
-import { cards, messages, pickles, tasks, users } from '@pickle/db';
+import { cards, messages, tasks, users } from '@pickle/db';
 import {
   ASK_PERMISSION,
   buildSystemPrompt,
@@ -21,6 +21,8 @@ import {
 } from '@pickle/agent';
 import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
+import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
+import { promptState } from './promptState.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { taskFailedText, taskRecordText, permissionRecordText, TASK_STATUS_TEXT } from './texts.js';
@@ -50,9 +52,15 @@ const CHAT_STEPS = new Set(['autonomy', 'done']);
  */
 export interface TurnOptions {
   /** 있으면 컴퓨터 도구를 모델에 보이고, 첫 호출에서 차례를 끝내고 작업을 넘긴다. 없으면 도구 없이 답만 한다. */
-  computerQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
+  computerQueue?: {
+    enqueue(taskId: string, userId: string): Promise<void>;
+    /** 채팅 답을 확정했는데 컨테이너가 이미 내려갔을 때 이어 갈 job. */
+    enqueueResume?(taskId: string, userId: string, requestId: string): Promise<void>;
+  };
   /** 차례 하나의 시간 한도(ms). 시험에서 당긴다. */
   deadlineMs?: number;
+  /** 채팅 답 판정의 시간 한도(ms, 기본 10초). */
+  classifyTimeoutMs?: number;
 }
 
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
@@ -63,6 +71,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
     const replyId = `turn:${messageId}`;
     const [done] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, replyId))).limit(1);
     if (done) return; // 이미 답했다
+    if ((m.body as { answered?: unknown }).answered) return; // 이미 허락의 답으로 처리했다
     const [handed] = await db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, userId), eq(tasks.messageId, messageId))).limit(1);
     if (handed) return; // 이미 작업으로 넘겼다
 
@@ -77,7 +86,6 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
       .limit(1);
     if (latest && latest.id !== messageId) return;
 
-    const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
     const rows = await db.select().from(messages).where(eq(messages.userId, userId)).orderBy(desc(messages.seq)).limit(HISTORY_LIMIT);
     const history = await historyOf(deps, rows.reverse());
 
@@ -92,12 +100,18 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
     const deadline = AbortSignal.timeout(opts.deadlineMs ?? TURN_DEADLINE_MS);
     try {
       try {
+        let state = await promptState(db, userId);
+        if (state.open.length > 0) {
+          const text = (m.body as { text?: string }).text ?? '';
+          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) return;
+          state = await promptState(db, userId); // 판정하는 사이 버튼으로 닫혔을 수 있다
+        }
         const active = await activeTasks(deps, userId);
         const modelMessages = toModelMessages(history);
         if (modelMessages.at(-1)?.role !== 'user') throw new Error('대화 이력의 마지막은 사용자의 말이어야 한다');
         const step = await runAgentStep({
           router,
-          system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: p?.name ?? '피클', activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: p?.autonomy }),
+          system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, waiting: state.waiting }),
           messages: modelMessages,
           tools: opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {},
           abortSignal: deadline,
