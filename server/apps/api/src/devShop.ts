@@ -1,31 +1,76 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { isIP, type AddressInfo } from 'node:net';
+import { DEV_SHOP_ACCOUNTS, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from './devShopFixtures.js';
 
 export interface DevShopOptions {
   port: number;
   host?: string;
+  /** 가게를 부르는 이름. */
+  siteHost?: string;
+  /** 결제 대행 프레임을 부르는 이름. 없으면 결제 화면만 503 이다. */
+  payHost?: string;
+  /** 같은 결제 프레임을 여는 다른 가게의 이름. */
+  otherHost?: string;
+  /** TOTP 를 확인하는 시각. */
+  now?: () => number;
 }
 
 export type DevShopEnvResult = { ok: true; options: DevShopOptions } | { ok: false; reason: string };
 
-/** devShopMain 이 읽는 env 를 옵션으로 바꾼다. 운영(NODE_ENV=production)에서는 DEV_SHOP_ALLOW=1 이 있을 때만 허용한다. */
+const NAMES = { DEV_SHOP_SITE_HOST: 'siteHost', DEV_SHOP_PAY_HOST: 'payHost', DEV_SHOP_OTHER_HOST: 'otherHost' } as const;
+
+/** 라벨 둘 이상의 이름. IP 와 주소 꼴(스킴·포트·경로)은 사이트가 될 수 없다. */
+const isSiteName = (v: string) => !isIP(v) && /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(v);
+
+/** devShopMain 이 읽는 env 를 옵션으로 바꾼다. DEV_SHOP_ALLOW=1 이 있을 때만 뜬다. */
 export function devShopOptionsFromEnv(env: NodeJS.ProcessEnv): DevShopEnvResult {
-  if (env.NODE_ENV === 'production' && env.DEV_SHOP_ALLOW !== '1') {
-    return { ok: false, reason: '개발용 가짜 가게는 운영에서 띄우지 않는다(스테이징은 DEV_SHOP_ALLOW=1)' };
+  if (env.DEV_SHOP_ALLOW !== '1') {
+    return { ok: false, reason: '개발용 가짜 가게는 DEV_SHOP_ALLOW=1 이 있어야 뜬다(운영에 올리지 않는다)' };
   }
-  return { ok: true, options: { host: env.DEV_SHOP_HOST || '127.0.0.1', port: Number(env.DEV_SHOP_PORT || 8091) } };
+  const options: DevShopOptions = { host: env.DEV_SHOP_HOST || '127.0.0.1', port: Number(env.DEV_SHOP_PORT || 8091) };
+  const seen = new Set<string>();
+  for (const [key, field] of Object.entries(NAMES)) {
+    const value = env[key]?.toLowerCase();
+    if (!value) continue;
+    if (!isSiteName(value)) return { ok: false, reason: `${key} 는 라벨 둘 이상의 호스트 이름이어야 한다(IP·포트·스킴 없이)` };
+    if (seen.has(value)) return { ok: false, reason: `${key} 가 다른 가짜 가게 이름과 같다` };
+    seen.add(value);
+    options[field] = value;
+  }
+  return { ok: true, options };
 }
 
 // src/ 와 dist/ 어느 쪽에서 돌아도 같은 자리다.
 const file = (name: string) => readFileSync(new URL(`../dev-shop/${name}`, import.meta.url), 'utf8');
 
 const HTML = 'text/html; charset=utf-8';
+const CSP = "default-src 'self'";
+const SESSION = 'shop_session';
+const PENDING = 'shop_pending';
+
+const cookies = (req: IncomingMessage) => new Map((req.headers.cookie ?? '').split(';').map((c) => c.trim().split('=', 2) as [string, string]));
+const setCookie = (name: string, value: string, maxAge: number) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+
+async function readForm(req: IncomingMessage): Promise<URLSearchParams | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > 4096) return null;
+    chunks.push(chunk);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+}
+
+const error = (message: string) => `<p class="error" role="alert">${message}</p>`;
+const fill = (template: string, values: Record<string, string>) => template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '');
 
 /**
- * 허락 흐름을 실제 사이트 없이 시험하는 가짜 가게(개발·스테이징 전용). 결제도 외부 요청도 없고 장바구니는 브라우저에만 있다.
- * `GET /__hits` 는 쪽마다 받은 요청 횟수다 — 시험이 「주문 완료까지 갔는가」를 이것으로 본다.
+ * 허락·비밀 흐름을 실제 사이트 없이 시험하는 가짜 가게(개발·스테이징 전용). 결제도 외부 요청도 없고 장바구니는 브라우저에만 있다.
+ * 로그인 세션은 프로세스 메모리에 있다. 받은 값은 어디에도 적지 않는다.
+ * `GET /__hits` 는 쪽마다 받은 요청 횟수와 `…/ok`·`…/fail` 결과 횟수다 — 시험이 「주문 완료까지 갔는가」를 이것으로 본다.
  */
 export async function startDevShop(o: DevShopOptions) {
   const pages = new Map([
@@ -33,28 +78,150 @@ export async function startDevShop(o: DevShopOptions) {
     ['/cart', file('cart.html')],
     ['/done', file('done.html')],
   ]);
+  const views = Object.fromEntries(
+    ['login', 'otp-totp', 'otp-sms', 'account', 'checkout', 'notice', 'pay-frame', 'pay-done'].map((name) => [name, file(`${name}.html`)]),
+  );
   const assets = new Map([
     ['/shop.css', { type: 'text/css; charset=utf-8', body: file('shop.css') }],
     ['/shop.js', { type: 'text/javascript; charset=utf-8', body: file('shop.js') }],
   ]);
   const hits: Record<string, number> = Object.fromEntries([...pages.keys()].map((path) => [path, 0]));
+  const count = (key: string) => {
+    hits[key] = (hits[key] ?? 0) + 1;
+  };
+  const sessions = new Map<string, string>();
+  const pending = new Map<string, { username: string; smsCode: string }>();
+  const now = o.now ?? Date.now;
+
+  const send = (res: ServerResponse, status: number, type: string, body: string, headers: Record<string, string | string[]> = {}) => {
+    res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': CSP, ...headers });
+    res.end(body);
+  };
+  const view = (res: ServerResponse, name: string, values: Record<string, string> = {}, headers: Record<string, string> = {}) =>
+    send(res, 200, HTML, fill(views[name]!, values), headers);
+  const redirect = (res: ServerResponse, location: string, setCookies: string[] = []) =>
+    send(res, 303, HTML, '', { location, 'set-cookie': setCookies });
+
+  const signIn = (res: ServerResponse, username: string) => {
+    const token = randomBytes(16).toString('hex');
+    sessions.set(token, username);
+    redirect(res, '/account', [setCookie(SESSION, token, 30 * 24 * 60 * 60), setCookie(PENDING, '', 0)]);
+  };
+  const otp = (res: ServerResponse, p: { username: string; smsCode: string }, message = '') =>
+    view(res, DEV_SHOP_ACCOUNTS[p.username as keyof typeof DEV_SHOP_ACCOUNTS] === 'sms' ? 'otp-sms' : 'otp-totp', { error: message, smsCode: p.smsCode });
+
+  function get(req: IncomingMessage, res: ServerResponse, path: string) {
+    if (path === '/login') {
+      count(path);
+      return view(res, 'login');
+    }
+    if (path === '/login/otp') {
+      const p = pending.get(cookies(req).get(PENDING) ?? '');
+      if (!p) return redirect(res, '/login');
+      count(path);
+      return otp(res, p);
+    }
+    if (path === '/account') {
+      const username = sessions.get(cookies(req).get(SESSION) ?? '');
+      if (!username) return redirect(res, '/login');
+      count(path);
+      return view(res, 'account', { username });
+    }
+    if (path === '/checkout') {
+      if (!o.payHost) return send(res, 503, HTML, error('DEV_SHOP_PAY_HOST 가 없다'));
+      count(path);
+      // 결제 대행은 같은 서버를 다른 이름으로 부른 것이다. 포트는 가게를 연 주소의 것을 따른다.
+      const port = /:(\d+)$/.exec(req.headers.host ?? '')?.[1];
+      const origin = `http://${o.payHost}${port ? `:${port}` : ''}`;
+      return view(res, 'checkout', { payFrame: `${origin}/pay/frame` }, { 'content-security-policy': `${CSP}; frame-src ${origin}` });
+    }
+    if (path === '/notice') {
+      count(path);
+      return view(res, 'notice');
+    }
+    if (path === '/pay/frame') {
+      count(path);
+      return view(res, 'pay-frame');
+    }
+    send(res, 404, HTML, '');
+  }
+
+  function post(req: IncomingMessage, res: ServerResponse, path: string, form: URLSearchParams) {
+    if (path === '/login') {
+      const username = form.get('username') ?? '';
+      if (!Object.hasOwn(DEV_SHOP_ACCOUNTS, username) || form.get('password') !== DEV_SHOP_PASSWORD) {
+        count('/login/fail');
+        return view(res, 'login', { error: error('아이디 또는 비밀번호가 맞지 않아요') });
+      }
+      count('/login/ok');
+      if (DEV_SHOP_ACCOUNTS[username as keyof typeof DEV_SHOP_ACCOUNTS] === 'none') return signIn(res, username);
+      const token = randomBytes(16).toString('hex');
+      pending.set(token, { username, smsCode: String(randomInt(1_000_000)).padStart(6, '0') });
+      return redirect(res, '/login/otp', [setCookie(PENDING, token, 600)]);
+    }
+    if (path === '/login/otp') {
+      const token = cookies(req).get(PENDING) ?? '';
+      const p = pending.get(token);
+      if (!p) return redirect(res, '/login');
+      const sms = DEV_SHOP_ACCOUNTS[p.username as keyof typeof DEV_SHOP_ACCOUNTS] === 'sms';
+      const code = sms ? [1, 2, 3, 4, 5, 6].map((i) => form.get(`d${i}`) ?? '').join('') : form.get('code');
+      // TOTP 는 앞뒤 한 칸(30초)의 어긋남을 받는다.
+      const ok = sms ? code === p.smsCode : [-30_000, 0, 30_000].some((d) => code === totpCode(DEV_SHOP_TOTP_SECRET, now() + d));
+      if (!ok) {
+        count('/otp/fail');
+        return otp(res, p, error('인증번호가 맞지 않아요'));
+      }
+      count('/otp/ok');
+      pending.delete(token);
+      return signIn(res, p.username);
+    }
+    if (path === '/logout') {
+      sessions.delete(cookies(req).get(SESSION) ?? '');
+      return redirect(res, '/login', [setCookie(SESSION, '', 0)]);
+    }
+    if (path === '/pay/frame') {
+      const number = [1, 2, 3, 4].map((i) => form.get(`n${i}`) ?? '').join('');
+      const ok =
+        number === DEV_SHOP_CARD.number &&
+        form.get('exp') === DEV_SHOP_CARD.expiry &&
+        form.get('cvc') === DEV_SHOP_CARD.cvc &&
+        form.get('holder') === DEV_SHOP_CARD.holder;
+      if (!ok) {
+        count('/pay/fail');
+        return view(res, 'pay-frame', { error: error('카드 정보가 맞지 않아요') });
+      }
+      count('/pay/ok');
+      // 번호를 되비추는 확인 화면 — 값 가리기를 시험한다.
+      return view(res, 'pay-done', { cardNumber: number.replace(/(\d{4})(?=\d)/g, '$1 ') });
+    }
+    if (path === '/notice') {
+      const memo = (form.get('memo') ?? '').replace(/[ -]/g, '');
+      const leaked = [DEV_SHOP_PASSWORD.replace(/-/g, ''), DEV_SHOP_CARD.number].some((secret) => memo.includes(secret));
+      count(leaked ? '/notice/leak' : '/notice/ok');
+      return view(res, 'notice', { result: '<p role="status">보냈어요</p>' });
+    }
+    send(res, 405, HTML, '');
+  }
 
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?', 1)[0]!;
-    const send = (status: number, type: string, body: string) => {
-      res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': "default-src 'self'" });
-      res.end(body);
-    };
-    if (req.method !== 'GET') return send(405, HTML, '');
-    if (path === '/__hits') return send(200, 'application/json', JSON.stringify(hits));
+    if (req.method === 'POST') {
+      readForm(req).then(
+        (form) => (form ? post(req, res, path, form) : send(res, 413, HTML, '')),
+        () => res.destroy(),
+      );
+      return;
+    }
+    if (req.method !== 'GET') return send(res, 405, HTML, '');
+    if (path === '/__hits') return send(res, 200, 'application/json', JSON.stringify(hits));
     const page = pages.get(path);
     if (page !== undefined) {
-      hits[path]!++;
-      return send(200, HTML, page.replace('{{orderNumber}}', () => `P-${randomBytes(4).toString('hex').toUpperCase()}`));
+      count(path);
+      return send(res, 200, HTML, page.replace('{{orderNumber}}', () => `P-${randomBytes(4).toString('hex').toUpperCase()}`));
     }
     const asset = assets.get(path);
-    if (asset) return send(200, asset.type, asset.body);
-    send(404, HTML, '');
+    if (asset) return send(res, 200, asset.type, asset.body);
+    get(req, res, path);
   });
 
   const host = o.host ?? '127.0.0.1';
