@@ -76,7 +76,7 @@ export async function createPermissionCardTx(tx: DbExecutor, o: { userId: string
   return insertCard(tx, { ...o, bundleRef: PERMISSION_CARD_REF });
 }
 
-/** 입력 대기 하나의 카드(`vault-card`, 상태는 `@pickle/vault` 의 `VaultCardState`)를 트랜잭션 안에서 만든다. */
+/** 입력 대기 하나의 카드. `state` 는 `@pickle/vault` 의 `VaultCardState`. */
 export async function createVaultCardTx(tx: DbExecutor, o: { userId: string; taskId: string; requestId: string; state: object }): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   return insertCard(tx, { ...o, bundleRef: VAULT_CARD_REF });
 }

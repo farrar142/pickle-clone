@@ -8,6 +8,7 @@ import {
   computerToolSet,
   keywordTitle,
   REQUEST_ACCESS,
+  REQUEST_CARD,
   vaultTurnToolSet,
   isComputerToolName,
   LlmNotConfiguredError,
@@ -179,7 +180,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
             now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
-          const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS));
+          const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS || (opts.vault && c.name === REQUEST_CARD)));
           const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: state.open }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
           replaced ||= results.some((r) => r.ok && r.call.name === DROP_WAITING);

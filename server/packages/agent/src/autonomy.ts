@@ -27,7 +27,7 @@ export const COMMON_PERMISSION_GUIDES: readonly string[] = [
 
 /** 비밀 보관이 없는 배포의 줄. */
 const NO_VAULT_GUIDE = '카드 번호·비밀번호·인증 정보는 입력하지 않는다(비밀 보관은 아직 없다). 그런 입력을 요구하는 단계에서는 거기서 멈추고 사용자에게 알린다.';
-const VAULT_GUIDE = '비밀번호는 저장한 비밀 도구로만 넣는다. 카드 번호·인증번호는 입력하지 않고, 그런 입력을 요구하는 단계에서는 거기서 멈추고 사용자에게 알린다.';
+const VAULT_GUIDE = '비밀번호·카드 번호·인증번호는 저장한 비밀 도구와 입력 카드로만 넣는다.';
 
 /** 비었거나(아직 안 고름) 모르는 값은 가장 조심스러운 `ask_always` 로 본다. */
 export function autonomyLines(level: string | null | undefined, vault = false): string[] {

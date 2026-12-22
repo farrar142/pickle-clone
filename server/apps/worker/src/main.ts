@@ -4,16 +4,17 @@ import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
-import { secretVaultFromEnv } from '@pickle/vault';
+import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
 import { createPush } from './push.js';
-import { closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
+import { closeOrphanCodeWaits, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
 import { recoverSetups } from './setup.js';
 import { createTurnRunner } from './turn.js';
-import { startWorkers } from './workers.js';
+import { discardOneTime } from './vaultFill.js';
+import { computerUserLock, startWorkers } from './workers.js';
 
 const config = loadWorkerConfig();
 const handle = createDb(databaseUrlFromEnv());
@@ -32,6 +33,7 @@ const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launche
 if (!launcher) console.warn('[worker] LAUNCHER_URL 이 없다 — 컴퓨터 작업 없이 대화만 한다');
 // `VAULT_GATE_URL` 이 없는 배포는 비밀 도구를 끈다.
 const vault = secretVaultFromEnv('worker') ?? undefined;
+const loginStates = vault && store ? new NodeLoginStateStore({ rows: dbLoginStateRows(handle.db), objects: store, vault }) : undefined;
 // 큐를 받기 전에: 끊긴 작업을 닫고 주인 없는 컨테이너·네트워크를 지운다.
 const recovery = await recoverInterruptedTasks({ db: handle.db, redis, launcher });
 if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[worker] 정리 — 중단 ${recovery.interrupted.length}건, 컴퓨터 ${recovery.removed.length}개 지움`);
@@ -44,6 +46,8 @@ const workers = startWorkers({
   router,
   ...(store ? { store } : {}),
   ...(vault ? { vault } : {}),
+  ...(loginStates ? { loginStates } : {}),
+  resumeQueue: queues.computerQueue,
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
   runTurn: createTurnRunner(router, { classifyTimeoutMs: config.classifyTimeoutMs, vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
@@ -59,7 +63,16 @@ sweeper?.unref();
 // 답은 확정됐는데 재개 job 이 없는 작업은 다시 줄 세운다.
 const requeue = () => void requeueResumes({ db: handle.db, queue: queues.computerQueue }).catch((e) => console.error('[worker] 재개 다시 넣기 실패', e));
 requeue();
-const requeuer = setInterval(requeue, 60_000);
+// 인증번호를 기다리던 worker 가 죽었으면 그 카드를 닫고 작업을 잇는다(죽은 worker 의 잠금이 풀린 뒤에 잡힌다).
+const codeLock = computerUserLock(redis);
+const closeCodes = () => void closeOrphanCodeWaits({ db: handle.db, redis, lock: codeLock, queue: queues.computerQueue }).catch((e) => console.error('[worker] 인증번호 대기 정리 실패', e));
+closeCodes();
+// 작업이 끝났는데 남은 맡긴 값(작업 밖에서 닫힌 것·지우기 실패)은 같은 간격으로 거둔다.
+const requeuer = setInterval(() => {
+  requeue();
+  closeCodes();
+  if (vault) void discardOneTime(handle.db, vault).catch((e) => console.error('[worker] 맡긴 값 거두기 실패', (e as Error).name));
+}, 60_000);
 requeuer.unref();
 // 다른 worker 가 죽으며 남긴 작업은 소식이 끊긴 뒤에야 끊긴 것으로 보이니, 시작 때 한 번이 아니라 주기적으로 닫는다.
 const staleCloser = setInterval(() => void closeStaleTasks({ db: handle.db, redis }).catch((e) => console.error('[worker] 끊긴 작업 닫기 실패', e)), 60_000);
