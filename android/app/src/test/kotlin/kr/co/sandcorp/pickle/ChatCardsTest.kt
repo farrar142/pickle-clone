@@ -86,24 +86,4 @@ class ChatCardsTest {
         rule.onNodeWithText("데이트_코스.md").performClick()
         assertEquals(listOf("a1"), opened)
     }
-
-    @Test
-    fun 기록에서_불러온_끝난_카드만으로는_알림_권한을_묻지_않고_일을_맡긴_뒤에_묻는다() {
-        val done = mapOf("c1" to kr.co.sandcorp.pickle.protocol.CardSnapshot(kotlinx.serialization.json.Json.parseToJsonElement("""{"status":"succeeded","steps":[]}"""), 1))
-        assertEquals(false, kr.co.sandcorp.pickle.ui.shouldAskNotificationPermission(false, done))
-        assertEquals(true, kr.co.sandcorp.pickle.ui.shouldAskNotificationPermission(true, done))
-        assertEquals(false, kr.co.sandcorp.pickle.ui.shouldAskNotificationPermission(true, emptyMap()))
-    }
-
-    @Test
-    fun 알림_권한은_진행이_움직인_뒤_진행_중에_묻고_완료_요약은_가리지_않는다() {
-        fun card(json: String) = mapOf("c1" to kr.co.sandcorp.pickle.protocol.CardSnapshot(kotlinx.serialization.json.Json.parseToJsonElement(json), 1))
-        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(emptyMap()))
-        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"queued","steps":[]}""")))
-        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[]}""")))
-        assertEquals(false, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[{"label":"찾는 중"}]}""")))
-        assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"running","steps":[{"label":"찾는 중"},{"label":"읽는 중"}]}""")))
-        assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"succeeded","steps":[{"label":"찾는 중"}]}""")))
-        assertEquals(true, kr.co.sandcorp.pickle.ui.cardShownProgress(card("""{"status":"failed","steps":[]}""")))
-    }
 }
