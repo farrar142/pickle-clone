@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -118,6 +119,7 @@ class OnboardingScreensTest {
         fake.on("POST", "/v1/auth/logout", "", 204)
         open("done")
         rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
         rule.onNodeWithText("로그아웃").performClick()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 입력해 주세요"), 3000)
         assertEquals(null, h.store.load())
