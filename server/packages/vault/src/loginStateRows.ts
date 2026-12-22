@@ -15,6 +15,7 @@ export interface LoginStateRows {
   /** 덮어쓴 행의 객체 이름을 돌려준다. */
   put(row: LoginStateRow): Promise<string | null>;
   domains(userId: string): Promise<string[]>;
+  users(): Promise<string[]>;
   /** `domain` 이 없으면 그 사용자의 것 전부. 지운 행의 객체 이름을 돌려준다. */
   remove(userId: string, domain?: string): Promise<string[]>;
 }
@@ -43,6 +44,9 @@ export function dbLoginStateRows(db: Db): LoginStateRows {
     async domains(userId) {
       const rows = await db.select({ domain: vaultLoginStates.domain }).from(vaultLoginStates).where(mine(userId)).orderBy(asc(vaultLoginStates.domain));
       return rows.map((row) => row.domain);
+    },
+    async users() {
+      return (await db.selectDistinct({ userId: vaultLoginStates.userId }).from(vaultLoginStates)).map((row) => row.userId);
     },
     async remove(userId, domain) {
       const rows = await db.delete(vaultLoginStates).where(mine(userId, domain)).returning({ objectKey: vaultLoginStates.objectKey });

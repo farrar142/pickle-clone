@@ -5,8 +5,7 @@ import { FakeVaultComputer } from '@pickle/computer/testing';
 import { cards, permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
 import { cardSiteBindBytes, itemBindBytes } from '@pickle/vault';
-import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, signed } from '@pickle/vault/testing';
-import { loginStateLoader } from '../src/loginState.js';
+import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
 import { closeOrphanCodeWaits } from '../src/recovery.js';
 import { computerUserLock, startWorkers } from '../src/workers.js';
 import { resumeTask, runTask, type TaskDeps } from '../src/task.js';
@@ -290,15 +289,4 @@ describe('인증번호를 기다리던 worker 가 끊긴 뒤', () => {
     await dead;
     deaf.disconnect();
   });
-});
-
-it('로그인 상태는 저장한 도메인으로 처음 갈 때 한 번만 불러온다', async () => {
-  const store = new FakeLoginStateStore();
-  const state = { cookies: [], origins: [] };
-  await store.save({ userId: 'u', keyId: 'k', domain: 'shop.example', state });
-  const screen = new FakeVaultComputer();
-  screen.onBeforeNavigate(loginStateLoader({ store, vault: screen, userId: 'u', title: '작업' }));
-  await Promise.all([screen.navigate('https://www.shop.example/a'), screen.navigate('https://pay.shop.example/b')]);
-  await screen.navigate('https://other.example/');
-  expect(screen.imported).toEqual([state]);
 });

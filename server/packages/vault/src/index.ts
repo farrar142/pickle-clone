@@ -9,4 +9,5 @@ export * from './enclave.js';
 export * from './useLog.js';
 export * from './loginState.js';
 export * from './loginStateRows.js';
+export * from './loginStateRevocations.js';
 export * from './fromEnv.js';

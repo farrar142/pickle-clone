@@ -62,6 +62,8 @@ export interface LoginStateStore {
   load(o: { userId: string; domain: string; context: string }): Promise<LoginState | null>;
   /** 저장해 둔 등록 도메인. 값을 풀지 않는다. */
   domains(userId: string): Promise<string[]>;
+  /** 저장해 둔 것이 있는 사용자. 만료 정리에 쓴다. */
+  users(): Promise<string[]>;
   /** `domain` 이 없으면 그 사용자의 것 전부. */
   delete(o: { userId: string; domain?: string }): Promise<void>;
 }

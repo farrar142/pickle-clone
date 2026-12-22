@@ -230,6 +230,16 @@ describe.skipIf(!exe)('비밀 채우기·가리기 — 실제 Chromium', () => {
     return held.cardChain;
   };
 
+  it('새 탭 화면에서 시작한 탭은 about:blank 로 바꾸고, 쓰던 화면은 그대로 둔다', async () => {
+    await inner(session).page.goto('chrome://newtab/');
+    await connect();
+    expect((await session.info()).url).toBe('about:blank');
+    await session.open('https://shop.example/frame?src=https://pay.example/form');
+    expect(await chain()).toEqual(['shop.example', 'pay.example']);
+    await connect();
+    expect((await session.info()).url).toBe('https://shop.example/frame?src=https://pay.example/form');
+  });
+
   it('카드 체인: 프레임·about:blank·도메인이 바뀐 이동', async () => {
     await session.open('https://shop.example/frame?src=https://pay.example/form');
     expect(await chain()).toEqual(['shop.example', 'pay.example']);

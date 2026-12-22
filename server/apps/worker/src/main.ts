@@ -8,6 +8,7 @@ import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pick
 import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
+import { sweepLoginStates } from './loginState.js';
 import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
@@ -71,6 +72,7 @@ closeCodes();
 const requeuer = setInterval(() => {
   requeue();
   closeCodes();
+  if (loginStates) void sweepLoginStates({ db: handle.db, store: loginStates }).catch((e) => console.error('[worker] 만료된 로그인 상태 지우기 실패', (e as Error).name));
   if (vault) void discardOneTime(handle.db, vault).catch((e) => console.error('[worker] 맡긴 값 거두기 실패', (e as Error).name));
 }, 60_000);
 requeuer.unref();

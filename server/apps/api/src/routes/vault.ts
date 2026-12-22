@@ -18,6 +18,7 @@ import {
   type VaultOverview,
   type VaultRecord,
   type VaultRequestData,
+  revokeLoginState,
 } from '@pickle/vault';
 import type { AppContext, VaultAdapters } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -164,6 +165,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     if (old?.signPk === signPk && old.logPk === logPk) return { keyId };
     if (old) {
       if (!(await ctx.reauth.isFresh({ userId, sessionId, ...(idToken ? { idToken } : {}) }))) throw new ApiError(403, 'reauth_required', '다시 로그인해 주세요.');
+      await revokeLoginState(redis, userId);
       await vault.loginStates.delete({ userId });
     }
     const at = new Date(now());
@@ -199,6 +201,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
       const accessUntil = new Date(reply.deadline_ms > 0 ? reply.deadline_ms : now());
       await db.update(vaultKeys).set({ accessUntil }).where(eq(vaultKeys.userId, userId));
       // 명령은 노드에서 이미 끝났다. 지우기가 실패해도 답은 돌려주고 worker 의 1분 정리에 맡긴다.
+      if (reply.command === 'off') await revokeLoginState(redis, userId);
       if (reply.command === 'off') await vault.loginStates.delete({ userId }).catch((e: unknown) => console.error('[api] 로그인 상태를 지우지 못했다', { userId, error: (e as Error).name }));
     }
     return { reply: answer.reply };
@@ -247,7 +250,10 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     const item = parseItem(body, owner);
     if (row.kind !== item.kind) throw badRequest();
     // 사이트나 아이디가 바뀌면 옛 계정의 로그인 상태는 남기지 않는다.
-    if (item.kind === 'login' && (row.site !== item.site || row.username !== item.username)) await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    if (item.kind === 'login' && (row.site !== item.site || row.username !== item.username)) {
+      await revokeLoginState(redis, userId, registrableDomain(row.site!));
+      await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    }
     try {
       await db.transaction((tx) => updateItem(tx, owner, row.id, item, new Date(now())));
     } catch (e) {
@@ -261,7 +267,10 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   route('DELETE', '/v1/vault/items/:id', limits.saves, async ({ userId, vault, params }) => {
     const row = await myItem(userId, params.id!);
     // 연결 끊기는 그 사이트에서 로그아웃이다. 상태를 먼저 지워 실패하면 다시 누를 수 있게 한다.
-    if (row.kind === 'login') await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    if (row.kind === 'login') {
+      await revokeLoginState(redis, userId, registrableDomain(row.site!));
+      await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    }
     await db.delete(vaultItems).where(eq(vaultItems.id, row.id));
     return {};
   });

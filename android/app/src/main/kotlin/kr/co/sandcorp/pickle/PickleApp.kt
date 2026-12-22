@@ -12,7 +12,9 @@ import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.storage.SharedPrefsOutboxStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
+import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
 import kr.co.sandcorp.pickle.vault.KeystoreMasterKeyStore
+import kr.co.sandcorp.pickle.vault.PlayBlockStore
 import kr.co.sandcorp.pickle.vault.SharedPrefsPendingKeyStore
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultApi
@@ -28,7 +30,7 @@ class PickleApp : Application() {
         Vault(
             VaultApi(ServerConfig.BASE_URL),
             sessions,
-            KeystoreMasterKeyStore(this),
+            BackedUpMasterKeyStore(KeystoreMasterKeyStore(this), PlayBlockStore(this)),
             nodeVerifier(BuildConfig.VAULT_NODE_PLATFORM),
             SharedPrefsPendingKeyStore(this),
         )

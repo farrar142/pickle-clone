@@ -69,7 +69,7 @@ class AndroidKeyWrapper(private val alias: String = "pickle.vault.master") : Key
     }
 }
 
-/** 감싼 사본만 앱 전용 SharedPreferences 에 둔다. Block Store 사본은 뒤 티켓이다. */
+/** 감싼 사본만 앱 전용 SharedPreferences 에 둔다. 새 휴대폰용 사본은 [BackedUpMasterKeyStore] 가 더한다. */
 class KeystoreMasterKeyStore(context: Context, private val wrapper: KeyWrapper = AndroidKeyWrapper()) : MasterKeyStore {
     private val preferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
