@@ -14,7 +14,7 @@ import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STO
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
 import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
-import { cardTitleOps, retitleOps } from './retitle.js';
+import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
 import { alreadyApprovedText, covered, missingCardText, paysFor, purchaseApproval } from './purchase.js';
@@ -164,6 +164,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const receipts: string[] = [...((card.state as TaskCardState).receipts ?? [])];
 
   const retitle = (done?: string) => retitleOps({ db, router: deps.router, redact }, task, done);
+  /** 끝나기 전의 작업 줄 제목 연산. */
+  const whileOpen = async (ops: Awaited<ReturnType<typeof retitle>>) => (ops.length > 0 && (await hasClosedCard(db, taskId)) ? [] : ops);
+  /** 끝날 때: 그동안 미룬 제목까지 맞춘다. */
+  const finalTitle = async (ops: Awaited<ReturnType<typeof retitle>>) => (task.title && (await hasClosedCard(db, taskId)) ? [{ op: 'replace' as const, path: '/title', value: task.title }] : ops);
 
   let session: ComputerSession | null = null;
   /** 컴퓨터를 내리기 직전에 남길 로그인 상태. */
@@ -226,6 +230,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const finishedAt = now();
     if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
     await patch([
+      ...(await finalTitle([])),
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
@@ -271,7 +276,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
     await transitionTask(db, taskId, 'running', { startedAt });
     await patch([
-      ...(resumeRequestId ? await retitle() : []),
+      ...(resumeRequestId ? await whileOpen(await retitle()) : []),
       { op: 'replace', path: '/status', value: 'running' },
       { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
       { op: 'replace', path: '/currentLabel', value: STARTING_LABEL },
@@ -389,7 +394,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return {
         open: (base) => askPermission({ db, redis }, limits, { ...base, input }),
         opened: async () => {
-          const titled = await cardTitleOps({ db }, task, value);
+          const titled = await whileOpen(await cardTitleOps({ db }, task, value));
           if (titled.length > 0) await patch(titled);
         },
         title: value.title,
@@ -444,7 +449,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         if (data.result === 'confirmed' && data.purchase) permissionAnswered = true;
       } else permissionAnswered = true;
       await patch([
-        ...(await retitle()),
+        ...(await whileOpen(await retitle())),
         { op: 'replace', path: '/status', value: 'running' },
         { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
       ]);
@@ -585,7 +590,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const retitled = declined ? [] : await retitle(answer);
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
     await patch([
-      ...retitled,
+      ...(await finalTitle(retitled)),
       // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
       ...(unable ? [{ op: 'add' as const, path: '/unable', value: true }] : []),

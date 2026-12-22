@@ -48,6 +48,10 @@ private const val UNUSED_PREFIX = "no_"
 private const val TOTP = "totp_code"
 private const val RELEASE = "secret_release"
 private const val STORE = "secret_store"
+/** 노드가 맡긴 값을 지운 일. 값을 쓴 것이 아니라 줄로 보이지 않는다. */
+private const val DISCARD = "one_time_discard"
+/** 맡긴 인증번호를 쓴 기록의 `context` 머리(서버와 약속). */
+private const val CODE_MARK = "[인증번호] "
 
 /**
  * 한 계정 키의 접근 기록 이름과 내용을 읽는다. 이름의 `tag` 가 맞지 않으면 기록이 아니라
@@ -126,21 +130,21 @@ class AccessLog(private val keys: AccountKeys) {
         val entries = opened.flatMap { (record, events) ->
             when {
                 record.name in unused -> emptyList()
-                events == null -> record.kinds.keys.filterNot { it.startsWith(UNUSED_PREFIX) }.map { kind ->
-                    AccessEntry(record.name, record.timeMs, categoryOf(kind, "", ""), kind, verified = false)
+                events == null -> record.kinds.keys.filterNot { it.startsWith(UNUSED_PREFIX) || it == DISCARD }.map { kind ->
+                    AccessEntry(record.name, record.timeMs, categoryOf(kind, "", "", ""), kind, verified = false)
                 }
-                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) }.map { event ->
+                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) || it.text("t") == DISCARD }.map { event ->
                     val type = event.text("t")!!
                     AccessEntry(
                         record = record.name,
                         timeMs = record.timeMs,
-                        category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty()),
+                        category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty()),
                         type = type,
                         verified = true,
                         field = event.text("field").orEmpty(),
                         recordId = event.text("record_id"),
                         origin = event.text("origin").orEmpty(),
-                        context = event.text("context").orEmpty(),
+                        context = event.text("context").orEmpty().removePrefix(CODE_MARK),
                     )
                 }
             }
@@ -170,7 +174,7 @@ class AccessLog(private val keys: AccountKeys) {
             for (event in events) {
                 val type = event.text("t")
                 if (type != RELEASE && type != TOTP) continue
-                when (categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty())) {
+                when (categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty())) {
                     AccessCategory.LOGIN, AccessCategory.CODE -> login++
                     AccessCategory.CARD -> card++
                     AccessCategory.SECRET -> secret++
@@ -190,8 +194,10 @@ class AccessLog(private val keys: AccountKeys) {
         }
 
     /** 저장한 값의 이름 접두어가 먼저고, 그다음 이벤트와 항목의 종류. */
-    private fun categoryOf(type: String, name: String, kind: String): AccessCategory = when {
+    private fun categoryOf(type: String, name: String, kind: String, context: String): AccessCategory = when {
         name.startsWith("LOGIN_") -> AccessCategory.LOGIN
+        // 인증번호인지는 서버의 말로만 안다. 맡긴 값(`ONCE_`)에만 받는다.
+        name.startsWith("ONCE_") && context.startsWith(CODE_MARK) -> AccessCategory.CODE
         name.startsWith("SECRET_") || name.startsWith("ONCE_") -> AccessCategory.SECRET
         name.startsWith("STATE_") || type == STORE -> AccessCategory.STATE
         type == TOTP -> AccessCategory.CODE

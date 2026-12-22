@@ -320,17 +320,39 @@ async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): 
 }
 
 /** 진행 중인 작업의 제목과 현재 단계 줄(모델이 새 말에 답할 때 본다). */
-async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ title: string; step: string | null }>> {
+async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ title: string; step: string | null; told?: string }>> {
   const rows = await deps.db
-    .select({ title: tasks.title, status: tasks.status, state: cards.state })
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, state: cards.state })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, [...ACTIVE_STATUSES])))
     .orderBy(tasks.queuedAt);
+  const told = await toldToTasks(deps, userId);
   return rows.map((r) => ({
+    ...(told.has(r.id) ? { told: told.get(r.id) } : {}),
     title: r.title ?? '작업',
     step: r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
   }));
+}
+
+/** 채팅으로 작업에 전한 말(허락의 답·도는 작업의 취소·변경). 작업마다 가장 최근 것. */
+async function toldToTasks(deps: ChatDeps, userId: string): Promise<Map<string, string>> {
+  const said = await deps.db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), sql`(${messages.body}->'answered') ?| array['requestId', 'taskId']`))
+    .orderBy(desc(messages.seq))
+    .limit(HISTORY_LIMIT);
+  const bodies = said.map((m) => m.body as { text?: string; answered: { requestId?: string; taskId?: string } });
+  const requestIds = bodies.flatMap((b) => b.answered.requestId ?? []);
+  const requests = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, taskId: permissionRequests.taskId }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
+  const taskOf = new Map(requests.map((r) => [r.id, r.taskId]));
+  const out = new Map<string, string>();
+  for (const b of bodies) {
+    const taskId = b.answered.taskId ?? taskOf.get(b.answered.requestId ?? '');
+    if (taskId && b.text && !out.has(taskId)) out.set(taskId, b.text);
+  }
+  return out;
 }
 
 /** 함께 판정한 앞선 말에도 같은 처리 표식을 남긴다: 뒤의 작업 제목에 섞이지 않게. */

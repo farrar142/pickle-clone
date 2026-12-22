@@ -7,7 +7,7 @@ export interface PromptContext {
   userName: string;
   pickleName: string;
   /** 진행 중인 작업(제목·현재 단계). 컴퓨터 작업이 생기면 채운다. */
-  activeTasks?: Array<{ title: string; step: string | null }>;
+  activeTasks?: Array<{ title: string; step: string | null; told?: string }>;
   /** 컴퓨터 도구가 연결돼 있다(대화 차례에서 첫 호출을 하면 작업으로 넘어가고, 작업 중에는 계속 쓴다). */
   computer?: boolean;
   /** 비밀 보관이 연결돼 있다. 모델을 부를 때마다 DB 에서 다시 만든다. */
@@ -96,7 +96,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
         ? `이 목록보다 앞의 일이 ${done.hidden}건 더 있다. 그 일은 「없다」·「안 했다」고 하지 않고 잘 모르겠다고 말한다. 맨 처음 한 일을 물으면 목록의 첫 줄을 처음이라고 단정하지 않는다.`
         : '이 목록의 첫 줄이 맨 처음 맡은 일이다.',
     );
-    lines.push('한 일을 물으면 이 목록에서 빠짐없이 답한다(주문 번호가 있으면 함께). 목록에 주문·예약·신청 번호가 있으면 새 일을 시작하지 않고 그 번호로 바로 답한다. 누르지 않은 버튼을 눌렀다고 하지 않는다.');
+    lines.push('끝난 일을 다시 시키는 말은 새 일이다. 「이미 주문했어요」라고 되돌리거나 「하나 더」라고 말해 달라고 하지 않고 바로 시작한다. 아직 진행 중이거나 허락을 기다리는 같은 일은 또 시작하지 않는다.');
+    lines.push('한 일을 물으면 이 목록에서 빠짐없이 답한다(주문 번호가 있으면 함께). 번호를 물었고 목록에 있으면 새 일을 시작하지 않고 그 번호로 바로 답한다. 누르지 않은 버튼을 눌렀다고 하지 않는다.');
   }
   const addresses = ctx.addresses ?? [];
   if (addresses.length > 0) {
@@ -120,8 +121,9 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   const tasks = ctx.activeTasks ?? [];
   if (tasks.length > 0) {
     lines.push('', '진행 중인 작업:');
-    for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}`);
-    if (ctx.running) lines.push('- 이 답으로는 도는 작업을 바꾸거나 그만두게 할 수 없습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
+    for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}${t.told ? ` · 사용자의 말 「${t.told}」을 이 작업에 전했음` : ''}`);
+    if (tasks.some((t) => t.told)) lines.push('- 작업에 전한 말은 그 작업이 반영해 이어 갑니다. 반영되는지 모른다거나 바꿀 수 없다고 말하지 않습니다.');
+    if (ctx.running) lines.push('- 위에 「전했음」이 없는 한 이번 말로 바뀌거나 멈춘 작업은 없습니다. 내부 사정은 말하지 않습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
   }
   return lines.join('\n');
 }

@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.vault.KeyState
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultItemView
@@ -51,6 +52,11 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
             is VaultResult.Ok -> VaultResult.Ok(r.value.overview.items.filter { it.kind == "login" })
             is VaultResult.Failed -> r
         }
+    }
+    // 다른 금고 화면과 같이, 키가 없거나 다르면 키 설정 화면이 먼저 뜬다(명세 §2).
+    LaunchedEffect(Unit) {
+        val status = vault.status()
+        if (status is VaultResult.Ok && status.value.key != KeyState.Ready) vault.openSetup()
     }
     SecureScreen()
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
@@ -75,6 +81,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                         LazyColumn(Modifier.fillMaxSize()) {
                             item { AccessLogRow(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onEdit(ACCESS_LOG) } }
                             items(s.value, key = { it.id }) { row -> LoginRow(row) { onEdit(row.id) } }
+                            item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
                         }
                     }
                 }
@@ -125,17 +132,19 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
         Text(site, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !busy)
-        SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !busy)
-        SecureField(totp, { totp = it }, stringResource(R.string.vault_totp), secret = true, enabled = !busy)
-        error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
-        Button(
-            onClick = { run { vault.updateLogin(item, username, password, totp) } },
-            enabled = !busy && username.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.vault_update)) }
-        TextButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.vault_disconnect), color = MaterialTheme.colorScheme.error)
+        KeyGate(vault) {
+            SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !busy)
+            SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !busy)
+            SecureField(totp, { totp = it }, stringResource(R.string.vault_totp), secret = true, enabled = !busy)
+            error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
+            Button(
+                onClick = { run { vault.updateLogin(item, username, password, totp) } },
+                enabled = !busy && username.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.vault_update)) }
+            TextButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.vault_disconnect), color = MaterialTheme.colorScheme.error)
+            }
         }
     }
     if (confirming) {

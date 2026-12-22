@@ -182,7 +182,7 @@ describe('채팅으로 한 허락 답', () => {
     const w = await waitingUserSays('응 해줘, 앞으로 이메일은 그냥 보내 줘');
     const tools: string[][] = [];
     judge = async (id) => verdict(id, 'o1');
-    extra = (names) => (tools.push(names), toolReply([{ id: 'r', name: 'set_permission_rule', input: { op: 'add', text: '앞으로 이메일은 그냥 보내 줘', quote: '앞으로 이메일은 그냥 보내 줘' } }]));
+    extra = (names) => (tools.push(names), toolReply([{ id: 'r', name: 'set_permission_rule', input: { op: 'add', text: '앞으로 이메일은 그냥 보내 줘', quote: '앞으로 이메일은 그냥 보내 줘', lasting: '앞으로' } }]));
     await turn(w);
     expect(tools).toEqual([['set_permission_rule', 'set_autonomy_level']]);
     expect(await listRules(e.t.db, w.userId)).toHaveLength(1);
@@ -263,6 +263,26 @@ describe('채팅으로 한 허락 답', () => {
     expect((await request(w.requestId)).status).toBe('open');
     expect(second.match(/"type":"tool-result","toolCallId":"d"/g)).toHaveLength(1);
     expect(systems.at(-1)).toContain('물을 때 자율 수준: 「');
+  });
+
+  it('카드만 열려 있을 때 「다 그만둬」는 모두 닫는다(#285)', async () => {
+    const w = await waitingUserSays('다 그만둬', '꽃 주문');
+    judge = async () => toolReply([{ id: 'j', name: 'judge', input: { kind: 'cancel', requestId: 'all', optionId: null } }]);
+    await turn(w);
+
+    for (const id of [w.requestId, w.other!.requestId]) expect((await request(id)).status).toBe('answered');
+  });
+
+  it('작업에 전한 말은 다음 차례의 프롬프트가 안다(#285)', async () => {
+    const w = await waitingUserSays('귤 3상자로 바꿔 줘');
+    judge = async (id) => verdict(id, null, 'change');
+    await turn(w);
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, w.taskId));
+    const { message } = await postMessage(e.t.db, e.redis, { userId: w.userId, role: 'user', kind: 'text', body: { text: '고마워' }, clientId: 'thanks' });
+    judge = async () => verdict(null);
+    await turn({ userId: w.userId, messageId: message.id });
+
+    expect(systems.at(-1)).toContain('사용자의 말 「귤 3상자로 바꿔 줘」을 이 작업에 전했음');
   });
 
   it('판정하지 못해 모델이 카드를 닫고 말이 없으면 그만뒀다고 알린다(#274)', async () => {
