@@ -15,14 +15,14 @@ export const lastRef = (p: Prompt, role: 'button', name: string): string => {
 export const firstRef = (p: Prompt, name: string): string => new RegExp(`button [\\\\"]*${name}[\\\\"]*(?: \\[(?!ref=)[^\\]]*\\])* \\[ref=([a-z0-9]+)\\]`).exec(p.json)![1]!;
 
 /** 새 가짜 가게 + 새 Chromium + 거기에 붙는 컴퓨터. launcher 는 이미 떠 있는 Chromium 의 주소를 돌려주는 것으로 갈음한다. */
-export async function openShop(exe: string) {
+export async function openShop(exe: string, o: { apiPort?: number } = {}) {
   const shop = await startDevShop({ port: 0 });
   const chrome = await launchChromium(exe).catch(async (e) => {
     await shop.close();
     throw e;
   });
   const cdp = new URL(chrome.cdpUrl);
-  const ep: ComputerEndpoint = { host: cdp.hostname, cdpPort: Number(cdp.port), apiPort: 1 };
+  const ep: ComputerEndpoint = { host: cdp.hostname, cdpPort: Number(cdp.port), apiPort: o.apiPort ?? 1 };
   // 답이 오면 컨테이너가 살아 있는지 list 로 확인하므로, 만든 것은 목록에 보여야 한다.
   const running = new Set<string>();
   const launcher: Launcher = {

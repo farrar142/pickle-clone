@@ -29,6 +29,7 @@
 | 가짜 가게 | `DEV_SHOP_SITE_HOST` | `<SHOP_SITE_HOST>` |
 | 가짜 가게 | `DEV_SHOP_PAY_HOST` | `<SHOP_PAY_HOST>` (없으면 `/checkout` 만 503) |
 | 가짜 가게 | `DEV_SHOP_OTHER_HOST` | `<SHOP_OTHER_HOST>` |
+| 가짜 모델 | env 전체 | `docs/dev-llm.md` |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
 | api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
@@ -43,6 +44,7 @@
 ```sh
 node /app/server/apps/api/dist/devIdpMain.js
 node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
+node /app/server/apps/api/dist/devLlmMain.js    # 가짜 모델(docs/dev-llm.md)
 ```
 
 ## 가짜 가게 이름

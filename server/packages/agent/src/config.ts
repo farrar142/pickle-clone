@@ -62,6 +62,24 @@ export function loadLlmConfig(env: NodeJS.ProcessEnv = process.env): LlmConfig {
   };
 }
 
+export type LlmBaseUrlCheck = { ok: true; line: string | null } | { ok: false; reason: string };
+
+/**
+ * 기동 때 `ANTHROPIC_BASE_URL` 을 본다. 운영 꼴(`NODE_ENV=production`)에서 `https` 가 아닌 주소(가짜 모델 서버)는
+ * `DEV_LLM_ALLOW=1` 이 있어야 쓴다. `line` 은 로그에 남길 한 줄(주소의 자격·쿼리는 뺀다).
+ */
+export function checkLlmBaseUrl(env: NodeJS.ProcessEnv = process.env): LlmBaseUrlCheck {
+  const base = loadLlmConfig(env).baseUrl;
+  if (!base) return { ok: true, line: null };
+  const url = URL.canParse(base) ? new URL(base) : null;
+  const fake = env.DEV_LLM_ALLOW === '1';
+  if (env.NODE_ENV === 'production' && !fake && url?.protocol !== 'https:') {
+    return { ok: false, reason: 'ANTHROPIC_BASE_URL 이 https 가 아니다. 가짜 모델 서버를 쓰는 개발·스테이징만 DEV_LLM_ALLOW=1 을 둔다' };
+  }
+  const shown = url ? `${url.origin}${url.pathname}` : '(주소 꼴이 아니다)';
+  return { ok: true, line: fake ? `가짜 모델 서버를 쓴다: ${shown}` : `모델 주소: ${shown}` };
+}
+
 /** 자격이 없어 모델을 만들 수 없다. 앱에는 `NOT_CONFIGURED_TEXT` 를 보인다. */
 export class LlmNotConfiguredError extends Error {}
 

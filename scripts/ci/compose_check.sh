@@ -30,6 +30,9 @@ fi
 # 가짜 가게는 운영에 올리지 않는다.
 ! grep -qiE 'dev-?shop' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 가게가 있다" >&2; exit 1; }
 
+# 가짜 모델 서버도, 그것을 쓰게 하는 키도 운영에 올리지 않는다.
+! grep -qiE 'dev-?llm|DEV_LLM' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 모델 서버가 있다" >&2; exit 1; }
+
 # 평문 http 사이트 허용은 스테이징 env 에만 둔다.
 ! grep -q 'VAULT_ALLOW_HTTP_HOSTS' docker-compose.prod.yml || { echo "✗ 운영 compose 에 VAULT_ALLOW_HTTP_HOSTS 가 있다" >&2; exit 1; }
 

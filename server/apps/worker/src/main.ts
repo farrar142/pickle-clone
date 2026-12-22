@@ -1,5 +1,5 @@
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
-import { checkLlmConfig, createModelRouter, loadLlmConfig } from '@pickle/agent';
+import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher } from '@pickle/computer';
@@ -17,6 +17,12 @@ import { createTurnRunner } from './turn.js';
 import { discardOneTime } from './vaultFill.js';
 import { computerUserLock, startWorkers } from './workers.js';
 
+const llmBase = checkLlmBaseUrl();
+if (!llmBase.ok) {
+  console.error(`[worker] ${llmBase.reason}`);
+  process.exit(1);
+}
+if (llmBase.line) console.log(`[worker] ${llmBase.line}`);
 const config = loadWorkerConfig();
 const handle = createDb(databaseUrlFromEnv());
 const redis = createRedis(config.redisUrl);

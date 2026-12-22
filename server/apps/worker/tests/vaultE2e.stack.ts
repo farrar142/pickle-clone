@@ -253,7 +253,12 @@ export const compose = (...args: string[]) => {
 /** 호스트 포트를 정해 두지 않아, 앞선 시험이 노드를 다시 시작했으면 env 의 주소는 옛것이다. */
 export const nodeUrl = () => new URL(env.VAULT_COMPOSE ? `http://${compose('port', 'vault-node', '8080')}` : env.VAULT_NODE_URL!);
 
-export async function createStack() {
+export interface StackOptions {
+  /** 대본 모델 대신 쓸 모델 서버. 가게의 포트를 받아 띄운다. */
+  llm?: (shopPort: string) => Promise<{ url: string; apiKey: string }>;
+}
+
+export async function createStack(o: StackOptions = {}) {
   const db: TestDb = await createTestDb();
   const redisUrl = new URL(env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379');
   // 다른 시험의 큐와 섞이지 않게 따로 쓴다.
@@ -271,7 +276,8 @@ export async function createStack() {
 
   const llm = new FakeLlm();
   const launcher = new FakeLauncher();
-  const [llmUrl, launcherUrl] = await Promise.all([llm.start(), launcher.start()]);
+  const [scripted, launcherUrl] = await Promise.all([llm.start(), launcher.start()]);
+  const model = o.llm ? await o.llm(shopPort) : { url: scripted, apiKey: 'fake-llm-key' };
 
   const common: NodeJS.ProcessEnv = {
     DATABASE_URL: db.url,
@@ -281,8 +287,8 @@ export async function createStack() {
     MINIO_ROOT_PASSWORD: env.VAULT_ROOT_PASSWORD!,
     VAULT_GATE_URL: gateUrl,
     VAULT_ALLOW_HTTP_HOSTS: [SHOP_HOST, LOOKALIKE_HOST, SITE_HOST, PAY_HOST, OTHER_HOST].join(),
-    ANTHROPIC_API_KEY: 'fake-llm-key',
-    ANTHROPIC_BASE_URL: llmUrl,
+    ANTHROPIC_API_KEY: model.apiKey,
+    ANTHROPIC_BASE_URL: model.url,
     MODEL_MAIN: 'fake-main',
     MODEL_LIGHT: 'fake-light',
   };
