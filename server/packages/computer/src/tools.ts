@@ -1,6 +1,7 @@
 import { BrowserSession, BrowserToolError } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
+import { receiptsIn } from './receipt.js';
 import { isComputerTool, stepLabel, type ComputerToolName } from './label.js';
 
 /** 큰 원문(스크린샷·접근성 트리)을 두는 곳. 반환한 참조가 `task_steps.output_ref` 가 된다. */
@@ -27,6 +28,8 @@ export interface ToolOutcome {
   file?: { path: string; size: number };
   /** 브라우저 도구가 끝난 뒤의 페이지 주소. */
   pageUrl?: string;
+  /** 누르거나 입력해 새로 나타난 주문·예약·신청 번호(「주문 번호 P-…」). */
+  receipts?: string[];
 }
 
 /** 모델에게 한 번에 돌려주는 접근성 트리 글자 수. 넘는 부분은 저장소 참조로만 남는다. */
@@ -44,7 +47,26 @@ export class ComputerTools {
   /** 이 작업에서 쓴 파일의 지금 내용(작업 폴더 기준 경로 → 내용). `append` 는 여기에 이어 붙여 통째로 다시 쓴다. */
   private readonly written = new Map<string, string>();
 
+  /** 마지막 누르기·입력 전 화면에 있던 번호. 페이지를 새로 열면 비운다(주문 내역의 옛 번호를 지금 일의 것으로 읽지 않게). */
+  private receiptsBefore: Set<string> | null = null;
+
   constructor(private readonly o: ComputerToolsOptions) {}
+
+  private async beforeAction(): Promise<void> {
+    this.receiptsBefore = new Set(receiptsIn(await this.o.browser.text()));
+  }
+
+  /**
+   * 동작 뒤에 새로 나타난 번호가 하나면 결과에 싣는다. 누르기 결과에는 화면 글이 없어, 모델이 따로 읽지 않으면
+   * 완료 화면의 번호가 어디에도 남지 않았다(#269). 여럿이면 목록 화면이라 어느 것인지 모른다.
+   */
+  private async withReceipt(outcome: ToolOutcome): Promise<ToolOutcome> {
+    const before = this.receiptsBefore;
+    if (!before) return outcome;
+    const fresh = receiptsIn(await this.o.browser.text()).filter((r) => !before.has(r));
+    if (fresh.length !== 1) return outcome;
+    return { ...outcome, receipts: fresh, text: `[완료 화면] ${fresh[0]} — 끝맺는 답에 그대로 적는다.\n${outcome.text}` };
+  }
 
   async execute(tool: string, input: unknown, ctx: Pick<ToolContext, 'seq'>): Promise<ToolOutcome> {
     if (!isComputerTool(tool)) return { ok: false, label: stepLabel(tool, input), text: `알 수 없는 도구: ${tool}` };
@@ -63,6 +85,7 @@ export class ComputerTools {
     const { browser, fs, outputs, taskId } = this.o;
     switch (tool) {
       case 'browser_open': {
+        this.receiptsBefore = null;
         const r = await browser.open(i.url);
         seePage(r.url);
         // 주소를 못 찾는 등으로 브라우저가 오류 페이지(chrome-error://)에 있으면 열린 것이 아니다.
@@ -76,17 +99,19 @@ export class ComputerTools {
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
         const cut = r.snapshot.length > MODEL_TEXT_LIMIT;
         const body = cut ? `${r.snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : r.snapshot;
-        return { ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef };
+        return this.withReceipt({ ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef });
       }
       case 'browser_click': {
+        await this.beforeAction();
         const r = await browser.click(i.ref);
         seePage(r.url);
-        return { ok: true, label: stepLabel(tool, i), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` };
+        return this.withReceipt({ ok: true, label: stepLabel(tool, i), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });
       }
       case 'browser_type': {
+        await this.beforeAction();
         const r = await browser.type(i.ref, i.text, i.submit);
         seePage(r.url);
-        return { ok: true, label: stepLabel(tool, i), text: `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` };
+        return this.withReceipt({ ok: true, label: stepLabel(tool, i), text: `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` });
       }
       case 'browser_screenshot': {
         const data = await browser.screenshot();

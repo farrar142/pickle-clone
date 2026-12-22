@@ -81,7 +81,25 @@ describe('FCM 발송(가짜 fetch)', () => {
     const userId = await newSettingUser(e);
     await e.t.db.insert(devices).values({ userId, fcmToken: 'x' });
     const fetchFn = (async () => { throw new Error('망'); }) as unknown as typeof fetch;
-    await expect(new FcmPush({ db: e.t.db, account, fetchFn }).sendTaskDone(p(userId))).resolves.toBeUndefined();
+    await expect(new FcmPush({ db: e.t.db, account, fetchFn, sleep: async () => {} }).sendTaskDone(p(userId))).resolves.toBeUndefined();
+  });
+
+  it('연결 실패·5xx 는 다시 보내 알림이 사라지지 않는다(#269)', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, fcmToken: `r-${userId}` });
+    let token = 0;
+    let send = 0;
+    const waited: number[] = [];
+    const fetchFn = (async (url: string) => {
+      if (String(url).includes('oauth2')) {
+        if ((token += 1) === 1) throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+        return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }));
+      }
+      return new Response('{}', { status: (send += 1) === 1 ? 503 : 200 });
+    }) as unknown as typeof fetch;
+    await new FcmPush({ db: e.t.db, account, fetchFn, sleep: async (ms) => void waited.push(ms) }).sendTaskDone(p(userId));
+    expect([token, send]).toEqual([2, 2]);
+    expect(waited).toEqual([500, 500]);
   });
 });
 

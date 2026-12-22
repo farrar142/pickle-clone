@@ -12,6 +12,10 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
     res.setHeader('content-type', 'text/html; charset=utf-8');
     if (u.pathname === '/about') {
       res.end(page('소개 페이지', '<h1>소개</h1><p>피클 시험용 사이트입니다.</p>'));
+    } else if (u.pathname === '/order') {
+      res.end(page('주문', '<form action="/done"><button type="submit">주문하기</button></form>'));
+    } else if (u.pathname === '/done') {
+      res.end(page('주문 완료', '<p>주문이 끝났어요</p><dl><dt>주문 번호</dt><dd>P-1A2B3C4D</dd></dl>'));
     } else if (u.pathname === '/search') {
       res.end(page('검색 결과', `<h1>결과: ${u.searchParams.get('q') ?? ''}</h1>`));
     } else {

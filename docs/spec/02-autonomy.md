@@ -282,6 +282,7 @@ stateDiagram-v2
 - `state.status == 'awaiting_permission'` → `{{ state.currentLabel }}` 한 줄(경과 시간 줄은 숨김). 허락 카드를 띄울 때 `currentLabel` 은 「허락을 기다리는 중」, 답이 확정되면 「답을 받았어요」, 이어 가면 첫 조각처럼 단계 줄로 바뀐다.
 - `queued`·`provisioning` 의 「준비하는 중」은 재개에도 그대로 쓴다.
 - `state.status == 'succeeded' && state.declined == true` → 「완료」 대신 「그만뒀어요 · {때}」(§6 `end_declined`). 앱 판과 상관없이 번들이 그린다.
+- 허락 답도 바꿔 말한 것도 없이 피클이 하지 못하고 끝냈으면 `state.unable == true` 를 더해 「하지 못했어요 · {때}」(`task-card@3`). 완료 화면에서 읽은 주문·예약·신청 번호는 `state.receipts` 에 두고 완료 글·작업 기록에 싣는다.
 
 ## 5. 허락 카드 번들과 상태
 
