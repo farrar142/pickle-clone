@@ -9,7 +9,7 @@ import { listRules } from '../src/settings.js';
 import { runTask } from '../src/task.js';
 import { createTurnRunner } from '../src/turn.js';
 import { textReply, toolReply, type Prompt } from './computerHelpers.js';
-import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+import { collectEvents, createEnv, newSettingUser, withoutNow, type Env } from './helpers.js';
 import { firstRef, lastRef, openShop } from './shopHelpers.js';
 
 /**
@@ -74,7 +74,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
   /** 대화 차례와 작업이 같은 모델을 쓴다. 대화 차례에만 `set_*` 도구가 있다. */
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
-      const prompt = o.prompt as Array<{ role: string; content: unknown }>;
+      const prompt = withoutNow(o.prompt as Array<{ role: string; content: unknown }>);
       const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
       if (!p.tools.includes('set_permission_rule')) return work(p) as never;
       const said = JSON.stringify(prompt.filter((m) => m.role === 'user').at(-1)!.content);

@@ -69,6 +69,8 @@ export interface TurnOptions {
   deadlineMs?: number;
   /** 채팅 답 판정의 시간 한도(ms, 기본 10초). */
   classifyTimeoutMs?: number;
+  /** 모델에 알리는 지금 시각. 시험에서 당긴다. */
+  now?: () => Date;
 }
 
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
@@ -132,6 +134,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
             messages: modelMessages,
             tools,
             abortSignal: deadline,
+            now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);

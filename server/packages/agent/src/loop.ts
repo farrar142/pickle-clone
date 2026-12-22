@@ -1,4 +1,5 @@
 import { generateText, type ModelMessage, type ToolSet } from 'ai';
+import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
 
 export interface AgentCall {
@@ -33,6 +34,8 @@ export interface AgentStepInput {
   abortSignal?: AbortSignal;
   /** 기본은 주 모델. */
   role?: ModelRole;
+  /** 있으면 이 시각(한국 시간)을 이 호출의 맨 끝에 붙인다. */
+  now?: Date;
 }
 
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
@@ -40,7 +43,7 @@ export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
   const r = await generateText({
     model: i.router.model(i.role ?? 'main'),
     system: i.system,
-    messages: i.messages,
+    messages: i.now ? withNow(i.messages, i.now) : i.messages,
     tools: i.tools,
     maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
     abortSignal: i.abortSignal,

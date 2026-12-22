@@ -7,12 +7,13 @@ import { createTaskCard, postMessage } from '@pickle/events';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
 import { startWorkers, type Workers } from '../src/workers.js';
 import { createTurnRunner } from '../src/turn.js';
-import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+import { collectEvents, createEnv, newSettingUser, withoutNow, type Env } from './helpers.js';
 
 let e: Env;
 let workers: Workers;
 let router: ModelRouter;
 const prompts: Array<Array<{ role: string; content: unknown }>> = [];
+const nowLines: string[] = [];
 let nextReply: () => string | Error | 'hang' = () => '안녕하세요!';
 
 const reply = (text: string) =>
@@ -27,7 +28,9 @@ beforeAll(async () => {
   e = await createEnv();
   const model = new MockLanguageModelV4({
     doGenerate: async (o) => {
-      prompts.push(o.prompt as never);
+      const prompt = o.prompt as Array<{ role: string; content: unknown }>;
+      nowLines.push(JSON.stringify(prompt.at(-1)?.content));
+      prompts.push(withoutNow(prompt) as never);
       const r = nextReply();
       if (r instanceof Error) throw r;
       if (r === 'hang') {
@@ -70,6 +73,7 @@ describe('대화 차례', () => {
 
     // 모델이 받은 입력: 시스템 프롬프트 + 이력(맨 앞 피클 자기소개는 자리표시 사용자 말 뒤에 남김) + 방금 한 말
     const p = prompts.at(-1)!;
+    expect(nowLines.at(-1)).toMatch(/\[지금\] \d{4}년 \d+월 \d+일 \(.\) \d\d:\d\d \(한국 시간\)/);
     expect(String(p[0]!.content)).toContain('지은님 대신 일하는');
     expect(p.slice(1).map((m) => m.role)).toEqual(['user', 'assistant', 'user']); // 자리표시 · 자기소개 · 방금 한 말
     expect(JSON.stringify(p.at(-1))).toContain('안녕 피클');
