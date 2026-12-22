@@ -413,12 +413,14 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     const data = request.vault as VaultRequestData;
     const reason = isObject(body) && onlyKeys(body, ['reason']) ? body.reason : undefined;
     if (reason !== 'closed' && !(reason === 'forgot' && data.form === 'login')) throw badRequest();
-    // 이미 닫힌 카드의 닫기는 아무것도 하지 않는다.
-    await answer(userId, request.id, async () => null, () =>
+    // 이미 닫힌 카드의 닫기는 아무것도 하지 않는다. 앱은 `closed` 로 누른 것이 반영되지 않았음을 안다.
+    const out = await answer(userId, request.id, async () => null, () =>
       reason === 'forgot'
         ? { result: 'forgot', status: 'closed', doneText: null, answerText: '비밀번호를 모름' }
         : { result: 'dismissed', status: 'closed', doneText: data.form === 'card_site' ? '넣지 않았어요' : null, answerText: '닫음' },
     );
-    return {};
+    // 같은 닫기의 재전송은 반영된 것이다.
+    const replay = request.answeredBy === 'app' && data.result === (reason === 'forgot' ? 'forgot' : 'dismissed');
+    return { request: out.open || replay ? 'answered' : 'closed' };
   });
 }

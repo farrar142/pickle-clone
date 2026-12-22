@@ -473,6 +473,20 @@ class VaultScreenTest {
     }
 
     @Test
+    fun 먼저_닫힌_카드에_답하면_반영하지_않았다고_말한다() {
+        makeKey()
+        node.answered = "closed"
+        showCard("login")
+        awaitText("금고에 저장")
+        type("이메일 또는 아이디", "fake-user@example.test")
+        type("비밀번호", "fake-password-000")
+        click("금고에 저장")
+        awaitText("먼저 닫힌 카드라 누른 것은 반영하지 않았어요")
+        rule.onNodeWithText("금고에 저장됨").assertDoesNotExist()
+        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+    }
+
+    @Test
     fun 넣지_않기는_거절이다() {
         makeKey()
         rule.setContent { Chat("card_site", cardSite) }

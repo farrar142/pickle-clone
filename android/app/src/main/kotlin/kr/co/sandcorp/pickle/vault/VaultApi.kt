@@ -6,6 +6,7 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.serializer
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ErrorEnvelope
@@ -13,6 +14,7 @@ import kr.co.sandcorp.pickle.protocol.WireJson
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
@@ -102,8 +104,12 @@ private data class RecordsAnswer(val records: List<LogRecord>)
 @Serializable
 private data class DismissBody(val reason: String)
 
+/** 서버가 답을 붙드는 한도(60초)보다 길다. */
+private const val HELD_ANSWER_SECONDS = 75L
+
 /** `/v1/vault` 아래의 호출(명세 03 §10). 값 평문은 싣지 않는다. 액세스 토큰 갱신은 부르는 쪽(`SessionManager`)이 맡는다. */
 class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient()) {
+    private val held = http.newBuilder().readTimeout(HELD_ANSWER_SECONDS, TimeUnit.SECONDS).build()
     private val base = baseUrl.toHttpUrl()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
@@ -144,27 +150,28 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient())
     suspend fun deleteItem(token: String, id: String): ApiResult<Unit> =
         send(request(token, "v1/vault/items", id).delete().build(), serializer<JsonObject>()).map { }
 
-    suspend fun complete(token: String, requestId: String, item: SaveItemRequest): ApiResult<Unit> = completeWith(token, requestId, encode(item))
+    suspend fun complete(token: String, requestId: String, item: SaveItemRequest): ApiResult<Boolean> = completeWith(token, requestId, encode(item))
 
     /** 접근 카드는 `{}` 다. */
-    suspend fun completeAccess(token: String, requestId: String): ApiResult<Unit> = completeWith(token, requestId, "{}")
+    suspend fun completeAccess(token: String, requestId: String): ApiResult<Boolean> = completeWith(token, requestId, "{}")
 
     /** 맡긴 값. 값은 [command] 의 `deposit` 으로 이미 노드에 있다. */
-    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String): ApiResult<Unit> =
+    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String): ApiResult<Boolean> =
         completeWith(token, requestId, encode(OneTimeBody(oneTimeId)))
 
     /** 카드 넣는 곳 확인. */
-    suspend fun completeCardSite(token: String, requestId: String, bind: String): ApiResult<Unit> =
+    suspend fun completeCardSite(token: String, requestId: String, bind: String): ApiResult<Boolean> =
         completeWith(token, requestId, encode(CardSiteBody(bind)))
 
-    suspend fun dismiss(token: String, requestId: String, reason: String): ApiResult<Unit> =
-        send(
-            request(token, "v1/vault/requests", requestId, "dismiss").post(encode(DismissBody(reason)).toRequestBody(jsonType)).build(),
-            serializer<JsonObject>(),
-        ).map { }
+    suspend fun dismiss(token: String, requestId: String, reason: String): ApiResult<Boolean> =
+        answerCard(request(token, "v1/vault/requests", requestId, "dismiss").post(encode(DismissBody(reason)).toRequestBody(jsonType)).build())
 
-    private suspend fun completeWith(token: String, requestId: String, body: String): ApiResult<Unit> =
-        send(request(token, "v1/vault/requests", requestId, "complete").post(body.toRequestBody(jsonType)).build(), serializer<JsonObject>()).map { }
+    private suspend fun completeWith(token: String, requestId: String, body: String): ApiResult<Boolean> =
+        answerCard(request(token, "v1/vault/requests", requestId, "complete").post(body.toRequestBody(jsonType)).build())
+
+    /** 입력 카드의 답. 서버는 대화 차례가 카드를 정하는 동안 붙들 수 있다. 값은 누른 것이 반영됐는가. */
+    private suspend fun answerCard(request: Request): ApiResult<Boolean> =
+        send(request, serializer<JsonObject>(), held).map { (it["request"] as? JsonPrimitive)?.content != "closed" }
 
     private inline fun <reified T> encode(value: T): String = WireJson.encodeToString(serializer<T>(), value)
 
@@ -180,9 +187,9 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient())
     private suspend fun <T> post(token: String, path: String, body: String, type: KSerializer<T>) =
         send(request(token, path).post(body.toRequestBody(jsonType)).build(), type)
 
-    private suspend fun <T> send(request: Request, type: KSerializer<T>): ApiResult<T> = withContext(Dispatchers.IO) {
+    private suspend fun <T> send(request: Request, type: KSerializer<T>, client: OkHttpClient = http): ApiResult<T> = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request).execute().use { res ->
+            client.newCall(request).execute().use { res ->
                 val body = res.body.string()
                 if (res.isSuccessful) {
                     ApiResult.Ok(WireJson.decodeFromString(type, body))

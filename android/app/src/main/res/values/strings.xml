@@ -96,6 +96,10 @@
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
     <string name="permission_answer_failed">보내지 못했어요</string>
+    <string name="permission_answer_sending">보내는 중</string>
+    <string name="permission_answer_waiting">반영을 기다리는 중</string>
+    <string name="permission_answer_unconfirmed">반영을 확인하지 못했어요</string>
+    <string name="vault_not_applied">먼저 닫힌 카드라 누른 것은 반영하지 않았어요</string>
     <string name="chat_failed">보내지 못했어요. 눌러서 다시 보내요</string>
     <string name="choice_picked">%1$s ✓</string>
     <string name="sign_out">로그아웃</string>

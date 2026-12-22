@@ -154,6 +154,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (count === 1) await redis.expire(key, 120);
       if (count > ctx.config.permissionAnswerRatePerMinute) return reject('rate_limited');
       if (!UUID.test(requestId)) return reject('permission_not_found');
+      // 판정을 기다리며 붙들기 전에 받았다고 알린다. 앱은 이 뒤로는 「보내지 못했어요」를 띄우지 않는다(둘째 조각 명세 §7).
+      s.send(JSON.stringify({ type: 'permission.received', ts: new Date(now()).toISOString(), payload: { requestId } }));
       const held = `${requestId}:${randomUUID()}`;
       await markPending(redis, 'held', userId, held, ctx.config.judgeHoldMs * 2);
       let result;
