@@ -22,6 +22,13 @@ describe('채팅 승인의 안전장치', () => {
     expect(canApprove(say, mug, [mug], false)).toBe(false);
   });
 
+  it('다른 말이 오간 뒤의 「○○ 주문해 줘」도 승인이고, 수량이 다르거나 같은 물건이 둘이면 아니다(#327)', () => {
+    expect(canApprove('머그컵 주문해 줘', mug, [mug], true)).toBe(true);
+    expect(canApprove('머그컵 3개 주문해 줘', mug, [mug], true)).toBe(false);
+    const other = card('m2', '머그컵', '4개');
+    expect(canApprove('머그컵 주문해 줘', mug, [mug, other], true)).toBe(false);
+  });
+
   it('피클이 다른 말을 한 뒤에는 「응」「맞아」로 승인하지 않고, 물건을 부르면 된다', () => {
     for (const say of ['응', '맞아', '응 해 줘']) expect(canApprove(say, mug, [mug], true), say).toBe(false);
     expect(canApprove('머그컵 해 줘', mug, [mug], true)).toBe(true);

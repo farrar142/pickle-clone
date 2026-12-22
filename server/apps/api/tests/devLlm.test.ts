@@ -1,3 +1,4 @@
+import { PERMISSION_ALONE_TEXT, permissionTaskLimitText, permissionWaitingLimitText } from '@pickle/agent';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEV_LLM_API_KEY, devLlmOptionsFromEnv, startDevLlm } from '../src/devLlm.js';
 import { asksBeforeOrder, changeCart, intentOf, markerOf, reply, type LlmRequest } from '../src/devLlmRules.js';
@@ -72,10 +73,38 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(call('3개로 바꿔 줘', '- [id t1] 「🛒 차 1개 주문」 · 부탁한 말 「차 주문해 줘」')).toMatchObject({ name: 'change_work', input: { id: 't1' } });
   });
 
+  it('열린 카드의 물건을 수량 없이 시키면 그 카드를 승인하고, 둘이면 되묻는다(#327)', () => {
+    const call = (words: string, system: string) => reply(said(words, system), ctx)[0];
+    const two = cardLine('r3', '머그컵 2개 주문');
+    expect(call('머그컵 주문해 줘', two)).toMatchObject({ name: 'approve_card', input: { card: 'r3', option_id: 'o1' } });
+    expect(call('머그컵 3개 주문해 줘', two)).toMatchObject({ name: 'browser_open' });
+    expect(call('머그컵 따로 주문해 줘', two)).toMatchObject({ name: 'browser_open' });
+    expect(call('차 주문해 줘', two)).toMatchObject({ name: 'browser_open' });
+    expect(call('머그컵 주문해 줘', `${two}\n${mug}`)).toMatchObject({ type: 'text' });
+  });
+
   it('열린 카드가 둘 이상이면 바꾸는 말에 어느 것인지 되묻고, 이름을 들면 그 카드를 바꾼다', () => {
     const system = `${mug}\n${tea}`;
     expect(reply(said('3개로 바꿔 줘', system), ctx)).toEqual([{ type: 'text', text: '어느 것을 바꿀까요? 「머그컵 1개 주문」, 「차 1개 주문」 가운데 골라 주세요.' }]);
     expect(reply(said('차는 3개로 바꿔 줘', system), ctx)[0]).toMatchObject({ name: 'change_work', input: { id: 'r2' } });
+  });
+
+  it('허락 요청이 거절된 글은 승인이 아니고, 한도 글이면 열린 카드에 답해 달라고 끝낸다(#327)', () => {
+    const after = (refusal: string) =>
+      reply(
+        {
+          system: '(ask_always)',
+          tools: [...CHAT, { name: 'browser_click' }, { name: 'end_declined' }],
+          messages: [
+            { role: 'user', content: '머그컵 주문해 줘' },
+            { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'ask_permission', input: {} }] },
+            { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: refusal, is_error: true }] },
+          ],
+        },
+        ctx,
+      );
+    for (const limit of [permissionWaitingLimitText(5), permissionTaskLimitText(5)]) expect(after(limit)).toEqual([{ type: 'text', text: expect.stringContaining('먼저 답해 주세요') }]);
+    for (const other of [PERMISSION_ALONE_TEXT, 'ask_permission 입력이 제한을 벗어났다']) expect(after(other).some((b) => b.type === 'tool_use' && b.name === 'browser_click')).toBe(false);
   });
 
   it('틀리기 표시는 대화 차례의 말에만 건다', () => {
