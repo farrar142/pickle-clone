@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
-import { createPermissionCardTx, patchCard, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
+import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { transitionTask } from './taskState.js';
 
@@ -224,17 +224,4 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
     o.stop?.removeEventListener('abort', onStop);
     sub.disconnect();
   }
-}
-
-/** 작업의 마지막으로 답한 허락 카드를 거절 모양으로 바꾼다. 이미 거절이면 둔다(바꾸는 말로 닫힌 카드는 「↻」가 앞선다). */
-export async function declineLastPermissionCard(db: Db, redis: Redis, userId: string, taskId: string): Promise<void> {
-  const [row] = await db
-    .select({ cardId: cards.id, state: cards.state })
-    .from(permissionRequests)
-    .innerJoin(cards, eq(cards.requestId, permissionRequests.id))
-    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')))
-    .orderBy(desc(permissionRequests.answeredAt))
-    .limit(1);
-  if (!row || (row.state as { declined?: boolean }).declined) return;
-  await patchCard(db, redis, { userId, cardId: row.cardId, ops: [{ op: 'add', path: '/declined', value: true }] });
 }

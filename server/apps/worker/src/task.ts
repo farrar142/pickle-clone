@@ -12,7 +12,7 @@ import { promptState } from './promptState.js';
 import { DECLINED_TEXT, STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
 import { retitleOps } from './retitle.js';
-import { askPermission, awaitAnswer, declineLastPermissionCard, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
@@ -322,8 +322,6 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 허락 답 없이 알린 「하지 않았다」는 도구 실패를 덮지 않는다.
     if (!lastToolOk && !(declined && permissionAnswered)) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
-    // 모델이 거절을 알렸으면, 거절 표시를 놓친 허락 카드도 승인처럼 남기지 않는다(명세 §5).
-    if (declined) await declineLastPermissionCard(db, redis, userId, taskId);
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
     const finishedAt = now();
