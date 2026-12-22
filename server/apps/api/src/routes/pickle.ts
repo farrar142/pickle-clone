@@ -16,7 +16,7 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!isAutonomyLevel(level)) return sendError(reply, new ApiError(400, 'invalid_request', '수준 값을 확인해 주세요.'));
     const userId = req.auth!.userId;
     const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
-    if (u?.step !== 'done') return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
+    if (u?.step !== 'autonomy' && u?.step !== 'done') return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
     const env = await changeAutonomyTx(db, userId, level);
     if (env) await publishEnvelope(redis, userId, env);
     return { autonomy: level };

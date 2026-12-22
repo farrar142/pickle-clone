@@ -371,12 +371,14 @@ stateDiagram-v2
 
 부작용:
 
-1. `pickles.autonomy` 를 바꾸고 `autonomy.changed` 이벤트를 쓴다(한 트랜잭션).
+1. `pickles.autonomy` 를 바꾸고 `autonomy.changed` 이벤트를 쓴다(한 트랜잭션). 온보딩이 `autonomy` 단계면 `done` 으로 넘긴다(아래 「가입 끝」).
 2. 피클이 새 수준을 한 줄로 알리는 말풍선을 서버가 낸다(고정 `clientId` `autonomy:{messageId}:{level}` 로 중복 없이). 문구:
    - `ask_always`: 「이제부터 「매번 허락 받기」로 일할게요. 모든 작업 전에 먼저 여쭤볼게요.」
    - `ask_irreversible`: 「이제부터 「되돌리기 힘든 일만 허락 받기」로 일할게요. 되돌리기 힘든 일은 먼저 여쭤볼게요.」
    - `ask_when_needed`: 「이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.」
 3. 도구 결과에 「알림 말풍선은 서버가 이미 냈다. 바꿨다는 말을 하지 않는다. …」를 붙이고, 모델은 이어 부르기에서 다른 부탁·질문이 있을 때만 답한다. 알림이 나간 응답에서 모델이 도구를 부르며 쓴 글은 말풍선으로 내지 않는다(안내는 한 번). `set_*` 를 실행한 차례는 모델의 빈 답을 정상으로 인정한다(첫 조각의 「빈 답이면 오류」는 이 경우 적용하지 않는다). 3번 상한에 닿으면 마지막 도구 결과로 마무리한다.
+
+가입 끝: 수준을 바꾸는 길(첫 선택지 `choice.select`·권한 설정 화면·`set_autonomy_level`)은 모두 `autonomy` 단계를 `done` 으로 넘긴다. 첫 선택지를 누르지 않았어도 화면에서 바꿀 수 있다. 다른 길로 바꾼 뒤 남은 첫 선택지를 누르면 고른 값이 적용되고 `autonomy.changed` 를 남긴다.
 
 ### 대화 차례의 도구 처리
 
@@ -496,7 +498,7 @@ stateDiagram-v2
 | 메서드·경로 | 요청 | 응답 | 비고 |
 |---|---|---|---|
 | `GET /v1/me` | — | 기존에 `settings:{notifyTaskDone}` 를 더한다 | `pickle.autonomy` 는 이미 있다 |
-| `PUT /v1/pickle/autonomy` | `{autonomy}` | `{autonomy}` | 값은 세 가지만. 온보딩이 `done` 이 아니면 409 `onboarding_required`. 같은 값이면 그대로 200(이벤트 없음). 바뀌면 `autonomy.changed` 이벤트. 채팅 알림 말풍선은 내지 않는다 |
+| `PUT /v1/pickle/autonomy` | `{autonomy}` | `{autonomy}` | 값은 세 가지만. 온보딩이 `autonomy`·`done` 이 아니면 409 `onboarding_required`. 같은 값이면 그대로 200(이벤트 없음). 바뀌면 `autonomy.changed` 이벤트. 채팅 알림 말풍선은 내지 않는다 |
 | `PUT /v1/settings/notifications` | `{taskDone: boolean}` | `{taskDone}` | `users.notify_task_done` |
 | `GET /v1/devices` | — | `{items:[{id, model, appVersion, lastSeenAt, current}]}` | 요청한 사용자의 기기 가운데 살아 있는(취소·만료 안 된) 세션이 있는 것만. `current` 는 요청 세션의 기기 |
 | `POST /v1/auth/logout` | — | 204 | 첫 조각 그대로(이 기기만) |
