@@ -21,6 +21,7 @@ export interface Prompt {
   system: string;
   roles: string[];
   json: string;
+  tools: string[];
 }
 
 /** 프롬프트를 보고 답을 고르는 목 모델. 부른 프롬프트는 `seen` 에 쌓인다. */
@@ -29,7 +30,7 @@ export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
       const prompt = o.prompt as Array<{ role: string; content: unknown }>;
-      const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt) };
+      const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
       seen.push(p);
       const r = handler(p, seen.length);
       if (r instanceof Error) throw r;

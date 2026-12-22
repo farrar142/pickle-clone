@@ -1,6 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { permissionRequests, pickles, tasks, type Db } from '@pickle/db';
 import type { OpenPermission } from '@pickle/agent';
+import { listRules } from './settings.js';
 
 export interface WaitingPermission extends OpenPermission {
   taskId: string;
@@ -25,6 +26,7 @@ export async function promptState(db: Db, userId: string) {
   return {
     pickleName: p?.name ?? '피클',
     autonomy: p?.autonomy,
+    rules: await listRules(db, userId),
     waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label) })),
     open: waiting,
   };

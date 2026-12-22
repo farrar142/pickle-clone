@@ -9,3 +9,4 @@ export * from './failure.js';
 export * from './autonomy.js';
 export * from './permission.js';
 export * from './judge.js';
+export * from './settings.js';
