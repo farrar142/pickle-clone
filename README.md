@@ -133,6 +133,13 @@ docker compose --profile computer up -d --build                         # launch
 - 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`.
 - 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 거둔다.
 
+## 가짜 가게
+
+```sh
+docker compose --profile shop up -d --build dev-shop   # http://127.0.0.1:8091 (DEV_SHOP_PORT)
+curl http://127.0.0.1:8091/__hits                      # 쪽마다 받은 요청 횟수
+```
+
 ## 서버 주소와 포트
 
 | 어디서 | 주소 |
