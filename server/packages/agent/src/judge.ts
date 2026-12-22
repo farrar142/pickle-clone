@@ -116,7 +116,7 @@ export async function judgeAnswer(router: ModelRouter, text: string, requests: O
   });
   const out = (r.toolCalls[0]?.input ?? {}) as { kind?: unknown; requestId?: unknown; optionId?: unknown; declines?: unknown };
   const other: AnswerJudgement = { kind: 'other', requestId: null, optionId: null };
-  if (out.kind === 'cancel' && out.requestId === 'all' && running.length > 0) return { kind: 'cancel', requestId: null, optionId: null, all: true };
+  if (out.kind === 'cancel' && out.requestId === 'all' && running.length + requests.length > 0) return { kind: 'cancel', requestId: null, optionId: null, all: true };
   const task = running.find((x) => x.taskId === out.requestId);
   if (task) {
     const kind = out.kind === 'change' ? 'change' : out.kind === 'cancel' || (out.kind === 'answer' && out.declines === true) ? 'cancel' : null;
