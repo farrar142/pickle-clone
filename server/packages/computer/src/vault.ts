@@ -50,6 +50,8 @@ export interface VaultComputer {
   onBeforeNavigate(hook: (url: string) => Promise<void>): void;
   /** 밖으로 나가는 글에서 값을 가린다. 자르기 전에 거친다. */
   redact(text: string): Promise<string>;
+  /** 페이지를 읽지 않고 가린다(`onBeforeNavigate` 안에서는 이것만 쓴다). */
+  redactRemembered(text: string, domain: string): string;
   /** 입력 카드를 띄운 뒤에는 화면 사진을 거절한다. */
   blockScreenshot(): void;
   mark(): VaultMark;

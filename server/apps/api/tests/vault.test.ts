@@ -140,6 +140,8 @@ describe('로그인 항목', () => {
     expect((await call(s, 'DELETE', `/v1/vault/items/${id}`)).statusCode).toBe(200);
     expect(await loginStates.domains(s.user.id)).toEqual([]);
     expect(await itemsOf(s.user.id)).toHaveLength(0);
+    // 도는 작업이 옛 계정의 상태를 다시 남기지 않게 표시한다(바꾸기 1, 삭제 1).
+    expect(await h.redis.hgetall(`vault:login-revoked:${s.user.id}`)).toEqual({ 'shop.example': '2' });
   });
 
   it('남의 항목은 없는 것이고, 남의 user_id·다른 key_id·틀린 서명·평문 필드·저장할 수 없는 사이트는 거절한다', async () => {
@@ -195,6 +197,7 @@ describe('노드 명령 중계', () => {
     await commands(s, envelope);
     expect((await untilOf(s))!.getTime()).toBe(h.clock.now);
     expect(await loginStates.domains(s.user.id)).toEqual([]);
+    expect(await h.redis.hgetall(`vault:login-revoked:${s.user.id}`)).toEqual({ '*': '1' });
     command.mockRestore();
   });
 

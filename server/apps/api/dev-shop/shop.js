@@ -27,6 +27,10 @@ function render() {
 
 if (document.body.hasAttribute('data-done')) localStorage.removeItem(KEY);
 
+// 로그인 상태에 쿠키 말고 `localStorage` 도 있는 사이트의 흉내.
+const keep = document.querySelector('[data-keep]');
+if (keep) localStorage.setItem('shop_keep', keep.dataset.keep);
+
 for (const button of document.querySelectorAll('[data-add]')) {
   button.addEventListener('click', () => {
     const cart = load();

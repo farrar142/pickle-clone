@@ -124,10 +124,11 @@ export async function startDevShop(o: DevShopOptions) {
       return otp(res, p);
     }
     if (path === '/account') {
-      const username = sessions.get(cookies(req).get(SESSION) ?? '');
+      const token = cookies(req).get(SESSION) ?? '';
+      const username = sessions.get(token);
       if (!username) return redirect(res, '/login');
       count(path);
-      return view(res, 'account', { username });
+      return view(res, 'account', { username, keep: `keep-${token}` });
     }
     if (path === '/checkout') {
       if (!o.payHost) return send(res, 503, HTML, error('DEV_SHOP_PAY_HOST 가 없다'));
@@ -234,6 +235,8 @@ export async function startDevShop(o: DevShopOptions) {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://${host === '0.0.0.0' ? '127.0.0.1' : host}:${port}`,
+    /** 시험이 쿠키 값이 어디에도 남지 않았는지 뒤질 때 쓴다. */
+    sessions: () => [...sessions.keys()],
     close: () =>
       new Promise<void>((r) => {
         server.close(() => r());

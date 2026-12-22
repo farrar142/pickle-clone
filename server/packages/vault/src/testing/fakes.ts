@@ -104,6 +104,10 @@ export class FakeLoginStateStore implements LoginStateStore {
     return [...(this.states.get(userId)?.keys() ?? [])];
   }
 
+  async users(): Promise<string[]> {
+    return [...this.states.entries()].filter(([, mine]) => mine.size > 0).map(([userId]) => userId);
+  }
+
   async delete(o: { userId: string; domain?: string }): Promise<void> {
     if (o.domain === undefined) this.states.delete(o.userId);
     else this.states.get(o.userId)?.delete(o.domain);

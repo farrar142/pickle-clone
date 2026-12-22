@@ -21,6 +21,7 @@ function memoryRows(): LoginStateRows {
       return before;
     },
     domains: async (userId) => [...rows.values()].filter((r) => r.userId === userId).map((r) => r.domain),
+    users: async () => [...new Set([...rows.values()].map((r) => r.userId))],
     async remove(userId, domain) {
       const gone = [...rows.values()].filter((r) => r.userId === userId && (domain === undefined || r.domain === domain));
       for (const r of gone) rows.delete(key(r.userId, r.domain));
