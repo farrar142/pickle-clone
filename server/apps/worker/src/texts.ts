@@ -90,3 +90,33 @@ export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'ste
 export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'status' | 'answerText'>): string {
   return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? `답: ${st.answerText}` : '답을 기다리는 중'}`;
 }
+
+/** 결과 답을 문맥에 옮길 때의 길이. */
+const RESULT_LIMIT = 200;
+const oneLineClip = (s: string, n: number): string => {
+  const t = [...s.replace(/\s+/g, ' ').trim()];
+  return t.length > n ? `${t.slice(0, n - 1).join('')}…` : t.join('');
+};
+
+/** 시스템 프롬프트의 「최근 허락」 한 줄. */
+export function permissionOutcomeText(o: {
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+  answer: string;
+  answeredBy: string | null;
+  task: string;
+  status: string;
+  declined: boolean;
+  /** 답을 받은 뒤의 작업 단계 줄. */
+  steps: string[];
+  result?: string;
+}): string {
+  const rows = o.rows.map((r) => `${r.label} ${r.value}`).join(', ');
+  const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
+  return [
+    `「${o.title}」${rows ? `(${rows})` : ''} — ${o.answeredBy === 'chat' ? '채팅' : '버튼'} 답: 「${oneLineClip(o.answer, RESULT_LIMIT)}」`,
+    `작업 「${o.task}」: ${status}`,
+    ...(o.steps.length > 0 ? [`답한 뒤 한 일: ${o.steps.slice(-RECORD_STEP_LIMIT).join(' / ')}`] : []),
+    ...(o.result ? [`결과 답: 「${oneLineClip(o.result, RESULT_LIMIT)}」`] : []),
+  ].join('. ');
+}

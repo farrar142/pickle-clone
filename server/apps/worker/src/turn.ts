@@ -131,7 +131,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         for (let n = 1; ; n += 1) {
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, settingTools: true, waiting: state.waiting }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, settingTools: true, waiting: state.waiting }),
             messages: modelMessages,
             tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
