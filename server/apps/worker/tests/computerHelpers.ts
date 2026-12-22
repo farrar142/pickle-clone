@@ -4,7 +4,7 @@ import type { ModelRouter } from '@pickle/agent';
 import { tasks } from '@pickle/db';
 import { createTaskCard, type TaskCardState } from '@pickle/events';
 import type { Handoff } from '../src/task.js';
-import type { Env } from './helpers.js';
+import { withoutNow, type Env } from './helpers.js';
 import type { ComputerProvider, ComputerSession } from '../src/computer.js';
 
 const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
@@ -29,7 +29,7 @@ export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title
   const seen: Prompt[] = [];
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
-      const prompt = o.prompt as Array<{ role: string; content: unknown }>;
+      const prompt = withoutNow(o.prompt as Array<{ role: string; content: unknown }>);
       const p: Prompt = { system: String(prompt[0]!.content), roles: prompt.slice(1).map((m) => m.role), json: JSON.stringify(prompt), tools: (o.tools ?? []).map((t) => t.name) };
       seen.push(p);
       const r = handler(p, seen.length);
