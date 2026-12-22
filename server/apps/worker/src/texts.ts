@@ -207,12 +207,18 @@ export function doneLineText(o: {
 }
 
 /** 채팅 말로 그만둔 작업의 안내. 누르거나 입력한 것이 있으면 단계 줄을 그대로 적는다(둘째 조각 명세 §4). */
-export const stoppedText = (title: string, actions: readonly string[], unsure = false): string =>
-  unsure
+/** 무엇이 됐는지 말해 주지 않는 단계 줄. */
+const VAGUE_ACTIONS = new Set(['페이지의 버튼을 눌렀어요', '입력칸에 입력했어요']);
+
+export const stoppedText = (title: string, all: readonly string[], unsure = false): string => {
+  const actions = all.filter((a) => !VAGUE_ACTIONS.has(a));
+  if (!unsure && all.length > 0 && actions.length === 0) return `「${title}」 일은 여기서 멈췄어요. 주문이 들어간 것은 확인되지 않았어요.`;
+  return unsure
     ? `「${title}」 일은 여기서 멈췄어요. 마지막으로 누르거나 입력한 것이 됐는지는 확인하지 못했어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`
     : actions.length === 0
     ? `「${title}」 일은 그만뒀어요. 사이트에서 누르거나 입력한 것은 없어요.`
     : `「${title}」 일은 여기서 멈췄어요. 그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}`;
+};
 
 export const INTERRUPTED_CALL_TEXT = '사용자가 그만두거나 바꾸라고 말해 실행하지 않았다.';
 

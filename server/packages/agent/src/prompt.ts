@@ -28,6 +28,8 @@ export interface PromptContext {
   dropWaiting?: boolean;
   /** 말이 닿지 못한 도는 작업이 있다(대화 차례). */
   running?: boolean;
+  /** 이번 말은 어느 카드·작업에도 전하지 않았다(대화 차례). */
+  notDelivered?: boolean;
   /** 답을 기다리는 허락 요청. */
   waiting?: Array<{ task: string; title: string; options: string[]; askedAt?: string; reminded?: boolean; input?: boolean }>;
   /** 사용자의 마지막 말 뒤에 버튼으로 답해, 그 말이 반영되지 않은 채 진행에 들어간 허락(대화 차례). */
@@ -114,6 +116,9 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     lines.push('- 기다리는 일의 카드에 없는 물건·일을 시키는 말은 새 일입니다. 열린 카드 때문에 되묻지 않고 바로 시작합니다. 새 일의 ask_permission 카드에는 새 일의 내용만 담고, 기다리는 일의 내용을 합치지 않습니다.');
     if (ctx.settingTools) lines.push(ctx.dropWaiting ? DROP_GUIDE : KEEP_WAITING_GUIDE);
   }
+  if (ctx.notDelivered && (waiting.length > 0 || (ctx.activeTasks?.length ?? 0) > 0)) {
+    lines.push('', '서버 사실: 이번 말은 어느 카드에도 작업에도 전하지 않았고, 아무것도 승인·닫기·변경하지 않았다. 「전했어요」「바꿨어요」「반영할게요」「주문할게요」라고 말하지 않는다. 그 카드·작업을 두고 한 말 같으면 아직 전하지 않았다고 말하고 되묻는다(승인·거절은 카드의 버튼으로 할 수 있다).');
+  }
   const late = ctx.lateAnswers ?? [];
   if (late.length > 0) {
     lines.push('', '사용자가 마지막 말을 보낸 뒤 허락 카드의 버튼을 눌러, 카드에 적힌 내용 그대로 진행에 들어갔습니다:');
@@ -125,7 +130,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     lines.push('', '진행 중인 작업:');
     for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}${t.told ? ` · 사용자의 말 「${t.told}」을 이 작업에 전했음` : ''}`);
     if (tasks.some((t) => t.told)) lines.push('- 작업에 전한 말은 그 작업이 반영해 이어 갑니다. 반영되는지 모른다거나 바꿀 수 없다고 말하지 않습니다.');
-    if (ctx.running) lines.push('- 위에 「전했음」이 없는 한 이번 말로 바뀌거나 멈춘 작업은 없습니다. 내부 사정은 말하지 않습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
+    if (ctx.running) lines.push('- 이번 말로 바뀌거나 멈춘 작업은 없습니다(「전했음」은 앞선 말의 기록입니다). 내부 사정은 말하지 않습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
   }
   return lines.join('\n');
 }

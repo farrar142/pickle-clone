@@ -23,6 +23,7 @@ import {
   TURN_FAILED_TEXT,
   TURN_NO_RESPONSE_TEXT,
   isSettingToolName,
+  isSmallTalk,
   settingToolSet,
   dropWaitingToolSet,
   SETTING_GUIDE,
@@ -150,19 +151,32 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         const running = reachable.filter((r) => !state.open.some((w) => w.taskId === r.taskId));
         // 열린 카드를 닫을지는 판정이 정한다. 대화 모델의 `drop_waiting` 은 판정하지 못한 말에만 준다(#274).
         let judgeFailed = false;
+        /** 아직 답하지 않은 말 전부. */
+        let pendingText = (m.body as { text?: string }).text ?? '';
+        let ask: string | null = null;
         if (state.open.length > 0 || running.length > 0) {
           // 답하기 전에 이어 보낸 말은 함께 판정한다(앞 차례는 건너뛰었다).
           const { rows, pending: said } = await answeringView(db, m);
           const text = said.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
+          pendingText = text;
           const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string } | undefined;
           const judged = await answerByChat(deps, { router, userId, messageId, text, open: state.open, running, before: before?.text, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue });
           judgeFailed = judged === 'failed';
+          if (typeof judged === 'object') {
+            await markAlso(db, messageId, said.map((r) => r.id));
+            ask = judged.ask;
+          }
           if (judged === 'handled') {
             await markAlso(db, messageId, said.map((r) => r.id));
             await clearPending(redis, 'judging', userId, messageId);
             await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
             return;
           }
+        }
+        if (ask) {
+          await clearPending(redis, 'judging', userId, messageId);
+          await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: ask }, clientId: replyId });
+          return;
         }
         // 판정이 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태로 답한다.
         await clearPending(redis, 'judging', userId, messageId);
@@ -174,7 +188,9 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         const active = await activeTasks(deps, userId);
         // 판정하는 사이 저장된 카드도 담게 여기서 다시 읽는다.
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, (await answeringView(db, m)).rows));
-        const baseTools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}) } : {}), ...settingToolSet() };
+        // 인사·감사로는 새 작업을 만들지 않는다(#299).
+        const smallTalk = isSmallTalk(pendingText);
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}) } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
         /** 새 부탁이 기다리는 일을 대신해 닫은 작업: 새 일은 그 내용을 이어받는다. */
@@ -185,14 +201,14 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const canDrop = judgeFailed && state.open.length > 0;
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, dropWaiting: canDrop, lateAnswers, running: running.length > 0, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, notDelivered: true, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, dropWaiting: canDrop, lateAnswers, running: running.length > 0, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
             tools: canDrop ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
-          const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS || (opts.vault && c.name === REQUEST_CARD)));
+          const calls = smallTalk ? [] : step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS || (opts.vault && c.name === REQUEST_CARD)));
           const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: canDrop ? state.open : undefined }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
           dropped.push(...results.flatMap((r) => r.dropped ?? []));
@@ -217,6 +233,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         text = said;
         // 카드를 닫고 모델이 말이 없으면 닫았다는 것을 알린다: 버튼 거절에는 답이 오는데 채팅 거절만 조용했다(#274).
         if (!text) text = (await Promise.all(dropped.map(async (d) => stoppedText(d.task, await actionsDone(db, d.taskId))))).join('\n');
+        if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
         if (!text && settingsRun) {
           // 말풍선 없이 끝난 말에도 처리 표식을 남긴다: 다음 말의 판정에 다시 섞이지 않게.
@@ -409,7 +426,8 @@ async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQ
   const userTexts = (await saidSinceOtherWork(db, o)) ?? o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
   const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'))).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
-  if (o.leadIn) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
+  // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).
+  if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
   const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   const card = await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });

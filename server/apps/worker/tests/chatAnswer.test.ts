@@ -86,7 +86,7 @@ const bubbles = async (userId: string) => (await e.t.db.select().from(messages).
 
 describe('채팅으로 한 허락 답', () => {
   it('답으로 판정하면 버튼처럼 확정해 기다리는 job 을 깨우고, 답 말풍선 없이 끝난다. 같은 말이 다시 돌아도 그대로다', async () => {
-    const long = `응 해줘 ${'가'.repeat(300)}`;
+    const long = `응 해줘 ${'좋아 '.repeat(100)}`;
     const w = await waitingUserSays(long);
     judge = async (id) => verdict(id, 'o1');
     const sub = e.redis.duplicate();
@@ -271,6 +271,44 @@ describe('채팅으로 한 허락 답', () => {
     await turn(w);
 
     for (const id of [w.requestId, w.other!.requestId]) expect((await request(id)).status).toBe('answered');
+  });
+
+  it.each([
+    ['이제 알아서 해도 돼', 'answer' as const, 'o1'],
+    ['배 1개 주문해 줘', 'change' as const, null],
+    ['고마워', 'answer' as const, 'o2'],
+  ])('모델이 틀려도 「%s」은 카드를 닫지 않고, 본 모델에 전하지 않았다고 알린다(#299)', async (say, kind, optionId) => {
+    const w = await waitingUserSays(say);
+    judge = async (id) => verdict(id, optionId, kind);
+    await turn(w);
+
+    expect((await request(w.requestId)).status).toBe('open');
+    expect(systems.at(-1)).toContain('어느 카드에도 작업에도 전하지 않았고');
+  });
+
+  it('바꾸라는 말을 모델이 놓치면 아무것도 전하지 않았다고 되묻고 본 모델을 부르지 않는다(#299)', async () => {
+    const w = await waitingUserSays('귤 2상자로 바꿔 줘', '꽃 주문');
+    judge = async () => verdict(null);
+    const before = systems.length;
+    await turn(w);
+
+    expect(systems).toHaveLength(before);
+    expect((await request(w.requestId)).status).toBe('open');
+    expect((await bubbles(w.userId)).filter((m) => m.role === 'pickle').map((m) => (m.body as { text: string }).text)).toEqual([expect.stringContaining('「귤 주문」은 아직 바꾸지 않고')]);
+  });
+
+  it('감사 말에는 컴퓨터 도구를 주지 않고, 불러도 작업을 만들지 않는다(#299)', async () => {
+    const w = await waitingUserSays('고마워');
+    judge = async () => verdict(null);
+    let offered: string[] = [];
+    chat = (names) => ((offered = names), toolReply([{ id: 'b', name: 'browser_open', input: { url: 'https://example.com' } }]));
+    const queued: string[] = [];
+    await createTurnRunner(router, { computerQueue: { enqueue: async (id) => void queued.push(id) } })({ db: e.t.db, redis: e.redis }, w.userId, w.messageId);
+    chat = () => textReply('일반 답');
+
+    expect(offered).not.toContain('browser_open');
+    expect(queued).toEqual([]);
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, w.userId))).toHaveLength(1);
   });
 
   it('작업에 전한 말은 다음 차례의 프롬프트가 안다(#285)', async () => {
