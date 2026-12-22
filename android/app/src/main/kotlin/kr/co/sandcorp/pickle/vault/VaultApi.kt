@@ -67,6 +67,12 @@ data class SaveItemRequest(
 data class SavedItem(val id: String)
 
 @Serializable
+private data class OneTimeBody(val oneTimeId: String)
+
+@Serializable
+private data class CardSiteBody(val bind: String)
+
+@Serializable
 private data class Challenge(val challenge: String)
 
 @Serializable
@@ -115,6 +121,9 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient())
     suspend fun logList(token: String, signed: SignedMessage): ApiResult<SignedMessage> =
         post(token, "v1/vault/log/list", encode(ListBody(signed)), serializer<ListAnswer>()).map { it.statement }
 
+    suspend fun createItem(token: String, item: SaveItemRequest): ApiResult<SavedItem> =
+        post(token, "v1/vault/items", encode(item), serializer())
+
     suspend fun updateItem(token: String, id: String, item: SaveItemRequest): ApiResult<SavedItem> =
         send(request(token, "v1/vault/items", id).put(encode(item).toRequestBody(jsonType)).build(), serializer())
 
@@ -125,6 +134,14 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient())
 
     /** 접근 카드는 `{}` 다. */
     suspend fun completeAccess(token: String, requestId: String): ApiResult<Unit> = completeWith(token, requestId, "{}")
+
+    /** 맡긴 값. 값은 [command] 의 `deposit` 으로 이미 노드에 있다. */
+    suspend fun completeOneTime(token: String, requestId: String, oneTimeId: String): ApiResult<Unit> =
+        completeWith(token, requestId, encode(OneTimeBody(oneTimeId)))
+
+    /** 카드 넣는 곳 확인. */
+    suspend fun completeCardSite(token: String, requestId: String, bind: String): ApiResult<Unit> =
+        completeWith(token, requestId, encode(CardSiteBody(bind)))
 
     suspend fun dismiss(token: String, requestId: String, reason: String): ApiResult<Unit> =
         send(

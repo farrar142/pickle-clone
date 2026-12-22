@@ -32,12 +32,14 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.vault.containsCardNumber
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -251,7 +253,25 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
             items(state.items, key = { it.key }) { item -> MessageRow(item, state, cards, onChoose, onRetry) }
             if (waiting) item(key = "typing") { TypingBubble() }
         }
-        InputBar(draft, onDraft, onSend)
+        var cardInChat by remember { mutableStateOf(false) }
+        if (cardInChat) {
+            Text(
+                stringResource(R.string.vault_card_in_chat),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+            )
+        }
+        InputBar(draft, { cardInChat = false; onDraft(it) }) {
+            // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
+            if (containsCardNumber(it)) {
+                cardInChat = true
+                false
+            } else {
+                onSend(it)
+                true
+            }
+        }
     }
 }
 
@@ -412,7 +432,7 @@ private fun ChoiceCardView(choice: kr.co.sandcorp.pickle.protocol.ChoiceCard, on
 }
 
 @Composable
-private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) -> Unit) {
+private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) -> Boolean) {
     val hint = stringResource(R.string.chat_input_hint)
     val sendLabel = stringResource(R.string.chat_send)
     Row(
@@ -446,8 +466,7 @@ private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) ->
                 .alpha(if (text.isNotBlank()) 1f else PickleTheme.alpha.disabled)
                 .background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)
                 .clickable(enabled = text.isNotBlank(), role = Role.Button) {
-                    onSend(text)
-                    onText("")
+                    if (onSend(text)) onText("")
                 }
                 .semantics { contentDescription = sendLabel },
             contentAlignment = Alignment.Center,

@@ -23,6 +23,8 @@ enum class VaultError {
     Reauth,
     /** 사용자가 넣은 값이 저장할 수 있는 꼴이 아니다. */
     Invalid,
+    /** 접근이 꺼져 있다. 켜고 다시 한다. */
+    AccessOff,
 }
 
 /** 서버 키와 이 기기 키를 맞춰 본 것(명세 §2 「키 설정 화면」). */
@@ -38,6 +40,11 @@ sealed interface VaultResult<out T> {
 
 /** 「새 키 만들기」를 확인한 사람. 다시 로그인하고 돌아오면 이어서 만든다. */
 data class PendingKey(val userId: String, val atMs: Long)
+
+/** 입력칸에서 받은 카드. 로그·오류 글에 값이 나오지 않는다. */
+class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String) {
+    override fun toString(): String = "CardInput"
+}
 
 interface PendingKeyStore {
     var pending: PendingKey?
@@ -251,10 +258,136 @@ class Vault(
         }
     }
 
+    /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자는 서버가 평문으로 갖는다. */
+    suspend fun saveCard(requestId: String?, card: CardInput): VaultError? {
+        val number = card.number.filterNot { it == ' ' || it == '-' }
+        val expiry = cardExpiry(card.expiry)
+        val holder = card.holder.trim()
+        if (!isCardNumber(number) || expiry == null || !CVC.matches(card.cvc) || holder.isEmpty() || holder.length > 100) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            val plaintext = VaultValues.cardPlaintext(number, card.cvc)
+            val record = try {
+                Records.seal(keys, userId, RecordKind.VAULT_CARD, plaintext)
+            } finally {
+                plaintext.fill(0)
+            }
+            save(requestId, SaveItemRequest(kind = "card", record = record, card = CardPublic(number.takeLast(4), expiry, holder)))
+        }
+    }
+
+    /** 비밀 정보 카드의 「저장」([requestId])과 「비밀 정보 추가」. */
+    suspend fun saveSecret(requestId: String?, label: String, value: String, sites: List<String>, allowPlain: Boolean): VaultError? {
+        val name = label.trim()
+        if (name.isEmpty() || name.length > 80 || !VaultValues.isStoredValue(value) || !validSites(sites)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            save(requestId, secretItem(keys, userId, name, randomName("SECRET_"), value, sites, allowPlain))
+        }
+    }
+
+    /** 쓰이는 곳·일반 입력칸 허용을 바꾼다. 장소는 암호문 안에 있으므로 앱이 풀어 다시 만든다. */
+    suspend fun updateSecret(item: VaultItemView, sites: List<String>, allowPlain: Boolean): VaultError? {
+        val label = item.label ?: return VaultError.Failed
+        if (!validSites(sites)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            val plaintext = Records.open(keys, item.record)
+            val old = try {
+                VaultValues.readNamedSecret(plaintext)
+            } finally {
+                plaintext.fill(0)
+            }
+            val next = secretItem(keys, userId, label, old.name, old.value, sites, allowPlain)
+            call { api.updateItem(it, item.id, next) }.also { if (it == null) _revision.value += 1 }
+        }
+    }
+
+    /** 「보기」: 기록을 이 기기에서 푼다. 값은 화면에만 있다. */
+    suspend fun reveal(item: VaultItemView): VaultResult<String> {
+        var value: String? = null
+        val error = withReadyKeys { keys, _, _ ->
+            val plaintext = Records.open(keys, item.record)
+            try {
+                value = VaultValues.readNamedSecret(plaintext).value
+            } finally {
+                plaintext.fill(0)
+            }
+            null
+        }
+        return value?.let { VaultResult.Ok(it) } ?: VaultResult.Failed(error ?: VaultError.Failed)
+    }
+
+    /**
+     * 인증번호의 「확인」과 「맡기기」(명세 §5): 접근을 늘린 뒤 노드 메모리에 맡기고(`deposit`) id 만 api 에 답한다.
+     * 접근이 꺼져 있으면 아무것도 맡기지 않고 [VaultError.AccessOff].
+     */
+    suspend fun handOver(requestId: String, site: String, value: String): VaultError? {
+        val stored = storedSite(site)
+        if (!VaultValues.isOneTimeValue(value) || !VaultValues.isHost(stored)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, overview ->
+            val id = B64u.encode(randomBytes(16))
+            val deposited = commands.withLock {
+                val node = node(overview) ?: return@withLock VaultError.Failed
+                val current = when (val r = currentSetting(keys, node)) {
+                    is VaultResult.Ok -> r.value
+                    is VaultResult.Failed -> return@withLock r.error
+                }
+                if (current == null) {
+                    change(keys, userId, node, null) { Command.Set(it, DEFAULT_DAYS) }?.let { return@withLock it }
+                } else {
+                    if (!current.on) return@withLock VaultError.AccessOff
+                    when (val r = send(keys, userId, node, Command.Renew)) {
+                        is VaultResult.Failed -> return@withLock r.error
+                        is VaultResult.Ok -> if (!r.value.ok) return@withLock VaultError.AccessOff
+                    }
+                }
+                val deposit = Command.Deposit(id, randomName("ONCE_"), Sites.Places(listOf(stored)), value)
+                when (val r = send(keys, userId, node, deposit)) {
+                    is VaultResult.Failed -> r.error
+                    is VaultResult.Ok -> if (r.value.ok) null else VaultError.Failed
+                }
+            }
+            deposited ?: call { api.completeOneTime(it, requestId, id) }
+        }
+    }
+
+    /** 「이곳에 넣기」: 카드에 보인 호스트 문자열 그대로 서명한다(명세 §5 「확인의 증거」). */
+    suspend fun confirmCardSite(requestId: String, recordId: String, chain: List<String>): VaultError? {
+        if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
+        return withReadyKeys { keys, userId, _ ->
+            val bind = Bind.cardSite(keys, userId, recordId, chain)
+            call { api.completeCardSite(it, requestId, bind) }
+        }
+    }
+
     suspend fun deleteItem(id: String): VaultError? = call { api.deleteItem(it, id) }.also { if (it == null) _revision.value += 1 }
 
     /** ✕(`closed`)와 「비밀번호를 모르겠어요」(`forgot`). */
     suspend fun dismiss(requestId: String, reason: String = "closed"): VaultError? = call { api.dismiss(it, requestId, reason) }
+
+    private suspend fun save(requestId: String?, item: SaveItemRequest): VaultError? {
+        val error = if (requestId == null) call { api.createItem(it, item) } else call { api.complete(it, requestId, item) }
+        if (error == null) _revision.value += 1
+        return error
+    }
+
+    private fun validSites(sites: List<String>) =
+        sites.size in 1..8 && sites.distinct().size == sites.size && sites.all { VaultValues.isHost(it) }
+
+    private fun secretItem(keys: AccountKeys, userId: String, label: String, name: String, value: String, sites: List<String>, allowPlain: Boolean): SaveItemRequest {
+        val plaintext = VaultValues.secretPlaintext(value, name, Sites.Places(sites))
+        val record = try {
+            Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+        } finally {
+            plaintext.fill(0)
+        }
+        return SaveItemRequest(
+            kind = "secret",
+            record = record,
+            bind = Bind.item(keys, userId, listOf(record.id), sites, allowPlain),
+            label = label,
+            sites = sites,
+            allowPlain = allowPlain,
+        )
+    }
 
     private fun userId(): String? = sessions.current()?.userId
 
@@ -383,6 +516,7 @@ class Vault(
         const val DEFAULT_DAYS = 30
         const val MAX_LIST_PAGES = 100
         const val NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val CVC = Regex("[0-9]{3,4}")
         val TOTP_KEY = Regex("[A-Z2-7]{16,128}=*")
         val random = SecureRandom()
 

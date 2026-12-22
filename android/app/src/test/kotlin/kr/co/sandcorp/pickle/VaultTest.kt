@@ -15,6 +15,9 @@ import kr.co.sandcorp.pickle.vault.VaultItemView
 import kr.co.sandcorp.pickle.vault.VaultRecord
 import kr.co.sandcorp.pickle.vault.VaultResult
 import kr.co.sandcorp.pickle.vault.VaultValues
+import kr.co.sandcorp.pickle.vault.siteOf
+import kr.co.sandcorp.pickle.vault.containsCardNumber
+import kr.co.sandcorp.pickle.vault.CardInput
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -195,4 +198,29 @@ class VaultTest {
         node.keyError = "reauth_required"
         assertEquals(VaultError.Reauth, runBlocking { vault.createKey() })
     }
+
+    @Test
+    fun 카드_번호는_묶어_적거나_다른_숫자를_붙여도_알아본다() {
+        assertTrue(containsCardNumber("4111 1111 1111 1111"))
+        assertTrue(containsCardNumber("내 카드 4111-1111-1111-1111 야"))
+        assertTrue(containsCardNumber("2 4111111111111111 03"))
+        assertFalse(containsCardNumber("4111 1111 1111 1112"))
+        assertFalse(containsCardNumber("전화 010-0000-0000, 금액 1,000,000,000,000원"))
+        assertFalse(containsCardNumber("주문번호 000000000000"))
+    }
+
+    @Test
+    fun 저장할_수_없는_카드와_사이트는_서버에_가지_않는다() {
+        runBlocking {
+            vault.createKey()
+            assertEquals(VaultError.Invalid, vault.saveCard(null, CardInput("4111111111111112", "12/30", "000", "FAKE")))
+            assertEquals(VaultError.Invalid, vault.saveCard(null, CardInput("4111111111111111", "13/30", "000", "FAKE")))
+            assertEquals(VaultError.Invalid, vault.saveSecret(null, "가짜", "fake-secret-000", listOf("1.2.3.4"), false))
+            assertEquals(VaultError.Failed, vault.confirmCardSite("req-1", "rec-fake-0001", listOf("shóp.example")))
+        }
+        assertEquals(0, server.requests.count { it.path!!.contains("items") || it.path!!.contains("requests") })
+        assertNull(siteOf("localhost"))
+        assertTrue(siteOf("https://WWW.가.example/a?b")!!.matches(Regex("xn--[a-z0-9]+\\.example")))
+    }
 }
+

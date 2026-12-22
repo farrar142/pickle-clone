@@ -1,6 +1,10 @@
 package kr.co.sandcorp.pickle
 
 import android.view.WindowManager
+import kr.co.sandcorp.pickle.ui.LocalDeviceUnlock
+import kr.co.sandcorp.pickle.ui.DeviceUnlock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -56,8 +60,8 @@ class VaultScreenTest {
     private fun secured() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 
     @Composable
-    private fun Chat(form: String) {
-        val state = """{"requestId":"req-1","form":"$form","site":"shop.example","label":"가짜 상점","once":false,"status":"open","doneText":""}"""
+    private fun Chat(form: String, extra: String = "", once: Boolean = false, onSend: (String) -> Unit = {}) {
+        val state = """{"requestId":"req-1","form":"$form","site":"shop.example","label":"가짜 상점","once":$once,"status":"open","doneText":""$extra}"""
         PickleTheme {
             ChatHomeScreen(
                 pickleName = "피클",
@@ -66,7 +70,7 @@ class VaultScreenTest {
                     loaded = true,
                     cards = mapOf("c1" to CardSnapshot(Json.parseToJsonElement(state), 5)),
                 ),
-                onSend = {},
+                onSend = onSend,
                 onChoose = { _, _ -> },
                 onSignOut = {},
                 cards = CardsUi(mapOf("vault-card@1" to bundle), "2026-12-22T04:00:00.000Z", vault = vault),
@@ -135,7 +139,7 @@ class VaultScreenTest {
 
     @Test
     fun 아직_모르는_양식은_업데이트_안내() {
-        showCard("card")
+        showCard("future")
         rule.onNodeWithText("앱을 업데이트해 주세요").assertExists()
     }
 
@@ -216,4 +220,182 @@ class VaultScreenTest {
         awaitText("연결된 앱이 없어요")
         assertEquals(1, server.requests.count { it.method == "DELETE" })
     }
+
+    private fun click(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+
+    @Test
+    fun 인증번호_카드는_맡기고_id_만_답한다() {
+        makeKey()
+        node.commands.clear()
+        showCard("code")
+        rule.onNodeWithText("shop.example 인증번호").assertExists()
+        awaitText("확인")
+        type("인증번호", "000000")
+        click("확인")
+        awaitText("확인했어요")
+        assertEquals(listOf("renew", "deposit"), node.types)
+        val body = node.sent("POST", "/v1/vault/requests/req-1/complete").single()
+        assertEquals(setOf("oneTimeId"), body.keys)
+        assertEquals(node.commands.last().getValue("one_time").jsonObject.getValue("id"), body.getValue("oneTimeId"))
+    }
+
+    @Test
+    fun 접근이_꺼져_있으면_맡기지_않고_접근_켜기가_먼저_뜬다() {
+        makeKey()
+        node.off()
+        node.commands.clear()
+        rule.setContent { Chat("secret", once = true) }
+        rule.onNodeWithText("가짜 상점").assertExists()
+        awaitText("맡기기")
+        rule.onNodeWithText("보안 서버의 메모리에만 있다가 쓰인 뒤에 지워지고, 늦어도 하루 안에 지워져요.").assertExists()
+        rule.onNodeWithText("일반 입력칸에도 넣기").assertDoesNotExist()
+        type("값", "fake-secret-000")
+        click("맡기기")
+        awaitText("접근 켜기")
+        assertEquals(emptyList<String>(), node.types)
+        click("접근 켜기")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("접근 켜기")).fetchSemanticsNodes().isEmpty() }
+        click("맡기기")
+        awaitText("맡겼어요")
+        assertEquals(listOf("set", "renew", "deposit"), node.types)
+    }
+
+    @Test
+    fun 비밀_정보_카드는_일반_입력칸_허용과_함께_저장한다() {
+        makeKey()
+        showCard("secret")
+        awaitText("저장")
+        type("값", "fake-secret-000")
+        click("일반 입력칸에도 넣기")
+        click("저장")
+        awaitText("금고에 저장됨")
+        val body = node.sent("POST", "/v1/vault/requests/req-1/complete").single()
+        assertEquals("true", body.getValue("allowPlain").jsonPrimitive.content)
+        assertEquals("가짜 상점", body.getValue("label").jsonPrimitive.content)
+    }
+
+    @Test
+    fun 결제_수단_카드는_번호를_암호문에만_넣는다() {
+        makeKey()
+        showCard("card")
+        rule.onNodeWithText("결제 수단").assertExists()
+        awaitText("카드 정보 입력")
+        click("카드 정보 입력")
+        type("카드 번호", "4111 1111 1111 1111")
+        type("유효기간", "1230")
+        type("CVC", "000")
+        type("카드 명의자", "FAKE HOLDER")
+        click("저장")
+        awaitText("카드 저장됨")
+        val body = node.sent("POST", "/v1/vault/requests/req-1/complete").single()
+        assertEquals("""{"last4":"1111","exp":"12/30","holder":"FAKE HOLDER"}""", body.getValue("card").toString())
+        assertEquals(false, body.toString().contains("411111111111"))
+    }
+
+    private val cardSite = ""","cardLast4":"1111","recordId":"rec-fake-0001","chain":["shop.example","pay.example"],"purchase":{"title":"가짜 주문","lines":["쿠키 1개","합계 1,000원"]}"""
+
+    @Test
+    fun 처음_넣는_곳은_보이는_호스트를_서명하고_주소가_단추_바로_위다() {
+        makeKey()
+        rule.setContent { Chat("card_site", cardSite) }
+        awaitText("결제하고 이곳에 넣기")
+        rule.onNodeWithText("처음 넣는 곳이에요").assertExists()
+        val order = listOf("끝 1111", "피클이 적은 내용", "합계 1,000원", "pay.example", "shop.example",
+            "주소가 맞는지 확인해 주세요. 확인하면 이 카드는 위 주소에서는 다시 묻지 않고 넣어요.", "결제하고 이곳에 넣기", "넣지 않기")
+        val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted(), tops)
+        click("결제하고 이곳에 넣기")
+        awaitText("확인했어요")
+        val bind = node.sent("POST", "/v1/vault/requests/req-1/complete").single().getValue("bind").jsonPrimitive.content
+        val signed = "[\"pickle.vault.v1.card-site\",\"${FakeVault.USER}\",\"rec-fake-0001\",[\"shop.example\",\"pay.example\"]]"
+        assertEquals(true, verifies(node.signPk!!, signed.toByteArray(), bind))
+    }
+
+    @Test
+    fun 넣지_않기는_거절이다() {
+        makeKey()
+        rule.setContent { Chat("card_site", cardSite) }
+        awaitText("넣지 않기")
+        click("넣지 않기")
+        awaitText("넣지 않았어요")
+        assertEquals("closed", node.sent("POST", "/v1/vault/requests/req-1/dismiss").single().getValue("reason").jsonPrimitive.content)
+    }
+
+    @Test
+    fun 채팅에_적은_카드_번호는_보내지_않는다() {
+        val sent = mutableListOf<String>()
+        rule.setContent { Chat("future", onSend = { sent += it }) }
+        rule.onNodeWithContentDescription("메시지를 입력하세요").performTextInput("번호는 4111-1111-1111-1111 이야")
+        rule.onNodeWithContentDescription("보내기").performClick()
+        rule.onNodeWithText("카드 번호는 결제 수단 카드에 넣어 주세요.").assertExists()
+        rule.onNodeWithText("번호는 4111-1111-1111-1111 이야").assertExists()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    private fun openPage(row: String, unlock: Boolean, asked: MutableList<String> = mutableListOf()) {
+        val fake = object : DeviceUnlock {
+            @Composable
+            override fun Prompt(title: String, onResult: (Boolean) -> Unit) {
+                LaunchedEffect(Unit) {
+                    asked += title
+                    onResult(unlock)
+                }
+            }
+        }
+        rule.setContent { CompositionLocalProvider(LocalDeviceUnlock provides fake) { Chat("future") } }
+        rule.onNodeWithText("나의 피클").performClick()
+        click(row)
+    }
+
+    @Test
+    fun 기기_잠금을_풀지_못하면_들어가지_않는다() {
+        makeKey()
+        val asked = mutableListOf<String>()
+        openPage("연결된 결제 수단", unlock = false, asked)
+        rule.waitForIdle()
+        assertEquals(listOf("연결된 결제 수단"), asked)
+        rule.onNodeWithText("카드 추가").assertDoesNotExist()
+        rule.onNodeWithText("추가 비밀 정보").assertExists()
+    }
+
+    @Test
+    fun 결제_수단_화면에서_카드를_더한다() {
+        makeKey()
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("카드 추가")
+        rule.onNodeWithText("연결된 결제 수단이 없어요").assertExists()
+        assertEquals(true, secured())
+        click("카드 추가")
+        awaitText("카드 번호")
+        type("카드 번호", "4111111111111111")
+        type("유효기간", "12/30")
+        type("CVC", "000")
+        type("카드 명의자", "FAKE HOLDER")
+        click("저장")
+        awaitText("카드 추가")
+        assertEquals(1, server.requests.count { it.method == "POST" && it.path == "/v1/vault/items" })
+    }
+
+    @Test
+    fun 비밀_정보는_보기로_앱이_풀고_사이트를_바꾸면_다시_암호화한다() {
+        makeKey()
+        runBlocking { assertNull(vault.saveSecret(null, "가짜 출입번호", "fake-secret-000", listOf("shop.example"), false)) }
+        val saved = node.sent("POST", "/v1/vault/items").single()
+        node.items = """[{"id":"item-1","keyId":"k","kind":"secret","label":"가짜 출입번호","sites":["shop.example"],"record":${saved.getValue("record")}}]"""
+        openPage("추가 비밀 정보", unlock = true)
+        awaitText("가짜 출입번호")
+        click("가짜 출입번호")
+        awaitText("보기")
+        rule.onNodeWithText("fake-secret-000").assertDoesNotExist()
+        click("보기")
+        awaitText("fake-secret-000")
+        type("사이트", "https://www.other.example/path")
+        click("사이트 추가")
+        click("저장")
+        rule.waitUntil(5_000) { server.requests.any { it.method == "PUT" } }
+        val next = node.sent("PUT", "/v1/vault/items/item-1").single()
+        assertEquals("""["shop.example","other.example"]""", next.getValue("sites").toString())
+        assertEquals(false, next.getValue("record") == saved.getValue("record"))
+    }
 }
+

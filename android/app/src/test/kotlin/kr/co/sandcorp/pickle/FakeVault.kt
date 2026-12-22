@@ -208,6 +208,11 @@ class FakeVault(private val fake: FakeServer) {
         return json("""{"reply":${signed("pickle.secure.v4.reply\n", reply)}}""")
     }
 
+    /** 다른 기기에서 접근을 끈 것처럼 설정 기록을 남긴다. */
+    fun off() {
+        record(B64u.decode(commands.last().str("user_key"))!!, 1L shl 52, "off", 0)
+    }
+
     /** 노드가 쓰는 것과 같은 모양의 설정 기록 이름을 남긴다. */
     fun record(userKey: ByteArray, gen: Long, state: String, days: Int) {
         val prefix = hex(sha256("pickle.secure.v4.log-prefix\n${keyId()}".toByteArray())).take(32)
