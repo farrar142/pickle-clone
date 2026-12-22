@@ -133,7 +133,7 @@ export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'st
   return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? `${answerPhrase({ answeredBy: st.answeredBy, answer: st.answerText ?? '', optionLabel })}${when}` : '답을 기다리는 중'}`;
 }
 
-const INPUT_NAMES: Record<VaultForm, string> = { login: '로그인', code: '인증번호', card: '결제 수단', secret: '비밀 정보', access: '접근', card_site: '카드 넣는 곳' };
+const INPUT_NAMES: Record<VaultForm, string> = { login: '로그인', code: '인증번호', card: '결제 수단', secret: '비밀 정보', access: '접근', card_site: '「처음 넣는 곳이에요」 확인' };
 const INPUT_STATUS: Record<VaultCardState['status'], string> = { open: '입력을 기다리는 중', done: '저장함', closed: '닫음', expired: '시간 지남' };
 
 /** 대화 이력에 넣는 입력 카드 한 줄(셋째 조각 명세 §8). 값·아이디는 싣지 않는다. */

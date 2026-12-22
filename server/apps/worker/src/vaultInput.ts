@@ -5,6 +5,7 @@ import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECR
 import { permissionRequests, tasks, vaultCardSites, vaultItems, type Db } from '@pickle/db';
 import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx } from '@pickle/events';
 import { VAULT_LIMITS, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
+import { approvalText, purchaseApproval } from './purchase.js';
 import { openWait, requestCount, tooManyWaiting, type Opened, type PermissionLimits, type WaitInput } from './permission.js';
 
 export const INPUT_WAITING_LABEL = '입력을 기다리는 중';
@@ -138,7 +139,12 @@ export async function inputResultText(db: Db, userId: string, requestId: string,
     return `ready: ${data.itemId}${lost}`;
   }
   if (data.result === 'confirmed') {
-    const what = data.purchase ? `승인된 구매 내용: ${purchaseText(data.purchase)}` : '주소만 확인했다. 구매 허락은 아니다';
+    const earlier = data.purchase ? null : await purchaseApproval(db, r.taskId);
+    const what = data.purchase
+      ? `승인된 구매 내용: ${purchaseText(data.purchase)}. 이 승인으로 결제까지 가고, 내용이 같으면 ask_permission 을 다시 부르지 않는다`
+      : earlier
+        ? `주소를 확인했다. 구매 허락은 앞에서 받은 ${approvalText(earlier)} 그대로이고, 내용이 같으면 다시 묻지 않는다`
+        : '주소만 확인했다. 구매 허락은 아니다';
     return `확인했다(${what}). 값은 아직 넣지 않았다. ${o.resumed ? '결제 화면을 다시 연 뒤' : '같은 화면에서'} vault_fill 을 purchase 없이 다시 부른다.`;
   }
   if (data.result === 'expired') {

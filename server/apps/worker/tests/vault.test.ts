@@ -122,7 +122,7 @@ describe('입력 대기', () => {
     expect(permissionDataOf(pushed[0]!)).toMatchObject({ input: '1', title: 'shop.example 로그인' });
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', resume: null });
     expect(computer.screen.filled.map((f) => f.value)).toEqual([PASSWORD]);
-    expect(vault.calls.at(-1)).toMatchObject({ method: 'release', args: { userId, field: 'value', origin: 'https://shop.example', context: '맛집 조사 · shop.example' } });
+    expect(vault.calls.at(-1)).toMatchObject({ method: 'release', args: { userId, field: 'value', origin: 'https://shop.example', context: '「맛집 조사」 작업에서 shop.example에 저장한 값을 넣음' } });
     expect((await stepsOf(taskId)).map((s) => [s.tool, s.label])).toEqual([
       ['browser_open', 'browser_open 했어요'],
       ['request_login', '로그인 정보를 여쭤봤어요'],

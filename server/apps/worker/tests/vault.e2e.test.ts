@@ -54,7 +54,7 @@ describe.runIf(env.VAULT_NODE_URL)('로그인 e2e', { timeout: 60_000 }, () => {
     expect(await stack.hits()).toMatchObject({ '/login/ok': 1, '/account': 1 });
     const used = await releases(device);
     expect(used).toHaveLength(1);
-    expect(JSON.stringify(used[0])).toContain(`가게 로그인 · ${SHOP_HOST}`);
+    expect(JSON.stringify(used[0])).toContain(`「가게 로그인」 작업에서 ${SHOP_HOST}에 저장한 값을 넣음`);
   });
 
   it('다음 작업에서는 로그인 화면 없이 이어진다. 쿠키와 localStorage 값은 어디에도 없다', async () => {
