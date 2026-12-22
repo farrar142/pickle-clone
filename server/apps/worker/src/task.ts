@@ -54,6 +54,8 @@ export interface TaskDeps {
   now?: () => Date;
   /** 허락 요청 한도와 다시 읽는 간격. */
   permission?: Partial<PermissionLimits>;
+  /** 컨테이너를 쥔 대기가 열렸다: 줄에 선 일이 있으면 비켜야 할 수 있다. */
+  onHeld?: () => void;
   /** worker 가 내려가는 중(SIGTERM): 허락을 기다리는 job 은 컨테이너를 내리고 끝낸다. */
   stop?: AbortSignal;
   /** 비밀 보관. 없으면 비밀 도구를 모델에 보이지 않는다. */
@@ -481,6 +483,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}) }).catch(() => {});
       // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
       if (!asked.held) return false;
+      deps.onHeld?.();
       const resumed = await awaitAnswer(
         { db, redis },
         { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },

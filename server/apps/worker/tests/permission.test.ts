@@ -35,7 +35,7 @@ const ask = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const pushed: PermissionPush[] = [];
 const push = { ...noopPush, sendPermissionRequest: async (p: PermissionPush) => void pushed.push(p) };
-const deps = (permission: Partial<PermissionLimits> = {}) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, ...permission }, push });
+const deps = (permission: Partial<PermissionLimits> = {}) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, slots: 101, ...permission }, push });
 const run = (taskId: string, permission: Partial<PermissionLimits> = {}) => runTask(deps(permission), taskId);
 const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));

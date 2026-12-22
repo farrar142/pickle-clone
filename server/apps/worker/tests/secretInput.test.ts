@@ -219,7 +219,7 @@ describe('입력 카드', () => {
     const taskId = await start(userId);
     const ask = (wrong: boolean) => ({ id: wrong ? 'c2' : 'c1', name: 'request_code', input: { channel: 'sms', wrong } });
     script([ask(false)], [fill('f1', oneTimeId, 'value')], [ask(true)]);
-    const running = runTask({ ...deps(), permission: { maxHolding: 100 } }, taskId);
+    const running = runTask({ ...deps(), permission: { maxHolding: 100, slots: 101 } }, taskId);
     const opened = async (n: number) => {
       let rows;
       while ((rows = await requestsOf(taskId)).length < n) await new Promise((resolve) => setImmediate(resolve));
