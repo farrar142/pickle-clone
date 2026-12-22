@@ -21,6 +21,20 @@ export interface PageInfo {
 }
 
 /**
+ * 탭이 브라우저의 새 탭 화면에 머물러 있는가. 정책이 그 화면을 바깥 주소로 바꿔도(kernel-images 는 검색 사이트)
+ * CDP 의 탭 주소는 `chrome://newtab/` 이라, 누가 실제로 그 사이트에 간 것과 갈린다.
+ */
+async function onNewTabScreen(context: BrowserContext, page: Page): Promise<boolean> {
+  const cdp = await context.newCDPSession(page);
+  try {
+    const { targetInfo } = await cdp.send('Target.getTargetInfo');
+    return /^chrome:\/\/(newtab|new-tab-page)\//.test(targetInfo.url);
+  } finally {
+    await cdp.detach();
+  }
+}
+
+/**
  * CDP 로 붙은 Chromium 하나를 잡고 페이지 하나를 다룬다. 주소만 받으므로 컴퓨터 컨테이너든 평범한 Chromium 이든 같다.
  * 클릭으로 새 탭이 열리면 가장 나중 탭을 따라간다.
  */
@@ -72,6 +86,8 @@ export class BrowserSession {
     const browser = await chromium.connectOverCDP(cdpUrl, { timeout: opts.navigationTimeoutMs });
     const context = browser.contexts()[0] ?? (await browser.newContext());
     const page = context.pages()[0] ?? (await context.newPage());
+    // 지난 길을 따라가기 전에 비운다. 시작 화면은 거쳐 온 곳이 아니다(#279).
+    if (await onNewTabScreen(context, page)) await page.goto('about:blank', { timeout: opts.navigationTimeoutMs });
     page.setDefaultTimeout(opts.actionTimeoutMs);
     context.setDefaultTimeout(opts.actionTimeoutMs);
     const session = new BrowserSession(browser, context, page, opts, o);

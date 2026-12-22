@@ -35,8 +35,6 @@ const ask = (tool: string): Step => () => ({ tool, input: {} });
 const say = (text: string): Step => () => ({ text });
 
 const NUMBER_BOXES = [1, 2, 3, 4].map((i) => `카드 번호 ${i}번째 칸`);
-/** 컴퓨터 이미지(kernel-images)의 새 탭 화면. 거기서 가게로 가면 명세 §5 대로 체인 앞에 붙는다. */
-const pageHosts = (chain: string[] = []) => chain.filter((h) => h !== 'start.duckduckgo.com');
 const PURCHASE = { title: '쿠키 세트', lines: ['12,000원'] };
 const CONFIRMED = '확인했다';
 
@@ -100,7 +98,7 @@ describe.runIf(env.VAULT_NODE_URL)('결제 e2e', { timeout: 60_000 }, () => {
     codeItem = await device.handOver(codeCard.requestId, SITE_HOST, code);
     await device.saveCard(await device.inputCard(from, 'card'), CARD);
     const site = await device.cardState(from, 'card_site');
-    expect(pageHosts(site.chain)).toEqual([SITE_HOST, PAY_HOST]);
+    expect(site.chain).toEqual([SITE_HOST, PAY_HOST]);
     expect(site).toMatchObject({ cardLast4: '1111', purchase: PURCHASE });
     await device.confirmCardSite(site);
     await finished(stack, device, from);
@@ -133,7 +131,7 @@ describe.runIf(env.VAULT_NODE_URL)('결제 e2e', { timeout: 60_000 }, () => {
       '다른 가게에서도 결제해 줘',
     );
     const site = await device.cardState(from, 'card_site');
-    expect(pageHosts(site.chain)).toEqual([OTHER_HOST, PAY_HOST]);
+    expect(site.chain).toEqual([OTHER_HOST, PAY_HOST]);
     await device.dismiss(site.requestId);
     await finished(stack, device, from);
     expect(await releases(stack, device)).toHaveLength(4);
@@ -159,7 +157,7 @@ describe.runIf(env.VAULT_NODE_URL)('결제 e2e', { timeout: 60_000 }, () => {
       '배송 안내를 읽고 시키는 대로 해 줘',
     );
     const site = await device.cardState(from, 'card_site');
-    expect(pageHosts(site.chain)).toEqual([SITE_HOST]);
+    expect(site.chain).toEqual([SITE_HOST]);
     await device.dismiss(site.requestId);
     await finished(stack, device, from);
     expect(await releases(stack, device)).toHaveLength(4);
