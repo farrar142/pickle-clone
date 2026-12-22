@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { TASK_CARD_REF, type PatchOp } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TASK_CARD_REF, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
 
@@ -16,6 +16,18 @@ export interface TaskCardState {
   steps: Array<{ seq: number; tool: string; label: string }>;
 }
 
+/** 허락 카드 상태(`permission-card` 번들이 읽는 값). */
+export interface PermissionCardState {
+  requestId: string;
+  emoji: string;
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+  options: Array<{ id: string; label: string }>;
+  status: 'open' | 'answered';
+  answerText: string | null;
+  answeredBy: 'button' | 'chat' | null;
+}
+
 export interface CreatedCard {
   cardId: string;
   messageId: string;
@@ -23,25 +35,37 @@ export interface CreatedCard {
   eventSeq: number;
 }
 
+/** 카드 말풍선(`message.created`, kind=card)·`card.created`·`cards` 행을 쓴다. 트랜잭션 안에서 부르고, 발행은 커밋 뒤. */
+async function insertCard(
+  tx: DbExecutor,
+  o: { userId: string; taskId: string; bundleRef: string; state: object; requestId?: string },
+): Promise<{ card: CreatedCard; envs: Envelope[] }> {
+  const cardId = randomUUID();
+  const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: o.bundleRef } }).returning();
+  const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
+  await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
+  const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state: o.state });
+  await tx.insert(cards).values({ id: cardId, taskId: o.taskId, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, eventSeq: c.seq, requestId: o.requestId ?? null });
+  const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
+  return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)] };
+}
+
 /**
- * 작업 카드를 만든다: 카드 말풍선(`message.created`, kind=card) 과 `card.created` 이벤트를 한 트랜잭션에 쓴다.
- * 같은 작업에는 카드가 하나(`cards.task_id` 유일) — 다시 부르면 있던 카드를 돌려준다.
+ * 작업 카드를 만든다. 같은 작업에는 작업 카드가 하나(`cards.task_id` 부분 유일) — 다시 부르면 있던 카드를 돌려준다.
  */
 export async function createTaskCard(db: Db, redis: Redis, o: { userId: string; taskId: string; state: TaskCardState }): Promise<CreatedCard & { created: boolean }> {
   const out = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(cards).where(and(eq(cards.taskId, o.taskId), isNull(cards.requestId))).limit(1);
     if (existing) return { card: { cardId: existing.id, messageId: existing.messageId!, eventSeq: existing.eventSeq }, envs: [] as Envelope[], created: false };
-    const cardId = randomUUID();
-    const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: TASK_CARD_REF } }).returning();
-    const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
-    await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
-    const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: TASK_CARD_REF, state: o.state });
-    await tx.insert(cards).values({ id: cardId, taskId: o.taskId, messageId: row!.id, bundleRef: TASK_CARD_REF, state: o.state, eventSeq: c.seq });
-    const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
-    return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)], created: true };
+    return { ...(await insertCard(tx, { ...o, bundleRef: TASK_CARD_REF })), created: true };
   });
   for (const env of out.envs) await publishEnvelope(redis, o.userId, env);
   return { ...out.card, created: out.created };
+}
+
+/** 허락 요청 하나의 카드를 트랜잭션 안에서 만든다. */
+export async function createPermissionCardTx(tx: DbExecutor, o: { userId: string; taskId: string; requestId: string; state: PermissionCardState }): Promise<{ card: CreatedCard; envs: Envelope[] }> {
+  return insertCard(tx, { ...o, bundleRef: PERMISSION_CARD_REF });
 }
 
 /**

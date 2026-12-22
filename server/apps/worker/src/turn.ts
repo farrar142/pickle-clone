@@ -1,7 +1,9 @@
 import { and, desc, eq, inArray, isNull, notLike, or } from 'drizzle-orm';
 import { cards, messages, pickles, tasks, users } from '@pickle/db';
 import {
+  ASK_PERMISSION,
   buildSystemPrompt,
+  permissionToolSet,
   computerToolSet,
   keywordTitle,
   isComputerToolName,
@@ -17,11 +19,11 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, type TaskCardState } from '@pickle/events';
+import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
-import { taskFailedText, taskRecordText, TASK_STATUS_TEXT } from './texts.js';
+import { taskFailedText, taskRecordText, permissionRecordText, TASK_STATUS_TEXT } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -66,11 +68,11 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u || !CHAT_STEPS.has(u.onboardingStep)) return; // 온보딩 전에는 모델을 부르지 않는다
-    // 더 나중 사용자 말(선택 말풍선 제외)이 있으면 그 차례가 대신 답한다.
+    // 더 나중 사용자 말(선택·허락 버튼 말풍선 제외)이 있으면 그 차례가 대신 답한다.
     const [latest] = await db
       .select({ id: messages.id })
       .from(messages)
-      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), notLike(messages.clientId, 'choice:%'))))
+      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
       .orderBy(desc(messages.seq))
       .limit(1);
     if (latest && latest.id !== messageId) return;
@@ -97,10 +99,10 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
           router,
           system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: p?.name ?? '피클', activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: p?.autonomy }),
           messages: modelMessages,
-          tools: opts.computerQueue ? computerToolSet() : {},
+          tools: opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {},
           abortSignal: deadline,
         });
-        const calls = step.calls.filter((c) => isComputerToolName(c.name));
+        const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
         if (calls.length > 0 && opts.computerQueue) {
           // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
           await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: (m.body as { text?: string }).text ?? '', deadline, leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}) } });
@@ -130,8 +132,8 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
  */
 export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof messages.$inferSelect>): Promise<HistoryItem[]> {
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
-  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state }).from(cards).where(inArray(cards.id, cardIds)) : [];
-  const cardState = new Map(cardRows.map((c) => [c.id, c.state as TaskCardState | null]));
+  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId }).from(cards).where(inArray(cards.id, cardIds)) : [];
+  const cardById = new Map(cardRows.map((c) => [c.id, c]));
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
@@ -144,8 +146,8 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       const opts = (body.options as Array<{ title?: string; description?: string }>).map((o, i) => `${i + 1}. ${o.title ?? ''}: ${o.description ?? ''}`);
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
-      const st = cardState.get(String(body.cardId));
-      if (st) out.push({ role: 'pickle', text: taskRecordText(st) });
+      const card = cardById.get(String(body.cardId));
+      if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
       out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
     }

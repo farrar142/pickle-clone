@@ -6,6 +6,7 @@ import { currentStatus, postMessage, type Envelope } from '@pickle/events';
 import { AUTONOMY_OPTIONS, isValidWireMessage, type ChoiceBody } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { answerPermission } from '../permission.js';
 
 /** 액세스 토큰이 만료된 연결을 닫는 코드. 앱은 갱신한 뒤 마지막 이벤트 번호로 다시 붙는다. */
 export const CLOSE_TOKEN_EXPIRED = 4401;
@@ -135,9 +136,23 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         // 같은 clientId 의 재전송은 같은 ack. 이미 있던 메시지는 대화 차례를 다시 만들지 않는다.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: posted.message.id } }));
         if (posted.created) await ctx.chatQueue.enqueueTurn(userId, posted.message.id);
+      } else if (msg.type === 'permission.answer') {
+        await answer(s, msg.payload.requestId!, msg.payload.optionId!);
       } else if (msg.type === 'choice.select') {
         await selectChoice(msg.payload.messageId!, msg.payload.choiceId!);
       }
+    }
+
+    async function answer(s: WebSocket, requestId: string, optionId: string): Promise<void> {
+      const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, requestId } }));
+      const key = `pickle:rate:perm:${userId}:${Math.floor(now() / 60_000)}`;
+      const count = await redis.incr(key);
+      if (count === 1) await redis.expire(key, 120);
+      if (count > ctx.config.permissionAnswerRatePerMinute) return reject('rate_limited');
+      if (!UUID.test(requestId)) return reject('permission_not_found');
+      const result = await answerPermission({ db, redis, now }, { userId, requestId, optionId });
+      if (result === 'invalid_option') return closeSocket(1008, 'invalid option');
+      if (result !== 'ok') reject(result);
     }
 
     async function selectChoice(messageId: string, choiceId: string): Promise<void> {

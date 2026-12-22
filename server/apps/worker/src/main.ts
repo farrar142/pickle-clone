@@ -37,6 +37,7 @@ const workers = startWorkers({
   redis,
   chatConcurrency: config.chatConcurrency,
   push: createPush(handle.db),
+  permission: config.permission,
   router,
   ...(store ? { store } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,

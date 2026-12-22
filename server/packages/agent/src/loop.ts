@@ -80,6 +80,7 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   browser_type: '웹 페이지에 입력하기',
   browser_screenshot: '웹 페이지 화면 보기',
   file_write: '문서 파일 쓰기',
+  ask_permission: '허락 받고 하기',
 };
 
 /**
@@ -90,7 +91,7 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
   const lines = userTexts.slice(-3).map((t) => `사용자: ${t.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
   for (const c of calls) {
     const i = (c.input && typeof c.input === 'object' ? c.input : {}) as Record<string, unknown>;
-    const what = typeof i.path === 'string' ? i.path : typeof i.url === 'string' ? i.url : '';
+    const what = typeof i.path === 'string' ? i.path : typeof i.url === 'string' ? i.url : typeof i.title === 'string' ? i.title : '';
     lines.push(`할 일: ${TOOL_DESCRIPTION[c.name] ?? '컴퓨터 작업'}${what ? ` ${what.slice(0, 200)}` : ''}`);
   }
   return lines.join('\n');

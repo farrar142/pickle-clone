@@ -1,0 +1,62 @@
+import { tool, type ToolSet } from 'ai';
+import { obj } from './tools.js';
+
+export const ASK_PERMISSION = 'ask_permission';
+
+export interface PermissionInput {
+  emoji: string;
+  title: string;
+  rows: Array<{ label: string; value: string }>;
+  options: Array<{ label: string }>;
+}
+
+/** 모델에 보이는 `ask_permission` 정의(둘째 조각 명세 §6). 실행은 부르는 쪽이 한다. */
+export function permissionToolSet(): ToolSet {
+  const str = (description: string) => ({ type: 'string', description });
+  return {
+    [ASK_PERMISSION]: tool({
+      description: '사용자의 허락이 필요한 동작 앞에서 허락 카드를 띄우고, 답을 받을 때까지 멈춘다. 다른 도구와 함께 부르지 않는다.',
+      inputSchema: obj(
+        {
+          emoji: str('이모지 한 개'),
+          title: str('무엇을 허락받는지 한 줄(40자 이내)'),
+          rows: { type: 'array', description: '동작을 설명하는 줄 1~6개', items: { type: 'object', properties: { label: str('12자 이내'), value: str('80자 이내') }, required: ['label', 'value'], additionalProperties: false } },
+          options: { type: 'array', description: '버튼 2~3개. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게') }, required: ['label'], additionalProperties: false } },
+        },
+        ['emoji', 'title', 'rows', 'options'],
+      ),
+    }),
+  };
+}
+
+/** 글자 수는 코드 포인트로 센다(이모지·한글이 같은 한 글자). 비었거나 길거나 줄바꿈이 있으면 null. */
+const line = (v: unknown, max: number): string | null => {
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  return t && [...t].length <= max && !/[\r\n]/.test(t) ? t : null;
+};
+const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+/** 입력 제한 검증. 어긋나면 모델에 돌려줄 오류 글. */
+export function parsePermissionInput(input: unknown): { ok: true; value: PermissionInput } | { ok: false; error: string } {
+  const bad = (what: string) => ({ ok: false as const, error: `ask_permission 입력이 제한을 벗어났다: ${what}. 고쳐서 다시 부른다.` });
+  const i = record(input);
+  const emoji = line(i.emoji, 8);
+  if (!emoji) return bad('emoji 는 8자 이내 이모지 한 개');
+  const title = line(i.title, 40);
+  if (!title) return bad('title 은 1~40자 한 줄');
+  if (!Array.isArray(i.rows) || i.rows.length < 1 || i.rows.length > 6) return bad('rows 는 1~6개');
+  const rows = i.rows.map((r) => ({ label: line(record(r).label, 12), value: line(record(r).value, 80) }));
+  if (rows.some((r) => !r.label || !r.value)) return bad('rows 의 label 은 1~12자, value 는 1~80자 한 줄');
+  if (!Array.isArray(i.options) || i.options.length < 2 || i.options.length > 3) return bad('options 는 2~3개');
+  const labels = i.options.map((o) => line(record(o).label, 24));
+  if (labels.some((l) => !l)) return bad('options 의 label 은 1~24자 한 줄');
+  if (new Set(labels).size !== labels.length) return bad('options 의 label 은 서로 달라야 한다');
+  return { ok: true, value: { emoji, title, rows: rows as PermissionInput['rows'], options: labels.map((label) => ({ label: label! })) } };
+}
+
+const NOT_DONE = '이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 사용자에게 알린다.';
+export const permissionTaskLimitText = (max: number): string => `허락 요청은 한 작업에 ${max}번까지다. ${NOT_DONE}`;
+export const permissionWaitingLimitText = (max: number): string => `답을 기다리는 허락이 이미 ${max}개다. ${NOT_DONE} 먼저 대기 중인 허락에 답해 달라고 전한다.`;
+export const PERMISSION_ALONE_TEXT = 'ask_permission 은 혼자 부른다. 이번 응답의 호출은 모두 실행하지 않았다.';
+export const permissionAnswerText = (label: string): string => `사용자가 「${label}」 버튼을 눌렀다.`;

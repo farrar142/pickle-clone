@@ -6,7 +6,7 @@ export type ComputerToolName = (typeof COMPUTER_TOOL_NAMES)[number];
 
 export const isComputerToolName = (name: string): name is ComputerToolName => (COMPUTER_TOOL_NAMES as readonly string[]).includes(name);
 
-const obj = (properties: Record<string, unknown>, required: string[]) => jsonSchema<Record<string, unknown>>({ type: 'object', properties, required, additionalProperties: false } as never);
+export const obj = (properties: Record<string, unknown>, required: string[]) => jsonSchema<Record<string, unknown>>({ type: 'object', properties, required, additionalProperties: false } as never);
 
 /**
  * 모델에 보이는 도구 정의. `execute` 가 없어서 모델이 부르면 호출만 돌아오고, 실행은 부르는 쪽이 한다

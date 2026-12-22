@@ -4,6 +4,7 @@ export interface WorkerConfig {
   chatConcurrency: number;
   /** launcher 주소. 없으면 컴퓨터가 없는 배포(대화만, 컴퓨터 도구는 모델에 보이지 않는다). */
   launcherUrl: string | null;
+  permission: { holdSeconds: number; maxWaiting: number; maxAsksPerTask: number };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -12,8 +13,20 @@ function required(env: NodeJS.ProcessEnv, key: string): string {
   return v;
 }
 
+function positive(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+  const n = Number(env[key] || fallback);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${key} 는 양의 정수여야 한다: ${env[key]}`);
+  return n;
+}
+
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const c = Number(env.CHAT_CONCURRENCY ?? 4);
   if (!Number.isInteger(c) || c < 1) throw new Error(`CHAT_CONCURRENCY 는 양의 정수여야 한다: ${env.CHAT_CONCURRENCY}`);
-  return { redisUrl: required(env, 'REDIS_URL'), chatConcurrency: c, launcherUrl: env.LAUNCHER_URL || null };
+  return { redisUrl: required(env, 'REDIS_URL'), chatConcurrency: c, launcherUrl: env.LAUNCHER_URL || null,
+    permission: {
+      holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),
+      maxWaiting: positive(env, 'PERMISSION_MAX_WAITING', 5),
+      maxAsksPerTask: positive(env, 'PERMISSION_MAX_ASKS_PER_TASK', 5),
+    },
+  };
 }
