@@ -1,0 +1,274 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { cards, permissionRequests, tasks, vaultItems, vaultKeys } from '@pickle/db';
+import { applyPermissionAnswerTx, createTaskCard, createVaultCardTx } from '@pickle/events';
+import { itemBindBytes, keyProofBytes, type VaultRequestData } from '@pickle/vault';
+import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, signed, type DeviceKeys } from '@pickle/vault/testing';
+import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
+import { TestWs } from './wsClient.js';
+
+let h: Harness;
+let base: string;
+const secrets = new FakeSecretVault();
+const loginStates = new FakeLoginStateStore();
+
+beforeAll(async () => {
+  h = await createHarness({}, { vault: { secrets, loginStates } });
+  await h.app.listen({ host: '127.0.0.1', port: 0 });
+  const addr = h.app.server.address();
+  base = `ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+});
+afterAll(async () => {
+  await h.close();
+});
+
+const call = (s: Session, method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, payload?: object) =>
+  h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+
+const sign = (d: DeviceKeys, bytes: Uint8Array) => signed(d, '', bytes).sig;
+const sessionIdOf = (s: Session) => (JSON.parse(Buffer.from(s.accessToken.split('.')[1]!, 'base64url').toString()) as { sid: string }).sid;
+const emptyState = { cookies: [], origins: [] };
+
+async function registerKey(s: Session) {
+  const d = deviceKeys(randomBytes(32));
+  const { challenge } = (await call(s, 'POST', '/v1/vault/key/challenge', {})).json() as { challenge: string };
+  const keys = { signPk: d.signPk.toString('base64url'), logPk: d.logPk.toString('base64url') };
+  const body = { ...keys, challenge, proof: sign(d, keyProofBytes({ userId: s.user.id, challenge, ...keys })) };
+  return { d, body, res: await call(s, 'POST', '/v1/vault/key', body) };
+}
+
+/** 키까지 올린 새 사용자. */
+async function userWithKey() {
+  const s = await newSession(h);
+  const { d, res } = await registerKey(s);
+  expect(res.statusCode).toBe(200);
+  return { s, d, keyId: d.keyId };
+}
+type Owner = Awaited<ReturnType<typeof userWithKey>>;
+
+function loginBody({ s, d, keyId }: Owner, o: { site?: string; username?: string; totp?: boolean } = {}) {
+  const site = o.site ?? 'shop.example';
+  const record = fakeRecord({ id: `fake-record-${randomUUID()}`, userId: s.user.id, keyId });
+  const totpRecord = o.totp ? fakeRecord({ id: `fake-totp-${randomUUID()}`, userId: s.user.id, keyId, kind: 'vault_totp' }) : undefined;
+  const bind = sign(d, itemBindBytes({ userId: s.user.id, recordIds: [record.id, ...(totpRecord ? [totpRecord.id] : [])], sites: [site], allowPlain: false }));
+  return { kind: 'login' as const, site, username: o.username ?? 'user@example.com', record, ...(totpRecord ? { totpRecord } : {}), bind };
+}
+
+/** 입력을 기다리는 작업 하나(작업 카드 + 입력 카드). */
+async function waiting(userId: string, form: 'login' | 'access', site: string | null = form === 'login' ? 'shop.example' : null) {
+  const [task] = await h.t.db.insert(tasks).values({ userId, title: '로그인', status: 'awaiting_permission' }).returning({ id: tasks.id });
+  const taskCard = await createTaskCard(h.t.db, h.redis, { userId, taskId: task!.id, state: { title: '로그인', status: 'awaiting_permission', currentLabel: '입력을 기다리는 중', startedAt: null, finishedAt: null, steps: [] } });
+  const vault: VaultRequestData = { form, site, label: null, once: false, result: null };
+  const [req] = await h.t.db
+    .insert(permissionRequests)
+    .values({ userId, taskId: task!.id, callId: 'call-1', emoji: '🔐', title: '로그인', rows: [], options: [{ id: 'stop', label: '그만두기', declines: true }], holdUntil: new Date(), kind: 'vault', vault })
+    .returning({ id: permissionRequests.id });
+  const state = { requestId: req!.id, form, site, label: null, once: false, status: 'open', doneText: null };
+  const { card } = await h.t.db.transaction((tx) => createVaultCardTx(tx, { userId, taskId: task!.id, requestId: req!.id, state }));
+  return { taskId: task!.id, requestId: req!.id, cardId: card.cardId, taskCardId: taskCard.cardId };
+}
+
+const stateOf = async (cardId: string) => (await h.t.db.select().from(cards).where(eq(cards.id, cardId)))[0]!.state as Record<string, unknown>;
+const requestOf = async (id: string) => (await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, id)))[0]!;
+const itemsOf = (userId: string) => h.t.db.select().from(vaultItems).where(eq(vaultItems.userId, userId));
+const complete = (s: Session, requestId: string, body: object) => call(s, 'POST', `/v1/vault/requests/${requestId}/complete`, body);
+const dismiss = (s: Session, requestId: string, reason: string) => call(s, 'POST', `/v1/vault/requests/${requestId}/dismiss`, { reason });
+const resumesOf = (requestId: string) => h.resumes.filter((r) => r.requestId === requestId);
+
+describe('보관소가 없는 배포', () => {
+  it('404 vault_unavailable', async () => {
+    const bare = await createHarness();
+    const s = await newSession(bare);
+    const res = await bare.app.inject({ method: 'GET', url: '/v1/vault', headers: bearer(s) });
+    expect([res.statusCode, res.json().error.code]).toEqual([404, 'vault_unavailable']);
+    await bare.close();
+  });
+});
+
+describe('키', () => {
+  it('key_id 는 서버가 sign_pk 에서 계산하고 GET 에 보인다', async () => {
+    const { s, d, keyId } = await userWithKey();
+    const view = (await call(s, 'GET', '/v1/vault')).json();
+    expect(view).toMatchObject({ key: { keyId, signPk: d.signPk.toString('base64url') }, access: { until: null }, items: [] });
+    expect(view.nodes).toHaveLength(1);
+  });
+
+  it('challenge 는 한 번만 쓰고, 남의 challenge 는 bad_proof', async () => {
+    const s = await newSession(h);
+    const first = await registerKey(s);
+    expect((await call(s, 'POST', '/v1/vault/key', first.body)).json().error.code).toBe('bad_proof');
+    const other = await newSession(h);
+    expect((await call(other, 'POST', '/v1/vault/key', first.body)).json().error.code).toBe('bad_proof');
+  });
+
+  it('키를 바꾸려면 5분 안의 새 로그인이 필요하고, 옛 항목과 로그인 상태를 지운다', async () => {
+    const owner = await userWithKey();
+    const { s } = owner;
+    await call(s, 'POST', '/v1/vault/items', loginBody(owner));
+    await loginStates.save({ userId: s.user.id, keyId: owner.keyId, domain: 'shop.example', state: emptyState });
+    const fresh = `pickle:fresh-login:${sessionIdOf(s)}`;
+
+    // 새 로그인 표시의 수명이 다한 뒤.
+    await h.redis.del(fresh);
+    const refused = await registerKey(s);
+    expect([refused.res.statusCode, refused.res.json().error.code]).toEqual([403, 'reauth_required']);
+    expect(await itemsOf(s.user.id)).toHaveLength(1);
+
+    await h.redis.set(fresh, '1', 'EX', 300);
+    const next = await registerKey(s);
+    expect(next.res.json()).toEqual({ keyId: next.d.keyId });
+    expect(await itemsOf(s.user.id)).toHaveLength(0);
+    expect(await loginStates.domains(s.user.id)).toEqual([]);
+  });
+});
+
+describe('로그인 항목', () => {
+  it('저장·덮어쓰기·바꾸기·삭제, 삭제하면 그 도메인의 로그인 상태도 지운다', async () => {
+    const owner = await userWithKey();
+    const { s } = owner;
+    const { id } = (await call(s, 'POST', '/v1/vault/items', loginBody(owner))).json() as { id: string };
+    // 같은 사이트·아이디는 덮어쓴다.
+    expect((await call(s, 'POST', '/v1/vault/items', loginBody(owner, { totp: true }))).json()).toEqual({ id });
+    expect((await call(s, 'GET', '/v1/vault')).json().items).toEqual([expect.objectContaining({ id, site: 'shop.example', hasTotp: true })]);
+
+    expect((await call(s, 'PUT', `/v1/vault/items/${id}`, loginBody(owner, { username: 'other@example.com' }))).statusCode).toBe(200);
+    expect((await itemsOf(s.user.id))[0]).toMatchObject({ username: 'other@example.com', totpRecord: null });
+
+    await loginStates.save({ userId: s.user.id, keyId: owner.keyId, domain: 'shop.example', state: emptyState });
+    expect((await call(s, 'DELETE', `/v1/vault/items/${id}`)).statusCode).toBe(200);
+    expect(await loginStates.domains(s.user.id)).toEqual([]);
+    expect(await itemsOf(s.user.id)).toHaveLength(0);
+  });
+
+  it('남의 항목은 없는 것이고, 남의 user_id·다른 key_id·틀린 서명·평문 필드·저장할 수 없는 사이트는 거절한다', async () => {
+    const owner = await userWithKey();
+    const other = await userWithKey();
+    const { id } = (await call(owner.s, 'POST', '/v1/vault/items', loginBody(owner))).json() as { id: string };
+    expect((await call(other.s, 'DELETE', `/v1/vault/items/${id}`)).json().error.code).toBe('item_not_found');
+    expect((await call(other.s, 'PUT', `/v1/vault/items/${id}`, loginBody(other))).json().error.code).toBe('item_not_found');
+
+    const save = async (body: object) => (await call(owner.s, 'POST', '/v1/vault/items', body)).json().error?.code;
+    const good = loginBody(owner);
+    expect(await save({ ...good, record: { ...good.record, user_id: other.s.user.id } })).toBe('invalid_request');
+    expect(await save({ ...good, record: { ...good.record, key_id: other.keyId } })).toBe('key_mismatch');
+    expect(await save({ ...good, site: 'evil.example' })).toBe('bad_bind');
+    expect(await save({ ...good, password: 'fake-plain-password-not-real' })).toBe('invalid_request');
+    expect(await save({ ...good, record: { ...good.record, value: 'fake-plain-password-not-real' } })).toBe('invalid_request');
+    expect(await save({ ...good, kind: 'card' })).toBe('invalid_request');
+    for (const site of ['www.shop.example', 'co.kr', '10.0.0.1', 'Shop.example', 'shop.example/login']) expect(await save(loginBody(owner, { site }))).toBe('invalid_request');
+  });
+
+  it('키가 없으면 key_required, 저장은 분당 30건', async () => {
+    const s = await newSession(h);
+    expect((await call(s, 'POST', '/v1/vault/items', {})).json().error.code).toBe('key_required');
+    for (let i = 1; i < 30; i++) await call(s, 'POST', '/v1/vault/items', {});
+    const over = await call(s, 'POST', '/v1/vault/items', {});
+    expect([over.statusCode, over.json().error.code]).toEqual([429, 'rate_limited']);
+  });
+});
+
+describe('노드 명령 중계', () => {
+  const envelope = { v: 4, node: 'fake-node', enc: 'fake-enc', ct: 'fake-ct' };
+  const commands = (s: Session, e: object) => call(s, 'POST', '/v1/vault/nodes/fake-node/commands', { envelope: e });
+  const replyWith = (body: object) => ({ reply: { body: Buffer.from(JSON.stringify(body)).toString('base64url'), sig: 'fake-sig' } });
+  const untilOf = async (s: Session) => (await h.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, s.user.id)))[0]!.accessUntil;
+
+  it('세션의 user_id 로 전달하고 답의 만료 시각을 적으며, off 면 로그인 상태를 지운다', async () => {
+    const { s, keyId } = await userWithKey();
+    const command = vi.spyOn(secrets, 'command');
+    const deadline = h.clock.now + 86_400_000;
+    command.mockResolvedValueOnce(replyWith({ command: 'renew', ok: true, key_id: keyId, deadline_ms: deadline }));
+    expect((await commands(s, envelope)).statusCode).toBe(200);
+    expect(command).toHaveBeenLastCalledWith('fake-node', { userId: s.user.id, envelope });
+    expect((await untilOf(s))!.getTime()).toBe(deadline);
+
+    // 다른 키의 답은 적지 않는다.
+    command.mockResolvedValueOnce(replyWith({ command: 'off', ok: true, key_id: 'ffffffffffffffff', deadline_ms: 0 }));
+    await commands(s, envelope);
+    expect((await untilOf(s))!.getTime()).toBe(deadline);
+
+    await loginStates.save({ userId: s.user.id, keyId, domain: 'shop.example', state: emptyState });
+    command.mockResolvedValueOnce(replyWith({ command: 'off', ok: true, key_id: keyId, deadline_ms: 0 }));
+    await commands(s, envelope);
+    expect((await untilOf(s))!.getTime()).toBe(h.clock.now);
+    expect(await loginStates.domains(s.user.id)).toEqual([]);
+    command.mockRestore();
+  });
+
+  it('노드의 거절은 그 code 로, 다른 노드의 봉투·남는 필드는 거절, challenge 를 전달한다', async () => {
+    const { s } = await userWithKey();
+    secrets.failNext('command', 'bad_challenge');
+    const refused = await commands(s, envelope);
+    expect([refused.statusCode, refused.json().error.code]).toEqual([400, 'bad_challenge']);
+    expect((await commands(s, { ...envelope, node: 'x' })).json().error.code).toBe('invalid_request');
+    expect((await commands(s, { ...envelope, value: 'fake' })).json().error.code).toBe('invalid_request');
+    expect((await call(s, 'POST', '/v1/vault/nodes/fake-node/challenge', {})).json()).toEqual({ challenge: 'fake-challenge' });
+  });
+});
+
+describe('입력 카드 답', () => {
+  it('로그인 저장: 항목·답·카드를 함께 확정하고 job 을 깨우며, 재전송은 같은 결과', async () => {
+    const owner = await userWithKey();
+    const w = await waiting(owner.s.user.id, 'login', 'www.shop.example');
+    const body = loginBody(owner);
+    const first = (await complete(owner.s, w.requestId, body)).json() as { itemId: string };
+    expect(first).toEqual({ saved: true, request: 'answered', itemId: first.itemId });
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장됨' });
+    expect(await stateOf(w.taskCardId)).toMatchObject({ currentLabel: '답을 받았어요' });
+    expect(await requestOf(w.requestId)).toMatchObject({ status: 'answered', answeredBy: 'app', vault: { result: 'saved', itemId: first.itemId } });
+    expect((await complete(owner.s, w.requestId, body)).json()).toEqual(first);
+    expect(resumesOf(w.requestId)).toHaveLength(1);
+  });
+
+  it('채팅 말이 먼저 닫은 카드는 항목만 저장하고 closed 로 답한다', async () => {
+    const owner = await userWithKey();
+    const userId = owner.s.user.id;
+    const w = await waiting(userId, 'login');
+    await h.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: w.requestId, taskId: w.taskId, optionId: null, answerText: '다른 걸로 해 줘', answeredBy: 'chat', superseded: true, at: new Date() }, async () => null));
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'closed', doneText: null });
+    expect((await complete(owner.s, w.requestId, loginBody(owner))).json()).toMatchObject({ saved: true, request: 'closed' });
+    expect(await itemsOf(userId)).toHaveLength(1);
+    expect(await requestOf(w.requestId)).toMatchObject({ answeredBy: 'chat', vault: { result: null } });
+    expect(resumesOf(w.requestId)).toHaveLength(0);
+  });
+
+  it('접근·닫기·「비밀번호를 모르겠어요」, 닫힌 접근 카드의 답은 아무것도 하지 않는다', async () => {
+    const owner = await userWithKey();
+    const access = await waiting(owner.s.user.id, 'access');
+    expect((await complete(owner.s, access.requestId, {})).json()).toEqual({ saved: true, request: 'answered' });
+    expect(await stateOf(access.cardId)).toMatchObject({ status: 'done', doneText: '켰어요' });
+
+    const closed = await waiting(owner.s.user.id, 'access');
+    expect((await dismiss(owner.s, closed.requestId, 'forgot')).json().error.code).toBe('invalid_request');
+    expect((await dismiss(owner.s, closed.requestId, 'closed')).statusCode).toBe(200);
+    expect(await stateOf(closed.cardId)).toMatchObject({ status: 'closed' });
+    expect((await complete(owner.s, closed.requestId, {})).json()).toEqual({ saved: true, request: 'closed' });
+    expect(await requestOf(closed.requestId)).toMatchObject({ vault: { result: 'dismissed' } });
+
+    const forgot = await waiting(owner.s.user.id, 'login');
+    expect((await dismiss(owner.s, forgot.requestId, 'forgot')).statusCode).toBe(200);
+    expect(await requestOf(forgot.requestId)).toMatchObject({ vault: { result: 'forgot' } });
+  });
+
+  it('남의 요청은 없는 것이고, 카드의 사이트가 아닌 저장은 거절한다', async () => {
+    const owner = await userWithKey();
+    const other = await userWithKey();
+    const w = await waiting(owner.s.user.id, 'login');
+    expect((await complete(other.s, w.requestId, loginBody(other))).json().error.code).toBe('request_not_found');
+    expect((await dismiss(other.s, w.requestId, 'closed')).json().error.code).toBe('request_not_found');
+    expect((await complete(owner.s, w.requestId, loginBody(owner, { site: 'other.example' }))).json().error.code).toBe('invalid_request');
+    expect((await requestOf(w.requestId)).status).toBe('open');
+  });
+
+  it('입력 요청에 허락 버튼 답을 보내면 거절한다', async () => {
+    const owner = await userWithKey();
+    const w = await waiting(owner.s.user.id, 'login');
+    const c = await TestWs.connect(`${base}/v1/ws?after=0`, owner.s.accessToken);
+    await c.waitForFrame('hello');
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'stop' });
+    expect((await c.waitForFrame('error')).payload).toEqual({ code: 'permission_not_found', requestId: w.requestId });
+    expect((await requestOf(w.requestId)).status).toBe('open');
+    c.ws.terminate();
+  });
+});
