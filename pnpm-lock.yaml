@@ -103,6 +103,8 @@ importers:
         specifier: ^5.12.10
         version: 5.12.10
 
+  server/apps/vault-gate: {}
+
   server/apps/worker:
     dependencies:
       '@pickle/agent':

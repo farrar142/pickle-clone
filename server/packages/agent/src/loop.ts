@@ -113,6 +113,7 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
 
 const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
+  '상품·가게·사람 이름은 자료에 쓰인 그대로 옮기고 수식어를 덧붙이지 않는다(「쿠키 세트」는 「버터쿠키 세트」가 아니다).',
   '제목은 사용자가 이루려는 일(주문·조사·정리)을 말한다. 페이지 열기·장바구니 담기 같은 중간 단계는 제목으로 쓰지 않는다.',
   '「같은 가게」「거기」처럼 앞을 가리키는 말은 제목에 옮기지 않는다. 무엇인지 알면 그 이름을 쓰고 모르면 뺀다.',
   '제목에는 「이번 말」과 「할 일」에 있는 것만 넣는다. 「이전 말」은 이번 말이 「그거」「응」처럼 앞을 가리킬 때 뜻을 찾는 데만 쓰고, 거기에만 있는 물건·일은 넣지 않는다.',
@@ -133,6 +134,21 @@ export interface TitleAttempt {
 /** 제목 재료를 모델에 넘기는 말. 사용자 말을 대화로 이어 붙이면 긴 지시문을 제목 대신 「수행」하려 든다 — 인용한 자료로 감싼다. */
 function titleRequest(source: string): string {
   return `<일>\n${source}\n</일>\n위 일의 제목 한 줄만 써라. 일 자체를 하지 않는다.`;
+}
+
+/**
+ * 재료의 낱말 앞에 모델이 덧붙인 수식어를 뗀다(「쿠키」를 「버터쿠키」로 — #252). 제목 낱말이 재료에 없고 그 뒷부분(두 글자 이상)이
+ * 재료의 낱말 머리에 있으면 뒷부분만 남긴다. 요약하며 새로 쓴 낱말(「맛집」)은 건드리지 않는다.
+ */
+function groundTitle(title: string, source: string): string {
+  return title.replace(/[가-힣]{4,}/g, (word) => {
+    if (source.includes(word)) return word;
+    for (let cut = 2; cut <= word.length - 2; cut += 1) {
+      const tail = word.slice(cut);
+      if (!source.includes(word.slice(0, cut)) && new RegExp(`(?<![가-힣])${tail}`).test(source)) return tail;
+    }
+    return word;
+  });
 }
 
 /** 둘째 시도: 긴 사용자 말을 앞 80자로 줄여, 지시문이 길어 제목 요청이 묻히는 경우를 피한다. */
@@ -159,7 +175,7 @@ export async function suggestTaskTitle(router: ModelRouter, source: string, abor
       providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
       abortSignal,
     });
-    const title = cleanTitle(r.text);
+    const title = groundTitle(cleanTitle(r.text), source);
     if (title) return title;
     attempts.push({ finishReason: String(r.finishReason), text: r.text.slice(0, 80) });
   }

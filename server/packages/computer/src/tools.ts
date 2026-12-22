@@ -25,6 +25,8 @@ export interface ToolOutcome {
   outputRef?: string;
   /** `file_write` 가 쓴 파일(결과 md 모으기용). */
   file?: { path: string; size: number };
+  /** 브라우저 도구가 끝난 뒤의 페이지 주소. */
+  pageUrl?: string;
 }
 
 /** 모델에게 한 번에 돌려주는 접근성 트리 글자 수. 넘는 부분은 저장소 참조로만 남는다. */
@@ -49,7 +51,8 @@ export class ComputerTools {
     const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     let pageUrl: string | null = null;
     try {
-      return await this.run(tool, i, ctx, (u) => (pageUrl = u));
+      const outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
+      return pageUrl ? { ...outcome, pageUrl } : outcome;
     } catch (e) {
       if (e instanceof PathRejected || e instanceof BrowserToolError) return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: e.message };
       return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: `도구 실행 실패: ${firstLine(e)}` };
