@@ -6,6 +6,7 @@
 | api | `http://<STAGING_HOST>:55400` |
 | 가짜 IdP | `http://<STAGING_HOST>:55401` |
 | 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
+| 가짜 가게 | `http://<SHOP_HOST>:8091` |
 | APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`kr.co.sandcorp.pickle.staging`, 앱 이름 「피클 스테이징」) |
 | APK 서버 주소 | 빌드 때 `PICKLE_STAGING_URL`(CI 는 Secret `STAGING_SERVER_URL`). 평문은 그 호스트만 허용 |
 
@@ -19,6 +20,9 @@
 | 가짜 IdP | `DEV_IDP_PORT` | `8090` |
 | 가짜 IdP | `DEV_IDP_ISSUER` | `http://<STAGING_HOST>:55401` |
 | 가짜 IdP | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` · `PICKLE_AUTH_REDIRECT_URI` | api 와 같은 값 |
+| 가짜 가게 | `DEV_SHOP_ALLOW` | `1` (없으면 멈춘다) |
+| 가짜 가게 | `DEV_SHOP_HOST` | `0.0.0.0` |
+| 가짜 가게 | `DEV_SHOP_PORT` | `8091` |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
 | api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
@@ -29,6 +33,7 @@
 
 ```sh
 node /app/server/apps/api/dist/devIdpMain.js
+node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
 ```
 
 ## 에뮬레이터 확인

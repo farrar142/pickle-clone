@@ -1,0 +1,40 @@
+/* 색·간격·모서리는 앱 디자인 토큰(docs/design/system.md)의 값이다. */
+:root {
+  color-scheme: light dark;
+  --primary: #1e6b45;
+  --on-primary: #ffffff;
+  --background: #fbf9f4;
+  --on-background: #1b1c19;
+  --on-surface-variant: #575c54;
+  --surface-container: #efede8;
+  --warning-container: #ffdcbe;
+  --on-warning-container: #2c1600;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --radius-card: 16px;
+  --touch-target: 48px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #8fd5a9;
+    --on-primary: #00391f;
+    --background: #121411;
+    --on-background: #e3e3dd;
+    --on-surface-variant: #c3c8bd;
+    --surface-container: #1e201d;
+    --warning-container: #6a3c00;
+    --on-warning-container: #ffdcbe;
+  }
+}
+body { margin: 0 auto; max-width: 480px; padding: var(--space-lg); background: var(--background); color: var(--on-background); font: 16px/1.5 sans-serif; word-break: keep-all; }
+header { display: flex; align-items: center; justify-content: space-between; }
+a { color: var(--primary); }
+.banner { margin: 0; padding: var(--space-sm) var(--space-md); border-radius: var(--space-sm); background: var(--warning-container); color: var(--on-warning-container); }
+article, ul { margin: 0 0 var(--space-md); padding: var(--space-lg); border-radius: var(--radius-card); background: var(--surface-container); }
+ul { list-style: none; }
+ul:empty { display: none; }
+h2 { margin: 0; font-size: 18px; }
+[data-empty] { color: var(--on-surface-variant); }
+button { min-height: var(--touch-target); padding: 0 var(--space-lg); border: 0; border-radius: 9999px; background: var(--primary); color: var(--on-primary); font: inherit; }
+button:disabled { opacity: 0.38; }

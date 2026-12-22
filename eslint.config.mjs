@@ -7,4 +7,5 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { languageOptions: { globals: globals.node } },
+  { files: ['server/apps/api/dev-shop/*.js'], languageOptions: { globals: globals.browser } },
 );

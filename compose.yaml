@@ -80,6 +80,19 @@ services:
       launcher: { condition: service_started }
     networks: [default, launcher]
 
+  # --- profile shop: 허락 흐름을 시험하는 가짜 가게(개발·스테이징 전용) ---
+  dev-shop:
+    profiles: [shop]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["node", "/app/server/apps/api/dist/devShopMain.js"]
+    environment:
+      DEV_SHOP_ALLOW: "1"
+      DEV_SHOP_HOST: 0.0.0.0
+      DEV_SHOP_PORT: ${DEV_SHOP_PORT:-8091}
+    ports:
+      - "127.0.0.1:${DEV_SHOP_PORT:-8091}:${DEV_SHOP_PORT:-8091}"
+
 networks:
   launcher:
     internal: true
