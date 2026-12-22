@@ -151,6 +151,9 @@ describe.skipIf(!exe)('비밀 채우기·가리기 — 실제 Chromium', () => {
     expect(await values()).toContain('4111|1111|1111|1111');
     expect(await read()).not.toContain('"4111"');
     expect(await read()).not.toContain('"1111"');
+    // 끝 네 자리는 마지막 칸의 값과 같아도 글에서 보인다. 카드 번호는 계속 가린다.
+    expect(await session.vault.redact('저장한 카드 끝 1111')).toBe('저장한 카드 끝 1111');
+    expect(await session.vault.redact(`번호 ${CARD}`)).not.toContain(CARD);
   });
 
   it('잡은 뒤에 화면이 넘어가면 넣지 않고, 오류 글에 값이 없다', async () => {

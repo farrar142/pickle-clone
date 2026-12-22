@@ -3,6 +3,7 @@ import { registrableDomain, type VaultComputer } from '@pickle/computer';
 import { vaultItems, vaultKeys, type Db } from '@pickle/db';
 import { VaultError, watchLoginStateRevocations, type CounterStore, type LoginStateStore } from '@pickle/vault';
 import { and, eq } from 'drizzle-orm';
+import { contextText } from './vaultFill.js';
 
 const codeOf = (e: unknown): string => (e instanceof VaultError ? e.code : (e as Error).name);
 // 오류 글에는 쿠키가 들어 있을 수 있어 종류만 적는다.
@@ -34,12 +35,12 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   /** 불러오지 못한 도메인: 로그아웃한 채의 것으로 남겨 둔 것을 덮지 않는다. */
   const failed = new Set<string>();
   let saved: Promise<string[]> | undefined;
-  const contextOf = (domain: string): string => [...`${d.vault.redactRemembered(d.title, domain)} · ${domain}`].slice(0, 256).join('');
+  const contextOf = (domain: string, did: string): string => contextText(d.vault.redactRemembered(d.title, domain), `${domain} 로그인 상태를 ${did}`);
 
   const load = async (domain: string, late: AbortSignal): Promise<void> => {
     try {
       if (!(await (saved ??= d.store.domains(d.userId))).includes(domain)) return;
-      const state = await d.store.load({ userId: d.userId, domain, context: contextOf(domain) });
+      const state = await d.store.load({ userId: d.userId, domain, context: contextOf(domain, '되살림') });
       if (!state || late.aborted) return;
       await d.vault.importLoginState(state);
       d.onRestore?.();
@@ -83,7 +84,7 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   const saveOne = async (domain: string, state: Parameters<LoginStateStore['save']>[0]['state']): Promise<void> => {
     const still = await allowed([domain]);
     if (!still?.domains.length) return;
-    await d.store.save({ userId: d.userId, keyId: still.keyId, domain, state, context: contextOf(domain) });
+    await d.store.save({ userId: d.userId, keyId: still.keyId, domain, state, context: contextOf(domain, '남김') });
     // 저장하는 사이에 끄거나 지웠으면 거둔다.
     if ((await revokedSinceOpen())(domain)) await d.store.delete({ userId: d.userId, domain });
   };

@@ -5,11 +5,15 @@ import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
+import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.storage.SharedPrefsOutboxStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
 import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
@@ -38,6 +42,9 @@ class PickleApp : Application() {
 
     val controller: AppController by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = kr.co.sandcorp.pickle.protocol.StoreChatCache(store))
+        val notifier = PushNotifier(this)
+        scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
         AppController(
             api = api,
             sessions = sessions,
@@ -46,7 +53,7 @@ class PickleApp : Application() {
             serverBaseUrl = ServerConfig.BASE_URL,
             scope = scope,
             pushToken = { kr.co.sandcorp.pickle.push.Fcm.token(this) },
-            chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = kr.co.sandcorp.pickle.protocol.StoreChatCache(store)),
+            chat = chat,
         )
     }
 }

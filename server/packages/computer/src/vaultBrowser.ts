@@ -200,6 +200,7 @@ export class BrowserVault implements VaultComputer {
           }
           // 넣다가 실패해도 값의 일부가 화면에 남을 수 있어 먼저 가리기 대상으로 올린다.
           this.redactor.addSecret(value, [site.host, site.topHost, ...(cardChain ?? [])].map(registrableDomain));
+          if (target.field === 'card_number') this.redactor.show(value.slice(-4));
           this.screenshotBlocked = true;
           this.filledHosts.add(site.host);
           this.filled.push(...handles);

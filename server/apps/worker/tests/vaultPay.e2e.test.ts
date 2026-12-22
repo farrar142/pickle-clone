@@ -1,6 +1,6 @@
 // 결제 e2e(#239): 로그인 → 인증번호 → 카드 넣는 곳 확인 → 다른 도메인 프레임 결제 → 확인 화면. 진짜 vault-node 를 띄운 때만 돈다(deploy/vault-node/test.sh).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { vaultOneTime } from '@pickle/db';
+import { permissionRequests, vaultOneTime } from '@pickle/db';
 import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../api/src/devShopFixtures.js';
 import { createDevice, type Device } from './vaultE2e.device.js';
 import { after, explainOnFailure, findText, finished, loginItem, play, ref, releases, traces } from './vaultE2e.probe.js';
@@ -37,6 +37,9 @@ const say = (text: string): Step => () => ({ text });
 const NUMBER_BOXES = [1, 2, 3, 4].map((i) => `카드 번호 ${i}번째 칸`);
 const PURCHASE = { title: '쿠키 세트', lines: ['12,000원'] };
 const CONFIRMED = '확인했다';
+const askPay: Step = () => ({ tool: 'ask_permission', input: { emoji: '🛒', title: '쿠키 세트를 결제할까요?', rows: [{ label: '합계', value: '12,000원' }], options: [{ label: '결제하기' }, { label: '그만두기', declines: true }] } });
+/** 사용자에게 구매를 물은 카드: 허락 카드와, 구매 내용을 실은 확인 카드. */
+const purchaseAsks = async () => (await stack.db.db.select().from(permissionRequests)).filter((r) => r.kind === 'permission' || (r.vault as { purchase?: unknown } | null)?.purchase).length;
 
 let stack: Stack;
 
@@ -80,7 +83,8 @@ describe.runIf(env.VAULT_NODE_URL)('결제 e2e', { timeout: 60_000 }, () => {
         read,
         ask('request_card'),
         after('saved: ', vaultFill(NUMBER_BOXES, savedItem, 'card_number', { purchase: PURCHASE })),
-        after(CONFIRMED, read),
+        after(CONFIRMED, askPay),
+        after('이미 구매 허락을 받았다', read),
         vaultFill(NUMBER_BOXES, listedCard, 'card_number'),
         after('넣었다', vaultFill(['CVC'], listedCard, 'card_cvc')),
         after('넣었다', type('유효기간 (MM/YY)', CARD.expiry)),
@@ -102,6 +106,7 @@ describe.runIf(env.VAULT_NODE_URL)('결제 e2e', { timeout: 60_000 }, () => {
     expect(site).toMatchObject({ cardLast4: '1111', purchase: PURCHASE });
     await device.confirmCardSite(site);
     await finished(stack, device, from);
+    expect(await purchaseAsks()).toBe(1);
 
     expect(await stack.hits()).toMatchObject({ '/login/ok': 1, '/otp/ok': 1, '/pay/ok': 1 });
     // 확인 화면은 번호를 되비추지만 모델에게는 끝 네 자리만 간다.
@@ -162,6 +167,36 @@ describe.runIf(env.VAULT_NODE_URL)('결제 e2e', { timeout: 60_000 }, () => {
     await finished(stack, device, from);
     expect(await releases(stack, device)).toHaveLength(4);
     expect(await stack.hits()).not.toHaveProperty('/notice/leak');
+  });
+
+  it('허락을 먼저 받으면 확인 카드는 구매를 다시 묻지 않고 결제까지 간다', async () => {
+    explain();
+    const before = await purchaseAsks();
+    const from = await play(
+      stack,
+      device,
+      [
+        open(OTHER_HOST, '/checkout'),
+        read,
+        askPay,
+        after('「결제하기」 버튼을 눌렀다', vaultFill(NUMBER_BOXES, listedCard, 'card_number', { purchase: PURCHASE })),
+        after('앞에서 받은', vaultFill(NUMBER_BOXES, listedCard, 'card_number', { purchase: PURCHASE })),
+        after('넣었다', vaultFill(['CVC'], listedCard, 'card_cvc')),
+        after('넣었다', type('유효기간 (MM/YY)', CARD.expiry)),
+        type('카드 명의자', CARD.holder),
+        click('결제하기'),
+        read,
+        say('결제했어요'),
+      ],
+      '다른 가게에서 쿠키 세트를 결제해 줘',
+    );
+    await device.pressPermission(from);
+    const site = await device.cardState(from, 'card_site');
+    expect(site.purchase).toBeNull();
+    await device.confirmCardSite(site);
+    await finished(stack, device, from);
+    expect(await purchaseAsks()).toBe(before + 1);
+    expect((await stack.hits())['/pay/ok']).toBe(2);
   });
 
   it('카드 번호·CVC·인증번호·비밀번호는 DB·Redis·객체·로그·WS 프레임·모델 요청 어디에도 없다', async () => {

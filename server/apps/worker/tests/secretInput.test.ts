@@ -290,3 +290,93 @@ describe('인증번호를 기다리던 worker 가 끊긴 뒤', () => {
     deaf.disconnect();
   });
 });
+
+describe('한 구매에 허락은 한 번', () => {
+  const payAsk = (id: string, amount = '1,000원', card?: string): Call => ({
+    id,
+    name: 'ask_permission',
+    input: { emoji: '🛒', title: '가짜 상품을 결제할까요?', rows: [{ label: '합계', value: amount }, ...(card ? [{ label: '결제 카드', value: card }] : [])], options: [{ label: '결제하기' }, { label: '그만두기', declines: true }] },
+  });
+  /** 사용자가 허락 카드의 버튼을 누른 것. */
+  async function press(taskId: string, optionId = 'o1') {
+    const open = (await requestsOf(taskId)).find((r) => r.status === 'open')!;
+    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId, answerText: '버튼', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, open.id));
+    await e.redis.publish(permissionChannel(taskId), 'x');
+    await resumeTask(deps(), taskId, open.id);
+  }
+  /** 확인 카드에 「이곳에 넣기」로 답한 것. */
+  async function confirmSite(taskId: string, userId: string, card: { itemId: string; recordId: string }) {
+    const open = (await requestsOf(taskId)).find((r) => r.status === 'open')!;
+    await confirm(userId, card, ['shop.example']);
+    await answer(open.id, 'confirmed');
+    await resumeTask(deps(), taskId, open.id);
+  }
+  const kinds = async (taskId: string) => (await requestsOf(taskId)).map((r) => r.kind);
+
+  it('확인 카드로 승인했으면 허락 카드를 다시 띄우지 않는다. 그래도 또 물으면 띄운다', async () => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    const taskId = await start(userId);
+    script([fill('f1', card.itemId, 'card_number', PURCHASE)], [fill('f2', card.itemId, 'card_number')], [payAsk('p1')], [payAsk('p2')]);
+    await runTask(deps(), taskId);
+    await confirmSite(taskId, userId, card);
+
+    expect(await kinds(taskId)).toEqual(['vault', 'permission']);
+    expect(scripted.seen.at(-1)!.json).toContain('카드를 띄우지 않았다. 이 작업에서 이미 구매 허락을 받았다: 「가짜 상품」');
+    expect(releases()).toHaveLength(1);
+  });
+
+  it('허락을 먼저 받았으면 확인 카드는 주소만 묻고, 확인된 곳에 purchase 를 담아도 넣는다', async () => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    const taskId = await start(userId);
+    script([payAsk('p1')], [fill('f1', card.itemId, 'card_number', PURCHASE)], [fill('f2', card.itemId, 'card_number', PURCHASE)]);
+    await runTask(deps(), taskId);
+    await press(taskId);
+    expect((await requestsOf(taskId))[1]).toMatchObject({ status: 'open', vault: { form: 'card_site', purchase: null } });
+    await confirmSite(taskId, userId, card);
+
+    expect(await kinds(taskId)).toEqual(['permission', 'vault']);
+    expect(releases()).toHaveLength(1);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it.each([
+    ['금액이 달라졌으면', 'o1', { ...PURCHASE, lines: ['2,000원'] }],
+    ['거절했으면', 'o2', PURCHASE],
+  ])('%s 확인 카드가 구매를 다시 묻고, 확인된 곳에서는 넣지 않는다', async (_, option, purchase) => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    let taskId = await start(userId);
+    script([payAsk('p1')], [fill('f1', card.itemId, 'card_number', purchase)]);
+    await runTask(deps(), taskId);
+    await press(taskId, option);
+    expect((await requestsOf(taskId))[1]).toMatchObject({ vault: { form: 'card_site', purchase } });
+
+    await confirm(userId, card, ['shop.example']);
+    taskId = await start(userId);
+    script([payAsk('p1')], [fill('f2', card.itemId, 'card_number', purchase)]);
+    await runTask(deps(), taskId);
+    await press(taskId, option);
+    expect(scripted.seen.at(-1)!.json).toContain(NEEDS_PERMISSION_TEXT);
+    expect(releases()).toHaveLength(0);
+  });
+
+  it('지워진 카드를 적은 허락 카드는 띄우지 않고, 저장한 카드가 없다고 모델에게 알린다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([payAsk('p1', '1,000원', '저장한 카드 끝 1111')]);
+    const from = scripted.seen.length;
+    await runTask(deps(), taskId);
+    expect(await requestsOf(taskId)).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('저장한 카드 가운데 끝 1111 은 없다');
+    expect(scripted.seen[from]!.system).toContain('지금 저장한 카드는 없다');
+
+    await addCard(userId);
+    const saved = await start(userId);
+    script([payAsk('p2', '1,000원', '저장한 카드 끝 0000')]);
+    await runTask(deps(), saved);
+    expect(await requestsOf(saved)).toHaveLength(1);
+    expect(scripted.seen.at(-1)!.system).not.toContain('지금 저장한 카드는 없다');
+  });
+});

@@ -12,8 +12,12 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.MainActivity
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.protocol.CardSnapshot
 
 /** 작업 끝·허락 요청 알림. 앱이 전경이면 아무것도 띄우지 않는다. */
 class PushNotifier(private val context: Context, private val isForeground: () -> Boolean = { AppForeground.isForeground }) {
@@ -33,6 +37,16 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
             notifications.notify(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
         }
         return true
+    }
+
+    /** 앱에서 답했거나 만료돼 닫힌 카드의 허락·입력 알림을 거둔다. */
+    fun cancelAnswered(cards: Collection<CardSnapshot>) {
+        val notifications = NotificationManagerCompat.from(context)
+        for (card in cards) {
+            val state = card.state as? JsonObject ?: continue
+            val requestId = (state["requestId"] as? JsonPrimitive)?.contentOrNull ?: continue
+            if ((state["status"] as? JsonPrimitive)?.contentOrNull != "open") notifications.cancel(requestId, PERMISSION_ID)
+        }
     }
 
     private fun taskDone(push: TaskDonePush): Notification {

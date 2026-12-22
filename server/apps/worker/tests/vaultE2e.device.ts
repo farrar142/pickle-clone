@@ -140,6 +140,13 @@ export async function createDevice(stack: Stack) {
     confirmCardSite: (card: { requestId: string; recordId?: string; chain?: string[] }) =>
       call('POST', `/v1/vault/requests/${card.requestId}/complete`, { bind: sign(cardSiteBindBytes({ userId, recordId: card.recordId!, chain: card.chain! })) }),
 
+    /** 허락 카드의 첫 버튼(지금 하려는 행동)을 누른다. */
+    async pressPermission(from: number): Promise<void> {
+      const f = await frame(from, (f) => f.type === 'card.created' && f.payload.bundleRef === 'permission-card@1');
+      const { requestId, options } = f.payload.state as { requestId: string; options: Array<{ id: string }> };
+      ws.send(JSON.stringify({ type: 'permission.answer', payload: { requestId, optionId: options[0]!.id } }));
+    },
+
     /** 「넣지 않기」·✕. */
     dismiss: (requestId: string) => call('POST', `/v1/vault/requests/${requestId}/dismiss`, { reason: 'closed' }),
 
