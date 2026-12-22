@@ -3,15 +3,15 @@ import { obj } from './tools.js';
 
 export const ASK_PERMISSION = 'ask_permission';
 
-/** 작업을 끝내는 모델이 「거절돼서 하지 않았다」를 알리는 도구. 서버는 선택지의 뜻을 모른다. */
+/** 작업을 끝내는 모델이 「맡은 일을 하지 않았다」(거절·되묻기)를 알리는 도구. 서버는 선택지와 답의 뜻을 모른다. */
 export const END_DECLINED = 'end_declined';
 export const END_DECLINED_RESULT = '작업 카드에 「그만뒀어요」로 남긴다. 이어서 도구 없이 끝맺는 답을 한다.';
 
-/** 허락 답을 받은 적이 있는 작업에만 준다. */
+/** 작업에만 준다(대화 차례에는 없다). */
 export function declineToolSet(): ToolSet {
   return {
     [END_DECLINED]: tool({
-      description: '사용자가 허락을 거절해 맡긴 일을 하지 않고 끝낼 때, 끝맺는 답 직전에 한 번 부른다. 일부만 거절하고 나머지를 해냈으면 부르지 않는다.',
+      description: '맡긴 일을 하지 않은 채 끝낼 때(사용자가 허락을 거절했거나, 수량 같은 것을 되물으며 끝낼 때) 끝맺는 답 직전에 한 번 부른다. 일부라도 해냈거나, 조사·문서 결과를 낸 뒤 더 필요한지 묻는 것이거나, 도구가 실패해 못 한 것이면 부르지 않는다.',
       inputSchema: obj({}, []),
     }),
   };
@@ -76,7 +76,7 @@ export const PERMISSION_ALONE_TEXT = 'ask_permission 은 혼자 부른다. 이�
 export const permissionAnswerText = (label: string): string => `사용자가 「${label}」 버튼을 눌렀다.`;
 /** 선택지와 뜻이 같지 않은 채팅 답(조건·바꾸는 말)에 덧붙인다. */
 export const FREE_ANSWER_GUIDE =
-  '카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고, 바꾼 내용이 허락이 필요하면 ask_permission 을 다시 부른다. 조건은 지킨다. 하지 않고 끝내면 end_declined 를 부른다.';
+  '카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고, 바꾼 내용이 허락이 필요하면 ask_permission 을 다시 부른다. 조건은 지킨다. 하지 않고 끝내거나 되묻고 끝내면 end_declined 를 부른다.';
 
 /** 확정된 답을 모델에 주는 도구 결과 글. 채팅 답이 어느 선택지와 뜻이 같으면 그 문구를 덧붙인다. */
 export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string): string =>
