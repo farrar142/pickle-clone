@@ -6,6 +6,8 @@ export interface ObjectStore {
   put(key: string, data: Uint8Array, contentType: string): Promise<void>;
   /** 없으면 `null`. */
   get(key: string): Promise<Uint8Array | null>;
+  /** 없는 것을 지워도 성공이다. */
+  delete(key: string): Promise<void>;
 }
 
 export interface MinioConfig {
@@ -74,6 +76,11 @@ export class MinioStore implements ObjectStore {
     for await (const c of stream) chunks.push(c as Buffer);
     return new Uint8Array(Buffer.concat(chunks));
   }
+
+  async delete(key: string): Promise<void> {
+    await this.ensureBucket();
+    await this.client.removeObject(this.cfg.bucket, key);
+  }
 }
 
 /** 시험·로컬용 메모리 저장소. */
@@ -84,6 +91,9 @@ export class MemoryStore implements ObjectStore {
   }
   async get(key: string): Promise<Uint8Array | null> {
     return this.objects.get(key)?.data ?? null;
+  }
+  async delete(key: string): Promise<void> {
+    this.objects.delete(key);
   }
 }
 

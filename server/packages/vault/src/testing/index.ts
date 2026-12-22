@@ -1,8 +1,9 @@
 // 시험에서 기기 노릇을 하는 클라이언트. 프로토콜 형식 4.
 import { createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, randomBytes, sign, verify } from 'node:crypto';
-import { hpkeOpen, hpkeSeal, x25519PublicOf } from './hpke.js';
+import { hpkeOpen, hpkeSeal, x25519PublicOf } from '../hpke.js';
 
-export { hpkeOpen, hpkeSeal, x25519PublicOf } from './hpke.js';
+export { hpkeOpen, hpkeSeal, x25519PublicOf } from '../hpke.js';
+export { logBuckets, logPrefix } from '../logNames.js';
 export * from './fakes.js';
 
 const ED25519_PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex');
@@ -106,15 +107,6 @@ export function openReleased(
 ): string {
   const aad = `${at.userId}\n${at.recordId}\n${at.field}\n${at.origin}`;
   return hpkeOpen(privateKey, unb64u(sealed.enc), 'pickle.secure.v4.vault-release', aad, unb64u(sealed.ct)).toString();
-}
-
-export const logPrefix = (keyId: string): string => sha256(`pickle.secure.v4.log-prefix\n${keyId}`).toString('hex').slice(0, 32);
-
-/** buckets = 1 일 때의 두 버킷 */
-export function logBuckets(name: string): { numbered: string; hashed: string } {
-  const numbered = `${name}-0000`;
-  const h8 = sha256(`pickle.secure.v4.log-bucket-name\n${numbered}`).toString('hex').slice(0, 8);
-  return { numbered, hashed: `${h8}-${numbered}` };
 }
 
 /** 객체 이름의 꼬리표가 이 계정 키의 것이고 본문이 이름의 해시와 맞는지 본다. */
