@@ -238,7 +238,16 @@ importers:
         version: 8.0.7
 
   server/packages/vault:
-    devDependencies:
+    dependencies:
+      '@pickle/db':
+        specifier: workspace:*
+        version: link:../db
+      '@pickle/storage':
+        specifier: workspace:*
+        version: link:../storage
+      drizzle-orm:
+        specifier: ^0.45.4
+        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
       minio:
         specifier: ^8.0.6
         version: 8.0.7
