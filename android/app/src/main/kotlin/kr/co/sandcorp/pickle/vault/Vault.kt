@@ -101,6 +101,20 @@ class Vault(
     /** 키 설정 화면을 띄워 둘지. */
     val setupOpen: StateFlow<Boolean> = _setupOpen
 
+    private val _available = MutableStateFlow(false)
+
+    /** 서버가 금고를 켜 두었다고 확인됐는지. 「나의 피클」의 금고 줄은 이때만 눌린다. */
+    val available: StateFlow<Boolean> = _available
+
+    suspend fun refreshAvailable() {
+        when (val r = sessions.authorized { api.overview(it) }) {
+            is ApiResult.Ok -> _available.value = true
+            is ApiResult.Failure -> if (r.error?.code == "vault_unavailable") _available.value = false
+            // 못 물었으면 마지막으로 안 값을 둔다.
+            else -> Unit
+        }
+    }
+
     @Volatile private var resume = false
 
     /** 다시 로그인하고 돌아온 직후면 true. 키 설정 화면이 한 번 물어 곧바로 만든다. */

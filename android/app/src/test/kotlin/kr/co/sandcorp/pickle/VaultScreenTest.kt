@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle
 
 import android.view.WindowManager
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.ui.ACCESS_DAYS_TAG
@@ -198,10 +199,22 @@ class VaultScreenTest {
         assertEquals(FakeVault.USER, node.pending.pending?.userId)
     }
 
+    private fun awaitRow(row: String) = rule.waitUntilExactlyOneExists(hasText(row) and isEnabled(), 5_000)
+
+    @Test
+    fun 서버가_금고를_꺼_두면_금고_줄은_눌리지_않는다() {
+        node.disabled = true
+        rule.setContent { Chat("future") }
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.waitUntil(5_000) { server.requests.any { it.path == "/v1/vault" } }
+        for (row in listOf("연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보")) rule.onNodeWithText(row).assertIsNotEnabled()
+    }
+
     private fun openApps() {
         rule.setContent { Chat("card") }
         rule.onNodeWithText("나의 피클").performClick()
-        rule.onNodeWithText("연결된 앱 및 서비스").performScrollTo().performClick()
+        awaitRow("연결된 앱 및 서비스")
+        click("연결된 앱 및 서비스")
     }
 
     @Test
@@ -354,6 +367,7 @@ class VaultScreenTest {
         }
         rule.setContent { CompositionLocalProvider(LocalDeviceUnlock provides fake) { Chat("future") } }
         rule.onNodeWithText("나의 피클").performClick()
+        awaitRow(row)
         click(row)
     }
 

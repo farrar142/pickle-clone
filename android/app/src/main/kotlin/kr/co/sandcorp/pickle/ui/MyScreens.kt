@@ -22,6 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -106,7 +107,11 @@ fun MyTab(
     val back = { if (editing != null) editing = null else page = page?.parent }
     BackHandler(enabled = page != null) { back() }
     when (val p = page) {
-        null -> MyList(vault != null) { page = it }
+        null -> {
+            val vaultOn = vault != null && vault.available.collectAsState().value
+            if (vault != null) LaunchedEffect(vault) { vault.refreshAvailable() }
+            MyList(vaultOn) { page = it }
+        }
         else -> SubPage(
             when {
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)

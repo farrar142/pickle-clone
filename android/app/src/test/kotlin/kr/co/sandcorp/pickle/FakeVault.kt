@@ -92,6 +92,9 @@ class FakeVault(private val fake: FakeServer) {
 
     @Volatile private var userKey: ByteArray? = null
 
+    /** `VAULT_GATE_URL` 이 없는 배포처럼 모든 호출이 404 다. */
+    @Volatile var disabled = false
+
     /** 목록 읽기를 거절한다. */
     @Volatile var listBroken = false
 
@@ -151,6 +154,7 @@ class FakeVault(private val fake: FakeServer) {
     private fun handle(request: RecordedRequest): MockResponse? {
         val path = request.path!!
         if (!path.startsWith("/v1/vault")) return null
+        if (disabled) return json("""{"error":{"code":"vault_unavailable"}}""", 404)
         val method = request.method
         val body by lazy { request.body.clone().readUtf8() }
         return when {
