@@ -5,6 +5,8 @@ export interface WorkerConfig {
   /** launcher 주소. 없으면 컴퓨터가 없는 배포(대화만, 컴퓨터 도구는 모델에 보이지 않는다). */
   launcherUrl: string | null;
   permission: { holdSeconds: number; maxWaiting: number; maxAsksPerTask: number };
+  /** 채팅 답 판정의 시간 한도. */
+  classifyTimeoutMs: number;
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -23,6 +25,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   const c = Number(env.CHAT_CONCURRENCY ?? 4);
   if (!Number.isInteger(c) || c < 1) throw new Error(`CHAT_CONCURRENCY 는 양의 정수여야 한다: ${env.CHAT_CONCURRENCY}`);
   return { redisUrl: required(env, 'REDIS_URL'), chatConcurrency: c, launcherUrl: env.LAUNCHER_URL || null,
+    classifyTimeoutMs: positive(env, 'PERMISSION_CLASSIFY_TIMEOUT_SECONDS', 10) * 1000,
     permission: {
       holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),
       maxWaiting: positive(env, 'PERMISSION_MAX_WAITING', 5),

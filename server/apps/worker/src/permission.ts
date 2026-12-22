@@ -1,7 +1,7 @@
 import { and, count, eq } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
+import { permissionAnswerText, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
@@ -88,7 +88,7 @@ const release = (db: Db, requestId: string, at: Date) =>
 export async function awaitAnswer(
   deps: { db: Db; redis: Redis },
   o: { taskId: string; requestId: string; startedAt: Date; askedAt: Date; pollMs: number; now: () => Date },
-): Promise<{ answer: string; startedAt: Date } | null> {
+): Promise<{ answer: Parameters<typeof permissionAnswerText>[0]; startedAt: Date } | null> {
   const { db, redis } = deps;
   const sub = redis.duplicate();
   let wake = (): void => {};
@@ -114,7 +114,8 @@ export async function awaitAnswer(
             .set({ status: 'running', startedAt, heartbeatAt: at })
             .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission')))
             .returning({ id: tasks.id });
-          return won.length > 0 ? { answer: r.answerText!, startedAt } : null;
+          const optionLabel = (r.options as Array<{ id: string; label: string }>).find((x) => x.id === r.optionId)?.label;
+          return won.length > 0 ? { answer: { answeredBy: r.answeredBy as 'button' | 'chat', text: r.answerText!, optionLabel }, startedAt } : null;
         }
         await woke;
       } finally {

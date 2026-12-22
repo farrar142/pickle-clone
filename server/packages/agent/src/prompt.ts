@@ -9,6 +9,8 @@ export interface PromptContext {
   computer?: boolean;
   /** `pickles.autonomy` 의 지금 값. 비었으면 `ask_always`. 모델을 부를 때마다 다시 읽어 넘긴다. */
   autonomy?: string | null;
+  /** 답을 기다리는 허락 요청. */
+  waiting?: Array<{ task: string; title: string; options: string[] }>;
 }
 
 /**
@@ -37,6 +39,11 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 이력의 「[기록]」 줄은 시스템이 남긴 사실 기록입니다. 작업은 따로 돌아서 그 도구 호출 원문은 이 대화에 실리지 않습니다. 도구 호출이 안 보인다는 이유로 기록된 작업·연 페이지·남긴 문서와 그 작업 뒤에 한 결과 답을 부인하거나 믿지 말라고 하지 않습니다.',
   ];
   lines.push('', ...autonomyLines(ctx.autonomy));
+  const waiting = ctx.waiting ?? [];
+  if (waiting.length > 0) {
+    lines.push('', '허락을 기다리는 일:');
+    for (const w of waiting) lines.push(`- 「${w.task}」: 「${w.title}」 에 대한 답을 기다리는 중 (선택지: ${w.options.map((o) => `「${o}」`).join(' / ')})`);
+  }
   const tasks = ctx.activeTasks ?? [];
   if (tasks.length > 0) {
     lines.push('', '진행 중인 작업:');
