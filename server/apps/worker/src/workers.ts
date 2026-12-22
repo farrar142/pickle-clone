@@ -2,6 +2,7 @@ import { DelayedError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import type { ObjectStore } from '@pickle/storage';
+import { preemptChannel } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
 import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
@@ -114,6 +115,8 @@ export function startWorkers(o: WorkersOptions): Workers {
         });
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
+        // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
+        await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
         const n = busyCount.get(job.data.taskId) ?? 0;
         busyCount.set(job.data.taskId, n + 1);
         await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, Math.max(busyRetryMs, 5_000)), token);

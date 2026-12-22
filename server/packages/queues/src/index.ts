@@ -78,7 +78,8 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     computer,
     computerQueue: {
       enqueue: async (taskId, userId) => void (await computer.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),
-      enqueueResume: async (taskId, userId, requestId) => void (await computer.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}` })),
+      // 실패한 job 이 남으면 같은 jobId 의 다시 넣기가 무시되므로 남기지 않는다.
+      enqueueResume: async (taskId, userId, requestId) => void (await computer.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}`, removeOnFail: true })),
     },
     setupQueue: {
       // 같은 사용자의 세팅은 하나만 줄 선다(시작 때 다시 넣어도 겹치지 않는다).
