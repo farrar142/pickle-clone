@@ -32,7 +32,7 @@ const say = async (userId: string, text: string) => {
   return message.id;
 };
 const rule = (input: Record<string, unknown>) => ({ id: 'r1', name: 'set_permission_rule', input });
-const add = (text: string, quote = text) => rule({ op: 'add', text, quote });
+const add = (text: string, quote = text) => rule({ op: 'add', text, quote, lasting: quote });
 const pickleTexts = async (userId: string) =>
   (await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq)).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text: string }).text);
 /** 첫 호출은 `calls`, 도구 결과를 받은 호출은 `after`. */
@@ -65,6 +65,15 @@ describe('채팅으로 예외 저장·삭제', () => {
     await say(userId, '안녕');
     expect(await listRules(e.t.db, userId)).toEqual([]);
     expect(scripted.seen.at(-1)!.json).toContain('quote 가 사용자의 가장 최근 말에 없어');
+  });
+
+  it('다음 일에도 적용하라는 부분(lasting)이 말에 없으면 저장하지 않는다: 「다 그만둬」는 예외가 아니다(#285)', async () => {
+    const userId = await newUser();
+    for (const extra of [{}, { lasting: '앞으로' }]) {
+      script([rule({ op: 'add', text: '다 그만둬', quote: '다 그만둬', ...extra })], '알겠어요');
+      await say(userId, '다 그만둬');
+    }
+    expect(await listRules(e.t.db, userId)).toEqual([]);
   });
 
   it('20개가 차면 거절하고 전하게 한다. 같은 글은 새로 만들지 않는다', async () => {

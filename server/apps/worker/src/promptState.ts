@@ -110,7 +110,7 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
       unable: (r.card as TaskCardState | null)?.unable === true,
       receipts: (r.card as TaskCardState | null)?.receipts,
       finishedAt: r.finishedAt,
-      permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, answeredAt: q.answeredAt, optionLabel: optionLabelOf(q) })),
+      permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, autonomy: q.autonomy, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, answeredAt: q.answeredAt, optionLabel: optionLabelOf(q) })),
       result: (finals.find((f) => f.clientId === `task-final:${r.id}`)?.body as { text?: string } | undefined)?.text,
     }),
   );

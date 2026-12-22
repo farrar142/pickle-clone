@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
-import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText } from '../src/texts.js';
+import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordText, doneLineText } from '../src/texts.js';
 
 /** 첫 조각에 없는 기능. 고정 문구가 이런 일을 약속하면 안 된다(리뷰 F10 — #62 는 모델 프롬프트만 고쳤고 이 고정 문구가 남았다). */
 const NOT_IN_FIRST_SLICE = /메일|일정|캘린더|메시지|문자/;
@@ -32,5 +32,12 @@ describe('작업 기록 줄(#124)', () => {
     const t = taskRecordText({ title: '조사', status: 'succeeded', steps });
     expect(t).toContain('(앞의 3개 줄임) p3 / ');
     expect(t).not.toContain('p2 /');
+  });
+});
+
+describe('한 일 줄', () => {
+  it('거절한 허락에도 물을 때 수준이 남는다(#285)', () => {
+    const line = doneLineText({ at: new Date(), task: '차 주문', status: 'succeeded', declined: true, permissions: [{ title: '차 주문', autonomy: 'ask_always', status: 'answered', answer: '주문하지 않기', answeredBy: 'button' }] });
+    expect(line).toContain('물을 때 자율 수준: 「매번 허락 받기」');
   });
 });

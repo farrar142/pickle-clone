@@ -81,6 +81,8 @@ async function dropWaiting(c: SettingContext, w: WaitingPermission): Promise<boo
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
 
+export const NOT_LASTING_TEXT = 'lasting 이 사용자의 가장 최근 말에 없어 저장하지 않았다. 다음 일에도 적용하라는 말일 때만 저장한다.';
+
 export const DROP_REFUSED_TEXT = '이 말로는 기다리는 일의 카드를 닫지 않는다. 카드는 그대로 두고, 부탁한 일이 있으면 시작한다. 닫았다고 말하지 않는다.';
 
 /** 수준 바꾸기 결과에 붙인다. 이 글은 넘겨받는 작업에도 실려, 작업이 「어디까지 알아서 하라는 뜻인지」 되묻지 않게 한다(#274). */
@@ -128,6 +130,7 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
   if (!parsed.ok) return fail(parsed.error);
   const input = parsed.value;
   if (!c.userText.includes(input.quote)) return fail(QUOTE_MISMATCH_TEXT);
+  if (parsed.value.op === 'add' && !c.userText.includes(parsed.value.lasting)) return fail(NOT_LASTING_TEXT);
   if (input.op === 'add') {
     if ((await addRule(c.db, c.userId, input.text)) === 'full') return fail(`예외가 ${PERMISSION_RULE_LIMIT}개라 저장하지 않았다. 사용자에게 「예외가 가득 찼어요. 지울 것을 고르세요」라고 전한다.`);
   } else {

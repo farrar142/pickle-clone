@@ -34,3 +34,12 @@ async function setTitle(deps: { db: Db }, task: { id: string; title: string | nu
   task.title = title;
   return [{ op: 'replace', path: '/title', value: title }];
 }
+
+/**
+ * 닫힌 허락 카드가 있는 작업. 작업 줄은 그 카드 위에 있어, 끝나기 전에는 제목을 바꾸지 않는다(#285):
+ * 바꾸면 닫힌 「1개」 카드 위가 「3개」가 돼 다른 일이 섞인 것처럼 읽혔다. 지금 기다리는 것은 새 카드의 제목이 말한다.
+ */
+export async function hasClosedCard(db: Db, taskId: string): Promise<boolean> {
+  const rows = await db.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'permission'), eq(permissionRequests.status, 'answered'))).limit(1);
+  return rows.length > 0;
+}

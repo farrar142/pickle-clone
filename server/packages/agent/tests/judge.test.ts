@@ -15,6 +15,21 @@ const judged = (input: unknown) => {
 };
 const NOT_ANSWER = { kind: 'other', requestId: null, optionId: null };
 
+describe('판정 지시문', () => {
+  it('도는 작업이 없어도 「전부 그만두라」와 여러 카드 가운데 고르는 법을 알려 준다(#285)', async () => {
+    let system = '';
+    const model = new MockLanguageModelV4({
+      doGenerate: async (o) => {
+        system = String((o.prompt as Array<{ content: unknown }>)[0]!.content);
+        return { content: [{ type: 'tool-call', toolCallId: 'j', toolName: 'judge', input: JSON.stringify({ kind: 'cancel', requestId: 'all', optionId: null }) }], finishReason: { unified: 'tool-calls', raw: 'x' }, usage, warnings: [] } as never;
+      },
+    });
+    expect(await judgeAnswer({ model: () => model }, '다 그만둬', [request])).toMatchObject({ all: true });
+    expect(system).toContain('requestId="all"');
+    expect(system).toContain('카드가 하나뿐일 때');
+  });
+});
+
 describe('채팅 답 판정의 해석', () => {
   it('답은 선택지를 함께 돌려주고, 바꾸는 말은 선택지를 버린다', async () => {
     expect(await judged({ kind: 'answer', requestId: 'r1', optionId: 'o1' })).toEqual({ kind: 'answer', requestId: 'r1', optionId: 'o1' });

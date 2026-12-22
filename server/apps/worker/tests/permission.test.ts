@@ -110,6 +110,12 @@ describe('허락 요청', () => {
       }
       expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title: '🍵 차 1개 주문' });
       expect((await cardsOf(taskId)).task).toMatchObject({ title: '🍵 차 1개 주문' });
+      // 닫힌 카드 위의 작업 줄은 끝날 때까지 그대로다(#285).
+      const ops = () => c.got.filter((g) => g.type === 'card.patch').map((g) => (g.payload as { ops: Array<{ path: string; value?: unknown }> }).ops);
+      await c.until(() => ops().some((o) => o.some((x) => x.value === 'succeeded')));
+      const renamed = ops().filter((o) => o.some((x) => x.path === '/title' && String(x.value).includes('차')));
+      expect(renamed.length).toBeGreaterThan(0);
+      expect(renamed.every((o) => o.some((x) => x.value === 'succeeded'))).toBe(true);
       const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
       expect(history.map((h) => h.text).join('\n')).toContain('[기록] 작업 「🍵 차 1개 주문」');
     }

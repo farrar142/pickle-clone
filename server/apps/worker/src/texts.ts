@@ -191,13 +191,13 @@ export function doneLineText(o: {
   unable?: boolean;
   receipts?: string[];
   finishedAt?: Date | null;
-  permissions: Array<{ title: string; status: string; answer: string; answeredBy: string | null; answeredAt?: Date | null; optionLabel?: string }>;
+  permissions: Array<{ title: string; autonomy?: string | null; status: string; answer: string; answeredBy: string | null; answeredAt?: Date | null; optionLabel?: string }>;
   result?: string;
 }): string {
   const status = o.status === 'succeeded' && o.declined ? notDoneText(o.unable) : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
     `${kstStamp(o.at)}에 부탁 「${o.task}」 ${status}`,
-    ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}`),
+    ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}${askedLevelText(p.autonomy) ? ` (${askedLevelText(p.autonomy)})` : ''}`),
     ...(o.finishedAt ? [`${kstStamp(o.finishedAt)}에 끝남`] : []),
     ...(o.receipts ?? []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),
