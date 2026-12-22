@@ -1,5 +1,5 @@
 import { generateText, type ModelMessage, type ToolSet } from 'ai';
-import type { ModelRouter } from './router.js';
+import type { ModelRole, ModelRouter } from './router.js';
 
 export interface AgentCall {
   id: string;
@@ -31,12 +31,14 @@ export interface AgentStepInput {
   tools: ToolSet;
   maxOutputTokens?: number;
   abortSignal?: AbortSignal;
+  /** 기본은 주 모델. */
+  role?: ModelRole;
 }
 
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
 export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
   const r = await generateText({
-    model: i.router.model('main'),
+    model: i.router.model(i.role ?? 'main'),
     system: i.system,
     messages: i.messages,
     tools: i.tools,

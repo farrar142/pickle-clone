@@ -5,6 +5,7 @@ import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
 import { permissionChannel, postMessage, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ModelRouter } from '@pickle/agent';
 import { askPermission, DEFAULT_PERMISSION_LIMITS } from '../src/permission.js';
+import { listRules } from '../src/settings.js';
 import { transitionTask } from '../src/taskState.js';
 import { createTurnRunner } from '../src/turn.js';
 import { seedTask, textReply, toolReply } from './computerHelpers.js';
@@ -14,6 +15,8 @@ let e: Env;
 /** 가벼운 모델의 판정. */
 let judge: (requestId: string) => Promise<unknown>;
 let judged = 0;
+/** 답을 확정한 뒤의 `set_*` 호출. */
+let extra: (tools: string[]) => unknown = () => textReply('');
 const systems: string[] = [];
 
 const verdict = (requestId: string | null, optionId: string | null = null) => toolReply([{ id: 'j', name: 'judge', input: { requestId, optionId } }]);
@@ -26,6 +29,8 @@ const main = new MockLanguageModelV4({
 });
 const light = new MockLanguageModelV4({
   doGenerate: async (o) => {
+    const names = (o.tools ?? []).map((t) => t.name);
+    if (!names.includes('judge')) return extra(names) as never;
     judged += 1;
     const id = /requestId=([0-9a-f-]{36})/.exec(JSON.stringify(o.prompt))![1]!;
     const hang = new Promise((_, reject) => o.abortSignal?.addEventListener('abort', () => reject(o.abortSignal!.reason), { once: true }));
@@ -134,5 +139,16 @@ describe('채팅으로 한 허락 답', () => {
     expect(await request(w.requestId)).toMatchObject({ answeredBy: 'button', optionId: 'o2' });
     expect((await bubbles(w.userId)).filter((m) => m.role === 'pickle')).toHaveLength(1);
     expect(systems.at(-1)).not.toContain('허락을 기다리는 일');
+  });
+
+  it('답에 규칙 말이 섞였으면 확정한 뒤 set_* 만 허용한 가벼운 호출이 한 번 돈다', async () => {
+    const w = await waitingUserSays('응 해줘, 앞으로 이메일은 그냥 보내 줘');
+    const tools: string[][] = [];
+    judge = async (id) => verdict(id, 'o1');
+    extra = (names) => (tools.push(names), toolReply([{ id: 'r', name: 'set_permission_rule', input: { op: 'add', text: '앞으로 이메일은 그냥 보내 줘', quote: '앞으로 이메일은 그냥 보내 줘' } }]));
+    await turn(w);
+    expect(tools).toEqual([['set_permission_rule']]);
+    expect(await listRules(e.t.db, w.userId)).toHaveLength(1);
+    expect(await bubbles(w.userId)).toHaveLength(1);
   });
 });

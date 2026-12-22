@@ -1,3 +1,4 @@
+import type { ModelMessage } from 'ai';
 import { and, desc, eq, inArray, isNull, notLike, or } from 'drizzle-orm';
 import { cards, messages, tasks, users } from '@pickle/db';
 import {
@@ -16,6 +17,10 @@ import {
   SYSTEM_BODY_FLAG,
   toModelMessages,
   TURN_FAILED_TEXT,
+  isSettingToolName,
+  settingToolSet,
+  SETTING_GUIDE,
+  toolResultMessage,
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
@@ -23,6 +28,7 @@ import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECON
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
 import { promptState } from './promptState.js';
+import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { taskFailedText, taskRecordText, permissionRecordText, TASK_STATUS_TEXT } from './texts.js';
@@ -37,6 +43,8 @@ export const TURN_DEADLINE_MS = 60_000;
 
 const THINKING = '생각 중...';
 const TYPING = '입력 중…';
+/** 대화 차례 하나의 모델 호출 상한. */
+const MAX_TURN_CALLS = 3;
 
 /** 대화가 열린 온보딩 단계(자율 수준 고르기부터). */
 const CHAT_STEPS = new Set(['autonomy', 'done']);
@@ -103,26 +111,45 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         let state = await promptState(db, userId);
         if (state.open.length > 0) {
           const text = (m.body as { text?: string }).text ?? '';
-          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) return;
+          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
+            await applySettingsFromAnswer(deps, router, { userId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
+            return;
+          }
           state = await promptState(db, userId); // 판정하는 사이 버튼으로 닫혔을 수 있다
         }
+        const userText = (m.body as { text?: string }).text ?? '';
         const active = await activeTasks(deps, userId);
-        const modelMessages = toModelMessages(history);
+        let modelMessages: ModelMessage[] = toModelMessages(history);
         if (modelMessages.at(-1)?.role !== 'user') throw new Error('대화 이력의 마지막은 사용자의 말이어야 한다');
-        const step = await runAgentStep({
-          router,
-          system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, waiting: state.waiting }),
-          messages: modelMessages,
-          tools: opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {},
-          abortSignal: deadline,
-        });
-        const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
-        if (calls.length > 0 && opts.computerQueue) {
-          // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-          await handOff(deps, opts.computerQueue, router, { userId, messageId, userText: (m.body as { text?: string }).text ?? '', deadline, leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}) } });
-          return;
+        const tools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {}), ...settingToolSet() };
+        let said = '';
+        let settingsRun = false;
+        // `set_*` 는 그 자리에서 실행하고 결과를 돌려 다시 부른다. 차례를 끝내는 것은 도구 없는 답·컴퓨터 도구·호출 상한이다.
+        for (let n = 1; ; n += 1) {
+          const step = await runAgentStep({
+            router,
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, settingTools: true, waiting: state.waiting }),
+            messages: modelMessages,
+            tools,
+            abortSignal: deadline,
+          });
+          const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
+          const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
+          const results = await runSettingTools({ db, userId, userText }, settingCalls);
+          settingsRun ||= settingCalls.length > 0;
+          if (calls.length > 0 && opts.computerQueue) {
+            // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            return;
+          }
+          said = step.text || said;
+          if (settingCalls.length === 0 || n >= MAX_TURN_CALLS) break;
+          modelMessages = [...modelMessages, ...step.responseMessages, toolResultMessage(results)];
+          state = await promptState(db, userId);
         }
-        text = step.text;
+        text = said;
+        // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
+        if (!text && settingsRun) return;
         if (!text) throw new Error('모델이 빈 답을 돌려줬다');
         current = TYPING;
         await publishStatus(redis, userId, current);
@@ -137,6 +164,18 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
       await publishStatus(redis, userId, null);
     }
   };
+}
+
+/** 허락의 답에 규칙 말이 섞였을 수 있어(「응 해줘, 앞으로 …」) `set_*` 만 허용한 가벼운 호출을 한 번 돌린다. 답 말풍선은 내지 않는다. */
+async function applySettingsFromAnswer(deps: ChatDeps, router: ModelRouter, o: { userId: string; text: string; deadline: AbortSignal }): Promise<void> {
+  const { rules } = await promptState(deps.db, o.userId);
+  const system = [
+    '사용자의 말은 허락 요청에 대한 답이고 이미 처리했습니다. 그 말에 앞으로의 규칙을 정하거나 지우라는 뜻이 함께 있으면 set_* 도구를 부릅니다. 없으면 아무 도구도 부르지 않습니다.',
+    SETTING_GUIDE,
+    ...rules.map((r) => `[${r.no}] ${r.text}`),
+  ].join('\n');
+  const step = await runAgentStep({ router, role: 'light', system, messages: [{ role: 'user', content: o.text }], tools: settingToolSet(), maxOutputTokens: 1_000, abortSignal: o.deadline });
+  await runSettingTools({ db: deps.db, userId: o.userId, userText: o.text }, step.calls.filter((c) => isSettingToolName(c.name)));
 }
 
 /**

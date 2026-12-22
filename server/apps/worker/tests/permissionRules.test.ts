@@ -1,0 +1,121 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { messages, permissionRules, tasks, users } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import { runTask } from '../src/task.js';
+import { addRule, listRules } from '../src/settings.js';
+import { createTurnRunner } from '../src/turn.js';
+import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+let e: Env;
+let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+const run = createTurnRunner(scripted.router, { computerQueue: { enqueue: async () => {} } });
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const newUser = async () => {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  return userId;
+};
+let said = 0;
+const say = async (userId: string, text: string) => {
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: `s${(said += 1)}` });
+  await run({ db: e.t.db, redis: e.redis }, userId, message.id);
+  return message.id;
+};
+const rule = (input: Record<string, unknown>) => ({ id: 'r1', name: 'set_permission_rule', input });
+const add = (text: string, quote = text) => rule({ op: 'add', text, quote });
+const pickleTexts = async (userId: string) =>
+  (await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq)).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text: string }).text);
+/** 첫 호출은 `calls`, 도구 결과를 받은 호출은 `after`. */
+const script = (calls: Parameters<typeof toolReply>[0], after = '알겠어요') => {
+  handler = (p) => (p.roles.at(-1) === 'tool' ? textReply(after) : toolReply(calls));
+};
+
+describe('채팅으로 예외 저장·삭제', () => {
+  it('저장하면 결과를 돌려 다시 부르고, 다음 호출의 프롬프트에 번호와 우선 문장이 실린다. 번호로 지운다', async () => {
+    const userId = await newUser();
+    const text = '앞으로 OO에 보내는 이메일은 그냥 보내 줘';
+    script([add(text)], '기억할게요');
+    await say(userId, text);
+    expect(await listRules(e.t.db, userId)).toEqual([{ no: 1, text }]);
+    expect(await pickleTexts(userId)).toEqual(['기억할게요']);
+    expect(scripted.seen.at(-1)!.system).toContain(`사용자가 정해 둔 예외(수준보다 우선한다. 적힌 대로 따른다):\n[1] ${text}`);
+
+    script([rule({ op: 'remove', no: 1, quote: '그 예외 없애 줘' })], '지웠어요');
+    await say(userId, '그 예외 없애 줘');
+    expect(await listRules(e.t.db, userId)).toEqual([]);
+    expect(scripted.seen.at(-1)!.system).not.toContain('사용자가 정해 둔 예외');
+    // 이미 없는 번호를 지우는 것도 성공이다.
+    await say(userId, '그 예외 없애 줘');
+    expect(scripted.seen.at(-1)!.json).toContain('\\"ok\\":true');
+  });
+
+  it('quote 가 가장 최근 말에 없으면 저장하지 않는다', async () => {
+    const userId = await newUser();
+    script([add('결제는 그냥 해')], '저장하지 않았어요');
+    await say(userId, '안녕');
+    expect(await listRules(e.t.db, userId)).toEqual([]);
+    expect(scripted.seen.at(-1)!.json).toContain('quote 가 사용자의 가장 최근 말에 없어');
+  });
+
+  it('20개가 차면 거절하고 전하게 한다. 같은 글은 새로 만들지 않는다', async () => {
+    const userId = await newUser();
+    for (let i = 1; i <= 20; i += 1) await addRule(e.t.db, userId, `예외 ${i}`);
+    script([add('하나 더')], '가득 찼어요');
+    await say(userId, '하나 더');
+    expect(scripted.seen.at(-1)!.json).toContain('예외가 가득 찼어요. 지울 것을 고르세요');
+    expect(await addRule(e.t.db, userId, '예외 3')).toBe('ok');
+    expect(await listRules(e.t.db, userId)).toHaveLength(20);
+  });
+
+  it('동시에 더해도 번호가 겹치지 않고 20개를 넘지 않는다', async () => {
+    const userId = await newUser();
+    for (let i = 1; i <= 18; i += 1) await addRule(e.t.db, userId, `예외 ${i}`);
+    const out = await Promise.all(['가', '나', '다', '라'].map((t) => addRule(e.t.db, userId, t)));
+    expect(out.filter((o) => o === 'full')).toHaveLength(2);
+    expect((await e.t.db.select().from(permissionRules).where(eq(permissionRules.userId, userId))).map((r) => r.no).sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  });
+
+  it('빈 답은 정상이고, 호출은 한 차례에 3번까지다', async () => {
+    const userId = await newUser();
+    handler = () => toolReply([add('그냥 해')]);
+    const before = scripted.seen.length;
+    await say(userId, '그냥 해');
+    expect(scripted.seen.length - before).toBe(3);
+    expect(await pickleTexts(userId)).toEqual([]);
+  });
+
+  it('컴퓨터 도구와 함께 부르면 먼저 실행해 결과를 작업에 넘긴다', async () => {
+    const userId = await newUser();
+    handler = () => toolReply([add('그냥 해'), SEARCH]);
+    const messageId = await say(userId, '그냥 해 그리고 서울 맛집 찾아줘');
+    const [task] = await e.t.db.select().from(tasks).where(eq(tasks.messageId, messageId));
+    expect(task!.handoff).toMatchObject({ calls: [{ id: 'c1' }], doneResults: [{ ok: true, call: { id: 'r1' } }] });
+
+    handler = () => textReply('찾았어요');
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer() }, task!.id);
+    const sent = scripted.seen.at(-1)!;
+    expect(sent.json).toContain('"toolCallId":"r1"');
+    expect(sent.json).toContain('"toolCallId":"c1"');
+    expect(sent.system).toContain('[1] 그냥 해');
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.status).toBe('succeeded');
+  });
+
+  it('작업 루프의 모델에는 set_* 가 보이지 않는다', async () => {
+    const userId = await newUser();
+    const { taskId } = await seedTask(e, userId);
+    handler = () => textReply('끝');
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer() }, taskId);
+    expect(scripted.seen.at(-1)!.tools).toContain('browser_open');
+    expect(scripted.seen.at(-1)!.tools).not.toContain('set_permission_rule');
+  });
+});
