@@ -61,6 +61,10 @@ export class FakeVaultComputer implements VaultComputer {
     return this.filled.reduce((out, f) => (f.value ? out.replaceAll(f.value, '••••') : out), text);
   }
 
+  redactRemembered(text: string): string {
+    return this.filled.reduce((out, f) => (f.value ? out.replaceAll(f.value, '••••') : out), text);
+  }
+
   blockScreenshot(): void {
     this.current = { ...this.current, screenshotBlocked: true };
   }

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEV_SHOP_PASSWORD } from '../../api/src/devShopFixtures.js';
 import { createDevice, type Device } from './vaultE2e.device.js';
-import { after, explainOnFailure, findText, finished as done_, loginItem as item, play as play_, ref, releases as releases_, traces } from './vaultE2e.probe.js';
+import { after, explainOnFailure, findText, finished as done_, isState, loginItem as item, play as play_, ref, releases as releases_, traces, useEvents } from './vaultE2e.probe.js';
 import { compose, createStack, LOOKALIKE_HOST, PLAIN_HTTP_HOST, SHOP_HOST, type Stack, type Step } from './vaultE2e.stack.js';
 
 const env = process.env;
@@ -55,6 +55,27 @@ describe.runIf(env.VAULT_NODE_URL)('로그인 e2e', { timeout: 60_000 }, () => {
     const used = await releases(device);
     expect(used).toHaveLength(1);
     expect(JSON.stringify(used[0])).toContain(`가게 로그인 · ${SHOP_HOST}`);
+  });
+
+  it('다음 작업에서는 로그인 화면 없이 이어진다. 쿠키와 localStorage 값은 어디에도 없다', async () => {
+    explain();
+    // 로그인 상태는 작업이 끝난 뒤 컴퓨터를 내리기 직전에 남는다.
+    await stack.launcher.gone();
+    const before = await stack.hits();
+    const account = `http://${SHOP_HOST}:${stack.shopPort}/account`;
+    const from = await play(device, [() => ({ tool: 'browser_open', input: { url: account } }), read, after(USERNAME, done)]);
+    await finished(device, from);
+    const hits = await stack.hits();
+    expect([hits['/account'], hits['/login'], hits['/login/ok']]).toEqual([before['/account']! + 1, before['/login'], before['/login/ok']]);
+
+    // 저장할 때 데이터 키를 만들고 되살릴 때 푼 것이 접근 기록에 남는다.
+    const state = (await useEvents(stack, device)).filter(isState);
+    expect(state.map((s) => s.t)).toEqual(expect.arrayContaining(['secret_store', 'secret_release']));
+
+    const [token] = stack.shopSessions();
+    const places = await traces(stack, device);
+    expect(findText(places, token!)).toEqual([]);
+    expect(places.objects.length).toBeGreaterThan(0);
   });
 
   it('이름이 비슷한 사이트와 http 에는 넣지 않는다', async () => {

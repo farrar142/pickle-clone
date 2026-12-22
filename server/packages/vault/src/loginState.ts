@@ -69,6 +69,10 @@ export class NodeLoginStateStore implements LoginStateStore {
     return this.deps.rows.domains(userId);
   }
 
+  async users(): Promise<string[]> {
+    return this.deps.rows.users();
+  }
+
   async delete(o: { userId: string; domain?: string }): Promise<void> {
     await this.drop(await this.deps.rows.remove(o.userId, o.domain));
   }

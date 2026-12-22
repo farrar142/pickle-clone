@@ -260,6 +260,7 @@ describe.runIf(nodeUrl)('EnclaveNodeVault 와 진짜 노드', { timeout: 30_000 
         get: async (_, domain) => rows.get(domain) ?? null,
         put: async (row) => (rows.set(row.domain, row), null),
         domains: async () => [...rows.keys()],
+        users: async () => [],
         remove: async () => [],
       },
     });

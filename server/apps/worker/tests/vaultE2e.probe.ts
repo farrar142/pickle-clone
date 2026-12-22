@@ -62,7 +62,10 @@ export async function useEvents(stack: Stack, device: Device): Promise<UseEvent[
   });
 }
 
-export const releases = async (stack: Stack, device: Device) => (await useEvents(stack, device)).filter((e) => e.t === 'secret_release');
+/** 로그인 상태의 데이터 키를 만들고 푼 기록(명세 §9). */
+export const isState = (e: UseEvent): boolean => String(e.name).startsWith('STATE_');
+/** 저장한 값을 푼 기록. 로그인 상태를 되살린 것은 뺀다. */
+export const releases = async (stack: Stack, device: Device) => (await useEvents(stack, device)).filter((e) => e.t === 'secret_release' && !isState(e));
 
 // ── 흔적 뒤지기 ──
 

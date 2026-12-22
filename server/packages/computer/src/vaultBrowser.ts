@@ -235,6 +235,11 @@ export class BrowserVault implements VaultComputer {
     return this.redactor.redact(text, { live, domain: /^https?:/.test(top) ? registrableDomain(new URL(top).hostname) : null });
   }
 
+  /** 페이지를 읽지 않고 기억해 둔 값만 가린다. 이동이 멈춰 있는 동안(`onBeforeNavigate`)에는 페이지에 묻는 호출이 끝나지 않는다. */
+  redactRemembered(text: string, domain: string): string {
+    return this.redactor.redact(text, { live: [], domain });
+  }
+
   /** 모든 탭·프레임의 비밀번호 칸과 채운 칸의 지금 값. 읽을 수 없는 것(닫힌 브라우저, 사라진 문서)은 기억해 둔 값이 대신한다. */
   async liveValues(): Promise<string[]> {
     const now: string[] = [];

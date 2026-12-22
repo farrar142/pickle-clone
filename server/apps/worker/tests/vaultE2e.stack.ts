@@ -156,6 +156,7 @@ class FakeLauncher {
   readonly logs: string[] = [];
   private readonly running = new Map<string, Computer>();
   private count = 0;
+  private idle: Array<() => void> = [];
   private readonly server = createServer((req, res) => {
     void body(req)
       .then(async (raw) => {
@@ -168,6 +169,7 @@ class FakeLauncher {
         } else if (req.url === '/v1/delete') {
           await this.running.get(taskId)?.stop();
           this.running.delete(taskId);
+          if (this.running.size === 0) this.idle.splice(0).forEach((wake) => wake());
         } else if (req.url === '/v1/list') {
           answer = { containers: [...this.running.keys()].map((id) => ({ taskId: id, id, state: 'running', createdAt: new Date().toISOString() })), networks: [] };
         }
@@ -181,6 +183,11 @@ class FakeLauncher {
     const exe = findChromium();
     if (!exe) throw new Error('Chromium 이 없다(CHROMIUM_PATH)');
     return localComputer(exe);
+  }
+
+  /** 띄운 컴퓨터가 모두 내려갈 때 끝난다. */
+  gone(): Promise<void> {
+    return this.running.size === 0 ? Promise.resolve() : new Promise((resolve) => this.idle.push(resolve));
   }
 
   async start(): Promise<string> {
@@ -328,6 +335,7 @@ export async function createStack() {
     gateTokens: TOKENS,
     gateConfig,
     shopPort,
+    shopSessions: shop.sessions,
     hits: async () => (await (await fetch(`${shop.url}/__hits`)).json()) as Record<string, number>,
     logs: () => ({ api: api.out(), worker: worker.out() }),
     newUser,

@@ -12,7 +12,7 @@ import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
 import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from './texts.js';
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
-import { loginStateLoader } from './loginState.js';
+import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
@@ -165,6 +165,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const retitle = (done?: string) => retitleOps({ db, router: deps.router, redact }, task, done);
 
   let session: ComputerSession | null = null;
+  /** 컴퓨터를 내리기 직전에 남길 로그인 상태. */
+  let loginState: ComputerLoginState | null = null;
   // 실패해도 이미 쓴 md 는 남긴다(명세 §8 — 리뷰 F13). 그래서 try 밖에 둔다.
   const resultFiles = new ResultFiles();
   /** 모델의 마지막 답 말풍선이 이미 나갔다(실패 고정 문구를 겹쳐 붙이지 않는다 — 리뷰 S13). */
@@ -172,6 +174,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   /** 사이트에서 누르거나 입력하려 한 적(실패한 것 포함): 한 번이라도 / 허락 답을 받은 뒤. */
   let touched = false;
   let touchedAfterAnswer = false;
+  /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
+  let acted = false;
   let permissionAnswered = request?.kind === 'permission' || saved?.state.flags.permitted === true;
   const vault = deps.vault;
   /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
@@ -238,7 +242,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
         if (saved?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(saved.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
-        if (deps.loginStates && opened.vault) opened.vault.onBeforeNavigate(loginStateLoader({ store: deps.loginStates, vault: opened.vault, userId, title: task.title ?? '작업' }));
+        if (deps.loginStates && opened.vault) {
+          // 되살린 로그인은 사이트에서 누른 것과 같이 센다(명세 §7).
+          const onRestore = (): void => {
+            touched = true;
+            if (permissionAnswered) touchedAfterAnswer = acted = true;
+          };
+          loginState = await keepLoginState({ store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore }).catch((le) => (logFailure('login_state_unavailable', { taskId }, le), null));
+        }
         return opened;
       } catch (e) {
         // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
@@ -275,8 +286,6 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let changed = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
     let freeAnswer = request?.answeredBy === 'chat' && !request.optionId;
-    /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
-    let acted = false;
     const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
     let pending: AgentCall[] = [];
     let truncated = false;
@@ -582,6 +591,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   } finally {
     // 작업이 끝났으면 남은 맡긴 값을 지운다(대기에 남은 작업의 것은 둔다).
     if (vault) await discardOneTime(db, vault, { taskId }).catch((de) => logFailure('one_time_not_discarded', { taskId }, de));
+    // 컴퓨터를 내리는 모든 길(끝·대기 중 내림·preempt)이 여기를 지난다. 브라우저가 죽었으면 남기지 못하고 넘어간다.
+    if (session && loginState) await withStall(stallMs, () => loginState!.save()).catch((le) => logFailure('login_state_not_saved', { taskId }, le));
     // 끝났든 실패했든 컴퓨터는 바로 내린다.
     if (session) await session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
     await publishStatus(redis, userId, null).catch(() => {});
