@@ -16,7 +16,17 @@ function render() {
     ...lines.map(([id, qty]) => {
       const [name, price] = PRODUCTS[id];
       const li = document.createElement('li');
-      li.textContent = `${name} × ${qty} — ${won(price * qty)}`;
+      li.textContent = `${name} × ${qty} — ${won(price * qty)} `;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = `${name} 빼기`;
+      remove.addEventListener('click', () => {
+        const cart = load();
+        delete cart[id];
+        save(cart);
+        render();
+      });
+      li.append(remove);
       return li;
     }),
   );

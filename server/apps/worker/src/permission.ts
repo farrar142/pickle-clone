@@ -26,6 +26,8 @@ export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, m
 export const CODE_BUSY_TEXT = '지금은 기다릴 수 없다. 이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 잠시 뒤에 다시 부탁해 달라고 전한다.';
 
 export const WAITING_LABEL = '허락을 기다리는 중';
+/** 말로 바꿔 닫힌 카드 위의 작업 줄: 새 카드가 따로 있다는 것이 읽히게(#299). */
+export const ASKED_AGAIN_LABEL = '바꾼 내용으로 다시 여쭤봤어요';
 
 /** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
 export interface ResumeState {
@@ -137,11 +139,12 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
   // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
   const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
   const options = stored.map(({ id, label }) => ({ id, label }));
+  const [last] = await deps.db.select({ by: permissionRequests.answeredBy, optionId: permissionRequests.optionId }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId)).orderBy(desc(permissionRequests.createdAt)).limit(1);
   return openWait(deps, limits, a, {
     request: { emoji, title, rows, options: stored },
     createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'ask_permission', label: `허락을 여쭤봤어요: ${title}`, input: a.input },
-    waitingLabel: WAITING_LABEL,
+    waitingLabel: last?.by === 'chat' && !last.optionId ? ASKED_AGAIN_LABEL : WAITING_LABEL,
   });
 }
 
