@@ -216,6 +216,8 @@ export const permissionRequests = pgTable(
     vault: jsonb('vault'),
     // 물을 때의 자율 수준. 이 열이 생기기 전의 행은 비어 있다.
     autonomy: text('autonomy'),
+    // 이 답(구매 승인)을 결제에 쓴 것으로 본 때. 비어 있으면 아직이다.
+    spentAt: ts('spent_at'),
     createdAt: createdAt(),
   },
   (t) => [

@@ -17,7 +17,7 @@ import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
-import { alreadyApprovedText, covered, missingCardText, paysFor, purchaseApproval } from './purchase.js';
+import { alreadyApprovedText, covered, missingCardText, paysFor, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword } from './vaultInput.js';
@@ -505,6 +505,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = true;
           }
+          if (!cut && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
           const ran: VaultFillOutcome = cut
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
@@ -530,6 +531,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           attempting = false;
           const found = (outcome.receipts ?? []).filter((r) => !receipts.includes(r));
           receipts.push(...found);
+          // 주문·예약 번호가 새로 떴으면 무엇을 눌렀든 결제가 됐다.
+          if (found.length > 0) await spendApproval(db, taskId, now());
           await patch([
             ...(found.length > 0 ? [{ op: 'add' as const, path: '/receipts', value: [...receipts] }] : []),
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
