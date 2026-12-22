@@ -140,6 +140,14 @@ docker compose --profile shop up -d --build dev-shop   # http://127.0.0.1:8091 (
 curl http://127.0.0.1:8091/__hits                      # 쪽마다 받은 요청 횟수
 ```
 
+## 가짜 모델 서버
+
+```sh
+docker compose --profile llm up -d --build dev-llm   # http://127.0.0.1:8092/v1 (DEV_LLM_PORT)
+```
+
+worker 의 env 와 알아듣는 말은 [docs/dev-llm.md](docs/dev-llm.md).
+
 ## 서버 주소와 포트
 
 | 어디서 | 주소 |

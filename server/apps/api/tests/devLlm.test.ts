@@ -1,0 +1,109 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DEV_LLM_API_KEY, devLlmOptionsFromEnv, startDevLlm } from '../src/devLlm.js';
+import { asksBeforeOrder, changeCart, intentOf, judge, markerOf, reply, type LlmRequest } from '../src/devLlmRules.js';
+
+const ctx = { shopUrl: 'http://shop.test', otherShopUrl: 'http://other.test' };
+const tools = (...names: string[]) => names.map((name) => ({ name }));
+const CHAT = tools('set_autonomy_level', 'set_permission_rule', 'browser_open', 'ask_permission', 'drop_waiting');
+const said = (text: string, system = ''): LlmRequest => ({ system, tools: CHAT, messages: [{ role: 'user', content: text }] });
+
+describe('가짜 모델 서버 — 환경 변수', () => {
+  it('DEV_LLM_ALLOW=1 없이는 이유를 말하고 거절한다', () => {
+    for (const env of [{}, { NODE_ENV: 'production' }, { DEV_LLM_ALLOW: 'true' }]) {
+      expect(devLlmOptionsFromEnv(env)).toEqual({ ok: false, reason: expect.stringContaining('DEV_LLM_ALLOW=1') });
+    }
+  });
+
+  it('기본 주소와 값이 있을 때, 주소 꼴이 아닌 가게', () => {
+    expect(devLlmOptionsFromEnv({ DEV_LLM_ALLOW: '1' })).toEqual({ ok: true, options: { host: '127.0.0.1', port: 8092, shopUrl: 'http://127.0.0.1:8091', otherShopUrl: 'http://127.0.0.1:8091' } });
+    expect(devLlmOptionsFromEnv({ DEV_LLM_ALLOW: '1', DEV_LLM_HOST: '0.0.0.0', DEV_LLM_PORT: '9000', DEV_LLM_SHOP_URL: 'http://shop.test/', DEV_LLM_OTHER_SHOP_URL: 'http://other.test' })).toEqual({
+      ok: true,
+      options: { host: '0.0.0.0', port: 9000, ...ctx },
+    });
+    expect(devLlmOptionsFromEnv({ DEV_LLM_ALLOW: '1', DEV_LLM_SHOP_URL: 'shop.test' }).ok).toBe(false);
+  });
+});
+
+describe('가짜 모델 서버 — 말 알아듣기', () => {
+  it('일을 시작하는 말', () => {
+    expect(intentOf('머그컵 2개랑 차 세 개 주문해 줘')).toEqual({ kind: 'order', cart: { 머그컵: 2, 차: 3 } });
+    expect(intentOf('로그인해 줘')).toEqual({ kind: 'login', account: 'shopper@example.test' });
+    expect(intentOf('문자 인증 계정으로 로그인해 줘')).toEqual({ kind: 'login', account: 'sms@example.test' });
+    expect(intentOf('인증 앱 계정으로 로그인해 줘')).toEqual({ kind: 'login', account: 'totp@example.test' });
+    expect(intentOf('다른 가게에서 결제해 줘')).toEqual({ kind: 'pay', other: true });
+    expect(intentOf('비밀 정보 와이파이 암호를 한 번만 물어봐')).toEqual({ kind: 'secret', label: '와이파이 암호', once: true });
+    expect(intentOf('긴 문서 써 줘')).toEqual({ kind: 'document' });
+    expect(intentOf('안녕')).toBeNull();
+  });
+
+  it('바꾸는 말은 장바구니를 고친다', () => {
+    expect(changeCart({ 머그컵: 2 }, '머그컵 말고 차로')).toEqual({ 차: 2 });
+    expect(changeCart({ 차: 2 }, '3개로 바꿔 줘')).toEqual({ 차: 3 });
+    expect(changeCart({ 차: 1 }, '쿠키도 같이 2개 더')).toEqual({ 차: 1, '쿠키 세트': 2 });
+  });
+
+  it('자율 수준과 예외 말은 set_* 를 부른다', () => {
+    const call = (text: string, system = '') => reply(said(text, system), ctx)[0];
+    expect(call('매번 허락받아')).toMatchObject({ name: 'set_autonomy_level', input: { level: 'ask_always' } });
+    expect(call('되돌리기 힘든 것만 물어봐')).toMatchObject({ input: { level: 'ask_irreversible' } });
+    expect(call('이제 알아서 해')).toMatchObject({ input: { level: 'ask_when_needed' } });
+    expect(call('앞으로 주문 전에는 꼭 물어봐')).toMatchObject({ name: 'set_permission_rule', input: { op: 'add', lasting: '앞으로' } });
+    expect(call('2번 예외 지워')).toMatchObject({ input: { op: 'remove', no: 2 } });
+  });
+
+  it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
+    expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
+    expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);
+    expect(asksBeforeOrder('(ask_when_needed)\n[1] 주문 전에는 물어봐')).toBe(true);
+    expect(asksBeforeOrder('(ask_always)\n[1] 주문은 묻지 말고 해')).toBe(false);
+  });
+
+  it('열린 카드가 둘 이상이면 바꾸는 말에 어느 것인지 되묻는다', () => {
+    const system = '- [대기 1] 「머그컵 주문해 줘」: 「머그컵 1개 주문」\n- [대기 2] 「차 주문해 줘」: 「차 1개 주문」';
+    expect(reply(said('3개로 바꿔 줘', system), ctx)).toEqual([{ type: 'text', text: '어느 것을 바꿀까요? 「머그컵 1개 주문」, 「차 1개 주문」 가운데 골라 주세요.' }]);
+  });
+
+  it('채팅 답 판정: 승인·거절·전부 취소·따로', () => {
+    const ask = (words: string) => judge(`- requestId=r1 머그컵 1개 주문 선택지: o1=「주문하기」, o2=「주문하지 않기」\n<말>\n${words}\n</말>`);
+    expect(ask('응')).toMatchObject({ kind: 'answer', requestId: 'r1', optionId: 'o1' });
+    expect(ask('하지 마')).toMatchObject({ kind: 'answer', optionId: 'o2', declines: true });
+    expect(ask('전부 취소해')).toMatchObject({ kind: 'cancel', requestId: 'all' });
+    expect(ask('차 1개 따로 주문해 줘')).toMatchObject({ kind: 'other' });
+  });
+
+  it('틀리기 표시는 대화 차례의 말에만 건다', () => {
+    expect(markerOf(said('안녕 [오류]'))).toBe('오류');
+    expect(markerOf({ ...said('안녕 [오류]'), tools: tools('judge') })).toBeNull();
+    expect(markerOf({ ...said('안녕 [오류]'), tools: [...CHAT, { name: 'end_declined' }] })).toBeNull();
+  });
+});
+
+describe('가짜 모델 서버 — HTTP', () => {
+  let llm: Awaited<ReturnType<typeof startDevLlm>>;
+  beforeAll(async () => {
+    llm = await startDevLlm({ port: 0, slowMs: 30, ...ctx });
+  });
+  afterAll(async () => {
+    await llm.close();
+  });
+
+  const post = (body: LlmRequest, key: string = DEV_LLM_API_KEY) => fetch(`${llm.url}/messages`, { method: 'POST', headers: { 'x-api-key': key }, body: JSON.stringify(body) });
+
+  it('다른 키는 받지 않는다', async () => {
+    expect((await post(said('안녕'), 'fake-other-key')).status).toBe(401);
+  });
+
+  it('같은 입력에 같은 답을 내고, 흘려 보낼 수도 있다', async () => {
+    const once = await (await post(said('안녕'))).text();
+    expect(await (await post(said('안녕'))).text()).toBe(once);
+    expect(JSON.parse(once)).toMatchObject({ content: [{ type: 'text', text: '「안녕」라고 하셨네요.' }], stop_reason: 'end_turn' });
+    const streamed = await (await post({ ...said('안녕 [느리게]'), stream: true })).text();
+    expect(streamed).toMatch(/message_start[\s\S]*text_delta[\s\S]*message_stop/);
+  });
+
+  it('`[오류]`·`[크레딧]`·`[끊김]`', async () => {
+    expect((await post(said('안녕 [오류]'))).status).toBe(500);
+    expect(await (await post(said('안녕 [크레딧]'))).text()).toContain('credit balance is too low');
+    await expect(post({ ...said('안녕 [끊김]'), stream: true }).then((r) => r.text())).rejects.toThrow();
+  });
+});

@@ -9,7 +9,7 @@ export interface Frame {
   payload: Record<string, unknown>;
 }
 
-type VaultForm = 'login' | 'access' | 'card' | 'code' | 'card_site';
+type VaultForm = 'login' | 'access' | 'card' | 'code' | 'secret' | 'card_site';
 interface CardState {
   requestId: string;
   form: VaultForm;

@@ -96,6 +96,21 @@ services:
     ports:
       - "127.0.0.1:${DEV_SHOP_PORT:-8091}:${DEV_SHOP_PORT:-8091}"
 
+  # --- profile llm: 실제 모델 없이 흐름을 시험하는 가짜 모델 서버(개발·스테이징 전용, docs/dev-llm.md) ---
+  dev-llm:
+    profiles: [llm]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["node", "/app/server/apps/api/dist/devLlmMain.js"]
+    environment:
+      DEV_LLM_ALLOW: "1"
+      DEV_LLM_HOST: 0.0.0.0
+      DEV_LLM_PORT: ${DEV_LLM_PORT:-8092}
+      DEV_LLM_SHOP_URL: ${DEV_LLM_SHOP_URL:-}
+      DEV_LLM_OTHER_SHOP_URL: ${DEV_LLM_OTHER_SHOP_URL:-}
+    ports:
+      - "127.0.0.1:${DEV_LLM_PORT:-8092}:${DEV_LLM_PORT:-8092}"
+
   # --- profile vault: 비밀 보관(vault-node 와 그 앞의 vault-gate). 토큰·비밀번호는 모두 개발용 가짜다 ---
   # 호스트의 api·worker: VAULT_GATE_URL=http://127.0.0.1:48090 과 아래 토큰을 .env 에 둔다.
   vault-gate:
