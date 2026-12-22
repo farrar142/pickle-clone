@@ -74,6 +74,10 @@ export const permissionTaskLimitText = (max: number): string => `허락 요청�
 export const permissionWaitingLimitText = (max: number): string => `답을 기다리는 허락이 이미 ${max}개다. ${NOT_DONE} 먼저 대기 중인 허락에 답해 달라고 전한다.`;
 export const PERMISSION_ALONE_TEXT = 'ask_permission 은 혼자 부른다. 이번 응답의 호출은 모두 실행하지 않았다.';
 export const permissionAnswerText = (label: string): string => `사용자가 「${label}」 버튼을 눌렀다.`;
+/** 선택지와 뜻이 같지 않은 채팅 답(조건·바꾸는 말)에 덧붙인다. */
+export const FREE_ANSWER_GUIDE =
+  '카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고, 바꾼 내용이 허락이 필요하면 ask_permission 을 다시 부른다. 조건은 지킨다. 하지 않고 끝내면 end_declined 를 부른다.';
+
 /** 확정된 답을 모델에 주는 도구 결과 글. 채팅 답이 어느 선택지와 뜻이 같으면 그 문구를 덧붙인다. */
 export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string): string =>
-  answeredBy === 'chat' ? `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : ''}` : permissionAnswerText(answer);
+  answeredBy !== 'chat' ? permissionAnswerText(answer) : `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : `\n${FREE_ANSWER_GUIDE}`}`;

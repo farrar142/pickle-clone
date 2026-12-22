@@ -24,7 +24,7 @@ export const WAITING_LABEL = '허락을 기다리는 중';
 /** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
 export interface ResumeState {
   messages: ModelMessage[];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean }; stepCount: number };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean }; stepCount: number };
 }
 
 export interface AskInput {
@@ -153,7 +153,7 @@ export interface AwaitInput {
  * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·비켜 달라는 신호·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
  * 작업은 허락 대기에 남고 부른 쪽이 컨테이너를 내린다.
  */
-export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionLabel?: string; startedAt: Date } | null> {
+export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionId: string | null; optionLabel?: string; startedAt: Date } | null> {
   const { db, redis } = deps;
   const sub = redis.duplicate();
   let wake = (): void => {};
@@ -200,7 +200,7 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
             .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission'), exists(held)))
             .returning({ id: tasks.id });
           if (won.length === 0) return null;
-          return { answer: r.answerText!, answeredBy: r.answeredBy, optionLabel: optionLabelOf(r), startedAt };
+          return { answer: r.answerText!, answeredBy: r.answeredBy, optionId: r.optionId, optionLabel: optionLabelOf(r), startedAt };
         }
         if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
           if (await releaseContainer(db, o.requestId, o.now())) return null;

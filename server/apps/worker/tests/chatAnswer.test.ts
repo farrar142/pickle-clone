@@ -19,12 +19,14 @@ let judged = 0;
 let extra: (tools: string[]) => unknown = () => textReply('');
 const systems: string[] = [];
 
-const verdict = (requestId: string | null, optionId: string | null = null) => toolReply([{ id: 'j', name: 'judge', input: { requestId, optionId } }]);
+const verdict = (requestId: string | null, optionId: string | null = null, kind = requestId ? 'answer' : 'other') => toolReply([{ id: 'j', name: 'judge', input: { kind, requestId, optionId } }]);
+/** 일반 대화 차례의 주 모델. */
+let chat: (tools: string[], prompt: string) => unknown = () => textReply('일반 답');
 
 const main = new MockLanguageModelV4({
   doGenerate: async (o) => {
     systems.push(String((o.prompt as Array<{ content: unknown }>)[0]!.content));
-    return textReply('일반 답') as never;
+    return chat((o.tools ?? []).map((t) => t.name), JSON.stringify(o.prompt)) as never;
   },
 });
 const light = new MockLanguageModelV4({
@@ -47,9 +49,17 @@ afterAll(async () => {
 });
 
 /** 허락 대기 중인 작업이 있는 사용자가 채팅으로 말한다. */
-async function waitingUserSays(text: string) {
+async function waitingUserSays(text: string, alsoWaiting?: string) {
   const userId = await newSettingUser(e);
   await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  const { taskId, requestId } = await askedTask(userId, '귤 주문');
+  const other = alsoWaiting ? await askedTask(userId, alsoWaiting) : undefined;
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: 'say' });
+  return { userId, taskId, requestId, other, messageId: message.id };
+}
+
+/** 허락 카드를 띄우고 멈춘 작업 하나. */
+async function askedTask(userId: string, title: string) {
   const { taskId, cardId } = await seedTask(e, userId);
   await transitionTask(e.t.db, taskId, 'provisioning');
   await transitionTask(e.t.db, taskId, 'running');
@@ -58,13 +68,12 @@ async function waitingUserSays(text: string) {
     taskId,
     taskCardId: cardId,
     callId: 'p1',
-    input: { emoji: '🛒', title: '귤 주문', rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] },
+    input: { emoji: '🛒', title, rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] },
     resume: { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } },
     now: new Date(),
   });
   if ('error' in asked) throw new Error(asked.error);
-  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: 'say' });
-  return { userId, taskId, requestId: asked.requestId, messageId: message.id };
+  return { taskId, requestId: asked.requestId };
 }
 const turn = (w: { userId: string; messageId: string }, classifyTimeoutMs?: number) => createTurnRunner(router, { classifyTimeoutMs })({ db: e.t.db, redis: e.redis }, w.userId, w.messageId);
 const request = async (id: string) => (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, id)))[0]!;
@@ -109,6 +118,7 @@ describe('채팅으로 한 허락 답', () => {
 
   it.each([
     ['답이 아님', async () => verdict(null)],
+    ['상관없는 말이라면서 requestId 를 준 판정', async (id: string) => verdict(id, null, 'other')],
     ['남의 requestId', async () => verdict('00000000-0000-0000-0000-000000000000', 'o1')],
     ['판정 도구를 부르지 않음', async () => textReply('모르겠다')],
     ['판정 오류', async () => Promise.reject(new Error('boom'))],
@@ -126,7 +136,7 @@ describe('채팅으로 한 허락 답', () => {
     expect((await request(w.requestId)).status).toBe('open');
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, w.taskId)))[0]!.status).toBe('awaiting_permission');
     expect((await bubbles(w.userId)).filter((m) => m.role === 'pickle').map((m) => (m.body as { text: string }).text)).toEqual(['일반 답']);
-    expect(systems.at(-1)).toContain('허락을 기다리는 일:\n- 「맛집 조사」: 「귤 주문」 에 대한 답을 기다리는 중 (선택지: 「주문하기」 / 「그만두기」)');
+    expect(systems.at(-1)).toContain('허락을 기다리는 일:\n- [대기 1] 「맛집 조사」: 「귤 주문」 에 대한 답을 기다리는 중 (선택지: 「주문하기」 / 「그만두기」)');
   });
 
   it('판정하는 사이에 버튼이 먼저 확정하면 채팅은 지고 일반 대화 차례로 간다', async () => {
@@ -150,5 +160,28 @@ describe('채팅으로 한 허락 답', () => {
     expect(tools).toEqual([['set_permission_rule', 'set_autonomy_level']]);
     expect(await listRules(e.t.db, w.userId)).toHaveLength(1);
     expect(await bubbles(w.userId)).toHaveLength(1);
+  });
+
+  it('바꾸는 말은 이전 카드를 닫고(선택지 없음) 같은 작업이 그 말을 받는다', async () => {
+    const w = await waitingUserSays('3개로 바꿔서 해 줘');
+    judge = async (id) => verdict(id, 'o1', 'change');
+    await turn(w);
+    expect(await request(w.requestId)).toMatchObject({ status: 'answered', answeredBy: 'chat', optionId: null, answerText: '3개로 바꿔서 해 줘' });
+    expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, w.userId))).toHaveLength(1);
+  });
+
+  it('새 부탁이 대신한다고 피클이 판단하면 그 일만 닫고, 다른 일의 카드는 남는다', async () => {
+    const w = await waitingUserSays('귤 말고 배를 알아봐 줘', '꽃 주문');
+    judge = async () => verdict(null);
+    let n = 0;
+    chat = (names) => (names.includes('drop_waiting') && n++ === 0 ? toolReply([{ id: 'd', name: 'drop_waiting', input: { no: 1, quote: '귤 말고' } }]) : textReply('귤 주문은 닫았어요'));
+    await turn(w);
+    chat = () => textReply('일반 답');
+
+    expect(await request(w.requestId)).toMatchObject({ status: 'answered', answeredBy: 'chat', optionId: null });
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, w.taskId)))[0]).toMatchObject({ status: 'succeeded', resume: null });
+    const taskCard = (await e.t.db.select().from(cards).where(eq(cards.taskId, w.taskId))).find((c) => !c.requestId)!;
+    expect(taskCard.state).toMatchObject({ status: 'succeeded', declined: true });
+    expect((await request(w.other!.requestId)).status).toBe('open');
   });
 });

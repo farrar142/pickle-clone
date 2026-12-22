@@ -96,7 +96,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
         const json = JSON.stringify(o.prompt);
         const requestId = /requestId=([0-9a-f-]{36})/.exec(json)![1]!;
         const optionId = json.includes('응 주문해') ? 'o1' : json.includes('아니 그만둬') ? 'o2' : null;
-        return toolReply([{ id: 'j', name: 'judge', input: { requestId: optionId ? requestId : null, optionId } }]);
+        return toolReply([{ id: 'j', name: 'judge', input: { kind: optionId ? 'answer' : 'other', requestId: optionId ? requestId : null, optionId } }]);
       }
       return textReply(names.length > 0 ? '' : '쿠키 주문');
     },

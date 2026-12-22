@@ -100,6 +100,15 @@ describe('permission.answer', () => {
     expect(await stateOf(w.cardId)).toMatchObject({ status: 'open' });
   });
 
+  it('채팅 말로 닫힌 카드(선택지 없음)의 늦은 버튼 답은 받지 않는다', async () => {
+    const w = await waiting();
+    await h.t.db.update(permissionRequests).set({ status: 'answered', optionId: null, answerText: '3개로 바꿔서 해 줘', answeredBy: 'chat', answeredAt: new Date() }).where(eq(permissionRequests.id, w.requestId));
+    const c = await connect(w.s);
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
+    expect((await c.waitForFrame('error')).payload).toEqual({ code: 'permission_closed', requestId: w.requestId });
+    expect(await bubbles(w.s.user.id)).toHaveLength(0);
+  });
+
   it('사용자당 분당 30회를 넘으면 rate_limited', async () => {
     const w = await waiting();
     await h.redis.set(`pickle:rate:perm:${w.s.user.id}:${Math.floor(h.clock.now / 60_000)}`, '30', 'EX', 120);

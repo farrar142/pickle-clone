@@ -19,6 +19,7 @@ import {
   TURN_FAILED_TEXT,
   isSettingToolName,
   settingToolSet,
+  dropWaitingToolSet,
   SETTING_GUIDE,
   toolResultMessage,
   type HistoryItem,
@@ -123,7 +124,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(history);
         if (modelMessages.at(-1)?.role !== 'user') throw new Error('대화 이력의 마지막은 사용자의 말이어야 한다');
-        const tools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {}), ...settingToolSet() };
+        const baseTools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
         // `set_*` 는 그 자리에서 실행하고 결과를 돌려 다시 부른다. 차례를 끝내는 것은 도구 없는 답·컴퓨터 도구·호출 상한이다.
@@ -132,13 +133,13 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
             router,
             system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, settingTools: true, waiting: state.waiting }),
             messages: modelMessages,
-            tools,
+            tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
-          const results = await runSettingTools({ db, redis, userId, messageId, userText }, settingCalls);
+          const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: state.open }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
           // 서버 알림 말풍선이 나간 응답에서 모델이 도구 앞에 한 말은 같은 안내다(#192).
           const spoken = results.some((r) => r.noticed) ? '' : step.text;
