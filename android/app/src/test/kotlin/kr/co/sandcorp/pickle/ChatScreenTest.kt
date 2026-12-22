@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -32,7 +35,11 @@ import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.ConnectionState
+import kr.co.sandcorp.pickle.protocol.OlderHistory
+import kr.co.sandcorp.pickle.ui.CardsUi
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
+import kr.co.sandcorp.pickle.interpreter.parseBundle
+import java.io.File
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -225,5 +232,91 @@ class ChatScreenTest {
         state = state.copy(items = state.items + text("t41", "pickle", "말 41"))
         rule.onNodeWithText("말 11").assertIsDisplayed()
         assertEquals(1, focused)
+    }
+
+    private fun card(id: String, bundle: String) =
+        ChatItem("m:$id", id, null, "pickle", "card", JsonObject(mapOf("cardId" to JsonPrimitive(id), "bundleRef" to JsonPrimitive(bundle))), 1)
+
+    private val CARD_BUNDLES = listOf("permission-card", "vault-card").associate { name ->
+        "$name@1" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/$name.bundle.json").readText())!!
+    }
+
+    private fun status(value: String) = kr.co.sandcorp.pickle.protocol.CardSnapshot(JsonObject(mapOf("status" to JsonPrimitive(value))), 1)
+
+    private fun showSmall(state: () -> ChatState, onLoadOlder: () -> Unit = {}) = rule.setContent {
+        PickleTheme {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(460.dp)) {
+                ChatHomeScreen("삐뺘", state(), {}, { _, _ -> }, {}, cards = CardsUi(CARD_BUNDLES), onLoadOlder = onLoadOlder)
+            }
+        }
+    }
+
+    private fun swipeUntilShown(value: String) {
+        repeat(40) {
+            if (rule.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty()) return
+            rule.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown() }
+        }
+        rule.onNodeWithText(value).assertExists()
+    }
+
+    @Test
+    fun 위로_올리면_앞의_대화를_부르고_붙어도_읽던_자리가_그대로다() {
+        fun talk(range: IntRange) = range.map { text("t$it", "pickle", "말 $it") }
+        var state by mutableStateOf(ChatState(items = talk(51..100), connection = ConnectionState.Online, loaded = true, older = OlderHistory.More))
+        var asked = 0
+        showSmall({ state }, onLoadOlder = { asked++; state = state.copy(older = OlderHistory.Loading) })
+        rule.onNodeWithText("말 100").assertIsDisplayed()
+        assertEquals(0, asked)
+        swipeUntilShown("말 51")
+        rule.onNodeWithContentDescription("지난 대화를 불러오는 중").assertExists()
+        assertEquals(1, asked)
+        val top = rule.onNodeWithText("말 51").fetchSemanticsNode().positionInRoot.y
+        state = state.copy(items = talk(1..100), older = OlderHistory.Start)
+        rule.onNodeWithText("말 51").assertIsDisplayed()
+        assertEquals(top, rule.onNodeWithText("말 51").fetchSemanticsNode().positionInRoot.y, 1f)
+        swipeUntilShown("대화의 처음")
+        rule.onNodeWithText("말 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun 앞_대화를_못_불러오면_다시_시도가_보인다() {
+        var asked = 0
+        showSmall(
+            { ChatState(items = (1..30).map { text("t$it", "pickle", "말 $it") }, connection = ConnectionState.Online, loaded = true, older = OlderHistory.Failed) },
+            onLoadOlder = { asked++ },
+        )
+        rule.onNodeWithText("지난 대화를 불러오지 못했어요").assertIsDisplayed()
+        rule.onNodeWithText("다시 시도").performClick()
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun 답할_카드가_화면_밖이면_표시가_보이고_누르면_간다() {
+        val items = listOf(card("p1", "permission-card@1")) + (1..30).map { text("t$it", "pickle", "말 $it") }
+        var state by mutableStateOf(ChatState(items = items, cards = mapOf("p1" to status("open")), connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        rule.onNodeWithText("말 30").assertIsDisplayed()
+        rule.onNodeWithText("답할 카드").performClick()
+        rule.onNodeWithText("말 1").assertIsDisplayed()
+        rule.onNodeWithText("답할 카드").assertDoesNotExist()
+        state = state.copy(items = state.items + text("t31", "pickle", "말 31"))
+        rule.onNodeWithText("말 1").assertIsDisplayed()
+        state = state.copy(cards = mapOf("p1" to status("answered")))
+        rule.onNodeWithText("답할 카드").assertDoesNotExist()
+    }
+
+    @Test
+    fun 열린_입력_카드를_보는_동안에는_새_말이_화면을_옮기지_않는다() {
+        val items = (1..30).map { text("t$it", "pickle", "말 $it") } + card("v1", "vault-card@1")
+        var state by mutableStateOf(ChatState(items = items, cards = mapOf("v1" to status("open")), connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        rule.onNodeWithText("말 30").assertIsDisplayed()
+        val y = rule.onNodeWithText("말 30").fetchSemanticsNode().positionInRoot.y
+        val tall = (1..20).joinToString("\n") { "줄 $it" }
+        state = state.copy(items = state.items + text("t31", "pickle", tall))
+        assertEquals(y, rule.onNodeWithText("말 30").fetchSemanticsNode().positionInRoot.y, 1f)
+        // 카드가 닫히면 다시 바닥에 붙는다.
+        state = state.copy(cards = mapOf("v1" to status("answered")))
+        rule.onNodeWithText("말 30").assertIsNotDisplayed()
     }
 }

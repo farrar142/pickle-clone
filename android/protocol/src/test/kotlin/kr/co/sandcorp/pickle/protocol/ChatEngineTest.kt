@@ -74,6 +74,9 @@ class ChatEngineTest {
     private lateinit var engine: ChatEngine
     private val refreshCalls = CopyOnWriteArrayList<String>()
     private var history = """{"messages":[],"lastEventId":0}"""
+
+    /** `before` 가 있는 목록 요청의 답. */
+    @Volatile private var olderPage: (before: Long) -> MockResponse = { MockResponse().setResponseCode(404) }
     private var ids = 0
     private val outboxStore = InMemoryOutboxStore()
     @Volatile private var hold = false
@@ -85,7 +88,8 @@ class ChatEngineTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = when {
-                request.path!!.startsWith("/v1/messages") -> MockResponse().setBody(history)
+                request.path!!.startsWith("/v1/messages") -> request.requestUrl!!.queryParameter("before")
+                    ?.let { olderPage(it.toLong()) } ?: MockResponse().setBody(history)
                 request.path == "/v1/auth/refresh" -> {
                     refreshCalls += request.body.readUtf8()
                     MockResponse().setBody("""{"accessToken":"a2","refreshToken":"r2"}""")
@@ -500,5 +504,79 @@ class ChatEngineTest {
         assertFalse("같은 번호를 두 번 적용하지 않는다", t.onPatch("c1", 11, ops))
         t.loadSnapshot("c1", JsonObject(emptyMap()), eventSeq = 8) // 더 낡은 스냅샷은 무시
         assertEquals(11L, t.snapshot("c1")!!.eventSeq)
+    }
+
+    private fun message(seq: Int) = """{"id":"m$seq","seq":$seq,"role":"pickle","kind":"text","body":{"text":"말 $seq"},"createdAt":"t"}"""
+
+    private fun page(messages: List<String>, last: Int = 120) = """{"messages":[${messages.joinToString(",")}],"lastEventId":$last}"""
+
+    @Test
+    fun 쉰_개가_넘는_대화는_이어_불러_첫_말까지_올라간다() = wait {
+        history = page((71..120).map(::message))
+        val asked = CopyOnWriteArrayList<Long>()
+        olderPage = { before -> asked += before; MockResponse().setBody(page((maxOf(1, before.toInt() - 50) until before.toInt()).map(::message))) }
+        engine.start()
+        transport.next()
+        assertEquals(OlderHistory.More, until { it.loaded && it.older != OlderHistory.Unknown }.older)
+        engine.loadOlder()
+        until { it.items.size == 100 && it.older == OlderHistory.More }
+        engine.loadOlder()
+        until { it.older == OlderHistory.Start }
+        assertEquals((1..120).map { "말 $it" }, texts())
+        engine.loadOlder()
+        assertEquals(listOf(71L, 21L), asked.toList())
+    }
+
+    @Test
+    fun 쉰_개가_안_되면_처음이고_더_묻지_않는다() = wait {
+        history = page(listOf(message(1)), 1)
+        engine.start()
+        transport.next()
+        assertEquals(OlderHistory.Start, until { it.older != OlderHistory.Unknown }.older)
+    }
+
+    @Test
+    fun 앞_대화를_못_받으면_알리고_다시_부르면_받는다() = wait {
+        history = page((71..120).map(::message))
+        var fail = true
+        olderPage = { if (fail) MockResponse().setResponseCode(500) else MockResponse().setBody(page(listOf(message(70)))) }
+        engine.start()
+        transport.next()
+        until { it.older == OlderHistory.More }
+        engine.loadOlder()
+        until { it.older == OlderHistory.Failed }
+        assertEquals(50, engine.state.value.items.size)
+        fail = false
+        engine.loadOlder()
+        until { it.older == OlderHistory.Start }
+        assertEquals("말 70", texts().first())
+    }
+
+    @Test
+    fun 앞_대화의_카드는_받은_상태로_서고_받는_동안의_패치도_적용된다() = wait {
+        history = page((71..120).map(::message))
+        val asked = kotlinx.coroutines.channels.Channel<Unit>(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        fun card(seq: Int, cardId: String, status: String) =
+            """{"id":"m$seq","seq":$seq,"role":"pickle","kind":"card","body":{"cardId":"$cardId","bundleRef":"permission-card@1","state":{"requestId":"$cardId","status":"$status"},"eventSeq":$seq},"createdAt":"t"}"""
+        olderPage = {
+            asked.trySend(Unit)
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            MockResponse().setBody(page(listOf(card(60, "done", "answered"), card(61, "late", "open"))))
+        }
+        engine.start()
+        val c = transport.next()
+        c.hello(120)
+        until { it.older == OlderHistory.More }
+        engine.loadOlder()
+        asked.receive()
+        c.say("""{"id":121,"type":"card.patch","ts":"t","payload":{"cardId":"late","ops":[{"op":"replace","path":"/status","value":"answered"}]}}""")
+        c.say(created(122, "m122", "pickle", "뒤에 온 말"))
+        until { it.items.last().text == "뒤에 온 말" }
+        release.countDown()
+        val s = until { it.older == OlderHistory.Start }
+        fun status(id: String) = ((s.cards[id]!!.state as JsonObject)["status"] as JsonPrimitive).content
+        assertEquals("answered", status("done"))
+        assertEquals("answered", status("late"))
     }
 }

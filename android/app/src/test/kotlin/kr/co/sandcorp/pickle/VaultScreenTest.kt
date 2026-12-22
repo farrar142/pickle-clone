@@ -729,6 +729,28 @@ class VaultScreenTest {
         awaitText("카드·연결 접근 끄기")
         assertEquals("set", node.types.last())
         assertEquals(7, lastSetDays())
+
+        scrollTo("접근을 껐어요")
+        scrollTo("유지 기간을 7일로 바꿨어요")
+        scrollTo("접근을 켰어요 · 30일")
+    }
+
+    @Test
+    fun 같은_작업의_로그인_상태는_접히고_누르면_하나씩_보인다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        val now = System.currentTimeMillis()
+        val memo = "「가짜 작업」 작업에서 shop.example 로그인 상태를 되살림"
+        for (i in 0L..1L) {
+            node.event(now - i, "secret_release", """{"t":"secret_release","name":"STATE_FAKE","record_id":"gone","context":"$memo"}""")
+        }
+        node.event(now - 2, "secret_store", """{"t":"secret_store","record_id":"gone"}""", lost = true)
+        openLog()
+        scrollTo("이 기록을 확인하지 못했어요")
+        scrollTo("로그인 상태 2건")
+        rule.onNodeWithText("로그인 상태를 불러왔어요").assertDoesNotExist()
+        click("로그인 상태 2건")
+        rule.onAllNodesWithText("로그인 상태를 불러왔어요").assertCountEquals(2)
     }
 
     @Test

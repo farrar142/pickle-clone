@@ -1,0 +1,312 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.ChatItem
+import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.OlderHistory
+import kr.co.sandcorp.pickle.protocol.awaitingReply
+
+const val OLDER_LOADING_TAG = "older-loading"
+private const val START_KEY = "start"
+
+/** 답해야 닫히는 카드(허락·입력 카드)가 아직 열려 있다. */
+internal fun ChatItem.isOpenCard(state: ChatState): Boolean {
+    val card = cardId?.let { state.cards[it] }?.state as? JsonObject ?: return false
+    return (card["status"] as? JsonPrimitive)?.content == "open"
+}
+
+/** 입력칸이 있는 카드. */
+internal val ChatItem.isInputCard: Boolean get() = bundleRef?.startsWith("vault-card@") == true
+
+/** 말풍선 목록: 바닥에 붙기, 위로 올리면 앞의 대화 이어 받기, 화면 밖의 답할 카드 표시. */
+@Composable
+internal fun ChatList(
+    state: ChatState,
+    cards: CardsUi,
+    onChoose: (String, String) -> Unit,
+    onRetry: (String) -> Unit,
+    focusCardId: String?,
+    onCardFocused: () -> Unit,
+    onLoadOlder: () -> Unit,
+    modifier: Modifier,
+) {
+    val listState = rememberLazyListState()
+    val waiting = state.awaitingReply
+    val header = if (state.older == OlderHistory.Start) 1 else 0
+    var jumpKey by remember { mutableStateOf<String?>(null) }
+    var focusedKey by remember { mutableStateOf<String?>(null) }
+    var positioned by remember { mutableStateOf(false) }
+
+    fun indexOf(match: (ChatItem) -> Boolean) = state.items.indexOfFirst(match).takeIf { it >= 0 }?.plus(header)
+    // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
+    val focusIndex = focusCardId?.takeIf { it in state.cards }?.let { id -> indexOf { it.cardId == id } }
+        ?: jumpKey?.let { key -> indexOf { it.key == key } }
+    val openInputs = state.items.filter { it.isInputCard && it.isOpenCard(state) }.mapTo(HashSet()) { it.key }
+    val last = state.items.lastOrNull()
+    StickToBottom(
+        listState,
+        focusIndex,
+        Tail(last?.key, state.items.lastOrNull { !it.pending }?.key, waiting),
+        lastIsMine = last?.role == "user",
+        openInputs = openInputs,
+        focusedKey = focusedKey,
+        onFocused = { if (jumpKey != null) jumpKey = null else onCardFocused() },
+        onPositioned = { positioned = true },
+    )
+
+    // 화면 맨 위에 가장 오래된 말풍선이 보이면 앞의 것을 받는다. 앞에 붙은 뒤에는 읽던 말풍선이 그대로 맨 위라 다시 받지 않는다.
+    val oldest by rememberUpdatedState(state.items.firstOrNull()?.key)
+    val older by rememberUpdatedState(state.older)
+    val loadOlder by rememberUpdatedState(onLoadOlder)
+    LaunchedEffect(listState) {
+        snapshotFlow { positioned && older == OlderHistory.More && listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key == oldest }
+            .collect { if (it) loadOlder() }
+    }
+
+    val open by rememberUpdatedState(state.items.filter { it.isOpenCard(state) && it.bundleRef in cards.bundles }.map { it.key to (indexOf { o -> o.key == it.key } ?: 0) })
+    // 열린 카드가 모두 화면 밖이면 가장 늦은 것. second 는 위쪽인가.
+    val away by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val visible = info.visibleItemsInfo.filter { it.size > 0 && it.offset < info.viewportEndOffset && it.offset + it.size > info.viewportStartOffset }
+            val target = open.lastOrNull()
+            if (!positioned || target == null || visible.isEmpty() || visible.any { v -> open.any { it.first == v.key } }) null
+            else target.first to (target.second < listState.firstVisibleItemIndex)
+        }
+    }
+
+    Box(modifier) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(PickleTheme.spacing.screenHorizontal),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+        ) {
+            if (header == 1) {
+                item(key = START_KEY) {
+                    Text(
+                        stringResource(R.string.chat_older_start),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            items(state.items, key = { it.key }) { item ->
+                Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.key else if (focusedKey == item.key) focusedKey = null }) {
+                    MessageRow(item, state, cards, onChoose, onRetry)
+                }
+            }
+            if (waiting) item(key = "typing") { TypingBubble() }
+        }
+        Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            when (state.older) {
+                OlderHistory.Loading -> OlderLoading()
+                OlderHistory.Failed -> OlderFailed(onLoadOlder)
+                else -> Unit
+            }
+            away?.takeIf { it.second }?.let { (key, _) -> WaitingCard(up = true) { jumpKey = key } }
+        }
+        away?.takeIf { !it.second }?.let { (key, _) ->
+            Box(Modifier.align(Alignment.BottomCenter)) { WaitingCard(up = false) { jumpKey = key } }
+        }
+    }
+}
+
+@Composable
+private fun OlderLoading() {
+    val label = stringResource(R.string.chat_older_loading)
+    CircularProgressIndicator(
+        Modifier.padding(PickleTheme.spacing.sm).size(PickleTheme.sizes.icon).testTag(OLDER_LOADING_TAG).semantics { contentDescription = label },
+        strokeWidth = PickleTheme.sizes.progressStroke,
+    )
+}
+
+@Composable
+private fun OlderFailed(onRetry: () -> Unit) {
+    Surface(shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = PickleTheme.elevation.floating) {
+        Row(Modifier.padding(start = PickleTheme.spacing.md), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.chat_older_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.connect_retry)) }
+        }
+    }
+}
+
+@Composable
+private fun WaitingCard(up: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.padding(PickleTheme.spacing.sm).heightIn(min = PickleTheme.sizes.touchTarget).semantics { role = Role.Button },
+        shape = PickleTheme.shapes.pill,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = PickleTheme.elevation.floating,
+    ) {
+        Row(Modifier.padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
+            Text(stringResource(R.string.chat_card_waiting), style = MaterialTheme.typography.labelLarge)
+            Icon(painterResource(PickleIcons.ChevronRight), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.iconSm).rotate(if (up) -90f else 90f))
+        }
+    }
+}
+
+/** 새 말풍선이 붙었는지를 가르는 것. 앞에 지난 대화를 붙여도 바뀌지 않는다. */
+private data class Tail(val last: String?, val lastSent: String?, val waiting: Boolean)
+
+/**
+ * 목록을 바닥에 붙여 둔다. 새 말풍선이 오면 바닥으로 가고, 바닥에 있던 동안 화면 높이(키보드)나
+ * 마지막 항목 높이(카드 진행)가 바뀌어도 바닥을 지킨다. 사용자가 위로 올려 읽는 중이면 높이 변화로는 끌어내리지 않는다.
+ * 열린 입력 카드([openInputs])의 칸에 포커스가 있거나 그 카드가 보이는 동안에는 새 말풍선이 와도 옮기지 않고,
+ * 그 카드가 닫히면 다시 붙는다. 내가 말하면 늘 바닥으로 간다.
+ * [focusIndex] 가 있으면 바닥 대신 그 항목으로 옮기고, 내가 말하거나 직접 스크롤하기 전에는 새 항목이 와도 끌어내리지 않는다.
+ */
+@Composable
+private fun StickToBottom(
+    listState: LazyListState,
+    focusIndex: Int?,
+    tail: Tail,
+    lastIsMine: Boolean,
+    openInputs: Set<String>,
+    focusedKey: String?,
+    onFocused: () -> Unit,
+    onPositioned: () -> Unit,
+) {
+    val focus by rememberUpdatedState(focusIndex)
+    val end by rememberUpdatedState(tail)
+    val mineLast by rememberUpdatedState(lastIsMine)
+    val inputs by rememberUpdatedState(openInputs)
+    val typingIn by rememberUpdatedState(focusedKey)
+    val focused by rememberUpdatedState(onFocused)
+    val positioned by rememberUpdatedState(onPositioned)
+    LaunchedEffect(listState) {
+        var held = false
+        // 비웠다는 소식이 화면에 반영되기 전의 같은 요청은 다시 다루지 않는다.
+        var handled: Int? = null
+        var stick = true
+        var seen: Tail? = null
+        var wasScrolling = false
+        // 직전에 보고 있거나 넣고 있던 입력 카드와, 그 때문에 따라가지 않은 카드.
+        var watching = emptySet<String>()
+        var parked = emptySet<String>()
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val watched = info.visibleItemsInfo
+                .filter { item ->
+                    val shown = minOf(item.offset + item.size, info.viewportEndOffset) - maxOf(item.offset, info.viewportStartOffset)
+                    item.key in inputs && item.size > 0 && shown * 2 >= minOf(item.size, info.viewportSize.height)
+                }
+                .mapNotNullTo(HashSet()) { it.key as? String }
+            typingIn?.takeIf { it in inputs }?.let { watched += it }
+            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward, focus, end, inputs, watched)
+        }.collect { now ->
+            if (now.scrolling) { wasScrolling = true; return@collect }
+            // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
+            if (wasScrolling) { wasScrolling = false; held = false; parked = emptySet(); stick = !listState.canScrollForward }
+            val before = watching
+            watching = now.watched
+            val target = now.focus
+            if (target == null) handled = null
+            if (target != null && target != handled && target < now.count) {
+                handled = target
+                listState.scrollToItem(target)
+                held = listState.canScrollForward
+                stick = !held
+                parked = emptySet()
+                seen = now.tail
+                focused()
+                positioned()
+                return@collect
+            }
+            if (now.tail != seen) {
+                val spoke = mineLast && now.tail.last != seen?.last
+                seen = now.tail
+                if (mineLast) held = false
+                parked = if (spoke) emptySet() else parked + before.filter { it in now.open }
+                stick = !held && parked.isEmpty()
+            }
+            if (parked.isNotEmpty() && parked.none { it in now.open }) {
+                parked = emptySet()
+                stick = !held
+            }
+            if (now.count == 0) return@collect
+            if (stick) {
+                // 한 번에 못 닿으면(아래 항목이 아직 어림 높이로 재어졌던 경우) 다음 프레임에 실제 높이로 다시 맞춘다(S15).
+                for (pass in 0 until MAX_STICK_PASSES) {
+                    scrollToEnd(listState, listState.layoutInfo.totalItemsCount - 1)
+                    if (!listState.canScrollForward) break
+                    withFrameNanos { }
+                }
+            }
+            positioned()
+        }
+    }
+}
+
+private const val MAX_STICK_PASSES = 4
+
+/** 마지막 항목의 아래 끝을 화면 아래 끝에 맞춘다. 넘치는 offset 은 LazyColumn 이 끝에서 되돌린다. */
+private suspend fun scrollToEnd(listState: LazyListState, last: Int) {
+    if (!listState.canScrollForward) return
+    listState.scrollToItem(last)
+    val size = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == last }?.size ?: return
+    if (listState.canScrollForward) listState.scrollToItem(last, size)
+}
+
+// canScrollForward 도 모양에 넣는다: 바닥으로 간 뒤 위쪽 항목(md 말풍선)이 실제 높이로 다시 재어져 바닥에서 밀려나도 다시 붙인다(S15).
+private data class BottomShape(
+    val count: Int,
+    val viewport: Int,
+    val lastSize: Int?,
+    val scrolling: Boolean,
+    val canScrollForward: Boolean,
+    val focus: Int?,
+    val tail: Tail,
+    val open: Set<String>,
+    val watched: Set<String>,
+)

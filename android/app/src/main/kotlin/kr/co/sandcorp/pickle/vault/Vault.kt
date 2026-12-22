@@ -269,10 +269,11 @@ class Vault(
         var report: AccessReport? = null
         val error = withReadyKeys { keys, _, overview ->
             val node = node(overview) ?: return@withReadyKeys VaultError.Failed
-            val setting = when (val r = currentSetting(keys, node)) {
+            val settings = when (val r = listSettings(keys, node)) {
                 is VaultResult.Ok -> r.value
                 is VaultResult.Failed -> return@withReadyKeys r.error
             }
+            val setting = AccessLog(keys).currentSetting(settings.names, settings.nowMs)?.setting
             val names = mutableListOf<String>()
             val bodies = mutableMapOf<String, String?>()
             var after = ""
@@ -316,7 +317,7 @@ class Vault(
             report = AccessReport(
                 setting,
                 log.usage(names, bodies, nowMs, coversWeek),
-                entries.entries,
+                (entries.entries + log.settingChanges(settings.names)).sortedByDescending { it.timeMs },
                 entries.unverified,
                 !complete,
                 overview.items,
@@ -584,7 +585,15 @@ class Vault(
         is VaultResult.Failed -> r
     }
 
-    private suspend fun readSettings(keys: AccountKeys, node: VerifiedNode): VaultResult<CurrentSetting?> {
+    private suspend fun readSettings(keys: AccountKeys, node: VerifiedNode): VaultResult<CurrentSetting?> = when (val r = listSettings(keys, node)) {
+        is VaultResult.Ok -> VaultResult.Ok(AccessLog(keys).currentSetting(r.value.names, r.value.nowMs))
+        is VaultResult.Failed -> r
+    }
+
+    /** 설정 기록의 이름 전부와 마지막 목록의 노드 시각. */
+    private class SettingNames(val names: List<String>, val nowMs: Long)
+
+    private suspend fun listSettings(keys: AccountKeys, node: VerifiedNode): VaultResult<SettingNames> {
         val names = mutableListOf<String>()
         var after = ""
         repeat(MAX_LIST_PAGES) {
@@ -595,7 +604,7 @@ class Vault(
             }
             val page = request.openList(node, statement)
             names += page.names
-            if (page.complete) return VaultResult.Ok(AccessLog(keys).currentSetting(names, page.timeMs))
+            if (page.complete) return VaultResult.Ok(SettingNames(names, page.timeMs))
             after = page.scanned
         }
         return VaultResult.Failed(VaultError.Failed)

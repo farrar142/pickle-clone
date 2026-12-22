@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
@@ -26,10 +28,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,12 +48,17 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.AccessCategory
 import kr.co.sandcorp.pickle.vault.AccessEntry
 import kr.co.sandcorp.pickle.vault.AccessReport
+import kr.co.sandcorp.pickle.vault.SETTING_PERIOD
+import kr.co.sandcorp.pickle.vault.SETTING_TURNED_OFF
 import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.vault.foldLoginStates
+import kr.co.sandcorp.pickle.vault.task
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultItemView
 import kr.co.sandcorp.pickle.vault.VaultResult
@@ -93,7 +103,9 @@ private fun AccessLogBody(vault: Vault) {
                     item {
                         Text(dayLabel(date, today), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     }
-                    items(entries) { entry -> EntryRow(entry) { opened = entry } }
+                    items(foldLoginStates(entries)) { row ->
+                        if (row.size == 1) EntryRow(row.first()) { opened = row.first() } else TaskStates(row) { opened = it }
+                    }
                 }
             }
             opened?.let { entry -> Detail(entry, log.items) { opened = null } }
@@ -195,6 +207,35 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
     }
 }
 
+/** 한 작업의 로그인 상태 줄. 누르면 하나씩 보인다. */
+@Composable
+private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
+    var expanded by rememberSaveable(row.last().record) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { expanded = !expanded }
+                .padding(vertical = PickleTheme.spacing.sm),
+        ) {
+            Row(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.vault_log_states, row.size), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Note(zoned(row.first().timeMs).format(TIME))
+                Icon(
+                    painterResource(PickleIcons.ChevronRight),
+                    contentDescription = stringResource(if (expanded) R.string.vault_log_fold else R.string.vault_log_unfold),
+                    modifier = Modifier.size(PickleTheme.sizes.iconSm).rotate(if (expanded) 90f else 0f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Note("「${row.first().task.orEmpty()}」 작업")
+        }
+        if (expanded) {
+            Column(Modifier.padding(start = PickleTheme.spacing.lg)) {
+                for (entry in row) EntryRow(entry) { onOpen(entry) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -> Unit) {
     val item = entry.recordId?.let { id -> items.firstOrNull { it.record.id == id || it.totpRecord?.id == id } }
@@ -252,6 +293,11 @@ private fun what(entry: AccessEntry): String = when (entry.category) {
         },
     )
     AccessCategory.SECRET -> stringResource(R.string.vault_log_used_secret)
+    AccessCategory.SETTING -> when (entry.type) {
+        SETTING_TURNED_OFF -> stringResource(R.string.vault_log_turned_off)
+        SETTING_PERIOD -> stringResource(R.string.vault_log_period_changed, entry.field.toInt())
+        else -> stringResource(R.string.vault_log_turned_on, entry.field.toInt())
+    }
     AccessCategory.STATE -> stringResource(if (entry.type == "secret_store") R.string.vault_log_state_stored else R.string.vault_log_state)
     // 내용을 못 연 값 사용은 종류를 모른다. 모르는 `t` 는 그대로 보인다.
     AccessCategory.OTHER -> if (entry.type == "secret_release") stringResource(R.string.vault_log_release) else entry.type
