@@ -11,6 +11,7 @@ import {
   verifyVaultSignature,
   type CommandEnvelope,
   type CompleteResponse,
+  type LogRecordsResponse,
   type VaultErrorCode,
   type VaultItemView,
   type VaultNodeInfo,
@@ -29,6 +30,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
 const ONE_TIME_ID = /^[A-Za-z0-9_-]{8,128}$/;
+/** `log/list` 가 주는 이름 꼬리의 글자. `/` 가 있으면 다른 계정의 접두어로 나간다. */
+const LOG_NAME = /^(?!\.{1,2}$)[A-Za-z0-9_~.-]{1,900}$/;
 const CHALLENGE_TTL_SECONDS = 300;
 /** 노드가 맡긴 값을 지우는 가장 늦은 시각. */
 const ONE_TIME_TTL_MS = 24 * 3600_000;
@@ -54,8 +57,8 @@ const NODE_STATUS: Partial<Record<VaultErrorCode, number>> = {
 
 const challengeKey = (userId: string, challenge: string) => `pickle:vault:challenge:${userId}:${challenge}`;
 
-/** 노드 답의 본문. 서명은 앱이 확인하고, api 는 만료 시각을 적는 데에만 읽는다. */
-function readReply(body: string): { command?: unknown; ok?: unknown; key_id?: unknown; deadline_ms?: unknown } {
+/** 서명한 본문(b64u JSON). 서명은 앱과 노드가 확인하고, api 는 필요한 칸만 읽는다. */
+function readBody(body: string): Record<string, unknown> {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
     return isObject(parsed) ? parsed : {};
@@ -91,6 +94,8 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     commands: perMinute(VAULT_LIMITS.commandsPerMinute),
     // 명령마다 challenge 를 새로 받으므로 명령 수를 깎지 않게 따로 센다.
     challenges: perMinute(VAULT_LIMITS.commandsPerMinute),
+    lists: perMinute(VAULT_LIMITS.commandsPerMinute),
+    records: perMinute(VAULT_LIMITS.commandsPerMinute),
   };
 
   const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, limit: RateLimiter | null, handle: Handler) =>
@@ -187,7 +192,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     if (!isObject(envelope) || !onlyKeys(envelope, ['v', 'node', 'enc', 'ct'])) throw badRequest();
     if (envelope.v !== 4 || envelope.node !== node || typeof envelope.enc !== 'string' || typeof envelope.ct !== 'string') throw badRequest();
     const answer = await vault.secrets.command(node, { userId, envelope: envelope as unknown as CommandEnvelope });
-    const reply = readReply(answer.reply.body);
+    const reply = readBody(answer.reply.body);
     const key = await keyOf(userId);
     if (key && reply.ok === true && reply.key_id === key.keyId && typeof reply.deadline_ms === 'number') {
       // 위임이 없으면(끄기 포함) 지금을 만료로 적는다: 로그인 상태 정리가 놓치지 않는다.
@@ -197,6 +202,31 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
       if (reply.command === 'off') await vault.loginStates.delete({ userId }).catch((e: unknown) => console.error('[api] 로그인 상태를 지우지 못했다', { userId, error: (e as Error).name }));
     }
     return { reply: answer.reply };
+  });
+
+  route('POST', '/v1/vault/log/list', limits.lists, async ({ userId, vault, body }) => {
+    const request = isObject(body) && onlyKeys(body, ['request']) ? body.request : undefined;
+    if (!isObject(request) || !onlyKeys(request, ['body', 'sig']) || typeof request.body !== 'string' || typeof request.sig !== 'string') throw badRequest();
+    const owner = await ownerOf(userId);
+    const asked = readBody(request.body);
+    // 남의 `sign_pk` 로 서명한 요청은 노드가 받아 주므로 여기서 막는다.
+    if (asked.type !== 'list_request' || asked.sign_pk !== owner.signPk) throw new ApiError(403, 'not_allowed', '내 접근 기록만 볼 수 있어요.');
+    return vault.secrets.listLog({ body: request.body, sig: request.sig });
+  });
+
+  route('POST', '/v1/vault/log/records', limits.records, async ({ userId, vault, body }): Promise<LogRecordsResponse> => {
+    if (!isObject(body) || !onlyKeys(body, ['family', 'names'])) throw badRequest();
+    const { family, names } = body;
+    if (family !== 's' && family !== 'e') throw badRequest();
+    if (!Array.isArray(names) || names.length > VAULT_LIMITS.logNamesPerRequest) throw badRequest();
+    if (!names.every((n): n is string => typeof n === 'string' && LOG_NAME.test(n))) throw badRequest();
+    // 읽는 자리는 계정의 `key_id` 로만 정한다.
+    const { keyId } = await ownerOf(userId);
+    const found = await vault.logs.read({ keyId, family, names }).catch((e: unknown) => {
+      console.error('[api] 접근 기록을 읽지 못했다', { userId, error: (e as Error).name });
+      throw new VaultError('log_store_unavailable');
+    });
+    return { records: found.map((r) => ({ name: r.name, body: r.body ? Buffer.from(r.body).toString('base64url') : null })) };
   });
 
   route('POST', '/v1/vault/items', limits.saves, async ({ userId, body }) => {

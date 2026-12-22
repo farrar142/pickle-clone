@@ -5,7 +5,7 @@ import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber } from '@pickle/events';
 import type { ObjectStore } from '@pickle/storage';
-import type { LoginStateStore, SecretVault } from '@pickle/vault';
+import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
@@ -44,6 +44,7 @@ export interface ComputerQueue {
 export interface VaultAdapters {
   secrets: SecretVault;
   loginStates: LoginStateStore;
+  logs: UseLogReader;
 }
 
 export interface AppDeps {
