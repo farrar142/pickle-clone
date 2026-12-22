@@ -36,6 +36,7 @@ import kr.co.sandcorp.pickle.vault.VaultResult
 private sealed interface SetupState {
     data object Reading : SetupState
     data object Creating : SetupState
+    data object Replaced : SetupState
     data class Shown(val key: KeyState) : SetupState
 
     /** `creating` 이면 「다시 시도」가 키 만들기를 다시 한다. */
@@ -50,6 +51,8 @@ private sealed interface SetupState {
 fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
     var state by remember { mutableStateOf<SetupState>(SetupState.Reading) }
     var confirming by remember { mutableStateOf(false) }
+    // 다시 로그인하고 돌아와 키를 바꾸는 중이면, 끝났다고 말하고 닫는다.
+    var replacing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     fun signInAgain() {
@@ -68,13 +71,16 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
     suspend fun create() {
         state = SetupState.Creating
         when (val error = vault.createKey()) {
-            null -> vault.closeSetup()
+            null -> if (replacing) state = SetupState.Replaced else vault.closeSetup()
             VaultError.Reauth -> signInAgain()
             else -> state = SetupState.Failed(error, creating = true)
         }
     }
 
-    LaunchedEffect(Unit) { if (vault.takeResume()) create() else read() }
+    LaunchedEffect(Unit) {
+        replacing = vault.takeResume()
+        if (replacing) create() else read()
+    }
     // 만드는 중에 나가면 결과를 모른 채 끊긴다.
     BackHandler { if (state != SetupState.Creating) vault.closeSetup() }
     SecureScreen()
@@ -90,6 +96,10 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
                 SetupState.Reading, SetupState.Creating -> {
                     CircularProgressIndicator()
                     if (s == SetupState.Reading) Headline(R.string.vault_key_searching)
+                }
+                SetupState.Replaced -> {
+                    Headline(R.string.vault_new_key_done)
+                    Button(onClick = vault::closeSetup, modifier = wide) { Text(stringResource(R.string.confirm)) }
                 }
                 is SetupState.Shown -> if (s.key == KeyState.NoServerKey) {
                     Headline(
@@ -109,7 +119,7 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
                     Button(onClick = { scope.launch { if (s.creating) create() else read() } }, modifier = wide) { Text(stringResource(R.string.connect_retry)) }
                 }
             }
-            if (state != SetupState.Creating) {
+            if (state != SetupState.Creating && state != SetupState.Replaced) {
                 TextButton(onClick = vault::closeSetup, modifier = wide) { Text(stringResource(R.string.close)) }
             }
             Text(

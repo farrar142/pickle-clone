@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -150,18 +151,26 @@ private fun AccessSettings(vault: Vault, log: AccessReport, onChanged: () -> Uni
             }
         } else {
             Note(stringResource(R.string.vault_log_days, stringResource(R.string.app_name), days.roundToInt()))
+            Row(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.vault_access_period), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            }
             Slider(
                 value = days,
-                onValueChange = { days = it },
+                onValueChange = { days = it.roundToInt().toFloat() },
                 onValueChangeFinished = {
                     val chosen = days.roundToInt()
                     if (chosen != setting.days) run { vault.setDays(chosen) }
                 },
                 valueRange = 1f..30f,
-                steps = 28,
                 enabled = !busy,
                 modifier = Modifier.testTag(ACCESS_DAYS_TAG),
             )
+            Row(Modifier.fillMaxWidth()) {
+                Note(stringResource(R.string.vault_access_period_days, 1))
+                Spacer(Modifier.weight(1f))
+                Note(stringResource(R.string.vault_access_period_days, 30))
+            }
             TextButton(onClick = { run { vault.turnOff() } }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.vault_log_turn_off), color = MaterialTheme.colorScheme.error)
             }
@@ -229,18 +238,19 @@ private fun Notice(message: Int) {
     Text(stringResource(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
 
+/** 줄은 값을 넣은 일을 말한다. 로그인이 됐는지는 기록이 모른다. */
 @Composable
 private fun what(entry: AccessEntry): String = when (entry.category) {
-    AccessCategory.LOGIN -> stringResource(R.string.vault_log_login)
-    AccessCategory.CODE -> stringResource(R.string.vault_log_code)
+    AccessCategory.LOGIN -> stringResource(R.string.vault_log_used_password)
+    AccessCategory.CODE -> stringResource(R.string.vault_log_used_code)
     AccessCategory.CARD -> stringResource(
         when (entry.field) {
-            "card_number" -> R.string.vault_log_card_number
-            "card_cvc" -> R.string.vault_log_card_cvc
-            else -> R.string.vault_log_card
+            "card_number" -> R.string.vault_log_used_card_number
+            "card_cvc" -> R.string.vault_log_used_card_cvc
+            else -> R.string.vault_log_used_card
         },
     )
-    AccessCategory.SECRET -> stringResource(R.string.vault_log_secret)
+    AccessCategory.SECRET -> stringResource(R.string.vault_log_used_secret)
     AccessCategory.STATE -> stringResource(if (entry.type == "secret_store") R.string.vault_log_state_stored else R.string.vault_log_state)
     // 내용을 못 연 값 사용은 종류를 모른다. 모르는 `t` 는 그대로 보인다.
     AccessCategory.OTHER -> if (entry.type == "secret_release") stringResource(R.string.vault_log_release) else entry.type

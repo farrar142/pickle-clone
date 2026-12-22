@@ -64,7 +64,13 @@ class VaultScreenTest {
     private val server = FakeServer()
     private val node = FakeVault(server)
     private val vault = node.vault(Harness(server))
-    private val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/vault-card.bundle.json").readText())!!
+    // 다시 묻는 카드의 prop 은 서버가 번들에 더한다(#286).
+    private val bundle = parseBundle(
+        File(System.getProperty("pickle.fixtures")!!, "bundles/vault-card.bundle.json").readText().replace(
+            "\"purchase\": \"{{ state.purchase }}\",",
+            "\"purchase\": \"{{ state.purchase }}\", \"reason\": \"{{ state.reason }}\", \"username\": \"{{ state.username }}\", \"channel\": \"{{ state.channel }}\",",
+        ),
+    )!!
 
     @After
     fun down() = server.shutdown()
@@ -104,6 +110,7 @@ class VaultScreenTest {
         showCard("login")
         rule.onNodeWithText("shop.example 로그인").assertExists()
         awaitText("금고에 저장")
+        rule.onNodeWithText("저장한 비밀번호가 맞지 않아요").assertDoesNotExist()
         assertEquals(true, secured())
         type("이메일 또는 아이디", "fake-user@example.test")
         type("비밀번호", "fake-password-000")
@@ -148,6 +155,7 @@ class VaultScreenTest {
     fun 키가_없으면_카드에_키_만들기_단추() {
         showCard("login")
         awaitText("암호화 키 만들기")
+        rule.onNodeWithText("넣는 값을 암호화하려면 이 휴대폰에 키가 있어야 해요").assertExists()
         rule.onNodeWithText("금고에 저장").assertDoesNotExist()
         rule.onNodeWithText("암호화 키 만들기").performScrollTo().performClick()
         assertEquals(true, vault.setupOpen.value)
@@ -196,7 +204,7 @@ class VaultScreenTest {
         rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
         rule.onNodeWithText("새 키 만들기").performClick()
         rule.onNodeWithText("새 키를 만들까요?").assertExists()
-        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요.").assertExists()
+        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
         assertEquals(0, signedOut)
         rule.onAllNodes(hasText("새 키 만들기"))[1].performClick()
         rule.waitForIdle()
@@ -282,7 +290,7 @@ class VaultScreenTest {
         openApps()
         awaitText("shop.example")
         rule.onNodeWithText("shop.example").performClick()
-        rule.onNodeWithText("2단계 인증 키(선택)").assertExists()
+        awaitText("2단계 인증 키(선택)")
         rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
         rule.onNodeWithText("shop.example 연결을 끊을까요?").assertExists()
         assertEquals(0, server.requests.count { it.method == "DELETE" })
@@ -639,5 +647,120 @@ class VaultScreenTest {
         awaitText("접근 기록")
         click("접근 기록")
         awaitText("기록을 불러오지 못했어요")
+    }
+
+    @Test
+    fun 다시_로그인하고_돌아오면_새_키를_만들고_되었다고_말한다() {
+        makeKey()
+        node.keyStore.keys.clear()
+        vault.rememberNewKey()
+        runBlocking { vault.onForeground() }
+        rule.setContent { PickleTheme { KeySetupScreen(vault) {} } }
+        awaitText("새 키를 만들었어요")
+        assertEquals(true, vault.setupOpen.value)
+        rule.onNodeWithText("확인").performClick()
+        assertEquals(false, vault.setupOpen.value)
+    }
+
+    /** 키가 다른 기기의 안내와 단추. 단추는 키 설정 화면을 연다. */
+    private fun assertKeyNotice() {
+        awaitText("새 키 만들기")
+        rule.onNodeWithText("이 휴대폰의 암호화 키가 달라요").assertExists()
+        vault.closeSetup()
+        awaitText("새 키 만들기")
+        rule.onNodeWithText("새 키 만들기").performClick()
+        assertEquals(true, vault.setupOpen.value)
+    }
+
+    @Test
+    fun 키가_다르면_채팅_입력_카드에_안내와_새_키_만들기() {
+        makeKey()
+        node.keyStore.keys.clear()
+        showCard("login")
+        assertKeyNotice()
+        rule.onNodeWithText("금고에 저장").assertDoesNotExist()
+    }
+
+    @Test
+    fun 키가_다르면_연결된_앱에서도_들어갈_때_알리고_접근_기록도_같다() {
+        makeKey()
+        runBlocking { vault.saveLogin("req-0", "shop.example", "fake-user", "fake-password-000") }
+        val record = node.sent("POST", "/v1/vault/requests/req-0/complete").single().getValue("record")
+        node.items = """[{"id":"item-1","keyId":"k","kind":"login","site":"shop.example","username":"fake-user","record":$record}]"""
+        node.keyStore.keys.clear()
+        openApps()
+        rule.waitUntil(5_000) { vault.setupOpen.value }
+        assertKeyNotice()
+        vault.closeSetup()
+        // 저장한 로그인을 눌러도 바꾸는 칸은 없다.
+        click("shop.example")
+        awaitText("새 키 만들기")
+        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        awaitText("접근 기록")
+        click("접근 기록")
+        assertKeyNotice()
+    }
+
+    @Test
+    fun 키가_다르면_결제_수단에_같은_안내() {
+        makeKey()
+        node.keyStore.keys.clear()
+        openPage("연결된 결제 수단", unlock = true)
+        assertKeyNotice()
+    }
+
+    @Test
+    fun 키가_다르면_비밀_정보에_같은_안내() {
+        makeKey()
+        node.keyStore.keys.clear()
+        openPage("추가 비밀 정보", unlock = true)
+        assertKeyNotice()
+    }
+
+    @Test
+    fun 접근_기록에_접근_유지_기간이_이름과_값으로_보인다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        openLog()
+        scrollTo("카드·연결 접근 끄기")
+        rule.onNodeWithText("접근 유지 기간").assertExists()
+        // 값과 오른쪽 끝 눈금.
+        rule.onAllNodesWithText("30일").assertCountEquals(2)
+    }
+
+    @Test
+    fun 틀린_비밀번호로_다시_뜬_카드는_까닭과_쓰던_아이디를_보인다() {
+        makeKey()
+        rule.setContent { Chat("login", ""","reason":"wrong_password","username":"fake-user@example.test"""") }
+        awaitText("저장한 비밀번호가 맞지 않아요")
+        rule.onNodeWithText("fake-user@example.test").assertExists()
+    }
+
+    @Test
+    fun 틀린_인증번호_카드는_까닭과_온_곳을_보인다() {
+        makeKey()
+        rule.setContent { Chat("code", ""","reason":"wrong_code","channel":"sms"""") }
+        awaitText("인증번호가 맞지 않아요")
+        rule.onNodeWithText("문자로 온 번호예요").assertExists()
+    }
+
+    @Test
+    fun 접근_기록은_한_일로_적고_맡긴_인증번호를_비밀_정보로_세지_않고_지운_일은_숨긴다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        val now = System.currentTimeMillis()
+        node.event(now, "secret_release", """{"t":"secret_release","name":"LOGIN_FAKE"}""")
+        node.event(now - 1, "secret_release", """{"t":"secret_release","name":"ONCE_FAKE","context":"[인증번호] 가짜 메모"}""")
+        node.event(now - 2, "one_time_discard", """{"t":"one_time_discard","context":"[인증번호] 쓴 값 지우기"}""")
+        openLog()
+        // 로그인 2(비밀번호·인증번호), 비밀 정보 0.
+        rule.onNodeWithText("2").assertExists()
+        rule.onAllNodesWithText("0").assertCountEquals(2)
+        scrollTo("비밀번호를 넣었어요")
+        scrollTo("인증번호를 넣었어요")
+        rule.onNodeWithText("가짜 메모").assertExists()
+        rule.onNodeWithText("쓴 값 지우기").assertDoesNotExist()
+        rule.onNodeWithText("one_time_discard").assertDoesNotExist()
     }
 }
