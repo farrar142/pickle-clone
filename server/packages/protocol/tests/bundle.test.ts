@@ -49,3 +49,13 @@ describe('번들 풀기 fixtures', () => {
     expect(resolveBundle(c.bundle, { state: c.state, now: c.now })).toStrictEqual(c.expect);
   });
 });
+
+describe('허락 카드·작업 카드@2 fixtures', () => {
+  for (const file of ['permission-card.cases.json', 'task-card-2.cases.json']) {
+    const doc = fixture<{ bundle: string; cases: { name: string; bundle?: Bundle; state: never; now: string; expect: ResolvedNode | null }[] }>(`bundles/${file}`);
+    const base = fixture<Bundle>(`bundles/${doc.bundle}`);
+    it.each(doc.cases)(`${doc.bundle}: $name`, (c) => {
+      expect(resolveBundle(c.bundle ?? base, { state: c.state, now: c.now })).toStrictEqual(c.expect);
+    });
+  }
+});

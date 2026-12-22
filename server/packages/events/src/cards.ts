@@ -6,10 +6,10 @@ import { TASK_CARD_REF, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
 
-/** 작업 카드 상태(`task-card@1` 번들이 읽는 값). */
+/** 작업 카드 상태(`task-card` 번들이 읽는 값). */
 export interface TaskCardState {
   title: string;
-  status: 'queued' | 'provisioning' | 'running' | 'succeeded' | 'failed';
+  status: 'queued' | 'provisioning' | 'running' | 'awaiting_permission' | 'succeeded' | 'failed';
   currentLabel: string | null;
   startedAt: string | null;
   finishedAt: string | null;

@@ -27,7 +27,7 @@ export interface BundleIssue {
 
 export type BundleValidation = { ok: true; bundle: Bundle } | { ok: false; issues: BundleIssue[] };
 
-export const KNOWN_TYPES = ['Column', 'Row', 'Card', 'Text', 'Icon', 'Spacer', 'Divider', 'Progress', 'FileCard'] as const;
+export const KNOWN_TYPES = ['Column', 'Row', 'Card', 'Text', 'Icon', 'Spacer', 'Divider', 'Progress', 'FileCard', 'Button'] as const;
 export const isKnownType = (t: unknown): boolean => typeof t === 'string' && (KNOWN_TYPES as readonly string[]).includes(t);
 
 /** 식이 아니라 값 그대로인 문자열 속성. */
