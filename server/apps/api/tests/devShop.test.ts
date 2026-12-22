@@ -21,7 +21,7 @@ describe('가짜 가게 — 환경 변수', () => {
   });
 
   it('IP·한 라벨·주소 꼴·겹치는 이름은 거절한다', () => {
-    for (const bad of ['10.0.0.1', 'shop', 'http://shop.test', 'shop.test:8091']) {
+    for (const bad of ['192.0.2.1', 'shop', 'http://shop.test', 'shop.test:8091']) {
       expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1', DEV_SHOP_PAY_HOST: bad })).toEqual({ ok: false, reason: expect.stringContaining('DEV_SHOP_PAY_HOST') });
     }
     expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1', DEV_SHOP_SITE_HOST: 'shop.test', DEV_SHOP_PAY_HOST: 'shop.test' }).ok).toBe(false);
