@@ -15,6 +15,13 @@ export class Redactor {
   /** 이번 작업에서 푼 값 → 채운 프레임과 그 상위 문서의 등록 도메인. 메모리에만 둔다. */
   private readonly released = new Map<string, Set<string>>();
 
+  /** 보여도 되는 값(카드 끝 네 자리). 나뉜 칸 값과 같아도 글에서는 가리지 않고, 칸 값 자리에서만 가린다. */
+  private readonly shown = new Set<string>();
+
+  show(value: string): void {
+    this.shown.add(value);
+  }
+
   addSecret(value: string, domains: readonly string[]): void {
     if (!value) return;
     const set = this.released.get(value) ?? new Set<string>();
@@ -32,17 +39,20 @@ export class Redactor {
     }
     let out = text;
     for (const needle of [...new Set(long.flatMap(variants))].sort((a, b) => b.length - a.length)) out = out.replaceAll(needle, MASK);
-    for (const v of [...new Set(short)].sort((a, b) => b.length - a.length)) out = maskShort(out, v);
+    for (const v of [...new Set(short)].sort((a, b) => b.length - a.length)) out = this.shown.has(v) && !this.released.has(v) ? maskField(out, escapeRegExp(v)) : maskShort(out, v);
     return maskCards(out);
   }
 }
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** 접근성 트리의 칸 값 자리. */
+const maskField = (text: string, v: string): string => text.replace(new RegExp(`(\\[ref=\\w+\\](?: \\[[^\\]\\n]*\\])*: )"?${v}"?$`, 'gm'), `$1${MASK}`);
+
 function maskShort(text: string, value: string): string {
   const v = escapeRegExp(value);
   // 한두 글자(나뉜 인증번호 칸)는 글 곳곳에 있어, 접근성 트리의 칸 값 자리에서만 바꾼다.
-  if (value.length < 3) return text.replace(new RegExp(`(\\[ref=\\w+\\](?: \\[[^\\]\\n]*\\])*: )"?${v}"?$`, 'gm'), `$1${MASK}`);
+  if (value.length < 3) return maskField(text, v);
   return text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${v}(?![\\p{L}\\p{N}])`, 'gu'), MASK);
 }
 

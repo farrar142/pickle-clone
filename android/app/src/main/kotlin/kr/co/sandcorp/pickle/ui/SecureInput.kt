@@ -81,6 +81,7 @@ fun SecureField(
     secret: Boolean = false,
     keyboardType: KeyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
     enabled: Boolean = true,
+    error: String? = null,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value)) }
     val shown = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
@@ -105,6 +106,8 @@ fun SecureField(
             modifier = modifier.fillMaxWidth(),
             enabled = enabled,
             label = { Text(label) },
+            isError = error != null,
+            supportingText = error?.let { { Text(it) } },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = keyboardType),

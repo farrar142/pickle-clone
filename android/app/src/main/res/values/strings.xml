@@ -138,6 +138,8 @@
     <string name="vault_create_key">암호화 키 만들기</string>
     <string name="vault_key_mismatch">이 휴대폰의 암호화 키가 달라요</string>
     <string name="vault_protect">로그인 정보를 암호화로 보호하세요</string>
+    <string name="vault_protect_card">카드 정보를 암호화로 보호하세요</string>
+    <string name="vault_protect_secret">비밀 정보를 암호화로 보호하세요</string>
     <string name="vault_key_searching">암호화 키를 찾고 있어요</string>
     <string name="vault_new_key">새 키 만들기</string>
     <string name="vault_new_key_confirm">새 키를 만들까요?</string>
@@ -165,6 +167,16 @@
     <string name="vault_card_expiry">유효기간</string>
     <string name="vault_card_cvc">CVC</string>
     <string name="vault_card_holder">카드 명의자</string>
+    <string name="vault_card_number_missing">카드 번호를 넣어 주세요</string>
+    <string name="vault_card_number_wrong">카드 번호를 확인해 주세요</string>
+    <string name="vault_card_expiry_missing">유효기간을 넣어 주세요</string>
+    <string name="vault_card_expiry_wrong">월/년 순서로 넣어 주세요(예: 12/30)</string>
+    <string name="vault_card_expired">만료된 카드예요</string>
+    <string name="vault_card_expired_on">%1$s · 만료됨</string>
+    <string name="vault_card_cvc_missing">CVC를 넣어 주세요</string>
+    <string name="vault_card_cvc_wrong">숫자 3~4자리를 넣어 주세요</string>
+    <string name="vault_card_holder_missing">카드 명의자를 넣어 주세요</string>
+    <string name="vault_card_holder_wrong">100자까지 넣을 수 있어요</string>
     <string name="vault_card_saved">카드 저장됨</string>
     <string name="vault_value">값</string>
     <string name="vault_allow_plain">일반 입력칸에도 넣기</string>
@@ -194,6 +206,12 @@
     <string name="vault_site">사이트</string>
     <string name="vault_site_add">사이트 추가</string>
     <string name="vault_site_remove">지우기</string>
+    <string name="vault_site_wrong">사이트 주소를 확인해 주세요</string>
+    <string name="vault_sites_missing">쓰이는 곳을 넣어 주세요</string>
+    <string name="vault_secret_label_missing">어떤 값인지 적어 주세요</string>
+    <string name="vault_secret_label_long">80자까지 적을 수 있어요</string>
+    <string name="vault_value_missing">값을 넣어 주세요</string>
+    <string name="vault_value_wrong">값을 확인해 주세요</string>
     <string name="vault_reveal">보기</string>
     <string name="vault_secret_delete">비밀 정보 삭제</string>
     <string name="vault_secret_delete_confirm">%1$s 비밀 정보를 삭제할까요?</string>
@@ -213,7 +231,7 @@
     <string name="vault_log_state">로그인 상태</string>
     <string name="vault_log_state_stored">로그인 상태를 저장했어요</string>
     <string name="vault_log_release">값 사용</string>
-    <string name="vault_log_memo">서버 메모 · %1$s</string>
+    <string name="vault_log_memo">서버 메모</string>
     <string name="vault_log_today">오늘</string>
     <string name="vault_log_yesterday">어제</string>
     <string name="vault_log_original">원본</string>

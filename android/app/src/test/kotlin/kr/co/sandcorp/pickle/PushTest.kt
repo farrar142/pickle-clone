@@ -1,5 +1,8 @@
 package kr.co.sandcorp.pickle
 
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kr.co.sandcorp.pickle.protocol.CardSnapshot
 import android.app.Application
 import android.app.NotificationManager
 import android.content.ComponentName
@@ -39,6 +42,19 @@ class PushNotifyTest {
     fun setUp() {
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         AppForeground.reset()
+    }
+
+    @Test
+    fun 앱에서_답하거나_만료된_카드의_알림은_거둔다() {
+        val notifier = PushNotifier(context)
+        fun card(status: String) = listOf(CardSnapshot(buildJsonObject { put("requestId", "r1"); put("status", status) }, 1))
+        for (closed in listOf("answered", "done", "expired")) {
+            notifier.handle(ASK)
+            notifier.cancelAnswered(card("open"))
+            assertEquals(1, nm.size())
+            notifier.cancelAnswered(card(closed))
+            assertEquals(0, nm.size())
+        }
     }
 
     @Test

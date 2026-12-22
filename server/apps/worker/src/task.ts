@@ -17,6 +17,7 @@ import { transitionTask } from './taskState.js';
 import { cardTitleOps, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
+import { alreadyApprovedText, covered, missingCardText, paysFor, purchaseApproval } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword } from './vaultInput.js';
@@ -177,6 +178,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
   let acted = false;
   let permissionAnswered = request?.kind === 'permission' || saved?.state.flags.permitted === true;
+  /** 사용자가 마지막으로 바꿔 말한 때. */
+  let changedAt = saved?.state.flags.changedAt ? new Date(saved.state.flags.changedAt) : null;
+  /** 「이미 허락받았다」고 한 번 돌려보낸 승인. 다시 물으면 카드를 띄운다. */
+  const reminded = new Set<string>();
   const vault = deps.vault;
   /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
   const isAsk = (name: string): boolean => name === ASK_PERMISSION || (vault !== undefined && isVaultRequestName(name));
@@ -325,7 +330,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const parsed = parseVaultFillInput(call.input);
       if (!parsed.ok) return { ok: false, label: '값을 넣지 못했어요', text: parsed.error };
       if (!session?.vault) return { ok: false, label: '값을 넣지 못했어요', text: '지금은 비밀 보관을 쓸 수 없다.' };
-      return vaultFill({ db, vault: vault!, computer: session.vault, userId, taskId, title: task.title ?? '작업', retryMs: deps.vaultRetryMs }, parsed.value);
+      return vaultFill({ db, vault: vault!, computer: session.vault, userId, taskId, title: task.title ?? '작업', retryMs: deps.vaultRetryMs, changedAt }, parsed.value);
     };
 
     const inputWait = (request: InputRequest): Prepared => ({
@@ -369,6 +374,16 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       const parsed = parsePermissionInput(call.input);
       if (!parsed.ok) return { error: parsed.error };
+      const asked = [parsed.value.title, ...parsed.value.rows.map((r) => `${r.label} ${r.value}`)];
+      if (vault) {
+        const gone = await missingCardText(db, userId, asked);
+        if (gone) return { error: gone };
+      }
+      const approval = await purchaseApproval(db, taskId, changedAt);
+      if (approval && !reminded.has(approval.id) && paysFor([parsed.value.title, ...parsed.value.options.filter((o) => !o.declines).map((o) => o.label)]) && covered(approval, asked)) {
+        reminded.add(approval.id);
+        return { error: alreadyApprovedText(approval) };
+      }
       const value = await redactDeep(parsed.value, redact);
       const input = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: value });
       return {
@@ -397,7 +412,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         resume: {
           messages: shrinkHistory(messages),
           ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
         },
         now: askedAt,
         noContainer: !session,
@@ -525,6 +540,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (note?.kind === 'cancel') throw new StoppedError();
       if (note) {
         messages.push({ role: 'user', content: changeNotice(note.texts) });
+        changedAt = now();
         declined = false;
         changed = true;
       }

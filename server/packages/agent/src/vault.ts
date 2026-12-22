@@ -176,6 +176,7 @@ export const VAULT_GUIDES: readonly string[] = [
   '로그인이나 본인 확인에 막혀 맡은 일을 하지 못하고 끝내면 end_declined 를 부른 뒤 끝맺는다.',
   ...COMMON_GUIDES,
   '카드를 넣으며 결제할 때는 첫 vault_fill 에 purchase 로 사려는 것과 금액을 담는다. 구매 허락이 아직 없다는 답이 오면 ask_permission 을 부른다.',
+  '한 구매의 허락은 한 번이다. 확인 카드로 승인된 구매는 ask_permission 없이 결제까지 가고, ask_permission 으로 이미 허락받은 구매는 다시 묻지 않는다.',
   ...CLOSING_GUIDES,
 ];
 

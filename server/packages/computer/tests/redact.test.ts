@@ -15,6 +15,13 @@ describe('Redactor(명세 §6)', () => {
     expect(r.redact('qqq 를 넣었다 aqqqb', { live: ['qqq'], domain: null })).toBe(`${MASK} 를 넣었다 aqqqb`);
   });
 
+  it('카드 끝 네 자리는 마지막 칸의 값이어도 칸 값 자리에서만 가린다', () => {
+    const r = new Redactor();
+    r.show('4242');
+    expect(r.redact('- textbox [ref=e3]: 4242\n- text: 카드 끝 4242', { live: ['4242', '9876'], domain: null })).toBe(`- textbox [ref=e3]: ${MASK}\n- text: 카드 끝 4242`);
+    expect(r.redact('앞 칸 9876', { live: ['4242', '9876'], domain: null })).toBe(`앞 칸 ${MASK}`);
+  });
+
   it('나뉜 칸의 한 글자는 접근성 트리의 칸 값 자리에서만 바꾼다', () => {
     const out = new Redactor().redact('- textbox [ref=e3]: "7"\n- textbox "코드" [active] [ref=e4]: 7\n- text: 7 일', { live: ['7'], domain: null });
     expect(out).toBe(`- textbox [ref=e3]: ${MASK}\n- textbox "코드" [active] [ref=e4]: ${MASK}\n- text: 7 일`);

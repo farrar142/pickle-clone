@@ -86,11 +86,7 @@ private fun AccessLogBody(vault: Vault) {
                 item { Summary(log) }
                 item { AccessSettings(vault, log) { attempt++ } }
                 if (log.incomplete) item { Notice(R.string.vault_log_incomplete) }
-                if (log.unverified) {
-                    item { Notice(R.string.vault_log_unverified) }
-                } else if (log.entries.isNotEmpty()) {
-                    item { Note(stringResource(R.string.vault_log_verified)) }
-                }
+                if (log.unverified) item { Notice(R.string.vault_log_unverified) }
                 for ((date, entries) in days) {
                     item {
                         Text(dayLabel(date, today), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
@@ -184,7 +180,7 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
             Text(what(entry), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Note(zoned(entry.timeMs).format(TIME))
         }
-        if (entry.context.isNotEmpty()) Note(stringResource(R.string.vault_log_memo, entry.context))
+        if (entry.context.isNotEmpty()) Note(entry.context)
         if (!entry.verified) Notice(R.string.vault_log_row_unverified)
     }
 }
@@ -199,6 +195,7 @@ private fun Original(entry: AccessEntry, items: List<VaultItemView>, onClose: ()
             Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                 if (entry.origin.isNotEmpty()) Field(R.string.vault_log_origin, entry.origin)
                 Field(R.string.vault_log_time, zoned(entry.timeMs).format(SECONDS))
+                if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, entry.context)
                 if (item != null) {
                     Field(R.string.vault_log_item, itemName(item))
                 } else if (entry.recordId != null && entry.category != AccessCategory.STATE) {
