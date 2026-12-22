@@ -140,12 +140,14 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
           const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
           const results = await runSettingTools({ db, redis, userId, messageId, userText }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
+          // 서버 알림 말풍선이 나간 응답에서 모델이 도구 앞에 한 말은 같은 안내다(#192).
+          const spoken = results.some((r) => r.noticed) ? '' : step.text;
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: step.text, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
-          said = step.text || said;
+          said = spoken || said;
           if (settingCalls.length === 0 || n >= MAX_TURN_CALLS) break;
           modelMessages = [...modelMessages, ...step.responseMessages, toolResultMessage(results)];
           state = await promptState(db, userId);

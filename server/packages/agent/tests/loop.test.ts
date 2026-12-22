@@ -56,7 +56,8 @@ describe('제목', () => {
   });
   it('제목 재료는 최근 사용자 말과 모델이 하려는 일(「hello」 뒤 문서 다시 쓰기도 그 일이 제목이 된다)', () => {
     const s = titleSource(['2027년 공휴일 정리해줘', 'hello'], [{ name: 'file_write', input: { path: '2027_공휴일.md', content: '긴 내용' } }]);
-    expect(s).toContain('사용자: hello');
+    expect(s).toContain('이전 말: 2027년 공휴일 정리해줘');
+    expect(s).toContain('이번 말: hello');
     expect(s).toContain('할 일: 문서 파일 쓰기 2027_공휴일.md');
     expect(s).not.toContain('file_write');
     expect(s).not.toContain('긴 내용');

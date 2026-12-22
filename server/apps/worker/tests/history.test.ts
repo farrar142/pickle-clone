@@ -32,6 +32,7 @@ describe('이어갈 이력 줄이기', () => {
 
 describe('재개 안내', () => {
   it('한 일을 순서대로 적고 마지막으로 연 주소를 알린다', () => {
+    expect(resumeNotice([])).toContain('결과가 달라지지 않으면 답에서 말하지 않고');
     const note = resumeNotice([
       { tool: 'browser_open', label: '가게를 열었어요', input: { url: 'http://shop/' } },
       { tool: 'browser_open', label: '장바구니를 열었어요', input: { url: 'http://shop/cart' } },
