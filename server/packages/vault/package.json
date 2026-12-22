@@ -1,0 +1,19 @@
+{
+  "name": "@pickle/vault",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "minio": "^8.0.6"
+  }
+}

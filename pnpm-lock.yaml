@@ -223,6 +223,12 @@ importers:
         specifier: ^8.0.6
         version: 8.0.7
 
+  server/packages/vault:
+    devDependencies:
+      minio:
+        specifier: ^8.0.6
+        version: 8.0.7
+
 packages:
 
   '@ai-sdk/anthropic@4.0.126':
