@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { bundleEtag, findBundle, PERMISSION_CARD_BUNDLE, PERMISSION_CARD_REF, SERVER_BUNDLES, TASK_CARD_BUNDLE, TASK_CARD_REF, TASK_CARD_V2_BUNDLE, validateBundle, VAULT_CARD_BUNDLE } from '../src/index.js';
+import { bundleEtag, findBundle, PERMISSION_CARD_BUNDLE, PERMISSION_CARD_REF, SERVER_BUNDLES, TASK_CARD_BUNDLE, TASK_CARD_REF, TASK_CARD_V2_BUNDLE, TASK_CARD_V3_BUNDLE, validateBundle, VAULT_CARD_BUNDLE } from '../src/index.js';
 import { fixture } from './fixtures.js';
 
 describe('서버 번들 원본', () => {
   it.each([
     ['task-card@1', TASK_CARD_BUNDLE, 'task-card.bundle.json'],
     ['task-card@2', TASK_CARD_V2_BUNDLE, 'task-card-2.bundle.json'],
+    ['task-card@3', TASK_CARD_V3_BUNDLE, 'task-card-3.bundle.json'],
     ['permission-card@1', PERMISSION_CARD_BUNDLE, 'permission-card.bundle.json'],
     ['vault-card@1', VAULT_CARD_BUNDLE, 'vault-card.bundle.json'],
   ])('%s 는 검증을 통과하고 앱 해석기 시험의 원본과 같다', (ref, bundle, file) => {
@@ -15,10 +16,10 @@ describe('서버 번들 원본', () => {
   });
 
   it('새 카드가 가리키는 판과, 버전 없는 이름이 주는 판', () => {
-    expect(TASK_CARD_REF).toBe('task-card@2');
+    expect(TASK_CARD_REF).toBe('task-card@3');
     expect(PERMISSION_CARD_REF).toBe('permission-card@1');
     expect(findBundle('permission-card')).toBe(PERMISSION_CARD_BUNDLE);
-    expect(findBundle('task-card')).toBe(TASK_CARD_V2_BUNDLE);
+    expect(findBundle('task-card')).toBe(TASK_CARD_V3_BUNDLE);
     expect(findBundle('task-card@1')).toBe(TASK_CARD_BUNDLE);
     expect(findBundle('nope')).toBeUndefined();
     expect(findBundle('toString')).toBeUndefined();

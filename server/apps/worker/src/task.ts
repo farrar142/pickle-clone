@@ -6,11 +6,11 @@ import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pi
 import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { patchCard, postMessage, publishStatus, waitNonePending } from '@pickle/events';
+import { patchCard, postMessage, publishStatus, waitNonePending, type TaskCardState } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText } from './texts.js';
+import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from './texts.js';
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
 import { loginStateLoader } from './loginState.js';
 import { transitionTask } from './taskState.js';
@@ -159,6 +159,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const notify = (ok: boolean, summary: string) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
 
+  /** 완료 화면에서 읽은 번호. 허락 대기 뒤에 이어 가도 남게 카드에 둔다. */
+  const receipts: string[] = [...((card.state as TaskCardState).receipts ?? [])];
+
   const retitle = (done?: string) => retitleOps({ db, router: deps.router, redact }, task, done);
 
   let session: ComputerSession | null = null;
@@ -208,7 +211,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         logFailure('task_stop_report_failed', { taskId }, e);
       }
     }
-    text = await redact(text || stoppedText(task.title ?? '작업', actions, attempting));
+    text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting), receipts));
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `task-final:${taskId}` });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
@@ -268,6 +271,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}) };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
+    /** 일하는 중에 사용자가 바꿔 말했다. */
+    let changed = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
     let freeAnswer = request?.answeredBy === 'chat' && !request.optionId;
     /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
@@ -465,7 +470,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               ? await withStall(stallMs, () => ((attempting ||= isAction), session!.run(call.name, call.input, { seq })))
               : call.name === VAULT_FILL && vault
                 ? await withStall(stallMs, () => ((attempting = true), fill(call)))
-                : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+                : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
           if ('confirm' in ran) {
             confirm = { call, request: ran.confirm };
             attempting = false;
@@ -482,7 +487,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
+          const found = (outcome.receipts ?? []).filter((r) => !receipts.includes(r));
+          receipts.push(...found);
           await patch([
+            ...(found.length > 0 ? [{ op: 'add' as const, path: '/receipts', value: [...receipts] }] : []),
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
             { op: 'replace', path: '/currentLabel', value: outcome.label },
           ]);
@@ -497,6 +505,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (note) {
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         declined = false;
+        changed = true;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       session ??= await openSession();
@@ -516,6 +525,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       pending = step.calls;
     }
     if (!answer) throw new Error('모델이 빈 답을 돌려줬다');
+    answer = withReceipts(answer, receipts);
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
@@ -529,6 +539,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
+    // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
+    const unable = declined && !permissionAnswered && !changed;
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);
@@ -537,10 +549,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       ...retitled,
       // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
+      ...(unable ? [{ op: 'add' as const, path: '/unable', value: true }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
-    await notify(true, oneLine(declined ? `${DECLINED_TEXT} · ${answer}` : answer));
+    await notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : DECLINED_TEXT} · ${answer}` : answer));
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {
