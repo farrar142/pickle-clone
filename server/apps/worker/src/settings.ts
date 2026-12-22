@@ -13,6 +13,8 @@ export interface SettingResult {
   text: string;
   /** 이 호출이 알림 말풍선을 냈다. 같은 응답에서 도구 앞에 한 말은 내지 않는다. */
   noticed?: boolean;
+  /** 알림 말풍선이 이 말의 답 전부다(다른 부탁·질문이 없다). */
+  answersAll?: boolean;
 }
 
 export const listRules = (db: Pick<Db, 'select'>, userId: string): Promise<Array<{ no: number; text: string }>> =>
@@ -97,11 +99,11 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
   if (call.name === SET_AUTONOMY_LEVEL) {
     const parsed = parseLevelInput(call.input);
     if (!parsed.ok) return fail(parsed.error);
-    const { level, quote } = parsed.value;
+    const { level, quote, otherRequest } = parsed.value;
     if (!c.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
     const changed = await applyLevel(c, level);
     const result = { ok: true, level, name: autonomyName(level), ...(changed ? {} : { unchanged: true }) };
-    return changed ? { call, ok: true, noticed: true, text: `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` } : { call, ok: true, text: JSON.stringify(result) };
+    return changed ? { call, ok: true, noticed: true, answersAll: !otherRequest, text: `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` } : { call, ok: true, text: JSON.stringify(result) };
   }
   if (call.name === DROP_WAITING) {
     const parsed = parseDropInput(call.input);

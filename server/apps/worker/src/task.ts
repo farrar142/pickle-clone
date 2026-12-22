@@ -13,6 +13,7 @@ import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STO
 import { actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt } from './interrupt.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, retitleOps } from './retitle.js';
+import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
@@ -249,6 +250,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let lastToolOk = true;
     let seq = 0;
     let answer = '';
+    /** 지금 연 가게 페이지(허락 카드의 사이트 줄). */
+    let pageUrl: string | null = null;
     if (request && saved) {
       const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
@@ -281,12 +284,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (!parsed.ok) refuse(parsed.error);
           else {
             const askedAt = now();
+            const input = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: parsed.value });
             const asked = await askPermission({ db, redis }, limits, {
               userId,
               taskId,
               taskCardId: card.id,
               callId: call.id,
-              input: parsed.value,
+              input,
               resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer }, stepCount: seq } },
               now: askedAt,
               noContainer: !session,
@@ -353,6 +357,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
+          if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && (call.name === 'browser_click' || call.name === 'browser_type')) acted = true;
           if (isComputerToolName(call.name) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다

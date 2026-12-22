@@ -256,7 +256,7 @@ describe.skipIf(!exe)('비밀 채우기·가리기 — 실제 Chromium', () => {
       'http://shop.example/frame?src=https://pay.example/form',
       'https://shop.example/data',
       'https://shop.example/frame?sandbox=allow-scripts&src=https://pay.example/form',
-      'https://93.184.216.34/frame?src=https://pay.example/form',
+      'https://203.0.113.5/frame?src=https://pay.example/form',
     ]) {
       await session.open(url);
       await expect(chain(), url).rejects.toThrow(/넣지 않는다|넣을 수 없는/);

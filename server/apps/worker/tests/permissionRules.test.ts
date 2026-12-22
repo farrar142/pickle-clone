@@ -121,7 +121,7 @@ describe('채팅으로 예외 저장·삭제', () => {
 });
 
 describe('채팅으로 자율 수준 바꾸기', () => {
-  const set = (level: string, quote: string) => ({ id: 'r1', name: 'set_autonomy_level', input: { level, quote } });
+  const set = (level: string, quote: string, more = false) => ({ id: 'r1', name: 'set_autonomy_level', input: { level, quote, other_request: more } });
   const withPickle = async () => {
     const userId = await newUser();
     await e.t.db.insert(pickles).values({ userId, name: '콩이', autonomy: 'ask_always' }).onConflictDoUpdate({ target: pickles.userId, set: { autonomy: 'ask_always' } });
@@ -131,7 +131,7 @@ describe('채팅으로 자율 수준 바꾸기', () => {
 
   it('값·이벤트·알림 말풍선 한 줄을 남기고, 다음 호출부터 새 지침이 실린다. 모델의 빈 답은 정상이다', async () => {
     const userId = await withPickle();
-    script([set('ask_when_needed', '알아서 해도 돼')], '');
+    script([set('ask_when_needed', '알아서 해도 돼', true)], '');
     const before = scripted.seen.length;
     await say(userId, '이제 알아서 해도 돼');
     const [first, second] = scripted.seen.slice(before);
@@ -145,6 +145,15 @@ describe('채팅으로 자율 수준 바꾸기', () => {
     expect(scripted.seen.at(-1)!.json).toContain('\\"unchanged\\":true');
     expect(await changes(userId)).toHaveLength(1);
     expect(await pickleTexts(userId)).toHaveLength(1);
+  });
+
+  it('다른 부탁이 없으면 알림 하나로 끝나고 모델을 다시 부르지 않는다(#251)', async () => {
+    const userId = await withPickle();
+    script([set('ask_when_needed', '알아서 해')], '앞으로는 알아서 진행할게요!');
+    const before = scripted.seen.length;
+    await say(userId, '알아서 해');
+    expect(scripted.seen).toHaveLength(before + 1);
+    expect(await pickleTexts(userId)).toEqual(['이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.']);
   });
 
   it('첫 선택지를 안 누른 사용자가 채팅으로 바꾸면 가입이 끝난다(#218)', async () => {

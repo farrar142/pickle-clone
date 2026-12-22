@@ -25,6 +25,8 @@ export interface ToolOutcome {
   outputRef?: string;
   /** `file_write` 가 쓴 파일(결과 md 모으기용). */
   file?: { path: string; size: number };
+  /** 브라우저 도구가 끝난 뒤의 페이지 주소. */
+  pageUrl?: string;
 }
 
 /** 모델에게 한 번에 돌려주는 접근성 트리 글자 수. 넘는 부분은 저장소 참조로만 남는다. */
@@ -51,13 +53,19 @@ export class ComputerTools {
     let outcome: ToolOutcome;
     try {
       outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
+      if (pageUrl) outcome = { ...outcome, pageUrl };
     } catch (e) {
       const known = e instanceof PathRejected || e instanceof BrowserToolError;
       // 자르기 전에 가린다.
       const text = known ? e.message : `도구 실행 실패: ${firstLine(await this.redact(e instanceof Error ? e.message : String(e)))}`;
       outcome = { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text };
     }
-    return { ...outcome, label: await this.redact(outcome.label), text: await this.redact(outcome.text) };
+    return {
+      ...outcome,
+      label: await this.redact(outcome.label),
+      text: await this.redact(outcome.text),
+      ...(outcome.pageUrl ? { pageUrl: await this.redact(outcome.pageUrl) } : {}),
+    };
   }
 
   private redact(text: string): Promise<string> {

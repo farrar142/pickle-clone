@@ -62,7 +62,7 @@ describe('사이트 규칙(명세 §5)', () => {
 
   it('https 만, 허용 호스트의 http 는 https origin 으로 말한다', () => {
     expect(siteOf('https://shop.example:8443/a')).toEqual({ origin: 'https://shop.example:8443', host: 'shop.example' });
-    for (const u of ['http://shop.example/', 'data:text/html,x', 'blob:https://shop.example/1', 'about:blank', 'https://10.0.0.1/']) expect(siteOf(u), u).toBeNull();
+    for (const u of ['http://shop.example/', 'data:text/html,x', 'blob:https://shop.example/1', 'about:blank', 'https://192.0.2.1/']) expect(siteOf(u), u).toBeNull();
     expect(siteOf('http://shop.example/', ['shop.example'])?.origin).toBe('https://shop.example');
   });
 
@@ -74,10 +74,10 @@ describe('사이트 규칙(명세 §5)', () => {
 
   it('컨테이너 자신을 가리키는 주소를 안다', async () => {
     for (const a of ['127.1.2.3', '0.0.0.0', '169.254.0.1', '::1', '::', '::ffff:7f00:1', 'fe80::1']) expect(isLoopbackAddress(a), a).toBe(true);
-    for (const a of ['10.0.0.1', '93.184.216.34', '2001:db8::1']) expect(isLoopbackAddress(a), a).toBe(false);
-    const blocked = localTargets({ ownHosts: ['10.9.8.7'] });
-    for (const u of ['http://localhost:10001/', 'http://api.localhost/', 'http://2130706433/', 'ws://[::1]:9222/', 'http://10.9.8.7:10001/']) expect(await blocked(u), u).toBe(true);
-    expect(await blocked('https://10.9.8.8/')).toBe(false);
+    for (const a of ['192.0.2.1', '203.0.113.5', '2001:db8::1']) expect(isLoopbackAddress(a), a).toBe(false);
+    const blocked = localTargets({ ownHosts: ['198.51.100.7'] });
+    for (const u of ['http://localhost:10001/', 'http://api.localhost/', 'http://2130706433/', 'ws://[::1]:9222/', 'http://198.51.100.7:10001/']) expect(await blocked(u), u).toBe(true);
+    expect(await blocked('https://198.51.100.8/')).toBe(false);
     expect(await blocked('data:text/plain,x')).toBe(false);
   });
 });

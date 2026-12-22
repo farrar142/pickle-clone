@@ -35,9 +35,9 @@ run() {
   fi
 }
 
-run '전부 성공' 0 5 ''
+run '전부 성공' 0 6 ''
 # 호출 순서
-expected=$'pull api db redis minio\n--profile prefetch pull computer-image\nup -d --wait db redis minio\nrun --rm api migrate\nup -d --wait api worker launcher'
+expected=$'pull api db redis minio vault-node\n--profile prefetch pull computer-image\nup -d --wait db redis minio\nrun --rm -T vault-setup\nrun --rm api migrate\nup -d --wait vault-gate vault-node api worker launcher'
 : >"$tmp/calls"
 env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x PICKLE_DEPLOY_DIR="$tmp/dir" bash "$deploy" >/dev/null 2>&1
 got="$(sed -E 's/^compose -p pickle-clone -f [^ ]+ --project-directory [^ ]+ //' "$tmp/calls")"
@@ -48,9 +48,10 @@ fi
 run 'pull 실패' 1 1 'pull api'
 run '컴퓨터 이미지 pull 실패' 1 2 'pull computer-image'
 run '인프라 올림 실패' 1 3 'up -d --wait db'
-run '마이그레이션 실패' 1 4 'api migrate'
+run '버킷 단계 실패' 1 4 'vault-setup'
+run '마이그레이션 실패' 1 5 'api migrate'
 # 교체 중 실패는 2
-run '교체 실패' 2 5 'up -d --wait api'
+run '교체 실패' 2 6 'up -d --wait vault-gate'
 run 'APP_IMAGE 없음' 1 0 '' ''
 : >"$tmp/calls"
 rc=0; env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x bash "$deploy" >/dev/null 2>&1 || rc=$?
