@@ -1,0 +1,73 @@
+package kr.co.sandcorp.pickle
+
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.ui.ChatHomeScreen
+import kr.co.sandcorp.pickle.ui.MY_CHEVRON_TAG
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MyScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val all = listOf(
+        "일일 사용량 한도", "한도 초기화 티켓", "연결된 앱 및 서비스", "개인 정보 보호 안내", "연결된 결제 수단",
+        "추가 비밀 정보", "정보 공개 범위 설정", "권한 설정", "계정 보호", "차단한 사용자",
+        "알림 설정", "화면 및 디자인", "홈 화면 위젯", "언어", "고객 지원",
+    )
+    private val working = listOf("개인 정보 보호 안내", "권한 설정", "계정 보호", "알림 설정")
+
+    private fun open() {
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
+        rule.onNodeWithText("나의 피클").performClick()
+    }
+
+    @Test
+    fun 줄_15개가_명세_순서로_있고_맨_아래에_앱_판_번호() {
+        open()
+        val tops = (all + BuildConfig.VERSION_NAME).map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted(), tops)
+        assertEquals(tops.size, tops.distinct().size)
+    }
+
+    @Test
+    fun 기능_줄만_눌리고_화살표가_있다() {
+        open()
+        for (label in all) {
+            val row = rule.onNodeWithText(label)
+            if (label in working) row.assertHasClickAction() else row.assertHasNoClickAction().assertIsNotEnabled()
+        }
+        rule.onAllNodesWithTag(MY_CHEVRON_TAG, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(working.size, it.size) }
+        // 흐린 줄은 눌러도 그대로 목록이다.
+        rule.onNodeWithText("언어").performScrollTo().performClick()
+        rule.onNodeWithText("고객 지원").assertExists()
+    }
+
+    @Test
+    fun 기능_줄은_하위_화면으로_가고_뒤로_돌아온다() {
+        open()
+        for (label in working) {
+            rule.onNodeWithText(label).performScrollTo().performClick()
+            rule.onNodeWithText("일일 사용량 한도").assertDoesNotExist()
+            rule.onNodeWithText(label).assertExists()
+            rule.onNodeWithContentDescription("뒤로").performClick()
+            rule.onNodeWithText("일일 사용량 한도").assertExists()
+        }
+    }
+}

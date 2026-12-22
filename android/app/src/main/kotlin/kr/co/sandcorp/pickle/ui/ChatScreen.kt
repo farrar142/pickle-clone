@@ -73,7 +73,7 @@ private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
     My(PickleIcons.Tab.My, R.string.tab_my),
 }
 
-/** 채팅 탭과 아래 5개 탭 막대. 기능이 있는 건 채팅·보관함뿐이고 나머지는 빈 화면이다. */
+/** 채팅 탭과 아래 5개 탭 막대. 둘러보기·연락처는 빈 화면이다. */
 @Composable
 fun ChatHomeScreen(
     pickleName: String?,
@@ -173,24 +173,13 @@ private fun EmptyState(text: Int) {
 }
 
 @Composable
-private fun TabTitle(title: Int) {
+internal fun TabTitle(title: Int) {
     Text(
         stringResource(title),
         style = MaterialTheme.typography.titleLarge,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
     )
-}
-
-@Composable
-private fun MyTab(onSignOut: () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        TabTitle(R.string.tab_my)
-        Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.Center, Alignment.CenterHorizontally) {
-            Text(stringResource(R.string.empty_my), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
-        }
-    }
 }
 
 @Composable

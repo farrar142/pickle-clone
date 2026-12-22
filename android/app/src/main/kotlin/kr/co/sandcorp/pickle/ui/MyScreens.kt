@@ -1,0 +1,139 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
+import kr.co.sandcorp.pickle.BuildConfig
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Text
+
+/** 나의 피클에서 들어가는 화면. */
+private enum class MyPage(val title: Int) {
+    Privacy(R.string.my_privacy),
+    Permission(R.string.my_permission),
+    Account(R.string.my_account),
+    Notifications(R.string.my_notifications),
+}
+
+/** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
+private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
+    R.string.my_usage_limit to null,
+    R.string.my_limit_reset to null,
+    R.string.my_connected_apps to null,
+    R.string.my_privacy to MyPage.Privacy,
+    R.string.my_payment to null,
+    R.string.my_secrets to null,
+    R.string.my_visibility to null,
+    R.string.my_permission to MyPage.Permission,
+    R.string.my_account to MyPage.Account,
+    R.string.my_blocked to null,
+    R.string.my_notifications to MyPage.Notifications,
+    R.string.my_display to null,
+    R.string.my_widget to null,
+    R.string.my_language to null,
+    R.string.my_support to null,
+)
+
+const val MY_CHEVRON_TAG = "my-chevron"
+
+@Composable
+fun MyTab(onSignOut: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
+    BackHandler(enabled = page != null) { page = null }
+    when (val p = page) {
+        null -> MyList { page = it }
+        else -> SubPage(p.title, onBack = { page = null }) {
+            if (p == MyPage.Account) TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
+        }
+    }
+}
+
+@Composable
+private fun MyList(onOpen: (MyPage) -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TabTitle(R.string.tab_my)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            for ((label, page) in MY_ROWS) MyRow(stringResource(label), page?.let { { onOpen(it) } })
+            Text(
+                BuildConfig.VERSION_NAME,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(PickleTheme.spacing.lg),
+            )
+        }
+    }
+}
+
+/** 설정 줄 하나. `onClick` 이 없으면 흐리고 눌림(물결)·화살표가 없다. */
+@Composable
+private fun MyRow(label: String, onClick: (() -> Unit)?) {
+    val base = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
+    val state = if (onClick != null) {
+        base.clickable(role = Role.Button, onClick = onClick)
+    } else {
+        base.alpha(PickleTheme.alpha.disabled).semantics(mergeDescendants = true) { disabled() }
+    }
+    Row(
+        state.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        if (onClick != null) {
+            Icon(
+                painterResource(PickleIcons.ChevronRight),
+                contentDescription = null,
+                modifier = Modifier.size(PickleTheme.sizes.iconMd).testTag(MY_CHEVRON_TAG),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** 뒤로 가기와 제목이 있는 하위 화면. */
+@Composable
+internal fun SubPage(title: Int, onBack: () -> Unit, content: @Composable () -> Unit) {
+    val back = stringResource(R.string.back)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = back },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(PickleIcons.ArrowBack), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
+            }
+            Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = PickleTheme.spacing.md))
+        }
+        content()
+    }
+}
