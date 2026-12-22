@@ -36,6 +36,11 @@ describe('작업 기록 줄(#124)', () => {
 });
 
 describe('한 일 줄', () => {
+  it('결제를 보낸 시각을 부탁한 시각과 따로 적는다(#307)', () => {
+    const line = doneLineText({ at: new Date('2026-12-22T01:00:00Z'), paidAt: [new Date('2026-12-22T03:30:00Z')], task: '차 주문', status: 'succeeded', declined: false, permissions: [] });
+    expect(line).toContain('12:30에 결제·주문을 보냄');
+  });
+
   it('거절한 허락에도 물을 때 수준이 남는다(#285)', () => {
     const line = doneLineText({ at: new Date(), task: '차 주문', status: 'succeeded', declined: true, permissions: [{ title: '차 주문', autonomy: 'ask_always', status: 'answered', answer: '주문하지 않기', answeredBy: 'button' }] });
     expect(line).toContain('물을 때 자율 수준: 「매번 허락 받기」');

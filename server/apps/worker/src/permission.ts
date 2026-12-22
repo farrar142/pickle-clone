@@ -77,7 +77,8 @@ export async function tooManyWaiting(db: Db, userId: string, max: number): Promi
 
 /** 이 작업이 지금까지 연 요청 수(허락과 입력은 따로 센다). */
 export async function requestCount(db: Db, taskId: string, kind: 'permission' | 'vault'): Promise<number> {
-  const [asked] = await db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, kind)));
+  // 다른 일에 비켜 닫힌 것은 세지 않는다.
+  const [asked] = await db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, kind), sql`coalesce(${permissionRequests.vault}->>'closedBy', '') <> 'yield'`));
   return asked!.n;
 }
 
@@ -193,6 +194,12 @@ export async function isResumable(db: Db, taskId: string, requestId: string): Pr
   return last?.id === requestId && last.status === 'answered' && last.task === 'awaiting_permission';
 }
 
+/** 다른 일에 비켜 닫힌 요청인가: 그 재개는 사용자의 답이 아니라서 새 일보다 먼저 돌지 않는다. */
+export async function isYielded(db: Db, requestId: string): Promise<boolean> {
+  const [r] = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(eq(permissionRequests.id, requestId)).limit(1);
+  return (r?.vault as { closedBy?: string } | null | undefined)?.closedBy === 'yield';
+}
+
 /** 확정된 답이 가리키는 선택지의 문구. */
 export const optionLabelOf = (r: { options: unknown; optionId: string | null }): string | undefined =>
   (r.options as Array<{ id: string; label: string }>).find((x) => x.id === r.optionId)?.label;
@@ -223,6 +230,8 @@ export interface AwaitInput {
   stop?: AbortSignal;
   /** 컨테이너가 아직 있는가(launcher 의 최대 나이 정리가 지웠을 수 있다). */
   alive?: () => Promise<boolean>;
+  /** 답 없이 내렸고 까닭이 다른 일에 비킨 것(`yield`)이거나 쥘 시간이 지난 것(`timeout`)일 때 알린다. */
+  onRelease?: (why: 'yield' | 'timeout') => void;
 }
 
 /**
@@ -280,7 +289,11 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
           return { answer: r.answerText ?? '', answeredBy: r.answeredBy, optionId: r.optionId, optionLabel: optionLabelOf(r), startedAt };
         }
         if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
-          if (await releaseContainer(db, o.requestId, o.now())) return null;
+          if (await releaseContainer(db, o.requestId, o.now())) {
+            if (preempted) o.onRelease?.('yield');
+            else if (!broken && !o.stop?.aborted) o.onRelease?.('timeout');
+            return null;
+          }
           continue; // 졌다: 그 사이 답이 왔거나 이미 내려졌다.
         }
         await woke;

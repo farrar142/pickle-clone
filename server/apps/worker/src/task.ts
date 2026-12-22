@@ -20,8 +20,8 @@ import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, mar
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
-import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword } from './vaultInput.js';
-import { resumeNotice, shrinkHistory } from './history.js';
+import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
+import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
@@ -362,12 +362,16 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       ];
     } else {
       // 이어지는 도구 결과와 한 덩이로 합쳐져 그 응답의 모든 tool_use 에 결과가 대응한다.
-      messages = [...handoff!.messages, ...(handoff!.doneResults?.length ? [toolResultMessage(handoff!.doneResults)] : [])];
+      messages = [...asOfHandoff(handoff!.messages), ...(handoff!.doneResults?.length ? [toolResultMessage(handoff!.doneResults)] : [])];
       pending = handoff!.calls;
       truncated = handoff!.truncated === true;
     }
 
+    /** 인증번호 카드에 답이 없었다: 이어 가는 길에서 비밀번호를 거듭 넣지 않는다. */
+    const unattended = request?.kind === 'vault' && (request.vault as VaultRequestData).closedBy === 'timeout';
+
     const fill = async (call: AgentCall): Promise<VaultFillOutcome> => {
+      if (unattended) return { ok: false, label: '값을 넣지 못했어요', text: UNATTENDED_TEXT };
       const parsed = parseVaultFillInput(call.input);
       if (!parsed.ok) return { ok: false, label: '값을 넣지 못했어요', text: parsed.error };
       if (!session?.vault) return { ok: false, label: '값을 넣지 못했어요', text: '지금은 비밀 보관을 쓸 수 없다.' };
@@ -407,6 +411,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const prepareWait = async (call: AgentCall): Promise<{ error: string } | Prepared> => {
       const form = inputFormOf(call.name);
       if (form) {
+        if (unattended && (form === 'login' || form === 'code')) return { error: UNATTENDED_TEXT };
         // 켜져 있는지는 모델의 말이 아니라 노드에 묻는다.
         if (form === 'access') {
           const state = await accessState(db, vault!, userId, now());
@@ -492,13 +497,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
       if (!asked.held) return false;
       deps.onHeld?.();
+      let closedBy: 'yield' | 'timeout' | undefined;
       const resumed = await awaitAnswer(
         { db, redis },
-        { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
+        { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session), onRelease: (why) => (closedBy = why) },
       );
       // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다. 인증번호 카드는 화면과 함께 만료된다.
       if (!resumed) {
-        if (prepared.code && (await expireCode({ db, redis }, { userId, taskId, requestId: asked.requestId, now: now() }))) {
+        if (prepared.code && (await expireCode({ db, redis }, { userId, taskId, requestId: asked.requestId, now: now(), ...(closedBy ? { closedBy } : {}) }))) {
           await deps.resumeQueue?.enqueueResume?.(taskId, userId, asked.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId }, e));
         }
         return false;

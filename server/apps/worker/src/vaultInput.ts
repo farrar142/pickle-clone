@@ -17,6 +17,11 @@ export const inputWaitingLimitText = (max: number): string => `답을 기다리�
 
 export const CARD_REJECTED_TEXT = '사용자가 넣지 않겠다고 했다. 다른 길로 넣지 말고 결제를 멈추고 사용자에게 말한다.';
 export const CODE_EXPIRED_TEXT = '인증 화면이 사라졌다 — 인증번호 카드가 만료됐다. 필요하면 인증번호를 묻는 화면까지 다시 가서 request_code 를 부른다.';
+export const CODE_YIELDED_TEXT = '인증 화면이 사라졌다 — 사용자의 다른 일을 먼저 하느라 인증번호 카드를 닫았다. 사용자가 거절한 것이 아니다. 인증번호를 묻는 화면까지 다시 가서 request_code 를 부른다.';
+export const CODE_TIMED_OUT_TEXT = '인증 화면이 사라졌다 — 사용자가 답하지 않아 인증번호 카드가 만료됐다. 답할 사람이 없으니 다시 로그인하지 말고 request_code 도 부르지 않는다. 지금까지의 결과로 마무리하고, 다시 부탁하면 이어 간다고 전한다.';
+/** 답이 없어 닫힌 뒤에 비밀번호를 넣거나 로그인·인증번호를 다시 물으려 할 때. */
+export const UNATTENDED_TEXT = '사용자가 인증번호 카드에 답하지 않았다. 비밀번호를 다시 넣거나 다시 묻지 않는다. 지금까지의 결과로 마무리하고, 다시 부탁하면 이어 간다고 전한다.';
+export const CODE_YIELDED_DONE_TEXT = '다른 일을 먼저 하느라 닫았어요. 이어서 다시 여쭤볼게요';
 
 const FORM_TOOL: Record<VaultForm, string> = { login: REQUEST_LOGIN, access: REQUEST_ACCESS, card: REQUEST_CARD, secret: REQUEST_SECRET, code: REQUEST_CODE, card_site: VAULT_FILL };
 
@@ -95,12 +100,12 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
  * 인증번호 대기를 내렸다(10분·`preempt`): 화면이 사라지므로 카드를 `expired` 로 닫는다.
  * 그 사이 답이 확정됐으면 아무것도 하지 않고 false.
  */
-export async function expireCode(deps: { db: Db; redis: Redis }, a: { userId: string; taskId: string; requestId: string; now: Date }): Promise<boolean> {
+export async function expireCode(deps: { db: Db; redis: Redis }, a: { userId: string; taskId: string; requestId: string; now: Date; closedBy?: VaultRequestData['closedBy'] }): Promise<boolean> {
   const envs = await deps.db.transaction(async (tx) => {
     const [r] = await tx.select({ status: permissionRequests.status }).from(permissionRequests).where(eq(permissionRequests.id, a.requestId)).for('update').limit(1);
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, a.taskId)).limit(1);
     if (r?.status !== 'open' || task?.status !== 'awaiting_permission') return null;
-    return applyVaultAnswerTx(tx, { userId: a.userId, requestId: a.requestId, taskId: a.taskId, result: 'expired', status: 'expired', doneText: null, answerText: '만료', answeredBy: 'app', at: a.now });
+    return applyVaultAnswerTx(tx, { userId: a.userId, requestId: a.requestId, taskId: a.taskId, result: 'expired', status: 'expired', doneText: a.closedBy === 'yield' ? CODE_YIELDED_DONE_TEXT : null, answerText: '만료', answeredBy: 'app', at: a.now, ...(a.closedBy ? { closedBy: a.closedBy } : {}) });
   });
   if (!envs) return false;
   await announcePermissionAnswer(deps.redis, { userId: a.userId, taskId: a.taskId, requestId: a.requestId, envs });
@@ -199,7 +204,7 @@ export async function inputResultText(db: Db, userId: string, requestId: string,
     return `확인했다(${what}). 값은 아직 넣지 않았다. ${o.resumed ? '결제 화면을 다시 연 뒤' : '같은 화면에서'} vault_fill 을 purchase 없이 다시 부른다.`;
   }
   if (data.result === 'expired') {
-    if (data.form === 'code') return `expired — ${CODE_EXPIRED_TEXT}`;
+    if (data.form === 'code') return `expired — ${data.closedBy === 'yield' ? CODE_YIELDED_TEXT : data.closedBy === 'timeout' ? CODE_TIMED_OUT_TEXT : CODE_EXPIRED_TEXT}`;
     return 'expired — 카드를 띄운 사이에 저장한 카드가 바뀌어 확인을 남기지 않았다. 다시 vault_fill 을 부르면 새로 묻는다.';
   }
   if (data.result === 'forgot') return 'forgot — 사용자가 비밀번호를 모른다고 답했다. 로그인 카드를 다시 띄우지 말고, 로그인 없이 할 수 있는 만큼 하고 비밀번호를 찾거나 바꾸는 길을 알려 준다.';

@@ -193,6 +193,8 @@ export function doneLineText(o: {
   unable?: boolean;
   receipts?: string[];
   finishedAt?: Date | null;
+  /** 구매 허락을 쓴(결제·주문을 보낸) 때. */
+  paidAt?: Date[];
   permissions: Array<{ title: string; autonomy?: string | null; status: string; answer: string; answeredBy: string | null; answeredAt?: Date | null; optionLabel?: string }>;
   result?: string;
 }): string {
@@ -200,6 +202,7 @@ export function doneLineText(o: {
   return [
     `${kstStamp(o.at)}에 부탁 「${o.task}」 ${status}`,
     ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}${askedLevelText(p.autonomy) ? ` (${askedLevelText(p.autonomy)})` : ''}`),
+    ...[...new Set((o.paidAt ?? []).map(kstStamp))].map((at) => `${at}에 결제·주문을 보냄`),
     ...(o.finishedAt ? [`${kstStamp(o.finishedAt)}에 끝남`] : []),
     ...(o.receipts ?? []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),

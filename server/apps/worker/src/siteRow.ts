@@ -52,7 +52,7 @@ export async function withSiteRow(db: Db, o: { userId: string; messageId: string
   }
   if (!site) return o.input;
   // 지금 연 페이지의 주소만 가게 이름 곁에 붙인다: 짐작한 주소는 그 가게의 것이 아닐 수 있다.
-  const at = o.input.rows.findIndex((r) => SHOP_NAME_LABEL.test(r.label.trim()) && !HOST_IN_TEXT.test(r.value));
+  const at = o.input.rows.findIndex((r) => SHOP_NAME_LABEL.test(r.label.trim()) && !HOST_IN_TEXT.test(r.value) && !r.value.toLowerCase().includes(site!));
   if (at >= 0 && shopOf(o.pageUrl) === site) return { ...o.input, rows: o.input.rows.map((r, i) => (i === at ? { ...r, value: withHost(r.value, site!) } : r)) };
   if (hasSite(o.input, site)) return o.input;
   const rows: Rows = [{ label, value: site.slice(0, 80) }, ...o.input.rows];

@@ -17,6 +17,8 @@ export interface VaultAnswer {
   optionId?: string | null;
   /** `saved` 면 저장한 항목, `ready` 면 맡긴 값의 id. */
   itemId?: string;
+  /** 답 없이 닫은 까닭(`permission_requests.vault.closedBy`). */
+  closedBy?: 'yield' | 'timeout';
   at: Date;
 }
 
@@ -25,7 +27,7 @@ export interface VaultAnswer {
  * 부르는 규칙은 `applyPermissionAnswerTx` 와 같고, 커밋 뒤에는 `announcePermissionAnswer` 를 부른다.
  */
 export async function applyVaultAnswerTx(tx: DbExecutor, a: VaultAnswer, write: () => Promise<Envelope | null> = async () => null): Promise<Envelope[]> {
-  const patch = { result: a.result, ...(a.itemId ? { itemId: a.itemId } : {}) };
+  const patch = { result: a.result, ...(a.itemId ? { itemId: a.itemId } : {}), ...(a.closedBy ? { closedBy: a.closedBy } : {}) };
   await tx
     .update(permissionRequests)
     .set({
