@@ -2,6 +2,7 @@ import { PERMISSION_ALONE_TEXT, permissionTaskLimitText, permissionWaitingLimitT
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEV_LLM_API_KEY, devLlmOptionsFromEnv, startDevLlm } from '../src/devLlm.js';
 import { asksBeforeOrder, changeCart, intentOf, markerOf, reply, type LlmRequest } from '../src/devLlmRules.js';
+import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
 
 const ctx = { shopUrl: 'http://shop.test', otherShopUrl: 'http://other.test' };
 const tools = (...names: string[]) => names.map((name) => ({ name }));
@@ -107,6 +108,27 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
       ctx,
     );
     expect(next).toMatchObject([{ name: 'browser_click', input: { ref: 'e1' } }]);
+  });
+
+  it('안 뜬 프레임이 있다는 화면에서는 몇 번 다시 읽고 나서 멈춘다(#346)', () => {
+    const screen = `결제 — http://shop.test/checkout\n${PENDING_FRAMES_NOTE}\n- iframe [ref=e3]`;
+    const after = (reads: number) =>
+      reply(
+        {
+          system: '',
+          tools: [...CHAT, { name: 'browser_read' }, { name: 'vault_fill' }, { name: 'end_declined' }],
+          messages: [
+            { role: 'user', content: '결제해 줘' },
+            ...Array.from({ length: reads }, (_, i) => [
+              { role: 'assistant' as const, content: [{ type: 'tool_use', id: `r${i}`, name: 'browser_read', input: {} }] },
+              { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: `r${i}`, content: screen }] },
+            ]).flat(),
+          ],
+        },
+        ctx,
+      );
+    expect(after(5)).toMatchObject([{ name: 'browser_read' }]);
+    expect(after(6)).toMatchObject([{ name: 'end_declined', input: { unable: true } }, { type: 'text' }]);
   });
 
   it('허락 요청이 거절된 글은 승인이 아니고, 한도 글이면 열린 카드에 답해 달라고 끝낸다(#327)', () => {

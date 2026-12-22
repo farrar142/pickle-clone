@@ -100,10 +100,10 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | env | 뜻 |
 | --- | --- |
 | `STAGING_URL`·`STAGING_SHOP_URL` | api 와 가짜 가게의 주소(필수) |
-| `STAGING_INVITES` | 쉼표 목록. 처음 돌릴 때 7개. 다음부터는 같은 사용자를 다시 써 필요 없다 |
+| `STAGING_INVITES` | 쉼표 목록. 처음 돌릴 때 9개. 다음부터는 같은 사용자를 다시 써 필요 없다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
-| `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 120) |
+| `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 120). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
 
 항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 문자 인증번호(`/__code`)는 가게에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다.
 

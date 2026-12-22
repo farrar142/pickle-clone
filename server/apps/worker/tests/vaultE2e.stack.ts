@@ -254,6 +254,8 @@ export const compose = (...args: string[]) => {
 export const nodeUrl = () => new URL(env.VAULT_COMPOSE ? `http://${compose('port', 'vault-node', '8080')}` : env.VAULT_NODE_URL!);
 
 export interface StackOptions {
+  /** 결제 프레임의 답을 늦춘다. */
+  payDelayMs?: number;
   /** 대본 모델 대신 쓸 모델 서버. 가게의 포트를 받아 띄운다. */
   llm?: (shopPort: string) => Promise<{ url: string; apiKey: string }>;
 }
@@ -266,7 +268,7 @@ export async function createStack(o: StackOptions = {}) {
   const redis = new Redis(redisUrl.toString());
   await redis.flushdb();
 
-  const shop = await startDevShop({ port: 0, host: env.E2E_COMPUTER_IMAGE ? '0.0.0.0' : '127.0.0.1', payHost: PAY_HOST, cardCvc: CARD_CVC });
+  const shop = await startDevShop({ port: 0, host: env.E2E_COMPUTER_IMAGE ? '0.0.0.0' : '127.0.0.1', payHost: PAY_HOST, cardCvc: CARD_CVC, payDelayMs: o.payDelayMs });
   const shopPort = new URL(shop.url).port;
 
   // 노드를 다시 시작하면 주소가 바뀌어 `nodeUrl` 을 갈아 끼운다.

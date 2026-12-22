@@ -25,6 +25,12 @@ export interface BrowserOptions {
 /** 끝내 안 뜬 프레임이 있을 때 접근성 트리가 그 프레임을 기다리는 한도(ms). 넘으면 그 안만 비운 채 읽힌다. */
 const PENDING_SNAPSHOT_MS = 500;
 
+/** 접근성 트리에서 안이 빈 iframe: 자식이 아예 없거나 `/baseURI` 같은 속성 줄뿐이다. */
+const EMPTY_IFRAME = /^( *)- iframe((?: \[[^\]]*\])*)(?::(?:\n\1 +- \/[^\n]*)+)?(?=\n(?!\1 )|(?![\s\S]))/gm;
+
+/** 문서에 그릴 것이 생겼는가. 브라우저 안에서 돈다. */
+const HAS_CONTENT = `!!document.body && ([...document.body.children].some((e) => !/^(SCRIPT|STYLE|NOSCRIPT|LINK|TEMPLATE)$/.test(e.tagName)) || document.body.innerText.trim() !== '')`;
+
 /** 프레임이 문서를 받아 다 읽었는가. 아직이면 [timeout] 까지 기다린다. `src` 는 그 iframe 의 속성이다. */
 async function documentReady(frame: Frame, src: string, timeout: number): Promise<boolean> {
   const url = frame.url();
@@ -181,20 +187,36 @@ export class BrowserSession {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
     // 결제 창 같은 안쪽 프레임은 맨 위 문서보다 늦게 뜬다(#337).
     this.waitingAt = 'frames';
-    const pendingFrames = await this.awaitFrames();
+    const deadline = Date.now() + this.opts.frameWaitMs;
+    let pendingFrames = await this.awaitFrames(deadline);
     // 읽는 사이에 칸이 비워져도 가릴 수 있게 값을 먼저 기억해 둔다.
     this.waitingAt = 'redact';
     await this.vault.liveValues();
     this.waitingAt = 'snapshot';
     const target = scope ? await locateRef(this.page, scope) : this.page;
     const full = (): Promise<string> => target.ariaSnapshot({ mode: 'ai' });
-    const snapshot = pendingFrames ? await target.ariaSnapshot({ mode: 'ai', timeout: PENDING_SNAPSHOT_MS }).catch(full) : await full();
+    const take = (): Promise<string> => (pendingFrames ? target.ariaSnapshot({ mode: 'ai', timeout: PENDING_SNAPSHOT_MS }).catch(full) : full());
+    let snapshot = await take();
+    // 기다린 뒤에도 트리의 프레임이 비어 있을 수 있다(#346). 읽은 것을 보고 내용이 생길 때까지 다시 읽는다.
+    let empty = await this.emptyFrames(snapshot);
+    for (let again = false; empty.waiting.length > 0 && Date.now() < deadline; again = true) {
+      this.waitingAt = 'frames';
+      // 내용이 있다는데 트리가 비면 헛돌지 않게 다음 프레임 소식을 잠깐 기다린다.
+      if (again) await this.page.waitForEvent('framenavigated', { timeout: 100 }).catch(() => {});
+      await Promise.race(empty.waiting.map((e) => this.awaitContent(e.frame, deadline)));
+      this.waitingAt = 'redact';
+      await this.vault.liveValues();
+      this.waitingAt = 'snapshot';
+      snapshot = await take();
+      empty = await this.emptyFrames(snapshot);
+    }
+    for (const e of empty.waiting) if (e.frame) this.gaveUp.set(e.frame, e.src);
+    pendingFrames = Math.max(pendingFrames, empty.count);
     return { ...(await this.info()), snapshot, pendingFrames };
   }
 
   /** 보이는 프레임이 문서를 받기를 다 합쳐 `frameWaitMs` 까지 기다리고, 끝내 안 뜬 수를 센다. 숨은 프레임은 보지 않는다. */
-  private async awaitFrames(): Promise<number> {
-    const deadline = Date.now() + this.opts.frameWaitMs;
+  private async awaitFrames(deadline: number): Promise<number> {
     const settle = async (parent: Frame): Promise<number> => {
       const counts = await Promise.all(
         parent.childFrames().map(async (frame) => {
@@ -211,6 +233,28 @@ export class BrowserSession {
       return counts.reduce<number>((a, b) => a + b, 0);
     };
     return settle(this.page.mainFrame());
+  }
+
+  /** 트리에서 빈 채인 프레임 가운데 갈 곳(`src`)이 있는 것. `waiting` 은 아직 더 기다려 볼 것. */
+  private async emptyFrames(snapshot: string): Promise<{ count: number; waiting: Array<{ frame: Frame | null; src: string }> }> {
+    const found = await Promise.all(
+      [...snapshot.matchAll(EMPTY_IFRAME)].map(async (m) => {
+        const ref = /\[ref=(\w+)\]/.exec(m[2]!)?.[1];
+        const element = ref ? await this.page.locator(`aria-ref=${ref}`).elementHandle({ timeout: PENDING_SNAPSHOT_MS }).catch(() => null) : null;
+        const src = (await element?.getAttribute('src').catch(() => null)) ?? '';
+        if (!element || !src || /^(about|data|javascript|blob):/i.test(src)) return null;
+        return { frame: await element.contentFrame().catch(() => null), src };
+      }),
+    );
+    const real = found.filter((x) => x !== null);
+    return { count: real.length, waiting: real.filter((x) => !x.frame || this.gaveUp.get(x.frame) !== x.src) };
+  }
+
+  /** 그 프레임에 그릴 것이 생기기를 기다린다. 프레임이 아직 붙지 않았으면 붙기를 기다린다. */
+  private async awaitContent(frame: Frame | null, deadline: number): Promise<void> {
+    const timeout = Math.max(1, deadline - Date.now());
+    if (frame) await frame.waitForFunction(HAS_CONTENT, undefined, { timeout }).catch(() => {});
+    else await this.page.waitForEvent('frameattached', { timeout }).catch(() => {});
   }
 
   /** 화면에 보이는 글. 못 읽으면 빈 문자열. */

@@ -15,6 +15,8 @@ export interface DevShopOptions {
   otherHost?: string;
   /** e2e 가 뒤져 찾을 수 있게 흔하지 않은 CVC 로 바꾼다. */
   cardCvc?: string;
+  /** 결제 프레임의 답(화면·결제)을 이만큼 늦춘다 — 느린 가게를 흉내 낸다. */
+  payDelayMs?: number;
   /** TOTP 를 확인하는 시각. */
   now?: () => number;
 }
@@ -222,6 +224,11 @@ export async function startDevShop(o: DevShopOptions) {
 
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? '/').split('?', 1)[0]!;
+    if (path === '/pay/frame' && o.payDelayMs) setTimeout(() => handle(req, res, path), o.payDelayMs);
+    else handle(req, res, path);
+  });
+
+  function handle(req: IncomingMessage, res: ServerResponse, path: string) {
     if (req.method === 'POST') {
       readForm(req).then(
         (form) => (form ? post(req, res, path, form) : send(res, 413, HTML, '')),
@@ -251,7 +258,7 @@ export async function startDevShop(o: DevShopOptions) {
     const asset = assets.get(path);
     if (asset) return send(res, 200, asset.type, asset.body);
     get(req, res, path);
-  });
+  }
 
   const host = o.host ?? '127.0.0.1';
   await new Promise<void>((resolve, reject) => {

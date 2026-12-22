@@ -12,6 +12,7 @@
   "dependencies": {
     "@fastify/websocket": "^11.2.0",
     "@pickle/agent": "workspace:*",
+    "@pickle/computer": "workspace:*",
     "@pickle/db": "workspace:*",
     "@pickle/events": "workspace:*",
     "@pickle/protocol": "workspace:*",

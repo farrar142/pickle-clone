@@ -38,6 +38,9 @@ importers:
       '@pickle/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@pickle/computer':
+        specifier: workspace:*
+        version: link:../../packages/computer
       '@pickle/db':
         specifier: workspace:*
         version: link:../../packages/db
