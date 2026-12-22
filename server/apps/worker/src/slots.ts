@@ -8,7 +8,7 @@ import type { Queue } from 'bullmq';
 import { permissionRequests, type Db } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
 import type { ComputerJob } from '@pickle/queues';
-import { isResumable, releaseContainer } from './permission.js';
+import { isResumable, isYielded, releaseContainer } from './permission.js';
 
 export interface SlotKeeper {
   /** 컴퓨터 job 하나가 칸을 얻었다. 돌려받은 함수로 놓는다. */
@@ -43,7 +43,9 @@ export function slotKeeper(o: { db: Db; redis: Redis; queue: Queue<ComputerJob>;
       // 할 일이 없는 재개 job 때문에는 비키지 않는다.
       if (data.kind === 'resume' && !(await isResumable(o.db, data.taskId, data.requestId!))) continue;
       // 같은 사용자의 것이 먼저다. 그 사용자가 일하는 중이면 칸이 나도 못 돌아 비킬 까닭이 없다.
-      const mine = held.find((h) => h.userId === data.userId && h.taskId !== data.taskId);
+      // 비킨 작업의 재개는 같은 사용자의 일을 비키게 하지 않는다.
+      const yielded = data.kind === 'resume' && (await isYielded(o.db, data.requestId!));
+      const mine = yielded ? undefined : held.find((h) => h.userId === data.userId && h.taskId !== data.taskId);
       const victim = mine ?? (running.some((j) => j.userId === data.userId) ? undefined : held[0]);
       if (!victim) continue;
       // 그 사이에 답이 왔으면 아무것도 내리지 않는다(그 job 은 일을 이어 간다).

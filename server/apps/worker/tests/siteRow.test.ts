@@ -41,6 +41,9 @@ describe('허락 카드의 가게 줄(#252)', () => {
     expect(await rowsFor(userId, { pageUrl, rows: named })).toEqual([{ label: '가게', value: '쿠키 가게 (cookie.example.com)' }]);
     const both = [{ label: '가게', value: '쿠키 가게 (cookie.example.com)' }];
     expect(await rowsFor(userId, { pageUrl, rows: both })).toEqual(both);
+    // 주소 꼴로 알아보지 못하는 끝(.example)도 모델이 이미 적었으면 다시 붙이지 않는다(#307).
+    const odd = [{ label: '가게', value: '쿠키 가게 (cookie.example)' }];
+    expect(await rowsFor(userId, { pageUrl: 'https://cookie.example/cart', rows: odd })).toEqual(odd);
     // 부탁에서 짐작한 주소는 모델이 적은 가게 이름에 붙이지 않는다.
     expect(await rowsFor(userId, { said: 'tea.example.com에서 사 줘', rows: named })).toEqual([{ label: '사이트', value: 'tea.example.com' }, ...named].slice(1));
     const addressed = [{ label: '주문할 곳', value: 'cookie.example.com:8091' }];

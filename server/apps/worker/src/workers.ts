@@ -10,7 +10,7 @@ import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, 
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
 import { resumeTask, runTask } from './task.js';
-import { isResumable, type PermissionLimits } from './permission.js';
+import { isResumable, isYielded, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { slotKeeper } from './slots.js';
@@ -119,14 +119,33 @@ export function startWorkers(o: WorkersOptions): Workers {
   const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
+  /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */
+  const othersPending = async ({ userId, taskId }: ComputerJob): Promise<boolean> => {
+    for (const { data } of await queue.getJobs(['active', 'waiting', 'delayed'], 0, -1, true)) {
+      if (data.userId !== userId || data.taskId === taskId) continue;
+      if (data.kind !== 'resume') return true;
+      if ((await isResumable(o.db, data.taskId, data.requestId!)) && !(await isYielded(o.db, data.requestId!))) return true;
+    }
+    return false;
+  };
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
     async (job: Job<ComputerJob>, token?: string) => {
       const { taskId, requestId } = job.data;
       const leave = keeper.enter(job.data);
-      // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
-      if (job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
+      const postpone = async (): Promise<never> => {
+        const n = busyCount.get(job.data.taskId) ?? 0;
+        busyCount.set(job.data.taskId, n + 1);
+        await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, Math.max(busyRetryMs, 5_000)), token);
+        throw new DelayedError();
+      };
+      let yielded = false;
       try {
+        // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
+        if (job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
+        // 비킨 작업의 재개는 사용자의 다른 일이 컴퓨터를 놓은 뒤에 잇는다(그 일을 비키게 하지 않는다).
+        yielded = job.data.kind === 'resume' && (await isYielded(o.db, requestId!));
+        if (yielded && (await othersPending(job.data))) await postpone();
         await computerLock.run(job.data.userId, async () => {
           o.onComputerJob?.(job.data, 'start');
           try {
@@ -139,11 +158,8 @@ export function startWorkers(o: WorkersOptions): Workers {
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
         // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
-        await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
-        const n = busyCount.get(job.data.taskId) ?? 0;
-        busyCount.set(job.data.taskId, n + 1);
-        await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, Math.max(busyRetryMs, 5_000)), token);
-        throw new DelayedError();
+        if (!yielded) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
+        await postpone();
       } finally {
         leave();
       }
