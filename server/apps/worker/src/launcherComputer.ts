@@ -1,4 +1,4 @@
-import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
@@ -13,12 +13,15 @@ export const unstoredOutputs: OutputStore = {
   put: async (o) => `unstored:${o.taskId}/${o.seq}.${o.kind}`,
 };
 
-/** 기본 백엔드: CDP 로 브라우저에 붙고 `/fs`·`/process` API 로 파일을 쓴다. */
-export function cdpBackend(): ComputerBackend {
+/**
+ * 기본 백엔드: CDP 로 브라우저에 붙고 `/fs`·`/process` API 로 파일을 쓴다. 페이지가 컨테이너 자신을 부르는 요청은 막는다.
+ * `guard` 는 loopback 의 가짜 사이트를 여는 시험만 준다.
+ */
+export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
   return {
     async connect(ep, taskId, outputs) {
       const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
-      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host] }, allowHttpHosts });
+      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts });
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
       return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), vault: browser.vault };
     },
