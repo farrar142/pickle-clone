@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -124,10 +125,10 @@ fun ChatHomeScreen(
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
-                MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission) {
+                MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
-                }
+                })
             }
         }
         if (!keyboardOpen) TabBar(tab) { tab = it }
@@ -136,6 +137,9 @@ fun ChatHomeScreen(
     if (viewer != null) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
     }
+    // 키 설정은 탭 막대까지 덮는다. 다시 로그인은 로그아웃해 로그인 화면으로 간다.
+    val vault = cards.vault
+    if (vault != null && vault.setupOpen.collectAsState().value) KeySetupScreen(vault, onSignOut)
 }
 
 @Composable
@@ -231,6 +235,8 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
+        // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
+        if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
         val listState = rememberLazyListState()
         val waiting = state.awaitingReply
         // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
@@ -452,9 +458,14 @@ private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) ->
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
+    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
+}
+
+private fun hasOpenInputCard(state: ChatState): Boolean = state.items.any { item ->
+    item.bundleRef?.startsWith("vault-card@") == true &&
+        ((item.cardId?.let { state.cards[it] }?.state as? kotlinx.serialization.json.JsonObject)?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content == "open"
 }

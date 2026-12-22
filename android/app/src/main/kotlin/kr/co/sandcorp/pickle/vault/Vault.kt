@@ -1,0 +1,394 @@
+package kr.co.sandcorp.pickle.vault
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.SessionManager
+import java.security.SecureRandom
+
+enum class VaultError {
+    Network,
+    /** 서버·노드가 거절했거나 답을 확인하지 못했다. */
+    Failed,
+    /** 이 기기의 키를 만들거나 읽지 못했다. 다시 해 볼 수 있다. */
+    Device,
+    /** 이 기기의 키가 없거나 서버의 키와 다르다. */
+    NoKey,
+    /** 키를 바꾸려면 다시 로그인해야 한다. */
+    Reauth,
+    /** 사용자가 넣은 값이 저장할 수 있는 꼴이 아니다. */
+    Invalid,
+}
+
+/** 서버 키와 이 기기 키를 맞춰 본 것(명세 §2 「키 설정 화면」). */
+enum class KeyState { NoServerKey, Mismatch, Ready }
+
+class VaultStatus(val key: KeyState, val overview: VaultOverview)
+
+sealed interface VaultResult<out T> {
+    data class Ok<T>(val value: T) : VaultResult<T>
+
+    data class Failed(val error: VaultError) : VaultResult<Nothing>
+}
+
+/** 「새 키 만들기」를 확인한 사람. 다시 로그인하고 돌아오면 이어서 만든다. */
+data class PendingKey(val userId: String, val atMs: Long)
+
+interface PendingKeyStore {
+    var pending: PendingKey?
+}
+
+class MemoryPendingKeyStore : PendingKeyStore {
+    @Volatile override var pending: PendingKey? = null
+}
+
+/** 확인한 지 이 시간이 지나면 잊는다: 로그인을 그만둔 사람의 키를 뒤늦게 바꾸지 않는다. */
+const val PENDING_KEY_MS = 10 * 60_000L
+
+/** 앱이 받는 노드는 빌드 설정이 정한다. 서버 응답으로 바뀌지 않는다. */
+fun nodeVerifier(platform: String): NodeVerifier = when (platform) {
+    "local" -> LocalNodeVerifier()
+    else -> error("모르는 노드 플랫폼: $platform")
+}
+
+/**
+ * 금고의 앱 쪽 일: 키, 접근, 항목, 입력 카드(명세 03 §2·§4·§5·§8).
+ * 값 평문은 인자로 받아 암호문을 만들고 버린다. 저장하지도 로그에 남기지도 않는다.
+ */
+class Vault(
+    private val api: VaultApi,
+    private val sessions: SessionManager,
+    private val keys: MasterKeyStore,
+    private val verifier: NodeVerifier,
+    private val pendingStore: PendingKeyStore = MemoryPendingKeyStore(),
+    private val now: () -> Long = System::currentTimeMillis,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val commands = Mutex()
+
+    private val _revision = MutableStateFlow(0)
+
+    /** 키나 항목이 바뀔 때마다 커진다. 화면은 이것을 보고 다시 읽는다. */
+    val revision: StateFlow<Int> = _revision
+
+    private val _setupOpen = MutableStateFlow(false)
+
+    /** 키 설정 화면을 띄워 둘지. */
+    val setupOpen: StateFlow<Boolean> = _setupOpen
+
+    @Volatile private var resume = false
+
+    /** 다시 로그인하고 돌아온 직후면 true. 키 설정 화면이 한 번 물어 곧바로 만든다. */
+    fun takeResume(): Boolean = resume.also { resume = false }
+
+    /** 앱을 열 때와 다시 앞으로 올 때(명세 §4). 키를 바꾸던 중이었으면 키 설정 화면을 띄워 이어 간다. */
+    suspend fun onForeground() {
+        if (takePendingKey()) {
+            resume = true
+            openSetup()
+        } else {
+            keepAccess()
+        }
+    }
+
+    fun openSetup() {
+        _setupOpen.value = true
+    }
+
+    fun closeSetup() {
+        _setupOpen.value = false
+        _revision.value += 1
+    }
+
+    suspend fun status(): VaultResult<VaultStatus> {
+        val userId = userId() ?: return VaultResult.Failed(VaultError.Failed)
+        val overview = when (val r = sessions.authorized { api.overview(it) }) {
+            is ApiResult.Ok -> r.value
+            else -> return VaultResult.Failed(errorOf(r))
+        }
+        val serverKey = overview.key ?: return VaultResult.Ok(VaultStatus(KeyState.NoServerKey, overview))
+        return withContext(io) {
+            try {
+                val mine = loadKeys(userId)?.use { it.keyId }
+                VaultResult.Ok(VaultStatus(if (mine == serverKey.keyId) KeyState.Ready else KeyState.Mismatch, overview))
+            } catch (_: Exception) {
+                VaultResult.Failed(VaultError.Device)
+            }
+        }
+    }
+
+    /**
+     * 새 MK 를 만들어 등록하고 접근을 켠다. 서버에 올리기 전에 기기에 먼저 저장한다 —
+     * 저장이 안 되는 기기에서 서버의 옛 항목을 지우지 않는다. 서버에 키가 있으면 방금 로그인한 세션이어야 한다.
+     */
+    suspend fun createKey(): VaultError? {
+        val userId = userId() ?: return VaultError.Failed
+        val challenge = when (val r = sessions.authorized { api.keyChallenge(it) }) {
+            is ApiResult.Ok -> r.value
+            else -> return errorOf(r)
+        }
+        val request = withContext(io) {
+            val master = AccountKeys.newMasterKey()
+            try {
+                AccountKeys.derive(master).use { derived ->
+                    keys.save(userId, master)
+                    RegisterKeyRequest(derived.signPk, derived.logPk, challenge, Bind.keyProof(derived, userId, challenge))
+                }
+            } catch (_: Exception) {
+                null
+            } finally {
+                master.fill(0)
+            }
+        } ?: return VaultError.Device
+        val registered = sessions.authorized { api.registerKey(it, request) }
+        if (registered !is ApiResult.Ok) return errorOf(registered)
+        _revision.value += 1
+        // 켜지 못해도 키는 만들어졌다. 다음에 앱을 열 때 설정 기록이 없으면 다시 켠다.
+        keepAccess()
+        return null
+    }
+
+    /** 키를 바꾸기 전에 다시 로그인한다. 부른 쪽이 로그아웃해 로그인 화면으로 보낸다. */
+    fun rememberNewKey() {
+        val userId = userId() ?: return
+        pendingStore.pending = PendingKey(userId, now())
+        _setupOpen.value = false
+    }
+
+    /** 다시 로그인하고 돌아온 사람이면 true. 한 번만 답한다. */
+    private fun takePendingKey(): Boolean {
+        val pending = pendingStore.pending ?: return false
+        val userId = userId() ?: return false
+        pendingStore.pending = null
+        return pending.userId == userId && now() - pending.atMs in 0..PENDING_KEY_MS
+    }
+
+    /** 앱을 열 때: 설정 기록이 없으면 `set(30)`, 있으면 `renew`(명세 §4). 키가 없는 기기는 아무것도 하지 않는다. */
+    suspend fun keepAccess(): VaultError? = withReadyKeys { keys, userId, overview ->
+        commands.withLock {
+            val node = node(overview) ?: return@withLock VaultError.Failed
+            when (val current = currentSetting(keys, node)) {
+                is VaultResult.Failed -> current.error
+                is VaultResult.Ok -> when {
+                    current.value == null -> change(keys, userId, node, null) { Command.Set(it, DEFAULT_DAYS) }
+                    else -> send(keys, userId, node, Command.Renew).let { if (it is VaultResult.Failed) it.error else null }
+                }
+            }
+        }
+    }
+
+    /** 접근을 켠다. 기간은 지금 설정의 것, 없거나 꺼져 있으면 30일. */
+    suspend fun turnOn(): VaultError? = withReadyKeys { keys, userId, overview ->
+        commands.withLock {
+            val node = node(overview) ?: return@withLock VaultError.Failed
+            when (val current = currentSetting(keys, node)) {
+                is VaultResult.Failed -> current.error
+                is VaultResult.Ok -> change(keys, userId, node, current.value) { seen ->
+                    Command.Set(seen, seen?.days?.takeIf { seen.on } ?: DEFAULT_DAYS)
+                }
+            }
+        }
+    }
+
+    /** 접근 카드의 「접근 켜기」. */
+    suspend fun approveAccess(requestId: String): VaultError? {
+        turnOn()?.let { return it }
+        return call { api.completeAccess(it, requestId) }
+    }
+
+    /** 로그인 카드의 「금고에 저장」. */
+    suspend fun saveLogin(requestId: String, site: String, username: String, password: String): VaultError? {
+        val stored = storedSite(site)
+        if (username.isBlank() || username.length > 320 || !VaultValues.isStoredValue(password) || !VaultValues.isHost(stored)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            val record = sealPassword(keys, userId, password, randomName("LOGIN_"), stored)
+            val item = SaveItemRequest(
+                kind = "login",
+                record = record,
+                bind = Bind.item(keys, userId, listOf(record.id), listOf(stored), false),
+                site = stored,
+                username = username.trim(),
+            )
+            call { api.complete(it, requestId, item) }.also { if (it == null) _revision.value += 1 }
+        }
+    }
+
+    /** 「연결된 앱 및 서비스」에서 바꾼다. 빈 비밀번호·2단계 키는 그대로 둔다. */
+    suspend fun updateLogin(item: VaultItemView, username: String, password: String, totp: String): VaultError? {
+        val site = item.site ?: return VaultError.Failed
+        val key = totp.filterNot { it.isWhitespace() || it == '-' }.uppercase()
+        if (username.isBlank() || username.length > 320) return VaultError.Invalid
+        if (password.isNotEmpty() && !VaultValues.isStoredValue(password)) return VaultError.Invalid
+        if (key.isNotEmpty() && !TOTP_KEY.matches(key)) return VaultError.Invalid
+        return withReadyKeys { keys, userId, _ ->
+            val record = if (password.isEmpty()) {
+                item.record
+            } else {
+                sealPassword(keys, userId, password, nameOf(keys, item.record) ?: randomName("LOGIN_"), site)
+            }
+            val totpRecord = if (key.isEmpty()) item.totpRecord else {
+                val plaintext = VaultValues.valuePlaintext(key)
+                try {
+                    Records.seal(keys, userId, RecordKind.VAULT_TOTP, plaintext)
+                } finally {
+                    plaintext.fill(0)
+                }
+            }
+            val next = SaveItemRequest(
+                kind = "login",
+                record = record,
+                totpRecord = totpRecord,
+                bind = Bind.item(keys, userId, listOfNotNull(record.id, totpRecord?.id), listOf(site), false),
+                site = site,
+                username = username.trim(),
+            )
+            call { api.updateItem(it, item.id, next) }.also { if (it == null) _revision.value += 1 }
+        }
+    }
+
+    suspend fun deleteItem(id: String): VaultError? = call { api.deleteItem(it, id) }.also { if (it == null) _revision.value += 1 }
+
+    /** ✕(`closed`)와 「비밀번호를 모르겠어요」(`forgot`). */
+    suspend fun dismiss(requestId: String, reason: String = "closed"): VaultError? = call { api.dismiss(it, requestId, reason) }
+
+    private fun userId(): String? = sessions.current()?.userId
+
+    private fun loadKeys(userId: String): AccountKeys? {
+        val master = keys.load(userId) ?: return null
+        return try {
+            AccountKeys.derive(master)
+        } finally {
+            master.fill(0)
+        }
+    }
+
+    /** 서버의 키와 같은 기기 키가 있을 때만 [block] 을 부른다. */
+    private suspend fun withReadyKeys(block: suspend (AccountKeys, String, VaultOverview) -> VaultError?): VaultError? {
+        val status = when (val r = status()) {
+            is VaultResult.Ok -> r.value
+            is VaultResult.Failed -> return r.error
+        }
+        if (status.key != KeyState.Ready) return VaultError.NoKey
+        val userId = userId() ?: return VaultError.Failed
+        return withContext(io) {
+            try {
+                val derived = loadKeys(userId) ?: return@withContext VaultError.NoKey
+                derived.use { block(it, userId, status.overview) }
+            } catch (_: VaultCryptoException) {
+                VaultError.Failed
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                VaultError.Device
+            }
+        }
+    }
+
+    private suspend fun node(overview: VaultOverview): VerifiedNode? {
+        val info = overview.nodes.firstOrNull() ?: (sessions.authorized { api.nodes(it) } as? ApiResult.Ok)?.value?.firstOrNull() ?: return null
+        return try {
+            verifier.verify(info)
+        } catch (_: VaultCryptoException) {
+            null
+        }
+    }
+
+    /** 설정 목록을 끝까지 읽어 지금 설정을 정한다. 기록이 없으면 `Ok(null)`. */
+    private suspend fun currentSetting(keys: AccountKeys, node: VerifiedNode): VaultResult<Setting?> {
+        val names = mutableListOf<String>()
+        var after = ""
+        repeat(MAX_LIST_PAGES) {
+            val request = ListRequests.sign(keys, LogFamily.SETTING, after = after)
+            val statement = when (val r = sessions.authorized { api.logList(it, request.request) }) {
+                is ApiResult.Ok -> r.value
+                else -> return VaultResult.Failed(errorOf(r))
+            }
+            val page = request.openList(node, statement)
+            names += page.names
+            if (page.complete) return VaultResult.Ok(AccessLog(keys).currentSetting(names, page.timeMs)?.setting)
+            after = page.scanned
+        }
+        return VaultResult.Failed(VaultError.Failed)
+    }
+
+    /** `set`·`off`. `setting_changed` 면 다시 읽고 한 번 더 한다. */
+    private suspend fun change(keys: AccountKeys, userId: String, node: VerifiedNode, seen: Setting?, command: (Setting?) -> Command): VaultError? {
+        var current = seen
+        repeat(2) { attempt ->
+            val reply = when (val r = send(keys, userId, node, command(current))) {
+                is VaultResult.Ok -> r.value
+                is VaultResult.Failed -> return r.error
+            }
+            if (reply.ok) return null
+            if (reply.code != "setting_changed" || attempt > 0) return VaultError.Failed
+            current = when (val r = currentSetting(keys, node)) {
+                is VaultResult.Ok -> r.value
+                is VaultResult.Failed -> return r.error
+            }
+        }
+        return VaultError.Failed
+    }
+
+    /** 명령마다 `challenge` 를 새로 받고 답의 노드 서명·nonce 를 확인한다. */
+    private suspend fun send(keys: AccountKeys, userId: String, node: VerifiedNode, command: Command): VaultResult<Reply> {
+        val challenge = when (val r = sessions.authorized { api.nodeChallenge(it, node.id) }) {
+            is ApiResult.Ok -> r.value
+            else -> return VaultResult.Failed(errorOf(r))
+        }
+        val sent = Commands.seal(keys, node, userId, challenge, command)
+        return when (val r = sessions.authorized { api.command(it, node.id, sent.envelope) }) {
+            is ApiResult.Ok -> VaultResult.Ok(sent.openReply(r.value))
+            else -> VaultResult.Failed(errorOf(r))
+        }
+    }
+
+    private fun sealPassword(keys: AccountKeys, userId: String, password: String, name: String, site: String): VaultRecord {
+        val plaintext = VaultValues.secretPlaintext(password, name, Sites.Places(listOf(site)))
+        return try {
+            Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+        } finally {
+            plaintext.fill(0)
+        }
+    }
+
+    private fun nameOf(keys: AccountKeys, record: VaultRecord): String? = try {
+        val plaintext = Records.open(keys, record)
+        try {
+            VaultValues.readNamedSecret(plaintext).name
+        } finally {
+            plaintext.fill(0)
+        }
+    } catch (_: VaultCryptoException) {
+        null
+    }
+
+    private suspend fun <T> call(request: suspend (String) -> ApiResult<T>): VaultError? {
+        val result = sessions.authorized(request)
+        return if (result is ApiResult.Ok) null else errorOf(result)
+    }
+
+    private fun errorOf(result: ApiResult<*>): VaultError = when {
+        result is ApiResult.NetworkError -> VaultError.Network
+        result is ApiResult.Failure && result.error?.code == "reauth_required" -> VaultError.Reauth
+        result is ApiResult.Failure && result.error?.code in listOf("key_mismatch", "key_required") -> VaultError.NoKey
+        else -> VaultError.Failed
+    }
+
+    private companion object {
+        const val DEFAULT_DAYS = 30
+        const val MAX_LIST_PAGES = 100
+        const val NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        val TOTP_KEY = Regex("[A-Z2-7]{16,128}=*")
+        val random = SecureRandom()
+
+        fun randomName(prefix: String) = prefix + String(CharArray(8) { NAME_CHARS[random.nextInt(NAME_CHARS.length)] })
+    }
+}
+
+/** 저장하는 사이트: 앞의 `www.` 를 뗀다(명세 §5). 서버가 준 호스트는 이미 소문자 punycode 다. */
+fun storedSite(host: String): String = host.lowercase().removePrefix("www.")

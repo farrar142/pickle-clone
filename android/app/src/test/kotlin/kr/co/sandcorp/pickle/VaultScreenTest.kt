@@ -1,0 +1,219 @@
+package kr.co.sandcorp.pickle
+
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.interpreter.parseBundle
+import kr.co.sandcorp.pickle.protocol.CardSnapshot
+import kr.co.sandcorp.pickle.protocol.ChatItem
+import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.ui.CardsUi
+import kr.co.sandcorp.pickle.ui.ChatHomeScreen
+import kr.co.sandcorp.pickle.ui.KeySetupScreen
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class VaultScreenTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+
+    private val server = FakeServer()
+    private val node = FakeVault(server)
+    private val vault = node.vault(Harness(server))
+    private val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/vault-card.bundle.json").readText())!!
+
+    @After
+    fun down() = server.shutdown()
+
+    private fun makeKey() = runBlocking { assertNull(vault.createKey()) }
+
+    private fun awaitText(text: String) = rule.waitUntilExactlyOneExists(hasText(text), 5_000)
+
+    private fun secured() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+
+    @Composable
+    private fun Chat(form: String) {
+        val state = """{"requestId":"req-1","form":"$form","site":"shop.example","label":"가짜 상점","once":false,"status":"open","doneText":""}"""
+        PickleTheme {
+            ChatHomeScreen(
+                pickleName = "피클",
+                state = ChatState(
+                    items = listOf(ChatItem("m:c", "c", null, "pickle", "card", Json.parseToJsonElement("""{"cardId":"c1","bundleRef":"vault-card@1"}""").jsonObject, 3)),
+                    loaded = true,
+                    cards = mapOf("c1" to CardSnapshot(Json.parseToJsonElement(state), 5)),
+                ),
+                onSend = {},
+                onChoose = { _, _ -> },
+                onSignOut = {},
+                cards = CardsUi(mapOf("vault-card@1" to bundle), "2026-12-22T04:00:00.000Z", vault = vault),
+            )
+        }
+    }
+
+    private fun showCard(form: String) = rule.setContent { Chat(form) }
+
+    private fun type(label: String, value: String) = rule.onNodeWithText(label).performTextInput(value)
+
+    @Test
+    fun 로그인_카드는_저장하면_금고에_저장됨이_되고_캡처를_막는다() {
+        makeKey()
+        showCard("login")
+        rule.onNodeWithText("shop.example 로그인").assertExists()
+        awaitText("금고에 저장")
+        assertEquals(true, secured())
+        type("이메일 또는 아이디", "fake-user@example.test")
+        type("비밀번호", "fake-password-000")
+        rule.onNodeWithText("금고에 저장").performScrollTo().performClick()
+        awaitText("금고에 저장됨")
+        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        assertEquals(1, server.count("/v1/vault/requests/req-1/complete"))
+    }
+
+    @Test
+    fun 비밀번호를_모르면_forgot_으로_닫는다() {
+        makeKey()
+        showCard("login")
+        awaitText("비밀번호를 모르겠어요")
+        rule.onNodeWithText("비밀번호를 모르겠어요").performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.count("/v1/vault/requests/req-1/dismiss") == 1 }
+        assertEquals("forgot", node.sent("POST", "/v1/vault/requests/req-1/dismiss").single().getValue("reason").jsonPrimitive.content)
+    }
+
+    @Test
+    fun 닫기_단추는_카드를_닫는다() {
+        makeKey()
+        showCard("login")
+        rule.onNodeWithContentDescription("닫기").performClick()
+        rule.waitUntil(5_000) { server.count("/v1/vault/requests/req-1/dismiss") == 1 }
+        assertEquals("closed", node.sent("POST", "/v1/vault/requests/req-1/dismiss").single().getValue("reason").jsonPrimitive.content)
+    }
+
+    @Test
+    fun 접근_카드는_접근을_켠다() {
+        makeKey()
+        node.commands.clear()
+        showCard("access")
+        rule.onNodeWithText("접근이 꺼져 있어요").assertExists()
+        awaitText("접근 켜기")
+        rule.onNodeWithText("접근 켜기").performScrollTo().performClick()
+        awaitText("켰어요")
+        assertEquals(listOf("set"), node.types)
+    }
+
+    @Test
+    fun 키가_없으면_카드에_키_만들기_단추() {
+        showCard("login")
+        awaitText("암호화 키 만들기")
+        rule.onNodeWithText("금고에 저장").assertDoesNotExist()
+        rule.onNodeWithText("암호화 키 만들기").performScrollTo().performClick()
+        assertEquals(true, vault.setupOpen.value)
+    }
+
+    @Test
+    fun 아직_모르는_양식은_업데이트_안내() {
+        showCard("card")
+        rule.onNodeWithText("앱을 업데이트해 주세요").assertExists()
+    }
+
+    @Test
+    fun 넣던_값은_저장_상태에_남지_않는다() {
+        makeKey()
+        val restoration = StateRestorationTester(rule)
+        restoration.setContent { Chat("login") }
+        awaitText("금고에 저장")
+        type("비밀번호", "fake-password-000")
+        restoration.emulateSavedInstanceStateRestore()
+        awaitText("금고에 저장")
+        type("이메일 또는 아이디", "fake-user")
+        // 비밀번호 칸이 비었으므로 저장 단추는 꺼져 있다.
+        rule.onNodeWithText("금고에 저장").performScrollTo().performClick()
+        assertEquals(0, server.count("/v1/vault/requests/req-1/complete"))
+    }
+
+    @Test
+    fun 키_설정_화면은_서버에_키가_없으면_만들고_닫힌다() {
+        vault.openSetup()
+        rule.setContent { PickleTheme { KeySetupScreen(vault) {} } }
+        awaitText("암호화 키 만들기")
+        rule.onNodeWithText("로그인 정보를 암호화로 보호하세요").assertExists()
+        rule.onNodeWithText("지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.").assertExists()
+        assertEquals(true, secured())
+        rule.onNodeWithText("암호화 키 만들기").performClick()
+        rule.waitUntil(5_000) { !vault.setupOpen.value }
+    }
+
+    @Test
+    fun 서버에_키가_있으면_만들기_단추가_없고_확인_뒤_다시_로그인한다() {
+        makeKey()
+        node.keyStore.keys.clear()
+        var signedOut = 0
+        rule.setContent { PickleTheme { KeySetupScreen(vault) { signedOut++ } } }
+        awaitText("이 휴대폰의 암호화 키가 달라요")
+        rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
+        rule.onNodeWithText("새 키 만들기").performClick()
+        rule.onNodeWithText("새 키를 만들까요?").assertExists()
+        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요.").assertExists()
+        assertEquals(0, signedOut)
+        rule.onAllNodes(hasText("새 키 만들기"))[1].performClick()
+        rule.waitForIdle()
+        assertEquals(1, signedOut)
+        assertEquals(FakeVault.USER, node.pending.pending?.userId)
+    }
+
+    private fun openApps() {
+        rule.setContent { Chat("card") }
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("연결된 앱 및 서비스").performScrollTo().performClick()
+    }
+
+    @Test
+    fun 연결된_앱이_없으면_빈_상태() {
+        makeKey()
+        openApps()
+        awaitText("연결된 앱이 없어요")
+        rule.onNodeWithText("피클에 연결된 앱 및 서비스").assertExists()
+        assertEquals(true, secured())
+    }
+
+    @Test
+    fun 연결_끊기는_확인한_뒤에_지운다() {
+        makeKey()
+        runBlocking { vault.saveLogin("req-0", "shop.example", "fake-user", "fake-password-000") }
+        val record = node.sent("POST", "/v1/vault/requests/req-0/complete").single().getValue("record")
+        node.items = """[{"id":"item-1","keyId":"k","kind":"login","site":"shop.example","username":"fake-user","record":$record}]"""
+        openApps()
+        awaitText("shop.example")
+        rule.onNodeWithText("shop.example").performClick()
+        rule.onNodeWithText("2단계 인증 키(선택)").assertExists()
+        rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
+        rule.onNodeWithText("shop.example 연결을 끊을까요?").assertExists()
+        assertEquals(0, server.requests.count { it.method == "DELETE" })
+        rule.onAllNodes(hasText("연결 끊기"))[1].performClick()
+        awaitText("연결된 앱이 없어요")
+        assertEquals(1, server.requests.count { it.method == "DELETE" })
+    }
+}
