@@ -89,6 +89,17 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     expect(t.text).toContain('검색 결과');
   });
 
+  it('누른 뒤 새로 뜬 주문 번호를 결과에 싣는다. 새로 연 페이지의 번호는 싣지 않는다(#269)', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/order` }, { seq: 16 });
+    const read = await tools.execute('browser_read', {}, { seq: 17 });
+    const button = /button "주문하기"[^\n]*\[ref=(\w+)\]/.exec(read.text)?.[1];
+    const done = await tools.execute('browser_click', { ref: button }, { seq: 18 });
+    expect(done.receipts).toEqual(['주문 번호 P-1A2B3C4D']);
+    expect(done.text).toContain('주문 번호 P-1A2B3C4D');
+    await tools.execute('browser_open', { url: `${site.origin}/done` }, { seq: 19 });
+    expect((await tools.execute('browser_read', {}, { seq: 19 })).receipts).toBeUndefined();
+  });
+
   it('도구 오류는 던지지 않고 ok:false 로 돌려준다', async () => {
     expect(await tools.execute('browser_open', { url: 'file:///etc/passwd' }, { seq: 20 })).toMatchObject({ ok: false });
     expect(await tools.execute('browser_open', { url: 'javascript:alert(1)' }, { seq: 21 })).toMatchObject({ ok: false });

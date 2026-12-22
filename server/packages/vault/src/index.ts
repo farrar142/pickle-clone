@@ -5,3 +5,8 @@ export * from './vault.js';
 export * from './bind.js';
 export * from './request.js';
 export * from './api.js';
+export * from './enclave.js';
+export * from './useLog.js';
+export * from './loginState.js';
+export * from './loginStateRows.js';
+export * from './fromEnv.js';

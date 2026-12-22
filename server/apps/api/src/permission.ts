@@ -17,7 +17,8 @@ export async function answerPermission(deps: { db: Db; redis: Redis; now: () => 
   const { userId, requestId, optionId } = o;
   const out = await db.transaction(async (tx): Promise<{ result: AnswerResult; taskId?: string; envs?: Envelope[]; ignored?: Envelope }> => {
     const [r] = await tx.select().from(permissionRequests).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.userId, userId))).for('update').limit(1);
-    if (!r) return { result: 'permission_not_found' };
+    // 입력 대기는 버튼으로 답하지 않는다(셋째 조각 명세 §8).
+    if (!r || r.kind !== 'permission') return { result: 'permission_not_found' };
     const option = (r.options as Array<{ id: string; label: string }>).find((x) => x.id === optionId);
     if (!option) return { result: 'invalid_option' };
     if (r.status === 'answered') {

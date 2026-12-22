@@ -84,7 +84,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
         ? `이 목록보다 앞의 일이 ${done.hidden}건 더 있다. 그 일은 「없다」·「안 했다」고 하지 않고 잘 모르겠다고 말한다. 맨 처음 한 일을 물으면 목록의 첫 줄을 처음이라고 단정하지 않는다.`
         : '이 목록의 첫 줄이 맨 처음 맡은 일이다.',
     );
-    lines.push('한 일을 물으면 이 목록에서 빠짐없이 답한다(주문 번호가 있으면 함께). 누르지 않은 버튼을 눌렀다고 하지 않는다.');
+    lines.push('한 일을 물으면 이 목록에서 빠짐없이 답한다(주문 번호가 있으면 함께). 목록에 주문·예약·신청 번호가 있으면 새 일을 시작하지 않고 그 번호로 바로 답한다. 누르지 않은 버튼을 눌렀다고 하지 않는다.');
   }
   const addresses = ctx.addresses ?? [];
   if (addresses.length > 0) {

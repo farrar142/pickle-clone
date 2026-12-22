@@ -19,7 +19,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
-  "devDependencies": {
+  "dependencies": {
+    "@pickle/db": "workspace:*",
+    "@pickle/storage": "workspace:*",
+    "drizzle-orm": "^0.45.4",
     "minio": "^8.0.6"
   }
 }

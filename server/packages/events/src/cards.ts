@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { PERMISSION_CARD_REF, TASK_CARD_REF, type PatchOp } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
 
@@ -16,6 +16,10 @@ export interface TaskCardState {
   steps: Array<{ seq: number; tool: string; label: string }>;
   /** 사용자가 거절해 하지 않고 끝났다(`status` 는 `succeeded`). */
   declined?: boolean;
+  /** `declined` 가운데 사용자가 거절·중단한 것이 아니라 피클이 하지 못하고 끝냈다. */
+  unable?: boolean;
+  /** 완료 화면에서 읽은 주문·예약·신청 번호. */
+  receipts?: string[];
 }
 
 /** 허락 카드 상태(`permission-card` 번들이 읽는 값). */
@@ -74,6 +78,11 @@ export async function createTaskCard(db: Db, redis: Redis, o: { userId: string; 
 /** 허락 요청 하나의 카드를 트랜잭션 안에서 만든다. */
 export async function createPermissionCardTx(tx: DbExecutor, o: { userId: string; taskId: string; requestId: string; state: PermissionCardState }): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   return insertCard(tx, { ...o, bundleRef: PERMISSION_CARD_REF });
+}
+
+/** 입력 대기 하나의 카드. `state` 는 `@pickle/vault` 의 `VaultCardState`. */
+export async function createVaultCardTx(tx: DbExecutor, o: { userId: string; taskId: string; requestId: string; state: object }): Promise<{ card: CreatedCard; envs: Envelope[] }> {
+  return insertCard(tx, { ...o, bundleRef: VAULT_CARD_REF });
 }
 
 /**
