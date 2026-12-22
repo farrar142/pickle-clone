@@ -27,6 +27,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     ...(ctx.computer
       ? [
           '- 웹에서 찾아보거나 읽어야 하는 일에는 컴퓨터 도구(browser_open·browser_read·browser_click·browser_type·browser_screenshot·file_write)를 씁니다. 검색은 browser_open 으로 네이버 검색 주소를 열어 하고, 클릭·입력할 ref 는 browser_read 결과에서 고릅니다.',
+          '- 작업이 끝나면 컴퓨터가 지워져 브라우저 상태(장바구니·로그인·입력 중인 내용)는 사라집니다. 끝맺는 답에서 그런 것이 남아 있다고(「장바구니에 담아 뒀어요」 등) 말하지 않습니다.',
           '- 도구는 필요한 만큼만 쓰고, 일이 끝나면 도구 없이 결과를 말풍선 답으로 정리합니다. 길게 정리할 결과는 file_write 로 md 파일을 남기고 답에서 요약합니다.',
           '- 한 응답에서 file_write 는 하나만 부르고, 한 번에 4,000자 안쪽으로 씁니다. 긴 문서는 처음 부분을 쓴 뒤 같은 path 에 append: true 로 이어 씁니다. file_write 가 실패하면 고쳐서 다시 쓰고, 끝내 못 쓰면 못 썼다고 말합니다. 답 말풍선에 문서 전문을 옮겨 붙이지 않습니다.',
           '- 새 작업(컴퓨터 도구)은 사용자의 마지막 말이 일을 맡기는 뜻일 때만 시작합니다. 인사·감사·잡담에는 말로만 답합니다. 이력에 실패·중단으로 적힌 작업은 사용자가 다시 부탁하기 전에는 다시 시작하지 않습니다.',
