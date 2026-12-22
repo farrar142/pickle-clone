@@ -52,6 +52,8 @@ private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     Account(R.string.my_account),
     Notifications(R.string.my_notifications),
     Devices(R.string.my_devices, Account),
+    Terms(R.string.my_terms, Privacy),
+    PrivacyPolicy(R.string.privacy_title, Privacy),
 }
 
 /** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
@@ -85,6 +87,12 @@ fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>
             when (p) {
                 MyPage.Account -> MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
+                MyPage.Privacy -> {
+                    MyRow(stringResource(R.string.my_terms)) { page = MyPage.Terms }
+                    MyRow(stringResource(R.string.privacy_title)) { page = MyPage.PrivacyPolicy }
+                }
+                MyPage.Terms -> Document(R.string.terms_body)
+                MyPage.PrivacyPolicy -> Document(R.string.privacy_body)
                 else -> Unit
             }
         }
@@ -131,6 +139,17 @@ private fun MyRow(label: String, onClick: (() -> Unit)?) {
             )
         }
     }
+}
+
+/** 앱에 넣어 둔 문서. 서버를 부르지 않아 오프라인에서도 열린다. */
+@Composable
+private fun Document(body: Int) {
+    Text(
+        stringResource(body),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),
+    )
 }
 
 private sealed interface DevicesState {
