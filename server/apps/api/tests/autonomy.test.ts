@@ -31,8 +31,16 @@ describe('PUT /v1/pickle/autonomy', () => {
     expect(await h.t.db.select().from(messages).where(eq(messages.userId, s.user.id))).toEqual([]);
   });
 
+  it('첫 선택지를 안 누른 사용자도 바꿀 수 있고 가입이 끝난다. 같은 값(채팅으로 이미 바꾼 뒤)도 같다', async () => {
+    for (const level of ['ask_when_needed', 'ask_always']) {
+      const s = await ready('autonomy');
+      expect((await put(s, level)).statusCode).toBe(200);
+      expect((await h.t.db.select().from(users).where(eq(users.id, s.user.id)))[0]!.onboardingStep).toBe('done');
+    }
+  });
+
   it('세 값이 아니면 400, 온보딩 전이면 409', async () => {
-    const s = await ready('autonomy');
+    const s = await ready('setting');
     expect((await put(s, 'never')).statusCode).toBe(400);
     const res = await put(s, 'ask_when_needed');
     expect(res.statusCode).toBe(409);
