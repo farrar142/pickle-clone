@@ -5,10 +5,12 @@ import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber } from '@pickle/events';
 import type { ObjectStore } from '@pickle/storage';
+import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
+import { sessionReauth, type ReauthVerifier } from './reauth.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
@@ -17,6 +19,7 @@ import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerSessionRoutes } from './routes/session.js';
 import { registerSettingsRoutes } from './routes/settings.js';
+import { registerVaultRoutes } from './routes/vault.js';
 import { registerWsRoutes } from './routes/ws.js';
 
 /** 피클 세팅 작업을 큐에 넣는 자리. 실제 큐(BullMQ)는 worker 티켓에서 붙인다. */
@@ -37,6 +40,12 @@ export interface ComputerQueue {
   enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
 }
 
+/** 비밀 보관 어댑터(셋째 조각 명세 §13). */
+export interface VaultAdapters {
+  secrets: SecretVault;
+  loginStates: LoginStateStore;
+}
+
 export interface AppDeps {
   db: Db;
   config: Config;
@@ -51,6 +60,10 @@ export interface AppDeps {
   computerQueue?: ComputerQueue;
   /** 보관함 객체 저장소(MinIO). 없으면 보관함 본문 API 는 503. */
   store?: ObjectStore;
+  /** 없으면(`VAULT_GATE_URL` 없는 배포) `/v1/vault/*` 는 404. */
+  vault?: VaultAdapters;
+  /** 키를 바꾸기 전의 「새로 로그인했는가」. */
+  reauth?: ReauthVerifier;
 }
 
 export interface AppContext {
@@ -64,6 +77,8 @@ export interface AppContext {
   chatQueue: ChatQueue;
   computerQueue: ComputerQueue;
   store: ObjectStore | null;
+  vault: VaultAdapters | null;
+  reauth: ReauthVerifier;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -80,6 +95,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     idp: deps.idp ?? createIdpClient(deps.config),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
+    vault: deps.vault ?? null,
+    reauth: deps.reauth ?? sessionReauth(deps.redis),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
@@ -98,6 +115,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerArtifactRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
+  registerVaultRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;
