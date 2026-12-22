@@ -119,11 +119,9 @@ function collector() {
         case 'stream-start':
           warnings = p.warnings as unknown[];
           return;
-        case 'response-metadata': {
-          const { type: _, ...rest } = p;
-          response = rest;
+        case 'response-metadata':
+          response = { id: p.id, modelId: p.modelId, timestamp: p.timestamp };
           return;
-        }
         case 'text-start':
         case 'reasoning-start': {
           const block: Record<string, unknown> = { type: p.type.slice(0, -'-start'.length), text: '', ...(p.providerMetadata ? { providerMetadata: p.providerMetadata } : {}) };
