@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { permissionRequests, tasks, users } from '@pickle/db';
+import { permissionRequests, tasks, taskSteps, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { createTurnRunner } from '../src/turn.js';
 import { doneWork, DONE_LIMIT } from '../src/promptState.js';
@@ -66,5 +66,24 @@ describe('한 일 목록', () => {
     const done = await doneWork(e.t.db, userId);
     expect(done.lines).toHaveLength(DONE_LIMIT);
     expect(done.hidden).toBe(3);
+  });
+});
+
+describe('전에 연 주소(#212)', () => {
+  it('주소를 말한 말이 이력 창 밖으로 밀리고 하루가 지나도 포트를 붙인 주소가 문맥에 있다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    const old = new Date(Date.now() - 48 * 60 * 60_000);
+    const [task] = await e.t.db.insert(tasks).values({ userId, title: '가게 구경', status: 'succeeded', queuedAt: old }).returning({ id: tasks.id });
+    await e.t.db.insert(taskSteps).values([
+      { taskId: task!.id, seq: 1, tool: 'browser_open', label: 'shop.test 페이지를 읽었어요', input: { url: 'http://shop.test:8080/shop' }, startedAt: old },
+      { taskId: task!.id, seq: 2, tool: 'browser_open', label: 'shop.test 페이지를 열지 못했어요', input: { url: 'http://shop.test/shop' }, startedAt: new Date() },
+    ]);
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '머그컵 1개 주문해 줘' }, clientId: 'order' });
+    await createTurnRunner(scripted.router)({ db: e.t.db, redis: e.redis }, userId, message.id);
+
+    const system = scripted.seen.at(-1)!.system;
+    expect(system).toContain('- http://shop.test:8080/shop\n');
+    expect(system).not.toContain('- http://shop.test/shop\n');
   });
 });
