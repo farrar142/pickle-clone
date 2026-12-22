@@ -104,6 +104,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             when (node.str("style")) {
                 "title" -> Text(text, modifier, style = MaterialTheme.typography.titleMedium)
                 "caption" -> Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "negative" -> Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 else -> Text(text, modifier, style = MaterialTheme.typography.bodyMedium)
             }
         }

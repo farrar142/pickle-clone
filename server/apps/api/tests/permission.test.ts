@@ -28,7 +28,7 @@ const connect = async (s: Session, after = 0): Promise<TestWs> => {
   return c;
 };
 
-const OPTIONS = [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '그만두기' }];
+const OPTIONS = [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '그만두기', declines: true }];
 
 /** 허락을 기다리는 작업 하나(작업 카드 + 허락 카드). */
 const waiting = async () => {
@@ -66,6 +66,14 @@ describe('permission.answer', () => {
     const again = await connect(w.s);
     await again.waitForEvents(c.frames.filter((f) => f.id !== undefined).length);
     expect(patched(again, w.cardId)).toHaveLength(1);
+  });
+
+  it('거절 선택지를 누르면 카드에 declined 를 남긴다', async () => {
+    const w = await waiting();
+    const c = await connect(w.s);
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'o2' });
+    await c.until(() => patched(c, w.cardId).length > 0);
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'answered', answerText: '그만두기', declined: true });
   });
 
   it('두 번 누르기는 조용히 성공, 다른 선택지는 permission_closed, 두 기기가 동시에 누르면 한쪽만 이긴다', async () => {
@@ -138,7 +146,13 @@ describe('새 말을 판정하는 동안의 버튼 답', () => {
     await h.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId: w.s.user.id, requestId: w.requestId, taskId: w.taskId, optionId: null, answerText: '하나 더 추가해서 해 줘', answeredBy: 'chat', superseded: true, at: new Date() }, async () => null));
     await clearPending(h.redis, 'judging', w.s.user.id, messageId);
     expect((await c.waitForFrame('error')).payload).toEqual({ code: 'permission_closed', requestId: w.requestId });
-    expect(await stateOf(w.cardId)).toMatchObject({ answeredBy: 'chat', superseded: true });
+    // 밀려난 눌림은 카드에 남는다. 같은 눌림을 다시 보내도 패치는 늘지 않는다.
+    await c.until(() => patched(c, w.cardId).length > 0);
+    expect(await stateOf(w.cardId)).toMatchObject({ answeredBy: 'chat', superseded: true, ignoredTap: '주문하기' });
+    const again = await connect(w.s);
+    again.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
+    await again.waitForFrame('error');
+    expect(again.frames.filter((f) => f.type === 'card.patch' && f.payload.cardId === w.cardId && JSON.stringify(f.payload).includes('ignoredTap'))).toHaveLength(1);
   });
 
   it('상관없는 말이면 판정이 끝난 뒤 버튼 답이 그대로 먹힌다', async () => {

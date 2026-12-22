@@ -254,8 +254,10 @@ stateDiagram-v2
             { "type": "Text", "text": "{{ row.value }}" }
           ]}
         ]},
-        { "type": "Text", "visible": "state.status == 'answered' && state.superseded != true", "text": "✔ {{ state.answerText }}" },
-        { "type": "Text", "visible": "state.status == 'answered' && state.superseded == true", "style": "caption", "text": "↻ {{ state.answerText }}" }
+        { "type": "Text", "visible": "state.status == 'answered' && state.superseded != true && state.declined != true", "text": "✔ {{ state.answerText }}" },
+        { "type": "Text", "visible": "state.status == 'answered' && state.superseded != true && state.declined == true", "style": "negative", "text": "✕ {{ state.answerText }}" },
+        { "type": "Text", "visible": "state.status == 'answered' && state.superseded == true", "style": "caption", "text": "↻ {{ state.answerText }}" },
+        { "type": "Text", "visible": "state.ignoredTap != null", "style": "caption", "text": "「{{ state.ignoredTap }}」 버튼은 반영하지 않았어요" }
       ]},
       { "type": "Column", "visible": "state.status == 'open'", "spacing": 6, "children": [
         { "type": "Column", "forEach": "state.options", "as": "opt", "spacing": 6, "children": [
@@ -272,7 +274,7 @@ stateDiagram-v2
 }
 ```
 
-첫 선택지만 `primary` 인 것은 `index` 로 가른다(서버는 승인·거절 뜻을 모른다). 앱의 `Row` 는 글이 가장 긴 칸이 줄을 바꾸고 나머지 칸은 제 폭(남은 폭의 절반까지)을 먼저 잡는다.
+첫 선택지만 `primary` 인 것은 `index` 로 가른다(카드 번들은 승인·거절 뜻을 버튼 모양에 쓰지 않는다). 앱의 `Row` 는 글이 가장 긴 칸이 줄을 바꾸고 나머지 칸은 제 폭(남은 폭의 절반까지)을 먼저 잡는다.
 
 번들 검사(`validateBundle`)와 앱·서버 공용 시험 데이터(`schema/fixtures/bundles/permission-card.*`)를 같이 둔다: 열림·답함 두 상태, 줄 0개, 옵션 2·3개, 모르는 type 의 fallback.
 
@@ -291,8 +293,10 @@ stateDiagram-v2
 }
 ```
 
-- `status`: `open` → `answered`(한 번뿐). 확정할 때 `card.patch` 로 `status`·`answerText`·`answeredBy`(`button`\|`chat`)를 `replace` 한다. `options` 는 지우지 않는다(이력·시험용). 버튼은 `status == 'open'` 일 때만 그려진다.
+- `status`: `open` → `answered`(한 번뿐). 확정할 때 `card.patch` 로 `status`·`answerText`·`answeredBy`(`button`\|`chat`)를 `replace` 한다. `options` 는 지우지 않는다(이력·시험용. `declines` 표시는 요청 행에만 있다). 버튼은 `status == 'open'` 일 때만 그려진다.
 - `superseded: true` 는 내용을 바꾸는 말(`change`)이나 `drop_waiting` 으로 닫은 카드에만 더한다. 승인이 아니므로 ✔ 대신 「↻ {그 말}」로 그린다.
+- `declined: true` 는 거절로 닫은 카드에만 더한다. 「✕ {answerText}」를 `negative`(오류 색, 옛 앱은 본문 색)로 그린다. 버튼은 `ask_permission` 에서 `declines: true` 를 준 선택지일 때, 채팅은 판정이 거절(`declines`)이거나 그 뜻의 선택지일 때다. `end_declined` 는 되묻고 끝날 때도 부르므로 허락 카드를 바꾸지 않는다.
+- `ignoredTap` 은 채팅 답이 먼저 닫은 카드에 뒤늦게 도착한 다른 버튼의 `label` 이다. 「「{label}」 버튼은 반영하지 않았어요」를 그린다(서버가 `card.patch` 로 더하므로 앱을 다시 열어도 남는다).
 - `answerText` 는 버튼이면 그 버튼의 `label`, 채팅이면 사용자가 쓴 글(최대 200자로 줄임, 말풍선 원문은 그대로).
 - 글은 모두 평문이다. 앱은 마크업을 해석하지 않는다.
 
@@ -319,7 +323,7 @@ stateDiagram-v2
 | `emoji` | 이모지 한 개(문자열 8자 이내) |
 | `title` | 한 줄, 1~40자, 줄바꿈 없음. 무엇을 허락받는지 |
 | `rows` | `[{label, value}]` 1~6개. `label` 1~12자, `value` 1~80자 |
-| `options` | `[{label}]` 2~3개. `label` 1~24자, 서로 달라야 함. 서버가 `id` 를 `o1`~`o3` 으로 붙인다 |
+| `options` | `[{label, declines}]` 2~3개. `declines` 는 누르면 하지 않는 쪽이면 `true`. `label` 1~24자, 서로 달라야 함. 서버가 `id` 를 `o1`~`o3` 으로 붙인다 |
 
 출력(도구 결과 글):
 
@@ -339,7 +343,7 @@ stateDiagram-v2
 
 ### `end_declined`
 
-입력 없음. 작업을 끝내는 모델이 「맡긴 일을 하지 않았다」를 알린다 — 사용자가 거절했거나, 수량 같은 것을 되물으며 끝낼 때다(서버는 선택지와 답의 뜻을 모른다). 작업의 도구 목록에 늘 넣는다. 일부라도 해냈거나, 결과를 낸 뒤 더 묻는 것이거나, 도구가 실패해 못 한 것이면 부르지 않는다. 작업 단계(`task_steps`)를 남기지 않는다.
+입력 없음. 작업을 끝내는 모델이 「맡긴 일을 하지 않았다」를 알린다 — 사용자가 거절했거나, 수량 같은 것을 되물으며 끝낼 때다(서버는 이 호출만으로 거절과 되묻기를 가르지 않는다). 작업의 도구 목록에 늘 넣는다. 일부라도 해냈거나, 결과를 낸 뒤 더 묻는 것이거나, 도구가 실패해 못 한 것이면 부르지 않는다. 작업 단계(`task_steps`)를 남기지 않는다.
 
 부작용: 작업이 성공으로 닫힐 때 카드 상태에 `declined: true` 를 싣는다(작업 상태는 `succeeded` 그대로. 허락 답을 받은 작업이면 마지막 도구 실패 판정은 하지 않고, 답이 없었으면 도구 실패는 그대로 「실패」다). 카드는 「그만뒀어요 · {때}」, 대화 이력의 작업 줄은 「그만뒀어요(하지 않음)」, 「작업 끝」 알림의 요약은 「그만뒀어요 · {답}」이다(알림 본문은 마크다운 기호를 뺀 첫 줄). 그 뒤에 다시 허락을 받으면 거둔다.
 
@@ -386,7 +390,7 @@ stateDiagram-v2
 
 ### 채팅으로 한 답
 
-사용자가 일반 말풍선을 보냈는데 그 사용자에게 열린 허락 요청(`open`)이 있으면, 대화 차례는 모델 호출에 앞서 **가벼운 모델**(제목 짓기와 같은 `MODEL_LIGHT`)에 판정을 맡긴다: 입력은 새 말과 열린 요청들(`requestId`, 제목, 카드 줄, 선택지), 출력은 `{kind, requestId|null, optionId|null}`.
+사용자가 일반 말풍선을 보냈는데 그 사용자에게 열린 허락 요청(`open`)이 있으면, 대화 차례는 모델 호출에 앞서 **가벼운 모델**(제목 짓기와 같은 `MODEL_LIGHT`)에 판정을 맡긴다: 입력은 새 말과 열린 요청들(`requestId`, 제목, 카드 줄, 선택지), 출력은 `{kind, requestId|null, optionId|null, declines}`(`declines` 는 `answer` 가 하지 말라는 답일 때 `true`).
 
 | `kind` | 뜻 | 서버가 하는 일 |
 |---|---|---|
@@ -414,7 +418,7 @@ stateDiagram-v2
 | 「내일 날씨 알아봐 줘」 | `other`(관계없는 새 일) |
 | 「고마워」 | `other`(잡담) |
 
-- **버튼 답 잡아 두기**: api 는 `message.send` 를 저장하면 그 말을 「판정 중」으로 표시한다(Redis, 수명 `JUDGE_HOLD_MS` 기본 20초). 대화 차례는 판정이 끝나면(건너뛴 차례·실패 포함) 표시를 치운다. `permission.answer` 는 그 사용자의 판정 중 표시가 모두 없어지거나 수명이 다할 때까지 기다린 뒤 확정한다(다음 말의 처리는 막지 않는다). `change` 로 먼저 닫혔으면 버튼 답은 `permission_closed`, `other` 면 그대로 먹힌다.
+- **버튼 답 잡아 두기**: api 는 `message.send` 를 저장하면 그 말을 「판정 중」으로 표시한다(Redis, 수명 `JUDGE_HOLD_MS` 기본 20초). 대화 차례는 판정이 끝나면(건너뛴 차례·실패 포함) 표시를 치운다. `permission.answer` 는 그 사용자의 판정 중 표시가 모두 없어지거나 수명이 다할 때까지 기다린 뒤 확정한다(다음 말의 처리는 막지 않는다). `change` 로 먼저 닫혔으면 버튼 답은 `permission_closed`(카드에 `ignoredTap`), `other` 면 그대로 먹힌다.
 - 그 말 뒤에 버튼 답이 확정된 채 일반 대화 차례가 답하면(애매해 되묻는 경우, 판정 실패), 시스템 프롬프트에 「카드 내용 그대로 진행에 들어갔다」를 싣고, 되묻게 되면 그 사실과 반영하지 못한 말을 함께 말한다. 답을 만드는 사이에 눌렸으면 도구 없는 답은 다시 만든다.
 - 확정하면 `answeredBy=chat`, `answerText`=사용자의 글. 대화 차례는 여기서 끝난다(피클의 일반 답 말풍선 없음 — 이어 가는 작업이 말한다). 닫힌 요청에는 뒤늦은 버튼 답을 받지 않는다(`permission_closed`).
 - `optionId` 없이 확정한 답은 도구 결과에 「카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고 …」를 덧붙인다. 그 답 뒤에 누르기·입력·파일 쓰기 없이 끝난 작업은 「완료」가 아니라 「그만뒀어요」다.

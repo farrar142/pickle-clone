@@ -20,6 +20,8 @@ export interface AnswerJudgement {
   requestId: string | null;
   /** `answer` 이고 뜻이 같은 선택지가 있을 때만. */
   optionId: string | null;
+  /** `answer` 이고 하지 말라는 답일 때만. */
+  declines?: true;
 }
 
 /**
@@ -48,6 +50,7 @@ const JUDGE_SYSTEM = [
   '- change: 그 요청의 동작 내용(수량·상품·받는 사람·시각 등)을 바꾸거나 다른 것으로 대신하라는 말. 카드에 적힌 내용 그대로는 하면 안 된다.',
   '- other: 그 밖의 모든 말. 조회·질문·되묻기·잡담·새 일은, 같은 가게나 같은 주제를 말해도 other 다. 요청이 여럿인데 어느 것인지 모호해도 other 다.',
   '- 「따로」「별도로」처럼 지금 요청과 나눠 하나 더 시키는 말은 새 일이라 other. 「같이」「추가해서」「합쳐서」처럼 지금 요청에 얹는 말은 change.',
+  'declines 는 answer 가운데 그 동작을 하지 말라는 답(거절·취소)일 때만 true. 승인과 조건을 단 답은 false.',
   '확실하지 않으면 other 로 한다. other 면 requestId 와 optionId 는 null 이다. optionId 는 answer 이고 뜻이 같은 선택지가 있을 때만 넣는다.',
   '예(카드 「쿠키 세트 주문」, 수량 1개):',
   ...JUDGE_EXAMPLES.map((e) => `「${e.say}」 → ${e.kind}`),
@@ -69,7 +72,7 @@ export async function judgeAnswer(router: ModelRouter, text: string, requests: O
     tools: {
       judge: tool({
         description: '판정 결과를 낸다.',
-        inputSchema: obj({ kind: { type: 'string', enum: [...JUDGE_KINDS] }, requestId: { type: ['string', 'null'] }, optionId: { type: ['string', 'null'] } }, ['kind', 'requestId', 'optionId']),
+        inputSchema: obj({ kind: { type: 'string', enum: [...JUDGE_KINDS] }, requestId: { type: ['string', 'null'] }, optionId: { type: ['string', 'null'] }, declines: { type: 'boolean' } }, ['kind', 'requestId', 'optionId', 'declines']),
       }),
     },
     toolChoice: { type: 'tool', toolName: 'judge' },
@@ -77,9 +80,9 @@ export async function judgeAnswer(router: ModelRouter, text: string, requests: O
     providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
     abortSignal,
   });
-  const out = (r.toolCalls[0]?.input ?? {}) as { kind?: unknown; requestId?: unknown; optionId?: unknown };
+  const out = (r.toolCalls[0]?.input ?? {}) as { kind?: unknown; requestId?: unknown; optionId?: unknown; declines?: unknown };
   const request = requests.find((x) => x.requestId === out.requestId);
   const kind = out.kind === 'answer' || out.kind === 'change' ? out.kind : 'other';
   if (!request || kind === 'other') return { kind: 'other', requestId: null, optionId: null };
-  return { kind, requestId: request.requestId, optionId: kind === 'answer' ? (request.options.find((o) => o.id === out.optionId)?.id ?? null) : null };
+  return { kind, requestId: request.requestId, optionId: kind === 'answer' ? (request.options.find((o) => o.id === out.optionId)?.id ?? null) : null, ...(kind === 'answer' && out.declines === true ? { declines: true as const } : {}) };
 }

@@ -1,7 +1,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 import { judgeAnswer, logFailure, type ModelRouter } from '@pickle/agent';
 import { messages, permissionRequests, tasks, type Db } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, publishStatus } from '@pickle/events';
+import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, publishStatus } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import type { WaitingPermission } from './promptState.js';
 
@@ -35,7 +35,7 @@ export async function answerByChat(
     if (r?.status !== 'open') return null;
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return null;
-    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: judged.optionId, answerText: clipAnswer(o.text), answeredBy: 'chat', superseded: judged.kind === 'change', at: new Date() }, async () => {
+    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: judged.optionId, answerText: clipAnswer(o.text), answeredBy: 'chat', superseded: judged.kind === 'change', declined: judged.declines || declinesOption(r.options, judged.optionId), at: new Date() }, async () => {
       await tx
         .update(messages)
         .set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { requestId: r.id, optionId: judged.optionId } })}::jsonb` })

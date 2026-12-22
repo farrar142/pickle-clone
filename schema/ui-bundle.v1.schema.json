@@ -98,7 +98,7 @@
       "required": ["text"],
       "properties": {
         "text": { "type": "string" },
-        "style": { "enum": ["title", "body", "caption"] }
+        "style": { "enum": ["title", "body", "caption", "negative"] }
       },
       "unevaluatedProperties": false
     },

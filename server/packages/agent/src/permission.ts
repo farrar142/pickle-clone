@@ -21,7 +21,7 @@ export interface PermissionInput {
   emoji: string;
   title: string;
   rows: Array<{ label: string; value: string }>;
-  options: Array<{ label: string }>;
+  options: Array<{ label: string; declines?: true }>;
 }
 
 /** 모델에 보이는 `ask_permission` 정의(둘째 조각 명세 §6). 실행은 부르는 쪽이 한다. */
@@ -35,7 +35,7 @@ export function permissionToolSet(): ToolSet {
           emoji: str('이모지 한 개'),
           title: str('무엇을 허락받는지 한 줄(40자 이내)'),
           rows: { type: 'array', description: '동작을 설명하는 줄 1~6개', items: { type: 'object', properties: { label: str('12자 이내'), value: str('80자 이내') }, required: ['label', 'value'], additionalProperties: false } },
-          options: { type: 'array', description: '버튼 2~3개. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게') }, required: ['label'], additionalProperties: false } },
+          options: { type: 'array', description: '버튼 2~3개. 하나는 하지 않는 쪽', items: { type: 'object', properties: { label: str('24자 이내, 서로 다르게'), declines: { type: 'boolean', description: '누르면 하지 않는 쪽이면 true' } }, required: ['label', 'declines'], additionalProperties: false } },
         },
         ['emoji', 'title', 'rows', 'options'],
       ),
@@ -66,7 +66,7 @@ export function parsePermissionInput(input: unknown): { ok: true; value: Permiss
   const labels = i.options.map((o) => line(record(o).label, 24));
   if (labels.some((l) => !l)) return bad('options 의 label 은 1~24자 한 줄');
   if (new Set(labels).size !== labels.length) return bad('options 의 label 은 서로 달라야 한다');
-  return { ok: true, value: { emoji, title, rows: rows as PermissionInput['rows'], options: labels.map((label) => ({ label: label! })) } };
+  return { ok: true, value: { emoji, title, rows: rows as PermissionInput['rows'], options: labels.map((label, n) => ({ label: label!, ...(record((i.options as unknown[])[n]).declines === true ? { declines: true as const } : {}) })) } };
 }
 
 const NOT_DONE = '이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 사용자에게 알린다.';
