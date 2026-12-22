@@ -14,6 +14,8 @@ export interface TaskCardState {
   startedAt: string | null;
   finishedAt: string | null;
   steps: Array<{ seq: number; tool: string; label: string }>;
+  /** 사용자가 거절해 하지 않고 끝났다(`status` 는 `succeeded`). */
+  declined?: boolean;
 }
 
 /** 허락 카드 상태(`permission-card` 번들이 읽는 값). */

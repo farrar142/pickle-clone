@@ -93,6 +93,26 @@ describe('허락 요청', () => {
     expect(computer.runs.map((r) => r.tool)).toEqual(['browser_open']);
   });
 
+  it('거절해서 하지 않았다고 모델이 알리면 카드·이력·작업 끝 알림이 「그만뒀어요」다(상태는 succeeded)', async () => {
+    handler = (p) =>
+      p.json.includes('「그만뒀어요」로 남긴다') ? textReply('주문하지 않았어요') : p.json.includes('「그만두기」 버튼을 눌렀다') ? toolReply([{ id: 'd1', name: 'end_declined', input: {} }]) : toolReply([ask('p1')]);
+    const done: string[] = [];
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    await runTask({ ...deps(), push: { ...push, sendTaskDone: async (p) => void done.push(p.summary) } }, taskId);
+    await press(taskId, '그만두기', false);
+    const [request] = await requestsOf(taskId);
+    await resumeTask({ ...deps(), push: { ...push, sendTaskDone: async (p) => void done.push(p.summary) } }, taskId, request!.id);
+
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true });
+    const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId));
+    expect(steps.map((s) => s.tool)).toEqual(['ask_permission']);
+    const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
+    expect(history.map((h) => h.text).join('\n')).toContain('— 그만뒀어요(사용자가 거절해 하지 않음)');
+    expect(done).toEqual(['그만뒀어요 · 주문하지 않았어요']);
+  });
+
   it('다른 도구와 함께 부르면 아무것도 실행하지 않고 오류를 돌려준다', async () => {
     const userId = await newSettingUser(e);
     const { taskId } = await seedTask(e, userId, [{ id: 'a', name: 'browser_click', input: { ref: 'e1' } }, ask('p1')]);
