@@ -177,6 +177,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let permissionAnswered = Boolean(request);
     /** 모델이 「거절돼서 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
+    /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
+    let freeAnswer = request?.answeredBy === 'chat' && !request.optionId;
+    /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
+    let acted = false;
     const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
     let messages: ModelMessage[];
     let pending: AgentCall[] = [];
@@ -190,6 +194,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
+      acted = saved.state.flags.acted === true;
       messages = [
         ...saved.messages,
         toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) }]),
@@ -221,7 +226,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               taskCardId: card.id,
               callId: call.id,
               input: parsed.value,
-              resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk }, stepCount: seq } },
+              resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted }, stepCount: seq } },
               now: askedAt,
               noContainer: !session,
             });
@@ -241,6 +246,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               startedAt = resumed.startedAt;
               permissionAnswered = true;
               declined = false;
+              freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
               await patch([
                 { op: 'replace', path: '/status', value: 'running' },
                 { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
@@ -277,6 +283,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
+          if (permissionAnswered && outcome.ok && (call.name === 'browser_click' || call.name === 'browser_type')) acted = true;
           if (isComputerToolName(call.name) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
@@ -309,6 +316,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
     if (!lastToolOk && !declined) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
+    // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
+    if (freeAnswer && !acted && !fileWritten) declined = true;
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
     await patch([

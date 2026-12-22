@@ -109,8 +109,20 @@ describe('허락 요청', () => {
     const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId));
     expect(steps.map((s) => s.tool)).toEqual(['ask_permission']);
     const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
-    expect(history.map((h) => h.text).join('\n')).toContain('— 그만뒀어요(사용자가 거절해 하지 않음)');
+    expect(history.map((h) => h.text).join('\n')).toContain('— 그만뒀어요(허락받지 않아 하지 않음)');
     expect(done).toEqual(['그만뒀어요 · 주문하지 않았어요']);
+  });
+
+  it('선택지와 뜻이 같지 않은 채팅 말을 받고 아무 동작 없이 끝난 작업은 「완료」가 아니다', async () => {
+    handler = (p) => (p.json.includes('사용자가 채팅으로 답했다') ? textReply('가격은 이래요') : toolReply([ask('p1')]));
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    await run(taskId);
+    await e.t.db.update(permissionRequests).set({ status: 'answered', answerText: '가격 알려 줘', answeredBy: 'chat', answeredAt: new Date() }).where(eq(permissionRequests.taskId, taskId));
+    const [request] = await requestsOf(taskId);
+    await resumeTask(deps(), taskId, request!.id);
+    expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true });
+    expect(scripted.seen.at(-1)!.json).toContain('카드에 적힌 그대로의 허락이 아니다');
   });
 
   it('다른 도구와 함께 부르면 아무것도 실행하지 않고 오류를 돌려준다', async () => {

@@ -6,7 +6,11 @@ export const SET_PERMISSION_RULE = 'set_permission_rule';
 
 export const SET_AUTONOMY_LEVEL = 'set_autonomy_level';
 
-export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE || name === SET_AUTONOMY_LEVEL;
+/** 새 부탁이 기다리는 일을 바꾸거나 대신할 때 그 허락 카드와 작업을 닫는다(대화 차례, 기다리는 일이 있을 때만). */
+export const DROP_WAITING = 'drop_waiting';
+
+/** 대화 차례가 그 자리에서 실행하는 도구. */
+export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE || name === SET_AUTONOMY_LEVEL || name === DROP_WAITING;
 
 export const PERMISSION_RULE_LIMIT = 20;
 export const PERMISSION_RULE_TEXT_LIMIT = 200;
@@ -43,6 +47,23 @@ export function settingToolSet(): ToolSet {
   };
 }
 
+export function dropWaitingToolSet(): ToolSet {
+  return {
+    [DROP_WAITING]: tool({
+      description: '사용자의 새 부탁이 허락을 기다리는 일의 내용을 바꾸거나 대신하거나 그만두게 하면, 그 일을 닫는다(카드의 버튼이 없어진다). 관계없는 부탁·조회·질문에는 부르지 않는다.',
+      inputSchema: obj({ no: { type: 'integer', description: '시스템 프롬프트의 「대기 n」 번호' }, quote: { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' } }, ['no', 'quote']),
+    }),
+  };
+}
+
+export function parseDropInput(input: unknown): { ok: true; value: { no: number; quote: string } } | { ok: false; error: string } {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
+  return quote && Number.isInteger(i.no) && (i.no as number) >= 1
+    ? { ok: true, value: { no: i.no as number, quote } }
+    : { ok: false, error: `${DROP_WAITING} 입력이 제한을 벗어났다: no 는 대기 번호, quote 는 사용자의 말에서 옮긴 글. 고쳐서 다시 부른다.` };
+}
+
 export const autonomyName = (level: AutonomyLevel): string => AUTONOMY_OPTIONS.find((o) => o.id === level)!.title;
 
 /** 수준을 바꾼 뒤 서버가 내는 알림 말풍선(명세 §6). */
@@ -72,6 +93,9 @@ export function parseRuleInput(input: unknown): { ok: true; value: RuleInput } |
   const text = typeof i.text === 'string' ? i.text.replace(/\s*[\r\n]+\s*/g, ' ').trim() : '';
   return text && [...text].length <= PERMISSION_RULE_TEXT_LIMIT ? { ok: true, value: { op: 'add', quote, text } } : bad(`text 는 1~${PERMISSION_RULE_TEXT_LIMIT}자 한 줄`);
 }
+
+export const DROP_GUIDE =
+  '- 사용자의 새 부탁이 허락을 기다리는 일의 내용을 바꾸거나 대신하거나 그만두게 하면, 새 일을 시작하는 응답에서 drop_waiting 으로 그 일을 함께 닫습니다. 관계없는 부탁·조회·질문이면 부르지 않습니다. 확실하지 않으면 닫지 않고 되묻습니다.';
 
 /** `set_*` 를 쓰는 규칙(대화 차례 프롬프트). */
 export const SETTING_GUIDE =

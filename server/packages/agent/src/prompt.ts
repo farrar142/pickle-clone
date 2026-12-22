@@ -1,5 +1,5 @@
 import { autonomyLines } from './autonomy.js';
-import { SETTING_GUIDE } from './settings.js';
+import { DROP_GUIDE, SETTING_GUIDE } from './settings.js';
 
 export interface PromptContext {
   userName: string;
@@ -51,7 +51,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   const waiting = ctx.waiting ?? [];
   if (waiting.length > 0) {
     lines.push('', '허락을 기다리는 일:');
-    for (const w of waiting) lines.push(`- 「${w.task}」: 「${w.title}」 에 대한 답을 기다리는 중 (선택지: ${w.options.map((o) => `「${o}」`).join(' / ')})`);
+    for (const [i, w] of waiting.entries()) lines.push(`- [대기 ${i + 1}] 「${w.task}」: 「${w.title}」 에 대한 답을 기다리는 중 (선택지: ${w.options.map((o) => `「${o}」`).join(' / ')})`);
+    if (ctx.settingTools) lines.push(DROP_GUIDE);
   }
   const tasks = ctx.activeTasks ?? [];
   if (tasks.length > 0) {

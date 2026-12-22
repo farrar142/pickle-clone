@@ -77,7 +77,7 @@ export const RECORD_STEP_LIMIT = 12;
  * 어떤 페이지를 열었는지 모르고 「도구 기록이 없다」며 자기 결과를 부인했다(#124).
  */
 export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined'>): string {
-  const status = st.status === 'succeeded' && st.declined ? `${DECLINED_TEXT}(사용자가 거절해 하지 않음)` : (TASK_STATUS_TEXT[st.status] ?? st.status);
+  const status = st.status === 'succeeded' && st.declined ? `${DECLINED_TEXT}(허락받지 않아 하지 않음)` : (TASK_STATUS_TEXT[st.status] ?? st.status);
   const head = `[기록] 작업 「${st.title}」 — ${status}`;
   const labels = [...new Set((st.steps ?? []).map((s) => s.label).filter((l) => l.length > 0))];
   if (labels.length === 0) return head;

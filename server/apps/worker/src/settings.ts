@@ -1,8 +1,11 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { AUTONOMY_NOTICES, autonomyName, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
-import { permissionRules, users, type Db } from '@pickle/db';
-import { changeAutonomyTx, postMessageTx, publishEnvelope } from '@pickle/events';
+import { AUTONOMY_NOTICES, autonomyName, DROP_WAITING, parseDropInput, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
+import { cards, permissionRequests, permissionRules, tasks, users, type Db } from '@pickle/db';
+import { announcePermissionAnswer, applyPermissionAnswerTx, changeAutonomyTx, patchCardTx, postMessageTx, publishEnvelope } from '@pickle/events';
+import { clipAnswer } from './chatAnswer.js';
+import type { WaitingPermission } from './promptState.js';
+import { transitionTask } from './taskState.js';
 
 export interface SettingResult {
   call: AgentCall;
@@ -33,6 +36,41 @@ export interface SettingContext {
   messageId: string;
   /** 이 차례의 가장 최근 사용자 말. `quote` 는 여기의 부분 문자열이어야 한다. */
   userText: string;
+  /** 모델이 「대기 n」 으로 본 요청들(순서대로). 없으면 `drop_waiting` 은 실행하지 않는다. */
+  waiting?: WaitingPermission[];
+}
+
+/**
+ * 새 부탁이 대신한 일을 닫는다: 요청을 채팅 답(선택지 없음)으로 닫아 뒤늦은 버튼 답을 받지 않고,
+ * 작업은 모델을 다시 부르지 않고 「그만뒀어요」로 끝낸다. 그 사이 답이 확정됐으면 false.
+ */
+async function dropWaiting(c: SettingContext, w: WaitingPermission): Promise<boolean> {
+  const at = new Date();
+  const envs = await c.db.transaction(async (tx) => {
+    const [r] = await tx.select().from(permissionRequests).where(and(eq(permissionRequests.id, w.requestId), eq(permissionRequests.userId, c.userId))).for('update').limit(1);
+    if (r?.status !== 'open') return null;
+    const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
+    if (task?.status !== 'awaiting_permission') return null;
+    const out = await applyPermissionAnswerTx(tx, { userId: c.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: clipAnswer(c.userText), answeredBy: 'chat', at }, async () => null);
+    await transitionTask(tx, r.taskId, 'succeeded', { finishedAt: at });
+    const [card] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, r.taskId), isNull(cards.requestId)));
+    if (card) {
+      const patched = await patchCardTx(tx, {
+        userId: c.userId,
+        cardId: card.id,
+        ops: [
+          { op: 'add', path: '/declined', value: true },
+          { op: 'replace', path: '/status', value: 'succeeded' },
+          { op: 'replace', path: '/finishedAt', value: at.toISOString() },
+        ],
+      });
+      out.push(patched.env);
+    }
+    return out;
+  });
+  if (!envs) return false;
+  await announcePermissionAnswer(c.redis, { userId: c.userId, taskId: w.taskId, requestId: w.requestId, envs });
+  return true;
 }
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
@@ -62,6 +100,16 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     const changed = await applyLevel(c, level);
     const result = { ok: true, level, name: autonomyName(level), ...(changed ? {} : { unchanged: true }) };
     return { call, ok: true, text: changed ? `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` : JSON.stringify(result) };
+  }
+  if (call.name === DROP_WAITING) {
+    const parsed = parseDropInput(call.input);
+    if (!parsed.ok) return fail(parsed.error);
+    if (!c.userText.includes(parsed.value.quote)) return fail(QUOTE_MISMATCH_TEXT);
+    const target = c.waiting?.[parsed.value.no - 1];
+    if (!target) return fail('그 번호의 대기 중인 일이 없어 닫지 않았다.');
+    return (await dropWaiting(c, target))
+      ? { call, ok: true, text: `「${target.task}」의 허락 카드를 닫았다. 그 일은 실행하지 않는다.` }
+      : fail('그 일은 이미 답을 받아 닫지 못했다. 사용자에게 그렇게 알린다.');
   }
   if (call.name !== SET_PERMISSION_RULE) return fail(`알 수 없는 도구: ${call.name}`);
   const parsed = parseRuleInput(call.input);
