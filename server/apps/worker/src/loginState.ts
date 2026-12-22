@@ -35,12 +35,19 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   /** 불러오지 못한 도메인: 로그아웃한 채의 것으로 남겨 둔 것을 덮지 않는다. */
   const failed = new Set<string>();
   let saved: Promise<string[]> | undefined;
-  const contextOf = (domain: string, did: string): string => contextText(d.vault.redactRemembered(d.title, domain), `${domain} 로그인 상태를 ${did}`);
+  const loginSites = async (): Promise<string[]> =>
+    (await d.db.select({ site: vaultItems.site }).from(vaultItems).where(and(eq(vaultItems.userId, d.userId), eq(vaultItems.kind, 'login')))).map((i) => i.site!);
+  /** 사용자가 어느 가게인지 알게, 등록 도메인이 아니라 그 도메인에 저장해 둔 가게 주소를 적는다. */
+  const contextOf = async (domain: string, did: string): Promise<string> => {
+    const [first, ...rest] = (await loginSites()).filter((site) => registrableDomain(site) === domain).sort();
+    const where = first === undefined ? domain : rest.length === 0 ? first : `${first} 외 ${rest.length}곳`;
+    return contextText(d.vault.redactRemembered(d.title, domain), `${where} 로그인 상태를 ${did}`);
+  };
 
   const load = async (domain: string, late: AbortSignal): Promise<void> => {
     try {
       if (!(await (saved ??= d.store.domains(d.userId))).includes(domain)) return;
-      const state = await d.store.load({ userId: d.userId, domain, context: contextOf(domain, '되살림') });
+      const state = await d.store.load({ userId: d.userId, domain, context: await contextOf(domain, '되살림') });
       if (!state || late.aborted) return;
       await d.vault.importLoginState(state);
       d.onRestore?.();
@@ -75,8 +82,7 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   const allowed = async (domains: string[]): Promise<{ keyId: string; domains: string[] } | null> => {
     const [key] = await d.db.select().from(vaultKeys).where(eq(vaultKeys.userId, d.userId));
     if (!key?.accessUntil || key.accessUntil <= (d.now?.() ?? new Date())) return null;
-    const items = await d.db.select({ site: vaultItems.site }).from(vaultItems).where(and(eq(vaultItems.userId, d.userId), eq(vaultItems.kind, 'login')));
-    const mine = new Set(items.map((i) => registrableDomain(i.site!)));
+    const mine = new Set((await loginSites()).map(registrableDomain));
     const revoked = await revokedSinceOpen();
     return { keyId: key.keyId, domains: domains.filter((domain) => mine.has(domain) && !revoked(domain)) };
   };
@@ -84,7 +90,7 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
   const saveOne = async (domain: string, state: Parameters<LoginStateStore['save']>[0]['state']): Promise<void> => {
     const still = await allowed([domain]);
     if (!still?.domains.length) return;
-    await d.store.save({ userId: d.userId, keyId: still.keyId, domain, state, context: contextOf(domain, '남김') });
+    await d.store.save({ userId: d.userId, keyId: still.keyId, domain, state, context: await contextOf(domain, '남김') });
     // 저장하는 사이에 끄거나 지웠으면 거둔다.
     if ((await revokedSinceOpen())(domain)) await d.store.delete({ userId: d.userId, domain });
   };

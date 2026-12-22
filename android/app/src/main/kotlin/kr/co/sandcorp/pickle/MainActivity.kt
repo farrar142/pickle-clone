@@ -16,12 +16,14 @@ import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.ui.PickleRoot
+import kr.co.sandcorp.pickle.ui.matchSystemBarIcons
 
 class MainActivity : ComponentActivity() {
     private val controller get() = (application as PickleApp).controller
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        matchSystemBarIcons()
         setContent {
             PickleTheme {
                 PickleRoot(controller, vault = (application as PickleApp).vault)

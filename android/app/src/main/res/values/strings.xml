@@ -245,15 +245,14 @@
     <string name="vault_log_used_card_cvc">CVC를 넣었어요</string>
     <string name="vault_log_used_secret">비밀 정보를 넣었어요</string>
     <string name="vault_log_release">값을 넣었어요</string>
-    <string name="vault_log_memo">서버가 남긴 설명</string>
+    <string name="vault_log_memo">메모</string>
     <string name="vault_log_today">오늘</string>
     <string name="vault_log_yesterday">어제</string>
-    <string name="vault_log_original">원본</string>
     <string name="vault_log_origin">주소</string>
     <string name="vault_log_filled_origin">넣은 주소</string>
     <string name="vault_log_time">시각</string>
     <string name="vault_log_item">저장한 정보</string>
-    <string name="vault_log_check">기록 검사</string>
+    <string name="vault_log_check">변조 확인</string>
     <string name="vault_log_deleted_item">지금은 삭제했어요</string>
     <string name="vault_log_verified">처음 남긴 그대로예요</string>
     <string name="vault_log_unverified">확인하지 못한 기록이 있어요</string>
