@@ -133,8 +133,11 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     await publishStatus(redis, userId, task.title ?? null);
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
-    const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
-    const system = buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true });
+    // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
+    const systemNow = async (): Promise<string> => {
+      const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
+      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: p?.autonomy });
+    };
     const tools = computerToolSet();
     const messages: ModelMessage[] = [...handoff.messages];
     let pending: AgentCall[] = handoff.calls;
@@ -176,6 +179,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
         }
         messages.push(toolResultMessage(results));
       }
+      const system = await systemNow();
       const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;

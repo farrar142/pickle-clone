@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, messages, taskSteps, tasks, users } from '@pickle/db';
+import { cards, messages, pickles, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
 import { runTask } from '../src/task.js';
 import { createTurnRunner } from '../src/turn.js';
@@ -368,5 +368,23 @@ describe('실패·멈춤', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     // 돌리는 동안 소식(heartbeat)이 남는다 — 시작 정리가 남의 작업을 닫지 않게 하는 근거.
     expect((await taskRow(taskId)).heartbeatAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('자율 수준', () => {
+  it('작업 중에 바뀌면 다음 모델 호출의 시스템 프롬프트부터 반영된다', async () => {
+    const userId = await readyUser();
+    await e.t.db.insert(pickles).values({ userId, name: '피클이', autonomy: 'ask_when_needed' }).onConflictDoUpdate({ target: pickles.userId, set: { autonomy: 'ask_when_needed' } });
+    const { taskId } = await seedTask(userId);
+    const systems: string[] = [];
+    handler = async (prompt) => {
+      systems.push(prompt.system);
+      if (systems.length > 1) return textReply('끝');
+      await e.t.db.update(pickles).set({ autonomy: 'ask_always' }).where(eq(pickles.userId, userId));
+      return toolReply([SEARCH]);
+    };
+    await run(taskId);
+    expect(systems[0]).toContain('(ask_when_needed)');
+    expect(systems[1]).toContain('(ask_always)');
   });
 });
