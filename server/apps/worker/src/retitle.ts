@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { cardTitle, logFailure, retitleSource, suggestRetitle, type ModelRouter, type RetitleEvent } from '@pickle/agent';
-import { permissionRequests, tasks, type Db } from '@pickle/db';
+import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
 import type { PatchOp } from '@pickle/protocol';
 
 export const RETITLE_TIMEOUT_MS = 10_000;
@@ -14,6 +14,9 @@ export async function retitleOps(deps: { db: Db; router: ModelRouter; redact?: (
   const asked = await deps.db.select().from(permissionRequests).where(and(eq(permissionRequests.taskId, task.id), eq(permissionRequests.kind, 'permission'))).orderBy(asc(permissionRequests.createdAt));
   const freeChat = (r: (typeof asked)[number]) => r.answeredBy === 'chat' && !r.optionId;
   if (!task.title || !asked.length || !freeChat(asked.at(-1)!)) return [];
+  // 그만두라는 말은 내용을 바꾼 것이 아니다: 제목 모델에 주면 「주문 취소」가 됐다(#298).
+  const [closed] = await deps.db.select({ state: cards.state }).from(cards).where(eq(cards.requestId, asked.at(-1)!.id));
+  if ((closed?.state as { declined?: boolean } | undefined)?.declined) return [];
   const events: RetitleEvent[] = asked.flatMap((r) => [
     { kind: 'asked' as const, title: r.title, rows: r.rows as Array<{ label: string; value: string }> },
     ...(r.answeredBy === 'chat' && r.answerText ? [{ kind: 'said' as const, text: r.answerText }] : []),

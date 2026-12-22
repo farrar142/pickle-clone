@@ -393,7 +393,12 @@ describe('카드·비밀 정보·맡기기 카드의 답', () => {
     expect(await stateOf(once.cardId)).toMatchObject({ status: 'done', doneText: '맡겼어요' });
     expect(await requestOf(once.requestId)).toMatchObject({ vault: { result: 'ready', itemId: oneTimeId } });
 
-    for (let i = 1; i < 8; i++) await h.t.db.insert(vaultOneTime).values({ id: `fake-once-${randomUUID()}`, userId, taskId: once.taskId, keyId: owner.keyId, label: 'x', site: 'shop.example', expiresAt: new Date(h.clock.now + 1000) });
+    const sent = await waiting(userId, 'code', 'shop.example');
+    await complete(owner.s, sent.requestId, { oneTimeId: `fake-once-${randomUUID()}` });
+    // 받았을 뿐 확인한 것이 아니다: 틀린 번호도 이 카드를 지난다(#298).
+    expect(await stateOf(sent.cardId)).toMatchObject({ status: 'done', doneText: '보냈어요' });
+
+    for (let i = 2; i < 8; i++) await h.t.db.insert(vaultOneTime).values({ id: `fake-once-${randomUUID()}`, userId, taskId: once.taskId, keyId: owner.keyId, label: 'x', site: 'shop.example', expiresAt: new Date(h.clock.now + 1000) });
     const code = await waiting(userId, 'code', 'shop.example');
     const over = await complete(owner.s, code.requestId, { oneTimeId: `fake-once-${randomUUID()}` });
     expect([over.statusCode, over.json().error.code]).toEqual([429, 'account_limit']);
