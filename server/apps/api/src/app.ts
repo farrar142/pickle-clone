@@ -15,6 +15,7 @@ import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerSessionRoutes } from './routes/session.js';
+import { registerSettingsRoutes } from './routes/settings.js';
 import { registerWsRoutes } from './routes/ws.js';
 
 /** 피클 세팅 작업을 큐에 넣는 자리. 실제 큐(BullMQ)는 worker 티켓에서 붙인다. */
@@ -94,6 +95,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerMessageRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
+  registerSettingsRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

@@ -6,6 +6,7 @@ import { historyOf } from '../src/turn.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { isResumable, releaseContainer, type PermissionLimits } from '../src/permission.js';
 import { startWorkers } from '../src/workers.js';
+import { noopPush, type PermissionPush } from '../src/push.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -26,7 +27,9 @@ const ask = (id: string, over: Record<string, unknown> = {}) => ({
   name: 'ask_permission',
   input: { emoji: '🛒', title: '귤을 주문할까요?', rows: [{ label: '상품', value: '귤 1상자' }], options: [{ label: '주문하기' }, { label: '그만두기' }], ...over },
 });
-const deps = (permission: Partial<PermissionLimits> = {}) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, ...permission } });
+const pushed: PermissionPush[] = [];
+const push = { ...noopPush, sendPermissionRequest: async (p: PermissionPush) => void pushed.push(p) };
+const deps = (permission: Partial<PermissionLimits> = {}) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, ...permission }, push });
 const run = (taskId: string, permission: Partial<PermissionLimits> = {}) => runTask(deps(permission), taskId);
 const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
@@ -55,6 +58,7 @@ describe('허락 요청', () => {
   it('카드를 띄우고 허락 대기로 멈췄다가, 승인하면 같은 컴퓨터에서 도구 결과를 받아 이어 간다', async () => {
     handler = (p) =>
       p.json.includes('「주문하기」 버튼을 눌렀다') ? (p.json.includes('"t-order"') ? textReply('주문했어요') : toolReply([{ id: 't-order', name: 'browser_click', input: { ref: 'e1' } }])) : toolReply([ask('p1')]);
+    pushed.length = 0;
     const w = await startAndWaitForCard();
 
     expect(await taskRow(w.taskId)).toMatchObject({ status: 'awaiting_permission' });
@@ -64,8 +68,10 @@ describe('허락 요청', () => {
     expect(waitingCards.permission!.state).toMatchObject({ status: 'open', options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '그만두기' }] });
     expect(computer.closed).toHaveLength(0);
 
+    const [request] = await requestsOf(w.taskId);
     await press(w.taskId, '주문하기');
     await w.done;
+    expect(pushed).toEqual([{ userId: w.userId, requestId: request!.id, taskId: w.taskId, cardId: waitingCards.permission!.id, title: '귤을 주문할까요?' }]);
     expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded', resume: null });
     expect(computer.opened).toHaveLength(1);
     expect(computer.closed).toHaveLength(1);

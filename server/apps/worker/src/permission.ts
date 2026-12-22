@@ -43,7 +43,7 @@ export interface AskInput {
  * 허락을 여쭙는다: 요청 행·허락 카드·`running → awaiting_permission`·이어갈 이력·단계 줄·작업 카드 패치를 한 트랜잭션에 쓴다.
  * 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
  */
-export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; held: boolean; holdUntil: Date } | { error: string }> {
+export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string }> {
   const { db, redis } = deps;
   const [asked] = await db.select({ n: count() }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId));
   if (asked!.n >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
@@ -71,7 +71,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
       .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options, holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
-    const { envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
+    const { card, envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
     const seq = a.resume.state.seq;
     await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'ask_permission', label, input: a.input, startedAt: a.now, endedAt: a.now });
     const patched = await patchCardTx(tx, {
@@ -83,10 +83,10 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
         { op: 'replace', path: '/currentLabel', value: WAITING_LABEL },
       ],
     });
-    return { requestId, held, envs: [...envs, patched.env] };
+    return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
   });
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
-  return { requestId: out.requestId, held: out.held, holdUntil };
+  return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
 }
 
 /** 「내림」: 답이 아직 없고 아무도 내리지 않았을 때만 이긴다. 진 쪽은 그 사이 답이 확정됐거나 이미 내려진 것이다. */

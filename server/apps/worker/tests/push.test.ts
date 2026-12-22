@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devices, users } from '@pickle/db';
-import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, type PushSender, type TaskDonePush } from '../src/push.js';
+import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '../src/push.js';
 import { runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -15,6 +15,9 @@ describe('순수', () => {
   it('데이터 메시지 값은 모두 문자열이고 채팅 이동 정보를 담는다', () => {
     const d = dataOf({ userId: 'u', taskId: 't', cardId: 'c', title: '제목', ok: false, summary: 's' });
     expect(d).toEqual({ type: 'task_done', taskId: 't', cardId: 'c', title: '제목', status: 'failed', summary: 's' });
+  });
+  it('허락 요청 데이터는 요청·작업·카드·제목이고 값은 모두 문자열', () => {
+    expect(permissionDataOf({ userId: 'u', requestId: 'r', taskId: 't', cardId: 'c', title: '주문할까요?' })).toEqual({ type: 'permission_request', requestId: 'r', taskId: 't', cardId: 'c', title: '주문할까요?' });
   });
   it('서비스 계정이 없거나 깨졌으면 null, env 가 없으면 아무것도 안 하는 발송기', () => {
     expect(parseServiceAccount(undefined)).toBeNull();
@@ -52,6 +55,26 @@ describe('FCM 발송(가짜 fetch)', () => {
     expect(left.map((r) => r.t).filter(Boolean)).toEqual(['good']);
   });
 
+  it('작업 끝을 끈 사용자에게는 작업 끝만 안 보내고, 다시 켜면 다음 것부터 보낸다. 허락 요청은 거르지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, fcmToken: `t-${userId}` });
+    const types: string[] = [];
+    const fetchFn = (async (url: string, init: { body: string }) => {
+      if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }));
+      types.push(JSON.parse(init.body).message.data.type);
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const push = new FcmPush({ db: e.t.db, account, fetchFn });
+    const set = (on: boolean) => e.t.db.update(users).set({ notifyTaskDone: on }).where(eq(users.id, userId));
+    await set(false);
+    await push.sendTaskDone(p(userId));
+    await push.sendPermissionRequest({ userId, requestId: 'r', taskId: 't', cardId: 'c', title: '제목' });
+    expect(types).toEqual(['permission_request']);
+    await set(true);
+    await push.sendTaskDone(p(userId));
+    expect(types).toEqual(['permission_request', 'task_done']);
+  });
+
   it('보내다 던져도 밖으로 안 던진다', async () => {
     const userId = await newSettingUser(e);
     await e.t.db.insert(devices).values({ userId, fcmToken: 'x' });
@@ -66,7 +89,8 @@ describe('작업 끝에 발송기가 정확히 한 번', () => {
   let handler: (n: number) => unknown = () => textReply('기본');
   const scripted = scriptedRouter((_p, n) => handler(n));
   const sent: TaskDonePush[] = [];
-  const push: PushSender = { sendTaskDone: async (x) => void sent.push(x) };
+  const asked: PermissionPush[] = [];
+  const push: PushSender = { sendTaskDone: async (x) => void sent.push(x), sendPermissionRequest: async (x) => void asked.push(x) };
   beforeAll(async () => {
     e = await createEnv();
   });
