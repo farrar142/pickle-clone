@@ -108,6 +108,7 @@ private fun VaultItemList(
         if (status is VaultResult.Ok && status.value.key != KeyState.Ready) vault.openSetup()
     }
     SecureScreen()
+    if (editing == ACCESS_LOG) return AccessLogScreen(vault)
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -122,6 +123,7 @@ private fun VaultItemList(
                     editing == NEW_ITEM -> Form { KeyGate(vault) { newItem(done) } }
                     item != null -> Form { KeyGate(vault) { openItem(item, done) } }
                     else -> Form {
+                        AccessLogRow { onEdit(ACCESS_LOG) }
                         if (s.value.isEmpty()) Text(stringResource(empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         for (row in s.value) ItemRow(title(row), subtitle(row)) { onEdit(row.id) }
                         KeyGate(vault) {
@@ -134,6 +136,12 @@ private fun VaultItemList(
     }
 }
 
+/** 세 목록 화면에서 접근 기록으로 가는 줄. */
+@Composable
+internal fun AccessLogRow(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ItemRow(stringResource(R.string.vault_log_title), null, modifier, onClick)
+}
+
 @Composable
 private fun Form(content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -144,9 +152,9 @@ private fun Form(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun ItemRow(title: String, subtitle: String?, onClick: () -> Unit) {
+private fun ItemRow(title: String, subtitle: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onClick).padding(vertical = PickleTheme.spacing.md),
+        modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onClick).padding(vertical = PickleTheme.spacing.md),
     ) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

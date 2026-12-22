@@ -53,6 +53,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
         }
     }
     SecureScreen()
+    if (editing == ACCESS_LOG) return AccessLogScreen(vault)
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -64,13 +65,18 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                 val item = s.value.firstOrNull { it.id == editing }
                 when {
                     item != null -> EditLogin(vault, item) { onEdit(null) }
-                    s.value.isEmpty() -> Text(
-                        stringResource(R.string.vault_apps_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                    else -> LazyColumn(Modifier.fillMaxSize()) { items(s.value, key = { it.id }) { row -> LoginRow(row) { onEdit(row.id) } } }
+                    else -> {
+                        if (s.value.isEmpty()) Text(
+                            stringResource(R.string.vault_apps_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            item { AccessLogRow(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onEdit(ACCESS_LOG) } }
+                            items(s.value, key = { it.id }) { row -> LoginRow(row) { onEdit(row.id) } }
+                        }
+                    }
                 }
             }
         }

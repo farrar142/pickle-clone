@@ -91,6 +91,15 @@ private data class ListBody(val request: SignedMessage)
 private data class ListAnswer(val statement: SignedMessage)
 
 @Serializable
+private data class RecordsBody(val family: String, val names: List<String>)
+
+@Serializable
+private data class LogRecord(val name: String, val body: String? = null)
+
+@Serializable
+private data class RecordsAnswer(val records: List<LogRecord>)
+
+@Serializable
 private data class DismissBody(val reason: String)
 
 /** `/v1/vault` 아래의 호출(명세 03 §10). 값 평문은 싣지 않는다. 액세스 토큰 갱신은 부르는 쪽(`SessionManager`)이 맡는다. */
@@ -120,6 +129,11 @@ class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient())
 
     suspend fun logList(token: String, signed: SignedMessage): ApiResult<SignedMessage> =
         post(token, "v1/vault/log/list", encode(ListBody(signed)), serializer<ListAnswer>()).map { it.statement }
+
+    /** 이름별 본문(b64u). 없는 것은 null. [names] 는 100개까지. */
+    suspend fun logRecords(token: String, family: LogFamily, names: List<String>): ApiResult<Map<String, String?>> =
+        post(token, "v1/vault/log/records", encode(RecordsBody(family.wire, names)), serializer<RecordsAnswer>())
+            .map { answer -> answer.records.associate { it.name to it.body } }
 
     suspend fun createItem(token: String, item: SaveItemRequest): ApiResult<SavedItem> =
         post(token, "v1/vault/items", encode(item), serializer())

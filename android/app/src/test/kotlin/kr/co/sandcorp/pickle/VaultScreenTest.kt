@@ -1,6 +1,16 @@
 package kr.co.sandcorp.pickle
 
 import android.view.WindowManager
+import androidx.compose.ui.test.isEnabled
+import kr.co.sandcorp.pickle.vault.VaultError
+import kr.co.sandcorp.pickle.ui.ACCESS_DAYS_TAG
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.assertCountEquals
 import kr.co.sandcorp.pickle.ui.LocalDeviceUnlock
 import kr.co.sandcorp.pickle.ui.DeviceUnlock
 import androidx.compose.runtime.LaunchedEffect
@@ -397,5 +407,82 @@ class VaultScreenTest {
         assertEquals("""["shop.example","other.example"]""", next.getValue("sites").toString())
         assertEquals(false, next.getValue("record") == saved.getValue("record"))
     }
-}
 
+    private fun openLog() {
+        openApps()
+        awaitText("접근 기록")
+        click("접근 기록")
+        awaitText("암호화로 보호 중이에요")
+    }
+
+    private fun scrollTo(text: String) = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+
+    @Test
+    fun 접근_기록은_횟수와_줄과_원본을_보인다() {
+        makeKey()
+        runBlocking {
+            assertNull(vault.turnOn())
+            assertNull(vault.saveSecret(null, "가짜 출입번호", "fake-secret-000", listOf("shop.example"), false))
+        }
+        val record = node.sent("POST", "/v1/vault/items").single().getValue("record")
+        node.items = """[{"id":"item-1","keyId":"k","kind":"secret","label":"가짜 출입번호","sites":["shop.example"],"record":$record}]"""
+        val id = record.jsonObject.getValue("id").jsonPrimitive.content
+        val now = System.currentTimeMillis()
+        node.event(
+            now, "secret_release",
+            """{"t":"secret_release","name":"SECRET_FAKE","record_id":"$id","origin":"https://shop.example","context":"가짜 메모"}""",
+        )
+        node.event(now - 86_400_000, "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone"}""", lost = true)
+        openLog()
+
+        rule.onNodeWithText("지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.").assertExists()
+        // 내용을 잃은 기록이 있어 횟수는 「이상」이다. 로그인(인증번호) 1, 카드 0, 비밀 정보 1.
+        rule.onAllNodesWithText("1 이상").assertCountEquals(2)
+        rule.onNodeWithText("0 이상").assertExists()
+        assertEquals(true, secured())
+        scrollTo("확인하지 못한 기록이 있어요")
+        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
+        scrollTo("서버 메모 · 가짜 메모")
+        rule.onNodeWithText("서버 메모 · 가짜 메모").performClick()
+        awaitText("원본")
+        rule.onNodeWithText("https://shop.example").assertExists()
+        rule.onNodeWithText("가짜 출입번호").assertExists()
+        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertExists()
+        rule.onNodeWithText("닫기").performClick()
+        scrollTo("이 기록을 확인하지 못했어요")
+        rule.onNodeWithText("어제").assertExists()
+    }
+
+    @Test
+    fun 접근_기록에서_기간을_바꾸고_끄고_다시_켠다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        openLog()
+        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
+        scrollTo("카드·연결 접근 끄기")
+        rule.onNodeWithTag(ACCESS_DAYS_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
+        awaitText("피클 클론을 7일 동안 열지 않으면 저절로 꺼져요.")
+        rule.waitUntil(5_000) { node.commands.last().getValue("type").jsonPrimitive.content == "set" && node.settings.size == 2 }
+
+        rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
+        click("카드·연결 접근 끄기")
+        awaitText("접근이 꺼져 있어요")
+        assertEquals("off", node.types.last())
+        // 끈 뒤의 맡기기는 접근이 꺼졌다고 답해 접근 카드가 먼저 뜬다.
+        runBlocking { assertEquals(VaultError.AccessOff, vault.handOver("req-1", "shop.example", "000000")) }
+
+        click("접근 켜기")
+        awaitText("카드·연결 접근 끄기")
+        assertEquals("set", node.types.last())
+    }
+
+    @Test
+    fun 목록을_못_읽으면_기록을_불러오지_못했다고_말한다() {
+        makeKey()
+        node.listBroken = true
+        openApps()
+        awaitText("접근 기록")
+        click("접근 기록")
+        awaitText("기록을 불러오지 못했어요")
+    }
+}

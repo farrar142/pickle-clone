@@ -87,6 +87,14 @@ class FakeVault(private val fake: FakeServer) {
     /** 설정 기록의 이름들(접두어 없음, 최신부터). */
     val settings = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** 사용 기록의 이름과 내용. 내용이 null 이면 서버가 잃은 것. */
+    private val events = java.util.concurrent.CopyOnWriteArrayList<Pair<String, ByteArray?>>()
+
+    @Volatile private var userKey: ByteArray? = null
+
+    /** 목록 읽기를 거절한다. */
+    @Volatile var listBroken = false
+
     /** 다음 `set`·`off` 를 이만큼 `setting_changed` 로 거절한다. */
     @Volatile var changed = 0
 
@@ -162,7 +170,8 @@ class FakeVault(private val fake: FakeServer) {
             }
             path.endsWith("/challenge") -> json("""{"challenge":"node-challenge"}""")
             path.endsWith("/commands") -> command(parse(body).getValue("envelope").jsonObject)
-            path == "/v1/vault/log/list" -> list(parse(body).getValue("request").jsonObject)
+            path == "/v1/vault/log/list" -> if (listBroken) json("{}", 500) else list(parse(body).getValue("request").jsonObject)
+            path == "/v1/vault/log/records" -> records(parse(body).getValue("names").jsonArray.map { it.jsonPrimitive.content })
             method == "PUT" || (method == "POST" && path == "/v1/vault/items") -> json("""{"id":"item-1"}""")
             method == "DELETE" -> {
                 items = "[]"
@@ -189,7 +198,10 @@ class FakeVault(private val fake: FakeServer) {
         } else if (type == "set") {
             val seen = payload["seen"]
             val gen = if (seen == null || seen == JsonNull) payload.str("first_gen").toLong() else seen.jsonObject.str("gen").toLong() + 1
-            record(B64u.decode(payload.str("user_key"))!!, gen, "on", payload.str("days").toInt())
+            record(B64u.decode(payload.str("user_key"))!!.also { userKey = it }, gen, "on", payload.str("days").toInt())
+        } else if (type == "off") {
+            val gen = settings.maxOfOrNull { it.split('.')[1].toLong() }?.plus(1) ?: payload.str("first_gen").toLong()
+            userKey?.let { record(it, gen, "off", 0) }
         }
         val reply = buildJsonObject {
             put("v", 4)
@@ -215,13 +227,33 @@ class FakeVault(private val fake: FakeServer) {
 
     /** 노드가 쓰는 것과 같은 모양의 설정 기록 이름을 남긴다. */
     fun record(userKey: ByteArray, gen: Long, state: String, days: Int) {
+        settings.add(0, named(userKey, "s", "${9_999_999_999_999L - NOW_MS}.$gen.$state.$days.${B64u.encode(ByteArray(32))}"))
+    }
+
+    private fun named(userKey: ByteArray, family: String, front: String): String {
         val prefix = hex(sha256("pickle.secure.v4.log-prefix\n${keyId()}".toByteArray())).take(32)
         val hkdf = HKDFBytesGenerator(SHA256Digest())
         hkdf.init(HKDFParameters(userKey, ByteArray(0), "pickle.secure.v4.log-name".toByteArray()))
         val nameKey = ByteArray(32).also { hkdf.generateBytes(it, 0, it.size) }
-        val front = "${9_999_999_999_999L - NOW_MS}.$gen.$state.$days.${B64u.encode(ByteArray(32))}"
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(nameKey, "HmacSHA256")) }
-        settings.add(0, "$front.${B64u.encode(mac.doFinal("pickle.secure.v4.log-name\n$prefix/s/$front".toByteArray()))}")
+        return "$front.${B64u.encode(mac.doFinal("pickle.secure.v4.log-name\n$prefix/$family/$front".toByteArray()))}"
+    }
+
+    /** 노드가 쓰는 것과 같은 모양의 사용 기록을 남긴다. 접근을 켠 뒤에 부른다. [lost] 면 내용이 없다. */
+    fun event(timeMs: Long, kind: String, event: String, lost: Boolean = false) {
+        val hpke = HPKE(HPKE.mode_base, HPKE.kem_X25519_SHA256, HPKE.kdf_HKDF_SHA256, HPKE.aead_CHACHA20_POLY1305)
+        val context = hpke.setupBaseS(hpke.deserializePublicKey(B64u.decode(logPk!!)!!), "pickle.secure.v4.log-body".toByteArray())
+        val body = context.encapsulation + context.seal(ByteArray(0), """{"v":4,"events":[$event]}""".toByteArray())
+        val name = named(userKey!!, "e", "${9_999_999_999_999L - timeMs}.$kind-1.${B64u.encode(sha256(body))}")
+        events += name to body.takeUnless { lost }
+    }
+
+    private fun records(names: List<String>): MockResponse {
+        val records = names.joinToString(",") { name ->
+            val body = events.firstOrNull { it.first == name }?.second?.let { "\"${B64u.encode(it)}\"" } ?: "null"
+            """{"name":"$name","body":$body}"""
+        }
+        return json("""{"records":[$records]}""")
     }
 
     private fun list(request: JsonObject): MockResponse {
@@ -235,7 +267,7 @@ class FakeVault(private val fake: FakeServer) {
             put("family", asked.str("family"))
             put("after", asked.str("after"))
             put("until_ms", asked.str("until_ms").toLong())
-            put("names", buildJsonArray { settings.forEach { add(it) } })
+            put("names", buildJsonArray { (if (asked.str("family") == "e") events.map { it.first }.sorted() else settings).forEach { add(it) } })
             put("complete", true)
             put("time_ms", NOW_MS)
         }.toString()

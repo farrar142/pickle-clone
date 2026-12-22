@@ -107,7 +107,13 @@ fun MyTab(
     BackHandler(enabled = page != null) { back() }
     when (val p = page) {
         null -> MyList(vault != null) { page = it }
-        else -> SubPage(if (p == MyPage.ConnectedApps) stringResource(p.title, pickleName) else stringResource(p.title), onBack = { back() }) {
+        else -> SubPage(
+            when {
+                p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
+                p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
+                else -> stringResource(p.title)
+            },
+            onBack = { back() }) {
             when (p) {
                 MyPage.Account -> MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)

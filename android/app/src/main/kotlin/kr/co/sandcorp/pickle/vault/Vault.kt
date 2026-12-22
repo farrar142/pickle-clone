@@ -38,6 +38,19 @@ sealed interface VaultResult<out T> {
     data class Failed(val error: VaultError) : VaultResult<Nothing>
 }
 
+/**
+ * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
+ * [incomplete] 는 목록을 끝까지 읽지 못한 것, [entries] 는 최신부터.
+ */
+class AccessReport(
+    val setting: Setting?,
+    val usage: AccessUsage,
+    val entries: List<AccessEntry>,
+    val unverified: Boolean,
+    val incomplete: Boolean,
+    val items: List<VaultItemView>,
+)
+
 /** 「새 키 만들기」를 확인한 사람. 다시 로그인하고 돌아오면 이어서 만든다. */
 data class PendingKey(val userId: String, val atMs: Long)
 
@@ -200,6 +213,87 @@ class Vault(
                 }
             }
         }
+    }
+
+    /** 「설정」의 접근 유지 기간. 꺼져 있으면 [turnOn] 이 먼저다. */
+    suspend fun setDays(days: Int): VaultError? = changeSetting { Command.Set(it, days) }
+
+    /** 「카드·연결 접근 끄기」. 저장한 항목은 남는다. */
+    suspend fun turnOff(): VaultError? = changeSetting { Command.Off() }
+
+    private suspend fun changeSetting(command: (Setting?) -> Command): VaultError? = withReadyKeys { keys, userId, overview ->
+        commands.withLock {
+            val node = node(overview) ?: return@withLock VaultError.Failed
+            when (val current = currentSetting(keys, node)) {
+                is VaultResult.Failed -> current.error
+                is VaultResult.Ok -> change(keys, userId, node, current.value, command)
+            }
+        }
+    }
+
+    /**
+     * 접근 기록(명세 §11): 노드가 서명한 이름 목록을 읽고, 본문을 받아 로그 키로 푼다.
+     * 설정 목록을 못 읽거나 서명이 맞지 않으면 통째로 실패다. 사용 목록은 읽은 데까지만 보이고 [AccessReport.incomplete] 다.
+     */
+    suspend fun accessReport(): VaultResult<AccessReport> {
+        var report: AccessReport? = null
+        val error = withReadyKeys { keys, _, overview ->
+            val node = node(overview) ?: return@withReadyKeys VaultError.Failed
+            val setting = when (val r = currentSetting(keys, node)) {
+                is VaultResult.Ok -> r.value
+                is VaultResult.Failed -> return@withReadyKeys r.error
+            }
+            val names = mutableListOf<String>()
+            val bodies = mutableMapOf<String, String?>()
+            var after = ""
+            var nowMs = 0L
+            var complete = false
+            var failed: VaultError? = null
+            for (index in 0 until MAX_EVENT_PAGES) {
+                val request = ListRequests.sign(keys, LogFamily.EVENT, after = after, maxNames = EVENT_PAGE)
+                val statement = when (val r = sessions.authorized { api.logList(it, request.request) }) {
+                    is ApiResult.Ok -> r.value
+                    else -> {
+                        failed = errorOf(r)
+                        break
+                    }
+                }
+                val page = request.openList(node, statement)
+                if (index == 0) nowMs = page.timeMs
+                val found = mutableMapOf<String, String?>()
+                for (chunk in page.names.chunked(EVENT_PAGE)) {
+                    when (val r = sessions.authorized { api.logRecords(it, LogFamily.EVENT, chunk) }) {
+                        is ApiResult.Ok -> found += r.value
+                        else -> failed = errorOf(r)
+                    }
+                    if (failed != null) break
+                }
+                if (failed != null) break
+                names += page.names
+                bodies += found
+                if (page.complete) {
+                    complete = true
+                    break
+                }
+                after = page.scanned
+            }
+            // 한 쪽도 못 읽었으면 보여 줄 것이 없다.
+            if (failed != null && names.isEmpty()) return@withReadyKeys failed
+            val log = AccessLog(keys)
+            val entries = log.entries(names, bodies)
+            // 최신부터 읽으므로 7일보다 오래된 이름까지 왔으면 그 기간은 다 읽은 것이다.
+            val coversWeek = complete || names.any { name -> log.readEvent(name)?.let { it.timeMs < nowMs - WEEK_MS } == true }
+            report = AccessReport(
+                setting,
+                log.usage(names, bodies, nowMs, coversWeek),
+                entries.entries,
+                entries.unverified,
+                !complete,
+                overview.items,
+            )
+            null
+        }
+        return report?.let { VaultResult.Ok(it) } ?: VaultResult.Failed(error ?: VaultError.Failed)
     }
 
     /** 접근 카드의 「접근 켜기」. */
@@ -515,6 +609,9 @@ class Vault(
     private companion object {
         const val DEFAULT_DAYS = 30
         const val MAX_LIST_PAGES = 100
+        const val MAX_EVENT_PAGES = 20
+        const val EVENT_PAGE = 100
+        const val WEEK_MS = 7 * 86_400_000L
         const val NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
         val CVC = Regex("[0-9]{3,4}")
         val TOTP_KEY = Regex("[A-Z2-7]{16,128}=*")
