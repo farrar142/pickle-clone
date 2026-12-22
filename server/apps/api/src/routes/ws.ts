@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, pickles, users } from '@pickle/db';
-import { currentStatus, postMessage, type Envelope } from '@pickle/events';
+import { clearPending, currentStatus, markPending, postMessage, waitNonePending, type Envelope } from '@pickle/events';
 import { AUTONOMY_OPTIONS, isValidWireMessage, type ChoiceBody } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -133,11 +134,14 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         if (count === 1) await redis.expire(key, 120);
         if (count > ctx.config.chatRatePerMinute) return reject('rate_limited');
         const posted = await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text }, clientId });
+        // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
+        if (posted.created) await markPending(redis, 'judging', userId, posted.message.id, ctx.config.judgeHoldMs);
         // 같은 clientId 의 재전송은 같은 ack. 이미 있던 메시지는 대화 차례를 다시 만들지 않는다.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: posted.message.id } }));
         if (posted.created) await ctx.chatQueue.enqueueTurn(userId, posted.message.id);
       } else if (msg.type === 'permission.answer') {
-        await answer(s, msg.payload.requestId!, msg.payload.optionId!);
+        // 판정을 기다리는 동안 다음 말(다시 바꾸는 말)을 막지 않게 입력 줄 밖에서 돈다.
+        void answer(s, msg.payload.requestId!, msg.payload.optionId!).catch((e) => req.log.error({ err: e, userId }, '허락 답 처리 실패'));
       } else if (msg.type === 'choice.select') {
         await selectChoice(msg.payload.messageId!, msg.payload.choiceId!);
       }
@@ -150,7 +154,15 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (count === 1) await redis.expire(key, 120);
       if (count > ctx.config.permissionAnswerRatePerMinute) return reject('rate_limited');
       if (!UUID.test(requestId)) return reject('permission_not_found');
-      const result = await answerPermission({ db, redis, now, computerQueue: ctx.computerQueue }, { userId, requestId, optionId });
+      const held = `${requestId}:${randomUUID()}`;
+      await markPending(redis, 'held', userId, held, ctx.config.judgeHoldMs * 2);
+      let result;
+      try {
+        await waitNonePending(redis, 'judging', userId, ctx.config.judgeHoldMs);
+        result = await answerPermission({ db, redis, now, computerQueue: ctx.computerQueue }, { userId, requestId, optionId });
+      } finally {
+        await clearPending(redis, 'held', userId, held);
+      }
       if (result === 'invalid_option') return closeSocket(1008, 'invalid option');
       if (result !== 'ok') reject(result);
     }

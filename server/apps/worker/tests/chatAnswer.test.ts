@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
-import { permissionChannel, postMessage, type PermissionCardState, type TaskCardState } from '@pickle/events';
-import type { ModelRouter } from '@pickle/agent';
+import { markPending, permissionChannel, postMessage, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { JUDGE_EXAMPLES, type ModelRouter } from '@pickle/agent';
 import { askPermission, DEFAULT_PERMISSION_LIMITS } from '../src/permission.js';
 import { listRules } from '../src/settings.js';
 import { transitionTask } from '../src/taskState.js';
@@ -167,7 +167,52 @@ describe('채팅으로 한 허락 답', () => {
     judge = async (id) => verdict(id, 'o1', 'change');
     await turn(w);
     expect(await request(w.requestId)).toMatchObject({ status: 'answered', answeredBy: 'chat', optionId: null, answerText: '3개로 바꿔서 해 줘' });
+    const card = (await e.t.db.select().from(cards).where(eq(cards.taskId, w.taskId))).find((c) => c.requestId)!;
+    expect(card.state).toMatchObject({ superseded: true });
     expect(await e.t.db.select().from(tasks).where(eq(tasks.userId, w.userId))).toHaveLength(1);
+  });
+
+  const held = (userId: string) => e.redis.zcard(`pickle:pending:judging:${userId}`);
+  /** 버튼으로 확정된 것처럼: 요청을 닫고 버튼 말풍선을 남긴다. */
+  const tap = async (w: { userId: string; requestId: string }) => {
+    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId: 'o1', answerText: '주문하기', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, w.requestId));
+    await postMessage(e.t.db, e.redis, { userId: w.userId, role: 'user', kind: 'text', body: { text: '주문하기', permission: { requestId: w.requestId, optionId: 'o1' } }, clientId: `perm:${w.requestId}` });
+  };
+
+  it.each([
+    ['답', 'answer'],
+    ['바꾸는 말', 'change'],
+    ['상관없는 말', 'other'],
+  ])('%s: 차례가 끝나면 판정 중 표시를 치운다', async (_name, kind) => {
+    const w = await waitingUserSays('하나 더');
+    await markPending(e.redis, 'judging', w.userId, w.messageId, 60_000);
+    judge = async (id) => verdict(kind === 'other' ? null : id, null, kind);
+    await turn(w);
+    expect(await held(w.userId)).toBe(0);
+  });
+
+  it('판정하는 사이 버튼이 확정됐으면 일반 답에 그 사실이 실린다', async () => {
+    const w = await waitingUserSays('하나 더 있으면 좋겠는데');
+    judge = async () => (await tap(w), verdict(null));
+    await turn(w);
+    expect(systems.at(-1)).toContain('- 「귤 주문」(수량=1) — 답: 「주문하기」');
+    expect(systems.at(-1)).toContain('반영하지 못했다');
+  });
+
+  it('답을 만드는 사이에 버튼이 눌리면 그 답은 버리고 다시 만든다', async () => {
+    const w = await waitingUserSays('하나 더 있으면 좋겠는데');
+    judge = async () => verdict(null);
+    let n = 0;
+    chat = () => (n++ === 0 ? tap(w).then(() => textReply('바꿀까요?')) : textReply('이미 1개로 진행했어요'));
+    await turn(w);
+    chat = () => textReply('일반 답');
+    expect((await bubbles(w.userId)).filter((m) => m.role === 'pickle').map((m) => (m.body as { text: string }).text)).toEqual(['이미 1개로 진행했어요']);
+    expect(systems.at(-1)).toContain('반영하지 못했다');
+  });
+
+  it('말 묶음: 「따로」는 새 일, 합치자는 말은 바꾸는 말', () => {
+    const kinds = Object.fromEntries(JUDGE_EXAMPLES.map((x) => [x.say, x.kind]));
+    expect(kinds).toMatchObject({ '하나 더 추가해서 해 줘': 'change', '차도 같이 주문해 줘': 'change', '차도 2개 따로 주문해 줘': 'other' });
   });
 
   it('새 부탁이 대신한다고 피클이 판단하면 그 일만 닫고, 다른 일의 카드는 남는다', async () => {
@@ -182,6 +227,7 @@ describe('채팅으로 한 허락 답', () => {
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, w.taskId)))[0]).toMatchObject({ status: 'succeeded', resume: null });
     const taskCard = (await e.t.db.select().from(cards).where(eq(cards.taskId, w.taskId))).find((c) => !c.requestId)!;
     expect(taskCard.state).toMatchObject({ status: 'succeeded', declined: true });
+    expect((await e.t.db.select().from(cards).where(eq(cards.requestId, w.requestId)))[0]!.state).toMatchObject({ superseded: true });
     expect((await request(w.other!.requestId)).status).toBe('open');
   });
 });

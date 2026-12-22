@@ -14,6 +14,8 @@ export interface PermissionAnswer {
   optionId: string | null;
   answerText: string;
   answeredBy: 'button' | 'chat';
+  /** 내용을 바꾸거나 대신하는 말로 닫았다: 카드가 승인처럼 보이지 않는다. */
+  superseded?: boolean;
   at: Date;
 }
 
@@ -37,6 +39,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
       { op: 'replace', path: '/status', value: 'answered' },
       { op: 'replace', path: '/answerText', value: a.answerText },
       { op: 'replace', path: '/answeredBy', value: a.answeredBy },
+      ...(a.superseded ? [{ op: 'add' as const, path: '/superseded', value: true }] : []),
     ],
   });
   envs.push(answered.env);

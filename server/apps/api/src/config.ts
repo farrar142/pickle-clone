@@ -13,6 +13,8 @@ export interface Config {
   chatRatePerMinute: number;
   /** 사용자당 1분에 보낼 수 있는 `permission.answer` 수. */
   permissionAnswerRatePerMinute: number;
+  /** 새 말의 판정이 안 끝났을 때 버튼 답을 잡아 두는 최장 시간(ms). 넘으면 버튼 답을 그대로 확정한다. */
+  judgeHoldMs: number;
   authTicketTtlSeconds: number;
   /** 로그인 중개 진행 값(state 등)의 수명. */
   authFlowTtlSeconds: number;
@@ -64,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     refreshGraceSeconds: int(env, 'REFRESH_GRACE_SECONDS', 10),
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
+    judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 20_000),
     authTicketTtlSeconds: int(env, 'AUTH_TICKET_TTL_SECONDS', 60),
     authFlowTtlSeconds: int(env, 'AUTH_FLOW_TTL_SECONDS', 600),
     inviteTokenTtlSeconds: int(env, 'INVITE_TOKEN_TTL_SECONDS', 600),
