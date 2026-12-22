@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2단계 인증 — 쿠키 가게</title>
+<link rel="stylesheet" href="/shop.css">
+<link rel="icon" href="data:,">
+<script src="/shop.js" defer></script>
+</head>
+<body>
+<p class="banner">시험용 가게 — 실제 주문 아님</p>
+<header><h1>2단계 인증</h1><a href="/">쿠키 가게</a></header>
+<main>
+{{error}}
+<form method="post" action="/login/otp">
+<label>인증번호<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></label>
+<button type="submit">확인</button>
+</form>
+</main>
+</body>
+</html>

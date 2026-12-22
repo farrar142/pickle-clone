@@ -7,6 +7,9 @@
 | 가짜 IdP | `http://<STAGING_HOST>:55401` |
 | 이미지 | `ghcr.io/farrar142/pickle-clone:<main sha>` (운영과 같은 이미지) |
 | 가짜 가게 | `http://<SHOP_HOST>:8091` |
+| 가짜 가게(비밀 흐름) | `http://<SHOP_SITE_HOST>:8091/login` · `/checkout` · `/notice` |
+| 가짜 결제 대행 프레임 | `http://<SHOP_PAY_HOST>:8091/pay/frame` (`/checkout` 이 연다) |
+| 다른 가게(같은 결제 프레임) | `http://<SHOP_OTHER_HOST>:8091/checkout` |
 | APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`kr.co.sandcorp.pickle.staging`, 앱 이름 「피클 스테이징」) |
 | APK 서버 주소 | 빌드 때 `PICKLE_STAGING_URL`(CI 는 Secret `STAGING_SERVER_URL`). 평문은 그 호스트만 허용 |
 
@@ -23,6 +26,9 @@
 | 가짜 가게 | `DEV_SHOP_ALLOW` | `1` (없으면 멈춘다) |
 | 가짜 가게 | `DEV_SHOP_HOST` | `0.0.0.0` |
 | 가짜 가게 | `DEV_SHOP_PORT` | `8091` |
+| 가짜 가게 | `DEV_SHOP_SITE_HOST` | `<SHOP_SITE_HOST>` |
+| 가짜 가게 | `DEV_SHOP_PAY_HOST` | `<SHOP_PAY_HOST>` (없으면 `/checkout` 만 503) |
+| 가짜 가게 | `DEV_SHOP_OTHER_HOST` | `<SHOP_OTHER_HOST>` |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
 | api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
@@ -35,6 +41,21 @@
 node /app/server/apps/api/dist/devIdpMain.js
 node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
 ```
+
+## 가짜 가게 이름
+
+- 셋 다 라벨 둘 이상의 호스트 이름이다(IP·포트·스킴 없이). 셋의 등록 도메인(eTLD+1)이 서로 달라야 한다.
+- 셋 다 작업 컴퓨터 컨테이너에서 가짜 가게의 같은 포트로 풀려야 한다. 결제 프레임의 포트는 가게를 연 주소의 것을 따른다.
+- `<SHOP_HOST>` 는 지금 쓰는 이름 그대로 두면 된다(어느 이름으로 열어도 같은 쪽이 나온다).
+
+| 시험 값 | |
+|---|---|
+| 계정 | `shopper@example.test`(2단계 없음) · `totp@example.test`(TOTP) · `sms@example.test`(화면에 번호) |
+| 비밀번호 | `fake-password-not-real` |
+| TOTP 키 | `PICKLEFAKETOTPSECRET` |
+| 카드 | `4111 1111 1111 1111` · `12/99` · CVC `000` · `TEST HOLDER` |
+
+결과 수는 `/__hits` 의 `/login/ok`·`/login/fail`, `/otp/ok`·`/otp/fail`, `/pay/ok`·`/pay/fail`, `/notice/ok`·`/notice/leak`.
 
 ## 에뮬레이터 확인
 

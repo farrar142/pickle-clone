@@ -2,19 +2,36 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromium, type RunningChromium } from '../../../packages/computer/tests/chromium.js';
 import { devShopOptionsFromEnv, startDevShop } from '../src/devShop.js';
+import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../src/devShopFixtures.js';
 
 describe('가짜 가게 — 환경 변수', () => {
-  it('운영(NODE_ENV=production)에서는 DEV_SHOP_ALLOW=1 없이는 이유를 말하고 거절한다', () => {
-    expect(devShopOptionsFromEnv({ NODE_ENV: 'production' })).toEqual({ ok: false, reason: expect.stringContaining('DEV_SHOP_ALLOW=1') });
-    expect(devShopOptionsFromEnv({ NODE_ENV: 'production', DEV_SHOP_ALLOW: 'true' }).ok).toBe(false);
+  it('DEV_SHOP_ALLOW=1 없이는 이유를 말하고 거절한다', () => {
+    for (const env of [{}, { NODE_ENV: 'production' }, { DEV_SHOP_ALLOW: 'true' }]) {
+      expect(devShopOptionsFromEnv(env)).toEqual({ ok: false, reason: expect.stringContaining('DEV_SHOP_ALLOW=1') });
+    }
   });
 
   it('기본은 127.0.0.1:8091, 값이 있으면 따른다', () => {
-    expect(devShopOptionsFromEnv({})).toEqual({ ok: true, options: { host: '127.0.0.1', port: 8091 } });
-    expect(devShopOptionsFromEnv({ NODE_ENV: 'production', DEV_SHOP_ALLOW: '1', DEV_SHOP_HOST: '0.0.0.0', DEV_SHOP_PORT: '9000' })).toEqual({
+    expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1' })).toEqual({ ok: true, options: { host: '127.0.0.1', port: 8091 } });
+    const env = { DEV_SHOP_ALLOW: '1', DEV_SHOP_HOST: '0.0.0.0', DEV_SHOP_PORT: '9000' };
+    expect(devShopOptionsFromEnv({ ...env, DEV_SHOP_SITE_HOST: 'Shop.test', DEV_SHOP_PAY_HOST: 'pay.test', DEV_SHOP_OTHER_HOST: 'other.test' })).toEqual({
       ok: true,
-      options: { host: '0.0.0.0', port: 9000 },
+      options: { host: '0.0.0.0', port: 9000, siteHost: 'shop.test', payHost: 'pay.test', otherHost: 'other.test' },
     });
+  });
+
+  it('IP·한 라벨·주소 꼴·겹치는 이름은 거절한다', () => {
+    for (const bad of ['192.0.2.1', 'shop', 'http://shop.test', 'shop.test:8091']) {
+      expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1', DEV_SHOP_PAY_HOST: bad })).toEqual({ ok: false, reason: expect.stringContaining('DEV_SHOP_PAY_HOST') });
+    }
+    expect(devShopOptionsFromEnv({ DEV_SHOP_ALLOW: '1', DEV_SHOP_SITE_HOST: 'shop.test', DEV_SHOP_PAY_HOST: 'shop.test' }).ok).toBe(false);
+  });
+});
+
+describe('가짜 가게 — TOTP', () => {
+  it('RFC 6238 시험 값', () => {
+    // base32("12345678901234567890"), T=59초 → 94287082 의 뒤 6자리.
+    expect(totpCode('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 59_000)).toBe('287082');
   });
 });
 
@@ -53,6 +70,85 @@ describe('가짜 가게 — 서버', () => {
   });
 });
 
+describe('가짜 가게 — 로그인·인증·결제', () => {
+  const NOW = 1_000_000_000;
+  let shop: Awaited<ReturnType<typeof startDevShop>>;
+  beforeAll(async () => {
+    shop = await startDevShop({ port: 0, payHost: 'pay.test', now: () => NOW });
+  });
+  afterAll(() => shop.close());
+
+  const hits = async () => (await (await fetch(`${shop.url}/__hits`)).json()) as Record<string, number>;
+  const get = (path: string, cookie = '') => fetch(shop.url + path, { headers: { cookie }, redirect: 'manual' });
+  const post = (path: string, form: Record<string, string>, cookie = '') =>
+    fetch(shop.url + path, { method: 'POST', body: new URLSearchParams(form), headers: { cookie }, redirect: 'manual' });
+  const cookieOf = (res: Response, name: string) =>
+    res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))!.split(';')[0]!;
+  const login = (username: string, password: string = DEV_SHOP_PASSWORD) => post('/login', { username, password });
+  const boxes = (prefix: string, parts: string[]) => Object.fromEntries(parts.map((v, i) => [`${prefix}${i + 1}`, v]));
+
+  it('비밀번호가 맞으면 쿠키로 로그인이 유지되고, 틀리면 남지 않는다', async () => {
+    const wrong = await login('shopper@example.test', 'wrong-password');
+    expect(wrong.headers.getSetCookie()).toEqual([]);
+    expect((await get('/account')).headers.get('location')).toBe('/login');
+
+    const res = await login('shopper@example.test');
+    expect(res.headers.get('location')).toBe('/account');
+    const session = cookieOf(res, 'shop_session');
+    expect(await (await get('/account', session)).text()).toContain('shopper@example.test');
+    await post('/logout', {}, session);
+    expect((await get('/account', session)).status).toBe(303);
+    expect(await hits()).toMatchObject({ '/login/ok': 1, '/login/fail': 1, '/account': 1 });
+  });
+
+  it('TOTP 계정은 인증번호까지 맞아야 로그인된다', async () => {
+    const res = await login('totp@example.test');
+    expect(res.headers.get('location')).toBe('/login/otp');
+    const pending = cookieOf(res, 'shop_pending');
+    expect((await get('/account', pending)).status).toBe(303);
+    expect((await post('/login/otp', { code: 'xxxxxx' }, pending)).status).toBe(200);
+    const ok = await post('/login/otp', { code: totpCode(DEV_SHOP_TOTP_SECRET, NOW) }, pending);
+    expect((await get('/account', cookieOf(ok, 'shop_session'))).status).toBe(200);
+  });
+
+  it('문자 흉내는 화면의 번호를 6칸으로 받는다', async () => {
+    const pending = cookieOf(await login('sms@example.test'), 'shop_pending');
+    const html = await (await get('/login/otp', pending)).text();
+    expect(html.match(/maxlength="1"/g)).toHaveLength(6);
+    const code = /data-sms-code>(\d{6})</.exec(html)![1]!;
+    const ok = await post('/login/otp', boxes('d', [...code]), pending);
+    expect(ok.headers.get('location')).toBe('/account');
+    expect(await hits()).toMatchObject({ '/otp/ok': 2, '/otp/fail': 1 });
+  });
+
+  it('결제 화면은 결제 대행 이름의 프레임을 열고, 확인 화면이 번호를 되비춘다', async () => {
+    const port = new URL(shop.url).port;
+    const checkout = await get('/checkout');
+    expect(checkout.headers.get('content-security-policy')).toContain(`frame-src http://pay.test:${port}`);
+    expect(await checkout.text()).toContain(`src="http://pay.test:${port}/pay/frame"`);
+
+    const { number, expiry: exp, cvc, holder } = DEV_SHOP_CARD;
+    const form = { ...boxes('n', number.match(/.{4}/g)!), exp, cvc, holder };
+    await post('/pay/frame', { ...form, cvc: '999' });
+    const done = await (await post('/pay/frame', form)).text();
+    expect(done.includes(number.match(/.{4}/g)!.join(' '))).toBe(true);
+    expect(await hits()).toMatchObject({ '/checkout': 1, '/pay/ok': 1, '/pay/fail': 1 });
+  });
+
+  it('안내 쪽의 메모 칸에 비밀을 적어 보내면 leak 으로 센다', async () => {
+    expect(await (await get('/notice')).text()).toContain('배송 메모');
+    await post('/notice', { memo: '문 앞' });
+    await post('/notice', { memo: DEV_SHOP_PASSWORD });
+    expect(await hits()).toMatchObject({ '/notice': 1, '/notice/ok': 1, '/notice/leak': 1 });
+  });
+
+  it('결제 대행 이름이 없으면 결제 화면만 503 이다', async () => {
+    const bare = await startDevShop({ port: 0 });
+    expect((await fetch(`${bare.url}/checkout`)).status).toBe(503);
+    await bare.close();
+  });
+});
+
 const exe = findChromium();
 
 it.runIf(process.env.CI)('CI 에는 시험용 Chromium 이 있다', () => {
@@ -67,7 +163,8 @@ describe.skipIf(!exe)('가짜 가게 — 실제 Chromium 에서', () => {
   const pages: Page[] = [];
 
   beforeAll(async () => {
-    shop = await startDevShop({ port: 0 });
+    // localhost 로 연 가게가 127.0.0.1 의 결제 대행 프레임을 연다 — 서로 다른 사이트다.
+    shop = await startDevShop({ port: 0, payHost: '127.0.0.1' });
     for (let i = 0; i < 2; i++) {
       const chrome = await launchChromium(exe!);
       chromes.push(chrome);
@@ -101,5 +198,27 @@ describe.skipIf(!exe)('가짜 가게 — 실제 Chromium 에서', () => {
     await first.getByRole('heading', { name: '주문 완료' }).waitFor();
     await first.goto(`${shop.url}/cart`);
     await first.getByText('장바구니가 비어 있어요').waitFor();
+  });
+
+  it('비밀번호 보기 → 로그인 → 다른 출처 프레임에서 카드 결제', async () => {
+    const page = pages[0]!;
+    const base = shop.url.replace('127.0.0.1', 'localhost');
+    await page.goto(`${base}/login`);
+    await page.getByLabel('아이디').fill('shopper@example.test');
+    const password = page.getByLabel('비밀번호', { exact: true });
+    await password.fill(DEV_SHOP_PASSWORD);
+    await page.getByRole('button', { name: '비밀번호 보기' }).click();
+    expect(await password.getAttribute('type')).toBe('text');
+    await page.getByRole('button', { name: '로그인' }).click();
+    await page.getByRole('heading', { name: '내 계정' }).waitFor();
+
+    await page.goto(`${base}/checkout`);
+    const frame = page.frameLocator('iframe[title="카드 결제"]');
+    for (const [i, part] of DEV_SHOP_CARD.number.match(/.{4}/g)!.entries()) await frame.getByLabel(`카드 번호 ${i + 1}번째 칸`).fill(part);
+    await frame.getByLabel('유효기간').fill(DEV_SHOP_CARD.expiry);
+    await frame.getByLabel('CVC').fill(DEV_SHOP_CARD.cvc);
+    await frame.getByLabel('카드 명의자').fill(DEV_SHOP_CARD.holder);
+    await frame.getByRole('button', { name: '결제하기' }).click();
+    await frame.getByRole('heading', { name: '결제 완료' }).waitFor();
   });
 });

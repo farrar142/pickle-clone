@@ -319,7 +319,11 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
     .from(cards)
     .innerJoin(messages, eq(messages.id, cards.messageId))
     .innerJoin(tasks, eq(tasks.id, cards.taskId))
+<<<<<<< HEAD
     .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), or(eq(tasks.status, 'succeeded'), isNotNull(tasks.interrupt))), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
+=======
+    .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), eq(tasks.status, 'succeeded')), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
+>>>>>>> origin/main
   if (card?.seq == null) return null;
   const rows = await db
     .select({ body: messages.body })
