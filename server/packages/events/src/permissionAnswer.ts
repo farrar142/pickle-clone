@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import { cards, permissionRequests, type DbExecutor } from '@pickle/db';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
+import { applyVaultAnswerTx } from './vaultAnswer.js';
 
 export const ANSWERED_LABEL = '답을 받았어요';
 
@@ -30,6 +31,12 @@ export interface PermissionAnswer {
  * 요청 행을 잠그고 `open` 인 것을 확인한 트랜잭션에서 부른다. `write` 는 카드를 잠근 뒤(카드 → 사용자 순서)에 사용자의 말을 남기는 자리다.
  */
 export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswer, write: () => Promise<Envelope | null>): Promise<Envelope[]> {
+  const [request] = await tx.select({ kind: permissionRequests.kind }).from(permissionRequests).where(eq(permissionRequests.id, a.requestId));
+  // 입력 대기는 채팅 말로만 여기에 온다: 카드를 닫기만 한다(셋째 조각 명세 §8).
+  if (request?.kind === 'vault') {
+    const { userId, requestId, taskId, optionId, answerText, at } = a;
+    return applyVaultAnswerTx(tx, { userId, requestId, taskId, optionId, answerText, at, answeredBy: 'chat', status: 'closed', doneText: null, result: a.declined ? 'dismissed' : null }, write);
+  }
   await tx
     .update(permissionRequests)
     .set({ status: 'answered', optionId: a.optionId, answerText: a.answerText, answeredBy: a.answeredBy, answeredAt: a.at })
