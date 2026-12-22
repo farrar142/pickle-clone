@@ -94,6 +94,43 @@ describe.skipIf(!exe)('늦게 뜨는 안쪽 프레임(#337)', () => {
     }
   });
 
+  it('감시를 켠 채 빈 프레임이 남으면 주소 없이 진단을 낸다(#350)', async () => {
+    const reports: unknown[] = [];
+    const guarded = await BrowserSession.connect(chrome.cdpUrl, { frameWaitMs: WAIT, guard: { allow: () => true }, onEmptyFrame: (r) => reports.push(r) });
+    try {
+      await guarded.open(`${origin}/shop?${new URLSearchParams({ src: `${other}/blank`, attrs: '' })}`);
+      await guarded.read();
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toMatchObject({ pending: 1, frames: [{ kind: 'normal', state: 'complete 0' }], documents: expect.arrayContaining(['200']), guard: { paused: [], errors: expect.any(Array) } });
+      expect(JSON.stringify(reports[0])).not.toContain('localhost');
+    } finally {
+      await guarded.close();
+    }
+  });
+
+  it.each([['다시 꽂아 연다', false, 1], ['프레임 안을 누른 뒤에는 다시 꽂지 않는다', true, 0]])('잃은 프레임은 %s(#350)', async (_name, acted, remounted) => {
+    const reports: Array<{ remounted: number }> = [];
+    const lossy = await BrowserSession.connect(chrome.cdpUrl, { frameWaitMs: WAIT, onEmptyFrame: (r) => reports.push(r) });
+    const inner = lossy as unknown as { actedInFrame: boolean; emptyFrames(s: string): Promise<{ count: number; all: Array<{ frame: unknown }>; waiting: Array<{ frame: unknown }> }> };
+    const real = inner.emptyFrames.bind(lossy);
+    let dropped: unknown;
+    // Playwright 가 프레임을 잃은 것처럼: 처음 본 빈 프레임의 contentFrame 을 끝까지 없다고 한다.
+    vi.spyOn(inner, 'emptyFrames').mockImplementation(async (s) => {
+      const r = await real(s);
+      dropped ??= r.waiting[0]?.frame;
+      const lose = (w: { frame: unknown }) => (w.frame === dropped ? { ...w, frame: null } : w);
+      return { ...r, all: r.all.map(lose), waiting: r.waiting.map(lose) };
+    });
+    try {
+      await lossy.open(`${origin}/shop?${new URLSearchParams({ src: `${other}/blank`, attrs: '' })}`);
+      inner.actedInFrame = acted;
+      await lossy.read();
+      expect(reports[0]?.remounted).toBe(remounted);
+    } finally {
+      await lossy.close();
+    }
+  });
+
   it('끝까지 빈 프레임은 결과에 적고, 다음 읽기에서는 다시 기다리지 않는다', async () => {
     await openShop(`${other}/blank`);
     const first = await timed();

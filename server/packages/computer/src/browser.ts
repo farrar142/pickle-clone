@@ -1,6 +1,6 @@
-import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type ElementHandle, type Frame, type Page, type Request } from 'playwright-core';
 import { BrowserToolError, PageStalledError } from './errors.js';
-import { localTargets, startGuard, type Guard, type GuardOptions } from './guard.js';
+import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
 import { BrowserVault, locateRef, resolveRef } from './vaultBrowser.js';
 import { TIMED_OUT, within } from './within.js';
 
@@ -20,10 +20,33 @@ export interface BrowserOptions {
   allowHttpHosts?: string[];
   /** 붙는 동안 어느 기다림에 들어가는지 알린다(고정 이름, 멈춘 자리 로그용). */
   onWait?: (at: string) => void;
+  /** 프레임이 빈 채로 읽혔을 때의 진단(#350). 주소와 값은 싣지 않는다. */
+  onEmptyFrame?: (report: EmptyFrameReport) => void;
+}
+
+interface EmptyFrame {
+  frame: Frame | null;
+  src: string;
+  url: string;
+  element: ElementHandle;
+}
+
+export interface EmptyFrameReport {
+  /** 끝내 비었거나 안 뜬 프레임 수. */
+  pending: number;
+  /** 이번 읽기에서 잃어서 다시 꽂은 프레임 수. */
+  remounted: number;
+  /** 안쪽 프레임마다 주소 종류와 문서 상태. */
+  frames: Array<{ kind: 'blank' | 'error' | 'normal' | 'other'; state: string }>;
+  /** 안쪽 프레임 문서 요청의 결과(상태 코드나 net 오류), 최근 것. */
+  documents: string[];
+  guard: GuardStats | null;
 }
 
 /** 끝내 안 뜬 프레임이 있을 때 접근성 트리가 그 프레임을 기다리는 한도(ms). 넘으면 그 안만 비운 채 읽힌다. */
 const PENDING_SNAPSHOT_MS = 500;
+/** 잃은 프레임을 다시 꽂는 횟수의 한도(#350). */
+const REMOUNT_MAX = 2;
 
 /** 접근성 트리에서 안이 빈 iframe: 자식이 아예 없거나 `/baseURI` 같은 속성 줄뿐이다. */
 const EMPTY_IFRAME = /^( *)- iframe((?: \[[^\]]*\])*)(?::(?:\n\1 +- \/[^\n]*)+)?(?=\n(?!\1 )|(?![\s\S]))/gm;
@@ -74,6 +97,12 @@ export class BrowserSession {
   /** 지금 기다리는 자리(고정 이름). 돌아오지 않을 때 로그에 남긴다. */
   waitingAt = 'idle';
   private guardConnection: Guard | null = null;
+  private readonly onEmptyFrame: BrowserOptions['onEmptyFrame'];
+  private readonly documents: string[] = [];
+  /** 문서 응답을 받은 안쪽 프레임의 주소. 로그에 싣지 않는다. */
+  private readonly delivered = new Set<string>();
+  /** 지금 문서에서 안쪽 프레임을 누르거나 적었다. 그 뒤에는 프레임을 다시 꽂지 않는다(두 번 결제). */
+  private actedInFrame = false;
   /** 한도까지 기다려도 안 뜬 프레임과 그때의 `src`. 같은 것은 다시 끝까지 기다리지 않는다. */
   private readonly gaveUp = new WeakMap<Frame, string>();
   /** 비밀 보관 확장(명세 §5·§6·§9). */
@@ -103,6 +132,36 @@ export class BrowserSession {
       },
     });
     for (const p of context.pages()) this.vault.track(p);
+    this.onEmptyFrame = o.onEmptyFrame;
+    context.on('request', (r) => {
+      // 같은 주소를 다시 여는 중이면 앞의 응답은 이 프레임의 것이 아니다.
+      if (r.isNavigationRequest()) this.delivered.delete(r.url());
+      // 맨 위 문서가 새로 열리면 처음부터 다시 본다.
+      if (r.isNavigationRequest() && r.resourceType() === 'document' && r.method() === 'GET') {
+        try {
+          if (r.frame() === this.page.mainFrame()) this.actedInFrame = false;
+        } catch {
+          // 새 탭의 첫 요청에는 프레임이 없다.
+        }
+      }
+    });
+    const document = (r: Request, result: string): void => {
+      if (!r.isNavigationRequest()) return;
+      // 새 탭의 첫 요청·서비스 워커의 요청에는 아직 프레임이 없어 frame() 이 던진다.
+      try {
+        if (!r.frame().parentFrame()) return;
+      } catch {
+        return;
+      }
+      this.documents.push(result);
+      if (this.documents.length > 10) this.documents.shift();
+    };
+    context.on('request', (r) => document(r, 'sent'));
+    context.on('response', (r) => {
+      document(r.request(), String(r.status()));
+      if (r.request().isNavigationRequest()) this.delivered.add(r.url());
+    });
+    context.on('requestfailed', (r) => document(r, withoutUrls(r.failure()?.errorText ?? 'failed')));
     context.on('page', (p) => {
       if (this.ownTabs) return;
       const before = this.page;
@@ -187,7 +246,7 @@ export class BrowserSession {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
     // 결제 창 같은 안쪽 프레임은 맨 위 문서보다 늦게 뜬다(#337).
     this.waitingAt = 'frames';
-    const deadline = Date.now() + this.opts.frameWaitMs;
+    let deadline = Date.now() + this.opts.frameWaitMs;
     let pendingFrames = await this.awaitFrames(deadline);
     // 읽는 사이에 칸이 비워져도 가릴 수 있게 값을 먼저 기억해 둔다.
     this.waitingAt = 'redact';
@@ -199,19 +258,36 @@ export class BrowserSession {
     let snapshot = await take();
     // 기다린 뒤에도 트리의 프레임이 비어 있을 수 있다(#346). 읽은 것을 보고 내용이 생길 때까지 다시 읽는다.
     let empty = await this.emptyFrames(snapshot);
-    for (let again = false; empty.waiting.length > 0 && Date.now() < deadline; again = true) {
+    let remounted = 0;
+    for (let round = 0; ; round++) {
+      for (let again = false; empty.waiting.length > 0 && Date.now() < deadline; again = true) {
+        this.waitingAt = 'frames';
+        // 내용이 있다는데 트리가 비면 헛돌지 않게 다음 프레임 소식을 잠깐 기다린다.
+        if (again) await this.page.waitForEvent('framenavigated', { timeout: 100 }).catch(() => {});
+        await Promise.race(empty.waiting.map((e) => this.awaitContent(e.frame, deadline)));
+        this.waitingAt = 'redact';
+        await this.vault.liveValues();
+        this.waitingAt = 'snapshot';
+        snapshot = await take();
+        empty = await this.emptyFrames(snapshot);
+      }
+      // 새 프레임 대상이 붙자마자 떨어지면 그 프레임은 더 기다려도 돌아오지 않는다(#350). Playwright 가 프레임을
+      // 아예 잃었거나, 문서 응답은 받았는데 빈 주소 그대로다. 응답이 없는 프레임(안 뜨는 서버)은 해당하지 않는다.
+      // iframe 요소를 새로 꽂으면 처음부터 다시 연다.
+      const lost = empty.all.filter((e) => !e.frame || (/^(about:blank)?$/.test(e.frame.url()) && this.delivered.has(e.url)));
+      if (lost.length === 0 || round >= REMOUNT_MAX || this.actedInFrame) break;
+      await Promise.all(lost.map((e) => e.element.evaluate((el) => (el as unknown as { replaceWith(n: unknown): void; cloneNode(): unknown }).replaceWith((el as unknown as { cloneNode(): unknown }).cloneNode())).catch(() => {})));
+      remounted += lost.length;
+      deadline = Date.now() + this.opts.frameWaitMs;
       this.waitingAt = 'frames';
-      // 내용이 있다는데 트리가 비면 헛돌지 않게 다음 프레임 소식을 잠깐 기다린다.
-      if (again) await this.page.waitForEvent('framenavigated', { timeout: 100 }).catch(() => {});
-      await Promise.race(empty.waiting.map((e) => this.awaitContent(e.frame, deadline)));
-      this.waitingAt = 'redact';
-      await this.vault.liveValues();
+      pendingFrames = await this.awaitFrames(deadline);
       this.waitingAt = 'snapshot';
       snapshot = await take();
       empty = await this.emptyFrames(snapshot);
     }
     for (const e of empty.waiting) if (e.frame) this.gaveUp.set(e.frame, e.src);
     pendingFrames = Math.max(pendingFrames, empty.count);
+    if ((pendingFrames > 0 || remounted > 0) && this.onEmptyFrame) this.onEmptyFrame(await this.diagnose(pendingFrames, remounted));
     return { ...(await this.info()), snapshot, pendingFrames };
   }
 
@@ -235,19 +311,33 @@ export class BrowserSession {
     return settle(this.page.mainFrame());
   }
 
+  private async diagnose(pending: number, remounted: number): Promise<EmptyFrameReport> {
+    const children = this.page.frames().filter((f) => f.parentFrame()).slice(0, 10);
+    const frames = await Promise.all(
+      children.map(async (f) => {
+        const url = f.url();
+        const kind = !url || url === 'about:blank' ? 'blank' : url.startsWith('chrome-error:') ? 'error' : /^https?:/.test(url) ? 'normal' : 'other';
+        const state = await within(PENDING_SNAPSHOT_MS, f.evaluate<string>(`document.readyState + ' ' + (document.body ? document.body.childElementCount : -1)`).catch((e: Error) => withoutUrls(e.message)));
+        return { kind, state: state === TIMED_OUT ? 'no_answer' : state } as const;
+      }),
+    );
+    return { pending, remounted, frames, documents: [...this.documents], guard: this.guardConnection?.stats() ?? null };
+  }
+
   /** 트리에서 빈 채인 프레임 가운데 갈 곳(`src`)이 있는 것. `waiting` 은 아직 더 기다려 볼 것. */
-  private async emptyFrames(snapshot: string): Promise<{ count: number; waiting: Array<{ frame: Frame | null; src: string }> }> {
+  private async emptyFrames(snapshot: string): Promise<{ count: number; all: EmptyFrame[]; waiting: EmptyFrame[] }> {
     const found = await Promise.all(
       [...snapshot.matchAll(EMPTY_IFRAME)].map(async (m) => {
         const ref = /\[ref=(\w+)\]/.exec(m[2]!)?.[1];
         const element = ref ? await this.page.locator(`aria-ref=${ref}`).elementHandle({ timeout: PENDING_SNAPSHOT_MS }).catch(() => null) : null;
         const src = (await element?.getAttribute('src').catch(() => null)) ?? '';
         if (!element || !src || /^(about|data|javascript|blob):/i.test(src)) return null;
-        return { frame: await element.contentFrame().catch(() => null), src };
+        const url = await element.evaluate((el) => (el as unknown as { src: string }).src).catch(() => '');
+        return { frame: await element.contentFrame().catch(() => null), src, url, element };
       }),
     );
     const real = found.filter((x) => x !== null);
-    return { count: real.length, waiting: real.filter((x) => !x.frame || this.gaveUp.get(x.frame) !== x.src) };
+    return { count: real.length, all: real, waiting: real.filter((x) => !x.frame || this.gaveUp.get(x.frame) !== x.src) };
   }
 
   /** 그 프레임에 그릴 것이 생기기를 기다린다. 프레임이 아직 붙지 않았으면 붙기를 기다린다. */
@@ -262,8 +352,15 @@ export class BrowserSession {
     return this.page.locator('body').innerText().catch(() => '');
   }
 
+  /** 프레임 안의 ref 는 `f1e9` 처럼 프레임 번호로 시작한다. */
+  private markActed(ref: unknown): void {
+    if (typeof ref === 'string' && ref.startsWith('f')) this.actedInFrame = true;
+  }
+
   async click(ref: unknown): Promise<PageInfo> {
-    await (await locateRef(this.page, ref)).click();
+    const target = await locateRef(this.page, ref);
+    this.markActed(ref);
+    await target.click();
     await this.settle();
     return this.info();
   }
@@ -272,6 +369,7 @@ export class BrowserSession {
     if (typeof text !== 'string') throw new BrowserToolError('text 는 문자열이어야 한다');
     const el = await resolveRef(this.page, ref);
     await this.vault.assertTypable(el);
+    this.markActed(ref);
     await el.fill(text);
     if (submit) {
       await el.press('Enter');

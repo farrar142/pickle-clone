@@ -59,9 +59,22 @@ interface CdpMessage {
   sessionId?: string;
 }
 
+export interface GuardStats {
+  /** 멈춰 세우고 아직 풀지 않은 요청. */
+  paused: Array<{ type: string; ms: number }>;
+  /** 답이 오지 않은 CDP 명령. */
+  unanswered: Array<{ method: string; ms: number }>;
+  /** 최근 CDP 오류. 주소는 지운다. */
+  errors: string[];
+}
+
 export interface Guard {
+  stats(): GuardStats;
   close(): void;
 }
+
+/** 로그에 남길 오류 글: 주소를 지우고 짧게. */
+export const withoutUrls = (message: string): string => message.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>').slice(0, 100);
 
 export async function startGuard(o: {
   cdpUrl: string;
@@ -81,16 +94,22 @@ export async function startGuard(o: {
   });
 
   let nextId = 0;
-  const pending = new Map<number, (m: CdpMessage) => void>();
+  const pending = new Map<number, { method: string; at: number; done: (m: CdpMessage) => void }>();
+  const errors: string[] = [];
+  const holding = new Map<string, { type: string; at: number }>();
+  const failed = (method: string, message: string): void => {
+    errors.push(`${method}: ${withoutUrls(message)}`);
+    if (errors.length > 10) errors.shift();
+  };
   const send = (method: string, params: object = {}, sessionId?: string): Promise<CdpMessage> =>
     new Promise((resolve) => {
       const id = ++nextId;
       if (ws.readyState !== WebSocket.OPEN) return resolve({ error: { message: 'closed' } });
-      pending.set(id, resolve);
+      pending.set(id, { method, at: Date.now(), done: resolve });
       ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   ws.addEventListener('close', () => {
-    for (const done of pending.values()) done({ error: { message: 'closed' } });
+    for (const { done } of pending.values()) done({ error: { message: 'closed' } });
     pending.clear();
   });
 
@@ -100,6 +119,8 @@ export async function startGuard(o: {
 
   const paused = async (p: PausedRequest, sessionId: string): Promise<void> => {
     const { url } = p.request;
+    const key = `${sessionId}:${p.requestId}`;
+    holding.set(key, { type: p.resourceType, at: Date.now() });
     const proceed = (): Promise<CdpMessage> => send('Fetch.continueRequest', { requestId: p.requestId }, sessionId);
     try {
       if (await o.blocked(url)) return void (await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' }, sessionId));
@@ -108,8 +129,11 @@ export async function startGuard(o: {
       }
       if (p.resourceType === 'Document' && pages.get(sessionId) === p.frameId) await o.beforeNavigate(url).catch(() => {});
       await proceed();
-    } catch {
+    } catch (e) {
+      failed('paused', e instanceof Error ? e.message : String(e));
       await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }, sessionId);
+    } finally {
+      holding.delete(key);
     }
   };
 
@@ -123,7 +147,9 @@ export async function startGuard(o: {
   ws.addEventListener('message', (e) => {
     const m = JSON.parse(String(e.data)) as CdpMessage;
     if (m.id !== undefined) {
-      pending.get(m.id)?.(m);
+      const sent = pending.get(m.id);
+      if (sent && m.error) failed(sent.method, m.error.message);
+      sent?.done(m);
       pending.delete(m.id);
     } else if (m.method === 'Target.attachedToTarget') {
       starting.push(attached(m.params as Attached));
@@ -135,5 +161,12 @@ export async function startGuard(o: {
   const set = await send('Target.setAutoAttach', autoAttach);
   if (set.error) throw new Error(`요청을 지켜볼 수 없다: ${set.error.message}`);
   await Promise.all(starting);
-  return { close: () => ws.close() };
+  return {
+    stats: () => ({
+      paused: [...holding.values()].map((h) => ({ type: h.type, ms: Date.now() - h.at })),
+      unanswered: [...pending.values()].map((c) => ({ method: c.method, ms: Date.now() - c.at })),
+      errors: [...errors],
+    }),
+    close: () => ws.close(),
+  };
 }

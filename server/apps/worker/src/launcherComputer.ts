@@ -28,7 +28,7 @@ export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
   return {
     async connect(ep, taskId, outputs, onWait) {
       const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
-      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait });
+      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait, onEmptyFrame: (r) => console.warn('[worker] 빈 프레임', JSON.stringify({ taskId, ...r })) });
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
       return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault };
     },
