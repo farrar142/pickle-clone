@@ -132,14 +132,12 @@ jobs:
           java-version: 17
       - run: echo "GRADLE_USER_DIR=$HOME/.gradle" >>"$GITHUB_ENV"
       # Gradle 캐시는 이 잡만 저장한다 — 시험까지 받은 캐시가 자리를 차지해야 한다(#208).
-      # 마지막 restore-key 는 옛 setup-java 캐시에서 이어받는다(path 가 같아야 붙는다).
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GRADLE_USER_DIR }}/caches
           key: check-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/*.versions.toml') }}
           restore-keys: |
             check-gradle-${{ runner.os }}-
-            setup-java-Linux-x64-gradle-
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GRADLE_USER_DIR }}/wrapper

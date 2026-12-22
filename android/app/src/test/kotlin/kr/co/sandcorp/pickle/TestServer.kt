@@ -100,3 +100,11 @@ class Harness(val fake: FakeServer, scope: CoroutineScope = CoroutineScope(Super
     /** 세팅 화면에서 더 기다린 시간들. */
     val paused = java.util.concurrent.CopyOnWriteArrayList<Long>()
 }
+
+/**
+ * 화면이 [Harness] 의 상태 흐름을 보는 시험의 effect 컨텍스트(`createComposeRule(screenEffects())`).
+ * 시험 규칙의 기본 디스패처(Unconfined)는 상태를 낸 백그라운드 스레드에서 컴포지션의 수집을 이어 간다.
+ * 앱에는 없는 일이고 CalledFromWrongThreadException 의 원인이 된다(#199). 여기서는 메인 스레드로 모은다.
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+fun screenEffects() = kotlinx.coroutines.test.StandardTestDispatcher()

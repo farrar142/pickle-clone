@@ -24,7 +24,7 @@ import kr.co.sandcorp.pickle.ui.PickleRoot
 @Config(sdk = [35])
 class AuthScreensTest {
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createComposeRule(screenEffects())
 
     private lateinit var fake: FakeServer
     private lateinit var h: Harness
