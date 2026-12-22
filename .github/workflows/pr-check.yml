@@ -5,6 +5,11 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
+    # release 가 PR 에서 이미 통과한 갈래를 끈다.
+    inputs:
+      scripts: { type: boolean, default: true }
+      server: { type: boolean, default: true }
+      app: { type: boolean, default: true }
 
 permissions:
   contents: read
@@ -15,14 +20,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 무엇을 돌릴지 고른다. 문서만 바뀐 PR 은 건너뛴다. main(workflow_call)은 전체.
+  # 무엇을 돌릴지 고른다. 문서만 바뀐 PR 은 건너뛴다. main(workflow_call)은 inputs 대로.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       skip: ${{ steps.changed.outputs.docs_only == 'true' }}
-      server: ${{ steps.changed.outputs.server || 'true' }}
-      app: ${{ steps.changed.outputs.app || 'true' }}
+      scripts: ${{ github.event_name == 'pull_request' || inputs.scripts }}
+      server: ${{ steps.changed.outputs.server || inputs.server }}
+      app: ${{ steps.changed.outputs.app || inputs.app }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -45,7 +51,7 @@ jobs:
   # 워크플로·CI 스크립트의 셸 시험.
   scripts:
     needs: plan
-    if: needs.plan.outputs.skip != 'true'
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.scripts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -57,8 +63,20 @@ jobs:
       - run: bash scripts/ci/apk_plan_test.sh
       - run: bash scripts/ci/check_public_test.sh
       - run: bash scripts/ci/check_digests_test.sh
+      - run: bash scripts/ci/checked_test.sh
       - run: bash deploy/deploy_test.sh
       - run: bash scripts/ci/compose_check.sh
+      # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
+      - id: record
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci/checked.sh name scripts >>"$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: scripts/ci/checked.sh
+          retention-days: 30
+          overwrite: true
 
   server:
     needs: plan
@@ -115,6 +133,17 @@ jobs:
       # 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다.
       - name: 로그인 e2e
         run: deploy/vault-node/test.sh pnpm test:vault-e2e
+      # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
+      - id: record
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci/checked.sh name server >>"$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: scripts/ci/checked.sh
+          retention-days: 30
+          overwrite: true
 
   # 앱: 린트·JVM 시험(Compose 화면 시험 포함). google-services.json 이 없어 FCM 없이 돈다.
   app:
@@ -146,6 +175,18 @@ jobs:
           path: ${{ env.GRADLE_USER_DIR }}/wrapper
           key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('android/**/gradle-wrapper.properties') }}
       - run: ./gradlew --no-daemon prCheck :app:assembleProdDebug
+      # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
+      - id: record
+        if: github.event_name == 'pull_request'
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/ci/checked.sh name app >>"$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: scripts/ci/checked.sh
+          retention-days: 30
+          overwrite: true
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
@@ -160,6 +201,7 @@ jobs:
         env:
           PLAN: ${{ needs.plan.result }}
           SKIP: ${{ needs.plan.outputs.skip }}
+          WANT_SCRIPTS: ${{ needs.plan.outputs.scripts }}
           WANT_SERVER: ${{ needs.plan.outputs.server }}
           WANT_APP: ${{ needs.plan.outputs.app }}
           SCRIPTS: ${{ needs.scripts.result }}
@@ -169,6 +211,21 @@ jobs:
           echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER(want=$WANT_SERVER) app=$APP(want=$WANT_APP)"
           [ "$PLAN" = success ] || exit 1
           [ "$SKIP" = true ] && exit 0
-          [ "$SCRIPTS" = success ] || exit 1
+          [ "$WANT_SCRIPTS" != true ] || [ "$SCRIPTS" = success ] || exit 1
           [ "$WANT_SERVER" != true ] || [ "$SERVER" = success ] || exit 1
           [ "$WANT_APP" != true ] || [ "$APP" = success ]
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+      # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
+      - id: record
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci/checked.sh name tree >>"$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: scripts/ci/checked.sh
+          retention-days: 30
+          overwrite: true

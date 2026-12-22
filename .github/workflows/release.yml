@@ -1,4 +1,4 @@
-# main push → 검사 ∥ 이미지 → production 승격. production 브랜치 머리 = 운영 버전.
+# main push → 검사 ∥ 이미지 → production 승격. PR 에서 같은 내용이 통과했으면 검사는 건너뛴다. production 브랜치 머리 = 운영 버전.
 # production 은 fast-forward 로만 앞으로 간다(scripts/ci/promote.sh). 배포는 production push 로만 돈다.
 name: release
 
@@ -14,7 +14,39 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # PR 에서 통과한 검사를 고른다(scripts/ci/checked.sh). 손으로 돌리면(dispatch) 전부 검사한다.
+  reuse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      check: ${{ steps.plan.outputs.check }}
+      scripts: ${{ steps.plan.outputs.scripts }}
+      server: ${{ steps.plan.outputs.server }}
+      app: ${{ steps.plan.outputs.app }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: plan
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          bash scripts/ci/checked.sh plan "$SHA" >>"$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  # 고르기가 실패하면 출력이 비어 전부 검사한다.
   check:
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.check != 'false' }}
+    with:
+      scripts: ${{ needs.reuse.outputs.scripts != 'false' }}
+      server: ${{ needs.reuse.outputs.server != 'false' }}
+      app: ${{ needs.reuse.outputs.app != 'false' }}
     uses: ./.github/workflows/pr-check.yml
     permissions:
       contents: read
@@ -239,9 +271,11 @@ jobs:
           docker buildx imagetools create -t "$IMAGE:$SHA" -t "$IMAGE:latest" -t "$IMAGE:$INPUTS" "${sources[@]}"
 
   promote:
-    needs: [check, image]
+    needs: [reuse, check, image]
     # 검사·이미지 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
-    if: ${{ !cancelled() && needs.check.result == 'success' && needs.image.result == 'success' }}
+    if: >-
+      ${{ !cancelled() && needs.image.result == 'success' &&
+      (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.reuse.outputs.check == 'false')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

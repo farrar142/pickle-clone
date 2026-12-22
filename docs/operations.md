@@ -2,7 +2,7 @@
 
 ## 배포 흐름
 
-1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고 amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다.
+1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
 3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → vault-gate·vault-node·api·worker·launcher 교체 → 헬스.
 
