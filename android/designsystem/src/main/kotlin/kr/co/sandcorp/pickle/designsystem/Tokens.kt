@@ -40,6 +40,8 @@ data class PickleSizes(
     val avatar: Dp = 40.dp,
     val avatarLg: Dp = 72.dp,
     val tabBarHeight: Dp = 64.dp,
+    /** 탭 이름에 적용하는 글씨 배율의 상한. 넘으면 다섯 칸 폭에 긴 이름이 한 줄로 안 들어간다(#192). */
+    val tabLabelMaxFontScale: Float = 1.3f,
     val inputBarHeight: Dp = 52.dp,
     val fileBadge: Dp = 40.dp,
     val divider: Dp = 1.dp,
