@@ -1,0 +1,1 @@
+ALTER TABLE "permission_requests" ADD COLUMN "spent_at" timestamp with time zone;

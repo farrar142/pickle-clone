@@ -64,6 +64,13 @@
       "when": 1797929152927,
       "tag": "0008_asked_autonomy",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797935217628,
+      "tag": "0009_approval_spent",
+      "breakpoints": true
     }
   ]
 }

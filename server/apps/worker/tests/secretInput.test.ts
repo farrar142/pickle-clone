@@ -362,6 +362,58 @@ describe('한 구매에 허락은 한 번', () => {
     expect(releases()).toHaveLength(0);
   });
 
+  const click = (id: string, ref: string): Call => ({ id, name: 'browser_click', input: { ref } });
+  const read: Call = { id: 'r1', name: 'browser_read', input: {} };
+  const SNAPSHOT = ['- button "결제하기" [ref=e9]', '- button "확인" [ref=e3]', '- radio "카드 결제" [ref=e4]'].join('\n');
+  /** 단추가 있는 결제 화면. `receipt` 는 누른 뒤에 새로 뜨는 주문 번호. */
+  async function payPage<T>(run: () => Promise<T>, receipt?: string): Promise<T> {
+    const before = computer.outcome;
+    computer.outcome = (tool, input) => ({ ...before(tool, input), ...(tool === 'browser_read' ? { text: SNAPSHOT } : {}), ...(tool === 'browser_click' && receipt ? { receipts: [receipt] } : {}) });
+    try {
+      return await run();
+    } finally {
+      computer.outcome = before;
+    }
+  }
+  /** 확인한 곳에서: 화면을 읽고 구매를 허락받은 뒤 `calls` 를 부른다. */
+  async function approvedThen(calls: Call[], receipt?: string) {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    await confirm(userId, card, ['shop.example']);
+    const taskId = await start(userId);
+    const pay = (id: string) => fill(id, card.itemId, 'card_number', PURCHASE);
+    script([read], [payAsk('p1')], ...calls.map((c) => [c.name === 'vault_fill' ? pay(c.id) : c]));
+    await payPage(async () => {
+      await runTask(deps(), taskId);
+      await press(taskId);
+    }, receipt);
+    return { taskId, pay };
+  }
+  const PAY: Call = { id: 'v', name: 'vault_fill', input: {} };
+
+  it.each([
+    ['카드를 넣고 누른 뒤', [{ ...PAY, id: 'v1' }, click('b1', 'e3')], undefined, 1],
+    ['카드를 넣지 않고 결제 단추를 누른 뒤', [click('b1', 'e9')], undefined, 0],
+    ['무엇인지 모르는 것을 누른 뒤', [click('b1', 'e77')], undefined, 0],
+    ['주문 번호가 새로 뜬 뒤', [click('b1', 'e3')], '주문 번호 P-1', 0],
+  ])('%s의 두 번째 구매는 허락을 다시 받고, 다시 떠도 앞 승인은 살아나지 않는다', async (_, first, receipt, filled) => {
+    const second = [payAsk('p2'), { ...PAY, id: 'v2' }];
+    const { taskId } = await approvedThen([...first, ...second], receipt);
+    expect(await kinds(taskId)).toEqual(['permission', 'permission']);
+
+    await press(taskId, 'o2');
+    expect(scripted.seen.at(-1)!.json).toContain(NEEDS_PERMISSION_TEXT);
+    expect(releases()).toHaveLength(filled);
+  });
+
+  it('결제를 누르기 전에 다시 넣는 것은 같은 결제다', async () => {
+    const reopen: Call = { id: 'o1', name: 'browser_open', input: SEARCH.input };
+    const { taskId } = await approvedThen([click('b0', 'e3'), click('b1', 'e4'), { ...PAY, id: 'v1' }, click('b2', 'e4'), reopen, { ...PAY, id: 'v2' }, payAsk('p2')]);
+    expect(releases()).toHaveLength(2);
+    expect(await kinds(taskId)).toEqual(['permission']);
+    expect(scripted.seen.at(-1)!.json).toContain('이 작업에서 이미 구매 허락을 받았다');
+  });
+
   it('지워진 카드를 적은 허락 카드는 띄우지 않고, 저장한 카드가 없다고 모델에게 알린다', async () => {
     const userId = await newUser();
     const taskId = await start(userId);
