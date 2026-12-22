@@ -3,13 +3,13 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { STARTING_LABEL, taskFailedText } from './texts.js';
+import { DECLINED_TEXT, STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
@@ -172,6 +172,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, waiting });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet() };
+    let permissionAnswered = Boolean(request);
+    /** 모델이 「거절돼서 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
+    let declined = false;
     const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
     let messages: ModelMessage[];
     let pending: AgentCall[] = [];
@@ -233,6 +236,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다.
               if (!resumed) return;
               startedAt = resumed.startedAt;
+              permissionAnswered = true;
+              declined = false;
               await patch([
                 { op: 'replace', path: '/status', value: 'running' },
                 { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
@@ -252,6 +257,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const cutIndex = truncated ? pending.length - 1 : -1;
         for (const [index, call] of pending.entries()) {
           const cut = index === cutIndex;
+          // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
+          if (call.name === END_DECLINED && permissionAnswered && !cut) {
+            declined = true;
+            results.push({ call, ok: true, text: END_DECLINED_RESULT });
+            continue;
+          }
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
@@ -275,7 +286,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         messages.push(toolResultMessage(results));
       }
       const system = await systemNow();
-      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal }));
+      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools: permissionAnswered ? { ...tools, ...declineToolSet() } : tools, abortSignal: signal }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
@@ -293,15 +304,17 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
     // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
     // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
-    if (!lastToolOk) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
+    if (!lastToolOk && !declined) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
     await patch([
+      // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
+      ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
-    await notify(true, oneLine(answer));
+    await notify(true, oneLine(declined ? `${DECLINED_TEXT} · ${answer}` : answer));
   } catch (e) {
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
     logFailure('task_failed', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);

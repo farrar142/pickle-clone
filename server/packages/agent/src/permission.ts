@@ -3,6 +3,20 @@ import { obj } from './tools.js';
 
 export const ASK_PERMISSION = 'ask_permission';
 
+/** 작업을 끝내는 모델이 「거절돼서 하지 않았다」를 알리는 도구. 서버는 선택지의 뜻을 모른다. */
+export const END_DECLINED = 'end_declined';
+export const END_DECLINED_RESULT = '작업 카드에 「그만뒀어요」로 남긴다. 이어서 도구 없이 끝맺는 답을 한다.';
+
+/** 허락 답을 받은 적이 있는 작업에만 준다. */
+export function declineToolSet(): ToolSet {
+  return {
+    [END_DECLINED]: tool({
+      description: '사용자가 허락을 거절해 맡긴 일을 하지 않고 끝낼 때, 끝맺는 답 직전에 한 번 부른다. 일부만 거절하고 나머지를 해냈으면 부르지 않는다.',
+      inputSchema: obj({}, []),
+    }),
+  };
+}
+
 export interface PermissionInput {
   emoji: string;
   title: string;

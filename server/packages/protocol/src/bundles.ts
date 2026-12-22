@@ -108,7 +108,12 @@ export const TASK_CARD_V2_BUNDLE: Bundle = {
       {
         "type": "Text",
         "text": "완료 · {{ fmtAgo(state.finishedAt, now) }}",
-        "visible": "state.status == 'succeeded'"
+        "visible": "state.status == 'succeeded' && state.declined != true"
+      },
+      {
+        "type": "Text",
+        "text": "그만뒀어요 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded' && state.declined == true"
       },
       {
         "type": "Text",
