@@ -4,7 +4,7 @@ export interface WorkerConfig {
   chatConcurrency: number;
   /** launcher 주소. 없으면 컴퓨터가 없는 배포(대화만, 컴퓨터 도구는 모델에 보이지 않는다). */
   launcherUrl: string | null;
-  permission: { holdSeconds: number; maxWaiting: number; maxAsksPerTask: number };
+  permission: { holdSeconds: number; maxWaiting: number; maxAsksPerTask: number; maxHolding: number };
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -27,6 +27,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),
       maxWaiting: positive(env, 'PERMISSION_MAX_WAITING', 5),
       maxAsksPerTask: positive(env, 'PERMISSION_MAX_ASKS_PER_TASK', 5),
+      maxHolding: positive(env, 'PERMISSION_MAX_HOLDING', 1),
     },
   };
 }

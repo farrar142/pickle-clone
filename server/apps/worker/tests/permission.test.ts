@@ -3,8 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, taskSteps, tasks } from '@pickle/db';
 import { permissionChannel, type TaskCardState } from '@pickle/events';
 import { historyOf } from '../src/turn.js';
-import { runTask } from '../src/task.js';
-import type { PermissionLimits } from '../src/permission.js';
+import { resumeTask, runTask } from '../src/task.js';
+import { isResumable, releaseContainer, type PermissionLimits } from '../src/permission.js';
+import { startWorkers } from '../src/workers.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -25,7 +26,8 @@ const ask = (id: string, over: Record<string, unknown> = {}) => ({
   name: 'ask_permission',
   input: { emoji: '🛒', title: '귤을 주문할까요?', rows: [{ label: '상품', value: '귤 1상자' }], options: [{ label: '주문하기' }, { label: '그만두기' }], ...over },
 });
-const run = (taskId: string, permission: Partial<PermissionLimits> = {}) => runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission }, taskId);
+const deps = (permission: Partial<PermissionLimits> = {}) => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, ...permission } });
+const run = (taskId: string, permission: Partial<PermissionLimits> = {}) => runTask(deps(permission), taskId);
 const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
 const cardsOf = async (taskId: string) => {
@@ -107,5 +109,127 @@ describe('허락 요청', () => {
     expect(scripted.seen.at(-1)!.json).toContain('하지 않고');
     expect(scripted.seen.at(-1)!.json).toContain('마무리');
     expect([...(await requestsOf(bad.taskId)), ...(await requestsOf(capped.taskId))]).toHaveLength(0);
+  });
+});
+
+describe('내림과 재개', () => {
+  const resetComputer = () => void (computer.opened.length = computer.closed.length = computer.runs.length = 0);
+  const answers = (p: Prompt) => (p.json.includes('[재개]') ? textReply('이어서 주문했어요') : toolReply([ask('p1')]));
+
+  it('대기 시간이 지나면 컴퓨터만 내리고 허락 대기로 남았다가, 답이 오면 새 컴퓨터에서 이어 간다', async () => {
+    handler = answers;
+    const w = await startAndWaitForCard({ holdSeconds: 0.05 });
+    await w.done;
+    const [request] = await requestsOf(w.taskId);
+    expect(request!.containerReleasedAt).not.toBeNull();
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'awaiting_permission' });
+    expect(computer.closed).toHaveLength(1);
+    expect(await isResumable(e.t.db, w.taskId, request!.id)).toBe(false); // 아직 답이 없다
+
+    await press(w.taskId, '주문하기', false);
+    await resumeTask(deps(), w.taskId, request!.id);
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded', resume: null });
+    expect(computer.opened).toHaveLength(2);
+    expect(computer.closed).toHaveLength(2);
+    const prompt = scripted.seen.at(-1)!.json;
+    expect(prompt).toContain('「주문하기」 버튼을 눌렀다');
+    expect(prompt).toContain('지금까지 한 일: browser_open 했어요 (https://search.naver.com/');
+    const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, w.taskId));
+    expect(steps.map((s) => s.seq).sort()).toEqual([1, 2]);
+    // 같은 답의 재개가 또 와도 아무것도 하지 않는다.
+    await resumeTask(deps(), w.taskId, request!.id);
+    expect(computer.opened).toHaveLength(2);
+  });
+
+  it('내림과 답은 한쪽만 이긴다', async () => {
+    handler = answers;
+    const w = await startAndWaitForCard();
+    const [request] = await requestsOf(w.taskId);
+    await press(w.taskId, '주문하기', false);
+    expect(await releaseContainer(e.t.db, request!.id, new Date())).toBe(false);
+    await e.redis.publish(permissionChannel(w.taskId), 'x');
+    handler = () => textReply('주문했어요');
+    await w.done;
+    expect(computer.opened).toHaveLength(1);
+  });
+
+  it('첫 호출이 허락 요청이면 컴퓨터를 열지 않고 묻는다', async () => {
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    resetComputer();
+    handler = answers;
+    await run(taskId);
+    expect(computer.opened).toHaveLength(0);
+    const [request] = await requestsOf(taskId);
+    expect(request!.containerReleasedAt).not.toBeNull();
+    await press(taskId, '주문하기', false);
+    await resumeTask(deps(), taskId, request!.id);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(computer.opened).toHaveLength(1);
+  });
+
+  it('쥔 대기가 상한이면 내린 채 시작하고, 대기 작업 상한을 넘으면 묻지 못한다', async () => {
+    handler = answers;
+    const userId = await newSettingUser(e);
+    const first = await seedTask(e, userId);
+    resetComputer();
+    await run(first.taskId, { maxHolding: 0 });
+    expect((await requestsOf(first.taskId))[0]!.containerReleasedAt).not.toBeNull();
+    expect(computer.closed).toHaveLength(1);
+    const second = await seedTask(e, userId, [ask('p2')]);
+    handler = () => textReply('그만할게요');
+    await run(second.taskId, { maxWaiting: 1 });
+    expect(await requestsOf(second.taskId)).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('답을 기다리는 허락이 이미 1개다');
+  });
+
+  it('worker 가 내려가면(SIGTERM) 컴퓨터를 내린다', async () => {
+    handler = answers;
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId);
+    resetComputer();
+    const stop = new AbortController();
+    const c = await collectEvents(e, userId);
+    const done = runTask({ ...deps(), stop: stop.signal }, taskId);
+    await c.until(() => c.got.some((g) => g.type === 'card.created'));
+    stop.abort();
+    await done;
+    expect((await requestsOf(taskId))[0]!.containerReleasedAt).not.toBeNull();
+    expect(computer.closed).toEqual([taskId]);
+  });
+
+  it('답이 왔는데 컨테이너가 이미 없으면 재개 길로 간다', async () => {
+    handler = answers;
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId);
+    resetComputer();
+    const dead: typeof computer = Object.create(computer);
+    dead.open = async (o) => ({ ...(await computer.open(o)), alive: async () => false });
+    const c = await collectEvents(e, userId);
+    const done = runTask({ ...deps(), computer: dead }, taskId);
+    await c.until(() => c.got.some((g) => g.type === 'card.created'));
+    await press(taskId, '주문하기');
+    await done;
+    const [request] = await requestsOf(taskId);
+    expect(request!.containerReleasedAt).not.toBeNull();
+    expect(await isResumable(e.t.db, taskId, request!.id)).toBe(true);
+  });
+
+  it('computer 큐의 재개 job 이 이어 간다', async () => {
+    handler = answers;
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    await run(taskId);
+    const [request] = await requestsOf(taskId);
+    await press(taskId, '주문하기', false);
+    const c = await collectEvents(e, userId);
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer });
+    try {
+      await e.queues.computerQueue.enqueueResume(taskId, userId, request!.id);
+      await c.until(() => c.got.some((g) => g.type === 'card.patch' && JSON.stringify(g.payload).includes('"succeeded"')));
+    } finally {
+      await workers.close();
+    }
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
   });
 });
