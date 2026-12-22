@@ -43,6 +43,8 @@
     <string name="push_channel">작업 끝</string>
     <string name="push_done">작업 끝</string>
     <string name="push_failed">작업 실패</string>
+    <string name="push_permission_channel">허락 요청</string>
+    <string name="push_permission">허락이 필요해요</string>
     <string name="tab_chat">채팅</string>
     <string name="tab_explore">둘러보기</string>
     <string name="tab_contacts">연락처</string>

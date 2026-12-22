@@ -108,8 +108,18 @@ class AppController(
     /** 알림을 눌러 들어올 때마다 1씩 커진다. 채팅 화면이 보고 채팅 탭으로 돌아간다. */
     val chatRequests: StateFlow<Int> = _chatRequests
 
-    fun showChat() {
+    private val _focusCard = MutableStateFlow<String?>(null)
+
+    /** 알림에서 가야 할 카드. 채팅 화면이 그 말풍선으로 옮긴 뒤 [cardFocused] 로 비운다. */
+    val focusCard: StateFlow<String?> = _focusCard
+
+    fun showChat(cardId: String? = null) {
+        _focusCard.value = cardId
         _chatRequests.value += 1
+    }
+
+    fun cardFocused() {
+        _focusCard.value = null
     }
 
     /** 토큰을 서버에 등록한다(로그인 상태일 때만). 토큰이 갱신됐으면 `token` 으로 부른다. 실패해도 앱은 계속 돈다. */
@@ -177,6 +187,7 @@ class AppController(
     suspend fun signOut(next: Screen = Screen.Invite()) {
         chat.stop()
         archive.clear()
+        _focusCard.value = null
         sessions.signOut()
         store.setPendingVerifier(null)
         pickleName = null

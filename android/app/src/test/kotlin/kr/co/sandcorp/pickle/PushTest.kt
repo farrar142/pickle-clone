@@ -21,10 +21,13 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kr.co.sandcorp.pickle.protocol.StoredSession
 import kr.co.sandcorp.pickle.push.AppForeground
-import kr.co.sandcorp.pickle.push.TaskDoneNotifier
+import kr.co.sandcorp.pickle.push.PermissionPush
+import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.push.TaskDonePush
 
 private val DONE = mapOf("type" to "task_done", "taskId" to "t1", "cardId" to "c1", "title" to "맛집 조사", "status" to "succeeded", "summary" to "식당 세 곳을 찾았어요.")
+
+private val ASK = mapOf("type" to "permission_request", "requestId" to "r1", "taskId" to "t1", "cardId" to "p1", "title" to "귤을 주문할까요?")
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -41,13 +44,13 @@ class PushNotifyTest {
     @Test
     fun 전경이면_표시하지_않는다() {
         AppForeground.onStart()
-        assertEquals(false, TaskDoneNotifier(context).handle(DONE))
+        assertEquals(false, PushNotifier(context).handle(DONE))
         assertEquals(0, nm.size())
     }
 
     @Test
     fun 후경이면_작업_제목과_결과_한_줄로_알림을_만든다() {
-        assertEquals(true, TaskDoneNotifier(context).handle(DONE))
+        assertEquals(true, PushNotifier(context).handle(DONE))
         assertEquals(1, nm.size())
         val n = nm.allNotifications.single()
         assertEquals("맛집 조사", shadowOf(n).contentTitle.toString())
@@ -56,7 +59,7 @@ class PushNotifyTest {
 
     @Test
     fun 작은_아이콘은_단색_알림_아이콘이다() {
-        TaskDoneNotifier(context).handle(DONE)
+        PushNotifier(context).handle(DONE)
         assertEquals(R.drawable.ic_notification, nm.allNotifications.single().smallIcon.resId)
     }
 
@@ -68,26 +71,59 @@ class PushNotifyTest {
 
     @Test
     fun 실패_알림도_뜬다() {
-        TaskDoneNotifier(context).handle(DONE + ("status" to "failed"))
+        PushNotifier(context).handle(DONE + ("status" to "failed"))
         assertEquals("작업 실패", nm.allNotifications.single().extras.getString(android.app.Notification.EXTRA_SUB_TEXT))
     }
 
     @Test
     fun 알림을_누르면_채팅으로_가는_인텐트() {
-        TaskDoneNotifier(context).handle(DONE)
+        PushNotifier(context).handle(DONE)
         val intent = shadowOf(nm.allNotifications.single().contentIntent).savedIntent
         assertEquals(ComponentName(context, MainActivity::class.java), intent.component)
-        assertEquals(TaskDoneNotifier.ACTION_OPEN_CHAT, intent.action)
-        assertEquals("c1", intent.getStringExtra(TaskDoneNotifier.EXTRA_CARD_ID))
+        assertEquals(PushNotifier.ACTION_OPEN_CHAT, intent.action)
+        assertEquals("c1", intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
     }
 
     @Test
     fun 권한이_없거나_모르는_메시지는_조용히_건너뛴다() {
-        assertEquals(false, TaskDoneNotifier(context).handle(mapOf("type" to "other")))
-        assertEquals(false, TaskDoneNotifier(context).handle(DONE - "cardId"))
+        assertEquals(false, PushNotifier(context).handle(mapOf("type" to "other")))
+        assertEquals(false, PushNotifier(context).handle(DONE - "cardId"))
         shadowOf(context).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
-        assertEquals(false, TaskDoneNotifier(context).handle(DONE))
+        assertEquals(false, PushNotifier(context).handle(DONE))
         assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun 허락_요청은_후경에서_제목과_카드_제목_한_줄로_띄우고_누르면_그_카드로_간다() {
+        assertEquals(true, PushNotifier(context).handle(ASK))
+        val n = nm.allNotifications.single()
+        assertEquals("허락이 필요해요", shadowOf(n).contentTitle.toString())
+        assertEquals("귤을 주문할까요?", shadowOf(n).contentText.toString())
+        assertEquals("permission", n.channelId)
+        val intent = shadowOf(n.contentIntent).savedIntent
+        assertEquals(PushNotifier.ACTION_OPEN_CARD, intent.action)
+        assertEquals("p1", intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+    }
+
+    @Test
+    fun 허락_요청도_전경이면_띄우지_않는다() {
+        AppForeground.onStart()
+        assertEquals(false, PushNotifier(context).handle(ASK))
+        assertEquals(0, nm.size())
+    }
+
+    @Test
+    fun 알림_채널은_작업_끝_기본과_허락_높음_둘이다() {
+        PushNotifier(context).handle(ASK)
+        val channels = context.getSystemService(NotificationManager::class.java).notificationChannels.associate { it.id to it.importance }
+        assertEquals(mapOf("task_done" to NotificationManager.IMPORTANCE_DEFAULT, "permission" to NotificationManager.IMPORTANCE_HIGH), channels)
+    }
+
+    @Test
+    fun 허락_데이터_읽기() {
+        assertEquals(PermissionPush("r1", "t1", "p1", "귤을 주문할까요?"), PermissionPush.from(ASK))
+        assertNull(PermissionPush.from(ASK - "cardId"))
+        assertNull(PermissionPush.from(DONE))
     }
 
     @Test
@@ -148,6 +184,11 @@ class PushTokenTest {
         assertEquals(0, c.chatRequests.value)
         c.showChat()
         assertEquals(1, c.chatRequests.value)
+        assertNull(c.focusCard.value)
+        c.showChat("p1")
+        assertEquals("p1", c.focusCard.value)
+        c.cardFocused()
+        assertNull(c.focusCard.value)
         assertNotNull(c)
     }
 }
