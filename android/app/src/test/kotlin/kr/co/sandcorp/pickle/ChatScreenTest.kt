@@ -6,7 +6,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.assertIsDisplayed
@@ -318,5 +322,21 @@ class ChatScreenTest {
         // 카드가 닫히면 다시 바닥에 붙는다.
         state = state.copy(cards = mapOf("v1" to status("answered")))
         rule.onNodeWithText("말 30").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun 누른_버튼은_눌린_표시가_되고_받았다는_말_뒤에는_반영을_기다린다() {
+        val body = """{"requestId":"r1","emoji":"🛒","title":"주문할까요?","rows":[],"options":[{"id":"o1","label":"주문하기"},{"id":"o2","label":"그만두기","declines":true}],"status":"open"}"""
+        val card = kr.co.sandcorp.pickle.protocol.CardSnapshot(kotlinx.serialization.json.Json.parseToJsonElement(body), 1)
+        var state by mutableStateOf(ChatState(items = listOf(card("p1", "permission-card@1")), cards = mapOf("p1" to card), connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        rule.onNodeWithText("주문하기").assertIsEnabled().assertIsNotSelected()
+        state = state.copy(answering = setOf("r1"), pressed = mapOf("r1" to "o1"))
+        rule.onNodeWithText("주문하기").assertIsNotEnabled().assertIsSelected()
+        rule.onNodeWithText("그만두기").assertIsNotEnabled().assertIsNotSelected()
+        rule.onNodeWithText("보내는 중").assertExists()
+        state = state.copy(answerReceived = setOf("r1"))
+        rule.onNodeWithText("반영을 기다리는 중").assertExists()
+        rule.onNodeWithText("보내지 못했어요", substring = true).assertDoesNotExist()
     }
 }

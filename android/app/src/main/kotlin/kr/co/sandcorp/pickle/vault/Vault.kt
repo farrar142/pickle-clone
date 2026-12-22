@@ -33,6 +33,8 @@ enum class VaultError {
     AccessOff,
     /** 번호와 유효기간이 같은 카드를 이미 저장했다. */
     CardExists,
+    /** 입력 카드의 답을 보냈으나 카드가 먼저 닫혀 있었다. */
+    NotApplied,
 }
 
 /** 서버 키와 이 기기 키를 맞춰 본 것(명세 §2 「키 설정 화면」). */
@@ -330,7 +332,7 @@ class Vault(
     /** 접근 카드의 「접근 켜기」. */
     suspend fun approveAccess(requestId: String): VaultError? {
         turnOn()?.let { return it }
-        return call { api.completeAccess(it, requestId) }
+        return answer { api.completeAccess(it, requestId) }
     }
 
     /** 로그인 카드의 「금고에 저장」. */
@@ -349,7 +351,7 @@ class Vault(
                 site = stored,
                 username = username.trim(),
             )
-            call { api.complete(it, requestId, item) }.also { if (it == null) _revision.value += 1 }
+            answer { api.complete(it, requestId, item) }.also { if (it == null || it == VaultError.NotApplied) _revision.value += 1 }
         }
     }
 
@@ -493,7 +495,7 @@ class Vault(
                     is VaultResult.Ok -> if (r.value.ok) null else VaultError.Failed
                 }
             }
-            deposited ?: call { api.completeOneTime(it, requestId, id) }
+            deposited ?: answer { api.completeOneTime(it, requestId, id) }
         }
     }
 
@@ -502,18 +504,18 @@ class Vault(
         if (chain.isEmpty() || !chain.all(VaultValues::isHost)) return VaultError.Failed
         return withReadyKeys { keys, userId, _ ->
             val bind = Bind.cardSite(keys, userId, recordId, chain)
-            call { api.completeCardSite(it, requestId, bind) }
+            answer { api.completeCardSite(it, requestId, bind) }
         }
     }
 
     suspend fun deleteItem(id: String): VaultError? = call { api.deleteItem(it, id) }.also { if (it == null) _revision.value += 1 }
 
     /** ✕(`closed`)와 「비밀번호를 모르겠어요」(`forgot`). */
-    suspend fun dismiss(requestId: String, reason: String = "closed"): VaultError? = call { api.dismiss(it, requestId, reason) }
+    suspend fun dismiss(requestId: String, reason: String = "closed"): VaultError? = answer { api.dismiss(it, requestId, reason) }
 
     private suspend fun save(requestId: String?, item: SaveItemRequest): VaultError? {
-        val error = if (requestId == null) call { api.createItem(it, item) } else call { api.complete(it, requestId, item) }
-        if (error == null) _revision.value += 1
+        val error = if (requestId == null) call { api.createItem(it, item) } else answer { api.complete(it, requestId, item) }
+        if (error == null || error == VaultError.NotApplied) _revision.value += 1
         return error
     }
 
@@ -664,6 +666,12 @@ class Vault(
     private suspend fun <T> call(request: suspend (String) -> ApiResult<T>): VaultError? {
         val result = sessions.authorized(request)
         return if (result is ApiResult.Ok) null else errorOf(result)
+    }
+
+    /** 입력 카드의 답. 채팅 말이 먼저 닫았으면 [VaultError.NotApplied]. */
+    private suspend fun answer(request: suspend (String) -> ApiResult<Boolean>): VaultError? {
+        val result = sessions.authorized(request)
+        return if (result !is ApiResult.Ok) errorOf(result) else if (result.value) null else VaultError.NotApplied
     }
 
     private fun errorOf(result: ApiResult<*>): VaultError = when {

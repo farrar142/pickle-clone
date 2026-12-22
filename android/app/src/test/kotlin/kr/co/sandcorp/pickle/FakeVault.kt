@@ -119,6 +119,8 @@ class FakeVault(private val fake: FakeServer) {
 
     /** 목록 읽기를 거절한다. */
     @Volatile var listBroken = false
+    /** 입력 카드의 답에 서버가 말하는 `request`. */
+    @Volatile var answered = "answered"
 
     /** 다음 `set`·`off` 를 이만큼 `setting_changed` 로 거절한다. */
     @Volatile var changed = 0
@@ -203,7 +205,7 @@ class FakeVault(private val fake: FakeServer) {
                 items = "[]"
                 json("{}")
             }
-            path.endsWith("/complete") -> json("""{"saved":true,"request":"answered"}""")
+            path.endsWith("/complete") -> json("""{"saved":true,"request":"$answered"}""")
             path.endsWith("/dismiss") -> json("{}")
             else -> null
         }

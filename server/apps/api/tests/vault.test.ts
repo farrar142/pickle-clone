@@ -246,7 +246,7 @@ describe('입력 카드 답', () => {
 
     const closed = await waiting(owner.s.user.id, 'access');
     expect((await dismiss(owner.s, closed.requestId, 'forgot')).json().error.code).toBe('invalid_request');
-    expect((await dismiss(owner.s, closed.requestId, 'closed')).statusCode).toBe(200);
+    expect((await dismiss(owner.s, closed.requestId, 'closed')).json()).toEqual({ request: 'answered' });
     expect(await stateOf(closed.cardId)).toMatchObject({ status: 'closed' });
     expect((await complete(owner.s, closed.requestId, {})).json()).toEqual({ saved: true, request: 'closed' });
     expect(await requestOf(closed.requestId)).toMatchObject({ vault: { result: 'dismissed' } });
@@ -359,7 +359,7 @@ describe('카드·비밀 정보·맡기기 카드의 답', () => {
     const w = await waiting(owner.s.user.id, 'code', 'shop.example');
     await h.t.db.update(permissionRequests).set({ status: 'answered', answeredBy: 'app', answeredAt: new Date(), vault: sql`${permissionRequests.vault} || '{"result":"expired"}'::jsonb` }).where(eq(permissionRequests.id, w.requestId));
     expect((await complete(owner.s, w.requestId, { oneTimeId: `fake-once-${randomUUID()}` })).json()).toEqual({ saved: true, request: 'closed' });
-    expect((await dismiss(owner.s, w.requestId, 'closed')).statusCode).toBe(200);
+    expect((await dismiss(owner.s, w.requestId, 'closed')).json()).toEqual({ request: 'closed' });
     expect(await h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, owner.s.user.id))).toHaveLength(0);
   });
 

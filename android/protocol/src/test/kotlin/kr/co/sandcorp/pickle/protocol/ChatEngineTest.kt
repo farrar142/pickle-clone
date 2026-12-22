@@ -81,6 +81,7 @@ class ChatEngineTest {
     private val outboxStore = InMemoryOutboxStore()
     @Volatile private var hold = false
     private val answerTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val confirmTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val gate = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     @Before
@@ -102,7 +103,7 @@ class ChatEngineTest {
         store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
         transport = FakeTransport()
         val api = PickleApi(server.url("/").toString().trimEnd('/'))
-        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() }, answerTimeout = { answerTimeouts.receive() })
+        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() }, answerTimeout = { answerTimeouts.receive() }, confirmTimeout = { confirmTimeouts.receive() })
     }
 
     @After
@@ -452,6 +453,62 @@ class ChatEngineTest {
         c.hello(5)
         until { it.connection == ConnectionState.Online }
         assertEquals(emptyList<String>(), c.sent.toList())
+    }
+
+    private fun received() = """{"type":"permission.received","ts":"t","payload":{"requestId":"r1"}}"""
+
+    private suspend fun tapAndReceive(optionId: String): FakeTransport.Conn {
+        val c = cardOnline()
+        engine.answerPermission("r1", optionId)
+        until { it.pressed["r1"] == optionId && "r1" in it.answering }
+        c.say(received())
+        until { "r1" in it.answerReceived }
+        return c
+    }
+
+    /** 서버가 늦는 차례 내내 붙드는 동안: 10초 시한이 지나도 실패가 아니고 연결도 그대로다. */
+    private fun holdsThenConfirms(optionId: String) = wait {
+        val c = tapAndReceive(optionId)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+        answerTimeouts.send(Unit)
+        answerTimeouts.send(Unit)
+        c.say(created(6, "m6", "pickle", "늦은 답"))
+        val s = until { it.items.any { i -> i.text == "늦은 답" } }
+        assertTrue(s.answerFailed.isEmpty())
+        assertEquals(setOf("r1"), s.answering)
+        assertFalse(c.closed)
+        c.say(answered(7))
+        val done = until { it.answering.isEmpty() }
+        assertTrue(done.pressed.isEmpty() && done.answerReceived.isEmpty() && done.answerFailed.isEmpty())
+    }
+
+    @Test
+    fun 늦는_차례의_승인은_받았다는_말_뒤로_확정까지_기다린다() = holdsThenConfirms("o1")
+
+    @Test
+    fun 늦는_차례의_거절은_받았다는_말_뒤로_확정까지_기다린다() = holdsThenConfirms("o2")
+
+    @Test
+    fun 받은_답은_끊겨도_실패가_아니다() = wait {
+        val first = tapAndReceive("o1")
+        hold = true // 끊긴 상태를 붙잡는다.
+        first.drop()
+        until { it.connection == ConnectionState.Offline }
+        assertTrue(engine.state.value.answerFailed.isEmpty())
+        assertEquals(setOf("r1"), engine.state.value.answering)
+        gate.send(Unit)
+        val c = transport.next()
+        c.hello(5)
+        c.say(answered(6))
+        until { it.answering.isEmpty() }
+    }
+
+    @Test
+    fun 받은_뒤_끝내_확정이_없으면_버튼을_열고_알린다() = wait {
+        tapAndReceive("o1")
+        confirmTimeouts.send(Unit)
+        val s = until { "r1" in it.answerUnconfirmed }
+        assertTrue(s.answering.isEmpty() && s.pressed.isEmpty() && s.answerFailed.isEmpty())
     }
 
     @Test

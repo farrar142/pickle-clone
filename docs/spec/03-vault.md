@@ -427,7 +427,7 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 | `POST /v1/vault/key` | `{ signPk, logPk, challenge, proof }` | `proof` = `"pickle.vault.v1.register\n"` + `user_id`, `challenge`, `signPk`, `logPk` 의 서명. 키를 바꾸려면 로그인한 지 5분 안의 세션이어야 하고(아니면 403 `reauth_required`), 옛 항목·로그인 상태를 지운다 |
 | `POST /v1/vault/items` · `PUT` · `DELETE /v1/vault/items/{id}` | `{ kind, record, totpRecord?, bind?, site?, username?, label?, sites?, allowPlain?, card? }` | `record.user_id`·`key_id` 가 계정·지금 키와 같아야 한다 |
 | `POST /v1/vault/requests/{id}/complete` | 항목 또는 `{ oneTimeId }` 또는 `{}`(접근) 또는 `{ bind }`(카드 넣는 곳) | §8 |
-| `POST /v1/vault/requests/{id}/dismiss` | `{ reason: closed \| forgot }` | §8 |
+| `POST /v1/vault/requests/{id}/dismiss` | `{ reason: closed \| forgot }` | §8. 응답 `{ request: answered \| closed }`(먼저 닫혔으면 `closed`) |
 | `GET /v1/vault/nodes` | | attestation 문서 목록(지금은 하나) |
 | `POST /v1/vault/nodes/{node}/challenge` | | 노드 `challenge` 전달 |
 | `POST /v1/vault/nodes/{node}/commands` | `{ envelope }` | 노드에 전달(`user_id` 는 세션에서), 답 반환 |

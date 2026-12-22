@@ -81,24 +81,30 @@ private class CardActions(private val vault: Vault, private val scope: Coroutine
     var dismissed by mutableStateOf(false)
         private set
 
-    fun save(action: suspend () -> VaultError?, onDone: () -> Unit = {}) = run(action) {
+    /** 답을 보냈고 확정을 기다린다(서버가 붙들 수 있다). */
+    var sending by mutableStateOf(false)
+        private set
+
+    fun save(action: suspend () -> VaultError?, onDone: () -> Unit = {}) = run(action, answers = true) {
         saved = true
         onDone()
     }
 
-    fun dismiss(requestId: String, reason: String = "closed") = run({ vault.dismiss(requestId, reason) }) { dismissed = true }
+    fun dismiss(requestId: String, reason: String = "closed") = run({ vault.dismiss(requestId, reason) }, answers = true) { dismissed = true }
 
     /** 「접근 켜기」: 카드는 열린 채로 두고 하던 것을 다시 할 수 있게 한다. */
     fun turnOn() = run(vault::turnOn) {}
 
-    private fun run(action: suspend () -> VaultError?, onDone: () -> Unit) {
+    private fun run(action: suspend () -> VaultError?, answers: Boolean = false, onDone: () -> Unit) {
         if (busy) return
         busy = true
+        sending = answers
         // 접근 켜기 줄은 켜질 때까지 남는다.
         if (error != VaultError.AccessOff) error = null
         scope.launch {
             val result = action()
             busy = false
+            sending = false
             error = result
             when (result) {
                 null -> onDone()
@@ -140,7 +146,7 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         "card_site" -> stringResource(R.string.vault_card_site_title)
         else -> stringResource(R.string.vault_login_title, site)
     }
-    val open = status == "open" && !actions.saved && !actions.dismissed
+    val open = status == "open" && !actions.saved && !actions.dismissed && actions.error != VaultError.NotApplied
     val refused = if (form == "card_site") stringResource(R.string.vault_refused) else null
 
     CardFrame {
@@ -183,6 +189,7 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
                 }
             }
         }
+        if (actions.sending) Muted(stringResource(R.string.permission_answer_waiting))
         actions.error?.takeIf { it != VaultError.NoKey && it != VaultError.AccessOff }?.let { VaultErrorText(it, if (form == "access") R.string.vault_access_failed else R.string.vault_save_failed) }
     }
 }
@@ -324,6 +331,7 @@ internal fun VaultErrorText(error: VaultError, fallback: Int) {
     val message = when (error) {
         VaultError.Network -> R.string.vault_error_network
         VaultError.Invalid -> R.string.vault_error_invalid
+        VaultError.NotApplied -> R.string.vault_not_applied
         else -> fallback
     }
     Text(stringResource(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

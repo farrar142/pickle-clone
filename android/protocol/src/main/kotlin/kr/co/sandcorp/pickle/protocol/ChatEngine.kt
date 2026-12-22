@@ -60,6 +60,12 @@ data class ChatState(
     val answering: Set<String> = emptySet(),
     /** 버튼 답이 닿았는지 모르는 허락 요청 id. 버튼은 다시 열려 있고, 누르기 전에는 다시 보내지 않는다. */
     val answerFailed: Set<String> = emptySet(),
+    /** [answering] 요청에서 누른 선택지 id. */
+    val pressed: Map<String, String> = emptyMap(),
+    /** [answering] 가운데 서버가 받았다고 알린 요청 id. 확정을 기다린다. */
+    val answerReceived: Set<String> = emptySet(),
+    /** 서버가 받았으나 끝내 확정이 보이지 않은 요청 id. 버튼은 다시 열려 있다. */
+    val answerUnconfirmed: Set<String> = emptySet(),
     val older: OlderHistory = OlderHistory.Unknown,
 )
 
@@ -97,6 +103,8 @@ class ChatEngine(
     private val cache: ChatCache = ChatCache.None,
     /** 버튼 답을 보내고 서버의 응답을 기다리는 시간(시험에서 바꾼다). */
     private val answerTimeout: suspend () -> Unit = { delay(10_000L) },
+    /** 서버가 답을 받은 뒤 확정을 기다리는 시한. 서버가 붙드는 한도(60초)보다 길다. */
+    private val confirmTimeout: suspend () -> Unit = { delay(75_000L) },
 ) {
     private val _state = MutableStateFlow(ChatState())
     val state: StateFlow<ChatState> = _state.asStateFlow()
@@ -134,6 +142,8 @@ class ChatEngine(
         data class Answer(val requestId: String, val optionId: String) : Msg
 
         data class AnswerTimeout(val gen: Int, val requestId: String) : Msg
+
+        data class ConfirmTimeout(val requestId: String) : Msg
 
         /** 서버에서 대화 목록을 받았다(`null` 이면 로그아웃). */
         data class History(val resp: MessagesResponse?) : Msg
@@ -263,6 +273,9 @@ class ChatEngine(
                     }
                 }
                 is Msg.Answer -> if (m.requestId !in _state.value.answering) answer(m.requestId, m.optionId)
+                is Msg.ConfirmTimeout -> if (m.requestId in _state.value.answerReceived) {
+                    update { it.copy(answering = it.answering - m.requestId, pressed = it.pressed - m.requestId, answerReceived = it.answerReceived - m.requestId, answerUnconfirmed = it.answerUnconfirmed + m.requestId) }
+                }
                 is Msg.AnswerTimeout -> if (m.gen == gen && m.requestId in awaitingReply) {
                     // 살아 있는 듯한 죽은 연결: 버려서 쌓인 답이 뒤늦게 나가지 않게 하고, 다시 붙어 서버 상태를 받는다.
                     gen++
@@ -278,7 +291,9 @@ class ChatEngine(
         persistOutbox() // 보낸 직후 앱이 꺼져도 다시 켰을 때 알린다.
         if (hello && conn?.send(ClientMessages.answer(requestId, optionId)) == true) {
             awaitingReply += requestId
-            update { it.copy(answering = it.answering + requestId, answerFailed = it.answerFailed - requestId) }
+            update {
+                it.copy(answering = it.answering + requestId, pressed = it.pressed + (requestId to optionId), answerFailed = it.answerFailed - requestId, answerUnconfirmed = it.answerUnconfirmed - requestId)
+            }
             val g = gen
             scope.launch {
                 answerTimeout()
@@ -299,13 +314,22 @@ class ChatEngine(
         if (unconfirmed.isEmpty() && _state.value.answering.isEmpty()) return
         val done = cards.all().values.mapNotNull { c ->
             val o = c.state as? JsonObject ?: return@mapNotNull null
-            if ((o["status"] as? JsonPrimitive)?.content != "answered") return@mapNotNull null
+            val status = (o["status"] as? JsonPrimitive)?.content
+            if (status == null || status == "open") return@mapNotNull null
             (o["requestId"] as? JsonPrimitive)?.content
         }.toSet()
         if (done.isEmpty()) return
         awaitingReply.removeAll(done)
         if (unconfirmed.removeAll(done)) persistOutbox()
-        update { it.copy(answering = it.answering - done, answerFailed = it.answerFailed - done) }
+        update {
+            it.copy(
+                answering = it.answering - done,
+                answerFailed = it.answerFailed - done,
+                pressed = it.pressed - done,
+                answerReceived = it.answerReceived - done,
+                answerUnconfirmed = it.answerUnconfirmed - done,
+            )
+        }
     }
 
     /** 지난번에 못 보낸 말을 보내는 중 말풍선으로 되살린다(연결되면 같은 clientId 로 다시 보낸다). */
@@ -428,7 +452,16 @@ class ChatEngine(
         conn = null
         hello = false
         awaitingReply.clear()
-        update { it.copy(connection = ConnectionState.Offline, status = null, answering = emptySet(), answerFailed = it.answerFailed + it.answering) }
+        // 서버가 받은 답은 실패가 아니다: 다시 붙으면 카드가 따라온다.
+        update {
+            it.copy(
+                connection = ConnectionState.Offline,
+                status = null,
+                answering = it.answering intersect it.answerReceived,
+                pressed = it.pressed.filterKeys { id -> id in it.answerReceived },
+                answerFailed = it.answerFailed + (it.answering - it.answerReceived),
+            )
+        }
         saveCache()
         val g = gen
         scope.launch {
@@ -467,6 +500,7 @@ class ChatEngine(
             is ServerEvent.MessageCreated -> { upsert(ev.message); saveCache() }
             is ServerEvent.MessageAck -> onAck(ev)
             is ServerEvent.Error -> onRejected(ev)
+            is ServerEvent.PermissionReceived -> onReceived(ev.requestId)
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
             is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards(); reconcileAnswers() }
@@ -486,13 +520,24 @@ class ChatEngine(
         pendingChoices.clear()
     }
 
+    private fun onReceived(requestId: String) {
+        if (!awaitingReply.remove(requestId)) return
+        // 닿은 답은 앱을 다시 켜도 「보내지 못했어요」가 아니다.
+        if (unconfirmed.remove(requestId)) persistOutbox()
+        update { it.copy(answerReceived = it.answerReceived + requestId) }
+        scope.launch {
+            confirmTimeout()
+            inbox.trySend(Msg.ConfirmTimeout(requestId))
+        }
+    }
+
     private fun onRejected(ev: ServerEvent.Error) {
         val requestId = ev.requestId
         if (requestId != null) {
             awaitingReply.remove(requestId)
             if (unconfirmed.remove(requestId)) persistOutbox()
             // 이미 닫힌 요청은 카드 갱신을 기다린다. 한도에 걸렸으면 다시 누를 수 있어야 한다.
-            if (ev.code == "rate_limited") update { it.copy(answering = it.answering - requestId, answerFailed = it.answerFailed + requestId) }
+            if (ev.code == "rate_limited") update { it.copy(answering = it.answering - requestId, pressed = it.pressed - requestId, answerFailed = it.answerFailed + requestId) }
             return
         }
         val id = ev.clientId ?: return

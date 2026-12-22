@@ -163,6 +163,21 @@ describe('새 말을 판정하는 동안의 버튼 답', () => {
     expect(await stateOf(w.cardId)).toMatchObject({ status: 'answered', answerText: '주문하기', answeredBy: 'button' });
   });
 
+  it.each([
+    ['승인', 'o1', { answerText: '주문하기' }],
+    ['거절', 'o2', { answerText: '그만두기', declined: true }],
+  ])('늦는 차례에서 %s: 붙들기 전에 받았다고 알리고, 판정이 끝나면 확정한다', async (_, optionId, expected) => {
+    const w = await waiting();
+    await markPending(h.redis, 'judging', w.s.user.id, 'slow', 60_000);
+    const c = await connect(w.s);
+    c.send('permission.answer', { requestId: w.requestId, optionId });
+    expect((await c.waitForFrame('permission.received')).payload).toEqual({ requestId: w.requestId });
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'open' });
+    await clearPending(h.redis, 'judging', w.s.user.id, 'slow');
+    await c.until(() => patched(c, w.cardId).length > 0);
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'answered', answeredBy: 'button', ...expected });
+  });
+
   it('판정 표시를 아무도 치우지 않아도 수명이 다하면 버튼 답을 확정한다', async () => {
     const w = await waiting();
     await markPending(h.redis, 'judging', w.s.user.id, 'lost', 50);

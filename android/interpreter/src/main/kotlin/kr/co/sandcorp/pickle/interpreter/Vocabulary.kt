@@ -1,5 +1,8 @@
 package kr.co.sandcorp.pickle.interpreter
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +48,9 @@ sealed interface BundleAction {
 /** 지금 누를 수 없는 버튼 동작(보낸 답을 기다리는 중). */
 private val LocalBlocked = compositionLocalOf<(BundleAction) -> Boolean> { { false } }
 
+/** 눌러서 답을 보낸 버튼 동작. */
+private val LocalPressed = compositionLocalOf<(BundleAction) -> Boolean> { { false } }
+
 private fun ResolvedNode.str(key: String): String = props[key]?.let { v -> if (v is Value.Null) "" else runCatching { stringify(v) }.getOrDefault("") } ?: ""
 
 private fun ResolvedNode.num(key: String): Float? = (props[key] as? Value.Num)?.v?.toFloat()
@@ -73,9 +79,10 @@ fun BundleView(
     onAction: (BundleAction) -> Unit,
     modifier: Modifier = Modifier,
     blocked: (BundleAction) -> Boolean = { false },
+    pressed: (BundleAction) -> Boolean = { false },
 ) {
     val resolved = remember(bundle, state, now) { resolveBundle(bundle, state, now) }
-    resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked) { RenderNode(it, onAction, modifier) } }
+    resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked, LocalPressed provides pressed) { RenderNode(it, onAction, modifier) } }
 }
 
 /** 색·글꼴·모양·여백은 모두 PickleTheme 토큰에서 읽는다. spacing·size 만 번들이 주는 dp 값이다. */
@@ -163,12 +170,13 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
 private fun BundleButton(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: Modifier) {
     val action = node.action()
     val enabled = action != null && !LocalBlocked.current(action)
-    val full = modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
+    val pressed = action != null && LocalPressed.current(action)
+    val full = modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).semantics { selected = pressed }
     val onClick = { action?.let(onAction); Unit }
     if (node.str("style") == "secondary") {
-        OutlinedButton(onClick, full, enabled = enabled) { Text(node.str("text")) }
+        OutlinedButton(onClick, full, enabled = enabled) { ButtonLabel(node.str("text"), pressed) }
     } else {
-        Button(onClick, full, enabled = enabled) { Text(node.str("text")) }
+        Button(onClick, full, enabled = enabled) { ButtonLabel(node.str("text"), pressed) }
     }
 }
 
@@ -226,4 +234,16 @@ private fun Modifier.atMostHalf() = layout { measurable, constraints ->
 @Composable
 private fun Children(node: ResolvedNode, onAction: (BundleAction) -> Unit) {
     node.children?.forEach { RenderNode(it, onAction) }
+}
+
+@Composable
+private fun ButtonLabel(text: String, pressed: Boolean) {
+    if (pressed) {
+        CircularProgressIndicator(
+            Modifier.padding(end = PickleTheme.spacing.sm).size(PickleTheme.sizes.iconSm),
+            color = LocalContentColor.current,
+            strokeWidth = PickleTheme.sizes.progressStroke,
+        )
+    }
+    Text(text)
 }

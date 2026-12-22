@@ -109,7 +109,18 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             }
         },
         blocked = { it is BundleAction.AnswerPermission && it.requestId in state.answering },
+        pressed = { it is BundleAction.AnswerPermission && state.pressed[it.requestId] == it.optionId },
     )
+    if (requestId != null && requestId in state.answering) {
+        Text(
+            stringResource(if (requestId in state.answerReceived) R.string.permission_answer_waiting else R.string.permission_answer_sending),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    if (requestId != null && requestId in state.answerUnconfirmed) {
+        Text(stringResource(R.string.permission_answer_unconfirmed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
     if (requestId != null && requestId in state.answerFailed) {
         Text(stringResource(R.string.permission_answer_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
