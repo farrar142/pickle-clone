@@ -156,9 +156,9 @@ class SessionManager(private val api: PickleApi, private val store: SessionStore
         }
     }
 
+    /** 액세스 토큰이 만료됐으면 갱신해서라도 서버 세션을 닫는다. 실패해도 기기에서는 지운다. */
     suspend fun signOut() {
-        val cur = store.load()
-        if (cur != null) api.logout(cur.accessToken)
+        authorized { api.logout(it) }
         store.clear()
     }
 }

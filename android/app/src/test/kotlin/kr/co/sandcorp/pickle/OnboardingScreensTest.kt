@@ -115,13 +115,16 @@ class OnboardingScreensTest {
     }
 
     @Test
-    fun 나의_피클_탭에서_로그아웃하면_초대_코드_화면() {
+    fun 나의_피클_탭에서_로그아웃하면_로그인_화면() {
         fake.on("POST", "/v1/auth/logout", "", 204)
         open("done")
         rule.onNodeWithText("나의 피클").performClick()
         rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("로그인된 기기").performClick()
+        rule.onNodeWithText("이 기기 로그아웃").performClick()
         rule.onNodeWithText("로그아웃").performClick()
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 입력해 주세요"), 3000)
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인"), 3000)
+        assertEquals(1, fake.count("/v1/auth/logout"))
         assertEquals(null, h.store.load())
     }
 
