@@ -79,6 +79,19 @@ object OnboardingStep {
     const val DONE = "done"
 }
 
+/** 로그인된 기기 한 줄(`GET /v1/devices`). */
+@Serializable
+data class LoggedInDevice(
+    val id: String,
+    val model: String? = null,
+    val appVersion: String? = null,
+    val lastSeenAt: String? = null,
+    val current: Boolean = false,
+)
+
+@Serializable
+data class DevicesResponse(val items: List<LoggedInDevice>)
+
 /** 보관함 파일 한 줄(`/v1/artifacts`, `artifact.created`). */
 @Serializable
 data class Artifact(

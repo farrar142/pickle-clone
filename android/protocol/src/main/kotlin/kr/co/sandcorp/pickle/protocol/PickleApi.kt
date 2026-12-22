@@ -59,6 +59,9 @@ class PickleApi(
 
     suspend fun logout(accessToken: String): ApiResult<Unit> = send(post("v1/auth/logout", "{}", accessToken)) { }
 
+    suspend fun devices(accessToken: String): ApiResult<DevicesResponse> =
+        send(authorizedGet("v1/devices", accessToken)) { WireJson.decodeFromString<DevicesResponse>(it) }
+
     suspend fun me(accessToken: String): ApiResult<MeResponse> =
         send(Request.Builder().url(url("v1/me")).header("Authorization", "Bearer $accessToken").get().build()) {
             WireJson.decodeFromString<MeResponse>(it)

@@ -88,6 +88,8 @@ fun ChatHomeScreen(
     cards: CardsUi = CardsUi(),
     /** 커질 때마다 채팅 탭으로 돌아간다(알림에서 들어올 때). */
     chatRequests: Int = 0,
+    /** 로그인된 기기 목록. 못 받으면 null. */
+    loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>? = { emptyList() },
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) tab = MainTab.Chat }
@@ -109,7 +111,7 @@ fun ChatHomeScreen(
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
-                MainTab.My -> MyTab(onSignOut)
+                MainTab.My -> MyTab(onSignOut, loadDevices)
             }
         }
         if (!keyboardOpen) TabBar(tab) { tab = it }
@@ -406,12 +408,12 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
     // 기록에서 불러온 끝난 카드가 아니라, 이 화면에서 일을 맡긴 뒤의 진행만 센다(#128).
     var handedOff by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     RequestNotificationPermissionOnFirstCard(shouldAskNotificationPermission(handedOff, state.cards))
-    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles), chatRequests = chatRequests)
+    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles), chatRequests = chatRequests, loadDevices = loadDevices)
 }

@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.ChatEvent
 import kr.co.sandcorp.pickle.protocol.Device
+import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.protocol.MeResponse
 import kr.co.sandcorp.pickle.protocol.OnboardingStep
 import kr.co.sandcorp.pickle.protocol.PickleApi
@@ -169,14 +170,17 @@ class AppController(
         _screen.value = Screen.Login(inviteToken = null)
     }
 
-    /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 초대 코드 화면으로. */
-    suspend fun signOut() {
+    /** 로그인된 기기 목록. 못 받으면 null. */
+    suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
+
+    /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
+    suspend fun signOut(next: Screen = Screen.Invite()) {
         chat.stop()
         archive.clear()
         sessions.signOut()
         store.setPendingVerifier(null)
         pickleName = null
-        _screen.value = Screen.Invite()
+        _screen.value = next
     }
 
     fun backToInvite() {

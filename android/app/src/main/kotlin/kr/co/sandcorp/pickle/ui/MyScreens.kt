@@ -12,13 +12,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,13 +43,15 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 
 /** 나의 피클에서 들어가는 화면. */
-private enum class MyPage(val title: Int) {
+private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     Privacy(R.string.my_privacy),
     Permission(R.string.my_permission),
     Account(R.string.my_account),
     Notifications(R.string.my_notifications),
+    Devices(R.string.my_devices, Account),
 }
 
 /** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
@@ -67,13 +76,17 @@ private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
 const val MY_CHEVRON_TAG = "my-chevron"
 
 @Composable
-fun MyTab(onSignOut: () -> Unit) {
+fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>?) {
     var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
-    BackHandler(enabled = page != null) { page = null }
+    BackHandler(enabled = page != null) { page = page?.parent }
     when (val p = page) {
         null -> MyList { page = it }
-        else -> SubPage(p.title, onBack = { page = null }) {
-            if (p == MyPage.Account) TextButton(onClick = onSignOut) { Text(stringResource(R.string.sign_out)) }
+        else -> SubPage(p.title, onBack = { page = p.parent }) {
+            when (p) {
+                MyPage.Account -> MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
+                MyPage.Devices -> DeviceList(loadDevices, onSignOut)
+                else -> Unit
+            }
         }
     }
 }
@@ -116,6 +129,64 @@ private fun MyRow(label: String, onClick: (() -> Unit)?) {
                 modifier = Modifier.size(PickleTheme.sizes.iconMd).testTag(MY_CHEVRON_TAG),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+private sealed interface DevicesState {
+    data object Loading : DevicesState
+    data object Failed : DevicesState
+    data class Loaded(val items: List<LoggedInDevice>) : DevicesState
+}
+
+/** 로그인된 기기(읽기만)와 맨 아래 「이 기기 로그아웃」. */
+@Composable
+private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignOut: () -> Unit) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf<DevicesState>(DevicesState.Loading) }
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(attempt) {
+        state = DevicesState.Loading
+        state = loadDevices()?.let { DevicesState.Loaded(it) } ?: DevicesState.Failed
+    }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (val s = state) {
+                DevicesState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                DevicesState.Failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.devices_error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
+                }
+                is DevicesState.Loaded -> LazyColumn(Modifier.fillMaxSize()) { items(s.items, key = { it.id }) { DeviceRow(it) } }
+            }
+        }
+        TextButton(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm)) {
+            Text(stringResource(R.string.devices_sign_out), color = MaterialTheme.colorScheme.error)
+        }
+    }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.devices_sign_out_confirm)) },
+            confirmButton = { TextButton(onClick = { confirming = false; onSignOut() }) { Text(stringResource(R.string.sign_out)) } },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun DeviceRow(d: LoggedInDevice) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            Text(d.model ?: stringResource(R.string.devices_unknown), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            if (d.current) Text(stringResource(R.string.devices_current), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        val details = listOfNotNull(
+            d.appVersion?.let { stringResource(R.string.devices_app_version, it) },
+            d.lastSeenAt?.let(::createdLabel)?.let { stringResource(R.string.devices_last_seen, it) },
+        )
+        if (details.isNotEmpty()) {
+            Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

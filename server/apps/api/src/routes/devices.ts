@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { devices, sessions } from '@pickle/db';
 import type { AppContext } from '../app.js';
@@ -8,6 +8,22 @@ import { ApiError, sendError } from '../http.js';
 export function registerDeviceRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, now } = ctx;
   const auth = requireAuth(ctx);
+
+  // 내 기기 가운데 살아 있는(취소·만료 안 된) 세션이 있는 것만.
+  app.get('/v1/devices', { preHandler: auth }, async (req) => {
+    const { sessionId, userId } = req.auth!;
+    const alive = db
+      .select({ one: sql`1` })
+      .from(sessions)
+      .where(and(eq(sessions.deviceId, devices.id), eq(sessions.userId, userId), isNull(sessions.revokedAt), gt(sessions.expiresAt, new Date(now()))));
+    const [mine] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+    const rows = await db
+      .select({ id: devices.id, model: devices.model, appVersion: devices.appVersion, lastSeenAt: devices.lastSeenAt })
+      .from(devices)
+      .where(and(eq(devices.userId, userId), exists(alive)))
+      .orderBy(desc(devices.lastSeenAt), devices.id);
+    return { items: rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, current: d.id === mine?.deviceId })) };
+  });
 
   // 이 세션의 기기에 FCM 토큰을 등록·갱신한다. 같은 토큰이 다른 기기에 남아 있으면 그쪽에서 지운다(토큰 하나는 기기 하나).
   app.post('/v1/devices/push-token', { preHandler: auth }, async (req, reply) => {

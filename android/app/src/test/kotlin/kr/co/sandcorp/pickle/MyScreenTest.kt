@@ -5,12 +5,14 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
 import kr.co.sandcorp.pickle.ui.MY_CHEVRON_TAG
 import org.junit.Assert.assertEquals
@@ -33,8 +35,10 @@ class MyScreenTest {
     )
     private val working = listOf("개인 정보 보호 안내", "권한 설정", "계정 보호", "알림 설정")
 
-    private fun open() {
-        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
+    private var signedOut = 0
+
+    private fun open(loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }) {
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices) } }
         rule.onNodeWithText("나의 피클").performClick()
     }
 
@@ -69,5 +73,44 @@ class MyScreenTest {
             rule.onNodeWithContentDescription("뒤로").performClick()
             rule.onNodeWithText("일일 사용량 한도").assertExists()
         }
+    }
+
+    private fun openDevices(loadDevices: suspend () -> List<LoggedInDevice>?) {
+        open(loadDevices)
+        rule.onNodeWithText("계정 보호").performScrollTo().performClick()
+        rule.onNodeWithText("로그인된 기기").performClick()
+    }
+
+    @Test
+    fun 로그인된_기기의_모델_판_마지막_접속과_이_기기_표시() {
+        openDevices {
+            listOf(
+                LoggedInDevice("d1", "Pixel 9", "0.1.7", "2026-12-21T03:00:00Z", current = true),
+                LoggedInDevice("d2", "Galaxy", "0.1.3", null),
+            )
+        }
+        rule.onNodeWithText("Pixel 9").assertExists()
+        rule.onNodeWithText("앱 0.1.7 · 마지막 접속 ", substring = true).assertExists()
+        rule.onNodeWithText("앱 0.1.3").assertExists()
+        assertEquals(1, rule.onAllNodesWithText("이 기기").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun 로그아웃은_확인한_뒤에만() {
+        openDevices { emptyList() }
+        rule.onNodeWithText("이 기기 로그아웃").performClick()
+        rule.onNodeWithText("취소").performClick()
+        assertEquals(0, signedOut)
+        rule.onNodeWithText("이 기기 로그아웃").performClick()
+        rule.onNodeWithText("로그아웃").performClick()
+        assertEquals(1, signedOut)
+    }
+
+    @Test
+    fun 목록을_못_받으면_다시_시도() {
+        var tries = 0
+        openDevices { if (++tries == 1) null else listOf(LoggedInDevice("d1", "Pixel 9")) }
+        rule.onNodeWithText("다시 시도").performClick()
+        rule.onNodeWithText("Pixel 9").assertExists()
     }
 }
