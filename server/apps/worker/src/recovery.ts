@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
 import { cards, tasks, type Db } from '@pickle/db';
@@ -39,7 +39,7 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
     const finishedAt = now();
     if (!(await transitionTask(db, t.id, 'failed', { errorCode: 'interrupted', finishedAt }))) continue;
     interrupted.push(t.id);
-    const [card] = await db.select({ id: cards.id }).from(cards).where(eq(cards.taskId, t.id)).limit(1);
+    const [card] = await db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, t.id), isNull(cards.requestId))).limit(1);
     if (card) {
       await patchCard(db, redis, { userId: t.userId, cardId: card.id, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] }).catch((e) =>
         console.error('[worker] 중단 카드 패치 실패', { taskId: t.id }, e),

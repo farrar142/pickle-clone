@@ -1,18 +1,20 @@
 import { and, eq, inArray } from 'drizzle-orm';
-import { tasks, type Db } from '@pickle/db';
+import { tasks, type DbExecutor } from '@pickle/db';
 
-export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'succeeded' | 'failed';
+export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'awaiting_permission' | 'succeeded' | 'failed';
 
 /** 작업 상태 기계(명세 §8): queued → provisioning → running → succeeded|failed. 대기·준비 중에도 실패로 닫을 수 있다. */
 const NEXT: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   queued: ['provisioning', 'failed'],
   provisioning: ['running', 'failed'],
-  running: ['succeeded', 'failed'],
+  running: ['succeeded', 'failed', 'awaiting_permission'],
+  // 허락 대기는 답이 올 때까지 남는다. 실패로 바로 가지 않는다(둘째 조각 명세 §4).
+  awaiting_permission: ['running', 'provisioning'],
   succeeded: [],
   failed: [],
 };
 
-export const ACTIVE_STATUSES: readonly TaskStatus[] = ['queued', 'provisioning', 'running'];
+export const ACTIVE_STATUSES: readonly TaskStatus[] = ['queued', 'provisioning', 'running', 'awaiting_permission'];
 
 export const isTerminal = (s: TaskStatus): boolean => NEXT[s].length === 0;
 export const canTransition = (from: TaskStatus, to: TaskStatus): boolean => NEXT[from].includes(to);
@@ -25,9 +27,9 @@ export interface TransitionExtra {
 
 /**
  * 조건부로 상태를 바꾼다(`WHERE status IN (…가능한 이전 상태)`). 이미 다른 상태면 false — 같은 전이를 두 번 하거나
- * 끝난 작업을 되살리지 못한다. 끝난 작업의 이력(handoff)은 지운다.
+ * 끝난 작업을 되살리지 못한다. 끝난 작업의 이력(handoff·resume)은 지운다. 트랜잭션(`tx`)을 주면 그 안에서 바꾼다.
  */
-export async function transitionTask(db: Db, taskId: string, to: TaskStatus, extra: TransitionExtra = {}): Promise<boolean> {
+export async function transitionTask(db: DbExecutor, taskId: string, to: TaskStatus, extra: TransitionExtra = {}): Promise<boolean> {
   const from = (Object.keys(NEXT) as TaskStatus[]).filter((f) => canTransition(f, to));
   const rows = await db
     .update(tasks)
@@ -37,7 +39,7 @@ export async function transitionTask(db: Db, taskId: string, to: TaskStatus, ext
       ...(extra.startedAt ? { startedAt: extra.startedAt } : {}),
       ...(extra.finishedAt ? { finishedAt: extra.finishedAt } : {}),
       heartbeatAt: new Date(),
-      ...(isTerminal(to) ? { handoff: null } : {}),
+      ...(isTerminal(to) ? { handoff: null, resume: null } : {}),
     })
     .where(and(eq(tasks.id, taskId), inArray(tasks.status, from)))
     .returning({ id: tasks.id });

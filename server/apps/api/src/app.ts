@@ -30,6 +30,11 @@ export interface ChatQueue {
   enqueueChoiceConfirm(userId: string, messageId: string, choiceId: string): Promise<void>;
 }
 
+/** `computer` 큐에 일을 넣는 자리(허락 답 뒤 재개). */
+export interface ComputerQueue {
+  enqueue(taskId: string, userId: string): Promise<void>;
+}
+
 export interface AppDeps {
   db: Db;
   config: Config;
@@ -41,6 +46,7 @@ export interface AppDeps {
   idp?: IdpClient;
   setupQueue?: SetupQueue;
   chatQueue?: ChatQueue;
+  computerQueue?: ComputerQueue;
   /** 보관함 객체 저장소(MinIO). 없으면 보관함 본문 API 는 503. */
   store?: ObjectStore;
 }
@@ -54,6 +60,7 @@ export interface AppContext {
   idp: IdpClient;
   setupQueue: SetupQueue;
   chatQueue: ChatQueue;
+  computerQueue: ComputerQueue;
   store: ObjectStore | null;
 }
 
@@ -71,6 +78,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     idp: deps.idp ?? createIdpClient(deps.config),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
+    computerQueue: deps.computerQueue ?? { enqueue: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
   app.addHook('onClose', async () => {

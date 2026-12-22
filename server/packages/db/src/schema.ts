@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
@@ -11,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -27,6 +29,7 @@ export const users = pgTable('users', {
   onboardingStep: text('onboarding_step').notNull().default('invite'),
   // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
   lastEventSeq: bigint('last_event_seq', { mode: 'number' }).notNull().default(0),
+  notifyTaskDone: boolean('notify_task_done').notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -108,7 +111,7 @@ export const pickles = pgTable('pickles', {
   name: text('name'),
   autonomy: text('autonomy'),
   readyAt: ts('ready_at'),
-});
+}, (t) => [check('pickles_autonomy_check', sql`${t.autonomy} IN ('ask_always', 'ask_irreversible', 'ask_when_needed')`)]);
 
 export const messages = pgTable(
   'messages',
@@ -142,6 +145,8 @@ export const tasks = pgTable(
     errorCode: text('error_code'),
     // 대화 차례가 넘긴 것: 모델 이력과 아직 실행하지 않은 도구 호출. 작업이 끝나면 지운다.
     handoff: jsonb('handoff'),
+    // 허락을 기다렸다 이어 갈 때 모델에 먼저 주는 이력과 진행 상태. 작업이 끝나면 지운다.
+    resume: jsonb('resume'),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
@@ -149,7 +154,7 @@ export const tasks = pgTable(
     heartbeatAt: ts('heartbeat_at'),
   },
   (t) => [
-    check('tasks_status_check', sql`${t.status} IN ('queued', 'provisioning', 'running', 'succeeded', 'failed')`),
+    check('tasks_status_check', sql`${t.status} IN ('queued', 'provisioning', 'running', 'awaiting_permission', 'succeeded', 'failed')`),
     index('tasks_user_status_idx').on(t.userId, t.status),
   ],
 );
@@ -170,14 +175,65 @@ export const taskSteps = pgTable(
   (t) => [unique('task_steps_task_seq_key').on(t.taskId, t.seq)],
 );
 
-export const cards = pgTable('cards', {
-  id: id(),
-  taskId: uuid('task_id').notNull().unique().references(() => tasks.id, { onDelete: 'cascade' }),
-  messageId: uuid('message_id').references(() => messages.id),
-  bundleRef: text('bundle_ref').notNull(),
-  state: jsonb('state').notNull(),
-  eventSeq: bigint('event_seq', { mode: 'number' }).notNull().default(0),
-});
+/** 사용자가 직접 말한 허락 예외. `no` 는 사용자별 번호. */
+export const permissionRules = pgTable(
+  'permission_rules',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    no: integer('no').notNull(),
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('permission_rules_user_no_key').on(t.userId, t.no)],
+);
+
+/** `ask_permission` 한 번. 허락 카드 하나와 짝이다. */
+export const permissionRequests = pgTable(
+  'permission_requests',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    // 모델의 도구 호출 id. 이어 갈 때 도구 결과를 이 id 로 붙인다.
+    callId: text('call_id').notNull(),
+    emoji: text('emoji').notNull(),
+    title: text('title').notNull(),
+    rows: jsonb('rows').notNull(),
+    options: jsonb('options').notNull(),
+    status: text('status').notNull().default('open'),
+    optionId: text('option_id'),
+    answerText: text('answer_text'),
+    answeredBy: text('answered_by'),
+    answeredAt: ts('answered_at'),
+    holdUntil: ts('hold_until').notNull(),
+    // 컨테이너를 내린 시각. 비어 있으면 컨테이너를 쥔 job 이 있거나 아직 안 내렸다.
+    containerReleasedAt: ts('container_released_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('permission_requests_status_check', sql`${t.status} IN ('open', 'answered')`),
+    check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat')`),
+    uniqueIndex('permission_requests_open_task_key').on(t.taskId).where(sql`${t.status} = 'open'`),
+    index('permission_requests_user_status_idx').on(t.userId, t.status),
+    index('permission_requests_task_idx').on(t.taskId),
+  ],
+);
+
+export const cards = pgTable(
+  'cards',
+  {
+    id: id(),
+    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    messageId: uuid('message_id').references(() => messages.id),
+    bundleRef: text('bundle_ref').notNull(),
+    state: jsonb('state').notNull(),
+    eventSeq: bigint('event_seq', { mode: 'number' }).notNull().default(0),
+    // 허락 카드면 그 요청. 작업 카드는 비어 있고 작업당 하나다.
+    requestId: uuid('request_id').unique().references(() => permissionRequests.id, { onDelete: 'cascade' }),
+  },
+  (t) => [uniqueIndex('cards_task_card_key').on(t.taskId).where(sql`${t.requestId} IS NULL`)],
+);
 
 export const artifacts = pgTable(
   'artifacts',

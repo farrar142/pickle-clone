@@ -19,7 +19,7 @@ if (!minio) console.warn('[api] MINIO_ENDPOINT 가 없다 — 보관함 본문(r
 const llmCheck = checkLlmConfig();
 console.log(JSON.stringify({ event: 'llm_config', ...llmCheck }));
 if (!llmCheck.ok) console.warn(`[api] 모델 설정이 비어 있다 — 빠진 키: ${llmCheck.missing.join(', ')}`);
-const app = buildApp({ db: handle.db, config, redis, ...(minio ? { store: new MinioStore(minio) } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue });
+const app = buildApp({ db: handle.db, config, redis, ...(minio ? { store: new MinioStore(minio) } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue });
 await app.listen({ host, port });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

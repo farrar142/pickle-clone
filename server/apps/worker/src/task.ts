@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
@@ -98,7 +98,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
 
   const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
   if (!task || task.status !== 'queued') return;
-  const [card] = await db.select().from(cards).where(eq(cards.taskId, taskId)).limit(1);
+  const [card] = await db.select().from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).limit(1);
   if (!card) throw new Error(`작업 카드가 없다: ${taskId}`);
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;

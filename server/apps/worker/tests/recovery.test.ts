@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Launcher, LauncherListing } from '@pickle/computer';
-import { cards, messages, tasks } from '@pickle/db';
+import { cards, messages, permissionRequests, tasks } from '@pickle/db';
+import { createTaskCard } from '@pickle/events';
+import { transitionTask } from '../src/taskState.js';
 import { closeStaleTasks, recoverInterruptedTasks, STALE_TASK_MS, sweepOrphanComputers } from '../src/recovery.js';
 import { seedTask } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
@@ -121,5 +123,44 @@ describe('worker 시작 때 정리', () => {
     expect((await sweepOrphanComputers({ db: e.t.db, launcher })).sort()).toEqual(['stuck-2']);
     expect(await sweepOrphanComputers({ db: e.t.db, launcher })).toEqual(['stuck-1', 'stuck-2']);
     expect(deleted).not.toContain(live.taskId);
+  });
+});
+
+describe('허락 대기인 작업', () => {
+  const waiting = async () => {
+    const userId = await newSettingUser(e);
+    const t = await seedTask(e, userId);
+    await transitionTask(e.t.db, t.taskId, 'provisioning');
+    await transitionTask(e.t.db, t.taskId, 'running');
+    expect(await transitionTask(e.t.db, t.taskId, 'awaiting_permission')).toBe(true);
+    return { userId, ...t };
+  };
+  const statusOf = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!.status;
+  const permissionCard = async (userId: string, taskId: string) => {
+    const [req] = await e.t.db.insert(permissionRequests).values({ userId, taskId, callId: 'call-1', emoji: '🛒', title: '주문할까요?', rows: [], options: [], holdUntil: new Date() }).returning();
+    const [card] = await e.t.db.insert(cards).values({ taskId, requestId: req!.id, bundleRef: 'permission-card@1', state: {} }).returning();
+    return card!;
+  };
+
+  it('끊긴 작업으로 닫지 않고, 컨테이너도 지우지 않는다', async () => {
+    const t = await waiting();
+    expect(await closeStaleTasks({ db: e.t.db, redis: e.redis, now: later })).not.toContain(t.taskId);
+    expect(await statusOf(t.taskId)).toBe('awaiting_permission');
+    expect(await sweepOrphanComputers({ db: e.t.db, launcher: launcherOf({ containers: [container(t.taskId)], networks: [] }) })).toEqual([]);
+  });
+
+  it('답을 받아 이어 가는 전이는 동시에 불러도 한 번만 된다', async () => {
+    const t = await waiting();
+    const won = await Promise.all([transitionTask(e.t.db, t.taskId, 'running'), transitionTask(e.t.db, t.taskId, 'running')]);
+    expect(won.sort()).toEqual([false, true]);
+  });
+
+  it('허락 카드가 있어도 작업 카드는 하나로 찾고, 열린 요청은 작업당 하나다', async () => {
+    const t = await waiting();
+    const permission = await permissionCard(t.userId, t.taskId);
+    await expect(permissionCard(t.userId, t.taskId)).rejects.toThrow();
+    const again = await createTaskCard(e.t.db, e.redis, { userId: t.userId, taskId: t.taskId, state: { title: 'x', status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
+    expect(again.created).toBe(false);
+    expect(again.cardId).not.toBe(permission.id);
   });
 });

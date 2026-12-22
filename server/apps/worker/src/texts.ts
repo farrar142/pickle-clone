@@ -55,7 +55,7 @@ const failedReason = (code: string): string => {
   }
 };
 
-const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
+export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
   queued: '준비 중',
   provisioning: '준비 중',
   running: '진행 중',
