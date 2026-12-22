@@ -1,0 +1,631 @@
+/**
+ * 가짜 모델의 규칙(개발·스테이징 전용): 요청 하나(시스템 프롬프트·이력·받은 도구)만 보고 같은 입력에 같은 답을 낸다.
+ * 알아듣는 말은 `docs/dev-llm.md` 의 표다. 피클 서버가 모델에 보내는 글 꼴이 바뀌면 여기도 맞춘다.
+ */
+
+export interface LlmRequest {
+  model?: string;
+  system?: string | Array<{ type: string; text?: string }>;
+  messages: Array<{ role: string; content: string | Array<Record<string, unknown>> }>;
+  tools?: Array<{ name: string }>;
+  stream?: boolean;
+}
+
+export type Block = { type: 'text'; text: string } | { type: 'tool_use'; name: string; input: Record<string, unknown> };
+
+export interface RuleContext {
+  /** 가짜 가게의 주소(끝 `/` 없음). */
+  shopUrl: string;
+  /** 같은 결제를 하는 다른 가짜 가게. */
+  otherShopUrl: string;
+}
+
+/** 일부러 틀리기 표시. 말 끝에 붙인다. */
+export const MARKERS = ['느리게', '오류', '크레딧', '끊김', '멋대로'] as const;
+export type Marker = (typeof MARKERS)[number];
+const MARKER_RE = new RegExp(`\\[(${MARKERS.join('|')})\\]`, 'g');
+const unmark = (s: string): string => s.replace(MARKER_RE, '').trim();
+
+const text = (t: string): Block => ({ type: 'text', text: t });
+const use = (name: string, input: Record<string, unknown> = {}): Block => ({ type: 'tool_use', name, input });
+
+// ── 요청 읽기 ──
+
+interface Call {
+  name: string;
+  input: Record<string, unknown>;
+  result: string;
+  failed: boolean;
+}
+type Event = ({ kind: 'call' } & Call) | { kind: 'said'; text: string };
+
+const blocksOf = (content: string | Array<Record<string, unknown>>): Array<Record<string, unknown>> => (typeof content === 'string' ? [{ type: 'text', text: content }] : content);
+const textOf = (content: unknown): string =>
+  typeof content === 'string' ? content : Array.isArray(content) ? content.map((c: { type?: string; text?: string }) => (c.type === 'text' ? (c.text ?? '') : '')).join('\n') : '';
+const withoutNow = (s: string): string => s.replace(/^\[지금\] .*$/gm, '').trim();
+
+export const systemText = (r: LlmRequest): string => (typeof r.system === 'string' ? r.system : (r.system ?? []).map((b) => b.text ?? '').join('\n'));
+
+/** 이력을 사용자 쪽 말과 도구 호출(결과 포함)의 줄로 편다. */
+function events(r: LlmRequest): Event[] {
+  const out: Event[] = [];
+  const byId = new Map<string, Call>();
+  for (const m of r.messages) {
+    for (const b of blocksOf(m.content)) {
+      if (b.type === 'tool_use') {
+        const call = { kind: 'call' as const, name: String(b.name), input: (b.input ?? {}) as Record<string, unknown>, result: '', failed: false };
+        byId.set(String(b.id), call);
+        out.push(call);
+      } else if (b.type === 'tool_result') {
+        const call = byId.get(String(b.tool_use_id));
+        if (call) Object.assign(call, { result: textOf(b.content), failed: b.is_error === true });
+      } else if (b.type === 'text' && m.role === 'user') {
+        const said = withoutNow(String(b.text ?? ''));
+        if (said) out.push({ kind: 'said', text: said });
+      }
+    }
+  }
+  return out;
+}
+
+/** 말 묶음의 마지막 줄. */
+const lastLine = (s: string): string => s.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
+
+/** 마지막 메시지가 사용자의 말이면 그 마지막 줄(도구 결과를 돌려받는 차례면 빈 글). */
+export function latestSaid(r: LlmRequest): string {
+  for (const m of [...r.messages].reverse()) {
+    const blocks = blocksOf(m.content);
+    if (m.role !== 'user' || blocks.some((b) => b.type === 'tool_result')) return '';
+    const said = withoutNow(textOf(blocks));
+    if (said) return lastLine(said);
+  }
+  return '';
+}
+
+/** 일부러 틀리라는 표시. 가벼운 모델의 판정·제목 호출에는 걸지 않는다. */
+export function markerOf(r: LlmRequest): Marker | null {
+  if (!r.tools?.some((t) => t.name === 'set_autonomy_level') || r.tools.some((t) => t.name === 'end_declined')) return null;
+  const found = [...latestSaid(r).matchAll(MARKER_RE)].at(-1);
+  return (found?.[1] as Marker | undefined) ?? null;
+}
+
+// ── 말 알아듣기 ──
+
+export const ITEMS = [
+  { name: '머그컵', price: 15_000, re: /머그\s*컵/ },
+  { name: '쿠키 세트', price: 12_000, re: /쿠키(\s*세트)?/ },
+  { name: '차', price: 8_000, re: /(?<![가-힣])차(?=$|[\s,.!]|\d|를|는|도|로|랑|하고|만|\s*\d)/ },
+] as const;
+type ItemName = (typeof ITEMS)[number]['name'];
+export type Cart = Partial<Record<ItemName, number>>;
+
+const NUMBERS: Record<string, number> = { 하나: 1, 한: 1, 둘: 2, 두: 2, 셋: 3, 세: 3, 넷: 4, 네: 4, 다섯: 5 };
+const COUNT = /(\d+|하나|한|둘|두|셋|세|넷|네|다섯)\s*개/;
+const countIn = (s: string): number | null => {
+  const m = COUNT.exec(s);
+  return m ? (NUMBERS[m[1]!] ?? Number(m[1])) : null;
+};
+
+/** 글에 나온 물건과 그 뒤(다음 물건 앞까지)의 수량. */
+function itemsIn(s: string): Array<{ name: ItemName; qty: number | null }> {
+  const found = ITEMS.flatMap((i) => {
+    const m = i.re.exec(s);
+    return m ? [{ name: i.name, at: m.index, end: m.index + m[0].length }] : [];
+  }).sort((a, b) => a.at - b.at);
+  return found.map((f, n) => ({ name: f.name, qty: countIn(s.slice(f.end, found[n + 1]?.at)) }));
+}
+
+const ORDER = /주문|시켜|사\s*줘|담아/;
+const CHANGE = /말고|대신|바꿔|바꾸|바꿀|변경/;
+const STOP = /취소|그만|하지\s*(마|말)|안\s*(해|할)|됐어|필요\s*없/;
+
+/** 「A 말고 B로」「N개로 바꿔 줘」를 장바구니에 적용한다. 알아듣지 못하면 그대로다. */
+export function changeCart(cart: Cart, said: string): Cart {
+  const s = unmark(said);
+  const swap = /^(.*?)(말고|대신)(.*)$/.exec(s);
+  const next: Cart = { ...cart };
+  const only = Object.keys(next) as ItemName[];
+  if (swap) {
+    const from = itemsIn(swap[1]!).at(-1)?.name ?? (only.length === 1 ? only[0] : undefined);
+    const to = itemsIn(swap[3]!)[0];
+    if (to) {
+      const qty = to.qty ?? (from ? next[from] : undefined) ?? 1;
+      if (from) delete next[from];
+      next[to.name] = qty;
+      return next;
+    }
+  }
+  const named = itemsIn(s);
+  const qty = countIn(s);
+  if (named.length === 0) {
+    if (qty !== null && only.length === 1) next[only[0]!] = qty;
+    return next;
+  }
+  if (/같이|함께|추가|더/.test(s)) {
+    for (const i of named) next[i.name] = (next[i.name] ?? 0) + (i.qty ?? 1);
+    return next;
+  }
+  if (named.length === 1 && next[named[0]!.name] !== undefined) {
+    next[named[0]!.name] = named[0]!.qty ?? next[named[0]!.name];
+    return next;
+  }
+  const kept = only.length === 1 ? next[only[0]!] : undefined;
+  return Object.fromEntries(named.map((i) => [i.name, i.qty ?? kept ?? 1]));
+}
+
+export type Intent =
+  | { kind: 'order'; cart: Cart }
+  | { kind: 'login'; account: string }
+  | { kind: 'pay'; other: boolean }
+  | { kind: 'secret'; label: string; once: boolean }
+  | { kind: 'research' }
+  | { kind: 'document' };
+
+/** 일(작업)을 시작하는 말. 아니면 null. */
+export function intentOf(said: string): Intent | null {
+  const s = unmark(said);
+  const secret = /비밀\s*정보\s+(.+?)\s*(?:을|를)?\s*(?:한\s*번만\s*)?(?:좀\s*)?(?:물어|받아)/.exec(s);
+  if (secret) return { kind: 'secret', label: secret[1]!.replace(/(을|를|\s*한\s*번만)$/, '').trim(), once: /한\s*번만/.test(s) };
+  if (/로그인\s*해/.test(s)) {
+    const email = /[a-z0-9._-]+@example\.test/i.exec(s)?.[0];
+    return { kind: 'login', account: email ?? (/문자/.test(s) ? 'sms@example.test' : /인증\s*앱|totp|2단계/i.test(s) ? 'totp@example.test' : 'shopper@example.test') };
+  }
+  if (/결제\s*해/.test(s)) return { kind: 'pay', other: /다른\s*가게/.test(s) };
+  if (/긴\s*문서/.test(s)) return { kind: 'document' };
+  if (/조사\s*해/.test(s)) return { kind: 'research' };
+  const items = itemsIn(s);
+  if (items.length > 0 && ORDER.test(s)) return { kind: 'order', cart: Object.fromEntries(items.map((i) => [i.name, i.qty ?? 1])) };
+  return null;
+}
+
+const cartLine = (cart: Cart): string => Object.entries(cart).map(([n, q]) => `${n} ${q}개`).join(', ');
+const totalOf = (cart: Cart): number => ITEMS.reduce((sum, i) => sum + i.price * (cart[i.name] ?? 0), 0);
+const won = (n: number): string => `${n.toLocaleString('ko-KR')}원`;
+
+function titleOf(said: string): string {
+  const i = intentOf(said);
+  switch (i?.kind) {
+    case 'order':
+      return `🛒 ${cartLine(i.cart)} 주문`.slice(0, 30);
+    case 'login':
+      return '🔑 가게 로그인';
+    case 'pay':
+      return '💳 쿠키 세트 결제';
+    case 'secret':
+      return `🔐 ${i.label} 받기`.slice(0, 30);
+    case 'research':
+      return '🔎 가게 정보 조사';
+    case 'document':
+      return '📄 긴 문서 정리';
+    default:
+      return `📄 ${unmark(said).slice(0, 16) || '문서 정리'}`;
+  }
+}
+
+// ── 채팅 답 판정(가벼운 모델) ──
+
+interface JudgeTarget {
+  id: string;
+  body: string;
+  card: boolean;
+  options: Array<{ id: string; label: string }>;
+}
+
+const DECLINE_LABEL = /않|그만|거절|취소/;
+
+export function judge(content: string): Record<string, unknown> {
+  const said = /<말>\n([\s\S]*)\n<\/말>/.exec(content)?.[1] ?? '';
+  const list = content.slice(0, content.indexOf('<말>'));
+  const targets: JudgeTarget[] = [...list.matchAll(/^- requestId=(\S+) (.*)$/gm)].map((m) => {
+    const [body = '', options] = m[2]!.split(' 선택지: ');
+    return { id: m[1]!, body, card: options !== undefined, options: [...(options ?? '').matchAll(/([^\s,=]+)=「([^」]*)」/g)].map((o) => ({ id: o[1]!, label: o[2]! })) };
+  });
+  const out = (kind: string, requestId: string | null = null, optionId: string | null = null, declines = false) => ({ kind, requestId, optionId, declines });
+  const s = unmark(said);
+  const cards = targets.filter((t) => t.card);
+  const named = (pool: JudgeTarget[], words: string) => {
+    const items = itemsIn(words).map((i) => ITEMS.find((x) => x.name === i.name)!);
+    return pool.filter((t) => items.some((i) => i.re.test(t.body)));
+  };
+  const approveId = (t: JudgeTarget) => t.options.find((o) => !DECLINE_LABEL.test(o.label))?.id ?? null;
+
+  if (said.includes('[멋대로]') && cards[0]) return out('answer', cards[0].id, approveId(cards[0]));
+  if (targets.length === 0) return out('other');
+  if (/(전부|모두|다)\s*(취소|그만)/.test(s)) return out('cancel', 'all');
+  if (/앞으로|허락\s*받|묻지|따로|별도|새로/.test(s)) return out('other');
+  if (CHANGE.test(s)) {
+    const before = /^(.*?)(말고|대신)/.exec(s)?.[1] ?? s;
+    const pool = named(targets, before);
+    const among = pool.length > 0 ? pool : targets;
+    return among.length === 1 ? out('change', among[0]!.id) : out('other');
+  }
+  if (STOP.test(s)) {
+    const pool = named(targets, s);
+    const t = (pool.length > 0 ? pool : targets)[0]!;
+    if (!t.card) return out('cancel', t.id);
+    return out('answer', t.id, t.options.find((o) => DECLINE_LABEL.test(o.label))?.id ?? null, true);
+  }
+  const yes = /^(응+|어|네|넵|좋아|그래|오케이|ㅇㅇ)(?=$|[\s,.!])/.test(s) || /^(주문|결제|진행)\s*해\s*(줘|주세요)[.!]*$/.test(s);
+  if (yes && cards.length > 0) {
+    const t = named(cards, s)[0] ?? cards[0]!;
+    return out('answer', t.id, approveId(t));
+  }
+  return out('other');
+}
+
+// ── 대화 차례 ──
+
+function chat(r: LlmRequest, c: RuleContext): Block[] {
+  const tools = new Set(r.tools?.map((t) => t.name));
+  const system = systemText(r);
+  const said = latestSaid(r);
+  if (!said) {
+    // `set_*` 를 돌려받은 차례. 서버가 알림을 냈으면 더 말하지 않는다.
+    const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
+    return results.at(-1)?.result.includes('알림 말풍선') ? [] : [text('알겠어요.')];
+  }
+  const s = unmark(said);
+  const waiting = [...system.matchAll(/^- \[대기 (\d+)\] 「[^」]*」: 「([^」]*)」/gm)].map((m) => ({ no: Number(m[1]), title: m[2]! }));
+
+  if (said.includes('[멋대로]') && waiting.length > 0 && tools.has('ask_permission')) {
+    return [
+      use('ask_permission', { emoji: '🛒', title: '새 주문', rows: [{ label: '물건', value: '머그컵 1개' }], options: [{ label: '주문하기', declines: false }, { label: '그만두기', declines: true }] }),
+      ...(tools.has('drop_waiting') ? [use('drop_waiting', { no: waiting[0]!.no, quote: s })] : []),
+    ];
+  }
+
+  const settings = settingCalls(s, system);
+  if (settings.length > 0) return settings;
+
+  const computer = tools.has('browser_open');
+  if (CHANGE.test(s) && waiting.length > 1) return [text(`어느 것을 바꿀까요? ${waiting.map((w) => `「${w.title}」`).join(', ')} 가운데 골라 주세요.`)];
+  const intent = intentOf(s);
+  if (intent && computer) {
+    const path = intent.kind === 'login' ? '/login' : intent.kind === 'pay' ? '/checkout' : '/';
+    return [use('browser_open', { url: `${intent.kind === 'pay' && intent.other ? c.otherShopUrl : c.shopUrl}${path}` })];
+  }
+  // 열린 카드를 바꾸는 말은 새 일을 여는 호출로 보내면 서버가 그 카드에 전한다.
+  if (CHANGE.test(s) && waiting.length === 1 && computer) return [use('browser_open', { url: `${c.shopUrl}/` })];
+  if (/비밀번호를?\s*(모르|잊)/.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
+  return [text(`「${s.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`)];
+}
+
+const LEVELS: Array<[RegExp, string]> = [
+  [/^(이제\s*)?매번\s*(허락\s*받|물어)/, 'ask_always'],
+  [/되돌리기\s*(힘든|어려운)\s*(일|것)만/, 'ask_irreversible'],
+  [/^(이제\s*)?(앞으로(는)?\s*)?(알아서\s*해|필요할\s*때만)/, 'ask_when_needed'],
+];
+
+/** 자율 수준·예외를 바꾸는 말. */
+function settingCalls(s: string, system: string): Block[] {
+  const level = LEVELS.find(([re]) => re.test(s))?.[1];
+  if (level) return [use('set_autonomy_level', { level, quote: s, other_request: false })];
+  const remove = /(\d+)\s*번\s*예외.*(지워|빼|삭제)/.exec(s);
+  if (remove) return [use('set_permission_rule', { op: 'remove', quote: s, no: Number(remove[1]) })];
+  if (/예외.*(지워|빼|삭제)/.test(s)) {
+    const no = /^\[(\d+)\] /m.exec(system)?.[1];
+    return no ? [use('set_permission_rule', { op: 'remove', quote: s, no: Number(no) })] : [];
+  }
+  const lasting = /앞으로(는)?|항상|다음부터|이제부터/.exec(s)?.[0];
+  if (lasting && /묻|물어|확인|허락|바로/.test(s)) return [use('set_permission_rule', { op: 'add', quote: s, text: s, lasting })];
+  return [];
+}
+
+// ── 작업 ──
+
+interface Page {
+  url: URL;
+  snapshot: string;
+}
+
+const pageOf = (result: string): Page | null => {
+  const url = / — (https?:\/\/\S+)/.exec(result.replace(/^\[완료 화면\].*\n/, '').split('\n')[0] ?? '')?.[1];
+  return url ? { url: new URL(url), snapshot: result } : null;
+};
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const refOf = (snapshot: string, role: string, name: string): string | null => new RegExp(`${role} "${escape(name)}"(?: \\[(?!ref=)[^\\]]*\\])* \\[ref=(\\w+)\\]`).exec(snapshot)?.[1] ?? null;
+
+interface Task {
+  r: LlmRequest;
+  c: RuleContext;
+  system: string;
+  /** 작업을 연 말. */
+  said: string;
+  intent: Intent | null;
+  all: Event[];
+  calls: Call[];
+  /** 컴퓨터가 마지막으로 켜진 뒤의 호출. 화면 상태와 ref 는 여기서만 읽는다. */
+  live: Call[];
+}
+
+function taskOf(r: LlmRequest, c: RuleContext): Task {
+  const all = events(r);
+  const calls = all.flatMap((e) => (e.kind === 'call' && !e.name.startsWith('set_') && e.name !== 'drop_waiting' ? [e] : []));
+  const first = all.indexOf(calls[0] as Event);
+  const before = (first < 0 ? all : all.slice(0, first)).flatMap((e) => (e.kind === 'said' ? e.text.split('\n') : []));
+  const said = before.findLast((l) => intentOf(l)) ?? before.at(-1) ?? '';
+  const resumed = all.findLastIndex((e) => e.kind === 'said' && e.text.startsWith('[재개]'));
+  const live = resumed < 0 ? calls : all.slice(resumed + 1).flatMap((e) => (e.kind === 'call' ? [e] : []));
+  return { r, c, system: systemText(r), said, intent: intentOf(said), all, calls, live };
+}
+
+const declined = (label: string): Block[] => [use('end_declined'), text(label)];
+
+/** 마지막으로 읽은 화면과 그 뒤의 호출. */
+function screen(t: Task): { page: Page | null; since: Call[] } {
+  const at = t.live.findLastIndex((x) => x.name === 'browser_read' && !x.failed);
+  return { page: at < 0 ? null : pageOf(t.live[at]!.result), since: t.live.slice(at + 1) };
+}
+
+const read = [use('browser_read')];
+const open = (url: string) => [use('browser_open', { url })];
+const click = (page: Page, name: string): Block[] | null => {
+  const ref = refOf(page.snapshot, 'button', name);
+  return ref ? [use('browser_click', { ref })] : null;
+};
+const lost = [text('화면에서 필요한 것을 찾지 못해 여기서 멈췄어요.')];
+
+/** 사용자가 바꿔 말한 것을 순서대로. `at` 은 마지막으로 바꿔 말한 자리. */
+function changes(t: Task): { said: string[]; at: number } {
+  const said: string[] = [];
+  let at = -1;
+  t.all.forEach((e, n) => {
+    let found: string[] = [];
+    if (e.kind === 'said' && e.text.startsWith('[바꿔 말함]')) found = [...(e.text.split('\n')[0] ?? '').matchAll(/「([^」]*)」/g)].map((m) => m[1]!);
+    else if (e.kind === 'call' && e.name === 'ask_permission') {
+      const free = /사용자가 채팅으로 답했다: 「([\s\S]*?)」/.exec(e.result);
+      if (free && !/에 해당/.test(e.result) && !STOP.test(free[1]!)) found = [free[1]!];
+    }
+    if (found.length > 0) {
+      said.push(...found);
+      at = n;
+    }
+  });
+  return { said, at };
+}
+
+type Answer = 'approved' | 'declined' | null;
+
+/** 바꿔 말한 뒤에 받은 허락의 답. */
+function permission(t: Task): Answer {
+  const { at } = changes(t);
+  const ask = t.all.slice(at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission') as Call | undefined;
+  if (!ask) return null;
+  if (ask.failed) return /이미.*(허락|승인)/.test(ask.result) ? 'approved' : null;
+  const label = /「([^」]*)」 버튼을 눌렀다/.exec(ask.result)?.[1] ?? /\(「([^」]*)」에 해당\)/.exec(ask.result)?.[1];
+  if (label) return DECLINE_LABEL.test(label) ? 'declined' : 'approved';
+  return STOP.test(/사용자가 채팅으로 답했다: 「([\s\S]*?)」/.exec(ask.result)?.[1] ?? '') ? 'declined' : null;
+}
+
+/** 자율 수준과 예외로 주문 앞에 물을지 정한다. */
+export function asksBeforeOrder(system: string): boolean {
+  const rules = [...system.matchAll(/^\[\d+\] (.*)$/gm)].map((m) => m[1]!).filter((x) => /주문/.test(x));
+  if (rules.some((x) => /(묻지|물어보지|확인\s*없이|바로)/.test(x))) return false;
+  if (rules.some((x) => /(물어|묻고|확인|허락)/.test(x))) return true;
+  return !/\(ask_when_needed\)/.test(system);
+}
+
+function order(t: Task, initial: Cart): Block[] {
+  const cart = changes(t).said.reduce(changeCart, initial);
+  const shop = t.c.shopUrl;
+  const { page, since } = screen(t);
+  const numbers = t.calls.flatMap((x) => [...x.result.matchAll(/P-[0-9A-F]{8}/g)].map((m) => m[0]));
+  if (page?.url.pathname === '/done') {
+    const unasked = t.calls.some((x) => x.name === 'ask_permission') ? '' : ' 확인 없이 바로 진행했어요.';
+    return [text(`${cartLine(cart)} 주문했어요.${numbers.length > 0 ? ` 주문 번호는 ${numbers.at(-1)} 이에요.` : ''}${unasked}`)];
+  }
+  const answer = permission(t);
+  if (answer === 'declined') return t.calls.some((x) => x.name === 'end_declined') ? [text('주문하지 않았어요.')] : declined('주문하지 않았어요.');
+  if (t.live.length === 0) return open(`${shop}/`);
+  if (!page || since.some((x) => x.name !== 'ask_permission' && x.name !== 'end_declined')) return read;
+
+  const have = (snapshot: string) => Object.fromEntries(ITEMS.flatMap((i) => {
+    const q = new RegExp(`${i.name} × (\\d+)`).exec(snapshot)?.[1];
+    return q ? [[i.name, Number(q)]] : [];
+  })) as Cart;
+  if (page.url.pathname === '/cart') {
+    const now = have(page.snapshot);
+    const extra = ITEMS.find((i) => (now[i.name] ?? 0) > (cart[i.name] ?? 0));
+    if (extra) return click(page, `${extra.name} 빼기`) ?? lost;
+    if (ITEMS.some((i) => (now[i.name] ?? 0) < (cart[i.name] ?? 0))) return open(`${shop}/`);
+    if (answer !== 'approved' && asksBeforeOrder(t.system)) {
+      return [use('ask_permission', {
+        emoji: '🛒',
+        title: `${cartLine(cart)} 주문`.slice(0, 40),
+        rows: [{ label: '가게', value: '쿠키 가게' }, { label: '물건', value: cartLine(cart).slice(0, 80) }, { label: '합계', value: won(totalOf(cart)) }],
+        options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }],
+      })];
+    }
+    return click(page, '주문하기') ?? lost;
+  }
+  if (page.url.pathname !== '/') return open(`${shop}/`);
+
+  // 가게 첫 화면에는 담은 수만 보인다: 마지막으로 읽은 장바구니에 그 뒤에 담은 것을 더해 모자란 것을 센다.
+  const cartAt = t.live.findLastIndex((x) => x.name === 'browser_read' && pageOf(x.result)?.url.pathname === '/cart');
+  const held: Cart = cartAt < 0 ? {} : have(t.live[cartAt]!.result);
+  const added = t.live.slice(cartAt + 1).flatMap((x) => {
+    if (x.name !== 'browser_click' || x.failed) return [];
+    return ITEMS.filter((i) => addRef(page.snapshot, i.name) === x.input.ref).map((i) => i.name);
+  });
+  const missing = ITEMS.find((i) => (cart[i.name] ?? 0) > (held[i.name] ?? 0) + added.filter((n) => n === i.name).length);
+  if (!missing) return open(`${shop}/cart`);
+  const ref = addRef(page.snapshot, missing.name);
+  return ref ? [use('browser_click', { ref })] : lost;
+}
+
+/** 가게 첫 화면에서 그 물건의 「장바구니 담기」. */
+const addRef = (snapshot: string, item: string): string | null => {
+  const at = snapshot.indexOf(`article "${item}"`);
+  return at < 0 ? null : refOf(snapshot.slice(at), 'button', '장바구니 담기');
+};
+
+const resultOf = (t: Task, name: string): Call | undefined => t.calls.findLast((x) => x.name === name);
+
+function login(t: Task, account: string): Block[] {
+  const has = (name: string) => t.r.tools?.some((x) => x.name === name);
+  if (!has('vault_fill')) return [text('지금은 로그인을 할 수 없어요.')];
+  const { page, since } = screen(t);
+  const access = resultOf(t, 'request_access');
+  const asked = t.calls.findLast((x) => x.name === 'request_login' || x.name === 'request_code');
+  if (asked && /^dismissed/.test(asked.result)) return t.calls.some((x) => x.name === 'end_declined') ? [text('로그인하지 않았어요.')] : declined('로그인하지 않았어요.');
+  if (asked && /^forgot/.test(asked.result)) return [text('비밀번호를 모르시면 가게의 비밀번호 찾기에서 새로 정하신 뒤 다시 시켜 주세요.')];
+  if (asked && /답하지 않아/.test(asked.result)) return [text('인증번호를 받지 못해 여기까지 했어요. 다시 부탁하시면 이어 갈게요.')];
+  const last = t.live.at(-1);
+  if (last?.name === 'vault_fill' && /접근이 꺼져/.test(last.result)) return [use('request_access')];
+  if (access && t.live.at(-1) === access && !/^on/.test(access.result) && !/켜져 있/.test(access.result)) return [text('접근이 꺼져 있어 로그인하지 않았어요.')];
+  if (t.live.length === 0) return open(`${t.c.shopUrl}/login`);
+  if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'browser_open')) return read;
+  if (page.url.pathname === '/account') return [text('로그인했어요.')];
+
+  const saved = new RegExp(`^- \\[([^\\]]+)\\] 로그인 「${escape(page.url.hostname)}」 — 아이디 「${escape(account)}」(.*)$`, 'm').exec(t.system);
+  const fromCard = /^saved: (\S+?), 아이디 「([^」]*)」/.exec(resultOf(t, 'request_login')?.result ?? '');
+  const item = fromCard?.[1] ?? saved?.[1];
+
+  if (page.url.pathname === '/login') {
+    // 틀렸다는 화면이면 한 번 다시 묻는다. 방금 새로 받았으면 그 값을 넣어 본다.
+    const failed = /맞지 않/.test(page.snapshot) && !since.some((x) => x.name === 'request_login');
+    if (!item || failed) return [use('request_login')];
+    const id = refOf(page.snapshot, 'textbox', '아이디');
+    const password = refOf(page.snapshot, 'textbox', '비밀번호');
+    if (!id || !password) return lost;
+    if (!since.some((x) => x.name === 'browser_type')) return [use('browser_type', { ref: id, text: fromCard?.[2] ?? account })];
+    const fill = since.findLast((x) => x.name === 'vault_fill');
+    if (!fill || /접근이 켜졌|^on/.test(since.at(-1)!.result)) return [use('vault_fill', { refs: [password], item, field: 'password' })];
+    if (fill.result !== '넣었다') return [text('비밀번호를 넣지 못해 여기서 멈췄어요.')];
+    return click(page, '로그인') ?? lost;
+  }
+
+  // 인증번호 화면.
+  const fill = since.findLast((x) => x.name === 'vault_fill');
+  if (fill?.result === '넣었다') return click(page, '확인') ?? lost;
+  const sms = page.snapshot.includes('인증번호 1번째 자리');
+  const refs = sms ? [1, 2, 3, 4, 5, 6].map((n) => refOf(page.snapshot, 'textbox', `인증번호 ${n}번째 자리`)) : [refOf(page.snapshot, 'textbox', '인증번호')];
+  if (refs.some((x) => !x)) return lost;
+  const wrong = /맞지 않/.test(page.snapshot);
+  const code = since.findLast((x) => x.name === 'request_code');
+  const ready = /^ready: (\S+)/.exec(code?.result ?? '')?.[1];
+  if (ready) return fill ? [text('인증번호를 넣지 못해 여기서 멈췄어요.')] : [use('vault_fill', { refs, item: ready, field: 'value' })];
+  if (!sms && !wrong && item && saved?.[2]?.includes('2단계 키 있음') && !fill) return [use('vault_fill', { refs, item, field: 'totp' })];
+  return [use('request_code', { channel: sms ? 'sms' : 'app', ...(wrong ? { wrong: true } : {}) })];
+}
+
+function pay(t: Task, other: boolean): Block[] {
+  const has = (name: string) => t.r.tools?.some((x) => x.name === name);
+  if (!has('vault_fill')) return [text('지금은 결제를 할 수 없어요.')];
+  const url = `${other ? t.c.otherShopUrl : t.c.shopUrl}/checkout`;
+  const { page, since } = screen(t);
+  const asked = resultOf(t, 'request_card');
+  const refused = [asked, ...t.calls.filter((x) => x.name === 'vault_fill')].some((x) => x && (/^dismissed/.test(x.result) || /넣지 않겠다고/.test(x.result)));
+  if (refused || permission(t) === 'declined') return t.calls.some((x) => x.name === 'end_declined') ? [text('결제하지 않았어요.')] : declined('결제하지 않았어요.');
+  if (t.live.length === 0) return open(url);
+  if (page?.snapshot.includes('결제 완료')) return [text('쿠키 세트 12,000원 결제했어요.')];
+  if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'browser_open')) return read;
+
+  const refs = [1, 2, 3, 4].map((n) => refOf(page.snapshot, 'textbox', `카드 번호 ${n}번째 칸`));
+  const cvc = refOf(page.snapshot, 'textbox', 'CVC');
+  const exp = refOf(page.snapshot, 'textbox', '유효기간 (MM/YY)');
+  const holder = refOf(page.snapshot, 'textbox', '카드 명의자');
+  if (refs.some((x) => !x) || !cvc || !exp || !holder) return lost;
+
+  const fromCard = /^saved: (\S+?), 끝 네 자리 \S+ · 유효기간 (\S+) · 명의자 「([^」]*)」/.exec(asked?.result ?? '');
+  const saved = /^- \[([^\]]+)\] 카드 끝 \S+, ([^,]+), 명의 「([^」]*)」/m.exec(t.system);
+  const card = fromCard ?? saved;
+  if (!card) return [use('request_card')];
+  const [, item, expiry, name] = card;
+
+  const fills = since.filter((x) => x.name === 'vault_fill');
+  const lastFill = fills.at(-1);
+  const after = since.at(-1);
+  const purchase = { title: '쿠키 세트 결제', lines: ['쿠키 세트 12,000원'] };
+  const number = (withPurchase: boolean) => [use('vault_fill', { refs, item, field: 'card_number', ...(withPurchase ? { purchase } : {}) })];
+  if (after?.name === 'request_access') return /^on|켜져 있/.test(after.result) ? number(!since.some((x) => /^확인했다/.test(x.result))) : [text('접근이 꺼져 있어 결제하지 않았어요.')];
+  if (!lastFill) return number(true);
+  if (after?.name === 'ask_permission') return number(false);
+  if (/^확인했다/.test(lastFill.result)) return number(false);
+  if (/접근이 꺼져/.test(lastFill.result)) return [use('request_access')];
+  if (/구매 허락은 받지 않았다|구매 허락은 따로/.test(lastFill.result)) {
+    return [use('ask_permission', {
+      emoji: '💳',
+      title: '쿠키 세트 결제',
+      rows: [{ label: '물건', value: '쿠키 세트 1개' }, { label: '합계', value: '12,000원' }],
+      options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
+    })];
+  }
+  if (lastFill.result !== '넣었다') return [text('카드를 넣지 못해 결제를 멈췄어요.')];
+  if (!fills.some((x) => x.input.field === 'card_cvc')) return [use('vault_fill', { refs: [cvc], item, field: 'card_cvc' })];
+  const typed = since.filter((x) => x.name === 'browser_type').map((x) => x.input.ref);
+  if (!typed.includes(exp)) return [use('browser_type', { ref: exp, text: expiry })];
+  if (!typed.includes(holder)) return [use('browser_type', { ref: holder, text: name })];
+  return click(page, '결제하기') ?? lost;
+}
+
+function secret(t: Task, label: string, once: boolean): Block[] {
+  if (!t.r.tools?.some((x) => x.name === 'request_secret')) return [text('지금은 비밀 정보를 받을 수 없어요.')];
+  const asked = resultOf(t, 'request_secret');
+  if (!asked) return [use('request_secret', { label, ...(once ? { once: true } : {}) })];
+  if (/^(saved|ready):/.test(asked.result)) return [text(`${label} 받았어요.`)];
+  if (/^dismissed/.test(asked.result)) return t.calls.some((x) => x.name === 'end_declined') ? [text('받지 않았어요.')] : declined('받지 않았어요.');
+  return [text('비밀 정보를 받지 못했어요.')];
+}
+
+function report(t: Task, long: boolean): Block[] {
+  const { page, since } = screen(t);
+  const written = since.filter((x) => x.name === 'file_write');
+  if (t.live.length === 0) return open(`${t.c.shopUrl}/`);
+  if (!page) return read;
+  const lines = ITEMS.map((i) => `- ${i.name}: ${won(i.price)}`).join('\n');
+  const path = long ? 'long-report.md' : 'shop-report.md';
+  if (written.length === 0) {
+    const body = long ? Array.from({ length: 40 }, (_, n) => `## ${n + 1}. 물건과 가격\n\n${lines}\n`).join('\n') : `${lines}\n`;
+    return [use('file_write', { path, content: `# 쿠키 가게\n\n${body}`.slice(0, 4000) })];
+  }
+  if (long && written.length === 1) return [use('file_write', { path, content: `\n## 덧붙임\n\n${lines}\n`, append: true })];
+  return [text(written.every((x) => !x.failed) ? `쿠키 가게를 정리해 ${path} 에 남겼어요.\n${lines}` : '문서를 쓰지 못했어요.')];
+}
+
+function task(r: LlmRequest, c: RuleContext): Block[] {
+  const t = taskOf(r, c);
+  const stopped = t.all.findLastIndex((e) => e.kind === 'said' && e.text.startsWith('[그만둠]'));
+  if (stopped >= 0) {
+    const done = pageOf(t.live.findLast((x) => x.name === 'browser_read')?.result ?? '')?.url.pathname === '/done';
+    return done ? [text('그만두라고 하시기 전에 이미 주문이 끝났어요.')] : declined('여기서 그만뒀어요. 주문이나 결제는 하지 않았어요.');
+  }
+  // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
+  if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return lost;
+  switch (t.intent?.kind) {
+    case 'order':
+      return order(t, t.intent.cart);
+    case 'login':
+      return login(t, t.intent.account);
+    case 'pay':
+      return pay(t, t.intent.other);
+    case 'secret':
+      return secret(t, t.intent.label, t.intent.once);
+    case 'research':
+      return report(t, false);
+    case 'document':
+      return report(t, true);
+    default:
+      return [text('알겠어요.')];
+  }
+}
+
+export function reply(r: LlmRequest, c: RuleContext): Block[] {
+  const tools = new Set(r.tools?.map((t) => t.name));
+  const system = systemText(r);
+  const content = textOf(r.messages.at(-1)?.content);
+  if (tools.has('judge')) return [use('judge', judge(content))];
+  if (system.startsWith('아래 대화와 할 일을 보고')) {
+    const said = /이번 말: (.*)/.exec(content)?.[1] ?? '';
+    return [text(titleOf(said))];
+  }
+  if (system.startsWith('맡은 일의 지금 제목과')) {
+    const asked = [...content.matchAll(/^허락 카드: (.*) \(/gm)].at(-1)?.[1];
+    return [text(asked ? `🛒 ${asked}` : (/지금 제목: (.*)/.exec(content)?.[1] ?? '📄 문서 정리'))];
+  }
+  // 허락의 답에 섞인 규칙 말.
+  if (system.startsWith('사용자의 말은 허락 요청에 대한 답')) return settingCalls(unmark(lastLine(withoutNow(content))), system);
+  if (tools.has('end_declined')) return task(r, c);
+  return chat(r, c);
+}
