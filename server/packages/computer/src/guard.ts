@@ -1,0 +1,139 @@
+// 모든 요청을 보내기 전에 멈춰 보는 CDP 연결(명세 §9). Playwright 의 `route` 는 리다이렉트의 다음 요청과
+// 새 탭의 첫 요청을 놓칠 수 있어, 새 대상(탭·프레임·worker)을 멈춰 세운 채 `Fetch` 를 켜는 연결을 따로 둔다.
+import { lookup } from 'node:dns/promises';
+import { isLocalName, isLoopbackAddress } from './site.js';
+
+export interface GuardOptions {
+  /** 컨테이너 자신의 다른 이름·주소(launcher 가 알려 준 호스트). loopback 은 늘 막는다. */
+  ownHosts?: string[];
+  /** 시험의 로컬 고정 사이트만 통과시킨다. */
+  allow?: (url: string) => boolean;
+}
+
+/** 로그인 상태를 넣으려고 여는 빈 문서. 밖으로 나가지 않는다. */
+export const STATE_PAGE_PATH = '/__pickle_state';
+
+const bare = (host: string): string => host.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+
+/** 컨테이너 자신으로 가는 주소인지 말하는 판정. 이름은 worker 가 풀어 본다. */
+export function localTargets(o: GuardOptions): (url: string) => Promise<boolean> {
+  const own = new Set((o.ownHosts ?? []).map(bare));
+  const addresses = async (host: string): Promise<string[]> =>
+    lookup(host, { all: true }).then(
+      (r) => r.map((a) => a.address),
+      () => [],
+    );
+  const ownAddresses = Promise.all([...own].map(addresses)).then((r) => new Set(r.flat()));
+  return async (url) => {
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      return false;
+    }
+    if (!/^(https?|wss?):$/.test(u.protocol) || o.allow?.(url)) return false;
+    const host = bare(u.hostname);
+    if (own.has(host) || isLocalName(host) || isLoopbackAddress(host)) return true;
+    const mine = await ownAddresses;
+    return mine.has(host) || (await addresses(host)).some((a) => isLoopbackAddress(a) || mine.has(a));
+  };
+}
+
+interface PausedRequest {
+  requestId: string;
+  request: { url: string };
+  resourceType: string;
+  frameId: string;
+}
+
+interface Attached {
+  sessionId: string;
+  targetInfo: { type: string; targetId: string };
+}
+
+interface CdpMessage {
+  id?: number;
+  method?: string;
+  params?: unknown;
+  error?: { message: string };
+  sessionId?: string;
+}
+
+export interface Guard {
+  close(): void;
+}
+
+export async function startGuard(o: {
+  cdpUrl: string;
+  blocked: (url: string) => Promise<boolean>;
+  /** 최상위 문서 요청(리다이렉트 포함)을 보내기 직전. 끝난 뒤에 보낸다. */
+  beforeNavigate: (url: string) => Promise<void>;
+  timeoutMs: number;
+}): Promise<Guard> {
+  const version = (await (await fetch(new URL('/json/version', o.cdpUrl), { signal: AbortSignal.timeout(o.timeoutMs) })).json()) as { webSocketDebuggerUrl: string };
+  // 컨테이너 앞의 중계가 자기 주소를 적어 주지 않을 수 있어, 경로만 쓰고 붙던 곳으로 붙는다.
+  const wsUrl = new URL(version.webSocketDebuggerUrl);
+  wsUrl.host = new URL(o.cdpUrl).host;
+  const ws = new WebSocket(wsUrl);
+  await new Promise<void>((resolve, reject) => {
+    ws.addEventListener('open', () => resolve(), { once: true });
+    ws.addEventListener('error', () => reject(new Error('CDP 에 붙지 못했다')), { once: true });
+  });
+
+  let nextId = 0;
+  const pending = new Map<number, (m: CdpMessage) => void>();
+  const send = (method: string, params: object = {}, sessionId?: string): Promise<CdpMessage> =>
+    new Promise((resolve) => {
+      const id = ++nextId;
+      if (ws.readyState !== WebSocket.OPEN) return resolve({ error: { message: 'closed' } });
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  ws.addEventListener('close', () => {
+    for (const done of pending.values()) done({ error: { message: 'closed' } });
+    pending.clear();
+  });
+
+  /** sessionId → 그 대상이 탭이면 맨 위 프레임 id(= targetId). */
+  const pages = new Map<string, string>();
+  const autoAttach = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+
+  const paused = async (p: PausedRequest, sessionId: string): Promise<void> => {
+    const { url } = p.request;
+    const proceed = (): Promise<CdpMessage> => send('Fetch.continueRequest', { requestId: p.requestId }, sessionId);
+    try {
+      if (await o.blocked(url)) return void (await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' }, sessionId));
+      if (new URL(url).pathname === STATE_PAGE_PATH) {
+        return void (await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html' }], body: '' }, sessionId));
+      }
+      if (p.resourceType === 'Document' && pages.get(sessionId) === p.frameId) await o.beforeNavigate(url).catch(() => {});
+      await proceed();
+    } catch {
+      await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }, sessionId);
+    }
+  };
+
+  const attached = async ({ sessionId, targetInfo: info }: Attached): Promise<void> => {
+    if (info.type === 'page') pages.set(sessionId, info.targetId);
+    await Promise.all([send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, sessionId), send('Target.setAutoAttach', autoAttach, sessionId)]);
+    await send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+  };
+
+  const starting: Array<Promise<void>> = [];
+  ws.addEventListener('message', (e) => {
+    const m = JSON.parse(String(e.data)) as CdpMessage;
+    if (m.id !== undefined) {
+      pending.get(m.id)?.(m);
+      pending.delete(m.id);
+    } else if (m.method === 'Target.attachedToTarget') {
+      starting.push(attached(m.params as Attached));
+    } else if (m.method === 'Fetch.requestPaused') {
+      void paused(m.params as PausedRequest, m.sessionId!);
+    }
+  });
+
+  const set = await send('Target.setAutoAttach', autoAttach);
+  if (set.error) throw new Error(`요청을 지켜볼 수 없다: ${set.error.message}`);
+  await Promise.all(starting);
+  return { close: () => ws.close() };
+}
