@@ -492,3 +492,52 @@ describe('한 구매에 허락은 한 번', () => {
     expect(scripted.seen.at(-1)!.system).not.toContain('지금 저장한 카드는 없다');
   });
 });
+
+describe('거절한 입력 카드(#333)', () => {
+  const note: Call = { id: 'n1', name: 'browser_click', input: {} };
+  const declinedOf = async (taskId: string) => ((await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).find((c) => !c.requestId)!.state as { declined?: boolean }).declined === true;
+  /** 카드를 띄울 때까지 돌리고, ✕ 로 답한 뒤 이어 간다. */
+  async function refuse(userId: string, taskId: string) {
+    await runTask(deps(), taskId);
+    const request = (await requestsOf(taskId))[0]!;
+    await answer(request.id, 'dismissed');
+    await resumeTask(deps(), taskId, request.id);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    return request;
+  }
+
+  it.each(['access', 'login', 'card', 'secret', 'card_site'] as const)('%s 카드를 거절하고 아무것도 하지 않으면 「그만뒀어요」다', async (form) => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    const taskId = await start(userId);
+    if (form === 'access') vault.off.add(userId);
+    script([form === 'card_site' ? fill('f1', card.itemId, 'card_number', PURCHASE) : { id: 'i1', name: `request_${form}`, input: form === 'secret' ? { label: '결제 비밀번호' } : {} }]);
+    expect((await refuse(userId, taskId)).vault).toMatchObject({ form });
+    vault.off.delete(userId);
+    expect(await declinedOf(taskId)).toBe(true);
+  });
+
+  // 인증번호 카드는 컨테이너를 쥔 채 답을 받는다.
+  it('code 카드를 거절하고 아무것도 하지 않으면 「그만뒀어요」다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([{ id: 'i1', name: 'request_code', input: {} }]);
+    const running = runTask(deps({ maxHolding: 100, slots: 101 }), taskId);
+    let open;
+    while (!(open = (await requestsOf(taskId))[0])) await new Promise((resolve) => setImmediate(resolve));
+    await answer(open.id, 'dismissed');
+    await running;
+    expect(await declinedOf(taskId)).toBe(true);
+  });
+
+  it('접근 카드를 거절해도 그 뒤 할 수 있는 일을 마저 했으면 「완료」다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    vault.off.add(userId);
+    script([{ id: 'i1', name: 'request_access', input: {} }], [note]);
+    await refuse(userId, taskId);
+    vault.off.delete(userId);
+    expect(await stepsOf(taskId)).toContain('browser_click');
+    expect(await declinedOf(taskId)).toBe(false);
+  });
+});

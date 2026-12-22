@@ -71,7 +71,7 @@ private fun ResolvedNode.cardSite(): CardSite? {
 }
 
 /** 한 카드의 진행: 한 번에 하나만 하고, 끝나면 닫힌 모양이 된다. */
-private class CardActions(private val vault: Vault, private val scope: CoroutineScope, private val subject: SetupSubject) {
+private class CardActions(private val vault: Vault, private val scope: CoroutineScope, private val subject: SetupSubject, private val armed: () -> Boolean) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<VaultError?>(null)
@@ -96,7 +96,7 @@ private class CardActions(private val vault: Vault, private val scope: Coroutine
     fun turnOn() = run(vault::turnOn) {}
 
     private fun run(action: suspend () -> VaultError?, answers: Boolean = false, onDone: () -> Unit) {
-        if (busy) return
+        if (busy || !armed()) return
         busy = true
         sending = answers
         // 접근 켜기 줄은 켜질 때까지 남는다.
@@ -137,7 +137,9 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         "secret" -> SetupSubject.SECRET
         else -> SetupSubject.LOGIN
     }
-    val actions = remember(requestId) { CardActions(vault, scope, subject) }
+    val armed = LocalCardArmed.current
+    val actions = remember(requestId) { CardActions(vault, scope, subject, armed) }
+    val ready = !actions.busy && armed()
     val title = when (form) {
         "access" -> stringResource(R.string.vault_access_off)
         "code" -> stringResource(R.string.vault_code_title, site)
@@ -153,7 +155,7 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (open) {
-                IconButton(onClick = { actions.dismiss(requestId) }, enabled = !actions.busy) {
+                IconButton(onClick = { actions.dismiss(requestId) }, enabled = ready) {
                     Icon(painterResource(PickleIcons.Close), contentDescription = stringResource(R.string.close), modifier = Modifier.size(PickleTheme.sizes.iconMd))
                 }
             }
@@ -175,10 +177,10 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
             KeyGate(vault, subject) {
                 if (actions.error == VaultError.AccessOff) {
                     Text(stringResource(R.string.vault_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    Button(onClick = actions::turnOn, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_access_on)) }
+                    Button(onClick = actions::turnOn, enabled = ready, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_access_on)) }
                 }
                 when (form) {
-                    "access" -> Button(onClick = { actions.save({ vault.approveAccess(requestId) }) }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
+                    "access" -> Button(onClick = { actions.save({ vault.approveAccess(requestId) }) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.vault_access_on))
                     }
                     "code" -> CodeForm(vault, actions, requestId, site, node.text("reason"), node.text("channel"))
@@ -219,7 +221,7 @@ private fun Refused(message: Int) {
 
 @Composable
 private fun Submit(label: Int, enabled: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
+    Button(onClick = onClick, enabled = enabled && LocalCardArmed.current(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
 }
 
 @Composable
@@ -236,7 +238,7 @@ private fun LoginForm(vault: Vault, actions: CardActions, requestId: String, sit
             password = ""
         }
     }
-    TextButton(onClick = { actions.dismiss(requestId, "forgot") }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = { actions.dismiss(requestId, "forgot") }, enabled = !actions.busy && LocalCardArmed.current(), modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.vault_forgot))
     }
 }
@@ -319,7 +321,7 @@ private fun CardSiteButtons(vault: Vault, actions: CardActions, requestId: Strin
     Submit(if (site.purchaseTitle != null) R.string.vault_pay_and_fill else R.string.vault_fill_here, !actions.busy) {
         actions.save({ vault.confirmCardSite(requestId, site.recordId, site.chain) })
     }
-    TextButton(onClick = { actions.dismiss(requestId) }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
+    TextButton(onClick = { actions.dismiss(requestId) }, enabled = !actions.busy && LocalCardArmed.current(), modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.vault_do_not_fill))
     }
 }
@@ -367,7 +369,8 @@ internal fun KeyGate(vault: Vault, subject: SetupSubject = SetupSubject.LOGIN, c
 private fun KeyNotice(message: Int, action: Int, onClick: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
         Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(stringResource(action)) }
+        val armed = LocalCardArmed.current
+        Button(onClick = { if (armed()) onClick() }, enabled = armed(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(action)) }
     }
 }
 

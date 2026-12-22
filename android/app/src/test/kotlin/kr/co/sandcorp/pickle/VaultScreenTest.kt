@@ -94,7 +94,7 @@ class VaultScreenTest {
                 onSend = onSend,
                 onChoose = { _, _ -> },
                 onSignOut = {},
-                cards = CardsUi(mapOf("vault-card@1" to bundle), "2026-12-22T04:00:00.000Z", vault = vault),
+                cards = CardsUi(mapOf("vault-card@1" to bundle), "2026-12-22T04:00:00.000Z", vault = vault, holdMillis = 0),
             )
         }
     }

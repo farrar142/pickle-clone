@@ -250,7 +250,7 @@ class ChatScreenTest {
     private fun showSmall(state: () -> ChatState, onLoadOlder: () -> Unit = {}) = rule.setContent {
         PickleTheme {
             androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(460.dp)) {
-                ChatHomeScreen("삐뺘", state(), {}, { _, _ -> }, {}, cards = CardsUi(CARD_BUNDLES), onLoadOlder = onLoadOlder)
+                ChatHomeScreen("삐뺘", state(), {}, { _, _ -> }, {}, cards = CardsUi(CARD_BUNDLES, holdMillis = 0), onLoadOlder = onLoadOlder)
             }
         }
     }
