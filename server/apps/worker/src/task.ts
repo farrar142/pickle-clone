@@ -225,7 +225,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               if (!asked.held) return;
               const resumed = await awaitAnswer(
                 { db, redis },
-                { taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
+                { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
               );
               // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다.
               if (!resumed) return;

@@ -1,9 +1,9 @@
-import { and, count, eq, desc, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
-import { createPermissionCardTx, patchCardTx, permissionChannel, publishEnvelope } from '@pickle/events';
+import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { transitionTask } from './taskState.js';
 
@@ -116,7 +116,20 @@ export async function isResumable(db: Db, taskId: string, requestId: string): Pr
   return last?.id === requestId && last.status === 'answered' && last.task === 'awaiting_permission';
 }
 
+/** 답이 온 지 [olderThanMs] 넘었는데 작업이 아직 허락 대기인 요청: 재개 job 이 못 들어갔거나 잃었다. */
+export async function stuckAnswers(db: Db, before: Date): Promise<Array<{ requestId: string; taskId: string; userId: string }>> {
+  const rows = await db
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, userId: permissionRequests.userId })
+    .from(permissionRequests)
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(and(eq(permissionRequests.status, 'answered'), eq(tasks.status, 'awaiting_permission'), lt(permissionRequests.answeredAt, before)));
+  const stuck = [];
+  for (const r of rows) if (await isResumable(db, r.taskId, r.requestId)) stuck.push(r);
+  return stuck;
+}
+
 export interface AwaitInput {
+  userId: string;
   taskId: string;
   requestId: string;
   startedAt: Date;
@@ -133,7 +146,7 @@ export interface AwaitInput {
 
 /**
  * 컨테이너를 쥔 채 답을 기다린다(Redis 알림, 놓치면 `pollMs` 마다 다시 읽기). 답이 오면 `awaiting_permission → running` 을
- * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
+ * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·비켜 달라는 신호·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
  * 작업은 허락 대기에 남고 부른 쪽이 컨테이너를 내린다.
  */
 export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; startedAt: Date } | null> {
@@ -141,15 +154,23 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
   const sub = redis.duplicate();
   let wake = (): void => {};
   let broken = false;
+  let preempted = false;
   const onStop = (): void => wake();
   o.stop?.addEventListener('abort', onStop);
   try {
-    sub.on('message', () => wake());
+    sub.on('message', (channel: string, from: string) => {
+      // 자기 작업의 낡은 재개 job 이 쏜 신호로는 비키지 않는다.
+      if (channel === preemptChannel(o.userId)) {
+        if (from === o.taskId) return;
+        preempted = true;
+      }
+      wake();
+    });
     sub.on('error', () => {
       broken = true;
       wake();
     });
-    await sub.subscribe(permissionChannel(o.taskId));
+    await sub.subscribe(permissionChannel(o.taskId), preemptChannel(o.userId));
     for (;;) {
       // 읽기 전에 귀를 연다: 읽는 사이에 온 알림을 놓치지 않는다.
       let timer: NodeJS.Timeout | undefined;
@@ -176,7 +197,7 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
             .returning({ id: tasks.id });
           return won.length > 0 ? { answer: r.answerText!, answeredBy: r.answeredBy, startedAt } : null;
         }
-        if (broken || o.stop?.aborted || o.now() >= o.holdUntil) {
+        if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
           if (await releaseContainer(db, o.requestId, o.now())) return null;
           continue; // 졌다: 그 사이 답이 왔거나 이미 내려졌다.
         }
