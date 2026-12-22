@@ -73,7 +73,7 @@ describe('사이트 규칙(명세 §5)', () => {
   });
 
   it('컨테이너 자신을 가리키는 주소를 안다', async () => {
-    for (const a of ['127.1.2.3', '0.0.0.0', '169.254.0.1', '::1', '::', '::ffff:7f00:1', 'fe80::1']) expect(isLoopbackAddress(a), a).toBe(true);
+    for (const a of ['127.1.2.3', '0.0.0.0', '169.254.169.254', '::1', '::', '::ffff:7f00:1', 'fe80::1']) expect(isLoopbackAddress(a), a).toBe(true);
     for (const a of ['192.0.2.1', '203.0.113.5', '2001:db8::1']) expect(isLoopbackAddress(a), a).toBe(false);
     const blocked = localTargets({ ownHosts: ['198.51.100.7'] });
     for (const u of ['http://localhost:10001/', 'http://api.localhost/', 'http://2130706433/', 'ws://[::1]:9222/', 'http://198.51.100.7:10001/']) expect(await blocked(u), u).toBe(true);
