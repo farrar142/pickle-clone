@@ -19,7 +19,7 @@ jobs:
     permissions:
       contents: read
 
-  # android/ 나 schema/ 가 바뀐 푸시에서만 APK 를 낸다(앞 커밋과 비교, 모르면 낸다). 손으로 돌리면(dispatch) 꼭 낸다.
+  # 마지막으로 APK 를 낸 릴리스 뒤로 앱이 바뀌었으면 낸다(scripts/ci/apk_plan.sh, 모르면 낸다). 손으로 돌리면(dispatch) 꼭 낸다.
   app-plan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -32,15 +32,12 @@ jobs:
           fetch-depth: 0
       - id: changed
         env:
-          BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo "app=true" >>"$GITHUB_OUTPUT"
-          elif out=$(bash scripts/ci/changed.sh "$BEFORE" "$SHA" 2>/dev/null); then
-            echo "$out" | grep -E '^app=' >>"$GITHUB_OUTPUT"
           else
-            echo "app=true" >>"$GITHUB_OUTPUT"
+            bash scripts/ci/apk_plan.sh "$SHA" >>"$GITHUB_OUTPUT"
           fi
           cat "$GITHUB_OUTPUT"
 
