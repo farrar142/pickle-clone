@@ -1,4 +1,4 @@
-import { DelayedError, Worker, type Job } from 'bullmq';
+import { DelayedError, Queue, QueueEvents, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import type { ObjectStore } from '@pickle/storage';
@@ -13,6 +13,7 @@ import { resumeTask, runTask } from './task.js';
 import { isResumable, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
+import { slotKeeper } from './slots.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './workspace.js';
 
@@ -30,7 +31,7 @@ export interface WorkersOptions {
   computer?: ComputerProvider;
   /** 결과 md 를 보관할 객체 저장소. */
   store?: ObjectStore;
-  /** 컴퓨터 칸 수(동시에 도는 작업). 명세 §8: 2. */
+  /** 컴퓨터 칸 수(동시에 도는 작업). 명세 §8: 2. 쥔 대기의 상한도 여기서 나온다(`permission.slots` 를 덮는다). */
   computerConcurrency?: number;
   /** 작업의 모델 호출·도구 실행 하나가 이 시간 안에 안 끝나면 멈춘 것(ms, 기본 5분). */
   stallMs?: number;
@@ -104,15 +105,25 @@ export function startWorkers(o: WorkersOptions): Workers {
       throw new LlmNotConfiguredError('router');
     },
   };
+  const slots = o.computerConcurrency ?? 2;
+  const queueRedis = o.redis.duplicate();
+  const eventsRedis = o.redis.duplicate();
+  const queue = new Queue<ComputerJob>(QUEUE_COMPUTER, { connection: queueRedis, prefix });
+  const keeper = slotKeeper({ db: o.db, redis: o.redis, queue, slots });
+  // 칸이 다 차면 새 job 은 뽑히지 않는다: 줄에 선 것을 큐 이벤트로 안다.
+  const events = new QueueEvents(QUEUE_COMPUTER, { connection: eventsRedis, prefix });
+  events.on('waiting', () => keeper.check());
+  events.on('error', (err) => console.error('[worker]', err));
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.permission ? { permission: o.permission } : {}), ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
     async (job: Job<ComputerJob>, token?: string) => {
       const { taskId, requestId } = job.data;
+      const leave = keeper.enter(job.data);
       // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
       if (job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
       try {
@@ -133,9 +144,11 @@ export function startWorkers(o: WorkersOptions): Workers {
         busyCount.set(job.data.taskId, n + 1);
         await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, Math.max(busyRetryMs, 5_000)), token);
         throw new DelayedError();
+      } finally {
+        leave();
       }
     },
-    { connection: o.redis.duplicate(), prefix, concurrency: o.computerConcurrency ?? 2 },
+    { connection: o.redis.duplicate(), prefix, concurrency: slots },
   );
 
   for (const w of [setup, chat, computer]) w.on('error', (err) => console.error('[worker]', err));
@@ -149,7 +162,11 @@ export function startWorkers(o: WorkersOptions): Workers {
     computer,
     close: async () => {
       stopping.abort();
-      await Promise.all([setup.close(), chat.close(), computer.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), events.close()]);
+      await keeper.settled();
+      await queue.close();
+      queueRedis.disconnect();
+      eventsRedis.disconnect();
     },
   };
 }

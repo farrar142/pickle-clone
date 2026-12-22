@@ -44,6 +44,7 @@ const workers = startWorkers({
   chatConcurrency: config.chatConcurrency,
   push: createPush(handle.db),
   permission: config.permission,
+  computerConcurrency: config.computerSlots,
   router,
   ...(store ? { store } : {}),
   ...(vault ? { vault } : {}),

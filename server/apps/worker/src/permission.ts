@@ -1,4 +1,4 @@
-import { and, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage } from '@pickle/agent';
@@ -17,11 +17,16 @@ export interface PermissionLimits {
   maxHolding: number;
   /** 인증번호를 쥔 채 기다리는 job 의 전체 서버 상한. 허락의 것과 따로 센다. 넘치면 묻지 않는다. */
   maxCodeHolding: number;
+  /**
+   * 컴퓨터 칸 수(동시에 도는 job). 쥔 대기는 종류를 합쳐 `slots - 1` 을 넘지 않는다: 새 일이 돌 칸이 하나는 남는다.
+   * worker 는 큐의 동시 실행 수를 여기 넣는다.
+   */
+  slots: number;
   /** 알림을 놓쳤을 때를 위해 요청 행을 다시 읽는 간격. */
   pollMs: number;
 }
 
-export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxCodeHolding: 1, pollMs: 30_000 };
+export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxCodeHolding: 1, slots: 2, pollMs: 30_000 };
 
 export const CODE_BUSY_TEXT = '지금은 기다릴 수 없다. 이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 잠시 뒤에 다시 부탁해 달라고 전한다.';
 
@@ -85,11 +90,17 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
   const out = await db.transaction(async (tx) => {
     // 쥔 대기의 수는 서버 전체에서 하나씩 센다(동시에 물어도 상한을 넘지 않게).
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pickle:permission-holding'))`);
-    const [holding] = await tx
-      .select({ n: count() })
+    const holding = await tx
+      .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
       .from(permissionRequests)
-      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now), sql`(coalesce(${permissionRequests.vault}->>'form', '') = 'code') = ${spec.codeSlot === true}`));
-    const held = !a.noContainer && holding!.n < (spec.codeSlot ? limits.maxCodeHolding : limits.maxHolding);
+      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)))
+      .orderBy(asc(permissionRequests.createdAt));
+    const codeSlot = spec.codeSlot === true;
+    let held = !a.noContainer && holding.filter((h) => h.code === codeSlot).length < (codeSlot ? limits.maxCodeHolding : limits.maxHolding);
+    // 종류를 합친 상한: 넘치면 인증번호 대기만 허락 대기를 비키게 하고 들어간다(허락은 나중에 처음부터 이어 갈 수 있다).
+    const over = holding.length - (limits.slots - 1) + 1;
+    const yieldable = codeSlot ? holding.filter((h) => !h.code) : [];
+    if (over > 0 && yieldable.length < over) held = false;
     if (spec.codeSlot && !held) return { refused: CODE_BUSY_TEXT };
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
     await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
@@ -119,10 +130,17 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
         { op: 'replace', path: '/currentLabel', value: spec.waitingLabel },
       ],
     });
-    return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
+    // 여기까지 와야 비키게 한다(말이 와서 열지 않는 대기 때문에 남의 것을 내리지 않게). 답이 온 것은 건드리지 않는다.
+    const yielded: Array<{ requestId: string; taskId: string }> = [];
+    for (const h of held && over > 0 ? yieldable.slice(0, over) : []) {
+      if (await releaseContainer(tx, h.requestId, a.now)) yielded.push(h);
+    }
+    return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env], yielded };
   });
   if (out.refused !== undefined) return { error: out.refused };
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
+  // 쥔 job 을 깨운다: 요청 행에 내린 시각이 적힌 것을 보고 컨테이너를 내린다.
+  for (const y of out.yielded) await redis.publish(permissionChannel(y.taskId), y.requestId);
   return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
 }
 
@@ -146,7 +164,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
 }
 
 /** 「내림」: 답이 아직 없고 아무도 내리지 않았을 때만 이긴다. 진 쪽은 그 사이 답이 확정됐거나 이미 내려진 것이다. */
-export async function releaseContainer(db: Db, requestId: string, at: Date): Promise<boolean> {
+export async function releaseContainer(db: DbExecutor, requestId: string, at: Date): Promise<boolean> {
   const rows = await db
     .update(permissionRequests)
     .set({ containerReleasedAt: at })

@@ -38,7 +38,7 @@ let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
 const scripted = scriptedRouter((p, n) => handler(p, n), '🔐 로그인');
 const pushed: PermissionPush[] = [];
 const push = { ...noopPush, sendPermissionRequest: async (p: PermissionPush) => void pushed.push(p) };
-const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, vault, vaultRetryMs: 0, permission: { maxHolding: 100 }, push });
+const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, vault, vaultRetryMs: 0, permission: { maxHolding: 100, slots: 101 }, push });
 
 beforeAll(async () => {
   e = await createEnv();
