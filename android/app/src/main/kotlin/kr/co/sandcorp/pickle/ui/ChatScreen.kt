@@ -93,6 +93,7 @@ fun ChatHomeScreen(
     /** 채팅에서 가야 할 카드(허락 알림). 옮긴 뒤 [onCardFocused] 를 부른다. */
     focusCardId: String? = null,
     onCardFocused: () -> Unit = {},
+    notifications: NotificationSetting = NotificationSetting(),
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
@@ -117,7 +118,7 @@ fun ChatHomeScreen(
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
-                MainTab.My -> MyTab(onSignOut, loadDevices)
+                MainTab.My -> MyTab(onSignOut, loadDevices, notifications)
             }
         }
         if (!keyboardOpen) TabBar(tab) { tab = it }
@@ -439,12 +440,12 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
     // 기록에서 불러온 끝난 카드가 아니라, 이 화면에서 일을 맡긴 뒤의 진행만 센다(#128).
     var handedOff by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     RequestNotificationPermissionOnFirstCard(shouldAskNotificationPermission(handedOff, state.cards))
-    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused)
+    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications)
 }
