@@ -57,6 +57,20 @@ describe('가짜 가게 — 서버', () => {
     expect(await hits()).toEqual({ '/': 1, '/cart': 2, '/done': 0 });
   });
 
+  it('주문 번호마다 담은 것을, 명의자마다 결제 수를 따로 준다', async () => {
+    const done = await (await fetch(`${shop.url}/done?items=mug:2,tea:1,gold:9`)).text();
+    const number = /P-[0-9A-F]{8}/.exec(done)![0];
+    expect(await (await fetch(`${shop.url}/__orders/${number}`)).json()).toEqual({ items: { mug: 2, tea: 1 } });
+    expect((await fetch(`${shop.url}/__orders/P-00000000`)).status).toBe(404);
+
+    const count = async (holder: string) => ((await (await fetch(`${shop.url}/__paid?holder=${encodeURIComponent(holder)}`)).json()) as { count: number }).count;
+    const [n1, n2, n3, n4] = DEV_SHOP_CARD.number.match(/\d{4}/g)!;
+    const holder = `${DEV_SHOP_CARD.holder} run1`;
+    const body = new URLSearchParams({ n1: n1!, n2: n2!, n3: n3!, n4: n4!, exp: DEV_SHOP_CARD.expiry, cvc: DEV_SHOP_CARD.cvc, holder });
+    await fetch(`${shop.url}/pay/frame`, { method: 'POST', body });
+    expect([await count(holder), await count(`${DEV_SHOP_CARD.holder} run2`)]).toEqual([1, 0]);
+  });
+
   it('주문 번호는 요청 때마다 새로 만든다', async () => {
     const number = async () => {
       const html = await (await fetch(`${shop.url}/done`)).text();
