@@ -1,17 +1,18 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { cards, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionAnswerText, permissionToolSet, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { STARTING_LABEL, taskFailedText } from './texts.js';
+import { DECLINED_TEXT, STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
-import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, type PermissionLimits } from './permission.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
+import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
@@ -37,11 +38,13 @@ export interface TaskDeps {
   stallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
   maxSteps?: number;
-  /** 작업 끝(성공·실패) 푸시 발송기. 없으면 보내지 않는다. */
+  /** 작업 끝(성공·실패)·허락 요청 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   now?: () => Date;
   /** 허락 요청 한도와 다시 읽는 간격. */
   permission?: Partial<PermissionLimits>;
+  /** worker 가 내려가는 중(SIGTERM): 허락을 기다리는 job 은 컨테이너를 내리고 끝낸다. */
+  stop?: AbortSignal;
 }
 
 export const DEFAULT_STALL_MS = 5 * 60_000;
@@ -97,17 +100,34 @@ function loggedInput(input: unknown): unknown {
  * 어떤 길로 끝나도 컴퓨터는 내리고, 실패하면 카드·안내 말풍선·오류 코드를 남긴다.
  */
 export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
+  await execute(deps, taskId, null);
+}
+
+/**
+ * 컨테이너를 내린 뒤에 온 답으로 이어 간다(둘째 조각 명세 §8 「재개」). 사용자 락을 얻은 채 부른다.
+ * 재개 대상이 아니면(이미 이어 갔거나 끝남) 아무것도 하지 않는다.
+ */
+export async function resumeTask(deps: TaskDeps, taskId: string, requestId: string): Promise<void> {
+  if (!(await isResumable(deps.db, taskId, requestId))) return;
+  await execute(deps, taskId, requestId);
+}
+
+async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null): Promise<void> {
   const { db, redis } = deps;
   const now = deps.now ?? (() => new Date());
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
   const maxSteps = deps.maxSteps ?? DEFAULT_MAX_STEPS;
 
   const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
-  if (!task || task.status !== 'queued') return;
+  if (!task || task.status !== (resumeRequestId ? 'awaiting_permission' : 'queued')) return;
   const [card] = await db.select().from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).limit(1);
   if (!card) throw new Error(`작업 카드가 없다: ${taskId}`);
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;
+  const saved = task.resume as ResumeState | null;
+  const [request] = resumeRequestId ? await db.select().from(permissionRequests).where(eq(permissionRequests.id, resumeRequestId)).limit(1) : [];
+  // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
+  if (request) await markReleased(db, request.id, now());
   const push = deps.push ?? noopPush;
   const notify = (ok: boolean, summary: string) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
@@ -120,16 +140,25 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
     await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
-    if (!handoff) throw new Error('넘겨받은 이력이 없다');
+    if (resumeRequestId ? !saved : !handoff) throw new Error('넘겨받은 이력이 없다');
+    if (saved && resumeRequestId) resultFiles.restore(saved.state.resultFiles);
 
-    try {
-      session = await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
-    } catch (e) {
-      // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
-      if (e instanceof StalledError) await deps.computer.cleanup?.({ taskId }).catch(() => {});
-      throw new ComputerOpenError(e);
-    }
-    let startedAt = now();
+    const openSession = async (): Promise<ComputerSession> => {
+      try {
+        return await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
+      } catch (e) {
+        // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
+        if (e instanceof StalledError) await deps.computer.cleanup?.({ taskId }).catch(() => {});
+        throw new ComputerOpenError(e);
+      }
+    };
+    // 첫 호출이 허락 요청 하나면 컨테이너를 열지 않고 묻는다(명세 §6).
+    const asksFirst = !resumeRequestId && !handoff!.truncated && handoff!.calls.length === 1 && handoff!.calls[0]!.name === ASK_PERMISSION && parsePermissionInput(handoff!.calls[0]!.input).ok;
+    // 재개는 같은 taskId 의 남은 흔적을 먼저 지운다.
+    if (resumeRequestId) await deps.computer.cleanup?.({ taskId });
+    if (!asksFirst) session = await openSession();
+    // 경과 시간에서 허락을 기다린 시간은 뺀다.
+    let startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
     await transitionTask(db, taskId, 'running', { startedAt });
     await patch([
       { op: 'replace', path: '/status', value: 'running' },
@@ -145,16 +174,33 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
       return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, waiting });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet() };
+    let permissionAnswered = Boolean(request);
+    /** 모델이 「거절돼서 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
+    let declined = false;
     const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
-    // 이어지는 도구 결과와 한 덩이로 합쳐져 그 응답의 모든 tool_use 에 결과가 대응한다.
-    const messages: ModelMessage[] = [...handoff.messages, ...(handoff.doneResults?.length ? [toolResultMessage(handoff.doneResults)] : [])];
-    let pending: AgentCall[] = handoff.calls;
-    let truncated = handoff.truncated === true;
+    let messages: ModelMessage[];
+    let pending: AgentCall[] = [];
+    let truncated = false;
     let fileWriteTried = false;
     let fileWritten = false;
     let lastToolOk = true;
     let seq = 0;
     let answer = '';
+    if (request && saved) {
+      const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+      seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
+      ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
+      messages = [
+        ...saved.messages,
+        toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) }]),
+        { role: 'user', content: resumeNotice(steps.filter((s) => s.tool !== ASK_PERMISSION)) },
+      ];
+    } else {
+      // 이어지는 도구 결과와 한 덩이로 합쳐져 그 응답의 모든 tool_use 에 결과가 대응한다.
+      messages = [...handoff!.messages, ...(handoff!.doneResults?.length ? [toolResultMessage(handoff!.doneResults)] : [])];
+      pending = handoff!.calls;
+      truncated = handoff!.truncated === true;
+    }
 
     for (;;) {
       if (pending.some((c) => c.name === ASK_PERMISSION)) {
@@ -175,25 +221,37 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
               taskCardId: card.id,
               callId: call.id,
               input: parsed.value,
-              resume: { messages, state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk }, stepCount: seq } },
+              resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk }, stepCount: seq } },
               now: askedAt,
+              noContainer: !session,
             });
             if ('error' in asked) refuse(asked.error);
             else {
               await publishStatus(redis, userId, null);
-              const resumed = await awaitAnswer({ db, redis }, { taskId, requestId: asked.requestId, startedAt, askedAt, pollMs: limits.pollMs, now });
+              // 기다림을 늦추지 않게 발송은 따로 둔다.
+              void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: parsed.value.title }).catch(() => {});
+              // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
+              if (!asked.held) return;
+              const resumed = await awaitAnswer(
+                { db, redis },
+                { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
+              );
               // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다.
               if (!resumed) return;
               startedAt = resumed.startedAt;
+              permissionAnswered = true;
+              declined = false;
               await patch([
                 { op: 'replace', path: '/status', value: 'running' },
                 { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
               ]);
               await publishStatus(redis, userId, task.title ?? null);
-              messages.push(toolResultMessage([{ call, ok: true, text: permissionAnswerText(resumed.answer) }]));
+              messages.push(toolResultMessage([{ call, ok: true, text: permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel) }]));
             }
           }
         }
+        // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
+        session ??= await openSession();
       } else if (pending.length > 0) {
         if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const results: Parameters<typeof toolResultMessage>[0] = [];
@@ -202,6 +260,12 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
         const cutIndex = truncated ? pending.length - 1 : -1;
         for (const [index, call] of pending.entries()) {
           const cut = index === cutIndex;
+          // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
+          if (call.name === END_DECLINED && permissionAnswered && !cut) {
+            declined = true;
+            results.push({ call, ok: true, text: END_DECLINED_RESULT });
+            continue;
+          }
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
@@ -225,7 +289,7 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
         messages.push(toolResultMessage(results));
       }
       const system = await systemNow();
-      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal }));
+      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools: permissionAnswered ? { ...tools, ...declineToolSet() } : tools, abortSignal: signal }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
@@ -243,15 +307,17 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
     // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
     // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
     // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
-    if (!lastToolOk) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
+    if (!lastToolOk && !declined) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     const finishedAt = now();
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
     await patch([
+      // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
+      ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
-    await notify(true, oneLine(answer));
+    await notify(true, oneLine(declined ? `${DECLINED_TEXT} · ${answer}` : answer));
   } catch (e) {
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
     logFailure('task_failed', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);

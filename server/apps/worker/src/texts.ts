@@ -55,6 +55,9 @@ const failedReason = (code: string): string => {
   }
 };
 
+/** 사용자가 거절해 맡긴 일을 하지 않고 끝난 작업. 카드·이력·푸시가 같은 말을 쓴다. */
+export const DECLINED_TEXT = '그만뒀어요';
+
 export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
   queued: '준비 중',
   provisioning: '준비 중',
@@ -73,8 +76,9 @@ export const RECORD_STEP_LIMIT = 12;
  * 카드에 보인 단계(「jumin.mois.go.kr 페이지를 읽었어요」 등)를 함께 적는다. 제목·상태만 넣으면 모델은 다음 차례에서
  * 어떤 페이지를 열었는지 모르고 「도구 기록이 없다」며 자기 결과를 부인했다(#124).
  */
-export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps'>): string {
-  const head = `[기록] 작업 「${st.title}」 — ${TASK_STATUS_TEXT[st.status] ?? st.status}`;
+export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined'>): string {
+  const status = st.status === 'succeeded' && st.declined ? `${DECLINED_TEXT}(사용자가 거절해 하지 않음)` : (TASK_STATUS_TEXT[st.status] ?? st.status);
+  const head = `[기록] 작업 「${st.title}」 — ${status}`;
   const labels = [...new Set((st.steps ?? []).map((s) => s.label).filter((l) => l.length > 0))];
   if (labels.length === 0) return head;
   const shown = labels.slice(-RECORD_STEP_LIMIT);

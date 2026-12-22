@@ -18,7 +18,7 @@ const clip = (s: string) => ([...s].length > ANSWER_TEXT_LIMIT ? `${[...s].slice
  */
 export async function answerByChat(
   deps: { db: Db; redis: Redis },
-  o: { router: ModelRouter; userId: string; messageId: string; text: string; open: WaitingPermission[]; timeoutMs: number },
+  o: { router: ModelRouter; userId: string; messageId: string; text: string; open: WaitingPermission[]; timeoutMs: number; computerQueue?: { enqueueResume?(taskId: string, userId: string, requestId: string): Promise<void> } },
 ): Promise<boolean> {
   const { db, redis } = deps;
   const { userId, messageId } = o;
@@ -42,5 +42,7 @@ export async function answerByChat(
   // 이어 가는 작업이 상태 줄을 새로 쓰므로, 깨우기 전에 이 차례의 「생각 중」을 지운다.
   await publishStatus(redis, userId, null);
   await announcePermissionAnswer(redis, { userId, requestId: judged.requestId, ...out });
+  // 버튼 답과 같다: 컨테이너를 이미 내렸으면 이 job 이 잇는다. 못 넣어도 worker 의 1분 정리가 다시 넣는다.
+  await o.computerQueue?.enqueueResume?.(out.taskId, userId, judged.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId: out.taskId }, e));
   return true;
 }

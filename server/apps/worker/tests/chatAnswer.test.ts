@@ -98,6 +98,15 @@ describe('채팅으로 한 허락 답', () => {
     expect(await bubbles(w.userId)).toHaveLength(1);
   });
 
+  it('확정하면 컨테이너를 내린 작업을 이을 재개 job 을 넣는다', async () => {
+    const w = await waitingUserSays('응 해줘');
+    judge = async (id) => verdict(id, 'o1');
+    const resumed: unknown[][] = [];
+    const computerQueue = { enqueue: async () => {}, enqueueResume: async (...a: unknown[]) => void resumed.push(a) };
+    await createTurnRunner(router, { computerQueue })({ db: e.t.db, redis: e.redis }, w.userId, w.messageId);
+    expect(resumed).toEqual([[w.taskId, w.userId, w.requestId]]);
+  });
+
   it.each([
     ['답이 아님', async () => verdict(null)],
     ['남의 requestId', async () => verdict('00000000-0000-0000-0000-000000000000', 'o1')],

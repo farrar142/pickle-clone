@@ -45,7 +45,12 @@
       {
         "type": "Text",
         "text": "완료 · {{ fmtAgo(state.finishedAt, now) }}",
-        "visible": "state.status == 'succeeded'"
+        "visible": "state.status == 'succeeded' && state.declined != true"
+      },
+      {
+        "type": "Text",
+        "text": "그만뒀어요 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded' && state.declined == true"
       },
       {
         "type": "Text",

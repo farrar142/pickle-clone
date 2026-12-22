@@ -26,6 +26,9 @@ interface ChatTransport {
         fun send(text: String): Boolean
 
         fun close(code: Int = 1000, reason: String = "")
+
+        /** 곧바로 버린다. 아직 안 나간 글은 보내지 않는다. */
+        fun cancel() = close()
     }
 }
 
@@ -67,6 +70,8 @@ class OkHttpChatTransport(
             override fun close(code: Int, reason: String) {
                 socket.close(code, reason)
             }
+
+            override fun cancel() = socket.cancel()
         }
     }
 }

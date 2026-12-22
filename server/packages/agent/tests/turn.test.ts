@@ -79,6 +79,12 @@ describe('runChatTurn', () => {
     }
   });
 
+  it('컴퓨터 도구가 있으면, 작업이 끝날 때 브라우저 상태가 사라지며 남아 있다고 말하지 않는다고 알린다', () => {
+    const p = buildSystemPrompt({ userName: 'a', pickleName: 'b', computer: true });
+    expect(p).toContain('브라우저 상태(장바구니·로그인·입력 중인 내용)는 사라집니다');
+    expect(p).toContain('남아 있다고');
+  });
+
   it('자율 수준마다 이름·지침이 다르고, 비어 있으면 ask_always 다', () => {
     const of = (autonomy: string | null) => buildSystemPrompt({ userName: 'a', pickleName: 'b', autonomy });
     const levels = ['ask_always', 'ask_irreversible', 'ask_when_needed'] as const;

@@ -1,6 +1,6 @@
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
-import { devices, type Db } from '@pickle/db';
+import { devices, users, type Db } from '@pickle/db';
 
 /** 작업 끝 푸시 하나(명세 §11). 앱이 이 데이터로 알림을 만들고, 누르면 `cardId` 가 있는 채팅으로 간다. */
 export interface TaskDonePush {
@@ -13,16 +13,33 @@ export interface TaskDonePush {
   summary: string;
 }
 
-/** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
-export interface PushSender {
-  sendTaskDone(p: TaskDonePush): Promise<void>;
+/** 허락 요청 푸시 하나(둘째 조각 명세 §9). 끄는 설정은 없다. */
+export interface PermissionPush {
+  userId: string;
+  requestId: string;
+  taskId: string;
+  /** 허락 카드. 알림을 누르면 이 카드의 말풍선으로 간다. */
+  cardId: string;
+  /** 카드 제목 한 줄. */
+  title: string;
 }
 
-export const noopPush: PushSender = { sendTaskDone: async () => {} };
+/** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
+export interface PushSender {
+  /** 사용자가 작업 끝 알림을 껐으면 보내지 않는다. */
+  sendTaskDone(p: TaskDonePush): Promise<void>;
+  sendPermissionRequest(p: PermissionPush): Promise<void>;
+}
+
+export const noopPush: PushSender = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {} };
 
 /** FCM 데이터 메시지 본문(값은 모두 문자열이어야 한다). */
 export function dataOf(p: TaskDonePush): Record<string, string> {
   return { type: 'task_done', taskId: p.taskId, cardId: p.cardId, title: p.title, status: p.ok ? 'succeeded' : 'failed', summary: p.summary };
+}
+
+export function permissionDataOf(p: PermissionPush): Record<string, string> {
+  return { type: 'permission_request', requestId: p.requestId, taskId: p.taskId, cardId: p.cardId, title: p.title };
 }
 
 /** 결과 한 줄: 첫 줄만, 길면 자른다. */
@@ -87,8 +104,23 @@ export class FcmPush implements PushSender {
   }
 
   async sendTaskDone(p: TaskDonePush): Promise<void> {
+    await this.send(p.userId, p.taskId, async () => {
+      // 설정은 보내는 때에 읽는다: 작업 중에 끈 것도 반영된다.
+      const [u] = await this.o.db.select({ on: users.notifyTaskDone }).from(users).where(eq(users.id, p.userId)).limit(1);
+      return u?.on ? dataOf(p) : null;
+    });
+  }
+
+  async sendPermissionRequest(p: PermissionPush): Promise<void> {
+    await this.send(p.userId, p.taskId, async () => permissionDataOf(p));
+  }
+
+  /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */
+  private async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
     try {
-      const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, p.userId), isNotNull(devices.fcmToken)));
+      const data = await dataFor();
+      if (!data) return;
+      const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken)));
       if (rows.length === 0) return;
       const access = await this.accessToken();
       const url = `https://fcm.googleapis.com/v1/projects/${this.o.account.project_id}/messages:send`;
@@ -96,17 +128,17 @@ export class FcmPush implements PushSender {
         const res = await (this.o.fetchFn ?? fetch)(url, {
           method: 'POST',
           headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ message: { token: r.token, data: dataOf(p), android: { priority: 'HIGH' } } }),
+          body: JSON.stringify({ message: { token: r.token, data, android: { priority: 'HIGH' } } }),
         });
         if (res.status === 404 || res.status === 410) {
           // 등록이 풀린 토큰은 지운다.
           await this.o.db.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, r.id), eq(devices.fcmToken, r.token!)));
         } else if (!res.ok) {
-          console.warn('[worker] FCM 발송 실패', { status: res.status, taskId: p.taskId });
+          console.warn('[worker] FCM 발송 실패', { status: res.status, taskId });
         }
       }
     } catch (e) {
-      console.warn('[worker] 푸시 발송 오류', { taskId: p.taskId }, e instanceof Error ? e.message : e);
+      console.warn('[worker] 푸시 발송 오류', { taskId }, e instanceof Error ? e.message : e);
     }
   }
 }
@@ -115,7 +147,7 @@ export class FcmPush implements PushSender {
 export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env): PushSender {
   const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON);
   if (!account) {
-    console.warn('[worker] FCM_SERVICE_ACCOUNT_JSON 이 없다 — 작업 끝 푸시를 보내지 않는다');
+    console.warn('[worker] FCM_SERVICE_ACCOUNT_JSON 이 없다 — 푸시를 보내지 않는다');
     return noopPush;
   }
   return new FcmPush({ db, account });

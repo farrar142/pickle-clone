@@ -55,7 +55,13 @@ data class MeUser(val id: String, val name: String? = null, val birthDate: Strin
 data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null)
 
 @Serializable
-data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String)
+data class MeSettings(val notifyTaskDone: Boolean = true)
+
+@Serializable
+data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings())
+
+@Serializable
+data class NotificationSettings(val taskDone: Boolean)
 
 @Serializable
 data class AutonomyRequest(val autonomy: String)

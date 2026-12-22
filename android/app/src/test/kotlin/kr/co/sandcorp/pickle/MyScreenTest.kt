@@ -4,6 +4,9 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performTextReplacement
@@ -19,6 +22,7 @@ import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
 import kr.co.sandcorp.pickle.ui.MY_CHEVRON_TAG
+import kr.co.sandcorp.pickle.ui.NotificationSetting
 import kr.co.sandcorp.pickle.ui.PermissionUi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
@@ -44,8 +48,8 @@ class MyScreenTest {
     private var signedOut = 0
     private val sent = mutableListOf<String>()
 
-    private fun open(loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi()) {
-        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, permission = permission) } }
+    private fun open(notifications: NotificationSetting = NotificationSetting(), loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi()) {
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) } }
         rule.onNodeWithText("나의 피클").performClick()
     }
 
@@ -83,7 +87,7 @@ class MyScreenTest {
     }
 
     private fun openDevices(loadDevices: suspend () -> List<LoggedInDevice>?) {
-        open(loadDevices)
+        open(loadDevices = loadDevices)
         rule.onNodeWithText("계정 보호").performScrollTo().performClick()
         rule.onNodeWithText("로그인된 기기").performClick()
     }
@@ -131,6 +135,40 @@ class MyScreenTest {
             rule.onNodeWithText(body, substring = true).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
         }
+    }
+
+    private fun openNotifications(setting: NotificationSetting) {
+        open(setting)
+        rule.onNodeWithText("알림 설정").performScrollTo().performClick()
+    }
+
+    @Test
+    fun 알림_스위치는_누르면_바로_저장한다_허락_요청을_끄는_줄은_없다() {
+        val saved = mutableListOf<Boolean>()
+        openNotifications(NotificationSetting(load = { true }, save = { saved += it; true }))
+        rule.onNode(isToggleable()).assertIsOn()
+        rule.onNodeWithText("작업 끝").performClick()
+        rule.onNode(isToggleable()).assertIsOff()
+        assertEquals(listOf(false), saved)
+        rule.onNodeWithText("허락", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun 저장에_실패하면_이전_값으로_돌리고_오류를_보인다() {
+        openNotifications(NotificationSetting(load = { false }, save = { false }))
+        rule.onNodeWithText("작업 끝").performClick()
+        rule.onNode(isToggleable()).assertIsOff()
+        rule.onNodeWithText("저장하지 못했어요", substring = true).assertExists()
+    }
+
+    @Test
+    fun 알림_설정을_못_받으면_다시_시도() {
+        var result: Boolean? = null
+        openNotifications(NotificationSetting(load = { result }))
+        rule.onNodeWithText("알림 설정을 불러오지 못했어요").assertExists()
+        result = true
+        rule.onNodeWithText("다시 시도").performClick()
+        rule.onNode(isToggleable()).assertIsOn()
     }
 
     private val changes = MutableSharedFlow<String>(extraBufferCapacity = 4)

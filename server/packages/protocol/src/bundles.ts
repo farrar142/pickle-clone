@@ -108,7 +108,12 @@ export const TASK_CARD_V2_BUNDLE: Bundle = {
       {
         "type": "Text",
         "text": "완료 · {{ fmtAgo(state.finishedAt, now) }}",
-        "visible": "state.status == 'succeeded'"
+        "visible": "state.status == 'succeeded' && state.declined != true"
+      },
+      {
+        "type": "Text",
+        "text": "그만뒀어요 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded' && state.declined == true"
       },
       {
         "type": "Text",
@@ -195,6 +200,24 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
             "children": [
               {
                 "type": "Button",
+                "visible": "index == 0",
+                "style": "primary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "Button",
+                "visible": "index > 0",
+                "style": "secondary",
                 "text": "{{ opt.label }}",
                 "onTap": {
                   "action": "answerPermission",

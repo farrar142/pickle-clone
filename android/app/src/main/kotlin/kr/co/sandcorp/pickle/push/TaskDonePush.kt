@@ -12,6 +12,19 @@ data class TaskDonePush(val taskId: String, val cardId: String, val title: Strin
     }
 }
 
+/** 서버가 허락 카드를 띄운 직후 보내는 FCM 데이터 메시지(`type=permission_request`). */
+data class PermissionPush(val requestId: String, val taskId: String, val cardId: String, val title: String) {
+    companion object {
+        fun from(data: Map<String, String>): PermissionPush? {
+            if (data["type"] != "permission_request") return null
+            val requestId = data["requestId"]?.takeIf { it.isNotBlank() } ?: return null
+            val taskId = data["taskId"]?.takeIf { it.isNotBlank() } ?: return null
+            val cardId = data["cardId"]?.takeIf { it.isNotBlank() } ?: return null
+            return PermissionPush(requestId, taskId, cardId, data["title"].orEmpty())
+        }
+    }
+}
+
 /** 화면에 떠 있는 액티비티 수. 0 이면 앱은 후경이다. */
 object AppForeground {
     @Volatile private var started = 0

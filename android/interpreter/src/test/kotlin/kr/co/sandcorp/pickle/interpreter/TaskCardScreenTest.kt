@@ -1,5 +1,10 @@
 package kr.co.sandcorp.pickle.interpreter
 
+import org.robolectric.annotation.GraphicsMode
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
@@ -16,6 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class TaskCardScreenTest {
@@ -152,6 +158,17 @@ class TaskCardScreenTest {
         rule.onNodeWithText("수량").assertExists()
         rule.onNodeWithText("아니요").performClick()
         assertEquals(listOf<BundleAction>(BundleAction.AnswerPermission("r1", "o2")), got)
+    }
+
+    @Test
+    fun 값이_길어도_라벨은_제자리에_온전히_보인다() {
+        val long = "시험용 가게에서 고른 쿠키 세트 두 개를 문 앞에 두고 벨은 누르지 말아 달라고 적기 ".repeat(2)
+        val state = permission("open", "네", "아니요") + mapOf("rows" to Value.Arr(listOf(Value.Obj(mapOf("label" to s("참고"), "value" to s(long))))))
+        show(permissionCard, state)
+        val label = rule.onNodeWithText("참고").getUnclippedBoundsInRoot()
+        val value = rule.onNodeWithText(long).getUnclippedBoundsInRoot()
+        assertTrue("라벨이 한 글자 폭으로 쪼개지지 않는다", label.width > label.height)
+        assertTrue("값은 라벨 오른쪽", value.left >= label.right)
     }
 
     @Test

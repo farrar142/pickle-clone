@@ -34,6 +34,8 @@ export interface Harness {
   clock: { now: number };
   /** 세팅 큐에 들어간 사용자 id 들 */
   setups: string[];
+  /** `computer` 큐에 넣은 재개 job. */
+  resumes: Array<{ taskId: string; requestId: string }>;
   redis: Redis;
   /** 보관함 객체 저장소(시험은 메모리). */
   store: MemoryStore;
@@ -46,6 +48,7 @@ export interface Harness {
 /** 시험 파일마다 새 DB·가짜 인가 서버·앱을 만든다. 시각은 `clock.now` 로 당긴다. */
 export async function createHarness(over: Partial<Config> = {}): Promise<Harness> {
   const setups: string[] = [];
+  const resumes: Harness['resumes'] = [];
   const t = await createTestDb();
   const redis = new Redis(testConfig().redisUrl, { maxRetriesPerRequest: null });
   const chatJobs: Harness['chatJobs'] = [];
@@ -61,6 +64,7 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const config = testConfig({ authIssuer: idp.url, ...over });
   const app = buildApp({ db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
+    computerQueue: { enqueueResume: async (taskId, _userId, requestId) => void resumes.push({ taskId, requestId }) },
     chatQueue: {
       enqueueTurn: async (userId, messageId) => pushJob({ kind: 'turn', userId, messageId }),
       enqueueChoiceConfirm: async (userId, messageId, choiceId) => pushJob({ kind: 'choice', userId, messageId, choiceId }),
@@ -74,6 +78,7 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
     config,
     clock,
     setups,
+    resumes,
     redis,
     store,
     chatJobs,

@@ -23,7 +23,7 @@ object Fcm {
 
 class PickleMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
-        TaskDoneNotifier(this).handle(message.data)
+        PushNotifier(this).handle(message.data)
     }
 
     override fun onNewToken(token: String) {

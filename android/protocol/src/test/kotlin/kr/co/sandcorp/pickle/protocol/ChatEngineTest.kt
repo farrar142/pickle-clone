@@ -77,6 +77,7 @@ class ChatEngineTest {
     private var ids = 0
     private val outboxStore = InMemoryOutboxStore()
     @Volatile private var hold = false
+    private val answerTimeouts = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
     private val gate = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     @Before
@@ -97,7 +98,7 @@ class ChatEngineTest {
         store = InMemorySessionStore().also { it.save(StoredSession("a1", "r1", "u1")) }
         transport = FakeTransport()
         val api = PickleApi(server.url("/").toString().trimEnd('/'))
-        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() })
+        engine = ChatEngine(api, SessionManager(api, store), transport, scope, outboxStore, newClientId = { "cid-${++ids}" }, backoff = { if (hold) gate.receive() }, answerTimeout = { answerTimeouts.receive() })
     }
 
     @After
@@ -386,27 +387,78 @@ class ChatEngineTest {
     private fun answered(id: Long) =
         """{"id":$id,"type":"card.patch","ts":"t","payload":{"cardId":"p1","ops":[{"op":"replace","path":"/status","value":"answered"}]}}"""
 
-    @Test
-    fun 끊긴_동안_누른_답은_보관했다가_붙은_뒤_보내고_카드가_answered_면_뺀다() = wait {
+    private suspend fun cardOnline(): FakeTransport.Conn {
         engine.start()
-        val first = transport.next()
-        first.hello(0)
-        first.say(permissionCard)
+        val c = transport.next()
+        c.hello(0)
+        c.say(permissionCard)
         until { it.cards.containsKey("p1") }
+        return c
+    }
+
+    @Test
+    fun 연결이_없을_때_누른_답은_보내지_못했다고_알리고_붙어도_보내지_않는다() = wait {
+        val first = cardOnline()
+        hold = true // 끊긴 상태를 붙잡는다. 곧바로 다시 붙으면 Offline 을 놓친다.
         first.drop()
         until { it.connection == ConnectionState.Offline }
         engine.answerPermission("r1", "o1")
-        engine.answerPermission("r1", "o2") // 요청당 한 번
-        until { "r1" in it.answering }
+        until { "r1" in it.answerFailed }
+        assertTrue("버튼은 다시 열린다", engine.state.value.answering.isEmpty())
+        gate.send(Unit)
         val c = transport.next()
-        assertEquals(listOf(OutboxEntry("perm:r1", "", "r1", "o1")), outboxStore.load())
-        assertTrue("말풍선은 서버가 만든다", engine.state.value.items.isEmpty())
         c.hello(5)
         until { it.connection == ConnectionState.Online }
-        assertEquals(listOf(ClientMessages.answer("r1", "o1")), c.sent.toList())
+        assertEquals(emptyList<String>(), c.sent.toList())
+        assertEquals(setOf("r1"), engine.state.value.answerFailed)
+        // 다시 눌러야 나간다.
+        engine.answerPermission("r1", "o2")
+        until { "r1" in it.answering }
+        assertEquals(emptySet<String>(), engine.state.value.answerFailed)
+        assertEquals(listOf(ClientMessages.answer("r1", "o2")), c.sent.toList())
+    }
+
+    @Test
+    fun 보낸_뒤_끊기면_버튼을_열고_재생된_카드가_answered_면_거둔다() = wait {
+        val first = cardOnline()
+        engine.answerPermission("r1", "o1")
+        engine.answerPermission("r1", "o2") // 요청당 한 번
+        until { "r1" in it.answering }
+        first.drop()
+        until { "r1" in it.answerFailed && it.answering.isEmpty() }
+        assertEquals(listOf(ClientMessages.answer("r1", "o1")), first.sent.toList())
+        assertTrue("말풍선은 서버가 만든다", engine.state.value.items.none { it.role == "user" })
+        val c = transport.next()
+        c.hello(5)
         c.say(answered(6))
-        until { it.answering.isEmpty() }
+        until { it.answerFailed.isEmpty() }
+        assertEquals(emptyList<String>(), c.sent.toList())
         assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+    }
+
+    @Test
+    fun 보낸_답에_응답이_없으면_연결을_버리고_다시_붙는다() = wait {
+        val first = cardOnline()
+        engine.answerPermission("r1", "o1")
+        until { "r1" in it.answering }
+        answerTimeouts.send(Unit)
+        until { "r1" in it.answerFailed && it.answering.isEmpty() }
+        assertTrue(first.closed)
+        val c = transport.next()
+        c.hello(5)
+        until { it.connection == ConnectionState.Online }
+        assertEquals(emptyList<String>(), c.sent.toList())
+    }
+
+    @Test
+    fun 앱을_다시_켜도_확인_못_받은_답은_보내지_않고_알린다() = wait {
+        outboxStore.save(listOf(OutboxEntry("perm:r1", "", "r1")))
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        until { it.connection == ConnectionState.Online && "r1" in it.answerFailed }
+        assertTrue(engine.state.value.answering.isEmpty())
+        assertEquals(emptyList<String>(), c.sent.toList())
     }
 
     @Test
@@ -417,7 +469,7 @@ class ChatEngineTest {
         engine.answerPermission("r1", "o1")
         until { "r1" in it.answering }
         c.say("""{"type":"error","ts":"t","payload":{"code":"rate_limited","requestId":"r1"}}""")
-        until { it.answering.isEmpty() }
+        until { it.answering.isEmpty() && "r1" in it.answerFailed }
         engine.answerPermission("r1", "o1")
         until { "r1" in it.answering }
         c.say("""{"type":"error","ts":"t","payload":{"code":"permission_closed","requestId":"r1"}}""")
