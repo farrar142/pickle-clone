@@ -195,6 +195,24 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
             "children": [
               {
                 "type": "Button",
+                "visible": "index == 0",
+                "style": "primary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "Button",
+                "visible": "index > 0",
+                "style": "secondary",
                 "text": "{{ opt.label }}",
                 "onTap": {
                   "action": "answerPermission",

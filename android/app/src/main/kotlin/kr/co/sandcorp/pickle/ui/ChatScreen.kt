@@ -394,6 +394,7 @@ private fun InputBar(onSend: (String) -> Unit) {
         Box(
             Modifier
                 .size(PickleTheme.sizes.touchTarget)
+                .alpha(if (text.isNotBlank()) 1f else PickleTheme.alpha.disabled)
                 .background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)
                 .clickable(enabled = text.isNotBlank(), role = Role.Button) {
                     onSend(text)
