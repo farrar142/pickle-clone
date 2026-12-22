@@ -345,7 +345,7 @@ describe('입력 대기와 채팅', () => {
     );
     expect(JSON.stringify(out)).toContain('입력 카드를 닫았다');
     expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
-    expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: 'dismissed' } });
+    expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: null } });
     expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
   });
 

@@ -1,9 +1,9 @@
-/** 입력 대기(셋째 조각 명세 §8): 로그인·접근 카드를 띄우고, 답을 원래 도구의 결과 글로 옮긴다. */
-import { and, asc, eq } from 'drizzle-orm';
+/** 입력 대기(셋째 조각 명세 §8): 입력 카드를 띄우고, 답을 원래 도구의 결과 글로 옮긴다. */
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { REQUEST_ACCESS, REQUEST_LOGIN, type VaultSecret } from '@pickle/agent';
-import { permissionRequests, vaultItems, type Db } from '@pickle/db';
-import { createVaultCardTx } from '@pickle/events';
+import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECRET, VAULT_FILL, type VaultSecret } from '@pickle/agent';
+import { permissionRequests, tasks, vaultCardSites, vaultItems, type Db } from '@pickle/db';
+import { announcePermissionAnswer, applyVaultAnswerTx, createVaultCardTx } from '@pickle/events';
 import { VAULT_LIMITS, type VaultCardState, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { openWait, requestCount, tooManyWaiting, type Opened, type PermissionLimits, type WaitInput } from './permission.js';
 
@@ -14,34 +14,93 @@ const NOT_DONE = '이 동작은 하지 않고 지금까지의 결과로 마무�
 export const inputTaskLimitText = (max: number): string => `입력 요청은 한 작업에 ${max}번까지다. ${NOT_DONE}`;
 export const inputWaitingLimitText = (max: number): string => `답을 기다리는 일이 이미 ${max}개다. ${NOT_DONE} 먼저 대기 중인 카드에 답해 달라고 전한다.`;
 
-export type InputForm = Extract<VaultForm, 'login' | 'access'>;
+export const CARD_REJECTED_TEXT = '사용자가 넣지 않겠다고 했다. 다른 길로 넣지 말고 결제를 멈추고 사용자에게 말한다.';
+export const CODE_EXPIRED_TEXT = '인증 화면이 사라졌다 — 인증번호 카드가 만료됐다. 필요하면 인증번호를 묻는 화면까지 다시 가서 request_code 를 부른다.';
 
-/** 도구 이름 → 카드 종류. */
-export const inputFormOf = (tool: string): InputForm | null => (tool === REQUEST_LOGIN ? 'login' : tool === REQUEST_ACCESS ? 'access' : null);
+const FORM_TOOL: Record<VaultForm, string> = { login: REQUEST_LOGIN, access: REQUEST_ACCESS, card: REQUEST_CARD, secret: REQUEST_SECRET, code: REQUEST_CODE, card_site: VAULT_FILL };
+
+/** 도구 이름 → 카드 종류. `vault_fill` 의 확인 카드는 도구가 정한다. */
+export const inputFormOf = (tool: string): Exclude<VaultForm, 'card_site'> | null =>
+  (Object.keys(FORM_TOOL) as VaultForm[]).find((f): f is Exclude<VaultForm, 'card_site'> => f !== 'card_site' && FORM_TOOL[f] === tool) ?? null;
 
 /** 재개 때 도구 결과를 붙일 원래 호출의 이름. */
-export const toolOfForm = (form: VaultForm): string => (form === 'access' ? REQUEST_ACCESS : REQUEST_LOGIN);
+export const toolOfForm = (form: VaultForm): string => FORM_TOOL[form];
 
-export const inputTitle = (form: InputForm, site: string | null): string => (form === 'login' ? `${site} 로그인` : '접근이 꺼져 있어요');
+/** 카드에 실을 것. `result` 는 답이 정한다. */
+export interface InputRequest {
+  form: VaultForm;
+  site: string | null;
+  label?: string | null;
+  once?: boolean;
+  itemId?: string;
+  recordId?: string;
+  chain?: string[];
+  cardLast4?: string;
+  purchase?: VaultRequestData['purchase'];
+}
 
-const STEP_LABEL: Record<InputForm, string> = { login: '로그인 정보를 여쭤봤어요', access: '접근을 켜 달라고 여쭤봤어요' };
+export function inputTitle(a: Pick<InputRequest, 'form' | 'site' | 'label'>): string {
+  switch (a.form) {
+    case 'login':
+      return `${a.site} 로그인`;
+    case 'code':
+      return `${a.site} 인증번호`;
+    case 'card':
+      return '결제 수단';
+    case 'secret':
+      return a.label ?? '비밀 정보';
+    case 'access':
+      return '접근이 꺼져 있어요';
+    case 'card_site':
+      return '처음 넣는 곳이에요';
+  }
+}
 
-export async function askInput(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { form: InputForm; site: string | null }): Promise<Opened> {
+const stepLabelOf = (a: InputRequest): string =>
+  ({
+    login: '로그인 정보를 여쭤봤어요',
+    access: '접근을 켜 달라고 여쭤봤어요',
+    card: '결제 수단을 여쭤봤어요',
+    secret: '비밀 정보를 여쭤봤어요',
+    code: '인증번호를 여쭤봤어요',
+    card_site: `${a.site}에 카드를 넣어도 되는지 여쭤봤어요`,
+  })[a.form];
+
+export async function askInput(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput & { request: InputRequest }): Promise<Opened> {
   if ((await requestCount(deps.db, a.taskId, 'vault')) >= VAULT_LIMITS.inputRequestsPerTask) return { error: inputTaskLimitText(VAULT_LIMITS.inputRequestsPerTask) };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: inputWaitingLimitText(limits.maxWaiting) };
 
-  const { form, site } = a;
-  const title = inputTitle(form, site);
-  const vault: VaultRequestData = { form, site, label: null, once: false, result: null };
+  const { form, site, label = null, once = false, itemId, recordId, chain, cardLast4, purchase } = a.request;
+  const title = inputTitle({ form, site, label });
+  const cardSite = form === 'card_site' ? { recordId, chain, purchase: purchase ?? null } : {};
+  const vault: VaultRequestData = { form, site, label, once, result: null, ...(itemId ? { itemId } : {}), ...cardSite };
   return openWait(deps, limits, a, {
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
     createCard: (tx, requestId) => {
-      const state: VaultCardState = { requestId, form, site, label: null, once: false, status: 'open', doneText: null };
+      const state: VaultCardState = { requestId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...cardSite };
       return createVaultCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state });
     },
-    step: { tool: toolOfForm(form), label: STEP_LABEL[form], input: {} },
+    // 확인 카드를 여쭌 것은 값을 넣은 것이 아니다: 「이미 한 일」에 들지 않는 이름으로 남긴다.
+    step: { tool: form === 'card_site' ? 'vault_confirm' : toolOfForm(form), label: stepLabelOf(a.request), input: {} },
     waitingLabel: INPUT_WAITING_LABEL,
+    ...(form === 'code' ? { codeSlot: true } : {}),
   });
+}
+
+/**
+ * 인증번호 대기를 내렸다(10분·`preempt`): 화면이 사라지므로 카드를 `expired` 로 닫는다.
+ * 그 사이 답이 확정됐으면 아무것도 하지 않고 false.
+ */
+export async function expireCode(deps: { db: Db; redis: Redis }, a: { userId: string; taskId: string; requestId: string; now: Date }): Promise<boolean> {
+  const envs = await deps.db.transaction(async (tx) => {
+    const [r] = await tx.select({ status: permissionRequests.status }).from(permissionRequests).where(eq(permissionRequests.id, a.requestId)).for('update').limit(1);
+    const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, a.taskId)).limit(1);
+    if (r?.status !== 'open' || task?.status !== 'awaiting_permission') return null;
+    return applyVaultAnswerTx(tx, { userId: a.userId, requestId: a.requestId, taskId: a.taskId, result: 'expired', status: 'expired', doneText: null, answerText: '만료', answeredBy: 'app', at: a.now });
+  });
+  if (!envs) return false;
+  await announcePermissionAnswer(deps.redis, { userId: a.userId, taskId: a.taskId, requestId: a.requestId, envs });
+  return true;
 }
 
 /** 시스템 프롬프트의 비밀 목록. 값·암호문은 읽지 않는다. */
@@ -51,18 +110,40 @@ export async function vaultSecrets(db: Db, userId: string): Promise<VaultSecret[
     .from(vaultItems)
     .where(eq(vaultItems.userId, userId))
     .orderBy(asc(vaultItems.createdAt), asc(vaultItems.id));
-  return rows.map(({ totp, kind, ...r }) => ({ ...r, kind: kind as VaultSecret['kind'], hasTotp: totp !== null }));
+  const cardIds = rows.filter((r) => r.kind === 'card').map((r) => r.id);
+  const places = cardIds.length ? await db.select({ itemId: vaultCardSites.itemId, chain: vaultCardSites.chain }).from(vaultCardSites).where(inArray(vaultCardSites.itemId, cardIds)).orderBy(asc(vaultCardSites.confirmedAt)) : [];
+  return rows.map(({ totp, kind, ...r }) => ({ ...r, kind: kind as VaultSecret['kind'], hasTotp: totp !== null, ...(kind === 'card' ? { places: places.filter((p) => p.itemId === r.id).map((p) => p.chain) } : {}) }));
 }
 
-/** 닫힌 입력 대기를 모델에 줄 도구 결과 글로 옮긴다. 값은 담지 않는다. */
-export async function inputResultText(db: Db, userId: string, requestId: string): Promise<string> {
+const purchaseText = (p: NonNullable<VaultRequestData['purchase']>): string => `「${p.title}」${p.lines.length ? ` (${p.lines.join(', ')})` : ''}`;
+
+/**
+ * 닫힌 입력 대기를 모델에 줄 도구 결과 글로 옮긴다. 값은 담지 않는다.
+ * `resumed` 는 컨테이너를 내렸다가 이어 가는 길이다: 묻던 화면은 남아 있지 않다.
+ */
+export async function inputResultText(db: Db, userId: string, requestId: string, o: { resumed?: boolean } = {}): Promise<string> {
   const [r] = await db.select().from(permissionRequests).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.userId, userId))).limit(1);
   if (!r) return 'dismissed';
   const data = r.vault as VaultRequestData;
+  if (data.form === 'card_site' && data.result === 'dismissed') return `dismissed — ${CARD_REJECTED_TEXT}`;
   if (r.answeredBy === 'chat') return `dismissed — 사용자가 채팅으로 「${r.answerText}」라고 말해 카드를 닫았다. 저장하거나 켜지 않았다. 그만두라는 말이면 더 하지 않고, 바꾸는 말이면 바꾼 대로 한다.`;
   if (data.result === 'saved' && data.itemId) {
-    const [item] = await db.select({ username: vaultItems.username }).from(vaultItems).where(and(eq(vaultItems.id, data.itemId), eq(vaultItems.userId, userId))).limit(1);
-    if (item) return `saved: ${data.itemId}, 아이디 「${item.username ?? ''}」`;
+    const [item] = await db.select().from(vaultItems).where(and(eq(vaultItems.id, data.itemId), eq(vaultItems.userId, userId))).limit(1);
+    if (item?.kind === 'login') return `saved: ${item.id}, 아이디 「${item.username ?? ''}」`;
+    if (item?.kind === 'card') return `saved: ${item.id}, 끝 네 자리 ${item.cardLast4 ?? '????'} · 유효기간 ${item.cardExp ?? '??/??'} · 명의자 「${item.cardHolder ?? ''}」`;
+    if (item) return `saved: ${item.id}`;
+  }
+  if (data.result === 'ready' && data.itemId) {
+    const lost = o.resumed && data.form === 'code' ? ' — 다만 인증 화면이 사라졌다. 인증번호를 묻는 화면까지 다시 가야 하고, 번호를 새로 보냈으면 request_code 를 다시 부른다.' : '';
+    return `ready: ${data.itemId}${lost}`;
+  }
+  if (data.result === 'confirmed') {
+    const what = data.purchase ? `승인된 구매 내용: ${purchaseText(data.purchase)}` : '주소만 확인했다. 구매 허락은 아니다';
+    return `확인했다(${what}). 값은 아직 넣지 않았다. ${o.resumed ? '결제 화면을 다시 연 뒤' : '같은 화면에서'} vault_fill 을 purchase 없이 다시 부른다.`;
+  }
+  if (data.result === 'expired') {
+    if (data.form === 'code') return `expired — ${CODE_EXPIRED_TEXT}`;
+    return 'expired — 카드를 띄운 사이에 저장한 카드가 바뀌어 확인을 남기지 않았다. 다시 vault_fill 을 부르면 새로 묻는다.';
   }
   if (data.result === 'forgot') return 'forgot — 사용자가 비밀번호를 모른다고 답했다. 로그인 카드를 다시 띄우지 말고, 로그인 없이 할 수 있는 만큼 하고 비밀번호를 찾거나 바꾸는 길을 알려 준다.';
   if (data.result === 'on') return 'on — 접근이 켜졌다.';

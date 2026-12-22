@@ -2,7 +2,8 @@ import { DelayedError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import type { ObjectStore } from '@pickle/storage';
-import type { SecretVault } from '@pickle/vault';
+import type { LoginStateStore, SecretVault } from '@pickle/vault';
+import type { ResumeQueue } from './interrupt.js';
 import { preemptChannel } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
 import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
@@ -38,6 +39,10 @@ export interface WorkersOptions {
   /** 비밀 보관(작업에서 비밀 도구를 쓴다). 대화 차례의 것은 `createTurnRunner` 의 `vault` 다. */
   vault?: SecretVault;
   vaultRetryMs?: number;
+  /** 저장한 로그인 상태. 없으면 되살리지 않는다. */
+  loginStates?: LoginStateStore;
+  /** 작업이 스스로 만든 답(인증번호 만료)의 재개를 바로 줄 세운다. 없으면 1분 정리가 넣는다. */
+  resumeQueue?: ResumeQueue;
   /** 작업 끝 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
@@ -98,7 +103,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   };
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.permission ? { permission: o.permission } : {}), ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.permission ? { permission: o.permission } : {}), ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   const computer = new Worker<ComputerJob>(

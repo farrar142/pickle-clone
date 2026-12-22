@@ -1,7 +1,7 @@
 import { and, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
+import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope } from '@pickle/events';
@@ -15,17 +15,23 @@ export interface PermissionLimits {
   maxAsksPerTask: number;
   /** 컨테이너를 쥔 채 기다리는 job 의 전체 서버 상한. 넘치는 대기는 컨테이너를 내린 채 시작한다. */
   maxHolding: number;
+  /** 인증번호를 쥔 채 기다리는 job 의 전체 서버 상한. 허락의 것과 따로 센다. 넘치면 묻지 않는다. */
+  maxCodeHolding: number;
   /** 알림을 놓쳤을 때를 위해 요청 행을 다시 읽는 간격. */
   pollMs: number;
 }
 
-export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, pollMs: 30_000 };
+export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, maxCodeHolding: 1, pollMs: 30_000 };
+
+export const CODE_BUSY_TEXT = '지금은 기다릴 수 없다. 이 동작은 하지 않고 지금까지의 결과로 마무리한 뒤 잠시 뒤에 다시 부탁해 달라고 전한다.';
 
 export const WAITING_LABEL = '허락을 기다리는 중';
 
 /** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
 export interface ResumeState {
   messages: ModelMessage[];
+  /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
+  results?: Parameters<typeof toolResultMessage>[0];
   state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean }; stepCount: number; vaultMark?: VaultMark };
 }
 
@@ -50,6 +56,8 @@ export interface WaitSpec {
   createCard: (tx: DbExecutor, requestId: string) => Promise<{ card: { cardId: string }; envs: Envelope[] }>;
   step: { tool: string; label: string; input: unknown };
   waitingLabel: string;
+  /** 인증번호: 따로 둔 자리를 쥐지 못하면 열지 않는다. */
+  codeSlot?: boolean;
 }
 
 export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string };
@@ -80,14 +88,15 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     const [holding] = await tx
       .select({ n: count() })
       .from(permissionRequests)
-      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)));
-    const held = !a.noContainer && holding!.n < limits.maxHolding;
+      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now), sql`(coalesce(${permissionRequests.vault}->>'form', '') = 'code') = ${spec.codeSlot === true}`));
+    const held = !a.noContainer && holding!.n < (spec.codeSlot ? limits.maxCodeHolding : limits.maxHolding);
+    if (spec.codeSlot && !held) return { refused: CODE_BUSY_TEXT };
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
     await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
     // 그만두거나 바꾸라는 말이 와 있으면 옛 내용의 카드를 만들지 않는다.
     if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) {
       const [t] = await tx.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, a.taskId));
-      if (t?.interrupt) return { interrupted: INTERRUPTED_CALL_TEXT };
+      if (t?.interrupt) return { refused: INTERRUPTED_CALL_TEXT };
       throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     }
     await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
@@ -110,7 +119,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     });
     return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
   });
-  if (out.interrupted !== undefined) return { error: out.interrupted };
+  if (out.refused !== undefined) return { error: out.refused };
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
   return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
 }

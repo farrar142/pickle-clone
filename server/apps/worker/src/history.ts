@@ -58,7 +58,7 @@ export function resumeNotice(steps: DoneStep[], o: { input?: boolean } = {}): st
   const done = steps.map((s) => (url(s) ? `${s.label} (${url(s)})` : s.label));
   const last = steps.map(url).filter((u) => u !== null).at(-1);
   return [
-    '[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 쿠키·장바구니·로그인 같은 페이지 상태는 사라졌다. /workspace 의 파일은 그대로 남아 있다.',
+    '[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 장바구니·입력 중인 내용 같은 페이지 상태는 사라졌고, 로그인은 다시 해야 할 수 있다. /workspace 의 파일은 그대로 남아 있다.',
     `지금까지 한 일: ${done.join(' → ') || '없음'}`,
     ...(last ? [`마지막으로 보던 주소: ${last}`] : []),
     ...(o.input ? ['입력하던 화면까지 다시 간다. 앞에서 읽은 ref 는 쓸 수 없으니 browser_read 로 다시 읽는다.'] : []),
