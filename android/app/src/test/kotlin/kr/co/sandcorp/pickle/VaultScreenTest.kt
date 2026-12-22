@@ -724,10 +724,11 @@ class VaultScreenTest {
 
     /** 키가 다른 기기의 안내와 단추. 단추는 키 설정 화면을 연다. */
     private fun assertKeyNotice() {
+        // 키 설정 화면이 떠 있으면 아래 화면의 안내와 같은 단추가 둘이 된다. 읽히는 순서에 걸리지 않게 먼저 닫는다.
+        vault.closeSetup()
+        rule.waitForIdle()
         awaitText("새 키 만들기")
         rule.onNodeWithText("이 휴대폰의 암호화 키가 달라요").assertExists()
-        vault.closeSetup()
-        awaitText("새 키 만들기")
         rule.onNodeWithText("새 키 만들기").performClick()
         assertEquals(true, vault.setupOpen.value)
     }
@@ -767,6 +768,7 @@ class VaultScreenTest {
         makeKey()
         node.keyStore.keys.clear()
         openPage("연결된 결제 수단", unlock = true)
+        rule.waitUntil(5_000) { vault.setupOpen.value }
         assertKeyNotice()
     }
 
@@ -775,6 +777,7 @@ class VaultScreenTest {
         makeKey()
         node.keyStore.keys.clear()
         openPage("추가 비밀 정보", unlock = true)
+        rule.waitUntil(5_000) { vault.setupOpen.value }
         assertKeyNotice()
     }
 
