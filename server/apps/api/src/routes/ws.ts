@@ -150,7 +150,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (count === 1) await redis.expire(key, 120);
       if (count > ctx.config.permissionAnswerRatePerMinute) return reject('rate_limited');
       if (!UUID.test(requestId)) return reject('permission_not_found');
-      const result = await answerPermission({ db, redis, now }, { userId, requestId, optionId });
+      const result = await answerPermission({ db, redis, now, computerQueue: ctx.computerQueue }, { userId, requestId, optionId });
       if (result === 'invalid_option') return closeSocket(1008, 'invalid option');
       if (result !== 'ok') reject(result);
     }
