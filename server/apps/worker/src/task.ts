@@ -1,15 +1,15 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { stepLabel, type ToolOutcome } from '@pickle/computer';
+import { receiptsInLabels, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus, waitNonePending } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText } from './texts.js';
+import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, withReceipts } from './texts.js';
 import { actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt } from './interrupt.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, retitleOps } from './retitle.js';
@@ -73,7 +73,7 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
+  e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof UnableError ? 'unable' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
 /** 사용자가 채팅으로 그만두라고 했다. */
 class StoppedError extends Error {}
@@ -83,6 +83,8 @@ const JUDGE_WAIT_MS = 20_000;
 class FileNotSavedError extends Error {}
 /** 결과 파일이 없고 마지막 도구 단계가 실패로 끝났다 — 일을 이루지 못했는데 모델은 말로만 마무리했다(리뷰 F1′). */
 class NoResultError extends Error {}
+/** 찾는 것이 없는 것처럼 할 수 없어서 끝났다. 「그만뒀어요」로 읽히지 않게 실패로 닫는다(#268). */
+class UnableError extends Error {}
 class StorageError extends Error {
   constructor(readonly cause: unknown) {
     super('결과 파일을 보관하지 못했다');
@@ -164,6 +166,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
    * 그만두라는 말로 끝낸다(둘째 조각 명세 §4). 누르거나 입력한 적이 있고 [report] 면 모델이 한 일을 말하고,
    * 되돌릴 수 없는 일이 됐는지(`end_declined` 를 부르지 않음)로 카드를 가른다.
    */
+  const receipts = async (): Promise<string[]> =>
+    receiptsInLabels((await db.select({ label: taskSteps.label }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq))).map((s) => s.label));
+
   const finishStopped = async (report: boolean): Promise<void> => {
     const actions = await actionsDone(db, taskId);
     let declined = true;
@@ -184,6 +189,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
     }
     text ||= stoppedText(task.title ?? '작업', actions, attempting);
+    text = withReceipts(text, await receipts());
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `task-final:${taskId}` });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
@@ -238,6 +244,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet() };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
+    /** 그 까닭이 「할 수 없다」다. */
+    let cannot = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
     let freeAnswer = request?.answeredBy === 'chat' && !request.optionId;
     /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
@@ -313,6 +321,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               startedAt = resumed.startedAt;
               permissionAnswered = true;
               declined = false;
+              cannot = false;
               freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
               await patch([
                 ...(await retitle()),
@@ -340,7 +349,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
           if (call.name === END_DECLINED && !cut) {
             declined = true;
-            results.push({ call, ok: true, text: END_DECLINED_RESULT });
+            cannot = (call.input as { cannot?: unknown } | null)?.cannot === true;
+            results.push({ call, ok: true, text: cannot ? END_UNABLE_RESULT : END_DECLINED_RESULT });
             continue;
           }
           seq += 1;
@@ -354,7 +364,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
               ? await withStall(stallMs, () => ((attempting ||= call.name === 'browser_click' || call.name === 'browser_type'), session!.run(call.name, call.input, { seq })))
-              : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+              : { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: `알 수 없는 도구: ${call.name}` };
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
@@ -378,6 +388,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (note) {
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         declined = false;
+        cannot = false;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       session ??= await openSession();
@@ -397,6 +408,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       pending = step.calls;
     }
     if (!answer) throw new Error('모델이 빈 답을 돌려줬다');
+    answer = withReceipts(answer, await receipts());
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
@@ -407,6 +419,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
     // 허락 답 없이 알린 「하지 않았다」는 도구 실패를 덮지 않는다.
     if (!lastToolOk && !(declined && permissionAnswered)) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
+    if (declined && cannot) throw new UnableError('할 수 없는 일이다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
@@ -441,8 +454,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const kept = deps.store && code !== 'storage_failed' ? resultFiles.size : 0;
       // 피클이 이미 답으로 사정을 말했으면(결과 없음·파일 못 씀) 고정 문구는 겹쳐 붙이지 않는다. 카드의 「실패」로 충분하고,
       // 남긴 문서는 뒤따르는 파일 카드가 보여 준다(문서가 남았을 때도 말풍선이 둘이 되어 뜻이 겹쳤다, S22).
-      const silent = answered && (code === 'no_result' || code === 'file_not_saved');
-      const text = taskFailedText(code, kept, !(permissionAnswered ? touchedAfterAnswer : touched));
+      const silent = answered && (code === 'unable' || code === 'no_result' || code === 'file_not_saved');
+      const failed = taskFailedText(code, kept, !(permissionAnswered ? touchedAfterAnswer : touched));
+      const text = answered ? failed : withReceipts(failed, await receipts().catch(() => []));
       if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
       if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: resultFiles.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));
       await notify(false, oneLine(text));

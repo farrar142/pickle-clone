@@ -42,6 +42,15 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     await site?.stop();
   });
 
+  it('누른 뒤의 완료 화면에서 주문 번호를 읽어 단계 줄과 결과 글에 남긴다(#268)', async () => {
+    await tools.execute('browser_open', { url: `${site.origin}/order` }, { seq: 40 });
+    const read = await tools.execute('browser_read', {}, { seq: 41 });
+    const button = /button "주문하기"[^\n]*\[ref=(\w+)\]/.exec(read.text)?.[1];
+    const clicked = await tools.execute('browser_click', { ref: button }, { seq: 42 });
+    expect(clicked).toMatchObject({ ok: true, label: '주문 번호 P-1A2B3C4D 화면을 확인했어요' });
+    expect(clicked.text).toContain('주문 번호 P-1A2B3C4D');
+  });
+
   it('열기 → 읽기 → 입력 → 클릭 → 스크린샷 → 파일 쓰기', async () => {
     const open = await tools.execute('browser_open', { url: `${site.origin}/` }, { seq: 1 });
     expect(open).toMatchObject({ ok: true, label: '127.0.0.1 페이지를 읽었어요' });

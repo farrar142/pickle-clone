@@ -81,7 +81,21 @@ describe('FCM 발송(가짜 fetch)', () => {
     const userId = await newSettingUser(e);
     await e.t.db.insert(devices).values({ userId, fcmToken: 'x' });
     const fetchFn = (async () => { throw new Error('망'); }) as unknown as typeof fetch;
-    await expect(new FcmPush({ db: e.t.db, account, fetchFn }).sendTaskDone(p(userId))).resolves.toBeUndefined();
+    await expect(new FcmPush({ db: e.t.db, account, fetchFn, retryDelaysMs: [0, 0] }).sendTaskDone(p(userId))).resolves.toBeUndefined();
+  });
+
+  it('잠깐의 연결 실패·5xx 는 다시 보내고, 한 기기가 끝내 실패해도 남은 기기에는 보낸다(#268)', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values([{ userId, fcmToken: 'down' }, { userId, fcmToken: 'flaky' }]);
+    const tries: Record<string, number> = {};
+    const fetchFn = (async (url: string, init: { body: string }) => {
+      const key = String(url).includes('oauth2') ? 'token' : (JSON.parse(init.body).message.token as string);
+      tries[key] = (tries[key] ?? 0) + 1;
+      if (key === 'down' || tries[key] === 1) throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+      return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }), { status: key === 'flaky' && tries[key] === 2 ? 503 : 200 });
+    }) as unknown as typeof fetch;
+    await new FcmPush({ db: e.t.db, account, fetchFn, retryDelaysMs: [0, 0] }).sendTaskDone(p(userId));
+    expect(tries).toEqual({ token: 2, down: 3, flaky: 3 });
   });
 });
 

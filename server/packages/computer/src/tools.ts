@@ -2,6 +2,7 @@ import { BrowserSession, BrowserToolError } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
 import { isComputerTool, stepLabel, type ComputerToolName } from './label.js';
+import { receiptLabel, receiptOf } from './receipt.js';
 
 /** 큰 원문(스크린샷·접근성 트리)을 두는 곳. 반환한 참조가 `task_steps.output_ref` 가 된다. */
 export interface OutputStore {
@@ -44,6 +45,9 @@ export class ComputerTools {
   /** 이 작업에서 쓴 파일의 지금 내용(작업 폴더 기준 경로 → 내용). `append` 는 여기에 이어 붙여 통째로 다시 쓴다. */
   private readonly written = new Map<string, string>();
 
+  /** 마지막으로 누르거나 제출했다: 그 뒤 처음 읽는 화면도 완료 화면일 수 있다. */
+  private acted = false;
+
   constructor(private readonly o: ComputerToolsOptions) {}
 
   async execute(tool: string, input: unknown, ctx: Pick<ToolContext, 'seq'>): Promise<ToolOutcome> {
@@ -57,6 +61,14 @@ export class ComputerTools {
       if (e instanceof PathRejected || e instanceof BrowserToolError) return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: e.message };
       return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: `도구 실행 실패: ${firstLine(e)}` };
     }
+  }
+
+  /** 누르거나 제출한 뒤의 화면에 주문·예약 번호가 있으면 단계 줄에 남기고 모델에 알린다. */
+  private async afterAction(label: string, text: string): Promise<ToolOutcome> {
+    const receipt = receiptOf(await this.o.browser.text());
+    this.acted = !receipt;
+    if (!receipt) return { ok: true, label, text };
+    return { ok: true, label: receiptLabel(receipt), text: `${text}\n이 화면의 ${receipt} — 끝맺는 답에 그대로 적는다.` };
   }
 
   private async run(tool: ComputerToolName, i: Record<string, unknown>, ctx: Pick<ToolContext, 'seq'>, seePage: (u: string) => void): Promise<ToolOutcome> {
@@ -76,17 +88,20 @@ export class ComputerTools {
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
         const cut = r.snapshot.length > MODEL_TEXT_LIMIT;
         const body = cut ? `${r.snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : r.snapshot;
-        return { ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef };
+        const receipt = this.acted ? receiptOf(await browser.text()) : null;
+        this.acted = false;
+        return { ok: true, label: receipt ? receiptLabel(receipt) : stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef };
       }
       case 'browser_click': {
         const r = await browser.click(i.ref);
         seePage(r.url);
-        return { ok: true, label: stepLabel(tool, i), text: `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` };
+        return this.afterAction(stepLabel(tool, i), `눌렀다. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}`);
       }
       case 'browser_type': {
         const r = await browser.type(i.ref, i.text, i.submit);
         seePage(r.url);
-        return { ok: true, label: stepLabel(tool, i), text: `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}` };
+        const typed = `입력했다${i.submit ? '(제출)' : ''}. 지금 페이지: ${r.title || '(제목 없음)'} — ${r.url}`;
+        return i.submit ? this.afterAction(stepLabel(tool, i), typed) : { ok: true, label: stepLabel(tool, i), text: typed };
       }
       case 'browser_screenshot': {
         const data = await browser.screenshot();

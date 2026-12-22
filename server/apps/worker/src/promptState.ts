@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, like, max, ne, sql } fr
 import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
+import { receiptsInLabels } from '@pickle/computer';
 import { openedAddresses } from './address.js';
 import { listRules } from './settings.js';
 import { optionLabelOf } from './permission.js';
@@ -95,8 +96,10 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
     .select({ clientId: messages.clientId, body: messages.body })
     .from(messages)
     .where(and(eq(messages.userId, userId), inArray(messages.clientId, ids.map((id) => `task-final:${id}`))));
+  const steps = await db.select({ taskId: taskSteps.taskId, label: taskSteps.label }).from(taskSteps).where(and(inArray(taskSteps.taskId, ids), like(taskSteps.label, '%번호 %'))).orderBy(asc(taskSteps.seq));
   const lines = rows.reverse().map((r) =>
     doneLineText({
+      receipts: receiptsInLabels(steps.filter((s) => s.taskId === r.id).map((s) => s.label)),
       at: r.at,
       task: r.title ?? '작업',
       status: r.status,

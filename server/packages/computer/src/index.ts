@@ -1,4 +1,5 @@
 export * from './paths.js';
+export * from './receipt.js';
 export * from './label.js';
 export * from './fs.js';
 export * from './browser.js';

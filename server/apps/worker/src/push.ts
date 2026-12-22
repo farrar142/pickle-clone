@@ -85,14 +85,42 @@ export interface FcmOptions {
   account: ServiceAccount;
   fetchFn?: typeof fetch;
   now?: () => number;
+  /** 연결 실패·5xx·429 뒤 다시 보내기 전의 대기(길이가 다시 하는 횟수). 시험에서 당긴다. */
+  retryDelaysMs?: number[];
 }
+
+const REQUEST_TIMEOUT_MS = 10_000;
+
+/** `fetch failed` 는 까닭이 `cause` 에만 있다. */
+const causeOf = (e: unknown): string => {
+  const c = (e as { cause?: { code?: string; message?: string } } | null)?.cause;
+  return c?.code ?? c?.message ?? (e instanceof Error ? e.message : String(e));
+};
 
 /** FCM HTTP v1 로 보낸다(서비스 계정 JWT → 액세스 토큰 → messages:send). 기기마다 한 번. */
 export class FcmPush implements PushSender {
   private token: { value: string; expiresAt: number } | null = null;
   constructor(private readonly o: FcmOptions) {}
 
-  private async accessToken(): Promise<string> {
+  /** 잠깐의 연결 실패로 알림이 사라지지 않게 다시 보낸다. 실패마다 어느 주소에 몇 ms 걸렸는지 남긴다(#268). */
+  private async post(url: string, init: RequestInit, taskId: string): Promise<Response> {
+    const delays = this.o.retryDelaysMs ?? [500, 2_000];
+    for (let attempt = 0; ; attempt += 1) {
+      const started = Date.now();
+      const last = attempt >= delays.length;
+      try {
+        const res = await (this.o.fetchFn ?? fetch)(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        if (last || (res.status < 500 && res.status !== 429)) return res;
+        console.warn('[worker] 푸시 요청 실패', { taskId, url, ms: Date.now() - started, attempt: attempt + 1, status: res.status });
+      } catch (e) {
+        console.warn('[worker] 푸시 요청 실패', { taskId, url, ms: Date.now() - started, attempt: attempt + 1, cause: causeOf(e) });
+        if (last) throw e;
+      }
+      await new Promise((r) => setTimeout(r, delays[attempt]));
+    }
+  }
+
+  private async accessToken(taskId: string): Promise<string> {
     const now = (this.o.now ?? Date.now)();
     if (this.token && this.token.expiresAt - 60_000 > now) return this.token.value;
     const { account } = this.o;
@@ -101,11 +129,11 @@ export class FcmPush implements PushSender {
     const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
     const claim = b64u(JSON.stringify({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: uri, iat, exp: iat + 3600 }));
     const sig = createSign('RSA-SHA256').update(`${head}.${claim}`).sign(account.private_key).toString('base64url');
-    const res = await (this.o.fetchFn ?? fetch)(uri, {
+    const res = await this.post(uri, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claim}.${sig}` }),
-    });
+    }, taskId);
     if (!res.ok) throw new Error(`FCM 토큰 발급 실패 ${res.status}`);
     const j = (await res.json()) as { access_token: string; expires_in: number };
     this.token = { value: j.access_token, expiresAt: now + j.expires_in * 1000 };
@@ -131,14 +159,15 @@ export class FcmPush implements PushSender {
       if (!data) return;
       const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken)));
       if (rows.length === 0) return;
-      const access = await this.accessToken();
+      const access = await this.accessToken(taskId);
       const url = `https://fcm.googleapis.com/v1/projects/${this.o.account.project_id}/messages:send`;
       for (const r of rows) {
-        const res = await (this.o.fetchFn ?? fetch)(url, {
+        const res = await this.post(url, {
           method: 'POST',
           headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
           body: JSON.stringify({ message: { token: r.token, data, android: { priority: 'HIGH' } } }),
-        });
+        }, taskId).catch(() => null); // 한 기기의 실패가 남은 기기를 막지 않는다(까닭은 post 가 남겼다).
+        if (!res) continue;
         if (res.status === 404 || res.status === 410) {
           // 등록이 풀린 토큰은 지운다.
           await this.o.db.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, r.id), eq(devices.fcmToken, r.token!)));

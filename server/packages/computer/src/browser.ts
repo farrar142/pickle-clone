@@ -92,6 +92,11 @@ export class BrowserSession {
     return this.info();
   }
 
+  /** 화면에 보이는 글. 접근성 트리를 다시 읽지 않아 모델이 쥔 ref 가 그대로다. */
+  async text(): Promise<string> {
+    return this.page.locator('body').innerText().catch(() => '');
+  }
+
   async screenshot(): Promise<Uint8Array> {
     return this.page.screenshot({ type: 'png' });
   }

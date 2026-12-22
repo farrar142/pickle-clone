@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, pickles, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
+import { doneWork } from '../src/promptState.js';
 import { runTask } from '../src/task.js';
 import { createTurnRunner } from '../src/turn.js';
 import { startWorkers, type Workers } from '../src/workers.js';
@@ -188,6 +189,30 @@ describe('실패·멈춤', () => {
     const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
     expect(texts).toContain('작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.');
     expect(cardId).toBeTruthy();
+  });
+
+  it('완료 화면의 번호는 모델이 빠뜨려도 끝맺는 답과 한 일 목록에 남는다(#268)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, [{ id: 'c1', name: 'browser_click', input: { ref: 'e1' } }]);
+    const usual = computer.outcome;
+    computer.outcome = () => ({ ok: true, label: '주문 번호 P-77AA 화면을 확인했어요', text: '눌렀다' });
+    handler = () => textReply('주문했어요');
+    await run(taskId);
+    computer.outcome = usual;
+    const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
+    expect(texts).toContain('주문했어요\n주문 번호 P-77AA');
+    expect((await doneWork(e.t.db, userId)).lines[0]).toContain('· 주문 번호 P-77AA · 결과 답');
+  });
+
+  it('할 수 없어서 끝난 일은 「그만뒀어요」가 아니라 실패다(#268)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, [{ id: 'd', name: 'end_declined', input: { cannot: true } }]);
+    handler = () => textReply('이 가게에는 홍차가 없어요.');
+    await run(taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'unable' });
+    expect((await cardState(taskId)).state).not.toHaveProperty('declined');
+    const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
+    expect(texts.filter(Boolean)).toEqual(['이 가게에는 홍차가 없어요.']);
   });
 
   it('모델 호출이 멈춰도 stalled', async () => {

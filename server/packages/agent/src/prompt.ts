@@ -67,6 +67,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 한 일(주문·신청·전송 등)이 기록에 안 보인다고 「하지 않았다」·「부탁받은 적 없다」·「없었던 것으로 해 달라」고 단정하지 않습니다. 확인하지 못했으면 모른다고 말하고 확인할 길(사이트의 주문 내역을 열어 보는 것 등)을 말합니다.',
     '- 허락을 거절받은 뒤의 답은 거절한 그 일만 말합니다.',
   );
+  lines.push('- 방금 한 주문·예약·신청의 번호를 물으면 기록(한 일 목록·최근 허락·대화)에 있는 번호로 바로 답하고, 번호를 알아내려고 새 작업을 시작하지 않습니다.');
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
   lines.push('', ...autonomyLines(ctx.autonomy));
   const rules = ctx.rules ?? [];

@@ -7,12 +7,14 @@ export const ASK_PERMISSION = 'ask_permission';
 export const END_DECLINED = 'end_declined';
 export const END_DECLINED_RESULT = '작업 카드에 「그만뒀어요」로 남긴다. 이어서 도구 없이 끝맺는 답을 한다.';
 
+export const END_UNABLE_RESULT = '작업 카드에 「실패」로 남긴다. 이어서 도구 없이, 할 수 없었던 까닭을 말하는 끝맺는 답을 한다.';
+
 /** 작업에만 준다(대화 차례에는 없다). */
 export function declineToolSet(): ToolSet {
   return {
     [END_DECLINED]: tool({
-      description: '맡긴 일을 하지 않은 채 끝낼 때(사용자가 허락을 거절했거나, 수량 같은 것을 되물으며 끝낼 때) 끝맺는 답 직전에 한 번 부른다. 일부라도 해냈거나, 조사·문서 결과를 낸 뒤 더 필요한지 묻는 것이거나, 도구가 실패해 못 한 것이면 부르지 않는다.',
-      inputSchema: obj({}, []),
+      description: '맡긴 일을 하지 않은 채 끝낼 때(사용자가 허락을 거절했거나, 수량 같은 것을 되물으며 끝내거나, 찾는 것이 없어 할 수 없을 때 — 마지막은 cannot: true) 끝맺는 답 직전에 한 번 부른다. 일부라도 해냈거나, 조사·문서 결과를 낸 뒤 더 필요한지 묻는 것이거나, 도구가 실패해 못 한 것이면 부르지 않는다.',
+      inputSchema: obj({ cannot: { type: 'boolean', description: '찾는 상품·기능이 사이트에 없는 것처럼 할 수 없어서 끝낼 때 true(대신할 것을 되물어도 true). 사용자가 거절했거나 수량 같은 것을 되묻는 것이면 넣지 않는다.' } }, []),
     }),
   };
 }

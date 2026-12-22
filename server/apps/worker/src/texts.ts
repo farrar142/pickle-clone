@@ -55,6 +55,8 @@ const failedReason = (code: string): string => {
       return '결과 문서를 보관함에 저장하지 못했어요. 잠시 뒤에 다시 부탁해 주세요.';
     case 'file_not_saved':
       return '결과 문서를 파일로 저장하지 못했어요. 범위를 나눠서 다시 부탁해 주세요.';
+    case 'unable':
+      return '부탁하신 일은 할 수 없었어요.';
     case 'no_result':
       return '부탁하신 일을 끝내지 못했어요. 필요하면 다시 부탁해 주세요.';
     case 'model_unavailable':
@@ -164,12 +166,15 @@ export function doneLineText(o: {
   finishedAt?: Date | null;
   permissions: Array<{ title: string; status: string; answer: string; answeredBy: string | null; answeredAt?: Date | null; optionLabel?: string }>;
   result?: string;
+  /** 완료 화면에서 읽은 주문·예약 번호. */
+  receipts?: string[];
 }): string {
   const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
     `${kstStamp(o.at)}에 부탁 「${o.task}」 ${status}`,
     ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}`),
     ...(o.finishedAt ? [`${kstStamp(o.finishedAt)}에 끝남`] : []),
+    ...(o.receipts ?? []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),
   ].join(' · ');
 }
@@ -181,6 +186,10 @@ export const stoppedText = (title: string, actions: readonly string[], unsure = 
     : actions.length === 0
     ? `「${title}」 일은 그만뒀어요. 사이트에서 누르거나 입력한 것은 없어요.`
     : `「${title}」 일은 여기서 멈췄어요. 그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}`;
+
+/** 완료 화면의 번호가 글에 없으면 끝에 덧붙인다(모델이 빠뜨려도 채팅에 남게). */
+export const withReceipts = (text: string, receipts: readonly string[]): string =>
+  [text, ...receipts.filter((r) => !text.includes(r.split(' ').at(-1)!))].join('\n');
 
 export const INTERRUPTED_CALL_TEXT = '사용자가 그만두거나 바꾸라고 말해 실행하지 않았다.';
 
