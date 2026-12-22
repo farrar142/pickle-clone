@@ -183,7 +183,13 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
           {
             "type": "Text",
             "text": "✔ {{ state.answerText }}",
-            "visible": "state.status == 'answered'"
+            "visible": "state.status == 'answered' && state.superseded != true"
+          },
+          {
+            "type": "Text",
+            "text": "↻ {{ state.answerText }}",
+            "style": "caption",
+            "visible": "state.status == 'answered' && state.superseded == true"
           }
         ]
       },

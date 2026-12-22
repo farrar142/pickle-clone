@@ -1,6 +1,6 @@
 import type { ModelMessage } from 'ai';
-import { and, desc, eq, inArray, isNull, notLike, or } from 'drizzle-orm';
-import { cards, messages, tasks, users } from '@pickle/db';
+import { and, desc, eq, gt, inArray, isNull, like, notLike, or } from 'drizzle-orm';
+import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
 import {
   ASK_PERMISSION,
   buildSystemPrompt,
@@ -25,10 +25,11 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
-import { promptState } from './promptState.js';
+import { doneWork, promptState } from './promptState.js';
+import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
@@ -46,6 +47,9 @@ const THINKING = '생각 중...';
 const TYPING = '입력 중…';
 /** 대화 차례 하나의 모델 호출 상한. */
 const MAX_TURN_CALLS = 3;
+
+/** 판정 뒤, 잡혀 있던 버튼 답이 확정되기를 기다리는 최장 시간. */
+const HELD_ANSWER_WAIT_MS = 2_000;
 
 /** 대화가 열린 온보딩 단계(자율 수준 고르기부터). */
 const CHAT_STEPS = new Set(['autonomy', 'done']);
@@ -75,6 +79,18 @@ export interface TurnOptions {
 }
 
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
+  const run = createTurn(router, opts);
+  return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
+    try {
+      await run(deps, userId, messageId);
+    } finally {
+      // 건너뛴 차례도 잡아 둔 버튼 답을 놓아 준다.
+      await clearPending(deps.redis, 'judging', userId, messageId);
+    }
+  };
+}
+
+function createTurn(router: ModelRouter, opts: TurnOptions) {
   return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
     const { db, redis } = deps;
     const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
@@ -115,9 +131,15 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         if (state.open.length > 0) {
           const text = (m.body as { text?: string }).text ?? '';
           if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
+            await clearPending(redis, 'judging', userId, messageId);
             await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
             return;
           }
+        }
+        // 판정이 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태로 답한다.
+        await clearPending(redis, 'judging', userId, messageId);
+        if (state.open.length > 0) {
+          await waitNonePending(redis, 'held', userId, HELD_ANSWER_WAIT_MS);
           state = await promptState(db, userId); // 판정하는 사이 버튼으로 닫혔을 수 있다
         }
         const userText = (m.body as { text?: string }).text ?? '';
@@ -129,9 +151,10 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         let settingsRun = false;
         // `set_*` 는 그 자리에서 실행하고 결과를 돌려 다시 부른다. 차례를 끝내는 것은 도구 없는 답·컴퓨터 도구·호출 상한이다.
         for (let n = 1; ; n += 1) {
+          const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, settingTools: true, waiting: state.waiting }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers }),
             messages: modelMessages,
             tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
@@ -148,6 +171,8 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
             await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
+          // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
+          if (step.calls.length === 0 && n < MAX_TURN_CALLS && (await buttonAnswersAfter(deps, userId, m.seq)).length > lateAnswers.length) continue;
           said = spoken || said;
           if (settingCalls.length === 0 || n >= MAX_TURN_CALLS) break;
           modelMessages = [...modelMessages, ...step.responseMessages, toolResultMessage(results)];
@@ -193,6 +218,9 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
   const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId }).from(cards).where(inArray(cards.id, cardIds)) : [];
   const cardById = new Map(cardRows.map((c) => [c.id, c]));
+  const requestIds = cardRows.map((c) => c.requestId).filter((id): id is string => id !== null);
+  const requestRows = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, options: permissionRequests.options, optionId: permissionRequests.optionId }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
+  const optionLabels = new Map(requestRows.map((q) => [q.id, optionLabelOf(q)]));
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
@@ -206,12 +234,24 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
-      if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState) : taskRecordText(card.state as TaskCardState) });
+      if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
       out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
     }
   }
   return out;
+}
+
+/** 이 말보다 먼저 떠 있던 허락 카드 가운데, 말을 보낸 뒤에 버튼으로 답한 것. 그 말은 반영되지 않았다. */
+async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): Promise<Array<{ title: string; rows: Array<{ label: string; value: string }>; answer: string }>> {
+  const bubbles = await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), like(messages.clientId, 'perm:%'), gt(messages.seq, seq)));
+  const ids = bubbles.map((b) => (b.body as { permission?: { requestId?: string } }).permission?.requestId).filter((id): id is string => !!id);
+  if (ids.length === 0) return [];
+  const rows = await deps.db
+    .select({ title: permissionRequests.title, rows: permissionRequests.rows, answer: permissionRequests.answerText })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.userId, userId), inArray(permissionRequests.id, ids)));
+  return rows.map((r) => ({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, answer: r.answer ?? '' }));
 }
 
 /** 진행 중인 작업의 제목과 현재 단계 줄(모델이 새 말에 답할 때 본다). */

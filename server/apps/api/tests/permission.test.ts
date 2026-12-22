@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
-import { createPermissionCardTx, createTaskCard, permissionChannel } from '@pickle/events';
+import { applyPermissionAnswerTx, clearPending, createPermissionCardTx, createTaskCard, markPending, permissionChannel } from '@pickle/events';
 import { createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
 
@@ -115,5 +116,45 @@ describe('permission.answer', () => {
     const c = await connect(w.s);
     c.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
     expect((await c.waitForFrame('error')).payload).toEqual({ code: 'rate_limited', requestId: w.requestId });
+  });
+});
+
+describe('새 말을 판정하는 동안의 버튼 답', () => {
+  /** 말을 보내고 곧바로 버튼을 누른다. api 가 버튼 답을 잡아 둔 때에 돌아온다. */
+  const sayThenTap = async (w: Awaited<ReturnType<typeof waiting>>) => {
+    const c = await connect(w.s);
+    c.send('message.send', { clientId: randomUUID(), text: '하나 더 추가해서 해 줘' });
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
+    const messageId = (await c.waitForFrame('message.ack')).payload.messageId as string;
+    while ((await h.redis.zcard(`pickle:pending:held:${w.s.user.id}`)) === 0) await new Promise((r) => setImmediate(r));
+    const [r] = await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, w.requestId));
+    expect(r!.status).toBe('open');
+    return { c, messageId };
+  };
+
+  it('바꾸는 말로 먼저 닫히면 옛 내용으로 확정하지 않고 permission_closed', async () => {
+    const w = await waiting();
+    const { c, messageId } = await sayThenTap(w);
+    await h.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId: w.s.user.id, requestId: w.requestId, taskId: w.taskId, optionId: null, answerText: '하나 더 추가해서 해 줘', answeredBy: 'chat', superseded: true, at: new Date() }, async () => null));
+    await clearPending(h.redis, 'judging', w.s.user.id, messageId);
+    expect((await c.waitForFrame('error')).payload).toEqual({ code: 'permission_closed', requestId: w.requestId });
+    expect(await stateOf(w.cardId)).toMatchObject({ answeredBy: 'chat', superseded: true });
+  });
+
+  it('상관없는 말이면 판정이 끝난 뒤 버튼 답이 그대로 먹힌다', async () => {
+    const w = await waiting();
+    const { c, messageId } = await sayThenTap(w);
+    await clearPending(h.redis, 'judging', w.s.user.id, messageId);
+    await c.until(() => patched(c, w.cardId).length > 0);
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'answered', answerText: '주문하기', answeredBy: 'button' });
+  });
+
+  it('판정 표시를 아무도 치우지 않아도 수명이 다하면 버튼 답을 확정한다', async () => {
+    const w = await waiting();
+    await markPending(h.redis, 'judging', w.s.user.id, 'lost', 50);
+    const c = await connect(w.s);
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
+    await c.until(() => patched(c, w.cardId).length > 0);
+    expect(await stateOf(w.cardId)).toMatchObject({ answeredBy: 'button' });
   });
 });
