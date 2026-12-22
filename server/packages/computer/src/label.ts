@@ -44,7 +44,7 @@ export interface LabelContext {
  * 단계 `label`(명세 §9). 카드의 현재 단계 줄에 그대로 나온다.
  * 열기·읽기는 「{사이트} 페이지를 읽었어요」, 검색 주소를 연 것은 「“{검색어}” 검색을 했어요」(받침에 따라 달라지는 조사를 피한 문형),
  * 실패한 열기·읽기는 「… 열지 못했어요」, 파일 쓰기는 「{파일명} 파일을 썼어요」(실패하면 「… 쓰지 못했어요」),
- * 그 밖의 도구 단계는 영어 문장.
+ * 그 밖의 도구 단계도 한국어다(모델이 준 글은 쓰지 않는다 — #269).
  */
 export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}): string {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
@@ -55,29 +55,30 @@ export function stepLabel(tool: string, input: unknown, ctx: LabelContext = {}):
       if (q) return ctx.failed ? `“${q}” 검색을 하지 못했어요` : `“${q}” 검색을 했어요`;
       const site = siteName(url);
       if (ctx.failed) return site ? `${site} 페이지를 열지 못했어요` : '웹 페이지를 열지 못했어요';
-      return site ? `${site} 페이지를 읽었어요` : 'Opened a web page';
+      return site ? `${site} 페이지를 읽었어요` : '웹 페이지를 열었어요';
     }
     case 'browser_read': {
       const q = ctx.pageUrl && !ctx.failed ? naverSearchQuery(ctx.pageUrl) : null;
       if (q) return `“${q}” 검색을 했어요`;
       const site = siteName(ctx.pageUrl);
       if (ctx.failed) return site ? `${site} 페이지를 읽지 못했어요` : '페이지를 읽지 못했어요';
-      return site ? `${site} 페이지를 읽었어요` : 'Read the page';
+      return site ? `${site} 페이지를 읽었어요` : '페이지를 읽었어요';
     }
     case 'file_write': {
       const p = typeof i.path === 'string' ? i.path : '';
       const name = p.split('/').filter(Boolean).at(-1);
       if (ctx.failed) return name ? `${name} 파일을 쓰지 못했어요` : '파일을 쓰지 못했어요';
-      if (i.append === true) return name ? `${name} 파일에 이어 썼어요` : 'Appended to a file';
-      return name ? `${name} 파일을 썼어요` : 'Wrote a file';
+      if (i.append === true) return name ? `${name} 파일에 이어 썼어요` : '파일에 이어 썼어요';
+      return name ? `${name} 파일을 썼어요` : '파일을 썼어요';
     }
     case 'browser_click':
-      return 'Clicked an element on the page';
+      return ctx.failed ? '페이지의 버튼을 누르지 못했어요' : '페이지의 버튼을 눌렀어요';
     case 'browser_type':
-      return i.submit ? 'Typed text and submitted it' : 'Typed text into a field';
+      if (ctx.failed) return '입력칸에 입력하지 못했어요';
+      return i.submit ? '입력하고 보냈어요' : '입력칸에 입력했어요';
     case 'browser_screenshot':
-      return 'Took a screenshot of the page';
+      return ctx.failed ? '화면을 찍지 못했어요' : '화면을 찍었어요';
     default:
-      return `Ran ${tool}`;
+      return '요청한 동작을 하지 못했어요';
   }
 }

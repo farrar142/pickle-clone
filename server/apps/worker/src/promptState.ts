@@ -101,6 +101,8 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
       task: r.title ?? '작업',
       status: r.status,
       declined: (r.card as TaskCardState | null)?.declined === true,
+      unable: (r.card as TaskCardState | null)?.unable === true,
+      receipts: (r.card as TaskCardState | null)?.receipts,
       finishedAt: r.finishedAt,
       permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, answeredAt: q.answeredAt, optionLabel: optionLabelOf(q) })),
       result: (finals.find((f) => f.clientId === `task-final:${r.id}`)?.body as { text?: string } | undefined)?.text,

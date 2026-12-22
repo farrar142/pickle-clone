@@ -16,6 +16,10 @@ export interface TaskCardState {
   steps: Array<{ seq: number; tool: string; label: string }>;
   /** 사용자가 거절해 하지 않고 끝났다(`status` 는 `succeeded`). */
   declined?: boolean;
+  /** `declined` 가운데 사용자가 거절·중단한 것이 아니라 피클이 하지 못하고 끝냈다. */
+  unable?: boolean;
+  /** 완료 화면에서 읽은 주문·예약·신청 번호. */
+  receipts?: string[];
 }
 
 /** 허락 카드 상태(`permission-card` 번들이 읽는 값). */
