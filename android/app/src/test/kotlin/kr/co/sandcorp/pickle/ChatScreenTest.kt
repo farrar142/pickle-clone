@@ -29,6 +29,12 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import android.app.Application
+import android.app.NotificationManager
+import androidx.test.core.app.ApplicationProvider
+import kr.co.sandcorp.pickle.push.AppForeground
+import kr.co.sandcorp.pickle.push.PushNotifier
+import org.robolectric.Shadows.shadowOf
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -75,6 +81,21 @@ class ChatScreenTest {
         chosen: MutableList<Pair<String, String>> = mutableListOf(),
     ) = rule.setContent {
         PickleTheme { ChatHomeScreen("삐뺘", state, { sent += it }, { m, c -> chosen += m to c }, {}) }
+    }
+
+    @Test
+    fun 채팅에_결과가_보인_작업의_알림은_거두고_나머지는_남긴다() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        for ((task, card) in listOf("t1" to "c1", "t2" to "c2")) {
+            PushNotifier(context).handle(mapOf("type" to "task_done", "taskId" to task, "cardId" to card, "status" to "failed"))
+        }
+        val failed = ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("열지 못했어요"), "taskCardId" to JsonPrimitive("c1"))), 1)
+        show(ChatState(items = listOf(failed), connection = ConnectionState.Online, loaded = true))
+        rule.waitForIdle()
+        assertEquals(listOf("t2"), nm.activeNotifications.map { it.tag })
     }
 
     @Test

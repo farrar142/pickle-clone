@@ -53,6 +53,12 @@ import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.OlderHistory
 import kr.co.sandcorp.pickle.protocol.awaitingReply
+import kr.co.sandcorp.pickle.push.PushNotifier
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
 
 const val OLDER_LOADING_TAG = "older-loading"
 private const val START_KEY = "start"
@@ -144,6 +150,17 @@ internal fun ChatList(
         if (state.older == OlderHistory.Failed) onLoadOlder()
     }
 
+    // 화면에 보인 작업의 끝 알림을 거둔다. 앞에 있을 때만 「본 것」이고, 다시 앞으로 올 때마다 다시 센다.
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val shown by rememberUpdatedState(state)
+    LaunchedEffect(listState, lifecycle) {
+        val notifier = PushNotifier(context)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            snapshotFlow { if (positioned) seenTaskCards(shown, listState.layoutInfo) else emptySet() }.collect(notifier::cancelSeen)
+        }
+    }
+
     Box(modifier) {
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(scroll.connection),
@@ -182,6 +199,19 @@ internal fun ChatList(
         }
     }
 }
+
+/** 지금 화면에 결과가 보이는 작업의 카드 id: 끝난 작업 카드이거나 그 결과를 말한 말풍선. */
+private fun seenTaskCards(state: ChatState, info: LazyListLayoutInfo): Set<String> {
+    val visible = info.visibleItemsInfo
+        .filter { it.size > 0 && it.offset < info.viewportEndOffset && it.offset + it.size > info.viewportStartOffset }
+        .mapTo(HashSet()) { it.key }
+    return state.items.filter { it.key in visible }.mapNotNullTo(HashSet()) { item ->
+        (item.body["taskCardId"] as? JsonPrimitive)?.content
+            ?: item.cardId?.takeIf { id -> ((state.cards[id]?.state as? JsonObject)?.get("status") as? JsonPrimitive)?.content in FINISHED }
+    }
+}
+
+private val FINISHED = setOf("succeeded", "failed")
 
 @Composable
 private fun OlderLoading() {

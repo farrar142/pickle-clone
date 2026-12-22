@@ -58,6 +58,18 @@ class PushNotifyTest {
     }
 
     @Test
+    fun 본_작업의_끝_알림만_거둔다() {
+        val notifier = PushNotifier(context)
+        notifier.handle(DONE)
+        notifier.handle(DONE + mapOf("taskId" to "t2", "cardId" to "c2", "status" to "failed"))
+        notifier.handle(ASK)
+        notifier.cancelSeen(setOf("c2", "p1"))
+        assertEquals(2, nm.size())
+        notifier.cancelSeen(setOf("c1"))
+        assertEquals(1, nm.size())
+    }
+
+    @Test
     fun 전경이면_표시하지_않는다() {
         AppForeground.onStart()
         assertEquals(false, PushNotifier(context).handle(DONE))
