@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, taskSteps, tasks } from '@pickle/db';
 import { permissionChannel, type TaskCardState } from '@pickle/events';
 import { historyOf } from '../src/turn.js';
+import { promptState } from '../src/promptState.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { isResumable, releaseContainer, type PermissionLimits } from '../src/permission.js';
 import { startWorkers } from '../src/workers.js';
@@ -123,6 +124,25 @@ describe('허락 요청', () => {
     await resumeTask(deps(), taskId, request!.id);
     expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true });
     expect(scripted.seen.at(-1)!.json).toContain('카드에 적힌 그대로의 허락이 아니다');
+  });
+
+  it('다른 작업에서 받은 허락과 그 뒤에 한 일이 작업과 대화의 문맥에 들어간다', async () => {
+    handler = (p) =>
+      p.json.includes('「주문하기」 버튼을 눌렀다') ? (p.json.includes('"t-order"') ? textReply('쿠키 1개를 주문했어요') : toolReply([{ id: 't-order', name: 'browser_click', input: { ref: 'e1' } }])) : toolReply([ask('p1')]);
+    const userId = await newSettingUser(e);
+    const first = await seedTask(e, userId, [ask('p1')]);
+    await run(first.taskId);
+    await press(first.taskId, '주문하기', false);
+    const [request] = await requestsOf(first.taskId);
+    await resumeTask(deps(), first.taskId, request!.id);
+    handler = () => textReply('확인했어요');
+    const second = await seedTask(e, userId);
+    await run(second.taskId);
+
+    const line = '「귤을 주문할까요?」(상품 귤 1상자) — 버튼 답: 「주문하기」. 작업 「맛집 조사」: 완료. 답한 뒤 한 일: browser_click 했어요. 결과 답: 「쿠키 1개를 주문했어요」';
+    expect(scripted.seen.at(-1)!.system).toContain(line);
+    expect((await promptState(e.t.db, userId)).records).toEqual([line]);
+    expect((await promptState(e.t.db, userId, first.taskId)).records).toEqual([]);
   });
 
   it('다른 도구와 함께 부르면 아무것도 실행하지 않고 오류를 돌려준다', async () => {
