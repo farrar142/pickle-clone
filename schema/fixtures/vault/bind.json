@@ -1,0 +1,83 @@
+{
+  "description": "앱과 서버가 함께 보는 bind 서명 벡터. seed 는 시험용 가짜 Ed25519 개인 seed(hex).",
+  "seed": "0707070707070707070707070707070707070707070707070707070707070707",
+  "signPk": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "cases": [
+    {
+      "name": "login",
+      "type": "item",
+      "input": {
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "recordIds": [
+          "fake-record-password-01"
+        ],
+        "sites": [
+          "shop.example"
+        ],
+        "allowPlain": false
+      },
+      "message": "pickle.vault.v1.item\n[\"00000000-0000-4000-8000-000000000001\",[\"fake-record-password-01\"],[\"shop.example\"],false]",
+      "signature": "deGV4o6bu8JIhdPZjGyNB9qVuk0DckAdmrGcORORc86_CxMry54Pc80wAbEciy3lfd3D9lwo_jwt0sdKQaapAA"
+    },
+    {
+      "name": "login with totp",
+      "type": "item",
+      "input": {
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "recordIds": [
+          "fake-record-password-01",
+          "fake-record-totp-000001"
+        ],
+        "sites": [
+          "shop.example"
+        ],
+        "allowPlain": false
+      },
+      "message": "pickle.vault.v1.item\n[\"00000000-0000-4000-8000-000000000001\",[\"fake-record-password-01\",\"fake-record-totp-000001\"],[\"shop.example\"],false]",
+      "signature": "g7nOOwRUPYyd6TU_TNlqezjZAEtFNpeA6W8Dvxy4saLCOul30Zq-PAiIdz1oK12IpfNmh0A2BhaT8PjJDn7ECA"
+    },
+    {
+      "name": "secret, two sites, plain",
+      "type": "item",
+      "input": {
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "recordIds": [
+          "fake-record-secret-0001"
+        ],
+        "sites": [
+          "shop.example",
+          "xn--9n2bp8q.example"
+        ],
+        "allowPlain": true
+      },
+      "message": "pickle.vault.v1.item\n[\"00000000-0000-4000-8000-000000000001\",[\"fake-record-secret-0001\"],[\"shop.example\",\"xn--9n2bp8q.example\"],true]",
+      "signature": "1s9zKnaAQvlS4XANgzCciKVr-_agmMGDjnqKw8Sx9vLMjtyNC6sBHvIeKjPIq7Kwhvk9jd1ZEh9GN5pcGOsfBw"
+    },
+    {
+      "name": "redirect to payment frame",
+      "type": "cardSite",
+      "input": {
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "recordId": "fake-record-card-000001",
+        "chain": [
+          "shop.example",
+          "pay.example"
+        ]
+      },
+      "message": "[\"pickle.vault.v1.card-site\",\"00000000-0000-4000-8000-000000000001\",\"fake-record-card-000001\",[\"shop.example\",\"pay.example\"]]",
+      "signature": "P8ZmQBg1jYMa8XBszsvMMBwgUZPfbvIbk8vDH6xFhyPSXIzb8o7ggF9npH8qawSCTouakZ48tG-d6oYn8jJkBQ"
+    },
+    {
+      "name": "register",
+      "type": "keyProof",
+      "input": {
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "challenge": "fake-challenge",
+        "signPk": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+        "logPk": "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk"
+      },
+      "message": "pickle.vault.v1.register\n[\"00000000-0000-4000-8000-000000000001\",\"fake-challenge\",\"6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\",\"CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk\"]",
+      "signature": "OHkO3YG21m9RIr68PFSYFkSjkAKoIrXHeiCfzKnAaW2C0B-gxJEIpVwAHRlTJGqGYRGJLE-a2eH2rXLc-jNUBQ"
+    }
+  ]
+}

@@ -147,6 +147,8 @@ export const tasks = pgTable(
     handoff: jsonb('handoff'),
     // 허락을 기다렸다 이어 갈 때 모델에 먼저 주는 이력과 진행 상태. 작업이 끝나면 지운다.
     resume: jsonb('resume'),
+    /** 도는 작업에 온 취소·변경 말, 또는 마지막 답의 봉인(둘째 조각 명세 §4). */
+    interrupt: jsonb('interrupt').$type<{ kind: 'cancel' | 'change'; texts: string[] } | { kind: 'sealed' }>(),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
@@ -209,11 +211,16 @@ export const permissionRequests = pgTable(
     holdUntil: ts('hold_until').notNull(),
     // 컨테이너를 내린 시각. 비어 있으면 컨테이너를 쥔 job 이 있거나 아직 안 내렸다.
     containerReleasedAt: ts('container_released_at'),
+    // 'vault' 는 입력 대기(셋째 조각 명세 §8). `vault` 의 꼴은 `@pickle/vault` 의 `VaultRequestData`.
+    kind: text('kind').notNull().default('permission'),
+    vault: jsonb('vault'),
     createdAt: createdAt(),
   },
   (t) => [
     check('permission_requests_status_check', sql`${t.status} IN ('open', 'answered')`),
-    check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat')`),
+    check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat', 'app')`),
+    check('permission_requests_kind_check', sql`${t.kind} IN ('permission', 'vault')`),
+    check('permission_requests_vault_pair', sql`(${t.kind} = 'vault') = (${t.vault} IS NOT NULL)`),
     uniqueIndex('permission_requests_open_task_key').on(t.taskId).where(sql`${t.status} = 'open'`),
     index('permission_requests_user_status_idx').on(t.userId, t.status),
     index('permission_requests_task_idx').on(t.taskId),
@@ -260,4 +267,81 @@ export const events = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.seq] })],
+);
+
+/** 계정의 암호화 키(셋째 조각 명세 §10). 공개키만 둔다. */
+export const vaultKeys = pgTable('vault_keys', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  keyId: text('key_id').notNull(),
+  signPk: text('sign_pk').notNull(),
+  logPk: text('log_pk').notNull(),
+  accessUntil: ts('access_until'),
+  createdAt: createdAt(),
+});
+
+export const vaultItems = pgTable(
+  'vault_items',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    keyId: text('key_id').notNull(),
+    kind: text('kind').notNull(),
+    site: text('site'),
+    username: text('username'),
+    label: text('label'),
+    sites: jsonb('sites').$type<string[]>(),
+    allowPlain: boolean('allow_plain').notNull().default(false),
+    cardLast4: text('card_last4'),
+    cardExp: text('card_exp'),
+    cardHolder: text('card_holder'),
+    record: jsonb('record').notNull(),
+    totpRecord: jsonb('totp_record'),
+    bind: text('bind'),
+    createdAt: createdAt(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    check('vault_items_kind_check', sql`${t.kind} IN ('login', 'card', 'secret')`),
+    uniqueIndex('vault_items_login_key').on(t.userId, t.site, t.username).where(sql`${t.kind} = 'login'`),
+    index('vault_items_user_idx').on(t.userId),
+  ],
+);
+
+/** 사용자가 확인한 카드 넣는 곳. */
+export const vaultCardSites = pgTable(
+  'vault_card_sites',
+  {
+    itemId: uuid('item_id').notNull().references(() => vaultItems.id, { onDelete: 'cascade' }),
+    chain: text('chain').array().notNull(),
+    bind: text('bind').notNull(),
+    confirmedAt: ts('confirmed_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.chain] })],
+);
+
+/** 노드 메모리에 맡긴 값의 표시. 값은 없다. `id` 는 노드의 one-time id. */
+export const vaultOneTime = pgTable(
+  'vault_one_time',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    keyId: text('key_id').notNull(),
+    label: text('label').notNull(),
+    site: text('site').notNull(),
+    expiresAt: ts('expires_at').notNull(),
+  },
+  (t) => [index('vault_one_time_task_idx').on(t.taskId), index('vault_one_time_user_idx').on(t.userId)],
+);
+
+export const vaultLoginStates = pgTable(
+  'vault_login_states',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    domain: text('domain').notNull(),
+    keyRecord: jsonb('key_record').notNull(),
+    objectKey: text('object_key').notNull(),
+    updatedAt: ts('updated_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.domain] })],
 );

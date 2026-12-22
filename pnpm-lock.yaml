@@ -53,6 +53,9 @@ importers:
       '@pickle/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@pickle/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -123,6 +126,9 @@ importers:
       '@pickle/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@pickle/vault':
+        specifier: workspace:*
+        version: link:../../packages/vault
       bullmq:
         specifier: ^5.58.0
         version: 5.81.6
@@ -157,6 +163,9 @@ importers:
 
   server/packages/computer:
     dependencies:
+      '@pickle/vault':
+        specifier: workspace:*
+        version: link:../vault
       playwright-core:
         specifier: ^1.66.1
         version: 1.66.1

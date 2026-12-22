@@ -3,6 +3,7 @@ import { createHash, createHmac, createPrivateKey, createPublicKey, hkdfSync, ra
 import { hpkeOpen, hpkeSeal, x25519PublicOf } from './hpke.js';
 
 export { hpkeOpen, hpkeSeal, x25519PublicOf } from './hpke.js';
+export * from './fakes.js';
 
 const ED25519_PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex');
 const ED25519_SPKI = Buffer.from('302a300506032b6570032100', 'hex');

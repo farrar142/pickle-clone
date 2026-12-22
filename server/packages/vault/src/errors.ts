@@ -1,0 +1,42 @@
+/** 노드가 답하는 `code` 와, 노드에 닿지 못한 `unreachable`. */
+export type VaultErrorCode =
+  | 'invalid_request'
+  | 'unsupported_version'
+  | 'bad_challenge'
+  | 'bad_signature'
+  | 'user_mismatch'
+  | 'wrong_node'
+  | 'open_failed'
+  | 'bad_period'
+  | 'not_allowed'
+  | 'delegation_absent'
+  | 'key_mismatch'
+  | 'setting_changed'
+  | 'one_time_absent'
+  | 'too_large'
+  | 'record_invalid'
+  | 'account_limit'
+  | 'internal'
+  | 'timeout'
+  | 'not_booted'
+  | 'closing'
+  | 'log_store_unavailable'
+  | 'capacity_unavailable'
+  | 'unreachable';
+
+/** 2초 뒤 한 번 더 해 볼 것(명세 §7 표의 「보안 서버를 쓸 수 없다」). 나머지는 그대로 멈춘다. */
+const RETRYABLE: ReadonlySet<string> = new Set<VaultErrorCode>(['log_store_unavailable', 'not_booted', 'closing', 'capacity_unavailable', 'unreachable']);
+
+/** 문구에 요청·응답 본문을 싣지 않는다. */
+export class VaultError extends Error {
+  readonly retryable: boolean;
+  constructor(
+    readonly code: VaultErrorCode,
+    /** 값이 담긴 바이트가 노드 밖으로 나가기 시작했는가. */
+    readonly used = false,
+  ) {
+    super(`vault: ${code}`);
+    this.name = 'VaultError';
+    this.retryable = RETRYABLE.has(code);
+  }
+}
