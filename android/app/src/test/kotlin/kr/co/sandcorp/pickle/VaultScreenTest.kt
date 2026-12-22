@@ -310,13 +310,14 @@ class VaultScreenTest {
         makeKey()
         runBlocking { vault.saveLogin("req-0", "shop.example", "fake-user", "fake-password-000") }
         val record = node.sent("POST", "/v1/vault/requests/req-0/complete").single().getValue("record")
-        node.items = """[{"id":"item-1","keyId":"k","kind":"login","site":"shop.example","username":"fake-user","record":$record}]"""
+        node.items = """[{"id":"item-1","keyId":"k","kind":"login","site":"shop.example","username":"fake-user","hasTotp":true,"record":$record}]"""
         openApps()
         awaitText("shop.example")
         rule.onNodeWithText("shop.example").performClick()
-        awaitText("2단계 인증 키(선택)")
+        awaitText("2단계 인증 키 저장됨")
         rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
         rule.onNodeWithText("shop.example 연결을 끊을까요?").assertExists()
+        rule.onNode(hasText("fake-user") and hasAnyAncestor(isDialog())).assertExists()
         assertEquals(0, server.requests.count { it.method == "DELETE" })
         rule.onAllNodes(hasText("연결 끊기"))[1].performClick()
         awaitText("연결된 앱이 없어요")
@@ -677,6 +678,7 @@ class VaultScreenTest {
             """{"t":"secret_release","name":"SECRET_FAKE","record_id":"$id","origin":"https://shop.example","context":"가짜 메모"}""",
         )
         node.event(now - 86_400_000, "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone"}""", lost = true)
+        node.event(now - 1, "secret_release", """{"t":"secret_release","name":"STATE_FAKE","record_id":"gone","origin":"https://shop.example","context":"가짜 되살림"}""")
         openLog()
 
         rule.onNodeWithText("지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.").assertExists()
@@ -693,12 +695,14 @@ class VaultScreenTest {
         rule.onNode(isDialog()).assertExists()
         rule.onNode(hasText("비밀 정보를 넣었어요") and hasAnyAncestor(isDialog())).assertExists()
         rule.onNodeWithText("원본").assertDoesNotExist()
-        rule.onNodeWithText("https://shop.example").assertExists()
+        rule.onNode(hasText("shop.example") and hasAnyAncestor(isDialog())).assertExists()
+        rule.onNodeWithText("https://shop.example").assertDoesNotExist()
         rule.onNodeWithText("가짜 출입번호").assertExists()
         rule.onNodeWithText("처음 남긴 그대로예요").assertExists()
         rule.onNodeWithText("메모").assertExists()
         rule.onNodeWithText("변조 확인").assertExists()
         rule.onNodeWithText("닫기").performClick()
+        scrollTo("로그인 상태를 불러왔어요")
         scrollTo("이 기록을 확인하지 못했어요")
         rule.onNodeWithText("어제").assertExists()
     }

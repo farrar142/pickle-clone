@@ -5,7 +5,7 @@ import { BrowserToolError, type ToolOutcome, type VaultComputer } from '@pickle/
 import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type Db } from '@pickle/db';
 import { cardSiteBindBytes, itemBindBytes, VaultError, verifyVaultSignature, type ReleaseField, type ReleaseSource, type SecretVault, type VaultRecord } from '@pickle/vault';
 import { covered, purchaseApproval } from './purchase.js';
-import { CARD_REJECTED_TEXT, type InputRequest } from './vaultInput.js';
+import { accessState, CARD_REJECTED_TEXT, type InputRequest } from './vaultInput.js';
 
 /** 「2초 뒤 한 번 더」. 시험에서 당긴다. */
 export const VAULT_RETRY_MS = 2_000;
@@ -16,11 +16,13 @@ export const OLD_KEY_TEXT = '옛 키로 저장한 항목이라 쓸 수 없다. �
 export const BAD_SIGNATURE_TEXT = '저장한 항목의 서명이 맞지 않아 넣지 않았다. 사용자에게 지우고 다시 저장해 달라고 한다.';
 export const NEEDS_PERMISSION_TEXT = '확인한 곳이라 카드가 뜨지 않았고 구매 허락은 받지 않았다. 필요하면 `ask_permission` 을 부른 뒤 `purchase` 없이 다시 부른다';
 
+const ACCESS_OFF_TEXT = '접근이 꺼져 있다. request_access 를 부른다.';
+
 const errorText = (e: VaultError): string => {
   if (e.retryable) return '보안 서버를 쓸 수 없어 넣지 않았다. 여기서 멈추고 사용자에게 말한다.';
   switch (e.code) {
     case 'delegation_absent':
-      return '접근이 꺼져 있다. request_access 를 부른다.';
+      return ACCESS_OFF_TEXT;
     case 'record_invalid':
     case 'key_mismatch':
       return OLD_KEY_TEXT;
@@ -128,6 +130,8 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
         const approval = input.purchase ? await purchaseApproval(d.db, d.taskId, d.changedAt) : null;
         const approved = approval !== null && covered(approval, [input.purchase!.title, ...input.purchase!.lines]);
         if (!confirmed) {
+          // 꺼진 접근은 확인 카드보다 먼저 묻는다: 확인에 답한 뒤에야 접근 카드가 떴다(#316).
+          if ((await accessState(d.db, d.vault, d.userId, new Date())) === 'off') return failed(target.noun, ACCESS_OFF_TEXT);
           const redacted = input.purchase && !approved ? { title: await d.computer.redact(input.purchase.title), lines: await Promise.all(input.purchase.lines.map((l) => d.computer.redact(l))) } : null;
           return { confirm: { form: 'card_site', site: held.site.host, itemId, recordId, chain, cardLast4: last4, purchase: redacted } };
         }

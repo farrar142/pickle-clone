@@ -143,6 +143,31 @@ class VaultTest {
     }
 
     @Test
+    fun 같은_로그인을_카드에서_고치면_2단계_키를_이어_쓰고_다른_아이디는_새_항목이다() {
+        runBlocking {
+            vault.createKey()
+            vault.saveLogin("req-1", "shop.example", "fake-user", "fake-password-000")
+            val first = record(node.sent("POST", "/v1/vault/requests/req-1/complete").single().getValue("record"))
+            vault.updateLogin(VaultItemView("item-1", first.key_id, "login", site = "shop.example", username = "fake-user", record = first), "fake-user", "", "jbsw y3dp ehpk 3pxp")
+            val totp = record(node.sent("PUT", "/v1/vault/items/item-1").single().getValue("totpRecord"))
+            node.items = WireJson.encodeToString(listOf(VaultItemView("item-1", first.key_id, "login", site = "shop.example", username = "fake-user", hasTotp = true, record = first, totpRecord = totp)))
+
+            assertNull(vault.saveLogin("req-2", "www.shop.example", " fake-user ", "fake-password-111"))
+            val same = node.sent("POST", "/v1/vault/requests/req-2/complete").single()
+            assertEquals(totp, record(same.getValue("totpRecord")))
+            val saved = record(same.getValue("record"))
+            deviceKeys().use { keys ->
+                assertEquals(VaultValues.readNamedSecret(Records.open(keys, first)).name, VaultValues.readNamedSecret(Records.open(keys, saved)).name)
+                val bound = "pickle.vault.v1.item\n[\"${FakeVault.USER}\",[\"${saved.id}\",\"${totp.id}\"],[\"shop.example\"],false]"
+                assertTrue(verifies(keys.signPk, bound.toByteArray(), same.getValue("bind").jsonPrimitive.content))
+            }
+
+            assertNull(vault.saveLogin("req-3", "shop.example", "fake-user-2", "fake-password-111"))
+            assertFalse("totpRecord" in node.sent("POST", "/v1/vault/requests/req-3/complete").single().keys)
+        }
+    }
+
+    @Test
     fun 로그인을_바꾸면_비운_비밀번호는_그대로고_2단계_키가_더해진다() {
         runBlocking {
             vault.createKey()

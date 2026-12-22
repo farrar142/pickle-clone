@@ -203,7 +203,7 @@ private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -
         title = { Text(what(entry)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, entry.origin)
+                if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, hostOf(entry.origin))
                 Field(R.string.vault_log_time, zoned(entry.timeMs).format(SECONDS))
                 if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, memoText(entry.context, entry.origin))
                 if (item != null) {
@@ -270,6 +270,9 @@ private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
     today.minusDays(1) -> stringResource(R.string.vault_log_yesterday)
     else -> date.format(if (date.year == today.year) DATE else DATE_WITH_YEAR)
 }
+
+/** 기록의 `origin` 은 서버가 `https://` 를 붙인 것이라 실제 스킴이 아니다. 호스트만 보인다. */
+private fun hostOf(origin: String): String = origin.substringAfter("://")
 
 /**
  * 옛 메모는 맨 위 화면의 호스트만 「…에 저장한 값을 넣음」으로 적었다. 값이 들어간 곳([origin])이 다르면
