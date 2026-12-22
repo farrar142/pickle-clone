@@ -179,7 +179,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const spoken = results.some((r) => r.noticed) ? '' : step.text;
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, apartFrom: replaced ? [] : state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
@@ -290,23 +290,26 @@ interface HandOffInput {
   /** 차례의 시간 한도. 제목 짓기도 이 안에서 끝낸다. */
   deadline: AbortSignal;
   handoff: Handoff;
-  /** 새 일과 따로 남아 답을 기다리는 허락 요청들. */
+  /** 답을 기다리는 허락 요청들. */
   apartFrom: string[];
+  /** 새 부탁이 기다리는 일을 대신해 닫았다. */
+  replaced: boolean;
   /** 이번 말의 번호. */
   messageSeq: number;
 }
 
 /**
- * 따로 기다리는 일이 있을 때 새 일의 제목에 쓰는 말: 마지막 허락 카드가 뜬 뒤의 사용자 말. 그 앞의 말은 기다리는 일의 부탁이라,
- * 넣으면 「차도 따로」 같은 말에서 두 일이 한 제목으로 합쳐진다(#219). 따로 기다리는 일이 없으면 null.
+ * 새 일의 제목에 쓰는 말: 따로 기다리는 일의 허락 카드나 마친 작업의 카드 가운데 마지막 것이 뜬 뒤의 사용자 말. 그 앞의 말은
+ * 그 일들의 부탁이라, 넣으면 두 일이 한 제목으로 합쳐진다(#219, #245). 그런 카드가 없거나 새 부탁이 기다리는 일을 대신하면 null.
  */
-async function saidSinceWaiting(db: Db, o: HandOffInput): Promise<string[] | null> {
-  if (o.apartFrom.length === 0) return null;
+async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | null> {
+  if (o.replaced) return null;
   const [card] = await db
     .select({ seq: max(messages.seq) })
     .from(cards)
     .innerJoin(messages, eq(messages.id, cards.messageId))
-    .where(inArray(cards.requestId, o.apartFrom));
+    .innerJoin(tasks, eq(tasks.id, cards.taskId))
+    .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), eq(tasks.status, 'succeeded')), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
   if (card?.seq == null) return null;
   const rows = await db
     .select({ body: messages.body })
@@ -319,7 +322,7 @@ async function saidSinceWaiting(db: Db, o: HandOffInput): Promise<string[] | nul
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
 async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['computerQueue']>, router: ModelRouter, o: HandOffInput): Promise<void> {
   const { db, redis } = deps;
-  const userTexts = (await saidSinceWaiting(db, o)) ?? o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
+  const userTexts = (await saidSinceOtherWork(db, o)) ?? o.handoff.messages.filter((m) => m.role === 'user' && typeof m.content === 'string').map((m) => m.content as string);
   const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'))).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   if (o.leadIn) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });

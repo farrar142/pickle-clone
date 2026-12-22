@@ -90,7 +90,7 @@ describe('허락 요청', () => {
     expect(history.map((h) => h.text)).toContain('[기록] 허락 「귤을 주문할까요?」 — 답을 기다리는 중');
   });
 
-  it('채팅 말로 내용을 바꾸면 작업 제목이 카드·작업 끝 알림·이력에서 함께 바뀌고, 버튼 답은 제목을 두지 않는다', async () => {
+  it('채팅 말로 내용을 바꾸면 작업 제목이 카드·작업 끝 알림·이력에서 함께 바뀌고, 버튼 답은 카드의 제목을 둔다', async () => {
     handler = (p) => (p.json.includes('사용자가 채팅으로 답했다') ? (p.json.includes('"t-order"') ? textReply('차 1개를 주문했어요') : toolReply([{ id: 't-order', name: 'browser_click', input: { ref: 'e1' } }])) : p.json.includes('버튼을 눌렀다') ? textReply('주문했어요') : toolReply([ask('p1')]));
     const done: string[] = [];
     const d = { ...deps(), push: { ...push, sendTaskDone: async (p: { title: string }) => void done.push(p.title) } };
@@ -122,7 +122,26 @@ describe('허락 요청', () => {
     await runTask(d, taskId);
     await press(taskId, '주문하기', false);
     await resumeTask(d, taskId, (await requestsOf(taskId))[0]!.id);
-    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title: '맛집 조사' });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title: '🛒 귤 주문' });
+    expect(retitled).toHaveLength(calls);
+  });
+
+  it('허락 카드가 뜨면 작업 제목이 첫 단계가 아니라 카드의 일을 말하고, 거절해 끝나도 그대로다(#245)', async () => {
+    const calls = retitled.length;
+    for (const [card, label, title] of [
+      ['차 1개 주문하기', '주문하기', '🛒 차 1개 주문'],
+      ['차 2개 주문하기', '그만두기', '🛒 차 2개 주문'],
+    ] as const) {
+      handler = (p) =>
+        p.json.includes('「그만뒀어요」로 남긴다') ? textReply('하지 않았어요') : p.json.includes('「그만두기」 버튼을 눌렀다') ? toolReply([{ id: 'd1', name: 'end_declined', input: {} }]) : p.json.includes('버튼을 눌렀다') ? textReply('주문했어요') : toolReply([ask('p1', { title: card })]);
+      const userId = await newSettingUser(e);
+      const { taskId } = await seedTask(e, userId, [ask('p1', { title: card })]);
+      await run(taskId);
+      expect((await cardsOf(taskId)).task).toMatchObject({ title });
+      await press(taskId, label, false);
+      await resumeTask(deps(), taskId, (await requestsOf(taskId))[0]!.id);
+      expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title });
+    }
     expect(retitled).toHaveLength(calls);
   });
 
@@ -200,7 +219,7 @@ describe('허락 요청', () => {
     await run(second.taskId);
 
     const [record] = (await promptState(e.t.db, userId)).records;
-    expect(record).toMatch(/^「귤을 주문할까요\?」\(상품 귤 1상자\) — 버튼 답: 「주문하기」 \(\d+\/\d+ \d\d:\d\d에 답함\)\. 작업 「맛집 조사」: 완료\. 답한 뒤 한 일: browser_click 했어요\. 결과 답: 「쿠키 1개를 주문했어요」$/);
+    expect(record).toMatch(/^「귤을 주문할까요\?」\(상품 귤 1상자\) — 버튼 답: 「주문하기」 \(\d+\/\d+ \d\d:\d\d에 답함\)\. 작업 「🛒 귤 주문」: 완료\. 답한 뒤 한 일: browser_click 했어요\. 결과 답: 「쿠키 1개를 주문했어요」$/);
     expect(scripted.seen.at(-1)!.system).toContain(record!);
     expect((await promptState(e.t.db, userId, first.taskId)).records).toEqual([]);
   });

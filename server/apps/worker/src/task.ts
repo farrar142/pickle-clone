@@ -12,7 +12,7 @@ import { promptState } from './promptState.js';
 import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText } from './texts.js';
 import { actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt } from './interrupt.js';
 import { transitionTask } from './taskState.js';
-import { retitleOps } from './retitle.js';
+import { cardTitleOps, retitleOps } from './retitle.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
@@ -293,6 +293,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             });
             if ('error' in asked) refuse(asked.error);
             else {
+              const titled = await cardTitleOps({ db }, task, parsed.value);
+              if (titled.length > 0) await patch(titled);
               await publishStatus(redis, userId, null);
               // 기다림을 늦추지 않게 발송은 따로 둔다.
               void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: parsed.value.title }).catch(() => {});

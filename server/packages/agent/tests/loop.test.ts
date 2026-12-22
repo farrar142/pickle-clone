@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { buildSystemPrompt, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, keywordTitle, runAgentStep, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
+import { buildSystemPrompt, cardTitle, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, keywordTitle, runAgentStep, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
 
 const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
 const modelWith = (content: unknown[], finish: 'stop' | 'tool-calls', seen: unknown[] = []) =>
@@ -80,6 +80,15 @@ describe('제목', () => {
     expect(cleanTitle('제목:\n📅 2027년 공휴일 정리')).toBe('📅 2027년 공휴일 정리');
     expect(cleanTitle('\n\n## **🌐 링크 페이지 정리**')).toBe('🌐 링크 페이지 정리');
     expect(cleanTitle(' \n「」\n')).toBe('');
+    // 첫 단계·가리키는 말은 뗀다(#245).
+    expect(cleanTitle('🌐 차 1개 주문 페이지 열기')).toBe('🌐 차 1개 주문');
+    expect(cleanTitle('☕ 같은 가게 머그컵 주문')).toBe('☕ 머그컵 주문');
+    expect(cleanTitle('🛒 거기서 차 주문')).toBe('🛒 차 주문');
+    expect(cleanTitle('🌐 링크 페이지 정리')).toBe('🌐 링크 페이지 정리');
+    expect(cardTitle('🛒', '차 1개 주문하기')).toBe('🛒 차 1개 주문');
+    expect(cardTitle('🛒', '귤을 주문할까요?')).toBe('🛒 귤 주문');
+    expect(cardTitle('🛒', '차 3개 장바구니 담기')).toBe('');
+    expect(cardTitle('🛒', '이대로 보내 드릴까요?')).toBe('');
     // 상태 말은 떼고, 할 일인 말은 둔다(#210).
     expect(cleanTitle('🍵 차 1개 주문 진행')).toBe('🍵 차 1개 주문');
     expect(cleanTitle('🍵 차 주문 정정 대기 중')).toBe('🍵 차 주문 정정');
