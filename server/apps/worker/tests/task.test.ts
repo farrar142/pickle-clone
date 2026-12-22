@@ -1,3 +1,4 @@
+import { PageStalledError } from '@pickle/computer';
 import { ModelTimeoutError } from '@pickle/agent';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -206,6 +207,22 @@ describe('실패·멈춤', () => {
     expect(computer.closed).toEqual([taskId, taskId]);
     expect(computer.runs).toHaveLength(2);
     expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId))).toHaveLength(1);
+  });
+
+  it('첫 단계에서 값을 가리려고 물은 것이 돌아오지 않으면 새 컨테이너에서 다시 하고, 어느 호출이었는지 남긴다(#337)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.opened.length = 0;
+    computer.failNext = new PageStalledError('password_fields');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run(taskId);
+      expect(log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"at":"tool:browser_open:redact:password_fields"'))).toHaveLength(1);
+    } finally {
+      log.mockRestore();
+    }
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', errorCode: null });
+    expect(computer.opened).toEqual([taskId, taskId]);
   });
 
   it('두 번째도 멈추면 「하지 못했어요」로 끝나고 컨테이너가 남지 않으며, 로그에 멈춘 자리가 남는다', async () => {
@@ -493,5 +510,19 @@ describe('자율 수준', () => {
     await run(taskId);
     expect(systems[0]).toContain('(ask_when_needed)');
     expect(systems[1]).toContain('(ask_always)');
+  });
+
+  it('화면에서 막혀 `unable` 로 끝낸 작업은 마지막 도구가 실패여도 「하지 못했어요」(#337)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    const realOutcome = computer.outcome;
+    computer.outcome = () => ({ ok: false, label: '누르지 못했어요', text: '못 눌렀다' });
+    handler = (p) => (p.json.includes('「하지 못했어요」로 남긴다') ? textReply('필요한 것을 찾지 못해 멈췄어요.') : toolReply([{ id: 'd1', name: 'end_declined', input: { unable: true } }]));
+    try {
+      await run(taskId);
+    } finally {
+      computer.outcome = realOutcome;
+    }
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'succeeded', declined: true, unable: true });
   });
 });

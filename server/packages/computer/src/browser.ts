@@ -1,9 +1,10 @@
 import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
-import { BrowserToolError } from './errors.js';
+import { BrowserToolError, PageStalledError } from './errors.js';
 import { localTargets, startGuard, type Guard, type GuardOptions } from './guard.js';
 import { BrowserVault, locateRef, resolveRef } from './vaultBrowser.js';
+import { TIMED_OUT, within } from './within.js';
 
-export { BrowserToolError };
+export { BrowserToolError, PageStalledError };
 
 export interface BrowserOptions {
   /** 한 동작의 제한(ms). 열기는 더 길게 본다. */
@@ -11,6 +12,8 @@ export interface BrowserOptions {
   navigationTimeoutMs?: number;
   /** 읽기 전에 보이는 안쪽 프레임의 문서를 기다리는 한도(ms, 기본 2초). */
   frameWaitMs?: number;
+  /** 제목·칸 값처럼 페이지에 묻는 호출 하나의 한도(ms, 기본 5초). */
+  askTimeoutMs?: number;
   /** 페이지가 컨테이너 자신(loopback)의 컴퓨터 API·CDP 를 부르지 못하게 한다. */
   guard?: GuardOptions;
   /** 스테이징 가짜 사이트만: 이 호스트의 `http` 에도 비밀을 넣는다. */
@@ -74,7 +77,7 @@ export class BrowserSession {
     private readonly browser: Browser,
     context: BrowserContext,
     page: Page,
-    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number },
+    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number; askTimeoutMs: number },
     o: BrowserOptions,
   ) {
     this.page = page;
@@ -83,6 +86,7 @@ export class BrowserSession {
       page: () => this.page,
       allowHttpHosts: o.allowHttpHosts ?? [],
       guarded: o.guard !== undefined,
+      askTimeoutMs: opts.askTimeoutMs,
       internally: async (fn) => {
         this.ownTabs++;
         try {
@@ -107,7 +111,7 @@ export class BrowserSession {
 
   /** `cdpUrl` 예: `http://127.0.0.1:9222`. */
   static async connect(cdpUrl: string, o: BrowserOptions = {}): Promise<BrowserSession> {
-    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000 };
+    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000 };
     const wait = o.onWait ?? (() => {});
     wait('cdp_connect');
     const browser = await chromium.connectOverCDP(cdpUrl, { timeout: opts.navigationTimeoutMs });
@@ -148,7 +152,8 @@ export class BrowserSession {
 
   info = async (): Promise<PageInfo> => {
     this.waitingAt = 'title';
-    return { url: this.page.url(), title: await this.page.title().catch(() => '') };
+    const title = await within(this.opts.askTimeoutMs, this.page.title().catch(() => ''));
+    return { url: this.page.url(), title: title === TIMED_OUT ? '' : title };
   };
 
   async open(rawUrl: unknown): Promise<PageInfo & { status: number | null }> {

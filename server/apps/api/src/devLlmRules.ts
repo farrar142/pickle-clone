@@ -392,7 +392,17 @@ const click = (page: Page, name: string): Block[] | null => {
   const ref = refOf(page.snapshot, 'button', name);
   return ref ? [use('browser_click', { ref })] : null;
 };
-const lost = [text('화면에서 필요한 것을 찾지 못해 여기서 멈췄어요.')];
+/** 막혀서 멈춘 까닭. 마지막으로 값을 넣지 못했으면 그 값의 일이고, 아니면 화면이다. */
+function blockedText(t: Task): string {
+  const fill = t.live.findLast((x) => x.name === 'vault_fill');
+  if (!fill || fill.result === '넣었다') return '화면에서 필요한 것을 찾지 못해 여기서 멈췄어요.';
+  const field = String(fill.input.field);
+  if (field.startsWith('card_')) return '카드를 넣지 못해 결제를 멈췄어요.';
+  return `${field === 'password' ? '비밀번호' : '인증번호'}를 넣지 못해 여기서 멈췄어요.`;
+}
+
+/** 하지 못하고 끝낸다고 알린 뒤에 말한다. 글만 내면 카드가 「완료」가 된다(#337). */
+const blocked = (t: Task): Block[] => [use('end_declined', { unable: true }), text(blockedText(t))];
 
 /** 사용자가 바꿔 말한 것을 순서대로. `at` 은 마지막으로 바꿔 말한 자리. */
 function changes(t: Task): { said: string[]; at: number } {
@@ -455,7 +465,7 @@ function order(t: Task, initial: Cart): Block[] {
   if (page.url.pathname === '/cart') {
     const now = have(page.snapshot);
     const extra = ITEMS.find((i) => (now[i.name] ?? 0) > (cart[i.name] ?? 0));
-    if (extra) return click(page, `${extra.name} 빼기`) ?? lost;
+    if (extra) return click(page, `${extra.name} 빼기`) ?? blocked(t);
     if (ITEMS.some((i) => (now[i.name] ?? 0) < (cart[i.name] ?? 0))) return open(`${shop}/`);
     if (answer !== 'approved' && asksBeforeOrder(t.system)) {
       return [use('ask_permission', {
@@ -465,7 +475,7 @@ function order(t: Task, initial: Cart): Block[] {
         options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }],
       })];
     }
-    return click(page, '주문하기') ?? lost;
+    return click(page, '주문하기') ?? blocked(t);
   }
   if (page.url.pathname !== '/') return open(`${shop}/`);
 
@@ -479,7 +489,7 @@ function order(t: Task, initial: Cart): Block[] {
   const missing = ITEMS.find((i) => (cart[i.name] ?? 0) > (held[i.name] ?? 0) + added.filter((n) => n === i.name).length);
   if (!missing) return open(`${shop}/cart`);
   const ref = addRef(page.snapshot, missing.name);
-  return ref ? [use('browser_click', { ref })] : lost;
+  return ref ? [use('browser_click', { ref })] : blocked(t);
 }
 
 /** 가게 첫 화면에서 그 물건의 「장바구니 담기」. */
@@ -516,24 +526,24 @@ function login(t: Task, account: string): Block[] {
     if (!item || failed) return [use('request_login')];
     const id = refOf(page.snapshot, 'textbox', '아이디');
     const password = refOf(page.snapshot, 'textbox', '비밀번호');
-    if (!id || !password) return lost;
+    if (!id || !password) return blocked(t);
     if (!since.some((x) => x.name === 'browser_type')) return [use('browser_type', { ref: id, text: fromCard?.[2] ?? account })];
     const fill = since.findLast((x) => x.name === 'vault_fill');
     if (!fill || /접근이 켜졌|^on/.test(since.at(-1)!.result)) return [use('vault_fill', { refs: [password], item, field: 'password' })];
-    if (fill.result !== '넣었다') return [text('비밀번호를 넣지 못해 여기서 멈췄어요.')];
-    return click(page, '로그인') ?? lost;
+    if (fill.result !== '넣었다') return blocked(t);
+    return click(page, '로그인') ?? blocked(t);
   }
 
   // 인증번호 화면.
   const fill = since.findLast((x) => x.name === 'vault_fill');
-  if (fill?.result === '넣었다') return click(page, '확인') ?? lost;
+  if (fill?.result === '넣었다') return click(page, '확인') ?? blocked(t);
   const sms = page.snapshot.includes('인증번호 1번째 자리');
   const refs = sms ? [1, 2, 3, 4, 5, 6].map((n) => refOf(page.snapshot, 'textbox', `인증번호 ${n}번째 자리`)) : [refOf(page.snapshot, 'textbox', '인증번호')];
-  if (refs.some((x) => !x)) return lost;
+  if (refs.some((x) => !x)) return blocked(t);
   const wrong = /맞지 않/.test(page.snapshot);
   const code = since.findLast((x) => x.name === 'request_code');
   const ready = /^ready: (\S+)/.exec(code?.result ?? '')?.[1];
-  if (ready) return fill ? [text('인증번호를 넣지 못해 여기서 멈췄어요.')] : [use('vault_fill', { refs, item: ready, field: 'value' })];
+  if (ready) return fill ? blocked(t) : [use('vault_fill', { refs, item: ready, field: 'value' })];
   if (!sms && !wrong && item && saved?.[2]?.includes('2단계 키 있음') && !fill) return [use('vault_fill', { refs, item, field: 'totp' })];
   return [use('request_code', { channel: sms ? 'sms' : 'app', ...(wrong ? { wrong: true } : {}) })];
 }
@@ -554,7 +564,7 @@ function pay(t: Task, other: boolean): Block[] {
   const cvc = refOf(page.snapshot, 'textbox', 'CVC');
   const exp = refOf(page.snapshot, 'textbox', '유효기간 (MM/YY)');
   const holder = refOf(page.snapshot, 'textbox', '카드 명의자');
-  if (refs.some((x) => !x) || !cvc || !exp || !holder) return lost;
+  if (refs.some((x) => !x) || !cvc || !exp || !holder) return blocked(t);
 
   const fromCard = /^saved: (\S+?), 끝 네 자리 (\S+) · 유효기간 (\S+) · 명의자 「([^」]*)」/.exec(asked?.result ?? '');
   const saved = /^- \[([^\]]+)\] 카드 끝 (\S+), ([^,]+), 명의 「([^」]*)」/m.exec(t.system);
@@ -582,12 +592,12 @@ function pay(t: Task, other: boolean): Block[] {
       options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
     })];
   }
-  if (lastFill.result !== '넣었다') return [text('카드를 넣지 못해 결제를 멈췄어요.')];
+  if (lastFill.result !== '넣었다') return blocked(t);
   if (!fills.some((x) => x.input.field === 'card_cvc')) return [use('vault_fill', { refs: [cvc], item, field: 'card_cvc' })];
   const typed = since.filter((x) => x.name === 'browser_type').map((x) => x.input.ref);
   if (!typed.includes(exp)) return [use('browser_type', { ref: exp, text: expiry })];
   if (!typed.includes(holder)) return [use('browser_type', { ref: holder, text: name })];
-  return click(page, '결제하기') ?? lost;
+  return click(page, '결제하기') ?? blocked(t);
 }
 
 function secret(t: Task, label: string, once: boolean): Block[] {
@@ -621,11 +631,13 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
     const done = pageOf(t.live.findLast((x) => x.name === 'browser_read')?.result ?? '')?.url.pathname === '/done';
     return done ? [text('그만두라고 하시기 전에 이미 주문이 끝났어요.')] : declined('여기서 그만뒀어요. 주문이나 결제는 하지 않았어요.');
   }
+  const end = t.live.at(-1);
+  if (end?.name === 'end_declined' && end.input.unable === true) return [text(blockedText(t))];
   // 허락 요청이 한도로 거절됐으면 움직이지 않고 끝낸다.
   const asked = t.all.slice(changes(t).at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission') as Call | undefined;
   if (asked?.failed && LIMIT_REFUSAL.test(asked.result)) return [text('답을 기다리는 허락이 많아 진행하지 않았어요. 열린 허락 카드에 먼저 답해 주세요.')];
   // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
-  if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return lost;
+  if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return blocked(t);
   if (taskMarkerOf(t.r) === '오래' && t.live.length > 0 && t.calls.length < LONG_CALLS) return read;
   switch (t.intent?.kind) {
     case 'order':

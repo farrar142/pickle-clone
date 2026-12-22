@@ -1,4 +1,4 @@
-import { BrowserSession, BrowserToolError } from './browser.js';
+import { BrowserSession, BrowserToolError, PageStalledError } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
 import { receiptsIn } from './receipt.js';
@@ -81,6 +81,7 @@ export class ComputerTools {
       outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
       if (pageUrl) outcome = { ...outcome, pageUrl };
     } catch (e) {
+      if (e instanceof PageStalledError) throw e;
       const known = e instanceof PathRejected || e instanceof BrowserToolError;
       // 자르기 전에 가린다.
       const text = known ? e.message : `도구 실행 실패: ${firstLine(await this.redact(e instanceof Error ? e.message : String(e)))}`;
