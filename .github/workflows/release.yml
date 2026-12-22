@@ -58,7 +58,18 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+      - run: echo "GRADLE_USER_DIR=$HOME/.gradle" >>"$GITHUB_ENV"
+      # 검사 잡의 Gradle 캐시를 읽기만 한다. 시험을 안 받는 이 잡이 저장하면 검사가 매번 새로 받는다(#208).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GRADLE_USER_DIR }}/caches
+          key: check-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/*.versions.toml') }}
+          restore-keys: |
+            check-gradle-${{ runner.os }}-
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GRADLE_USER_DIR }}/wrapper
+          key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('android/**/gradle-wrapper.properties') }}
       - name: 서명 키·google-services.json 풀기
         id: secrets
         env:
