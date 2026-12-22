@@ -1,4 +1,4 @@
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright-core';
 import { BrowserToolError } from './errors.js';
 import { localTargets, startGuard, type Guard, type GuardOptions } from './guard.js';
 import { BrowserVault, locateRef, resolveRef } from './vaultBrowser.js';
@@ -9,12 +9,31 @@ export interface BrowserOptions {
   /** 한 동작의 제한(ms). 열기는 더 길게 본다. */
   actionTimeoutMs?: number;
   navigationTimeoutMs?: number;
+  /** 읽기 전에 보이는 안쪽 프레임의 문서를 기다리는 한도(ms, 기본 2초). */
+  frameWaitMs?: number;
   /** 페이지가 컨테이너 자신(loopback)의 컴퓨터 API·CDP 를 부르지 못하게 한다. */
   guard?: GuardOptions;
   /** 스테이징 가짜 사이트만: 이 호스트의 `http` 에도 비밀을 넣는다. */
   allowHttpHosts?: string[];
   /** 붙는 동안 어느 기다림에 들어가는지 알린다(고정 이름, 멈춘 자리 로그용). */
   onWait?: (at: string) => void;
+}
+
+/** 끝내 안 뜬 프레임이 있을 때 접근성 트리가 그 프레임을 기다리는 한도(ms). 넘으면 그 안만 비운 채 읽힌다. */
+const PENDING_SNAPSHOT_MS = 500;
+
+/** 프레임이 문서를 받아 다 읽었는가. 아직이면 [timeout] 까지 기다린다. `src` 는 그 iframe 의 속성이다. */
+async function documentReady(frame: Frame, src: string, timeout: number): Promise<boolean> {
+  const url = frame.url();
+  // 주소가 비었으면 받은 문서가 없다. `about:blank` 는 `src` 로 갈 곳이 따로 있을 때만 아직인 것이다.
+  const waiting = url === '' || (url === 'about:blank' && src !== '' && !/^(about|data|javascript|blob):/i.test(src));
+  try {
+    if (waiting) await frame.waitForURL((u) => u.href !== 'about:blank', { waitUntil: 'domcontentloaded', timeout });
+    else await frame.waitForLoadState('domcontentloaded', { timeout });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface PageInfo {
@@ -46,6 +65,8 @@ export class BrowserSession {
   /** 지금 기다리는 자리(고정 이름). 돌아오지 않을 때 로그에 남긴다. */
   waitingAt = 'idle';
   private guardConnection: Guard | null = null;
+  /** 한도까지 기다려도 안 뜬 프레임과 그때의 `src`. 같은 것은 다시 끝까지 기다리지 않는다. */
+  private readonly gaveUp = new WeakMap<Frame, string>();
   /** 비밀 보관 확장(명세 §5·§6·§9). */
   readonly vault: BrowserVault;
 
@@ -53,7 +74,7 @@ export class BrowserSession {
     private readonly browser: Browser,
     context: BrowserContext,
     page: Page,
-    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number },
+    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number; frameWaitMs: number },
     o: BrowserOptions,
   ) {
     this.page = page;
@@ -86,7 +107,7 @@ export class BrowserSession {
 
   /** `cdpUrl` 예: `http://127.0.0.1:9222`. */
   static async connect(cdpUrl: string, o: BrowserOptions = {}): Promise<BrowserSession> {
-    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000 };
+    const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000 };
     const wait = o.onWait ?? (() => {});
     wait('cdp_connect');
     const browser = await chromium.connectOverCDP(cdpUrl, { timeout: opts.navigationTimeoutMs });
@@ -147,13 +168,44 @@ export class BrowserSession {
     return { ...(await this.info()), status: res?.status() ?? null };
   }
 
-  /** 접근성 트리(ref 포함)를 읽는다. `scope` 는 이전 읽기에서 얻은 ref — 그 아래만 읽는다. */
-  async read(scope?: unknown): Promise<PageInfo & { snapshot: string }> {
+  /**
+   * 접근성 트리(ref 포함)를 읽는다. `scope` 는 이전 읽기에서 얻은 ref — 그 아래만 읽는다.
+   * `pendingFrames` 는 한도까지 문서를 다 받지 못한 채 읽은, 보이는 프레임의 수다.
+   */
+  async read(scope?: unknown): Promise<PageInfo & { snapshot: string; pendingFrames: number }> {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
+    // 결제 창 같은 안쪽 프레임은 맨 위 문서보다 늦게 뜬다(#337).
+    this.waitingAt = 'frames';
+    const pendingFrames = await this.awaitFrames();
     // 읽는 사이에 칸이 비워져도 가릴 수 있게 값을 먼저 기억해 둔다.
+    this.waitingAt = 'redact';
     await this.vault.liveValues();
-    const snapshot = scope ? await (await locateRef(this.page, scope)).ariaSnapshot({ mode: 'ai' }) : await this.page.ariaSnapshot({ mode: 'ai' });
-    return { ...(await this.info()), snapshot };
+    this.waitingAt = 'snapshot';
+    const target = scope ? await locateRef(this.page, scope) : this.page;
+    const full = (): Promise<string> => target.ariaSnapshot({ mode: 'ai' });
+    const snapshot = pendingFrames ? await target.ariaSnapshot({ mode: 'ai', timeout: PENDING_SNAPSHOT_MS }).catch(full) : await full();
+    return { ...(await this.info()), snapshot, pendingFrames };
+  }
+
+  /** 보이는 프레임이 문서를 받기를 다 합쳐 `frameWaitMs` 까지 기다리고, 끝내 안 뜬 수를 센다. 숨은 프레임은 보지 않는다. */
+  private async awaitFrames(): Promise<number> {
+    const deadline = Date.now() + this.opts.frameWaitMs;
+    const settle = async (parent: Frame): Promise<number> => {
+      const counts = await Promise.all(
+        parent.childFrames().map(async (frame) => {
+          const element = await frame.frameElement().catch(() => null);
+          if (!element || !(await element.isVisible().catch(() => false))) return 0;
+          const src = (await element.getAttribute('src').catch(() => null)) ?? '';
+          // 0 은 「한도 없음」이라 1 밑으로 내리지 않는다. 이미 뜬 프레임은 1ms 로도 바로 끝난다.
+          const limit = this.gaveUp.get(frame) === src ? 1 : Math.max(1, deadline - Date.now());
+          if (await documentReady(frame, src, limit)) return settle(frame);
+          this.gaveUp.set(frame, src);
+          return 1;
+        }),
+      );
+      return counts.reduce<number>((a, b) => a + b, 0);
+    };
+    return settle(this.page.mainFrame());
   }
 
   /** 화면에 보이는 글. 못 읽으면 빈 문자열. */
