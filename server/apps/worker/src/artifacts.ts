@@ -27,6 +27,11 @@ export class ResultFiles {
     this.files.set(outcome.file.path, prev + content);
   }
 
+  /** 이어갈 이력에 담아 둔 파일을 되살린다. */
+  restore(files: ResultFile[]): void {
+    for (const f of files) this.files.set(f.path, f.content);
+  }
+
   get size(): number {
     return this.files.size;
   }

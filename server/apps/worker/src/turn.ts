@@ -60,7 +60,11 @@ const CHAT_STEPS = new Set(['autonomy', 'done']);
  */
 export interface TurnOptions {
   /** 있으면 컴퓨터 도구를 모델에 보이고, 첫 호출에서 차례를 끝내고 작업을 넘긴다. 없으면 도구 없이 답만 한다. */
-  computerQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
+  computerQueue?: {
+    enqueue(taskId: string, userId: string): Promise<void>;
+    /** 채팅 답을 확정했는데 컨테이너가 이미 내려갔을 때 이어 갈 job. */
+    enqueueResume?(taskId: string, userId: string, requestId: string): Promise<void>;
+  };
   /** 차례 하나의 시간 한도(ms). 시험에서 당긴다. */
   deadlineMs?: number;
   /** 채팅 답 판정의 시간 한도(ms, 기본 10초). */
@@ -107,7 +111,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         let state = await promptState(db, userId);
         if (state.open.length > 0) {
           const text = (m.body as { text?: string }).text ?? '';
-          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS })) {
+          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
             await applySettingsFromAnswer(deps, router, { userId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
             return;
           }

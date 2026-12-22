@@ -15,6 +15,7 @@ import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerSessionRoutes } from './routes/session.js';
+import { registerSettingsRoutes } from './routes/settings.js';
 import { registerWsRoutes } from './routes/ws.js';
 
 /** 피클 세팅 작업을 큐에 넣는 자리. 실제 큐(BullMQ)는 worker 티켓에서 붙인다. */
@@ -32,7 +33,7 @@ export interface ChatQueue {
 
 /** `computer` 큐에 일을 넣는 자리(허락 답 뒤 재개). */
 export interface ComputerQueue {
-  enqueue(taskId: string, userId: string): Promise<void>;
+  enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
 }
 
 export interface AppDeps {
@@ -78,7 +79,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     idp: deps.idp ?? createIdpClient(deps.config),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
-    computerQueue: deps.computerQueue ?? { enqueue: async () => {} },
+    computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
   app.addHook('onClose', async () => {
@@ -94,6 +95,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerMessageRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
+  registerSettingsRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

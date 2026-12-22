@@ -424,7 +424,7 @@ stateDiagram-v2
 | `GET /v1/cards/{cardId}` | — | `{bundleRef, state, eventSeq}` | 허락 카드도 같은 길. 남의 카드는 404 |
 | `GET /v1/bundles/{name}` | — | 번들 | `permission-card@1`, `task-card@2` 추가 |
 
-허락 답은 HTTP 가 아니라 WebSocket 으로만 받는다(채팅 입력과 같은 길, 재접속·보관 규칙을 그대로 쓴다).
+허락 답은 HTTP 가 아니라 WebSocket 으로만 받는다. 채팅 말과 달리 앱은 버튼 답을 보관했다가 나중에 보내지 않는다(§10).
 
 ### WebSocket
 
@@ -452,7 +452,7 @@ stateDiagram-v2
 
 구현 노트: `postMessage`·`patchCard`·`transitionTask` 는 지금 각자 트랜잭션을 연다. 위 한 트랜잭션을 위해 `tx` 를 받는 변형을 만들고, api 의 `ctx` 에 `computerQueue` 생산자를 더한다.
 
-버튼 답에 대한 분당 한도: 사용자당 30회(`message.send` 한도와 별도). 앱은 연결이 끊긴 동안 누른 버튼의 답을 요청당 하나만 보관했다가(옵션 하나) 재접속 뒤 같은 `permission.answer` 로 다시 보낸다.
+버튼 답에 대한 분당 한도: 사용자당 30회(`message.send` 한도와 별도).
 
 ### DB (Drizzle 마이그레이션 `0005`)
 
@@ -565,6 +565,7 @@ stateDiagram-v2
 ## 10. 앱
 
 - **채팅**: 허락 카드는 번들 해석기가 그린다. 작업 카드와 같은 `card.created`·`card.patch`·스냅샷 길을 쓰므로 카드 추적(`CardTracker`)은 번들 이름만 달리한다. `Button` 은 해석기 어휘와 Compose 렌더러에 더한다. `answerPermission` 은 WebSocket 의 `permission.answer` 를 보내고 그 버튼을 막는다. 앱은 단추를 연달아 눌러도 요청당 한 번만 보내며, 카드가 `answered` 로 바뀌면 버튼이 사라진다. 서버가 그 요청에 `error`(`rate_limited`)를 보내면 막힘을 풀어 다시 누를 수 있게 하고, `permission_closed` 는 카드 갱신을 기다린다.
+- **버튼 답이 닿지 않을 때**: 나중에 저절로 보내지 않는다. 연결이 없어 못 보냈거나, 보낸 뒤 10초 안에 `card.patch`·`error` 가 없거나, 그 전에 연결이 끊기면 카드 아래에 「보내지 못했어요」를 보이고 버튼을 다시 연다(응답이 없으면 앱이 그 연결을 버려 쌓인 글이 뒤늦게 나가지 않게 한다). 서버가 이미 받았으면 다시 붙을 때 재생되는 `card.patch`(또는 이력의 카드 상태)로 고른 답이 보이고 알림은 사라진다. 앱을 껐다 켜도 같다(기기에는 확인 못 받은 `requestId` 만 둔다). 채팅으로 한 답은 일반 말풍선이라 보관 후 전송을 그대로 쓴다.
 - **옛 앱 판**: 어휘를 모르면 `fallback` 문구가 뜬다. 채팅 입력은 그대로 되므로 채팅으로 답할 수 있다.
 - **나의 피클 탭**: §2 의 줄·화면. 서버에서 받는 값은 `GET /v1/me`(`pickle.autonomy`, `settings`)와 `GET /v1/devices` 뿐이다. 문서(약관·개인정보)는 앱 안에 넣는다.
 - **채팅 입력 채우기**: 「{피클}에게 말하기」는 채팅 탭으로 이동하면서 입력창 초안을 채운다(이미 입력창에 글이 있으면 덮어쓰지 않고 뒤에 줄을 바꿔 붙이지 않는다 — 초안이 비어 있을 때만 채운다).

@@ -90,9 +90,15 @@ fun ChatHomeScreen(
     chatRequests: Int = 0,
     /** 로그인된 기기 목록. 못 받으면 null. */
     loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>? = { emptyList() },
+    /** 채팅에서 가야 할 카드(허락 알림). 옮긴 뒤 [onCardFocused] 를 부른다. */
+    focusCardId: String? = null,
+    onCardFocused: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
-    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) tab = MainTab.Chat }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) {
+        if (chatRequests > 0) tab = MainTab.Chat
+        if (chatRequests > 0 && focusCardId != null) archiveActions.onCloseViewer()
+    }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
     BackHandler(enabled = tab != MainTab.Chat && viewer == null) { tab = MainTab.Chat }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
@@ -107,7 +113,7 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen))
+                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
@@ -208,12 +214,14 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi) {
+private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
         val listState = rememberLazyListState()
         val waiting = state.awaitingReply
-        StickToBottom(listState)
+        // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
+        val focusIndex = focusCardId?.takeIf { it in state.cards }?.let { id -> state.items.indexOfFirst { it.cardId == id } }?.takeIf { it >= 0 }
+        StickToBottom(listState, focusIndex, lastIsMine = state.items.lastOrNull()?.role == "user", onFocused = onCardFocused)
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
             state = listState,
@@ -230,21 +238,43 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
 /**
  * 목록을 바닥에 붙여 둔다. 새 항목이 들어오면 늘 바닥으로 가고, 바닥에 있던 동안 화면 높이(키보드)나
  * 마지막 항목 높이(카드 진행)가 바뀌어도 바닥을 지킨다. 사용자가 위로 올려 읽는 중이면 높이 변화로는 끌어내리지 않는다.
+ * [focusIndex] 가 있으면 바닥 대신 그 항목으로 옮기고, 내가 말하거나 직접 스크롤하기 전에는 새 항목이 와도 끌어내리지 않는다.
  */
 @Composable
-private fun StickToBottom(listState: androidx.compose.foundation.lazy.LazyListState) {
+private fun StickToBottom(listState: androidx.compose.foundation.lazy.LazyListState, focusIndex: Int?, lastIsMine: Boolean, onFocused: () -> Unit) {
+    val focus by androidx.compose.runtime.rememberUpdatedState(focusIndex)
+    val mineLast by androidx.compose.runtime.rememberUpdatedState(lastIsMine)
+    val focused by androidx.compose.runtime.rememberUpdatedState(onFocused)
     LaunchedEffect(listState) {
+        var held = false
+        // 비웠다는 소식이 화면에 반영되기 전의 같은 요청은 다시 다루지 않는다.
+        var handled: Int? = null
         var stick = true
         var count = -1
         var wasScrolling = false
         androidx.compose.runtime.snapshotFlow {
             val info = listState.layoutInfo
-            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward)
+            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward, focus)
         }.collect { now ->
             if (now.scrolling) { wasScrolling = true; return@collect }
             // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
-            if (wasScrolling) { wasScrolling = false; stick = !listState.canScrollForward }
-            if (now.count != count) { count = now.count; stick = true }
+            if (wasScrolling) { wasScrolling = false; held = false; stick = !listState.canScrollForward }
+            val target = now.focus
+            if (target == null) handled = null
+            if (target != null && target != handled && target < now.count) {
+                handled = target
+                listState.scrollToItem(target)
+                held = listState.canScrollForward
+                stick = !held
+                count = now.count
+                focused()
+                return@collect
+            }
+            if (now.count != count) {
+                count = now.count
+                if (mineLast) held = false
+                stick = !held
+            }
             if (stick && now.count > 0) {
                 // 한 번에 못 닿으면(아래 항목이 아직 어림 높이로 재어졌던 경우) 다음 프레임에 실제 높이로 다시 맞춘다(S15).
                 repeat(MAX_STICK_PASSES) {
@@ -268,7 +298,7 @@ private suspend fun scrollToEnd(listState: androidx.compose.foundation.lazy.Lazy
 }
 
 // canScrollForward 도 모양에 넣는다: 바닥으로 간 뒤 위쪽 항목(md 말풍선)이 실제 높이로 다시 재어져 바닥에서 밀려나도 다시 붙인다(S15).
-private data class BottomShape(val count: Int, val viewport: Int, val lastSize: Int?, val scrolling: Boolean, val canScrollForward: Boolean)
+private data class BottomShape(val count: Int, val viewport: Int, val lastSize: Int?, val scrolling: Boolean, val canScrollForward: Boolean, val focus: Int?)
 
 /** 상단: 가운데 아바타·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
@@ -408,12 +438,12 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
     // 기록에서 불러온 끝난 카드가 아니라, 이 화면에서 일을 맡긴 뒤의 진행만 센다(#128).
     var handedOff by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     RequestNotificationPermissionOnFirstCard(shouldAskNotificationPermission(handedOff, state.cards))
-    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices)
+    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused)
 }
