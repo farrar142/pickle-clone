@@ -1,0 +1,341 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.interpreter.ResolvedNode
+import kr.co.sandcorp.pickle.interpreter.Value
+import kr.co.sandcorp.pickle.vault.KeyState
+import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.vault.VaultError
+import kr.co.sandcorp.pickle.vault.VaultResult
+import kr.co.sandcorp.pickle.vault.storedSite
+
+const val SECRET_FORM = "SecretForm"
+
+private fun ResolvedNode.text(key: String): String? = (props[key] as? Value.Str)?.v?.takeIf { it.isNotEmpty() }
+
+/** 이 앱 판이 그릴 줄 아는 양식. */
+private val FORMS = setOf("login", "access", "code", "card", "secret", "card_site")
+
+private const val PURCHASE_TITLE_MAX = 40
+private const val PURCHASE_LINE_MAX = 60
+private const val PURCHASE_LINES = 5
+
+/** 「넣는 곳」 확인에 필요한 것. 호스트는 서버가 지금 화면에서 정한 그대로다. */
+private class CardSite(val cardLast4: String, val recordId: String, val chain: List<String>, val purchaseTitle: String?, val purchaseLines: List<String>)
+
+private fun ResolvedNode.cardSite(): CardSite? {
+    val last4 = text("cardLast4") ?: return null
+    val recordId = text("recordId") ?: return null
+    val chain = (props["chain"] as? Value.Arr)?.items?.map { (it as? Value.Str)?.v ?: return null }?.takeIf { it.isNotEmpty() } ?: return null
+    val purchase = (props["purchase"] as? Value.Obj)?.fields
+    val title = (purchase?.get("title") as? Value.Str)?.v?.take(PURCHASE_TITLE_MAX)
+    val lines = (purchase?.get("lines") as? Value.Arr)?.items.orEmpty()
+        .mapNotNull { (it as? Value.Str)?.v?.take(PURCHASE_LINE_MAX) }
+        .take(PURCHASE_LINES)
+    return CardSite(last4, recordId, chain, title, lines)
+}
+
+/** 한 카드의 진행: 한 번에 하나만 하고, 끝나면 닫힌 모양이 된다. */
+private class CardActions(private val vault: Vault, private val scope: CoroutineScope) {
+    var busy by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<VaultError?>(null)
+        private set
+    var saved by mutableStateOf(false)
+        private set
+    var dismissed by mutableStateOf(false)
+        private set
+
+    fun save(action: suspend () -> VaultError?, onDone: () -> Unit = {}) = run(action) {
+        saved = true
+        onDone()
+    }
+
+    fun dismiss(requestId: String, reason: String = "closed") = run({ vault.dismiss(requestId, reason) }) { dismissed = true }
+
+    /** 「접근 켜기」: 카드는 열린 채로 두고 하던 것을 다시 할 수 있게 한다. */
+    fun turnOn() = run(vault::turnOn) {}
+
+    private fun run(action: suspend () -> VaultError?, onDone: () -> Unit) {
+        if (busy) return
+        busy = true
+        // 접근 켜기 줄은 켜질 때까지 남는다.
+        if (error != VaultError.AccessOff) error = null
+        scope.launch {
+            val result = action()
+            busy = false
+            error = result
+            when (result) {
+                null -> onDone()
+                VaultError.NoKey -> vault.openSetup()
+                else -> Unit
+            }
+        }
+    }
+}
+
+/**
+ * 입력 카드 `vault-card@1`(명세 §2·§10). 서버는 어느 양식인지와 사이트·이름만 정하고,
+ * 입력칸·단추는 여기 고정돼 있으며 넣은 값은 번들 해석기의 상태에 들어가지 않는다.
+ */
+@Composable
+internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
+    val form = node.text("form")
+    val requestId = node.text("requestId")
+    val cardSite = if (form == "card_site") node.cardSite() else null
+    if (form !in FORMS || requestId == null || (form == "card_site" && cardSite == null)) {
+        CardFrame { Text(stringResource(R.string.vault_update_app), style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    val site = node.text("site").orEmpty()
+    val status = node.text("status") ?: "open"
+    val once = (node.props["once"] as? Value.Bool)?.v == true
+    val scope = rememberCoroutineScope()
+    val actions = remember(requestId) { CardActions(vault, scope) }
+    val title = when (form) {
+        "access" -> stringResource(R.string.vault_access_off)
+        "code" -> stringResource(R.string.vault_code_title, site)
+        "card" -> stringResource(R.string.vault_payment_title)
+        "secret" -> node.text("label").orEmpty()
+        "card_site" -> stringResource(R.string.vault_card_site_title)
+        else -> stringResource(R.string.vault_login_title, site)
+    }
+    val open = status == "open" && !actions.saved && !actions.dismissed
+    val refused = if (form == "card_site") stringResource(R.string.vault_refused) else null
+
+    CardFrame {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (open) {
+                IconButton(onClick = { actions.dismiss(requestId) }, enabled = !actions.busy) {
+                    Icon(painterResource(PickleIcons.Close), contentDescription = stringResource(R.string.close), modifier = Modifier.size(PickleTheme.sizes.iconMd))
+                }
+            }
+        }
+        if (form == "secret" && site.isNotEmpty()) Muted(site)
+        // 서버가 닫은 카드는 서버의 말을 따른다. 내가 방금 한 것은 상태가 오기 전까지만 앱이 적는다.
+        val ended = when {
+            status == "done" -> node.text("doneText") ?: doneText(form, once)
+            status != "open" -> node.text("doneText")
+            actions.saved -> doneText(form, once)
+            actions.dismissed -> refused
+            else -> null
+        }
+        ended?.let { Muted(it) }
+        if (cardSite != null && open) CardSiteRows(cardSite)
+        if (open) {
+            KeyGate(vault) {
+                if (actions.error == VaultError.AccessOff) {
+                    Text(stringResource(R.string.vault_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Button(onClick = actions::turnOn, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_access_on)) }
+                }
+                when (form) {
+                    "access" -> Button(onClick = { actions.save({ vault.approveAccess(requestId) }) }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.vault_access_on))
+                    }
+                    "code" -> CodeForm(vault, actions, requestId, site)
+                    "card" -> CardForm(vault, actions, requestId)
+                    "secret" -> SecretValueForm(vault, actions, requestId, node.text("label").orEmpty(), site, once)
+                    "card_site" -> cardSite?.let { CardSiteButtons(vault, actions, requestId, it) }
+                    else -> LoginForm(vault, actions, requestId, site)
+                }
+            }
+        }
+        actions.error?.takeIf { it != VaultError.NoKey && it != VaultError.AccessOff }?.let { VaultErrorText(it, if (form == "access") R.string.vault_access_failed else R.string.vault_save_failed) }
+    }
+}
+
+@Composable
+private fun doneText(form: String?, once: Boolean): String = stringResource(
+    when (form) {
+        "access" -> R.string.vault_access_done
+        "code", "card_site" -> R.string.vault_confirmed
+        "card" -> R.string.vault_card_saved
+        "secret" -> if (once) R.string.vault_handed else R.string.vault_saved
+        else -> R.string.vault_saved
+    },
+)
+
+@Composable
+private fun Muted(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun Submit(label: Int, enabled: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text(stringResource(label)) }
+}
+
+@Composable
+private fun LoginForm(vault: Vault, actions: CardActions, requestId: String, site: String) {
+    var username by remember(requestId) { mutableStateOf("") }
+    var password by remember(requestId) { mutableStateOf("") }
+    SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !actions.busy)
+    SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !actions.busy)
+    Submit(R.string.vault_save, !actions.busy && username.isNotBlank() && password.isNotEmpty()) {
+        actions.save({ vault.saveLogin(requestId, site, username, password) }) {
+            username = ""
+            password = ""
+        }
+    }
+    TextButton(onClick = { actions.dismiss(requestId, "forgot") }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.vault_forgot))
+    }
+}
+
+@Composable
+private fun CodeForm(vault: Vault, actions: CardActions, requestId: String, site: String) {
+    var code by remember(requestId) { mutableStateOf("") }
+    SecureField(code, { code = it }, stringResource(R.string.vault_code), enabled = !actions.busy)
+    Submit(R.string.confirm, !actions.busy && code.isNotBlank()) {
+        actions.save({ vault.handOver(requestId, site, code.trim()) }) { code = "" }
+    }
+}
+
+@Composable
+private fun CardForm(vault: Vault, actions: CardActions, requestId: String) {
+    var entering by remember(requestId) { mutableStateOf(false) }
+    if (!entering) {
+        Submit(R.string.vault_card_enter, true) { entering = true }
+        return
+    }
+    val card = remember(requestId) { CardFieldsState() }
+    CardFields(card, !actions.busy)
+    Submit(R.string.vault_update, !actions.busy && card.filled) {
+        actions.save({ vault.saveCard(requestId, card.input()) }, card::clear)
+    }
+}
+
+@Composable
+private fun SecretValueForm(vault: Vault, actions: CardActions, requestId: String, label: String, site: String, once: Boolean) {
+    var value by remember(requestId) { mutableStateOf("") }
+    var allowPlain by remember(requestId) { mutableStateOf(false) }
+    SecureField(value, { value = it }, stringResource(R.string.vault_value), secret = true, enabled = !actions.busy)
+    if (!once) AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
+    Submit(if (once) R.string.vault_hand_over else R.string.vault_update, !actions.busy && value.isNotEmpty()) {
+        actions.save({
+            if (once) vault.handOver(requestId, site, value) else vault.saveSecret(requestId, label, value, listOf(storedSite(site)), allowPlain)
+        }) { value = "" }
+    }
+    if (once) Muted(stringResource(R.string.vault_hand_over_note))
+}
+
+/** 「피클이 적은 내용」은 주소 줄보다 위의 떨어진 칸, 「넣는 곳」과 「거쳐 온 화면」은 단추 바로 위다. */
+@Composable
+private fun CardSiteRows(site: CardSite) {
+    FieldRow(stringResource(R.string.vault_card_row), stringResource(R.string.vault_card_tail, site.cardLast4))
+    if (site.purchaseTitle != null || site.purchaseLines.isNotEmpty()) {
+        Surface(Modifier.fillMaxWidth(), shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+            Column(Modifier.padding(PickleTheme.spacing.md)) {
+                Text(stringResource(R.string.vault_model_said), style = MaterialTheme.typography.labelSmall)
+                site.purchaseTitle?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                for (line in site.purchaseLines) Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    // 호스트는 자르지 않는다. 끝을 감추면 다른 곳으로 읽힌다.
+    FieldRow(stringResource(R.string.vault_fill_at), site.chain.last())
+    if (site.chain.size > 1) FieldRow(stringResource(R.string.vault_came_through), site.chain.dropLast(1).joinToString("\n"))
+}
+
+@Composable
+private fun FieldRow(label: String, value: String) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun CardSiteButtons(vault: Vault, actions: CardActions, requestId: String, site: CardSite) {
+    Text(stringResource(R.string.vault_check_address), style = MaterialTheme.typography.bodySmall)
+    Submit(if (site.purchaseTitle != null) R.string.vault_pay_and_fill else R.string.vault_fill_here, !actions.busy) {
+        actions.save({ vault.confirmCardSite(requestId, site.recordId, site.chain) })
+    }
+    TextButton(onClick = { actions.dismiss(requestId) }, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.vault_do_not_fill))
+    }
+}
+
+@Composable
+internal fun VaultErrorText(error: VaultError, fallback: Int) {
+    val message = when (error) {
+        VaultError.Network -> R.string.vault_error_network
+        VaultError.Invalid -> R.string.vault_error_invalid
+        else -> fallback
+    }
+    Text(stringResource(message), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
+/** 키가 있고 서버와 같을 때만 [content] 를 그린다. 아니면 키 설정 화면으로 가는 단추. */
+@Composable
+internal fun KeyGate(vault: Vault, content: @Composable () -> Unit) {
+    val revision by vault.revision.collectAsState()
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf<VaultResult<KeyState>?>(null) }
+    LaunchedEffect(revision, attempt) {
+        state = when (val r = vault.status()) {
+            is VaultResult.Ok -> VaultResult.Ok(r.value.key)
+            is VaultResult.Failed -> r
+        }
+    }
+    when (val s = state) {
+        null -> Box(Modifier.fillMaxWidth(), Alignment.Center) { CircularProgressIndicator(Modifier.size(PickleTheme.sizes.icon)) }
+        is VaultResult.Failed -> Column {
+            VaultErrorText(s.error, R.string.vault_load_failed)
+            TextButton(onClick = { state = null; attempt++ }) { Text(stringResource(R.string.connect_retry)) }
+        }
+        is VaultResult.Ok -> when (s.value) {
+            KeyState.Ready -> content()
+            KeyState.NoServerKey -> Button(onClick = vault::openSetup, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_create_key)) }
+            KeyState.Mismatch -> Button(onClick = vault::openSetup, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_key_mismatch)) }
+        }
+    }
+}
+
+@Composable
+private fun CardFrame(content: @Composable () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = PickleTheme.shapes.card,
+        color = PickleTheme.colors.bubbleAgent,
+        contentColor = PickleTheme.colors.onBubbleAgent,
+        tonalElevation = PickleTheme.elevation.flat,
+    ) {
+        Column(Modifier.padding(PickleTheme.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) { content() }
+    }
+}

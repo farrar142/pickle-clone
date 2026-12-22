@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { cardTitle, logFailure, retitleSource, suggestRetitle, type ModelRouter, type RetitleEvent } from '@pickle/agent';
 import { permissionRequests, tasks, type Db } from '@pickle/db';
 import type { PatchOp } from '@pickle/protocol';
@@ -10,8 +10,8 @@ export const RETITLE_TIMEOUT_MS = 10_000;
  * 바뀌었으면 `tasks.title` 과 `task.title` 을 고치고 카드에 붙일 연산을 돌려준다.
  * 마지막 허락 카드에 버튼·선택지로 답한 작업(카드에서 만든 제목이 맞다), 제목 모델이 실패하거나 같은 제목을 낸 작업은 빈 배열.
  */
-export async function retitleOps(deps: { db: Db; router: ModelRouter }, task: { id: string; title: string | null }, done?: string): Promise<PatchOp[]> {
-  const asked = await deps.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, task.id)).orderBy(asc(permissionRequests.createdAt));
+export async function retitleOps(deps: { db: Db; router: ModelRouter; redact?: (text: string) => Promise<string> }, task: { id: string; title: string | null }, done?: string): Promise<PatchOp[]> {
+  const asked = await deps.db.select().from(permissionRequests).where(and(eq(permissionRequests.taskId, task.id), eq(permissionRequests.kind, 'permission'))).orderBy(asc(permissionRequests.createdAt));
   const freeChat = (r: (typeof asked)[number]) => r.answeredBy === 'chat' && !r.optionId;
   if (!task.title || !asked.length || !freeChat(asked.at(-1)!)) return [];
   const events: RetitleEvent[] = asked.flatMap((r) => [
@@ -20,7 +20,7 @@ export async function retitleOps(deps: { db: Db; router: ModelRouter }, task: { 
   ]);
   if (done) events.push({ kind: 'done', answer: done });
   const title = await suggestRetitle(deps.router, retitleSource(task.title, events), AbortSignal.timeout(RETITLE_TIMEOUT_MS)).catch((e) => (logFailure('task_retitle_failed', { taskId: task.id }, e), ''));
-  return setTitle(deps, task, title);
+  return setTitle(deps, task, deps.redact ? await deps.redact(title) : title);
 }
 
 /** 허락 카드를 띄울 때 작업 제목을 카드의 제목에 맞춘다(둘째 조각 명세 §4). 모델을 다시 부르지 않는다. */

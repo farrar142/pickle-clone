@@ -10,17 +10,19 @@ import { doneLineText, permissionOutcomeText } from './texts.js';
 export interface WaitingPermission extends OpenPermission {
   taskId: string;
   task: string;
+  /** 입력 대기: 채팅 말로는 그만두기·바꾸기만 닿는다. */
+  input?: boolean;
 }
 
 /** 답을 기다리는(작업이 허락 대기인) 요청들. */
 export async function openPermissions(db: Db, userId: string): Promise<WaitingPermission[]> {
   const rows = await db
-    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows })
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows, kind: permissionRequests.kind })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission')))
     .orderBy(asc(permissionRequests.createdAt));
-  return rows.map((r) => ({ ...r, task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
+  return rows.map(({ kind, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
 }
 
 /** 문맥에 싣는 최근 허락의 수와 기간. */
@@ -41,6 +43,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
       and(
         eq(permissionRequests.userId, userId),
         eq(permissionRequests.status, 'answered'),
+        eq(permissionRequests.kind, 'permission'),
         gt(permissionRequests.answeredAt, new Date(Date.now() - RECORD_AGE_MS)),
         ...(excludeTaskId ? [ne(permissionRequests.taskId, excludeTaskId)] : []),
       ),
@@ -90,7 +93,7 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
   const hidden = total!.n - rows.length;
   if (rows.length === 0) return { lines: [], hidden };
   const ids = rows.map((r) => r.id);
-  const requests = await db.select().from(permissionRequests).where(inArray(permissionRequests.taskId, ids)).orderBy(asc(permissionRequests.createdAt));
+  const requests = await db.select().from(permissionRequests).where(and(inArray(permissionRequests.taskId, ids), eq(permissionRequests.kind, 'permission'))).orderBy(asc(permissionRequests.createdAt));
   const finals = await db
     .select({ clientId: messages.clientId, body: messages.body })
     .from(messages)
@@ -101,6 +104,8 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
       task: r.title ?? '작업',
       status: r.status,
       declined: (r.card as TaskCardState | null)?.declined === true,
+      unable: (r.card as TaskCardState | null)?.unable === true,
+      receipts: (r.card as TaskCardState | null)?.receipts,
       finishedAt: r.finishedAt,
       permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, answeredAt: q.answeredAt, optionLabel: optionLabelOf(q) })),
       result: (finals.find((f) => f.clientId === `task-final:${r.id}`)?.body as { text?: string } | undefined)?.text,
@@ -158,7 +163,7 @@ export async function promptState(db: Db, userId: string, taskId?: string) {
     rules: await listRules(db, userId),
     records: await permissionRecords(db, userId, taskId),
     addresses: await visitedAddresses(db, userId),
-    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label), reminded: reminded.has(w.requestId) })),
+    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}) })),
     open: waiting,
   };
 }

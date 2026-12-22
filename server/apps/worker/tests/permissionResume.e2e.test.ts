@@ -5,7 +5,7 @@ import { permissionRequests, tasks } from '@pickle/db';
 import { startDevShop } from '../../api/src/devShop.js';
 import { answerPermission } from '../../api/src/permission.js';
 import { findChromium, launchChromium, type RunningChromium } from '../../../packages/computer/tests/chromium.js';
-import { LauncherComputer } from '../src/launcherComputer.js';
+import { cdpBackend, LauncherComputer } from '../src/launcherComputer.js';
 import { startWorkers, type Workers } from '../src/workers.js';
 import { scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
@@ -102,7 +102,7 @@ describe.skipIf(!exe)('허락 대기 재개 e2e', () => {
       ensureVolume: async () => {},
     };
     const scripted = scriptedRouter(script(shop));
-    const workers: Workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer: new LauncherComputer({ launcher, waitReady: async () => {} }), permission: { holdSeconds, maxHolding: 100 } });
+    const workers: Workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer: new LauncherComputer({ launcher, backend: cdpBackend({ allow: (u) => u.startsWith(shop) }), waitReady: async () => {} }), permission: { holdSeconds, maxHolding: 100 } });
     const userId = await newSettingUser(e);
     const events = await collectEvents(e, userId);
     const patched = (cardId: string, status: string) =>

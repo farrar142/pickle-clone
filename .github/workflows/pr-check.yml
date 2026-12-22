@@ -112,6 +112,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      # 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다.
+      - name: 로그인 e2e
+        run: deploy/vault-node/test.sh pnpm test:vault-e2e
 
   # 앱: 린트·JVM 시험(Compose 화면 시험 포함). google-services.json 이 없어 FCM 없이 돈다.
   app:

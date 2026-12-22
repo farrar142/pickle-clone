@@ -1,16 +1,18 @@
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { BrowserToolError } from './errors.js';
+import { localTargets, startGuard, type Guard, type GuardOptions } from './guard.js';
+import { BrowserVault, locateRef, resolveRef } from './vaultBrowser.js';
 
-export class BrowserToolError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'BrowserToolError';
-  }
-}
+export { BrowserToolError };
 
 export interface BrowserOptions {
   /** 한 동작의 제한(ms). 열기는 더 길게 본다. */
   actionTimeoutMs?: number;
   navigationTimeoutMs?: number;
+  /** 페이지가 컨테이너 자신(loopback)의 컴퓨터 API·CDP 를 부르지 못하게 한다. */
+  guard?: GuardOptions;
+  /** 스테이징 가짜 사이트만: 이 호스트의 `http` 에도 비밀을 넣는다. */
+  allowHttpHosts?: string[];
 }
 
 export interface PageInfo {
@@ -24,16 +26,43 @@ export interface PageInfo {
  */
 export class BrowserSession {
   private page: Page;
+  private ownTabs = 0;
+  private guardConnection: Guard | null = null;
+  /** 비밀 보관 확장(명세 §5·§6·§9). */
+  readonly vault: BrowserVault;
 
   private constructor(
     private readonly browser: Browser,
-    private readonly context: BrowserContext,
+    context: BrowserContext,
     page: Page,
-    private readonly opts: Required<BrowserOptions>,
+    private readonly opts: { actionTimeoutMs: number; navigationTimeoutMs: number },
+    o: BrowserOptions,
   ) {
     this.page = page;
+    this.vault = new BrowserVault({
+      context,
+      page: () => this.page,
+      allowHttpHosts: o.allowHttpHosts ?? [],
+      guarded: o.guard !== undefined,
+      internally: async (fn) => {
+        this.ownTabs++;
+        try {
+          return await fn();
+        } finally {
+          this.ownTabs--;
+        }
+      },
+    });
+    for (const p of context.pages()) this.vault.track(p);
     context.on('page', (p) => {
+      if (this.ownTabs) return;
+      const before = this.page;
       this.page = p;
+      // 새 탭의 지난 길에는 연 탭의 것이 붙는다. 연 탭을 모르면 직전에 보던 탭으로 본다.
+      void p.opener().then(
+        (opener) => this.vault.track(p, opener ?? before),
+        () => this.vault.track(p, before),
+      );
     });
   }
 
@@ -45,11 +74,29 @@ export class BrowserSession {
     const page = context.pages()[0] ?? (await context.newPage());
     page.setDefaultTimeout(opts.actionTimeoutMs);
     context.setDefaultTimeout(opts.actionTimeoutMs);
-    return new BrowserSession(browser, context, page, opts);
+    const session = new BrowserSession(browser, context, page, opts, o);
+    if (o.guard) {
+      const blocked = localTargets(o.guard);
+      // `Fetch` 는 WebSocket 을 멈추지 않는다.
+      await context.routeWebSocket(/.*/, async (ws) => {
+        if (await blocked(ws.url())) await ws.close();
+        else ws.connectToServer();
+      });
+      session.guardConnection = await startGuard({
+        cdpUrl,
+        blocked,
+        beforeNavigate: async (url) => {
+          if (!session.ownTabs) await session.vault.beforeNavigate(url);
+        },
+        timeoutMs: opts.navigationTimeoutMs,
+      });
+    }
+    return session;
   }
 
   /** 연결을 끊는다(브라우저 프로세스는 컨테이너가 내려갈 때 같이 간다). */
   async close(): Promise<void> {
+    this.guardConnection?.close();
     await this.browser.close().catch(() => {});
   }
 
@@ -64,6 +111,8 @@ export class BrowserSession {
       throw new BrowserToolError(`올바른 주소가 아니다: ${rawUrl}`);
     }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new BrowserToolError('http·https 주소만 열 수 있다');
+    // 감시가 없는 브라우저(시험)에서는 여는 길에서만 훅을 부른다.
+    if (!this.guardConnection) await this.vault.beforeNavigate(u.toString()).catch(() => {});
     const res = await this.page.goto(u.toString(), { waitUntil: 'domcontentloaded', timeout: this.opts.navigationTimeoutMs });
     return { ...(await this.info()), status: res?.status() ?? null };
   }
@@ -71,19 +120,27 @@ export class BrowserSession {
   /** 접근성 트리(ref 포함)를 읽는다. `scope` 는 이전 읽기에서 얻은 ref — 그 아래만 읽는다. */
   async read(scope?: unknown): Promise<PageInfo & { snapshot: string }> {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
-    const snapshot = scope ? await (await this.resolve(scope)).ariaSnapshot({ mode: 'ai' }) : await this.page.ariaSnapshot({ mode: 'ai' });
+    // 읽는 사이에 칸이 비워져도 가릴 수 있게 값을 먼저 기억해 둔다.
+    await this.vault.liveValues();
+    const snapshot = scope ? await (await locateRef(this.page, scope)).ariaSnapshot({ mode: 'ai' }) : await this.page.ariaSnapshot({ mode: 'ai' });
     return { ...(await this.info()), snapshot };
   }
 
+  /** 화면에 보이는 글. 못 읽으면 빈 문자열. */
+  async text(): Promise<string> {
+    return this.page.locator('body').innerText().catch(() => '');
+  }
+
   async click(ref: unknown): Promise<PageInfo> {
-    await (await this.resolve(ref)).click();
+    await (await locateRef(this.page, ref)).click();
     await this.settle();
     return this.info();
   }
 
   async type(ref: unknown, text: unknown, submit?: unknown): Promise<PageInfo> {
     if (typeof text !== 'string') throw new BrowserToolError('text 는 문자열이어야 한다');
-    const el = await this.resolve(ref);
+    const el = await resolveRef(this.page, ref);
+    await this.vault.assertTypable(el);
     await el.fill(text);
     if (submit) {
       await el.press('Enter');
@@ -93,15 +150,8 @@ export class BrowserSession {
   }
 
   async screenshot(): Promise<Uint8Array> {
+    if (this.vault.blocksScreenshot) throw new BrowserToolError('비밀 값을 다룬 작업에서는 화면 사진을 찍지 않는다 — browser_read 로 읽는다');
     return this.page.screenshot({ type: 'png' });
-  }
-
-  /** ref 로 요소를 찾는다. 없으면 기다리지 않고 바로 알려 모델이 다시 읽게 한다. */
-  private async resolve(ref: unknown) {
-    if (typeof ref !== 'string' || !/^[A-Za-z0-9]{1,16}$/.test(ref)) throw new BrowserToolError('ref 는 browser_read 결과의 [ref=…] 값이어야 한다');
-    const loc = this.page.getByRef(ref);
-    if ((await loc.count()) === 0) throw new BrowserToolError(`ref ${ref} 를 찾을 수 없다 — 페이지가 바뀌었을 수 있으니 browser_read 로 다시 읽는다`);
-    return loc;
   }
 
   /** 동작이 이동을 일으켰으면 문서가 올라올 때까지만 기다린다(고정 대기 없음). */

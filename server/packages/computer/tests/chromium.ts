@@ -17,9 +17,9 @@ export interface RunningChromium {
 }
 
 /** 헤드리스 Chromium 을 띄우고 DevTools 주소가 나올 때까지 사건으로 기다린다. */
-export async function launchChromium(exe: string): Promise<RunningChromium> {
+export async function launchChromium(exe: string, args: string[] = []): Promise<RunningChromium> {
   const dir = mkdtempSync(join(tmpdir(), 'pickle-chromium-'));
-  const child: ChildProcess = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-sandbox', '--disable-gpu', '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
+  const child: ChildProcess = spawn(exe, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-sandbox', '--disable-gpu', '--no-first-run', ...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
   const cdpUrl = await new Promise<string>((resolve, reject) => {
     let buf = '';
     child.once('error', reject);

@@ -12,13 +12,29 @@ import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.storage.SharedPrefsOutboxStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
+import kr.co.sandcorp.pickle.vault.KeystoreMasterKeyStore
+import kr.co.sandcorp.pickle.vault.SharedPrefsPendingKeyStore
+import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.vault.VaultApi
+import kr.co.sandcorp.pickle.vault.nodeVerifier
 
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
 class PickleApp : Application() {
+    private val store by lazy { SharedPrefsSessionStore(this) }
+    private val api by lazy { PickleApi(ServerConfig.BASE_URL) }
+    private val sessions by lazy { SessionManager(api, store) }
+
+    val vault: Vault by lazy {
+        Vault(
+            VaultApi(ServerConfig.BASE_URL),
+            sessions,
+            KeystoreMasterKeyStore(this),
+            nodeVerifier(BuildConfig.VAULT_NODE_PLATFORM),
+            SharedPrefsPendingKeyStore(this),
+        )
+    }
+
     val controller: AppController by lazy {
-        val store = SharedPrefsSessionStore(this)
-        val api = PickleApi(ServerConfig.BASE_URL)
-        val sessions = SessionManager(api, store)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         AppController(
             api = api,

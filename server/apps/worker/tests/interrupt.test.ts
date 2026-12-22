@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
 import { clearPending, markPending, postMessage, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ModelRouter } from '@pickle/agent';
+import { TURN_FAILED_TEXT } from '@pickle/agent';
 import { interruptTask, sealTask } from '../src/interrupt.js';
 import { runTask } from '../src/task.js';
 import { createTurnRunner } from '../src/turn.js';
@@ -253,6 +254,54 @@ describe('도는 작업에 온 말', () => {
     await turn(userId, await say(userId, '두 번째 거 그만둬'));
     expect((await taskRow(a.taskId)).status).toBe('queued');
     expect((await taskRow(b.taskId)).status).toBe('succeeded');
+  });
+
+  /** 실제 저장 순서(#268): 사용자 말 → 이어 보낸 말 → 앞 말의 작업 카드. */
+  async function followUp(userId: string, text: string) {
+    const first = await say(userId, '쿠키 세트 주문해 줘');
+    const next = await say(userId, text);
+    const { taskId } = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ messageId: first }).where(eq(tasks.id, taskId));
+    return { taskId, next };
+  }
+
+  it.each([
+    ['그 주문은 빼 줘', 'cancel'],
+    ['녹차로 바꿔 줘', 'change'],
+  ])('작업 카드가 뒤에 저장돼도 이어 보낸 「%s」가 작업에 닿는다', async (text, kind) => {
+    const userId = await readyUser();
+    const { taskId, next } = await followUp(userId, text);
+    // 말이 실제로 판정에 들어갔을 때만 그 뜻으로 판정한다.
+    judge = (p) => (p.includes(text) ? verdict(kind, taskId) : verdict('other', null));
+    await turn(userId, next);
+    expect(judgeSaw[0]).toContain(text);
+    const [said] = await e.t.db.select().from(messages).where(eq(messages.id, next));
+    expect(said!.body).toMatchObject({ answered: { taskId } });
+    expect(await pickleTexts(userId)).not.toContain(TURN_FAILED_TEXT);
+  });
+
+  it('카드가 뜬 뒤 저장 순서가 밀린 「다 그만둬」도 그 카드를 닫는다', async () => {
+    const userId = await readyUser();
+    const { taskId, next } = await followUp(userId, '다 그만둬');
+    main = () => toolReply([ASK]);
+    await run(taskId);
+    judge = (p) => (p.includes('다 그만둬') ? verdict('cancel', 'all') : verdict('other', null));
+    await turn(userId, next);
+    expect((await requestsOf(taskId)).map((r) => r.status)).toEqual(['answered']);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await pickleTexts(userId)).not.toContain(TURN_FAILED_TEXT);
+  });
+
+  it('「고마워」에는 답하고, 뒤에 저장된 카드는 모델 이력에서 빠지지 않는다', async () => {
+    const userId = await readyUser();
+    const { next } = await followUp(userId, '고마워');
+    judge = () => verdict('other', null);
+    main = () => textReply('천만에요.');
+    await turn(userId, next);
+    expect(judgeSaw[0]).toContain('고마워');
+    expect(calls[0]!.indexOf('[기록] 작업')).toBeGreaterThan(-1);
+    expect(calls[0]!.indexOf('[기록] 작업')).toBeLessThan(calls[0]!.lastIndexOf('고마워'));
+    expect(await pickleTexts(userId)).toEqual(['천만에요.']);
   });
 
   it('「다 그만둬」는 모두 그만두고, 답하기 전에 이어 보낸 말은 함께 판정한다', async () => {

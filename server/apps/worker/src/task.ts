@@ -1,20 +1,25 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { stepLabel, type ToolOutcome } from '@pickle/computer';
+import { BrowserToolError, stepLabel } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet } from '@pickle/agent';
+import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { patchCard, postMessage, publishStatus, waitNonePending } from '@pickle/events';
+import { patchCard, postMessage, publishStatus, waitNonePending, type TaskCardState } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText } from './texts.js';
-import { actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt } from './interrupt.js';
+import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from './texts.js';
+import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
+import { loginStateLoader } from './loginState.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
-import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
+import { redactDeep } from './redact.js';
+import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
+import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest } from './vaultInput.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
@@ -48,7 +53,22 @@ export interface TaskDeps {
   permission?: Partial<PermissionLimits>;
   /** worker 가 내려가는 중(SIGTERM): 허락을 기다리는 job 은 컨테이너를 내리고 끝낸다. */
   stop?: AbortSignal;
+  /** 비밀 보관. 없으면 비밀 도구를 모델에 보이지 않는다. */
+  vault?: SecretVault;
+  /** 보안 서버에 다시 해 보기까지(기본 2초). */
+  vaultRetryMs?: number;
+  /** 저장한 로그인 상태. 그 도메인으로 처음 갈 때 되살린다. */
+  loginStates?: LoginStateStore;
+  /** 인증번호 카드가 만료됐을 때 재개를 바로 줄 세운다. */
+  resumeQueue?: ResumeQueue;
 }
+
+type ToolResults = Parameters<typeof toolResultMessage>[0];
+/** 대기를 여는 데 필요한 것. */
+type Prepared = { open: (base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean };
+
+/** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
+const AFTER_CONFIRM_TEXT = '카드를 넣는 곳의 확인을 먼저 받느라 실행하지 않았다.';
 
 export const DEFAULT_STALL_MS = 5 * 60_000;
 export const DEFAULT_MAX_STEPS = 40;
@@ -139,7 +159,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const notify = (ok: boolean, summary: string) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
 
-  const retitle = (done?: string) => retitleOps({ db, router: deps.router }, task, done);
+  /** 완료 화면에서 읽은 번호. 허락 대기 뒤에 이어 가도 남게 카드에 둔다. */
+  const receipts: string[] = [...((card.state as TaskCardState).receipts ?? [])];
+
+  const retitle = (done?: string) => retitleOps({ db, router: deps.router, redact }, task, done);
 
   let session: ComputerSession | null = null;
   // 실패해도 이미 쓴 md 는 남긴다(명세 §8 — 리뷰 F13). 그래서 try 밖에 둔다.
@@ -149,7 +172,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   /** 사이트에서 누르거나 입력하려 한 적(실패한 것 포함): 한 번이라도 / 허락 답을 받은 뒤. */
   let touched = false;
   let touchedAfterAnswer = false;
-  let permissionAnswered = Boolean(request);
+  let permissionAnswered = request?.kind === 'permission' || saved?.state.flags.permitted === true;
+  const vault = deps.vault;
+  /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
+  const isAsk = (name: string): boolean => name === ASK_PERMISSION || (vault !== undefined && isVaultRequestName(name));
+  /** 밖으로 나가는 글에서 푼 값을 가린다(명세 §6). */
+  const redact = async (text: string): Promise<string> => (session?.vault ? session.vault.redact(text) : text);
   let messages: ModelMessage[] = [];
   let system = '';
   /** 누르기·입력을 시작했는데 결과를 적지 못했다. */
@@ -183,7 +211,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         logFailure('task_stop_report_failed', { taskId }, e);
       }
     }
-    text ||= stoppedText(task.title ?? '작업', actions, attempting);
+    text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting), receipts));
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `task-final:${taskId}` });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
@@ -206,7 +234,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     const openSession = async (): Promise<ComputerSession> => {
       try {
-        return await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
+        const opened = await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
+        // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
+        if (saved?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(saved.state.vaultMark);
+        if (request?.kind === 'vault') opened.vault?.blockScreenshot();
+        if (deps.loginStates && opened.vault) opened.vault.onBeforeNavigate(loginStateLoader({ store: deps.loginStates, vault: opened.vault, userId, title: task.title ?? '작업' }));
+        return opened;
       } catch (e) {
         // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
         if (e instanceof StalledError) await deps.computer.cleanup?.({ taskId }).catch(() => {});
@@ -214,7 +247,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
     };
     // 첫 호출이 허락 요청 하나면 컨테이너를 열지 않고 묻는다(명세 §6).
-    const asksFirst = !resumeRequestId && !handoff!.truncated && handoff!.calls.length === 1 && handoff!.calls[0]!.name === ASK_PERMISSION && parsePermissionInput(handoff!.calls[0]!.input).ok;
+    const asksFirst = !resumeRequestId && !handoff!.truncated && handoff!.calls.length === 1 && ((handoff!.calls[0]!.name === ASK_PERMISSION && parsePermissionInput(handoff!.calls[0]!.input).ok) || (vault !== undefined && ['access', 'card'].includes(inputFormOf(handoff!.calls[0]!.name) ?? '')));
     // 재개는 같은 taskId 의 남은 흔적을 먼저 지운다.
     if (resumeRequestId) await deps.computer.cleanup?.({ taskId });
     if (!asksFirst) session = await openSession();
@@ -233,11 +266,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
-      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting });
+      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
-    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet() };
+    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}) };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
+    /** 일하는 중에 사용자가 바꿔 말했다. */
+    let changed = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
     let freeAnswer = request?.answeredBy === 'chat' && !request.optionId;
     /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
@@ -257,11 +292,18 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
       acted = saved.state.flags.acted === true;
-      touched = touchedAfterAnswer = saved.state.flags.touched === true;
+      touchedAfterAnswer = saved.state.flags.touched === true;
+      touched = saved.state.flags.everTouched === true || touchedAfterAnswer;
+      const input = request.kind === 'vault' ? (request.vault as VaultRequestData) : null;
+      const result = input
+        ? { name: toolOfForm(input.form), text: await inputResultText(db, userId, request.id, { resumed: true }) }
+        : { name: ASK_PERMISSION, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) };
+      // 확인 카드로 받은 구매 승인은 허락이다.
+      if (input?.result === 'confirmed' && input.purchase) permissionAnswered = true;
       messages = [
         ...saved.messages,
-        toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) }]),
-        { role: 'user', content: resumeNotice(steps.filter((s) => s.tool !== ASK_PERMISSION)) },
+        toolResultMessage([...(saved.results ?? []), { call: { id: request.callId, name: result.name, input: {} }, ok: true, text: result.text }]),
+        { role: 'user', content: resumeNotice(steps.filter((s) => !isAsk(s.tool) && s.tool !== 'vault_confirm'), { input: input !== null }) },
       ];
     } else {
       // 이어지는 도구 결과와 한 덩이로 합쳐져 그 응답의 모든 tool_use 에 결과가 대응한다.
@@ -270,63 +312,130 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       truncated = handoff!.truncated === true;
     }
 
+    const fill = async (call: AgentCall): Promise<VaultFillOutcome> => {
+      const parsed = parseVaultFillInput(call.input);
+      if (!parsed.ok) return { ok: false, label: '값을 넣지 못했어요', text: parsed.error };
+      if (!session?.vault) return { ok: false, label: '값을 넣지 못했어요', text: '지금은 비밀 보관을 쓸 수 없다.' };
+      return vaultFill({ db, vault: vault!, computer: session.vault, userId, taskId, title: task.title ?? '작업', retryMs: deps.vaultRetryMs }, parsed.value);
+    };
+
+    const inputWait = (request: InputRequest): Prepared => ({
+      open: (base) => askInput({ db, redis }, limits, { ...base, request }),
+      opened: async () => session?.vault?.blockScreenshot(),
+      title: inputTitle(request),
+      input: true,
+      code: request.form === 'code',
+    });
+
+    /** 대기를 여는 호출 하나를 준비한다. 열 수 없으면 모델에 돌려줄 오류 글. */
+    const prepareWait = async (call: AgentCall): Promise<{ error: string } | Prepared> => {
+      const form = inputFormOf(call.name);
+      if (form) {
+        if (form === 'access' || form === 'card') return inputWait({ form, site: null });
+        let secret: { label: string; once: boolean } | undefined;
+        if (form === 'secret') {
+          const parsed = parseRequestSecretInput(call.input);
+          if (!parsed.ok) return { error: parsed.error };
+          secret = { label: await redact(parsed.value.label), once: parsed.value.once };
+        }
+        if (!session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.' };
+        try {
+          return inputWait({ form, site: (await session.vault.currentSite()).host, ...secret });
+        } catch (e) {
+          if (e instanceof BrowserToolError) return { error: e.message };
+          throw e;
+        }
+      }
+      const parsed = parsePermissionInput(call.input);
+      if (!parsed.ok) return { error: parsed.error };
+      const value = await redactDeep(parsed.value, redact);
+      const input = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: value });
+      return {
+        open: (base) => askPermission({ db, redis }, limits, { ...base, input }),
+        opened: async () => {
+          const titled = await cardTitleOps({ db }, task, value);
+          if (titled.length > 0) await patch(titled);
+        },
+        title: value.title,
+        input: false,
+      };
+    };
+
+    /**
+     * 대기를 열고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과).
+     * false 면 job 을 끝낸다: 작업은 대기에 남고 답이 오면 재개 job 이 잇는다.
+     */
+    const waitFor = async (call: AgentCall, prepared: Prepared, others: ToolResults): Promise<boolean> => {
+      const answered = (ok: boolean, text: string) => messages.push(toolResultMessage([...others, { call, ok, text }]));
+      const askedAt = now();
+      const asked = await prepared.open({
+        userId,
+        taskId,
+        taskCardId: card.id,
+        callId: call.id,
+        resume: {
+          messages: shrinkHistory(messages),
+          ...(others.length > 0 ? { results: others } : {}),
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+        },
+        now: askedAt,
+        noContainer: !session,
+      });
+      if ('error' in asked) return (answered(false, asked.error), true);
+      await prepared.opened();
+      await publishStatus(redis, userId, null);
+      // 기다림을 늦추지 않게 발송은 따로 둔다.
+      void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}) }).catch(() => {});
+      // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
+      if (!asked.held) return false;
+      const resumed = await awaitAnswer(
+        { db, redis },
+        { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
+      );
+      // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다. 인증번호 카드는 화면과 함께 만료된다.
+      if (!resumed) {
+        if (prepared.code && (await expireCode({ db, redis }, { userId, taskId, requestId: asked.requestId, now: now() }))) {
+          await deps.resumeQueue?.enqueueResume?.(taskId, userId, asked.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId }, e));
+        }
+        return false;
+      }
+      startedAt = resumed.startedAt;
+      declined = false;
+      freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
+      if (prepared.input) {
+        const [r] = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(eq(permissionRequests.id, asked.requestId));
+        const data = r!.vault as VaultRequestData;
+        if (data.result === 'confirmed' && data.purchase) permissionAnswered = true;
+      } else permissionAnswered = true;
+      await patch([
+        ...(await retitle()),
+        { op: 'replace', path: '/status', value: 'running' },
+        { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
+      ]);
+      await publishStatus(redis, userId, task.title ?? null);
+      answered(true, prepared.input ? await inputResultText(db, userId, asked.requestId) : permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel));
+      return true;
+    };
+
     for (;;) {
-      if (pending.some((c) => c.name === ASK_PERMISSION)) {
+      if (pending.some((c) => isAsk(c.name))) {
         if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const refuse = (text: string) => messages.push(toolResultMessage(pending.map((call) => ({ call, ok: false, text }))));
         const call = pending[0]!;
         seq += pending.length;
         if (await heard()) refuse(INTERRUPTED_CALL_TEXT);
         else if (truncated) refuse(TRUNCATED_CALL_TEXT);
-        else if (pending.length > 1) refuse(PERMISSION_ALONE_TEXT);
+        else if (pending.length > 1) refuse(pending.every((c) => c.name === ASK_PERMISSION) ? PERMISSION_ALONE_TEXT : INPUT_ALONE_TEXT);
         else {
-          const parsed = parsePermissionInput(call.input);
-          if (!parsed.ok) refuse(parsed.error);
-          else {
-            const askedAt = now();
-            const input = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: parsed.value });
-            const asked = await askPermission({ db, redis }, limits, {
-              userId,
-              taskId,
-              taskCardId: card.id,
-              callId: call.id,
-              input,
-              resume: { messages: shrinkHistory(messages), state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer }, stepCount: seq } },
-              now: askedAt,
-              noContainer: !session,
-            });
-            if ('error' in asked) refuse(asked.error);
-            else {
-              const titled = await cardTitleOps({ db }, task, parsed.value);
-              if (titled.length > 0) await patch(titled);
-              await publishStatus(redis, userId, null);
-              // 기다림을 늦추지 않게 발송은 따로 둔다.
-              void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: parsed.value.title }).catch(() => {});
-              // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
-              if (!asked.held) return;
-              const resumed = await awaitAnswer(
-                { db, redis },
-                { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
-              );
-              // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다.
-              if (!resumed) return;
-              startedAt = resumed.startedAt;
-              permissionAnswered = true;
-              declined = false;
-              freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
-              await patch([
-                ...(await retitle()),
-                { op: 'replace', path: '/status', value: 'running' },
-                { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
-              ]);
-              await publishStatus(redis, userId, task.title ?? null);
-              messages.push(toolResultMessage([{ call, ok: true, text: permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel) }]));
-            }
-          }
+          const prepared = await prepareWait(call);
+          if ('error' in prepared) refuse(prepared.error);
+          else if (!(await waitFor(call, prepared, []))) return;
         }
       } else if (pending.length > 0) {
         if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
-        const results: Parameters<typeof toolResultMessage>[0] = [];
+        const results: ToolResults = [];
+        /** 이 호출은 확인 카드를 띄운다. 남은 호출은 실행하지 않는다. */
+        let confirm: { call: AgentCall; request: InputRequest } | null = null;
         // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면
         // 나눠 쓴 문서를 한 응답에 몰아 쓴 경우 매번 전부 버려져 같은 시도를 되풀이하다 단계 상한에 닿는다.
         const cutIndex = truncated ? pending.length - 1 : -1;
@@ -335,6 +444,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
           if (await heard()) {
             results.push({ call, ok: false, text: INTERRUPTED_CALL_TEXT });
+            continue;
+          }
+          if (confirm) {
+            results.push({ call, ok: false, text: AFTER_CONFIRM_TEXT });
             continue;
           }
           // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
@@ -346,31 +459,45 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
-          if (!cut && (call.name === 'browser_click' || call.name === 'browser_type')) {
+          const isAction = ACTION_TOOLS.includes(call.name);
+          if (!cut && isAction) {
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = true;
           }
-          const outcome: ToolOutcome = cut
+          const ran: VaultFillOutcome = cut
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
-              ? await withStall(stallMs, () => ((attempting ||= call.name === 'browser_click' || call.name === 'browser_type'), session!.run(call.name, call.input, { seq })))
-              : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
+              ? await withStall(stallMs, () => ((attempting ||= isAction), session!.run(call.name, call.input, { seq })))
+              : call.name === VAULT_FILL && vault
+                ? await withStall(stallMs, () => ((attempting = true), fill(call)))
+                : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
+          if ('confirm' in ran) {
+            confirm = { call, request: ran.confirm };
+            attempting = false;
+            continue;
+          }
+          const outcome = ran;
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
-          resultFiles.record(call, outcome);
+          const input = await redactDeep(call.input, redact);
+          resultFiles.record({ ...call, input }, outcome);
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
-          if (permissionAnswered && outcome.ok && (call.name === 'browser_click' || call.name === 'browser_type')) acted = true;
-          if (isComputerToolName(call.name) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
+          if (permissionAnswered && outcome.ok && isAction) acted = true;
+          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
-          await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
+          await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
+          const found = (outcome.receipts ?? []).filter((r) => !receipts.includes(r));
+          receipts.push(...found);
           await patch([
+            ...(found.length > 0 ? [{ op: 'add' as const, path: '/receipts', value: [...receipts] }] : []),
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
             { op: 'replace', path: '/currentLabel', value: outcome.label },
           ]);
           results.push({ call, ok: outcome.ok, text: outcome.text, ...(outcome.image ? { image: outcome.image } : {}) });
         }
-        messages.push(toolResultMessage(results));
+        if (!confirm) messages.push(toolResultMessage(results));
+        else if (!(await waitFor(confirm.call, inputWait(confirm.request), results))) return;
       }
       const note = await takeInterrupt(db, taskId);
       system = await systemNow();
@@ -378,6 +505,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (note) {
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         declined = false;
+        changed = true;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       session ??= await openSession();
@@ -391,12 +519,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           pending = [];
           continue;
         }
-        answer = step.text;
+        answer = await redact(step.text);
         break;
       }
       pending = step.calls;
     }
     if (!answer) throw new Error('모델이 빈 답을 돌려줬다');
+    answer = withReceipts(answer, receipts);
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
@@ -410,6 +539,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
+    // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
+    const unable = declined && !permissionAnswered && !changed;
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);
@@ -418,10 +549,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       ...retitled,
       // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
+      ...(unable ? [{ op: 'add' as const, path: '/unable', value: true }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
-    await notify(true, oneLine(declined ? `${DECLINED_TEXT} · ${answer}` : answer));
+    await notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : DECLINED_TEXT} · ${answer}` : answer));
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {
@@ -448,6 +580,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       await notify(false, oneLine(text));
     }
   } finally {
+    // 작업이 끝났으면 남은 맡긴 값을 지운다(대기에 남은 작업의 것은 둔다).
+    if (vault) await discardOneTime(db, vault, { taskId }).catch((de) => logFailure('one_time_not_discarded', { taskId }, de));
     // 끝났든 실패했든 컴퓨터는 바로 내린다.
     if (session) await session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
     await publishStatus(redis, userId, null).catch(() => {});

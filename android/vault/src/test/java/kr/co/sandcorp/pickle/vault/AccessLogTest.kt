@@ -1,0 +1,194 @@
+package kr.co.sandcorp.pickle.vault
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private const val NOW = 1_794_555_525_999L
+
+class AccessLogTest {
+    private val vectors = Vectors.upstream
+    private val log = vectors.at("log")
+    private val account = AccountKeys.derive(bytes(vectors.str("keys", "master_key")))
+    private val access = AccessLog(account)
+    private val prefix = log.str("prefix")
+
+    private fun tail(name: String, family: String) = name.removePrefix("$prefix/$family/")
+
+    @Test
+    fun `설정 기록의 이름을 업스트림처럼 읽는다`() {
+        for (case in log.list("setting_names")) {
+            val read = access.readSetting(case.str("tail"))!!
+            assertEquals(case.str("time_ms").toLong(), read.timeMs)
+            assertEquals(Setting.from(case.at("setting").jsonObject), read.setting)
+        }
+    }
+
+    @Test
+    fun `사용 기록의 이름을 업스트림처럼 읽는다`() {
+        for (case in log.list("event_names")) {
+            val read = access.readEvent(case.str("tail"))!!
+            assertEquals(case.str("time_ms").toLong(), read.timeMs)
+            assertEquals(case.str("body_hash"), read.bodyHash)
+            val kinds = case.at("read_kinds").jsonArray.associate { it.jsonArray[0].jsonPrimitive.content to it.jsonArray[1].jsonPrimitive.content.toInt() }
+            assertEquals(kinds, read.kinds)
+        }
+    }
+
+    @Test
+    fun `모양이나 tag 가 다른 이름은 기록이 아니다`() {
+        for (case in log.list("refused_names")) {
+            val family = case.str("family")
+            val name = tail(case.str("stated"), family)
+            assertNull(case.str("name"), if (family == "s") access.readSetting(name) else access.readEvent(name))
+        }
+    }
+
+    @Test
+    fun `지금 설정을 업스트림처럼 정한다`() {
+        for (case in vectors.list("current_setting", "cases")) {
+            val names = case.strings("names").map { tail(it, "s") }
+            val current = access.currentSetting(names, case.str("now_ms").toLong())
+            val expected = case.at("result")
+            if (expected == JsonNull) {
+                assertNull(case.str("name"), current)
+                continue
+            }
+            val setting = Setting.from(expected.jsonObject)!!
+            assertEquals(case.str("name"), CurrentSetting(setting, expected.str("last_ms").toLong()), current)
+        }
+    }
+
+    private val node = VerifiedNode(vectors.str("list", "node"), bytes(vectors.str("list", "node")), ByteArray(32))
+
+    private fun request(case: kotlinx.serialization.json.JsonObject): ListRequest {
+        val request = case.at("request")
+        return ListRequests.sign(
+            account, LogFamily.entries.first { it.wire == request.str("family") }, request.str("after"),
+            request.str("until_ms").toLong(), request.str("max_names").toInt(), true, bytes(request.str("nonce")),
+        )
+    }
+
+    @Test
+    fun `노드가 서명한 목록을 읽는다`() {
+        for (case in vectors.list("list", "cases")) {
+            val statement = case.at("statement")
+            val list = request(case).openList(node, Json.decodeFromJsonElement<SignedMessage>(statement.at("signed")))
+            assertEquals(statement.strings("names"), list.names)
+            assertEquals(statement.str("complete").toBoolean(), list.complete)
+            assertEquals(statement.str("scanned"), list.scanned)
+            assertEquals(statement.str("time_ms").toLong(), list.timeMs)
+        }
+    }
+
+    @Test
+    fun `서명·nonce·범위가 다른 목록은 불러오지 못한다`() {
+        val cases = vectors.list("list", "cases")
+        val signed = Json.decodeFromJsonElement<SignedMessage>(cases[0].at("statement", "signed"))
+        val tampered = bytes(signed.body).also { it[it.size - 5] = (it[it.size - 5] + 1).toByte() }
+        assertThrows(VaultCryptoException::class.java) { request(cases[0]).openList(node, signed.copy(body = B64u.encode(tampered))) }
+        assertThrows(VaultCryptoException::class.java) { request(cases[1]).openList(node, signed) }
+        assertThrows(VaultCryptoException::class.java) {
+            ListRequests.sign(account, LogFamily.SETTING, nonce = bytes(cases[0].str("request", "nonce")), untilMs = 1).openList(node, signed)
+        }
+    }
+
+    @Test
+    fun `업스트림의 내용을 열고, 바뀌었거나 없는 내용은 확인하지 못한다`() {
+        val body = log.at("body")
+        val record = EventRecord("fake", NOW, mapOf("provider_request" to 1), body.str("body_hash"))
+        val events = access.openBody(record, body.str("content"))!!
+        assertEquals(body.at("events"), kotlinx.serialization.json.JsonArray(events))
+        val changed = bytes(body.str("content")).also { it[40] = (it[40] + 1).toByte() }
+        assertNull(access.openBody(record, B64u.encode(changed)))
+        // body_hash 는 맞지만 로그 키로 풀리지 않는 내용.
+        assertNull(access.openBody(record.copy(bodyHash = B64u.encode(sha256(changed))), B64u.encode(changed)))
+        assertNull(access.openBody(record, null))
+    }
+
+    private class Made(val name: String, val body: String)
+
+    /** 노드가 쓰는 모양의 기록을 시험용으로 만든다. */
+    private fun record(timeMs: Long, kinds: String, vararg events: String): Made {
+        val plaintext = """{"v":4,"events":[${events.joinToString(",")}]}""".toByteArray()
+        val sealed = Hpke.seal(bytes(account.logPk), "pickle.secure.v4.log-body", ByteArray(0), plaintext, randomBytes(32))
+        val body = sealed.enc + sealed.ct
+        val tail = "${(9_999_999_999_999L - timeMs).toString().padStart(13, '0')}.$kinds.${B64u.encode(sha256(body))}"
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(account.nameKey(), "HmacSHA256"))
+        val tag = B64u.encode(mac.doFinal("pickle.secure.v4.log-name\n$prefix/e/$tail".toByteArray()))
+        return Made("$tail.$tag", B64u.encode(body))
+    }
+
+    private fun release(name: String, kind: String = "vault_secret") =
+        """{"t":"secret_release","record_id":"fake-record","kind":"$kind","field":"value","origin":"https://shop.example","name":"$name","context":"fake-context"}"""
+
+    private val login = record(NOW - 1_000, "secret_release-1", release("LOGIN_FAKE"))
+    private val code = record(NOW - 2_000, "totp_code-1", """{"t":"totp_code","origin":"https://shop.example"}""")
+    private val card = record(NOW - 3_000, "secret_release-1", release("", "vault_card"))
+    private val secret = record(NOW - 4_000, "secret_release-2", release("SECRET_FAKE"), release("ONCE_FAKE", "one_time"))
+    private val state = record(NOW - 5_000, "secret_store-1", """{"t":"secret_store","record_id":"fake-record"}""")
+    private val later = record(NOW - 6_000, "later_kind-1", """{"t":"later_kind"}""")
+    private val old = record(NOW - 8 * 86_400_000L, "secret_release-1", release("LOGIN_FAKE"))
+    private val all = listOf(login, code, card, secret, state, later, old)
+
+    private fun names(records: List<Made>) = records.map { it.name }
+    private fun bodies(records: List<Made>) = records.associate { it.name to it.body }
+
+    @Test
+    fun `종류를 이름 접두어로 먼저 가른다`() {
+        val read = access.entries(names(all), bodies(all))
+        assertEquals(
+            listOf("LOGIN", "CODE", "CARD", "SECRET", "SECRET", "STATE", "OTHER", "LOGIN"),
+            read.entries.map { it.category.name },
+        )
+        assertEquals(false, read.unverified)
+        val first = read.entries.first()
+        assertEquals(listOf("fake-record", "https://shop.example", "fake-context", "value"), listOf(first.recordId, first.origin, first.context, first.field))
+    }
+
+    @Test
+    fun `최근 7일을 센다`() {
+        assertEquals(AccessUsage(2, 1, 2, false), access.usage(names(all), bodies(all), NOW, true))
+        assertEquals(AccessUsage(2, 1, 2, true), access.usage(names(all), bodies(all), NOW, false))
+        // 내용이 없으면 인증번호만 이름으로 센다.
+        assertEquals(AccessUsage(1, 0, 0, true), access.usage(names(all), emptyMap(), NOW, true))
+    }
+
+    @Test
+    fun `내용이 없는 기록은 종류와 시각만 보이고 확인하지 못한 기록이다`() {
+        val read = access.entries(names(listOf(code, login)), emptyMap())
+        assertTrue(read.unverified)
+        assertEquals(listOf("secret_release", "totp_code"), read.entries.map { it.type })
+        assertTrue(read.entries.none { it.verified || it.origin.isNotEmpty() || it.context.isNotEmpty() })
+    }
+
+    @Test
+    fun `tag 가 바뀐 이름은 세지도 보이지도 않는다`() {
+        val changed = login.name.dropLast(2) + if (login.name.endsWith("AA")) "BB" else "AA"
+        assertNotNull(access.readEvent(login.name))
+        assertEquals(AccessEntries(emptyList(), false), access.entries(listOf(changed), mapOf(changed to login.body)))
+        assertEquals(AccessUsage(0, 0, 0, false), access.usage(listOf(changed), mapOf(changed to login.body), NOW, true))
+    }
+
+    @Test
+    fun `no_ 짝이 있는 기록은 둘 다 보이지 않는다`() {
+        val undone = record(NOW - 500, "no_secret_release-1", """{"t":"no_secret_release","of":"${login.name}"}""")
+        val records = listOf(undone, login, code)
+        assertEquals(listOf("totp_code"), access.entries(names(records), bodies(records)).entries.map { it.type })
+        assertEquals(AccessUsage(1, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
+        // 앞 쪽에서 본 짝은 다음 쪽에도 남는다.
+        val unused = mutableSetOf<String>()
+        access.entries(listOf(undone.name), bodies(listOf(undone)), unused)
+        assertTrue(access.entries(listOf(login.name), bodies(listOf(login)), unused).entries.isEmpty())
+    }
+}

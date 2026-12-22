@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { applyPermissionAnswerTx, createTaskCard, createVaultCardTx } from '@pickle/events';
@@ -351,6 +351,15 @@ describe('카드·비밀 정보 항목', () => {
 });
 
 describe('카드·비밀 정보·맡기기 카드의 답', () => {
+  it('만료로 닫힌 인증번호 카드의 답은 아무것도 남기지 않는다', async () => {
+    const owner = await userWithKey();
+    const w = await waiting(owner.s.user.id, 'code', 'shop.example');
+    await h.t.db.update(permissionRequests).set({ status: 'answered', answeredBy: 'app', answeredAt: new Date(), vault: sql`${permissionRequests.vault} || '{"result":"expired"}'::jsonb` }).where(eq(permissionRequests.id, w.requestId));
+    expect((await complete(owner.s, w.requestId, { oneTimeId: `fake-once-${randomUUID()}` })).json()).toEqual({ saved: true, request: 'closed' });
+    expect((await dismiss(owner.s, w.requestId, 'closed')).statusCode).toBe(200);
+    expect(await h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, owner.s.user.id))).toHaveLength(0);
+  });
+
   it('카드와 비밀 정보를 저장하고, 양식·호스트가 다른 답은 거절한다', async () => {
     const owner = await userWithKey();
     const userId = owner.s.user.id;
