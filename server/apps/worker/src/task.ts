@@ -16,7 +16,7 @@ import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
-import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
@@ -341,6 +341,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let seq = 0;
     /** 도구 호출 한도를 세기 시작한 곳. 사용자가 바꾸라고 답할 때마다 새로 센다(#306). */
     let stepBase = 0;
+    /** 허락 요청 한도를 세기 시작한 곳(#312). */
+    let askBase = 0;
     let answer = '';
     /** 지금 연 가게 페이지(허락 카드의 사이트 줄). */
     let pageUrl: string | null = null;
@@ -348,6 +350,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
       stepBase = request.answeredBy === 'chat' && !request.optionId ? seq : (saved.state.flags.stepBase ?? 0);
+      askBase = request.answeredBy === 'chat' && !request.optionId ? await requestCount(db, taskId, 'permission') : (saved.state.flags.askBase ?? 0);
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
       acted = saved.state.flags.acted === true;
       touchedAfterAnswer = saved.state.flags.touched === true;
@@ -462,7 +465,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const value = await redactDeep(parsed.value, redact);
       const input = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: value });
       return {
-        open: (base) => askPermission({ db, redis }, limits, { ...base, input }),
+        open: (base) => askPermission({ db, redis }, limits, { ...base, input, asksBefore: askBase }),
         opened: async () => {
           const titled = await whileOpen(await cardTitleOps({ db }, task, value));
           if (titled.length > 0) await patch(titled);
@@ -487,7 +490,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         resume: {
           messages: shrinkHistory(messages),
           ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, stepBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
         },
         now: askedAt,
         noContainer: !session,
@@ -515,7 +518,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       startedAt = resumed.startedAt;
       declined = false;
       freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
-      if (freeAnswer) stepBase = seq;
+      if (freeAnswer) {
+        stepBase = seq;
+        askBase = await requestCount(db, taskId, 'permission');
+      }
       if (prepared.input) {
         const [r] = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(eq(permissionRequests.id, asked.requestId));
         const data = r!.vault as VaultRequestData;
@@ -623,6 +629,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         changedAt = now();
         stepBase = seq;
+        askBase = await requestCount(db, taskId, 'permission');
         declined = false;
         changed = true;
       }

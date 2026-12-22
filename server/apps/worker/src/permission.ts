@@ -39,7 +39,7 @@ export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
   results?: Parameters<typeof toolResultMessage>[0];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; changedAt?: string; stepBase?: number }; stepCount: number; vaultMark?: VaultMark };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; changedAt?: string; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
 }
 
 /** 대기 하나를 여는 데 드는 것(허락·입력 공통). */
@@ -56,6 +56,8 @@ export interface WaitInput {
 
 export interface AskInput extends WaitInput {
   input: PermissionInput;
+  /** 사용자가 마지막으로 바꾸라고 하기 전까지의 허락 요청 수. 한도는 그 뒤부터 센다(#312). */
+  asksBefore?: number;
 }
 
 export interface WaitSpec {
@@ -151,7 +153,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
  * 허락을 여쭙는다. 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
  */
 export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<Opened> {
-  if ((await requestCount(deps.db, a.taskId, 'permission')) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
+  if ((await requestCount(deps.db, a.taskId, 'permission')) - (a.asksBefore ?? 0) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
   if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting) };
 
   const { emoji, title, rows } = a.input;

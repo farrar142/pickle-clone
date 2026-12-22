@@ -268,6 +268,29 @@ describe('허락 요청', () => {
   });
 });
 
+describe('허락 요청 한도', () => {
+  it('채팅으로 바꾸라고 답하면 새로 세고, 버튼 답 뒤에는 이어서 센다(#312)', async () => {
+    handler = (p) => (p.json.includes('지금까지의 결과로') ? textReply('여기까지 할게요') : toolReply([ask(`p${p.roles.length}`)]));
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p0')]);
+    const openOne = async () => (await requestsOf(taskId)).find((r) => r.status === 'open')!;
+    // 컨테이너를 쥐지 않고 카드만 띄우고 나온다.
+    const limit = { maxAsksPerTask: 1, maxHolding: 0 };
+    await run(taskId, limit);
+    for (const answerText of ['차 말고 귤로', '2상자로']) {
+      const { id } = await openOne();
+      await e.t.db.update(permissionRequests).set({ status: 'answered', answerText, answeredBy: 'chat', answeredAt: new Date() }).where(eq(permissionRequests.id, id));
+      await resumeTask(deps(limit), taskId, id);
+      expect((await openOne()).id).not.toBe(id);
+    }
+    const { id } = await openOne();
+    await e.t.db.update(permissionRequests).set({ status: 'answered', optionId: 'o1', answerText: '주문하기', answeredBy: 'button', answeredAt: new Date() }).where(eq(permissionRequests.id, id));
+    await resumeTask(deps(limit), taskId, id);
+    expect(await requestsOf(taskId)).toHaveLength(3);
+    expect(scripted.seen.at(-1)!.json).toContain('지금까지의 결과로');
+  });
+});
+
 describe('내림과 재개', () => {
   const resetComputer = () => void (computer.opened.length = computer.closed.length = computer.runs.length = 0);
   const answers = (p: Prompt) => (p.json.includes('[재개]') ? textReply('이어서 주문했어요') : toolReply([ask('p1')]));
