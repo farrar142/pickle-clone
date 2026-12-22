@@ -87,6 +87,20 @@ export interface FcmOptions {
   account: ServiceAccount;
   fetchFn?: typeof fetch;
   now?: () => number;
+  /** 다시 보내기 사이의 기다림(시험용). */
+  sleep?: (ms: number) => Promise<unknown>;
+}
+
+/** 다시 보내기 전에 기다리는 시간. 길이 + 1 번 시도한다. */
+export const PUSH_RETRY_DELAYS_MS: readonly number[] = [500, 2_000];
+/** 요청 하나의 상한. */
+const PUSH_TIMEOUT_MS = 5_000;
+
+/** Node 의 `fetch failed` 는 까닭을 `cause` 에 숨긴다(`ENOTFOUND`·`ECONNRESET` 등). */
+function causeOf(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const c = e.cause as { code?: string; message?: string } | undefined;
+  return c ? `${e.message}: ${c.code ?? c.message ?? String(c)}` : e.message;
 }
 
 /** FCM HTTP v1 로 보낸다(서비스 계정 JWT → 액세스 토큰 → messages:send). 기기마다 한 번. */
@@ -94,7 +108,29 @@ export class FcmPush implements PushSender {
   private token: { value: string; expiresAt: number } | null = null;
   constructor(private readonly o: FcmOptions) {}
 
-  private async accessToken(): Promise<string> {
+  /**
+   * 연결 실패·시간 초과·429·5xx 는 다시 보낸다(#269). 응답만 잃고 다시 보내 두 번 닿아도 앱은 작업·요청 id 로 알림 하나를 덮어쓴다.
+   * 실패마다 주소(호스트)·걸린 시간·까닭을 남긴다.
+   */
+  private async post(url: string, init: RequestInit, taskId: string): Promise<Response> {
+    const sleep = this.o.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    const host = new URL(url).host;
+    for (let attempt = 0; ; attempt += 1) {
+      const delay = PUSH_RETRY_DELAYS_MS[attempt];
+      const startedAt = Date.now();
+      try {
+        const res = await (this.o.fetchFn ?? fetch)(url, { ...init, signal: AbortSignal.timeout(PUSH_TIMEOUT_MS) });
+        if (delay === undefined || (res.status !== 429 && res.status < 500)) return res;
+        console.warn('[worker] 푸시 요청 다시 보냄', { taskId, host, ms: Date.now() - startedAt, attempt: attempt + 1, status: res.status });
+      } catch (e) {
+        console.warn('[worker] 푸시 요청 실패', { taskId, host, ms: Date.now() - startedAt, attempt: attempt + 1, cause: causeOf(e) });
+        if (delay === undefined) throw e;
+      }
+      await sleep(delay);
+    }
+  }
+
+  private async accessToken(taskId: string): Promise<string> {
     const now = (this.o.now ?? Date.now)();
     if (this.token && this.token.expiresAt - 60_000 > now) return this.token.value;
     const { account } = this.o;
@@ -103,11 +139,11 @@ export class FcmPush implements PushSender {
     const head = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
     const claim = b64u(JSON.stringify({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: uri, iat, exp: iat + 3600 }));
     const sig = createSign('RSA-SHA256').update(`${head}.${claim}`).sign(account.private_key).toString('base64url');
-    const res = await (this.o.fetchFn ?? fetch)(uri, {
+    const res = await this.post(uri, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${head}.${claim}.${sig}` }),
-    });
+    }, taskId);
     if (!res.ok) throw new Error(`FCM 토큰 발급 실패 ${res.status}`);
     const j = (await res.json()) as { access_token: string; expires_in: number };
     this.token = { value: j.access_token, expiresAt: now + j.expires_in * 1000 };
@@ -133,23 +169,28 @@ export class FcmPush implements PushSender {
       if (!data) return;
       const rows = await this.o.db.select({ id: devices.id, token: devices.fcmToken }).from(devices).where(and(eq(devices.userId, userId), isNotNull(devices.fcmToken)));
       if (rows.length === 0) return;
-      const access = await this.accessToken();
+      const access = await this.accessToken(taskId);
       const url = `https://fcm.googleapis.com/v1/projects/${this.o.account.project_id}/messages:send`;
       for (const r of rows) {
-        const res = await (this.o.fetchFn ?? fetch)(url, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ message: { token: r.token, data, android: { priority: 'HIGH' } } }),
-        });
-        if (res.status === 404 || res.status === 410) {
-          // 등록이 풀린 토큰은 지운다.
-          await this.o.db.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, r.id), eq(devices.fcmToken, r.token!)));
-        } else if (!res.ok) {
-          console.warn('[worker] FCM 발송 실패', { status: res.status, taskId });
+        // 한 기기가 끝내 실패해도 다음 기기에는 보낸다.
+        try {
+          const res = await this.post(url, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
+            body: JSON.stringify({ message: { token: r.token, data, android: { priority: 'HIGH' } } }),
+          }, taskId);
+          if (res.status === 404 || res.status === 410) {
+            // 등록이 풀린 토큰은 지운다.
+            await this.o.db.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, r.id), eq(devices.fcmToken, r.token!)));
+          } else if (!res.ok) {
+            console.warn('[worker] FCM 발송 실패', { status: res.status, taskId });
+          }
+        } catch (e) {
+          console.warn('[worker] 푸시 발송 오류', { taskId }, causeOf(e));
         }
       }
     } catch (e) {
-      console.warn('[worker] 푸시 발송 오류', { taskId }, e instanceof Error ? e.message : e);
+      console.warn('[worker] 푸시 발송 오류', { taskId }, causeOf(e));
     }
   }
 }

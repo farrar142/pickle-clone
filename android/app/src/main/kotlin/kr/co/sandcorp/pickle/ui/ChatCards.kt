@@ -3,6 +3,7 @@ package kr.co.sandcorp.pickle.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,8 @@ import kr.co.sandcorp.pickle.interpreter.BundleView
 import kr.co.sandcorp.pickle.interpreter.FileBadge
 import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.interpreter.parseBundle
+import kr.co.sandcorp.pickle.interpreter.resolveBundle
+import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -50,6 +53,8 @@ data class CardsUi(
     val now: String = NOW_FORMAT.format(Instant.EPOCH),
     val onOpenArtifact: (artifactId: String, name: String?) -> Unit = { _, _ -> },
     val onAnswerPermission: (requestId: String, optionId: String) -> Unit = { _, _ -> },
+    /** 입력 카드(`SecretForm`)가 쓰는 금고. 없으면 그 카드는 「앱을 업데이트해 주세요」다. */
+    val vault: Vault? = null,
 )
 
 private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
@@ -87,6 +92,11 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val bundle = ui.bundles[ref] ?: return
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
     val requestId = ((snapshot.state as? kotlinx.serialization.json.JsonObject)?.get("requestId") as? JsonPrimitive)?.content
+    if (ui.vault != null && bundle.root?.type == SECRET_FORM) {
+        val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
+        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth)) { SecretFormCard(node, ui.vault) }
+        return
+    }
     Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
     BundleView(
         bundle,

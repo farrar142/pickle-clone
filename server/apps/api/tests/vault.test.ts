@@ -1,9 +1,9 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, permissionRequests, tasks, vaultItems, vaultKeys } from '@pickle/db';
+import { cards, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { applyPermissionAnswerTx, createTaskCard, createVaultCardTx } from '@pickle/events';
-import { itemBindBytes, keyProofBytes, type VaultRequestData } from '@pickle/vault';
+import { cardSiteBindBytes, itemBindBytes, keyProofBytes, type VaultForm, type VaultRequestData } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, signed, type DeviceKeys } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
@@ -56,10 +56,10 @@ function loginBody({ s, d, keyId }: Owner, o: { site?: string; username?: string
 }
 
 /** 입력을 기다리는 작업 하나(작업 카드 + 입력 카드). */
-async function waiting(userId: string, form: 'login' | 'access', site: string | null = form === 'login' ? 'shop.example' : null) {
+async function waiting(userId: string, form: VaultForm, site: string | null = form === 'login' ? 'shop.example' : null, extra: Partial<VaultRequestData> = {}) {
   const [task] = await h.t.db.insert(tasks).values({ userId, title: '로그인', status: 'awaiting_permission' }).returning({ id: tasks.id });
   const taskCard = await createTaskCard(h.t.db, h.redis, { userId, taskId: task!.id, state: { title: '로그인', status: 'awaiting_permission', currentLabel: '입력을 기다리는 중', startedAt: null, finishedAt: null, steps: [] } });
-  const vault: VaultRequestData = { form, site, label: null, once: false, result: null };
+  const vault: VaultRequestData = { form, site, label: null, once: false, result: null, ...extra };
   const [req] = await h.t.db
     .insert(permissionRequests)
     .values({ userId, taskId: task!.id, callId: 'call-1', emoji: '🔐', title: '로그인', rows: [], options: [{ id: 'stop', label: '그만두기', declines: true }], holdUntil: new Date(), kind: 'vault', vault })
@@ -156,6 +156,7 @@ describe('로그인 항목', () => {
     expect(await save({ ...good, password: 'fake-plain-password-not-real' })).toBe('invalid_request');
     expect(await save({ ...good, record: { ...good.record, value: 'fake-plain-password-not-real' } })).toBe('invalid_request');
     expect(await save({ ...good, kind: 'card' })).toBe('invalid_request');
+    expect(await save({ ...good, kind: 'note' })).toBe('invalid_request');
     for (const site of ['www.shop.example', 'co.kr', '192.0.2.1', 'Shop.example', 'shop.example/login']) expect(await save(loginBody(owner, { site }))).toBe('invalid_request');
   });
 
@@ -270,5 +271,173 @@ describe('입력 카드 답', () => {
     expect((await c.waitForFrame('error')).payload).toEqual({ code: 'permission_not_found', requestId: w.requestId });
     expect((await requestOf(w.requestId)).status).toBe('open');
     c.ws.terminate();
+  });
+});
+
+function cardBody({ s, keyId }: Owner, id = `fake-card-${randomUUID()}`) {
+  return { kind: 'card' as const, record: fakeRecord({ id, userId: s.user.id, keyId, kind: 'vault_card' }), card: { last4: '0000', exp: '01/99', holder: 'FAKE HOLDER' } };
+}
+function secretBody({ s, d, keyId }: Owner, sites = ['shop.example'], allowPlain = false) {
+  const record = fakeRecord({ id: `fake-secret-${randomUUID()}`, userId: s.user.id, keyId });
+  const bind = sign(d, itemBindBytes({ userId: s.user.id, recordIds: [record.id], sites, allowPlain }));
+  return { kind: 'secret' as const, record, label: '가짜 비밀 값', sites, allowPlain, bind };
+}
+const chain = ['shop.example', 'pay.example'];
+const cardSiteBind = (owner: Owner, recordId: string, hosts = chain) => sign(owner.d, cardSiteBindBytes({ userId: owner.s.user.id, recordId, chain: hosts }));
+const sitesOf = (itemId: string) => h.t.db.select().from(vaultCardSites).where(eq(vaultCardSites.itemId, itemId));
+
+async function savedCard(owner: Owner) {
+  const body = cardBody(owner);
+  const { id } = (await call(owner.s, 'POST', '/v1/vault/items', body)).json() as { id: string };
+  return { itemId: id, recordId: body.record.id, body };
+}
+async function confirming(owner: Owner, card: { itemId: string; recordId: string }) {
+  return waiting(owner.s.user.id, 'card_site', 'pay.example', { itemId: card.itemId, recordId: card.recordId, chain, purchase: null });
+}
+
+describe('카드·비밀 정보 항목', () => {
+  it('저장·바꾸기·삭제. 같은 기록의 재전송은 한 항목이고, 기록을 바꾸면 확인한 곳이 지워진다', async () => {
+    const owner = await userWithKey();
+    const card = await savedCard(owner);
+    expect((await call(owner.s, 'POST', '/v1/vault/items', card.body)).json()).toEqual({ id: card.itemId });
+    const secret = secretBody(owner, ['shop.example', 'other.example'], true);
+    const { id: secretId } = (await call(owner.s, 'POST', '/v1/vault/items', secret)).json() as { id: string };
+    expect((await call(owner.s, 'GET', '/v1/vault')).json().items).toEqual([
+      expect.objectContaining({ id: card.itemId, kind: 'card', card: card.body.card }),
+      expect.objectContaining({ id: secretId, kind: 'secret', sites: ['shop.example', 'other.example'], allowPlain: true }),
+    ]);
+
+    const confirm = () => h.t.db.insert(vaultCardSites).values({ itemId: card.itemId, chain, bind: 'fake-bind' });
+    await confirm();
+    // 기록이 그대로면 확인한 곳은 남는다.
+    await call(owner.s, 'PUT', `/v1/vault/items/${card.itemId}`, { ...card.body, card: { ...card.body.card, holder: 'OTHER FAKE' } });
+    expect(await sitesOf(card.itemId)).toHaveLength(1);
+    expect((await call(owner.s, 'PUT', `/v1/vault/items/${card.itemId}`, cardBody(owner))).statusCode).toBe(200);
+    expect(await sitesOf(card.itemId)).toHaveLength(0);
+
+    await confirm();
+    expect((await call(owner.s, 'DELETE', `/v1/vault/items/${card.itemId}`)).statusCode).toBe(200);
+    expect(await sitesOf(card.itemId)).toHaveLength(0);
+    expect((await call(owner.s, 'PUT', `/v1/vault/items/${secretId}`, card.body)).json().error.code).toBe('invalid_request');
+    expect((await call(owner.s, 'DELETE', `/v1/vault/items/${secretId}`)).statusCode).toBe(200);
+  });
+
+  it('카드 번호·CVC·값을 실을 자리가 없고, 서명 없는 비밀 정보는 거절한다', async () => {
+    const owner = await userWithKey();
+    const save = async (body: object) => (await call(owner.s, 'POST', '/v1/vault/items', body)).json().error?.code;
+    const card = cardBody(owner);
+    expect(await save({ ...card, number: 'fake-number' })).toBe('invalid_request');
+    expect(await save({ ...card, card: { ...card.card, cvc: 'fake' } })).toBe('invalid_request');
+    expect(await save({ ...card, card: { ...card.card, last4: 'fake-number' } })).toBe('invalid_request');
+    const secret = secretBody(owner);
+    expect(await save({ ...secret, value: 'fake-secret-not-real' })).toBe('invalid_request');
+    expect(await save({ ...secret, sites: [] })).toBe('invalid_request');
+    expect(await save({ ...secret, bind: undefined })).toBe('bad_bind');
+    expect(await save({ ...secret, allowPlain: true })).toBe('bad_bind');
+  });
+
+  it('새 키를 만들면 항목·확인한 곳·맡긴 값의 표시가 모두 지워진다', async () => {
+    const owner = await userWithKey();
+    const card = await savedCard(owner);
+    await h.t.db.insert(vaultCardSites).values({ itemId: card.itemId, chain, bind: 'fake-bind' });
+    const w = await waiting(owner.s.user.id, 'code', 'shop.example');
+    await complete(owner.s, w.requestId, { oneTimeId: `fake-once-${randomUUID()}` });
+    expect((await registerKey(owner.s)).res.statusCode).toBe(200);
+    expect(await itemsOf(owner.s.user.id)).toHaveLength(0);
+    expect(await sitesOf(card.itemId)).toHaveLength(0);
+    expect(await h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, owner.s.user.id))).toHaveLength(0);
+  });
+});
+
+describe('카드·비밀 정보·맡기기 카드의 답', () => {
+  it('만료로 닫힌 인증번호 카드의 답은 아무것도 남기지 않는다', async () => {
+    const owner = await userWithKey();
+    const w = await waiting(owner.s.user.id, 'code', 'shop.example');
+    await h.t.db.update(permissionRequests).set({ status: 'answered', answeredBy: 'app', answeredAt: new Date(), vault: sql`${permissionRequests.vault} || '{"result":"expired"}'::jsonb` }).where(eq(permissionRequests.id, w.requestId));
+    expect((await complete(owner.s, w.requestId, { oneTimeId: `fake-once-${randomUUID()}` })).json()).toEqual({ saved: true, request: 'closed' });
+    expect((await dismiss(owner.s, w.requestId, 'closed')).statusCode).toBe(200);
+    expect(await h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, owner.s.user.id))).toHaveLength(0);
+  });
+
+  it('카드와 비밀 정보를 저장하고, 양식·호스트가 다른 답은 거절한다', async () => {
+    const owner = await userWithKey();
+    const userId = owner.s.user.id;
+    const c = await waiting(userId, 'card');
+    expect((await complete(owner.s, c.requestId, secretBody(owner))).json().error.code).toBe('invalid_request');
+    const card = cardBody(owner);
+    const first = (await complete(owner.s, c.requestId, card)).json();
+    expect(first).toMatchObject({ saved: true, request: 'answered' });
+    expect(await stateOf(c.cardId)).toMatchObject({ status: 'done', doneText: '카드 저장됨' });
+    expect((await complete(owner.s, c.requestId, card)).json()).toEqual(first);
+
+    const x = await waiting(userId, 'secret', 'www.shop.example', { label: '가짜 비밀 값' });
+    expect((await complete(owner.s, x.requestId, secretBody(owner, ['other.example']))).json().error.code).toBe('invalid_request');
+    expect((await complete(owner.s, x.requestId, secretBody(owner))).json()).toMatchObject({ request: 'answered' });
+    expect(await stateOf(x.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장됨' });
+  });
+
+  it('맡기기·인증번호는 표시만 남기고 8개까지다. 닫힌 카드는 아무것도 남기지 않는다', async () => {
+    const owner = await userWithKey();
+    const userId = owner.s.user.id;
+    const onceOf = () => h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId));
+    const once = await waiting(userId, 'secret', 'shop.example', { label: '가짜 비밀 값', once: true });
+    expect((await complete(owner.s, once.requestId, secretBody(owner))).json().error.code).toBe('invalid_request');
+    const oneTimeId = `fake-once-${randomUUID()}`;
+    expect((await complete(owner.s, once.requestId, { oneTimeId })).json()).toEqual({ saved: true, request: 'answered' });
+    expect((await complete(owner.s, once.requestId, { oneTimeId })).json()).toEqual({ saved: true, request: 'answered' });
+    expect(await onceOf()).toEqual([expect.objectContaining({ id: oneTimeId, taskId: once.taskId, keyId: owner.keyId, label: '가짜 비밀 값', site: 'shop.example', expiresAt: new Date(h.clock.now + 86_400_000) })]);
+    expect(await stateOf(once.cardId)).toMatchObject({ status: 'done', doneText: '맡겼어요' });
+    expect(await requestOf(once.requestId)).toMatchObject({ vault: { result: 'ready', itemId: oneTimeId } });
+
+    for (let i = 1; i < 8; i++) await h.t.db.insert(vaultOneTime).values({ id: `fake-once-${randomUUID()}`, userId, taskId: once.taskId, keyId: owner.keyId, label: 'x', site: 'shop.example', expiresAt: new Date(h.clock.now + 1000) });
+    const code = await waiting(userId, 'code', 'shop.example');
+    const over = await complete(owner.s, code.requestId, { oneTimeId: `fake-once-${randomUUID()}` });
+    expect([over.statusCode, over.json().error.code]).toEqual([429, 'account_limit']);
+    expect((await requestOf(code.requestId)).status).toBe('open');
+
+    await dismiss(owner.s, code.requestId, 'closed');
+    expect((await complete(owner.s, code.requestId, { oneTimeId: `fake-once-${randomUUID()}` })).json()).toEqual({ saved: true, request: 'closed' });
+    expect(await onceOf()).toHaveLength(8);
+  });
+});
+
+describe('카드 넣는 곳 확인', () => {
+  it('요청에 적힌 카드 기록·체인의 서명만 받아 답과 확인한 곳을 함께 적는다', async () => {
+    const owner = await userWithKey();
+    const other = await userWithKey();
+    const card = await savedCard(owner);
+    const w = await confirming(owner, card);
+    const code = async (s: Session, body: object) => (await complete(s, w.requestId, body)).json().error.code;
+    expect(await code(owner.s, {})).toBe('invalid_request');
+    expect(await code(owner.s, { bind: cardSiteBind(owner, card.recordId, ['evil.example']) })).toBe('bad_bind');
+    expect(await code(owner.s, { bind: cardSiteBind(owner, 'fake-card-other') })).toBe('bad_bind');
+    expect(await code(owner.s, { bind: cardSiteBind(other, card.recordId) })).toBe('bad_bind');
+    expect(await code(other.s, { bind: cardSiteBind(owner, card.recordId) })).toBe('request_not_found');
+    expect(await sitesOf(card.itemId)).toHaveLength(0);
+
+    const bind = cardSiteBind(owner, card.recordId);
+    expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
+    expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
+    expect(await sitesOf(card.itemId)).toEqual([expect.objectContaining({ chain, bind })]);
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'done', doneText: '확인했어요' });
+    expect(await requestOf(w.requestId)).toMatchObject({ vault: { result: 'confirmed' } });
+    expect(resumesOf(w.requestId)).toHaveLength(1);
+  });
+
+  it('넣지 않기·닫힌 카드·그 사이에 바뀐 카드는 저장하지 않는다', async () => {
+    const owner = await userWithKey();
+    const card = await savedCard(owner);
+    const bind = cardSiteBind(owner, card.recordId);
+
+    const no = await confirming(owner, card);
+    await dismiss(owner.s, no.requestId, 'closed');
+    expect(await stateOf(no.cardId)).toMatchObject({ status: 'closed', doneText: '넣지 않았어요' });
+    expect((await complete(owner.s, no.requestId, { bind })).json()).toEqual({ saved: true, request: 'closed' });
+
+    const changed = await confirming(owner, card);
+    await call(owner.s, 'PUT', `/v1/vault/items/${card.itemId}`, cardBody(owner));
+    expect((await complete(owner.s, changed.requestId, { bind })).json()).toEqual({ saved: true, request: 'closed' });
+    expect(await requestOf(changed.requestId)).toMatchObject({ vault: { result: 'expired' } });
+    expect(await sitesOf(card.itemId)).toHaveLength(0);
   });
 });
