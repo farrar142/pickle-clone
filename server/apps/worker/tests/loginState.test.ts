@@ -93,7 +93,14 @@ describe('로그인 상태', () => {
     expect(await store.domains(userId)).toEqual(['shop.example']);
     expect(computer.screen.imported).toEqual([]);
 
+    const load = vi.spyOn(store, 'load');
+    const save = vi.spyOn(store, 'save');
     const taskId = await browse(userId);
+    // 접근 기록의 글은 등록 도메인이 아니라 저장해 둔 가게 주소를 말한다(#308).
+    expect([load, save].map((spy) => (spy.mock.calls[0]![0] as unknown as { context: string }).context)).toEqual([
+      expect.stringContaining('www.shop.example 로그인 상태를 되살림'),
+      expect.stringContaining('www.shop.example 로그인 상태를 남김'),
+    ]);
     expect(computer.screen.imported).toEqual([stateOf('shop.example')]);
 
     const seen = JSON.stringify([

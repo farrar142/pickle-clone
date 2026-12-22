@@ -72,14 +72,17 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                 when {
                     item != null -> EditLogin(vault, item) { onEdit(null) }
                     else -> {
-                        if (s.value.isEmpty()) Text(
-                            stringResource(R.string.vault_apps_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.Center),
-                        )
+                        // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                         LazyColumn(Modifier.fillMaxSize()) {
                             item { AccessLogRow(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onEdit(ACCESS_LOG) } }
+                            if (s.value.isEmpty()) item {
+                                Text(
+                                    stringResource(R.string.vault_apps_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+                                )
+                            }
                             items(s.value, key = { it.id }) { row -> LoginRow(row) { onEdit(row.id) } }
                             item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
                         }

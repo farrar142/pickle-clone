@@ -1,5 +1,10 @@
 package kr.co.sandcorp.pickle
 
+import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.platform.ViewRootForTest
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
@@ -284,12 +289,20 @@ class VaultScreenTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // 덮인 요소를 빼는 셈은 진짜 Region 이 있어야 돈다.
     fun 연결된_앱이_없으면_빈_상태() {
         makeKey()
         openApps()
         awaitText("연결된 앱이 없어요")
         rule.onNodeWithText("피클에 연결된 앱 및 서비스").assertExists()
+        // 다른 요소가 덮으면 화면 읽기의 트리에서 빠진다(#308).
+        assertEquals("연결된 앱이 없어요", accessibilityNodeOf("연결된 앱이 없어요")?.text?.toString())
         assertEquals(true, secured())
+    }
+
+    private fun accessibilityNodeOf(text: String): AccessibilityNodeInfo? {
+        val node = rule.onNodeWithText(text).fetchSemanticsNode()
+        return rule.runOnIdle { (node.root as ViewRootForTest).view.accessibilityNodeProvider.createAccessibilityNodeInfo(node.id) }
     }
 
     @Test
@@ -426,7 +439,7 @@ class VaultScreenTest {
         val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
         scrollTo(memo)
         rule.onNodeWithText(memo).performClick()
-        awaitText("원본")
+        awaitText("넣은 주소")
         rule.onAllNodesWithText(memo).assertCountEquals(2)
         rule.onNodeWithText("넣은 주소").assertExists()
         rule.onNodeWithText("지금은 삭제했어요").assertExists()
@@ -675,11 +688,16 @@ class VaultScreenTest {
         rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("가짜 메모")
         rule.onNodeWithText("가짜 메모").performClick()
-        awaitText("원본")
+        awaitText("넣은 주소")
+        // 상세의 제목은 누른 줄과 같다.
+        rule.onNode(isDialog()).assertExists()
+        rule.onNode(hasText("비밀 정보를 넣었어요") and hasAnyAncestor(isDialog())).assertExists()
+        rule.onNodeWithText("원본").assertDoesNotExist()
         rule.onNodeWithText("https://shop.example").assertExists()
         rule.onNodeWithText("가짜 출입번호").assertExists()
         rule.onNodeWithText("처음 남긴 그대로예요").assertExists()
-        rule.onNodeWithText("서버가 남긴 설명").assertExists()
+        rule.onNodeWithText("메모").assertExists()
+        rule.onNodeWithText("변조 확인").assertExists()
         rule.onNodeWithText("닫기").performClick()
         scrollTo("이 기록을 확인하지 못했어요")
         rule.onNodeWithText("어제").assertExists()

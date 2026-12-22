@@ -57,7 +57,7 @@ import kr.co.sandcorp.pickle.vault.VaultResult
 internal const val ACCESS_LOG = "log"
 const val ACCESS_DAYS_TAG = "access-days"
 
-/** 「접근 기록」: 최근 7일 횟수, 접근 설정, 날짜별 줄과 「원본」. */
+/** 「접근 기록」: 최근 7일 횟수, 접근 설정, 날짜별 줄과 줄을 누르면 뜨는 상세. */
 @Composable
 internal fun AccessLogScreen(vault: Vault) {
     SecureScreen()
@@ -96,7 +96,7 @@ private fun AccessLogBody(vault: Vault) {
                     items(entries) { entry -> EntryRow(entry) { opened = entry } }
                 }
             }
-            opened?.let { entry -> Original(entry, log.items) { opened = null } }
+            opened?.let { entry -> Detail(entry, log.items) { opened = null } }
         }
     }
 }
@@ -196,11 +196,11 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Original(entry: AccessEntry, items: List<VaultItemView>, onClose: () -> Unit) {
+private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -> Unit) {
     val item = entry.recordId?.let { id -> items.firstOrNull { it.record.id == id || it.totpRecord?.id == id } }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.vault_log_original)) },
+        title = { Text(what(entry)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                 if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, entry.origin)
