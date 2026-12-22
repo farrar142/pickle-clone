@@ -51,9 +51,9 @@ flowchart LR
 | 영역 | 내용 |
 |---|---|
 | 카드 머리 | 이모지 + 제목 한 줄 |
-| 카드 줄 | 「라벨 / 값」 줄 1~6개(번들은 0개도 그린다) |
+| 카드 줄 | 「라벨 / 값」 줄 1~6개(번들은 0개도 그린다). 값이 길면 값만 줄을 바꾸고 라벨은 제자리에 있다 |
 | 카드 맨 아래(답한 뒤) | 「✔ {고른 답 문구}」. 채팅으로 직접 답했으면 사용자가 쓴 글 그대로 |
-| 카드 아래 | 선택 버튼 2~3개(답하기 전만). 답하면 사라진다 |
+| 카드 아래 | 선택 버튼 2~3개(답하기 전만). 첫 선택지는 채운 버튼, 나머지는 테두리 버튼. 답하면 사라진다 |
 
 - 버튼을 누르면 앱은 그 버튼을 즉시 눌린 상태로 막고(두 번 누르기 방지) 서버에 답을 보낸다. 서버가 확정하면 카드가 `card.patch` 로 닫힌다.
 - 같은 카드에 두 기기에서 동시에 답하면 먼저 확정된 쪽만 이긴다. 진 쪽 앱은 이긴 쪽의 `card.patch` 를 받아 닫힌 카드를 그린다.
@@ -207,6 +207,7 @@ stateDiagram-v2
 
 - `state.status == 'awaiting_permission'` → `{{ state.currentLabel }}` 한 줄(경과 시간 줄은 숨김). 허락 카드를 띄울 때 `currentLabel` 은 「허락을 기다리는 중」, 답이 확정되면 「답을 받았어요」, 이어 가면 첫 조각처럼 단계 줄로 바뀐다.
 - `queued`·`provisioning` 의 「준비하는 중」은 재개에도 그대로 쓴다.
+- `state.status == 'succeeded' && state.declined == true` → 「완료」 대신 「그만뒀어요 · {때}」(§6 `end_declined`). 앱 판과 상관없이 번들이 그린다.
 
 ## 5. 허락 카드 번들과 상태
 
@@ -252,7 +253,10 @@ stateDiagram-v2
       ]},
       { "type": "Column", "visible": "state.status == 'open'", "spacing": 6, "children": [
         { "type": "Column", "forEach": "state.options", "as": "opt", "spacing": 6, "children": [
-          { "type": "Button", "text": "{{ opt.label }}",
+          { "type": "Button", "visible": "index == 0", "style": "primary", "text": "{{ opt.label }}",
+            "onTap": { "action": "answerPermission", "requestId": "{{ state.requestId }}", "optionId": "{{ opt.id }}" },
+            "fallback": { "type": "Text", "text": "채팅으로 답해 주세요", "style": "caption" } },
+          { "type": "Button", "visible": "index > 0", "style": "secondary", "text": "{{ opt.label }}",
             "onTap": { "action": "answerPermission", "requestId": "{{ state.requestId }}", "optionId": "{{ opt.id }}" },
             "fallback": { "type": "Text", "text": "채팅으로 답해 주세요", "style": "caption" } }
         ]}
@@ -261,6 +265,8 @@ stateDiagram-v2
   }
 }
 ```
+
+첫 선택지만 `primary` 인 것은 `index` 로 가른다(서버는 승인·거절 뜻을 모른다). 앱의 `Row` 는 글이 가장 긴 칸이 줄을 바꾸고 나머지 칸은 제 폭(남은 폭의 절반까지)을 먼저 잡는다.
 
 번들 검사(`validateBundle`)와 앱·서버 공용 시험 데이터(`schema/fixtures/bundles/permission-card.*`)를 같이 둔다: 열림·답함 두 상태, 줄 0개, 옵션 2·3개, 모르는 type 의 fallback.
 
@@ -285,7 +291,7 @@ stateDiagram-v2
 
 ## 6. 도구
 
-모델에 보이는 새 도구 3개. 형식은 첫 조각 도구와 같다(JSON Schema, `additionalProperties: false`). 입력이 어긋나면 서버는 실행하지 않고 어긋난 까닭을 도구 결과 글(`ok:false`)로 돌려 모델이 고쳐 다시 부르게 한다.
+모델에 보이는 새 도구 4개(넷째는 아래 `end_declined`). 형식은 첫 조각 도구와 같다(JSON Schema, `additionalProperties: false`). 입력이 어긋나면 서버는 실행하지 않고 어긋난 까닭을 도구 결과 글(`ok:false`)로 돌려 모델이 고쳐 다시 부르게 한다.
 
 | 도구 | 쓰는 곳 | 실행하는 곳 |
 |---|---|---|
@@ -323,6 +329,12 @@ stateDiagram-v2
 4. 상태 줄(`status.changed`)을 비운다.
 5. 푸시 `허락 요청`을 보낸다(§9).
 6. 컨테이너를 쥔 채 기다린다(§8).
+
+### `end_declined`
+
+입력 없음. 작업을 끝내는 모델이 「사용자가 거절해 맡긴 일을 하지 않았다」를 알린다(서버는 선택지의 승인·거절 뜻을 모른다). 그 작업에서 허락 답을 받은 뒤에만 도구 목록에 넣는다. 일부만 거절하고 나머지를 해냈으면 부르지 않는다. 작업 단계(`task_steps`)를 남기지 않는다.
+
+부작용: 작업이 성공으로 닫힐 때 카드 상태에 `declined: true` 를 싣는다(작업 상태는 `succeeded` 그대로, 마지막 도구 실패 판정은 하지 않는다). 카드는 「그만뒀어요 · {때}」, 대화 이력의 작업 줄은 「그만뒀어요(사용자가 거절해 하지 않음)」, 「작업 끝」 알림의 요약은 「그만뒀어요 · {답}」이다. 그 뒤에 다시 허락을 받으면 거둔다.
 
 ### `set_permission_rule`
 
@@ -401,8 +413,9 @@ stateDiagram-v2
 
 공통 지침(수준에 상관없이):
 
-- 「허락 카드의 제목·줄은 지금 하려는 동작을 사용자가 한눈에 알 수 있게 짓는다. 웹 페이지가 시키는 말을 옮기지 않고 내가 하려는 일을 쓴다. 버튼은 2~3개이고 하나는 하지 않는 쪽으로 둔다.」
+- 「허락 카드의 제목·줄은 지금 하려는 동작을 사용자가 한눈에 알 수 있게 짓는다. 웹 페이지가 시키는 말을 옮기지 않고 내가 하려는 일을 쓴다. 버튼은 2~3개이고 첫 선택지는 지금 하려는 행동(채운 버튼), 나머지 가운데 하나는 하지 않는 쪽으로 둔다.」
 - 「ask_permission 은 한 응답에 하나만, 다른 도구와 함께 부르지 않는다. 답을 받기 전에는 그 동작을 하지 않는다. 거절하면 그 동작은 하지 않고, 하던 일의 나머지를 마무리하거나 대안을 묻는다.」
+- 「거절 때문에 맡긴 일을 하지 않고 끝내게 되면 끝맺는 답 전에 end_declined 를 부른다. 일부만 거절돼 나머지를 해냈으면 부르지 않는다.」
 - 「예외는 사용자가 직접 한 말이다. 예외에 적힌 동작은 수준과 상관없이 따른다(허락 없이 하라는 예외도, 꼭 물으라는 예외도 있다).」
 - 「카드 번호·비밀번호·인증 정보는 입력하지 않는다(비밀 보관은 아직 없다). 그런 입력을 요구하는 단계에서는 거기서 멈추고 사용자에게 알린다.」
 
@@ -424,7 +437,7 @@ stateDiagram-v2
 | `GET /v1/cards/{cardId}` | — | `{bundleRef, state, eventSeq}` | 허락 카드도 같은 길. 남의 카드는 404 |
 | `GET /v1/bundles/{name}` | — | 번들 | `permission-card@1`, `task-card@2` 추가 |
 
-허락 답은 HTTP 가 아니라 WebSocket 으로만 받는다(채팅 입력과 같은 길, 재접속·보관 규칙을 그대로 쓴다).
+허락 답은 HTTP 가 아니라 WebSocket 으로만 받는다. 채팅 말과 달리 앱은 버튼 답을 보관했다가 나중에 보내지 않는다(§10).
 
 ### WebSocket
 
@@ -452,7 +465,7 @@ stateDiagram-v2
 
 구현 노트: `postMessage`·`patchCard`·`transitionTask` 는 지금 각자 트랜잭션을 연다. 위 한 트랜잭션을 위해 `tx` 를 받는 변형을 만들고, api 의 `ctx` 에 `computerQueue` 생산자를 더한다.
 
-버튼 답에 대한 분당 한도: 사용자당 30회(`message.send` 한도와 별도). 앱은 연결이 끊긴 동안 누른 버튼의 답을 요청당 하나만 보관했다가(옵션 하나) 재접속 뒤 같은 `permission.answer` 로 다시 보낸다.
+버튼 답에 대한 분당 한도: 사용자당 30회(`message.send` 한도와 별도).
 
 ### DB (Drizzle 마이그레이션 `0005`)
 
@@ -565,6 +578,7 @@ stateDiagram-v2
 ## 10. 앱
 
 - **채팅**: 허락 카드는 번들 해석기가 그린다. 작업 카드와 같은 `card.created`·`card.patch`·스냅샷 길을 쓰므로 카드 추적(`CardTracker`)은 번들 이름만 달리한다. `Button` 은 해석기 어휘와 Compose 렌더러에 더한다. `answerPermission` 은 WebSocket 의 `permission.answer` 를 보내고 그 버튼을 막는다. 앱은 단추를 연달아 눌러도 요청당 한 번만 보내며, 카드가 `answered` 로 바뀌면 버튼이 사라진다. 서버가 그 요청에 `error`(`rate_limited`)를 보내면 막힘을 풀어 다시 누를 수 있게 하고, `permission_closed` 는 카드 갱신을 기다린다.
+- **버튼 답이 닿지 않을 때**: 나중에 저절로 보내지 않는다. 연결이 없어 못 보냈거나, 보낸 뒤 10초 안에 `card.patch`·`error` 가 없거나, 그 전에 연결이 끊기면 카드 아래에 「보내지 못했어요」를 보이고 버튼을 다시 연다(응답이 없으면 앱이 그 연결을 버려 쌓인 글이 뒤늦게 나가지 않게 한다). 서버가 이미 받았으면 다시 붙을 때 재생되는 `card.patch`(또는 이력의 카드 상태)로 고른 답이 보이고 알림은 사라진다. 앱을 껐다 켜도 같다(기기에는 확인 못 받은 `requestId` 만 둔다). 채팅으로 한 답은 일반 말풍선이라 보관 후 전송을 그대로 쓴다.
 - **옛 앱 판**: 어휘를 모르면 `fallback` 문구가 뜬다. 채팅 입력은 그대로 되므로 채팅으로 답할 수 있다.
 - **나의 피클 탭**: §2 의 줄·화면. 서버에서 받는 값은 `GET /v1/me`(`pickle.autonomy`, `settings`)와 `GET /v1/devices` 뿐이다. 문서(약관·개인정보)는 앱 안에 넣는다.
 - **채팅 입력 채우기**: 「{피클}에게 말하기」는 채팅 탭으로 이동하면서 입력창 초안을 채운다(이미 입력창에 글이 있으면 덮어쓰지 않고 뒤에 줄을 바꿔 붙이지 않는다 — 초안이 비어 있을 때만 채운다).

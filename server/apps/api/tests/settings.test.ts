@@ -1,0 +1,31 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+
+describe('알림 설정', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(() => h.close());
+
+  const put = (s: { accessToken: string }, payload: unknown) => h.app.inject({ method: 'PUT', url: '/v1/settings/notifications', headers: bearer(s), payload: payload as object });
+  const settings = async (s: { accessToken: string }) => (await h.app.inject({ method: 'GET', url: '/v1/me', headers: bearer(s) })).json().settings;
+
+  it('처음은 켜짐이고, 바꾼 값이 /v1/me 에 보이며 남의 설정은 그대로다', async () => {
+    const s = await newSession(h);
+    const other = await newSession(h);
+    expect(await settings(s)).toEqual({ notifyTaskDone: true });
+    const res = await put(s, { taskDone: false });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ taskDone: false });
+    expect(await settings(s)).toEqual({ notifyTaskDone: false });
+    expect(await settings(other)).toEqual({ notifyTaskDone: true });
+  });
+
+  it('로그인 안 했거나 값이 불리언이 아니면 거부', async () => {
+    const s = await newSession(h);
+    expect((await h.app.inject({ method: 'PUT', url: '/v1/settings/notifications', payload: { taskDone: false } })).statusCode).toBe(401);
+    expect((await put(s, { taskDone: 'false' })).statusCode).toBe(400);
+    expect((await put(s, {})).statusCode).toBe(400);
+  });
+});

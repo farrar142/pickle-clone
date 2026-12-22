@@ -3,6 +3,20 @@ import { obj } from './tools.js';
 
 export const ASK_PERMISSION = 'ask_permission';
 
+/** 작업을 끝내는 모델이 「거절돼서 하지 않았다」를 알리는 도구. 서버는 선택지의 뜻을 모른다. */
+export const END_DECLINED = 'end_declined';
+export const END_DECLINED_RESULT = '작업 카드에 「그만뒀어요」로 남긴다. 이어서 도구 없이 끝맺는 답을 한다.';
+
+/** 허락 답을 받은 적이 있는 작업에만 준다. */
+export function declineToolSet(): ToolSet {
+  return {
+    [END_DECLINED]: tool({
+      description: '사용자가 허락을 거절해 맡긴 일을 하지 않고 끝낼 때, 끝맺는 답 직전에 한 번 부른다. 일부만 거절하고 나머지를 해냈으면 부르지 않는다.',
+      inputSchema: obj({}, []),
+    }),
+  };
+}
+
 export interface PermissionInput {
   emoji: string;
   title: string;
@@ -59,8 +73,7 @@ const NOT_DONE = '이 동작은 하지 않고 지금까지의 결과로 마무�
 export const permissionTaskLimitText = (max: number): string => `허락 요청은 한 작업에 ${max}번까지다. ${NOT_DONE}`;
 export const permissionWaitingLimitText = (max: number): string => `답을 기다리는 허락이 이미 ${max}개다. ${NOT_DONE} 먼저 대기 중인 허락에 답해 달라고 전한다.`;
 export const PERMISSION_ALONE_TEXT = 'ask_permission 은 혼자 부른다. 이번 응답의 호출은 모두 실행하지 않았다.';
-/** `ask_permission` 의 도구 결과. 채팅 답이 어느 선택지와 뜻이 같으면 그 문구를 덧붙인다. */
-export function permissionAnswerText(a: { answeredBy: 'button' | 'chat'; text: string; optionLabel?: string | null }): string {
-  if (a.answeredBy === 'button') return `사용자가 「${a.text}」 버튼을 눌렀다.`;
-  return `사용자가 채팅으로 답했다: 「${a.text}」${a.optionLabel ? ` (「${a.optionLabel}」에 해당)` : ''}`;
-}
+export const permissionAnswerText = (label: string): string => `사용자가 「${label}」 버튼을 눌렀다.`;
+/** 확정된 답을 모델에 주는 도구 결과 글. 채팅 답이 어느 선택지와 뜻이 같으면 그 문구를 덧붙인다. */
+export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string): string =>
+  answeredBy === 'chat' ? `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : ''}` : permissionAnswerText(answer);

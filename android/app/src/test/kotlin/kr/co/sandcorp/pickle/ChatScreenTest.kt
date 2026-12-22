@@ -202,4 +202,28 @@ class ChatScreenTest {
         state = state.copy(items = many.map { if (it.key == "t29") text("t29", "pickle", tall) else it })
         rule.onNodeWithText("말 30").assertIsDisplayed()
     }
+
+    @Test
+    fun 알림에서_온_카드로_옮기고_피클의_새_말에는_끌려_내려가지_않는다() {
+        val card = ChatItem("m:card", "card", null, "pickle", "card", JsonObject(mapOf("cardId" to JsonPrimitive("p1"), "bundleRef" to JsonPrimitive("permission-card@1"))), 1)
+        val before = (1..10).map { text("t$it", "pickle", "말 $it") }
+        val after = (11..40).map { text("t$it", "pickle", "말 $it") }
+        val snapshot = kr.co.sandcorp.pickle.protocol.CardSnapshot(JsonObject(emptyMap()), 1)
+        var state by mutableStateOf(ChatState(items = before + card + after, cards = mapOf("p1" to snapshot), connection = ConnectionState.Online, loaded = true))
+        var focus by mutableStateOf<String?>(null)
+        var focused = 0
+        rule.setContent {
+            PickleTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(460.dp)) {
+                    ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}, focusCardId = focus, onCardFocused = { focused++; focus = null })
+                }
+            }
+        }
+        rule.onNodeWithText("말 40").assertIsDisplayed()
+        focus = "p1"
+        rule.onNodeWithText("말 11").assertIsDisplayed()
+        state = state.copy(items = state.items + text("t41", "pickle", "말 41"))
+        rule.onNodeWithText("말 11").assertIsDisplayed()
+        assertEquals(1, focused)
+    }
 }

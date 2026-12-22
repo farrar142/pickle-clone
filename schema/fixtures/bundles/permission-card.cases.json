@@ -103,6 +103,7 @@
                 "children": [
                   {
                     "type": "Button",
+                    "style": "primary",
                     "text": "네, 주문해 주세요",
                     "onTap": {
                       "action": "answerPermission",
@@ -112,6 +113,7 @@
                   },
                   {
                     "type": "Button",
+                    "style": "secondary",
                     "text": "아니요, 그만둘게요",
                     "onTap": {
                       "action": "answerPermission",
@@ -231,6 +233,7 @@
                 "children": [
                   {
                     "type": "Button",
+                    "style": "primary",
                     "text": "네, 주문해 주세요",
                     "onTap": {
                       "action": "answerPermission",
@@ -240,6 +243,7 @@
                   },
                   {
                     "type": "Button",
+                    "style": "secondary",
                     "text": "아니요, 그만둘게요",
                     "onTap": {
                       "action": "answerPermission",
@@ -249,6 +253,7 @@
                   },
                   {
                     "type": "Button",
+                    "style": "secondary",
                     "text": "하나만 주문해 주세요",
                     "onTap": {
                       "action": "answerPermission",
@@ -319,6 +324,7 @@
                 "children": [
                   {
                     "type": "Button",
+                    "style": "primary",
                     "text": "네, 주문해 주세요",
                     "onTap": {
                       "action": "answerPermission",
@@ -328,6 +334,7 @@
                   },
                   {
                     "type": "Button",
+                    "style": "secondary",
                     "text": "아니요, 그만둘게요",
                     "onTap": {
                       "action": "answerPermission",

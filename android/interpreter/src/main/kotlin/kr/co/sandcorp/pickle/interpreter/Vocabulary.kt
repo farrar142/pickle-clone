@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -203,13 +204,21 @@ fun FileBadge(mime: String) {
 }
 
 /**
- * 행의 자식: 마지막 칸은 제 폭만큼 먼저 잡고, 앞 칸들이 남은 폭을 나눠 쓴다(`weight(fill=false)` — 내용이 짧으면 짧은 대로).
- * 그렇지 않으면 앞의 긴 글이 폭을 다 가져가 「· 0:23」 같은 마지막 칸이 한 글자 폭으로 쪼개진다(리뷰 N1).
+ * 행의 자식: 글이 가장 긴 칸만 남은 폭을 쓰며 줄을 바꾸고(`weight(fill=false)`), 나머지 칸(라벨·이모지·「· 0:23」)은 제 폭을 먼저 잡는다.
+ * 그렇지 않으면 긴 글이 폭을 다 가져가 옆 칸이 0 폭이 되어 겹치거나 한 글자 폭으로 쪼개진다(리뷰 N1, #176).
+ * 제 폭을 잡는 칸도 남은 폭의 절반은 넘지 않는다(큰 글씨에서 긴 칸이 사라지지 않게).
  */
 @Composable
 private fun RowScope.RowChildren(node: ResolvedNode, onAction: (BundleAction) -> Unit) {
     val children = node.children ?: return
-    children.forEachIndexed { i, child -> RenderNode(child, onAction, if (i < children.lastIndex) Modifier.weight(1f, fill = false) else Modifier) }
+    val longest = children.indices.maxByOrNull { children[it].str("text").length } ?: return
+    children.forEachIndexed { i, child -> RenderNode(child, onAction, if (i == longest) Modifier.weight(1f, fill = false) else Modifier.atMostHalf()) }
+}
+
+private fun Modifier.atMostHalf() = layout { measurable, constraints ->
+    val max = if (constraints.hasBoundedWidth) (constraints.maxWidth / 2).coerceAtLeast(constraints.minWidth) else constraints.maxWidth
+    val placeable = measurable.measure(constraints.copy(maxWidth = max))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 @Composable

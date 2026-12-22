@@ -108,8 +108,18 @@ class AppController(
     /** 알림을 눌러 들어올 때마다 1씩 커진다. 채팅 화면이 보고 채팅 탭으로 돌아간다. */
     val chatRequests: StateFlow<Int> = _chatRequests
 
-    fun showChat() {
+    private val _focusCard = MutableStateFlow<String?>(null)
+
+    /** 알림에서 가야 할 카드. 채팅 화면이 그 말풍선으로 옮긴 뒤 [cardFocused] 로 비운다. */
+    val focusCard: StateFlow<String?> = _focusCard
+
+    fun showChat(cardId: String? = null) {
+        _focusCard.value = cardId
         _chatRequests.value += 1
+    }
+
+    fun cardFocused() {
+        _focusCard.value = null
     }
 
     /** 토큰을 서버에 등록한다(로그인 상태일 때만). 토큰이 갱신됐으면 `token` 으로 부른다. 실패해도 앱은 계속 돈다. */
@@ -173,10 +183,17 @@ class AppController(
     /** 로그인된 기기 목록. 못 받으면 null. */
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
+    /** 「작업 끝」 알림이 켜져 있는가. 못 받으면 null. */
+    suspend fun notifyTaskDone(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyTaskDone
+
+    /** 「작업 끝」 알림을 저장한다. 저장됐으면 true. */
+    suspend fun setNotifyTaskDone(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, on) } is ApiResult.Ok
+
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
         chat.stop()
         archive.clear()
+        _focusCard.value = null
         sessions.signOut()
         store.setPendingVerifier(null)
         pickleName = null

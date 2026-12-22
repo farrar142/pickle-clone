@@ -4,6 +4,8 @@ import type { ToolOutcome } from '@pickle/computer';
 export interface ComputerSession {
   run(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>;
   close(): Promise<void>;
+  /** 컨테이너가 아직 있는가. 없으면 항상 있다고 본다. */
+  alive?(): Promise<boolean>;
 }
 
 /** 작업마다 컴퓨터를 하나 연다. 실제 구현은 launcher 와 CDP 로 붙고, 시험은 가짜를 끼운다. */
