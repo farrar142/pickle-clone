@@ -16,7 +16,8 @@ export const ALLOWED: Record<Caller, ReadonlySet<string>> = {
     'POST /v4/delegations/query',
     'POST /v4/log/list',
   ]),
-  worker: new Set(['GET /v4/attestation', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store']),
+  // query 는 접근 카드를 띄우기 전에 접근이 켜져 있는지 보는 데 쓴다(#286).
+  worker: new Set(['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store']),
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
