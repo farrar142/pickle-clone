@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.push
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -24,28 +25,31 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         if (isForeground()) return false
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannels()
-        if (done != null) showTaskDone(done) else showPermission(permission!!)
+        // 권한 확인과 notify 를 한 함수에 둔다 — lint(MissingPermission)는 함수 밖의 확인을 보지 못한다.
+        val notifications = NotificationManagerCompat.from(context)
+        if (done != null) {
+            notifications.notify(done.taskId, TASK_DONE_ID, taskDone(done))
+        } else {
+            notifications.notify(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
+        }
         return true
     }
 
-    private fun showTaskDone(push: TaskDonePush) {
+    private fun taskDone(push: TaskDonePush): Notification {
         val label = context.getString(if (push.ok) R.string.push_done else R.string.push_failed)
-        val n = builder(TASK_DONE_CHANNEL_ID, push.taskId, openChatIntent(context, push.cardId))
+        return builder(TASK_DONE_CHANNEL_ID, push.taskId, openChatIntent(context, push.cardId))
             .setContentTitle(push.title.ifBlank { label })
             .setContentText(push.summary.ifBlank { label })
             .setSubText(label)
             .build()
-        NotificationManagerCompat.from(context).notify(push.taskId, TASK_DONE_ID, n)
     }
 
-    private fun showPermission(push: PermissionPush) {
-        val n = builder(PERMISSION_CHANNEL_ID, push.requestId, openCardIntent(context, push.cardId))
+    private fun permissionRequest(push: PermissionPush): Notification =
+        builder(PERMISSION_CHANNEL_ID, push.requestId, openCardIntent(context, push.cardId))
             .setContentTitle(context.getString(R.string.push_permission))
             .setContentText(push.title)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
-        NotificationManagerCompat.from(context).notify(push.requestId, PERMISSION_ID, n)
-    }
 
     private fun builder(channelId: String, key: String, intent: Intent) = NotificationCompat.Builder(context, channelId)
         .setSmallIcon(R.drawable.ic_notification)
