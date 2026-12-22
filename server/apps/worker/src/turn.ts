@@ -187,6 +187,8 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           if (step.calls.length === 0 && n < MAX_TURN_CALLS && (await buttonAnswersAfter(deps, userId, m.seq)).length > lateAnswers.length) continue;
           said = spoken || said;
           if (settingCalls.length === 0 || n >= MAX_TURN_CALLS) break;
+          // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
+          if (results.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...step.responseMessages, toolResultMessage(results)];
           state = await promptState(db, userId);
         }
