@@ -17,7 +17,7 @@ import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
-import { alreadyApprovedText, covered, missingCardText, paysFor, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
+import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword } from './vaultInput.js';
@@ -96,6 +96,9 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
 const errorCodeOf = (e: unknown): string =>
   e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
+const ACCESS_REMINDED = 'access-off';
+const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
+
 /** 사용자가 채팅으로 그만두라고 했다. */
 class StoppedError extends Error {}
 /** 새 말의 판정을 기다리는 상한. 표시 자체의 수명이 더 짧다. */
@@ -384,8 +387,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const gone = await missingCardText(db, userId, asked);
         if (gone) return { error: gone };
       }
+      // 꺼진 접근은 허락보다 먼저 묻는다: 허락과 카드 확인까지 답한 뒤에야 접근 카드가 떴다(#298). 한 번만 알린다.
+      if (vault && !reminded.has(ACCESS_REMINDED) && paysFor(payLabels(parsed.value)) && namesSavedCard(asked) && (await accessState(db, vault, userId, now())) === 'off') {
+        reminded.add(ACCESS_REMINDED);
+        return { error: ACCESS_FIRST_TEXT };
+      }
       const approval = await purchaseApproval(db, taskId, changedAt);
-      if (approval && !reminded.has(approval.id) && paysFor([parsed.value.title, ...parsed.value.options.filter((o) => !o.declines).map((o) => o.label)]) && covered(approval, asked)) {
+      if (approval && !reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked)) {
         reminded.add(approval.id);
         return { error: alreadyApprovedText(approval) };
       }

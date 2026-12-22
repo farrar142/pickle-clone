@@ -38,7 +38,11 @@ describe('허락 카드의 가게 줄(#252)', () => {
     const pageUrl = 'https://www.cookie.example.com/cart';
     expect(await rowsFor(userId, { pageUrl })).toEqual([{ label: '사이트', value: 'cookie.example.com' }, PRODUCT]);
     const named = [{ label: '가게', value: '쿠키 가게' }];
-    expect(await rowsFor(userId, { pageUrl, rows: named })).toEqual(named);
+    expect(await rowsFor(userId, { pageUrl, rows: named })).toEqual([{ label: '가게', value: '쿠키 가게 (cookie.example.com)' }]);
+    const both = [{ label: '가게', value: '쿠키 가게 (cookie.example.com)' }];
+    expect(await rowsFor(userId, { pageUrl, rows: both })).toEqual(both);
+    // 부탁에서 짐작한 주소는 모델이 적은 가게 이름에 붙이지 않는다.
+    expect(await rowsFor(userId, { said: 'tea.example.com에서 사 줘', rows: named })).toEqual([{ label: '사이트', value: 'tea.example.com' }, ...named].slice(1));
     const addressed = [{ label: '주문할 곳', value: 'cookie.example.com:8091' }];
     expect(await rowsFor(userId, { pageUrl, rows: addressed })).toEqual(addressed);
   });

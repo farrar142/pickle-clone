@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, taskSteps, tasks } from '@pickle/db';
-import { permissionChannel, type TaskCardState } from '@pickle/events';
+import { applyPermissionAnswerTx, permissionChannel, type TaskCardState } from '@pickle/events';
 import { historyOf } from '../src/turn.js';
 import { promptState } from '../src/promptState.js';
 import { resumeTask, runTask } from '../src/task.js';
@@ -148,6 +148,19 @@ describe('허락 요청', () => {
       await resumeTask(deps(), taskId, (await requestsOf(taskId))[0]!.id);
       expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title });
     }
+    expect(retitled).toHaveLength(calls);
+  });
+
+  it('채팅으로 그만두라고 한 답은 제목을 다시 짓지 않는다(#298)', async () => {
+    handler = (p) => (p.json.includes('end_declined 로') || p.json.includes('사용자가 채팅으로 답했다') ? textReply('하지 않았어요') : toolReply([ask('p1', { title: '차 1개 주문하기' })]));
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1', { title: '차 1개 주문하기' })]);
+    await run(taskId);
+    const calls = retitled.length;
+    const [request] = await requestsOf(taskId);
+    await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: request!.id, taskId, optionId: null, answerText: '그만둬', answeredBy: 'chat', declined: true, at: new Date() }, async () => null));
+    await resumeTask(deps(), taskId, request!.id);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title: '🛒 차 1개 주문' });
     expect(retitled).toHaveLength(calls);
   });
 
