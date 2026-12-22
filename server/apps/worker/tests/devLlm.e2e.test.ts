@@ -5,7 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createModelRouter, loadLlmConfig, TURN_FAILED_TEXT, TURN_UNAVAILABLE_TEXT, type ModelRouter } from '@pickle/agent';
 import { messages, permissionRequests, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
@@ -62,7 +62,7 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     await llm?.close();
     await shop?.close();
     shop = await openShop(exe!, { apiPort: kernel.port });
-    llm = await startDevLlm({ port: 0, shopUrl: shop.url, otherShopUrl: shop.url });
+    llm = await startDevLlm({ port: 0, shopUrl: shop.url, otherShopUrl: shop.url, longStepMs: 50 });
     router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url }), { log: () => {} });
   });
 
@@ -178,6 +178,30 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     expect((await shop.hits())['/done']).toBe(0);
     await s.press(request.id, 'o2');
     await done;
+  });
+
+  it('`[오래]` 는 작업 호출에도 닿아 단계를 나눠 돌고, 도는 중의 그만두라는 말을 듣는다', async () => {
+    const s = await session();
+    await s.say('가게 정보 조사해 줘 [오래]');
+    const done = s.run(s.queued[0]!);
+    await vi.waitFor(async () => expect((await s.steps(s.queued[0]!)).length).toBeGreaterThanOrEqual(3), { interval: 20, timeout: 10_000 });
+    await s.say('그만해');
+    await done;
+    expect(await s.steps(s.queued[0]!)).not.toContain('file_write');
+
+    await s.say('가게 정보 조사해 줘 [오래]');
+    await s.run(s.queued[1]!);
+    const steps = await s.steps(s.queued[1]!);
+    expect(steps.filter((t) => t === 'browser_read').length).toBeGreaterThan(5);
+    expect(steps.at(-1)).toBe('file_write');
+  });
+
+  it('`[실패]` 작업은 실패로 끝난다', async () => {
+    const s = await session();
+    await s.say('가게 정보 조사해 줘 [실패]');
+    await s.run(s.queued[0]!);
+    const [task] = await e.t.db.select().from(tasks).where(eq(tasks.id, s.queued[0]!));
+    expect(task!.status).toBe('failed');
   });
 
   it('`[크레딧]`·`[끊김]` 은 대화에 실패 안내를 낸다', async () => {

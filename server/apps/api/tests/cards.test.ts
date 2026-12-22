@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { tasks } from '@pickle/db';
-import { createTaskCard, patchCard, type TaskCardState } from '@pickle/events';
+import { createTaskCard, patchCard, postMessage, type TaskCardState } from '@pickle/events';
 import { bundleEtag, TASK_CARD_BUNDLE } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
@@ -30,6 +30,23 @@ describe('카드 조회', () => {
     expect((await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}`, headers: bearer(b) })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: '/v1/cards/nope', headers: bearer(a) })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}` })).statusCode).toBe(401);
+  });
+
+  it('처음 목록에는 범위 밖의 열린 카드도 실리고, 닫히면 빠지며, 남의 것은 없다', async () => {
+    const s = await newSession(h);
+    const other = await newSession(h);
+    const c = await makeCard(s.user.id);
+    const setStatus = (value: string) => patchCard(h.t.db, h.redis, { userId: s.user.id, cardId: c.cardId, ops: [{ op: 'replace', path: '/status', value }] });
+    await setStatus('open');
+    await postMessage(h.t.db, h.redis, { userId: s.user.id, role: 'pickle', kind: 'text', body: { text: '뒤의 말' } });
+    const get = async (q: string, session = s) => (await h.app.inject({ method: 'GET', url: `/v1/messages${q}`, headers: bearer(session) })).json() as { messages: unknown[]; openCards?: Array<{ cardId: string }> };
+    const first = await get('?limit=1');
+    expect(first.messages).toHaveLength(1);
+    expect(first.openCards!.map((x) => x.cardId)).toEqual([c.cardId]);
+    expect((await get('?before=1000')).openCards).toBeUndefined();
+    expect((await get('', other)).openCards).toEqual([]);
+    await setStatus('answered');
+    expect((await get('?limit=1')).openCards).toEqual([]);
   });
 
   it('GET /v1/messages 의 카드 메시지에 state·eventSeq 가 붙는다', async () => {

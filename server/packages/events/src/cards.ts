@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { PERMISSION_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, type PatchOp } from '@pickle/protocol';
@@ -132,6 +132,17 @@ export async function getCardSnapshots(db: Db, userId: string, cardIds: string[]
     if (s) out.set(id, s);
   }
   return out;
+}
+
+/** 아직 답을 기다리는 카드(허락·입력). 앱이 불러온 대화 범위 밖의 것도 알 수 있게 오래된 것부터 모두 준다. */
+export async function getOpenCards(db: Db, userId: string): Promise<CardSnapshot[]> {
+  return db
+    .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
+    .from(cards)
+    .innerJoin(tasks, eq(tasks.id, cards.taskId))
+    .innerJoin(messages, eq(messages.id, cards.messageId))
+    .where(and(eq(tasks.userId, userId), sql`${cards.state}->>'status' = 'open'`))
+    .orderBy(asc(messages.seq));
 }
 
 const unescape = (s: string): string => s.replace(/~1/g, '/').replace(/~0/g, '~');

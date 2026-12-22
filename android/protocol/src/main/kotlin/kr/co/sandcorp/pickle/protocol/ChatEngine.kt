@@ -52,6 +52,8 @@ data class ChatState(
     val loaded: Boolean = false,
     /** 작업 카드 상태(카드 id → 스냅샷). 패치가 적용된 지금 모습이다. */
     val cards: Map<String, CardSnapshot> = emptyMap(),
+    /** 앱을 열 때 답을 기다리던 카드 id(오래된 것부터). 말풍선을 아직 안 불러온 것도 있다. 지금 열렸는지는 [cards] 가 말한다. */
+    val openCards: List<String> = emptyList(),
     /** 서버 시각 − 폰 시각(ms). 카드의 경과 시간 `now` 를 서버 기준으로 맞출 때 더한다. */
     val clockOffsetMs: Long = 0,
     /** `hello` 를 받은 횟수. 연결이 새로 붙을 때마다 늘며, 번들을 다시 확인할 때를 알린다. */
@@ -365,9 +367,10 @@ class ChatEngine(
     private fun applyHistory(resp: MessagesResponse) {
         val items = resp.messages.map { it.toItem() }
         for (m in resp.messages) loadCardFromBody(m)
+        for (c in resp.openCards) cards.loadSnapshot(c.cardId, c.state, c.eventSeq)
         reconcileAnswers()
         noteServerTime(resp.serverTime)
-        update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all(), older = olderAfter(resp)) }
+        update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all(), older = olderAfter(resp), openCards = resp.openCards.map { c -> c.cardId }) }
         saveCache()
     }
 

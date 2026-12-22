@@ -1,7 +1,7 @@
 import { and, desc, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { messages, users } from '@pickle/db';
-import { getCardSnapshot, getCardSnapshots, toWireMessage } from '@pickle/events';
+import { getCardSnapshot, getCardSnapshots, getOpenCards, toWireMessage } from '@pickle/events';
 import { bundleEtag, findBundle } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -38,7 +38,9 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
       const snap = m.kind === 'card' ? snaps.get(String((m.body as { cardId?: unknown }).cardId)) : undefined;
       return snap ? { ...w, body: { ...w.body, state: snap.state, eventSeq: snap.eventSeq } } : w;
     });
-    return { messages: wire, lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() };
+    // 처음 받는 목록에만: 범위 밖의 답할 카드.
+    const openCards = before === null ? await getOpenCards(db, userId) : undefined;
+    return { messages: wire, ...(openCards ? { openCards } : {}), lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() };
   });
 
   app.get('/v1/cards/:cardId', { preHandler: requireAuth(ctx) }, async (req, reply) => {

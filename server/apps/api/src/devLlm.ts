@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { markerOf, reply, type Block, type LlmRequest, type Marker, type RuleContext } from './devLlmRules.js';
+import { markerOf, reply, taskMarkerOf, type Block, type LlmRequest, type Marker, type RuleContext } from './devLlmRules.js';
 
 /** 가짜 모델 서버가 받는 유일한 키. 실제 자격은 받지 않는다. */
 export const DEV_LLM_API_KEY = 'fake-dev-llm-key';
@@ -11,6 +11,8 @@ export interface DevLlmOptions extends RuleContext {
   host?: string;
   /** `[느리게]` 가 답을 늦추는 시간. 시험에서 당긴다. */
   slowMs?: number;
+  /** `[오래]` 작업의 도구 호출 하나를 늦추는 시간. 시험에서 당긴다. */
+  longStepMs?: number;
 }
 
 export type DevLlmEnvResult = { ok: true; options: DevLlmOptions } | { ok: false; reason: string };
@@ -44,12 +46,12 @@ const idsOf = (request: LlmRequest) => {
   return { message: `msg_${seed}`, tool: (n: number) => `toolu_${seed}_${n}` };
 };
 
-async function answer(res: ServerResponse, request: LlmRequest, blocks: Block[], marker: Marker | null, slowMs: number): Promise<void> {
+async function answer(res: ServerResponse, request: LlmRequest, blocks: Block[], marker: Marker | null, delayMs: number): Promise<void> {
   const ids = idsOf(request);
   const content = blocks.map((b, n) => (b.type === 'tool_use' ? { ...b, id: ids.tool(n) } : b));
   const stop = content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn';
   const message = { id: ids.message, type: 'message', role: 'assistant', model: request.model ?? 'dev-llm', usage };
-  const slow = () => (marker === '느리게' ? new Promise((resolve) => setTimeout(resolve, slowMs)) : null);
+  const slow = () => (delayMs > 0 ? new Promise((resolve) => setTimeout(resolve, delayMs)) : null);
 
   if (!request.stream) {
     await slow();
@@ -90,7 +92,11 @@ export async function startDevLlm(o: DevLlmOptions) {
       const marker = markerOf(request);
       if (marker === '오류') return apiError(res, 500, 'api_error', '일부러 낸 오류');
       if (marker === '크레딧') return apiError(res, 400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.');
-      await answer(res, request, reply(request, o), marker, o.slowMs ?? 20_000);
+      const task = taskMarkerOf(request);
+      if (task === '실패') return apiError(res, 400, 'invalid_request_error', '일부러 낸 작업 실패');
+      const blocks = reply(request, o);
+      const longStep = task === '오래' && blocks.some((b) => b.type === 'tool_use');
+      await answer(res, request, blocks, marker, marker === '느리게' ? (o.slowMs ?? 20_000) : longStep ? (o.longStepMs ?? 5_000) : 0);
     })().catch((e: unknown) => {
       console.error('[dev-llm]', e instanceof Error ? e.message : e);
       if (res.headersSent) res.destroy();

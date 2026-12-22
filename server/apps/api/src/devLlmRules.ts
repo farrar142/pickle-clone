@@ -21,7 +21,7 @@ export interface RuleContext {
 }
 
 /** 일부러 틀리기 표시. 말 끝에 붙인다. */
-export const MARKERS = ['느리게', '오류', '크레딧', '끊김', '멋대로'] as const;
+export const MARKERS = ['느리게', '오류', '크레딧', '끊김', '멋대로', '오래', '실패'] as const;
 export type Marker = (typeof MARKERS)[number];
 const MARKER_RE = new RegExp(`\\[(${MARKERS.join('|')})\\]`, 'g');
 const unmark = (s: string): string => s.replace(MARKER_RE, '').trim();
@@ -88,6 +88,23 @@ export function markerOf(r: LlmRequest): Marker | null {
   const found = [...latestSaid(r).matchAll(MARKER_RE)].at(-1);
   return (found?.[1] as Marker | undefined) ?? null;
 }
+
+/** 작업을 연 말: 첫 도구 호출 앞의 말 가운데 일을 시작하는 마지막 것. */
+function openingSaid(all: Event[]): string {
+  const first = all.findIndex((e) => e.kind === 'call' && !e.name.startsWith('set_') && !CARD_TOOLS.has(e.name));
+  const before = (first < 0 ? all : all.slice(0, first)).flatMap((e) => (e.kind === 'said' ? e.text.split('\n') : []));
+  return before.findLast((l) => intentOf(l)) ?? before.at(-1) ?? '';
+}
+
+/** 작업 호출에 닿는 표시(`[오래]`·`[실패]`): 작업을 연 말에서 읽는다. */
+export function taskMarkerOf(r: LlmRequest): Marker | null {
+  if (!r.tools?.some((t) => t.name === 'end_declined')) return null;
+  const found = [...openingSaid(events(r)).matchAll(MARKER_RE)].at(-1);
+  return (found?.[1] as Marker | undefined) ?? null;
+}
+
+/** `[오래]` 작업이 화면 읽기를 거듭하다 본래 일로 넘어가는 호출 수. */
+export const LONG_CALLS = 12;
 
 // ── 말 알아듣기 ──
 
@@ -355,9 +372,7 @@ const CARD_TOOLS = new Set(['approve_card', 'change_work', 'cancel_work']);
 function taskOf(r: LlmRequest, c: RuleContext): Task {
   const all = events(r);
   const calls = all.flatMap((e) => (e.kind === 'call' && !e.name.startsWith('set_') && !CARD_TOOLS.has(e.name) ? [e] : []));
-  const first = all.indexOf(calls[0] as Event);
-  const before = (first < 0 ? all : all.slice(0, first)).flatMap((e) => (e.kind === 'said' ? e.text.split('\n') : []));
-  const said = before.findLast((l) => intentOf(l)) ?? before.at(-1) ?? '';
+  const said = openingSaid(all);
   const resumed = all.findLastIndex((e) => e.kind === 'said' && e.text.startsWith('[재개]'));
   const live = resumed < 0 ? calls : all.slice(resumed + 1).flatMap((e) => (e.kind === 'call' ? [e] : []));
   return { r, c, system: systemText(r), said, intent: intentOf(said), all, calls, live };
@@ -611,6 +626,7 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
   if (asked?.failed && LIMIT_REFUSAL.test(asked.result)) return [text('답을 기다리는 허락이 많아 진행하지 않았어요. 열린 허락 카드에 먼저 답해 주세요.')];
   // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
   if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return lost;
+  if (taskMarkerOf(t.r) === '오래' && t.live.length > 0 && t.calls.length < LONG_CALLS) return read;
   switch (t.intent?.kind) {
     case 'order':
       return order(t, t.intent.cart);

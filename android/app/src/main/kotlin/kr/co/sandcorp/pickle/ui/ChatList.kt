@@ -58,8 +58,10 @@ const val OLDER_LOADING_TAG = "older-loading"
 private const val START_KEY = "start"
 
 /** 답해야 닫히는 카드(허락·입력 카드)가 아직 열려 있다. */
-internal fun ChatItem.isOpenCard(state: ChatState): Boolean {
-    val card = cardId?.let { state.cards[it] }?.state as? JsonObject ?: return false
+internal fun ChatItem.isOpenCard(state: ChatState): Boolean = cardId?.let { state.isOpen(it) } == true
+
+private fun ChatState.isOpen(cardId: String): Boolean {
+    val card = cards[cardId]?.state as? JsonObject ?: return false
     return (card["status"] as? JsonPrimitive)?.content == "open"
 }
 
@@ -82,14 +84,26 @@ internal fun ChatList(
     val scroll = remember(listState) { ListScroll(listState) }
     val waiting = state.awaitingReply
     val header = if (state.older == OlderHistory.Start) 1 else 0
-    var jumpKey by remember { mutableStateOf<String?>(null) }
+    // 「답할 카드」를 눌러 가는 중인 카드.
+    var jumpCard by remember { mutableStateOf<String?>(null) }
     var focusedKey by remember { mutableStateOf<String?>(null) }
     var positioned by remember { mutableStateOf(false) }
 
     fun indexOf(match: (ChatItem) -> Boolean) = state.items.indexOfFirst(match).takeIf { it >= 0 }?.plus(header)
     // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
-    val focusIndex = focusCardId?.takeIf { it in state.cards }?.let { id -> indexOf { it.cardId == id } }
-        ?: jumpKey?.let { key -> indexOf { it.key == key } }
+    val target = jumpCard ?: focusCardId
+    val focusIndex = target?.takeIf { it in state.cards }?.let { id -> indexOf { it.cardId == id } }
+    // 알림을 새로 누르면 앞서 누른 「답할 카드」 대신 그리로 간다.
+    LaunchedEffect(focusCardId) { if (focusCardId != null) jumpCard = null }
+    // 갈 카드가 불러온 범위 밖이면 나올 때까지 앞의 대화를 받는다. 못 받으면 「다시 시도」 뒤에 이어 간다.
+    val missing = target != null && state.items.none { it.cardId == target }
+    val seekOlder by rememberUpdatedState(onLoadOlder)
+    LaunchedEffect(target, missing, state.older, state.items.firstOrNull()?.key) {
+        if (!missing) return@LaunchedEffect
+        if (state.older == OlderHistory.More) seekOlder()
+        // 끝까지 받아도 없으면 그만둔다. 알림의 카드는 아직 안 온 새 것일 수 있어 남긴다.
+        if (state.older == OlderHistory.Start) jumpCard = null
+    }
     val openInputs = state.items.filter { it.isInputCard && it.isOpenCard(state) }.mapTo(HashSet()) { it.key }
     val last = state.items.lastOrNull()
     StickToBottom(
@@ -100,7 +114,7 @@ internal fun ChatList(
         lastIsMine = last?.role == "user",
         openInputs = openInputs,
         focusedKey = focusedKey,
-        onFocused = { if (jumpKey != null) jumpKey = null else onCardFocused() },
+        onFocused = { if (jumpCard != null) jumpCard = null else onCardFocused() },
         onPositioned = { positioned = true },
     )
 
@@ -113,16 +127,21 @@ internal fun ChatList(
             .collect { if (it) loadOlder() }
     }
 
-    val open by rememberUpdatedState(state.items.filter { it.isOpenCard(state) && it.bundleRef in cards.bundles }.map { it.key to (indexOf { o -> o.key == it.key } ?: 0) })
-    // 열린 카드가 모두 화면 밖이면 가장 늦은 것. second 는 위쪽인가.
+    val open by rememberUpdatedState(state.items.filter { it.isOpenCard(state) && it.bundleRef in cards.bundles }.map { Triple(it.key, it.cardId!!, indexOf { o -> o.key == it.key } ?: 0) })
+    // 아직 불러오지 않은 앞쪽의 답할 카드.
+    val unloaded by rememberUpdatedState(state.openCards.filter { id -> state.isOpen(id) && state.items.none { it.cardId == id } })
+    // 열린 카드가 모두 화면 밖이면 가장 늦은 것의 카드 id. second 는 위쪽인가.
     val away by remember {
         derivedStateOf {
             val info = listState.layoutInfo
             val visible = info.visibleItemsInfo.filter { it.size > 0 && it.offset < info.viewportEndOffset && it.offset + it.size > info.viewportStartOffset }
-            val target = open.lastOrNull()
-            if (!positioned || target == null || visible.isEmpty() || visible.any { v -> open.any { it.first == v.key } }) null
-            else target.first to (target.second < listState.firstVisibleItemIndex)
+            if (!positioned || visible.isEmpty() || visible.any { v -> open.any { it.first == v.key } }) null
+            else open.lastOrNull()?.let { it.second to (it.third < listState.firstVisibleItemIndex) } ?: unloaded.lastOrNull()?.let { it to true }
         }
+    }
+    val jump: (String) -> Unit = {
+        jumpCard = it
+        if (state.older == OlderHistory.Failed) onLoadOlder()
     }
 
     Box(modifier) {
@@ -156,10 +175,10 @@ internal fun ChatList(
                 OlderHistory.Failed -> OlderFailed(onLoadOlder)
                 else -> Unit
             }
-            away?.takeIf { it.second }?.let { (key, _) -> WaitingCard(up = true) { jumpKey = key } }
+            away?.takeIf { it.second }?.let { (id, _) -> WaitingCard(up = true) { jump(id) } }
         }
-        away?.takeIf { !it.second }?.let { (key, _) ->
-            Box(Modifier.align(Alignment.BottomCenter)) { WaitingCard(up = false) { jumpKey = key } }
+        away?.takeIf { !it.second }?.let { (id, _) ->
+            Box(Modifier.align(Alignment.BottomCenter)) { WaitingCard(up = false) { jump(id) } }
         }
     }
 }
