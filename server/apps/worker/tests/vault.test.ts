@@ -1,0 +1,366 @@
+import { randomBytes } from 'node:crypto';
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MockLanguageModelV4 } from 'ai/test';
+import { INPUT_ALONE_TEXT, type ModelRouter } from '@pickle/agent';
+import { FakeVaultComputer } from '@pickle/computer/testing';
+import { cards, messages, permissionRequests, taskSteps, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
+import { permissionChannel, postMessage, type TaskCardState } from '@pickle/events';
+import { itemBindBytes, VAULT_LIMITS } from '@pickle/vault';
+import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
+import { answerByChat } from '../src/chatAnswer.js';
+import { promptState } from '../src/promptState.js';
+import { noopPush, permissionDataOf, type PermissionPush } from '../src/push.js';
+import { runSettingTool } from '../src/settings.js';
+import { resumeTask, runTask } from '../src/task.js';
+import { createTurnRunner, historyOf } from '../src/turn.js';
+import { startWorkers } from '../src/workers.js';
+import { BAD_SIGNATURE_TEXT, NOT_LISTED_TEXT, OLD_KEY_TEXT } from '../src/vaultFill.js';
+import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+
+/** 누가 봐도 가짜인 값. 모델 입력·기록 어디에도 남으면 안 된다. */
+const PASSWORD = 'fake-password-not-real';
+const keys = deviceKeys(randomBytes(32));
+
+/** 세션마다 같은 가짜 화면을 물려 주는 가짜 컴퓨터. */
+class VaultedComputer extends FakeComputer {
+  screen = new FakeVaultComputer();
+  override async open(o: { taskId: string }) {
+    return { ...(await super.open(o)), vault: this.screen };
+  }
+}
+
+let e: Env;
+const computer = new VaultedComputer();
+const vault = new FakeSecretVault();
+let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
+const scripted = scriptedRouter((p, n) => handler(p, n), '🔐 로그인');
+const pushed: PermissionPush[] = [];
+const push = { ...noopPush, sendPermissionRequest: async (p: PermissionPush) => void pushed.push(p) };
+const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, vault, vaultRetryMs: 0, permission: { maxHolding: 100 }, push });
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const login = (id = 'l1') => ({ id, name: 'request_login', input: {} });
+const access = { id: 'a1', name: 'request_access', input: {} };
+const fill = (item: string, id = 'f1') => ({ id, name: 'vault_fill', input: { refs: ['e2'], item, field: 'password' } });
+
+const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt));
+const stepsOf = (taskId: string) => e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+const cardsOf = async (taskId: string) => {
+  const all = await e.t.db.select().from(cards).where(eq(cards.taskId, taskId));
+  return { task: all.find((c) => !c.requestId)!.state as TaskCardState, input: all.find((c) => c.requestId) };
+};
+const inputCardShown = (c: Awaited<ReturnType<typeof collectEvents>>) =>
+  c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'vault-card@1'));
+
+/** 키를 등록하고 로그인 항목 하나를 저장한 사용자. */
+async function userWithItem(over: Partial<typeof vaultItems.$inferInsert> = {}) {
+  const userId = await newSettingUser(e);
+  await e.t.db.insert(vaultKeys).values({ userId, keyId: keys.keyId, signPk: keys.signPk.toString('base64url'), logPk: keys.logPk.toString('base64url') });
+  return { userId, itemId: await addItem(userId, over) };
+}
+async function addItem(userId: string, over: Partial<typeof vaultItems.$inferInsert> = {}) {
+  const record = fakeRecord({ id: `fake-record-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+  const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [record.id], sites: ['shop.example'], allowPlain: false })).sig;
+  const [item] = await e.t.db
+    .insert(vaultItems)
+    .values({ userId, keyId: keys.keyId, kind: 'login', site: 'shop.example', username: over.username ?? 'fake-user', record, bind, ...over })
+    .returning({ id: vaultItems.id });
+  vault.put(userId, record.id, 'value', PASSWORD);
+  return item!.id;
+}
+
+/** 앱이 카드를 마쳤을 때 api 가 하는 일. */
+const complete = async (requestId: string, result: 'saved' | 'forgot' | 'on' | 'dismissed', itemId?: string) => {
+  const [r] = await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, requestId));
+  await e.t.db
+    .update(permissionRequests)
+    .set({ status: 'answered', answeredBy: 'app', answeredAt: new Date(), vault: { ...(r!.vault as object), result, ...(itemId ? { itemId } : {}) } as never })
+    .where(eq(permissionRequests.id, requestId));
+  await e.redis.publish(permissionChannel(r!.taskId), 'x');
+};
+
+/** 로그인 화면에서 카드를 띄우고, 저장됐으면 그 항목을 넣고 마친다. */
+const loginFlow = (itemId: string) => (p: Prompt) => {
+  if (p.json.includes('"f1"')) return textReply('로그인했어요');
+  if (p.json.includes('saved: ')) return toolReply([fill(itemId)]);
+  return toolReply([login()]);
+};
+
+describe('입력 대기', () => {
+  it('request_login: 입력 카드를 띄우고 기다리다가, 저장하면 결과를 받아 비밀번호를 넣고 마친다', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    handler = loginFlow(itemId);
+    pushed.length = 0;
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    const c = await collectEvents(e, userId);
+    const done = runTask(deps(), taskId);
+    await inputCardShown(c);
+
+    const [request] = await requestsOf(taskId);
+    expect(request).toMatchObject({ kind: 'vault', title: 'shop.example 로그인', vault: { form: 'login', site: 'shop.example', result: null } });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission', title: '맛집 조사' });
+    const waiting = await cardsOf(taskId);
+    expect(waiting.task.currentLabel).toBe('입력을 기다리는 중');
+    expect(waiting.input!.state).toMatchObject({ form: 'login', site: 'shop.example', status: 'open' });
+    expect(computer.screen.mark().screenshotBlocked).toBe(true);
+    expect((await promptState(e.t.db, userId)).waiting).toMatchObject([{ title: 'shop.example 로그인', input: true }]);
+
+    await complete(request!.id, 'saved', itemId);
+    await done;
+
+    expect(pushed).toHaveLength(1);
+    expect(permissionDataOf(pushed[0]!)).toMatchObject({ input: '1', title: 'shop.example 로그인' });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', resume: null });
+    expect(computer.screen.filled.map((f) => f.value)).toEqual([PASSWORD]);
+    expect(vault.calls.at(-1)).toMatchObject({ method: 'release', args: { userId, field: 'value', origin: 'https://shop.example', context: '맛집 조사 · shop.example' } });
+    expect((await stepsOf(taskId)).map((s) => [s.tool, s.label])).toEqual([
+      ['browser_open', 'browser_open 했어요'],
+      ['request_login', '로그인 정보를 여쭤봤어요'],
+      ['vault_fill', 'shop.example에 비밀번호를 넣었어요'],
+    ]);
+    // 값을 넣은 것은 한 일이다: 「완료」로 남는다.
+    expect((await cardsOf(taskId)).task.declined).toBeFalsy();
+    const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
+    expect(history.map((h) => h.text).join('\n')).toContain('[입력 카드] 로그인 shop.example — ');
+    expect(scripted.seen.map((p) => p.json).join()).not.toContain(PASSWORD);
+    expect(scripted.seen.at(-1)!.system).toContain(itemId);
+    // 입력 카드의 기록은 허락 기록에 섞이지 않는다.
+    expect((await promptState(e.t.db, userId)).records).toEqual([]);
+  });
+
+  it('컨테이너를 내린 뒤 답이 오면 새 컴퓨터에서 원래 도구의 결과로 이어 간다', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    handler = loginFlow(itemId);
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    computer.opened.length = 0;
+    await runTask({ ...deps(), permission: { maxHolding: 0 } }, taskId);
+    const [request] = await requestsOf(taskId);
+    expect(request!.containerReleasedAt).not.toBeNull();
+
+    computer.screen = new FakeVaultComputer();
+    await complete(request!.id, 'saved', itemId);
+    await resumeTask(deps(), taskId, request!.id);
+
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', resume: null });
+    expect(computer.opened).toHaveLength(2);
+    expect(computer.screen.filled).toHaveLength(1);
+    const resumed = scripted.seen.find((p) => p.json.includes('[재개]'))!.json;
+    expect(resumed).toContain('"toolName":"request_login"');
+    expect(resumed).toContain(`saved: ${itemId}, 아이디 「fake-user」`);
+    expect(resumed).toContain('browser_read 로 다시 읽는다');
+  });
+
+  it('새 일이 락을 기다리면 비켜 주고, 저장하면 이어 간다(preempt)', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    handler = (p) => (p.json.includes('기다려') ? loginFlow(itemId)(p) : textReply('끝'));
+    const a = await seedTask(e, userId, [SEARCH]);
+    await e.t.db.update(tasks).set({ handoff: { messages: [{ role: 'user', content: '기다려' }, { role: 'assistant', content: [{ type: 'tool-call', toolCallId: SEARCH.id, toolName: SEARCH.name, input: SEARCH.input }] }], calls: [SEARCH] } }).where(eq(tasks.id, a.taskId));
+    const c = await collectEvents(e, userId);
+    const workers = startWorkers({ ...deps(), prefix: e.prefix, busyRetryMs: 20 });
+    try {
+      await e.queues.computerQueue.enqueue(a.taskId, userId);
+      await inputCardShown(c);
+      const succeeded = (cardId: string) => c.until(() => c.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === cardId && JSON.stringify(g.payload).includes('"succeeded"')));
+      const b = await seedTask(e, userId);
+      await e.queues.computerQueue.enqueue(b.taskId, userId);
+      await succeeded(b.cardId);
+      const [request] = await requestsOf(a.taskId);
+      expect(request!.containerReleasedAt).not.toBeNull();
+
+      await complete(request!.id, 'saved', itemId);
+      await e.queues.computerQueue.enqueueResume(a.taskId, userId, request!.id);
+      await succeeded(a.cardId);
+    } finally {
+      await workers.close();
+    }
+    expect(computer.screen.filled).toHaveLength(1);
+  });
+
+  it('request_access: 컴퓨터 없이 묻고, 켜지면 「on」을 받아 이어 간다', async () => {
+    const { userId } = await userWithItem();
+    handler = (p) => (p.json.includes('접근이 켜졌다') ? textReply('켜졌네요') : toolReply([access]));
+    const { taskId } = await seedTask(e, userId, [access]);
+    computer.opened.length = 0;
+    await runTask(deps(), taskId);
+    const [request] = await requestsOf(taskId);
+    expect(request).toMatchObject({ title: '접근이 꺼져 있어요', vault: { form: 'access', site: null } });
+    expect(computer.opened).toHaveLength(0);
+    await complete(request!.id, 'on');
+    await resumeTask(deps(), taskId, request!.id);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await stepsOf(taskId)).map((s) => s.tool)).toEqual(['request_access']);
+    expect(scripted.seen.at(-1)!.json).toContain('"toolName":"request_access"');
+  });
+
+  it('forgot·dismissed 도 도구 결과로 받는다', async () => {
+    for (const [result, text] of [['forgot', '비밀번호를 모른다'], ['dismissed', '입력하지 않고 닫았다']] as const) {
+      const { userId } = await userWithItem();
+      handler = (p) => (p.json.includes(text) ? textReply('로그인 없이 마쳤어요') : toolReply([access]));
+      const { taskId } = await seedTask(e, userId, [access]);
+      await runTask(deps(), taskId);
+      const [request] = await requestsOf(taskId);
+      await complete(request!.id, result);
+      await resumeTask(deps(), taskId, request!.id);
+      expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+      expect(scripted.seen.at(-1)!.json).toContain(text);
+    }
+  });
+
+  it('입력 요청은 허락과 따로 세고, 다른 도구와 함께 부르면 실행하지 않는다', async () => {
+    const { userId } = await userWithItem();
+    handler = (p) => (p.json.includes('입력 요청은 한 작업에') ? textReply('그만할게요') : toolReply([{ ...access, id: `a${p.roles.length}` }]));
+    const { taskId } = await seedTask(e, userId, [access]);
+    await runTask(deps(), taskId);
+    for (let i = 0; i < 10; i++) {
+      const open = (await requestsOf(taskId)).find((r) => r.status === 'open');
+      if (!open) break;
+      await complete(open.id, 'on');
+      // 재개한 작업이 컨테이너를 쥐고 기다리지 않게 한다.
+      await resumeTask({ ...deps(), permission: { maxHolding: 0 } }, taskId, open.id);
+    }
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    const requests = await requestsOf(taskId);
+    expect(requests).toHaveLength(VAULT_LIMITS.inputRequestsPerTask);
+    expect(requests.every((r) => r.kind === 'vault')).toBe(true);
+
+    const mixed = await seedTask(e, userId, [SEARCH, access]);
+    handler = () => textReply('다시 할게요');
+    computer.runs.length = 0;
+    await runTask(deps(), mixed.taskId);
+    expect(computer.runs).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain(INPUT_ALONE_TEXT);
+  });
+});
+
+describe('vault_fill', () => {
+  /** 화면을 연 뒤 `item` 을 한 번 넣어 보고 마친다. 모델이 받은 마지막 입력을 돌려준다. */
+  const tryFill = async (userId: string, item: string, screen = new FakeVaultComputer()) => {
+    computer.screen = screen;
+    handler = (p) => (p.json.includes('"f1"') ? textReply('마쳤어요') : toolReply([fill(item)]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    vault.calls.length = 0;
+    await runTask(deps(), taskId);
+    return { taskId, prompt: scripted.seen.at(-1)!.json, releases: vault.calls.filter((c) => c.method === 'release').length };
+  };
+
+  it('목록에 없는 항목·남의 항목·옛 키·틀린 서명·다른 사이트는 release 를 부르지 않는다', async () => {
+    const { userId, itemId } = await userWithItem();
+    const other = await userWithItem();
+    const phishing = new FakeVaultComputer();
+    phishing.page = { origin: 'https://shop.example.evil.test', host: 'shop.example.evil.test', topHost: 'shop.example.evil.test', chain: [] };
+    for (const [item, text, screen] of [
+      [other.itemId, NOT_LISTED_TEXT, undefined],
+      ['not-a-uuid', NOT_LISTED_TEXT, undefined],
+      [await addItem(userId, { keyId: 'fake-old-key', username: 'fake-keyId' }), OLD_KEY_TEXT, undefined],
+      [await addItem(userId, { allowPlain: true, username: 'fake-allowPlain' }), BAD_SIGNATURE_TEXT, undefined],
+      [await addItem(userId, { site: 'other.example', username: 'fake-site' }), BAD_SIGNATURE_TEXT, undefined],
+      [itemId, '저장한 사이트의 화면이 아니다', phishing],
+    ] as const) {
+      const r = await tryFill(userId, item, screen);
+      expect(r.prompt).toContain(text);
+      expect(r.releases).toBe(0);
+      expect((screen ?? computer.screen).filled).toHaveLength(0);
+    }
+  });
+
+  it('다시 해 볼 만한 실패는 한 번 더 하고, 접근이 꺼졌으면 request_access 를 알린다', async () => {
+    const { userId, itemId } = await userWithItem();
+    vault.failNext('release', 'unreachable');
+    const once = await tryFill(userId, itemId);
+    expect(once.releases).toBe(2);
+    expect(computer.screen.filled).toHaveLength(1);
+
+    vault.off.add(userId);
+    const off = await tryFill(userId, itemId);
+    vault.off.delete(userId);
+    expect(off.releases).toBe(1);
+    expect(off.prompt).toContain('request_access 를 부른다');
+    expect((await stepsOf(off.taskId)).at(-1)).toMatchObject({ tool: 'vault_fill', label: '비밀번호를 넣지 못했어요' });
+  });
+
+  it('넣은 값이 페이지 글로 돌아와도 모델·기록에는 가려진다', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    computer.outcome = (tool) => ({ ok: true, label: `${tool} 했어요`, text: '본문' });
+    handler = (p) => (p.json.includes('"f1"') ? textReply(`넣은 값은 ${PASSWORD} 예요`) : toolReply([fill(itemId)]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    await runTask(deps(), taskId);
+    const said = await e.t.db.select().from(messages).where(eq(messages.userId, userId));
+    expect(JSON.stringify(said)).not.toContain(PASSWORD);
+    expect(JSON.stringify(await stepsOf(taskId))).not.toContain(PASSWORD);
+  });
+});
+
+describe('입력 대기와 채팅', () => {
+  /** 입력 대기 중인 사용자가 채팅으로 말한다. */
+  const waitingSays = async (text: string) => {
+    const { userId } = await userWithItem();
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    handler = () => toolReply([access]);
+    const { taskId } = await seedTask(e, userId, [access]);
+    await runTask(deps(), taskId);
+    const [request] = await requestsOf(taskId);
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: 'say' });
+    return { userId, taskId, requestId: request!.id, messageId: message.id, open: (await promptState(e.t.db, userId)).open };
+  };
+  /** 판정 모델이 이 답을 고른다. */
+  const judgedAs = (requestId: string, optionId: string | null): ModelRouter => {
+    const verdict = new MockLanguageModelV4({ doGenerate: async () => toolReply([{ id: 'j', name: 'judge', input: { kind: 'answer', requestId, optionId } }]) });
+    return { model: () => verdict };
+  };
+
+  it('「저장했어」처럼 답으로 판정돼도 카드는 남는다', async () => {
+    const w = await waitingSays('저장했어');
+    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, null), userId: w.userId, messageId: w.messageId, text: '저장했어', open: w.open, timeoutMs: 1000 })).toBe(false);
+    expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'open' });
+  });
+
+  it('「그만둬」는 카드를 닫고 작업이 dismissed 를 받아 이어 간다', async () => {
+    const w = await waitingSays('그만둬');
+    expect(await answerByChat({ db: e.t.db, redis: e.redis }, { router: judgedAs(w.requestId, 'stop'), userId: w.userId, messageId: w.messageId, text: '그만둬', open: w.open, timeoutMs: 1000 })).toBe(true);
+    expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: 'dismissed' } });
+    expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
+    handler = () => textReply('그만뒀어요');
+    await resumeTask(deps(), w.taskId, w.requestId);
+    expect(scripted.seen.at(-1)!.json).toContain('dismissed — 사용자가 채팅으로 「그만둬」');
+  });
+
+  it('drop_waiting 은 입력 카드를 닫고 작업을 끝낸다', async () => {
+    const w = await waitingSays('그거 말고');
+    const out = await runSettingTool(
+      { db: e.t.db, redis: e.redis, userId: w.userId, messageId: w.messageId, userText: '그거 말고', waiting: w.open },
+      { id: 'd', name: 'drop_waiting', input: { no: 1, quote: '그거 말고' } },
+    );
+    expect(JSON.stringify(out)).toContain('입력 카드를 닫았다');
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'answered', vault: { result: null } });
+    expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
+  });
+
+  it('대화 차례는 비밀 목록(값 없이)을 프롬프트에 넣고 request_access 를 보인다', async () => {
+    const { userId, itemId } = await userWithItem();
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    for (const on of [true, false]) {
+      let seen: Prompt | undefined;
+      const { router } = scriptedRouter((p) => ((seen ??= p), textReply('네')));
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '안녕' }, clientId: `v${on}` });
+      await createTurnRunner(router, { vault: on, computerQueue: { enqueue: async () => {} } })({ db: e.t.db, redis: e.redis }, userId, message.id);
+      expect(seen!.system.includes(itemId)).toBe(on);
+      expect(seen!.tools.includes('request_access')).toBe(on);
+      expect(seen!.tools).not.toContain('vault_fill');
+      expect(seen!.json).not.toContain(PASSWORD);
+    }
+  });
+});

@@ -72,13 +72,26 @@ export class ComputerTools {
     if (!isComputerTool(tool)) return { ok: false, label: stepLabel(tool, input), text: `알 수 없는 도구: ${tool}` };
     const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     let pageUrl: string | null = null;
+    let outcome: ToolOutcome;
     try {
-      const outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
-      return pageUrl ? { ...outcome, pageUrl } : outcome;
+      outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
+      if (pageUrl) outcome = { ...outcome, pageUrl };
     } catch (e) {
-      if (e instanceof PathRejected || e instanceof BrowserToolError) return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: e.message };
-      return { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text: `도구 실행 실패: ${firstLine(e)}` };
+      const known = e instanceof PathRejected || e instanceof BrowserToolError;
+      // 자르기 전에 가린다.
+      const text = known ? e.message : `도구 실행 실패: ${firstLine(await this.redact(e instanceof Error ? e.message : String(e)))}`;
+      outcome = { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text };
     }
+    return {
+      ...outcome,
+      label: await this.redact(outcome.label),
+      text: await this.redact(outcome.text),
+      ...(outcome.pageUrl ? { pageUrl: await this.redact(outcome.pageUrl) } : {}),
+    };
+  }
+
+  private redact(text: string): Promise<string> {
+    return this.o.browser.vault.redact(text);
   }
 
   private async run(tool: ComputerToolName, i: Record<string, unknown>, ctx: Pick<ToolContext, 'seq'>, seePage: (u: string) => void): Promise<ToolOutcome> {
@@ -95,10 +108,11 @@ export class ComputerTools {
       case 'browser_read': {
         const r = await browser.read(i.scope);
         seePage(r.url);
-        const data = new TextEncoder().encode(r.snapshot);
+        const snapshot = await this.redact(r.snapshot);
+        const data = new TextEncoder().encode(snapshot);
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
-        const cut = r.snapshot.length > MODEL_TEXT_LIMIT;
-        const body = cut ? `${r.snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : r.snapshot;
+        const cut = snapshot.length > MODEL_TEXT_LIMIT;
+        const body = cut ? `${snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : snapshot;
         return this.withReceipt({ ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef });
       }
       case 'browser_click': {
@@ -122,7 +136,7 @@ export class ComputerTools {
         const append = i.append === true;
         const rel = normalizeTaskPath(taskId, i.path).rel;
         const prev = append ? (this.written.get(rel) ?? '') : '';
-        const content = typeof i.content === 'string' ? prev + i.content : i.content;
+        const content = typeof i.content === 'string' ? prev + (await this.redact(i.content)) : i.content;
         const w = await writeTaskFile(fs, taskId, i.path, content);
         this.written.set(w.rel, content as string);
         return { ok: true, label: stepLabel(tool, { path: w.rel, append }), text: `${append ? '이어 썼다' : '썼다'}: ${w.rel} (모두 ${w.size}바이트)`, file: { path: w.rel, size: w.size } };
@@ -131,4 +145,4 @@ export class ComputerTools {
   }
 }
 
-const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0]!.slice(0, 300);
+const firstLine = (message: string): string => message.split('\n')[0]!.slice(0, 300);

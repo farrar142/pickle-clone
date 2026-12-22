@@ -133,7 +133,7 @@ describe('작업 끝 → 보관', () => {
     const userId = await newSettingUser(e);
     const { taskId, cardId } = await seedTask(e, userId, [WRITE('w', 'a.md', 'x')]);
     handler = (p) => (p.roles.at(-1) === 'tool' ? textReply('끝') : textReply('x'));
-    const broken: ObjectStore = { put: async () => Promise.reject(new Error('minio 끊김')), get: async () => null };
+    const broken: ObjectStore = { put: async () => Promise.reject(new Error('minio 끊김')), get: async () => null, delete: async () => {} };
     await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, store: broken }, taskId);
     expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ status: 'failed', errorCode: 'storage_failed' });
     expect((await e.t.db.select().from(cards).where(eq(cards.id, cardId)))[0]!.state).toMatchObject({ status: 'failed' });

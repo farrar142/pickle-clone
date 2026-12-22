@@ -44,6 +44,8 @@ export async function answerByChat(
   if (judged.all) return interrupt([...(o.running ?? []).map((r) => r.taskId), ...o.open.map((r) => r.taskId)], 'cancel');
   if (judged.taskId && (kind === 'cancel' || kind === 'change')) return interrupt([judged.taskId], kind);
   if (!requestId) return (trace('other'), false);
+  // 입력 대기는 그만두거나 바꾸는 말만 닿는다. 「저장했어」·「응」은 답이 아니다(카드가 남는다).
+  if (o.open.find((r) => r.requestId === requestId)?.input && !(kind === 'change' || judged.declines || judged.optionId === 'stop')) return (trace('other', { input: true }), false);
   const out = await db.transaction(async (tx) => {
     const [r] = await tx.select().from(permissionRequests).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.userId, userId))).for('update').limit(1);
     if (r?.status !== 'open') return null;

@@ -1,10 +1,11 @@
-import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type ToolOutcome } from '@pickle/computer';
+import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import { VAULT_ENV } from '@pickle/vault';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
 
 /** launcher 가 띄운 컴퓨터에 붙어 도구를 실행하는 쪽. 시험에서 가짜를 끼운다. */
 export interface ComputerBackend {
-  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore): Promise<{ execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>; close(): Promise<void> }>;
+  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore): Promise<{ execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>; close(): Promise<void>; vault?: VaultComputer }>;
 }
 
 /** 원문 보관소가 없는 배포(MINIO_ENDPOINT 없음): 저장하지 않고 단계 기록에 남을 이름만 만든다. 모델에게는 결과가 그대로 간다. */
@@ -12,13 +13,17 @@ export const unstoredOutputs: OutputStore = {
   put: async (o) => `unstored:${o.taskId}/${o.seq}.${o.kind}`,
 };
 
-/** 기본 백엔드: CDP 로 브라우저에 붙고 `/fs`·`/process` API 로 파일을 쓴다. */
-export function cdpBackend(): ComputerBackend {
+/**
+ * 기본 백엔드: CDP 로 브라우저에 붙고 `/fs`·`/process` API 로 파일을 쓴다. 페이지가 컨테이너 자신을 부르는 요청은 막는다.
+ * `guard` 는 loopback 의 가짜 사이트를 여는 시험만 준다.
+ */
+export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
   return {
     async connect(ep, taskId, outputs) {
-      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`);
+      const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts });
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
-      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close() };
+      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), vault: browser.vault };
     },
   };
 }
@@ -78,6 +83,7 @@ export class LauncherComputer implements ComputerProvider {
       let closed = false;
       return {
         run: (tool, input, ctx) => conn.execute(tool, input, ctx),
+        ...(conn.vault ? { vault: conn.vault } : {}),
         // launcher 가 안 닿으면 살아 있다고 본다: 정말 죽었으면 다음 도구가 실패로 드러낸다.
         alive: () =>
           launcher.list().then(
