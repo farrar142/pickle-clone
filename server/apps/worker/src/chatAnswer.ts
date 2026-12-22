@@ -15,13 +15,13 @@ export const clipAnswer = (s: string) => ([...s].length > ANSWER_TEXT_LIMIT ? `$
 /**
  * 채팅으로 한 허락 답(둘째 조각 명세 §6): 가벼운 모델이 열린 요청의 답이라고 판정하면 버튼과 같이 확정한다.
  * 도는 작업을 그만두거나 바꾸라는 말이면 그 작업에 전한다(명세 §4).
- * 확정했거나 전했으면 true — 대화 차례는 답 말풍선 없이 끝난다. 답이 아니거나 시간 초과·오류·확정에서 진 경우는 false.
+ * 확정했거나 전했으면 `handled` — 대화 차례는 답 말풍선 없이 끝난다. 답이 아니거나 확정에서 진 경우는 `judged`, 시간 초과·오류는 `failed`.
  * 판정을 마쳤다는 표식은 그 말의 `body.answered` 다(확정과 한 트랜잭션).
  */
 export async function answerByChat(
   deps: { db: Db; redis: Redis },
   o: { router: ModelRouter; userId: string; messageId: string; text: string; open: WaitingPermission[]; running?: RunningTask[]; before?: string; timeoutMs: number; computerQueue?: ResumeQueue },
-): Promise<boolean> {
+): Promise<'handled' | 'judged' | 'failed'> {
   const { db, redis } = deps;
   const { userId, messageId } = o;
   // 판정의 입력과 결과를 되짚을 수 있게 남긴다. 글(말·카드 내용)은 남기지 않는다.
@@ -29,7 +29,8 @@ export async function answerByChat(
   const trace = (result: string, extra: Record<string, unknown> = {}) =>
     console.log('[worker] answer_judged', JSON.stringify({ userId, messageId, open: o.open.map((r) => r.requestId), running: (o.running ?? []).map((r) => r.taskId), textLength: [...o.text].length, elapsedMs: Date.now() - startedAt, result, ...extra }));
   const judged = await judgeAnswer(o.router, o.text, o.open, AbortSignal.timeout(o.timeoutMs), { running: o.running ?? [], before: o.before }).catch((e) => (logFailure('answer_judge_failed', { userId, messageId }, e), null));
-  if (!judged) return (trace('failed'), false);
+  if (!judged) return (trace('failed'), 'failed');
+  const settled = (done: boolean) => (done ? 'handled' : 'judged');
   const { requestId, kind } = judged;
   /** 여러 작업에 전한다. 하나라도 닿았으면 true. */
   const interrupt = async (taskIds: string[], as: 'cancel' | 'change'): Promise<boolean> => {
@@ -41,9 +42,9 @@ export async function answerByChat(
     if (delivered) await publishStatus(redis, userId, null);
     return delivered;
   };
-  if (judged.all) return interrupt([...(o.running ?? []).map((r) => r.taskId), ...o.open.map((r) => r.taskId)], 'cancel');
-  if (judged.taskId && (kind === 'cancel' || kind === 'change')) return interrupt([judged.taskId], kind);
-  if (!requestId) return (trace('other'), false);
+  if (judged.all) return settled(await interrupt([...(o.running ?? []).map((r) => r.taskId), ...o.open.map((r) => r.taskId)], 'cancel'));
+  if (judged.taskId && (kind === 'cancel' || kind === 'change')) return settled(await interrupt([judged.taskId], kind));
+  if (!requestId) return (trace('other'), 'judged');
   const out = await db.transaction(async (tx) => {
     const [r] = await tx.select().from(permissionRequests).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.userId, userId))).for('update').limit(1);
     if (r?.status !== 'open') return null;
@@ -63,13 +64,13 @@ export async function answerByChat(
     // 버튼이 먼저 확정했다(이미 승인됨): 바꾸거나 그만두라는 말은 그 작업에 전한다.
     const taskId = o.open.find((r) => r.requestId === requestId)?.taskId;
     // 같은 뜻의 승인만 버린다. 거절은 그만둠으로, 조건을 단 답은 바꿈으로 옮긴다.
-    if (taskId && (kind === 'change' || judged.declines || !judged.optionId)) return interrupt([taskId], judged.declines ? 'cancel' : 'change');
-    return false;
+    if (taskId && (kind === 'change' || judged.declines || !judged.optionId)) return settled(await interrupt([taskId], judged.declines ? 'cancel' : 'change'));
+    return 'judged';
   }
   // 이어 가는 작업이 상태 줄을 새로 쓰므로, 깨우기 전에 이 차례의 「생각 중」을 지운다.
   await publishStatus(redis, userId, null);
   await announcePermissionAnswer(redis, { userId, requestId, ...out });
   // 버튼 답과 같다: 컨테이너를 이미 내렸으면 이 job 이 잇는다. 못 넣어도 worker 의 1분 정리가 다시 넣는다.
   await o.computerQueue?.enqueueResume?.(out.taskId, userId, requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId: out.taskId }, e));
-  return true;
+  return 'handled';
 }

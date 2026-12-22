@@ -22,7 +22,6 @@ import {
   isSettingToolName,
   settingToolSet,
   dropWaitingToolSet,
-  DROP_WAITING,
   SETTING_GUIDE,
   toolResultMessage,
   type HistoryItem,
@@ -32,12 +31,12 @@ import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, ST
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
 import { doneWork, promptState } from './promptState.js';
-import { runningTasks } from './interrupt.js';
+import { actionsDone, runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
-import { taskFailedText, taskRecordText, permissionRecordText, TASK_STATUS_TEXT } from './texts.js';
+import { taskFailedText, taskRecordText, permissionRecordText, stoppedText, TASK_STATUS_TEXT } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -82,6 +81,15 @@ export interface TurnOptions {
   now?: () => Date;
 }
 
+
+/** `ids` 호출의 도구 결과를 뺀다. 빈 도구 메시지는 버린다. */
+function withoutResults(messages: ModelMessage[], ids: string[]): ModelMessage[] {
+  return messages.flatMap((m): ModelMessage[] => {
+    if (m.role !== 'tool') return [m];
+    const content = m.content.filter((p) => p.type !== 'tool-result' || !ids.includes(p.toolCallId));
+    return content.length > 0 ? [{ ...m, content }] : [];
+  });
+}
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
   const run = createTurn(router, opts);
   return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
@@ -133,12 +141,16 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
       try {
         let state = await promptState(db, userId);
         const running = await runningTasks(db, userId);
+        // 열린 카드를 닫을지는 판정이 정한다. 대화 모델의 `drop_waiting` 은 판정하지 못한 말에만 준다(#274).
+        let judgeFailed = false;
         if (state.open.length > 0 || running.length > 0) {
           // 답하기 전에 이어 보낸 말은 함께 판정한다(앞 차례는 건너뛰었다).
           const said = rows.slice(rows.findLastIndex((r) => r.role !== 'user') + 1).filter((r) => !(r.body as { answered?: unknown }).answered && !/^(choice|perm):/.test(r.clientId ?? ''));
           const text = said.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
           const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string } | undefined;
-          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, running, before: before?.text, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
+          const judged = await answerByChat(deps, { router, userId, messageId, text, open: state.open, running, before: before?.text, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue });
+          judgeFailed = judged === 'failed';
+          if (judged === 'handled') {
             await markAlso(db, messageId, said.map((r) => r.id));
             await clearPending(redis, 'judging', userId, messageId);
             await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
@@ -158,29 +170,32 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         const baseTools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
-        /** 새 부탁이 기다리는 일을 대신해 닫았다: 새 일은 그 내용을 이어받는다. */
-        let replaced = false;
+        /** 새 부탁이 기다리는 일을 대신해 닫은 작업: 새 일은 그 내용을 이어받는다. */
+        const dropped: Array<{ taskId: string; task: string }> = [];
         // `set_*` 는 그 자리에서 실행하고 결과를 돌려 다시 부른다. 차례를 끝내는 것은 도구 없는 답·컴퓨터 도구·호출 상한이다.
         for (let n = 1; ; n += 1) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
+          const canDrop = judgeFailed && state.open.length > 0;
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers, running: running.length > 0 }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, dropWaiting: canDrop, lateAnswers, running: running.length > 0 }),
             messages: modelMessages,
-            tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
+            tools: canDrop ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
-          const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: state.open }, settingCalls);
+          const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: canDrop ? state.open : undefined }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
-          replaced ||= results.some((r) => r.ok && r.call.name === DROP_WAITING);
+          dropped.push(...results.flatMap((r) => r.dropped ?? []));
+          // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
+          const responses = withoutResults(step.responseMessages, settingCalls.map((c) => c.id));
           // 서버 알림 말풍선이 나간 응답에서 모델이 도구 앞에 한 말은 같은 안내다(#192).
           const spoken = results.some((r) => r.noticed) ? '' : step.text;
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...step.responseMessages], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: dropped.length > 0, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
@@ -189,10 +204,12 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           if (settingCalls.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
           if (results.every((r) => r.answersAll)) break;
-          modelMessages = [...modelMessages, ...step.responseMessages, toolResultMessage(results)];
+          modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId);
         }
         text = said;
+        // 카드를 닫고 모델이 말이 없으면 닫았다는 것을 알린다: 버튼 거절에는 답이 오는데 채팅 거절만 조용했다(#274).
+        if (!text) text = (await Promise.all(dropped.map(async (d) => stoppedText(d.task, await actionsDone(db, d.taskId))))).join('\n');
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
         if (!text && settingsRun) return;
         if (!text) throw new Error('모델이 빈 답을 돌려줬다');

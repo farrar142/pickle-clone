@@ -1,3 +1,5 @@
+import { autonomyName } from '@pickle/agent';
+import { isAutonomyLevel } from '@pickle/protocol';
 import type { PermissionCardState, TaskCardState } from '@pickle/events';
 import type { WireMessage } from '@pickle/protocol';
 
@@ -127,9 +129,14 @@ const oneLineClip = (s: string, n: number): string => {
   return t.length > n ? `${t.slice(0, n - 1).join('')}…` : t.join('');
 };
 
+/** 「물을 때 자율 수준: 「…」」. 남기지 않은 옛 기록은 undefined. */
+export const askedLevelText = (level: string | null | undefined): string | undefined =>
+  level && isAutonomyLevel(level) ? `물을 때 자율 수준: 「${autonomyName(level)}」` : undefined;
+
 /** 시스템 프롬프트의 「최근 허락」 한 줄. */
 export function permissionOutcomeText(o: {
   title: string;
+  autonomy?: string | null;
   rows: Array<{ label: string; value: string }>;
   answer: string;
   answeredBy: string | null;
@@ -144,9 +151,11 @@ export function permissionOutcomeText(o: {
 }): string {
   const rows = o.rows.map((r) => `${r.label} ${r.value}`).join(', ');
   const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
+  const asked = askedLevelText(o.autonomy);
   return [
     `「${o.title}」${rows ? `(${rows})` : ''} — ${answerPhrase(o)}${o.answeredAt ? ` (${kstStamp(o.answeredAt)}에 답함)` : ''}`,
     `작업 「${o.task}」: ${status}`,
+    ...(asked ? [asked] : []),
     ...(o.steps.length > 0 ? [`답한 뒤 한 일: ${o.steps.slice(-RECORD_STEP_LIMIT).join(' / ')}`] : []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, RESULT_LIMIT)}」`] : []),
   ].join('. ');

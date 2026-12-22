@@ -1,6 +1,6 @@
 import { autonomyLines } from './autonomy.js';
 import { NOW_GUIDE } from './now.js';
-import { DROP_GUIDE, SETTING_GUIDE } from './settings.js';
+import { DROP_GUIDE, KEEP_WAITING_GUIDE, SETTING_GUIDE } from './settings.js';
 
 export interface PromptContext {
   userName: string;
@@ -21,10 +21,12 @@ export interface PromptContext {
   done?: { lines: string[]; hidden: number };
   /** 컴퓨터로 전에 연 주소(최근 것부터, 비밀값을 뺀 것). */
   addresses?: string[];
+  /** 이 호출에 `drop_waiting` 을 준다(판정하지 못한 말). */
+  dropWaiting?: boolean;
   /** 말이 닿지 못한 도는 작업이 있다(대화 차례). */
   running?: boolean;
   /** 답을 기다리는 허락 요청. */
-  waiting?: Array<{ task: string; title: string; options: string[]; reminded?: boolean }>;
+  waiting?: Array<{ task: string; title: string; options: string[]; askedAt?: string; reminded?: boolean }>;
   /** 사용자의 마지막 말 뒤에 버튼으로 답해, 그 말이 반영되지 않은 채 진행에 들어간 허락(대화 차례). */
   lateAnswers?: Array<{ title: string; rows: Array<{ label: string; value: string }>; answer: string }>;
 }
@@ -92,10 +94,10 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   const waiting = ctx.waiting ?? [];
   if (waiting.length > 0) {
     lines.push('', '허락을 기다리는 일:');
-    for (const [i, w] of waiting.entries()) lines.push(`- [대기 ${i + 1}] 「${w.task}」: 「${w.title}」 에 대한 답을 기다리는 중 (선택지: ${w.options.map((o) => `「${o}」`).join(' / ')})${w.reminded ? ' · 이미 알림' : ''}`);
+    for (const [i, w] of waiting.entries()) lines.push(`- [대기 ${i + 1}] 「${w.task}」: 「${w.title}」 에 대한 답을 기다리는 중 (선택지: ${w.options.map((o) => `「${o}」`).join(' / ')})${w.askedAt ? ` · ${w.askedAt}` : ''}${w.reminded ? ' · 이미 알림' : ''}`);
     lines.push('- 기다리는 일은 카드가 뜬 뒤 한 번만 알립니다. 「이미 알림」이 붙은 일은 사용자가 그 일을 묻거나 관련된 말을 할 때만 말하고, 앞선 답에 붙였던 안내를 따라 붙이지 않습니다.');
     lines.push('- 기다리는 일의 카드에 없는 물건·일을 시키는 말은 새 일입니다. 열린 카드 때문에 되묻지 않고 바로 시작합니다. 새 일의 ask_permission 카드에는 새 일의 내용만 담고, 기다리는 일의 내용을 합치지 않습니다.');
-    if (ctx.settingTools) lines.push(DROP_GUIDE);
+    if (ctx.settingTools) lines.push(ctx.dropWaiting ? DROP_GUIDE : KEEP_WAITING_GUIDE);
   }
   const late = ctx.lateAnswers ?? [];
   if (late.length > 0) {

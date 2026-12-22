@@ -15,6 +15,8 @@ export interface SettingResult {
   noticed?: boolean;
   /** 알림 말풍선이 이 말의 답 전부다(다른 부탁·질문이 없다). */
   answersAll?: boolean;
+  /** `drop_waiting` 이 닫은 작업. */
+  dropped?: { taskId: string; task: string };
 }
 
 export const listRules = (db: Pick<Db, 'select'>, userId: string): Promise<Array<{ no: number; text: string }>> =>
@@ -40,7 +42,7 @@ export interface SettingContext {
   messageId: string;
   /** 이 차례의 가장 최근 사용자 말. `quote` 는 여기의 부분 문자열이어야 한다. */
   userText: string;
-  /** 모델이 「대기 n」 으로 본 요청들(순서대로). 없으면 `drop_waiting` 은 실행하지 않는다. */
+  /** 모델이 「대기 n」 으로 본 요청들(순서대로). 판정을 마친 말에는 넘기지 않아 `drop_waiting` 을 실행하지 않는다. */
   waiting?: WaitingPermission[];
 }
 
@@ -79,6 +81,11 @@ async function dropWaiting(c: SettingContext, w: WaitingPermission): Promise<boo
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
 
+export const DROP_REFUSED_TEXT = '이 말로는 기다리는 일의 카드를 닫지 않는다. 카드는 그대로 두고, 부탁한 일이 있으면 시작한다. 닫았다고 말하지 않는다.';
+
+/** 수준 바꾸기 결과에 붙인다. 이 글은 넘겨받는 작업에도 실려, 작업이 「어디까지 알아서 하라는 뜻인지」 되묻지 않게 한다(#274). */
+export const LEVEL_HANDLED_TEXT = '수준을 바꾸라는 말은 이것으로 처리가 끝났다. 그 뜻이나 범위를 되묻지 않는다. 기다리는 일의 카드는 그대로 둔다.';
+
 export const NOTICE_SENT_TEXT = '알림 말풍선은 서버가 이미 냈다. 바꿨다는 말을 하지 않는다. 이 도구를 부르며 쓴 글은 사용자에게 보이지 않는다. 사용자의 말에 다른 부탁이나 질문이 있으면 그것에만 답하고, 없으면 아무 글도 쓰지 않는다';
 
 /** 값·이벤트·알림 말풍선을 한 트랜잭션에 쓰고 커밋 뒤 발행한다. 이미 그 값이면 false. */
@@ -103,16 +110,17 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     if (!c.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
     const changed = await applyLevel(c, level);
     const result = { ok: true, level, name: autonomyName(level), ...(changed ? {} : { unchanged: true }) };
-    return changed ? { call, ok: true, noticed: true, answersAll: !otherRequest, text: `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` } : { call, ok: true, text: JSON.stringify(result) };
+    return changed ? { call, ok: true, noticed: true, answersAll: !otherRequest, text: `${JSON.stringify(result)}\n${LEVEL_HANDLED_TEXT}\n${NOTICE_SENT_TEXT}` } : { call, ok: true, text: `${JSON.stringify(result)}\n${LEVEL_HANDLED_TEXT}` };
   }
   if (call.name === DROP_WAITING) {
+    if (!c.waiting) return fail(DROP_REFUSED_TEXT);
     const parsed = parseDropInput(call.input);
     if (!parsed.ok) return fail(parsed.error);
     if (!c.userText.includes(parsed.value.quote)) return fail(QUOTE_MISMATCH_TEXT);
-    const target = c.waiting?.[parsed.value.no - 1];
+    const target = c.waiting[parsed.value.no - 1];
     if (!target) return fail('그 번호의 대기 중인 일이 없어 닫지 않았다.');
     return (await dropWaiting(c, target))
-      ? { call, ok: true, text: `「${target.task}」의 허락 카드를 닫았다. 그 일은 실행하지 않는다.` }
+      ? { call, ok: true, text: `「${target.task}」의 허락 카드를 닫았다. 그 일은 실행하지 않는다.`, dropped: { taskId: target.taskId, task: target.task } }
       : fail('그 일은 이미 답을 받아 닫지 못했다. 사용자에게 그렇게 알린다.');
   }
   if (call.name !== SET_PERMISSION_RULE) return fail(`알 수 없는 도구: ${call.name}`);

@@ -5,9 +5,11 @@ import type { OpenPermission } from '@pickle/agent';
 import { openedAddresses } from './address.js';
 import { listRules } from './settings.js';
 import { optionLabelOf } from './permission.js';
-import { doneLineText, permissionOutcomeText } from './texts.js';
+import { askedLevelText, doneLineText, permissionOutcomeText } from './texts.js';
 
 export interface WaitingPermission extends OpenPermission {
+  /** 물을 때의 자율 수준. */
+  autonomy: string | null;
   taskId: string;
   task: string;
 }
@@ -15,7 +17,7 @@ export interface WaitingPermission extends OpenPermission {
 /** 답을 기다리는(작업이 허락 대기인) 요청들. */
 export async function openPermissions(db: Db, userId: string): Promise<WaitingPermission[]> {
   const rows = await db
-    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows })
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows, autonomy: permissionRequests.autonomy })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission')))
@@ -57,6 +59,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
   return rows.reverse().map(({ request, task, status, card }) =>
     permissionOutcomeText({
       title: request.title,
+      autonomy: request.autonomy,
       rows: request.rows as Array<{ label: string; value: string }>,
       answer: request.answerText ?? '',
       answeredBy: request.answeredBy,
@@ -158,7 +161,7 @@ export async function promptState(db: Db, userId: string, taskId?: string) {
     rules: await listRules(db, userId),
     records: await permissionRecords(db, userId, taskId),
     addresses: await visitedAddresses(db, userId),
-    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label), reminded: reminded.has(w.requestId) })),
+    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label), askedAt: askedLevelText(w.autonomy), reminded: reminded.has(w.requestId) })),
     open: waiting,
   };
 }

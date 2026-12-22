@@ -57,6 +57,13 @@
       "when": 1797925370250,
       "tag": "0007_vault",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797929152927,
+      "tag": "0008_asked_autonomy",
+      "breakpoints": true
     }
   ]
 }
