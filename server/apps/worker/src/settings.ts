@@ -120,7 +120,7 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     const target = c.waiting[parsed.value.no - 1];
     if (!target) return fail('그 번호의 대기 중인 일이 없어 닫지 않았다.');
     return (await dropWaiting(c, target))
-      ? { call, ok: true, text: `「${target.task}」의 허락 카드를 닫았다. 그 일은 실행하지 않는다.`, dropped: { taskId: target.taskId, task: target.task } }
+      ? { call, ok: true, text: `「${target.task}」의 ${target.input ? '입력' : '허락'} 카드를 닫았다. 그 일은 실행하지 않는다.`, dropped: { taskId: target.taskId, task: target.task } }
       : fail('그 일은 이미 답을 받아 닫지 못했다. 사용자에게 그렇게 알린다.');
   }
   if (call.name !== SET_PERMISSION_RULE) return fail(`알 수 없는 도구: ${call.name}`);

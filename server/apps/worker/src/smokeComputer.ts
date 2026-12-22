@@ -32,6 +32,10 @@ try {
     check('검색어가 페이지에 있다', read.text.includes('서울'), '');
     const write = await session.run('file_write', { path: '결과.md', content: `# ${query}\n` }, { seq: 3 });
     check('파일 쓰기', write.ok, write.label);
+    for (const [name, url] of [['컴퓨터 API', 'http://127.0.0.1:10001/'], ['CDP', 'http://localhost:9222/json/version']] as const) {
+      const self = await session.run('browser_open', { url }, { seq: 4 });
+      check(`페이지에서 자기 ${name} 는 열리지 않는다`, !self.ok && self.text.includes('ERR_BLOCKED_BY_CLIENT'), self.text.slice(0, 120));
+    }
   } finally {
     await session.close();
   }

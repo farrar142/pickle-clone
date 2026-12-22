@@ -21,7 +21,7 @@ async function recentShop(db: Db, userId: string): Promise<string | null> {
   const acted = db
     .select({ id: taskSteps.taskId })
     .from(taskSteps)
-    .where(inArray(taskSteps.tool, ['browser_click', 'browser_type', 'ask_permission']));
+    .where(inArray(taskSteps.tool, ['browser_click', 'browser_type', 'vault_fill', 'ask_permission']));
   const steps = await db
     .select({ input: taskSteps.input, label: taskSteps.label })
     .from(taskSteps)

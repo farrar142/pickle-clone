@@ -1,0 +1,223 @@
+package kr.co.sandcorp.pickle.vault
+
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+
+/** 설정 기록의 이름이 말하는 것. */
+data class SettingRecord(val setting: Setting, val timeMs: Long)
+
+/** 지금 설정. [lastMs] 는 그 설정을 말하는 가장 늦은 기록의 시각. */
+data class CurrentSetting(val setting: Setting, val lastMs: Long)
+
+/** 사용 기록의 이름이 말하는 것. [name] 은 접두어를 뗀 이름, [kinds] 는 종류별 이벤트 수. */
+data class EventRecord(val name: String, val timeMs: Long, val kinds: Map<String, Int>, val bodyHash: String)
+
+enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, OTHER }
+
+/**
+ * 접근 기록의 한 줄. [verified] 가 false 면 내용이 없거나 달라 이름의 종류와 시각만 안다.
+ * [context] 는 서버가 적은 말이라 노드가 확인한 값과 따로 보인다. [recordId] 는 내 항목과 맞춰 이름을 붙인다.
+ */
+data class AccessEntry(
+    val record: String,
+    val timeMs: Long,
+    val category: AccessCategory,
+    val type: String,
+    val verified: Boolean,
+    val field: String = "",
+    val recordId: String? = null,
+    val origin: String = "",
+    val context: String = "",
+)
+
+/** [unverified] 는 「확인하지 못한 기록이 있어요」. */
+data class AccessEntries(val entries: List<AccessEntry>, val unverified: Boolean)
+
+/** 최근 7일의 횟수. [atLeast] 면 숫자 옆에 「이상」. */
+data class AccessUsage(val login: Int, val card: Int, val secret: Int, val atLeast: Boolean)
+
+private const val RTIME_TOP = 9_999_999_999_999L
+private const val DAY_MS = 86_400_000L
+private const val SETTING_ON_DAYS = 364
+private const val MAX_EVENTS = 128
+private const val MAX_BODY_BYTES = 1_048_576
+private const val UNUSED_PREFIX = "no_"
+private const val TOTP = "totp_code"
+private const val RELEASE = "secret_release"
+private const val STORE = "secret_store"
+
+/**
+ * 한 계정 키의 접근 기록 이름과 내용을 읽는다. 이름의 `tag` 가 맞지 않으면 기록이 아니라
+ * 세지도 보이지도 않는다. 지워진 기록은 알아내지 않는다.
+ */
+class AccessLog(private val keys: AccountKeys) {
+    private val prefix = hex(sha256("pickle.secure.v4.log-prefix\n${keys.keyId}".toByteArray())).take(32)
+
+    fun readSetting(name: String): SettingRecord? {
+        val parts = verifiedParts(LogFamily.SETTING, name, 6) ?: return null
+        val timeMs = timeOf(parts[0]) ?: return null
+        val gen = decimal(parts[1])?.takeIf { it in 1..MAX_INTEGER } ?: return null
+        val days = decimal(parts[3]) ?: return null
+        val setting = when (parts[2]) {
+            "on" -> Setting(gen, true, days.toInt()).takeIf { days in 1..30 }
+            "off" -> Setting(gen, false, 0).takeIf { days == 0L }
+            else -> null
+        } ?: return null
+        if (B64u.decode(parts[4])?.size != 32) return null
+        return SettingRecord(setting, timeMs)
+    }
+
+    fun readEvent(name: String): EventRecord? {
+        val parts = verifiedParts(LogFamily.EVENT, name, 4) ?: return null
+        val timeMs = timeOf(parts[0]) ?: return null
+        val kinds = LinkedHashMap<String, Int>()
+        var last = ""
+        for (item in parts[1].split('~')) {
+            val kind = item.substringBeforeLast('-', "")
+            val count = decimal(item.substringAfterLast('-'))?.takeIf { it in 1..MAX_EVENTS } ?: return null
+            if (!KIND.matches(kind) || kind <= last) return null
+            last = kind
+            kinds[kind] = count.toInt()
+        }
+        if (kinds.values.sum() > MAX_EVENTS || B64u.decode(parts[2])?.size != 32) return null
+        return EventRecord(name, timeMs, kinds, parts[2])
+    }
+
+    /**
+     * 끝까지 읽은 설정 목록의 이름들로 지금 설정을 정한다. `now` 는 목록의 노드 시각. 기록이 없으면 null(꺼짐).
+     * 높은 `gen` 이 먼저고, 같으면 노드에 UK 를 덜 남기는 쪽(off, 짧은 기간)이 먼저다.
+     */
+    fun currentSetting(names: List<String>, nowMs: Long): CurrentSetting? {
+        val records = names.distinct().mapNotNull(::readSetting)
+        val top = records.map { it.setting }.minWithOrNull(
+            compareByDescending<Setting> { it.gen }.thenBy { it.on }.thenBy { it.days },
+        ) ?: return null
+        val last = records.filter { it.setting == top }.maxOf { it.timeMs }
+        val lapsed = top.on && nowMs - last >= SETTING_ON_DAYS * DAY_MS
+        return CurrentSetting(if (lapsed) Setting(top.gen, false, 0) else top, last)
+    }
+
+    /** `body_hash` 가 같고 로그 키로 풀리는 내용의 이벤트들. 아니면 null. */
+    internal fun openBody(record: EventRecord, body: String?): List<JsonObject>? {
+        val bytes = body?.let(B64u::decode) ?: return null
+        if (bytes.size <= 32 || bytes.size > MAX_BODY_BYTES || B64u.encode(sha256(bytes)) != record.bodyHash) return null
+        return try {
+            val plaintext = Hpke.open(
+                keys.logPrivateKey(), bytes.copyOf(32), "pickle.secure.v4.log-body", ByteArray(0), bytes.copyOfRange(32, bytes.size),
+            )
+            val json = parseJsonObject(plaintext, VaultCryptoException.OPEN_FAILED)
+            val events = (json["events"] as? JsonArray)?.map { it as? JsonObject }
+            if (json.long("v") != 4L || events.isNullOrEmpty() || events.any { it?.text("t") == null }) null
+            else events.filterNotNull()
+        } catch (_: VaultCryptoException) {
+            null
+        }
+    }
+
+    /**
+     * 사용 기록 한 묶음을 줄로 만든다. [bodies] 는 이름별 `log/records` 의 `body`.
+     * `no_<kind>` 는 뒤에 쓰인 기록이 앞 기록을 가리키므로, [unused] 는 쪽을 넘겨 가며 같은 것을 준다.
+     */
+    fun entries(names: List<String>, bodies: Map<String, String?>, unused: MutableSet<String> = mutableSetOf()): AccessEntries {
+        val opened = open(names, bodies, unused)
+        val entries = opened.flatMap { (record, events) ->
+            when {
+                record.name in unused -> emptyList()
+                events == null -> record.kinds.keys.filterNot { it.startsWith(UNUSED_PREFIX) }.map { kind ->
+                    AccessEntry(record.name, record.timeMs, categoryOf(kind, "", ""), kind, verified = false)
+                }
+                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) }.map { event ->
+                    val type = event.text("t")!!
+                    AccessEntry(
+                        record = record.name,
+                        timeMs = record.timeMs,
+                        category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty()),
+                        type = type,
+                        verified = true,
+                        field = event.text("field").orEmpty(),
+                        recordId = event.text("record_id"),
+                        origin = event.text("origin").orEmpty(),
+                        context = event.text("context").orEmpty(),
+                    )
+                }
+            }
+        }
+        return AccessEntries(entries, opened.any { it.second == null })
+    }
+
+    /**
+     * 최근 7일의 로그인·카드·비밀 정보 횟수. [names] 는 그 기간까지 읽은 사용 목록, [complete] 는 목록을
+     * 끝(또는 기간 밖)까지 읽었는지. 비밀 정보와 로그인은 이름만으로 나눌 수 없어 내용을 연다.
+     */
+    fun usage(names: List<String>, bodies: Map<String, String?>, nowMs: Long, complete: Boolean): AccessUsage {
+        val unused = mutableSetOf<String>()
+        val opened = open(names, bodies, unused).filter { it.first.timeMs >= nowMs - 7 * DAY_MS }
+        var login = 0
+        var card = 0
+        var secret = 0
+        var atLeast = !complete
+        for ((record, events) in opened) {
+            if (record.name in unused) continue
+            if (events == null) {
+                // 인증번호는 이름만으로 안다. 나머지는 셀 수 없다.
+                login += maxOf(0, (record.kinds[TOTP] ?: 0) - (record.kinds[UNUSED_PREFIX + TOTP] ?: 0))
+                atLeast = true
+                continue
+            }
+            for (event in events) {
+                val type = event.text("t")
+                if (type != RELEASE && type != TOTP) continue
+                when (categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty())) {
+                    AccessCategory.LOGIN, AccessCategory.CODE -> login++
+                    AccessCategory.CARD -> card++
+                    AccessCategory.SECRET -> secret++
+                    AccessCategory.STATE, AccessCategory.OTHER -> {}
+                }
+            }
+        }
+        return AccessUsage(login, card, secret, atLeast)
+    }
+
+    /** 최신부터. `no_<kind>` 가 가리키는 기록은 [unused] 에 담는다. */
+    private fun open(names: List<String>, bodies: Map<String, String?>, unused: MutableSet<String>) =
+        names.distinct().mapNotNull(::readEvent).sortedByDescending { it.timeMs }.map { record ->
+            val events = openBody(record, bodies[record.name])
+            events?.filter { it.text("t")!!.startsWith(UNUSED_PREFIX) }?.forEach { it.text("of")?.let(unused::add) }
+            record to events
+        }
+
+    /** 저장한 값의 이름 접두어가 먼저고, 그다음 이벤트와 항목의 종류. */
+    private fun categoryOf(type: String, name: String, kind: String): AccessCategory = when {
+        name.startsWith("LOGIN_") -> AccessCategory.LOGIN
+        name.startsWith("SECRET_") || name.startsWith("ONCE_") -> AccessCategory.SECRET
+        name.startsWith("STATE_") || type == STORE -> AccessCategory.STATE
+        type == TOTP -> AccessCategory.CODE
+        kind == RecordKind.VAULT_CARD.wire -> AccessCategory.CARD
+        else -> AccessCategory.OTHER
+    }
+
+    /** `front.tag` 의 `tag` 가 이 키의 것이면 접두어를 뗀 이름의 조각들. */
+    private fun verifiedParts(family: LogFamily, name: String, count: Int): List<String>? {
+        val parts = name.split('.')
+        if (parts.size != count) return null
+        val front = "$prefix/${family.wire}/${name.substringBeforeLast('.')}"
+        val stated = B64u.decode(parts.last())?.takeIf { it.size == 32 } ?: return null
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(keys.nameKey(), "HmacSHA256"))
+        val expected = mac.doFinal("pickle.secure.v4.log-name\n$front".toByteArray())
+        return parts.takeIf { MessageDigest.isEqual(expected, stated) }
+    }
+
+    private fun timeOf(rtime: String): Long? =
+        rtime.takeIf { it.length == 13 && it.all { c -> c in '0'..'9' } }?.let { RTIME_TOP - it.toLong() }
+
+    private fun decimal(text: String): Long? =
+        text.takeIf { it.length in 1..16 && it.all { c -> c in '0'..'9' } && (it.length == 1 || it[0] != '0') }?.toLong()
+
+    private companion object {
+        val KIND = Regex("[a-z0-9_]{1,32}")
+    }
+}

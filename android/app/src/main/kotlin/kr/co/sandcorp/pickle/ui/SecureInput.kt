@@ -1,0 +1,114 @@
+package kr.co.sandcorp.pickle.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+import kr.co.sandcorp.pickle.designsystem.Text
+import java.util.WeakHashMap
+
+/** 창마다 지금 몇 곳이 캡처 금지를 요청하고 있는지. 마지막 하나가 나갈 때 푼다. */
+private val secured = WeakHashMap<Window, Int>()
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
+
+/** 이것이 화면에 있는 동안 `FLAG_SECURE` 를 걸고 Autofill 에서 뺀다(명세 §2·§10). */
+@Composable
+fun SecureScreen() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.activity()?.window
+        val autofill = view.importantForAutofill
+        view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (window != null) {
+            secured[window] = (secured[window] ?: 0) + 1
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (window != null) {
+                val left = (secured[window] ?: 1) - 1
+                if (left > 0) {
+                    secured[window] = left
+                } else {
+                    secured.remove(window)
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    view.importantForAutofill = autofill
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 비밀이나 아이디를 넣는 칸. 키보드 학습을 끄고, 글자를 고를 수 없어 복사·잘라내기 메뉴가 없다.
+ * 값은 부른 쪽이 `remember` 로만 들고 있는다.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun SecureField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    secret: Boolean = false,
+    keyboardType: KeyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
+    enabled: Boolean = true,
+) {
+    var field by remember { mutableStateOf(TextFieldValue(value)) }
+    val shown = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
+    InterceptPlatformTextInput(
+        interceptor = { request, next ->
+            next.startInputMethod(
+                object : PlatformTextInputMethodRequest {
+                    override fun createInputConnection(outAttributes: EditorInfo): InputConnection =
+                        request.createInputConnection(outAttributes).also {
+                            outAttributes.imeOptions = outAttributes.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                        }
+                },
+            )
+        },
+    ) {
+        OutlinedTextField(
+            value = shown,
+            onValueChange = {
+                field = it.copy(selection = TextRange(it.selection.end))
+                if (it.text != value) onValueChange(it.text)
+            },
+            modifier = modifier.fillMaxWidth(),
+            enabled = enabled,
+            label = { Text(label) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = keyboardType),
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        )
+    }
+}

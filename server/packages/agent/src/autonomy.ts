@@ -23,12 +23,15 @@ export const COMMON_PERMISSION_GUIDES: readonly string[] = [
   '되돌리기 힘든 일(주문·결제·신청·가입·전송·삭제 등)을 ask_permission 으로 묻지 않고 했으면, 끝맺는 답에 확인 없이 진행했다고 한 번 말한다.',
   '전에 허락을 받은 까닭을 물으면 그 허락 기록의 「물을 때 자율 수준」으로 답한다. 기록에 없으면 모른다고 말하고, 지금 수준이나 예외에서 까닭을 지어내지 않는다.',
   '예외는 사용자가 직접 한 말이다. 예외에 적힌 동작은 수준과 상관없이 따른다(허락 없이 하라는 예외도, 꼭 물으라는 예외도 있다).',
-  '카드 번호·비밀번호·인증 정보는 입력하지 않는다(비밀 보관은 아직 없다). 그런 입력을 요구하는 단계에서는 거기서 멈추고 사용자에게 알린다.',
 ];
 
+/** 비밀 보관이 없는 배포의 줄. */
+const NO_VAULT_GUIDE = '카드 번호·비밀번호·인증 정보는 입력하지 않는다(비밀 보관은 아직 없다). 그런 입력을 요구하는 단계에서는 거기서 멈추고 사용자에게 알린다.';
+const VAULT_GUIDE = '비밀번호·카드 번호·인증번호는 저장한 비밀 도구와 입력 카드로만 넣는다.';
+
 /** 비었거나(아직 안 고름) 모르는 값은 가장 조심스러운 `ask_always` 로 본다. */
-export function autonomyLines(level: string | null | undefined): string[] {
+export function autonomyLines(level: string | null | undefined, vault = false): string[] {
   const id: AutonomyLevel = level && Object.hasOwn(AUTONOMY_GUIDES, level) ? (level as AutonomyLevel) : 'ask_always';
   const { name, guide } = AUTONOMY_GUIDES[id];
-  return [`자율 수준: ${name} (${id})`, guide, ...COMMON_PERMISSION_GUIDES.map((g) => `- ${g}`)];
+  return [`자율 수준: ${name} (${id})`, guide, ...[...COMMON_PERMISSION_GUIDES, vault ? VAULT_GUIDE : NO_VAULT_GUIDE].map((g) => `- ${g}`)];
 }

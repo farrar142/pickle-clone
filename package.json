@@ -10,6 +10,7 @@
     "typecheck": "pnpm build && pnpm -r --workspace-concurrency=1 typecheck",
     "test": "pnpm -r test",
     "build": "pnpm -r build",
+    "test:vault-e2e": "pnpm build && pnpm --filter @pickle/vault exec vitest run tests/device.test.ts && pnpm --filter @pickle/worker exec vitest run tests/vault.e2e.test.ts",
     "dev:up": "docker compose up -d --wait",
     "dev:down": "docker compose down",
     "dev:idp": "pnpm build && pnpm --filter @pickle/api dev:idp",

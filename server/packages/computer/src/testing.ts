@@ -1,6 +1,6 @@
 // 가짜 `VaultComputer`: 브라우저 없이 지금 화면을 `page` 로 정한다. 값은 시험용 가짜 문자열만 넣는다.
 import type { LoginState } from '@pickle/vault';
-import { BrowserToolError } from './browser.js';
+import { BrowserToolError } from './errors.js';
 import type { FillTarget, FrameSite, HeldFields, VaultComputer, VaultMark } from './vault.js';
 
 export class FakeVaultComputer implements VaultComputer {

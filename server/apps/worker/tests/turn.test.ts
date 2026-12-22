@@ -35,6 +35,8 @@ beforeAll(async () => {
       if (r instanceof Error) throw r;
       if (r === 'hang') {
         // 응답이 오지 않는 연결: 차례의 시간 한도 신호가 끊을 때까지 붙잡힌다.
+        // 부르기 전에 이미 끊긴 신호에는 abort 사건이 다시 오지 않는다.
+        o.abortSignal?.throwIfAborted();
         await new Promise((_, reject) => o.abortSignal?.addEventListener('abort', () => reject(o.abortSignal!.reason), { once: true }));
       }
       return reply(r);
