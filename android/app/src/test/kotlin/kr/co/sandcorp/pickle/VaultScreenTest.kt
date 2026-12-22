@@ -321,7 +321,7 @@ class VaultScreenTest {
         awaitText("확인")
         type("인증번호", "000000")
         click("확인")
-        awaitText("확인했어요")
+        awaitText("보냈어요")
         assertEquals(listOf("renew", "deposit"), node.types)
         val body = node.sent("POST", "/v1/vault/requests/req-1/complete").single()
         assertEquals(setOf("oneTimeId"), body.keys)
@@ -423,13 +423,23 @@ class VaultScreenTest {
             """{"t":"secret_release","name":"SECRET_FAKE","record_id":"gone","origin":"https://pay.example","context":"「가짜 작업」 작업에서 shop.example에 저장한 값을 넣음"}""",
         )
         openLog()
-        val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 넣음"
+        val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
         scrollTo(memo)
         rule.onNodeWithText(memo).performClick()
         awaitText("원본")
         rule.onAllNodesWithText(memo).assertCountEquals(2)
         rule.onNodeWithText("넣은 주소").assertExists()
         rule.onNodeWithText("지금은 삭제했어요").assertExists()
+    }
+
+    @Test
+    fun 새_메모는_그대로_읽는다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
+        node.event(System.currentTimeMillis(), "secret_release", """{"t":"secret_release","name":"SECRET_FAKE","record_id":"gone","origin":"https://pay.example","context":"$memo"}""")
+        openLog()
+        scrollTo(memo)
     }
 
     @Test

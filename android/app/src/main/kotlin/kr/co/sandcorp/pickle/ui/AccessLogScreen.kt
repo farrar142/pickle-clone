@@ -273,13 +273,13 @@ private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
 
 /**
  * 옛 메모는 맨 위 화면의 호스트만 「…에 저장한 값을 넣음」으로 적었다. 값이 들어간 곳([origin])이 다르면
- * 지금 서버의 말(「A를 거쳐 B에 넣음」)로 읽는다. 다른 꼴의 메모는 그대로다.
+ * 지금 서버의 꼴(「A를 거쳐 B에 저장한 값을 넣음」)로 읽는다. 새 글과 다른 꼴의 메모는 그대로다.
  */
 internal fun memoText(context: String, origin: String): String {
     val match = OLD_MEMO.find(context) ?: return context
     val top = match.groupValues[1]
-    val filled = runCatching { URI(origin).host }.getOrNull() ?: return context
-    return context.substring(0, match.range.first) + "」 작업에서 " + if (filled == top) "${top}에 넣음" else "${top}를 거쳐 ${filled}에 넣음"
+    val filled = runCatching { URI(origin).host }.getOrNull()?.takeIf { it != top } ?: return context
+    return context.substring(0, match.range.first) + "」 작업에서 ${top}를 거쳐 ${filled}에 저장한 값을 넣음"
 }
 
 private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣음$")

@@ -191,7 +191,8 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
 private fun doneText(form: String?, once: Boolean): String = stringResource(
     when (form) {
         "access" -> R.string.vault_access_done
-        "code", "card_site" -> R.string.vault_confirmed
+        "code" -> R.string.vault_code_sent
+        "card_site" -> R.string.vault_confirmed
         "card" -> R.string.vault_card_saved
         "secret" -> if (once) R.string.vault_handed else R.string.vault_saved
         else -> R.string.vault_saved
