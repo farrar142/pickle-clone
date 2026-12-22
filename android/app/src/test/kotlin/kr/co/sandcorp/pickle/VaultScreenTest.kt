@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.AccountKeys
+import kr.co.sandcorp.pickle.vault.CardInput
 import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
 import org.junit.Assert.assertArrayEquals
 import java.util.concurrent.CountDownLatch
@@ -468,6 +469,99 @@ class VaultScreenTest {
         assertEquals(false, next.getValue("record") == saved.getValue("record"))
     }
 
+    private fun saves() = server.requests.count { it.method == "POST" && (it.path == "/v1/vault/items" || it.path?.endsWith("/complete") == true) }
+
+    private fun typeCard(expiry: String) {
+        type("카드 번호", "4111111111111111")
+        type("유효기간", expiry)
+        type("CVC", "000")
+        type("카드 명의자", "FAKE HOLDER")
+    }
+
+    @Test
+    fun 채팅의_카드_입력은_만료된_카드를_저장하지_않는다() {
+        makeKey()
+        showCard("card")
+        awaitText("카드 정보 입력")
+        click("카드 정보 입력")
+        typeCard("01/20")
+        click("저장")
+        awaitText("만료된 카드예요")
+        assertEquals(0, saves())
+    }
+
+    @Test
+    fun 카드_추가는_빈_칸과_틀린_칸과_만료를_칸마다_말한다() {
+        makeKey()
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("카드 추가")
+        click("카드 추가")
+        awaitText("카드 번호")
+        click("저장")
+        for (message in listOf("카드 번호를 넣어 주세요", "유효기간을 넣어 주세요", "CVC를 넣어 주세요", "카드 명의자를 넣어 주세요")) awaitText(message)
+        typeCard("01/20")
+        awaitText("만료된 카드예요")
+        click("저장")
+        rule.waitForIdle()
+        assertEquals(0, saves())
+    }
+
+    @Test
+    fun 저장해_둔_카드가_만료되면_목록에_만료됨을_보인다() {
+        makeKey()
+        runBlocking { assertNull(vault.saveCard(null, CardInput("4111111111111111", "12/99", "000", "FAKE HOLDER"))) }
+        val record = node.sent("POST", "/v1/vault/items").single().getValue("record")
+        node.items = """[{"id":"item-1","keyId":"k","kind":"card","card":{"last4":"1111","exp":"01/20","holder":"FAKE HOLDER"},"record":$record}]"""
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("01/20 · 만료됨")
+    }
+
+    private fun openSecretForm() {
+        openPage("추가 비밀 정보", unlock = true)
+        awaitText("비밀 정보 추가")
+        click("비밀 정보 추가")
+        awaitText("어떤 값")
+    }
+
+    @Test
+    fun 비밀_정보의_저장은_적어_둔_사이트를_함께_넣는다() {
+        makeKey()
+        openSecretForm()
+        type("어떤 값", "가짜 출입번호")
+        type("값", "fake-secret-000")
+        type("사이트", "https://www.shop.example/path")
+        click("저장")
+        rule.waitUntil(5_000) { saves() == 1 }
+        assertEquals("""["shop.example"]""", node.sent("POST", "/v1/vault/items").single().getValue("sites").toString())
+    }
+
+    @Test
+    fun 비밀_정보의_빠지거나_틀린_칸은_칸_아래에_말한다() {
+        makeKey()
+        openSecretForm()
+        click("저장")
+        for (message in listOf("어떤 값인지 적어 주세요", "값을 넣어 주세요", "쓰이는 곳을 넣어 주세요")) awaitText(message)
+        type("사이트", "가짜")
+        awaitText("사이트 주소를 확인해 주세요")
+        assertEquals(0, saves())
+    }
+
+    @Test
+    fun 결제_수단에서_키를_만들면_카드에_맞는_제목이다() {
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("카드 정보를 암호화로 보호하세요")
+    }
+
+    @Test
+    fun 확인된_기록만_있으면_기록_확인을_말하지_않는다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        node.event(System.currentTimeMillis(), "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone","context":"가짜 메모"}""")
+        openLog()
+        scrollTo("가짜 메모")
+        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
+    }
+
     private fun openLog() {
         openApps()
         awaitText("접근 기록")
@@ -502,12 +596,13 @@ class VaultScreenTest {
         assertEquals(true, secured())
         scrollTo("확인하지 못한 기록이 있어요")
         rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
-        scrollTo("서버 메모 · 가짜 메모")
-        rule.onNodeWithText("서버 메모 · 가짜 메모").performClick()
+        scrollTo("가짜 메모")
+        rule.onNodeWithText("가짜 메모").performClick()
         awaitText("원본")
         rule.onNodeWithText("https://shop.example").assertExists()
         rule.onNodeWithText("가짜 출입번호").assertExists()
         rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertExists()
+        rule.onNodeWithText("서버 메모").assertExists()
         rule.onNodeWithText("닫기").performClick()
         scrollTo("이 기록을 확인하지 못했어요")
         rule.onNodeWithText("어제").assertExists()

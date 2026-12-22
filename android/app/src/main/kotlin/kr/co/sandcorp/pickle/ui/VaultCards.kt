@@ -38,6 +38,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.interpreter.ResolvedNode
 import kr.co.sandcorp.pickle.interpreter.Value
 import kr.co.sandcorp.pickle.vault.KeyState
+import kr.co.sandcorp.pickle.vault.SetupSubject
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultResult
@@ -70,7 +71,7 @@ private fun ResolvedNode.cardSite(): CardSite? {
 }
 
 /** 한 카드의 진행: 한 번에 하나만 하고, 끝나면 닫힌 모양이 된다. */
-private class CardActions(private val vault: Vault, private val scope: CoroutineScope) {
+private class CardActions(private val vault: Vault, private val scope: CoroutineScope, private val subject: SetupSubject) {
     var busy by mutableStateOf(false)
         private set
     var error by mutableStateOf<VaultError?>(null)
@@ -101,7 +102,7 @@ private class CardActions(private val vault: Vault, private val scope: Coroutine
             error = result
             when (result) {
                 null -> onDone()
-                VaultError.NoKey -> vault.openSetup()
+                VaultError.NoKey -> vault.openSetup(subject)
                 else -> Unit
             }
         }
@@ -125,7 +126,12 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
     val status = node.text("status") ?: "open"
     val once = (node.props["once"] as? Value.Bool)?.v == true
     val scope = rememberCoroutineScope()
-    val actions = remember(requestId) { CardActions(vault, scope) }
+    val subject = when (form) {
+        "card", "card_site" -> SetupSubject.CARD
+        "secret" -> SetupSubject.SECRET
+        else -> SetupSubject.LOGIN
+    }
+    val actions = remember(requestId) { CardActions(vault, scope, subject) }
     val title = when (form) {
         "access" -> stringResource(R.string.vault_access_off)
         "code" -> stringResource(R.string.vault_code_title, site)
@@ -158,7 +164,7 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         ended?.let { Muted(it) }
         if (cardSite != null && open) CardSiteRows(cardSite)
         if (open) {
-            KeyGate(vault) {
+            KeyGate(vault, subject) {
                 if (actions.error == VaultError.AccessOff) {
                     Text(stringResource(R.string.vault_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Button(onClick = actions::turnOn, enabled = !actions.busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_access_on)) }
@@ -234,9 +240,10 @@ private fun CardForm(vault: Vault, actions: CardActions, requestId: String) {
         return
     }
     val card = remember(requestId) { CardFieldsState() }
-    CardFields(card, !actions.busy)
-    Submit(R.string.vault_update, !actions.busy && card.filled) {
-        actions.save({ vault.saveCard(requestId, card.input()) }, card::clear)
+    CardFields(card, vault, !actions.busy)
+    Submit(R.string.vault_update, !actions.busy) {
+        card.checked = true
+        if (vault.cardProblems(card.input()).isEmpty()) actions.save({ vault.saveCard(requestId, card.input()) }, card::clear)
     }
 }
 
@@ -303,7 +310,7 @@ internal fun VaultErrorText(error: VaultError, fallback: Int) {
 
 /** 키가 있고 서버와 같을 때만 [content] 를 그린다. 아니면 키 설정 화면으로 가는 단추. */
 @Composable
-internal fun KeyGate(vault: Vault, content: @Composable () -> Unit) {
+internal fun KeyGate(vault: Vault, subject: SetupSubject = SetupSubject.LOGIN, content: @Composable () -> Unit) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<VaultResult<KeyState>?>(null) }
@@ -321,8 +328,8 @@ internal fun KeyGate(vault: Vault, content: @Composable () -> Unit) {
         }
         is VaultResult.Ok -> when (s.value) {
             KeyState.Ready -> content()
-            KeyState.NoServerKey -> Button(onClick = vault::openSetup, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_create_key)) }
-            KeyState.Mismatch -> Button(onClick = vault::openSetup, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_key_mismatch)) }
+            KeyState.NoServerKey -> Button(onClick = { vault.openSetup(subject) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_create_key)) }
+            KeyState.Mismatch -> Button(onClick = { vault.openSetup(subject) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.vault_key_mismatch)) }
         }
     }
 }

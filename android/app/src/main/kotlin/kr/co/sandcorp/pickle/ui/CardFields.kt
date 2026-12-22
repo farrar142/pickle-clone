@@ -19,7 +19,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.vault.CardField
 import kr.co.sandcorp.pickle.vault.CardInput
+import kr.co.sandcorp.pickle.vault.CardProblem
+import kr.co.sandcorp.pickle.vault.Vault
 
 /** 카드 입력칸의 값. `remember` 로만 든다. */
 internal class CardFieldsState {
@@ -28,7 +31,8 @@ internal class CardFieldsState {
     var cvc by mutableStateOf("")
     var holder by mutableStateOf("")
 
-    val filled: Boolean get() = number.isNotBlank() && expiry.isNotBlank() && cvc.isNotBlank() && holder.isNotBlank()
+    /** 「저장」을 한 번 누른 뒤에는 칸의 문제를 보인다. */
+    var checked by mutableStateOf(false)
 
     fun input() = CardInput(number, expiry, cvc, holder)
 
@@ -37,15 +41,32 @@ internal class CardFieldsState {
         expiry = ""
         cvc = ""
         holder = ""
+        checked = false
     }
 }
 
 @Composable
-internal fun CardFields(state: CardFieldsState, enabled: Boolean) {
-    SecureField(state.number, { state.number = it }, stringResource(R.string.vault_card_number), keyboardType = KeyboardType.Number, enabled = enabled)
-    SecureField(state.expiry, { state.expiry = it }, stringResource(R.string.vault_card_expiry), keyboardType = KeyboardType.Number, enabled = enabled)
-    SecureField(state.cvc, { state.cvc = it }, stringResource(R.string.vault_card_cvc), secret = true, keyboardType = KeyboardType.NumberPassword, enabled = enabled)
-    SecureField(state.holder, { state.holder = it }, stringResource(R.string.vault_card_holder), enabled = enabled)
+internal fun CardFields(state: CardFieldsState, vault: Vault, enabled: Boolean) {
+    val problems = if (state.checked) vault.cardProblems(state.input()) else emptyMap()
+
+    @Composable
+    fun error(field: CardField) = problems[field]?.let { stringResource(message(field, it)) }
+
+    SecureField(state.number, { state.number = it }, stringResource(R.string.vault_card_number), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.NUMBER))
+    SecureField(state.expiry, { state.expiry = it }, stringResource(R.string.vault_card_expiry), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.EXPIRY))
+    SecureField(state.cvc, { state.cvc = it }, stringResource(R.string.vault_card_cvc), secret = true, keyboardType = KeyboardType.NumberPassword, enabled = enabled, error = error(CardField.CVC))
+    SecureField(state.holder, { state.holder = it }, stringResource(R.string.vault_card_holder), enabled = enabled, error = error(CardField.HOLDER))
+}
+
+private fun message(field: CardField, problem: CardProblem): Int = when (field) {
+    CardField.NUMBER -> if (problem == CardProblem.MISSING) R.string.vault_card_number_missing else R.string.vault_card_number_wrong
+    CardField.EXPIRY -> when (problem) {
+        CardProblem.MISSING -> R.string.vault_card_expiry_missing
+        CardProblem.WRONG -> R.string.vault_card_expiry_wrong
+        CardProblem.EXPIRED -> R.string.vault_card_expired
+    }
+    CardField.CVC -> if (problem == CardProblem.MISSING) R.string.vault_card_cvc_missing else R.string.vault_card_cvc_wrong
+    CardField.HOLDER -> if (problem == CardProblem.MISSING) R.string.vault_card_holder_missing else R.string.vault_card_holder_wrong
 }
 
 @Composable

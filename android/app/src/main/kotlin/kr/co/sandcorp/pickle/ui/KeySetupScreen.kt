@@ -28,6 +28,7 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.KeyState
+import kr.co.sandcorp.pickle.vault.SetupSubject
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultResult
@@ -91,7 +92,13 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
                     if (s == SetupState.Reading) Headline(R.string.vault_key_searching)
                 }
                 is SetupState.Shown -> if (s.key == KeyState.NoServerKey) {
-                    Headline(R.string.vault_protect)
+                    Headline(
+                        when (vault.setupSubject) {
+                            SetupSubject.LOGIN -> R.string.vault_protect
+                            SetupSubject.CARD -> R.string.vault_protect_card
+                            SetupSubject.SECRET -> R.string.vault_protect_secret
+                        },
+                    )
                     Button(onClick = { scope.launch { create() } }, modifier = wide) { Text(stringResource(R.string.vault_create_key)) }
                 } else {
                     Headline(R.string.vault_key_mismatch)

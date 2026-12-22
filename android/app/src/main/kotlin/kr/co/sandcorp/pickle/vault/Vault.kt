@@ -10,6 +10,9 @@ import kotlinx.coroutines.withContext
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import java.security.SecureRandom
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
 
 enum class VaultError {
     Network,
@@ -55,6 +58,9 @@ class AccessReport(
 data class PendingKey(val userId: String, val atMs: Long)
 
 /** 입력칸에서 받은 카드. 로그·오류 글에 값이 나오지 않는다. */
+/** 키를 만들면 무엇을 지키게 되는가. */
+enum class SetupSubject { LOGIN, CARD, SECRET }
+
 class CardInput(val number: String, val expiry: String, val cvc: String, val holder: String) {
     override fun toString(): String = "CardInput"
 }
@@ -98,6 +104,10 @@ class Vault(
 
     private val _setupOpen = MutableStateFlow(false)
 
+    /** 키 설정 화면을 연 곳. 제목을 정한다. */
+    var setupSubject = SetupSubject.LOGIN
+        private set
+
     /** 키 설정 화면을 띄워 둘지. */
     val setupOpen: StateFlow<Boolean> = _setupOpen
 
@@ -130,7 +140,8 @@ class Vault(
         }
     }
 
-    fun openSetup() {
+    fun openSetup(subject: SetupSubject = SetupSubject.LOGIN) {
+        setupSubject = subject
         _setupOpen.value = true
     }
 
@@ -366,12 +377,18 @@ class Vault(
         }
     }
 
+    private fun thisMonth() = YearMonth.from(Instant.ofEpochMilli(now()).atZone(ZoneId.systemDefault()))
+
+    fun cardProblems(card: CardInput): Map<CardField, CardProblem> = cardProblems(card, thisMonth())
+
+    fun isExpired(expiry: String): Boolean = cardExpired(expiry, thisMonth())
+
     /** 「결제 수단」 카드([requestId])와 「카드 추가」. 번호·CVC 만 암호문에 넣고 끝 네 자리·유효기간·명의자는 서버가 평문으로 갖는다. */
     suspend fun saveCard(requestId: String?, card: CardInput): VaultError? {
         val number = card.number.filterNot { it == ' ' || it == '-' }
         val expiry = cardExpiry(card.expiry)
         val holder = card.holder.trim()
-        if (!isCardNumber(number) || expiry == null || !CVC.matches(card.cvc) || holder.isEmpty() || holder.length > 100) return VaultError.Invalid
+        if (expiry == null || cardProblems(card).isNotEmpty()) return VaultError.Invalid
         return withReadyKeys { keys, userId, _ ->
             val plaintext = VaultValues.cardPlaintext(number, card.cvc)
             val record = try {
@@ -627,7 +644,6 @@ class Vault(
         const val EVENT_PAGE = 100
         const val WEEK_MS = 7 * 86_400_000L
         const val NAME_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-        val CVC = Regex("[0-9]{3,4}")
         val TOTP_KEY = Regex("[A-Z2-7]{16,128}=*")
         val random = SecureRandom()
 
