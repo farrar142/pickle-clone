@@ -8,7 +8,7 @@ import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
 import { createPush } from './push.js';
-import { closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
+import { closeStaleTasks, recoverInterruptedTasks, releaseStaleHeld, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
 import { recoverSetups } from './setup.js';
 import { createTurnRunner } from './turn.js';
@@ -53,7 +53,10 @@ console.log(`[worker] 시작 — 세팅 재개 ${recovered}명`);
 const sweeper = launcher ? setInterval(() => void sweepOrphanComputers({ db: handle.db, launcher }), 60_000) : undefined;
 sweeper?.unref();
 // 답은 확정됐는데 재개 job 이 없는 작업은 다시 줄 세운다.
-const requeue = () => void requeueResumes({ db: handle.db, queue: queues.computerQueue }).catch((e) => console.error('[worker] 재개 다시 넣기 실패', e));
+const requeue = () => {
+  void releaseStaleHeld({ db: handle.db, redis, queue: queues.computerQueue }).catch((e) => console.error('[worker] 맡아 둔 버튼 답 확정 실패', e));
+  void requeueResumes({ db: handle.db, queue: queues.computerQueue }).catch((e) => console.error('[worker] 재개 다시 넣기 실패', e));
+};
 requeue();
 const requeuer = setInterval(requeue, 60_000);
 requeuer.unref();

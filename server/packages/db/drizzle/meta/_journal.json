@@ -43,6 +43,13 @@
       "when": 1797901219648,
       "tag": "0005_normal_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797916142618,
+      "tag": "0006_right_deathbird",
+      "breakpoints": true
     }
   ]
 }

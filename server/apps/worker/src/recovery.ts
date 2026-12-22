@@ -3,7 +3,7 @@ import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
 import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
 import { SYSTEM_BODY_FLAG } from '@pickle/agent';
-import { patchCard, postMessage } from '@pickle/events';
+import { patchCard, postMessage, releaseHeldAnswers } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from './texts.js';
@@ -57,6 +57,16 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
 export const HOLD_GRACE_MS = 60_000;
 /** 답이 확정되고 이만큼 지나도 허락 대기면 재개 job 을 다시 넣는다. */
 export const RESUME_REQUEUE_MS = 30_000;
+
+/** 맡아 둔 버튼 답이 이만큼 지나도 판정되지 않으면 확정한다(대화 차례 60초 + 판정 10초보다 넉넉히). */
+export const HELD_ANSWER_MS = 120_000;
+
+/** 판정 job 을 잃어도 맡아 둔 버튼 답이 사라지지 않게 확정하고 재개 job 을 넣는다. */
+export async function releaseStaleHeld(deps: { db: Db; redis: Redis; queue: { enqueueResume(taskId: string, userId: string, requestId: string): Promise<void> }; now?: () => Date }): Promise<string[]> {
+  const released = await releaseHeldAnswers(deps.db, deps.redis, { heldBefore: new Date((deps.now?.() ?? new Date()).getTime() - HELD_ANSWER_MS) });
+  for (const r of released) await deps.queue.enqueueResume(r.taskId, r.userId, r.requestId);
+  return released.map((r) => r.requestId);
+}
 
 /**
  * 답은 확정됐는데 재개 job 이 없는 작업(api 가 못 넣었거나 잃음)을 다시 줄 세운다. jobId 가 같아 이미 줄 서 있으면 겹치지 않는다.

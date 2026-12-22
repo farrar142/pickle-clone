@@ -68,7 +68,7 @@ describe.skipIf(!exe)('허락 카드 e2e', () => {
       const done = runTask({ db: e.t.db, redis: e.redis, router, computer: shop.computer }, taskId);
       // 카드가 뜨기 전에 작업이 끝나면 기다리지 않고 바로 드러낸다.
       await Promise.race([
-        events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1')),
+        events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2')),
         done.then(() => {
           throw new Error(`허락 카드 없이 끝났다: ${seen.at(-1)?.json.slice(-600)}`);
         }),

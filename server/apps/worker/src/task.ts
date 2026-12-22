@@ -11,7 +11,7 @@ import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
 import { DECLINED_TEXT, STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
-import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
+import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, unreflectedSays, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
@@ -197,7 +197,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       acted = saved.state.flags.acted === true;
       messages = [
         ...saved.messages,
-        toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) }]),
+        toolResultMessage([{ call: { id: request.callId, name: ASK_PERMISSION, input: {} }, ok: true, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request), await unreflectedSays(db, request.id)) }]),
         { role: 'user', content: resumeNotice(steps.filter((s) => s.tool !== ASK_PERMISSION)) },
       ];
     } else {
@@ -252,7 +252,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
                 { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
               ]);
               await publishStatus(redis, userId, task.title ?? null);
-              messages.push(toolResultMessage([{ call, ok: true, text: permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel) }]));
+              messages.push(toolResultMessage([{ call, ok: true, text: permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel, await unreflectedSays(db, asked.requestId)) }]));
             }
           }
         }

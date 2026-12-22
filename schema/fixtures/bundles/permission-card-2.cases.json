@@ -1,0 +1,304 @@
+{
+  "description": "permission-card-2.bundle.json 을 상태로 푼 결과. 앱 해석기도 같은 트리를 내야 한다.",
+  "bundle": "permission-card-2.bundle.json",
+  "cases": [
+    {
+      "name": "답함 — 채팅으로 답한 글 그대로",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "emoji": "🛒",
+        "title": "쿠키 세트 주문",
+        "rows": [
+          {
+            "label": "수량",
+            "value": "2개"
+          },
+          {
+            "label": "합계",
+            "value": "12,000원"
+          }
+        ],
+        "options": [
+          {
+            "id": "o1",
+            "label": "네, 주문해 주세요"
+          },
+          {
+            "id": "o2",
+            "label": "아니요, 그만둘게요"
+          }
+        ],
+        "status": "answered",
+        "answerText": "응 해줘",
+        "answeredBy": "chat"
+      },
+      "now": "2026-12-21T04:00:00Z",
+      "expect": {
+        "type": "Column",
+        "spacing": 8,
+        "children": [
+          {
+            "type": "Card",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Icon",
+                    "emoji": "🛒"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "쿠키 세트 주문",
+                    "style": "title"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "spacing": 4,
+                "children": [
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "수량",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "2개"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "합계",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "12,000원"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "Text",
+                "text": "✔ 응 해줘"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "바뀜 — ✔ 없이 보인다",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "emoji": "🛒",
+        "title": "쿠키 세트 주문",
+        "rows": [
+          {
+            "label": "수량",
+            "value": "2개"
+          },
+          {
+            "label": "합계",
+            "value": "12,000원"
+          }
+        ],
+        "options": [
+          {
+            "id": "o1",
+            "label": "네, 주문해 주세요"
+          },
+          {
+            "id": "o2",
+            "label": "아니요, 그만둘게요"
+          }
+        ],
+        "status": "answered",
+        "answerText": "응 해줘",
+        "answeredBy": "chat",
+        "closed": "changed"
+      },
+      "now": "2026-12-21T04:00:00Z",
+      "expect": {
+        "type": "Column",
+        "spacing": 8,
+        "children": [
+          {
+            "type": "Card",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Icon",
+                    "emoji": "🛒"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "쿠키 세트 주문",
+                    "style": "title"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "spacing": 4,
+                "children": [
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "수량",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "2개"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "합계",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "12,000원"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "Text",
+                "text": "바뀜 · 응 해줘",
+                "style": "caption"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "닫힘 — ✔ 없이 보인다",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "emoji": "🛒",
+        "title": "쿠키 세트 주문",
+        "rows": [
+          {
+            "label": "수량",
+            "value": "2개"
+          },
+          {
+            "label": "합계",
+            "value": "12,000원"
+          }
+        ],
+        "options": [
+          {
+            "id": "o1",
+            "label": "네, 주문해 주세요"
+          },
+          {
+            "id": "o2",
+            "label": "아니요, 그만둘게요"
+          }
+        ],
+        "status": "answered",
+        "answerText": "응 해줘",
+        "answeredBy": "chat",
+        "closed": "dropped"
+      },
+      "now": "2026-12-21T04:00:00Z",
+      "expect": {
+        "type": "Column",
+        "spacing": 8,
+        "children": [
+          {
+            "type": "Card",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Icon",
+                    "emoji": "🛒"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "쿠키 세트 주문",
+                    "style": "title"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "spacing": 4,
+                "children": [
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "수량",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "2개"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "합계",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "12,000원"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "Text",
+                "text": "닫힘 · 응 해줘",
+                "style": "caption"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

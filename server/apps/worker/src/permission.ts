@@ -1,8 +1,8 @@
-import { and, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, desc, exists, gt, isNull, lt, lte, notLike, or, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
-import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
+import { cards, messages, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { transitionTask } from './taskState.js';
@@ -114,6 +114,26 @@ export async function isResumable(db: Db, taskId: string, requestId: string): Pr
     .orderBy(desc(permissionRequests.createdAt))
     .limit(1);
   return last?.id === requestId && last.status === 'answered' && last.task === 'awaiting_permission';
+}
+
+/** 카드를 띄운 뒤 버튼으로 답하기 전까지 채팅으로 한 말(답으로 쓰이지 않아 카드에 반영되지 않았다). */
+export async function unreflectedSays(db: Db, requestId: string): Promise<string[]> {
+  const [r] = await db
+    .select({ userId: permissionRequests.userId, answeredAt: permissionRequests.answeredAt, answeredBy: permissionRequests.answeredBy, cardSeq: messages.seq })
+    .from(permissionRequests)
+    .innerJoin(cards, eq(cards.requestId, permissionRequests.id))
+    .innerJoin(messages, eq(messages.id, cards.messageId))
+    .where(eq(permissionRequests.id, requestId));
+  if (r?.answeredBy !== 'button' || !r.answeredAt || r.cardSeq == null) return [];
+  const rows = await db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, r.userId), eq(messages.role, 'user'), gt(messages.seq, r.cardSeq), lte(messages.createdAt, r.answeredAt), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
+    .orderBy(asc(messages.seq));
+  return rows.flatMap((x) => {
+    const b = x.body as { text?: string; answered?: unknown };
+    return b.text && !b.answered ? [b.text] : [];
+  });
 }
 
 /** 확정된 답이 가리키는 선택지의 문구. */

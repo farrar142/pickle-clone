@@ -51,7 +51,7 @@ const startAndWaitForCard = async (permission: Partial<PermissionLimits> = {}) =
   const c = await collectEvents(e, userId);
   computer.opened.length = computer.closed.length = computer.runs.length = 0;
   const done = run(taskId, permission);
-  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
   return { userId, taskId, c, done };
 };
 

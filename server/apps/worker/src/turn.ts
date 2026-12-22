@@ -25,7 +25,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { createTaskCard, patchCard, postMessage, publishStatus, releaseHeldAnswers, STATUS_TTL_SECONDS, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
 import { promptState } from './promptState.js';
@@ -33,6 +33,9 @@ import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { taskFailedText, taskRecordText, permissionRecordText, TASK_STATUS_TEXT } from './texts.js';
+
+const PRESSED_GUIDE =
+  '사용자의 가장 최근 말을 살피는 사이에 사용자가 허락 버튼을 눌러, 그 일은 카드에 적힌 내용 그대로 진행 중입니다. 최근 말이 그 내용을 바꾸자는 것일 수 있으면, 원래 내용대로 진행됐다는 것과 반영하지 못한 말을 「」로 옮겨 함께 말합니다.';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -88,14 +91,21 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u || !CHAT_STEPS.has(u.onboardingStep)) return; // 온보딩 전에는 모델을 부르지 않는다
-    // 더 나중 사용자 말(선택·허락 버튼 말풍선 제외)이 있으면 그 차례가 대신 답한다.
+    // 더 나중 사용자 말(선택·허락 버튼 말풍선 제외)이 있으면 그 차례가 대신 답한다. 허락의 답인지 판정은 말마다 한다.
     const [latest] = await db
       .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
       .orderBy(desc(messages.seq))
       .limit(1);
-    if (latest && latest.id !== messageId) return;
+    const userText = (m.body as { text?: string }).text ?? '';
+    const judge = (open: Awaited<ReturnType<typeof promptState>>['open']) =>
+      answerByChat(deps, { router, userId, messageId, text: userText, open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue });
+    if (latest && latest.id !== messageId) {
+      const { open } = await promptState(db, userId);
+      if (open.length > 0) await judge(open);
+      return;
+    }
 
     const rows = await db.select().from(messages).where(eq(messages.userId, userId)).orderBy(desc(messages.seq)).limit(HISTORY_LIMIT);
     const history = await historyOf(deps, rows.reverse());
@@ -112,15 +122,24 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
     try {
       try {
         let state = await promptState(db, userId);
+        /** 판정하는 사이 눌린 버튼 답을 이 판정 뒤에 확정했다. */
+        let pressed = false;
         if (state.open.length > 0) {
-          const text = (m.body as { text?: string }).text ?? '';
-          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
-            await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
+          let confirmed = false;
+          try {
+            confirmed = await judge(state.open);
+          } finally {
+            // 채팅 답으로 닫지 않은 요청은 맡아 둔 버튼 답이 그대로 먹힌다(판정이 늦거나 실패해도).
+            const released = await releaseHeldAnswers(db, redis, { userId, messageId });
+            pressed = released.length > 0;
+            for (const r of released) await opts.computerQueue?.enqueueResume?.(r.taskId, userId, r.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId: r.taskId }, e));
+          }
+          if (confirmed) {
+            await applySettingsFromAnswer(deps, router, { userId, messageId, text: userText, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
             return;
           }
           state = await promptState(db, userId); // 판정하는 사이 버튼으로 닫혔을 수 있다
         }
-        const userText = (m.body as { text?: string }).text ?? '';
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(history);
         if (modelMessages.at(-1)?.role !== 'user') throw new Error('대화 이력의 마지막은 사용자의 말이어야 한다');
@@ -131,7 +150,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         for (let n = 1; ; n += 1) {
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, settingTools: true, waiting: state.waiting }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, settingTools: true, waiting: state.waiting }) + (pressed ? `\n\n${PRESSED_GUIDE}` : ''),
             messages: modelMessages,
             tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,

@@ -28,6 +28,8 @@ export interface PermissionCardState {
   status: 'open' | 'answered';
   answerText: string | null;
   answeredBy: 'button' | 'chat' | null;
+  /** 바꾸는 말·새 부탁에 닫혔다(승인·거절의 ✔ 를 붙이지 않는다). */
+  closed?: 'changed' | 'dropped';
 }
 
 export interface CreatedCard {

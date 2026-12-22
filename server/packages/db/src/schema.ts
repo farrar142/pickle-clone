@@ -206,6 +206,10 @@ export const permissionRequests = pgTable(
     answerText: text('answer_text'),
     answeredBy: text('answered_by'),
     answeredAt: ts('answered_at'),
+    // 판정 중인 가장 최근 채팅 말. 비어 있지 않으면 버튼 답은 확정하지 않고 `held_option_id` 에 맡아 둔다.
+    judgingMessageId: uuid('judging_message_id'),
+    heldOptionId: text('held_option_id'),
+    heldAt: ts('held_at'),
     holdUntil: ts('hold_until').notNull(),
     // 컨테이너를 내린 시각. 비어 있으면 컨테이너를 쥔 job 이 있거나 아직 안 내렸다.
     containerReleasedAt: ts('container_released_at'),

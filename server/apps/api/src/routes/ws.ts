@@ -2,7 +2,7 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, pickles, users } from '@pickle/db';
-import { currentStatus, postMessage, type Envelope } from '@pickle/events';
+import { currentStatus, markJudging, postMessage, type Envelope } from '@pickle/events';
 import { AUTONOMY_OPTIONS, isValidWireMessage, type ChoiceBody } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -133,6 +133,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         if (count === 1) await redis.expire(key, 120);
         if (count > ctx.config.chatRatePerMinute) return reject('rate_limited');
         const posted = await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text }, clientId });
+        // 판정이 끝날 때까지 버튼 답을 맡아 둔다. 같은 연결의 다음 입력보다 먼저 적는다.
+        if (posted.created) await markJudging(db, userId, posted.message.id);
         // 같은 clientId 의 재전송은 같은 ack. 이미 있던 메시지는 대화 차례를 다시 만들지 않는다.
         s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: posted.message.id } }));
         if (posted.created) await ctx.chatQueue.enqueueTurn(userId, posted.message.id);

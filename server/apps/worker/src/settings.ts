@@ -53,7 +53,7 @@ async function dropWaiting(c: SettingContext, w: WaitingPermission): Promise<boo
     if (r?.status !== 'open') return null;
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return null;
-    const out = await applyPermissionAnswerTx(tx, { userId: c.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: clipAnswer(c.userText), answeredBy: 'chat', at }, async () => null);
+    const out = await applyPermissionAnswerTx(tx, { userId: c.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: clipAnswer(c.userText), answeredBy: 'chat', at, closed: 'dropped' }, async () => null);
     await transitionTask(tx, r.taskId, 'succeeded', { finishedAt: at });
     const [card] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, r.taskId), isNull(cards.requestId)));
     if (card) {

@@ -238,16 +238,137 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+export const PERMISSION_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "permission-card",
+  "version": 2,
+  "root": {
+    "type": "Column",
+    "spacing": 8,
+    "children": [
+      {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Icon",
+                "emoji": "{{ state.emoji }}"
+              },
+              {
+                "type": "Text",
+                "text": "{{ state.title }}",
+                "style": "title"
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "visible": "count(state.rows) > 0",
+            "spacing": 4,
+            "forEach": "state.rows",
+            "as": "row",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "{{ row.label }}",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "{{ row.value }}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "text": "✔ {{ state.answerText }}",
+            "visible": "state.status == 'answered' && state.closed == null"
+          },
+          {
+            "type": "Text",
+            "text": "바뀜 · {{ state.answerText }}",
+            "style": "caption",
+            "visible": "state.closed == 'changed'"
+          },
+          {
+            "type": "Text",
+            "text": "닫힘 · {{ state.answerText }}",
+            "style": "caption",
+            "visible": "state.closed == 'dropped'"
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "visible": "state.status == 'open'",
+        "spacing": 6,
+        "children": [
+          {
+            "type": "Column",
+            "forEach": "state.options",
+            "as": "opt",
+            "spacing": 6,
+            "children": [
+              {
+                "type": "Button",
+                "visible": "index == 0",
+                "style": "primary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "Button",
+                "visible": "index > 0",
+                "style": "secondary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+} as Bundle;
+
 export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'task-card@1': TASK_CARD_BUNDLE,
   'task-card@2': TASK_CARD_V2_BUNDLE,
   'permission-card@1': PERMISSION_CARD_BUNDLE,
+  'permission-card@2': PERMISSION_CARD_V2_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */
 export const TASK_CARD_REF = 'task-card@2';
 /** 허락 카드가 가리키는 번들 참조. */
-export const PERMISSION_CARD_REF = 'permission-card@1';
+export const PERMISSION_CARD_REF = 'permission-card@2';
 
 /** `이름@버전` 의 번들. 버전 없이 이름만 주면 가장 높은 버전. */
 export function findBundle(name: string): Bundle | undefined {

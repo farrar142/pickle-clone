@@ -78,6 +78,12 @@ export const permissionAnswerText = (label: string): string => `사용자가 「
 export const FREE_ANSWER_GUIDE =
   '카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고, 바꾼 내용이 허락이 필요하면 ask_permission 을 다시 부른다. 조건은 지킨다. 하지 않고 끝내면 end_declined 를 부른다.';
 
+/** 버튼 답 앞에 채팅으로 했지만 카드에 반영되지 않은 말. */
+const unreflectedText = (says: string[]): string =>
+  `\n카드를 띄운 뒤 사용자가 채팅으로 한 말(카드에 반영되지 않았다): ${says.map((x) => `「${x}」`).join(' ')}\n이 동작의 내용을 바꾸자는 말일 수 있으면, 끝맺는 답에서 원래 내용대로 했다는 것과 반영하지 못한 말을 함께 말한다. 관계없는 말이면 언급하지 않는다.`;
+
 /** 확정된 답을 모델에 주는 도구 결과 글. 채팅 답이 어느 선택지와 뜻이 같으면 그 문구를 덧붙인다. */
-export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string): string =>
-  answeredBy !== 'chat' ? permissionAnswerText(answer) : `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : `\n${FREE_ANSWER_GUIDE}`}`;
+export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string, unreflected: string[] = []): string =>
+  answeredBy !== 'chat'
+    ? `${permissionAnswerText(answer)}${unreflected.length > 0 ? unreflectedText(unreflected) : ''}`
+    : `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : `\n${FREE_ANSWER_GUIDE}`}`;
