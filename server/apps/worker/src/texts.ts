@@ -173,3 +173,22 @@ export function doneLineText(o: {
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),
   ].join(' · ');
 }
+
+/** 채팅 말로 그만둔 작업의 안내. 누르거나 입력한 것이 있으면 단계 줄을 그대로 적는다(둘째 조각 명세 §4). */
+export const stoppedText = (title: string, actions: readonly string[], unsure = false): string =>
+  unsure
+    ? `「${title}」 일은 여기서 멈췄어요. 마지막으로 누르거나 입력한 것이 됐는지는 확인하지 못했어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`
+    : actions.length === 0
+    ? `「${title}」 일은 그만뒀어요. 사이트에서 누르거나 입력한 것은 없어요.`
+    : `「${title}」 일은 여기서 멈췄어요. 그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}`;
+
+export const INTERRUPTED_CALL_TEXT = '사용자가 그만두거나 바꾸라고 말해 실행하지 않았다.';
+
+export const changeNotice = (said: readonly string[]): string =>
+  [
+    `[바꿔 말함] 일하는 중에 사용자가 말했다: ${said.map((s) => `「${s}」`).join(' ')}`,
+    '앞서 받은 허락은 바꾼 내용에 쓰지 않는다. 이전 내용으로는 실행하지 않는다. 바꾼 내용이 허락이 필요하면 바꾼 내용으로 ask_permission 을 부른다. 이미 되돌릴 수 없게 한 일이 있으면 끝맺는 답에 그대로 말한다. 바꾼 결과 할 일이 없으면 end_declined 를 부른다.',
+  ].join('\n');
+
+export const STOP_NOTICE =
+  '[그만둠] 사용자가 그만두라고 했다. 더 실행하지 않는다. 지금까지 실제로 한 일과 하지 않은 일을 사실대로 짧게 말한다. 되돌릴 수 없는 일(주문·전송 등)이 이미 됐으면 됐다고 말하고 end_declined 를 부르지 않는다. 아니면 end_declined 를 부른다.';

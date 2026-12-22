@@ -5,11 +5,12 @@ import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
 import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter } from '@pickle/agent';
 import type { ObjectStore } from '@pickle/storage';
-import { patchCard, postMessage, publishStatus } from '@pickle/events';
+import { patchCard, postMessage, publishStatus, waitNonePending } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { DECLINED_TEXT, STARTING_LABEL, taskFailedText } from './texts.js';
+import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText } from './texts.js';
+import { actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt } from './interrupt.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, retitleOps } from './retitle.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
@@ -73,6 +74,10 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
 const errorCodeOf = (e: unknown): string =>
   e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
+/** 사용자가 채팅으로 그만두라고 했다. */
+class StoppedError extends Error {}
+/** 새 말의 판정을 기다리는 상한. 표시 자체의 수명이 더 짧다. */
+const JUDGE_WAIT_MS = 20_000;
 /** 문서를 쓰려 했는데(`file_write`) 하나도 남기지 못하고 끝났다. 완료로 닫지 않는다(리뷰 F1). */
 class FileNotSavedError extends Error {}
 /** 결과 파일이 없고 마지막 도구 단계가 실패로 끝났다 — 일을 이루지 못했는데 모델은 말로만 마무리했다(리뷰 F1′). */
@@ -144,11 +149,59 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   let touched = false;
   let touchedAfterAnswer = false;
   let permissionAnswered = Boolean(request);
+  let messages: ModelMessage[] = [];
+  let system = '';
+  /** 누르기·입력을 시작했는데 결과를 적지 못했다. */
+  let attempting = false;
+  /** 새 말을 판정하는 중이면 끝나기를 기다린 뒤 읽는다: 되돌릴 수 없는 일 앞에서만 쓴다. */
+  const heard = async () => {
+    await waitNonePending(redis, 'judging', userId, JUDGE_WAIT_MS);
+    return pendingInterrupt(db, taskId);
+  };
+
+  /**
+   * 그만두라는 말로 끝낸다(둘째 조각 명세 §4). 누르거나 입력한 적이 있고 [report] 면 모델이 한 일을 말하고,
+   * 되돌릴 수 없는 일이 됐는지(`end_declined` 를 부르지 않음)로 카드를 가른다.
+   */
+  const finishStopped = async (report: boolean): Promise<void> => {
+    const actions = await actionsDone(db, taskId);
+    let declined = true;
+    let text = '';
+    if (report && actions.length > 0) {
+      declined = false;
+      try {
+        const history: ModelMessage[] = [...messages, { role: 'user', content: STOP_NOTICE }];
+        for (let n = 0; n < 2 && !text; n += 1) {
+          const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages: history, tools: declineToolSet(), abortSignal: signal, now: now() }));
+          text = step.text;
+          if (step.calls.length === 0) break;
+          declined ||= step.calls.some((c) => c.name === END_DECLINED);
+          history.push(...step.responseMessages, toolResultMessage(step.calls.map((call) => ({ call, ok: call.name === END_DECLINED, text: call.name === END_DECLINED ? END_DECLINED_RESULT : INTERRUPTED_CALL_TEXT }))));
+        }
+      } catch (e) {
+        logFailure('task_stop_report_failed', { taskId }, e);
+      }
+    }
+    text ||= stoppedText(task.title ?? '작업', actions, attempting);
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `task-final:${taskId}` });
+    if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
+    const finishedAt = now();
+    if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
+    await patch([
+      ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
+      { op: 'replace', path: '/status', value: 'succeeded' },
+      { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
+    ]);
+    if (!declined) await notify(true, oneLine(text));
+  };
+
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
     await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
     if (resumeRequestId ? !saved : !handoff) throw new Error('넘겨받은 이력이 없다');
     if (saved && resumeRequestId) resultFiles.restore(saved.state.resultFiles);
+    // 컴퓨터를 열기 전에 온 그만두라는 말.
+    if (await takeCancel(db, taskId)) throw new StoppedError();
 
     const openSession = async (): Promise<ComputerSession> => {
       try {
@@ -189,7 +242,6 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
     let acted = false;
     const limits = { ...DEFAULT_PERMISSION_LIMITS, ...deps.permission };
-    let messages: ModelMessage[];
     let pending: AgentCall[] = [];
     let truncated = false;
     let fileWriteTried = false;
@@ -221,7 +273,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const refuse = (text: string) => messages.push(toolResultMessage(pending.map((call) => ({ call, ok: false, text }))));
         const call = pending[0]!;
         seq += pending.length;
-        if (truncated) refuse(TRUNCATED_CALL_TEXT);
+        if (await heard()) refuse(INTERRUPTED_CALL_TEXT);
+        else if (truncated) refuse(TRUNCATED_CALL_TEXT);
         else if (pending.length > 1) refuse(PERMISSION_ALONE_TEXT);
         else {
           const parsed = parsePermissionInput(call.input);
@@ -267,8 +320,6 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             }
           }
         }
-        // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
-        session ??= await openSession();
       } else if (pending.length > 0) {
         if (seq + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const results: Parameters<typeof toolResultMessage>[0] = [];
@@ -277,6 +328,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const cutIndex = truncated ? pending.length - 1 : -1;
         for (const [index, call] of pending.entries()) {
           const cut = index === cutIndex;
+          // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
+          if (await heard()) {
+            results.push({ call, ok: false, text: INTERRUPTED_CALL_TEXT });
+            continue;
+          }
           // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
           if (call.name === END_DECLINED && !cut) {
             declined = true;
@@ -293,7 +349,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           const outcome: ToolOutcome = cut
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
-              ? await withStall(stallMs, () => session!.run(call.name, call.input, { seq }))
+              ? await withStall(stallMs, () => ((attempting ||= call.name === 'browser_click' || call.name === 'browser_type'), session!.run(call.name, call.input, { seq })))
               : { ok: false, label: call.name, text: `알 수 없는 도구: ${call.name}` };
           if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           resultFiles.record(call, outcome);
@@ -302,6 +358,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (isComputerToolName(call.name) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(call.input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
+          attempting = false;
           await patch([
             { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
             { op: 'replace', path: '/currentLabel', value: outcome.label },
@@ -310,11 +367,25 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         }
         messages.push(toolResultMessage(results));
       }
-      const system = await systemNow();
+      const note = await takeInterrupt(db, taskId);
+      system = await systemNow();
+      if (note?.kind === 'cancel') throw new StoppedError();
+      if (note) {
+        messages.push({ role: 'user', content: changeNotice(note.texts) });
+        declined = false;
+      }
+      // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
+      session ??= await openSession();
       const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal, now: now() }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
+        // 답을 만드는 사이에 온 말이 있으면 그 답은 버리고 말을 받아 다시 한다.
+        await waitNonePending(redis, 'judging', userId, JUDGE_WAIT_MS);
+        if (!(await sealTask(db, taskId))) {
+          pending = [];
+          continue;
+        }
         answer = step.text;
         break;
       }
@@ -347,6 +418,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     ]);
     await notify(true, oneLine(declined ? `${DECLINED_TEXT} · ${answer}` : answer));
   } catch (e) {
+    // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
+    if (e instanceof StoppedError || (await takeCancel(db, taskId))) {
+      if (!(e instanceof StoppedError)) logFailure('task_stopped_after_error', { taskId }, e);
+      await finishStopped(e instanceof StoppedError);
+      return;
+    }
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
     logFailure('task_failed', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);
     const finishedAt = now();

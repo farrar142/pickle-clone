@@ -21,6 +21,8 @@ export interface PromptContext {
   done?: { lines: string[]; hidden: number };
   /** 컴퓨터로 전에 연 주소(최근 것부터, 비밀값을 뺀 것). */
   addresses?: string[];
+  /** 말이 닿지 못한 도는 작업이 있다(대화 차례). */
+  running?: boolean;
   /** 답을 기다리는 허락 요청. */
   waiting?: Array<{ task: string; title: string; options: string[]; reminded?: boolean }>;
   /** 사용자의 마지막 말 뒤에 버튼으로 답해, 그 말이 반영되지 않은 채 진행에 들어간 허락(대화 차례). */
@@ -103,6 +105,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   if (tasks.length > 0) {
     lines.push('', '진행 중인 작업:');
     for (const t of tasks) lines.push(`- ${t.title}${t.step ? ` — ${t.step}` : ''}`);
+    if (ctx.running) lines.push('- 이 답으로는 도는 작업을 바꾸거나 그만두게 할 수 없습니다. 그만두거나 바꾸라는 말인데 어느 일인지 분명하지 않으면 어느 일인지 되묻고, 「그만뒀다」·「바꿨다」고 말하지 않으며 같은 일을 새로 시작하지 않습니다.');
   }
   return lines.join('\n');
 }
