@@ -174,8 +174,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
-      const { pickleName, autonomy, rules, records, waiting } = await promptState(db, userId, taskId);
-      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, waiting });
+      const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
+      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet() };
     let permissionAnswered = Boolean(request);

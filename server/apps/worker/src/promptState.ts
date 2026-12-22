@@ -1,7 +1,8 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, max, ne, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
+import { openedAddresses } from './address.js';
 import { listRules } from './settings.js';
 import { optionLabelOf } from './permission.js';
 import { doneLineText, permissionOutcomeText } from './texts.js';
@@ -78,7 +79,7 @@ export const DONE_LIMIT = 30;
  */
 export async function doneWork(db: Db, userId: string): Promise<{ lines: string[]; hidden: number }> {
   const rows = await db
-    .select({ id: tasks.id, title: tasks.title, status: tasks.status, at: tasks.queuedAt, card: cards.state })
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, at: tasks.queuedAt, finishedAt: tasks.finishedAt, card: cards.state })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .where(and(eq(tasks.userId, userId), gt(tasks.queuedAt, new Date(Date.now() - RECORD_AGE_MS))))
@@ -99,11 +100,32 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
       task: r.title ?? '작업',
       status: r.status,
       declined: (r.card as TaskCardState | null)?.declined === true,
-      permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, optionLabel: optionLabelOf(q) })),
+      finishedAt: r.finishedAt,
+      permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, answeredAt: q.answeredAt, optionLabel: optionLabelOf(q) })),
       result: (finals.find((f) => f.clientId === `task-final:${r.id}`)?.body as { text?: string } | undefined)?.text,
     }),
   );
   return { lines, hidden };
+}
+
+/** 주소를 고를 때 살피는 `browser_open` 기록(같은 주소는 하나로)의 수. */
+const OPEN_SCAN_LIMIT = 200;
+
+/**
+ * 전에 연 주소(명세 §6). 말 개수 창·24시간과 따로 둔다: 주소를 말한 메시지가 창 밖으로 밀리면 모델에는
+ * 단계 줄의 호스트 이름만 남아 포트를 뺀 주소를 열었다(#212).
+ */
+async function visitedAddresses(db: Db, userId: string): Promise<string[]> {
+  const url = sql<string | null>`${taskSteps.input}->>'url'`;
+  const steps = await db
+    .select({ url, label: taskSteps.label })
+    .from(taskSteps)
+    .innerJoin(tasks, eq(tasks.id, taskSteps.taskId))
+    .where(and(eq(tasks.userId, userId), eq(taskSteps.tool, 'browser_open'), sql`coalesce(${url}, '') not like '%search.naver.com/search.naver%'`))
+    .groupBy(url, taskSteps.label)
+    .orderBy(desc(max(taskSteps.startedAt)))
+    .limit(OPEN_SCAN_LIMIT);
+  return openedAddresses(steps);
 }
 
 /** 시스템 프롬프트에서 모델을 부를 때마다 DB 에서 다시 읽는 값(둘째 조각 명세 §6). */
@@ -115,6 +137,7 @@ export async function promptState(db: Db, userId: string, taskId?: string) {
     autonomy: p?.autonomy,
     rules: await listRules(db, userId),
     records: await permissionRecords(db, userId, taskId),
+    addresses: await visitedAddresses(db, userId),
     waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label) })),
     open: waiting,
   };

@@ -71,14 +71,21 @@ export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
 /** 이력 한 줄에 넣는 작업 단계 수(같은 줄은 한 번). 넘으면 앞쪽을 줄이고 수만 적는다. */
 export const RECORD_STEP_LIMIT = 12;
 
+/** 「12/22 14:05」(한국 시간). 한국은 서머타임이 없어 UTC+9 고정이다. */
+const kstStamp = (at: Date): string => {
+  const k = new Date(at.getTime() + 9 * 60 * 60_000).toISOString();
+  return `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))} ${k.slice(11, 16)}`;
+};
+
 /**
  * 작업 카드를 대화 이력 한 줄로 바꾼다. 작업의 도구 호출은 따로 돈 작업 실행에만 있고 대화 이력에는 실리지 않으므로,
  * 카드에 보인 단계(「jumin.mois.go.kr 페이지를 읽었어요」 등)를 함께 적는다. 제목·상태만 넣으면 모델은 다음 차례에서
  * 어떤 페이지를 열었는지 모르고 「도구 기록이 없다」며 자기 결과를 부인했다(#124).
  */
-export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined'>): string {
+export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined'> & { finishedAt?: string | null }): string {
   const status = st.status === 'succeeded' && st.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[st.status] ?? st.status);
-  const head = `[기록] 작업 「${st.title}」 — ${status}`;
+  // 이 줄은 카드가 뜬 자리에 있지만 상태는 지금 값이다. 끝난 시각이 없으면 그 뒤의 「진행 중」이라는 말이 틀려 보인다(#212).
+  const head = `[기록] 작업 「${st.title}」 — ${status}${st.finishedAt ? ` (${kstStamp(new Date(st.finishedAt))}에 끝남)` : ''}`;
   const labels = [...new Set((st.steps ?? []).map((s) => s.label).filter((l) => l.length > 0))];
   if (labels.length === 0) return head;
   const shown = labels.slice(-RECORD_STEP_LIMIT);
@@ -99,8 +106,9 @@ export function answerPhrase(o: { answeredBy: string | null; answer: string; opt
 }
 
 /** 대화 이력에 넣는 허락 카드 한 줄. */
-export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'status' | 'answerText' | 'answeredBy'>, optionLabel?: string): string {
-  return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? answerPhrase({ answeredBy: st.answeredBy, answer: st.answerText ?? '', optionLabel }) : '답을 기다리는 중'}`;
+export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'status' | 'answerText' | 'answeredBy'>, optionLabel?: string, answeredAt?: Date | null): string {
+  const when = answeredAt ? ` (${kstStamp(answeredAt)}에 답함)` : '';
+  return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? `${answerPhrase({ answeredBy: st.answeredBy, answer: st.answerText ?? '', optionLabel })}${when}` : '답을 기다리는 중'}`;
 }
 
 /** 결과 답을 문맥에 옮길 때의 길이. */
@@ -143,15 +151,15 @@ export function doneLineText(o: {
   task: string;
   status: string;
   declined: boolean;
-  permissions: Array<{ title: string; status: string; answer: string; answeredBy: string | null; optionLabel?: string }>;
+  finishedAt?: Date | null;
+  permissions: Array<{ title: string; status: string; answer: string; answeredBy: string | null; answeredAt?: Date | null; optionLabel?: string }>;
   result?: string;
 }): string {
-  // 한국은 서머타임이 없어 UTC+9 고정이다.
-  const k = new Date(o.at.getTime() + 9 * 60 * 60_000).toISOString();
   const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
-    `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))} ${k.slice(11, 16)} 「${o.task}」 ${status}`,
-    ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? answerPhrase(p) : '답을 기다리는 중'}`),
+    `${kstStamp(o.at)} 「${o.task}」 ${status}`,
+    ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}`),
+    ...(o.finishedAt ? [`${kstStamp(o.finishedAt)}에 끝남`] : []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),
   ].join(' · ');
 }
