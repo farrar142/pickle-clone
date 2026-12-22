@@ -138,6 +138,19 @@ class ChatEngineTest {
     }
 
     @Test
+    fun autonomy_changed_는_새_값을_흘린다() = wait {
+        history = """{"messages":[],"lastEventId":5}"""
+        val got = java.util.concurrent.LinkedBlockingQueue<String>()
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.autonomy.collect { got.put(it) } }
+        engine.start()
+        val c = transport.next()
+        c.hello(5)
+        c.say("""{"id":6,"type":"autonomy.changed","ts":"t","payload":{"autonomy":"ask_when_needed"}}""")
+        assertEquals("ask_when_needed", got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+    }
+
+    @Test
     fun 이미_처리한_번호의_이벤트는_버린다() = wait {
         history = """{"messages":[],"lastEventId":5}"""
         engine.start()

@@ -2,7 +2,11 @@ package kr.co.sandcorp.pickle
 
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,6 +19,8 @@ import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
 import kr.co.sandcorp.pickle.ui.MY_CHEVRON_TAG
+import kr.co.sandcorp.pickle.ui.PermissionUi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,9 +42,10 @@ class MyScreenTest {
     private val working = listOf("개인 정보 보호 안내", "권한 설정", "계정 보호", "알림 설정")
 
     private var signedOut = 0
+    private val sent = mutableListOf<String>()
 
-    private fun open(loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }) {
-        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices) } }
+    private fun open(loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi()) {
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, permission = permission) } }
         rule.onNodeWithText("나의 피클").performClick()
     }
 
@@ -117,7 +124,7 @@ class MyScreenTest {
     // 화면은 서버를 부르지 않는다(연결 없는 ChatState 그대로) — 오프라인에서도 같다.
     @Test
     fun 약관과_처리방침을_앱_안에서_연다() {
-        open { error("문서 화면은 서버를 부르지 않는다") }
+        open(loadDevices = { error("문서 화면은 서버를 부르지 않는다") })
         rule.onNodeWithText("개인 정보 보호 안내").performScrollTo().performClick()
         for ((row, body) in listOf("이용약관" to "제1조 (목적)", "개인정보 처리방침" to "최소한의 정보만")) {
             rule.onNodeWithText(row).performClick()
@@ -125,4 +132,82 @@ class MyScreenTest {
             rule.onNodeWithContentDescription("뒤로").performClick()
         }
     }
+
+    private val changes = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    private val applied = mutableListOf<String>()
+    private var applyOk = true
+
+    private fun openPermission(load: suspend () -> String? = { "ask_irreversible" }) {
+        open(permission = PermissionUi(load, { applied += it; applyOk }, changes))
+        rule.onNodeWithText("권한 설정").performScrollTo().performClick()
+    }
+
+    @Test
+    fun 권한_설정은_저장값에서_시작하고_칸을_고르면_문구가_바뀐다() {
+        openPermission()
+        rule.onNodeWithText("중간").assertIsSelected()
+        rule.onNodeWithText("되돌리기 힘든 일만 허락 받기").assertExists()
+        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+        for ((step, name, description) in listOf(
+            Triple("최소", "매번 허락 받기", "내가 부탁한 일만 하고"),
+            Triple("최고", "필요할 때만 허락 받기", "스스로 판단하고"),
+        )) {
+            rule.onNodeWithText(step).performClick()
+            rule.onNodeWithText(name).assertExists()
+            rule.onNodeWithText(description, substring = true).assertExists()
+            rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun 적용하면_적용했어요_실패하면_오류와_함께_다시_열린다() {
+        openPermission()
+        rule.onNodeWithText("최고").performClick()
+        applyOk = false
+        rule.onNodeWithText("삐뺘에게 적용하기").performClick()
+        rule.onNodeWithText("적용하지 못했어요").assertExists()
+        applyOk = true
+        rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled().performClick()
+        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+        rule.onNodeWithText("적용하지 못했어요").assertDoesNotExist()
+        assertEquals(listOf("ask_when_needed", "ask_when_needed"), applied)
+    }
+
+    @Test
+    fun 밖에서_바뀌면_현재값만_갱신하고_고르던_칸은_남는다() {
+        openPermission()
+        rule.waitForIdle() // 화면이 이벤트를 듣기 시작한 뒤에 흘린다.
+        // 고르기 전에는 현재값을 따라간다.
+        changes.tryEmit("ask_always")
+        rule.onNodeWithText("최소").assertIsSelected()
+        rule.onNodeWithText("최고").performClick()
+        changes.tryEmit("ask_irreversible")
+        rule.onNodeWithText("최고").assertIsSelected()
+        rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled()
+        changes.tryEmit("ask_when_needed")
+        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 값을_못_받으면_다시_시도() {
+        var tries = 0
+        openPermission { if (++tries == 1) null else "ask_always" }
+        rule.onNodeWithText("다시 시도").performClick()
+        rule.onNodeWithText("최소").assertIsSelected()
+    }
+
+    @Test
+    fun 말하기는_채팅으로_가서_빈_입력창에만_예시를_채우고_보내지_않는다() {
+        openPermission()
+        val example = "앞으로 OO에 보내는 이메일은 그냥 보내 줘"
+        rule.onNodeWithText("삐뺘에게 말하기").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals(example)
+        rule.onNodeWithContentDescription("메시지를 입력하세요").performTextReplacement("쓰던 말")
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("권한 설정").performScrollTo().performClick()
+        rule.onNodeWithText("삐뺘에게 말하기").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("메시지를 입력하세요").assertTextEquals("쓰던 말")
+        assertEquals(emptyList<String>(), sent)
+    }
 }
+

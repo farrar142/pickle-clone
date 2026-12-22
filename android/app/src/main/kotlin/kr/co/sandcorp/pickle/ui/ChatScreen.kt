@@ -90,8 +90,12 @@ fun ChatHomeScreen(
     chatRequests: Int = 0,
     /** 로그인된 기기 목록. 못 받으면 null. */
     loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>? = { emptyList() },
+    permission: PermissionUi = PermissionUi(),
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
+    // 입력창 초안은 탭을 오가도 남는다.
+    var draft by rememberSaveable { mutableStateOf("") }
+    val example = stringResource(R.string.permission_talk_example)
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) tab = MainTab.Chat }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
     BackHandler(enabled = tab != MainTab.Chat && viewer == null) { tab = MainTab.Chat }
@@ -107,11 +111,14 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen))
+                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen))
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
-                MainTab.My -> MyTab(onSignOut, loadDevices)
+                MainTab.My -> MyTab(onSignOut, loadDevices, pickleName ?: stringResource(R.string.app_name), permission) {
+                    if (draft.isBlank()) draft = example
+                    tab = MainTab.Chat
+                }
             }
         }
         if (!keyboardOpen) TabBar(tab) { tab = it }
@@ -208,7 +215,7 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi) {
+private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi) {
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
         val listState = rememberLazyListState()
@@ -223,7 +230,7 @@ private fun ChatTab(pickleName: String?, state: ChatState, onSend: (String) -> U
             items(state.items, key = { it.key }) { item -> MessageRow(item, state, cards, onChoose, onRetry) }
             if (waiting) item(key = "typing") { TypingBubble() }
         }
-        InputBar(onSend)
+        InputBar(draft, onDraft, onSend)
     }
 }
 
@@ -362,8 +369,7 @@ private fun ChoiceCardView(choice: kr.co.sandcorp.pickle.protocol.ChoiceCard, on
 }
 
 @Composable
-private fun InputBar(onSend: (String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) -> Unit) {
     val hint = stringResource(R.string.chat_input_hint)
     val sendLabel = stringResource(R.string.chat_send)
     Row(
@@ -384,7 +390,7 @@ private fun InputBar(onSend: (String) -> Unit) {
             if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             BasicTextField(
                 value = text,
-                onValueChange = { text = it },
+                onValueChange = onText,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -397,7 +403,7 @@ private fun InputBar(onSend: (String) -> Unit) {
                 .background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)
                 .clickable(enabled = text.isNotBlank(), role = Role.Button) {
                     onSend(text)
-                    text = ""
+                    onText("")
                 }
                 .semantics { contentDescription = sendLabel },
             contentAlignment = Alignment.Center,
@@ -408,12 +414,12 @@ private fun InputBar(onSend: (String) -> Unit) {
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, permission: PermissionUi = PermissionUi(), onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
     // 기록에서 불러온 끝난 카드가 아니라, 이 화면에서 일을 맡긴 뒤의 진행만 센다(#128).
     var handedOff by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     RequestNotificationPermissionOnFirstCard(shouldAskNotificationPermission(handedOff, state.cards))
-    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices)
+    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, permission = permission)
 }

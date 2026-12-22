@@ -103,6 +103,11 @@ class ChatEngine(
     /** 서버가 보관함에 파일을 더했다(`artifact.created`). 번호로 중복은 이미 걸렀다. */
     val artifacts: SharedFlow<Artifact> = _artifacts.asSharedFlow()
 
+    private val _autonomy = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** 자율 수준이 바뀌었다(`autonomy.changed`). 값은 `pickles.autonomy` 의 저장값. */
+    val autonomy: SharedFlow<String> = _autonomy.asSharedFlow()
+
     private sealed interface Msg {
         data class Text(val gen: Int, val text: String) : Msg
 
@@ -383,6 +388,7 @@ class ChatEngine(
             is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards(); reconcileAnswers() }
             is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
+            is ServerEvent.AutonomyChanged -> _autonomy.tryEmit(ev.autonomy)
             is ServerEvent.Unknown -> Unit
         }
     }

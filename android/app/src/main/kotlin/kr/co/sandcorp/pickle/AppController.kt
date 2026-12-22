@@ -173,6 +173,11 @@ class AppController(
     /** 로그인된 기기 목록. 못 받으면 null. */
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
+    /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
+    suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }
+
+    suspend fun applyAutonomy(level: String): Boolean = sessions.authorized { api.setAutonomy(it, level) } is ApiResult.Ok
+
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
         chat.stop()

@@ -78,7 +78,13 @@ private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
 const val MY_CHEVRON_TAG = "my-chevron"
 
 @Composable
-fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>?) {
+fun MyTab(
+    onSignOut: () -> Unit,
+    loadDevices: suspend () -> List<LoggedInDevice>?,
+    pickleName: String,
+    permission: PermissionUi,
+    onTalk: () -> Unit,
+) {
     var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
     BackHandler(enabled = page != null) { page = page?.parent }
     when (val p = page) {
@@ -93,6 +99,7 @@ fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>
                 }
                 MyPage.Terms -> Document(R.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(R.string.privacy_body)
+                MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 else -> Unit
             }
         }

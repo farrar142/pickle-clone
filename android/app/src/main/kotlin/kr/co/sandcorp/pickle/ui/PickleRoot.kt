@@ -39,7 +39,7 @@ fun PickleRoot(controller: AppController, onLeaveApp: () -> Unit = rememberLeave
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, chatRequests = controller.chatRequests.collectAsState().value, loadDevices = controller::devices) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
+        is Screen.Chat -> ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, chatRequests = controller.chatRequests.collectAsState().value, loadDevices = controller::devices, permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy)) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
     }
 }
 

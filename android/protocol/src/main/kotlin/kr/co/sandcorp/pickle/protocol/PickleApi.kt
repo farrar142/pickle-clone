@@ -80,6 +80,15 @@ class PickleApi(
             WireJson.decodeFromString<StepResponse>(it)
         }
 
+    suspend fun setAutonomy(accessToken: String, level: String): ApiResult<Unit> =
+        send(
+            Request.Builder()
+                .url(url("v1/pickle/autonomy"))
+                .header("Authorization", "Bearer $accessToken")
+                .put(WireJson.encodeToString(AutonomyRequest(level)).toRequestBody(jsonType))
+                .build(),
+        ) { }
+
     /** 과거 말풍선(오래된 것부터). `before` 는 목록 맨 앞 말풍선의 seq. */
     suspend fun messages(accessToken: String, before: Long? = null, limit: Int = 50): ApiResult<MessagesResponse> =
         send(

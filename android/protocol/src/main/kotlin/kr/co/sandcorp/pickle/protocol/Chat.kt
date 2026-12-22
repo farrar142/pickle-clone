@@ -50,6 +50,8 @@ sealed class ServerEvent(val id: Long?) {
 
     class ArtifactCreated(id: Long?, val artifact: JsonObject) : ServerEvent(id)
 
+    class AutonomyChanged(id: Long?, val autonomy: String) : ServerEvent(id)
+
     /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
     class Unknown(id: Long?, val type: String) : ServerEvent(id)
 }
@@ -76,6 +78,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         )
         "card.patch" -> ServerEvent.CardPatch(id, p["cardId"]!!.jsonPrimitive.content, p["ops"] as? JsonArray ?: JsonArray(emptyList()))
         "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
+        "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
         else -> ServerEvent.Unknown(id, type)
     }
 } catch (_: Exception) {

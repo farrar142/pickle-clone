@@ -58,6 +58,9 @@ data class MePickle(val name: String? = null, val autonomy: String? = null, val 
 data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String)
 
 @Serializable
+data class AutonomyRequest(val autonomy: String)
+
+@Serializable
 data class TermsRequest(val termsVersion: String)
 
 @Serializable
