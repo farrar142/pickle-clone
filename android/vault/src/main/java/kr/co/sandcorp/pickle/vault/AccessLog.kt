@@ -48,8 +48,8 @@ private const val UNUSED_PREFIX = "no_"
 private const val TOTP = "totp_code"
 private const val RELEASE = "secret_release"
 private const val STORE = "secret_store"
-/** 노드가 맡긴 값을 지운 일. 값을 쓴 것이 아니라 줄로 보이지 않는다. */
-private const val DISCARD = "one_time_discard"
+/** 노드가 값을 맡은 일과 지운 일. 값을 쓴 것이 아니라 줄로 보이지 않는다. */
+private val NOT_USES = setOf("one_time_deposit", "one_time_discard")
 /** 맡긴 인증번호를 쓴 기록의 `context` 머리(서버와 약속). */
 private const val CODE_MARK = "[인증번호] "
 
@@ -131,10 +131,10 @@ class AccessLog(private val keys: AccountKeys) {
         val entries = opened.flatMap { (record, events) ->
             when {
                 record.name in unused -> emptyList()
-                events == null -> record.kinds.keys.filterNot { it.startsWith(UNUSED_PREFIX) || it == DISCARD }.map { kind ->
+                events == null -> record.kinds.keys.filterNot { it.startsWith(UNUSED_PREFIX) || it in NOT_USES }.map { kind ->
                     AccessEntry(record.name, record.timeMs, categoryOf(kind, "", "", ""), kind, verified = false)
                 }
-                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) || it.text("t") == DISCARD }.map { event ->
+                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) || it.text("t") in NOT_USES }.map { event ->
                     val type = event.text("t")!!
                     AccessEntry(
                         record = record.name,

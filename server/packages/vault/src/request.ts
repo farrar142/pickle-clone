@@ -17,6 +17,8 @@ export interface VaultRequestData {
   once: boolean;
   /** 답하기 전에는 `null`. */
   result: VaultRequestResult | null;
+  /** 답 없이 닫은 인증번호 카드의 까닭. `yield`: 같은 사용자의 다른 일에 비켰다. `timeout`: 답이 없었다. */
+  closedBy?: 'yield' | 'timeout';
   /** `saved` 면 저장한 항목, `ready` 면 맡긴 값의 id. `card_site` 는 처음부터 카드 항목. */
   itemId?: string;
   /** 아래는 `form='card_site'` 만. */

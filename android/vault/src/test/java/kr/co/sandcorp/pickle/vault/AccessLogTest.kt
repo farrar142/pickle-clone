@@ -191,4 +191,14 @@ class AccessLogTest {
         access.entries(listOf(undone.name), bodies(listOf(undone)), unused)
         assertTrue(access.entries(listOf(login.name), bodies(listOf(login)), unused).entries.isEmpty())
     }
+
+    @Test
+    fun `값을 맡기고 지운 일은 쓴 것으로 보이지도 세지도 않는다`() {
+        val deposit = record(NOW - 500, "one_time_deposit-1", """{"t":"one_time_deposit","name":"ONCE_FAKE"}""")
+        val discard = record(NOW - 600, "one_time_discard-1", """{"t":"one_time_discard","name":"ONCE_FAKE"}""")
+        val records = listOf(deposit, discard)
+        assertTrue(access.entries(names(records), bodies(records)).entries.isEmpty())
+        assertTrue(access.entries(names(records), emptyMap()).entries.isEmpty())
+        assertEquals(AccessUsage(0, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
+    }
 }

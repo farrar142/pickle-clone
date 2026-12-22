@@ -1,10 +1,12 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, like, max, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, max, ne, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
+import type { VaultRequestData } from '@pickle/vault';
 import { openedAddresses } from './address.js';
 import { listRules } from './settings.js';
 import { optionLabelOf } from './permission.js';
+import { paysFor } from './purchase.js';
 import { askedLevelText, doneLineText, permissionOutcomeText } from './texts.js';
 
 export interface WaitingPermission extends OpenPermission {
@@ -97,6 +99,9 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
   if (rows.length === 0) return { lines: [], hidden };
   const ids = rows.map((r) => r.id);
   const requests = await db.select().from(permissionRequests).where(and(inArray(permissionRequests.taskId, ids), eq(permissionRequests.kind, 'permission'))).orderBy(asc(permissionRequests.createdAt));
+  // 결제한 때: 구매를 실은 확인 카드나 결제를 묻는 허락의 승인을 쓴 시각(#307).
+  const spent = await db.select().from(permissionRequests).where(and(inArray(permissionRequests.taskId, ids), isNotNull(permissionRequests.spentAt)));
+  const paid = spent.filter((q) => (q.kind === 'vault' ? !!(q.vault as VaultRequestData).purchase : paysFor([q.title, optionLabelOf(q) ?? ''])));
   const finals = await db
     .select({ clientId: messages.clientId, body: messages.body })
     .from(messages)
@@ -110,6 +115,7 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
       unable: (r.card as TaskCardState | null)?.unable === true,
       receipts: (r.card as TaskCardState | null)?.receipts,
       finishedAt: r.finishedAt,
+      paidAt: paid.filter((q) => q.taskId === r.id).map((q) => q.spentAt!),
       permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, autonomy: q.autonomy, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, answeredAt: q.answeredAt, optionLabel: optionLabelOf(q) })),
       result: (finals.find((f) => f.clientId === `task-final:${r.id}`)?.body as { text?: string } | undefined)?.text,
     }),
