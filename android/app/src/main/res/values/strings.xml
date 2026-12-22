@@ -107,4 +107,20 @@
     <string name="artifact_save_failed">저장하지 못했어요</string>
     <string name="artifact_saved">저장했어요</string>
     <string name="artifact_kind_md">MD</string>
+    <string name="permission_step_low">최소</string>
+    <string name="permission_step_middle">중간</string>
+    <string name="permission_step_high">최고</string>
+    <string name="permission_always">매번 허락 받기</string>
+    <string name="permission_always_description">내가 부탁한 일만 하고, 모든 작업 전에 먼저 허락을 받아요.</string>
+    <string name="permission_irreversible">되돌리기 힘든 일만 허락 받기</string>
+    <string name="permission_irreversible_description">메일을 살펴보는 것 정도는 알아서 하고, 전화 걸기, 결제 같은 실행 작업은 먼저 허락을 받고 해요.</string>
+    <string name="permission_needed">필요할 때만 허락 받기</string>
+    <string name="permission_needed_description">스스로 판단하고, 허락이 필요하다고 생각할 때만 여쭤볼게요.</string>
+    <string name="permission_apply">%1$s에게 적용하기</string>
+    <string name="permission_applied">적용했어요</string>
+    <string name="permission_apply_error">적용하지 못했어요</string>
+    <string name="permission_load_error">설정을 불러오지 못했어요</string>
+    <string name="permission_talk_note">적용한 상태에서도 %1$s에게 말해서 세부 사항을 조정할 수 있어요. (예: “앞으로 OO에 보내는 이메일은 그냥 보내 줘”)</string>
+    <string name="permission_talk">%1$s에게 말하기</string>
+    <string name="permission_talk_example">앞으로 OO에 보내는 이메일은 그냥 보내 줘</string>
 </resources>

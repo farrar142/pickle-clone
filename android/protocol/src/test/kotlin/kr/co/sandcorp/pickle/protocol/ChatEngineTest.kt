@@ -139,6 +139,19 @@ class ChatEngineTest {
     }
 
     @Test
+    fun autonomy_changed_는_새_값을_흘린다() = wait {
+        history = """{"messages":[],"lastEventId":5}"""
+        val got = java.util.concurrent.LinkedBlockingQueue<String>()
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.autonomy.collect { got.put(it) } }
+        engine.start()
+        val c = transport.next()
+        c.hello(5)
+        c.say("""{"id":6,"type":"autonomy.changed","ts":"t","payload":{"autonomy":"ask_when_needed"}}""")
+        assertEquals("ask_when_needed", got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        job.cancel()
+    }
+
+    @Test
     fun 이미_처리한_번호의_이벤트는_버린다() = wait {
         history = """{"messages":[],"lastEventId":5}"""
         engine.start()
@@ -385,11 +398,14 @@ class ChatEngineTest {
 
     @Test
     fun 연결이_없을_때_누른_답은_보내지_못했다고_알리고_붙어도_보내지_않는다() = wait {
-        cardOnline().drop()
+        val first = cardOnline()
+        hold = true // 끊긴 상태를 붙잡는다. 곧바로 다시 붙으면 Offline 을 놓친다.
+        first.drop()
         until { it.connection == ConnectionState.Offline }
         engine.answerPermission("r1", "o1")
         until { "r1" in it.answerFailed }
         assertTrue("버튼은 다시 열린다", engine.state.value.answering.isEmpty())
+        gate.send(Unit)
         val c = transport.next()
         c.hello(5)
         until { it.connection == ConnectionState.Online }

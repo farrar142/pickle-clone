@@ -64,6 +64,9 @@ data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboar
 data class NotificationSettings(val taskDone: Boolean)
 
 @Serializable
+data class AutonomyRequest(val autonomy: String)
+
+@Serializable
 data class TermsRequest(val termsVersion: String)
 
 @Serializable
