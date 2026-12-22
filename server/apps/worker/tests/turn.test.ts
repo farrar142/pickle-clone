@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createModelRouter, loadLlmConfig, NOT_CONFIGURED_TEXT, TURN_FAILED_TEXT, type ModelRouter } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, NOT_CONFIGURED_TEXT, TURN_FAILED_TEXT, TURN_NO_RESPONSE_TEXT, type ModelRouter } from '@pickle/agent';
 import { messages, tasks, users } from '@pickle/db';
 import { createTaskCard, postMessage } from '@pickle/events';
 import { AUTONOMY_OPTIONS } from '@pickle/protocol';
@@ -169,7 +169,7 @@ describe('대화 차례', () => {
       console.error = err;
     }
     const [r] = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).filter((x) => x.role === 'pickle');
-    expect(r!.body).toEqual({ text: TURN_FAILED_TEXT, system: true });
+    expect(r!.body).toEqual({ text: TURN_NO_RESPONSE_TEXT, system: true });
     expect(JSON.parse(logged.find((l) => l.includes('turn_failed'))!)).toMatchObject({ deadlineHit: true });
   });
 

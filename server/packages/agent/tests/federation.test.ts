@@ -1,6 +1,7 @@
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
 import { createFederationSession, createModelRouter, FederationError, loadLlmConfig, networkErrorText, refreshAfterSec } from '../src/index.js';
+import { sseText } from './sse.js';
 
 const ENV = {
   PICKLE_AUTH_ISSUER: 'https://auth.test',
@@ -38,7 +39,7 @@ function fakeWorld(opts: { rejectTokens?: string[]; expiresIn?: number; issuerSt
       return json(200, { access_token: `sk-ant-oat01-${++exchanges}`, token_type: 'Bearer', expires_in: opts.expiresIn ?? 3600 });
     }
     if (rejected.has(headers.authorization ?? '')) return json(401, { type: 'error', error: { type: 'authentication_error', message: 'x' } });
-    return json(200, { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [{ type: 'text', text: '안녕' }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+    return sseText('안녕');
   }) as typeof globalThis.fetch;
   const of = (u: string) => calls.filter((c) => c.url === u);
   return { fetch, calls, issuer: () => of('https://auth.test/token'), exchange: () => of('https://api.anthropic.com/v1/oauth/token'), api: () => calls.filter((c) => c.url.endsWith('/v1/messages')) };

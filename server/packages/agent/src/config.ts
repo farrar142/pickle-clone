@@ -71,6 +71,8 @@ export const NOT_CONFIGURED_TEXT = '지금은 피클의 두뇌가 아직 연결�
 export const SYSTEM_BODY_FLAG = 'system';
 /** 모델 호출이 실패했을 때 채팅에 나가는 말풍선. */
 export const TURN_FAILED_TEXT = '답을 만드는 중에 문제가 생겼어요. 잠시 뒤에 다시 말씀해 주세요.';
+/** 모델 응답이 끝내 오지 않은 대화 차례. 작업을 넘기기 전이라 아무 동작도 하지 않았다. */
+export const TURN_NO_RESPONSE_TEXT = 'AI 응답이 오지 않아 시작하지 못했어요. 주문이나 전송은 하지 않았어요. 잠시 뒤에 다시 말씀해 주세요.';
 
 export interface LlmConfigCheck {
   /** 모델을 부를 수 있는 설정인가. */
