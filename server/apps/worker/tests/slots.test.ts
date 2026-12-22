@@ -80,8 +80,9 @@ describe('컴퓨터 칸', () => {
 
     await press(a);
     await a.done();
-    // 다음 시험을 위해 같은 사용자의 새 일로 인증번호 대기를 끝낸다.
+    // 다음 시험을 위해 같은 사용자의 새 일로 인증번호 대기를 끝낸다. 만료된 카드의 재개까지 끝나야 줄이 빈다.
     await (await enqueue(ub)).done();
+    await b.done();
   });
 
   it('새 일이 줄에 섰는데 칸이 없으면 쥔 허락 대기가 비킨다', async () => {
