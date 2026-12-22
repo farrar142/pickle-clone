@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.put
 import kr.co.sandcorp.pickle.protocol.StoredSession
+import kr.co.sandcorp.pickle.vault.BlockStore
 import kr.co.sandcorp.pickle.vault.B64u
 import kr.co.sandcorp.pickle.vault.LocalNodeVerifier
 import kr.co.sandcorp.pickle.vault.MasterKeyStore
@@ -49,6 +50,27 @@ class FakeKeyStore : MasterKeyStore {
     override fun delete(userId: String) {
         keys.remove(userId)
     }
+}
+
+/** Block Store 의 가짜. [gate] 를 두면 열릴 때까지 읽기가 끝나지 않는다. */
+class FakeBlockStore : BlockStore {
+    val entries = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    @Volatile var gate: java.util.concurrent.CountDownLatch? = null
+
+    override fun get(key: String): ByteArray? {
+        gate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        return entries[key]?.copyOf()
+    }
+
+    override fun put(key: String, bytes: ByteArray, cloud: Boolean) {
+        entries[key] = bytes.copyOf()
+    }
+
+    override fun remove(key: String) {
+        entries.remove(key)
+    }
+
+    override fun isEndToEndEncrypted() = true
 }
 
 fun verifies(publicKey: String, message: ByteArray, signature: String): Boolean {
@@ -113,9 +135,9 @@ class FakeVault(private val fake: FakeServer) {
     val keyStore = FakeKeyStore()
     val pending = MemoryPendingKeyStore()
 
-    fun vault(h: Harness, now: () -> Long = System::currentTimeMillis): Vault {
+    fun vault(h: Harness, keys: MasterKeyStore = keyStore, now: () -> Long = System::currentTimeMillis): Vault {
         h.store.save(StoredSession("access", "refresh", USER))
-        return Vault(VaultApi(fake.baseUrl), h.sessions, keyStore, LocalNodeVerifier(), pending, now, Dispatchers.IO)
+        return Vault(VaultApi(fake.baseUrl), h.sessions, keys, LocalNodeVerifier(), pending, now, Dispatchers.IO)
     }
 
     private fun nodeInfo(): String {
