@@ -7,6 +7,8 @@ import { permissionChannel } from '@pickle/events';
 import { cardSiteBindBytes, itemBindBytes } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, signed } from '@pickle/vault/testing';
 import { loginStateLoader } from '../src/loginState.js';
+import { closeOrphanCodeWaits } from '../src/recovery.js';
+import { computerUserLock, startWorkers } from '../src/workers.js';
 import { resumeTask, runTask, type TaskDeps } from '../src/task.js';
 import { CARD_REJECTED_TEXT } from '../src/vaultInput.js';
 import { NEEDS_PERMISSION_TEXT, WRONG_FIELD_TEXT } from '../src/vaultFill.js';
@@ -222,6 +224,71 @@ describe('입력 카드', () => {
     expect(computer.screen.filled.map((f) => f.value)).toEqual([TOTP]);
     expect(await requestsOf(taskId)).toHaveLength(0);
     expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.taskId, taskId))).toHaveLength(0);
+  });
+});
+
+describe('인증번호를 기다리던 worker 가 끊긴 뒤', () => {
+  const code = { id: 'c1', name: 'request_code', input: {} };
+  const opened = async (taskId: string) => {
+    for (;;) {
+      if ((await taskRow(taskId)).status === 'awaiting_permission') return (await requestsOf(taskId))[0]!;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  /** 다시 뜬 worker. `done` 은 첫 컴퓨터 job 이 끝나면 풀린다. */
+  const boot = () => {
+    let end = () => {};
+    const done = new Promise<void>((resolve) => (end = resolve));
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, vault, vaultRetryMs: 0, resumeQueue: e.queues.computerQueue, onComputerJob: (_, phase) => void (phase === 'end' && end()) });
+    return { workers, done };
+  };
+  const resumesWithExpiredCard = async (taskId: string) => {
+    expect(await inputCard(taskId)).toMatchObject({ status: 'expired' });
+    expect((await requestsOf(taskId))[0]).toMatchObject({ status: 'answered', vault: { result: 'expired' } });
+  };
+
+  it('배포로 내려가면(SIGTERM) 카드를 만료로 닫고, 다시 뜬 worker 가 잇는다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([code]);
+    const first = boot();
+    await e.queues.computerQueue.enqueue(taskId, userId);
+    await opened(taskId);
+    await first.workers.close();
+    await resumesWithExpiredCard(taskId);
+
+    const second = boot();
+    await second.done;
+    await second.workers.close();
+    expect(scripted.seen.at(-1)!.json).toContain('인증 화면이 사라졌다');
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('죽었으면 그 worker 의 잠금이 풀린 뒤에 카드를 닫고 이어 가며, 새 카드로 다시 묻는다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([code], [{ ...code, id: 'c2' }]);
+    // 죽은 worker: 알림을 듣지 않고 기다리기만 한다.
+    const deaf = Object.assign(e.redis.duplicate(), { duplicate: () => ({ on() {}, subscribe: async () => {}, disconnect() {} }) });
+    const stop = new AbortController();
+    const dead = runTask({ ...deps({ maxHolding: 1 }), redis: deaf as never, stop: stop.signal }, taskId);
+    await opened(taskId);
+    const sweep = () => closeOrphanCodeWaits({ db: e.t.db, redis: e.redis, lock: computerUserLock(e.redis, e.prefix), queue: e.queues.computerQueue });
+    const lockKey = `${e.prefix}:computer-lock:${userId}`;
+    await e.redis.set(lockKey, 'fake-dead-worker');
+    expect(await sweep()).toEqual([]);
+    await e.redis.del(lockKey);
+    expect(await sweep()).toEqual([taskId]);
+    await resumesWithExpiredCard(taskId);
+
+    const next = boot();
+    while ((await requestsOf(taskId)).length < 2) await new Promise((resolve) => setImmediate(resolve));
+    expect((await requestsOf(taskId))[1]).toMatchObject({ status: 'open', vault: { form: 'code' } });
+    expect(scripted.seen.at(-1)!.json).toContain('인증 화면이 사라졌다');
+    await next.workers.close();
+    stop.abort();
+    await dead;
+    deaf.disconnect();
   });
 });
 

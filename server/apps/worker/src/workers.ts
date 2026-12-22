@@ -59,6 +59,9 @@ export interface Workers {
   close(): Promise<void>;
 }
 
+/** 컴퓨터 작업 하나가 쥐는 사용자 잠금. 정리도 같은 잠금으로 쥔 job 이 없는지 본다. */
+export const computerUserLock = (redis: Redis, prefix: string = DEFAULT_PREFIX): UserLock => new UserLock(redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
+
 export function startWorkers(o: WorkersOptions): Workers {
   const prefix = o.prefix ?? DEFAULT_PREFIX;
   const setupDeps: SetupDeps = { db: o.db, redis: o.redis, workspace: o.workspace ?? noopWorkspace };
@@ -95,7 +98,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   );
 
   // 컴퓨터 칸: 동시 2, 한 사용자는 하나씩(잠금을 못 얻으면 queued 인 채로 잠깐 미룬다). 재시도는 없다.
-  const computerLock = new UserLock(o.redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
+  const computerLock = computerUserLock(o.redis, prefix);
   const router: ModelRouter = o.router ?? {
     model: () => {
       throw new LlmNotConfiguredError('router');
