@@ -64,13 +64,7 @@ class VaultScreenTest {
     private val server = FakeServer()
     private val node = FakeVault(server)
     private val vault = node.vault(Harness(server))
-    // 다시 묻는 카드의 prop 은 서버가 번들에 더한다(#286).
-    private val bundle = parseBundle(
-        File(System.getProperty("pickle.fixtures")!!, "bundles/vault-card.bundle.json").readText().replace(
-            "\"purchase\": \"{{ state.purchase }}\",",
-            "\"purchase\": \"{{ state.purchase }}\", \"reason\": \"{{ state.reason }}\", \"username\": \"{{ state.username }}\", \"channel\": \"{{ state.channel }}\",",
-        ),
-    )!!
+    private val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/vault-card.bundle.json").readText())!!
 
     @After
     fun down() = server.shutdown()
@@ -150,6 +144,23 @@ class VaultScreenTest {
         awaitText("켰어요")
         assertEquals(listOf("set"), node.types)
     }
+
+    @Test
+    fun 접근_카드로_다시_켜도_끄기_전의_유지_기간이다() {
+        makeKey()
+        runBlocking {
+            assertNull(vault.turnOn())
+            assertNull(vault.setDays(8))
+            assertNull(vault.turnOff())
+        }
+        showCard("access")
+        awaitText("접근 켜기")
+        rule.onNodeWithText("접근 켜기").performScrollTo().performClick()
+        awaitText("켰어요")
+        assertEquals(8, lastSetDays())
+    }
+
+    private fun lastSetDays() = node.commands.last { it.getValue("type").jsonPrimitive.content == "set" }.getValue("days").jsonPrimitive.content.toInt()
 
     @Test
     fun 키가_없으면_카드에_키_만들기_단추() {
@@ -379,7 +390,7 @@ class VaultScreenTest {
         awaitText("결제하고 이곳에 넣기")
         rule.onNodeWithText("처음 넣는 곳이에요").assertExists()
         val order = listOf("끝 1111", "피클이 적은 내용", "합계 1,000원", "pay.example", "shop.example",
-            "주소가 맞는지 확인해 주세요. 확인하면 이 카드는 위 주소에서는 다시 묻지 않고 넣어요.", "결제하고 이곳에 넣기", "넣지 않기")
+            "주소가 맞는지 확인해 주세요. 확인하면 이 카드는 같은 가게를 거쳐 위 주소에 올 때는 다시 묻지 않고 넣어요.", "결제하고 이곳에 넣기", "넣지 않기")
         val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         click("결제하고 이곳에 넣기")
@@ -387,6 +398,54 @@ class VaultScreenTest {
         val bind = node.sent("POST", "/v1/vault/requests/req-1/complete").single().getValue("bind").jsonPrimitive.content
         val signed = "[\"pickle.vault.v1.card-site\",\"${FakeVault.USER}\",\"rec-fake-0001\",[\"shop.example\",\"pay.example\"]]"
         assertEquals(true, verifies(node.signPk!!, signed.toByteArray(), bind))
+    }
+
+    @Test
+    fun 거쳐_온_화면이_없으면_바로_온_주소라고_말한다() {
+        makeKey()
+        rule.setContent { Chat("card_site", cardSite.replace(""""shop.example",""", "")) }
+        awaitText("주소가 맞는지 확인해 주세요. 확인하면 이 카드는 다른 화면을 거치지 않고 위 주소에 올 때는 다시 묻지 않고 넣어요.")
+    }
+
+    @Test
+    fun 시간이_지나_닫힌_카드는_까닭을_말한다() {
+        makeKey()
+        rule.setContent { Chat("code", ""","status":"expired"""") }
+        awaitText("시간이 지나 닫혔어요")
+    }
+
+    @Test
+    fun 넣은_곳과_거쳐_온_가게가_목록과_원본에서_같게_읽힌다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        node.event(
+            System.currentTimeMillis(), "secret_release",
+            """{"t":"secret_release","name":"SECRET_FAKE","record_id":"gone","origin":"https://pay.example","context":"「가짜 작업」 작업에서 shop.example에 저장한 값을 넣음"}""",
+        )
+        openLog()
+        val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 넣음"
+        scrollTo(memo)
+        rule.onNodeWithText(memo).performClick()
+        awaitText("원본")
+        rule.onAllNodesWithText(memo).assertCountEquals(2)
+        rule.onNodeWithText("넣은 주소").assertExists()
+        rule.onNodeWithText("지금은 삭제했어요").assertExists()
+    }
+
+    @Test
+    fun 같은_번호와_유효기간의_카드는_번호_칸_아래에서_말하고_또_저장하지_않는다() {
+        makeKey()
+        runBlocking { assertNull(vault.saveCard(null, CardInput("4111111111111111", "12/99", "000", "FAKE HOLDER"))) }
+        val record = node.sent("POST", "/v1/vault/items").single().getValue("record")
+        node.items = """[{"id":"item-1","keyId":"k","kind":"card","card":{"last4":"1111","exp":"12/99","holder":"FAKE HOLDER"},"record":$record}]"""
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("카드 추가")
+        click("카드 추가")
+        awaitText("카드 번호")
+        typeCard("12/99")
+        click("저장")
+        awaitText("이미 저장한 카드예요")
+        assertEquals(1, saves())
     }
 
     @Test
@@ -567,7 +626,7 @@ class VaultScreenTest {
         node.event(System.currentTimeMillis(), "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone","context":"가짜 메모"}""")
         openLog()
         scrollTo("가짜 메모")
-        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
+        rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
     }
 
     private fun openLog() {
@@ -603,14 +662,14 @@ class VaultScreenTest {
         rule.onNodeWithText("0 이상").assertExists()
         assertEquals(true, secured())
         scrollTo("확인하지 못한 기록이 있어요")
-        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
+        rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("가짜 메모")
         rule.onNodeWithText("가짜 메모").performClick()
         awaitText("원본")
         rule.onNodeWithText("https://shop.example").assertExists()
         rule.onNodeWithText("가짜 출입번호").assertExists()
-        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertExists()
-        rule.onNodeWithText("서버 메모").assertExists()
+        rule.onNodeWithText("처음 남긴 그대로예요").assertExists()
+        rule.onNodeWithText("서버가 남긴 설명").assertExists()
         rule.onNodeWithText("닫기").performClick()
         scrollTo("이 기록을 확인하지 못했어요")
         rule.onNodeWithText("어제").assertExists()
@@ -621,7 +680,7 @@ class VaultScreenTest {
         makeKey()
         runBlocking { assertNull(vault.turnOn()) }
         openLog()
-        rule.onNodeWithText("불러온 기록의 내용을 확인했어요").assertDoesNotExist()
+        rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("카드·연결 접근 끄기")
         rule.onNodeWithTag(ACCESS_DAYS_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
         awaitText("피클 클론을 7일 동안 열지 않으면 저절로 꺼져요.")
@@ -637,6 +696,7 @@ class VaultScreenTest {
         click("접근 켜기")
         awaitText("카드·연결 접근 끄기")
         assertEquals("set", node.types.last())
+        assertEquals(7, lastSetDays())
     }
 
     @Test

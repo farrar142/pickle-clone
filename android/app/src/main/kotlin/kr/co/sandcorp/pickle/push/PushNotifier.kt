@@ -51,10 +51,12 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
 
     private fun taskDone(push: TaskDonePush): Notification {
         val label = context.getString(if (push.ok) R.string.push_done else R.string.push_failed)
+        val task = push.title.ifBlank { label }
         return builder(TASK_DONE_CHANNEL_ID, push.taskId, openChatIntent(context, push.cardId))
-            .setContentTitle(push.title.ifBlank { label })
-            .setContentText(push.summary.ifBlank { label })
-            .setSubText(label)
+            // 하지 못한 일은 제목이 그 말을 하고 작업 이름은 위 줄로 간다.
+            .setContentTitle(if (push.ok) task else label)
+            .setContentText(push.summary.ifBlank { task })
+            .setSubText(if (push.ok) label else push.title.ifBlank { null })
             .build()
     }
 

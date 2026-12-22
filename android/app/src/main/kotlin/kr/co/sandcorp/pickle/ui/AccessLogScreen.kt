@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import java.net.URI
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -189,7 +190,7 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
             Text(what(entry), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             Note(zoned(entry.timeMs).format(TIME))
         }
-        if (entry.context.isNotEmpty()) Note(entry.context)
+        if (entry.context.isNotEmpty()) Note(memoText(entry.context, entry.origin))
         if (!entry.verified) Notice(R.string.vault_log_row_unverified)
     }
 }
@@ -202,9 +203,9 @@ private fun Original(entry: AccessEntry, items: List<VaultItemView>, onClose: ()
         title = { Text(stringResource(R.string.vault_log_original)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                if (entry.origin.isNotEmpty()) Field(R.string.vault_log_origin, entry.origin)
+                if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, entry.origin)
                 Field(R.string.vault_log_time, zoned(entry.timeMs).format(SECONDS))
-                if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, entry.context)
+                if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, memoText(entry.context, entry.origin))
                 if (item != null) {
                     Field(R.string.vault_log_item, itemName(item))
                 } else if (entry.recordId != null && entry.category != AccessCategory.STATE) {
@@ -269,6 +270,19 @@ private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
     today.minusDays(1) -> stringResource(R.string.vault_log_yesterday)
     else -> date.format(if (date.year == today.year) DATE else DATE_WITH_YEAR)
 }
+
+/**
+ * 옛 메모는 맨 위 화면의 호스트만 「…에 저장한 값을 넣음」으로 적었다. 값이 들어간 곳([origin])이 다르면
+ * 지금 서버의 말(「A를 거쳐 B에 넣음」)로 읽는다. 다른 꼴의 메모는 그대로다.
+ */
+internal fun memoText(context: String, origin: String): String {
+    val match = OLD_MEMO.find(context) ?: return context
+    val top = match.groupValues[1]
+    val filled = runCatching { URI(origin).host }.getOrNull() ?: return context
+    return context.substring(0, match.range.first) + "」 작업에서 " + if (filled == top) "${top}에 넣음" else "${top}를 거쳐 ${filled}에 넣음"
+}
+
+private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣음$")
 
 private fun zoned(timeMs: Long): ZonedDateTime = Instant.ofEpochMilli(timeMs).atZone(ZoneId.systemDefault())
 
