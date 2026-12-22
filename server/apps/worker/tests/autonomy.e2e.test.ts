@@ -166,7 +166,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
 
   it('예외를 저장하면 허락 없이 주문하고, 지우면 다시 묻는다', async () => {
     const chat = await newChat();
-    setting = { name: 'set_permission_rule', input: { op: 'add', text: EXCEPTION, quote: EXCEPTION } };
+    setting = { name: 'set_permission_rule', input: { op: 'add', text: EXCEPTION, quote: EXCEPTION, lasting: EXCEPTION } };
     await chat.say(EXCEPTION);
     expect(await listRules(e.t.db, chat.userId)).toEqual([{ no: 1, text: EXCEPTION }]);
 

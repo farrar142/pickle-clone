@@ -164,3 +164,12 @@ describe('시스템 프롬프트', () => {
     expect(buildSystemPrompt({ userName: 'a', pickleName: 'b' })).toContain('연결되어 있지 않습니다');
   });
 });
+
+describe('끝난 일을 다시 시키는 말(#285)', () => {
+  it('새 일로 시작하게 하고, 번호가 있다는 것만으로 막지 않는다', () => {
+    const prompt = buildSystemPrompt({ userName: 'a', pickleName: 'b', done: { lines: ['차 주문 완료'], hidden: 0 } });
+    expect(prompt).toContain('끝난 일을 다시 시키는 말은 새 일이다');
+    expect(prompt).toContain('번호를 물었고 목록에 있으면');
+    expect(prompt).toContain('누르기 전에 ask_permission 으로 한 번 확인한다');
+  });
+});

@@ -248,7 +248,7 @@ describe('도는 작업에 온 말', () => {
     main = () => textReply('어느 일 말씀이세요?');
     await turn(userId, await say(userId, '그거 말고'));
     expect((await taskRow(a.taskId)).status).toBe('queued');
-    expect(calls[0]).toContain('바꾸거나 그만두게 할 수 없습니다');
+    expect(calls[0]).toContain('이번 말로 바뀌거나 멈춘 작업은 없습니다');
 
     judge = () => verdict('cancel', b.taskId);
     await turn(userId, await say(userId, '두 번째 거 그만둬'));
