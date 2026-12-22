@@ -83,5 +83,14 @@ export const FREE_ANSWER_GUIDE =
   '카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고, 바꾼 내용으로 ask_permission 을 다시 불러 새로 허락을 받은 뒤에 한다. 조건은 지킨다. 하지 않고 끝내거나 되묻고 끝내면 end_declined 를 부른다.';
 
 /** 확정된 답을 모델에 주는 도구 결과 글. 채팅 답이 어느 선택지와 뜻이 같으면 그 문구를 덧붙인다. */
-export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string): string =>
-  answeredBy !== 'chat' ? permissionAnswerText(answer) : `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : `\n${FREE_ANSWER_GUIDE}`}`;
+export const permissionResultText = (answeredBy: string | null, answer: string, optionLabel?: string, card?: AnsweredCard): string =>
+  (answeredBy !== 'chat' ? permissionAnswerText(answer) : `사용자가 채팅으로 답했다: 「${answer}」${optionLabel ? ` (「${optionLabel}」에 해당)` : `\n${FREE_ANSWER_GUIDE}`}`) + (card ? `\n${answeredCardText(card)}` : '');
+
+export interface AnsweredCard {
+  title: string;
+  rows: ReadonlyArray<{ label: string; value: string }>;
+}
+
+/** 어느 카드에 한 답인지. 열린 카드가 여럿이면 단추 이름만으로는 갈리지 않는다(#339). */
+const answeredCardText = (card: AnsweredCard): string =>
+  `답한 카드: 「${card.title}」(${card.rows.map((r) => `${r.label}: ${r.value}`).join(' · ')}). 이 답은 이 카드에만 해당한다. 앞선 부탁이나 다른 열린 카드와 내용이 다르면 이 카드에 적힌 것을 따른다.`;

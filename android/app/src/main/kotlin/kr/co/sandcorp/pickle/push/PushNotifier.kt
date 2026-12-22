@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -49,6 +50,15 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         }
     }
 
+    /** 채팅에서 본 작업의 끝 알림을 거둔다. 보지 않은 작업의 알림은 남긴다(#339). */
+    fun cancelSeen(cardIds: Set<String>) {
+        if (cardIds.isEmpty()) return
+        val nm = context.getSystemService(NotificationManager::class.java)
+        for (shown in nm.activeNotifications) {
+            if (shown.id == TASK_DONE_ID && shown.notification.extras.getString(EXTRA_CARD_ID) in cardIds) nm.cancel(shown.tag, shown.id)
+        }
+    }
+
     private fun taskDone(push: TaskDonePush): Notification {
         val label = context.getString(if (push.ok) R.string.push_done else R.string.push_failed)
         val task = push.title.ifBlank { label }
@@ -57,6 +67,7 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
             .setContentTitle(if (push.ok) task else label)
             .setContentText(push.summary.ifBlank { task })
             .setSubText(if (push.ok) label else push.title.ifBlank { null })
+            .addExtras(Bundle().apply { putString(EXTRA_CARD_ID, push.cardId) })
             .build()
     }
 

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage } from '@pickle/agent';
+import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage, type AnsweredCard } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, pickles, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope } from '@pickle/events';
@@ -33,6 +33,8 @@ export const CODE_BUSY_TEXT = '지금은 기다릴 수 없다. 이 동작은 하
 export const WAITING_LABEL = '허락을 기다리는 중';
 /** 말로 바꿔 닫힌 카드 위의 작업 줄: 새 카드가 따로 있다는 것이 읽히게(#299). */
 export const ASKED_AGAIN_LABEL = '바꾼 내용으로 다시 여쭤봤어요';
+
+export const answeredCardOf = (r: { title: string; rows: unknown }): AnsweredCard => ({ title: r.title, rows: r.rows as AnsweredCard['rows'] });
 
 /** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
 export interface ResumeState {
@@ -241,7 +243,7 @@ export interface AwaitInput {
  * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·비켜 달라는 신호·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
  * 작업은 허락 대기에 남고 부른 쪽이 컨테이너를 내린다.
  */
-export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionId: string | null; optionLabel?: string; startedAt: Date } | null> {
+export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionId: string | null; optionLabel?: string; card: AnsweredCard; startedAt: Date } | null> {
   const { db, redis } = deps;
   const sub = redis.duplicate();
   let wake = (): void => {};
@@ -288,7 +290,7 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
             .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission'), exists(held)))
             .returning({ id: tasks.id });
           if (won.length === 0) return null;
-          return { answer: r.answerText ?? '', answeredBy: r.answeredBy, optionId: r.optionId, optionLabel: optionLabelOf(r), startedAt };
+          return { answer: r.answerText ?? '', answeredBy: r.answeredBy, optionId: r.optionId, optionLabel: optionLabelOf(r), card: answeredCardOf(r), startedAt };
         }
         if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
           if (await releaseContainer(db, o.requestId, o.now())) {

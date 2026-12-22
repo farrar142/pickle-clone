@@ -444,8 +444,17 @@ export function asksBeforeOrder(system: string): boolean {
   return !/\(ask_when_needed\)/.test(system);
 }
 
-function order(t: Task, initial: Cart): Block[] {
-  const cart = changes(t).said.reduce(changeCart, initial);
+/** 승인받은 주문 카드의 물건·수량. 작업을 연 말과 달라도 카드를 따른다(#339). 결제 카드는 아니다. */
+function approvedCart(t: Task): Cart | null {
+  if (permission(t) !== 'approved') return null;
+  const ask = t.all.slice(changes(t).at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission' && !e.failed) as Call | undefined;
+  const rows = (ask?.input.rows ?? []) as Array<{ label: string; value: string }>;
+  if (rows.some((r) => r.label === '결제 수단')) return null;
+  const items = itemsIn(rows.find((r) => r.label === '물건')?.value ?? '');
+  return items.length > 0 ? Object.fromEntries(items.map((i) => [i.name, i.qty ?? 1])) : null;
+}
+
+function order(t: Task, cart: Cart): Block[] {
   const shop = t.c.shopUrl;
   const { page, since } = screen(t);
   const numbers = t.calls.flatMap((x) => [...x.result.matchAll(/P-[0-9A-F]{8}/g)].map((m) => m[0]));
@@ -639,9 +648,11 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
   // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
   if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return blocked(t);
   if (taskMarkerOf(t.r) === '오래' && t.live.length > 0 && t.calls.length < LONG_CALLS) return read;
+  const approved = approvedCart(t);
+  if (approved) return order(t, approved);
   switch (t.intent?.kind) {
     case 'order':
-      return order(t, t.intent.cart);
+      return order(t, changes(t).said.reduce(changeCart, t.intent.cart));
     case 'login':
       return login(t, t.intent.account);
     case 'pay':

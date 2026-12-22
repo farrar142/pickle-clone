@@ -17,7 +17,7 @@ import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
-import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
+import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT, ASK_FIRST_TEXT } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
@@ -275,7 +275,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
     }
     text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting), receipts));
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `task-final:${taskId}` });
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, taskCardId: card.id }, clientId: `task-final:${taskId}` });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
     if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
@@ -391,7 +391,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const input = request.kind === 'vault' ? (request.vault as VaultRequestData) : null;
       const result = input
         ? { name: toolOfForm(input.form), text: await inputResultText(db, userId, request.id, { resumed: true }) }
-        : { name: ASK_PERMISSION, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) };
+        : { name: ASK_PERMISSION, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request), answeredCardOf(request)) };
       result.text += await afterAnswer(request.id);
       if (input) heardInput(input.result);
       // 확인 카드로 받은 구매 승인은 허락이다.
@@ -575,7 +575,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       ]);
       await publishStatus(redis, userId, task.title ?? null);
       const changedTo = await afterAnswer(asked.requestId);
-      answered(true, prepared.input ? await inputResultText(db, userId, asked.requestId) : `${permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel)}${changedTo}`);
+      answered(true, prepared.input ? await inputResultText(db, userId, asked.requestId) : `${permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel, resumed.card)}${changedTo}`);
       return true;
     };
 
@@ -707,7 +707,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     answer = withReceipts(answer, receipts);
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer }, clientId: `task-final:${taskId}` });
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer, taskCardId: card.id }, clientId: `task-final:${taskId}` });
     answered = true;
     if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
     // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
@@ -763,7 +763,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         { op: 'replace', path: '/status', value: 'succeeded' },
         { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
       ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
-      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
+      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true, taskCardId: card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
       await notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`);
       return;
     }
@@ -778,7 +778,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       // 남긴 문서는 뒤따르는 파일 카드가 보여 준다(문서가 남았을 때도 말풍선이 둘이 되어 뜻이 겹쳤다, S22).
       const silent = answered && (code === 'no_result' || code === 'file_not_saved');
       const text = taskFailedText(code, kept, !(permissionAnswered ? touchedAfterAnswer : touched));
-      if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
+      if (!silent) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, [SYSTEM_BODY_FLAG]: true, taskCardId: card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
       if (kept > 0) await saveResultFiles({ db, redis, store: deps.store!, userId, taskId, files: resultFiles.list() }).catch((se) => logFailure('task_files_not_kept', { taskId }, se));
       await notify(false, oneLine(text));
     }

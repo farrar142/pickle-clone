@@ -61,6 +61,12 @@ const startAndWaitForCard = async (permission: Partial<PermissionLimits> = {}) =
   return { userId, taskId, c, done };
 };
 
+/** 도구 결과에 붙는 「어느 카드에 한 답인지」. */
+const answeredCard = async (taskId: string) => {
+  const [r] = await requestsOf(taskId);
+  return `답한 카드: 「${r!.title}」(${(r!.rows as Array<{ label: string; value: string }>).map((x) => `${x.label}: ${x.value}`).join(' · ')})`;
+};
+
 describe('허락 요청', () => {
   it('카드를 띄우고 허락 대기로 멈췄다가, 승인하면 같은 컴퓨터에서 도구 결과를 받아 이어 간다', async () => {
     handler = (p) =>
@@ -78,6 +84,8 @@ describe('허락 요청', () => {
     const [request] = await requestsOf(w.taskId);
     await press(w.taskId, '주문하기');
     await w.done;
+    // 어느 카드에 한 답인지가 제목·줄과 함께 모델에게 간다(#339).
+    expect(scripted.seen.at(-1)!.json).toContain(await answeredCard(w.taskId));
     expect(pushed).toEqual([{ userId: w.userId, requestId: request!.id, taskId: w.taskId, cardId: waitingCards.permission!.id, title: '귤을 주문할까요?' }]);
     expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded', resume: null });
     expect(computer.opened).toHaveLength(1);
@@ -370,6 +378,7 @@ describe('내림과 재개', () => {
     expect(computer.closed).toHaveLength(2);
     const prompt = scripted.seen.at(-1)!.json;
     expect(prompt).toContain('「주문하기」 버튼을 눌렀다');
+    expect(prompt).toContain(await answeredCard(w.taskId));
     expect(prompt).toContain('지금까지 한 일: browser_open 했어요 (https://search.naver.com/');
     const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, w.taskId));
     expect(steps.map((s) => s.seq).sort()).toEqual([1, 2]);

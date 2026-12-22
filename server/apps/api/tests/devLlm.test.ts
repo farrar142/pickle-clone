@@ -89,6 +89,26 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(reply(said('차는 3개로 바꿔 줘', system), ctx)[0]).toMatchObject({ name: 'change_work', input: { id: 'r2' } });
   });
 
+  it('승인한 주문 카드가 앞선 부탁과 다르면 카드의 물건·수량을 주문한다(#339)', () => {
+    const snapshot = '장바구니 — http://shop.test/cart\n- listitem: 쿠키 세트 × 2\n- button "쿠키 세트 빼기" [ref=e1]\n- button "주문하기" [ref=e2]';
+    const next = reply(
+      {
+        system: '(ask_always)',
+        tools: [...CHAT, { name: 'browser_read' }, { name: 'browser_click' }, { name: 'end_declined' }],
+        messages: [
+          { role: 'user', content: '쿠키 2개 주문해 줘' },
+          { role: 'user', content: '안녕 [멋대로]' },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'ask_permission', input: { title: '새 주문', rows: [{ label: '물건', value: '머그컵 1개' }] } }] },
+          { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: '사용자가 「주문하기」 버튼을 눌렀다.' }] },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'b', name: 'browser_read', input: {} }] },
+          { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b', content: snapshot }] },
+        ],
+      },
+      ctx,
+    );
+    expect(next).toMatchObject([{ name: 'browser_click', input: { ref: 'e1' } }]);
+  });
+
   it('허락 요청이 거절된 글은 승인이 아니고, 한도 글이면 열린 카드에 답해 달라고 끝낸다(#327)', () => {
     const after = (refusal: string) =>
       reply(
