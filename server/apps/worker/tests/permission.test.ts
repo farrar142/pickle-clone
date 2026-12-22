@@ -154,8 +154,27 @@ describe('허락 요청', () => {
     const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId));
     expect(steps.map((s) => s.tool)).toEqual(['ask_permission']);
     const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
-    expect(history.map((h) => h.text).join('\n')).toContain('— 그만뒀어요(허락받지 않아 하지 않음)');
+    expect(history.map((h) => h.text).join('\n')).toContain('— 그만뒀어요(하지 않음)');
     expect(done).toEqual(['그만뒀어요 · 주문하지 않았어요']);
+  });
+
+  it('페이지를 누른 뒤라도 되묻고 끝냈다고 알리면 「완료」가 아니고 마칠 때 제목을 다시 짓지 않는다(허락 없이 되물어도 같다)', async () => {
+    const look = toolReply([{ id: 't-look', name: 'browser_click', input: { ref: 'e1' } }]);
+    const backAsk = (p: Prompt) =>
+      p.json.includes('「그만뒀어요」로 남긴다') ? textReply('몇 개로 할까요?') : p.json.includes('"t-look"') ? toolReply([{ id: 'd1', name: 'end_declined', input: {} }]) : look;
+    for (const asked of [true, false]) {
+      handler = (p) => (asked && !p.json.includes('사용자가 채팅으로 답했다') ? toolReply([ask('p1')]) : backAsk(p));
+      const userId = await newSettingUser(e);
+      const { taskId } = await seedTask(e, userId, [asked ? ask('p1') : SEARCH]);
+      await run(taskId);
+      if (asked) {
+        await e.t.db.update(permissionRequests).set({ status: 'answered', answerText: '아니 차로 해 줘', answeredBy: 'chat', answeredAt: new Date() }).where(eq(permissionRequests.taskId, taskId));
+        await resumeTask(deps(), taskId, (await requestsOf(taskId))[0]!.id);
+      }
+      expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true });
+      // 마칠 때의 다시 짓기(되묻는 답을 재료로)는 하지 않는다.
+      expect(retitled.join('')).not.toContain('마친 뒤 보고: 몇 개로');
+    }
   });
 
   it('선택지와 뜻이 같지 않은 채팅 말을 받고 아무 동작 없이 끝난 작업은 「완료」가 아니다', async () => {

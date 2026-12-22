@@ -80,6 +80,12 @@ describe('제목', () => {
     expect(cleanTitle('제목:\n📅 2027년 공휴일 정리')).toBe('📅 2027년 공휴일 정리');
     expect(cleanTitle('\n\n## **🌐 링크 페이지 정리**')).toBe('🌐 링크 페이지 정리');
     expect(cleanTitle(' \n「」\n')).toBe('');
+    // 상태 말은 떼고, 할 일인 말은 둔다(#210).
+    expect(cleanTitle('🍵 차 1개 주문 진행')).toBe('🍵 차 1개 주문');
+    expect(cleanTitle('🍵 차 주문 정정 대기 중')).toBe('🍵 차 주문 정정');
+    expect(cleanTitle('🛒 쿠키 주문 (취소됨)')).toBe('🛒 쿠키 주문');
+    expect(cleanTitle('🛒 쿠키 주문 취소')).toBe('🛒 쿠키 주문 취소');
+    expect(cleanTitle('⏳ 대기 시간 조사')).toBe('⏳ 대기 시간 조사');
   });
   it('대체 제목은 사용자 말을 자르지 않고, 하려던 일로 정해 둔 이모지+제목(F4″)', () => {
     expect(fallbackTitle([{ name: 'browser_open', input: { url: 'http://no-such-site.invalid/report' } }])).toBe('🌐 링크 페이지 정리');
