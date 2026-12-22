@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
-import { events, messages, pickles, users } from '@pickle/db';
-import { clearPending, currentStatus, markPending, postMessage, waitNonePending, type Envelope } from '@pickle/events';
-import { AUTONOMY_OPTIONS, isValidWireMessage, type ChoiceBody } from '@pickle/protocol';
+import { events, messages, users } from '@pickle/db';
+import { changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope } from '@pickle/events';
+import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
@@ -180,12 +180,12 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
           .set({ body: sql`${messages.body} || ${JSON.stringify({ selected: choiceId })}::jsonb` })
           .where(and(eq(messages.id, messageId), isNull(sql`${messages.body}->'selected'`)))
           .returning({ id: messages.id });
-        if (!row) return false;
-        await tx.update(pickles).set({ autonomy: choiceId }).where(eq(pickles.userId, userId));
-        await tx.update(users).set({ onboardingStep: 'done' }).where(and(eq(users.id, userId), eq(users.onboardingStep, 'autonomy')));
-        return true;
+        if (!row) return null;
+        // 화면·채팅에서 먼저 바꿨어도 나중에 누른 선택이 이긴다.
+        return { changed: await changeAutonomyTx(tx, userId, choiceId as AutonomyLevel) };
       });
       if (won) {
+        if (won.changed) await publishEnvelope(redis, userId, won.changed);
         // 고른 것이 내 말풍선으로 남는다(관찰: 「제목: 설명」). 대화 차례는 만들지 않는다.
         const option = body.options.find((o) => o.id === choiceId)!;
         await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text: `${option.title}: ${option.description}` }, clientId: `choice:${messageId}` });

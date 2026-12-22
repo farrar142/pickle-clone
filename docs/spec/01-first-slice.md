@@ -256,7 +256,7 @@ pickle-clone/
 | `POST /v1/onboarding/profile` | `profile` | `{name, birthDate}` | → `pickle_name` |
 | `POST /v1/onboarding/pickle-name` | `pickle_name` | `{name}` | 피클 레코드 생성 → `setting`, 세팅 작업을 큐에 넣는다 |
 
-세팅(worker): 사용자 `/workspace` 볼륨 생성, 자기소개 말풍선들과 자율 수준 3택(`choice`) 메시지 삽입, `pickles.ready_at` 기록 → `autonomy`, `pickle.ready` 이벤트. 자율 수준은 WebSocket `choice.select` 로만 고른다(저장 → `done`). 나의 피클 권한 설정은 뒤 조각이다.
+세팅(worker): 사용자 `/workspace` 볼륨 생성, 자기소개 말풍선들과 자율 수준 3택(`choice`) 메시지 삽입, `pickles.ready_at` 기록 → `autonomy`, `pickle.ready` 이벤트. 첫 자율 수준은 WebSocket `choice.select` 로 고른다(저장 → `done`). 나의 피클 권한 설정은 뒤 조각이다(`02-autonomy.md`, 거기서 수준을 바꾸는 다른 길도 `done` 으로 넘긴다).
 
 ### 채팅·작업·보관함
 
