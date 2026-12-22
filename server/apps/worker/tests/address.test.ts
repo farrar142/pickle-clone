@@ -28,7 +28,7 @@ describe('기록의 시각(#212)', () => {
 
   it('한 일 줄에 부탁·답·끝난 시각이 함께 있다', () => {
     const line = doneLineText({ at, finishedAt, task: '컵 주문', status: 'succeeded', declined: false, permissions: [{ title: '주문할까요?', status: 'answered', answer: '주문하기', answeredBy: 'button', answeredAt }] });
-    expect(line).toBe('12/22 14:00 「컵 주문」 완료 · 허락 「주문할까요?」 버튼 답: 「주문하기」 (12/22 14:03에 답함) · 12/22 14:04에 끝남');
+    expect(line).toBe('12/22 14:00에 부탁 「컵 주문」 완료 · 허락 「주문할까요?」 버튼 답: 「주문하기」 (12/22 14:03에 답함) · 12/22 14:04에 끝남');
   });
 
   it('이력의 [기록] 줄에도 끝난 시각·답한 시각이 있다', () => {

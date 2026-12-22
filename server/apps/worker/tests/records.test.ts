@@ -87,3 +87,22 @@ describe('전에 연 주소(#212)', () => {
     expect(system).not.toContain('- http://shop.test/shop\n');
   });
 });
+
+describe('물은 시각과 끝난 시각(#216)', () => {
+  it('14:44 에 부탁해 14:58 에 답하고 14:59 에 끝난 일은 세 시각이 뜻과 함께 실린다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    const day = new Date(Date.now() - 60 * 60_000);
+    const at = (minute: number) => new Date(Math.floor(day.getTime() / 3_600_000) * 3_600_000 + minute * 60_000 - 60 * 60_000);
+    const [task] = await e.t.db.insert(tasks).values({ userId, title: '컵 주문', status: 'succeeded', queuedAt: at(44), finishedAt: at(59) }).returning({ id: tasks.id });
+    await e.t.db.insert(permissionRequests).values({ userId, taskId: task!.id, callId: 'c', emoji: '🛒', title: '컵을 주문할까요?', rows: [], options: [{ id: 'o1', label: '주문하기' }], status: 'answered', optionId: 'o1', answerText: '주문하기', answeredBy: 'button', answeredAt: at(58), holdUntil: at(59) });
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '언제 끝났어?' }, clientId: 'when' });
+    await createTurnRunner(scripted.router)({ db: e.t.db, redis: e.redis }, userId, message.id);
+
+    const system = scripted.seen.at(-1)!.system;
+    expect(system).toMatch(/:44에 부탁 「컵 주문」 완료 · 허락 「컵을 주문할까요\?」 버튼 답: 「주문하기」 \([^)]*:58에 답함\) · [^·\n]*:59에 끝남/);
+    expect(system).toContain('말한 그때 맞았던 말');
+    expect(system).toContain('사용자의 이름은 「');
+    expect(system).toContain('이 목록의 첫 줄이 맨 처음 맡은 일이다.');
+  });
+});

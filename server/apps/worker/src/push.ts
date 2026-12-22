@@ -42,9 +42,18 @@ export function permissionDataOf(p: PermissionPush): Record<string, string> {
   return { type: 'permission_request', requestId: p.requestId, taskId: p.taskId, cardId: p.cardId, title: p.title };
 }
 
-/** 결과 한 줄: 첫 줄만, 길면 자른다. */
+/** 알림은 마크다운을 그리지 않는다: 제목·목록 표시, 강조, 코드, 링크 기호를 걷어 낸다. `3*4`·`file_name` 은 둔다. */
+function plainLine(line: string): string {
+  return line
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/, '')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*|__|~~|`/g, '')
+    .replace(/(^|[^\w*])\*(?=\S)([^*]*[^\s*])\*(?![\w*])/g, '$1$2');
+}
+
+/** 결과 한 줄: 글이 있는 첫 줄만 마크다운 기호를 빼고, 길면 자른다. */
 export function oneLine(text: string, max = 80): string {
-  const first = text.trim().split(/\r?\n/)[0] ?? '';
+  const first = text.split(/\r?\n/).map(plainLine).find((l) => /[^\s\-*_=]/.test(l)) ?? '';
   const flat = first.replace(/\s+/g, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }

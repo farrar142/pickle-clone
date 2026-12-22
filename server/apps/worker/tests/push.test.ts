@@ -10,6 +10,8 @@ import { createEnv, newSettingUser, type Env } from './helpers.js';
 describe('순수', () => {
   it('결과 한 줄: 첫 줄만, 길면 자른다', () => {
     expect(oneLine('첫 줄\n둘째 줄')).toBe('첫 줄');
+    expect(oneLine('## **주문**했어요 · `A-1` [가게](http://x.test) *꼭* 확인 (3*4, file_name)')).toBe('주문했어요 · A-1 가게 꼭 확인 (3*4, file_name)');
+    expect(oneLine('---\n- **컵** 1개')).toBe('컵 1개');
     expect(oneLine('가'.repeat(100), 10)).toBe(`${'가'.repeat(9)}…`);
   });
   it('데이터 메시지 값은 모두 문자열이고 채팅 이동 정보를 담는다', () => {

@@ -199,9 +199,9 @@ describe('허락 요청', () => {
     const second = await seedTask(e, userId);
     await run(second.taskId);
 
-    const line = '「귤을 주문할까요?」(상품 귤 1상자) — 버튼 답: 「주문하기」. 작업 「맛집 조사」: 완료. 답한 뒤 한 일: browser_click 했어요. 결과 답: 「쿠키 1개를 주문했어요」';
-    expect(scripted.seen.at(-1)!.system).toContain(line);
-    expect((await promptState(e.t.db, userId)).records).toEqual([line]);
+    const [record] = (await promptState(e.t.db, userId)).records;
+    expect(record).toMatch(/^「귤을 주문할까요\?」\(상품 귤 1상자\) — 버튼 답: 「주문하기」 \(\d+\/\d+ \d\d:\d\d에 답함\)\. 작업 「맛집 조사」: 완료\. 답한 뒤 한 일: browser_click 했어요\. 결과 답: 「쿠키 1개를 주문했어요」$/);
+    expect(scripted.seen.at(-1)!.system).toContain(record!);
     expect((await promptState(e.t.db, userId, first.taskId)).records).toEqual([]);
   });
 
