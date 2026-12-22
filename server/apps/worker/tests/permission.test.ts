@@ -219,7 +219,7 @@ describe('허락 요청', () => {
     await run(second.taskId);
 
     const [record] = (await promptState(e.t.db, userId)).records;
-    expect(record).toMatch(/^「귤을 주문할까요\?」\(상품 귤 1상자\) — 버튼 답: 「주문하기」 \(\d+\/\d+ \d\d:\d\d에 답함\)\. 작업 「🛒 귤 주문」: 완료\. 답한 뒤 한 일: browser_click 했어요\. 결과 답: 「쿠키 1개를 주문했어요」$/);
+    expect(record).toMatch(/^「귤을 주문할까요\?」\(상품 귤 1상자\) — 버튼 답: 「주문하기」 \(\d+\/\d+ \d\d:\d\d에 답함\)\. 작업 「🛒 귤 주문」: 완료\. 물을 때 자율 수준: 「매번 허락 받기」\. 답한 뒤 한 일: browser_click 했어요\. 결과 답: 「쿠키 1개를 주문했어요」$/);
     expect(scripted.seen.at(-1)!.system).toContain(record!);
     expect((await promptState(e.t.db, userId, first.taskId)).records).toEqual([]);
   });
