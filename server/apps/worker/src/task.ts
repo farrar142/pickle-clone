@@ -34,7 +34,7 @@ export interface TaskDeps {
   stallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
   maxSteps?: number;
-  /** 작업 끝(성공·실패) 푸시 발송기. 없으면 보내지 않는다. */
+  /** 작업 끝(성공·실패)·허락 요청 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   now?: () => Date;
   /** 허락 요청 한도와 다시 읽는 간격. */
@@ -177,6 +177,8 @@ export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
             if ('error' in asked) refuse(asked.error);
             else {
               await publishStatus(redis, userId, null);
+              // 기다림을 늦추지 않게 발송은 따로 둔다.
+              void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: parsed.value.title }).catch(() => {});
               const resumed = await awaitAnswer({ db, redis }, { taskId, requestId: asked.requestId, startedAt, askedAt, pollMs: limits.pollMs, now });
               // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다.
               if (!resumed) return;
