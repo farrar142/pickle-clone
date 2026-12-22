@@ -1,9 +1,10 @@
-import { and, asc, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, ne } from 'drizzle-orm';
 import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
 import { listRules } from './settings.js';
-import { permissionOutcomeText } from './texts.js';
+import { optionLabelOf } from './permission.js';
+import { doneLineText, permissionOutcomeText } from './texts.js';
 
 export interface WaitingPermission extends OpenPermission {
   taskId: string;
@@ -58,6 +59,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
       rows: request.rows as Array<{ label: string; value: string }>,
       answer: request.answerText ?? '',
       answeredBy: request.answeredBy,
+      optionLabel: optionLabelOf(request),
       task: task ?? '작업',
       status,
       declined: (card as TaskCardState | null)?.declined === true,
@@ -65,6 +67,43 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
       result: (finals.find((f) => f.clientId === `task-final:${request.taskId}`)?.body as { text?: string } | undefined)?.text,
     }),
   );
+}
+
+/** 한 일 목록에 싣는 작업의 수. */
+export const DONE_LIMIT = 30;
+
+/**
+ * 지난 24시간의 작업 전부를 한 줄씩(명세 §6). 대화 이력의 말 개수 창과 따로 둔다: 창 밖으로 밀린 주문을 「기록에 없다」고 했다(#201).
+ * `hidden` 은 목록에 담지 못한 더 앞의 작업 수다.
+ */
+export async function doneWork(db: Db, userId: string): Promise<{ lines: string[]; hidden: number }> {
+  const rows = await db
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, at: tasks.queuedAt, card: cards.state })
+    .from(tasks)
+    .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
+    .where(and(eq(tasks.userId, userId), gt(tasks.queuedAt, new Date(Date.now() - RECORD_AGE_MS))))
+    .orderBy(desc(tasks.queuedAt))
+    .limit(DONE_LIMIT);
+  const [total] = await db.select({ n: count() }).from(tasks).where(eq(tasks.userId, userId));
+  const hidden = total!.n - rows.length;
+  if (rows.length === 0) return { lines: [], hidden };
+  const ids = rows.map((r) => r.id);
+  const requests = await db.select().from(permissionRequests).where(inArray(permissionRequests.taskId, ids)).orderBy(asc(permissionRequests.createdAt));
+  const finals = await db
+    .select({ clientId: messages.clientId, body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), inArray(messages.clientId, ids.map((id) => `task-final:${id}`))));
+  const lines = rows.reverse().map((r) =>
+    doneLineText({
+      at: r.at,
+      task: r.title ?? '작업',
+      status: r.status,
+      declined: (r.card as TaskCardState | null)?.declined === true,
+      permissions: requests.filter((q) => q.taskId === r.id).map((q) => ({ title: q.title, status: q.status, answer: q.answerText ?? '', answeredBy: q.answeredBy, optionLabel: optionLabelOf(q) })),
+      result: (finals.find((f) => f.clientId === `task-final:${r.id}`)?.body as { text?: string } | undefined)?.text,
+    }),
+  );
+  return { lines, hidden };
 }
 
 /** 시스템 프롬프트에서 모델을 부를 때마다 DB 에서 다시 읽는 값(둘째 조각 명세 §6). */

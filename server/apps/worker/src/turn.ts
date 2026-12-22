@@ -28,7 +28,8 @@ import {
 import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
-import { promptState } from './promptState.js';
+import { doneWork, promptState } from './promptState.js';
+import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
@@ -153,7 +154,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, settingTools: true, waiting: state.waiting, lateAnswers }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers }),
             messages: modelMessages,
             tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
@@ -217,6 +218,9 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
   const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId }).from(cards).where(inArray(cards.id, cardIds)) : [];
   const cardById = new Map(cardRows.map((c) => [c.id, c]));
+  const requestIds = cardRows.map((c) => c.requestId).filter((id): id is string => id !== null);
+  const requestRows = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, options: permissionRequests.options, optionId: permissionRequests.optionId }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
+  const optionLabels = new Map(requestRows.map((q) => [q.id, optionLabelOf(q)]));
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
@@ -230,7 +234,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
-      if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState) : taskRecordText(card.state as TaskCardState) });
+      if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
       out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
     }

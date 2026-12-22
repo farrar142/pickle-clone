@@ -86,9 +86,21 @@ export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'ste
   return `${head}. 컴퓨터 도구로 한 일: ${more > 0 ? `(앞의 ${more}개 줄임) ` : ''}${shown.join(' / ')}`;
 }
 
+/**
+ * 허락에 어떻게 답했는가. 버튼·채팅을 가르지 않으면 모델은 말로 바꿔 닫힌 카드를 「거절 버튼을 눌렀다」고 했다(#201).
+ * 채팅 답이 선택지와 뜻이 같지 않으면(`optionLabel` 없음) 바꾸거나 조건을 단 말이다.
+ */
+export function answerPhrase(o: { answeredBy: string | null; answer: string; optionLabel?: string }): string {
+  const said = `「${oneLineClip(o.answer, RESULT_LIMIT)}」`;
+  if (o.answeredBy !== 'chat') return `버튼 답: ${said}`;
+  return o.optionLabel
+    ? `채팅 답(버튼은 누르지 않음): ${said} = 선택지 「${o.optionLabel}」의 뜻`
+    : `채팅 답(버튼은 누르지 않음. 말로 내용을 바꾸거나 조건을 달아 카드가 닫힘): ${said}`;
+}
+
 /** 대화 이력에 넣는 허락 카드 한 줄. */
-export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'status' | 'answerText'>): string {
-  return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? `답: ${st.answerText}` : '답을 기다리는 중'}`;
+export function permissionRecordText(st: Pick<PermissionCardState, 'title' | 'status' | 'answerText' | 'answeredBy'>, optionLabel?: string): string {
+  return `[기록] 허락 「${st.title}」 — ${st.status === 'answered' ? answerPhrase({ answeredBy: st.answeredBy, answer: st.answerText ?? '', optionLabel }) : '답을 기다리는 중'}`;
 }
 
 /** 결과 답을 문맥에 옮길 때의 길이. */
@@ -104,6 +116,7 @@ export function permissionOutcomeText(o: {
   rows: Array<{ label: string; value: string }>;
   answer: string;
   answeredBy: string | null;
+  optionLabel?: string;
   task: string;
   status: string;
   declined: boolean;
@@ -114,9 +127,31 @@ export function permissionOutcomeText(o: {
   const rows = o.rows.map((r) => `${r.label} ${r.value}`).join(', ');
   const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
-    `「${o.title}」${rows ? `(${rows})` : ''} — ${o.answeredBy === 'chat' ? '채팅' : '버튼'} 답: 「${oneLineClip(o.answer, RESULT_LIMIT)}」`,
+    `「${o.title}」${rows ? `(${rows})` : ''} — ${answerPhrase(o)}`,
     `작업 「${o.task}」: ${status}`,
     ...(o.steps.length > 0 ? [`답한 뒤 한 일: ${o.steps.slice(-RECORD_STEP_LIMIT).join(' / ')}`] : []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, RESULT_LIMIT)}」`] : []),
   ].join('. ');
+}
+
+/** 한 일 목록의 결과 답 길이. 주문 번호는 답의 뒤쪽에 있기 쉽다. */
+const DONE_RESULT_LIMIT = 300;
+
+/** 시스템 프롬프트의 「지난 24시간에 한 일」 한 줄. */
+export function doneLineText(o: {
+  at: Date;
+  task: string;
+  status: string;
+  declined: boolean;
+  permissions: Array<{ title: string; status: string; answer: string; answeredBy: string | null; optionLabel?: string }>;
+  result?: string;
+}): string {
+  // 한국은 서머타임이 없어 UTC+9 고정이다.
+  const k = new Date(o.at.getTime() + 9 * 60 * 60_000).toISOString();
+  const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
+  return [
+    `${Number(k.slice(5, 7))}/${Number(k.slice(8, 10))} ${k.slice(11, 16)} 「${o.task}」 ${status}`,
+    ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? answerPhrase(p) : '답을 기다리는 중'}`),
+    ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),
+  ].join(' · ');
 }
