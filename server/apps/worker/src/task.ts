@@ -209,6 +209,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
   let acted = false;
   let permissionAnswered = request?.kind === 'permission' || saved?.state.flags.permitted === true;
+  /** 입력 카드를 거절한 뒤 누르기·입력·파일 쓰기가 한 번도 없었다(#333). */
+  let refusedIdle = saved?.state.flags.refusedIdle === true;
+  /** 입력 카드의 답: 거절이면 세우고, 값을 주거나 말을 바꿨으면 거둔다. 모름·만료는 그대로 둔다. */
+  const heardInput = (result: VaultRequestData['result']): void => {
+    if (result === 'dismissed') refusedIdle = true;
+    else if (result !== 'forgot' && result !== 'expired') refusedIdle = false;
+  };
   /** 사용자가 마지막으로 바꿔 말한 때. */
   let changedAt = saved?.state.flags.changedAt ? new Date(saved.state.flags.changedAt) : null;
   /** 바꿔 말한 뒤 새 허락을 아직 받지 않았다: 결제 단추를 누르지 않는다. */
@@ -384,6 +391,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         ? { name: toolOfForm(input.form), text: await inputResultText(db, userId, request.id, { resumed: true }) }
         : { name: ASK_PERMISSION, text: permissionResultText(request.answeredBy, request.answerText!, optionLabelOf(request)) };
       result.text += await afterAnswer(request.id);
+      if (input) heardInput(input.result);
       // 확인 카드로 받은 구매 승인은 허락이다.
       if (input?.result === 'confirmed' && input.purchase) permissionAnswered = true;
       messages = [
@@ -515,7 +523,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         resume: {
           messages: shrinkHistory(messages),
           ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
         },
         now: askedAt,
         noContainer: !session,
@@ -553,6 +561,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (prepared.input) {
         const [r] = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(eq(permissionRequests.id, asked.requestId));
         const data = r!.vault as VaultRequestData;
+        heardInput(data.result);
         if (data.result === 'confirmed' && data.purchase) permissionAnswered = true;
       } else permissionAnswered = true;
       await patch([
@@ -636,6 +645,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && isAction) acted = true;
+          if (outcome.ok && (isAction || call.name === 'file_write')) refusedIdle = false;
           if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
@@ -667,6 +677,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         stepBase = seq;
         askBase = await requestCount(db, taskId, 'permission');
         declined = false;
+        refusedIdle = false;
         changed = true;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
@@ -704,11 +715,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (freeAnswer && !acted && !fileWritten) declined = true;
     // 로그인 카드가 닫힌 채 결과물 없이 끝난 일은 완료가 아니다(#286).
     if (vault && !fileWritten && !acted && (await loginBlocked(db, taskId))) declined = true;
+    // 입력 카드를 거절하고 그 뒤 아무것도 하지 않은 일도 완료가 아니다(#333). 결제 번호가 있으면 한 일이다.
+    if (refusedIdle && !fileWritten && receipts.length === 0) declined = true;
     // 한도 때문에 아무것도 움직이지 못한 일도 완료가 아니다(#327).
     const limited = limitRefused && !acted && !fileWritten;
     if (limited) declined = true;
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-    const unable = limited || (declined && !permissionAnswered && !changed && !(vault && (await inputRefused(db, taskId))));
+    const unable = limited || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);

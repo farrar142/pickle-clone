@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -77,6 +79,7 @@ internal fun ChatList(
     modifier: Modifier,
 ) {
     val listState = rememberLazyListState()
+    val scroll = remember(listState) { ListScroll(listState) }
     val waiting = state.awaitingReply
     val header = if (state.older == OlderHistory.Start) 1 else 0
     var jumpKey by remember { mutableStateOf<String?>(null) }
@@ -91,6 +94,7 @@ internal fun ChatList(
     val last = state.items.lastOrNull()
     StickToBottom(
         listState,
+        scroll,
         focusIndex,
         Tail(last?.key, state.items.lastOrNull { !it.pending }?.key, waiting),
         lastIsMine = last?.role == "user",
@@ -123,7 +127,7 @@ internal fun ChatList(
 
     Box(modifier) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().nestedScroll(scroll.connection),
             state = listState,
             contentPadding = PaddingValues(PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
@@ -141,7 +145,7 @@ internal fun ChatList(
             }
             items(state.items, key = { it.key }) { item ->
                 Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.key else if (focusedKey == item.key) focusedKey = null }) {
-                    MessageRow(item, state, cards, onChoose, onRetry)
+                    CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry) }
                 }
             }
             if (waiting) item(key = "typing") { TypingBubble() }
@@ -209,6 +213,7 @@ private data class Tail(val last: String?, val lastSent: String?, val waiting: B
 @Composable
 private fun StickToBottom(
     listState: LazyListState,
+    scroll: ListScroll,
     focusIndex: Int?,
     tail: Tail,
     lastIsMine: Boolean,
@@ -254,7 +259,7 @@ private fun StickToBottom(
             if (target == null) handled = null
             if (target != null && target != handled && target < now.count) {
                 handled = target
-                listState.scrollToItem(target)
+                scroll.byApp { listState.scrollToItem(target) }
                 held = listState.canScrollForward
                 stick = !held
                 parked = emptySet()
@@ -278,7 +283,7 @@ private fun StickToBottom(
             if (stick) {
                 // 한 번에 못 닿으면(아래 항목이 아직 어림 높이로 재어졌던 경우) 다음 프레임에 실제 높이로 다시 맞춘다(S15).
                 for (pass in 0 until MAX_STICK_PASSES) {
-                    scrollToEnd(listState, listState.layoutInfo.totalItemsCount - 1)
+                    scroll.byApp { scrollToEnd(listState, listState.layoutInfo.totalItemsCount - 1) }
                     if (!listState.canScrollForward) break
                     withFrameNanos { }
                 }

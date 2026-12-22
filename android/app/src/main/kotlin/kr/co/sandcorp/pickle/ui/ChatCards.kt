@@ -15,6 +15,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.ui.res.painterResource
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -55,6 +56,8 @@ data class CardsUi(
     val onAnswerPermission: (requestId: String, optionId: String) -> Unit = { _, _ -> },
     /** 입력 카드(`SecretForm`)가 쓰는 금고. 없으면 그 카드는 「앱을 업데이트해 주세요」다. */
     val vault: Vault? = null,
+    /** 막 나타나거나 옮겨진 카드의 단추를 받지 않는 시간. 0 이면 늘 받는다. */
+    val holdMillis: Long = CARD_HOLD_MS,
 )
 
 private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
@@ -92,12 +95,15 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val bundle = ui.bundles[ref] ?: return
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
     val requestId = ((snapshot.state as? kotlinx.serialization.json.JsonObject)?.get("requestId") as? JsonPrimitive)?.content
+    val hold = rememberCardHold(ui.holdMillis)
     if (ui.vault != null && bundle.root?.type == SECRET_FORM) {
         val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
-        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth)) { SecretFormCard(node, ui.vault) }
+        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
+            CompositionLocalProvider(LocalCardArmed provides { hold.armed }) { SecretFormCard(node, ui.vault) }
+        }
         return
     }
-    Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
+    Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
     BundleView(
         bundle,
         snapshot.state.toValue(),
@@ -105,10 +111,11 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         onAction = { action ->
             when (action) {
                 is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
-                is BundleAction.AnswerPermission -> ui.onAnswerPermission(action.requestId, action.optionId)
+                // 단추가 흐려지기 전 한 프레임의 누름도 버린다.
+                is BundleAction.AnswerPermission -> if (hold.armed) ui.onAnswerPermission(action.requestId, action.optionId)
             }
         },
-        blocked = { it is BundleAction.AnswerPermission && it.requestId in state.answering },
+        blocked = { it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed) },
         pressed = { it is BundleAction.AnswerPermission && state.pressed[it.requestId] == it.optionId },
     )
     if (requestId != null && requestId in state.answering) {
