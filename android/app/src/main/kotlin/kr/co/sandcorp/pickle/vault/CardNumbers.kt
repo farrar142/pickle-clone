@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.vault
 
 import java.net.IDN
+import java.time.YearMonth
 
 private val DIGIT_RUN = Regex("\\d(?:[ \\-]*\\d)*")
 private val DIGIT_GROUP = Regex("\\d+")
@@ -41,6 +42,32 @@ fun cardExpiry(text: String): String? {
     if ((digits.length != 4 && digits.length != 6) || !digits.all { it in '0'..'9' }) return null
     val month = digits.take(2)
     return if (month.toInt() in 1..12) "$month/${digits.drop(2)}" else null
+}
+
+/** [cardExpiry] 모양의 유효기간이 [today] 보다 앞인가. 카드는 적힌 달의 끝까지 쓴다. */
+fun cardExpired(expiry: String, today: YearMonth): Boolean {
+    val normalized = cardExpiry(expiry) ?: return false
+    val year = normalized.substringAfter('/').toInt()
+    return YearMonth.of(if (year < 100) 2000 + year else year, normalized.substringBefore('/').toInt()) < today
+}
+
+enum class CardField { NUMBER, EXPIRY, CVC, HOLDER }
+
+enum class CardProblem { MISSING, WRONG, EXPIRED }
+
+private val CVC = Regex("[0-9]{3,4}")
+private const val HOLDER_MAX = 100
+
+/** 저장할 수 없는 칸과 까닭. 값은 담지 않는다. */
+fun cardProblems(card: CardInput, today: YearMonth): Map<CardField, CardProblem> = buildMap {
+    fun check(field: CardField, value: String, ok: Boolean) {
+        if (value.isBlank()) put(field, CardProblem.MISSING) else if (!ok) put(field, CardProblem.WRONG)
+    }
+    check(CardField.NUMBER, card.number, isCardNumber(card.number.filterNot { it == ' ' || it == '-' }))
+    check(CardField.EXPIRY, card.expiry, cardExpiry(card.expiry) != null)
+    if (cardExpired(card.expiry, today)) put(CardField.EXPIRY, CardProblem.EXPIRED)
+    check(CardField.CVC, card.cvc, CVC.matches(card.cvc))
+    check(CardField.HOLDER, card.holder, card.holder.trim().length <= HOLDER_MAX)
 }
 
 /** 넣은 주소나 호스트를 저장하는 사이트로(명세 §5: punycode, 앞의 `www.` 제거). 사이트가 아니면 null. */
