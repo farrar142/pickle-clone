@@ -6,6 +6,7 @@ import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { s256 } from '../idp.js';
+import { markFreshLogin } from '../reauth.js';
 import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '../session.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -64,6 +65,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       });
       return { sessionId, refresh };
     });
+    await markFreshLogin(ctx.redis, result.sessionId);
     return {
       accessToken: await signAccessToken(config, used.userId, result.sessionId, now()),
       refreshToken: result.refresh,

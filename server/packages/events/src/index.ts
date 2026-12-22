@@ -6,3 +6,4 @@ export * from './artifacts.js';
 export * from './permissionAnswer.js';
 export * from './pending.js';
 export * from './autonomy.js';
+export * from './vaultAnswer.js';

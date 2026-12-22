@@ -5,7 +5,7 @@ import { hashInviteCode, invites, issueInvites } from '@pickle/db';
 import { signInviteToken } from '../src/tokens.js';
 import { createTestDb, type TestDb } from '@pickle/db/testing';
 import { MemoryStore } from '@pickle/storage';
-import { buildApp } from '../src/app.js';
+import { buildApp, type AppDeps } from '../src/app.js';
 import { loadConfig, type Config } from '../src/config.js';
 import { startFakeIdp, type CodeSpec, type FakeIdp } from './fakeIdp.js';
 
@@ -46,7 +46,7 @@ export interface Harness {
 }
 
 /** 시험 파일마다 새 DB·가짜 인가 서버·앱을 만든다. 시각은 `clock.now` 로 당긴다. */
-export async function createHarness(over: Partial<Config> = {}): Promise<Harness> {
+export async function createHarness(over: Partial<Config> = {}, deps: Partial<AppDeps> = {}): Promise<Harness> {
   const setups: string[] = [];
   const resumes: Harness['resumes'] = [];
   const t = await createTestDb();
@@ -63,7 +63,7 @@ export async function createHarness(over: Partial<Config> = {}): Promise<Harness
   const idp = await startFakeIdp();
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
   const config = testConfig({ authIssuer: idp.url, ...over });
-  const app = buildApp({ db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
+  const app = buildApp({ ...deps, db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
     computerQueue: { enqueueResume: async (taskId, _userId, requestId) => void resumes.push({ taskId, requestId }) },
     chatQueue: {
       enqueueTurn: async (userId, messageId) => pushJob({ kind: 'turn', userId, messageId }),

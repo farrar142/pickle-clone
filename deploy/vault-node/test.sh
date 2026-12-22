@@ -32,6 +32,7 @@ hashed=$(printf 'pickle.secure.v4.log-bucket-name\n%s' "$numbered" | sha256sum |
 "${compose[@]}" up -d vault-node
 
 cd "$root"
+pnpm --filter '@pickle/vault^...' build
 UPSTREAM_VECTORS=$tmp/vectors.json \
   VAULT_NODE_URL="http://$("${compose[@]}" port vault-node 8080)" \
   VAULT_MINIO_URL="http://$("${compose[@]}" port minio 9000)" \
@@ -39,4 +40,5 @@ UPSTREAM_VECTORS=$tmp/vectors.json \
   VAULT_ROOT_USER=pickle VAULT_ROOT_PASSWORD=fake-root-password-for-tests \
   VAULT_READER_USER=fakereaduser VAULT_READER_PASSWORD=fake-read-secret-for-tests \
   VAULT_STOP_MINIO="${compose[*]} stop minio" \
+  VAULT_COMPOSE="${compose[*]}" \
   pnpm --filter @pickle/vault test
