@@ -711,7 +711,7 @@ class VaultScreenTest {
         rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("카드·연결 접근 끄기")
         rule.onNodeWithTag(ACCESS_DAYS_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
-        awaitText("피클 클론을 7일 동안 열지 않으면 저절로 꺼져요.")
+        awaitText(rule.activity.getString(R.string.vault_log_days, rule.activity.getString(R.string.app_name), 7))
         rule.waitUntil(5_000) { node.commands.last().getValue("type").jsonPrimitive.content == "set" && node.settings.size == 2 }
 
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
