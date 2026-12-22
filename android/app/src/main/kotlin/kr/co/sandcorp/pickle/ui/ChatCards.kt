@@ -86,6 +86,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val ref = item.bundleRef ?: return
     val bundle = ui.bundles[ref] ?: return
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
+    val requestId = ((snapshot.state as? kotlinx.serialization.json.JsonObject)?.get("requestId") as? JsonPrimitive)?.content
+    Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
     BundleView(
         bundle,
         snapshot.state.toValue(),
@@ -96,9 +98,12 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
                 is BundleAction.AnswerPermission -> ui.onAnswerPermission(action.requestId, action.optionId)
             }
         },
-        modifier = Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth),
         blocked = { it is BundleAction.AnswerPermission && it.requestId in state.answering },
     )
+    if (requestId != null && requestId in state.answerFailed) {
+        Text(stringResource(R.string.permission_answer_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+    }
 }
 
 /** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */

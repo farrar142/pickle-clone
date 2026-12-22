@@ -2,9 +2,9 @@ package kr.co.sandcorp.pickle.protocol
 
 /**
  * 서버에 아직 안 닿은 내 말. 앱을 껐다 켜도 남도록 저장한다.
- * 허락 카드 버튼 답이면 [requestId]·[optionId] 가 있고 말풍선은 만들지 않는다(서버가 만든다).
+ * [requestId] 가 있으면 확인 못 받은 허락 버튼 답의 표식이다. 「보내지 못했어요」를 보이는 데만 쓰고 다시 보내지 않는다.
  */
-data class OutboxEntry(val clientId: String, val text: String, val requestId: String? = null, val optionId: String? = null)
+data class OutboxEntry(val clientId: String, val text: String, val requestId: String? = null)
 
 interface OutboxStore {
     fun load(): List<OutboxEntry>
