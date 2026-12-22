@@ -35,17 +35,26 @@ data class PermissionPush(val requestId: String, val taskId: String, val cardId:
 object AppForeground {
     @Volatile private var started = 0
 
+    @Volatile private var left = false
+
     val isForeground: Boolean get() = started > 0
 
-    fun onStart() {
+    /** 화면이 하나 시작됐다. 앱이 뒤에 갔다가 돌아온 것이면 true. */
+    fun onStart(): Boolean {
+        val returned = left && started == 0
+        left = false
         started += 1
+        return returned
     }
 
-    fun onStop() {
+    /** [rotating] 은 회전 등으로 곧 다시 만들어지는 것이라 뒤로 간 것이 아니다. */
+    fun onStop(rotating: Boolean = false) {
         started = (started - 1).coerceAtLeast(0)
+        if (started == 0 && !rotating) left = true
     }
 
     fun reset() {
         started = 0
+        left = false
     }
 }

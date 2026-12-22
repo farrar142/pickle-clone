@@ -367,6 +367,52 @@ class ChatEngineTest {
         assertEquals(listOf(OutboxEntry("cid-1", "한도")), outboxStore.load())
     }
 
+    @Test
+    fun 돌아오면_살아_있는_듯한_죽은_연결을_버리고_놓친_것을_받는다() = wait {
+        engine.start()
+        val dead = transport.next()
+        dead.hello(0)
+        dead.say(created(1, "m1", "pickle", "하나"))
+        until { it.lastEventId == 1L }
+        // 끊겼다는 알림 없이 조용하다.
+        engine.resume()
+        val fresh = transport.next()
+        assertTrue(dead.closed)
+        assertEquals(1L, fresh.after)
+        assertEquals(ConnectionState.Online, engine.state.value.connection) // 돌아올 때 「끊김」이 깜빡이지 않는다
+        dead.say(created(9, "m9", "pickle", "늦은 말")) // 버린 연결의 늦은 글은 무시
+        fresh.hello(2)
+        fresh.say(created(2, "m2", "pickle", "결과"))
+        until { it.lastEventId == 2L }
+        assertEquals(listOf<String?>("하나", "결과"), texts())
+    }
+
+    @Test
+    fun 돌아오면_다시_붙기_대기를_기다리지_않는다() = wait {
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
+        until { it.connection == ConnectionState.Online }
+        hold = true // 대기가 끝나지 않는다
+        first.drop()
+        until { it.connection == ConnectionState.Offline }
+        engine.resume()
+        transport.next().hello(0)
+        until { it.connection == ConnectionState.Online }
+        Unit
+    }
+
+    @Test
+    fun 목록을_못_받아_기다리던_중에도_돌아오면_바로_다시_받는다() = wait {
+        history = "깨진 답"
+        hold = true
+        engine.start()
+        until { it.connection == ConnectionState.Offline }
+        history = """{"messages":[],"lastEventId":4}"""
+        engine.resume()
+        assertEquals(4L, transport.next().after)
+    }
+
     private fun cardCreated(id: Long, state: String) =
         """{"id":$id,"type":"card.created","ts":"t","payload":{"cardId":"c1","messageId":"m9","bundleRef":"task-card@1","state":$state}}"""
 

@@ -99,6 +99,23 @@ class ChatScreenTest {
     }
 
     @Test
+    fun 결과가_늦게_보이면_그때_그_작업의_알림을_거둔다() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        PushNotifier(context).handle(mapOf("type" to "task_done", "taskId" to "t1", "cardId" to "c1", "status" to "succeeded"))
+        var state by mutableStateOf(ChatState(connection = ConnectionState.Online, loaded = true))
+        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}) } }
+        rule.waitForIdle()
+        assertEquals(listOf("t1"), nm.activeNotifications.map { it.tag })
+        val result = ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("조사 끝"), "taskCardId" to JsonPrimitive("c1"))), 1)
+        state = state.copy(items = listOf(result))
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), nm.activeNotifications.map { it.tag })
+    }
+
+    @Test
     fun 헤더에_피클_이름과_상태_줄() {
         show(ChatState(status = "생각 중...", connection = ConnectionState.Online, loaded = true))
         rule.onNodeWithText("삐뺘").assertExists()

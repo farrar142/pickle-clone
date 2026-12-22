@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.UUID
@@ -155,6 +156,8 @@ class ChatEngine(
         /** 앞 대화를 받았다. [resp] 가 null 이면 못 받았다. */
         data class Older(val epoch: Int, val resp: MessagesResponse?, val signedOut: Boolean) : Msg
 
+        data object Resume : Msg
+
         data object Stop : Msg
     }
 
@@ -166,6 +169,10 @@ class ChatEngine(
     private var conn: ChatTransport.Connection? = null
     private var hello = false
     private var attempt = 0
+    private var historyApplied = false
+
+    /** 목록을 다시 받기 전 기다림을 [resume] 이 끊는다. */
+    private val wake = Channel<Unit>(Channel.CONFLATED)
     private var tokenInUse: String? = null
     private val outbox = LinkedHashMap<String, String>() // clientId → text (보낸 순서)
     private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
@@ -180,6 +187,14 @@ class ChatEngine(
     fun start() {
         if (job?.isActive == true) return
         job = scope.launch { run() }
+    }
+
+    /**
+     * 앱이 뒤에 있다가 돌아왔다. 그동안 연결이 살아 있는 듯 죽었을 수 있고(ping 은 늦게 알아챈다) 다시 붙기 대기가 남았을 수 있어,
+     * 기다리지 않고 새로 붙어 마지막 번호 뒤의 사건을 받는다. 시작 전이면 아무것도 하지 않는다.
+     */
+    fun resume() {
+        if (job?.isActive == true) inbox.trySend(Msg.Resume)
     }
 
     fun stop() {
@@ -226,6 +241,7 @@ class ChatEngine(
                     gen++
                     hello = false
                     attempt = 0
+                    historyApplied = false
                     outbox.clear()
                     outboxStore.save(emptyList())
                     pendingChoices.clear()
@@ -240,8 +256,16 @@ class ChatEngine(
                 is Msg.History -> {
                     if (m.resp == null) _events.tryEmit(ChatEvent.SignedOut) else {
                         applyHistory(m.resp)
+                        historyApplied = true
                         connect()
                     }
+                }
+                Msg.Resume -> if (!historyApplied) wake.trySend(Unit) else {
+                    gen++
+                    conn?.cancel()
+                    forgetConnection()
+                    attempt = 0
+                    connect(returning = true)
                 }
                 Msg.LoadOlder -> requestOlder()
                 is Msg.Older -> if (m.epoch == epoch) applyOlder(m)
@@ -360,7 +384,13 @@ class ChatEngine(
             if (r is ApiResult.Ok) return r.value
             if (r is ApiResult.Failure && r.status == 401) return null
             update { it.copy(connection = ConnectionState.Offline) }
-            backoff(++tries)
+            wake.tryReceive() // 지난 신호로 건너뛰지 않는다.
+            val wait = scope.launch { backoff(++tries) }
+            select<Unit> {
+                wait.onJoin {}
+                wake.onReceive {}
+            }
+            wait.cancel()
         }
     }
 
@@ -422,7 +452,8 @@ class ChatEngine(
         cache.save(ChatSnapshot(msgs))
     }
 
-    private fun connect() {
+    /** [returning] 이면 연결 표시를 그대로 둔다(돌아올 때마다 「연결 끊김」이 깜빡이지 않게). 실패하면 그때 Offline 이 된다. */
+    private fun connect(returning: Boolean = false) {
         val token = sessions.current()?.accessToken
         if (token == null) {
             _events.tryEmit(ChatEvent.SignedOut)
@@ -431,7 +462,7 @@ class ChatEngine(
         val g = ++gen
         tokenInUse = token
         hello = false
-        update { it.copy(connection = ConnectionState.Connecting) }
+        if (!returning) update { it.copy(connection = ConnectionState.Connecting) }
         conn = transport.connect(
             _state.value.lastEventId,
             token,
@@ -451,20 +482,23 @@ class ChatEngine(
         )
     }
 
-    private fun onDisconnected(code: Int?) {
+    /** 지금 연결을 버린 뒤의 상태. 서버가 받은 답은 실패가 아니다: 다시 붙으면 카드가 따라온다. */
+    private fun forgetConnection() {
         conn = null
         hello = false
         awaitingReply.clear()
-        // 서버가 받은 답은 실패가 아니다: 다시 붙으면 카드가 따라온다.
         update {
             it.copy(
-                connection = ConnectionState.Offline,
-                status = null,
                 answering = it.answering intersect it.answerReceived,
                 pressed = it.pressed.filterKeys { id -> id in it.answerReceived },
                 answerFailed = it.answerFailed + (it.answering - it.answerReceived),
             )
         }
+    }
+
+    private fun onDisconnected(code: Int?) {
+        forgetConnection()
+        update { it.copy(connection = ConnectionState.Offline, status = null) }
         saveCache()
         val g = gen
         scope.launch {
