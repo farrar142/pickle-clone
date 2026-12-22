@@ -40,8 +40,9 @@ export function settingToolSet(): ToolSet {
         {
           level: { type: 'string', enum: [...AUTONOMY_LEVELS], description: AUTONOMY_OPTIONS.map((o) => `${o.id}: ${o.title}`).join(', ') },
           quote,
+          other_request: { type: 'boolean', description: '가장 최근 말에 수준을 바꾸는 것 말고 다른 부탁·질문도 있으면 true' },
         },
-        ['level', 'quote'],
+        ['level', 'quote', 'other_request'],
       ),
     }),
   };
@@ -50,7 +51,7 @@ export function settingToolSet(): ToolSet {
 export function dropWaitingToolSet(): ToolSet {
   return {
     [DROP_WAITING]: tool({
-      description: '사용자의 새 부탁이 허락을 기다리는 일의 내용을 바꾸거나 대신하거나 그만두게 하면, 그 일을 닫는다(카드의 버튼이 없어진다). 관계없는 부탁·조회·질문, 「따로」 하나 더 시키는 말에는 부르지 않는다.',
+      description: '사용자의 새 부탁이 허락을 기다리는 일의 내용을 바꾸거나 대신하거나 그만두게 하면, 그 일을 닫는다(카드의 버튼이 없어진다). 카드에 없는 물건·일을 그냥 시키는 말, 조회·질문, 「따로」 하나 더 시키는 말에는 부르지 않는다.',
       inputSchema: obj({ no: { type: 'integer', description: '시스템 프롬프트의 「대기 n」 번호' }, quote: { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' } }, ['no', 'quote']),
     }),
   };
@@ -73,11 +74,11 @@ export const AUTONOMY_NOTICES: Record<AutonomyLevel, string> = {
   ask_when_needed: '이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.',
 };
 
-export function parseLevelInput(input: unknown): { ok: true; value: { level: AutonomyLevel; quote: string } } | { ok: false; error: string } {
+export function parseLevelInput(input: unknown): { ok: true; value: { level: AutonomyLevel; quote: string; otherRequest: boolean } } | { ok: false; error: string } {
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
   return quote && isAutonomyLevel(i.level)
-    ? { ok: true, value: { level: i.level, quote } }
+    ? { ok: true, value: { level: i.level, quote, otherRequest: i.other_request === true } }
     : { ok: false, error: `${SET_AUTONOMY_LEVEL} 입력이 제한을 벗어났다: level 은 ${AUTONOMY_LEVELS.join('|')}, quote 는 사용자의 말에서 옮긴 글. 고쳐서 다시 부른다.` };
 }
 
@@ -95,7 +96,7 @@ export function parseRuleInput(input: unknown): { ok: true; value: RuleInput } |
 }
 
 export const DROP_GUIDE =
-  '- 사용자의 새 부탁이 허락을 기다리는 일의 내용을 바꾸거나 대신하거나 그만두게 하면, 새 일을 시작하는 응답에서 drop_waiting 으로 그 일을 함께 닫습니다. 관계없는 부탁·조회·질문, 「따로」·「별도로」 하나 더 시키는 말이면 부르지 않습니다. 확실하지 않으면 닫지 않고 되묻습니다.';
+  '- 사용자의 새 부탁이 허락을 기다리는 일을 대신하거나 그만두게 하면(「말고」「대신」「바꿔」「아니」처럼 그 뜻이 말에 있거나, 카드에 있는 물건의 수량 등을 다시 말함, 「같이」「추가해서」처럼 얹음), 새 일을 시작하는 응답에서 drop_waiting 으로 그 일을 함께 닫습니다. 카드에 없는 물건·일을 그냥 시키는 말은 「따로」가 없어도 새 일입니다: 닫지 않고, 「대신할지 둘 다 할지」 되묻지 않고 바로 시작합니다.';
 
 /** `set_*` 를 쓰는 규칙(대화 차례 프롬프트). */
 export const SETTING_GUIDE =

@@ -97,12 +97,13 @@ class MyScreenTest {
         openDevices {
             listOf(
                 LoggedInDevice("d1", "Pixel 9", "0.1.7", "2026-12-21T03:00:00Z", current = true),
-                LoggedInDevice("d2", "Galaxy", "0.1.3", null),
+                LoggedInDevice("d2", "Galaxy", "0.1.3", "2026-12-20T03:00:00Z"),
             )
         }
         rule.onNodeWithText("Pixel 9").assertExists()
-        rule.onNodeWithText("앱 0.1.7 · 마지막 접속 ", substring = true).assertExists()
-        rule.onNodeWithText("앱 0.1.3").assertExists()
+        // 지금 쓰는 기기의 저장 시각은 토큰을 갱신한 때라 늦다. 시각 대신 지금 쓰는 중임을 보인다(#252).
+        rule.onNodeWithText("앱 0.1.7 · 지금 사용 중").assertExists()
+        rule.onNodeWithText("앱 0.1.3 · 마지막 접속 ", substring = true).assertExists()
         assertEquals(1, rule.onAllNodesWithText("이 기기").fetchSemanticsNodes().size)
     }
 
