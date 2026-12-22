@@ -23,7 +23,8 @@ function patch(state, ops) {
  * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal }} o
  * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도).
  */
-export async function createClient({ api, sub, invites, signal }) {
+export async function createClient({ api, sub, invites, signal: first }) {
+  let signal = first;
   /** api 에서 받은 글 전부. 비밀 값이 섞였는지 뒤진다. */
   const received = [];
   let token = null;
@@ -223,5 +224,11 @@ export async function createClient({ api, sub, invites, signal }) {
     },
   };
 
-  return { sub, call, frames, next, say, answer, card, created, until, finished, vault, received, close: () => ws.close() };
+  /** 시간 한도를 새로 준다 — 앞 한도가 끊긴 뒤에도 뒤지기를 돈다. */
+  const extend = (next) => {
+    signal = next;
+    signal.addEventListener('abort', wake);
+  };
+
+  return { sub, extend, call, frames, next, say, answer, card, created, until, finished, vault, received, close: () => ws.close() };
 }

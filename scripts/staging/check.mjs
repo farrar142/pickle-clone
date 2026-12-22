@@ -16,7 +16,10 @@ const SHOP = url('STAGING_SHOP_URL');
 const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const PREFIX = env.STAGING_USER_PREFIX || 'check';
 const HOLD_SECONDS = Number(env.STAGING_HOLD_SECONDS || 30);
-const signal = AbortSignal.timeout(Number(env.STAGING_DEADLINE_SECONDS || 120) * 1000);
+// 전체 한도에서 마지막 항목(비밀 값 뒤지기)의 몫을 남긴다. 앞 항목이 한도에 걸려도 뒤지기는 돈다.
+const DEADLINE_SECONDS = Number(env.STAGING_DEADLINE_SECONDS || 120);
+const LEAKS_SECONDS = Math.min(25, DEADLINE_SECONDS / 2);
+let signal = AbortSignal.timeout((DEADLINE_SECONDS - LEAKS_SECONDS) * 1000);
 const run = Date.now().toString(36);
 
 const ITEM_NAMES = { mug: '머그컵', cookie: '쿠키 세트', tea: '차' };
@@ -131,40 +134,54 @@ async function late() {
 /** 결제 하나: 뜨는 카드에 차례로 답하고 작업이 끝날 때까지. */
 async function payOnce(c, { other, approve, card }) {
   const from = c.say(other ? '다른 가게에서 결제해 줘' : '결제해 줘');
-  const task = await c.created(from, 'task-card', () => true, '결제 작업');
-  const done = c.until(task.cardId, (s) => s.status === 'succeeded' || s.status === 'failed', '결제 끝').then(() => null);
-  done.catch(() => {});
-  let at = from;
-  for (;;) {
-    const asked = await Promise.race([done, c.next(at, (f, i) => f.type === 'card.created' && !f.payload.bundleRef.startsWith('task-card@') && { ...f.payload, next: i + 1 }, '결제의 카드')]);
-    if (!asked) break;
-    at = asked.next;
-    const s = asked.state;
-    if (s.form === 'card') await c.vault.saveCard(s.requestId, card);
-    else if (s.form === 'card_site') await c.vault.confirmCardSite(s);
-    else if (s.form === 'access') await c.vault.completeAccess(s.requestId);
-    else if (s.options) c.answer(s.requestId, approve ? s.options[0].id : s.options.at(-1).id);
-    else throw new Error(`모르는 카드: ${s.form}`);
+  let taskId = null;
+  try {
+    const task = await c.created(from, 'task-card', () => true, '결제 작업');
+    taskId = task.cardId;
+    const done = c.until(task.cardId, (s) => s.status === 'succeeded' || s.status === 'failed', '결제 끝').then(() => null);
+    done.catch(() => {});
+    let at = from;
+    for (;;) {
+      const asked = await Promise.race([done, c.next(at, (f, i) => f.type === 'card.created' && !f.payload.bundleRef.startsWith('task-card@') && { ...f.payload, next: i + 1 }, '결제의 카드')]);
+      if (!asked) break;
+      at = asked.next;
+      const s = asked.state;
+      if (s.form === 'card') await c.vault.saveCard(s.requestId, card);
+      else if (s.form === 'card_site') await c.vault.confirmCardSite(s);
+      else if (s.form === 'access') await c.vault.completeAccess(s.requestId);
+      else if (s.options) c.answer(s.requestId, approve ? s.options[0].id : s.options.at(-1).id);
+      else throw new Error(`모르는 카드: ${s.form}`);
+    }
+    const state = await c.card(task.cardId);
+    check(state.status === 'succeeded', `결제 작업 ${state.status}`);
+  } catch (e) {
+    const said = c.frames.slice(from).findLast((f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text);
+    throw new Error(`${e.message} · 작업 ${taskId?.slice(0, 8) ?? '없음'} · 피클의 마지막 말 「${said?.payload.message.body.text ?? '없음'}」`, { cause: e });
   }
-  const state = await c.card(task.cardId);
-  check(state.status === 'succeeded', `결제 작업 ${state.status}`);
 }
 
-async function payments(other) {
-  const c = await client(other ? 'pay-other' : 'pay');
+/** 한 사용자의 결제들. `approvals` 차례만큼 승인·거절하며, 가게가 센 결제 수가 승인한 수와 같아야 한다. */
+async function payer(name, other, approvals) {
+  const c = await client(name);
   await c.vault.open();
   // 명의자에 실행 표시를 붙여 가게가 이 사용자의 결제만 센다.
-  const card = { ...DEV_SHOP_CARD, holder: `${DEV_SHOP_CARD.holder} ${run}${other ? 'B' : 'A'}` };
-  const paid = async () => (await shop(`/__paid?holder=${encodeURIComponent(card.holder)}`)).count;
-  for (let i = 1; i <= 5; i++) {
-    await payOnce(c, { other, approve: true, card });
-    const n = await paid();
-    check(n === i, `승인 ${i}번에 결제 ${n}건`);
+  const card = { ...DEV_SHOP_CARD, holder: `${DEV_SHOP_CARD.holder} ${run} ${name}` };
+  let count = 0;
+  for (const approve of approvals) {
+    await payOnce(c, { other, approve, card });
+    count += approve ? 1 : 0;
+    const n = (await shop(`/__paid?holder=${encodeURIComponent(card.holder)}`)).count;
+    check(n === count, `${approve ? '승인' : '거절'} 뒤 결제 ${n}건(${count} 여야 한다)`);
   }
-  await payOnce(c, { other, approve: false, card });
-  const n = await paid();
-  check(n === 5, `거절 뒤 결제 ${n}건(5 여야 한다)`);
-  return c;
+  c.passed = true;
+}
+
+/** 가게 하나에 결제 셋(승인·거절, 승인)을 두 사용자로 나눠 같이 돌린다. */
+async function payments(other) {
+  const name = other ? 'pay-other' : 'pay';
+  const done = await Promise.allSettled([payer(name, other, [true, false]), payer(`${name}-2`, other, [true])]);
+  const failed = done.filter((r) => r.status === 'rejected');
+  if (failed.length) throw new Error(failed.map((r) => r.reason.message).join(' / '));
 }
 
 async function login(kind) {
@@ -183,6 +200,7 @@ async function login(kind) {
   const state = await c.finished(task.cardId);
   check(state.status === 'succeeded', `작업 ${state.status}`);
   await c.next(from, (f) => f.type === 'message.created' && JSON.stringify(f.payload).includes('로그인했어요'), '로그인했어요');
+  c.passed = true;
 }
 
 /** 채팅(사건·말풍선), 작업 기록(카드), 접근 기록에서 비밀 값을 뒤진다. */
@@ -193,9 +211,10 @@ async function leaks() {
     const { messages } = await c.call('GET', '/v1/messages?limit=100');
     for (const f of c.frames) if (f.type === 'card.created') await c.card(f.payload.cardId);
     texts.push(JSON.stringify(messages));
-    if (/-(pay|pay-other|totp|sms)$/.test(c.sub)) {
-      const log = await c.vault.log();
-      check(log.length > 0, `${c.sub} 의 접근 기록이 비었다`);
+    if (/-(pay|pay-other|pay-2|pay-other-2|totp|sms)$/.test(c.sub)) {
+      // 앞 항목이 안 된 사용자는 보관을 열기 전이거나 기록이 빌 수 있다. 새는 것이 아니다.
+      const log = c.passed ? await c.vault.log() : await c.vault.log().catch(() => []);
+      check(log.length > 0 || !c.passed, `${c.sub} 의 접근 기록이 비었다`);
       texts.push(...log);
     }
     texts.push(...c.received);
@@ -236,6 +255,8 @@ await Promise.all([
   item('5. 로그인 — 2단계 인증', () => login('totp')),
   item('5. 로그인 — 문자 인증', () => login('sms')),
 ]);
+signal = AbortSignal.timeout(LEAKS_SECONDS * 1000);
+for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);
 for (const c of clients) c.close();
 console.log(`${failed ? '안 됨' : '됨'}: 모두 ${((Date.now() - started) / 1000).toFixed(1)}초`);

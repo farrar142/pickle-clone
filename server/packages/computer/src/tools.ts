@@ -1,3 +1,4 @@
+import { PENDING_FRAMES_NOTE } from './notes.js';
 import { BrowserSession, BrowserToolError, PageStalledError } from './browser.js';
 import { writeTaskFile, type ComputerFs } from './fs.js';
 import { normalizeTaskPath, PathRejected } from './paths.js';
@@ -32,11 +33,11 @@ export interface ToolOutcome {
   receipts?: string[];
 }
 
+export { PENDING_FRAMES_NOTE };
+
 /** 모델에게 한 번에 돌려주는 접근성 트리 글자 수. 넘는 부분은 저장소 참조로만 남는다. */
 export const MODEL_TEXT_LIMIT = 20_000;
 
-/** 안쪽 화면이 빈 채로 읽혔을 때 모델이 알게 하는 줄. */
-export const PENDING_FRAMES_NOTE = '(아직 뜨지 않은 프레임이 있다 — 필요한 것이 안 보이면 browser_read 로 다시 읽는다)';
 
 export interface ComputerToolsOptions {
   taskId: string;

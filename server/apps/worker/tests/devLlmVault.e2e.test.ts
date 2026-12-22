@@ -17,6 +17,8 @@ describe.runIf(env.VAULT_NODE_URL)('가짜 모델 서버의 로그인·결제', 
 
   beforeAll(async () => {
     stack = await createStack({
+      // 결제 화면과 결제 답이 읽기의 기다림 한도(2초)보다 늦게 온다. 그래도 결제는 한 번이다(#346).
+      payDelayMs: 2500,
       llm: async (port) => {
         llm = await startDevLlm({ port: 0, shopUrl: `http://${SITE_HOST}:${port}`, otherShopUrl: `http://${OTHER_HOST}:${port}` });
         return { url: llm.url, apiKey: DEV_LLM_API_KEY };

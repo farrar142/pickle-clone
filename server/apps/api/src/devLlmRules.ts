@@ -3,6 +3,8 @@
  * 알아듣는 말은 `docs/dev-llm.md` 의 표다. 피클 서버가 모델에 보내는 글 꼴이 바뀌면 여기도 맞춘다.
  */
 
+import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
+
 export interface LlmRequest {
   model?: string;
   system?: string | Array<{ type: string; text?: string }>;
@@ -401,8 +403,16 @@ function blockedText(t: Task): string {
   return `${field === 'password' ? '비밀번호' : '인증번호'}를 넣지 못해 여기서 멈췄어요.`;
 }
 
-/** 하지 못하고 끝낸다고 알린 뒤에 말한다. 글만 내면 카드가 「완료」가 된다(#337). */
-const blocked = (t: Task): Block[] => [use('end_declined', { unable: true }), text(blockedText(t))];
+/** 안 뜬 프레임이 있다는 화면에서 다시 읽는 수의 끝(#346). */
+const READ_AGAIN_MAX = 5;
+
+/** 하지 못하고 끝낸다고 알린 뒤에 말한다. 글만 내면 카드가 「완료」가 된다(#337). 아직 뜨는 중인 화면이면 먼저 다시 읽는다. */
+const blocked = (t: Task): Block[] => {
+  const pending = (x: Call | undefined) => x?.name === 'browser_read' && x.result.includes(PENDING_FRAMES_NOTE);
+  const waited = t.live.length - 1 - t.live.findLastIndex((x) => !pending(x));
+  if (pending(t.live.at(-1)) && waited <= READ_AGAIN_MAX) return read;
+  return [use('end_declined', { unable: true }), text(blockedText(t))];
+};
 
 /** 사용자가 바꿔 말한 것을 순서대로. `at` 은 마지막으로 바꿔 말한 자리. */
 function changes(t: Task): { said: string[]; at: number } {
