@@ -43,6 +43,13 @@
       "when": 1797901219648,
       "tag": "0005_normal_dark_phoenix",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797924267046,
+      "tag": "0006_task_interrupt",
+      "breakpoints": true
     }
   ]
 }

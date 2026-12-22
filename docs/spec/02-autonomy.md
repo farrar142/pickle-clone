@@ -187,7 +187,9 @@ stateDiagram-v2
   awaiting_permission --> running: 답, 컨테이너 살아 있음(같은 화면)
   awaiting_permission --> provisioning: 답, 컨테이너 없음(재개 job 이 락·칸을 얻음)
   awaiting_permission --> succeeded: drop_waiting(새 부탁이 대신함, 그만뒀어요)
-  running --> succeeded: 최종 답(+ md 보관)
+  queued --> succeeded: 시작 전에 그만두라는 말(§4 「도는 작업의 취소·변경」)
+  provisioning --> succeeded: 그만두라는 말
+  running --> succeeded: 최종 답(+ md 보관) 또는 그만두라는 말
   running --> failed: 모델·브라우저 오류·상한 초과·멈춤·중단
   succeeded --> [*]
   failed --> [*]
@@ -195,12 +197,77 @@ stateDiagram-v2
 
 - 새 상태 `awaiting_permission`(카드 문구 「허락 대기」). `tasks.status` 검사 제약에 더한다. 활성 상태(`ACTIVE_STATUSES`)에 들어간다. 대화 차례의 「진행 중인 작업」에도 「허락 대기」로 실린다.
 - 허락 대기에서는 5분 무단계 실패 시계(`withStall`)가 돌지 않는다. 모델 호출·도구 실행을 하고 있지 않기 때문이다. 기다리는 동안 job 은 `heartbeat_at` 을 갱신하지 않고, 끊긴 작업 닫기(`closeStaleTasks`)는 `provisioning`·`running` 만 보므로 허락 대기는 닫히지 않는다.
-- `awaiting_permission` 에서는 `running`(같은 화면에서 이어 감)과 `provisioning`(재개 job 이 락·칸을 얻은 때), `succeeded`(`drop_waiting`, §6)로만 나간다. `queued` 로 돌아가지 않는다. `failed` 로 직접 가지 않는다 — 허락 대기는 사용자가 답할 때까지 남는다(자동 만료 없음, §16 항목 4).
+- `awaiting_permission` 에서는 `running`(같은 화면에서 이어 감)과 `provisioning`(재개 job 이 락·칸을 얻은 때), `succeeded`(`drop_waiting` §6, 그만두라는 말 「도는 작업의 취소·변경」)로만 나간다. `queued` 로 돌아가지 않는다. `failed` 로 직접 가지 않는다 — 허락 대기는 사용자가 답할 때까지 남는다(자동 만료 없음, §16 항목 4).
 - 「컨테이너를 내림」은 상태를 바꾸지 않는다. 허락 대기인 작업의 컨테이너가 떠 있는지는 `permission_requests.container_released_at` 이 비었는지로 안다(§7).
 - 재개 job 이 락·칸을 얻기 전(상태는 `awaiting_permission` 그대로)의 카드 문구는 「답을 받았어요」다. 얻은 뒤 `provisioning`(「준비하는 중」)→`running` 은 첫 조각과 같다. 재개는 `runTask`(`queued` 만 받음)가 아니라 별도 진입점 `resumeTask` 가 하고, `taskState.ts` 의 허용 전이표(`NEXT`)에 `running→awaiting_permission`, `awaiting_permission→running`, `awaiting_permission→provisioning` 을 더한다.
 - 경과 시간(`startedAt` 기준)은 허락 대기 시간을 뺀다(재개·이어 감 때 `startedAt` 을 대기한 만큼 뒤로 민다). 배포 시점에 진행 중이던 `task-card@1` 카드는 `awaiting_permission` 에서 줄이 비어 보인다(일회성, 허용).
 - 전이는 첫 조각처럼 조건부 `UPDATE … WHERE status IN (…)` 로 한다. 같은 답이 중복으로 와도 한 번만 이어진다.
 - 작업이 끝나면(성공·실패) 이어갈 이력(`tasks.resume`)과 `handoff` 를 지운다.
+
+### 도는 작업의 취소·변경
+
+허락 카드가 열리기 전의 작업(`queued`·`provisioning`·`running`, 그리고 답은 확정됐지만 아직 이어 가지 않은 `awaiting_permission`)에도 채팅 말이 닿는다. 열린 요청만 대상이던 판정(§6 「채팅으로 한 답」)에 이 작업들을 함께 싣는다.
+
+#### 판정 대상
+
+- 판정하는 말은 마지막 피클 말 뒤에 온, 아직 처리되지 않은 사용자 말 전부다(이어 보낸 말에서 앞 차례는 건너뛴다).
+- 대상은 두 목록이다: 열린 허락 요청(`requestId`), 도는 작업(`taskId`, 제목·부탁한 말·지금 단계). 봉인(아래)됐거나 끝난 작업은 빠진다.
+- 가벼운 모델 호출 하나가 두 목록을 함께 본다. 직전 피클 말도 자료로 준다(「어느 일인가요?」에 대한 대답을 알아듣게).
+- 도는 작업에 대한 `kind` 는 `cancel`(그만둬라), `change`(내용을 바꾸거나 대신한다), `other` 뿐이다. 「따로」 시키는 말, 조회, 질문, 잡담, 상관없는 새 일, 승인하는 말은 `other` 다. 어느 일인지 모호하면 `other` 이고, 대화 차례가 되묻는다. 「다 그만둬」처럼 전부를 가리키는 `cancel` 만 `all` 이다.
+- 열린 요청을 두고 한 `cancel` 은 거절 답(`answer`·`declines`)이다.
+- 판정 실패·시간 초과는 `other` 다. `other` 인 일반 대화 차례는 도는 작업을 바꾸거나 그만둘 수 없으므로, 프롬프트에 「그만뒀다·바꿨다고 말하지 않고, 같은 일을 새로 시작하지 않는다」를 싣는다.
+
+#### 전달(`tasks.interrupt`)
+
+```mermaid
+stateDiagram-v2
+  [*] --> 없음
+  없음 --> 바꿈: change
+  없음 --> 그만둠: cancel
+  바꿈 --> 없음: 작업이 말을 읽어 모델에 넘김
+  바꿈 --> 그만둠: cancel
+  그만둠 --> 바꿈: change(마지막 말이 이긴다)
+  없음 --> 봉인: 작업이 마지막 답을 내기 직전
+  그만둠 --> 봉인: 작업이 말을 읽음
+```
+
+- `tasks.interrupt` 는 `null` | `{kind: 'cancel'|'change', texts: [말]}` | `{kind: 'sealed'}`. 끝난 작업은 지운다.
+- 쓰는 쪽(대화 차례)은 작업 행을 잠근 트랜잭션에서 상태를 보고 정한다. 그 말의 `body.answered` 도 같은 트랜잭션에 쓴다(여러 작업에 전하면 마지막 작업의 트랜잭션에 쓴다. 중간에 죽으면 차례 재시도가 다시 전한다).
+- 잠금 순서: 요청이 열려 있으면 확정과 같이 요청 → 카드 → 작업. 그 밖에는 작업 행만 잠근다.
+
+| 잠근 때의 작업 | `cancel` | `change` |
+|---|---|---|
+| `queued` | 그 자리에서 `succeeded` + 「그만뒀어요」 + 안내 말풍선 | `interrupt` 에 적음 |
+| `provisioning`·`running` | `interrupt` 에 적음 | `interrupt` 에 적음 |
+| `awaiting_permission`, 열린 요청 있음(판정하는 사이 카드가 뜸) | 요청을 닫고 그 자리에서 `succeeded` + 「그만뒀어요」 + 안내 말풍선 | 요청을 채팅 답(선택지 없음)으로 닫음 → §6 `change` 와 같이 이어 감 |
+| `awaiting_permission`, 답이 확정됨(이미 승인됨) | `interrupt` 에 적음 | `interrupt` 에 적음 |
+| 끝남·봉인 | 전달 실패 → 일반 대화 차례(기록을 보고 사실대로 말함) | 같음 |
+
+- 전달한 차례는 말풍선 없이 끝난다. 결과는 작업이 말한다. 그 자리에서 닫은 경우만 서버가 고정 안내를 낸다.
+- 버튼 답은 판정이 끝날 때까지 잡혀 있으므로(§6), 전달이 끝난 뒤에야 확정을 시도한다. 닫힌 카드면 `permission_closed`.
+- 안내 말풍선에는 그 작업이 이미 누르거나 입력한 단계를 그대로 적는다. 없으면 「사이트에서 누르거나 입력한 것은 없어요」.
+
+#### 읽는 쪽(작업 job)
+
+작업은 아래 지점에서만 `interrupt` 를 본다. 2 와 4 앞에서는 그 사용자의 「판정 중」 표시가 빌 때까지 기다린다(상한 있음): 판정하는 사이에 누르거나 카드를 띄우거나 답을 내지 않는다.
+
+1. 컴퓨터를 열기 전.
+2. 도구 호출 하나를 실행하기 직전과 `ask_permission` 직전. 있으면 남은 호출을 실행하지 않고 오류 결과를 준다.
+3. 모델을 부르기 직전. 작업 행을 잠근 트랜잭션에서 읽고 지운다(`cancel` 은 `sealed` 로). `change` 는 그 말을 사용자 말로 붙인다. 앞서 받은 승인은 바뀐 내용에 쓰지 않는다. 바뀐 내용으로 새 `ask_permission` 을 하거나 이어 간다. 옛 내용의 카드는 만들지 않는다.
+4. 마지막 답을 내기 직전: 비어 있을 때만 `sealed` 로 바꾸는 조건부 갱신. 지면 답을 버리고 3 으로 간다.
+
+`cancel` 을 보면 작업은 더 실행하지 않고 끝낸다. 누르거나 입력한 적이 없으면 고정 안내 + 「그만뒀어요」. 있으면 도구 없이(`end_declined` 만) 모델이 지금까지 실제로 한 일을 말한다. 되돌릴 수 없는 일이 이미 됐으면 `end_declined` 를 부르지 않아 카드는 「완료」다. 컴퓨터는 내린다. 그만두는 중 모델·컴퓨터 오류가 나도 `failed` 가 아니라 이 길로 닫고, 모델 말 대신 단계 줄을 적은 고정 안내를 낸다. 누르기·입력이 결과 없이 끊겼으면 「됐는지 확인하지 못했어요」라고 적는다.
+
+#### 경쟁
+
+| 경쟁 | 가르는 것 |
+|---|---|
+| 말 전달 ↔ 카드 생성 | 작업 행 잠금. 카드 생성 트랜잭션의 `running → awaiting_permission` 은 `interrupt IS NULL` 조건이 붙는다. 지면 카드를 만들지 않고 3 으로 간다 |
+| 말 전달 ↔ 마지막 답 | 봉인 조건부 갱신(위 4) |
+| 말 전달 ↔ 큐에서 시작 | `queued → succeeded` 와 `queued → provisioning` 조건부 갱신 중 하나만 이긴다 |
+| 말 전달 ↔ 실행 중인 도구 | 이미 시작한 도구 하나는 끝까지 간다. 그 뒤 2·3 에서 멈추고, 누른 것은 그대로 말한다 |
+| 말 ↔ 먼저 확정된 버튼 답 | 채팅 확정이 지면 그 요청의 작업에 전달: 거절은 `cancel`, 바꿈·조건을 단 답은 `change`, 같은 뜻의 승인은 버림 |
+| worker 가 죽음 | 끊긴 작업 닫기(§8)가 `failed(interrupted)` 로 닫는다. `interrupt` 는 지운다 |
 
 ### 카드 문구(작업 카드, `task-card@2`)
 
@@ -543,6 +610,8 @@ stateDiagram-v2
 버튼 답에 대한 분당 한도: 사용자당 30회(`message.send` 한도와 별도).
 
 ### DB (Drizzle 마이그레이션 `0005`)
+
+- `tasks.interrupt` jsonb — 도는 작업의 취소·변경(§4, 마이그레이션 `0006`).
 
 | 표 | 변경 |
 |---|---|
