@@ -136,7 +136,7 @@ describe('채팅으로 자율 수준 바꾸기', () => {
     await say(userId, '이제 알아서 해도 돼');
     const [first, second] = scripted.seen.slice(before);
     expect(second!.system).not.toBe(first!.system);
-    expect(second!.json).toContain('같은 말을 되풀이하지 않는다');
+    expect(second!.json).toContain('바꿨다는 말을 하지 않는다');
     expect((await changes(userId)).map((ev) => ev.payload)).toEqual([{ autonomy: 'ask_when_needed' }]);
     expect(await pickleTexts(userId)).toEqual(['이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.']);
 
@@ -145,6 +145,17 @@ describe('채팅으로 자율 수준 바꾸기', () => {
     expect(scripted.seen.at(-1)!.json).toContain('\\"unchanged\\":true');
     expect(await changes(userId)).toHaveLength(1);
     expect(await pickleTexts(userId)).toHaveLength(1);
+  });
+
+  it('도구를 부르며 한 말은 알림과 겹치므로 말풍선이 되지 않는다(#192)', async () => {
+    const userId = await withPickle();
+    handler = (p) => {
+      if (p.roles.at(-1) === 'tool') return textReply('');
+      const r = toolReply([set('ask_when_needed', '알아서 해')]) as unknown as { content: unknown[] };
+      return { ...r, content: [{ type: 'text', text: '네, 알아서 할게요!' }, ...r.content] } as never;
+    };
+    await say(userId, '알아서 해');
+    expect(await pickleTexts(userId)).toEqual(['이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.']);
   });
 
   it('quote 가 말에 없으면 바꾸지 않는다', async () => {
