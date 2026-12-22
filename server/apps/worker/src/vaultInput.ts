@@ -1,5 +1,5 @@
 /** 입력 대기(셋째 조각 명세 §8): 입력 카드를 띄우고, 답을 원래 도구의 결과 글로 옮긴다. */
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { REQUEST_ACCESS, REQUEST_CARD, REQUEST_CODE, REQUEST_LOGIN, REQUEST_SECRET, VAULT_FILL, type VaultSecret } from '@pickle/agent';
 import { permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, type Db } from '@pickle/db';
@@ -156,8 +156,15 @@ export async function codeFilled(db: Db, taskId: string, host: string): Promise<
 export async function loginBlocked(db: Db, taskId: string): Promise<boolean> {
   const asked = await db.select({ vault: permissionRequests.vault, answeredBy: permissionRequests.answeredBy }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'vault'))).orderBy(asc(permissionRequests.createdAt), asc(permissionRequests.id));
   const last = asked.filter((r) => ['login', 'code'].includes((r.vault as VaultRequestData).form)).at(-1);
-  if (!last || last.answeredBy === 'chat') return false;
+  if (!last) return false;
+  // 바꾸는 말로 닫힌 카드는 결과가 없어 여기에 들지 않는다.
   return ['dismissed', 'forgot', 'expired'].includes((last.vault as VaultRequestData).result ?? '');
+}
+
+/** 마지막 입력 카드를 사용자가 거절했다(「넣지 않기」·✕·그만두라는 말). 모름·만료는 거절이 아니다. */
+export async function inputRefused(db: Db, taskId: string): Promise<boolean> {
+  const [last] = await db.select({ vault: permissionRequests.vault }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'vault'))).orderBy(desc(permissionRequests.createdAt), desc(permissionRequests.id)).limit(1);
+  return (last?.vault as VaultRequestData | undefined)?.result === 'dismissed';
 }
 
 /** 시스템 프롬프트의 비밀 목록. 값·암호문은 읽지 않는다. */
@@ -182,6 +189,9 @@ export async function inputResultText(db: Db, userId: string, requestId: string,
   const [r] = await db.select().from(permissionRequests).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.userId, userId))).limit(1);
   if (!r) return 'dismissed';
   const data = r.vault as VaultRequestData;
+  const forgot = 'forgot — 사용자가 비밀번호를 모른다고 답했다. 로그인 카드를 다시 띄우지 말고, 로그인 없이 할 수 있는 만큼 하고 비밀번호를 찾거나 바꾸는 길을 알려 준다. 「나의 피클」에는 새 로그인을 더하는 단추가 없으니 거기서 저장하라고 하지 않고, 비밀번호를 알게 되면 다시 시켜 달라고(그러면 로그인 카드가 뜬다고) 말한다.';
+  // 채팅으로 모른다고 한 것도 단추를 누른 것과 같다.
+  if (data.result === 'forgot') return forgot;
   if (data.form === 'card_site' && data.result === 'dismissed') return `dismissed — ${CARD_REJECTED_TEXT}`;
   if (r.answeredBy === 'chat') return `dismissed — 사용자가 채팅으로 「${r.answerText}」라고 말해 카드를 닫았다. 저장하거나 켜지 않았다. 그만두라는 말이면 더 하지 않고, 바꾸는 말이면 바꾼 대로 한다.`;
   if (data.result === 'saved' && data.itemId) {
@@ -207,7 +217,6 @@ export async function inputResultText(db: Db, userId: string, requestId: string,
     if (data.form === 'code') return `expired — ${data.closedBy === 'yield' ? CODE_YIELDED_TEXT : data.closedBy === 'timeout' ? CODE_TIMED_OUT_TEXT : CODE_EXPIRED_TEXT}`;
     return 'expired — 카드를 띄운 사이에 저장한 카드가 바뀌어 확인을 남기지 않았다. 다시 vault_fill 을 부르면 새로 묻는다.';
   }
-  if (data.result === 'forgot') return 'forgot — 사용자가 비밀번호를 모른다고 답했다. 로그인 카드를 다시 띄우지 말고, 로그인 없이 할 수 있는 만큼 하고 비밀번호를 찾거나 바꾸는 길을 알려 준다. 「나의 피클」에는 새 로그인을 더하는 단추가 없으니 거기서 저장하라고 하지 않고, 비밀번호를 알게 되면 다시 시켜 달라고(그러면 로그인 카드가 뜬다고) 말한다.';
   if (data.result === 'on') return 'on — 접근이 켜졌다.';
   return 'dismissed — 사용자가 입력하지 않고 닫았다. 다시 묻지 말고 지금까지의 결과로 마무리한다.';
 }

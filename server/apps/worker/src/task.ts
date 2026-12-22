@@ -21,7 +21,7 @@ import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, mar
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT, ASK_FIRST_TEXT } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
-import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
+import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 
@@ -708,7 +708,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const limited = limitRefused && !acted && !fileWritten;
     if (limited) declined = true;
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-    const unable = limited || (declined && !permissionAnswered && !changed);
+    const unable = limited || (declined && !permissionAnswered && !changed && !(vault && (await inputRefused(db, taskId))));
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);

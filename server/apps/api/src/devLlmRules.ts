@@ -230,6 +230,9 @@ function cardCalls(s: string, targets: Target[]): Block[] | null {
   };
   const which = (verb: string) => [text(`어느 것을 ${verb}? ${targets.map((t) => `「${t.title}」`).join(', ')} 가운데 골라 주세요.`)];
 
+  const logins = targets.filter((t) => t.kind === 'input' && t.title.endsWith(' 로그인'));
+  if (FORGOT.test(s) && logins.length === 1) return [use('cancel_work', { ids: [logins[0]!.id], quote: s, password_unknown: true })];
+
   if (/(전부|모두|다)\s*(취소|그만)/.test(s)) return [use('cancel_work', { all: true, quote: s })];
   if (/앞으로|허락\s*받|묻지|따로|별도|새로/.test(s)) return null;
   if (CHANGE.test(s)) {
@@ -287,7 +290,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const path = intent.kind === 'login' ? '/login' : intent.kind === 'pay' ? '/checkout' : '/';
     return [use('browser_open', { url: `${intent.kind === 'pay' && intent.other ? c.otherShopUrl : c.shopUrl}${path}` })];
   }
-  if (/비밀번호를?\s*(모르|잊)/.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
+  if (FORGOT.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
   return [text(`「${s.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`)];
 }
 
@@ -314,6 +317,7 @@ function settingCalls(s: string, system: string): Block[] {
 
 // ── 작업 ──
 
+const FORGOT = /비밀\s?번호를?\s*(모르|몰|잊)/;
 const DECLINE_LABEL = /않|그만|거절|취소/;
 /** 서버의 허락 요청 한도 글. */
 const LIMIT_REFUSAL = /^(답을 기다리는 허락이 이미|허락 요청은 한 작업에)/;
@@ -537,11 +541,11 @@ function pay(t: Task, other: boolean): Block[] {
   const holder = refOf(page.snapshot, 'textbox', '카드 명의자');
   if (refs.some((x) => !x) || !cvc || !exp || !holder) return lost;
 
-  const fromCard = /^saved: (\S+?), 끝 네 자리 \S+ · 유효기간 (\S+) · 명의자 「([^」]*)」/.exec(asked?.result ?? '');
-  const saved = /^- \[([^\]]+)\] 카드 끝 \S+, ([^,]+), 명의 「([^」]*)」/m.exec(t.system);
+  const fromCard = /^saved: (\S+?), 끝 네 자리 (\S+) · 유효기간 (\S+) · 명의자 「([^」]*)」/.exec(asked?.result ?? '');
+  const saved = /^- \[([^\]]+)\] 카드 끝 (\S+), ([^,]+), 명의 「([^」]*)」/m.exec(t.system);
   const card = fromCard ?? saved;
   if (!card) return [use('request_card')];
-  const [, item, expiry, name] = card;
+  const [, item, last4, expiry, name] = card;
 
   const fills = since.filter((x) => x.name === 'vault_fill');
   const lastFill = fills.at(-1);
@@ -550,6 +554,8 @@ function pay(t: Task, other: boolean): Block[] {
   const number = (withPurchase: boolean) => [use('vault_fill', { refs, item, field: 'card_number', ...(withPurchase ? { purchase } : {}) })];
   if (after?.name === 'request_access') return /^on|켜져 있/.test(after.result) ? number(!since.some((x) => /^확인했다/.test(x.result))) : [text('접근이 꺼져 있어 결제하지 않았어요.')];
   if (!lastFill) return number(true);
+  // 접근이 꺼져 있어 허락 카드를 띄우지 않았다: 접근 카드부터 띄우고, 켜지면 다시 묻는다.
+  if (after?.name === 'ask_permission' && /request_access 를 먼저/.test(after.result)) return [use('request_access')];
   if (after?.name === 'ask_permission') return number(false);
   if (/^확인했다/.test(lastFill.result)) return number(false);
   if (/접근이 꺼져/.test(lastFill.result)) return [use('request_access')];
@@ -557,7 +563,7 @@ function pay(t: Task, other: boolean): Block[] {
     return [use('ask_permission', {
       emoji: '💳',
       title: '쿠키 세트 결제',
-      rows: [{ label: '물건', value: '쿠키 세트 1개' }, { label: '합계', value: '12,000원' }],
+      rows: [{ label: '물건', value: '쿠키 세트 1개' }, { label: '합계', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
       options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
     })];
   }

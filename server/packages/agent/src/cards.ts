@@ -44,9 +44,15 @@ export function cardToolSet(): ToolSet {
       ),
     }),
     [CANCEL_WORK]: tool({
-      description: '카드나 도는 작업을 그만두라는 말, 하지 말라는 답일 때.',
+      description: '카드나 도는 작업을 그만두라는 말, 하지 말라는 답일 때. 열린 로그인 카드를 두고 비밀번호를 모른다·잊었다고 할 때도 이것이다.',
       inputSchema: obj(
-        { ids: { type: 'array', items: { type: 'string' }, description: '그만둘 카드·작업의 id' }, all: { type: 'boolean', description: '전부 그만두면 true' }, quote, other_request: other },
+        {
+          ids: { type: 'array', items: { type: 'string' }, description: '그만둘 카드·작업의 id' },
+          all: { type: 'boolean', description: '전부 그만두면 true' },
+          password_unknown: { type: 'boolean', description: '로그인 카드를 두고 비밀번호를 모른다·잊었다고 해서 닫으면 true' },
+          quote,
+          other_request: other,
+        },
         ['quote'],
       ),
     }),
@@ -56,7 +62,7 @@ export function cardToolSet(): ToolSet {
 export type CardCall = { quote: string; otherRequest: boolean } & (
   | { name: typeof APPROVE_CARD; card: string; optionId: string | null }
   | { name: typeof CHANGE_WORK; id: string; instruction: string }
-  | { name: typeof CANCEL_WORK; ids: string[]; all: boolean }
+  | { name: typeof CANCEL_WORK; ids: string[]; all: boolean; passwordUnknown?: boolean }
 );
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
@@ -70,7 +76,7 @@ export function parseCardCall(name: string, input: unknown): { ok: true; value: 
   if (name === CHANGE_WORK && text(i.id) && text(i.instruction)) return { ok: true, value: { ...base, name, id: text(i.id), instruction: text(i.instruction) } };
   if (name === CANCEL_WORK) {
     const ids = Array.isArray(i.ids) ? [...new Set(i.ids.map(text).filter(Boolean))] : [];
-    if (i.all === true || ids.length > 0) return { ok: true, value: { ...base, name, ids, all: i.all === true } };
+    if (i.all === true || ids.length > 0) return { ok: true, value: { ...base, name, ids, all: i.all === true, ...(i.password_unknown === true ? { passwordUnknown: true } : {}) } };
   }
   return bad;
 }
@@ -80,6 +86,7 @@ export const CARD_GUIDE = [
   '- 카드·작업을 두고 한 말인지, 새 부탁인지, 질문인지는 대화 전체를 보고 당신이 정합니다. 앞에서 당신이 물은 것에 대한 답이면 그 물음대로 처리합니다(「차 4개로 바꿀까요?」 「맞아」 → change_work).',
   '- 적힌 그대로 하라는 말이면 approve_card, 내용을 바꾸거나 대신하거나 조건을 달면 change_work, 그만두라거나 하지 말라면 cancel_work 를 부릅니다. 카드를 바꾸는 말은 컴퓨터 도구·ask_permission 으로 새로 시작하지 않고 change_work 로만 합니다(바뀐 카드는 이어지는 작업이 띄웁니다).',
   '- 열린 카드의 물건을 수량 없이 「○○ 주문해 줘」라고만 하면 그 카드를 승인하라는 말입니다(approve_card). 다른 말이 오간 뒤여도 같습니다. 같은 물건 카드가 둘이면 어느 것인지 되묻고, 수량이 다르거나 「따로」가 있으면 승인이 아닙니다.',
+  '- 열린 로그인 카드를 두고 「비밀번호를 모르겠어요」「비밀번호를 잊었어요」라고 하면 답만 하지 말고 cancel_work(password_unknown: true)로 그 카드를 닫습니다. 카드의 「비밀번호를 모르겠어요」 단추를 누른 것과 같습니다.',
   '- 카드에 없는 물건·일을 시키는 말, 「따로」「별도로」「새로」「하나 더」처럼 더 시키는 말은 새 일입니다. 되묻지 않고 바로 시작하고, 카드는 그대로 둡니다. 새 일의 ask_permission 카드에는 새 일의 내용만 담습니다.',
   '- 어느 것을 두고 한 말인지 모르면 도구를 부르지 않고 이름을 들어 되묻습니다. 당신의 물음·제안에 「아니」라고만 한 것은 그 제안을 거두는 말이지 카드를 그만두라는 말이 아닙니다.',
   '- 도구를 부르지 않았으면 「바꿨어요」「그만뒀어요」「주문할게요」라고 말하지 않고, 같은 일을 새로 시작하지도 않습니다. 카드를 움직이면 결과는 작업이 말하므로 덧붙이는 글을 쓰지 않습니다.',

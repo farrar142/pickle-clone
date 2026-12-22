@@ -5,6 +5,7 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   APPROVE_CARD,
+  CANCEL_WORK,
   canApprove,
   canClose,
   CHANGE_WORK,
@@ -25,6 +26,8 @@ import { allStoppedText, cardRefusedText } from './texts.js';
 
 /** 카드에 남기는 채팅 답의 길이(코드 포인트). 말풍선 원문은 그대로다. */
 const ANSWER_TEXT_LIMIT = 200;
+
+const PASSWORD_TALK = /비밀\s?번호|비번|암호|패스워드/;
 
 export const clipAnswer = (s: string) => ([...s].length > ANSWER_TEXT_LIMIT ? `${[...s].slice(0, ANSWER_TEXT_LIMIT - 1).join('')}…` : s);
 
@@ -83,6 +86,7 @@ interface Answer {
   optionId: string | null;
   kind: 'approve' | 'change' | 'cancel';
   instruction?: string;
+  passwordUnknown?: boolean;
 }
 
 /** 열린 요청을 채팅 답으로 확정한다. 그 사이 확정됐으면 false. */
@@ -94,7 +98,7 @@ async function confirm(deps: Deps, t: CardTurn, a: Answer): Promise<boolean> {
     if (r?.status !== 'open') return null;
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return null;
-    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: a.optionId, answerText: clipAnswer(t.text), answeredBy: 'chat', superseded: a.kind === 'change', declined: a.kind === 'cancel', at: new Date() }, async () => {
+    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: a.optionId, answerText: clipAnswer(t.text), answeredBy: 'chat', superseded: a.kind === 'change', declined: a.kind === 'cancel', passwordUnknown: a.passwordUnknown, at: new Date() }, async () => {
       await tx
         .update(messages)
         .set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { requestId: r.id, optionId: a.optionId, ...(a.instruction ? { instruction: a.instruction } : {}) } })}::jsonb` })
@@ -151,6 +155,16 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     // 버튼이 먼저 확정했다: 그만두라는 말은 그 작업에 전한다.
     return done(await tell(deps, t, [card.taskId], 'cancel', t.text));
   };
+
+  // 「비밀번호를 모르겠어요」는 그만두라는 말이 아니라 로그인 카드의 단추와 같은 답이다.
+  if (c.name === CANCEL_WORK && c.passwordUnknown) {
+    const logins = t.open.filter((r) => r.login);
+    const card = logins.find((r) => c.ids.includes(r.requestId));
+    if (!card) return invalid(UNKNOWN_ID);
+    // 열린 로그인 카드가 하나뿐이고 비밀번호를 두고 한 말이면 어느 카드인지 분명하다.
+    if (!(logins.length === 1 && PASSWORD_TALK.test(t.text)) && !closable([card.requestId], true)) return { result: 'refused' };
+    return done(await confirm(deps, t, { card, optionId: 'forgot', kind: 'cancel', passwordUnknown: true }));
+  }
 
   if (c.name === APPROVE_CARD) {
     const card = cardOf(c.card);
@@ -222,7 +236,7 @@ export async function runCardCalls(deps: Deps, t: CardTurn, calls: AgentCall[]):
     } else {
       out.results.push({ call, ok: true, text: DONE });
       out.moved = true;
-      out.cancelled ||= c.name !== APPROVE_CARD && c.name !== CHANGE_WORK;
+      out.cancelled ||= c.name === CANCEL_WORK && !c.passwordUnknown;
     }
   }
   return out;

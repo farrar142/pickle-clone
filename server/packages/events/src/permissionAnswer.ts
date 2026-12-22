@@ -23,6 +23,8 @@ export interface PermissionAnswer {
   superseded?: boolean;
   /** 거절로 닫았다: 카드가 승인과 다르게 보인다. */
   declined?: boolean;
+  /** 비밀번호를 모른다는 말로 로그인 카드를 닫았다: 「비밀번호를 모르겠어요」 단추와 같다(#324). */
+  passwordUnknown?: boolean;
   at: Date;
 }
 
@@ -35,7 +37,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
   // 입력 대기는 채팅 말로만 여기에 온다: 카드를 닫기만 한다(셋째 조각 명세 §8).
   if (request?.kind === 'vault') {
     const { userId, requestId, taskId, optionId, answerText, at } = a;
-    return applyVaultAnswerTx(tx, { userId, requestId, taskId, optionId, answerText, at, answeredBy: 'chat', status: 'closed', doneText: null, result: a.declined ? 'dismissed' : null }, write);
+    return applyVaultAnswerTx(tx, { userId, requestId, taskId, optionId, answerText, at, answeredBy: 'chat', status: 'closed', doneText: null, result: a.passwordUnknown ? 'forgot' : a.declined ? 'dismissed' : null }, write);
   }
   await tx
     .update(permissionRequests)
