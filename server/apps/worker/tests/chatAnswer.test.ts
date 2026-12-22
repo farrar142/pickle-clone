@@ -263,8 +263,9 @@ describe('채팅으로 한 허락 답', () => {
     for (const merged of [false, true]) {
       const userId = await newSettingUser(e);
       await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
-      await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '쿠키 세트 2개 주문해 줘' }, clientId: 'first' });
-      await askedTask(userId, '쿠키 주문');
+      const { message: first } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '쿠키 세트 2개 주문해 줘' }, clientId: 'first' });
+      const { taskId } = await askedTask(userId, '쿠키 주문');
+      await e.t.db.update(tasks).set({ messageId: first.id }).where(eq(tasks.id, taskId));
       const said = merged ? '쿠키 말고 차까지 합쳐서 새로 해 줘' : '차도 2개 따로 주문해 줘';
       const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: said }, clientId: 'say' });
       const open = { id: 'b', name: 'browser_open', input: { url: 'https://shop.example/tea' } };
