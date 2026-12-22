@@ -61,7 +61,7 @@ const bearer = (token: string): Record<string, string> => ({ authorization: `Bea
 
 const TABLE = {
   api: ['GET /v4/health', 'GET /v4/attestation', 'POST /v4/challenge', 'POST /v4/commands', 'POST /v4/delegations/query', 'POST /v4/log/list'],
-  worker: ['GET /v4/attestation', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store'],
+  worker: ['GET /v4/attestation', 'POST /v4/delegations/query', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store'],
 };
 const NEVER = [
   'POST /v4/transfer/give',

@@ -84,7 +84,7 @@ export class FakeSecretVault implements SecretVault {
 
   async query(o: { userId: string; keyIds: string[] }) {
     this.enter('query', o);
-    return { delegations: o.keyIds.map((keyId) => ({ keyId, present: !this.off.has(o.userId), deadlineMs: 0 })) };
+    return { delegations: o.keyIds.map((keyId) => ({ keyId, present: !this.off.has(o.userId), deadlineMs: this.off.has(o.userId) ? 0 : Date.now() + 30 * 86_400_000 })) };
   }
 }
 

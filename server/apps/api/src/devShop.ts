@@ -94,6 +94,8 @@ export async function startDevShop(o: DevShopOptions) {
   const sessions = new Map<string, string>();
   const pending = new Map<string, { username: string; smsCode: string }>();
   const now = o.now ?? Date.now;
+  /** 시험하는 사람이 문자 흉내의 번호를 볼 수 있게 마지막으로 낸 것을 둔다. */
+  let lastCode: string | null = null;
 
   const send = (res: ServerResponse, status: number, type: string, body: string, headers: Record<string, string | string[]> = {}) => {
     res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'content-security-policy': CSP, ...headers });
@@ -159,7 +161,9 @@ export async function startDevShop(o: DevShopOptions) {
       count('/login/ok');
       if (DEV_SHOP_ACCOUNTS[username as keyof typeof DEV_SHOP_ACCOUNTS] === 'none') return signIn(res, username);
       const token = randomBytes(16).toString('hex');
-      pending.set(token, { username, smsCode: String(randomInt(1_000_000)).padStart(6, '0') });
+      const smsCode = String(randomInt(1_000_000)).padStart(6, '0');
+      pending.set(token, { username, smsCode });
+      if (DEV_SHOP_ACCOUNTS[username as keyof typeof DEV_SHOP_ACCOUNTS] === 'sms') lastCode = smsCode;
       return redirect(res, '/login/otp', [setCookie(PENDING, token, 600)]);
     }
     if (path === '/login/otp') {
@@ -217,6 +221,7 @@ export async function startDevShop(o: DevShopOptions) {
     }
     if (req.method !== 'GET') return send(res, 405, HTML, '');
     if (path === '/__hits') return send(res, 200, 'application/json', JSON.stringify(hits));
+    if (path === '/__code') return send(res, lastCode ? 200 : 404, 'application/json', JSON.stringify({ code: lastCode }));
     const page = pages.get(path);
     if (page !== undefined) {
       count(path);

@@ -348,6 +348,9 @@ export const VAULT_CARD_BUNDLE: Bundle = {
     "recordId": "{{ state.recordId }}",
     "chain": "{{ state.chain }}",
     "purchase": "{{ state.purchase }}",
+    "reason": "{{ state.reason }}",
+    "username": "{{ state.username }}",
+    "channel": "{{ state.channel }}",
     "fallback": {
       "type": "Text",
       "text": "앱을 업데이트해 주세요"

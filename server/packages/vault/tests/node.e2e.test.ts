@@ -210,6 +210,8 @@ describe.runIf(nodeUrl)('EnclaveNodeVault 와 진짜 노드', { timeout: 30_000 
     const set = { type: 'set', log_pk: b64u(keys.logPk), user_key: b64u(keys.userKey), seen: null, days: 30, first_gen: 1 };
     expect(await send(set)).toMatchObject({ ok: true });
     expect((await api.query({ userId, keyIds: [keys.keyId] })).delegations).toMatchObject([{ keyId: keys.keyId, present: true }]);
+    // worker 는 이 시각으로 접근이 켜져 있는지 본다(#286).
+    expect((await api.query({ userId, keyIds: [keys.keyId] })).delegations[0]!.deadlineMs).toBeGreaterThan(Date.now());
 
     const worker = adapter('worker');
     record = (await worker.store(login())).record;
@@ -267,6 +269,12 @@ describe.runIf(nodeUrl)('EnclaveNodeVault 와 진짜 노드', { timeout: 30_000 
     const state = { cookies: [], origins: [{ origin: 'https://shop.example', localStorage: [{ name: 'k', value: 'fake-state-not-real' }] }] };
     await store.save({ userId, keyId: keys.keyId, domain: 'shop.example', state, context: '' });
     expect(await store.load({ userId, domain: 'shop.example', context: '' })).toEqual(state);
+  });
+
+  it('끄면 query 가 살아 있는 위임을 주지 않는다', async () => {
+    expect(await send({ type: 'off', log_pk: b64u(keys.logPk), name_key: b64u(keys.nameKey), first_gen: 2 })).toMatchObject({ ok: true });
+    const [after] = (await adapter('api').query({ userId, keyIds: [keys.keyId] })).delegations;
+    expect(after!.present && after!.deadlineMs > Date.now()).toBe(false);
   });
 });
 

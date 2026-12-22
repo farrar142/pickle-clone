@@ -26,7 +26,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -53,7 +56,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -80,7 +86,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -107,7 +116,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -134,7 +146,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -161,7 +176,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -210,7 +228,10 @@
             "쿠키 1개",
             "합계 1,000원"
           ]
-        }
+        },
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -237,7 +258,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -264,7 +288,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     },
     {
@@ -291,7 +318,10 @@
         "cardLast4": null,
         "recordId": null,
         "chain": null,
-        "purchase": null
+        "purchase": null,
+        "reason": null,
+        "username": null,
+        "channel": null
       }
     }
   ]
