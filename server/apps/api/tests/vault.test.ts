@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { applyPermissionAnswerTx, createTaskCard, createVaultCardTx } from '@pickle/events';
 import { cardSiteBindBytes, itemBindBytes, keyProofBytes, type VaultForm, type VaultRequestData } from '@pickle/vault';
-import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, signed, type DeviceKeys } from '@pickle/vault/testing';
+import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader, signed, type DeviceKeys } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 import { TestWs } from './wsClient.js';
 
@@ -12,9 +12,10 @@ let h: Harness;
 let base: string;
 const secrets = new FakeSecretVault();
 const loginStates = new FakeLoginStateStore();
+const logs = new FakeUseLogReader();
 
 beforeAll(async () => {
-  h = await createHarness({}, { vault: { secrets, loginStates } });
+  h = await createHarness({}, { vault: { secrets, loginStates, logs } });
   await h.app.listen({ host: '127.0.0.1', port: 0 });
   const addr = h.app.server.address();
   base = `ws://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
@@ -430,5 +431,39 @@ describe('카드 넣는 곳 확인', () => {
     expect((await complete(owner.s, changed.requestId, { bind })).json()).toEqual({ saved: true, request: 'closed' });
     expect(await requestOf(changed.requestId)).toMatchObject({ vault: { result: 'expired' } });
     expect(await sitesOf(card.itemId)).toHaveLength(0);
+  });
+});
+
+describe('접근 기록', () => {
+  const listRequest = (signPk: Buffer, type = 'list_request') => ({ body: Buffer.from(JSON.stringify({ v: 4, type, sign_pk: signPk.toString('base64url'), family: 's' })).toString('base64url'), sig: 'fake-sig' });
+  const list = (s: Session, request: object) => call(s, 'POST', '/v1/vault/log/list', { request });
+  const records = (s: Session, body: object) => call(s, 'POST', '/v1/vault/log/records', body);
+
+  it('계정의 sign_pk 로 낸 목록 요청만 노드에 전달한다', async () => {
+    const owner = await userWithKey();
+    const other = await userWithKey();
+    expect((await list(owner.s, listRequest(owner.d.signPk))).json().statement).toBeDefined();
+    const refused = await list(owner.s, listRequest(other.d.signPk));
+    expect([refused.statusCode, refused.json().error.code]).toEqual([403, 'not_allowed']);
+    expect((await list(owner.s, listRequest(owner.d.signPk, 'renew'))).statusCode).toBe(403);
+    expect((await list(owner.s, { ...listRequest(owner.d.signPk), extra: 1 })).json().error.code).toBe('invalid_request');
+  });
+
+  it('본문은 내 key_id 아래에서만 읽고, 이름 형식과 100건 제한을 지킨다', async () => {
+    const owner = await userWithKey();
+    const other = await userWithKey();
+    logs.put(owner.keyId, 's', 'fake-name_1', Buffer.from('fake-body'));
+    const ask = { family: 's', names: ['fake-name_1', 'fake-missing'] };
+    expect((await records(owner.s, ask)).json()).toEqual({ records: [{ name: 'fake-name_1', body: Buffer.from('fake-body').toString('base64url') }, { name: 'fake-missing', body: null }] });
+    expect((await records(other.s, ask)).json().records.map((r: { body: string | null }) => r.body)).toEqual([null, null]);
+    for (const bad of [{ family: 'x', names: [] }, { family: 's', names: ['a/b'] }, { family: 's', names: ['..'] }, { family: 's', names: Array(101).fill('n') }, { ...ask, keyId: other.keyId }]) {
+      expect((await records(owner.s, bad)).json().error.code).toBe('invalid_request');
+    }
+  });
+
+  it('분당 60건을 넘으면 429', async () => {
+    const owner = await userWithKey();
+    for (let i = 0; i < 60; i++) await records(owner.s, { family: 's', names: [] });
+    expect((await records(owner.s, { family: 's', names: [] })).statusCode).toBe(429);
   });
 });
