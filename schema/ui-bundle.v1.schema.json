@@ -31,7 +31,8 @@
         { "if": { "properties": { "type": { "const": "Divider" } } }, "then": { "$ref": "#/$defs/Divider" } },
         { "if": { "properties": { "type": { "const": "Progress" } } }, "then": { "$ref": "#/$defs/Progress" } },
         { "if": { "properties": { "type": { "const": "FileCard" } } }, "then": { "$ref": "#/$defs/FileCard" } },
-        { "if": { "properties": { "type": { "const": "Button" } } }, "then": { "$ref": "#/$defs/Button" } }
+        { "if": { "properties": { "type": { "const": "Button" } } }, "then": { "$ref": "#/$defs/Button" } },
+        { "if": { "properties": { "type": { "const": "SecretForm" } } }, "then": { "$ref": "#/$defs/SecretForm" } }
       ]
     },
     "leafCommon": {
@@ -130,6 +131,25 @@
         "text": { "type": "string" },
         "onTap": { "$ref": "#/$defs/onTap" },
         "style": { "enum": ["primary", "secondary"] }
+      },
+      "unevaluatedProperties": false
+    },
+    "SecretForm": {
+      "description": "비밀 입력 카드. 앱이 네이티브로 그린다. 값은 모두 카드 state 를 가리키는 식이고, 입력한 비밀은 번들·state 에 없다.",
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["form", "requestId", "site", "label", "status"],
+      "properties": {
+        "form": { "type": "string" },
+        "requestId": { "type": "string" },
+        "site": { "type": "string" },
+        "label": { "type": "string" },
+        "once": { "type": ["string", "boolean"] },
+        "status": { "type": "string" },
+        "doneText": { "type": "string" },
+        "cardLast4": { "type": "string" },
+        "recordId": { "type": "string" },
+        "chain": { "type": "string" },
+        "purchase": { "type": "string" }
       },
       "unevaluatedProperties": false
     },

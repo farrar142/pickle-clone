@@ -256,16 +256,45 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+/** 비밀 입력 카드(셋째 조각 명세 §8). state 는 `@pickle/vault` 의 `VaultCardState`. */
+export const VAULT_CARD_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "vault-card",
+  "version": 1,
+  "root": {
+    "type": "SecretForm",
+    "form": "{{ state.form }}",
+    "requestId": "{{ state.requestId }}",
+    "site": "{{ state.site }}",
+    "label": "{{ state.label }}",
+    "once": "{{ state.once }}",
+    "status": "{{ state.status }}",
+    "doneText": "{{ state.doneText }}",
+    "cardLast4": "{{ state.cardLast4 }}",
+    "recordId": "{{ state.recordId }}",
+    "chain": "{{ state.chain }}",
+    "purchase": "{{ state.purchase }}",
+    "fallback": {
+      "type": "Text",
+      "text": "앱을 업데이트해 주세요"
+    }
+  }
+} as Bundle;
+
 export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'task-card@1': TASK_CARD_BUNDLE,
   'task-card@2': TASK_CARD_V2_BUNDLE,
   'permission-card@1': PERMISSION_CARD_BUNDLE,
+  'vault-card@1': VAULT_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */
 export const TASK_CARD_REF = 'task-card@2';
 /** 허락 카드가 가리키는 번들 참조. */
 export const PERMISSION_CARD_REF = 'permission-card@1';
+
+/** 입력 카드가 가리키는 번들 참조. */
+export const VAULT_CARD_REF = 'vault-card@1';
 
 /** `이름@버전` 의 번들. 버전 없이 이름만 주면 가장 높은 버전. */
 export function findBundle(name: string): Bundle | undefined {

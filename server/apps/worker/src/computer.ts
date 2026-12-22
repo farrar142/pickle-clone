@@ -1,4 +1,4 @@
-import type { ToolOutcome } from '@pickle/computer';
+import type { ToolOutcome, VaultComputer } from '@pickle/computer';
 
 /** 작업 하나가 쓰는 컴퓨터(브라우저·파일). 작업이 끝나면 `close()` 로 내린다. */
 export interface ComputerSession {
@@ -6,6 +6,8 @@ export interface ComputerSession {
   close(): Promise<void>;
   /** 컨테이너가 아직 있는가. 없으면 항상 있다고 본다. */
   alive?(): Promise<boolean>;
+  /** 비밀 보관 확장. 없으면 비밀 도구를 쓸 수 없다. */
+  vault?: VaultComputer;
 }
 
 /** 작업마다 컴퓨터를 하나 연다. 실제 구현은 launcher 와 CDP 로 붙고, 시험은 가짜를 끼운다. */

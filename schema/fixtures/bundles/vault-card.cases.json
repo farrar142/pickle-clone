@@ -1,0 +1,298 @@
+{
+  "description": "vault-card.bundle.json 을 상태로 푼 결과. 앱 해석기도 같은 트리를 내야 한다.",
+  "bundle": "vault-card.bundle.json",
+  "cases": [
+    {
+      "name": "열림 — 로그인",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "form": "login"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "login",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "열림 — 인증 코드",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "form": "code"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "code",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "열림 — 카드",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "form": "card"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "card",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "열림 — 비밀값",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "form": "secret"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "secret",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "열림 — 한 번만 쓰는 비밀값",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": true,
+        "status": "open",
+        "doneText": "",
+        "form": "secret"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "secret",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": true,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "열림 — 접근 허용",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "form": "access"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "access",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "열림 — 카드 넣는 곳",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "form": "card_site",
+        "cardLast4": "0000",
+        "recordId": "22222222-2222-4222-8222-222222222222",
+        "chain": [
+          "pay.example",
+          "shop.example"
+        ],
+        "purchase": {
+          "title": "가짜 주문",
+          "lines": [
+            "쿠키 1개",
+            "합계 1,000원"
+          ]
+        }
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "card_site",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "open",
+        "doneText": "",
+        "cardLast4": "0000",
+        "recordId": "22222222-2222-4222-8222-222222222222",
+        "chain": [
+          "pay.example",
+          "shop.example"
+        ],
+        "purchase": {
+          "title": "가짜 주문",
+          "lines": [
+            "쿠키 1개",
+            "합계 1,000원"
+          ]
+        }
+      }
+    },
+    {
+      "name": "저장됨",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "done",
+        "doneText": "저장했어요",
+        "form": "login"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "login",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "done",
+        "doneText": "저장했어요",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "닫힘",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "closed",
+        "doneText": "",
+        "form": "card"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "card",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "closed",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    },
+    {
+      "name": "만료",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "expired",
+        "doneText": "",
+        "form": "code"
+      },
+      "now": "2026-12-22T04:00:00Z",
+      "expect": {
+        "type": "SecretForm",
+        "form": "code",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "site": "shop.example",
+        "label": "가짜 상점",
+        "once": false,
+        "status": "expired",
+        "doneText": "",
+        "cardLast4": null,
+        "recordId": null,
+        "chain": null,
+        "purchase": null
+      }
+    }
+  ]
+}

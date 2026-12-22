@@ -1,0 +1,67 @@
+// 어댑터(명세 §13). 구현은 #230, 시험용 가짜는 `@pickle/vault/testing`.
+import type { CommandEnvelope, ReleaseField, SignedMessage, VaultNodeInfo, VaultRecord } from './record.js';
+
+export type ReleaseSource = { record: VaultRecord } | { oneTime: { keyId: string; id: string } };
+
+export interface ReleaseRequest {
+  userId: string;
+  source: ReleaseSource;
+  field: ReleaseField;
+  /** `https://{host}[:port]` */
+  origin: string;
+  /** 접근 기록에 「서버가 적은 말」로 남는다. 256자까지. */
+  context: string;
+}
+
+export interface StoreRequest {
+  userId: string;
+  keyId: string;
+  /** `STATE_…` 같은 노드 이름. 만드는 기록은 `vault_secret` 이다. */
+  name: string;
+  sites: string[];
+  value: string;
+  context: string;
+}
+
+export interface DelegationPresence {
+  keyId: string;
+  present: boolean;
+  deadlineMs: number;
+}
+
+/** 노드 호출. 실패는 `VaultError` 로 던진다. 구현은 요청·응답 본문을 로그에 남기지 않는다. */
+export interface SecretVault {
+  nodes(): Promise<VaultNodeInfo[]>;
+  challenge(node: string): Promise<{ challenge: string }>;
+  command(node: string, o: { userId: string; envelope: CommandEnvelope }): Promise<{ reply: SignedMessage }>;
+  listLog(request: SignedMessage): Promise<{ statement: SignedMessage }>;
+  /** 봉인은 구현 안에서 푼다. 돌려주는 값은 평문이라 메모리에만 둔다. */
+  release(o: ReleaseRequest): Promise<{ value: string; logItem: string }>;
+  store(o: StoreRequest): Promise<{ record: VaultRecord; logItem: string }>;
+  discard(o: { userId: string; keyId: string; ids: string[]; context: string }): Promise<{ discarded: number }>;
+  query(o: { userId: string; keyIds: string[] }): Promise<{ delegations: DelegationPresence[] }>;
+}
+
+export type LogFamily = 's' | 'e';
+
+export interface UseLogReader {
+  /** 계정 `keyId` 의 접두어는 구현이 붙인다. `names` 는 `log/list` 의 이름 꼬리. 없는 것은 `body: null`. */
+  read(o: { keyId: string; family: LogFamily; names: string[] }): Promise<Array<{ name: string; body: Uint8Array | null }>>;
+}
+
+/** Playwright `storageState` 의 꼴. 저장한 등록 도메인의 것만 담는다. */
+export interface LoginState {
+  cookies: Array<{ name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; sameSite: 'Strict' | 'Lax' | 'None' }>;
+  origins: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+}
+
+export interface LoginStateStore {
+  /** 새 데이터 키를 노드 `store` 로 남기고 암호화해 둔다. */
+  save(o: { userId: string; keyId: string; domain: string; state: LoginState; context: string }): Promise<void>;
+  /** 저장한 것이 없으면 `null`. 접근이 꺼져 있으면 `VaultError('delegation_absent')`. */
+  load(o: { userId: string; domain: string; context: string }): Promise<LoginState | null>;
+  /** 저장해 둔 등록 도메인. 값을 풀지 않는다. */
+  domains(userId: string): Promise<string[]>;
+  /** `domain` 이 없으면 그 사용자의 것 전부. */
+  delete(o: { userId: string; domain?: string }): Promise<void>;
+}

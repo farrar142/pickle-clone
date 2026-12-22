@@ -9,16 +9,17 @@
     "start": "node --env-file-if-exists=../../../.env dist/main.js"
   },
   "dependencies": {
+    "@pickle/agent": "workspace:*",
+    "@pickle/computer": "workspace:*",
     "@pickle/db": "workspace:*",
     "@pickle/events": "workspace:*",
     "@pickle/protocol": "workspace:*",
     "@pickle/queues": "workspace:*",
+    "@pickle/storage": "workspace:*",
+    "@pickle/vault": "workspace:*",
     "bullmq": "^5.58.0",
     "drizzle-orm": "^0.45.4",
-    "ioredis": "^5.6.1",
-    "@pickle/agent": "workspace:*",
-    "@pickle/computer": "workspace:*",
-    "@pickle/storage": "workspace:*"
+    "ioredis": "^5.6.1"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",

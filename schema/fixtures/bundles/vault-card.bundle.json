@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "vault-card",
+  "version": 1,
+  "root": {
+    "type": "SecretForm",
+    "form": "{{ state.form }}",
+    "requestId": "{{ state.requestId }}",
+    "site": "{{ state.site }}",
+    "label": "{{ state.label }}",
+    "once": "{{ state.once }}",
+    "status": "{{ state.status }}",
+    "doneText": "{{ state.doneText }}",
+    "cardLast4": "{{ state.cardLast4 }}",
+    "recordId": "{{ state.recordId }}",
+    "chain": "{{ state.chain }}",
+    "purchase": "{{ state.purchase }}",
+    "fallback": {
+      "type": "Text",
+      "text": "앱을 업데이트해 주세요"
+    }
+  }
+}

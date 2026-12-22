@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { consumeInvite, events, invites, messages, users } from '../src/index.js';
+import { consumeInvite, events, invites, messages, users, vaultItems, } from '../src/index.js';
 import { createTestDb, type TestDb } from '../src/testing.js';
 
 // pg 오류 코드를 꺼낸다(drizzle 이 원인을 cause 에 싸 둔다).
@@ -72,5 +72,13 @@ describe('제약', () => {
     const u = await newUser();
     const bad = t.db.insert(invites).values({ codeHash: 'h-half', usedBy: u.id });
     expect(await pgCode(bad)).toBe('23514');
+  });
+
+  it('vault_items: 로그인은 (사용자, 사이트, 아이디)가 하나, 다른 종류는 겹쳐도 된다', async () => {
+    const u = await newUser();
+    const row = { userId: u.id, keyId: 'k', kind: 'login', site: 'shop.example', username: 'fake-user', record: {} };
+    await t.db.insert(vaultItems).values(row);
+    expect(await pgCode(t.db.insert(vaultItems).values(row))).toBe('23505');
+    await t.db.insert(vaultItems).values([{ ...row, kind: 'secret' }, { ...row, kind: 'secret' }]);
   });
 });
