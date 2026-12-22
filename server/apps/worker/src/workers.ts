@@ -6,8 +6,8 @@ import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
 import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
-import { runTask } from './task.js';
-import type { PermissionLimits } from './permission.js';
+import { resumeTask, runTask } from './task.js';
+import { isResumable, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { LockBusy, UserLock } from './userLock.js';
@@ -91,18 +91,23 @@ export function startWorkers(o: WorkersOptions): Workers {
       throw new LlmNotConfiguredError('router');
     },
   };
-  const taskDeps = { db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.permission ? { permission: o.permission } : {}), ...(o.push ? { push: o.push } : {}) };
+  // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
+  const stopping = new AbortController();
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, maxSteps: o.maxSteps, ...(o.permission ? { permission: o.permission } : {}), ...(o.push ? { push: o.push } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
     async (job: Job<ComputerJob>, token?: string) => {
+      const { taskId, requestId } = job.data;
+      // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
+      if (job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
       try {
         await computerLock.run(job.data.userId, async () => {
           o.onComputerJob?.(job.data, 'start');
           try {
             busyCount.delete(job.data.taskId);
-            await runTask(taskDeps, job.data.taskId);
+            await (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!) : runTask(taskDeps, taskId));
           } finally {
             o.onComputerJob?.(job.data, 'end');
           }
@@ -128,6 +133,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     chat,
     computer,
     close: async () => {
+      stopping.abort();
       await Promise.all([setup.close(), chat.close(), computer.close()]);
     },
   };
