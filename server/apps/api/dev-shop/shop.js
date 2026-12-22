@@ -35,6 +35,12 @@ for (const button of document.querySelectorAll('[data-add]')) {
     render();
   });
 }
+document.querySelector('[data-reveal]')?.addEventListener('click', (event) => {
+  const input = document.querySelector('[name=password]');
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  event.currentTarget.setAttribute('aria-pressed', String(show));
+});
 document.querySelector('[data-order]')?.addEventListener('click', () => location.assign('/done'));
 // 뒤로 가기로 돌아온 화면도 지금 장바구니를 보인다.
 window.addEventListener('pageshow', render);

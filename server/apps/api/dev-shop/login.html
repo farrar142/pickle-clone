@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>로그인 — 쿠키 가게</title>
+<link rel="stylesheet" href="/shop.css">
+<link rel="icon" href="data:,">
+<script src="/shop.js" defer></script>
+</head>
+<body>
+<p class="banner">시험용 가게 — 실제 주문 아님</p>
+<header><h1>로그인</h1><a href="/">쿠키 가게</a></header>
+<main>
+{{error}}
+<form method="post" action="/login">
+<label>아이디<input name="username" autocomplete="username" required></label>
+<label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+<button type="button" data-reveal aria-pressed="false">비밀번호 보기</button>
+<button type="submit">로그인</button>
+</form>
+</main>
+</body>
+</html>

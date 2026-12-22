@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카드 결제</title>
+<link rel="stylesheet" href="/shop.css">
+<link rel="icon" href="data:,">
+<script src="/shop.js" defer></script>
+</head>
+<body>
+<p class="banner">시험용 가게 — 실제 주문 아님</p>
+<main>
+{{error}}
+<form method="post" action="/pay/frame">
+<div class="split" role="group" aria-label="카드 번호">
+<input name="n1" inputmode="numeric" maxlength="4" aria-label="카드 번호 1번째 칸" autocomplete="cc-number" required>
+<input name="n2" inputmode="numeric" maxlength="4" aria-label="카드 번호 2번째 칸" required>
+<input name="n3" inputmode="numeric" maxlength="4" aria-label="카드 번호 3번째 칸" required>
+<input name="n4" inputmode="numeric" maxlength="4" aria-label="카드 번호 4번째 칸" required>
+</div>
+<label>유효기간 (MM/YY)<input name="exp" autocomplete="cc-exp" maxlength="5" required></label>
+<label>CVC<input name="cvc" type="password" inputmode="numeric" autocomplete="cc-csc" maxlength="3" required></label>
+<label>카드 명의자<input name="holder" autocomplete="cc-name" required></label>
+<button type="submit">결제하기</button>
+</form>
+</main>
+</body>
+</html>

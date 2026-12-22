@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>문자 인증 — 쿠키 가게</title>
+<link rel="stylesheet" href="/shop.css">
+<link rel="icon" href="data:,">
+<script src="/shop.js" defer></script>
+</head>
+<body>
+<p class="banner">시험용 가게 — 실제 주문 아님</p>
+<header><h1>문자 인증</h1><a href="/">쿠키 가게</a></header>
+<main>
+{{error}}
+<p>문자로 보낸 인증번호: <strong data-sms-code>{{smsCode}}</strong></p>
+<form method="post" action="/login/otp">
+<div class="split" role="group" aria-label="인증번호">
+<input name="d1" inputmode="numeric" maxlength="1" aria-label="인증번호 1번째 자리" autocomplete="one-time-code" required>
+<input name="d2" inputmode="numeric" maxlength="1" aria-label="인증번호 2번째 자리" required>
+<input name="d3" inputmode="numeric" maxlength="1" aria-label="인증번호 3번째 자리" required>
+<input name="d4" inputmode="numeric" maxlength="1" aria-label="인증번호 4번째 자리" required>
+<input name="d5" inputmode="numeric" maxlength="1" aria-label="인증번호 5번째 자리" required>
+<input name="d6" inputmode="numeric" maxlength="1" aria-label="인증번호 6번째 자리" required>
+</div>
+<button type="submit">확인</button>
+</form>
+</main>
+</body>
+</html>
