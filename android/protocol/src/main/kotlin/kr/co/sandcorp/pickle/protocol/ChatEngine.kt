@@ -38,6 +38,9 @@ data class ChatItem(
     val choice: ChoiceCard? get() = if (kind == "choice") WireMessage(messageId ?: key, seq, role, kind, body).choiceCard() else null
 }
 
+/** 화면에 있는 것보다 앞의 대화. [More] 는 더 있을 수 있고, [Start] 는 맨 처음까지 불러왔다. */
+enum class OlderHistory { Unknown, More, Loading, Failed, Start }
+
 data class ChatState(
     val items: List<ChatItem> = emptyList(),
     /** 피클 이름 아래 상태 줄. 없으면 null. */
@@ -57,6 +60,7 @@ data class ChatState(
     val answering: Set<String> = emptySet(),
     /** 버튼 답이 닿았는지 모르는 허락 요청 id. 버튼은 다시 열려 있고, 누르기 전에는 다시 보내지 않는다. */
     val answerFailed: Set<String> = emptySet(),
+    val older: OlderHistory = OlderHistory.Unknown,
 )
 
 /** 엔진이 화면 흐름에 알리는 일. */
@@ -134,6 +138,11 @@ class ChatEngine(
         /** 서버에서 대화 목록을 받았다(`null` 이면 로그아웃). */
         data class History(val resp: MessagesResponse?) : Msg
 
+        data object LoadOlder : Msg
+
+        /** 앞 대화를 받았다. [resp] 가 null 이면 못 받았다. */
+        data class Older(val epoch: Int, val resp: MessagesResponse?, val signedOut: Boolean) : Msg
+
         data object Stop : Msg
     }
 
@@ -150,6 +159,10 @@ class ChatEngine(
     private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
     private val unconfirmed = LinkedHashSet<String>() // 버튼을 눌렀고 아직 카드가 answered 가 안 된 requestId. 답 자체는 두지 않는다.
     private val awaitingReply = HashSet<String>() // 지금 연결로 보냈고 서버가 아직 아무 말도 없는 requestId
+
+    /** 앞 대화를 받는 동안 온 카드 패치. 아직 없는 카드라 버려지므로 받은 뒤에 다시 적용한다. */
+    private val latePatches = mutableListOf<ServerEvent.CardPatch>()
+    private var epoch = 0
 
     /** 시작한다(여러 번 불러도 한 번만). */
     fun start() {
@@ -182,6 +195,11 @@ class ChatEngine(
         inbox.trySend(Msg.Answer(requestId, optionId))
     }
 
+    /** 가장 오래된 말풍선 앞의 대화를 이어 불러온다. 더 없거나 이미 불러오는 중이면 아무것도 하지 않는다. */
+    fun loadOlder() {
+        inbox.trySend(Msg.LoadOlder)
+    }
+
     private suspend fun run() {
         restoreOutbox()
         showCached()
@@ -201,6 +219,8 @@ class ChatEngine(
                     pendingChoices.clear()
                     unconfirmed.clear()
                     awaitingReply.clear()
+                    latePatches.clear()
+                    epoch++
                     _state.value = ChatState()
                     cache.save(null)
                     return
@@ -211,6 +231,8 @@ class ChatEngine(
                         connect()
                     }
                 }
+                Msg.LoadOlder -> requestOlder()
+                is Msg.Older -> if (m.epoch == epoch) applyOlder(m)
                 is Msg.Text -> if (m.gen == gen) onText(m.text)
                 is Msg.Closed -> if (m.gen == gen) onDisconnected(m.code)
                 is Msg.Failed -> if (m.gen == gen) onDisconnected(null)
@@ -321,8 +343,42 @@ class ChatEngine(
         for (m in resp.messages) loadCardFromBody(m)
         reconcileAnswers()
         noteServerTime(resp.serverTime)
-        update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all()) }
+        update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all(), older = olderAfter(resp)) }
         saveCache()
+    }
+
+    private fun olderAfter(resp: MessagesResponse) = if (resp.messages.size < PAGE_SIZE) OlderHistory.Start else OlderHistory.More
+
+    private fun requestOlder() {
+        val st = _state.value
+        if (st.older != OlderHistory.More && st.older != OlderHistory.Failed) return
+        val before = st.items.mapNotNull { it.seq }.minOrNull() ?: return
+        update { it.copy(older = OlderHistory.Loading) }
+        latePatches.clear()
+        val e = epoch
+        scope.launch {
+            val r = sessions.authorized { api.messages(it, before, PAGE_SIZE) }
+            inbox.trySend(Msg.Older(e, (r as? ApiResult.Ok)?.value, r is ApiResult.Failure && r.status == 401))
+        }
+    }
+
+    private fun applyOlder(m: Msg.Older) {
+        val resp = m.resp
+        if (resp == null) {
+            if (m.signedOut) _events.tryEmit(ChatEvent.SignedOut)
+            latePatches.clear()
+            update { it.copy(older = OlderHistory.Failed) }
+            return
+        }
+        for (msg in resp.messages) loadCardFromBody(msg)
+        // 응답이 만들어진 뒤의 패치만 적용된다(그 전 것은 번호로 걸러진다).
+        for (p in latePatches) cards.onPatch(p.cardId, p.id ?: continue, p.ops)
+        latePatches.clear()
+        update { s ->
+            val have = s.items.mapNotNullTo(HashSet()) { it.messageId }
+            s.copy(items = resp.messages.filterNot { it.id in have }.map { it.toItem() } + s.items, cards = cards.all(), older = olderAfter(resp))
+        }
+        reconcileAnswers()
     }
 
     /**
@@ -414,7 +470,7 @@ class ChatEngine(
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
             is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards(); reconcileAnswers() }
-            is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
+            is ServerEvent.CardPatch -> if (_state.value.older == OlderHistory.Loading && cards.snapshot(ev.cardId) == null) latePatches += ev else if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.AutonomyChanged -> _autonomy.tryEmit(ev.autonomy)
             is ServerEvent.Unknown -> Unit
@@ -497,6 +553,7 @@ class ChatEngine(
     }
 }
 
+private const val PAGE_SIZE = 50
 private const val CACHE_LIMIT = 50
 
 /** 기기에 두는 대화 목록(확정된 말풍선만. 카드는 `state`·`eventSeq` 를 몸에 실어 서버 응답과 같은 모양). */

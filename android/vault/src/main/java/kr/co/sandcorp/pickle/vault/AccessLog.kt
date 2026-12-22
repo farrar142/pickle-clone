@@ -15,7 +15,40 @@ data class CurrentSetting(val setting: Setting, val lastMs: Long, val lastOnDays
 /** 사용 기록의 이름이 말하는 것. [name] 은 접두어를 뗀 이름, [kinds] 는 종류별 이벤트 수. */
 data class EventRecord(val name: String, val timeMs: Long, val kinds: Map<String, Int>, val bodyHash: String)
 
-enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, OTHER }
+enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, SETTING, OTHER }
+
+/** 설정이 바뀐 줄의 [AccessEntry.type]. [AccessEntry.field] 는 유지 기간(일). */
+const val SETTING_TURNED_ON = "setting_on"
+const val SETTING_TURNED_OFF = "setting_off"
+const val SETTING_PERIOD = "setting_period"
+
+private const val SAME_TASK_GAP_MS = 3_600_000L
+private val TASK_MEMO = Regex("^「(.*)」 작업에서 ")
+
+/** 로그인 상태 기록의 메모가 말하는 작업 제목. */
+val AccessEntry.task: String?
+    get() = if (category == AccessCategory.STATE) TASK_MEMO.find(context)?.groupValues?.get(1) else null
+
+/**
+ * 같은 작업의 로그인 상태 줄을 한 묶음으로 모은다. [entries] 는 최신부터이고 묶음은 가장 늦은 줄의 자리에 선다.
+ * 작업은 메모의 제목으로 알고, 제목이 같아도 한 시간 넘게 떨어지면 다른 묶음이다. 메모를 모르는 줄은 혼자다.
+ */
+fun foldLoginStates(entries: List<AccessEntry>): List<List<AccessEntry>> {
+    val rows = mutableListOf<MutableList<AccessEntry>>()
+    val byTask = HashMap<String, MutableList<AccessEntry>>()
+    for (entry in entries) {
+        val task = entry.task
+        val row = task?.let { byTask[it] }?.takeIf { it.last().timeMs - entry.timeMs <= SAME_TASK_GAP_MS }
+        if (row != null) {
+            row += entry
+        } else {
+            val new = mutableListOf(entry)
+            rows += new
+            if (task != null) byTask[task] = new
+        }
+    }
+    return rows
+}
 
 /**
  * 접근 기록의 한 줄. [verified] 가 false 면 내용이 없거나 달라 이름의 종류와 시각만 안다.
@@ -72,6 +105,30 @@ class AccessLog(private val keys: AccountKeys) {
         } ?: return null
         if (B64u.decode(parts[4])?.size != 32) return null
         return SettingRecord(setting, timeMs)
+    }
+
+    /**
+     * 사람이 접근을 켜고 끄거나 유지 기간을 바꾼 줄. 명령 하나가 `gen` 하나이고, 앱을 열 때의 `renew` 는 같은 `gen` 이라
+     * 줄이 되지 않는다. 만료는 기록을 남기지 않는다.
+     */
+    fun settingChanges(names: List<String>): List<AccessEntry> {
+        var previous: Setting? = null
+        return names.distinct().mapNotNull { name -> readSetting(name)?.let { name to it } }
+            .groupBy { it.second.setting.gen }
+            .toSortedMap()
+            .values
+            .map { records ->
+                val setting = records.map { it.second.setting }.minWithOrNull(compareBy<Setting> { it.on }.thenBy { it.days })!!
+                val (name, first) = records.filter { it.second.setting == setting }.minBy { it.second.timeMs }
+                val before = previous
+                previous = setting
+                val type = when {
+                    !setting.on -> SETTING_TURNED_OFF
+                    before != null && before.on && before.days != setting.days -> SETTING_PERIOD
+                    else -> SETTING_TURNED_ON
+                }
+                AccessEntry(name, first.timeMs, AccessCategory.SETTING, type, verified = true, field = setting.days.toString())
+            }
     }
 
     fun readEvent(name: String): EventRecord? {
@@ -179,7 +236,7 @@ class AccessLog(private val keys: AccountKeys) {
                     AccessCategory.LOGIN, AccessCategory.CODE -> login++
                     AccessCategory.CARD -> card++
                     AccessCategory.SECRET -> secret++
-                    AccessCategory.STATE, AccessCategory.OTHER -> {}
+                    AccessCategory.STATE, AccessCategory.SETTING, AccessCategory.OTHER -> {}
                 }
             }
         }

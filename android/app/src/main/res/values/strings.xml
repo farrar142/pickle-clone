@@ -88,6 +88,10 @@
     <string name="chat_input_hint">메시지를 입력하세요</string>
     <string name="chat_send">보내기</string>
     <string name="chat_offline">연결하는 중</string>
+    <string name="chat_older_loading">지난 대화를 불러오는 중</string>
+    <string name="chat_older_failed">지난 대화를 불러오지 못했어요</string>
+    <string name="chat_older_start">대화의 처음</string>
+    <string name="chat_card_waiting">답할 카드</string>
     <string name="connect_retry">다시 시도</string>
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
@@ -246,6 +250,12 @@
     <string name="vault_log_used_card_cvc">CVC를 넣었어요</string>
     <string name="vault_log_used_secret">비밀 정보를 넣었어요</string>
     <string name="vault_log_release">값을 넣었어요</string>
+    <string name="vault_log_turned_on">접근을 켰어요 · %1$d일</string>
+    <string name="vault_log_turned_off">접근을 껐어요</string>
+    <string name="vault_log_period_changed">유지 기간을 %1$d일로 바꿨어요</string>
+    <string name="vault_log_states">로그인 상태 %1$d건</string>
+    <string name="vault_log_unfold">펼치기</string>
+    <string name="vault_log_fold">접기</string>
     <string name="vault_log_memo">메모</string>
     <string name="vault_log_today">오늘</string>
     <string name="vault_log_yesterday">어제</string>

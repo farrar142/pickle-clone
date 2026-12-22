@@ -25,9 +25,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +33,6 @@ import kr.co.sandcorp.pickle.vault.containsCardNumber
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,7 +64,6 @@ import kr.co.sandcorp.pickle.interpreter.FileBadge
 import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.ConnectionState
-import kr.co.sandcorp.pickle.protocol.awaitingReply
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
     Chat(PickleIcons.Tab.Chat, R.string.tab_chat),
@@ -100,6 +95,8 @@ fun ChatHomeScreen(
     onCardFocused: () -> Unit = {},
     notifications: NotificationSetting = NotificationSetting(),
     permission: PermissionUi = PermissionUi(),
+    /** 가장 오래된 말풍선 앞의 대화를 불러온다. */
+    onLoadOlder: () -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
@@ -123,7 +120,7 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused)
+                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
@@ -234,25 +231,12 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit) {
+private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit, onLoadOlder: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state)
         // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
         if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
-        val listState = rememberLazyListState()
-        val waiting = state.awaitingReply
-        // 카드 상태까지 받은 뒤에 옮긴다(그 전에는 말풍선 높이가 없다).
-        val focusIndex = focusCardId?.takeIf { it in state.cards }?.let { id -> state.items.indexOfFirst { it.cardId == id } }?.takeIf { it >= 0 }
-        StickToBottom(listState, focusIndex, lastIsMine = state.items.lastOrNull()?.role == "user", onFocused = onCardFocused)
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            state = listState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(PickleTheme.spacing.screenHorizontal),
-            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-        ) {
-            items(state.items, key = { it.key }) { item -> MessageRow(item, state, cards, onChoose, onRetry) }
-            if (waiting) item(key = "typing") { TypingBubble() }
-        }
+        ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth())
         var cardInChat by remember { mutableStateOf(false) }
         if (cardInChat) {
             Text(
@@ -275,71 +259,6 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
     }
 }
 
-/**
- * 목록을 바닥에 붙여 둔다. 새 항목이 들어오면 늘 바닥으로 가고, 바닥에 있던 동안 화면 높이(키보드)나
- * 마지막 항목 높이(카드 진행)가 바뀌어도 바닥을 지킨다. 사용자가 위로 올려 읽는 중이면 높이 변화로는 끌어내리지 않는다.
- * [focusIndex] 가 있으면 바닥 대신 그 항목으로 옮기고, 내가 말하거나 직접 스크롤하기 전에는 새 항목이 와도 끌어내리지 않는다.
- */
-@Composable
-private fun StickToBottom(listState: androidx.compose.foundation.lazy.LazyListState, focusIndex: Int?, lastIsMine: Boolean, onFocused: () -> Unit) {
-    val focus by androidx.compose.runtime.rememberUpdatedState(focusIndex)
-    val mineLast by androidx.compose.runtime.rememberUpdatedState(lastIsMine)
-    val focused by androidx.compose.runtime.rememberUpdatedState(onFocused)
-    LaunchedEffect(listState) {
-        var held = false
-        // 비웠다는 소식이 화면에 반영되기 전의 같은 요청은 다시 다루지 않는다.
-        var handled: Int? = null
-        var stick = true
-        var count = -1
-        var wasScrolling = false
-        androidx.compose.runtime.snapshotFlow {
-            val info = listState.layoutInfo
-            BottomShape(info.totalItemsCount, info.viewportSize.height, info.visibleItemsInfo.lastOrNull()?.size, listState.isScrollInProgress, listState.canScrollForward, focus)
-        }.collect { now ->
-            if (now.scrolling) { wasScrolling = true; return@collect }
-            // 스크롤을 놓은 자리가 바닥이 아니면(위로 올려 읽는 중) 붙어 있기를 멈춘다.
-            if (wasScrolling) { wasScrolling = false; held = false; stick = !listState.canScrollForward }
-            val target = now.focus
-            if (target == null) handled = null
-            if (target != null && target != handled && target < now.count) {
-                handled = target
-                listState.scrollToItem(target)
-                held = listState.canScrollForward
-                stick = !held
-                count = now.count
-                focused()
-                return@collect
-            }
-            if (now.count != count) {
-                count = now.count
-                if (mineLast) held = false
-                stick = !held
-            }
-            if (stick && now.count > 0) {
-                // 한 번에 못 닿으면(아래 항목이 아직 어림 높이로 재어졌던 경우) 다음 프레임에 실제 높이로 다시 맞춘다(S15).
-                repeat(MAX_STICK_PASSES) {
-                    scrollToEnd(listState, now.count - 1)
-                    if (!listState.canScrollForward) return@collect
-                    androidx.compose.runtime.withFrameNanos { }
-                }
-            }
-        }
-    }
-}
-
-private const val MAX_STICK_PASSES = 4
-
-/** 마지막 항목의 아래 끝을 화면 아래 끝에 맞춘다. 넘치는 offset 은 LazyColumn 이 끝에서 되돌린다. */
-private suspend fun scrollToEnd(listState: androidx.compose.foundation.lazy.LazyListState, last: Int) {
-    if (!listState.canScrollForward) return
-    listState.scrollToItem(last)
-    val size = listState.layoutInfo.visibleItemsInfo.lastOrNull { it.index == last }?.size ?: return
-    if (listState.canScrollForward) listState.scrollToItem(last, size)
-}
-
-// canScrollForward 도 모양에 넣는다: 바닥으로 간 뒤 위쪽 항목(md 말풍선)이 실제 높이로 다시 재어져 바닥에서 밀려나도 다시 붙인다(S15).
-private data class BottomShape(val count: Int, val viewport: Int, val lastSize: Int?, val scrolling: Boolean, val canScrollForward: Boolean, val focus: Int?)
-
 /** 상단: 가운데 아바타·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
 private fun ChatHeader(pickleName: String?, state: ChatState) {
@@ -358,7 +277,7 @@ private fun ChatHeader(pickleName: String?, state: ChatState) {
 }
 
 @Composable
-private fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
+internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit) {
     val mine = item.role == "user"
     when (item.kind) {
         "card" -> { CardRow(item, state, cards); return }
@@ -481,10 +400,7 @@ fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEng
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
+    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
 }
 
-private fun hasOpenInputCard(state: ChatState): Boolean = state.items.any { item ->
-    item.bundleRef?.startsWith("vault-card@") == true &&
-        ((item.cardId?.let { state.cards[it] }?.state as? kotlinx.serialization.json.JsonObject)?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content == "open"
-}
+private fun hasOpenInputCard(state: ChatState): Boolean = state.items.any { it.isInputCard && it.isOpenCard(state) }

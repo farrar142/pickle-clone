@@ -201,4 +201,50 @@ class AccessLogTest {
         assertTrue(access.entries(names(records), emptyMap()).entries.isEmpty())
         assertEquals(AccessUsage(0, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
     }
+
+    private fun settingName(timeMs: Long, gen: Long, state: String, days: Int): String {
+        val tail = "${(9_999_999_999_999L - timeMs).toString().padStart(13, '0')}.$gen.$state.$days.${B64u.encode(ByteArray(32))}"
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(account.nameKey(), "HmacSHA256"))
+        return "$tail.${B64u.encode(mac.doFinal("pickle.secure.v4.log-name\n$prefix/s/$tail".toByteArray()))}"
+    }
+
+    @Test
+    fun `켜고 끄고 기간을 바꾼 일은 줄이 되고 같은 gen 의 갱신은 되지 않는다`() {
+        val names = listOf(
+            settingName(1_000, 1, "on", 30),
+            settingName(2_000, 1, "on", 30), // 앱을 열 때의 갱신
+            settingName(3_000, 2, "on", 7),
+            settingName(4_000, 3, "off", 0),
+            settingName(5_000, 4, "on", 7),
+            settingName(6_000, 5, "on", 7), // 만료 뒤에 같은 기간으로 다시 켠 것
+        )
+        val lines = access.settingChanges(names.reversed())
+        assertEquals(
+            listOf(1_000L to SETTING_TURNED_ON, 3_000L to SETTING_PERIOD, 4_000L to SETTING_TURNED_OFF, 5_000L to SETTING_TURNED_ON, 6_000L to SETTING_TURNED_ON),
+            lines.map { it.timeMs to it.type },
+        )
+        assertEquals(listOf("30", "7", "0", "7", "7"), lines.map { it.field })
+        assertTrue(lines.all { it.verified && it.category == AccessCategory.SETTING })
+    }
+
+    private fun state(timeMs: Long, context: String, verified: Boolean = true) =
+        AccessEntry("r$timeMs", timeMs, AccessCategory.STATE, "secret_store", verified, context = context)
+
+    @Test
+    fun `같은 작업의 로그인 상태 줄은 한 묶음이고 확인하지 못한 줄은 혼자다`() {
+        fun memo(task: String) = "「$task」 작업에서 shop.example 로그인 상태를 남김"
+        val hour = 3_600_000L
+        val entries = listOf(
+            state(10 * hour, memo("장보기")),
+            state(10 * hour - 1, "", verified = false),
+            state(10 * hour - 2, memo("예약")),
+            state(10 * hour - 3, memo("장보기")),
+            state(8 * hour, memo("장보기")),
+        )
+        assertEquals(
+            listOf(listOf(entries[0], entries[3]), listOf(entries[1]), listOf(entries[2]), listOf(entries[4])),
+            foldLoginStates(entries),
+        )
+    }
 }
