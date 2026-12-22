@@ -35,6 +35,9 @@ export interface ToolOutcome {
 /** 모델에게 한 번에 돌려주는 접근성 트리 글자 수. 넘는 부분은 저장소 참조로만 남는다. */
 export const MODEL_TEXT_LIMIT = 20_000;
 
+/** 안쪽 화면이 빈 채로 읽혔을 때 모델이 알게 하는 줄. */
+export const PENDING_FRAMES_NOTE = '(아직 뜨지 않은 프레임이 있다 — 필요한 것이 안 보이면 browser_read 로 다시 읽는다)';
+
 export interface ComputerToolsOptions {
   taskId: string;
   browser: BrowserSession;
@@ -115,7 +118,7 @@ export class ComputerTools {
         const outputRef = await outputs.put({ taskId, seq: ctx.seq, kind: 'a11y', mime: 'text/plain; charset=utf-8', data });
         const cut = snapshot.length > MODEL_TEXT_LIMIT;
         const body = cut ? `${snapshot.slice(0, MODEL_TEXT_LIMIT)}\n…(길어서 여기까지만 보였다. scope 로 일부를 다시 읽는다)` : snapshot;
-        return this.withReceipt({ ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${body}`, outputRef });
+        return this.withReceipt({ ok: true, label: stepLabel(tool, i, { pageUrl: r.url }), text: `${r.title} — ${r.url}\n${r.pendingFrames ? `${PENDING_FRAMES_NOTE}\n` : ''}${body}`, outputRef });
       }
       case 'browser_click': {
         await this.beforeAction();

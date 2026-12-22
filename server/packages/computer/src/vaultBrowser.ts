@@ -106,7 +106,7 @@ export class BrowserVault implements VaultComputer {
   async currentSite(): Promise<FrameSite> {
     const page = this.o.page();
     let target = page.mainFrame();
-    for (const frame of page.frames()) {
+    for (const frame of page.frames().filter(hasDocument)) {
       const visible = await frame
         .locator(FIELD_SELECTOR)
         .filter({ visible: true })
@@ -245,7 +245,7 @@ export class BrowserVault implements VaultComputer {
   async liveValues(): Promise<string[]> {
     const now: string[] = [];
     for (const page of this.o.context.pages()) {
-      for (const frame of page.frames()) {
+      for (const frame of page.frames().filter(hasDocument)) {
         const fields = await frame.$$('input[type=password]').catch(() => []);
         for (const field of fields) {
           now.push(await field.inputValue({ timeout: 1000 }).catch(() => ''));
@@ -307,6 +307,12 @@ export class BrowserVault implements VaultComputer {
     });
   }
 }
+
+/**
+ * 받은 문서가 있는 프레임. 아직 못 받은 프레임(늦거나 막힌 주소, 화면 밖의 지연 로딩)은 주소가 비었고,
+ * 거기에 묻는 호출은 문서가 올 때까지 돌아오지 않는다(#337). 칸이 없으니 묻지 않는다.
+ */
+const hasDocument = (frame: Frame): boolean => frame.url() !== '';
 
 const tabChain = (t: TabTrail): string[] => [...(t.previous ? [t.previous] : []), ...(t.host ? [t.host] : [])];
 
