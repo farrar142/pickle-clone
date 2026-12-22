@@ -38,6 +38,16 @@ class BundleFixturesTest {
     }
 
     @Test
+    fun 허락_카드와_작업_카드_2판은_서버와_같은_트리를_낸다() {
+        for (name in listOf("permission-card", "task-card-2")) {
+            val doc = Fixtures.json("bundles/$name.cases.json")
+            val bundle = parseBundle(Fixtures.text("bundles/" + doc.getValue("bundle").jsonPrimitive.content))!!
+            val failures = check(doc.cases()) { c -> c["bundle"]?.let { parseBundle(it.toString())!! } ?: bundle }
+            if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
+        }
+    }
+
+    @Test
     fun 서버가_거부하는_번들도_앱을_죽이지_않는다() {
         val doc = Fixtures.json("bundles/invalid.cases.json")
         for (key in listOf("invalid", "valid")) {

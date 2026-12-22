@@ -53,6 +53,8 @@ data class ChatState(
     val clockOffsetMs: Long = 0,
     /** `hello` 를 받은 횟수. 연결이 새로 붙을 때마다 늘며, 번들을 다시 확인할 때를 알린다. */
     val helloCount: Int = 0,
+    /** 버튼으로 답해 두 번 못 누르게 막은 허락 요청 id. */
+    val answering: Set<String> = emptySet(),
 )
 
 /** 엔진이 화면 흐름에 알리는 일. */
@@ -116,6 +118,8 @@ class ChatEngine(
 
         data class Choose(val messageId: String, val choiceId: String) : Msg
 
+        data class Answer(val requestId: String, val optionId: String) : Msg
+
         /** 서버에서 대화 목록을 받았다(`null` 이면 로그아웃). */
         data class History(val resp: MessagesResponse?) : Msg
 
@@ -133,6 +137,7 @@ class ChatEngine(
     private var tokenInUse: String? = null
     private val outbox = LinkedHashMap<String, String>() // clientId → text (보낸 순서)
     private val pendingChoices = LinkedHashMap<String, String>() // messageId → choiceId
+    private val pendingAnswers = LinkedHashMap<String, String>() // requestId → optionId. 카드가 answered 가 될 때까지 둔다.
 
     /** 시작한다(여러 번 불러도 한 번만). */
     fun start() {
@@ -160,6 +165,11 @@ class ChatEngine(
         inbox.trySend(Msg.Choose(messageId, choiceId))
     }
 
+    /** 허락 카드의 버튼 답. 요청당 한 번만 보내고, 끊겼으면 보관했다가 붙은 뒤 보낸다. */
+    fun answerPermission(requestId: String, optionId: String) {
+        inbox.trySend(Msg.Answer(requestId, optionId))
+    }
+
     private suspend fun run() {
         restoreOutbox()
         showCached()
@@ -177,6 +187,7 @@ class ChatEngine(
                     outbox.clear()
                     outboxStore.save(emptyList())
                     pendingChoices.clear()
+                    pendingAnswers.clear()
                     _state.value = ChatState()
                     cache.save(null)
                     return
@@ -216,15 +227,39 @@ class ChatEngine(
                         update { s -> s.copy(items = s.items.map { if (it.messageId == m.messageId) it.withSelected(m.choiceId) else it }) }
                     }
                 }
+                is Msg.Answer -> if (m.requestId !in _state.value.answering) {
+                    pendingAnswers[m.requestId] = m.optionId
+                    persistOutbox()
+                    if (hello) conn?.send(ClientMessages.answer(m.requestId, m.optionId))
+                    update { it.copy(answering = it.answering + m.requestId) }
+                }
             }
         }
     }
 
-    private fun persistOutbox() = outboxStore.save(outbox.map { (id, text) -> OutboxEntry(id, text) })
+    private fun persistOutbox() = outboxStore.save(
+        outbox.map { (id, text) -> OutboxEntry(id, text) } +
+            pendingAnswers.map { (requestId, optionId) -> OutboxEntry("perm:$requestId", "", requestId, optionId) },
+    )
+
+    /** 카드가 answered 로 바뀐 요청은 답이 닿은 것이다: 보관함에서 빼고 막힘을 푼다(버튼은 이미 사라졌다). */
+    private fun reconcileAnswers() {
+        if (pendingAnswers.isEmpty() && _state.value.answering.isEmpty()) return
+        val done = cards.all().values.mapNotNull { c ->
+            val o = c.state as? JsonObject ?: return@mapNotNull null
+            if ((o["status"] as? JsonPrimitive)?.content != "answered") return@mapNotNull null
+            (o["requestId"] as? JsonPrimitive)?.content
+        }.toSet()
+        if (done.isEmpty()) return
+        if (pendingAnswers.keys.removeAll(done)) persistOutbox()
+        update { it.copy(answering = it.answering - done) }
+    }
 
     /** 지난번에 못 보낸 말을 보내는 중 말풍선으로 되살린다(연결되면 같은 clientId 로 다시 보낸다). */
     private fun restoreOutbox() {
-        val saved = outboxStore.load()
+        val (answers, saved) = outboxStore.load().partition { it.requestId != null }
+        for (a in answers) pendingAnswers[a.requestId!!] = a.optionId.orEmpty()
+        if (answers.isNotEmpty()) update { it.copy(answering = it.answering + pendingAnswers.keys) }
         if (saved.isEmpty()) return
         for (e in saved) outbox[e.clientId] = e.text
         update { s -> s.copy(items = s.items + saved.map { ChatItem("c:${it.clientId}", null, it.clientId, "user", "text", JsonObject(mapOf("text" to JsonPrimitive(it.text))), null, pending = true) }) }
@@ -252,6 +287,7 @@ class ChatEngine(
     private fun applyHistory(resp: MessagesResponse) {
         val items = resp.messages.map { it.toItem() }
         for (m in resp.messages) loadCardFromBody(m)
+        reconcileAnswers()
         noteServerTime(resp.serverTime)
         update { it.copy(items = items + it.items.filter { p -> p.pending }, lastEventId = maxOf(it.lastEventId, resp.lastEventId), loaded = true, cards = cards.all()) }
         saveCache()
@@ -344,8 +380,8 @@ class ChatEngine(
             is ServerEvent.Error -> onRejected(ev)
             is ServerEvent.StatusChanged -> update { it.copy(status = ev.text) }
             is ServerEvent.PickleReady -> _events.tryEmit(ChatEvent.PickleReady)
-            is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards() }
-            is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards() }
+            is ServerEvent.CardCreated -> if (cards.loadSnapshot(ev.cardId, ev.state, ev.id ?: 0)) { saveCache(); publishCards(); reconcileAnswers() }
+            is ServerEvent.CardPatch -> if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.Unknown -> Unit
         }
@@ -358,9 +394,18 @@ class ChatEngine(
         // 선택은 서버가 한 번만 받으므로 보낸 뒤에는 잊는다.
         for ((messageId, choiceId) in pendingChoices) c.send(ClientMessages.choose(messageId, choiceId))
         pendingChoices.clear()
+        // 버튼 답은 같은 답의 재전송이 안전하므로 카드가 바뀔 때까지 남긴다.
+        for ((requestId, optionId) in pendingAnswers) c.send(ClientMessages.answer(requestId, optionId))
     }
 
     private fun onRejected(ev: ServerEvent.Error) {
+        val requestId = ev.requestId
+        if (requestId != null) {
+            if (pendingAnswers.remove(requestId) != null) persistOutbox()
+            // 이미 닫힌 요청은 카드 갱신을 기다린다. 한도에 걸렸으면 다시 누를 수 있어야 한다.
+            if (ev.code == "rate_limited") update { it.copy(answering = it.answering - requestId) }
+            return
+        }
         val id = ev.clientId ?: return
         if (outbox.remove(id) == null) return
         persistOutbox()

@@ -38,7 +38,7 @@ sealed class ServerEvent(val id: Long?) {
     class MessageAck(val clientId: String, val messageId: String) : ServerEvent(null)
 
     /** 서버가 이 말을 받지 않았다(`onboarding_required`·`rate_limited` 등). */
-    class Error(val code: String, val clientId: String?) : ServerEvent(null)
+    class Error(val code: String, val clientId: String?, val requestId: String? = null) : ServerEvent(null)
 
     class StatusChanged(val text: String?) : ServerEvent(null)
 
@@ -64,7 +64,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "hello" -> ServerEvent.Hello(p["lastEventId"]!!.jsonPrimitive.long, p["status"].asStringOrNull(), p["serverTime"].asStringOrNull())
         "message.created" -> ServerEvent.MessageCreated(id, WireJson.decodeFromJsonElement(WireMessage.serializer(), p["message"]!!))
         "message.ack" -> ServerEvent.MessageAck(p["clientId"]!!.jsonPrimitive.content, p["messageId"]!!.jsonPrimitive.content)
-        "error" -> ServerEvent.Error(p["code"]?.jsonPrimitive?.content.orEmpty(), p["clientId"].asStringOrNull())
+        "error" -> ServerEvent.Error(p["code"]?.jsonPrimitive?.content.orEmpty(), p["clientId"].asStringOrNull(), p["requestId"].asStringOrNull())
         "status.changed" -> ServerEvent.StatusChanged(p["text"].asStringOrNull())
         "pickle.ready" -> ServerEvent.PickleReady(id)
         "card.created" -> ServerEvent.CardCreated(
@@ -89,6 +89,9 @@ private fun JsonElement?.asStringOrNull(): String? = (this as? JsonPrimitive)?.t
 object ClientMessages {
     fun send(clientId: String, text: String): String =
         """{"type":"message.send","payload":{"clientId":${JsonPrimitive(clientId)},"text":${JsonPrimitive(text)}}}"""
+
+    fun answer(requestId: String, optionId: String): String =
+        """{"type":"permission.answer","payload":{"requestId":${JsonPrimitive(requestId)},"optionId":${JsonPrimitive(optionId)}}}"""
 
     fun choose(messageId: String, choiceId: String): String =
         """{"type":"choice.select","payload":{"messageId":${JsonPrimitive(messageId)},"choiceId":${JsonPrimitive(choiceId)}}}"""
