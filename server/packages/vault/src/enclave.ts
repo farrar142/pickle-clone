@@ -108,7 +108,6 @@ export class EnclaveNodeVault implements SecretVault {
     return { challenge: text(challenge) };
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async command(_node: string, o: { userId: string; envelope: CommandEnvelope }): Promise<{ reply: SignedMessage }> {
     const { reply } = await this.call<{ reply: SignedMessage }>('commands', { user_id: o.userId, envelope: o.envelope });
     return { reply: need(reply, typeof reply?.body === 'string' && typeof reply.sig === 'string') };
