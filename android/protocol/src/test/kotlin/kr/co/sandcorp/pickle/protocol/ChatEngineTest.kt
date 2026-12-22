@@ -367,6 +367,61 @@ class ChatEngineTest {
         assertEquals("succeeded", ((s.cards["c1"]!!.state as kotlinx.serialization.json.JsonObject)["status"] as JsonPrimitive).content)
     }
 
+    private val permissionCard =
+        """{"id":5,"type":"card.created","ts":"t","payload":{"cardId":"p1","messageId":"m9","bundleRef":"permission-card@1","state":{"requestId":"r1","status":"open"}}}"""
+
+    private fun answered(id: Long) =
+        """{"id":$id,"type":"card.patch","ts":"t","payload":{"cardId":"p1","ops":[{"op":"replace","path":"/status","value":"answered"}]}}"""
+
+    @Test
+    fun 끊긴_동안_누른_답은_보관했다가_붙은_뒤_보내고_카드가_answered_면_뺀다() = wait {
+        engine.start()
+        val first = transport.next()
+        first.hello(0)
+        first.say(permissionCard)
+        until { it.cards.containsKey("p1") }
+        first.drop()
+        until { it.connection == ConnectionState.Offline }
+        engine.answerPermission("r1", "o1")
+        engine.answerPermission("r1", "o2") // 요청당 한 번
+        until { "r1" in it.answering }
+        val c = transport.next()
+        assertEquals(listOf(OutboxEntry("perm:r1", "", "r1", "o1")), outboxStore.load())
+        assertTrue("말풍선은 서버가 만든다", engine.state.value.items.isEmpty())
+        c.hello(5)
+        until { it.connection == ConnectionState.Online }
+        assertEquals(listOf(ClientMessages.answer("r1", "o1")), c.sent.toList())
+        c.say(answered(6))
+        until { it.answering.isEmpty() }
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+    }
+
+    @Test
+    fun rate_limited_는_막힘을_풀고_permission_closed_는_막은_채_카드를_기다린다() = wait {
+        engine.start()
+        val c = transport.next()
+        c.hello(0)
+        engine.answerPermission("r1", "o1")
+        until { "r1" in it.answering }
+        c.say("""{"type":"error","ts":"t","payload":{"code":"rate_limited","requestId":"r1"}}""")
+        until { it.answering.isEmpty() }
+        engine.answerPermission("r1", "o1")
+        until { "r1" in it.answering }
+        c.say("""{"type":"error","ts":"t","payload":{"code":"permission_closed","requestId":"r1"}}""")
+        c.say("""{"type":"status.changed","ts":"t","payload":{"text":"다음"}}""")
+        until { it.status == "다음" }
+        assertEquals(setOf("r1"), engine.state.value.answering)
+        assertEquals(emptyList<OutboxEntry>(), outboxStore.load())
+    }
+
+    @Test
+    fun 버튼으로_답한_말풍선_뒤에는_입력_중을_보이지_않는다() {
+        fun mine(body: Map<String, kotlinx.serialization.json.JsonElement>) = ChatState(items = listOf(ChatItem("m:u1", "u1", null, "user", "text", JsonObject(body), 2)))
+        val text = mapOf<String, kotlinx.serialization.json.JsonElement>("text" to JsonPrimitive("네"))
+        assertFalse(mine(text + ("permission" to JsonObject(mapOf("requestId" to JsonPrimitive("r1"))))).awaitingReply)
+        assertTrue(mine(text).awaitingReply)
+    }
+
     @Test
     fun 카드_패치는_스냅샷_번호_이하면_버린다() {
         val t = CardTracker()

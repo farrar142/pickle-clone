@@ -49,6 +49,7 @@ data class CardsUi(
     /** 식의 `now`(ISO 8601 UTC). 1초마다 바뀐다. */
     val now: String = NOW_FORMAT.format(Instant.EPOCH),
     val onOpenArtifact: (artifactId: String, name: String?) -> Unit = { _, _ -> },
+    val onAnswerPermission: (requestId: String, optionId: String) -> Unit = { _, _ -> },
 )
 
 private val NOW_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)
@@ -89,8 +90,14 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         bundle,
         snapshot.state.toValue(),
         ui.now,
-        onAction = { action -> if (action is BundleAction.OpenArtifact) ui.onOpenArtifact(action.artifactId, null) },
+        onAction = { action ->
+            when (action) {
+                is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
+                is BundleAction.AnswerPermission -> ui.onAnswerPermission(action.requestId, action.optionId)
+            }
+        },
         modifier = Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth),
+        blocked = { it is BundleAction.AnswerPermission && it.requestId in state.answering },
     )
 }
 

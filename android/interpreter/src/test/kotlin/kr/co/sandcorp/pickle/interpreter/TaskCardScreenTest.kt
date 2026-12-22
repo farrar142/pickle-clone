@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -130,5 +131,56 @@ class TaskCardScreenTest {
         show(bundle, emptyMap())
         rule.onNodeWithText("음수.md").assertExists()
         rule.onNodeWithText("무한.md").assertExists()
+    }
+
+    private val permissionCard = parseBundle(Fixtures.text("bundles/permission-card.bundle.json"))!!
+
+    private fun permission(status: String, vararg labels: String) = mapOf(
+        "requestId" to s("r1"),
+        "emoji" to s("🛒"),
+        "title" to s("쿠키 세트 주문"),
+        "rows" to Value.Arr(listOf(Value.Obj(mapOf("label" to s("수량"), "value" to s("2개"))))),
+        "options" to Value.Arr(labels.mapIndexed { i, l -> Value.Obj(mapOf("id" to s("o${i + 1}"), "label" to s(l))) }),
+        "status" to s(status),
+        "answerText" to if (status == "answered") s(labels.first()) else Value.Null,
+    )
+
+    @Test
+    fun 열린_허락_카드는_버튼을_누르면_요청과_선택지를_알린다() {
+        val got = mutableListOf<BundleAction>()
+        show(permissionCard, permission("open", "네", "아니요")) { got += it }
+        rule.onNodeWithText("수량").assertExists()
+        rule.onNodeWithText("아니요").performClick()
+        assertEquals(listOf<BundleAction>(BundleAction.AnswerPermission("r1", "o2")), got)
+    }
+
+    @Test
+    fun 선택지가_셋이면_버튼도_셋() {
+        show(permissionCard, permission("open", "하나", "둘", "셋"))
+        for (label in listOf("하나", "둘", "셋")) rule.onNodeWithText(label).assertExists()
+    }
+
+    @Test
+    fun 답한_카드는_고른_답을_보이고_버튼이_없다() {
+        show(permissionCard, permission("answered", "네", "아니요"))
+        rule.onNodeWithText("✔ 네").assertExists()
+        rule.onNodeWithText("네").assertDoesNotExist()
+        rule.onNodeWithText("아니요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 막힌_버튼은_눌러도_알리지_않는다() {
+        val got = mutableListOf<BundleAction>()
+        rule.setContent { BundleView(permissionCard, Value.Obj(permission("open", "네")), now, { got += it }, blocked = { true }) }
+        rule.onNodeWithText("네").assertIsNotEnabled().performClick()
+        assertEquals(emptyList<BundleAction>(), got)
+    }
+
+    @Test
+    fun 허락_대기_작업_카드() {
+        val bundle = parseBundle(Fixtures.text("bundles/task-card-2.bundle.json"))!!
+        show(bundle, mapOf("title" to s("쿠키 주문"), "status" to s("awaiting_permission"), "currentLabel" to s("허락을 기다리는 중")))
+        rule.onNodeWithText("쿠키 주문").assertExists()
+        rule.onNodeWithText("허락을 기다리는 중").assertExists()
     }
 }

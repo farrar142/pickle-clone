@@ -22,7 +22,7 @@ class SharedPrefsOutboxStore(
         val sealed = prefs.getString(KEY, null) ?: return emptyList()
         return try {
             val arr = JSONArray(box.open(sealed) ?: return clearAndEmpty())
-            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text")) } }
+            List(arr.length()) { i -> arr.getJSONObject(i).let { OutboxEntry(it.getString("clientId"), it.getString("text"), it.optString("requestId").ifEmpty { null }, it.optString("optionId").ifEmpty { null }) } }
         } catch (_: Exception) {
             clearAndEmpty()
         }
@@ -33,7 +33,7 @@ class SharedPrefsOutboxStore(
             prefs.edit().remove(KEY).apply()
             return
         }
-        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text)) } }
+        val arr = JSONArray().apply { entries.forEach { put(JSONObject().put("clientId", it.clientId).put("text", it.text).putOpt("requestId", it.requestId).putOpt("optionId", it.optionId)) } }
         prefs.edit().putString(KEY, box.seal(arr.toString())).apply()
     }
 
