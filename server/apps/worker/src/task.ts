@@ -618,7 +618,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && isAction) acted = true;
-          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut) lastToolOk = outcome.ok; // 잘려서 버린 호출은 도구가 실패한 것이 아니다
+          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
