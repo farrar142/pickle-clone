@@ -139,6 +139,16 @@ describe('채팅으로 한 허락 답', () => {
     expect(systems.at(-1)).toContain('허락을 기다리는 일:\n- [대기 1] 「맛집 조사」: 「귤 주문」 에 대한 답을 기다리는 중 (선택지: 「주문하기」 / 「그만두기」)');
   });
 
+  it('기다리는 일은 카드 뒤의 첫 답까지만 새 일이고, 그다음부터는 「이미 알림」이다(#216)', async () => {
+    const w = await waitingUserSays('오늘 날씨 어때');
+    judge = async () => textReply('모르겠다');
+    await turn(w);
+    expect(systems.at(-1)).not.toContain('· 이미 알림\n');
+    const { message } = await postMessage(e.t.db, e.redis, { userId: w.userId, role: 'user', kind: 'text', body: { text: '고마워' }, clientId: 'again' });
+    await turn({ userId: w.userId, messageId: message.id });
+    expect(systems.at(-1)).toContain('(선택지: 「주문하기」 / 「그만두기」) · 이미 알림\n');
+  });
+
   it('판정하는 사이에 버튼이 먼저 확정하면 채팅은 지고 일반 대화 차례로 간다', async () => {
     const w = await waitingUserSays('응');
     judge = async (id) => {

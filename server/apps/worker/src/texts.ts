@@ -124,6 +124,7 @@ export function permissionOutcomeText(o: {
   rows: Array<{ label: string; value: string }>;
   answer: string;
   answeredBy: string | null;
+  answeredAt?: Date | null;
   optionLabel?: string;
   task: string;
   status: string;
@@ -135,7 +136,7 @@ export function permissionOutcomeText(o: {
   const rows = o.rows.map((r) => `${r.label} ${r.value}`).join(', ');
   const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
-    `「${o.title}」${rows ? `(${rows})` : ''} — ${answerPhrase(o)}`,
+    `「${o.title}」${rows ? `(${rows})` : ''} — ${answerPhrase(o)}${o.answeredAt ? ` (${kstStamp(o.answeredAt)}에 답함)` : ''}`,
     `작업 「${o.task}」: ${status}`,
     ...(o.steps.length > 0 ? [`답한 뒤 한 일: ${o.steps.slice(-RECORD_STEP_LIMIT).join(' / ')}`] : []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, RESULT_LIMIT)}」`] : []),
@@ -157,7 +158,7 @@ export function doneLineText(o: {
 }): string {
   const status = o.status === 'succeeded' && o.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[o.status] ?? o.status);
   return [
-    `${kstStamp(o.at)} 「${o.task}」 ${status}`,
+    `${kstStamp(o.at)}에 부탁 「${o.task}」 ${status}`,
     ...o.permissions.map((p) => `허락 「${p.title}」 ${p.status === 'answered' ? `${answerPhrase(p)}${p.answeredAt ? ` (${kstStamp(p.answeredAt)}에 답함)` : ''}` : '답을 기다리는 중'}`),
     ...(o.finishedAt ? [`${kstStamp(o.finishedAt)}에 끝남`] : []),
     ...(o.result ? [`결과 답: 「${oneLineClip(o.result, DONE_RESULT_LIMIT)}」`] : []),

@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull, max, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNull, like, max, ne, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
@@ -60,6 +60,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
       rows: request.rows as Array<{ label: string; value: string }>,
       answer: request.answerText ?? '',
       answeredBy: request.answeredBy,
+      answeredAt: request.answeredAt,
       optionLabel: optionLabelOf(request),
       task: task ?? '작업',
       status,
@@ -128,17 +129,36 @@ async function visitedAddresses(db: Db, userId: string): Promise<string[]> {
   return openedAddresses(steps);
 }
 
+/**
+ * 허락 카드가 뜬 뒤에 대화 차례의 답이 이미 나간 요청. 상기는 그 첫 답에서 한 번이면 된다:
+ * 서버가 가르지 않으면 모델은 앞선 안내를 따라 거의 모든 답에 「카드에서 골라 주세요」를 붙였다(#216).
+ */
+async function repliedSince(db: Db, userId: string, requestIds: string[]): Promise<Set<string>> {
+  if (requestIds.length === 0) return new Set();
+  const bubbles = await db
+    .select({ requestId: cards.requestId, seq: messages.seq })
+    .from(cards)
+    .innerJoin(messages, eq(messages.id, cards.messageId))
+    .where(inArray(cards.requestId, requestIds));
+  const [last] = await db
+    .select({ seq: max(messages.seq) })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'), like(messages.clientId, 'turn:%')));
+  return new Set(bubbles.filter((b) => (last?.seq ?? 0) > (b.seq ?? Infinity)).map((b) => b.requestId!));
+}
+
 /** 시스템 프롬프트에서 모델을 부를 때마다 DB 에서 다시 읽는 값(둘째 조각 명세 §6). */
 export async function promptState(db: Db, userId: string, taskId?: string) {
   const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
   const waiting = await openPermissions(db, userId);
+  const reminded = await repliedSince(db, userId, waiting.map((w) => w.requestId));
   return {
     pickleName: p?.name ?? '피클',
     autonomy: p?.autonomy,
     rules: await listRules(db, userId),
     records: await permissionRecords(db, userId, taskId),
     addresses: await visitedAddresses(db, userId),
-    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label) })),
+    waiting: waiting.map((w) => ({ task: w.task, title: w.title, options: w.options.map((o) => o.label), reminded: reminded.has(w.requestId) })),
     open: waiting,
   };
 }
