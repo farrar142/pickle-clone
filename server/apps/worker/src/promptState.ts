@@ -61,7 +61,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
       task: task ?? '작업',
       status,
       declined: (card as TaskCardState | null)?.declined === true,
-      steps: steps.filter((s) => s.taskId === request.taskId && s.startedAt >= request.answeredAt!).map((s) => s.label),
+      steps: steps.filter((s) => s.taskId === request.taskId && s.startedAt !== null && s.startedAt >= request.answeredAt!).map((s) => s.label),
       result: (finals.find((f) => f.clientId === `task-final:${request.taskId}`)?.body as { text?: string } | undefined)?.text,
     }),
   );
