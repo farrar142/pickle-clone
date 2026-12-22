@@ -289,6 +289,20 @@ describe('실패·멈춤', () => {
     expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId))).toHaveLength(3);
   });
 
+  it('사용자가 바꿔 말하면 상한을 다시 센다. 말이 없으면 그대로 멈춘다(#306)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    let n = 0;
+    handler = async () => {
+      if (++n === 2) await e.t.db.update(tasks).set({ interrupt: { kind: 'change', texts: ['차로 해 줘'] } }).where(eq(tasks.id, taskId));
+      return toolReply([{ id: `y${n}`, name: 'browser_read', input: {} }]);
+    };
+    await run(taskId, { maxSteps: 3 });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'step_limit' });
+    // 바꾸는 말 앞의 2번 + 그 뒤의 3번.
+    expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId))).toHaveLength(5);
+  });
+
   it('이미 닫힌 작업은 다시 돌리지 않는다(상태 조건)', async () => {
     const userId = await readyUser();
     const { taskId } = await seedTask(userId);

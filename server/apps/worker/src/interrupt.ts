@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { logFailure, type RunningTask } from '@pickle/agent';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, postMessageTx, publishEnvelope, type Envelope, type TaskCardState } from '@pickle/events';
+import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope, type TaskCardState } from '@pickle/events';
 import { transitionTask } from './taskState.js';
 import { stoppedText } from './texts.js';
 
@@ -52,7 +52,7 @@ export async function actionsDone(db: DbExecutor, taskId: string): Promise<strin
 }
 
 /** 도는 job 이 없는 작업을 그 자리에서 「그만뒀어요」로 닫고 안내를 남긴다. 이미 다른 상태면 빈 배열. */
-async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: string; title: string; at: Date }): Promise<Envelope[]> {
+async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: string; title: string; at: Date; unsent?: boolean; collect?: Stopped[] }): Promise<Envelope[]> {
   const actions = await actionsDone(tx, o.taskId);
   if (!(await transitionTask(tx, o.taskId, 'succeeded', { finishedAt: o.at }))) return [];
   const envs: Envelope[] = [];
@@ -69,9 +69,24 @@ async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: strin
     });
     envs.push(patched.env);
   }
-  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions) }, clientId: `task-final:${o.taskId}` });
+  const stopped: Stopped = { title: o.title, actions, unsent: o.unsent === true };
+  // 여러 일을 함께 닫을 때는 말풍선을 모아 하나로 낸다.
+  if (o.collect) {
+    o.collect.push(stopped);
+    return envs;
+  }
+  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions, false, stopped.unsent) }, clientId: `task-final:${o.taskId}` });
   if (notice.env) envs.push(notice.env);
   return envs;
+}
+
+/** 이 작업에서 사용자가 승인한 적이 있다. 없이 허락 카드에서 그만두면 주문은 나가지 않았다. */
+export async function everApproved(db: DbExecutor, taskId: string): Promise<boolean> {
+  const rows = await db
+    .select({ optionId: permissionRequests.optionId, options: permissionRequests.options })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')));
+  return rows.some((r) => r.optionId !== null && !declinesOption(r.options, r.optionId));
 }
 
 export interface InterruptInput {
@@ -82,6 +97,15 @@ export interface InterruptInput {
   text: string;
   /** 그 말풍선. 있으면 전했다는 표식(`body.answered`)을 같은 트랜잭션에 쓴다. */
   messageId?: string;
+  /** 있으면 그 자리에서 닫은 일의 안내를 내지 않고 여기 모은다. */
+  collect?: Stopped[];
+}
+
+export interface Stopped {
+  title: string;
+  actions: string[];
+  /** 승인한 적 없이 허락 카드에서 닫았다. */
+  unsent: boolean;
 }
 
 export type ResumeQueue = { enqueueResume?(taskId: string, userId: string, requestId: string): Promise<void> };
@@ -108,7 +132,7 @@ export async function interruptTask(deps: { db: Db; redis: Redis; computerQueue?
       // 열린 요청이 있으면 확정과 같은 잠금 순서(요청 → 카드 → 작업)로 다시 잡아야 한다.
       if (open) return { open: open.id, title: task.title ?? '작업' };
       let envs: Envelope[] = [];
-      if (task.status === 'queued' && o.kind === 'cancel') envs = await closeStoppedTx(tx, { userId: o.userId, taskId: task.id, title: task.title ?? '작업', at });
+      if (task.status === 'queued' && o.kind === 'cancel') envs = await closeStoppedTx(tx, { userId: o.userId, taskId: task.id, title: task.title ?? '작업', at, collect: o.collect });
       else await tx.update(tasks).set({ interrupt: { kind: o.kind, texts: [...(task.interrupt?.texts ?? []), o.text] } }).where(eq(tasks.id, task.id));
       await markAnswered(tx, o.messageId, task.id);
       return { done: true as const, envs };
@@ -121,8 +145,8 @@ export async function interruptTask(deps: { db: Db; redis: Redis; computerQueue?
     const closed = await db.transaction(async (tx) => {
       const [request] = await tx.select().from(permissionRequests).where(eq(permissionRequests.id, noted.open)).for('update').limit(1);
       if (request?.status !== 'open') return null;
-      const envs = await applyPermissionAnswerTx(tx, { userId: o.userId, requestId: request.id, taskId: o.taskId, optionId: null, answerText: o.text, answeredBy: 'chat', superseded: true, declined: o.kind === 'cancel', at }, async () => (await markAnswered(tx, o.messageId, o.taskId), null));
-      if (o.kind === 'cancel') envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at })));
+      const envs = await applyPermissionAnswerTx(tx, { userId: o.userId, requestId: request.id, taskId: o.taskId, optionId: null, answerText: o.text, answeredBy: 'chat', superseded: o.kind === 'change', declined: o.kind === 'cancel', at }, async () => (await markAnswered(tx, o.messageId, o.taskId), null));
+      if (o.kind === 'cancel') envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at, unsent: !(await everApproved(tx, o.taskId)), collect: o.collect })));
       return envs;
     });
     if (!closed) continue;
