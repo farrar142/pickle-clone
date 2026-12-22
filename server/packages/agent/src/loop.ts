@@ -110,6 +110,7 @@ const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
   '제목에는 「이번 말」과 「할 일」에 있는 것만 넣는다. 「이전 말」은 이번 말이 「그거」「응」처럼 앞을 가리킬 때 뜻을 찾는 데만 쓰고, 거기에만 있는 물건·일은 넣지 않는다.',
   '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
+  '제목은 할 일만 말한다. 진행·대기·완료·취소 같은 상태는 담지 않는다.',
   '예: 📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사',
   '도구·함수 이름(browser_open 같은 영문 식별자)은 쓰지 않고, 사용자가 쓴 낱말로 짓는다. 예: 🌐 링크 페이지 정리',
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
@@ -178,9 +179,10 @@ export function retitleSource(current: string, events: RetitleEvent[]): string {
 const RETITLE_SYSTEM = [
   '맡은 일의 지금 제목과 그 뒤에 생긴 일을 보고, 지금 맞는 제목을 한 줄로 짓는다.',
   '허락 카드는 그때 하려던 내용이다. 그 뒤의 사용자 말이 내용(상품·수량·받는 사람·시각)을 바꾸거나 더하면 바뀐 전체를 말한다. 그대로 남는 것은 빼지 않는다.',
-  '「마친 뒤 보고」가 있으면 실제로 한 일에 맞춘다. 빠지거나 바뀐 것은 제목에 남기지 않는다.',
+  '「마친 뒤 보고」가 있으면 실제로 한 일에 맞춘다. 빠지거나 바뀐 것은 제목에 남기지 않는다. 보고가 되묻기만 하면 제목은 사용자가 마지막에 부탁한 일이다.',
   '내용이 바뀌지 않았으면(조건을 달았을 뿐이어도) 지금 제목을 그대로 쓴다.',
   '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
+  '제목은 할 일만 말한다. 진행·대기·완료·취소 같은 상태는 담지 않는다.',
   '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
 ].join('\n');
 
@@ -197,19 +199,25 @@ export async function suggestRetitle(router: ModelRouter, source: string, abortS
   return cleanTitle(r.text);
 }
 
+/** 제목 끝에 붙은 상태 말(「진행 중」「대기」「완료」「취소됨」). 「주문 취소」처럼 할 일인 말은 두고, 상태로만 쓰이는 꼴만 뗀다. */
+const STATE_TAIL = /(?:\s*[·(（-]\s*|\s+)(?:(?:진행|대기|완료)(?:\s*중)?|(?:진행|대기|완료|취소|중단|보류)(?:됨|됐음))[)）]?$/;
+
+const dropStateTail = (title: string): string => (STATE_TAIL.test(title) ? dropStateTail(title.replace(STATE_TAIL, '')) : title);
+
 /**
  * 모델이 준 제목을 한 줄로 다듬는다. 첫 줄이 「제목:」·빈 줄·마크다운 머리뿐이어도 다음 줄에서 찾는다
  * (첫 줄만 보면 빈 값이 되어 사용자 말을 자른 대체값이 카드에 남았다 — 리뷰 F4″).
  */
 export function cleanTitle(raw: string): string {
   for (const line of raw.split('\n')) {
-    const t = line
+    const cleaned = line
       .replace(/^\s*#+\s*/, '')
       .replace(/\*\*/g, '')
       .replace(/^\s*(?:작업\s*)?(?:카드\s*)?제목\s*[:：]\s*/, '')
       .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b\s*/g, '')
       .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
       .slice(0, 40);
+    const t = dropStateTail(cleaned);
     if (/[\p{L}\p{N}]/u.test(t)) return t;
   }
   return '';

@@ -147,6 +147,14 @@ describe('채팅으로 자율 수준 바꾸기', () => {
     expect(await pickleTexts(userId)).toHaveLength(1);
   });
 
+  it('첫 선택지를 안 누른 사용자가 채팅으로 바꾸면 가입이 끝난다(#218)', async () => {
+    const userId = await withPickle();
+    await e.t.db.update(users).set({ onboardingStep: 'autonomy' }).where(eq(users.id, userId));
+    script([set('ask_when_needed', '알아서 해')], '');
+    await say(userId, '알아서 해');
+    expect((await e.t.db.select().from(users).where(eq(users.id, userId)))[0]!.onboardingStep).toBe('done');
+  });
+
   it('도구를 부르며 한 말은 알림과 겹치므로 말풍선이 되지 않는다(#192)', async () => {
     const userId = await withPickle();
     handler = (p) => {

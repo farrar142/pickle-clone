@@ -177,9 +177,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
       return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting });
     };
-    const tools = { ...computerToolSet(), ...permissionToolSet() };
+    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet() };
     let permissionAnswered = Boolean(request);
-    /** 모델이 「거절돼서 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
+    /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
     let freeAnswer = request?.answeredBy === 'chat' && !request.optionId;
@@ -272,7 +272,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         for (const [index, call] of pending.entries()) {
           const cut = index === cutIndex;
           // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
-          if (call.name === END_DECLINED && permissionAnswered && !cut) {
+          if (call.name === END_DECLINED && !cut) {
             declined = true;
             results.push({ call, ok: true, text: END_DECLINED_RESULT });
             continue;
@@ -301,7 +301,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         messages.push(toolResultMessage(results));
       }
       const system = await systemNow();
-      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools: permissionAnswered ? { ...tools, ...declineToolSet() } : tools, abortSignal: signal, now: now() }));
+      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal, now: now() }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
@@ -319,7 +319,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
     // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
     // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
-    if (!lastToolOk && !declined) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
+    // 허락 답 없이 알린 「하지 않았다」는 도구 실패를 덮지 않는다.
+    if (!lastToolOk && !(declined && permissionAnswered)) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;

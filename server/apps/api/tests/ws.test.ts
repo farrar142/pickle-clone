@@ -210,6 +210,19 @@ describe('choice.select', () => {
     expect(m!.body).toMatchObject({ selected: 'ask_irreversible' });
   });
 
+  it('화면에서 먼저 바꾼 뒤 남은 첫 선택지를 누르면 고른 값이 되고 autonomy.changed 가 온다', async () => {
+    const s = await newSession(h);
+    const messageId = await seedChoice(s);
+    const put = await h.app.inject({ method: 'PUT', url: '/v1/pickle/autonomy', headers: bearer(s), payload: { autonomy: 'ask_when_needed' } });
+    expect(put.statusCode).toBe(200);
+    const c = await connect(s);
+    await c.waitForFrame('hello');
+    c.send('choice.select', { messageId, choiceId: 'ask_irreversible' });
+    expect(await c.waitForFrame('autonomy.changed')).toMatchObject({ payload: { autonomy: 'ask_irreversible' } });
+    const [p] = await h.t.db.select().from(pickles).where(eq(pickles.userId, s.user.id));
+    expect(p!.autonomy).toBe('ask_irreversible');
+  });
+
   it('모르는 선택지나 남의 메시지는 1008 로 닫는다', async () => {
     const s = await newSession(h);
     const messageId = await seedChoice(s);

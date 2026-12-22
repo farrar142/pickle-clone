@@ -83,7 +83,7 @@ const kstStamp = (at: Date): string => {
  * 어떤 페이지를 열었는지 모르고 「도구 기록이 없다」며 자기 결과를 부인했다(#124).
  */
 export function taskRecordText(st: Pick<TaskCardState, 'title' | 'status' | 'steps' | 'declined'> & { finishedAt?: string | null }): string {
-  const status = st.status === 'succeeded' && st.declined ? `${DECLINED_TEXT}(허락받지 않아 하지 않음)` : (TASK_STATUS_TEXT[st.status] ?? st.status);
+  const status = st.status === 'succeeded' && st.declined ? `${DECLINED_TEXT}(하지 않음)` : (TASK_STATUS_TEXT[st.status] ?? st.status);
   // 이 줄은 카드가 뜬 자리에 있지만 상태는 지금 값이다. 끝난 시각이 없으면 그 뒤의 「진행 중」이라는 말이 틀려 보인다(#212).
   const head = `[기록] 작업 「${st.title}」 — ${status}${st.finishedAt ? ` (${kstStamp(new Date(st.finishedAt))}에 끝남)` : ''}`;
   const labels = [...new Set((st.steps ?? []).map((s) => s.label).filter((l) => l.length > 0))];
