@@ -108,7 +108,7 @@ bash deploy/deploy_test.sh           # 배포 스크립트 시험
 ```sh
 cd android
 ./gradlew testProdDebugUnitTest assembleProdDebug     # JVM 시험(해석기·fixtures·Compose 화면)과 debug APK
-./gradlew lintDebug
+./gradlew prCheck                                     # 모든 모듈의 lint·단위 시험(pr-check 와 같음)
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
