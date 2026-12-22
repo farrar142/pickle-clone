@@ -156,7 +156,7 @@ async function payOnce(c, { other, approve, card }) {
     check(state.status === 'succeeded', `결제 작업 ${state.status}`);
   } catch (e) {
     const said = c.frames.slice(from).findLast((f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text);
-    throw new Error(`${e.message} · 작업 ${taskId?.slice(0, 8) ?? '없음'} · 피클의 마지막 말 「${said?.payload.message.body.text ?? '없음'}」`);
+    throw new Error(`${e.message} · 작업 ${taskId?.slice(0, 8) ?? '없음'} · 피클의 마지막 말 「${said?.payload.message.body.text ?? '없음'}」`, { cause: e });
   }
 }
 
