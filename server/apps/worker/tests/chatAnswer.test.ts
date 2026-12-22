@@ -276,4 +276,22 @@ describe('채팅으로 한 허락 답', () => {
       expect(material.includes('쿠키 세트 2개 주문해 줘')).toBe(merged);
     }
   });
+
+  it('마친 작업 뒤에 시킨 일의 제목 재료에는 앞의 부탁과 첫 단계가 없다(#245)', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '쿠키 세트 1개 주문해 줘' }, clientId: 'first' });
+    const { taskId } = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, taskId));
+    const said = '차 1개도 주문해 줘. 같은 가게에서';
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: said }, clientId: 'say' });
+    chat = () => toolReply([{ id: 'b', name: 'browser_open', input: { url: 'https://shop.example/tea' } }]);
+    lightSaw.length = 0;
+    await createTurnRunner(router, { computerQueue: { enqueue: async () => {} } })({ db: e.t.db, redis: e.redis }, userId, message.id);
+    chat = () => textReply('일반 답');
+    const material = lightSaw.find((p) => p.includes(`이번 말: ${said}`))!;
+    expect(material).not.toContain('쿠키 세트 1개');
+    expect(material).toContain('여는 주소: https://shop.example/tea');
+    expect(material).not.toContain('웹 페이지 열기 https');
+  });
 });
