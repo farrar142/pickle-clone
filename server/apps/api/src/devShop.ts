@@ -13,6 +13,8 @@ export interface DevShopOptions {
   payHost?: string;
   /** 같은 결제 프레임을 여는 다른 가게의 이름. */
   otherHost?: string;
+  /** e2e 가 뒤져 찾을 수 있게 흔하지 않은 CVC 로 바꾼다. */
+  cardCvc?: string;
   /** TOTP 를 확인하는 시각. */
   now?: () => number;
 }
@@ -184,7 +186,7 @@ export async function startDevShop(o: DevShopOptions) {
       const ok =
         number === DEV_SHOP_CARD.number &&
         form.get('exp') === DEV_SHOP_CARD.expiry &&
-        form.get('cvc') === DEV_SHOP_CARD.cvc &&
+        form.get('cvc') === (o.cardCvc ?? DEV_SHOP_CARD.cvc) &&
         form.get('holder') === DEV_SHOP_CARD.holder;
       if (!ok) {
         count('/pay/fail');

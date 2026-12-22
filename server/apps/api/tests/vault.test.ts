@@ -380,7 +380,7 @@ describe('카드·비밀 정보·맡기기 카드의 답', () => {
     const owner = await userWithKey();
     const userId = owner.s.user.id;
     const onceOf = () => h.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId));
-    const once = await waiting(userId, 'secret', 'shop.example', { label: '가짜 비밀 값', once: true });
+    const once = await waiting(userId, 'secret', 'www.shop.example', { label: '가짜 비밀 값', once: true });
     expect((await complete(owner.s, once.requestId, secretBody(owner))).json().error.code).toBe('invalid_request');
     const oneTimeId = `fake-once-${randomUUID()}`;
     expect((await complete(owner.s, once.requestId, { oneTimeId })).json()).toEqual({ saved: true, request: 'answered' });

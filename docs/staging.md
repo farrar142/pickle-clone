@@ -35,7 +35,7 @@
 | api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
 | api | `ANDROID_PACKAGE` | `kr.co.sandcorp.pickle.staging` |
 | api·worker | `VAULT_GATE_URL` | `http://vault-gate:8090` (없으면 비밀 보관이 꺼진다) |
-| api·worker | `VAULT_ALLOW_HTTP_HOSTS` | `<SHOP_HOST>` (스테이징만. 라벨 둘 이상의 이름) |
+| api·worker | `VAULT_ALLOW_HTTP_HOSTS` | `<SHOP_HOST>,<SHOP_SITE_HOST>,<SHOP_PAY_HOST>,<SHOP_OTHER_HOST>` (스테이징만. 라벨 둘 이상의 이름. `http` 인 가짜 가게에 넣으려면 결제 프레임과 그 상위 문서의 호스트가 모두 있어야 한다) |
 | 비밀 보관 | `.env.minio` · `.env.vault-node` · `.env.vault-gate` · `.env.vault-api` · `.env.vault-worker` | 이름은 `docs/operations.md` 「비밀 보관」 |
 
 ## 띄우기
