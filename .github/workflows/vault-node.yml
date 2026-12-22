@@ -1,11 +1,15 @@
 name: vault-node
 
-# 업스트림 고정 커밋의 vault-node 이미지를 올리고, MinIO 와의 왕복을 저장소에 고정한 다이제스트로 확인한다.
+# 업스트림 고정 커밋의 vault-node 이미지를 올리고, 저장소에 고정한 다이제스트로 MinIO 왕복과 운영 compose 의 vault-gate 를 확인한다.
 on:
   push:
     paths:
       - deploy/vault-node/**
       - server/packages/vault/**
+      - server/apps/vault-gate/**
+      - server/Dockerfile
+      - server/entrypoint.sh
+      - docker-compose.prod.yml
       - .github/workflows/vault-node.yml
 
 concurrency:
@@ -144,3 +148,5 @@ jobs:
           [ "$(cat deploy/vault-node/image)" = "$IMAGE@$built" ]
       - run: pnpm install --frozen-lockfile
       - run: deploy/vault-node/test.sh
+      - run: docker build -f server/Dockerfile -t pickle-vault-test .
+      - run: APP_IMAGE=pickle-vault-test deploy/vault-node/gate_test.sh
