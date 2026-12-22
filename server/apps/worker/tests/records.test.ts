@@ -1,0 +1,70 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { permissionRequests, tasks, users } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import { createTurnRunner } from '../src/turn.js';
+import { doneWork, DONE_LIMIT } from '../src/promptState.js';
+import { scriptedRouter, textReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+let e: Env;
+const scripted = scriptedRouter(() => textReply('네'));
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+/** 끝난 작업 하나: 허락 답과 결과 답까지. */
+async function doneTask(userId: string, title: string, answer: { by: 'button' | 'chat'; text: string; optionId: string | null }, result: string) {
+  const [task] = await e.t.db.insert(tasks).values({ userId, title, status: 'succeeded' }).returning({ id: tasks.id });
+  await e.t.db.insert(permissionRequests).values({
+    userId,
+    taskId: task!.id,
+    callId: 'c',
+    emoji: '🛒',
+    title: `${title}할까요?`,
+    rows: [],
+    options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기' }],
+    status: 'answered',
+    optionId: answer.optionId,
+    answerText: answer.text,
+    answeredBy: answer.by,
+    answeredAt: new Date(),
+    holdUntil: new Date(),
+  });
+  await postMessage(e.t.db, e.redis, { userId, role: 'pickle', kind: 'text', body: { text: result }, clientId: `task-final:${task!.id}` });
+}
+
+describe('한 일 목록', () => {
+  it('말이 30개를 넘게 쌓여도 첫 주문과 주문 번호가 문맥에 있고, 답한 방식이 갈린다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    await doneTask(userId, '차 주문', { by: 'button', text: '주문하기', optionId: 'o1' }, `주문했어요. ${'설명 '.repeat(60)}주문 번호 A-1001`);
+    await doneTask(userId, '컵 주문', { by: 'chat', text: '차로 바꿔 줘', optionId: null }, '바꿨어요');
+    await doneTask(userId, '귤 주문', { by: 'chat', text: '아니 하지 마', optionId: 'o2' }, '안 했어요');
+    await doneTask(userId, '배 주문', { by: 'button', text: '주문하지 않기', optionId: 'o2' }, '안 했어요');
+    for (let i = 0; i < 40; i++) await postMessage(e.t.db, e.redis, { userId, role: i % 2 ? 'pickle' : 'user', kind: 'text', body: { text: `잡담 ${i}` }, clientId: `chat-${i}` });
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '아까 뭐 주문했지?' }, clientId: 'ask' });
+    await createTurnRunner(scripted.router)({ db: e.t.db, redis: e.redis }, userId, message.id);
+
+    const system = scripted.seen.at(-1)!.system;
+    expect(system).toContain('주문 번호 A-1001');
+    expect(system).toContain('「차 주문」 완료 · 허락 「차 주문할까요?」 버튼 답: 「주문하기」');
+    expect(system).toContain('말로 내용을 바꾸거나 조건을 달아 카드가 닫힘): 「차로 바꿔 줘」');
+    expect(system).toContain('「아니 하지 마」 = 선택지 「주문하지 않기」의 뜻');
+    expect(system).toContain('버튼 답: 「주문하지 않기」');
+    expect(system).not.toContain('여기에 보이지 않는다');
+  });
+
+  it('담지 못한 앞의 일은 수를 알린다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(tasks).values(Array.from({ length: DONE_LIMIT + 2 }, (_, i) => ({ userId, title: `일 ${i}`, status: 'succeeded' as const })));
+    await e.t.db.insert(tasks).values({ userId, title: '어제 앞의 일', status: 'succeeded', queuedAt: new Date(Date.now() - 48 * 60 * 60_000) });
+    const done = await doneWork(e.t.db, userId);
+    expect(done.lines).toHaveLength(DONE_LIMIT);
+    expect(done.hidden).toBe(3);
+  });
+});
