@@ -1,0 +1,146 @@
+name: vault-node
+
+# 업스트림 고정 커밋의 vault-node 이미지를 올리고, MinIO 와의 왕복을 저장소에 고정한 다이제스트로 확인한다.
+on:
+  push:
+    paths:
+      - deploy/vault-node/**
+      - server/packages/vault/**
+      - .github/workflows/vault-node.yml
+
+concurrency:
+  group: vault-node-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}-vault-node
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      commit: ${{ steps.found.outputs.commit }}
+      found: ${{ steps.found.outputs.found }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: found
+        run: |
+          commit=$(cat deploy/vault-node/upstream-commit)
+          if docker buildx imagetools inspect "$IMAGE:$commit" >/dev/null 2>&1; then found=true; else found=false; fi
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+          echo "found=$found" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.found != 'true'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: pickle-com/credential-enclave
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: build/local.Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-args: CREDENTIAL_ENCLAVE_RELEASE=${{ needs.plan.outputs.commit }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir digest
+          touch "digest/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digest
+          retention-days: 1
+
+  image:
+    needs: [plan, build]
+    if: needs.plan.outputs.found != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          algo=sha256
+          sources=()
+          for file in digests/*; do sources+=("$IMAGE@${algo}:${file#digests/}"); done
+          [ "${#sources[@]}" -eq 2 ]
+          docker buildx imagetools create -t "$IMAGE:$COMMIT" "${sources[@]}"
+
+  round-trip:
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 고정한 다이제스트가 올린 이미지와 같다
+        env:
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          built=$(docker buildx imagetools inspect "$IMAGE:$COMMIT" --format '{{.Manifest.Digest}}')
+          echo "$IMAGE@$built"
+          [ "$(cat deploy/vault-node/image)" = "$IMAGE@$built" ]
+      - run: pnpm install --frozen-lockfile
+      - run: deploy/vault-node/test.sh
