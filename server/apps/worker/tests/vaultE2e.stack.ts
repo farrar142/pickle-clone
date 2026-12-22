@@ -279,6 +279,9 @@ export async function createStack() {
       PICKLE_AUTH_REDIRECT_URI: 'https://pickle.test/auth/callback',
       SESSION_JWT_SECRET: SESSION_SECRET,
       VAULT_GATE_API_TOKEN: TOKENS.api,
+      VAULT_LOG_NAME: env.VAULT_LOG_NAME!,
+      VAULT_LOG_READ_ACCESS_KEY: env.VAULT_READER_USER!,
+      VAULT_LOG_READ_SECRET_KEY: env.VAULT_READER_PASSWORD!,
     },
     // 듣기 시작했다는 줄이 없어 첫 로그 뒤에 healthz 가 답할 때까지 두드린다.
     async (log) => {
