@@ -252,7 +252,8 @@ stateDiagram-v2
             { "type": "Text", "text": "{{ row.value }}" }
           ]}
         ]},
-        { "type": "Text", "visible": "state.status == 'answered'", "text": "✔ {{ state.answerText }}" }
+        { "type": "Text", "visible": "state.status == 'answered' && state.superseded != true", "text": "✔ {{ state.answerText }}" },
+        { "type": "Text", "visible": "state.status == 'answered' && state.superseded == true", "style": "caption", "text": "↻ {{ state.answerText }}" }
       ]},
       { "type": "Column", "visible": "state.status == 'open'", "spacing": 6, "children": [
         { "type": "Column", "forEach": "state.options", "as": "opt", "spacing": 6, "children": [
@@ -289,6 +290,7 @@ stateDiagram-v2
 ```
 
 - `status`: `open` → `answered`(한 번뿐). 확정할 때 `card.patch` 로 `status`·`answerText`·`answeredBy`(`button`\|`chat`)를 `replace` 한다. `options` 는 지우지 않는다(이력·시험용). 버튼은 `status == 'open'` 일 때만 그려진다.
+- `superseded: true` 는 내용을 바꾸는 말(`change`)이나 `drop_waiting` 으로 닫은 카드에만 더한다. 승인이 아니므로 ✔ 대신 「↻ {그 말}」로 그린다.
 - `answerText` 는 버튼이면 그 버튼의 `label`, 채팅이면 사용자가 쓴 글(최대 200자로 줄임, 말풍선 원문은 그대로).
 - 글은 모두 평문이다. 앱은 마크업을 해석하지 않는다.
 
@@ -399,12 +401,17 @@ stateDiagram-v2
 | 「5천 원 넘으면 하지 마」 | `answer`(조건) |
 | 「3개로 바꿔서 해 줘」 | `change` |
 | 「쿠키 말고 차로 주문해 줘」 | `change` |
+| 「하나 더 추가해서 해 줘」 | `change` |
+| 「차도 같이 주문해 줘」 | `change`(합치자는 말) |
+| 「차도 2개 따로 주문해 줘」 | `other`(새 일 — 열린 카드는 남고 새 카드가 따로 뜬다. `drop_waiting` 도 부르지 않는다) |
 | 「가게에 있는 물건이랑 가격 알려 줘」 | `other`(조회) |
 | 「배송비가 얼마였지?」 | `other`(되묻기) |
 | 「오늘 며칠이야?」 | `other`(날짜 묻기) |
 | 「내일 날씨 알아봐 줘」 | `other`(관계없는 새 일) |
 | 「고마워」 | `other`(잡담) |
 
+- **버튼 답 잡아 두기**: api 는 `message.send` 를 저장하면 그 말을 「판정 중」으로 표시한다(Redis, 수명 `JUDGE_HOLD_MS` 기본 20초). 대화 차례는 판정이 끝나면(건너뛴 차례·실패 포함) 표시를 치운다. `permission.answer` 는 그 사용자의 판정 중 표시가 모두 없어지거나 수명이 다할 때까지 기다린 뒤 확정한다(다음 말의 처리는 막지 않는다). `change` 로 먼저 닫혔으면 버튼 답은 `permission_closed`, `other` 면 그대로 먹힌다.
+- 그 말 뒤에 버튼 답이 확정된 채 일반 대화 차례가 답하면(애매해 되묻는 경우, 판정 실패), 시스템 프롬프트에 「카드 내용 그대로 진행에 들어갔다」를 싣고, 되묻게 되면 그 사실과 반영하지 못한 말을 함께 말한다. 답을 만드는 사이에 눌렸으면 도구 없는 답은 다시 만든다.
 - 확정하면 `answeredBy=chat`, `answerText`=사용자의 글. 대화 차례는 여기서 끝난다(피클의 일반 답 말풍선 없음 — 이어 가는 작업이 말한다). 닫힌 요청에는 뒤늦은 버튼 답을 받지 않는다(`permission_closed`).
 - `optionId` 없이 확정한 답은 도구 결과에 「카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고 …」를 덧붙인다. 그 답 뒤에 누르기·입력·파일 쓰기 없이 끝난 작업은 「완료」가 아니라 「그만뒀어요」다.
 - `other`: 열린 요청 목록(「대기 n」)을 시스템 프롬프트에 실어 일반 대화 차례를 돈다. 새 부탁이 기다리는 일의 내용을 바꾸거나 대신하거나 그만두게 하면 피클이 `drop_waiting` 으로 그 일을 닫는다(아래). 관계없는 일의 카드는 남는다. 새 일이면 작업이 만들어지며 §8 의 새 일 우선이 적용된다.
@@ -499,7 +506,7 @@ stateDiagram-v2
 | `card.created`·`card.patch`·`message.created` | 기존 | 허락 카드·답 말풍선·작업 카드 패치에 그대로 쓴다 |
 | `error` | `{code, requestId}` | `permission.answer` 가 거부됨. 재생 안 함. 코드: `permission_not_found`(없거나 남의 것 — 구별하지 않는다), `permission_closed`(이미 답함·작업이 허락 대기가 아님), `rate_limited` |
 
-`permission.answer` 처리(api, 한 트랜잭션):
+`permission.answer` 처리(api, 한 트랜잭션. §6 「버튼 답 잡아 두기」를 거친 뒤):
 
 1. `UPDATE permission_requests SET status='answered', option_id=…, answer_text=<선택지 라벨>, answered_by='button', answered_at=now() WHERE id=$1 AND user_id=$me AND status='open' AND $option ∈ options RETURNING …`. 0 줄이면: 요청이 내 것이 아니거나 없으면 `permission_not_found`, 내 것인데 이미 답했으면 — 같은 `optionId` 의 재전송이면 조용히 성공으로 보고(멱등) 다른 `optionId` 면 `permission_closed`. 서버가 만든 선택지에 없는 `optionId` 는 소켓을 `1008` 로 닫는다(첫 조각 `choice.select` 와 같다). 요청이 없거나 남의 것이면 `permission_not_found`.
 2. 내 말풍선을 쓴다: `role=user, kind=text, body={text:<버튼 문구>, permission:{requestId, optionId}}, clientId=perm:{requestId}`. 대화 차례(`chat` 큐)는 만들지 않는다. 대화 차례의 「더 나중 사용자 말이 있으면 건너뜀」 판정(`turn.ts`)은 `choice:%` 에 더해 `perm:%` clientId 도 제외한다(버튼 답이 먼저 보낸 새 말의 차례를 지워 버리지 않게).

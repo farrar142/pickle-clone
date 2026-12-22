@@ -19,6 +19,8 @@ export interface PromptContext {
   records?: string[];
   /** 답을 기다리는 허락 요청. */
   waiting?: Array<{ task: string; title: string; options: string[] }>;
+  /** 사용자의 마지막 말 뒤에 버튼으로 답해, 그 말이 반영되지 않은 채 진행에 들어간 허락(대화 차례). */
+  lateAnswers?: Array<{ title: string; rows: Array<{ label: string; value: string }>; answer: string }>;
 }
 
 /**
@@ -62,7 +64,14 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   if (waiting.length > 0) {
     lines.push('', '허락을 기다리는 일:');
     for (const [i, w] of waiting.entries()) lines.push(`- [대기 ${i + 1}] 「${w.task}」: 「${w.title}」 에 대한 답을 기다리는 중 (선택지: ${w.options.map((o) => `「${o}」`).join(' / ')})`);
+    lines.push('- 사용자가 「따로」·「별도로」 하나 더 시키는 말은 새 일입니다. 새 일의 ask_permission 카드에는 새 일의 내용만 담고, 기다리는 일의 내용을 합치지 않습니다.');
     if (ctx.settingTools) lines.push(DROP_GUIDE);
+  }
+  const late = ctx.lateAnswers ?? [];
+  if (late.length > 0) {
+    lines.push('', '사용자가 마지막 말을 보낸 뒤 허락 카드의 버튼을 눌러, 카드에 적힌 내용 그대로 진행에 들어갔습니다:');
+    for (const a of late) lines.push(`- 「${a.title}」(${a.rows.map((r) => `${r.label}=${r.value}`).join(', ')}) — 답: 「${a.answer}」`);
+    lines.push('- 마지막 말이 그 내용을 바꾸려던 것일 수 있어 되묻게 되면, 이미 카드에 적힌 내용대로 진행했고 그 말은 반영하지 못했다는 것을 그 말을 옮겨 함께 알립니다. 그 일과 관계없는 말이면 언급하지 않습니다.');
   }
   const tasks = ctx.activeTasks ?? [];
   if (tasks.length > 0) {
