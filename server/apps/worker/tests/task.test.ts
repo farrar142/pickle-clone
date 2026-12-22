@@ -1,10 +1,11 @@
 import { ModelTimeoutError } from '@pickle/agent';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, messages, pickles, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
 import { doneWork } from '../src/promptState.js';
 import { runTask } from '../src/task.js';
+import { START_STALLED_TEXT } from '../src/texts.js';
 import { createTurnRunner } from '../src/turn.js';
 import { startWorkers, type Workers } from '../src/workers.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask as seed, textReply, toolReply, truncatedToolReply, type Prompt } from './computerHelpers.js';
@@ -173,22 +174,68 @@ describe('작업 중 새 말', () => {
 });
 
 describe('실패·멈춤', () => {
-  it('도구 실행이 멈추면(5분 → 시험에서는 당겨서) stalled 로 닫고 컴퓨터를 내린다', async () => {
+  it('단계를 한 뒤 도구 실행이 멈추면(5분 → 시험에서는 당겨서) 다시 하지 않고 stalled 로 닫는다', async () => {
     const userId = await readyUser();
-    const { taskId, cardId } = await seedTask(userId);
-    computer.closed.length = 0;
-    computer.hang = true;
+    const { taskId, cardId } = await seedTask(userId, [SEARCH, { ...SEARCH, id: 'c2' }]);
+    computer.opened.length = computer.closed.length = 0;
+    const realOutcome = computer.outcome;
+    computer.outcome = (tool, input) => ((computer.hang = true), realOutcome(tool, input));
     try {
       await run(taskId, { stallMs: 40 });
     } finally {
+      computer.outcome = realOutcome;
       computer.hang = false;
     }
+    expect(computer.opened).toEqual([taskId]);
     expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled', handoff: null });
     expect((await cardState(taskId)).state).toMatchObject({ status: 'failed' });
     expect(computer.closed).toEqual([taskId]);
     const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
     expect(texts).toContain('작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.');
     expect(cardId).toBeTruthy();
+  });
+
+  it('첫 단계 앞에서 도구가 돌아오지 않으면 새 컨테이너에서 한 번 더 해 끝낸다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.opened.length = computer.closed.length = computer.runs.length = 0;
+    computer.hangNext = 1;
+    await run(taskId, { stallMs: 40 });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', errorCode: null });
+    expect(computer.opened).toEqual([taskId, taskId]);
+    expect(computer.closed).toEqual([taskId, taskId]);
+    expect(computer.runs).toHaveLength(2);
+    expect(await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId))).toHaveLength(1);
+  });
+
+  it('두 번째도 멈추면 「하지 못했어요」로 끝나고 컨테이너가 남지 않으며, 로그에 멈춘 자리가 남는다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    computer.opened.length = computer.closed.length = 0;
+    computer.hangNext = 2;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run(taskId, { stallMs: 40 });
+      expect(log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('"at":"tool:browser_open"'))).toHaveLength(2);
+    } finally {
+      log.mockRestore();
+    }
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', errorCode: 'stalled', handoff: null });
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+    expect(computer.opened).toEqual([taskId, taskId]);
+    expect(computer.closed).toEqual([taskId, taskId]);
+    const texts = (await e.t.db.select().from(messages).where(eq(messages.userId, userId))).map((m) => (m.body as { text?: string }).text);
+    expect(texts).toContain(START_STALLED_TEXT);
+  });
+
+  it('첫 호출이 누르기면 멈춰도 다시 하지 않는다(두 번 나갈 수 있다)', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, [{ id: 'c1', name: 'browser_click', input: { ref: 'e1' } }]);
+    computer.opened.length = 0;
+    computer.hangNext = 1;
+    await run(taskId, { stallMs: 40 });
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled' });
+    expect(computer.opened).toEqual([taskId]);
   });
 
   it('모델 호출이 멈춰도 stalled', async () => {

@@ -73,6 +73,7 @@ export class ComputerTools {
     const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
     let pageUrl: string | null = null;
     let outcome: ToolOutcome;
+    this.o.browser.waitingAt = 'run';
     try {
       outcome = await this.run(tool, i, ctx, (u) => (pageUrl = u));
       if (pageUrl) outcome = { ...outcome, pageUrl };
@@ -91,6 +92,7 @@ export class ComputerTools {
   }
 
   private redact(text: string): Promise<string> {
+    this.o.browser.waitingAt = 'redact';
     return this.o.browser.vault.redact(text);
   }
 

@@ -63,6 +63,8 @@ export class FakeComputer implements ComputerProvider {
   gates = new Map<string, Deferred>();
   /** 도구 실행 하나를 영원히 붙잡는다(멈춤 시험). */
   hang = false;
+  /** 앞으로 이만큼의 실행만 영원히 붙잡는다. */
+  hangNext = 0;
   openError: Error | null = null;
   /** 열림·닫힘이 일어날 때마다 불린다(시험이 사건으로 기다리게). */
   onChange: () => void = () => {};
@@ -77,7 +79,7 @@ export class FakeComputer implements ComputerProvider {
     return {
       run: async (tool, input) => {
         this.runs.push({ taskId: o.taskId, tool, input });
-        if (this.hang) await new Promise(() => {});
+        if (this.hang || this.hangNext-- > 0) await new Promise(() => {});
         await this.gates.get(o.taskId)?.promise;
         return this.outcome(tool, input);
       },

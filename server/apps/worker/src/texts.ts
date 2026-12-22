@@ -71,6 +71,8 @@ const failedReason = (code: string): string => {
 export const DECLINED_TEXT = '그만뒀어요';
 /** 사용자는 그만두지 않았는데 피클이 하지 못하고 끝난 작업(없는 상품 등). */
 export const UNABLE_TEXT = '하지 못했어요';
+/** 컨테이너를 새로 띄워도 첫 단계를 못 했다. */
+export const START_STALLED_TEXT = '컴퓨터가 멈춰서 시작하지 못했어요. 주문이나 전송은 하지 않았어요. 다시 부탁해 주세요.';
 
 /** 답에 빠진 번호를 덧붙인다. 물으면 기록에서 답할 수 있게 완료 글에도 남긴다. */
 export const withReceipts = (text: string, receipts: readonly string[]): string => {
