@@ -150,6 +150,9 @@ importers:
       ai:
         specifier: ^7.1.16
         version: 7.1.16(zod@4.6.7)
+      minio:
+        specifier: ^8.0.7
+        version: 8.0.7
       pg:
         specifier: ^8.23.1
         version: 8.23.1
