@@ -11,6 +11,7 @@ import type { ComputerProvider, ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
 import { DECLINED_TEXT, STARTING_LABEL, taskFailedText } from './texts.js';
 import { transitionTask } from './taskState.js';
+import { retitleOps } from './retitle.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type PermissionLimits, type ResumeState } from './permission.js';
 import { resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
@@ -132,6 +133,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const notify = (ok: boolean, summary: string) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
 
+  const retitle = (done?: string) => retitleOps({ db, router: deps.router }, task, done);
+
   let session: ComputerSession | null = null;
   // 실패해도 이미 쓴 md 는 남긴다(명세 §8 — 리뷰 F13). 그래서 try 밖에 둔다.
   const resultFiles = new ResultFiles();
@@ -161,6 +164,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
     await transitionTask(db, taskId, 'running', { startedAt });
     await patch([
+      ...(resumeRequestId ? await retitle() : []),
       { op: 'replace', path: '/status', value: 'running' },
       { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
       { op: 'replace', path: '/currentLabel', value: STARTING_LABEL },
@@ -248,6 +252,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               declined = false;
               freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
               await patch([
+                ...(await retitle()),
                 { op: 'replace', path: '/status', value: 'running' },
                 { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
               ]);
@@ -319,8 +324,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
     const finishedAt = now();
+    // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
+    const retitled = declined ? [] : await retitle(answer);
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
     await patch([
+      ...retitled,
       // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
