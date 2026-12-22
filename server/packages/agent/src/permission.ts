@@ -60,3 +60,6 @@ export const permissionTaskLimitText = (max: number): string => `허락 요청�
 export const permissionWaitingLimitText = (max: number): string => `답을 기다리는 허락이 이미 ${max}개다. ${NOT_DONE} 먼저 대기 중인 허락에 답해 달라고 전한다.`;
 export const PERMISSION_ALONE_TEXT = 'ask_permission 은 혼자 부른다. 이번 응답의 호출은 모두 실행하지 않았다.';
 export const permissionAnswerText = (label: string): string => `사용자가 「${label}」 버튼을 눌렀다.`;
+/** 확정된 답을 모델에 주는 도구 결과 글. */
+export const permissionResultText = (answeredBy: string | null, answer: string): string =>
+  answeredBy === 'chat' ? `사용자가 채팅으로 답했다: 「${answer}」` : permissionAnswerText(answer);

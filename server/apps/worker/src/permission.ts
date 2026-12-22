@@ -1,7 +1,7 @@
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, desc, exists, gt, isNull, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
+import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
@@ -11,11 +11,13 @@ export interface PermissionLimits {
   holdSeconds: number;
   maxWaiting: number;
   maxAsksPerTask: number;
+  /** 컨테이너를 쥔 채 기다리는 job 의 전체 서버 상한. 넘치는 대기는 컨테이너를 내린 채 시작한다. */
+  maxHolding: number;
   /** 알림을 놓쳤을 때를 위해 요청 행을 다시 읽는 간격. */
   pollMs: number;
 }
 
-export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, pollMs: 30_000 };
+export const DEFAULT_PERMISSION_LIMITS: PermissionLimits = { holdSeconds: 600, maxWaiting: 5, maxAsksPerTask: 5, maxHolding: 1, pollMs: 30_000 };
 
 export const WAITING_LABEL = '허락을 기다리는 중';
 
@@ -33,13 +35,15 @@ export interface AskInput {
   input: PermissionInput;
   resume: ResumeState;
   now: Date;
+  /** 컨테이너를 열지 않고 물었다: 내린 채로 시작한다. */
+  noContainer?: boolean;
 }
 
 /**
  * 허락을 여쭙는다: 요청 행·허락 카드·`running → awaiting_permission`·이어갈 이력·단계 줄·작업 카드 패치를 한 트랜잭션에 쓴다.
  * 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
  */
-export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; cardId: string } | { error: string }> {
+export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string }> {
   const { db, redis } = deps;
   const [asked] = await db.select({ n: count() }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId));
   if (asked!.n >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
@@ -49,14 +53,22 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
   const { emoji, title, rows } = a.input;
   const options = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label }));
   const label = `허락을 여쭤봤어요: ${title}`;
+  const holdUntil = new Date(a.now.getTime() + limits.holdSeconds * 1000);
   const out = await db.transaction(async (tx) => {
+    // 쥔 대기의 수는 서버 전체에서 하나씩 센다(동시에 물어도 상한을 넘지 않게).
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pickle:permission-holding'))`);
+    const [holding] = await tx
+      .select({ n: count() })
+      .from(permissionRequests)
+      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)));
+    const held = !a.noContainer && holding!.n < limits.maxHolding;
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
     await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
     if (!(await transitionTask(tx, a.taskId, 'awaiting_permission'))) throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
     const [request] = await tx
       .insert(permissionRequests)
-      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options, holdUntil: new Date(a.now.getTime() + limits.holdSeconds * 1000) })
+      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options, holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
     const { card, envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
@@ -71,50 +83,102 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
         { op: 'replace', path: '/currentLabel', value: WAITING_LABEL },
       ],
     });
-    return { requestId, cardId: card.cardId, envs: [...envs, patched.env] };
+    return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
   });
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
-  return { requestId: out.requestId, cardId: out.cardId };
+  return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
 }
 
-const release = (db: Db, requestId: string, at: Date) =>
-  db.update(permissionRequests).set({ containerReleasedAt: at }).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.status, 'open')));
+/** 「내림」: 답이 아직 없고 아무도 내리지 않았을 때만 이긴다. 진 쪽은 그 사이 답이 확정됐거나 이미 내려진 것이다. */
+export async function releaseContainer(db: Db, requestId: string, at: Date): Promise<boolean> {
+  const rows = await db
+    .update(permissionRequests)
+    .set({ containerReleasedAt: at })
+    .where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt)))
+    .returning({ id: permissionRequests.id });
+  return rows.length > 0;
+}
+
+/** 답이 확정된 요청의 컨테이너가 없어졌다고 적는다(재개 길로 넘긴다). */
+export async function markReleased(db: Db, requestId: string, at: Date): Promise<void> {
+  await db.update(permissionRequests).set({ containerReleasedAt: at }).where(and(eq(permissionRequests.id, requestId), isNull(permissionRequests.containerReleasedAt)));
+}
+
+/** 이 요청이 아직 재개 대상인가: 그 작업의 마지막 요청이 답을 받았고 작업이 그대로 허락 대기다. */
+export async function isResumable(db: Db, taskId: string, requestId: string): Promise<boolean> {
+  const [last] = await db
+    .select({ id: permissionRequests.id, status: permissionRequests.status, task: tasks.status })
+    .from(permissionRequests)
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(eq(permissionRequests.taskId, taskId))
+    .orderBy(desc(permissionRequests.createdAt))
+    .limit(1);
+  return last?.id === requestId && last.status === 'answered' && last.task === 'awaiting_permission';
+}
+
+export interface AwaitInput {
+  taskId: string;
+  requestId: string;
+  startedAt: Date;
+  askedAt: Date;
+  /** 이 시각까지만 컨테이너를 쥔다. */
+  holdUntil: Date;
+  pollMs: number;
+  now: () => Date;
+  /** worker 가 내려가는 중(SIGTERM). */
+  stop?: AbortSignal;
+  /** 컨테이너가 아직 있는가(launcher 의 최대 나이 정리가 지웠을 수 있다). */
+  alive?: () => Promise<boolean>;
+}
 
 /**
  * 컨테이너를 쥔 채 답을 기다린다(Redis 알림, 놓치면 `pollMs` 마다 다시 읽기). 답이 오면 `awaiting_permission → running` 을
- * 이긴 쪽만 같은 화면에서 이어 간다. 이어 갈 수 없으면 null. 기다리다 오류가 나면 컨테이너를 놓았다고 적고 던진다 —
- * 작업은 허락 대기에 남는다(실패로 가는 전이가 없다).
+ * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
+ * 작업은 허락 대기에 남고 부른 쪽이 컨테이너를 내린다.
  */
-export async function awaitAnswer(
-  deps: { db: Db; redis: Redis },
-  o: { taskId: string; requestId: string; startedAt: Date; askedAt: Date; pollMs: number; now: () => Date },
-): Promise<{ answer: string; startedAt: Date } | null> {
+export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; startedAt: Date } | null> {
   const { db, redis } = deps;
   const sub = redis.duplicate();
   let wake = (): void => {};
+  let broken = false;
+  const onStop = (): void => wake();
+  o.stop?.addEventListener('abort', onStop);
   try {
     sub.on('message', () => wake());
+    sub.on('error', () => {
+      broken = true;
+      wake();
+    });
     await sub.subscribe(permissionChannel(o.taskId));
     for (;;) {
       // 읽기 전에 귀를 연다: 읽는 사이에 온 알림을 놓치지 않는다.
       let timer: NodeJS.Timeout | undefined;
       const woke = new Promise<void>((resolve) => {
         wake = resolve;
-        timer = setTimeout(resolve, o.pollMs);
+        timer = setTimeout(resolve, Math.max(0, Math.min(o.pollMs, o.holdUntil.getTime() - o.now().getTime())));
       });
       try {
         const [r] = await db.select().from(permissionRequests).where(eq(permissionRequests.id, o.requestId)).limit(1);
         if (!r || r.containerReleasedAt) return null;
         if (r.status === 'answered') {
           const at = o.now();
+          if (o.alive && !(await o.alive())) {
+            await markReleased(db, o.requestId, at);
+            return null;
+          }
           // 기다린 시간은 경과 시간에서 뺀다. 소식 시각도 같은 갱신에 쓴다(곧바로 끊긴 작업으로 닫지 않게).
           const startedAt = new Date(o.startedAt.getTime() + (at.getTime() - o.askedAt.getTime()));
+          const held = db.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.id, o.requestId), isNull(permissionRequests.containerReleasedAt)));
           const won = await db
             .update(tasks)
             .set({ status: 'running', startedAt, heartbeatAt: at })
-            .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission')))
+            .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission'), exists(held)))
             .returning({ id: tasks.id });
-          return won.length > 0 ? { answer: r.answerText!, startedAt } : null;
+          return won.length > 0 ? { answer: r.answerText!, answeredBy: r.answeredBy, startedAt } : null;
+        }
+        if (broken || o.stop?.aborted || o.now() >= o.holdUntil) {
+          if (await releaseContainer(db, o.requestId, o.now())) return null;
+          continue; // 졌다: 그 사이 답이 왔거나 이미 내려졌다.
         }
         await woke;
       } finally {
@@ -122,9 +186,14 @@ export async function awaitAnswer(
       }
     }
   } catch (e) {
-    await release(db, o.requestId, o.now()).catch(() => {});
+    // 내림에 이기면 작업은 허락 대기에 남는다. 지면(그 사이 확정) 오류를 그대로 올린다.
+    if (await releaseContainer(db, o.requestId, o.now())) {
+      logFailure('permission_wait_failed', { taskId: o.taskId }, e);
+      return null;
+    }
     throw e;
   } finally {
+    o.stop?.removeEventListener('abort', onStop);
     sub.disconnect();
   }
 }
