@@ -111,6 +111,17 @@ describe('제목', () => {
   });
 });
 
+describe('제목: 부탁에 없는 말을 지어내지 않는다(#252)', () => {
+  const titled = async (answer: string, source: string) => suggestTaskTitle(routerOf(modelWith([], 'stop'), modelWith([{ type: 'text', text: answer }], 'stop')), source);
+  it('부탁의 낱말 앞에 붙인 수식어는 뗀다', async () => {
+    expect(await titled('🍪 버터쿠키 세트 1개 주문', titleSource(['응 쿠키 세트 1개 주문해 줘'], []))).toBe('🍪 쿠키 세트 1개 주문');
+  });
+  it('부탁이나 할 일에 있는 말은 그대로 둔다', async () => {
+    expect(await titled('🍪 버터쿠키 세트 1개 주문', titleSource(['버터쿠키 있어?', '응 쿠키 세트 1개 주문해 줘'], []))).toBe('🍪 버터쿠키 세트 1개 주문');
+    expect(await titled('🍜 강남 점심 맛집 조사', titleSource(['강남에서 점심 먹을 집 찾아줘'], []))).toBe('🍜 강남 점심 맛집 조사');
+  });
+});
+
 describe('제목: 먼저 한 줄 말한 뒤 작업(F15)', () => {
   const LONG = '2027년 한국 공휴일과 대체공휴일 전체를 웹에서 찾아서 표 여러 개로 길게 정리해줘. 1편 월별 공휴일 표, 2편 국경일 표와 유래, 3편 연휴 계획 표로 문서 세 개로 나눠 줘.';
   const SEARCH_CALL = [{ name: 'browser_open', input: { url: 'https://search.naver.com/search.naver?query=a' } }];
