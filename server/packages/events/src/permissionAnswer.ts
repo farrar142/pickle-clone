@@ -30,9 +30,12 @@ export interface PermissionAnswer {
  * 요청 행을 잠그고 `open` 인 것을 확인한 트랜잭션에서 부른다. `write` 는 카드를 잠근 뒤(카드 → 사용자 순서)에 사용자의 말을 남기는 자리다.
  */
 export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswer, write: () => Promise<Envelope | null>): Promise<Envelope[]> {
+  // 입력 대기(`kind='vault'`)를 채팅 말로 닫으면 저장 없이 닫힌 것이다(셋째 조각 명세 §8).
+  const [request] = await tx.select({ kind: permissionRequests.kind, vault: permissionRequests.vault }).from(permissionRequests).where(eq(permissionRequests.id, a.requestId));
+  const input = request?.kind === 'vault';
   await tx
     .update(permissionRequests)
-    .set({ status: 'answered', optionId: a.optionId, answerText: a.answerText, answeredBy: a.answeredBy, answeredAt: a.at })
+    .set({ status: 'answered', optionId: a.optionId, answerText: a.answerText, answeredBy: a.answeredBy, answeredAt: a.at, ...(input ? { vault: { ...(request.vault as object), result: 'dismissed' } } : {}) })
     .where(eq(permissionRequests.id, a.requestId));
   const [permissionCard] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.requestId, a.requestId)).for('update');
   const [taskCard] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, a.taskId), isNull(cards.requestId))).for('update');
@@ -41,7 +44,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
   const answered = await patchCardTx(tx, {
     userId: a.userId,
     cardId: permissionCard!.id,
-    ops: [
+    ops: input ? [{ op: 'replace', path: '/status', value: 'closed' }] : [
       { op: 'replace', path: '/status', value: 'answered' },
       { op: 'replace', path: '/answerText', value: a.answerText },
       { op: 'replace', path: '/answeredBy', value: a.answeredBy },

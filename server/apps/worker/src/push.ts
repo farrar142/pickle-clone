@@ -22,6 +22,8 @@ export interface PermissionPush {
   cardId: string;
   /** 카드 제목 한 줄. */
   title: string;
+  /** 입력 대기: 알림 제목이 「입력이 필요해요」다. */
+  input?: boolean;
 }
 
 /** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
@@ -39,7 +41,7 @@ export function dataOf(p: TaskDonePush): Record<string, string> {
 }
 
 export function permissionDataOf(p: PermissionPush): Record<string, string> {
-  return { type: 'permission_request', requestId: p.requestId, taskId: p.taskId, cardId: p.cardId, title: p.title };
+  return { type: 'permission_request', requestId: p.requestId, taskId: p.taskId, cardId: p.cardId, title: p.title, ...(p.input ? { input: '1' } : {}) };
 }
 
 /** 알림은 마크다운을 그리지 않는다: 제목·목록 표시, 강조, 코드, 링크 기호를 걷어 낸다. `3*4`·`file_name` 은 둔다. */
