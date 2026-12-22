@@ -2,6 +2,7 @@
 # 프로젝트 이름·포트·DB 계정은 .env 의 DEV_*·DB_* 로 바꾼다(.env.example 참고). 값이 없으면 아래 기본값.
 #   docker compose up -d
 #   컴퓨터 작업: docker pull <COMPUTER_IMAGE> && docker compose --profile computer up -d --build  (README 「컴퓨터 작업(로컬)」)
+#   비밀 보관: docker compose --profile vault run --rm -T vault-setup < deploy/vault-node/setup.sh && docker compose --profile vault up -d --build
 name: ${DEV_PROJECT_NAME:-pickle-dev}
 services:
   db:
@@ -35,6 +36,8 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pickle}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-pickle-local-only}
+      # 개발용 가짜 KMS 키(vault-node 의 쓰기가 서버 암호화를 요구한다).
+      MINIO_KMS_SECRET_KEY: "dev-key:ZmFrZS1rbXMta2V5LWZvci10ZXN0cy1vbmx5LTAwMDA="
     ports:
       - "127.0.0.1:${DEV_MINIO_PORT:-49000}:9000"
       - "127.0.0.1:${DEV_MINIO_CONSOLE_PORT:-49001}:9001"
@@ -93,8 +96,54 @@ services:
     ports:
       - "127.0.0.1:${DEV_SHOP_PORT:-8091}:${DEV_SHOP_PORT:-8091}"
 
+  # --- profile vault: 비밀 보관(vault-node 와 그 앞의 vault-gate). 토큰·비밀번호는 모두 개발용 가짜다 ---
+  # 호스트의 api·worker: VAULT_GATE_URL=http://127.0.0.1:48090 과 아래 토큰을 .env 에 둔다.
+  vault-gate:
+    profiles: [vault]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["vault-gate"]
+    environment:
+      VAULT_GATE_API_TOKEN: dev-api-token-fake
+      VAULT_GATE_WORKER_TOKEN: dev-worker-token-fake
+    ports:
+      - "127.0.0.1:${DEV_VAULT_GATE_PORT:-48090}:8090"
+    networks: [default, vault-node]
+
+  vault-node:
+    profiles: [vault]
+    image: ghcr.io/farrar142/pickle-clone-vault-node@sha256:7525cd81ea81986721528bf95f113336397091fcb4a3d21d0e4682bd168e11d0
+    environment:
+      CREDENTIAL_ENCLAVE_ENV: local
+      CREDENTIAL_ENCLAVE_ROLE: call
+      CREDENTIAL_ENCLAVE_LOG_NAME: pickle-log
+      CREDENTIAL_ENCLAVE_LOG_REGION: us-west-2
+      CREDENTIAL_ENCLAVE_LOG_ACCOUNT: "000000000000"
+      CREDENTIAL_ENCLAVE_LOG_BUCKETS: "1"
+      CREDENTIAL_ENCLAVE_SLOTS: "64"
+      CREDENTIAL_ENCLAVE_LOG_ENDPOINT: http://vault-gate:9000
+      CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID: devnodeuser
+      CREDENTIAL_ENCLAVE_LOG_SECRET_ACCESS_KEY: dev-node-secret-fake
+    networks: [vault-node]
+
+  vault-setup:
+    profiles: [vault-setup]
+    image: cgr.dev/chainguard/minio@sha256:c20251e189233dc49ed79646784d8ffa01ce5571f9a77754d2a53af0447ab904
+    entrypoint: ["sh", "-s"]
+    depends_on: [minio]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pickle}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-pickle-local-only}
+      VAULT_LOG_NAME: pickle-log
+      CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID: devnodeuser
+      CREDENTIAL_ENCLAVE_LOG_SECRET_ACCESS_KEY: dev-node-secret-fake
+      VAULT_LOG_READ_ACCESS_KEY: devreaduser
+      VAULT_LOG_READ_SECRET_KEY: dev-read-secret-fake
+
 networks:
   launcher:
+    internal: true
+  vault-node:
     internal: true
 
 volumes:

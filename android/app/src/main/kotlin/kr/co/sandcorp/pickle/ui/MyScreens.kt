@@ -218,7 +218,8 @@ private fun DeviceRow(d: LoggedInDevice) {
         }
         val details = listOfNotNull(
             d.appVersion?.let { stringResource(R.string.devices_app_version, it) },
-            d.lastSeenAt?.let(::createdLabel)?.let { stringResource(R.string.devices_last_seen, it) },
+            if (d.current) stringResource(R.string.devices_in_use)
+            else d.lastSeenAt?.let(::createdLabel)?.let { stringResource(R.string.devices_last_seen, it) },
         )
         if (details.isNotEmpty()) {
             Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

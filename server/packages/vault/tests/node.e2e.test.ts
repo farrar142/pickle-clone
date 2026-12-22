@@ -28,10 +28,16 @@ const userId = 'user-fake-1';
 const secretValue = 'fake-api-key-value-not-real';
 const origin = 'https://api.example.com';
 
+// vault-gate 를 거칠 때는 경로를 쓸 수 있는 호출자의 토큰을 싣는다(노드에 직접 붙으면 토큰이 없다).
+function authorization(path: string): Record<string, string> {
+  const token = /^(vault\/|store$)/.test(path) ? env.VAULT_GATE_WORKER_TOKEN : env.VAULT_GATE_API_TOKEN;
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
 async function call<T>(path: string, body?: unknown): Promise<{ status: number; body: T }> {
   const res = await fetch(`${nodeUrl}/v4/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    headers: { ...authorization(path), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(15_000),
   });

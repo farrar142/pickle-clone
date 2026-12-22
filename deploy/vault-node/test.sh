@@ -25,7 +25,10 @@ numbered=$name-0000
 hashed=$(printf 'pickle.secure.v4.log-bucket-name\n%s' "$numbered" | sha256sum | cut -c1-8)-$numbered
 
 "${compose[@]}" up -d --wait minio
-"${compose[@]}" exec -T minio sh -s -- "$numbered" "$hashed" <"$here/test-minio-setup.sh"
+"${compose[@]}" exec -T -e VAULT_SETUP_ENDPOINT=http://127.0.0.1:9000 -e VAULT_LOG_NAME="$name" \
+  -e CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID=fakenodeuser -e CREDENTIAL_ENCLAVE_LOG_SECRET_ACCESS_KEY=fake-node-secret-for-tests \
+  -e VAULT_LOG_READ_ACCESS_KEY=fakereaduser -e VAULT_LOG_READ_SECRET_KEY=fake-read-secret-for-tests \
+  minio sh -s <"$here/setup.sh"
 "${compose[@]}" up -d vault-node
 
 cd "$root"

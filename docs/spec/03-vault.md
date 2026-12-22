@@ -484,7 +484,7 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 ### vault-node 와 vault-gate
 
 - **vault-node 이미지**: 업스트림 고정 커밋의 `build/local.Dockerfile` 로 CI 가 만들어 `ghcr.io` 에 올린다. 이미지·설정이 같으면 배포해도 컨테이너가 다시 만들어지지 않아야 한다(다시 만들면 접근이 사라진다).
-- **vault-gate**: 앱 이미지의 작은 프로세스(`server/apps/vault-gate`). 호출자 토큰마다 아래 경로만 노드에 넘기고 나머지는 404 다. `transfer/*`·`close`·`boot`·`fill/complete`·`log-store/credentials` 는 누구에게도 넘기지 않는다. 노드의 기록 저장소 요청은 `Host` 헤더를 바꾸지 않고(SigV4 서명 대상) MinIO 로 중계한다.
+- **vault-gate**: 앱 이미지의 작은 프로세스(`server/apps/vault-gate`). 호출자 토큰마다 아래 경로만 노드에 넘기고 나머지는 404 다. `transfer/*`·`close`·`boot`·`fill/complete`·`log-store/credentials` 는 누구에게도 넘기지 않는다. 호출자는 `Authorization: Bearer <토큰>` 을 싣고, 토큰이 없거나 틀려도 404 다. 호출은 8090, 기록 저장소 중계는 9000 포트다. 노드의 기록 저장소 요청은 `Host` 헤더를 바꾸지 않고(SigV4 서명 대상) MinIO 로 중계한다.
 
 | 토큰 | 경로 |
 |---|---|
@@ -498,11 +498,13 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 
 - 지금 compose 의 이미지(다이제스트 고정)로 확인했다. Object Lock 버킷 생성, `COMPLIANCE` 보존 쓰기, 버전 목록이 되고 root 도 버전을 지우지 못한다. 다만 노드는 모든 쓰기에 `x-amz-server-side-encryption: AES256` 을 붙여서 **KMS 키가 없으면 `501 NotImplemented`** 다. minio 에 `MINIO_KMS_SECRET_KEY` 를 더한다. 이 키를 잃으면 기록을 읽을 수 없다.
 - Object Lock 은 버킷을 만들 때 켠다. 지금 결과 파일 버킷은 그대로 두고 기록 전용 버킷 둘(`{이름}-0000`, `{h8}-{이름}-0000`, `buckets=1`)을 배포 때 한 번 만드는 명령이 만든다. 노드 계정은 두 버킷의 쓰기·버전 목록만, api 의 기록 읽기 계정은 해시 버킷 읽기만 갖는다.
-- 첫 티켓에서 진짜 노드로 쓰기·목록을 한 번 돌려 본다(노드의 `x-amz-expected-bucket-owner` 와 버전 목록 호출은 아직 확인하지 않았다).
+- 진짜 노드의 쓰기·버전 목록이 통한다. `x-amz-expected-bucket-owner` 는 MinIO 가 받되 검사하지 않는다. 노드 계정 권한은 `s3:PutObject`·`s3:PutObjectRetention`·`s3:ListBucketVersions`, 읽기 계정은 `s3:GetObject` 다.
+- 버킷·계정·정책은 `deploy/vault-node/setup.sh` 가 만든다. 배포 때마다 돌고 결과가 같다. MinIO 이미지에 `sh`·`mc` 가 있어 같은 이미지로 돈다. 이 단계만 `.env.vault-node`·`.env.vault-api` 와 MinIO root 자격을 함께 읽는다.
+- `MINIO_KMS_SECRET_KEY` 는 `VAULT_GATE_URL` 과 상관없이 늘 켜 둔다. 켠 뒤 빼면 MinIO 가 계정 목록을 읽지 못하므로, 이 키가 없던 compose 로 되돌리지 않는다.
 
 ### env(대장 몫: 자리·값·비밀값)
 
-서비스마다 다른 env 파일을 쓴다. api·worker 가 함께 읽는 `.env` 에 노드·KMS 비밀값을 넣지 않는다.
+서비스마다 다른 env 파일을 쓴다. api·worker 가 함께 읽는 `.env` 에 노드·KMS 비밀값을 넣지 않는다. 비밀값의 파일은 `docs/operations.md` 「비밀 보관」, 비밀이 아닌 값은 compose 에 있다.
 
 | 대상 | 키 |
 |---|---|

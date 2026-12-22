@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며,
 # .env.example 의 키가 명세(01 §11 + 02 §13) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
+# 비밀 보관은 네트워크 분리·서비스별 비밀값·노드 이미지 고정을 본다(03 §14).
 #   bash scripts/ci/compose_check.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -29,12 +30,27 @@ fi
 # 가짜 가게는 운영에 올리지 않는다.
 ! grep -qiE 'dev-?shop' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 가게가 있다" >&2; exit 1; }
 
+# 평문 http 사이트 허용은 스테이징 env 에만 둔다.
+! grep -q 'VAULT_ALLOW_HTTP_HOSTS' docker-compose.prod.yml || { echo "✗ 운영 compose 에 VAULT_ALLOW_HTTP_HOSTS 가 있다" >&2; exit 1; }
+
 # 2) compose config(더미 값으로 보간). .env 는 임시 폴더에 만든다.
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"
+# 서비스별 env 파일. 어느 컨테이너에 무엇이 들어갔는지 알아보게 값은 「파일 이름의 표지」다.
+env_file() { # env_file <이름> <키…>
+  local name="$1"
+  shift
+  printf "%s=marker-$name\n" "$@" >"$tmp/$name"
+}
+env_file .env.minio MINIO_KMS_SECRET_KEY
+env_file .env.vault-node CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID CREDENTIAL_ENCLAVE_LOG_SECRET_ACCESS_KEY
+env_file .env.vault-gate VAULT_GATE_API_TOKEN VAULT_GATE_WORKER_TOKEN
+env_file .env.vault-api VAULT_GATE_API_TOKEN VAULT_LOG_READ_ACCESS_KEY VAULT_LOG_READ_SECRET_KEY
+env_file .env.vault-worker VAULT_GATE_WORKER_TOKEN
+
 export APP_IMAGE=ghcr.io/example/app:test
-cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch config --format json)"
+cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch --profile setup config --format json)"
 
 # COMPUTER_IMAGE 가 비어도(없어도) 고정된 기본값으로 보간된다.
 grep -v '^COMPUTER_IMAGE=' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
@@ -54,5 +70,26 @@ if (sock.join() !== "launcher") fail("docker.sock 은 launcher 에만: " + sock)
 const nets = c.services.worker.networks ?? {};
 if (!("launcher" in nets)) fail("worker 는 launcher 네트워크에 있어야 한다");
 if ("launcher" in (c.services.api.networks ?? {})) fail("api 는 launcher 네트워크에 없어야 한다");
-' "$cfg"
+
+const members = Object.entries(c.services).filter(([, s]) => "vault-node" in (s.networks ?? {})).map(([n]) => n).sort();
+if (members.join() !== "vault-gate,vault-node") fail("vault-node 네트워크에는 vault-gate 와 vault-node 만: " + members);
+if (c.networks["vault-node"]?.internal !== true) fail("vault-node 네트워크는 internal 이어야 한다");
+const node = c.services["vault-node"];
+if (Object.keys(node.networks).join() !== "vault-node" || node.network_mode) fail("vault-node 는 internal 네트워크에만 있어야 한다");
+if (node.image !== process.argv[2]) fail("vault-node 이미지가 deploy/vault-node/image 와 다르다");
+
+// 비밀값의 표지가 정해진 서비스 밖에 있으면 안 된다.
+const owners = {
+  "marker-.env.minio": ["minio"],
+  "marker-.env.vault-node": ["vault-node", "vault-setup"],
+  "marker-.env.vault-gate": ["vault-gate"],
+  "marker-.env.vault-api": ["api", "vault-setup"],
+  "marker-.env.vault-worker": ["worker"],
+};
+for (const [marker, allowed] of Object.entries(owners)) {
+  const got = Object.entries(c.services).filter(([, s]) => Object.values(s.environment ?? {}).includes(marker)).map(([n]) => n).sort();
+  if (got.join() !== [...allowed].sort().join()) fail(marker + " 를 받는 서비스가 다르다: " + got);
+}
+' "$cfg" "$(cat deploy/vault-node/image)"
+grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개발 compose 의 vault-node 이미지가 deploy/vault-node/image 와 다르다" >&2; exit 1; }
 echo "✓ compose 검사 통과"

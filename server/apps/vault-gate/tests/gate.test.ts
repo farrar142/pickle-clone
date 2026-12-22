@@ -1,0 +1,146 @@
+import { once } from 'node:events';
+import { createServer, request, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadGateConfig, type GateConfig } from '../src/config.js';
+import { ALLOWED, createCallerServer, createLogStoreRelay } from '../src/gate.js';
+
+const API = 'fake-api-token';
+const WORKER = 'fake-worker-token';
+
+const seen: { method: string; url: string; headers: IncomingMessage['headers']; body: string }[] = [];
+const servers: Server[] = [];
+
+async function listen(server: Server): Promise<string> {
+  servers.push(server);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+// 노드와 저장소를 함께 흉내 낸다: 받은 것을 적고 그대로 답한다.
+const upstream = createServer((req, res) => {
+  const chunks: Buffer[] = [];
+  req.on('data', (chunk: Buffer) => chunks.push(chunk));
+  req.on('end', () => {
+    seen.push({ method: req.method!, url: req.url!, headers: req.headers, body: Buffer.concat(chunks).toString() });
+    res.writeHead(201, { 'content-type': 'text/plain', 'x-store': 'yes' }).end('from-upstream');
+  });
+});
+
+let config: GateConfig;
+let gate: string;
+let relay: string;
+
+beforeAll(async () => {
+  const url = await listen(upstream);
+  config = loadGateConfig({ VAULT_GATE_API_TOKEN: API, VAULT_GATE_WORKER_TOKEN: WORKER, VAULT_NODE_URL: url, VAULT_LOG_STORE_URL: url });
+  gate = await listen(createCallerServer(config));
+  relay = await listen(createLogStoreRelay(config));
+});
+
+afterAll(() => {
+  for (const server of servers) server.close();
+});
+
+/** 주소를 정규화하지 않고 글자 그대로 보낸다(fetch 는 `..` 를 접는다). */
+function send(base: string, method: string, path: string, headers: Record<string, string> = {}, body = '') {
+  const { hostname, port } = new URL(base);
+  return new Promise<{ status: number; body: string; headers: IncomingMessage['headers'] }>((resolve, reject) => {
+    const req = request({ host: hostname, port, method, path, headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => resolve({ status: res.statusCode!, body: Buffer.concat(chunks).toString(), headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+const bearer = (token: string): Record<string, string> => ({ authorization: `Bearer ${token}` });
+
+const TABLE = {
+  api: ['GET /v4/health', 'GET /v4/attestation', 'POST /v4/challenge', 'POST /v4/commands', 'POST /v4/delegations/query', 'POST /v4/log/list'],
+  worker: ['GET /v4/attestation', 'POST /v4/vault/release', 'POST /v4/vault/discard', 'POST /v4/store'],
+};
+const NEVER = [
+  'POST /v4/transfer/give',
+  'POST /v4/transfer/take',
+  'POST /v4/close',
+  'POST /v4/boot',
+  'POST /v4/fill/complete',
+  'POST /v4/log-store/credentials',
+];
+const everything = [...new Set([...TABLE.api, ...TABLE.worker, ...NEVER])];
+
+describe.each(['api', 'worker'] as const)('%s 토큰', (caller) => {
+  const token = caller === 'api' ? API : WORKER;
+
+  it('명세 표의 경로만 노드에 넘긴다', async () => {
+    expect([...ALLOWED[caller]].sort()).toEqual([...TABLE[caller]].sort());
+    for (const route of everything) {
+      const [method, path] = route.split(' ') as [string, string];
+      const before = seen.length;
+      const res = await send(gate, method, path, bearer(token), method === 'POST' ? '{}' : '');
+      const allowed = TABLE[caller].includes(route);
+      expect([route, res.status, seen.length - before]).toEqual([route, allowed ? 201 : 404, allowed ? 1 : 0]);
+    }
+  });
+});
+
+it('본문은 넘기고 호출자 토큰은 노드에 넘기지 않는다', async () => {
+  const res = await send(gate, 'POST', '/v4/store', { ...bearer(WORKER), 'content-type': 'application/json' }, '{"value":"fake"}');
+  expect([res.status, res.body, res.headers['content-type']]).toEqual([201, 'from-upstream', 'text/plain']);
+  const got = seen.at(-1)!;
+  expect([got.body, got.headers['content-type'], got.headers.authorization]).toEqual(['{"value":"fake"}', 'application/json', undefined]);
+});
+
+it.each([
+  ['GET', '/v4/health?x=1'],
+  ['GET', '/v4/health/'],
+  ['GET', '/v4//health'],
+  ['POST', '/v4/log/list/../../transfer/give'],
+  ['POST', '/v4/%74ransfer/give'],
+  ['DELETE', '/v4/health'],
+])('%s %s 처럼 글자가 다르면 404', async (method, path) => {
+  const before = seen.length;
+  expect((await send(gate, method, path, bearer(API))).status).toBe(404);
+  expect(seen.length).toBe(before);
+});
+
+it('토큰이 없거나 틀리면 404', async () => {
+  const before = seen.length;
+  for (const headers of [{}, bearer('fake-wrong-token'), { authorization: API }] as Record<string, string>[]) {
+    expect((await send(gate, 'GET', '/v4/attestation', headers)).status).toBe(404);
+  }
+  expect(seen.length).toBe(before);
+});
+
+it('1MiB 를 넘는 본문은 넘기지 않는다', async () => {
+  const before = seen.length;
+  expect((await send(gate, 'POST', '/v4/store', bearer(WORKER), 'x'.repeat(1024 * 1024 + 1))).status).toBe(413);
+  expect(seen.length).toBe(before);
+});
+
+it('healthz 는 토큰 없이 답한다', async () => {
+  expect((await send(gate, 'GET', '/healthz')).status).toBe(200);
+});
+
+it('노드가 없으면 502', async () => {
+  const down = await listen(createCallerServer({ ...config, nodeUrl: new URL('http://127.0.0.1:1') }));
+  expect((await send(down, 'GET', '/v4/health', bearer(API))).status).toBe(502);
+});
+
+it('기록 저장소 요청은 Host·서명·주소·본문을 그대로 중계한다', async () => {
+  const headers = { host: 'vault-gate:9000', authorization: 'AWS4-HMAC-SHA256 Credential=fake', 'x-amz-content-sha256': 'fake-hash' };
+  const res = await send(relay, 'PUT', '/pickle-log-0000/a/s/b?retention=', headers, 'ciphertext');
+  expect([res.status, res.body, res.headers['x-store']]).toEqual([201, 'from-upstream', 'yes']);
+  const got = seen.at(-1)!;
+  expect([got.method, got.url, got.body]).toEqual(['PUT', '/pickle-log-0000/a/s/b?retention=', 'ciphertext']);
+  expect(got.headers).toMatchObject(headers);
+});
+
+it('토큰이 없거나 같으면 뜨지 않는다', () => {
+  expect(() => loadGateConfig({ VAULT_GATE_API_TOKEN: API })).toThrow('VAULT_GATE_WORKER_TOKEN');
+  expect(() => loadGateConfig({ VAULT_GATE_API_TOKEN: API, VAULT_GATE_WORKER_TOKEN: API })).toThrow('달라야');
+});
