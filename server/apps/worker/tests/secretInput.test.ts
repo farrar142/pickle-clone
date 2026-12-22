@@ -1,0 +1,304 @@
+import { randomBytes } from 'node:crypto';
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FakeVaultComputer } from '@pickle/computer/testing';
+import { cards, permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
+import { permissionChannel } from '@pickle/events';
+import { cardSiteBindBytes, itemBindBytes } from '@pickle/vault';
+import { deviceKeys, fakeRecord, FakeLoginStateStore, FakeSecretVault, signed } from '@pickle/vault/testing';
+import { loginStateLoader } from '../src/loginState.js';
+import { closeOrphanCodeWaits } from '../src/recovery.js';
+import { computerUserLock, startWorkers } from '../src/workers.js';
+import { resumeTask, runTask, type TaskDeps } from '../src/task.js';
+import { CARD_REJECTED_TEXT } from '../src/vaultInput.js';
+import { NEEDS_PERMISSION_TEXT, WRONG_FIELD_TEXT } from '../src/vaultFill.js';
+import { CODE_BUSY_TEXT } from '../src/permission.js';
+import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+/** 누가 봐도 가짜인 값. */
+const CARD = 'fake-card-number-not-real';
+const TOTP = 'fake-totp-not-real';
+const CODE = 'fake-code-not-real';
+const keys = deviceKeys(randomBytes(32));
+
+class VaultedComputer extends FakeComputer {
+  screen = new FakeVaultComputer();
+  override async open(o: { taskId: string }) {
+    return { ...(await super.open(o)), vault: this.screen };
+  }
+}
+
+let e: Env;
+const computer = new VaultedComputer();
+const vault = new FakeSecretVault();
+let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
+const scripted = scriptedRouter((p, n) => handler(p, n), '💳 결제');
+const deps = (over: Partial<NonNullable<TaskDeps['permission']>> = {}): TaskDeps => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, vault, vaultRetryMs: 0, permission: { maxHolding: 0, ...over } });
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt));
+const stepsOf = async (taskId: string) => (await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq))).map((s) => s.tool);
+const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const releases = () => vault.calls.filter((c) => c.method === 'release');
+const inputCard = async (taskId: string) => (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).filter((c) => c.requestId).at(-1)!.state;
+
+async function newUser() {
+  const userId = await newSettingUser(e);
+  await e.t.db.insert(vaultKeys).values({ userId, keyId: keys.keyId, signPk: keys.signPk.toString('base64url'), logPk: keys.logPk.toString('base64url') });
+  return userId;
+}
+const record = (userId: string) => fakeRecord({ id: `fake-record-${randomBytes(4).toString('hex')}`, userId, keyId: keys.keyId });
+async function addCard(userId: string) {
+  const r = record(userId);
+  const [item] = await e.t.db.insert(vaultItems).values({ userId, keyId: keys.keyId, kind: 'card', record: r, cardLast4: '0000', cardExp: '01/99', cardHolder: 'FAKE' }).returning({ id: vaultItems.id });
+  vault.put(userId, r.id, 'card_number', CARD);
+  vault.put(userId, r.id, 'card_cvc', 'fake-cvc');
+  return { itemId: item!.id, recordId: r.id };
+}
+
+type Call = { id: string; name: string; input: Record<string, unknown> };
+const fill = (id: string, item: string, field: string, purchase?: unknown): Call => ({ id, name: 'vault_fill', input: { refs: ['e2'], item, field, ...(purchase ? { purchase } : {}) } });
+const PURCHASE = { title: '가짜 상품', lines: ['1,000원'] };
+
+/** 차례대로 `calls` 를 부르고 마치는 모델. */
+const script = (...calls: Call[][]) => {
+  let n = 0;
+  handler = () => (n < calls.length ? toolReply(calls[n++]!) : textReply('마쳤어요'));
+};
+
+/** api 가 카드에 답할 때 하는 일. */
+async function answer(requestId: string, result: string, itemId?: string) {
+  const [r] = await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, requestId));
+  await e.t.db.update(permissionRequests).set({ status: 'answered', answeredBy: 'app', answeredAt: new Date(), vault: { ...(r!.vault as object), result, ...(itemId ? { itemId } : {}) } as never }).where(eq(permissionRequests.id, requestId));
+  await e.redis.publish(permissionChannel(r!.taskId), 'x');
+}
+const confirm = async (userId: string, card: { itemId: string; recordId: string }, chain: string[]) =>
+  e.t.db.insert(vaultCardSites).values({ itemId: card.itemId, chain, bind: signed(keys, '', cardSiteBindBytes({ userId, recordId: card.recordId, chain })).sig, confirmedAt: new Date() });
+
+async function start(userId: string) {
+  computer.screen = new FakeVaultComputer();
+  vault.calls.length = 0;
+  return (await seedTask(e, userId, [SEARCH])).taskId;
+}
+
+describe('카드를 넣는 곳', () => {
+  it('처음 넣는 곳이면 아무것도 풀지 않고 확인 카드를 띄우며, 같은 응답의 남은 호출은 실행하지 않는다. 확인하면 다시 불러 넣는다', async () => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    const taskId = await start(userId);
+    script([fill('f1', card.itemId, 'card_number', PURCHASE), fill('f2', card.itemId, 'card_cvc')], [fill('f3', card.itemId, 'card_number')]);
+    await runTask(deps(), taskId);
+
+    expect(releases()).toHaveLength(0);
+    const [request] = await requestsOf(taskId);
+    expect(request).toMatchObject({ title: '처음 넣는 곳이에요', vault: { form: 'card_site', site: 'shop.example', itemId: card.itemId, recordId: card.recordId, chain: ['shop.example'], purchase: PURCHASE } });
+    expect(await inputCard(taskId)).toMatchObject({ form: 'card_site', cardLast4: '0000', chain: ['shop.example'], purchase: PURCHASE });
+    expect(await stepsOf(taskId)).toEqual(['browser_open', 'vault_confirm']);
+
+    await confirm(userId, card, ['shop.example']);
+    await answer(request!.id, 'confirmed');
+    await resumeTask(deps(), taskId, request!.id);
+
+    const resumed = scripted.seen.find((p) => p.json.includes('[재개]'))!.json;
+    expect(resumed).toContain('승인된 구매 내용: 「가짜 상품」');
+    expect(resumed).toContain('카드를 넣는 곳의 확인을 먼저 받느라');
+    expect(releases()).toHaveLength(1);
+    expect(computer.screen.filled.map((f) => f.value)).toEqual([CARD]);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(scripted.seen.map((p) => p.json).join()).not.toContain(CARD);
+  });
+
+  it('확인한 곳에 purchase 를 담으면 풀지 않고, 체인이 다르거나 서명이 틀리면 다시 묻고, kind·field 가 다르면 거절한다', async () => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    await confirm(userId, card, ['shop.example']);
+
+    let taskId = await start(userId);
+    script([fill('f1', card.itemId, 'card_number', PURCHASE)], [fill('f2', card.itemId, 'password')], [fill('f3', card.itemId, 'value')]);
+    await runTask(deps(), taskId);
+    expect(releases()).toHaveLength(0);
+    const last = scripted.seen.at(-1)!;
+    expect(last.json).toContain(NEEDS_PERMISSION_TEXT);
+    expect(last.json.split(WRONG_FIELD_TEXT)).toHaveLength(3);
+    expect(last.system).toContain('확인한 곳: 「shop.example」');
+
+    taskId = await start(userId);
+    computer.screen.page.chain = ['other.example', 'shop.example'];
+    script([fill('f1', card.itemId, 'card_number')]);
+    await runTask(deps(), taskId);
+    expect(releases()).toHaveLength(0);
+    expect(await requestsOf(taskId)).toMatchObject([{ status: 'open', vault: { chain: ['other.example', 'shop.example'] } }]);
+
+    await e.t.db.update(vaultCardSites).set({ bind: 'fake-bad-signature' }).where(eq(vaultCardSites.itemId, card.itemId));
+    taskId = await start(userId);
+    script([fill('f1', card.itemId, 'card_number')]);
+    await runTask(deps(), taskId);
+    expect(releases()).toHaveLength(0);
+    expect(await requestsOf(taskId)).toHaveLength(1);
+  });
+
+  it('넣지 않기로 한 곳은 그 작업에서 어느 카드로도 다시 묻지 않는다', async () => {
+    const userId = await newUser();
+    const first = await addCard(userId);
+    const second = await addCard(userId);
+    const taskId = await start(userId);
+    script([fill('f1', first.itemId, 'card_number')], [fill('f2', second.itemId, 'card_number')]);
+    await runTask(deps(), taskId);
+    const [request] = await requestsOf(taskId);
+    await answer(request!.id, 'dismissed');
+    await resumeTask(deps(), taskId, request!.id);
+
+    expect(await requestsOf(taskId)).toHaveLength(1);
+    expect(releases()).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json.split(CARD_REJECTED_TEXT)).toHaveLength(3);
+  });
+});
+
+describe('입력 카드', () => {
+  it('request_card 는 저장한 카드의 끝 네 자리를, request_secret 은 지금 화면의 사이트를 싣는다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([{ id: 'c1', name: 'request_card', input: {} }], [{ id: 's1', name: 'request_secret', input: { label: '결제 비밀번호' } }]);
+    await runTask(deps(), taskId);
+    const [asked] = await requestsOf(taskId);
+    const card = await addCard(userId);
+    await answer(asked!.id, 'saved', card.itemId);
+    await resumeTask(deps(), taskId, asked!.id);
+    expect(scripted.seen.at(-1)!.json).toContain(`saved: ${card.itemId}, 끝 네 자리 0000`);
+    expect((await requestsOf(taskId))[1]).toMatchObject({ title: '결제 비밀번호', vault: { form: 'secret', site: 'shop.example', label: '결제 비밀번호', once: false } });
+  });
+
+  it('request_code: 답하면 넣고 지운다. 내리면 카드가 expired 가 되고, 자리가 없으면 띄우지 않는다', async () => {
+    const userId = await newUser();
+    const code = { id: 'c1', name: 'request_code', input: {} };
+    let taskId = await start(userId);
+    script([code]);
+    await runTask(deps({ holdSeconds: 0 }), taskId);
+    const [expired] = await requestsOf(taskId);
+    expect(expired).toMatchObject({ status: 'answered', vault: { form: 'code', result: 'expired' } });
+    expect(await inputCard(taskId)).toMatchObject({ status: 'expired' });
+    script();
+    await resumeTask(deps(), taskId, expired!.id);
+    expect(scripted.seen.at(-1)!.json).toContain('인증 화면이 사라졌다');
+
+    taskId = await start(userId);
+    script([code]);
+    await runTask(deps({ maxCodeHolding: 0 }), taskId);
+    expect(await requestsOf(taskId)).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain(CODE_BUSY_TEXT);
+
+    taskId = await start(userId);
+    const oneTimeId = `fake-once-${randomBytes(4).toString('hex')}`;
+    let n = 0;
+    handler = () => (++n === 1 ? toolReply([code]) : n === 2 ? toolReply([fill('f1', oneTimeId, 'value')]) : textReply('확인했어요'));
+    const running = runTask(deps(), taskId);
+    let open;
+    while (!(open = (await requestsOf(taskId))[0])) await new Promise((resolve) => setImmediate(resolve));
+    await e.t.db.insert(vaultOneTime).values({ id: oneTimeId, userId, taskId, keyId: keys.keyId, label: '인증번호', site: 'shop.example', expiresAt: new Date(Date.now() + 60_000) });
+    vault.put(userId, oneTimeId, 'value', CODE);
+    await answer(open.id, 'ready', oneTimeId);
+    await running;
+    expect(computer.screen.filled).toMatchObject([{ value: CODE, target: { allowPlain: true, sites: ['shop.example'] } }]);
+    expect(vault.calls.filter((c) => c.method === 'discard')).toHaveLength(1);
+    expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.userId, userId))).toHaveLength(0);
+  });
+
+  it('totp 는 묻지 않고 넣고, 작업이 끝나면 남은 맡긴 값을 지운다', async () => {
+    const userId = await newUser();
+    const password = record(userId);
+    const totp = record(userId);
+    const bind = signed(keys, '', itemBindBytes({ userId, recordIds: [password.id, totp.id], sites: ['shop.example'], allowPlain: false })).sig;
+    const [item] = await e.t.db.insert(vaultItems).values({ userId, keyId: keys.keyId, kind: 'login', site: 'shop.example', username: 'fake-user', record: password, totpRecord: totp, bind }).returning({ id: vaultItems.id });
+    vault.put(userId, totp.id, 'totp', TOTP);
+    const taskId = await start(userId);
+    await e.t.db.insert(vaultOneTime).values({ id: `fake-left-${taskId}`, userId, taskId, keyId: keys.keyId, label: '가짜', site: 'shop.example', expiresAt: new Date(Date.now() + 60_000) });
+    script([fill('f1', item!.id, 'totp')]);
+    await runTask(deps(), taskId);
+    expect(computer.screen.filled.map((f) => f.value)).toEqual([TOTP]);
+    expect(await requestsOf(taskId)).toHaveLength(0);
+    expect(await e.t.db.select().from(vaultOneTime).where(eq(vaultOneTime.taskId, taskId))).toHaveLength(0);
+  });
+});
+
+describe('인증번호를 기다리던 worker 가 끊긴 뒤', () => {
+  const code = { id: 'c1', name: 'request_code', input: {} };
+  const opened = async (taskId: string) => {
+    for (;;) {
+      if ((await taskRow(taskId)).status === 'awaiting_permission') return (await requestsOf(taskId))[0]!;
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  /** 다시 뜬 worker. `done` 은 첫 컴퓨터 job 이 끝나면 풀린다. */
+  const boot = () => {
+    let end = () => {};
+    const done = new Promise<void>((resolve) => (end = resolve));
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, vault, vaultRetryMs: 0, resumeQueue: e.queues.computerQueue, onComputerJob: (_, phase) => void (phase === 'end' && end()) });
+    return { workers, done };
+  };
+  const resumesWithExpiredCard = async (taskId: string) => {
+    expect(await inputCard(taskId)).toMatchObject({ status: 'expired' });
+    expect((await requestsOf(taskId))[0]).toMatchObject({ status: 'answered', vault: { result: 'expired' } });
+  };
+
+  it('배포로 내려가면(SIGTERM) 카드를 만료로 닫고, 다시 뜬 worker 가 잇는다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([code]);
+    const first = boot();
+    await e.queues.computerQueue.enqueue(taskId, userId);
+    await opened(taskId);
+    await first.workers.close();
+    await resumesWithExpiredCard(taskId);
+
+    const second = boot();
+    await second.done;
+    await second.workers.close();
+    expect(scripted.seen.at(-1)!.json).toContain('인증 화면이 사라졌다');
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('죽었으면 그 worker 의 잠금이 풀린 뒤에 카드를 닫고 이어 가며, 새 카드로 다시 묻는다', async () => {
+    const userId = await newUser();
+    const taskId = await start(userId);
+    script([code], [{ ...code, id: 'c2' }]);
+    // 죽은 worker: 알림을 듣지 않고 기다리기만 한다.
+    const deaf = Object.assign(e.redis.duplicate(), { duplicate: () => ({ on() {}, subscribe: async () => {}, disconnect() {} }) });
+    const stop = new AbortController();
+    const dead = runTask({ ...deps({ maxHolding: 1 }), redis: deaf as never, stop: stop.signal }, taskId);
+    await opened(taskId);
+    const sweep = () => closeOrphanCodeWaits({ db: e.t.db, redis: e.redis, lock: computerUserLock(e.redis, e.prefix), queue: e.queues.computerQueue });
+    const lockKey = `${e.prefix}:computer-lock:${userId}`;
+    await e.redis.set(lockKey, 'fake-dead-worker');
+    expect(await sweep()).toEqual([]);
+    await e.redis.del(lockKey);
+    expect(await sweep()).toEqual([taskId]);
+    await resumesWithExpiredCard(taskId);
+
+    const next = boot();
+    while ((await requestsOf(taskId)).length < 2) await new Promise((resolve) => setImmediate(resolve));
+    expect((await requestsOf(taskId))[1]).toMatchObject({ status: 'open', vault: { form: 'code' } });
+    expect(scripted.seen.at(-1)!.json).toContain('인증 화면이 사라졌다');
+    await next.workers.close();
+    stop.abort();
+    await dead;
+    deaf.disconnect();
+  });
+});
+
+it('로그인 상태는 저장한 도메인으로 처음 갈 때 한 번만 불러온다', async () => {
+  const store = new FakeLoginStateStore();
+  const state = { cookies: [], origins: [] };
+  await store.save({ userId: 'u', keyId: 'k', domain: 'shop.example', state });
+  const screen = new FakeVaultComputer();
+  screen.onBeforeNavigate(loginStateLoader({ store, vault: screen, userId: 'u', title: '작업' }));
+  await Promise.all([screen.navigate('https://www.shop.example/a'), screen.navigate('https://pay.shop.example/b')]);
+  await screen.navigate('https://other.example/');
+  expect(screen.imported).toEqual([state]);
+});

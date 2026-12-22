@@ -1,7 +1,7 @@
 import type { ComputerEndpoint, Launcher } from '@pickle/computer';
 import { startDevShop } from '../../api/src/devShop.js';
 import { launchChromium } from '../../../packages/computer/tests/chromium.js';
-import { LauncherComputer } from '../src/launcherComputer.js';
+import { cdpBackend, LauncherComputer } from '../src/launcherComputer.js';
 import type { Prompt } from './computerHelpers.js';
 
 /** 대본 모델이 직전까지의 도구 결과에서 마지막으로 본 요소의 ref 를 읽는다. */
@@ -33,7 +33,8 @@ export async function openShop(exe: string) {
   };
   return {
     url: shop.url,
-    computer: new LauncherComputer({ launcher, waitReady: async () => {} }),
+    // 가게가 loopback 에 떠 있어 그 주소만 통과시킨다.
+    computer: new LauncherComputer({ launcher, backend: cdpBackend({ allow: (u) => u.startsWith(shop.url) }), waitReady: async () => {} }),
     hits: async () => (await (await fetch(`${shop.url}/__hits`)).json()) as Record<string, number>,
     close: async () => {
       await chrome.stop();

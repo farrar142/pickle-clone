@@ -8,6 +8,8 @@ import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from './texts.js';
 import { stuckAnswers } from './permission.js';
+import { expireCode } from './vaultInput.js';
+import { LockBusy, type UserLock } from './userLock.js';
 
 export interface RecoveryResult {
   /** `interrupted` 로 닫은 작업 id */
@@ -66,6 +68,32 @@ export async function requeueResumes(deps: { db: Db; queue: { enqueueResume(task
   const stuck = await stuckAnswers(deps.db, before);
   for (const r of stuck) await deps.queue.enqueueResume(r.taskId, r.userId, r.requestId);
   return stuck.map((r) => r.taskId);
+}
+
+/**
+ * 쥔 job 이 죽은 인증번호 대기를 닫는다(명세 §8): 번호를 받아도 넣을 화면이 없으니 카드를 `expired` 로 닫고 재개를 줄 세운다.
+ * 쥔 job 은 컴퓨터 잠금([lock])을 가지고 있으므로, 잠금을 얻으면 아무도 기다리지 않는 것이다. 죽은 worker 의 잠금은 수명이 지나야 풀린다.
+ */
+export async function closeOrphanCodeWaits(deps: { db: Db; redis: Redis; lock: UserLock; queue: { enqueueResume(taskId: string, userId: string, requestId: string): Promise<void> }; now?: () => Date }): Promise<string[]> {
+  const open = await deps.db
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, userId: permissionRequests.userId })
+    .from(permissionRequests)
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(and(eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission'), sql`${permissionRequests.vault}->>'form' = 'code'`));
+  const closed: string[] = [];
+  for (const r of open) {
+    try {
+      await deps.lock.run(r.userId, async () => {
+        if (!(await expireCode(deps, { ...r, now: deps.now?.() ?? new Date() }))) return;
+        closed.push(r.taskId);
+        // 못 넣어도 답은 확정됐고 [requeueResumes] 가 다시 넣는다.
+        await deps.queue.enqueueResume(r.taskId, r.userId, r.requestId);
+      });
+    } catch (e) {
+      if (!(e instanceof LockBusy)) console.error('[worker] 인증번호 카드 닫기 실패', { taskId: r.taskId }, (e as Error).name);
+    }
+  }
+  return closed;
 }
 
 /**

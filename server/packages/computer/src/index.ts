@@ -6,3 +6,7 @@ export * from './browser.js';
 export * from './tools.js';
 export * from './launcher.js';
 export * from './vault.js';
+export * from './site.js';
+export * from './redact.js';
+export * from './vaultBrowser.js';
+export * from './guard.js';

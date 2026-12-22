@@ -7,6 +7,9 @@ import {
   permissionToolSet,
   computerToolSet,
   keywordTitle,
+  REQUEST_ACCESS,
+  REQUEST_CARD,
+  vaultTurnToolSet,
   isComputerToolName,
   LlmNotConfiguredError,
   logFailure,
@@ -28,6 +31,8 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
+import { VAULT_CARD_REF } from '@pickle/protocol';
+import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
@@ -37,7 +42,8 @@ import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
-import { taskFailedText, taskRecordText, permissionRecordText, TASK_STATUS_TEXT } from './texts.js';
+import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
+import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TASK_STATUS_TEXT } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -80,6 +86,8 @@ export interface TurnOptions {
   classifyTimeoutMs?: number;
   /** 모델에 알리는 지금 시각. 시험에서 당긴다. */
   now?: () => Date;
+  /** 비밀 보관이 연결돼 있다: 비밀 목록을 프롬프트에 넣고 접근 도구를 보인다. */
+  vault?: boolean;
 }
 
 export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
@@ -155,7 +163,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(history);
         if (modelMessages.at(-1)?.role !== 'user') throw new Error('대화 이력의 마지막은 사용자의 말이어야 한다');
-        const baseTools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet() } : {}), ...settingToolSet() };
+        const baseTools = { ...(opts.computerQueue ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}) } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
         /** 새 부탁이 기다리는 일을 대신해 닫았다: 새 일은 그 내용을 이어받는다. */
@@ -165,14 +173,14 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers, running: running.length > 0 }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers, running: running.length > 0, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) }),
             messages: modelMessages,
             tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
-          const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION);
+          const calls = step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS || (opts.vault && c.name === REQUEST_CARD)));
           const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: state.open }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
           replaced ||= results.some((r) => r.ok && r.call.name === DROP_WAITING);
@@ -231,7 +239,7 @@ async function applySettingsFromAnswer(deps: ChatDeps, router: ModelRouter, o: {
  */
 export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof messages.$inferSelect>): Promise<HistoryItem[]> {
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
-  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId }).from(cards).where(inArray(cards.id, cardIds)) : [];
+  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef }).from(cards).where(inArray(cards.id, cardIds)) : [];
   const cardById = new Map(cardRows.map((c) => [c.id, c]));
   const requestIds = cardRows.map((c) => c.requestId).filter((id): id is string => id !== null);
   const requestRows = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, options: permissionRequests.options, optionId: permissionRequests.optionId, answeredAt: permissionRequests.answeredAt }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
@@ -250,7 +258,8 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
-      if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
+      if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
+      else if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {
       out.push({ role: 'pickle', text: `[기록] 문서 ${body.name} 을 보관함에 남겼다.` });
     }
@@ -280,7 +289,7 @@ async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ titl
     .orderBy(tasks.queuedAt);
   return rows.map((r) => ({
     title: r.title ?? '작업',
-    step: r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? TASK_STATUS_TEXT.awaiting_permission! : '준비하는 중',
+    step: r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
   }));
 }
 

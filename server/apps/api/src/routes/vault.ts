@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, lte } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { permissionRequests, tasks, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
+import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
 import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
 import {
+  cardSiteBindBytes,
   keyProofBytes,
   VaultError,
   VAULT_LIMITS,
@@ -21,13 +22,17 @@ import type { AppContext, VaultAdapters } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
-import { badRequest, isObject, onlyKeys, parseLoginItem, upsertLogin, type VaultOwner } from '../vaultItems.js';
+import { badRequest, isObject, onlyKeys, parseItem, saveItem, updateItem, type VaultOwner } from '../vaultItems.js';
 import { registrableDomain, storedSiteOf } from '../vaultSite.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
+const ONE_TIME_ID = /^[A-Za-z0-9_-]{8,128}$/;
 const CHALLENGE_TTL_SECONDS = 300;
+/** 노드가 맡긴 값을 지우는 가장 늦은 시각. */
+const ONE_TIME_TTL_MS = 24 * 3600_000;
+const ONE_TIME_PER_ACCOUNT = 8;
 
 const NODE_STATUS: Partial<Record<VaultErrorCode, number>> = {
   not_allowed: 403,
@@ -196,7 +201,8 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
 
   route('POST', '/v1/vault/items', limits.saves, async ({ userId, body }) => {
     const owner = await ownerOf(userId);
-    return { id: await upsertLogin(db, owner, parseLoginItem(body, owner), new Date(now())) };
+    const item = parseItem(body, owner);
+    return { id: await db.transaction((tx) => saveItem(tx, owner, item, new Date(now()))) };
   });
 
   const myItem = async (userId: string, id: string) => {
@@ -208,15 +214,12 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   route('PUT', '/v1/vault/items/:id', limits.saves, async ({ userId, vault, body, params }) => {
     const row = await myItem(userId, params.id!);
     const owner = await ownerOf(userId);
-    if (row.kind !== 'login') throw badRequest();
-    const item = parseLoginItem(body, owner);
+    const item = parseItem(body, owner);
+    if (row.kind !== item.kind) throw badRequest();
     // 사이트나 아이디가 바뀌면 옛 계정의 로그인 상태는 남기지 않는다.
-    if (row.site !== item.site || row.username !== item.username) await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    if (item.kind === 'login' && (row.site !== item.site || row.username !== item.username)) await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
     try {
-      await db
-        .update(vaultItems)
-        .set({ keyId: owner.keyId, site: item.site, username: item.username, record: item.record, totpRecord: item.totpRecord, bind: item.bind, updatedAt: new Date(now()) })
-        .where(eq(vaultItems.id, row.id));
+      await db.transaction((tx) => updateItem(tx, owner, row.id, item, new Date(now())));
     } catch (e) {
       const err = e as { code?: string; cause?: { code?: string } };
       if ((err.cause?.code ?? err.code) === '23505') throw new ApiError(400, 'invalid_request', '같은 아이디가 이미 저장돼 있어요.');
@@ -246,7 +249,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
   async function answer<T>(
     userId: string,
     requestId: string,
-    write: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], open: boolean) => Promise<T>,
+    write: (tx: DbExecutor, open: boolean) => Promise<T>,
     outcome: (written: T) => Pick<VaultAnswer, 'result' | 'status' | 'doneText' | 'answerText' | 'itemId'>,
   ): Promise<{ open: boolean; written: T }> {
     // 새 말의 판정이 끝나기를 기다린다(버튼 답과 같다).
@@ -273,32 +276,97 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     }
   }
 
+  /** 맡긴 값의 표시를 남긴다. 값은 앱이 노드 명령(`deposit`)으로 이미 맡겼다. */
+  async function keepOneTime(tx: DbExecutor, owner: VaultOwner, o: { id: string; taskId: string; label: string; site: string }): Promise<void> {
+    // 키 행을 잠가 개수를 센다(동시에 맡겨도 8개를 넘지 않는다).
+    await tx.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, owner.userId)).for('update');
+    const at = now();
+    await tx.delete(vaultOneTime).where(and(eq(vaultOneTime.userId, owner.userId), lte(vaultOneTime.expiresAt, new Date(at))));
+    const held = await tx.select({ id: vaultOneTime.id }).from(vaultOneTime).where(eq(vaultOneTime.userId, owner.userId));
+    if (held.length >= ONE_TIME_PER_ACCOUNT) throw new ApiError(429, 'account_limit', '맡긴 값이 너무 많아요.');
+    const inserted = await tx
+      .insert(vaultOneTime)
+      .values({ ...o, userId: owner.userId, keyId: owner.keyId, expiresAt: new Date(at + ONE_TIME_TTL_MS) })
+      .onConflictDoNothing()
+      .returning({ id: vaultOneTime.id });
+    if (inserted.length === 0) throw badRequest();
+  }
+
   route('POST', '/v1/vault/requests/:id/complete', limits.saves, async ({ userId, body, params }): Promise<CompleteResponse> => {
     const request = await myRequest(userId, params.id!);
     const data = request.vault as VaultRequestData;
     // 같은 답의 재전송은 같은 결과다.
-    const replay = request.answeredBy === 'app' && (data.result === 'saved' || data.result === 'on');
-    if (data.form === 'login') {
-      const owner = await ownerOf(userId);
-      const item = parseLoginItem(body, owner);
-      if (data.site === null || item.site !== storedSiteOf(data.site)) throw badRequest();
-      if (replay) return { saved: true, request: 'answered', itemId: data.itemId! };
+    const replay = request.answeredBy === 'app' && request.answeredAt !== null && data.result !== null && data.result !== 'forgot' && data.result !== 'dismissed' && data.result !== 'expired';
+    const done = (itemId?: string): CompleteResponse => ({ saved: true, request: 'answered', ...(itemId ? { itemId } : {}) });
+    const ended = (open: boolean, itemId?: string): CompleteResponse => ({ saved: true, request: open ? 'answered' : 'closed', ...(itemId ? { itemId } : {}) });
+
+    if (data.form === 'access') {
+      if (!isObject(body) || Object.keys(body).length > 0) throw badRequest();
+      if (replay) return done();
+      const out = await answer(userId, request.id, async () => null, () => ({ result: 'on', status: 'done', doneText: '켰어요', answerText: '접근을 켬' }));
+      return ended(out.open);
+    }
+
+    const owner = await ownerOf(userId);
+
+    if (data.form === 'card_site') {
+      const bind = isObject(body) && onlyKeys(body, ['bind']) ? body.bind : undefined;
+      if (typeof bind !== 'string') throw badRequest();
+      // 서명은 요청에 적힌 카드 기록과 체인으로 확인한다. 앱이 보낸 값은 서명뿐이다.
+      const signedBytes = cardSiteBindBytes({ userId, recordId: data.recordId!, chain: data.chain! });
+      if (!verifyVaultSignature(owner.signPk, signedBytes, bind)) throw new ApiError(400, 'bad_bind', '서명이 맞지 않아요.');
+      if (replay) return done();
       const out = await answer(
         userId,
         request.id,
-        (tx) => upsertLogin(tx, owner, item, new Date(now())),
-        (itemId) => ({ result: 'saved', status: 'done', doneText: '금고에 저장됨', answerText: '저장함', itemId }),
+        async (tx, open) => {
+          if (!open) return false;
+          const [card] = await tx.select({ record: vaultItems.record }).from(vaultItems).where(and(eq(vaultItems.id, data.itemId!), eq(vaultItems.userId, userId))).for('update').limit(1);
+          // 카드를 띄운 사이에 카드가 바뀌었거나 지워졌다.
+          if ((card?.record as VaultRecord | undefined)?.id !== data.recordId) return false;
+          const content = { bind, confirmedAt: new Date(now()) };
+          await tx.insert(vaultCardSites).values({ itemId: data.itemId!, chain: data.chain!, ...content }).onConflictDoUpdate({ target: [vaultCardSites.itemId, vaultCardSites.chain], set: content });
+          return true;
+        },
+        (kept) =>
+          kept
+            ? { result: 'confirmed', status: 'done', doneText: '확인했어요', answerText: '이곳에 넣기' }
+            : // 거절이 아니다: 모델이 다시 부르면 새 카드 기록으로 다시 묻는다.
+              { result: 'expired', status: 'expired', doneText: null, answerText: '카드가 바뀜' },
       );
-      return { saved: true, request: out.open ? 'answered' : 'closed', itemId: out.written };
+      return ended(out.open && out.written);
     }
-    if (data.form === 'access') {
-      if (!isObject(body) || Object.keys(body).length > 0) throw badRequest();
-      if (replay) return { saved: true, request: 'answered' };
-      const out = await answer(userId, request.id, async () => null, () => ({ result: 'on', status: 'done', doneText: '켰어요', answerText: '접근을 켬' }));
-      return { saved: true, request: out.open ? 'answered' : 'closed' };
+
+    if (data.form === 'code' || (data.form === 'secret' && data.once)) {
+      const oneTimeId = isObject(body) && onlyKeys(body, ['oneTimeId']) ? body.oneTimeId : undefined;
+      if (typeof oneTimeId !== 'string' || !ONE_TIME_ID.test(oneTimeId) || data.site === null) throw badRequest();
+      if (replay) return done();
+      const code = data.form === 'code';
+      const out = await answer(
+        userId,
+        request.id,
+        async (tx, open) => {
+          if (open) await keepOneTime(tx, owner, { id: oneTimeId, taskId: request.taskId, label: data.label ?? '인증번호', site: data.site! });
+        },
+        () => ({ result: 'ready', status: 'done', doneText: code ? '확인했어요' : '맡겼어요', answerText: code ? '확인' : '맡김', itemId: oneTimeId }),
+      );
+      return ended(out.open);
     }
-    // 인증번호·카드·비밀 정보·카드 넣는 곳은 #236.
-    throw badRequest();
+
+    const item = parseItem(body, owner);
+    if (item.kind !== data.form) throw badRequest();
+    // 카드에 보인 호스트가 아닌 곳에 쓰일 값으로 답할 수 없다.
+    const site = data.site === null ? null : storedSiteOf(data.site);
+    if (item.kind === 'login' && (site === null || item.site !== site)) throw badRequest();
+    if (item.kind === 'secret' && site !== null && !item.sites.includes(site)) throw badRequest();
+    if (replay) return done(data.itemId);
+    const out = await answer(
+      userId,
+      request.id,
+      (tx) => saveItem(tx, owner, item, new Date(now())),
+      (itemId) => ({ result: 'saved', status: 'done', doneText: item.kind === 'card' ? '카드 저장됨' : '금고에 저장됨', answerText: '저장함', itemId }),
+    );
+    return ended(out.open, out.written);
   });
 
   route('POST', '/v1/vault/requests/:id/dismiss', limits.saves, async ({ userId, body, params }) => {
@@ -310,7 +378,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     await answer(userId, request.id, async () => null, () =>
       reason === 'forgot'
         ? { result: 'forgot', status: 'closed', doneText: null, answerText: '비밀번호를 모름' }
-        : { result: 'dismissed', status: 'closed', doneText: null, answerText: '닫음' },
+        : { result: 'dismissed', status: 'closed', doneText: data.form === 'card_site' ? '넣지 않았어요' : null, answerText: '닫음' },
     );
     return {};
   });

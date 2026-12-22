@@ -12,3 +12,4 @@ export * from './judge.js';
 export * from './settings.js';
 export * from './now.js';
 export * from './modelCall.js';
+export * from './vault.js';
