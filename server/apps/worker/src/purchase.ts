@@ -66,6 +66,16 @@ export function lineOfRef(seen: unknown, ref: string): string | null {
   return null;
 }
 
+/** 누르면 결제가 나갈 수 있는 단추다. 무엇을 누르는지 모르면 결제 단추로 본다. */
+export function pressesPayButton(input: unknown, seen: unknown): boolean {
+  const ref = (input as { ref?: unknown } | null)?.ref;
+  const line = typeof ref === 'string' ? lineOfRef(seen, ref) : null;
+  return line === null || (!PICKS.test(line) && PAY_BUTTON.test(line));
+}
+
+/** 사용자가 바꿔 말한 뒤 새로 허락받지 않고 결제 단추를 누르려 할 때 모델에 주는 글. */
+export const ASK_FIRST_TEXT = '누르지 않았다. 사용자가 내용을 바꿨으니 바뀐 내용으로 ask_permission 을 불러 허락을 받은 뒤에 누른다.';
+
 /** 앞에서 승인을 쓴 뒤로 이 작업에서 카드를 넣었다(넣으려 했다). */
 async function cardFilled(db: Db, taskId: string): Promise<boolean> {
   const [spent] = await db.select({ at: max(permissionRequests.spentAt) }).from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
@@ -94,7 +104,7 @@ export async function spendOnPress(db: Db, o: { taskId: string; tool: string; in
   if (!click && !(o.tool === 'browser_type' && input.submit)) return;
   const line = click && typeof input.ref === 'string' ? lineOfRef(o.seen, input.ref) : null;
   if (line && PICKS.test(line)) return;
-  const pays = click && (line === null || PAY_BUTTON.test(line));
+  const pays = click && pressesPayButton(input, o.seen);
   if (pays || (await cardFilled(db, o.taskId))) await spendApproval(db, o.taskId, o.at);
 }
 

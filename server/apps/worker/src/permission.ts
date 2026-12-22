@@ -39,7 +39,7 @@ export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
   results?: Parameters<typeof toolResultMessage>[0];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; changedAt?: string; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; changedAt?: string; mustAsk?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
 }
 
 /** 대기 하나를 여는 데 드는 것(허락·입력 공통). */

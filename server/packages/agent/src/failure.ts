@@ -62,6 +62,9 @@ export function describeFailure(e: unknown): FailureInfo {
   return { stage: 'internal', errorName: err?.name ?? 'Error', errorMessage: clip(err?.message ?? String(e)) as string };
 }
 
+/** 다시 말해도 같은 오류다: 크레딧·요청 거절(400), 인증(401·403), 없는 모델(404). */
+export const isUnavailable = (e: unknown): boolean => [400, 401, 403, 404].includes(describeFailure(e).status ?? 0);
+
 /** 구조화 로그 한 줄(JSON). `event` 로 거른다. */
 export function logFailure(event: string, ctx: Record<string, unknown>, e: unknown, out: (line: string) => void = console.error): FailureInfo {
   const info = describeFailure(e);

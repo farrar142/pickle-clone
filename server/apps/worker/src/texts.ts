@@ -239,9 +239,21 @@ export const STOP_NOTICE =
 /** 「전부 취소해」로 함께 닫은 일들의 안내 하나. */
 export const allStoppedText = (stopped: ReadonlyArray<{ title: string; actions: readonly string[]; unsent: boolean }>): string => {
   if (stopped.length === 1) return stoppedText(stopped[0]!.title, stopped[0]!.actions, false, stopped[0]!.unsent);
-  // 누르거나 입력한 것이 없는 일은 제목만 모으고, 있는 일은 그 내역을 따로 적는다.
+  // 누르거나 입력한 것이 없는 일은 제목만 모으고, 있는 일은 그 내역을 따로 적는다. 같은 줄은 수를 적어 한 번만 쓴다.
   const clean = stopped.filter((s) => s.actions.length === 0);
-  const rest = stopped.filter((s) => s.actions.length > 0).map((s) => stoppedText(s.title, s.actions, false, s.unsent));
-  const head = clean.length > 0 ? [`${clean.map((s) => `「${s.title}」`).join(', ')} 일은 그만뒀어요. ${clean.every((s) => s.unsent) ? '주문하지 않았어요.' : '사이트에서 누르거나 입력한 것은 없어요.'}`] : [];
+  const rest = counted(stopped.filter((s) => s.actions.length > 0).map((s) => stoppedText(s.title, s.actions, false, s.unsent))).map(([text, n]) => (n > 1 ? `${text}\n(같은 일 ${n}건)` : text));
+  const titles = counted(clean.map((s) => s.title)).map(([title, n]) => `「${title}」${n > 1 ? ` ${n}건` : ''}`);
+  const head = clean.length > 0 ? [`${titles.join(', ')} 일은 그만뒀어요. ${clean.every((s) => s.unsent) ? '주문하지 않았어요.' : '사이트에서 누르거나 입력한 것은 없어요.'}`] : [];
   return [...head, ...rest].join('\n');
 };
+
+const counted = (lines: string[]): Array<[string, number]> => [...lines.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map<string, number>())];
+
+/** 모델이 고른 처리를 서버의 안전장치가 막았을 때. */
+export const cardRefusedText = (titles: string[]): string =>
+  titles.length === 1
+    ? `「${titles[0]}」은 아직 하지 않았어요. 카드의 버튼을 누르거나 「${titles[0]} 해 줘」라고 말씀해 주세요.`
+    : `어느 것인지 이름으로 말씀해 주세요: ${titles.map((t) => `「${t}」`).join(', ')}. 아직 아무것도 바꾸지 않았어요.`;
+
+/** 차례가 실패했는데 열린 카드나 도는 작업이 있을 때 덧붙인다. */
+export const TARGETS_KEPT_TEXT = '카드와 하던 작업은 그대로예요.';

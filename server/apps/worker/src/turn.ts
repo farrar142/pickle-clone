@@ -24,13 +24,11 @@ import {
   TURN_NO_RESPONSE_TEXT,
   isSettingToolName,
   isSmallTalk,
-  followUpOfReply,
-  replacedBy,
-  isApartOrder,
-  type FollowUp,
+  cardToolSet,
+  isCardToolName,
+  isUnavailable,
+  TURN_UNAVAILABLE_TEXT,
   settingToolSet,
-  dropWaitingToolSet,
-  SETTING_GUIDE,
   toolResultMessage,
   type HistoryItem,
   type ModelRouter,
@@ -39,15 +37,15 @@ import { VAULT_CARD_REF } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
-import { answerByChat, applyChange, askBack, CLASSIFY_TIMEOUT_MS, type Ask } from './chatAnswer.js';
+import { approveAtOnce, runCardCalls, type CardTurn } from './chatAnswer.js';
 import { doneWork, promptState } from './promptState.js';
-import { actionsDone, runningTasks } from './interrupt.js';
+import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
-import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, stoppedText, TASK_STATUS_TEXT } from './texts.js';
+import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -62,7 +60,7 @@ const TYPING = '입력 중…';
 /** 대화 차례 하나의 모델 호출 상한. */
 const MAX_TURN_CALLS = 3;
 
-/** 판정 뒤, 잡혀 있던 버튼 답이 확정되기를 기다리는 최장 시간. */
+/** 카드를 처리한 뒤, 잡혀 있던 버튼 답이 확정되기를 기다리는 최장 시간. */
 const HELD_ANSWER_WAIT_MS = 2_000;
 
 /** 대화가 열린 온보딩 단계(자율 수준 고르기부터). */
@@ -86,8 +84,6 @@ export interface TurnOptions {
   };
   /** 차례 하나의 시간 한도(ms). 시험에서 당긴다. */
   deadlineMs?: number;
-  /** 채팅 답 판정의 시간 한도(ms, 기본 10초). */
-  classifyTimeoutMs?: number;
   /** 모델에 알리는 지금 시각. 시험에서 당긴다. */
   now?: () => Date;
   /** 비밀 보관이 연결돼 있다: 비밀 목록을 프롬프트에 넣고 접근 도구를 보인다. */
@@ -140,7 +136,6 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
 
     let text: string;
     let system = false;
-    let reasked: FollowUp | null = null;
     let current: string | null = THINKING;
     await publishStatus(redis, userId, current);
     // 차례가 길어져도 상태가 TTL 로 사라지지 않게 갱신한다. worker 가 죽으면 TTL 뒤에 저절로 지워진다.
@@ -148,128 +143,105 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
     keepAlive.unref();
     const startedAt = Date.now();
     const deadline = AbortSignal.timeout(opts.deadlineMs ?? TURN_DEADLINE_MS);
+    const post = (body: Record<string, unknown>) => postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body, clientId: replyId });
+    /** 열린 카드·도는 작업이 있는 말이다. */
+    let hasTargets = false;
+    /** 카드·작업을 움직였다. */
+    let moved = false;
     try {
       try {
         // 도는 작업을 먼저 읽는다: 두 조회 사이에 카드가 뜬 작업이 어느 쪽에도 없는 일이 없게.
         const reachable = await runningTasks(db, userId);
         let state = await promptState(db, userId);
-        const running = reachable.filter((r) => !state.open.some((w) => w.taskId === r.taskId));
-        // 열린 카드를 닫을지는 판정이 정한다. 대화 모델의 `drop_waiting` 은 판정하지 못한 말에만 준다(#274).
-        let judgeFailed = false;
-        /** 아직 답하지 않은 말 전부. */
-        let pendingText = (m.body as { text?: string }).text ?? '';
-        let ask: Ask | null = null;
-        /** 직전 피클 말풍선이 되묻고 남긴 것. */
-        let followUp: FollowUp | undefined;
-        /** 판정·바꾸는 말 전달에 넘기는 입력. */
-        let answering: Parameters<typeof answerByChat>[1] | undefined;
-        let saidIds: string[] = [];
-        if (state.open.length > 0 || running.length > 0) {
-          // 답하기 전에 이어 보낸 말은 함께 판정한다(앞 차례는 건너뛰었다).
-          const { rows, pending: said } = await answeringView(db, m);
-          const text = said.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
-          pendingText = text;
-          const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string; followUp?: FollowUp } | undefined;
-          followUp = before?.followUp;
-          saidIds = said.map((r) => r.id);
-          answering = { router, userId, messageId, text, open: state.open, running, before: before?.text, followUp, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue };
-          const judged = await answerByChat(deps, answering);
-          judgeFailed = judged === 'failed';
-          if (typeof judged === 'object') {
-            await markAlso(db, messageId, saidIds);
-            ask = judged;
-          }
-          if (judged === 'handled') {
-            await markAlso(db, messageId, said.map((r) => r.id));
-            await clearPending(redis, 'judging', userId, messageId);
-            await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
-            return;
-          }
-        }
-        if (ask) {
-          await clearPending(redis, 'judging', userId, messageId);
-          await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: ask.ask, ...(ask.followUp ? { followUp: ask.followUp } : {}) }, clientId: replyId });
-          return;
-        }
-        // 판정이 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태로 답한다.
-        await clearPending(redis, 'judging', userId, messageId);
-        if (state.open.length > 0 || running.length > 0) {
-          await waitNonePending(redis, 'held', userId, HELD_ANSWER_WAIT_MS);
-          state = await promptState(db, userId); // 판정하는 사이 버튼으로 닫혔을 수 있다
-        }
+        const idle = () => reachable.filter((r) => !state.open.some((w) => w.taskId === r.taskId));
+        let running = idle();
+        hasTargets = state.open.length > 0 || running.length > 0;
         const userText = (m.body as { text?: string }).text ?? '';
+        // 답하기 전에 이어 보낸 말은 함께 본다(앞 차례는 건너뛰었다).
+        const view = await answeringView(db, m);
+        /** 이번 말: 카드가 있으면 아직 답하지 않은 말 전부. */
+        const pendingText = hasTargets ? view.pending.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n') : userText;
+        const saidIds = view.pending.map((r) => r.id);
+        const lastSaid = view.rows.findLast((r) => r.role === 'pickle' && (r.kind === 'text' || r.kind === 'choice'));
+        const cardTurn = (): CardTurn => ({
+          userId,
+          messageId,
+          text: pendingText,
+          firstSeq: view.pending[0]!.seq!,
+          said: lastSaid ? { seq: lastSaid.seq!, text: (lastSaid.body as { text?: string }).text ?? '' } : null,
+          open: state.open,
+          running,
+          computerQueue: opts.computerQueue,
+        });
+        if (hasTargets && view.pending.length === 1 && (await approveAtOnce(deps, cardTurn()))) return;
+
         const active = await activeTasks(deps, userId);
-        // 판정하는 사이 저장된 카드도 담게 여기서 다시 읽는다.
-        let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, (await answeringView(db, m)).rows));
+        let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
         const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}) } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
-        /** 새 부탁이 기다리는 일을 대신해 닫은 작업: 새 일은 그 내용을 이어받는다. */
-        const dropped: Array<{ taskId: string; task: string }> = [];
-        // `set_*` 는 그 자리에서 실행하고 결과를 돌려 다시 부른다. 차례를 끝내는 것은 도구 없는 답·컴퓨터 도구·호출 상한이다.
+        /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
+        let cancelled = false;
+        let released = false;
+        // `set_*`·카드 도구는 그 자리에서 실행한다. 차례를 끝내는 것은 도구 없는 답·카드 처리·컴퓨터 도구·호출 상한이다.
         for (let n = 1; ; n += 1) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
-          const canDrop = judgeFailed && state.open.length > 0;
+          const movable = hasTargets && (state.open.length > 0 || running.length > 0);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, notDelivered: true, apart: isApartOrder(pendingText), autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, dropWaiting: canDrop, lateAnswers, running: running.length > 0, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
-            tools: canDrop ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
+            tools: movable ? { ...baseTools, ...cardToolSet() } : baseTools,
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
-          const calls = smallTalk ? [] : step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS || (opts.vault && c.name === REQUEST_CARD)));
-          const results = await runSettingTools({ db, redis, userId, messageId, userText, waiting: canDrop ? state.open : undefined }, settingCalls);
+          const cardCalls = movable ? step.calls.filter((c) => isCardToolName(c.name)) : [];
+          const cardOutcome = await runCardCalls(deps, cardTurn(), cardCalls);
+          if (cardOutcome.moved) {
+            moved = true;
+            cancelled ||= cardOutcome.cancelled;
+            await markAlso(db, messageId, saidIds);
+          }
+          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: pendingText }, settingCalls);
           settingsRun ||= settingCalls.length > 0;
-          dropped.push(...results.flatMap((r) => r.dropped ?? []));
+          const results = [...cardOutcome.results, ...settingResults];
+          // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
+          if (!released) {
+            released = true;
+            await clearPending(redis, 'judging', userId, messageId);
+            if (hasTargets) await waitNonePending(redis, 'held', userId, HELD_ANSWER_WAIT_MS);
+          }
+          const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
-          const responses = withoutResults(step.responseMessages, settingCalls.map((c) => c.id));
-          // 서버 알림 말풍선이 나간 응답에서 모델이 도구 앞에 한 말은 같은 안내다(#192).
-          const spoken = results.some((r) => r.noticed) ? '' : step.text;
+          const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
+          // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
+          const spoken = cardOutcome.moved || cardOutcome.refused || settingResults.some((r) => r.noticed) ? '' : step.text;
+          if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
-            // 새 작업이 열린 카드를 대신하면 옛 카드의 바꾸는 말로 전한다. 어느 것인지 모르면 새 카드를 띄우지 않고 되묻는다(#306).
-            const replaced = answering && dropped.length === 0 ? replacedBy(pendingText, state.open, running) : null;
-            if (replaced?.kind === 'one') {
-              if ((await applyChange(deps, answering!, replaced.id, pendingText)) === 'handled') {
-                await markAlso(db, messageId, saidIds);
-                return;
-              }
-              // 그사이 카드가 닫혔다: 새 일로 넘긴다.
-            } else if (replaced) {
-              const again = askBack(replaced.ask, pendingText);
-              await markAlso(db, messageId, saidIds);
-              await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: again.ask, followUp: again.followUp }, clientId: replyId });
-              return;
-            }
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: dropped.length > 0, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
+          if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
           // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
           if (step.calls.length === 0 && n < MAX_TURN_CALLS && (await buttonAnswersAfter(deps, userId, m.seq)).length > lateAnswers.length) continue;
           said = spoken || said;
-          if (settingCalls.length === 0 || n >= MAX_TURN_CALLS) break;
+          if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if (results.every((r) => r.answersAll)) break;
+          if (cardCalls.length === 0 && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId);
+          running = idle();
         }
         text = said;
-        // 대화 모델이 바꾸는 말을 두고 되물었으면 다음 말이 그 답인지 볼 수 있게 남긴다.
-        if (answering && dropped.length === 0) {
-          // 앞의 되물음에 답하다 다시 「바꿀까요?」라고 물었으면 앞의 부탁을 잇는다(두 번 되묻기).
-          const chained = followUp && /바꿀|바꿔|변경|대신/.test(text) && !/주문해|시켜|알려/.test(pendingText) ? followUp.asked : undefined;
-          reasked = followUpOfReply(pendingText, text, state.open, running, chained);
-        }
-        // 카드를 닫고 모델이 말이 없으면 닫았다는 것을 알린다: 버튼 거절에는 답이 오는데 채팅 거절만 조용했다(#274).
-        if (!text) text = (await Promise.all(dropped.map(async (d) => stoppedText(d.task, await actionsDone(db, d.taskId))))).join('\n');
+        if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
         if (!text && settingsRun) {
-          // 말풍선 없이 끝난 말에도 처리 표식을 남긴다: 다음 말의 판정에 다시 섞이지 않게.
+          // 말풍선 없이 끝난 말에도 처리 표식을 남긴다: 다음 말에 다시 섞이지 않게.
           await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
           return;
         }
@@ -279,10 +251,14 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
       } catch (e) {
         system = true;
         const noResponse = e instanceof ModelTimeoutError || (deadline.aborted && e === deadline.reason);
-        text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : noResponse ? TURN_NO_RESPONSE_TEXT : TURN_FAILED_TEXT;
-        if (!(e instanceof LlmNotConfiguredError)) logFailure('turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
+        const unavailable = isUnavailable(e);
+        // 카드가 남아 있으면 「주문하지 않았어요」라고 하지 않고 그대로라고만 말한다.
+        const kept = hasTargets && !moved;
+        text = e instanceof LlmNotConfiguredError ? NOT_CONFIGURED_TEXT : unavailable ? TURN_UNAVAILABLE_TEXT : noResponse && !hasTargets ? TURN_NO_RESPONSE_TEXT : TURN_FAILED_TEXT;
+        if (kept) text = `${text} ${TARGETS_KEPT_TEXT}`;
+        if (!(e instanceof LlmNotConfiguredError)) logFailure(unavailable ? 'turn_unavailable' : 'turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
-      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: system ? { text, [SYSTEM_BODY_FLAG]: true } : { text, ...(reasked ? { followUp: reasked } : {}) }, clientId: replyId });
+      await post(system ? { text, [SYSTEM_BODY_FLAG]: true } : { text });
     } finally {
       clearInterval(keepAlive);
       await publishStatus(redis, userId, null);
@@ -308,18 +284,6 @@ export async function answeringView(db: Db, m: MessageRow): Promise<{ rows: Mess
   const ids = new Set(pending.map((r) => r.id));
   const rest = all.filter((r) => !ids.has(r.id) && !(r.role === 'user' && r.seq! > m.seq! && !r.clientId?.startsWith('perm:')));
   return { rows: [...rest, ...pending], pending };
-}
-
-/** 허락의 답에 규칙 말이 섞였을 수 있어(「응 해줘, 앞으로 …」) `set_*` 만 허용한 가벼운 호출을 한 번 돌린다. 답 말풍선은 내지 않는다. */
-async function applySettingsFromAnswer(deps: ChatDeps, router: ModelRouter, o: { userId: string; messageId: string; text: string; deadline: AbortSignal }): Promise<void> {
-  const { rules } = await promptState(deps.db, o.userId);
-  const system = [
-    '사용자의 말은 허락 요청에 대한 답이고 이미 처리했습니다. 그 말에 앞으로의 규칙을 정하거나 지우라는 뜻이 함께 있으면 set_* 도구를 부릅니다. 없으면 아무 도구도 부르지 않습니다.',
-    SETTING_GUIDE,
-    ...rules.map((r) => `[${r.no}] ${r.text}`),
-  ].join('\n');
-  const step = await runAgentStep({ router, role: 'light', system, messages: [{ role: 'user', content: o.text }], tools: settingToolSet(), maxOutputTokens: 1_000, abortSignal: o.deadline });
-  await runSettingTools({ db: deps.db, redis: deps.redis, userId: o.userId, messageId: o.messageId, userText: o.text }, step.calls.filter((c) => isSettingToolName(c.name)));
 }
 
 /**
@@ -406,7 +370,7 @@ async function toldToTasks(deps: ChatDeps, userId: string): Promise<Map<string, 
   return out;
 }
 
-/** 함께 판정한 앞선 말에도 같은 처리 표식을 남긴다: 뒤의 작업 제목에 섞이지 않게. */
+/** 함께 본 앞선 말에도 같은 처리 표식을 남긴다: 뒤의 작업 제목에 섞이지 않게. */
 async function markAlso(db: Db, messageId: string, ids: string[]): Promise<void> {
   const others = ids.filter((id) => id !== messageId);
   if (others.length === 0) return;
@@ -426,7 +390,7 @@ interface HandOffInput {
   handoff: Handoff;
   /** 답을 기다리는 허락 요청들. */
   apartFrom: string[];
-  /** 새 부탁이 기다리는 일을 대신해 닫았다. */
+  /** 새 부탁과 함께 그만둔 것이 있다. */
   replaced: boolean;
   /** 이번 말의 번호. */
   messageSeq: number;

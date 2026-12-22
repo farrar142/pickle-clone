@@ -8,7 +8,7 @@ export * from './loop.js';
 export * from './failure.js';
 export * from './autonomy.js';
 export * from './permission.js';
-export * from './judge.js';
+export * from './cards.js';
 export * from './settings.js';
 export * from './now.js';
 export * from './modelCall.js';

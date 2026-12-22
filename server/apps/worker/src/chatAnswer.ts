@@ -1,143 +1,245 @@
-import { and, eq, sql } from 'drizzle-orm';
-import { gateJudgement, judgeAnswer, logFailure, pickFollowUp, pointsAt, type AnswerJudgement, type AskBack, type FollowUp, type ModelRouter, type RunningTask } from '@pickle/agent';
-import { messages, permissionRequests, tasks, type Db } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, postMessage, publishStatus } from '@pickle/events';
+/**
+ * 대화 모델이 부른 카드 도구를 실행한다(둘째 조각 명세 §6). 승인·닫기 앞에서 서버가 안전장치를 거치고,
+ * 확정은 버튼과 같은 길, 도는 작업에는 전달(§4)이다. 확정·전달과 「처리한 말」 표식(`body.answered`)은 한 트랜잭션이다.
+ */
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  APPROVE_CARD,
+  canApprove,
+  canClose,
+  CHANGE_WORK,
+  hasRuleTalk,
+  logFailure,
+  parseCardCall,
+  type AgentCall,
+  type CardCall,
+  type Reply,
+  type RunningTask,
+} from '@pickle/agent';
+import { cards, messages, permissionRequests, tasks, type Db } from '@pickle/db';
+import { announcePermissionAnswer, applyPermissionAnswerTx, postMessage, publishStatus } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import type { WaitingPermission } from './promptState.js';
 import { interruptTask, type ResumeQueue, type Stopped } from './interrupt.js';
-import { allStoppedText } from './texts.js';
+import { allStoppedText, cardRefusedText } from './texts.js';
 
-export const CLASSIFY_TIMEOUT_MS = 10_000;
 /** 카드에 남기는 채팅 답의 길이(코드 포인트). 말풍선 원문은 그대로다. */
 const ANSWER_TEXT_LIMIT = 200;
 
-/** 되묻는 말풍선. `followUp` 은 다음 말이 그 답인지 볼 때 쓴다. */
-export interface Ask {
-  ask: string;
-  followUp?: FollowUp;
-}
-
-/** 어느 것인지 몰라 아무것도 바꾸지 않고 되묻는 말. */
-export function askBack(a: AskBack, asked: string): Ask {
-  const list = a.titles.map((t) => `「${t}」`).join(', ');
-  return {
-    ask:
-      a.reason === 'which'
-        ? `아직 아무것도 바꾸거나 주문하지 않았어요. ${list} 가운데 어느 것을 두고 하신 말인가요?`
-        : `${list}은 아직 바꾸지 않고 그대로예요. 말씀하신 대로 바꿔 드릴까요?`,
-    followUp: { asked, ids: a.ids, ...(a.reason === 'unchanged' && a.ids.length === 1 ? { confirm: true as const } : {}) },
-  };
-}
-
 export const clipAnswer = (s: string) => ([...s].length > ANSWER_TEXT_LIMIT ? `${[...s].slice(0, ANSWER_TEXT_LIMIT - 1).join('')}…` : s);
 
-/**
- * 채팅으로 한 허락 답(둘째 조각 명세 §6): 가벼운 모델이 열린 요청의 답이라고 판정하면 버튼과 같이 확정한다.
- * 도는 작업을 그만두거나 바꾸라는 말이면 그 작업에 전한다(명세 §4).
- * 확정했거나 전했으면 `handled` — 대화 차례는 답 말풍선 없이 끝난다. 답이 아니거나 확정에서 진 경우는 `judged`, 시간 초과·오류는 `failed`.
- * 판정을 마쳤다는 표식은 그 말의 `body.answered` 다(확정과 한 트랜잭션).
- */
-interface ChatAnswerInput {
-  router: ModelRouter;
+export interface CardTurn {
   userId: string;
   messageId: string;
+  /** 이번 말: 아직 처리하지 않은 사용자 말 전부. */
   text: string;
+  /** 그 가운데 가장 앞 말의 번호. 이보다 뒤에 뜬 카드는 승인하지 않는다. */
+  firstSeq: number;
+  /** 피클의 마지막 말풍선. */
+  said: { seq: number; text: string } | null;
   open: WaitingPermission[];
-  running?: RunningTask[];
-  before?: string;
-  /** 직전 피클 말풍선이 되묻고 남긴 것. */
-  followUp?: FollowUp;
-  timeoutMs: number;
+  running: RunningTask[];
   computerQueue?: ResumeQueue;
 }
 
-export async function answerByChat(deps: { db: Db; redis: Redis }, o: ChatAnswerInput): Promise<'handled' | 'judged' | 'failed' | Ask> {
-  const { userId, messageId } = o;
-  // 판정의 입력과 결과를 되짚을 수 있게 남긴다. 글(말·카드 내용)은 남기지 않는다.
-  const startedAt = Date.now();
-  const trace = (result: string, extra: Record<string, unknown> = {}) =>
-    console.log('[worker] answer_judged', JSON.stringify({ userId, messageId, open: o.open.map((r) => r.requestId), running: (o.running ?? []).map((r) => r.taskId), textLength: [...o.text].length, elapsedMs: Date.now() - startedAt, result, ...extra }));
-  const running = o.running ?? [];
-  // 되물음의 답이면 앞의 부탁을 그 카드·작업의 바꾸는 말로 전한다(#306). 글만으로 골라지면 모델을 부르지 않는다.
-  const picked = o.followUp ? pickFollowUp(o.text, o.followUp, o.open, running) : null;
-  if (picked?.kind === 'ask') return (trace('asked', { followUp: true }), askBack(picked.ask, o.followUp!.asked));
-  if (picked?.kind === 'keep') return (trace('kept', { followUp: true }), { ask: `네, 「${picked.title}」은 그대로 둘게요.` });
-  if (picked) {
-    trace('followup', { id: picked.id });
-    return applyChange(deps, o, picked.id, `${o.followUp!.asked} (${o.text})`);
-  }
-  const raw = await judgeAnswer(o.router, o.text, o.open, AbortSignal.timeout(o.timeoutMs), { running, before: o.before, followUp: o.followUp }).catch((e) => (logFailure('answer_judge_failed', { userId, messageId }, e), null));
-  if (!raw) return (trace('failed'), 'failed');
-  const chosen = raw.taskId ?? raw.requestId;
-  if (o.followUp && chosen && o.followUp.ids.includes(chosen) && (raw.kind === 'change' || raw.kind === 'answer') && !raw.declines && pointsAt(o.text, chosen, o.open, running)) {
-    trace('followup', { id: chosen, judgedKind: raw.kind });
-    return applyChange(deps, o, chosen, `${o.followUp.asked} (${o.text})`);
-  }
-  // 모델의 판정만으로 승인하거나 닫지 않는다(#299).
-  const gated = gateJudgement(raw, o.text, o.open, running);
-  if (gated.ask) return (trace('asked', { blocked: gated.blocked, judgedKind: raw.kind }), askBack({ ...gated.ask, ids: gated.askIds! }, o.text));
-  if (gated.blocked) return (trace('blocked', { blocked: gated.blocked, judgedKind: raw.kind }), 'judged');
-  return apply(deps, o, gated.judged, o.text, trace);
+export interface CardOutcome {
+  results: Array<{ call: AgentCall; ok: boolean; text: string }>;
+  /** 카드·작업을 하나라도 움직였다. */
+  moved: boolean;
+  /** 안전장치에 걸려 낼 고정 안내. */
+  refused: string | null;
+  /** 바꾸는 말이라 같은 응답의 새 작업 호출은 실행하지 않는다(같은 내용의 카드가 둘 뜨지 않게). */
+  changing: boolean;
+  /** 이 처리 말고 답할 것이 함께 있다. */
+  otherRequest: boolean;
+  /** 그만둔 것이 있다. */
+  cancelled: boolean;
 }
 
-/** 카드(`requestId`)나 도는 작업(`taskId`)에 [text] 를 바꾸는 말로 전한다. */
-export async function applyChange(deps: { db: Db; redis: Redis }, o: ChatAnswerInput, id: string, text: string): Promise<'handled' | 'judged'> {
-  const judged: AnswerJudgement = o.open.some((r) => r.requestId === id) ? { kind: 'change', requestId: id, optionId: null } : { kind: 'change', requestId: null, optionId: null, taskId: id };
-  return apply(deps, o, judged, text, (result, extra = {}) => console.log('[worker] answer_judged', JSON.stringify({ userId: o.userId, messageId: o.messageId, result, ...extra })));
+type Deps = { db: Db; redis: Redis };
+
+const QUOTE_MISMATCH = 'quote 가 사용자의 이번 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 처리한다.';
+const UNKNOWN_ID = '그 id 의 열린 카드·도는 작업이 없어 실행하지 않았다.';
+const REFUSED = '서버가 실행하지 않았다. 카드와 작업은 그대로다.';
+const LOST = '그 사이 답이 확정되었거나 작업이 끝나 닿지 않았다. 바꿨다·그만뒀다·승인했다고 말하지 않는다.';
+const DONE = '처리했다. 결과는 이어 가는 작업이 말한다. 이 처리를 두고 덧붙여 말하지 않는다.';
+
+/** 피클의 마지막 말풍선보다 먼저 떠 있던 카드·작업. */
+async function replyOf(db: Db, t: CardTurn): Promise<Reply | null> {
+  if (!t.said) return null;
+  const started = t.running.length
+    ? await db
+        .select({ id: cards.taskId, seq: messages.seq })
+        .from(cards)
+        .innerJoin(messages, eq(messages.id, cards.messageId))
+        .where(and(inArray(cards.taskId, t.running.map((r) => r.taskId)), isNull(cards.requestId)))
+    : [];
+  const before = [...t.open.map((r) => ({ id: r.requestId, seq: r.seq })), ...started].filter((c) => c.seq != null && c.seq < t.said!.seq);
+  return { text: t.said.text, after: new Set(before.map((c) => c.id!)) };
 }
 
-/** 판정대로 확정하거나 작업에 전한다. */
-async function apply(deps: { db: Db; redis: Redis }, o: ChatAnswerInput, judged: AnswerJudgement, text: string, trace: (result: string, extra?: Record<string, unknown>) => void): Promise<'handled' | 'judged'> {
+interface Answer {
+  card: WaitingPermission;
+  optionId: string | null;
+  kind: 'approve' | 'change' | 'cancel';
+  instruction?: string;
+}
+
+/** 열린 요청을 채팅 답으로 확정한다. 그 사이 확정됐으면 false. */
+async function confirm(deps: Deps, t: CardTurn, a: Answer): Promise<boolean> {
   const { db, redis } = deps;
-  const { userId, messageId } = o;
-  const settled = (done: boolean) => (done ? 'handled' : 'judged');
-  const { requestId, kind } = judged;
-  /** 여러 작업에 전한다. 하나라도 닿았으면 true. */
-  const interrupt = async (taskIds: string[], as: 'cancel' | 'change', collect?: Stopped[]): Promise<boolean> => {
-    let delivered = false;
-    // 여럿이면 마지막 것에만 표식을 남긴다: 중간에 죽으면 차례 재시도가 다시 전한다.
-    for (const [i, taskId] of taskIds.entries()) delivered = (await interruptTask({ db, redis, computerQueue: o.computerQueue }, { userId, taskId, kind: as, text: clipAnswer(text), collect, ...(i === taskIds.length - 1 ? { messageId } : {}) })) || delivered;
-    trace(delivered ? 'interrupted' : 'lost', { kind: as, taskIds });
-    // 이어 가는 작업이 상태 줄을 새로 쓰므로 이 차례의 「생각 중」을 지운다.
-    if (delivered) await publishStatus(redis, userId, null);
-    return delivered;
-  };
-  if (judged.all) {
-    const stopped: Stopped[] = [];
-    const delivered = await interrupt([...(o.running ?? []).map((r) => r.taskId), ...o.open.map((r) => r.taskId)], 'cancel', stopped);
-    if (stopped.length > 0) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: allStoppedText(stopped) }, clientId: `stop-all:${messageId}` });
-    return settled(delivered);
-  }
-  if (judged.taskId && (kind === 'cancel' || kind === 'change')) return settled(await interrupt([judged.taskId], kind));
-  if (!requestId) return (trace('other'), 'judged');
-  // 입력 대기는 그만두거나 바꾸는 말만 닿는다. 「저장했어」·「응」은 답이 아니다(카드가 남는다).
-  if (o.open.find((r) => r.requestId === requestId)?.input && !(kind === 'change' || judged.declines || judged.optionId === 'stop')) return (trace('other', { input: true }), 'judged');
+  const { userId, messageId } = t;
   const out = await db.transaction(async (tx) => {
-    const [r] = await tx.select().from(permissionRequests).where(and(eq(permissionRequests.id, requestId), eq(permissionRequests.userId, userId))).for('update').limit(1);
+    const [r] = await tx.select().from(permissionRequests).where(and(eq(permissionRequests.id, a.card.requestId), eq(permissionRequests.userId, userId))).for('update').limit(1);
     if (r?.status !== 'open') return null;
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return null;
-    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: judged.optionId, answerText: clipAnswer(text), answeredBy: 'chat', superseded: judged.kind === 'change', declined: judged.declines || declinesOption(r.options, judged.optionId), at: new Date() }, async () => {
+    const envs = await applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId, optionId: a.optionId, answerText: clipAnswer(t.text), answeredBy: 'chat', superseded: a.kind === 'change', declined: a.kind === 'cancel', at: new Date() }, async () => {
       await tx
         .update(messages)
-        .set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { requestId: r.id, optionId: judged.optionId } })}::jsonb` })
+        .set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { requestId: r.id, optionId: a.optionId, ...(a.instruction ? { instruction: a.instruction } : {}) } })}::jsonb` })
         .where(eq(messages.id, messageId));
       return null;
     });
     return { envs, taskId: r.taskId };
   });
-  trace(out ? 'confirmed' : 'lost', { kind, requestId, optionId: judged.optionId });
-  if (!out) {
-    // 버튼이 먼저 확정했다(이미 승인됨): 바꾸거나 그만두라는 말은 그 작업에 전한다.
-    const taskId = o.open.find((r) => r.requestId === requestId)?.taskId;
-    // 같은 뜻의 승인만 버린다. 거절은 그만둠으로, 조건을 단 답은 바꿈으로 옮긴다.
-    if (taskId && (kind === 'change' || judged.declines || !judged.optionId)) return settled(await interrupt([taskId], judged.declines ? 'cancel' : 'change'));
-    return 'judged';
-  }
+  if (!out) return false;
   // 이어 가는 작업이 상태 줄을 새로 쓰므로, 깨우기 전에 이 차례의 「생각 중」을 지운다.
   await publishStatus(redis, userId, null);
-  await announcePermissionAnswer(redis, { userId, requestId, ...out });
+  await announcePermissionAnswer(redis, { userId, requestId: a.card.requestId, ...out });
   // 버튼 답과 같다: 컨테이너를 이미 내렸으면 이 job 이 잇는다. 못 넣어도 worker 의 1분 정리가 다시 넣는다.
-  await o.computerQueue?.enqueueResume?.(out.taskId, userId, requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId: out.taskId }, e));
-  return 'handled';
+  await t.computerQueue?.enqueueResume?.(out.taskId, userId, a.card.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId: out.taskId }, e));
+  return true;
+}
+
+/** 바꾸는 말로 확정한 답에 대화 모델이 풀어 쓴 「바꾼 뒤에 할 일」. */
+export async function changeInstruction(db: Db, userId: string, requestId: string): Promise<string | null> {
+  const [m] = await db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), sql`${messages.body}->'answered'->>'requestId' = ${requestId}`))
+    .orderBy(asc(messages.seq))
+    .limit(1);
+  return (m?.body as { answered?: { instruction?: string } } | undefined)?.answered?.instruction ?? null;
+}
+
+/** 작업들에 전한다. 하나라도 닿았으면 true. */
+async function tell(deps: Deps, t: CardTurn, taskIds: string[], kind: 'cancel' | 'change', text: string, collect?: Stopped[]): Promise<boolean> {
+  let delivered = false;
+  // 여럿이면 마지막 것에만 표식을 남긴다: 중간에 죽으면 차례 재시도가 다시 전한다.
+  for (const [i, taskId] of taskIds.entries()) delivered = (await interruptTask({ ...deps, computerQueue: t.computerQueue }, { userId: t.userId, taskId, kind, text: clipAnswer(text), collect, ...(i === taskIds.length - 1 ? { messageId: t.messageId } : {}) })) || delivered;
+  // 이어 가는 작업이 상태 줄을 새로 쓰므로 이 차례의 「생각 중」을 지운다.
+  if (delivered) await publishStatus(deps.redis, t.userId, null);
+  return delivered;
+}
+
+type Verdict = { result: 'done' | 'lost' | 'refused' } | { result: 'invalid'; text: string };
+
+const invalid = (text: string): Verdict => ({ result: 'invalid', text });
+
+/** 카드 도구 호출 하나. [reply] 는 안전장치가 본다. */
+async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | null): Promise<Verdict> {
+  if (!t.text.includes(c.quote)) return invalid(QUOTE_MISMATCH);
+  const cardOf = (id: string) => t.open.find((r) => r.requestId === id);
+  const known = (id: string) => cardOf(id) !== undefined || t.running.some((r) => r.taskId === id);
+  const taskOf = (id: string) => cardOf(id)?.taskId ?? id;
+  const done = (ok: boolean): Verdict => ({ result: ok ? 'done' : 'lost' });
+  const closable = (ids: string[], cancel: boolean) => canClose(t.text, ids, t.open, t.running, reply, cancel);
+  const cancelCard = async (card: WaitingPermission): Promise<Verdict> => {
+    const optionId = card.input ? 'stop' : (card.options.find((o) => o.declines)?.id ?? null);
+    if (await confirm(deps, t, { card, optionId, kind: 'cancel' })) return done(true);
+    // 버튼이 먼저 확정했다: 그만두라는 말은 그 작업에 전한다.
+    return done(await tell(deps, t, [card.taskId], 'cancel', t.text));
+  };
+
+  if (c.name === APPROVE_CARD) {
+    const card = cardOf(c.card);
+    if (!card) return invalid(UNKNOWN_ID);
+    if (card.input) return invalid('입력 카드는 채팅 말로 승인되지 않는다. 사용자가 카드에서 입력해야 한다.');
+    const yes = card.options.filter((o) => !o.declines);
+    const option = c.optionId ? card.options.find((o) => o.id === c.optionId) : yes.length === 1 ? yes[0] : undefined;
+    if (!option) return invalid(`고른 선택지가 분명하지 않아 승인하지 않았다. option_id 는 ${card.options.map((o) => o.id).join('|')} 가운데 하나다. 모르면 되묻는다.`);
+    if (option.declines) return closable([card.requestId], true) ? cancelCard(card) : { result: 'refused' };
+    const repliedAfter = reply?.after.has(card.requestId) ?? false;
+    if (card.seq == null || card.seq >= t.firstSeq || !canApprove(t.text, card, t.open, repliedAfter)) return { result: 'refused' };
+    return done(await confirm(deps, t, { card, optionId: option.id, kind: 'approve' }));
+  }
+
+  if (c.name === CHANGE_WORK) {
+    if (!known(c.id)) return invalid(UNKNOWN_ID);
+    if (!closable([c.id], false)) return { result: 'refused' };
+    const said = `${c.instruction} (${t.text})`;
+    const card = cardOf(c.id);
+    if (card && (await confirm(deps, t, { card, optionId: null, kind: 'change', instruction: c.instruction }))) return done(true);
+    return done(await tell(deps, t, [taskOf(c.id)], 'change', said));
+  }
+
+  const all = [...t.open.map((r) => r.requestId), ...t.running.map((r) => r.taskId)];
+  const ids = c.all ? all : c.ids;
+  if (ids.length === 0 || !ids.every(known)) return invalid(UNKNOWN_ID);
+  if (!closable(ids, true)) return { result: 'refused' };
+  const only = ids.length === 1 ? cardOf(ids[0]!) : undefined;
+  if (only) return cancelCard(only);
+  const stopped: Stopped[] = [];
+  const delivered = await tell(deps, t, ids.map(taskOf), 'cancel', t.text, stopped);
+  if (stopped.length > 0) await postMessage(deps.db, deps.redis, { userId: t.userId, role: 'pickle', kind: 'text', body: { text: allStoppedText(stopped) }, clientId: `stop-all:${t.messageId}` });
+  return done(delivered);
+}
+
+const idsOf = (c: CardCall): string[] | 'all' => (c.name === APPROVE_CARD ? [c.card] : c.name === CHANGE_WORK ? [c.id] : c.all ? 'all' : c.ids);
+
+/** 말과 카드 글은 남기지 않는다. */
+const trace = (t: CardTurn, startedAt: number, tool: string, ids: string[] | 'all', result: string) =>
+  console.log('[worker] card_moved', JSON.stringify({ userId: t.userId, messageId: t.messageId, tool, ids, textLength: [...t.text].length, elapsedMs: Date.now() - startedAt, result }));
+
+/** 한 응답의 카드 도구 호출들. */
+export async function runCardCalls(deps: Deps, t: CardTurn, calls: AgentCall[]): Promise<CardOutcome> {
+  const out: CardOutcome = { results: [], moved: false, refused: null, changing: false, otherRequest: false, cancelled: false };
+  if (calls.length === 0) return out;
+  const startedAt = Date.now();
+  const reply = await replyOf(deps.db, t);
+  const parsed = calls.map((call) => ({ call, input: parseCardCall(call.name, call.input) }));
+  // 같은 카드에 승인과 다른 도구가 함께 있으면 승인은 버린다.
+  const others = parsed.flatMap((p) => (p.input.ok && p.input.value.name !== APPROVE_CARD ? [idsOf(p.input.value)] : []));
+  const contested = (id: string) => others.some((ids) => ids === 'all' || ids.includes(id));
+  for (const { call, input } of parsed) {
+    const fail = (text: string) => out.results.push({ call, ok: false, text });
+    if (!input.ok) {
+      fail(input.error);
+      continue;
+    }
+    const c = input.value;
+    out.otherRequest ||= c.otherRequest;
+    out.changing ||= c.name === CHANGE_WORK && !c.otherRequest;
+    const verdict: Verdict = c.name === APPROVE_CARD && contested(c.card) ? invalid('바꾸거나 그만두는 호출이 함께 있어 승인하지 않았다.') : await runCardCall(deps, t, c, reply);
+    trace(t, startedAt, c.name, idsOf(c), verdict.result);
+    if (verdict.result === 'invalid') fail(verdict.text);
+    else if (verdict.result === 'lost') fail(LOST);
+    else if (verdict.result === 'refused') {
+      fail(REFUSED);
+      // 카드가 없으면 버튼 안내를 낼 것이 없다: 모델이 되묻는다.
+      if (t.open.length > 0) out.refused = cardRefusedText([...t.open, ...t.running].map((r) => r.title));
+    } else {
+      out.results.push({ call, ok: true, text: DONE });
+      out.moved = true;
+      out.cancelled ||= c.name !== APPROVE_CARD && c.name !== CHANGE_WORK;
+    }
+  }
+  return out;
+}
+
+/**
+ * 뜻이 하나뿐인 승인은 모델을 부르지 않고 확정한다: 말 하나, 열린 카드 한 장, 도는 작업 없음, 카드가 뜬 뒤 피클의 말 없음,
+ * 하는 쪽 선택지 하나. 규칙 말이 섞였으면 모델이 본다.
+ */
+export async function approveAtOnce(deps: Deps, t: CardTurn): Promise<boolean> {
+  const [card] = t.open;
+  if (!card || t.open.length !== 1 || t.running.length > 0 || card.input || card.seq == null || card.seq >= t.firstSeq) return false;
+  if ((t.said && t.said.seq > card.seq) || hasRuleTalk(t.text)) return false;
+  const yes = card.options.filter((o) => !o.declines);
+  if (yes.length !== 1 || !canApprove(t.text, card, t.open, false)) return false;
+  const startedAt = Date.now();
+  const ok = await confirm(deps, t, { card, optionId: yes[0]!.id, kind: 'approve' });
+  trace(t, startedAt, 'at_once', [card.requestId], ok ? 'done' : 'lost');
+  return ok;
 }
