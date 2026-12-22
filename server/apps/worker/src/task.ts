@@ -296,7 +296,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         messages.push(toolResultMessage(results));
       }
       const system = await systemNow();
-      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools: permissionAnswered ? { ...tools, ...declineToolSet() } : tools, abortSignal: signal }));
+      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools: permissionAnswered ? { ...tools, ...declineToolSet() } : tools, abortSignal: signal, now: now() }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {

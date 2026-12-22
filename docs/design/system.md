@@ -106,6 +106,7 @@
 | touchTarget | 48 |
 | avatarSm / avatar / avatarLg | 32 / 40 / 72 |
 | tabBarHeight | 64 |
+| tabLabelMaxFontScale | 1.3 (배율. 탭 이름은 글씨 크기 설정을 여기까지만 따른다) |
 | inputBarHeight | 52 |
 | fileBadge | 40 |
 | divider / progressStroke | 1 / 2 |

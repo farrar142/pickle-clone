@@ -64,3 +64,6 @@ export async function collectEvents(e: Env, userId: string) {
     },
   };
 }
+
+/** 호출 맨 끝의 「[지금]」 줄을 뗀 모델 입력. 시각이 관심이 아닌 시험이 마지막 사용자 말을 그대로 본다. */
+export const withoutNow = <T extends { role: string; content: unknown }>(prompt: T[]): T[] => (JSON.stringify(prompt.at(-1)?.content).includes('[지금] ') ? prompt.slice(0, -1) : prompt);

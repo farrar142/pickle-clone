@@ -11,6 +11,8 @@ export interface SettingResult {
   call: AgentCall;
   ok: boolean;
   text: string;
+  /** 이 호출이 알림 말풍선을 냈다. 같은 응답에서 도구 앞에 한 말은 내지 않는다. */
+  noticed?: boolean;
 }
 
 export const listRules = (db: Pick<Db, 'select'>, userId: string): Promise<Array<{ no: number; text: string }>> =>
@@ -75,7 +77,7 @@ async function dropWaiting(c: SettingContext, w: WaitingPermission): Promise<boo
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
 
-export const NOTICE_SENT_TEXT = '알림 말풍선은 서버가 이미 냈다. 같은 말을 되풀이하지 않는다';
+export const NOTICE_SENT_TEXT = '알림 말풍선은 서버가 이미 냈다. 바꿨다는 말을 하지 않는다. 이 도구를 부르며 쓴 글은 사용자에게 보이지 않는다. 사용자의 말에 다른 부탁이나 질문이 있으면 그것에만 답하고, 없으면 아무 글도 쓰지 않는다';
 
 /** 값·이벤트·알림 말풍선을 한 트랜잭션에 쓰고 커밋 뒤 발행한다. 이미 그 값이면 false. */
 async function applyLevel(c: SettingContext, level: keyof typeof AUTONOMY_NOTICES): Promise<boolean> {
@@ -99,7 +101,7 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     if (!c.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
     const changed = await applyLevel(c, level);
     const result = { ok: true, level, name: autonomyName(level), ...(changed ? {} : { unchanged: true }) };
-    return { call, ok: true, text: changed ? `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` : JSON.stringify(result) };
+    return changed ? { call, ok: true, noticed: true, text: `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` } : { call, ok: true, text: JSON.stringify(result) };
   }
   if (call.name === DROP_WAITING) {
     const parsed = parseDropInput(call.input);

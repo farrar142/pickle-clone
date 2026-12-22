@@ -1,4 +1,5 @@
 import { generateText, type ModelMessage, type ToolSet } from 'ai';
+import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
 
 export interface AgentCall {
@@ -33,6 +34,8 @@ export interface AgentStepInput {
   abortSignal?: AbortSignal;
   /** 기본은 주 모델. */
   role?: ModelRole;
+  /** 있으면 이 시각(한국 시간)을 이 호출의 맨 끝에 붙인다. */
+  now?: Date;
 }
 
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
@@ -40,7 +43,7 @@ export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
   const r = await generateText({
     model: i.router.model(i.role ?? 'main'),
     system: i.system,
-    messages: i.messages,
+    messages: i.now ? withNow(i.messages, i.now) : i.messages,
     tools: i.tools,
     maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
     abortSignal: i.abortSignal,
@@ -85,12 +88,16 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   ask_permission: '허락 받고 하기',
 };
 
+const REQUEST_PREFIX = '이번 말: ';
+const EARLIER_PREFIX = '이전 말: ';
+
 /**
  * 제목을 지을 재료: 맡겨진 일의 최근 사용자 말과 모델이 하려는 도구 호출.
  * 사용자 마지막 말이 「hello」여도 모델이 문서를 다시 쓰려 하면 그 일이 제목이 되게 한다(리뷰 F4).
  */
 export function titleSource(userTexts: string[], calls: Array<{ name: string; input: unknown }>): string {
-  const lines = userTexts.slice(-3).map((t) => `사용자: ${t.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
+  const recent = userTexts.slice(-3);
+  const lines = recent.map((t, n) => `${n === recent.length - 1 ? REQUEST_PREFIX : EARLIER_PREFIX}${t.replace(/\s+/g, ' ').trim().slice(0, 300)}`);
   for (const c of calls) {
     const i = (c.input && typeof c.input === 'object' ? c.input : {}) as Record<string, unknown>;
     const what = typeof i.path === 'string' ? i.path : typeof i.url === 'string' ? i.url : typeof i.title === 'string' ? i.title : '';
@@ -101,6 +108,7 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
 
 const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
+  '제목에는 「이번 말」과 「할 일」에 있는 것만 넣는다. 「이전 말」은 이번 말이 「그거」「응」처럼 앞을 가리킬 때 뜻을 찾는 데만 쓰고, 거기에만 있는 물건·일은 넣지 않는다.',
   '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
   '예: 📅 2027년 공휴일 정리 / 🌤️ 서울 오늘 날씨 / 🍽️ 강남 점심 맛집 조사',
   '도구·함수 이름(browser_open 같은 영문 식별자)은 쓰지 않고, 사용자가 쓴 낱말로 짓는다. 예: 🌐 링크 페이지 정리',
@@ -123,7 +131,7 @@ function titleRequest(source: string): string {
 function shortenSource(source: string): string {
   return source
     .split('\n')
-    .map((l) => (l.startsWith('사용자: ') ? `사용자: ${l.slice(5, 85)}` : l))
+    .map((l) => ([REQUEST_PREFIX, EARLIER_PREFIX].some((p) => l.startsWith(p)) ? l.slice(0, REQUEST_PREFIX.length + 80) : l))
     .join('\n');
 }
 

@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -163,11 +165,15 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
                     modifier = Modifier.size(PickleTheme.sizes.icon),
                     tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                val density = LocalDensity.current
+                val maxScale = PickleTheme.sizes.tabLabelMaxFontScale
+                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, maxScale))) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
@@ -450,8 +456,5 @@ fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEng
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    // 기록에서 불러온 끝난 카드가 아니라, 이 화면에서 일을 맡긴 뒤의 진행만 센다(#128).
-    var handedOff by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    RequestNotificationPermissionOnFirstCard(shouldAskNotificationPermission(handedOff, state.cards))
-    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
+    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
 }

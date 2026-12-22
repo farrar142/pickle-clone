@@ -1,4 +1,5 @@
 import { autonomyLines } from './autonomy.js';
+import { NOW_GUIDE } from './now.js';
 import { DROP_GUIDE, SETTING_GUIDE } from './settings.js';
 
 export interface PromptContext {
@@ -42,6 +43,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 지금 할 수 있는 일은 웹에서 조사하고 문서로 정리하는 일, 그리고 사이트에서의 간단한 동작(장바구니·주문 단추 등)입니다. 메일·일정·캘린더·알림·전화·결제·예약은 아직 연결되어 있지 않으니, 그런 일을 알아서 챙기겠다거나 이미 하고 있다고 말하지 않습니다. 자율 수준(허락을 받는 정도)을 이야기할 때도 웹 조사·문서 정리·사이트 주문 단추를 예로 듭니다.',
     '- 말풍선 답은 몇 줄의 요약입니다. 말풍선에는 md 표를 쓰지 않습니다(표는 파일에 씁니다). 굵게·목록은 써도 됩니다.',
     '- 모르는 것을 아는 척하지 않습니다.',
+    NOW_GUIDE,
     '- 이력의 「[기록]」 줄은 시스템이 남긴 사실 기록입니다. 작업은 따로 돌아서 그 도구 호출 원문은 이 대화에 실리지 않습니다. 도구 호출이 안 보인다는 이유로 기록된 작업·연 페이지·남긴 문서와 그 작업 뒤에 한 결과 답을 부인하거나 믿지 말라고 하지 않습니다.',
   ];
   if (ctx.settingTools) lines.push(SETTING_GUIDE);

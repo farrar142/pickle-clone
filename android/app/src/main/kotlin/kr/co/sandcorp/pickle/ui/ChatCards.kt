@@ -138,29 +138,20 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
 }
 
 /**
- * 권한 창은 화면을 덮는다. 카드가 막 생겼을 때 띄우면 첫 진행을 가리고(리뷰 S11), 끝난 뒤에 띄우면 완료 요약·파일 카드를 처음 보는 순간을
- * 가린다(리뷰 S12). 그래서 진행 중인 카드에 단계가 둘 이상 찍힌 때(사용자가 진행이 움직이는 것을 본 뒤) 묻는다.
- * 단계가 둘이 되기 전에 끝난 짧은 일은 끝난 뒤에 묻는다.
+ * 이 화면에서 처음 말을 보낼 때 알림 권한을 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다.
+ * 서버가 작업을 만들기를 기다리면 바로 홈으로 나간 사용자는 첫 허락 알림을 못 받는다(#190).
+ * 화면이 열리는 것만으로는 묻지 않는다(#128).
  */
-internal fun cardShownProgress(cards: Map<String, kr.co.sandcorp.pickle.protocol.CardSnapshot>): Boolean = cards.values.any { c ->
-    val o = c.state as? kotlinx.serialization.json.JsonObject
-    val status = (o?.get("status") as? JsonPrimitive)?.content
-    val steps = (o?.get("steps") as? kotlinx.serialization.json.JsonArray)?.size ?: 0
-    (status == "running" && steps >= 2) || status == "succeeded" || status == "failed"
-}
-
-/** 이 화면에서 일을 맡긴 뒤에만 묻는다. 다시 로그인해 불러온 지난 카드는 「첫 일」이 아니다. */
-internal fun shouldAskNotificationPermission(handedOff: Boolean, cards: Map<String, kr.co.sandcorp.pickle.protocol.CardSnapshot>): Boolean =
-    handedOff && cardShownProgress(cards)
-
-/** 첫 작업 카드가 진행을 보인 뒤 알림 권한을 한 번 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다. */
 @Composable
-fun RequestNotificationPermissionOnFirstCard(hasCard: Boolean) {
+internal fun askingNotificationOnFirstSend(send: (String) -> Unit): (String) -> Unit {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(hasCard) {
-        if (hasCard && android.os.Build.VERSION.SDK_INT >= 33 &&
+    var asked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    return { text ->
+        if (!asked && android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        asked = true
+        send(text)
     }
 }
