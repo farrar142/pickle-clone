@@ -10,6 +10,8 @@ type Rows = PermissionInput['rows'];
 const SITE_LABEL = /사이트|가게|쇼핑몰|판매처/;
 /** 말에 적힌 가게 주소의 호스트. 메일 주소(`@` 뒤)는 아니다. */
 const HOST_IN_TEXT = /(?<![@\w.-])(?:https?:\/\/)?((?:(?:[a-z0-9-]+\.)+(?:com|kr|net|org|io|test)|localhost|(?:\d{1,3}\.){3}\d{1,3}))(?![\w-]|\.\w)/i;
+/** 가게 이름을 적는 줄. 같은 이름의 다른 주소를 가리려고 주소를 함께 보인다(#298). */
+const SHOP_NAME_LABEL = /^(?:가게|사이트|쇼핑몰)$/;
 /** 최근 사이트를 고를 때 살피는 `browser_open` 기록 수. */
 const SCAN_LIMIT = 20;
 
@@ -48,10 +50,17 @@ export async function withSiteRow(db: Db, o: { userId: string; messageId: string
     label = '최근 연 사이트';
     site = await recentShop(db, o.userId);
   }
-  if (!site || hasSite(o.input, site)) return o.input;
+  if (!site) return o.input;
+  // 지금 연 페이지의 주소만 가게 이름 곁에 붙인다: 짐작한 주소는 그 가게의 것이 아닐 수 있다.
+  const at = o.input.rows.findIndex((r) => SHOP_NAME_LABEL.test(r.label.trim()) && !HOST_IN_TEXT.test(r.value));
+  if (at >= 0 && shopOf(o.pageUrl) === site) return { ...o.input, rows: o.input.rows.map((r, i) => (i === at ? { ...r, value: withHost(r.value, site!) } : r)) };
+  if (hasSite(o.input, site)) return o.input;
   const rows: Rows = [{ label, value: site.slice(0, 80) }, ...o.input.rows];
   return { ...o.input, rows };
 }
+
+/** 80자 안에서 이름을 줄여서라도 주소는 다 보인다. */
+const withHost = (name: string, host: string): string => `${name.slice(0, Math.max(0, 77 - host.length))} (${host})`.slice(0, 80);
 
 const hasSite = (input: PermissionInput, site: string): boolean =>
   input.rows.some((r) => SITE_LABEL.test(r.label) || r.value.includes(site)) || input.title.includes(site);

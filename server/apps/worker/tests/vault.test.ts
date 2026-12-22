@@ -398,6 +398,28 @@ describe('입력 대기와 채팅', () => {
     expect((await cardsOf(w.taskId)).input!.state).toMatchObject({ status: 'closed' });
   });
 
+  it('접근 기록의 말은 값을 받은 프레임의 호스트를 적고, 상위 문서가 다르면 거친 곳을 덧붙인다(#298)', async () => {
+    const { userId, itemId } = await userWithItem();
+    computer.screen = new FakeVaultComputer();
+    computer.screen.page = { ...computer.screen.page, topHost: 'mall.example' };
+    handler = (p) => (p.json.includes('"f1"') ? textReply('로그인했어요') : toolReply([fill(itemId)]));
+    const { taskId } = await seedTask(e, userId, [SEARCH]);
+    await runTask(deps(), taskId);
+    expect(vault.calls.at(-1)).toMatchObject({ method: 'release', args: { context: '「맛집 조사」 작업에서 mall.example를 거쳐 shop.example에 저장한 값을 넣음' } });
+  });
+
+  it('접근이 꺼져 있으면 저장한 카드로 낸다는 허락 카드보다 접근을 먼저 묻는다(#298)', async () => {
+    const { userId, itemId } = await userWithItem({ kind: 'card', site: null, username: null, cardLast4: '1111' });
+    expect(itemId).toBeTruthy();
+    vault.off.add(userId);
+    computer.screen = new FakeVaultComputer();
+    const pay = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '차 1개 결제하기', rows: [{ label: '결제 수단', value: '저장한 카드 끝 1111' }], options: [{ label: '결제하기' }, { label: '결제하지 않기' }] } };
+    handler = (p) => (p.json.includes('request_access 를 먼저') ? toolReply([access]) : toolReply([pay]));
+    const { taskId } = await seedTask(e, userId, [pay]);
+    await runTask({ ...deps(), permission: { maxHolding: 0 } }, taskId);
+    expect(await requestsOf(taskId)).toMatchObject([{ kind: 'vault', vault: { form: 'access' } }]);
+  });
+
   it('대화 차례는 비밀 목록(값 없이)을 프롬프트에 넣고 request_access 를 보인다', async () => {
     const { userId, itemId } = await userWithItem();
     await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
