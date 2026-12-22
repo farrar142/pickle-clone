@@ -2,8 +2,8 @@
  * 한 구매에 구매 허락은 한 번(셋째 조각 명세 §5). 이 작업에서 사용자가 승인한 것을 요청 행에서 읽고,
  * 지금 묻는 것이 그 안인지 금액으로 가린다. 어느 쪽인지 모르면 다시 묻는다.
  */
-import { and, desc, eq } from 'drizzle-orm';
-import { permissionRequests, vaultItems, type Db } from '@pickle/db';
+import { and, desc, eq, gt, isNull, max, sql } from 'drizzle-orm';
+import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
 
 export interface PurchaseApproval {
@@ -35,7 +35,7 @@ export async function purchaseApproval(db: Db, taskId: string, after?: Date | nu
     .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')))
     .orderBy(desc(permissionRequests.answeredAt));
   for (const r of rows) {
-    if (after && (!r.answeredAt || r.answeredAt <= after)) return null;
+    if (r.spentAt || (after && (!r.answeredAt || r.answeredAt <= after))) return null;
     if (r.kind === 'vault') {
       const v = r.vault as VaultRequestData;
       if (v.form !== 'card_site') continue;
@@ -48,6 +48,54 @@ export async function purchaseApproval(db: Db, taskId: string, after?: Date | nu
     return { id: r.id, title: r.title, lines: (r.rows as Array<{ label: string; value: string }>).map((row) => `${row.label} ${row.value}`) };
   }
   return null;
+}
+
+/** 누르면 결제가 나갈 수 있는 것의 이름. */
+const PAY_BUTTON = /결제|주문|구매|예약|신청|pay|buy|order|checkout/i;
+/** 고르기만 하고 보내지 않는 것. */
+const PICKS = /^-?\s*(?:radio|checkbox|switch|tab|combobox|option|textbox)\b/;
+
+/** 모델이 마지막으로 본 접근성 트리에서 [ref] 인 줄. 못 찾으면 null. */
+export function lineOfRef(seen: unknown, ref: string): string | null {
+  if (typeof seen === 'string') return seen.split('\n').findLast((l) => l.includes(`[ref=${ref}]`))?.trim() ?? null;
+  if (!seen || typeof seen !== 'object') return null;
+  for (const v of Object.values(seen).reverse()) {
+    const found = lineOfRef(v, ref);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** 앞에서 승인을 쓴 뒤로 이 작업에서 카드를 넣었다(넣으려 했다). */
+async function cardFilled(db: Db, taskId: string): Promise<boolean> {
+  const [spent] = await db.select({ at: max(permissionRequests.spentAt) }).from(permissionRequests).where(eq(permissionRequests.taskId, taskId));
+  const [step] = await db
+    .select({ id: taskSteps.seq })
+    .from(taskSteps)
+    .where(and(eq(taskSteps.taskId, taskId), eq(taskSteps.tool, 'vault_fill'), sql`${taskSteps.input}->>'field' like 'card%'`, spent?.at ? gt(taskSteps.startedAt, spent.at) : undefined))
+    .limit(1);
+  return step !== undefined;
+}
+
+export async function spendApproval(db: Db, taskId: string, at: Date): Promise<void> {
+  await db
+    .update(permissionRequests)
+    .set({ spentAt: at })
+    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered'), isNull(permissionRequests.spentAt)));
+}
+
+/**
+ * 결제가 나갔을 수 있는 동작이면 **하기 전에** 승인을 쓴 것으로 적는다(worker 가 그사이 죽어도 되살아나지 않는다).
+ * 카드를 넣은 뒤의 누름·보내기, 또는 결제 단추 이름의 누름. 무엇을 누르는지 모르면 결제 단추로 본다.
+ */
+export async function spendOnPress(db: Db, o: { taskId: string; tool: string; input: unknown; seen: unknown; at: Date }): Promise<void> {
+  const input = (o.input ?? {}) as { ref?: unknown; submit?: unknown };
+  const click = o.tool === 'browser_click';
+  if (!click && !(o.tool === 'browser_type' && input.submit)) return;
+  const line = click && typeof input.ref === 'string' ? lineOfRef(o.seen, input.ref) : null;
+  if (line && PICKS.test(line)) return;
+  const pays = click && (line === null || PAY_BUTTON.test(line));
+  if (pays || (await cardFilled(db, o.taskId))) await spendApproval(db, o.taskId, o.at);
 }
 
 export const approvalText = (a: PurchaseApproval): string => `「${a.title}」${a.lines.length ? ` (${a.lines.join(', ')})` : ''}`;
