@@ -46,7 +46,11 @@ const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).
 const stepsOf = async (taskId: string) => (await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq))).map((s) => s.tool);
 const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
 const releases = () => vault.calls.filter((c) => c.method === 'release');
-const inputCard = async (taskId: string) => (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).filter((c) => c.requestId).at(-1)!.state;
+// 카드는 바뀔 때 행이 뒤로 밀려 순서 없이 읽으면 앞 카드가 끝에 온다. 마지막 요청의 카드를 고른다.
+const inputCard = async (taskId: string) => {
+  const last = (await requestsOf(taskId)).at(-1)!.id;
+  return (await e.t.db.select().from(cards).where(eq(cards.requestId, last)))[0]!.state;
+};
 
 async function newUser() {
   const userId = await newSettingUser(e);
