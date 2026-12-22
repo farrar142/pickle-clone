@@ -43,6 +43,16 @@ export function shrinkHistory(source: ModelMessage[], limit = RESUME_LIMIT_BYTES
   return messages;
 }
 
+const OPEN_RECORD = /^(\[입력 카드\][^\n]*|\[기록\] (?:작업|허락) [^\n]*?) — (?:입력을 기다리는 중|답을 기다리는 중|허락 대기|진행 중|준비 중)(?=$|\.)/gm;
+
+/**
+ * 넘겨받은 이력은 맡은 때에서 멈춰 있다. 그때 안 끝난 카드의 상태를 지금 것처럼 말하지 않게 바꾼다(#307).
+ * 지금 기다리는 일은 시스템 프롬프트가 모델을 부를 때마다 다시 읽는다. 원본은 고치지 않는다.
+ */
+export function asOfHandoff(messages: ModelMessage[]): ModelMessage[] {
+  return messages.map((m) => (m.role === 'assistant' && typeof m.content === 'string' ? { ...m, content: m.content.replace(OPEN_RECORD, '$1 — 이 일을 맡을 때는 안 끝났음(지금 상태는 다를 수 있음)') } : m));
+}
+
 export interface DoneStep {
   tool: string;
   label: string;

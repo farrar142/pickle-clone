@@ -1,6 +1,6 @@
 import type { ModelMessage } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { resumeNotice, shrinkHistory } from '../src/history.js';
+import { resumeNotice, shrinkHistory, asOfHandoff } from '../src/history.js';
 
 const toolResult = (id: string, output: unknown) => ({ role: 'tool', content: [{ type: 'tool-result', toolCallId: id, toolName: 'browser_read', output }] }) as unknown as ModelMessage;
 const text = (value: string) => ({ type: 'text', value });
@@ -41,5 +41,14 @@ describe('재개 안내', () => {
     expect(note).toContain('가게를 열었어요 (http://shop/) → 장바구니를 열었어요 (http://shop/cart) → 눌렀어요');
     expect(note).toContain('마지막으로 보던 주소: http://shop/cart');
     expect(note).toContain('같은 허락을 다시 묻지 않는다');
+  });
+});
+
+describe('넘겨받은 이력', () => {
+  it('맡을 때 안 끝났던 카드 상태를 지금 것처럼 두지 않는다(#307)', () => {
+    const lines = '[입력 카드] 인증번호 shop.example — 입력을 기다리는 중\n[기록] 작업 「차 주문」 — 진행 중. 컴퓨터 도구로 한 일: 열기\n[기록] 작업 「꽃 주문」 — 완료';
+    const [assistant, user] = asOfHandoff([{ role: 'assistant', content: lines }, { role: 'user', content: lines }]);
+    expect(assistant!.content).toBe(lines.replace('입력을 기다리는 중', '이 일을 맡을 때는 안 끝났음(지금 상태는 다를 수 있음)').replace('진행 중', '이 일을 맡을 때는 안 끝났음(지금 상태는 다를 수 있음)'));
+    expect(user!.content).toBe(lines);
   });
 });

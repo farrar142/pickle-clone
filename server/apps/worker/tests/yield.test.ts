@@ -1,0 +1,162 @@
+/** 새 일에 비킨 인증번호 대기는 그 일이 컴퓨터를 놓은 뒤에 잇는다(#307). */
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FakeVaultComputer } from '@pickle/computer/testing';
+import { cards, permissionRequests, tasks, vaultKeys } from '@pickle/db';
+import { FakeSecretVault } from '@pickle/vault/testing';
+import { resumeTask, runTask, type TaskDeps } from '../src/task.js';
+import { startWorkers, type Workers } from '../src/workers.js';
+import { CODE_YIELDED_DONE_TEXT, UNATTENDED_TEXT } from '../src/vaultInput.js';
+import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Deferred } from './computerHelpers.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+
+class VaultedComputer extends FakeComputer {
+  override async open(o: { taskId: string }) {
+    return { ...(await super.open(o)), vault: new FakeVaultComputer() };
+  }
+}
+
+const code = { id: 'k1', name: 'request_code', input: {} };
+/** 「번호대기」 일은 재개해도 또 인증번호를 묻는다. 「그만」 이 오기 전까지. */
+let stopAsking = false;
+const { router, seen } = scriptedRouter((p, n) => (p.json.includes('번호대기') && !stopAsking && !p.json.includes('다시 로그인하지 말고') ? toolReply([{ ...code, id: `k${n}` }]) : textReply('끝')));
+
+let e: Env;
+let workers: Workers;
+const computer = new VaultedComputer();
+/** 컴퓨터 job 이 락을 얻고 놓은 순서. */
+const order: string[] = [];
+let onOrder = (): void => {};
+beforeAll(async () => {
+  e = await createEnv();
+  workers = startWorkers({
+    db: e.t.db,
+    redis: e.redis,
+    prefix: e.prefix,
+    router,
+    computer,
+    vault: new FakeSecretVault(),
+    vaultRetryMs: 0,
+    resumeQueue: e.queues.computerQueue,
+    busyRetryMs: 20,
+    onComputerJob: (job, phase) => {
+      order.push(`${phase}:${job.kind === 'resume' ? 'resume' : 'run'}:${job.taskId}`);
+      onOrder();
+    },
+  });
+});
+afterAll(async () => {
+  stopAsking = true;
+  await workers.close();
+  await e.close();
+});
+
+const newUser = async () => {
+  const userId = await newSettingUser(e);
+  await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+  return userId;
+};
+const handoff = (say: string) => ({ messages: [{ role: 'user' as const, content: say }, { role: 'assistant' as const, content: [{ type: 'tool-call' as const, toolCallId: SEARCH.id, toolName: SEARCH.name, input: SEARCH.input }] }], calls: [SEARCH] });
+const seed = async (userId: string, say?: string) => {
+  const t = await seedTask(e, userId);
+  if (say) await e.t.db.update(tasks).set({ handoff: handoff(say) }).where(eq(tasks.id, t.taskId));
+  return t;
+};
+const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt));
+const statusOf = async (taskId: string) => (await e.t.db.select({ s: tasks.status }).from(tasks).where(eq(tasks.id, taskId)))[0]!.s;
+/** 작업이 [n]번째 인증번호 카드를 띄우고 기다릴 때까지. */
+const asked = async (taskId: string, n: number) => {
+  for (;;) {
+    const rows = await requestsOf(taskId);
+    if (rows.length >= n && rows[n - 1]!.status === 'open') return rows;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+};
+const until = (done: () => boolean) =>
+  new Promise<void>((resolve) => {
+    const check = () => done() && resolve();
+    onOrder = check;
+    check();
+  });
+const hold = (taskId: string): Deferred => {
+  const gate = deferred();
+  computer.gates.set(taskId, gate);
+  return gate;
+};
+const at = (entry: string) => order.indexOf(entry);
+
+describe('비킨 인증번호 카드', () => {
+  it('새 일이 먼저 돌고, 재개는 그 일이 컴퓨터를 놓은 뒤에 한 번 다시 여쭌다', async () => {
+    const userId = await newUser();
+    const a = await seed(userId, '번호대기');
+    await e.queues.computerQueue.enqueue(a.taskId, userId);
+    await asked(a.taskId, 1);
+    const b = await seed(userId);
+    const gate = hold(b.taskId);
+    await e.queues.computerQueue.enqueue(b.taskId, userId);
+    await until(() => at(`start:run:${b.taskId}`) >= 0);
+    // 새 일이 컴퓨터를 쥔 동안 재개는 시작하지 않는다.
+    gate.resolve();
+    const rows = await asked(a.taskId, 2);
+    expect(at(`end:run:${b.taskId}`)).toBeLessThan(at(`start:resume:${a.taskId}`));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.vault).toMatchObject({ result: 'expired', closedBy: 'yield' });
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.requestId, rows[0]!.id));
+    expect((card!.state as { doneText: string }).doneText).toBe(CODE_YIELDED_DONE_TEXT);
+    // 다시 띄운 카드는 그대로 열려 있다.
+    expect((await requestsOf(a.taskId))[1]).toMatchObject({ status: 'open', containerReleasedAt: null });
+
+    // 비킨 것은 요청 한도(3번)에 세지 않는다.
+    for (let n = 3; n <= 5; n += 1) {
+      const next = await seed(userId);
+      await e.queues.computerQueue.enqueue(next.taskId, userId);
+      await asked(a.taskId, n);
+    }
+    const c = await collectEvents(e, userId);
+    stopAsking = true;
+    const last = await seed(userId);
+    await e.queues.computerQueue.enqueue(last.taskId, userId);
+    await c.until(() => c.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === a.cardId && JSON.stringify(g.payload).includes('"succeeded"')));
+    stopAsking = false;
+  });
+
+  it('새 일이 둘이면 둘 다 끝난 뒤에 잇는다', async () => {
+    const userId = await newUser();
+    const a = await seed(userId, '번호대기');
+    await e.queues.computerQueue.enqueue(a.taskId, userId);
+    await asked(a.taskId, 1);
+    const [b, c] = [await seed(userId), await seed(userId)];
+    const gates = [hold(b.taskId), hold(c.taskId)];
+    await e.queues.computerQueue.enqueue(b.taskId, userId);
+    await e.queues.computerQueue.enqueue(c.taskId, userId);
+    await until(() => at(`start:run:${b.taskId}`) >= 0 || at(`start:run:${c.taskId}`) >= 0);
+    for (const gate of gates) gate.resolve();
+    await asked(a.taskId, 2);
+    for (const t of [b, c]) {
+      expect(await statusOf(t.taskId)).toBe('succeeded');
+      expect(at(`end:run:${t.taskId}`)).toBeLessThan(at(`start:resume:${a.taskId}`));
+    }
+    expect(await requestsOf(a.taskId)).toHaveLength(2);
+    const events = await collectEvents(e, userId);
+    stopAsking = true;
+    const last = await seed(userId);
+    await e.queues.computerQueue.enqueue(last.taskId, userId);
+    await events.until(() => events.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === a.cardId && JSON.stringify(g.payload).includes('"succeeded"')));
+    stopAsking = false;
+  });
+
+  it('답이 없어 닫힌 뒤에는 다시 묻지 않는다', async () => {
+    const userId = await newUser();
+    const a = await seed(userId, '번호대기');
+    const deps: TaskDeps = { db: e.t.db, redis: e.redis, router, computer, vault: new FakeSecretVault(), vaultRetryMs: 0, permission: { holdSeconds: 0 } };
+    await runTask(deps, a.taskId);
+    const [first] = await requestsOf(a.taskId);
+    expect(first!.vault).toMatchObject({ result: 'expired', closedBy: 'timeout' });
+    // 모델이 말을 듣지 않고 다시 물어도 서버가 돌려보낸다.
+    const stubborn = scriptedRouter((p) => (p.json.includes(UNATTENDED_TEXT) ? textReply('끝') : toolReply([{ ...code, id: 'again' }])));
+    await resumeTask({ ...deps, router: stubborn.router }, a.taskId, first!.id);
+    expect(await requestsOf(a.taskId)).toHaveLength(1);
+    expect(stubborn.seen.at(-1)!.json).toContain(UNATTENDED_TEXT);
+    expect(seen.length).toBeGreaterThan(0);
+  });
+});
