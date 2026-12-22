@@ -1,9 +1,12 @@
 import { tool, type ToolSet } from 'ai';
+import { AUTONOMY_LEVELS, AUTONOMY_OPTIONS, isAutonomyLevel, type AutonomyLevel } from '@pickle/protocol';
 import { obj } from './tools.js';
 
 export const SET_PERMISSION_RULE = 'set_permission_rule';
 
-export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE;
+export const SET_AUTONOMY_LEVEL = 'set_autonomy_level';
+
+export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE || name === SET_AUTONOMY_LEVEL;
 
 export const PERMISSION_RULE_LIMIT = 20;
 export const PERMISSION_RULE_TEXT_LIMIT = 200;
@@ -27,7 +30,34 @@ export function settingToolSet(): ToolSet {
         ['op', 'quote'],
       ),
     }),
+    [SET_AUTONOMY_LEVEL]: tool({
+      description: '사용자가 자율 수준(허락 받는 정도)을 바꿔 달라고 말했을 때 바꾼다.',
+      inputSchema: obj(
+        {
+          level: { type: 'string', enum: [...AUTONOMY_LEVELS], description: AUTONOMY_OPTIONS.map((o) => `${o.id}: ${o.title}`).join(', ') },
+          quote,
+        },
+        ['level', 'quote'],
+      ),
+    }),
   };
+}
+
+export const autonomyName = (level: AutonomyLevel): string => AUTONOMY_OPTIONS.find((o) => o.id === level)!.title;
+
+/** 수준을 바꾼 뒤 서버가 내는 알림 말풍선(명세 §6). */
+export const AUTONOMY_NOTICES: Record<AutonomyLevel, string> = {
+  ask_always: '이제부터 「매번 허락 받기」로 일할게요. 모든 작업 전에 먼저 여쭤볼게요.',
+  ask_irreversible: '이제부터 「되돌리기 힘든 일만 허락 받기」로 일할게요. 되돌리기 힘든 일은 먼저 여쭤볼게요.',
+  ask_when_needed: '이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.',
+};
+
+export function parseLevelInput(input: unknown): { ok: true; value: { level: AutonomyLevel; quote: string } } | { ok: false; error: string } {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
+  return quote && isAutonomyLevel(i.level)
+    ? { ok: true, value: { level: i.level, quote } }
+    : { ok: false, error: `${SET_AUTONOMY_LEVEL} 입력이 제한을 벗어났다: level 은 ${AUTONOMY_LEVELS.join('|')}, quote 는 사용자의 말에서 옮긴 글. 고쳐서 다시 부른다.` };
 }
 
 export type RuleInput = { op: 'add'; quote: string; text: string } | { op: 'remove'; quote: string; no: number };

@@ -1,6 +1,8 @@
 import { and, asc, eq } from 'drizzle-orm';
-import { parseRuleInput, PERMISSION_RULE_LIMIT, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
+import type { Redis } from 'ioredis';
+import { AUTONOMY_NOTICES, autonomyName, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
 import { permissionRules, users, type Db } from '@pickle/db';
+import { changeAutonomyTx, postMessageTx, publishEnvelope } from '@pickle/events';
 
 export interface SettingResult {
   call: AgentCall;
@@ -25,16 +27,42 @@ export async function addRule(db: Db, userId: string, text: string): Promise<'ok
 
 export interface SettingContext {
   db: Db;
+  redis: Redis;
   userId: string;
+  /** 이 차례의 사용자 말풍선. 알림 말풍선의 중복 방지 키다. */
+  messageId: string;
   /** 이 차례의 가장 최근 사용자 말. `quote` 는 여기의 부분 문자열이어야 한다. */
   userText: string;
 }
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
 
+export const NOTICE_SENT_TEXT = '알림 말풍선은 서버가 이미 냈다. 같은 말을 되풀이하지 않는다';
+
+/** 값·이벤트·알림 말풍선을 한 트랜잭션에 쓰고 커밋 뒤 발행한다. 이미 그 값이면 false. */
+async function applyLevel(c: SettingContext, level: keyof typeof AUTONOMY_NOTICES): Promise<boolean> {
+  const envs = await c.db.transaction(async (tx) => {
+    const changed = await changeAutonomyTx(tx, c.userId, level);
+    if (!changed) return [];
+    const notice = await postMessageTx(tx, { userId: c.userId, role: 'pickle', kind: 'text', body: { text: AUTONOMY_NOTICES[level] }, clientId: `autonomy:${c.messageId}:${level}` });
+    return [changed, ...(notice.env ? [notice.env] : [])];
+  });
+  for (const env of envs) await publishEnvelope(c.redis, c.userId, env);
+  return envs.length > 0;
+}
+
 /** `set_*` 호출 하나를 실행한다. 실패는 던지지 않고 모델에 돌려줄 글로 낸다. */
 export async function runSettingTool(c: SettingContext, call: AgentCall): Promise<SettingResult> {
   const fail = (text: string): SettingResult => ({ call, ok: false, text });
+  if (call.name === SET_AUTONOMY_LEVEL) {
+    const parsed = parseLevelInput(call.input);
+    if (!parsed.ok) return fail(parsed.error);
+    const { level, quote } = parsed.value;
+    if (!c.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
+    const changed = await applyLevel(c, level);
+    const result = { ok: true, level, name: autonomyName(level), ...(changed ? {} : { unchanged: true }) };
+    return { call, ok: true, text: changed ? `${JSON.stringify(result)}\n${NOTICE_SENT_TEXT}` : JSON.stringify(result) };
+  }
   if (call.name !== SET_PERMISSION_RULE) return fail(`알 수 없는 도구: ${call.name}`);
   const parsed = parseRuleInput(call.input);
   if (!parsed.ok) return fail(parsed.error);

@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.126",
+    "@pickle/protocol": "workspace:*",
     "ai": "^7.1.16"
   }
 }

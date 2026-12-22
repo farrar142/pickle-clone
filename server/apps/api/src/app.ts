@@ -12,6 +12,7 @@ import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
+import { registerPickleRoutes } from './routes/pickle.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerSessionRoutes } from './routes/session.js';
@@ -91,6 +92,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerAppTicketRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
   registerOnboardingRoutes(app, ctx);
+  registerPickleRoutes(app, ctx);
   registerMessageRoutes(app, ctx);
   registerArtifactRoutes(app, ctx);
   registerDeviceRoutes(app, ctx);
