@@ -1,8 +1,9 @@
 /** 새 일에 비킨 인증번호 대기는 그 일이 컴퓨터를 놓은 뒤에 잇는다(#307). */
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { cards, permissionRequests, tasks, vaultKeys } from '@pickle/db';
+import { YIELDED_LABEL } from '@pickle/events';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { resumeTask, runTask, type TaskDeps } from '../src/task.js';
 import { startWorkers, type Workers } from '../src/workers.js';
@@ -95,6 +96,8 @@ describe('비킨 인증번호 카드', () => {
     const gate = hold(b.taskId);
     await e.queues.computerQueue.enqueue(b.taskId, userId);
     await until(() => at(`start:run:${b.taskId}`) >= 0);
+    const [head] = await e.t.db.select().from(cards).where(and(eq(cards.taskId, a.taskId), isNull(cards.requestId)));
+    expect(head!.state).toMatchObject({ currentLabel: YIELDED_LABEL });
     // 새 일이 컴퓨터를 쥔 동안 재개는 시작하지 않는다.
     gate.resolve();
     const rows = await asked(a.taskId, 2);

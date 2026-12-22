@@ -138,7 +138,7 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
         KeyGate(vault) {
             SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !busy)
             SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !busy)
-            SecureField(totp, { totp = it }, stringResource(R.string.vault_totp), secret = true, enabled = !busy)
+            SecureField(totp, { totp = it }, stringResource(if (item.hasTotp) R.string.vault_totp_saved else R.string.vault_totp), secret = true, enabled = !busy)
             error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
             Button(
                 onClick = { run { vault.updateLogin(item, username, password, totp) } },
@@ -154,6 +154,7 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirming = false },
             title = { Text(stringResource(R.string.vault_disconnect_confirm, site)) },
+            text = { Text(item.username.orEmpty()) },
             confirmButton = {
                 TextButton(onClick = { confirming = false; run { vault.deleteItem(item.id) } }) {
                     Text(stringResource(R.string.vault_disconnect), color = MaterialTheme.colorScheme.error)

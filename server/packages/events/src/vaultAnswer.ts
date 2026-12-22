@@ -4,6 +4,9 @@ import type { Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
 import { ANSWERED_LABEL } from './permissionAnswer.js';
 
+/** 다른 일에 비켜 닫은 카드는 답을 받은 것이 아니다. */
+export const YIELDED_LABEL = '인증번호는 나중에 다시 여쭤볼게요';
+
 export interface VaultAnswer {
   userId: string;
   requestId: string;
@@ -52,6 +55,6 @@ export async function applyVaultAnswerTx(tx: DbExecutor, a: VaultAnswer, write: 
     ],
   });
   envs.push(closed.env);
-  if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: ANSWERED_LABEL }] })).env);
+  if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: a.closedBy === 'yield' ? YIELDED_LABEL : ANSWERED_LABEL }] })).env);
   return envs;
 }

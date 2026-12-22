@@ -118,6 +118,19 @@ describe('카드를 넣는 곳', () => {
     expect(scripted.seen.map((p) => p.json).join()).not.toContain(CARD);
   });
 
+  it('접근이 꺼져 있으면 확인 카드를 띄우기 전에 request_access 를 알린다(#316)', async () => {
+    const userId = await newUser();
+    const card = await addCard(userId);
+    const taskId = await start(userId);
+    script([fill('f1', card.itemId, 'card_number', PURCHASE)]);
+    vault.off.add(userId);
+    await runTask(deps(), taskId);
+    vault.off.delete(userId);
+    expect(await requestsOf(taskId)).toHaveLength(0);
+    expect(releases()).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('request_access 를 부른다');
+  });
+
   it('확인한 곳에 purchase 를 담으면 풀지 않고, 체인이 다르거나 서명이 틀리면 다시 묻고, kind·field 가 다르면 거절한다', async () => {
     const userId = await newUser();
     const card = await addCard(userId);

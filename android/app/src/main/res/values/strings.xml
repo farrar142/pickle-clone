@@ -161,6 +161,7 @@
     <string name="vault_apps_title">%1$s에 연결된 앱 및 서비스</string>
     <string name="vault_apps_empty">연결된 앱이 없어요</string>
     <string name="vault_totp">2단계 인증 키(선택)</string>
+    <string name="vault_totp_saved">2단계 인증 키 저장됨</string>
     <string name="vault_update">저장</string>
     <string name="vault_disconnect">연결 끊기</string>
     <string name="vault_disconnect_confirm">%1$s 연결을 끊을까요?</string>
@@ -236,7 +237,7 @@
     <string name="vault_log_card">카드</string>
     <string name="vault_log_secret">비밀 정보</string>
     <string name="vault_log_at_least">%1$d 이상</string>
-    <string name="vault_log_state">로그인 상태</string>
+    <string name="vault_log_state">로그인 상태를 불러왔어요</string>
     <string name="vault_log_state_stored">로그인 상태를 저장했어요</string>
     <string name="vault_log_used_password">비밀번호를 넣었어요</string>
     <string name="vault_log_used_code">인증번호를 넣었어요</string>

@@ -336,12 +336,15 @@ class Vault(
     suspend fun saveLogin(requestId: String, site: String, username: String, password: String): VaultError? {
         val stored = storedSite(site)
         if (username.isBlank() || username.length > 320 || !VaultValues.isStoredValue(password) || !VaultValues.isHost(stored)) return VaultError.Invalid
-        return withReadyKeys { keys, userId, _ ->
-            val record = sealPassword(keys, userId, password, randomName("LOGIN_"), stored)
+        return withReadyKeys { keys, userId, overview ->
+            // 서버는 사이트·아이디가 같은 항목을 덮는다. 보내지 않은 2단계 키는 지워지므로 이어 싣는다.
+            val old = overview.items.firstOrNull { it.kind == "login" && it.site == stored && it.username == username.trim() }
+            val record = sealPassword(keys, userId, password, old?.let { nameOf(keys, it.record) } ?: randomName("LOGIN_"), stored)
             val item = SaveItemRequest(
                 kind = "login",
                 record = record,
-                bind = Bind.item(keys, userId, listOf(record.id), listOf(stored), false),
+                totpRecord = old?.totpRecord,
+                bind = Bind.item(keys, userId, listOfNotNull(record.id, old?.totpRecord?.id), listOf(stored), false),
                 site = stored,
                 username = username.trim(),
             )
