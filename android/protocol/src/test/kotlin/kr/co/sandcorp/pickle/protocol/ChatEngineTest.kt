@@ -416,11 +416,10 @@ class ChatEngineTest {
 
     @Test
     fun 버튼으로_답한_말풍선_뒤에는_입력_중을_보이지_않는다() {
-        val card = ChatItem("m:m9", "m9", null, "pickle", "card", JsonObject(mapOf("cardId" to JsonPrimitive("p1"))), 1)
-        val mine = ChatItem("m:u1", "u1", null, "user", "text", JsonObject(mapOf("text" to JsonPrimitive("네"))), 2)
-        fun cards(by: String) = mapOf("p1" to CardSnapshot(JsonObject(mapOf("answeredBy" to JsonPrimitive(by), "answerText" to JsonPrimitive("네"))), 1))
-        assertFalse(ChatState(items = listOf(card, mine), cards = cards("button")).awaitingReply)
-        assertTrue(ChatState(items = listOf(card, mine), cards = cards("chat")).awaitingReply)
+        fun mine(body: Map<String, kotlinx.serialization.json.JsonElement>) = ChatState(items = listOf(ChatItem("m:u1", "u1", null, "user", "text", JsonObject(body), 2)))
+        val text = mapOf<String, kotlinx.serialization.json.JsonElement>("text" to JsonPrimitive("네"))
+        assertFalse(mine(text + ("permission" to JsonObject(mapOf("requestId" to JsonPrimitive("r1"))))).awaitingReply)
+        assertTrue(mine(text).awaitingReply)
     }
 
     @Test
