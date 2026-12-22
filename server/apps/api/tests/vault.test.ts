@@ -156,7 +156,7 @@ describe('로그인 항목', () => {
     expect(await save({ ...good, password: 'fake-plain-password-not-real' })).toBe('invalid_request');
     expect(await save({ ...good, record: { ...good.record, value: 'fake-plain-password-not-real' } })).toBe('invalid_request');
     expect(await save({ ...good, kind: 'card' })).toBe('invalid_request');
-    for (const site of ['www.shop.example', 'co.kr', '10.0.0.1', 'Shop.example', 'shop.example/login']) expect(await save(loginBody(owner, { site }))).toBe('invalid_request');
+    for (const site of ['www.shop.example', 'co.kr', '192.0.2.1', 'Shop.example', 'shop.example/login']) expect(await save(loginBody(owner, { site }))).toBe('invalid_request');
   });
 
   it('키가 없으면 key_required, 저장은 분당 30건', async () => {
