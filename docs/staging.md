@@ -34,6 +34,9 @@
 | api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
 | api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
 | api | `ANDROID_PACKAGE` | `kr.co.sandcorp.pickle.staging` |
+| api·worker | `VAULT_GATE_URL` | `http://vault-gate:8090` (없으면 비밀 보관이 꺼진다) |
+| api·worker | `VAULT_ALLOW_HTTP_HOSTS` | `<SHOP_HOST>` (스테이징만. 라벨 둘 이상의 이름) |
+| 비밀 보관 | `.env.minio` · `.env.vault-node` · `.env.vault-gate` · `.env.vault-api` · `.env.vault-worker` | 이름은 `docs/operations.md` 「비밀 보관」 |
 
 ## 띄우기
 
