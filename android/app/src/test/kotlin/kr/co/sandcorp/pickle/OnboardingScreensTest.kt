@@ -28,7 +28,7 @@ import kr.co.sandcorp.pickle.ui.PickleRoot
 @Config(sdk = [35])
 class OnboardingScreensTest {
     @get:Rule
-    val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+    val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>(screenEffects())
 
     private lateinit var fake: FakeServer
     private lateinit var h: Harness
