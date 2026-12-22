@@ -18,6 +18,8 @@ let judged = 0;
 /** 답을 확정한 뒤의 `set_*` 호출. */
 let extra: (tools: string[]) => unknown = () => textReply('');
 const systems: string[] = [];
+/** 판정 말고 가벼운 모델(제목·설정)이 받은 입력. */
+const lightSaw: string[] = [];
 
 const verdict = (requestId: string | null, optionId: string | null = null, kind = requestId ? 'answer' : 'other') => toolReply([{ id: 'j', name: 'judge', input: { kind, requestId, optionId } }]);
 /** 일반 대화 차례의 주 모델. */
@@ -32,7 +34,10 @@ const main = new MockLanguageModelV4({
 const light = new MockLanguageModelV4({
   doGenerate: async (o) => {
     const names = (o.tools ?? []).map((t) => t.name);
-    if (!names.includes('judge')) return extra(names) as never;
+    if (!names.includes('judge')) {
+      lightSaw.push(JSON.stringify(o.prompt));
+      return extra(names) as never;
+    }
     judged += 1;
     const id = /requestId=([0-9a-f-]{36})/.exec(JSON.stringify(o.prompt))![1]!;
     const hang = new Promise((_, reject) => o.abortSignal?.addEventListener('abort', () => reject(o.abortSignal!.reason), { once: true }));
@@ -229,5 +234,24 @@ describe('채팅으로 한 허락 답', () => {
     expect(taskCard.state).toMatchObject({ status: 'succeeded', declined: true });
     expect((await e.t.db.select().from(cards).where(eq(cards.requestId, w.requestId)))[0]!.state).toMatchObject({ superseded: true });
     expect((await request(w.other!.requestId)).status).toBe('open');
+  });
+
+  it('따로 시킨 새 일의 제목 재료에는 기다리는 일의 부탁이 없고, 대신하는 부탁이면 남는다', async () => {
+    judge = async () => verdict(null);
+    for (const merged of [false, true]) {
+      const userId = await newSettingUser(e);
+      await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+      await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: '쿠키 세트 2개 주문해 줘' }, clientId: 'first' });
+      await askedTask(userId, '쿠키 주문');
+      const said = merged ? '쿠키 말고 차까지 합쳐서 새로 해 줘' : '차도 2개 따로 주문해 줘';
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: said }, clientId: 'say' });
+      const open = { id: 'b', name: 'browser_open', input: { url: 'https://shop.example/tea' } };
+      chat = () => toolReply(merged ? [{ id: 'd', name: 'drop_waiting', input: { no: 1, quote: '쿠키 말고' } }, open] : [open]);
+      lightSaw.length = 0;
+      await createTurnRunner(router, { computerQueue: { enqueue: async () => {} } })({ db: e.t.db, redis: e.redis }, userId, message.id);
+      chat = () => textReply('일반 답');
+      const material = lightSaw.find((p) => p.includes(`이번 말: ${said}`))!;
+      expect(material.includes('쿠키 세트 2개 주문해 줘')).toBe(merged);
+    }
   });
 });
