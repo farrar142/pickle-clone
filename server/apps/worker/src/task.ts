@@ -46,6 +46,8 @@ export interface TaskDeps {
   store?: ObjectStore;
   /** 이 시간 안에 모델 호출·도구 실행 하나가 끝나지 않으면 멈춘 것(기본 5분). 시험에서 당긴다. */
   stallMs?: number;
+  /** 컴퓨터를 내리기 전 로그인 상태 저장 한도(기본 5초). */
+  loginStateSaveMs?: number;
   /** 첫 단계 앞의 도구 실행 한도(기본 1분, `stallMs` 보다 길지 않다). 넘으면 새 컨테이너로 한 번 더 한다. */
   startStallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
@@ -79,6 +81,8 @@ const AFTER_CONFIRM_TEXT = '카드를 넣는 곳의 확인을 먼저 받느라 �
 export const DEFAULT_STALL_MS = 5 * 60_000;
 export const DEFAULT_START_STALL_MS = 60_000;
 export const DEFAULT_MAX_STEPS = 40;
+/** 로그인 상태 저장은 컴퓨터 자리를 쥔 채 하므로 작업 단계보다 훨씬 짧게 기다린다. */
+export const DEFAULT_LOGIN_STATE_SAVE_MS = 5_000;
 
 export class StalledError extends Error {
   constructor(
@@ -740,7 +744,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 작업이 끝났으면 남은 맡긴 값을 지운다(대기에 남은 작업의 것은 둔다).
     if (vault) await discardOneTime(db, vault, { taskId }).catch((de) => logFailure('one_time_not_discarded', { taskId }, de));
     // 컴퓨터를 내리는 모든 길(끝·대기 중 내림·preempt)이 여기를 지난다. 브라우저가 죽었으면 남기지 못하고 넘어간다.
-    if (session && loginState) await withStall(stallMs, 'login_state_save', () => loginState!.save()).catch((le) => logFailure('login_state_not_saved', { taskId }, le));
+    if (session && loginState) {
+      let at = 'login_state_save';
+      const save = (signal: AbortSignal) => loginState!.save({ signal, onStep: (step) => (at = `login_state_save:${step}`) });
+      await withStall(deps.loginStateSaveMs ?? DEFAULT_LOGIN_STATE_SAVE_MS, () => at, save).catch((le) => logFailure('login_state_not_saved', { taskId, ...(le instanceof StalledError ? { at: le.at } : {}) }, le));
+    }
     // 끝났든 실패했든 컴퓨터는 바로 내린다.
     if (session) await session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
     await publishStatus(redis, userId, null).catch(() => {});

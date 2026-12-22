@@ -39,6 +39,23 @@ describe('NodeLoginStateStore', () => {
   };
   const mine = { userId: 'u1', keyId: 'k1', domain: 'shop.example', state, context: '' };
 
+  it('한도를 넘겨 놓아 준 저장은 늦게 풀려도 전에 저장한 것을 덮지 않고, 멈춘 자리를 알린다', async () => {
+    const { objects, store } = setup();
+    await store.save(mine);
+    const before = [...objects.objects.keys()];
+    const late = new AbortController();
+    const steps: string[] = [];
+    const put = objects.put.bind(objects);
+    objects.put = async (...args) => {
+      await put(...args);
+      late.abort();
+    };
+    await expect(store.save({ ...mine, state: { cookies: [], origins: [] }, signal: late.signal, onStep: (at) => steps.push(at) })).rejects.toThrow();
+    expect(steps).toEqual(['vault_store', 'object_put']);
+    expect([...objects.objects.keys()]).toEqual(before);
+    expect(await store.load(mine)).toEqual(state);
+  });
+
   it('암호문만 두고 되살린다. 다시 저장하면 옛 객체를 지운다', async () => {
     const { objects, vault, store } = setup();
     await store.save(mine);

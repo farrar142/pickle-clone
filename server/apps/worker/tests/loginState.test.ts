@@ -8,9 +8,11 @@ import { revokeLoginState, VaultError, type LoginState } from '@pickle/vault';
 import { fakeRecord, FakeLoginStateStore, FakeSecretVault } from '@pickle/vault/testing';
 import { keepLoginState, sweepLoginStates } from '../src/loginState.js';
 import type { ComputerSession } from '../src/computer.js';
+import { interruptTask } from '../src/interrupt.js';
 import { runTask } from '../src/task.js';
-import { FakeComputer, scriptedRouter, seedTask, textReply } from './computerHelpers.js';
-import { createEnv, newSettingUser, type Env } from './helpers.js';
+import { startWorkers } from '../src/workers.js';
+import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply } from './computerHelpers.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
 /** 누가 봐도 가짜인 값. 로그·프레임·모델 입력 어디에도 남으면 안 된다. */
 const COOKIE = 'fake-session-cookie-not-real';
@@ -188,6 +190,53 @@ describe('로그인 상태', () => {
     expect(screen.imported).toEqual([]);
     expect(save).not.toHaveBeenCalled();
     logs.mockRestore();
+  });
+
+  const ask = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '주문할까요?', rows: [{ label: '상품', value: '귤' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } };
+  /** 가게를 연 뒤 허락을 여쭙는 모델. */
+  const asking = scriptedRouter((p) => (p.json.includes('p1') || p.json.includes('other.example') ? textReply('끝') : toolReply([ask])));
+
+  /** 저장이 영원히 돌아오지 않는 컴퓨터로 가게를 연 작업 하나. */
+  async function hungShop() {
+    store = new FakeLoginStateStore();
+    const userId = await userWithLogin();
+    await store.save({ userId, keyId: 'fake-key', domain: 'shop.example', state: stateOf('shop.example') });
+    computer.screen = new FakeVaultComputer();
+    computer.screen.exportLoginState = () => new Promise(() => {});
+    const { taskId } = await seedTask(e, userId, [open('https://www.shop.example/')]);
+    return { userId, taskId };
+  }
+
+  it.each(['정상 끝', '그만두기', '대기 중 내림'])('저장이 멈춰도 한도 안에 컴퓨터를 내리고, 전에 저장한 것은 둔다: %s', async (end) => {
+    const { userId, taskId } = await hungShop();
+    const logs = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stop = new AbortController();
+    if (end === '그만두기') computer.during = () => interruptTask({ db: e.t.db, redis: e.redis }, { userId, taskId, kind: 'cancel', text: '그만' });
+    const held = end === '대기 중 내림';
+    await runTask({ ...deps(), ...(held ? { router: asking.router, stop: stop.signal, onHeld: () => stop.abort() } : {}), loginStateSaveMs: 20 }, taskId);
+    expect(computer.closed).toContain(taskId);
+    expect(await store.domains(userId)).toEqual(['shop.example']);
+    expect(JSON.stringify(logs.mock.calls)).toContain('login_state_save:export');
+    expect(JSON.stringify(logs.mock.calls)).not.toContain('shop.example');
+    logs.mockRestore();
+  });
+
+  it('비켜 줄 때 저장이 멈춰도 뒤의 작업이 바로 시작한다', async () => {
+    const a = await hungShop();
+    const logs = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const events = await collectEvents(e, a.userId);
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: asking.router, computer, vault, loginStates: store, loginStateSaveMs: 20, busyRetryMs: 20, permission: { maxHolding: 100 } });
+    try {
+      await e.queues.computerQueue.enqueue(a.taskId, a.userId);
+      await events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+      const b = await seedTask(e, a.userId, [open('https://other.example/')]);
+      await e.queues.computerQueue.enqueue(b.taskId, a.userId);
+      await events.until(() => events.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === b.cardId && JSON.stringify(g.payload).includes('"succeeded"')));
+      expect(computer.closed).toContain(a.taskId);
+    } finally {
+      await workers.close();
+      logs.mockRestore();
+    }
   });
 
   it('접근이 만료된 사용자의 것은 1분 정리가 지운다', async () => {

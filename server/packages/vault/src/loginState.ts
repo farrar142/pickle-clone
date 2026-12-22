@@ -21,7 +21,9 @@ export class NodeLoginStateStore implements LoginStateStore {
     },
   ) {}
 
-  async save(o: { userId: string; keyId: string; domain: string; state: LoginState; context: string }): Promise<void> {
+  async save(o: Parameters<LoginStateStore['save']>[0]): Promise<void> {
+    o.signal?.throwIfAborted();
+    o.onStep?.('vault_store');
     const dataKey = randomBytes(32);
     const { record } = await this.deps.vault.store({
       userId: o.userId,
@@ -37,7 +39,13 @@ export class NodeLoginStateStore implements LoginStateStore {
     const sealed = Buffer.concat([iv, cipher.update(JSON.stringify(o.state), 'utf8'), cipher.final(), cipher.getAuthTag()]);
     // 객체 이름을 저장마다 새로 지어, 겹쳐 저장해도 행의 키 기록과 암호문이 어긋나지 않게 한다.
     const objectKey = `users/${o.userId}/vault/login-state/${randomUUID()}`;
+    o.signal?.throwIfAborted();
+    o.onStep?.('object_put');
     await this.deps.objects.put(objectKey, sealed, 'application/octet-stream');
+    // 늦게 끝난 저장이 그 뒤의 작업이 남긴 것을 덮지 않게, 새 객체는 거두고 그만둔다.
+    if (o.signal?.aborted) await this.drop([objectKey]);
+    o.signal?.throwIfAborted();
+    o.onStep?.('row_put');
     const replaced = await this.deps.rows.put({ userId: o.userId, domain: o.domain, keyRecord: record, objectKey });
     if (replaced) await this.drop([replaced]);
   }

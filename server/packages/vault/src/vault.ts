@@ -56,8 +56,11 @@ export interface LoginState {
 }
 
 export interface LoginStateStore {
-  /** 새 데이터 키를 노드 `store` 로 남기고 암호화해 둔다. */
-  save(o: { userId: string; keyId: string; domain: string; state: LoginState; context: string }): Promise<void>;
+  /**
+   * 새 데이터 키를 노드 `store` 로 남기고 암호화해 둔다. `signal` 이 끊긴 뒤에는 저장해 둔 것을 덮지 않고 던진다.
+   * `onStep` 에는 지금 들어가는 자리의 고정 이름을 알린다.
+   */
+  save(o: { userId: string; keyId: string; domain: string; state: LoginState; context: string; signal?: AbortSignal; onStep?: (at: 'vault_store' | 'object_put' | 'row_put') => void }): Promise<void>;
   /** 저장한 것이 없으면 `null`. 접근이 꺼져 있으면 `VaultError('delegation_absent')`. */
   load(o: { userId: string; domain: string; context: string }): Promise<LoginState | null>;
   /** 저장해 둔 등록 도메인. 값을 풀지 않는다. */

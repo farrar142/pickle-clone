@@ -23,9 +23,14 @@ export interface LoginStateDeps {
   onRestore?: () => void;
 }
 
+export type SaveStep = 'allowed' | 'export' | 'vault_store' | 'object_put' | 'row_put' | 'recheck';
+
 export interface ComputerLoginState {
-  /** 컴퓨터를 내리기 직전에 부른다. 던지지 않는다. */
-  save(): Promise<void>;
+  /**
+   * 컴퓨터를 내리기 직전에 부른다. 던지지 않는다. 부른 쪽이 `signal` 로 놓아 주면 그 뒤에는 저장해 둔 것을 덮지 않는다.
+   * `onStep` 에는 지금 들어가는 자리의 고정 이름을 알린다.
+   */
+  save(o?: { signal?: AbortSignal; onStep?: (at: SaveStep) => void }): Promise<void>;
 }
 
 /** 컴퓨터 하나에 건다. 도메인마다 한 번만 불러오고, 실패해도 로그아웃 상태로 이어 간다. */
@@ -87,27 +92,34 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
     return { keyId: key.keyId, domains: domains.filter((domain) => mine.has(domain) && !revoked(domain)) };
   };
 
-  const saveOne = async (domain: string, state: Parameters<LoginStateStore['save']>[0]['state']): Promise<void> => {
+  const saveOne = async (domain: string, state: Parameters<LoginStateStore['save']>[0]['state'], { signal, onStep }: Parameters<ComputerLoginState['save']>[0] & object): Promise<void> => {
+    onStep?.('allowed');
     const still = await allowed([domain]);
     if (!still?.domains.length) return;
-    await d.store.save({ userId: d.userId, keyId: still.keyId, domain, state, context: await contextOf(domain, '남김') });
+    const context = await contextOf(domain, '남김');
+    signal?.throwIfAborted();
+    await d.store.save({ userId: d.userId, keyId: still.keyId, domain, state, context, signal, onStep });
     // 저장하는 사이에 끄거나 지웠으면 거둔다.
+    onStep?.('recheck');
     if ((await revokedSinceOpen())(domain)) await d.store.delete({ userId: d.userId, domain });
   };
 
   return {
-    async save() {
+    async save(o = {}) {
       try {
         // 간 적 없는 도메인의 쿠키(다른 사이트가 끌어온 것)로는 남겨 둔 것을 덮지 않는다.
         const visited = [...loads.keys()].filter((domain) => !failed.has(domain));
         if (visited.length === 0) return;
+        o.onStep?.('allowed');
         const now = await allowed(visited);
         if (!now?.domains.length) return;
+        o.onStep?.('export');
         for (const { domain, state } of await d.vault.exportLoginState(now.domains)) {
-          await saveOne(domain, state).catch((e: unknown) => warn('저장', d.userId, domain, e));
+          // 놓아 준 뒤의 것은 부른 쪽이 이미 남겼다.
+          await saveOne(domain, state, o).catch((e: unknown) => void (o.signal?.aborted || warn('저장', d.userId, domain, e)));
         }
       } catch (e) {
-        warn('저장', d.userId, null, e);
+        if (!o.signal?.aborted) warn('저장', d.userId, null, e);
       }
     },
   };
