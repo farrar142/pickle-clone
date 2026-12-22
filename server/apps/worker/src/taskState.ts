@@ -1,12 +1,12 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { tasks, type DbExecutor } from '@pickle/db';
 
 export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'awaiting_permission' | 'succeeded' | 'failed';
 
-/** 작업 상태 기계(명세 §8): queued → provisioning → running → succeeded|failed. 대기·준비 중에도 실패로 닫을 수 있다. */
+/** 작업 상태 기계(명세 §8): queued → provisioning → running → succeeded|failed. 대기·준비 중에도 실패로, 그만두라는 말에는 `succeeded` 로 닫는다. */
 const NEXT: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
-  queued: ['provisioning', 'failed'],
-  provisioning: ['running', 'failed'],
+  queued: ['provisioning', 'failed', 'succeeded'],
+  provisioning: ['running', 'failed', 'succeeded'],
   running: ['succeeded', 'failed', 'awaiting_permission'],
   // 허락 대기는 답이 올 때까지 남는다. 실패로 바로 가지 않는다(둘째 조각 명세 §4).
   // `succeeded` 는 새 부탁이 대신해 닫는 길이다(명세 §6 「채팅으로 한 답」).
@@ -24,6 +24,8 @@ export interface TransitionExtra {
   errorCode?: string;
   startedAt?: Date;
   finishedAt?: Date;
+  /** 취소·변경 말이 와 있으면 바꾸지 않는다(허락 카드를 띄우는 전이). */
+  unlessInterrupted?: boolean;
 }
 
 /**
@@ -40,9 +42,9 @@ export async function transitionTask(db: DbExecutor, taskId: string, to: TaskSta
       ...(extra.startedAt ? { startedAt: extra.startedAt } : {}),
       ...(extra.finishedAt ? { finishedAt: extra.finishedAt } : {}),
       heartbeatAt: new Date(),
-      ...(isTerminal(to) ? { handoff: null, resume: null } : {}),
+      ...(isTerminal(to) ? { handoff: null, resume: null, interrupt: null } : {}),
     })
-    .where(and(eq(tasks.id, taskId), inArray(tasks.status, from)))
+    .where(and(eq(tasks.id, taskId), inArray(tasks.status, from), extra.unlessInterrupted ? isNull(tasks.interrupt) : undefined))
     .returning({ id: tasks.id });
   return rows.length > 0;
 }

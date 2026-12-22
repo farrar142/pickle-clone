@@ -5,6 +5,7 @@ import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type P
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
+import { INTERRUPTED_CALL_TEXT } from './texts.js';
 import { transitionTask } from './taskState.js';
 
 export interface PermissionLimits {
@@ -66,7 +67,12 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
     const held = !a.noContainer && holding!.n < limits.maxHolding;
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
     await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
-    if (!(await transitionTask(tx, a.taskId, 'awaiting_permission'))) throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
+    // 그만두거나 바꾸라는 말이 와 있으면 옛 내용의 카드를 만들지 않는다.
+    if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) {
+      const [t] = await tx.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, a.taskId));
+      if (t?.interrupt) return { interrupted: INTERRUPTED_CALL_TEXT };
+      throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
+    }
     await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
     const [request] = await tx
       .insert(permissionRequests)
@@ -87,6 +93,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
     });
     return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
   });
+  if (out.interrupted !== undefined) return { error: out.interrupted };
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
   return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
 }

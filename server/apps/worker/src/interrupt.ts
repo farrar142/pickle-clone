@@ -1,0 +1,172 @@
+/**
+ * 도는 작업에 채팅 말(취소·변경)을 전하고 읽는다(둘째 조각 명세 §4 「도는 작업의 취소·변경」).
+ * 쓰는 쪽은 작업 행을 잠그고 상태를 본 뒤 정하고, 읽는 쪽(작업 job)은 정해진 지점에서만 `tasks.interrupt` 를 본다.
+ */
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { logFailure, type RunningTask } from '@pickle/agent';
+import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, postMessageTx, publishEnvelope, type Envelope, type TaskCardState } from '@pickle/events';
+import { transitionTask } from './taskState.js';
+import { stoppedText } from './texts.js';
+
+export type InterruptKind = 'cancel' | 'change';
+
+const notSealed = sql`coalesce(${tasks.interrupt}->>'kind', '') <> 'sealed'`;
+
+/** 말이 닿을 수 있는, 열린 허락 요청이 없는 작업. */
+export async function runningTasks(db: Db, userId: string): Promise<RunningTask[]> {
+  const rows = await db
+    .select({ taskId: tasks.id, title: tasks.title, state: cards.state, body: messages.body })
+    .from(tasks)
+    .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
+    .leftJoin(messages, eq(messages.id, tasks.messageId))
+    .where(
+      and(
+        eq(tasks.userId, userId),
+        inArray(tasks.status, ['queued', 'provisioning', 'running', 'awaiting_permission']),
+        notSealed,
+        sql`not exists (select 1 from ${permissionRequests} where ${permissionRequests.taskId} = ${tasks.id} and ${permissionRequests.status} = 'open')`,
+      ),
+    )
+    .orderBy(asc(tasks.queuedAt));
+  return rows.map((r) => ({
+    taskId: r.taskId,
+    title: r.title ?? '작업',
+    asked: (r.body as { text?: string } | null)?.text ?? '',
+    step: (r.state as TaskCardState | null)?.currentLabel ?? null,
+  }));
+}
+
+/** 이 작업이 지금까지 누르거나 입력한 단계(실패한 것은 단계 줄이 그렇게 말한다). */
+export async function actionsDone(db: DbExecutor, taskId: string): Promise<string[]> {
+  const rows = await db
+    .select({ label: taskSteps.label })
+    .from(taskSteps)
+    .where(and(eq(taskSteps.taskId, taskId), inArray(taskSteps.tool, ['browser_click', 'browser_type'])))
+    .orderBy(asc(taskSteps.seq));
+  return rows.map((r) => r.label);
+}
+
+/** 도는 job 이 없는 작업을 그 자리에서 「그만뒀어요」로 닫고 안내를 남긴다. 이미 다른 상태면 빈 배열. */
+async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: string; title: string; at: Date }): Promise<Envelope[]> {
+  const actions = await actionsDone(tx, o.taskId);
+  if (!(await transitionTask(tx, o.taskId, 'succeeded', { finishedAt: o.at }))) return [];
+  const envs: Envelope[] = [];
+  const [card] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, o.taskId), isNull(cards.requestId)));
+  if (card) {
+    const patched = await patchCardTx(tx, {
+      userId: o.userId,
+      cardId: card.id,
+      ops: [
+        { op: 'add', path: '/declined', value: true },
+        { op: 'replace', path: '/status', value: 'succeeded' },
+        { op: 'replace', path: '/finishedAt', value: o.at.toISOString() },
+      ],
+    });
+    envs.push(patched.env);
+  }
+  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions) }, clientId: `task-final:${o.taskId}` });
+  if (notice.env) envs.push(notice.env);
+  return envs;
+}
+
+export interface InterruptInput {
+  userId: string;
+  taskId: string;
+  kind: InterruptKind;
+  /** 사용자가 한 말. */
+  text: string;
+  /** 그 말풍선. 있으면 전했다는 표식(`body.answered`)을 같은 트랜잭션에 쓴다. */
+  messageId?: string;
+}
+
+export type ResumeQueue = { enqueueResume?(taskId: string, userId: string, requestId: string): Promise<void> };
+
+const openRequest = (tx: DbExecutor, taskId: string) =>
+  tx.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))).limit(1);
+
+const markAnswered = async (tx: DbExecutor, messageId: string | undefined, taskId: string): Promise<void> => {
+  if (!messageId) return;
+  await tx.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { taskId } })}::jsonb` }).where(eq(messages.id, messageId));
+};
+
+/** 말을 작업에 전한다. 끝났거나 마지막 답을 내는 중이라 닿지 않으면 false. */
+export async function interruptTask(deps: { db: Db; redis: Redis; computerQueue?: ResumeQueue }, o: InterruptInput): Promise<boolean> {
+  const { db, redis } = deps;
+  const at = new Date();
+  // 카드가 그사이 뜨거나 닫히면 한 번 더 본다.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const noted = await db.transaction(async (tx) => {
+      // 작업 행만 잠근다: 그사이 카드가 뜨거나(running → awaiting_permission) 큐에서 시작하지 못한다.
+      const [task] = await tx.select().from(tasks).where(and(eq(tasks.id, o.taskId), eq(tasks.userId, o.userId))).for('no key update').limit(1);
+      if (!task || task.status === 'succeeded' || task.status === 'failed' || task.interrupt?.kind === 'sealed') return { done: false as const };
+      const [open] = task.status === 'awaiting_permission' ? await openRequest(tx, task.id) : [];
+      // 열린 요청이 있으면 확정과 같은 잠금 순서(요청 → 카드 → 작업)로 다시 잡아야 한다.
+      if (open) return { open: open.id, title: task.title ?? '작업' };
+      let envs: Envelope[] = [];
+      if (task.status === 'queued' && o.kind === 'cancel') envs = await closeStoppedTx(tx, { userId: o.userId, taskId: task.id, title: task.title ?? '작업', at });
+      else await tx.update(tasks).set({ interrupt: { kind: o.kind, texts: [...(task.interrupt?.texts ?? []), o.text] } }).where(eq(tasks.id, task.id));
+      await markAnswered(tx, o.messageId, task.id);
+      return { done: true as const, envs };
+    });
+    if (noted.done === false) return false;
+    if (noted.done) {
+      for (const env of noted.envs) await publishEnvelope(redis, o.userId, env);
+      return true;
+    }
+    const closed = await db.transaction(async (tx) => {
+      const [request] = await tx.select().from(permissionRequests).where(eq(permissionRequests.id, noted.open)).for('update').limit(1);
+      if (request?.status !== 'open') return null;
+      const envs = await applyPermissionAnswerTx(tx, { userId: o.userId, requestId: request.id, taskId: o.taskId, optionId: null, answerText: o.text, answeredBy: 'chat', superseded: true, declined: o.kind === 'cancel', at }, async () => (await markAnswered(tx, o.messageId, o.taskId), null));
+      if (o.kind === 'cancel') envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at })));
+      return envs;
+    });
+    if (!closed) continue;
+    await announcePermissionAnswer(redis, { userId: o.userId, taskId: o.taskId, requestId: noted.open, envs: closed });
+    if (o.kind === 'change') await deps.computerQueue?.enqueueResume?.(o.taskId, o.userId, noted.open).catch((e) => logFailure('resume_enqueue_failed', { userId: o.userId, taskId: o.taskId }, e));
+    return true;
+  }
+  return false;
+}
+
+/** 그만두라는 말이 와 있으면 가져가며 봉인한다: 그 뒤의 말은 새 대화가 받는다. */
+export async function takeCancel(db: Db, taskId: string): Promise<boolean> {
+  const rows = await db
+    .update(tasks)
+    .set({ interrupt: { kind: 'sealed' } })
+    .where(and(eq(tasks.id, taskId), sql`${tasks.interrupt}->>'kind' = 'cancel'`))
+    .returning({ id: tasks.id });
+  return rows.length > 0;
+}
+
+export async function pendingInterrupt(db: Db, taskId: string): Promise<InterruptKind | null> {
+  const [t] = await db.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  const kind = t?.interrupt?.kind;
+  return kind === 'cancel' || kind === 'change' ? kind : null;
+}
+
+/** 모델을 부르기 직전에 읽는다. `change` 는 가져가며 비우고, `cancel` 은 가져가며 봉인한다. */
+export async function takeInterrupt(db: Db, taskId: string): Promise<{ kind: 'cancel' } | { kind: 'change'; texts: string[] } | null> {
+  return db.transaction(async (tx) => {
+    const [t] = await tx.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, taskId)).for('no key update').limit(1);
+    const i = t?.interrupt;
+    if (i?.kind === 'cancel') {
+      await tx.update(tasks).set({ interrupt: { kind: 'sealed' } }).where(eq(tasks.id, taskId));
+      return { kind: 'cancel' as const };
+    }
+    if (i?.kind !== 'change') return null;
+    await tx.update(tasks).set({ interrupt: null }).where(eq(tasks.id, taskId));
+    return { kind: 'change' as const, texts: i.texts };
+  });
+}
+
+/** 마지막 답을 내기 직전의 봉인. 그사이 말이 왔으면 false. */
+export async function sealTask(db: Db, taskId: string): Promise<boolean> {
+  const rows = await db
+    .update(tasks)
+    .set({ interrupt: { kind: 'sealed' } })
+    .where(and(eq(tasks.id, taskId), eq(tasks.status, 'running'), isNull(tasks.interrupt)))
+    .returning({ id: tasks.id });
+  return rows.length > 0;
+}

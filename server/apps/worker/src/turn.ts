@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai';
-import { and, desc, eq, gt, inArray, isNull, like, notLike, or, lte, max } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, tasks, users, type Db } from '@pickle/db';
 import {
   ASK_PERMISSION,
@@ -32,6 +32,7 @@ import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, ST
 import type { ChatDeps } from './chat.js';
 import { answerByChat, CLASSIFY_TIMEOUT_MS } from './chatAnswer.js';
 import { doneWork, promptState } from './promptState.js';
+import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
@@ -131,9 +132,14 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
     try {
       try {
         let state = await promptState(db, userId);
-        if (state.open.length > 0) {
-          const text = (m.body as { text?: string }).text ?? '';
-          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
+        const running = await runningTasks(db, userId);
+        if (state.open.length > 0 || running.length > 0) {
+          // 답하기 전에 이어 보낸 말은 함께 판정한다(앞 차례는 건너뛰었다).
+          const said = rows.slice(rows.findLastIndex((r) => r.role !== 'user') + 1).filter((r) => !(r.body as { answered?: unknown }).answered && !/^(choice|perm):/.test(r.clientId ?? ''));
+          const text = said.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
+          const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string } | undefined;
+          if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, running, before: before?.text, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
+            await markAlso(db, messageId, said.map((r) => r.id));
             await clearPending(redis, 'judging', userId, messageId);
             await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
             return;
@@ -141,7 +147,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
         }
         // 판정이 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태로 답한다.
         await clearPending(redis, 'judging', userId, messageId);
-        if (state.open.length > 0) {
+        if (state.open.length > 0 || running.length > 0) {
           await waitNonePending(redis, 'held', userId, HELD_ANSWER_WAIT_MS);
           state = await promptState(db, userId); // 판정하는 사이 버튼으로 닫혔을 수 있다
         }
@@ -159,7 +165,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers }),
+            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, lateAnswers, running: running.length > 0 }),
             messages: modelMessages,
             tools: state.open.length > 0 ? { ...baseTools, ...dropWaitingToolSet() } : baseTools,
             abortSignal: deadline,
@@ -276,6 +282,15 @@ async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ titl
   }));
 }
 
+/** 함께 판정한 앞선 말에도 같은 처리 표식을 남긴다: 뒤의 작업 제목에 섞이지 않게. */
+async function markAlso(db: Db, messageId: string, ids: string[]): Promise<void> {
+  const others = ids.filter((id) => id !== messageId);
+  if (others.length === 0) return;
+  const [latest] = await db.select({ body: messages.body }).from(messages).where(eq(messages.id, messageId));
+  const answered = (latest?.body as { answered?: unknown } | undefined)?.answered;
+  if (answered) await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered })}::jsonb` }).where(inArray(messages.id, others));
+}
+
 interface HandOffInput {
   userId: string;
   messageId: string;
@@ -304,14 +319,15 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
     .from(cards)
     .innerJoin(messages, eq(messages.id, cards.messageId))
     .innerJoin(tasks, eq(tasks.id, cards.taskId))
-    .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), eq(tasks.status, 'succeeded')), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
+    .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), or(eq(tasks.status, 'succeeded'), isNotNull(tasks.interrupt))), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
   if (card?.seq == null) return null;
   const rows = await db
     .select({ body: messages.body })
     .from(messages)
     .where(and(eq(messages.userId, o.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gt(messages.seq, card.seq), lte(messages.seq, o.messageSeq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
     .orderBy(messages.seq);
-  return rows.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean);
+  // 다른 일에 전한 말(허락의 답·그만두거나 바꾸라는 말)은 새 일의 말이 아니다.
+  return rows.map((r) => r.body as { text?: string; answered?: unknown }).filter((b) => !b.answered).map((b) => b.text ?? '').filter(Boolean);
 }
 
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
