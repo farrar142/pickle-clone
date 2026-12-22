@@ -78,6 +78,12 @@ export class LauncherComputer implements ComputerProvider {
       let closed = false;
       return {
         run: (tool, input, ctx) => conn.execute(tool, input, ctx),
+        // launcher 가 안 닿으면 살아 있다고 본다: 정말 죽었으면 다음 도구가 실패로 드러낸다.
+        alive: () =>
+          launcher.list().then(
+            (l) => l.containers.some((c) => c.taskId === taskId && c.state === 'running'),
+            () => true,
+          ),
         close: async () => {
           if (closed) return;
           closed = true;

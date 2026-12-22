@@ -1,12 +1,13 @@
-import { and, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, max, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
-import { cards, tasks, type Db } from '@pickle/db';
+import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
 import { SYSTEM_BODY_FLAG } from '@pickle/agent';
 import { patchCard, postMessage } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from './texts.js';
+import { stuckAnswers } from './permission.js';
 
 export interface RecoveryResult {
   /** `interrupted` 로 닫은 작업 id */
@@ -52,26 +53,57 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
   return interrupted;
 }
 
+/** 쥔 job 이 내리고도 남을 만큼 `hold_until` 뒤에 주는 여유. */
+export const HOLD_GRACE_MS = 60_000;
+/** 답이 확정되고 이만큼 지나도 허락 대기면 재개 job 을 다시 넣는다. */
+export const RESUME_REQUEUE_MS = 30_000;
+
+/**
+ * 답은 확정됐는데 재개 job 이 없는 작업(api 가 못 넣었거나 잃음)을 다시 줄 세운다. jobId 가 같아 이미 줄 서 있으면 겹치지 않는다.
+ */
+export async function requeueResumes(deps: { db: Db; queue: { enqueueResume(taskId: string, userId: string, requestId: string): Promise<void> }; now?: () => Date }): Promise<string[]> {
+  const before = new Date((deps.now?.() ?? new Date()).getTime() - RESUME_REQUEUE_MS);
+  const stuck = await stuckAnswers(deps.db, before);
+  for (const r of stuck) await deps.queue.enqueueResume(r.taskId, r.userId, r.requestId);
+  return stuck.map((r) => r.taskId);
+}
+
 /**
  * worker 시작 때 정리: 끊긴 작업을 닫고([closeStaleTasks]) launcher 의 `list()` 에서 활성 작업이 아닌 컨테이너·네트워크를 지운다.
  * 활성 작업(돌고 있는 남의 것 포함)의 컨테이너는 지우지 않는다. launcher 가 안 닿아도 작업 닫기는 끝낸다.
  */
 export async function recoverInterruptedTasks(deps: { db: Db; redis: Redis; launcher?: Launcher; now?: () => Date; staleMs?: number }): Promise<RecoveryResult> {
   const result: RecoveryResult = { interrupted: await closeStaleTasks(deps), removed: [] };
-  if (deps.launcher) result.removed = await sweepOrphanComputers({ db: deps.db, launcher: deps.launcher });
+  if (deps.launcher) result.removed = await sweepOrphanComputers({ db: deps.db, launcher: deps.launcher, ...(deps.now ? { now: deps.now } : {}) });
   return result;
+}
+
+/** 마지막 허락 요청의 쥘 시간이 지난 허락 대기: `container_released_at` 을 채우고 그 작업 id 를 낸다. */
+async function releaseExpiredHolds(db: Db, now: Date): Promise<string[]> {
+  const expired = await db
+    .select({ taskId: permissionRequests.taskId })
+    .from(permissionRequests)
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(eq(tasks.status, 'awaiting_permission'))
+    .groupBy(permissionRequests.taskId)
+    .having(lt(max(permissionRequests.holdUntil), new Date(now.getTime() - HOLD_GRACE_MS)));
+  const ids = expired.map((r) => r.taskId);
+  if (ids.length > 0) await db.update(permissionRequests).set({ containerReleasedAt: now }).where(and(inArray(permissionRequests.taskId, ids), isNull(permissionRequests.containerReleasedAt)));
+  return ids;
 }
 
 /**
  * 활성 작업이 아닌 컨테이너·네트워크를 지운다. 지우기가 한 번 실패해 남은 고아가 동시 실행 칸을 TTL(1시간)까지
  * 잡고 있으면 다른 사용자 작업이 못 뜨므로, worker 가 시작 때와 주기적으로 부른다.
+ * 허락 대기 작업의 컨테이너도 활성이지만, `hold_until` 이 [HOLD_GRACE_MS] 넘게 지났으면 쥔 job 이 죽은 것이라 고아다.
  * 순서: launcher 목록을 먼저, 활성 작업을 나중에 읽는다(그 사이 막 시작한 작업의 컴퓨터를 고아로 오인하지 않게).
  */
-export async function sweepOrphanComputers(deps: { db: Db; launcher: Launcher }): Promise<string[]> {
+export async function sweepOrphanComputers(deps: { db: Db; launcher: Launcher; now?: () => Date }): Promise<string[]> {
   const removed: string[] = [];
   try {
     const listing = await deps.launcher.list();
     const active = new Set((await deps.db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.status, [...ACTIVE_STATUSES]))).map((t) => t.id));
+    for (const id of await releaseExpiredHolds(deps.db, deps.now?.() ?? new Date())) active.delete(id);
     const orphans = new Set([...listing.containers.map((c) => c.taskId), ...listing.networks.map((n) => n.taskId)].filter((id) => !active.has(id)));
     for (const taskId of orphans) {
       try {

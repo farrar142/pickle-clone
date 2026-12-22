@@ -33,7 +33,7 @@ export interface ChatQueue {
 
 /** `computer` 큐에 일을 넣는 자리(허락 답 뒤 재개). */
 export interface ComputerQueue {
-  enqueue(taskId: string, userId: string): Promise<void>;
+  enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
 }
 
 export interface AppDeps {
@@ -79,7 +79,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     idp: deps.idp ?? createIdpClient(deps.config),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
-    computerQueue: deps.computerQueue ?? { enqueue: async () => {} },
+    computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
   app.addHook('onClose', async () => {

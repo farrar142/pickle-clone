@@ -1,0 +1,66 @@
+import type { ModelMessage } from 'ai';
+
+/** 이어갈 이력(`tasks.resume.messages`)의 크기 상한. */
+export const RESUME_LIMIT_BYTES = 200 * 1024;
+const LONG_RESULT = 2_000;
+const KEEP_RECENT = 2;
+const OMITTED = '(줄임)';
+
+type Part = Record<string, unknown> & { type: string };
+type Result = Part & { output: { type: string; value: unknown } };
+
+const size = (messages: ModelMessage[]): number => Buffer.byteLength(JSON.stringify(messages));
+
+/**
+ * 이어갈 이력을 줄인다(둘째 조각 명세 §7): 이미지는 빼고, 긴 도구 결과는 최근 두 개를 빼고 앞 2,000자만 남기고,
+ * 그래도 [limit] 를 넘으면 오래된 도구 결과부터, 다음으로 오래된 도구 입력의 긴 글부터 「(줄임)」으로 바꾼다. 원본은 고치지 않는다.
+ */
+export function shrinkHistory(source: ModelMessage[], limit = RESUME_LIMIT_BYTES): ModelMessage[] {
+  const messages = structuredClone(source);
+  const parts = messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as unknown as Part[]) : []));
+  const results = parts.filter((p): p is Result => p.type === 'tool-result');
+  for (const r of results) {
+    if (r.output.type !== 'content') continue;
+    const text = (r.output.value as Part[]).filter((v) => v.type === 'text').map((v) => String(v.text));
+    r.output = { type: 'text', value: text.join('\n') };
+  }
+  for (const r of results.slice(0, -KEEP_RECENT)) {
+    if (typeof r.output.value === 'string' && r.output.value.length > LONG_RESULT) r.output.value = r.output.value.slice(0, LONG_RESULT);
+  }
+  let bytes = size(messages);
+  for (const r of results) {
+    if (bytes <= limit) return messages;
+    r.output = { type: r.output.type, value: OMITTED };
+    bytes = size(messages);
+  }
+  for (const p of parts) {
+    if (bytes <= limit) break;
+    if (p.type !== 'tool-call' || !p.input || typeof p.input !== 'object') continue;
+    const input = p.input as Record<string, unknown>;
+    for (const [key, v] of Object.entries(input)) if (typeof v === 'string' && v.length > LONG_RESULT) input[key] = OMITTED;
+    bytes = size(messages);
+  }
+  return messages;
+}
+
+export interface DoneStep {
+  tool: string;
+  label: string;
+  input: unknown;
+}
+
+/** 재개 때 도구 결과 뒤에 붙는 사용자 말(명세 §8): 브라우저는 비었고, 지나온 길은 이렇다. */
+export function resumeNotice(steps: DoneStep[]): string {
+  const url = (s: DoneStep): string | null => {
+    const u = s.tool === 'browser_open' ? (s.input as { url?: unknown } | null)?.url : undefined;
+    return typeof u === 'string' ? u : null;
+  };
+  const done = steps.map((s) => (url(s) ? `${s.label} (${url(s)})` : s.label));
+  const last = steps.map(url).filter((u) => u !== null).at(-1);
+  return [
+    '[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 쿠키·장바구니·로그인 같은 페이지 상태는 사라졌다. /workspace 의 파일은 그대로 남아 있다.',
+    `지금까지 한 일: ${done.join(' → ') || '없음'}`,
+    ...(last ? [`마지막으로 보던 주소: ${last}`] : []),
+    '사용자의 답은 위 도구 결과와 같다. 그 답에 맞게 필요한 화면까지 다시 가서 이어 간다. 같은 허락을 다시 묻지 않는다. 답이 거절이면 그 동작은 하지 않는다.',
+  ].join('\n');
+}

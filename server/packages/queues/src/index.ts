@@ -22,6 +22,9 @@ export type ChatJob =
 export interface ComputerJob {
   taskId: string;
   userId: string;
+  /** `resume` 이면 컨테이너를 내린 뒤 답이 온 `requestId` 를 잇는다. */
+  kind?: 'resume';
+  requestId?: string;
 }
 
 export interface QueueOptions {
@@ -33,7 +36,11 @@ export interface Queues {
   chat: Queue<ChatJob>;
   computer: Queue<ComputerJob>;
   /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
-  computerQueue: { enqueue(taskId: string, userId: string): Promise<void> };
+  computerQueue: {
+    enqueue(taskId: string, userId: string): Promise<void>;
+    /** 허락 답 뒤 재개. 같은 요청은 하나만 줄 선다. */
+    enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
+  };
   /** api 가 쓰는 꼴(`SetupQueue`·`ChatQueue`)로 감싼 생산자. */
   setupQueue: { enqueue(userId: string): Promise<void> };
   chatQueue: {
@@ -69,7 +76,11 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     setup,
     chat,
     computer,
-    computerQueue: { enqueue: async (taskId, userId) => void (await computer.add('task', { taskId, userId }, { jobId: `task-${taskId}` })) },
+    computerQueue: {
+      enqueue: async (taskId, userId) => void (await computer.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),
+      // 실패한 job 이 남으면 같은 jobId 의 다시 넣기가 무시되므로 남기지 않는다.
+      enqueueResume: async (taskId, userId, requestId) => void (await computer.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}`, removeOnFail: true })),
+    },
     setupQueue: {
       // 같은 사용자의 세팅은 하나만 줄 선다(시작 때 다시 넣어도 겹치지 않는다).
       enqueue: async (userId) => void (await setup.add('setup', { userId }, { jobId: `setup-${userId}` })),
