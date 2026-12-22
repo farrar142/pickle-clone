@@ -27,7 +27,16 @@ data class WireMessage(
 }
 
 @Serializable
-data class MessagesResponse(val messages: List<WireMessage>, val lastEventId: Long, val serverTime: String = "")
+data class MessagesResponse(
+    val messages: List<WireMessage>,
+    val lastEventId: Long,
+    val serverTime: String = "",
+    /** 처음 받는 목록에만: 범위 밖의 것까지 답을 기다리는 카드 전부(오래된 것부터). */
+    val openCards: List<OpenCard> = emptyList(),
+)
+
+@Serializable
+data class OpenCard(val cardId: String, val state: JsonElement, val eventSeq: Long)
 
 /** 서버 → 앱. 번호(`id`)가 있는 것만 재생 대상이다(`status.changed` 와 `message.ack` 는 없다). */
 sealed class ServerEvent(val id: Long?) {

@@ -310,6 +310,52 @@ class ChatScreenTest {
     }
 
     @Test
+    fun 불러온_범위_밖의_답할_카드는_누르면_나올_때까지_불러와_간다() {
+        fun talk(range: IntRange) = range.map { text("t$it", "pickle", "말 $it") }
+        var state by mutableStateOf(ChatState(items = talk(31..60), openCards = listOf("p1"), cards = mapOf("p1" to status("open")), connection = ConnectionState.Online, loaded = true, older = OlderHistory.More))
+        var asked = 0
+        showSmall({ state }, onLoadOlder = { asked++; state = state.copy(older = OlderHistory.Loading) })
+        rule.onNodeWithText("답할 카드").performClick()
+        rule.waitForIdle()
+        assertEquals(1, asked)
+        state = state.copy(older = OlderHistory.Failed)
+        rule.onNodeWithText("다시 시도").performClick()
+        rule.waitForIdle()
+        assertEquals(2, asked)
+        state = state.copy(items = talk(21..60), older = OlderHistory.More)
+        rule.waitForIdle()
+        assertEquals(3, asked)
+        state = state.copy(items = listOf(card("p1", "permission-card@1")) + talk(1..60), older = OlderHistory.Start)
+        rule.onNodeWithText("말 1").assertIsDisplayed()
+        rule.onNodeWithText("답할 카드").assertDoesNotExist()
+    }
+
+    @Test
+    fun 범위_밖의_카드가_닫히면_표시가_없어진다() {
+        var state by mutableStateOf(ChatState(items = listOf(text("t1", "pickle", "말 1")), openCards = listOf("p1"), cards = mapOf("p1" to status("open")), connection = ConnectionState.Online, loaded = true))
+        showSmall({ state })
+        rule.onNodeWithText("답할 카드").assertExists()
+        state = state.copy(cards = mapOf("p1" to status("answered")))
+        rule.onNodeWithText("답할 카드").assertDoesNotExist()
+    }
+
+    @Test
+    fun 알림의_카드가_범위_밖이면_불러와_간다() {
+        fun talk(range: IntRange) = range.map { text("t$it", "pickle", "말 $it") }
+        var state by mutableStateOf(ChatState(items = talk(31..60), cards = mapOf("p1" to status("open")), connection = ConnectionState.Online, loaded = true, older = OlderHistory.More))
+        var focused = 0
+        rule.setContent {
+            PickleTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.height(460.dp)) {
+                    ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}, cards = CardsUi(CARD_BUNDLES, holdMillis = 0), focusCardId = "p1", onCardFocused = { focused++ }, onLoadOlder = { state = state.copy(items = listOf(card("p1", "permission-card@1")) + talk(1..60), older = OlderHistory.Start) })
+                }
+            }
+        }
+        rule.onNodeWithText("말 1").assertIsDisplayed()
+        assertEquals(1, focused)
+    }
+
+    @Test
     fun 열린_입력_카드를_보는_동안에는_새_말이_화면을_옮기지_않는다() {
         val items = (1..30).map { text("t$it", "pickle", "말 $it") } + card("v1", "vault-card@1")
         var state by mutableStateOf(ChatState(items = items, cards = mapOf("v1" to status("open")), connection = ConnectionState.Online, loaded = true))

@@ -129,6 +129,18 @@ class ChatEngineTest {
     }
 
     @Test
+    fun 범위_밖의_답할_카드를_받아_두고_패치로_닫는다() = wait {
+        history = """{"messages":[],"openCards":[{"cardId":"p1","bundleRef":"permission-card@1","state":{"status":"open"},"eventSeq":3}],"lastEventId":5}"""
+        engine.start()
+        val c = transport.next()
+        assertEquals(listOf("p1"), until { it.openCards.isNotEmpty() }.openCards)
+        c.hello(5)
+        c.say("""{"id":6,"type":"card.patch","ts":"t","payload":{"cardId":"p1","ops":[{"op":"replace","path":"/status","value":"answered"}]}}""")
+        until { it.cards["p1"]?.state.toString().contains("answered") }
+        Unit
+    }
+
+    @Test
     fun artifact_created_는_보관함_흐름으로_나가고_이미_처리한_번호는_버린다() = wait {
         history = """{"messages":[],"lastEventId":5}"""
         val got = java.util.concurrent.LinkedBlockingQueue<Artifact>()
