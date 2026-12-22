@@ -387,7 +387,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
         async (tx, open) => {
           if (open) await keepOneTime(tx, owner, { id: oneTimeId, taskId: request.taskId, label: data.label ?? '인증번호', site: storedSiteOf(data.site!) });
         },
-        () => ({ result: 'ready', status: 'done', doneText: code ? '확인했어요' : '맡겼어요', answerText: code ? '확인' : '맡김', itemId: oneTimeId }),
+        () => ({ result: 'ready', status: 'done', doneText: code ? '보냈어요' : '맡겼어요', answerText: code ? '확인' : '맡김', itemId: oneTimeId }),
       );
       return ended(out.open);
     }

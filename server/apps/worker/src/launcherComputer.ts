@@ -1,11 +1,18 @@
 import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
-import type { ComputerProvider, ComputerSession } from './computer.js';
+import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
 
 /** launcher 가 띄운 컴퓨터에 붙어 도구를 실행하는 쪽. 시험에서 가짜를 끼운다. */
 export interface ComputerBackend {
-  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore): Promise<{ execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>; close(): Promise<void>; vault?: VaultComputer }>;
+  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore, onWait?: (at: string) => void): Promise<Connection>;
+}
+
+export interface Connection {
+  execute(tool: string, input: unknown, ctx: { seq: number }): Promise<ToolOutcome>;
+  close(): Promise<void>;
+  waitingAt?(): string;
+  vault?: VaultComputer;
 }
 
 /** 원문 보관소가 없는 배포(MINIO_ENDPOINT 없음): 저장하지 않고 단계 기록에 남을 이름만 만든다. 모델에게는 결과가 그대로 간다. */
@@ -19,11 +26,11 @@ export const unstoredOutputs: OutputStore = {
  */
 export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
   return {
-    async connect(ep, taskId, outputs) {
+    async connect(ep, taskId, outputs, onWait) {
       const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
-      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts });
+      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait });
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
-      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), vault: browser.vault };
+      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault };
     },
   };
 }
@@ -33,6 +40,10 @@ export interface LauncherComputerOptions {
   backend?: ComputerBackend;
   /** 컨테이너가 CDP·`/fs` 에 답할 때까지 기다리는 한도(ms). */
   readyTimeoutMs?: number;
+  /** 준비된 컨테이너에 붙기(CDP·감시)의 한도(ms, 기본 1분). */
+  connectTimeoutMs?: number;
+  /** 연결 끊기를 기다리는 한도(ms, 기본 5초). 넘으면 컨테이너부터 지운다. */
+  closeTimeoutMs?: number;
   /** 준비 대기(시험에서 끼운다). 기본은 CDP·/fs 에 실제로 두드린다. */
   waitReady?: (ep: ComputerEndpoint) => Promise<void>;
   /** launcher 칸이 다 찼을 때(`busy`) 실패하지 않고 다시 두드리는 간격(ms, 기본 2초). */
@@ -41,6 +52,14 @@ export interface LauncherComputerOptions {
   busyWaitMs?: number;
   /** 사용자별 단계 원문 보관소. 없으면 저장하지 않는다. */
   outputsFor?: (userId: string) => OutputStore;
+}
+
+const TIMED_OUT = Symbol('timed out');
+
+async function within<T>(ms: number, work: Promise<T>): Promise<T | typeof TIMED_OUT> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<typeof TIMED_OUT>((resolve) => (timer = setTimeout(() => resolve(TIMED_OUT), ms)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -73,17 +92,28 @@ export class LauncherComputer implements ComputerProvider {
     }
   }
 
+  /** 붙기가 돌아오지 않으면 놓아 준다. 늦게 붙은 연결은 닫는다. */
+  private async connectWithin(ep: ComputerEndpoint, taskId: string, userId: string): Promise<Connection> {
+    let at = 'connect';
+    const connecting = this.backend.connect(ep, taskId, this.o.outputsFor?.(userId) ?? unstoredOutputs, (next) => (at = next));
+    const conn = await within(this.o.connectTimeoutMs ?? 60_000, connecting);
+    if (conn !== TIMED_OUT) return conn;
+    void connecting.then((late) => late.close()).catch(() => {});
+    throw new ComputerStuckError(`open:${at}`);
+  }
+
   async open({ taskId, userId }: { taskId: string; userId: string }): Promise<ComputerSession> {
     const { launcher } = this.o;
     const teardown = () => launcher.delete(taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId }, e));
     try {
       const ep = await this.createWhenFree(taskId, userId);
       await (this.o.waitReady ?? ((p) => waitForComputer(p, { timeoutMs: this.o.readyTimeoutMs ?? 60_000 })))(ep);
-      const conn = await this.backend.connect(ep, taskId, this.o.outputsFor?.(userId) ?? unstoredOutputs);
+      const conn = await this.connectWithin(ep, taskId, userId);
       let closed = false;
       return {
         run: (tool, input, ctx) => conn.execute(tool, input, ctx),
         ...(conn.vault ? { vault: conn.vault } : {}),
+        ...(conn.waitingAt ? { waitingAt: () => conn.waitingAt!() } : {}),
         // launcher 가 안 닿으면 살아 있다고 본다: 정말 죽었으면 다음 도구가 실패로 드러낸다.
         alive: () =>
           launcher.list().then(
@@ -93,7 +123,7 @@ export class LauncherComputer implements ComputerProvider {
         close: async () => {
           if (closed) return;
           closed = true;
-          await conn.close().catch(() => {});
+          await within(this.o.closeTimeoutMs ?? 5_000, conn.close().catch(() => {}));
           await teardown();
         },
       };

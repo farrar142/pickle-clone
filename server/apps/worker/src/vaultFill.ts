@@ -39,6 +39,9 @@ export const contextText = (title: string, did: string, mark = ''): string => {
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** 값을 받은 프레임의 호스트. 상위 문서가 다르면 거친 곳으로 덧붙인다: 거친 가게만 적으면 결제 주소가 남지 않는다(#298). */
+const filledAt = (site: { host: string; topHost: string }): string => (site.topHost && site.topHost !== site.host ? `${site.topHost}를 거쳐 ${site.host}` : site.host);
+
 /** 접근 기록에서 맡긴 인증번호를 비밀 정보와 가르는 표시. 맨 앞에 두어 작업 제목이 흉내 내지 못한다. */
 export const CODE_MARK = '[인증번호] ';
 
@@ -130,7 +133,7 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
         }
         if (input.purchase && !approved) return { ok: true, label: '구매 허락은 따로 여쭤야 해요', text: NEEDS_PERMISSION_TEXT };
       }
-      const context = contextText(await d.computer.redact(d.title), `${held.site.topHost}에 저장한 값을 넣음`, target.oneTime?.code ? CODE_MARK : '');
+      const context = contextText(await d.computer.redact(d.title), `${filledAt(held.site)}에 저장한 값을 넣음`, target.oneTime?.code ? CODE_MARK : '');
       const release = () => d.vault.release({ userId: d.userId, source: target.source, field: target.field, origin: held.site.origin, context });
       const { value } = await release().catch(async (e) => {
         if (!(e instanceof VaultError) || !e.retryable) throw e;

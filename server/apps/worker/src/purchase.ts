@@ -103,9 +103,17 @@ export const approvalText = (a: PurchaseApproval): string => `「${a.title}」${
 export const alreadyApprovedText = (a: PurchaseApproval): string =>
   `카드를 띄우지 않았다. 이 작업에서 이미 구매 허락을 받았다: ${approvalText(a)}. 지금 하려는 것이 이것과 같으면(상품·시간·금액) 다시 묻지 말고 진행한다. 하나라도 다르거나 한 번 더 사는 것이면 ask_permission 을 다시 부른다.`;
 
+const savedCardsIn = (asked: string[]): string[] => [...asked.join(' ').matchAll(/저장(?:한|된|해 둔)\s?카드\s?(?:[:：]\s?)?끝\s?(?:네 자리\s?)?(\d{4})/g)].map((m) => m[1]!);
+
+/** 허락 카드가 저장한 카드로 낸다고 적었는가. */
+export const namesSavedCard = (asked: string[]): boolean => savedCardsIn(asked).length > 0;
+
+/** 결제를 가리키는지 볼 글: 제목과 하지 않는 쪽이 아닌 선택지. */
+export const payLabels = (input: { title: string; options: Array<{ label: string; declines?: boolean }> }): string[] => [input.title, ...input.options.filter((o) => !o.declines).map((o) => o.label)];
+
 /** 「저장한 카드 끝 1111」이라고 적었는데 그런 카드가 없으면 모델에 줄 글. */
 export async function missingCardText(db: Db, userId: string, asked: string[]): Promise<string | null> {
-  const named = [...asked.join(' ').matchAll(/저장(?:한|된|해 둔)\s?카드\s?(?:[:：]\s?)?끝\s?(?:네 자리\s?)?(\d{4})/g)].map((m) => m[1]!);
+  const named = savedCardsIn(asked);
   if (named.length === 0) return null;
   const saved = await db.select({ last4: vaultItems.cardLast4 }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.kind, 'card')));
   const gone = named.find((n) => !saved.some((s) => s.last4 === n));

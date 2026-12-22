@@ -173,3 +173,14 @@ describe('끝난 일을 다시 시키는 말(#285)', () => {
     expect(prompt).toContain('누르기 전에 ask_permission 으로 한 번 확인한다');
   });
 });
+
+it('묻지 않은 합계·절차를 말하지 않게 하고, 앱 화면은 있는 이름만 안내한다(#298)', () => {
+  const base = buildSystemPrompt({ userName: 'a', pickleName: 'b' });
+  expect(base).toContain('묻지 않은 합계');
+  expect(base).toContain('절차는 묻지 않으면 말하지 않습니다');
+  for (const turn of [true, false]) {
+    const prompt = buildSystemPrompt({ userName: 'a', pickleName: 'b', vault: { secrets: [], turn } });
+    for (const name of ['나의 피클', '연결된 앱 및 서비스', '연결된 결제 수단', '추가 비밀 정보', '접근 기록', '카드·연결 접근 끄기', '2단계 인증 키(선택)', '연결 끊기', '처음 넣는 곳이에요']) expect(prompt).toContain(name);
+    expect(prompt).not.toContain('확인 카드');
+  }
+});

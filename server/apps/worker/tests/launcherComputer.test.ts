@@ -43,10 +43,13 @@ const scripted = scriptedRouter((p, n) => handler(p, n));
 const launcher = new FakeLauncher();
 let exec: (tool: string) => Promise<ToolOutcome> = async (tool) => ({ ok: true, label: `${tool} 했어요`, text: '본문' });
 let connectError: Error | null = null;
+/** 앞의 몇 번은 붙기가 돌아오지 않는다 */
+let hangConnect = 0;
 let backendClosed = 0;
 const backend: ComputerBackend = {
   async connect() {
     if (connectError) throw connectError;
+    if (hangConnect-- > 0) await new Promise(() => {});
     return { execute: (tool) => exec(tool), close: async () => void (backendClosed += 1) };
   },
 };
@@ -67,6 +70,7 @@ const fresh = async () => {
   launcher.busyFirst = 0;
   launcher.hangCreate = false;
   connectError = null;
+  hangConnect = 0;
   backendClosed = 0;
   handler = () => textReply('끝');
   const userId = await newSettingUser(e);
@@ -91,7 +95,7 @@ describe('launcher 컴퓨터', () => {
     expect(launcher.calls.filter((c) => c.startsWith('delete'))).toHaveLength(1);
   });
 
-  it('시간 초과(도구가 멈춤 → stalled): 지운다', async () => {
+  it('첫 도구가 두 번 멈춤: 컨테이너를 남기지 않는다', async () => {
     const t = await fresh();
     exec = () => new Promise(() => {});
     try {
@@ -99,8 +103,9 @@ describe('launcher 컴퓨터', () => {
     } finally {
       exec = async (tool) => ({ ok: true, label: `${tool} 했어요`, text: '본문' });
     }
-    expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'stalled' });
-    expect(launcher.calls.filter((c) => c.startsWith('delete'))).toEqual([`delete:${t.taskId}`]);
+    expect(await status(t.taskId)).toMatchObject({ status: 'succeeded', errorCode: 'stalled' });
+    // 멈춘 것 둘 다 지운다
+    expect(launcher.calls.filter((c) => !c.startsWith('volume'))).toEqual([`create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`, `create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`]);
   });
 
   it('컨테이너가 안 떠도(칸 없음·docker 오류) failed 카드와 안내가 가고 흔적을 지운다', async () => {
@@ -131,6 +136,28 @@ describe('launcher 컴퓨터', () => {
     await run(t.taskId);
     expect(await status(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'computer_unavailable' });
     expect(launcher.calls).toEqual([`create:${t.taskId}:${t.userId}`, `delete:${t.taskId}`]);
+  });
+
+  it('붙기가 돌아오지 않으면 한도 뒤 새 컨테이너로 이어 끝낸다', async () => {
+    const t = await fresh();
+    hangConnect = 1;
+    const quick = new LauncherComputer({ launcher, backend, waitReady: async () => {}, connectTimeoutMs: 20 });
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: quick }, t.taskId);
+    expect(await status(t.taskId)).toMatchObject({ status: 'succeeded', errorCode: null });
+    const create = `create:${t.taskId}:${t.userId}`;
+    expect(launcher.calls).toEqual([create, `delete:${t.taskId}`, create, `delete:${t.taskId}`]);
+  });
+
+  it('붙기가 두 번 다 돌아오지 않으면 끝내고 컨테이너를 남기지 않는다', async () => {
+    const t = await fresh();
+    hangConnect = 2;
+    const quick = new LauncherComputer({ launcher, backend, waitReady: async () => {}, connectTimeoutMs: 20 });
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: quick }, t.taskId);
+    expect(await status(t.taskId)).toMatchObject({ status: 'succeeded', errorCode: 'stalled' });
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.taskId, t.taskId));
+    expect(card!.state).toMatchObject({ status: 'succeeded', unable: true });
+    expect(launcher.calls.filter((c) => c.startsWith('delete'))).toHaveLength(2);
+    expect(launcher.calls.at(-1)).toBe(`delete:${t.taskId}`);
   });
 
   it('준비 대기에 실패해도 지운다', async () => {

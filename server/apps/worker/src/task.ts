@@ -1,23 +1,23 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { BrowserToolError, stepLabel } from '@pickle/computer';
+import { BrowserToolError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
 import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus, waitNonePending, type TaskCardState } from '@pickle/events';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
-import type { ComputerProvider, ComputerSession } from './computer.js';
+import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
-import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, withReceipts } from './texts.js';
+import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, START_STALLED_TEXT, withReceipts } from './texts.js';
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
 import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
-import { alreadyApprovedText, covered, missingCardText, paysFor, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
+import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword } from './vaultInput.js';
@@ -45,6 +45,8 @@ export interface TaskDeps {
   store?: ObjectStore;
   /** 이 시간 안에 모델 호출·도구 실행 하나가 끝나지 않으면 멈춘 것(기본 5분). 시험에서 당긴다. */
   stallMs?: number;
+  /** 첫 단계 앞의 도구 실행 한도(기본 1분, `stallMs` 보다 길지 않다). 넘으면 새 컨테이너로 한 번 더 한다. */
+  startStallMs?: number;
   /** 한 작업의 최대 도구 호출 수. */
   maxSteps?: number;
   /** 작업 끝(성공·실패)·허락 요청 푸시 발송기. 없으면 보내지 않는다. */
@@ -52,6 +54,8 @@ export interface TaskDeps {
   now?: () => Date;
   /** 허락 요청 한도와 다시 읽는 간격. */
   permission?: Partial<PermissionLimits>;
+  /** 컨테이너를 쥔 대기가 열렸다: 줄에 선 일이 있으면 비켜야 할 수 있다. */
+  onHeld?: () => void;
   /** worker 가 내려가는 중(SIGTERM): 허락을 기다리는 job 은 컨테이너를 내리고 끝낸다. */
   stop?: AbortSignal;
   /** 비밀 보관. 없으면 비밀 도구를 모델에 보이지 않는다. */
@@ -72,18 +76,29 @@ type Prepared = { open: (base: WaitInput) => Promise<Opened>; opened: () => Prom
 const AFTER_CONFIRM_TEXT = '카드를 넣는 곳의 확인을 먼저 받느라 실행하지 않았다.';
 
 export const DEFAULT_STALL_MS = 5 * 60_000;
+export const DEFAULT_START_STALL_MS = 60_000;
 export const DEFAULT_MAX_STEPS = 40;
 
-export class StalledError extends Error {}
+export class StalledError extends Error {
+  constructor(
+    message: string,
+    /** 멈춘 자리(고정 이름). */
+    readonly at: string,
+  ) {
+    super(message);
+  }
+}
+/** 첫 단계를 적기 전에 새 컨테이너로 다시 해도 멈췄다. */
+class StartStalledError extends StalledError {}
 
 /** `fn` 이 `ms` 안에 끝나지 않으면 신호를 보내 멈추고 `StalledError`. */
-async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withStall<T>(ms: number, at: string | (() => string), fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const ac = new AbortController();
   let timer: NodeJS.Timeout | undefined;
   const stalled = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       ac.abort();
-      reject(new StalledError(`${ms}ms 동안 진행이 없다`));
+      reject(new StalledError(`${ms}ms 동안 진행이 없다`, typeof at === 'string' ? at : at()));
     }, ms);
   });
   try {
@@ -96,6 +111,9 @@ async function withStall<T>(ms: number, fn: (signal: AbortSignal) => Promise<T>)
 const errorCodeOf = (e: unknown): string =>
   e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
+const ACCESS_REMINDED = 'access-off';
+const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
+
 /** 사용자가 채팅으로 그만두라고 했다. */
 class StoppedError extends Error {}
 /** 새 말의 판정을 기다리는 상한. 표시 자체의 수명이 더 짧다. */
@@ -144,6 +162,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const { db, redis } = deps;
   const now = deps.now ?? (() => new Date());
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
+  const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
   const maxSteps = deps.maxSteps ?? DEFAULT_MAX_STEPS;
 
   const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
@@ -214,7 +233,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       try {
         const history: ModelMessage[] = [...messages, { role: 'user', content: STOP_NOTICE }];
         for (let n = 0; n < 2 && !text; n += 1) {
-          const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages: history, tools: declineToolSet(), abortSignal: signal, now: now() }));
+          const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router: deps.router, system, messages: history, tools: declineToolSet(), abortSignal: signal, now: now() }));
           text = step.text;
           if (step.calls.length === 0) break;
           declined ||= step.calls.some((c) => c.name === END_DECLINED);
@@ -238,6 +257,18 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (!declined) await notify(true, oneLine(text));
   };
 
+  const noStepYet = async (): Promise<boolean> => (await db.select({ seq: taskSteps.seq }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).limit(1)).length === 0;
+  /** 첫 단계 앞에서 멈춰 컨테이너를 새로 띄운 적이 있다. 작업마다 한 번만. */
+  let restarted = false;
+  /** 새 컨테이너로 다시 해도 되면 true. 이미 단계를 했으면 주문이 두 번 나갈 수 있어 하지 않는다. */
+  const restart = async (at: string): Promise<boolean> => {
+    if (restarted || !(await noStepYet())) return false;
+    restarted = true;
+    logFailure('task_start_stalled', { taskId, at }, new StalledError('첫 단계 앞에서 멈춰 컨테이너를 새로 띄운다', at));
+    await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
+    return true;
+  };
+
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
     await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
@@ -248,7 +279,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     const openSession = async (): Promise<ComputerSession> => {
       try {
-        const opened = await withStall(stallMs, () => deps.computer.open({ taskId, userId }));
+        const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId }));
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
         if (saved?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(saved.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
@@ -258,12 +289,17 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = acted = true;
           };
-          loginState = await keepLoginState({ store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore }).catch((le) => (logFailure('login_state_unavailable', { taskId }, le), null));
+          const keeping = { store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore };
+          loginState = await withStall(startStallMs, 'login_state_watch', () => keepLoginState(keeping)).catch((le) => (logFailure('login_state_unavailable', { taskId }, le), null));
         }
         return opened;
       } catch (e) {
         // 여는 도중 멈췄으면 여는 쪽이 자기 흔적을 못 지우니 여기서 뒷정리를 부탁한다.
         if (e instanceof StalledError) await deps.computer.cleanup?.({ taskId }).catch(() => {});
+        if (e instanceof ComputerStuckError) {
+          if (await restart(e.at)) return openSession();
+          if (restarted) throw new StartStalledError(e.message, e.at);
+        }
         throw new ComputerOpenError(e);
       }
     };
@@ -338,6 +374,27 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return vaultFill({ db, vault: vault!, computer: session.vault, userId, taskId, title: task.title ?? '작업', retryMs: deps.vaultRetryMs, changedAt }, parsed.value);
     };
 
+    /**
+     * 컴퓨터 도구 하나. 첫 단계 앞의 누르기·입력이 아닌 도구는 짧은 한도를 두고, 넘으면 새 컨테이너에서 한 번 더 한다.
+     */
+    const runTool = async (call: AgentCall, seq: number, isAction: boolean): Promise<ToolOutcome> => {
+      const first = !isAction && (await noStepYet());
+      const current = session!;
+      const where = (): string => `tool:${call.name}${current.waitingAt ? `:${current.waitingAt()}` : ''}`;
+      try {
+        return await withStall(first ? startStallMs : stallMs, where, () => ((attempting ||= isAction), current.run(call.name, call.input, { seq })));
+      } catch (e) {
+        if (!first || !(e instanceof StalledError)) throw e;
+        // 멈춘 브라우저의 상태는 남기지 않는다(저장도 같이 멈춘다).
+        loginState = null;
+        if (!(await restart(e.at))) throw new StartStalledError(e.message, e.at);
+        session = null;
+        await current.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
+        session = await openSession();
+        return runTool(call, seq, isAction);
+      }
+    };
+
     const inputWait = (request: InputRequest): Prepared => ({
       open: (base) => askInput({ db, redis }, limits, { ...base, request }),
       opened: async () => session?.vault?.blockScreenshot(),
@@ -384,8 +441,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const gone = await missingCardText(db, userId, asked);
         if (gone) return { error: gone };
       }
+      // 꺼진 접근은 허락보다 먼저 묻는다: 허락과 카드 확인까지 답한 뒤에야 접근 카드가 떴다(#298). 한 번만 알린다.
+      if (vault && !reminded.has(ACCESS_REMINDED) && paysFor(payLabels(parsed.value)) && namesSavedCard(asked) && (await accessState(db, vault, userId, now())) === 'off') {
+        reminded.add(ACCESS_REMINDED);
+        return { error: ACCESS_FIRST_TEXT };
+      }
       const approval = await purchaseApproval(db, taskId, changedAt);
-      if (approval && !reminded.has(approval.id) && paysFor([parsed.value.title, ...parsed.value.options.filter((o) => !o.declines).map((o) => o.label)]) && covered(approval, asked)) {
+      if (approval && !reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked)) {
         reminded.add(approval.id);
         return { error: alreadyApprovedText(approval) };
       }
@@ -429,6 +491,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}) }).catch(() => {});
       // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
       if (!asked.held) return false;
+      deps.onHeld?.();
       const resumed = await awaitAnswer(
         { db, redis },
         { userId, taskId, requestId: asked.requestId, startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session!.alive?.bind(session) },
@@ -509,9 +572,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           const ran: VaultFillOutcome = cut
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: TRUNCATED_CALL_TEXT }
             : isComputerToolName(call.name)
-              ? await withStall(stallMs, () => ((attempting ||= isAction), session!.run(call.name, call.input, { seq })))
+              ? await runTool(call, seq, isAction)
               : call.name === VAULT_FILL && vault
-                ? await withStall(stallMs, () => ((attempting = true), fill(call)))
+                ? await withStall(stallMs, 'vault_fill', () => ((attempting = true), fill(call)))
                 : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
           if ('confirm' in ran) {
             confirm = { call, request: ran.confirm };
@@ -554,7 +617,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       session ??= await openSession();
-      const step = await withStall(stallMs, (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal, now: now() }));
+      const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal, now: now() }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
@@ -609,8 +672,22 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return;
     }
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
-    logFailure('task_failed', { taskId, code }, e instanceof ComputerOpenError ? e.cause : e);
+    logFailure('task_failed', { taskId, code, ...(e instanceof StalledError ? { at: e.at } : {}) }, e instanceof ComputerOpenError ? e.cause : e);
     const finishedAt = now();
+    // 새 컨테이너로도 첫 단계를 못 했으면 「하지 못했어요」로 닫는다. 아무것도 나가지 않았다.
+    if (e instanceof StartStalledError) {
+      await transitionTask(db, taskId, 'running', { startedAt: finishedAt });
+      if (!(await transitionTask(db, taskId, 'succeeded', { errorCode: code, finishedAt }))) return;
+      await patch([
+        { op: 'add', path: '/declined', value: true },
+        { op: 'add', path: '/unable', value: true },
+        { op: 'replace', path: '/status', value: 'succeeded' },
+        { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
+      ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
+      await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
+      await notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`);
+      return;
+    }
     if (await transitionTask(db, taskId, 'failed', { errorCode: code, finishedAt })) {
       await patch([
         { op: 'replace', path: '/status', value: 'failed' },
@@ -630,7 +707,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 작업이 끝났으면 남은 맡긴 값을 지운다(대기에 남은 작업의 것은 둔다).
     if (vault) await discardOneTime(db, vault, { taskId }).catch((de) => logFailure('one_time_not_discarded', { taskId }, de));
     // 컴퓨터를 내리는 모든 길(끝·대기 중 내림·preempt)이 여기를 지난다. 브라우저가 죽었으면 남기지 못하고 넘어간다.
-    if (session && loginState) await withStall(stallMs, () => loginState!.save()).catch((le) => logFailure('login_state_not_saved', { taskId }, le));
+    if (session && loginState) await withStall(stallMs, 'login_state_save', () => loginState!.save()).catch((le) => logFailure('login_state_not_saved', { taskId }, le));
     // 끝났든 실패했든 컴퓨터는 바로 내린다.
     if (session) await session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
     await publishStatus(redis, userId, null).catch(() => {});

@@ -13,6 +13,8 @@ export interface BrowserOptions {
   guard?: GuardOptions;
   /** 스테이징 가짜 사이트만: 이 호스트의 `http` 에도 비밀을 넣는다. */
   allowHttpHosts?: string[];
+  /** 붙는 동안 어느 기다림에 들어가는지 알린다(고정 이름, 멈춘 자리 로그용). */
+  onWait?: (at: string) => void;
 }
 
 export interface PageInfo {
@@ -41,6 +43,8 @@ async function onNewTabScreen(context: BrowserContext, page: Page): Promise<bool
 export class BrowserSession {
   private page: Page;
   private ownTabs = 0;
+  /** 지금 기다리는 자리(고정 이름). 돌아오지 않을 때 로그에 남긴다. */
+  waitingAt = 'idle';
   private guardConnection: Guard | null = null;
   /** 비밀 보관 확장(명세 §5·§6·§9). */
   readonly vault: BrowserVault;
@@ -83,16 +87,21 @@ export class BrowserSession {
   /** `cdpUrl` 예: `http://127.0.0.1:9222`. */
   static async connect(cdpUrl: string, o: BrowserOptions = {}): Promise<BrowserSession> {
     const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000 };
+    const wait = o.onWait ?? (() => {});
+    wait('cdp_connect');
     const browser = await chromium.connectOverCDP(cdpUrl, { timeout: opts.navigationTimeoutMs });
     const context = browser.contexts()[0] ?? (await browser.newContext());
+    wait('page');
     const page = context.pages()[0] ?? (await context.newPage());
     // 지난 길을 따라가기 전에 비운다. 시작 화면은 거쳐 온 곳이 아니다(#279).
+    wait('new_tab_check');
     if (await onNewTabScreen(context, page)) await page.goto('about:blank', { timeout: opts.navigationTimeoutMs });
     page.setDefaultTimeout(opts.actionTimeoutMs);
     context.setDefaultTimeout(opts.actionTimeoutMs);
     const session = new BrowserSession(browser, context, page, opts, o);
     if (o.guard) {
       const blocked = localTargets(o.guard);
+      wait('guard');
       // `Fetch` 는 WebSocket 을 멈추지 않는다.
       await context.routeWebSocket(/.*/, async (ws) => {
         if (await blocked(ws.url())) await ws.close();
@@ -116,7 +125,10 @@ export class BrowserSession {
     await this.browser.close().catch(() => {});
   }
 
-  info = async (): Promise<PageInfo> => ({ url: this.page.url(), title: await this.page.title().catch(() => '') });
+  info = async (): Promise<PageInfo> => {
+    this.waitingAt = 'title';
+    return { url: this.page.url(), title: await this.page.title().catch(() => '') };
+  };
 
   async open(rawUrl: unknown): Promise<PageInfo & { status: number | null }> {
     if (typeof rawUrl !== 'string') throw new BrowserToolError('url 은 문자열이어야 한다');
@@ -128,7 +140,9 @@ export class BrowserSession {
     }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new BrowserToolError('http·https 주소만 열 수 있다');
     // 감시가 없는 브라우저(시험)에서는 여는 길에서만 훅을 부른다.
+    this.waitingAt = 'before_navigate';
     if (!this.guardConnection) await this.vault.beforeNavigate(u.toString()).catch(() => {});
+    this.waitingAt = 'goto';
     const res = await this.page.goto(u.toString(), { waitUntil: 'domcontentloaded', timeout: this.opts.navigationTimeoutMs });
     return { ...(await this.info()), status: res?.status() ?? null };
   }

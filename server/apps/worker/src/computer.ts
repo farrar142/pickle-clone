@@ -6,8 +6,18 @@ export interface ComputerSession {
   close(): Promise<void>;
   /** 컨테이너가 아직 있는가. 없으면 항상 있다고 본다. */
   alive?(): Promise<boolean>;
+  /** 지금 기다리는 자리(로그용 고정 이름). 값·주소는 담지 않는다. */
+  waitingAt?(): string;
   /** 비밀 보관 확장. 없으면 비밀 도구를 쓸 수 없다. */
   vault?: VaultComputer;
+}
+
+/** 컨테이너는 준비됐는데 붙는 쪽이 제 한도 안에 돌아오지 않았다. 던지는 쪽이 컨테이너를 이미 지웠다. */
+export class ComputerStuckError extends Error {
+  constructor(readonly at: string) {
+    super(`컴퓨터에 붙다가 멈췄다(${at})`);
+    this.name = 'ComputerStuckError';
+  }
 }
 
 /** 작업마다 컴퓨터를 하나 연다. 실제 구현은 launcher 와 CDP 로 붙고, 시험은 가짜를 끼운다. */
