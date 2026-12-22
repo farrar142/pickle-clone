@@ -148,6 +148,9 @@ describe('허락 요청', () => {
 
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true });
+    // 거절 선택지 표시가 없는 요청이어도 허락 카드는 승인처럼 남지 않는다.
+    const [permissionCard] = await e.t.db.select().from(cards).where(eq(cards.requestId, request!.id));
+    expect(permissionCard!.state).toMatchObject({ declined: true });
     const steps = await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId));
     expect(steps.map((s) => s.tool)).toEqual(['ask_permission']);
     const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));

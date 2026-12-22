@@ -30,6 +30,10 @@ export interface PermissionCardState {
   answeredBy: 'button' | 'chat' | null;
   /** 바꾸는 말·새 부탁이 대신해 닫혔다(승인이 아니다). */
   superseded?: boolean;
+  /** 거절로 닫았다. */
+  declined?: boolean;
+  /** 채팅 말이 먼저 카드를 닫아 반영하지 못한 버튼의 글. */
+  ignoredTap?: string;
 }
 
 export interface CreatedCard {

@@ -21,6 +21,11 @@ describe('채팅 답 판정의 해석', () => {
     expect(await judged({ kind: 'change', requestId: 'r1', optionId: 'o1' })).toEqual({ kind: 'change', requestId: 'r1', optionId: null });
   });
 
+  it('하지 말라는 답만 declines 를 싣는다', async () => {
+    expect(await judged({ kind: 'answer', requestId: 'r1', optionId: null, declines: true })).toEqual({ kind: 'answer', requestId: 'r1', optionId: null, declines: true });
+    expect(await judged({ kind: 'change', requestId: 'r1', optionId: null, declines: true })).toEqual({ kind: 'change', requestId: 'r1', optionId: null });
+  });
+
   it('종류가 없거나 other 이면 requestId 가 있어도 답이 아니다', async () => {
     expect(await judged({ kind: 'other', requestId: 'r1', optionId: 'o1' })).toEqual(NOT_ANSWER);
     expect(await judged({ requestId: 'r1', optionId: 'o1' })).toEqual(NOT_ANSWER);

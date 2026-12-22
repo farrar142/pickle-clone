@@ -183,13 +183,25 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
           {
             "type": "Text",
             "text": "✔ {{ state.answerText }}",
-            "visible": "state.status == 'answered' && state.superseded != true"
+            "visible": "state.status == 'answered' && state.superseded != true && state.declined != true"
+          },
+          {
+            "type": "Text",
+            "text": "✕ {{ state.answerText }}",
+            "style": "negative",
+            "visible": "state.status == 'answered' && state.superseded != true && state.declined == true"
           },
           {
             "type": "Text",
             "text": "↻ {{ state.answerText }}",
             "style": "caption",
             "visible": "state.status == 'answered' && state.superseded == true"
+          },
+          {
+            "type": "Text",
+            "text": "「{{ state.ignoredTap }}」 버튼은 반영하지 않았어요",
+            "style": "caption",
+            "visible": "state.ignoredTap != null"
           }
         ]
       },

@@ -68,7 +68,7 @@ async function askedTask(userId: string, title: string) {
     taskId,
     taskCardId: cardId,
     callId: 'p1',
-    input: { emoji: '🛒', title, rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] },
+    input: { emoji: '🛒', title, rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기', declines: true }] },
     resume: { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } },
     now: new Date(),
   });
@@ -105,6 +105,18 @@ describe('채팅으로 한 허락 답', () => {
     await turn(w);
     expect(judged).toBe(before);
     expect(await bubbles(w.userId)).toHaveLength(1);
+  });
+
+  it.each([
+    ['거절 선택지와 뜻이 같은 말', () => ({ optionId: 'o2' })],
+    ['어느 선택지도 아닌 거절', () => ({ optionId: null, declines: true })],
+  ])('%s은 카드에 declined 를 남긴다', async (_name, judgement) => {
+    const w = await waitingUserSays('아니 됐어');
+    judge = async (id) => toolReply([{ id: 'j', name: 'judge', input: { kind: 'answer', requestId: id, ...judgement() } }]);
+    await turn(w);
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
+    expect(card!.state).toMatchObject({ status: 'answered', declined: true });
+    expect((card!.state as PermissionCardState).options).toEqual([{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '그만두기' }]);
   });
 
   it('확정하면 컨테이너를 내린 작업을 이을 재개 job 을 넣는다', async () => {

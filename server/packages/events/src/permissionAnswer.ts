@@ -6,6 +6,10 @@ import { patchCardTx } from './cards.js';
 
 export const ANSWERED_LABEL = '답을 받았어요';
 
+/** 요청 행의 선택지 가운데 `optionId` 가 「하지 않는 쪽」인가. */
+export const declinesOption = (options: unknown, optionId: string | null): boolean =>
+  (options as Array<{ id: string; declines?: boolean }>).some((o) => o.id === optionId && o.declines === true);
+
 export interface PermissionAnswer {
   userId: string;
   requestId: string;
@@ -16,6 +20,8 @@ export interface PermissionAnswer {
   answeredBy: 'button' | 'chat';
   /** 내용을 바꾸거나 대신하는 말로 닫았다: 카드가 승인처럼 보이지 않는다. */
   superseded?: boolean;
+  /** 거절로 닫았다: 카드가 승인과 다르게 보인다. */
+  declined?: boolean;
   at: Date;
 }
 
@@ -40,6 +46,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
       { op: 'replace', path: '/answerText', value: a.answerText },
       { op: 'replace', path: '/answeredBy', value: a.answeredBy },
       ...(a.superseded ? [{ op: 'add' as const, path: '/superseded', value: true }] : []),
+      ...(a.declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
     ],
   });
   envs.push(answered.env);

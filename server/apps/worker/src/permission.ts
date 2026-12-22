@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
-import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
+import { createPermissionCardTx, patchCard, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { transitionTask } from './taskState.js';
 
@@ -51,7 +51,9 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
   if (waiting!.n >= limits.maxWaiting) return { error: permissionWaitingLimitText(limits.maxWaiting) };
 
   const { emoji, title, rows } = a.input;
-  const options = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label }));
+  // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
+  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
+  const options = stored.map(({ id, label }) => ({ id, label }));
   const label = `허락을 여쭤봤어요: ${title}`;
   const holdUntil = new Date(a.now.getTime() + limits.holdSeconds * 1000);
   const out = await db.transaction(async (tx) => {
@@ -68,7 +70,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
     await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
     const [request] = await tx
       .insert(permissionRequests)
-      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options, holdUntil, containerReleasedAt: held ? null : a.now })
+      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options: stored, holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
     const { card, envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
@@ -222,4 +224,17 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
     o.stop?.removeEventListener('abort', onStop);
     sub.disconnect();
   }
+}
+
+/** 작업의 마지막으로 답한 허락 카드를 거절 모양으로 바꾼다. 이미 거절이면 둔다(바꾸는 말로 닫힌 카드는 「↻」가 앞선다). */
+export async function declineLastPermissionCard(db: Db, redis: Redis, userId: string, taskId: string): Promise<void> {
+  const [row] = await db
+    .select({ cardId: cards.id, state: cards.state })
+    .from(permissionRequests)
+    .innerJoin(cards, eq(cards.requestId, permissionRequests.id))
+    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')))
+    .orderBy(desc(permissionRequests.answeredAt))
+    .limit(1);
+  if (!row || (row.state as { declined?: boolean }).declined) return;
+  await patchCard(db, redis, { userId, cardId: row.cardId, ops: [{ op: 'add', path: '/declined', value: true }] });
 }
