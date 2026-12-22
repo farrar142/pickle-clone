@@ -65,6 +65,7 @@ tasks.withType<Test>().configureEach {
 dependencies {
     api(libs.kotlinx.serialization.json)
     implementation(libs.bouncycastle)
+    implementation(libs.play.services.auth.blockstore)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

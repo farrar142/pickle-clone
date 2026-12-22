@@ -4,6 +4,10 @@ import android.view.WindowManager
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isEnabled
 import kr.co.sandcorp.pickle.vault.VaultError
+import kr.co.sandcorp.pickle.vault.AccountKeys
+import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
+import org.junit.Assert.assertArrayEquals
+import java.util.concurrent.CountDownLatch
 import kr.co.sandcorp.pickle.ui.ACCESS_DAYS_TAG
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
@@ -197,6 +201,48 @@ class VaultScreenTest {
         rule.waitForIdle()
         assertEquals(1, signedOut)
         assertEquals(FakeVault.USER, node.pending.pending?.userId)
+    }
+
+    /** [blocks] 만 이어받은 새 휴대폰의 키 설정 화면. */
+    private fun openOnNewPhone(blocks: FakeBlockStore): Pair<kr.co.sandcorp.pickle.vault.Vault, FakeKeyStore> {
+        val phone = FakeKeyStore()
+        val vault = node.vault(Harness(server), keys = BackedUpMasterKeyStore(phone, blocks))
+        vault.openSetup()
+        rule.setContent { PickleTheme { KeySetupScreen(vault) {} } }
+        return vault to phone
+    }
+
+    private fun oldPhoneMakesKey(blocks: FakeBlockStore) = runBlocking {
+        assertNull(node.vault(Harness(server), keys = BackedUpMasterKeyStore(node.keyStore, blocks)).createKey())
+    }
+
+    @Test
+    fun 새_휴대폰은_키를_찾는_동안_알리고_서버와_같으면_그대로_쓴다() {
+        val blocks = FakeBlockStore()
+        oldPhoneMakesKey(blocks)
+        val gate = CountDownLatch(1)
+        blocks.gate = gate
+        val (vault, phone) = openOnNewPhone(blocks)
+        awaitText("암호화 키를 찾고 있어요")
+        gate.countDown()
+        rule.waitUntil(5_000) { !vault.setupOpen.value }
+        assertArrayEquals(node.keyStore.keys.getValue(FakeVault.USER), phone.keys.getValue(FakeVault.USER))
+    }
+
+    @Test
+    fun 찾은_키가_서버와_다르면_키가_달라요() {
+        val blocks = FakeBlockStore()
+        oldPhoneMakesKey(blocks)
+        blocks.entries.replaceAll { _, _ -> AccountKeys.newMasterKey() }
+        openOnNewPhone(blocks)
+        awaitText("이 휴대폰의 암호화 키가 달라요")
+    }
+
+    @Test
+    fun 찾을_사본이_없으면_키가_달라요() {
+        makeKey()
+        openOnNewPhone(FakeBlockStore())
+        awaitText("이 휴대폰의 암호화 키가 달라요")
     }
 
     private fun awaitRow(row: String) = rule.waitUntilExactlyOneExists(hasText(row) and isEnabled(), 5_000)
