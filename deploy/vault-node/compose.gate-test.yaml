@@ -1,0 +1,8 @@
+# gate_test.sh 만 쓴다: 시험이 호스트에서 붙도록 운영 compose 의 gate 와 minio 를 loopback 에 연다.
+services:
+  minio:
+    ports:
+      - "127.0.0.1::9000"
+  vault-gate:
+    ports:
+      - "127.0.0.1::8090"
