@@ -159,6 +159,44 @@ export async function suggestTaskTitle(router: ModelRouter, source: string, abor
   return '';
 }
 
+/** 맡긴 뒤에 생긴 일. 일어난 순서대로 넘긴다. */
+export type RetitleEvent =
+  | { kind: 'asked'; title: string; rows: Array<{ label: string; value: string }> }
+  | { kind: 'said'; text: string }
+  | { kind: 'done'; answer: string };
+
+export function retitleSource(current: string, events: RetitleEvent[]): string {
+  const one = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 300);
+  const lines = events.map((e) => {
+    if (e.kind === 'said') return `사용자 말: ${one(e.text)}`;
+    if (e.kind === 'done') return `마친 뒤 보고: ${one(e.answer)}`;
+    return `허락 카드: ${one(e.title)} (${e.rows.map((r) => `${r.label} ${r.value}`).join(', ')})`;
+  });
+  return [`지금 제목: ${current}`, ...lines].join('\n');
+}
+
+const RETITLE_SYSTEM = [
+  '맡은 일의 지금 제목과 그 뒤에 생긴 일을 보고, 지금 맞는 제목을 한 줄로 짓는다.',
+  '허락 카드는 그때 하려던 내용이다. 그 뒤의 사용자 말이 내용(상품·수량·받는 사람·시각)을 바꾸거나 더하면 바뀐 전체를 말한다. 그대로 남는 것은 빼지 않는다.',
+  '「마친 뒤 보고」가 있으면 실제로 한 일에 맞춘다. 빠지거나 바뀐 것은 제목에 남기지 않는다.',
+  '내용이 바뀌지 않았으면(조건을 달았을 뿐이어도) 지금 제목을 그대로 쓴다.',
+  '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
+  '제목만 쓴다. 따옴표·마침표·설명·머리말은 쓰지 않는다.',
+].join('\n');
+
+/** 내용이 바뀐 작업의 제목을 가벼운 모델로 다시 짓는다. 비면 빈 문자열 — 부르는 쪽이 옛 제목을 둔다. */
+export async function suggestRetitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
+  const r = await generateText({
+    model: router.model('light'),
+    system: RETITLE_SYSTEM,
+    messages: [{ role: 'user', content: `<일>\n${source}\n</일>\n위 일의 지금 제목 한 줄만 써라. 일 자체를 하지 않는다.` }],
+    maxOutputTokens: 200,
+    providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
+    abortSignal,
+  });
+  return cleanTitle(r.text);
+}
+
 /**
  * 모델이 준 제목을 한 줄로 다듬는다. 첫 줄이 「제목:」·빈 줄·마크다운 머리뿐이어도 다음 줄에서 찾는다
  * (첫 줄만 보면 빈 값이 되어 사용자 말을 자른 대체값이 카드에 남았다 — 리뷰 F4″).

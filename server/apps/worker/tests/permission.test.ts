@@ -14,7 +14,12 @@ import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js
 let e: Env;
 const computer = new FakeComputer();
 let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
-const scripted = scriptedRouter((p, n) => handler(p, n));
+/** 가벼운 모델(제목)이 받은 입력. */
+const retitled: string[] = [];
+const scripted = scriptedRouter(
+  (p, n) => handler(p, n),
+  (p) => (retitled.push(p), p.includes('마친 뒤 보고') ? '🍵 차 1개 주문' : '🍵 차 주문'),
+);
 
 beforeAll(async () => {
   e = await createEnv();
@@ -83,6 +88,42 @@ describe('허락 요청', () => {
     const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, w.userId)).orderBy(messages.seq));
     // 카드 상태는 api 가 닫는다(여기서는 열린 채).
     expect(history.map((h) => h.text)).toContain('[기록] 허락 「귤을 주문할까요?」 — 답을 기다리는 중');
+  });
+
+  it('채팅 말로 내용을 바꾸면 작업 제목이 카드·작업 끝 알림·이력에서 함께 바뀌고, 버튼 답은 제목을 두지 않는다', async () => {
+    handler = (p) => (p.json.includes('사용자가 채팅으로 답했다') ? (p.json.includes('"t-order"') ? textReply('차 1개를 주문했어요') : toolReply([{ id: 't-order', name: 'browser_click', input: { ref: 'e1' } }])) : p.json.includes('버튼을 눌렀다') ? textReply('주문했어요') : toolReply([ask('p1')]));
+    const done: string[] = [];
+    const d = { ...deps(), push: { ...push, sendTaskDone: async (p: { title: string }) => void done.push(p.title) } };
+    for (const resumed of [false, true]) {
+      const userId = await newSettingUser(e);
+      // 컨테이너를 쥔 채 기다리는 길과, 컨테이너 없이 묻고 재개하는 길(첫 호출이 허락 요청).
+      const { taskId } = await seedTask(e, userId, [resumed ? ask('p1') : SEARCH]);
+      const c = await collectEvents(e, userId);
+      const first = runTask(d, taskId);
+      if (resumed) await first;
+      else await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+      await e.t.db.update(permissionRequests).set({ status: 'answered', answerText: '귤 말고 차 1개로 해 줘', answeredBy: 'chat', answeredAt: new Date() }).where(eq(permissionRequests.taskId, taskId));
+      if (resumed) await resumeTask(d, taskId, (await requestsOf(taskId))[0]!.id);
+      else {
+        await e.redis.publish(permissionChannel(taskId), 'x');
+        await first;
+      }
+      expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title: '🍵 차 1개 주문' });
+      expect((await cardsOf(taskId)).task).toMatchObject({ title: '🍵 차 1개 주문' });
+      const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq));
+      expect(history.map((h) => h.text).join('\n')).toContain('[기록] 작업 「🍵 차 1개 주문」');
+    }
+    expect(done).toEqual(['🍵 차 1개 주문', '🍵 차 1개 주문']);
+    expect(retitled.at(-1)).toContain('사용자 말: 귤 말고 차 1개로 해 줘');
+
+    const calls = retitled.length;
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    await runTask(d, taskId);
+    await press(taskId, '주문하기', false);
+    await resumeTask(d, taskId, (await requestsOf(taskId))[0]!.id);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', title: '맛집 조사' });
+    expect(retitled).toHaveLength(calls);
   });
 
   it('거절하면 그 동작 없이 마무리한다(알림을 놓쳐도 다시 읽어 깨어난다)', async () => {

@@ -25,7 +25,7 @@ export interface Prompt {
 }
 
 /** 프롬프트를 보고 답을 고르는 목 모델. 부른 프롬프트는 `seen` 에 쌓인다. */
-export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title = '데이트 코스 조사') {
+export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title: string | ((prompt: string) => string) = '데이트 코스 조사') {
   const seen: Prompt[] = [];
   const main = new MockLanguageModelV4({
     doGenerate: async (o) => {
@@ -37,7 +37,7 @@ export function scriptedRouter(handler: (p: Prompt, n: number) => unknown, title
       return r as never;
     },
   });
-  const light = new MockLanguageModelV4({ doGenerate: async () => textReply(title) });
+  const light = new MockLanguageModelV4({ doGenerate: async (o) => textReply(typeof title === 'string' ? title : title(JSON.stringify(o.prompt))) });
   const router: ModelRouter = { model: (role) => (role === 'main' ? main : light) };
   return { router, seen };
 }
