@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, pickles, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage, type Envelope, type TaskCardState } from '@pickle/events';
+import { doneWork } from '../src/promptState.js';
 import { runTask } from '../src/task.js';
 import { createTurnRunner } from '../src/turn.js';
 import { startWorkers, type Workers } from '../src/workers.js';
@@ -79,7 +80,7 @@ describe('작업 넘김부터 완료까지', () => {
     expect(types(c.got).filter((t) => t !== 'status.changed')).toEqual(['message.created', 'message.created', 'message.created', 'card.created', 'card.patch', 'card.patch', 'card.patch', 'message.created', 'card.patch']);
     expect(pickleTexts(c.got)).toEqual(['찾아볼게요.', '서울 맛집 세 곳을 찾았어요.']);
     const created = c.got.find((g) => g.type === 'card.created')!.payload as { bundleRef: string; state: TaskCardState };
-    expect(created).toMatchObject({ bundleRef: 'task-card@2', state: { title: '데이트 코스 조사', status: 'queued', steps: [] } });
+    expect(created).toMatchObject({ bundleRef: 'task-card@3', state: { title: '데이트 코스 조사', status: 'queued', steps: [] } });
     const ops = patchesOf(c.got);
     expect(ops[0]).toEqual([{ op: 'replace', path: '/status', value: 'provisioning' }]);
     expect(ops[1]!.map((o) => [o.path, o.value === undefined ? undefined : typeof o.value])).toEqual([['/status', 'string'], ['/startedAt', 'string'], ['/currentLabel', 'string']]);
@@ -384,6 +385,35 @@ describe('실패·멈춤', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     // 돌리는 동안 소식(heartbeat)이 남는다 — 시작 정리가 남의 작업을 닫지 않게 하는 근거.
     expect((await taskRow(taskId)).heartbeatAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('완료 번호와 하지 못한 일(#269)', () => {
+  const click = { id: 'k1', name: 'browser_click', input: { ref: 'e1' } };
+
+  it('완료 화면의 번호를 완료 글·카드에 남기고, 다음 대화의 한 일 목록에 싣는다', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId, [click]);
+    computer.outcome = () => ({ ok: true, label: '페이지의 버튼을 눌렀어요', text: '눌렀다', receipts: ['주문 번호 P-1A2B3C4D'] });
+    try {
+      handler = () => textReply('주문했어요.');
+      await run(taskId);
+    } finally {
+      computer.outcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
+    }
+    expect((await cardState(taskId)).state).toMatchObject({ receipts: ['주문 번호 P-1A2B3C4D'] });
+    const [said] = await e.t.db.select().from(messages).where(eq(messages.clientId, `task-final:${taskId}`));
+    expect((said!.body as { text: string }).text).toBe('주문했어요.\n\n주문 번호 P-1A2B3C4D');
+    expect((await doneWork(e.t.db, userId)).lines.join('\n')).toContain('주문 번호 P-1A2B3C4D');
+  });
+
+  it('허락 답도 바꾼 말도 없이 하지 않고 끝나면 「그만뒀어요」가 아니라 「하지 못했어요」', async () => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(userId);
+    handler = (p) => (p.json.includes('"d1"') ? textReply('홍차는 이 가게에 없어요.') : toolReply([{ id: 'd1', name: 'end_declined', input: {} }]));
+    await run(taskId);
+    expect((await cardState(taskId)).state).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+    expect((await doneWork(e.t.db, userId)).lines.join('\n')).toContain('하지 못했어요(하지 않음)');
   });
 });
 

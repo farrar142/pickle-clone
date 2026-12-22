@@ -75,6 +75,11 @@ export class BrowserSession {
     return { ...(await this.info()), snapshot };
   }
 
+  /** 화면에 보이는 글. 못 읽으면 빈 문자열. */
+  async text(): Promise<string> {
+    return this.page.locator('body').innerText().catch(() => '');
+  }
+
   async click(ref: unknown): Promise<PageInfo> {
     await (await this.resolve(ref)).click();
     await this.settle();

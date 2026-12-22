@@ -36,12 +36,12 @@ describe('작업 카드 이벤트', () => {
     expect([p1, p2]).toEqual([3, 4]);
 
     const snap = await getCardSnapshot(t.db, userId, c.cardId);
-    expect(snap).toMatchObject({ bundleRef: 'task-card@2', eventSeq: 4, state: { status: 'running', currentLabel: 'b', steps: [{ seq: 1, label: 'a' }] } });
+    expect(snap).toMatchObject({ bundleRef: 'task-card@3', eventSeq: 4, state: { status: 'running', currentLabel: 'b', steps: [{ seq: 1, label: 'a' }] } });
 
     await expect.poll(() => got.length).toBe(4);
     expect(got.map((g) => [g.id, g.type])).toEqual([[1, 'message.created'], [2, 'card.created'], [3, 'card.patch'], [4, 'card.patch']]);
-    expect(got[0]!.payload).toMatchObject({ message: { kind: 'card', role: 'pickle', body: { cardId: c.cardId, bundleRef: 'task-card@2' } } });
-    expect(got[1]!.payload).toMatchObject({ cardId: c.cardId, messageId: c.messageId, bundleRef: 'task-card@2', state });
+    expect(got[0]!.payload).toMatchObject({ message: { kind: 'card', role: 'pickle', body: { cardId: c.cardId, bundleRef: 'task-card@3' } } });
+    expect(got[1]!.payload).toMatchObject({ cardId: c.cardId, messageId: c.messageId, bundleRef: 'task-card@3', state });
     // 스냅샷 + 이후 패치 = 최종 상태, 재생(events 표)에서도 같다
     const rows = await t.db.select().from(events).where(eq(events.userId, userId));
     expect(rows.map((r) => r.seq).sort()).toEqual([1, 2, 3, 4]);
