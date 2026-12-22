@@ -74,6 +74,11 @@ export function pressesPayButton(input: unknown, seen: unknown): boolean {
 }
 
 /** 사용자가 바꿔 말한 뒤 새로 허락받지 않고 결제 단추를 누르려 할 때 모델에 주는 글. */
+/** 허락 요청이 한도로 거절된 작업에서 사이트를 움직이는 도구에 돌려주는 글. */
+export const LIMIT_BLOCKED_TEXT = '실행하지 않았다. 허락 요청이 한도로 거절됐으니 누르기·입력·vault_fill 은 쓸 수 없다. 화면 읽기만 되고, 사용자에게 하지 못한 까닭을 알리고 끝낸다.';
+/** 막은 동작을 모델이 거듭 부르거나 무시하고 답하면 대신 내는 글. */
+export const LIMIT_STOPPED_TEXT = '허락을 여쭐 수 있는 한도를 넘어 더 진행하지 않았어요. 열린 허락 카드에 먼저 답해 주세요.';
+
 export const ASK_FIRST_TEXT = '누르지 않았다. 사용자가 내용을 바꿨으니 바뀐 내용으로 ask_permission 을 불러 허락을 받은 뒤에 누른다.';
 
 /** 앞에서 승인을 쓴 뒤로 이 작업에서 카드를 넣었다(넣으려 했다). */

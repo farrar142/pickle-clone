@@ -18,7 +18,7 @@ import { transitionTask } from './taskState.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
-import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, ASK_FIRST_TEXT } from './purchase.js';
+import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT, ASK_FIRST_TEXT } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
@@ -120,6 +120,9 @@ const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
 /** 사용자가 채팅으로 그만두라고 했다. */
+/** 한도로 막힌 동작을 이만큼 부르면 작업을 끝낸다. */
+const BLOCKED_ACTIONS_MAX = 3;
+
 class StoppedError extends Error {}
 /** 새 말의 판정을 기다리는 상한. 표시 자체의 수명이 더 짧다. */
 const JUDGE_WAIT_MS = 60_000;
@@ -210,11 +213,17 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   let changedAt = saved?.state.flags.changedAt ? new Date(saved.state.flags.changedAt) : null;
   /** 바꿔 말한 뒤 새 허락을 아직 받지 않았다: 결제 단추를 누르지 않는다. */
   let mustAsk = saved?.state.flags.mustAsk === true;
+  /** 허락 요청이 한도로 거절됐다: 새 허락이나 바꾸는 말 전까지 사이트를 움직이지 않는다(#327). */
+  let limitRefused = saved?.state.flags.limitRefused === true;
+  /** 그런데도 모델이 움직이려 한 횟수. */
+  let blockedActions = 0;
   /** 답 [requestId] 를 반영해 [mustAsk] 를 고치고, 바꾸는 답이면 모델에 덧붙일 글을 낸다. */
   const afterAnswer = async (requestId: string): Promise<string> => {
     const [r] = await db.select().from(permissionRequests).where(eq(permissionRequests.id, requestId));
-    if (r?.answeredBy === 'chat' && !r.optionId) mustAsk = true;
-    else if (r?.kind === 'vault' ? (r.vault as VaultRequestData).result === 'confirmed' : r?.optionId && !declinesOption(r.options, r.optionId)) mustAsk = false;
+    if (r?.answeredBy === 'chat' && !r.optionId) {
+      mustAsk = true;
+      limitRefused = false;
+    } else if (r?.kind === 'vault' ? (r.vault as VaultRequestData).result === 'confirmed' : r?.optionId && !declinesOption(r.options, r.optionId)) mustAsk = limitRefused = false;
     const instruction = await changeInstruction(db, userId, requestId);
     return instruction ? `\n바꾼 뒤에 할 일: 「${instruction}」` : '';
   };
@@ -506,12 +515,15 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         resume: {
           messages: shrinkHistory(messages),
           ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(mustAsk ? { mustAsk } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
         },
         now: askedAt,
         noContainer: !session,
       });
-      if ('error' in asked) return (answered(false, asked.error), true);
+      if ('error' in asked) {
+        limitRefused ||= asked.limit === true;
+        return (answered(false, asked.error), true);
+      }
       await prepared.opened();
       await publishStatus(redis, userId, null);
       // 기다림을 늦추지 않게 발송은 따로 둔다.
@@ -593,18 +605,20 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             results.push({ call, ok: true, text: END_DECLINED_RESULT });
             continue;
           }
-          const held = !cut && mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, messages);
+          const isAction = ACTION_TOOLS.includes(call.name);
+          const overLimit = !cut && limitRefused && isAction;
+          const held = overLimit || (!cut && mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, messages));
+          if (overLimit) blockedActions += 1;
           seq += 1;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
-          const isAction = ACTION_TOOLS.includes(call.name);
           if (!cut && !held && isAction) {
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = true;
           }
           if (!cut && !held && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
           const ran: VaultFillOutcome = cut || held
-            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: cut ? TRUNCATED_CALL_TEXT : ASK_FIRST_TEXT }
+            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: cut ? TRUNCATED_CALL_TEXT : overLimit ? LIMIT_BLOCKED_TEXT : ASK_FIRST_TEXT }
             : isComputerToolName(call.name)
               ? await runTool(call, seq, isAction)
               : call.name === VAULT_FILL && vault
@@ -639,6 +653,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         }
         if (!confirm) messages.push(toolResultMessage(results));
         else if (!(await waitFor(confirm.call, inputWait(confirm.request), results))) return;
+        // 막았는데도 거듭 누르면 모델을 더 부르지 않고 끝낸다.
+        if (blockedActions >= BLOCKED_ACTIONS_MAX && (await sealTask(db, taskId))) break;
       }
       const note = await takeInterrupt(db, taskId);
       system = await systemNow();
@@ -647,6 +663,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         messages.push({ role: 'user', content: changeNotice(note.texts) });
         changedAt = now();
         mustAsk ||= permissionAnswered;
+        limitRefused = false;
         stepBase = seq;
         askBase = await requestCount(db, taskId, 'permission');
         declined = false;
@@ -669,6 +686,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       pending = step.calls;
     }
+    if (limitRefused && blockedActions > 0) answer = LIMIT_STOPPED_TEXT;
     if (!answer) throw new Error('모델이 빈 답을 돌려줬다');
     answer = withReceipts(answer, receipts);
 
@@ -686,8 +704,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (freeAnswer && !acted && !fileWritten) declined = true;
     // 로그인 카드가 닫힌 채 결과물 없이 끝난 일은 완료가 아니다(#286).
     if (vault && !fileWritten && !acted && (await loginBlocked(db, taskId))) declined = true;
+    // 한도 때문에 아무것도 움직이지 못한 일도 완료가 아니다(#327).
+    const limited = limitRefused && !acted && !fileWritten;
+    if (limited) declined = true;
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-    const unable = declined && !permissionAnswered && !changed;
+    const unable = limited || (declined && !permissionAnswered && !changed);
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);

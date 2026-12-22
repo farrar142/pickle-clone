@@ -243,6 +243,9 @@ function cardCalls(s: string, targets: Target[]): Block[] | null {
     return among.length === 1 ? [use('cancel_work', { ids: [among[0]!.id], quote: s })] : which('그만둘까요');
   }
   const cards = targets.filter((t) => t.kind === 'permission');
+  const buying = BUY_ITEM.test(s) ? named(cards, s) : [];
+  if (buying.length > 1) return which('할까요');
+  if (buying.length === 1) return [use('approve_card', { card: buying[0]!.id, ...(buying[0]!.yes ? { option_id: buying[0]!.yes } : {}), quote: s })];
   const yes = /^(응+|어|네|넵|좋아|그래|오케이|ㅇㅇ)(?=$|[\s,.!])/.test(s) || /^(주문|결제|진행)\s*해\s*(줘|주세요)[.!]*$/.test(s);
   if (!yes || cards.length === 0) return null;
   const card = named(cards, s)[0] ?? cards[0]!;
@@ -312,6 +315,10 @@ function settingCalls(s: string, system: string): Block[] {
 // ── 작업 ──
 
 const DECLINE_LABEL = /않|그만|거절|취소/;
+/** 서버의 허락 요청 한도 글. */
+const LIMIT_REFUSAL = /^(답을 기다리는 허락이 이미|허락 요청은 한 작업에)/;
+/** 「머그컵 주문해 줘」: 수량도 다른 말도 없이 물건만 들어 시키는 말. */
+const BUY_ITEM = /^(머그\s*컵|쿠키(\s*세트)?|차)(을|를)?\s*(주문|결제)\s*해\s*(줘|주세요)[.!]*$/;
 
 interface Page {
   url: URL;
@@ -394,7 +401,7 @@ function permission(t: Task): Answer {
   const { at } = changes(t);
   const ask = t.all.slice(at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission') as Call | undefined;
   if (!ask) return null;
-  if (ask.failed) return /이미.*(허락|승인)/.test(ask.result) ? 'approved' : null;
+  if (ask.failed) return /이미 (구매 )?(허락|승인)(을 )?받았다/.test(ask.result) ? 'approved' : null;
   const label = /「([^」]*)」 버튼을 눌렀다/.exec(ask.result)?.[1] ?? /\(「([^」]*)」에 해당\)/.exec(ask.result)?.[1];
   if (label) return DECLINE_LABEL.test(label) ? 'declined' : 'approved';
   return STOP.test(/사용자가 채팅으로 답했다: 「([\s\S]*?)」/.exec(ask.result)?.[1] ?? '') ? 'declined' : null;
@@ -593,6 +600,9 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
     const done = pageOf(t.live.findLast((x) => x.name === 'browser_read')?.result ?? '')?.url.pathname === '/done';
     return done ? [text('그만두라고 하시기 전에 이미 주문이 끝났어요.')] : declined('여기서 그만뒀어요. 주문이나 결제는 하지 않았어요.');
   }
+  // 허락 요청이 한도로 거절됐으면 움직이지 않고 끝낸다.
+  const asked = t.all.slice(changes(t).at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission') as Call | undefined;
+  if (asked?.failed && LIMIT_REFUSAL.test(asked.result)) return [text('답을 기다리는 허락이 많아 진행하지 않았어요. 열린 허락 카드에 먼저 답해 주세요.')];
   // 거듭 실패하면 같은 호출을 되풀이하지 않는다.
   if (t.live.length >= 3 && t.live.slice(-3).every((x) => x.failed)) return lost;
   switch (t.intent?.kind) {

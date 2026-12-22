@@ -8,6 +8,7 @@ import { resumeTask, runTask } from '../src/task.js';
 import { isResumable, releaseContainer, type PermissionLimits } from '../src/permission.js';
 import { startWorkers } from '../src/workers.js';
 import { noopPush, type PermissionPush } from '../src/push.js';
+import { LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT } from '../src/purchase.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -288,6 +289,52 @@ describe('허락 요청 한도', () => {
     await resumeTask(deps(limit), taskId, id);
     expect(await requestsOf(taskId)).toHaveLength(3);
     expect(scripted.seen.at(-1)!.json).toContain('지금까지의 결과로');
+  });
+});
+
+describe('한도로 거절된 뒤(#327)', () => {
+  const click = (id: string) => ({ id, name: 'browser_click', input: { ref: 'e1' } });
+  const sayOf = async (taskId: string) => (await e.t.db.select().from(messages).where(eq(messages.clientId, `task-final:${taskId}`)))[0]!.body;
+
+  it('오류를 무시하고 계속 눌러도 사이트는 움직이지 않고, 하지 않은 까닭을 말하며 「하지 못했어요」다', async () => {
+    let n = 0;
+    handler = () => toolReply([click(`c${n++}`)]);
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    computer.runs.length = 0;
+    await run(taskId, { maxWaiting: 0 });
+    expect(computer.runs.filter((r) => r.tool === 'browser_click')).toHaveLength(0);
+    expect(n).toBe(3);
+    expect(await sayOf(taskId)).toMatchObject({ text: LIMIT_STOPPED_TEXT });
+    expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+  });
+
+  it('읽기는 되고, 입력은 막는다', async () => {
+    const calls = [[{ id: 'r1', name: 'browser_read', input: {} }], [{ id: 't1', name: 'browser_type', input: { ref: 'e1', text: '1' } }]];
+    let n = 0;
+    handler = () => (n < calls.length ? toolReply(calls[n++]!) : textReply('먼저 열린 카드에 답해 주세요.'));
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    computer.runs.length = 0;
+    await run(taskId, { maxAsksPerTask: 0 });
+    expect(computer.runs.map((r) => r.tool)).toEqual(['browser_read']);
+    expect(scripted.seen.at(-1)!.json).toContain(LIMIT_BLOCKED_TEXT);
+  });
+
+  it('도는 중에 바꾸는 말을 하면 풀린다', async () => {
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    const calls = [click('c1'), { id: 'r1', name: 'browser_read', input: {} }, { id: 't1', name: 'browser_type', input: { ref: 'e1', text: '1' } }];
+    let n = 0;
+    handler = async () => {
+      // 첫 클릭은 막히고, 그 뒤에 온 바꾸는 말이 한도를 푼다(함께 온 호출은 말 때문에 실행하지 않는다).
+      if (n === 1) await e.t.db.update(tasks).set({ interrupt: { kind: 'change', texts: ['귤로'] } }).where(eq(tasks.id, taskId));
+      return n < calls.length ? toolReply([calls[n++]!]) : textReply('담았어요');
+    };
+    computer.runs.length = 0;
+    await run(taskId, { maxAsksPerTask: 0 });
+    expect(computer.runs.map((r) => r.tool)).toEqual(['browser_type']);
+    expect(await sayOf(taskId)).toMatchObject({ text: '담았어요' });
   });
 });
 

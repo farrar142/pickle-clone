@@ -39,7 +39,7 @@ export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
   results?: Parameters<typeof toolResultMessage>[0];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; changedAt?: string; mustAsk?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
 }
 
 /** 대기 하나를 여는 데 드는 것(허락·입력 공통). */
@@ -69,7 +69,7 @@ export interface WaitSpec {
   codeSlot?: boolean;
 }
 
-export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string };
+export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string; limit?: boolean };
 
 /** 답을 기다리는 일이 사용자마다 너무 많지 않은가. */
 export async function tooManyWaiting(db: Db, userId: string, max: number): Promise<boolean> {
@@ -153,8 +153,8 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
  * 허락을 여쭙는다. 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
  */
 export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<Opened> {
-  if ((await requestCount(deps.db, a.taskId, 'permission')) - (a.asksBefore ?? 0) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
-  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting) };
+  if ((await requestCount(deps.db, a.taskId, 'permission')) - (a.asksBefore ?? 0) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask), limit: true };
+  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting), limit: true };
 
   const { emoji, title, rows } = a.input;
   // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
