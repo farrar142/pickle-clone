@@ -231,7 +231,7 @@ describe('입력 카드 답', () => {
     const userId = owner.s.user.id;
     const w = await waiting(userId, 'login');
     await h.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: w.requestId, taskId: w.taskId, optionId: null, answerText: '다른 걸로 해 줘', answeredBy: 'chat', superseded: true, at: new Date() }, async () => null));
-    expect(await stateOf(w.cardId)).toMatchObject({ status: 'closed', doneText: null });
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'closed', doneText: '입력하지 않았어요' });
     expect((await complete(owner.s, w.requestId, loginBody(owner))).json()).toMatchObject({ saved: true, request: 'closed' });
     expect(await itemsOf(userId)).toHaveLength(1);
     expect(await requestOf(w.requestId)).toMatchObject({ answeredBy: 'chat', vault: { result: null } });

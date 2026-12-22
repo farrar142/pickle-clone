@@ -241,7 +241,10 @@ describe('입력 대기', () => {
     expect(last.system).toContain('기능이 없거나 쓸 수 없다고 말했거나 생각했어도 틀린 것이다');
   });
 
-  it('저장한 비밀번호를 넣은 뒤 다시 띄운 로그인 카드만 까닭과 아이디를 싣고, 닫히면 「하지 못했어요」다(#286)', async () => {
+  it.each([
+    ['forgot', { declined: true, unable: true }],
+    ['dismissed', { declined: true }],
+  ] as const)('저장한 비밀번호를 넣은 뒤 다시 띄운 로그인 카드만 까닭과 아이디를 싣고, %s 로 닫히면 거절일 때만 「그만뒀어요」다(#286, #324)', async (result, ended) => {
     const { userId, itemId } = await userWithItem();
     computer.screen = new FakeVaultComputer();
     let n = 0;
@@ -251,9 +254,11 @@ describe('입력 대기', () => {
     await runTask({ ...deps(), permission: { maxHolding: 0 } }, taskId);
     const [request] = await requestsOf(taskId);
     expect((await cardsOf(taskId)).input!.state).toMatchObject({ form: 'login', reason: 'wrong_password', username: 'fake-user' });
-    await complete(request!.id, 'dismissed');
+    await complete(request!.id, result);
     await resumeTask(deps(), taskId, request!.id);
-    expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+    const done = (await cardsOf(taskId)).task;
+    expect(done).toMatchObject({ status: 'succeeded', ...ended });
+    expect('unable' in done).toBe('unable' in ended);
 
     const first = await userWithItem();
     computer.screen = new FakeVaultComputer();

@@ -9,6 +9,7 @@ import { cards, messages, permissionRequests, tasks, users } from '@pickle/db';
 import { markPending, permissionChannel, postMessage, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { TURN_FAILED_TEXT, TURN_UNAVAILABLE_TEXT, type ModelRouter } from '@pickle/agent';
 import { changeInstruction } from '../src/chatAnswer.js';
+import { askInput } from '../src/vaultInput.js';
 import { askPermission, DEFAULT_PERMISSION_LIMITS } from '../src/permission.js';
 import { listRules } from '../src/settings.js';
 import { transitionTask } from '../src/taskState.js';
@@ -126,6 +127,38 @@ async function userWithCards(...titles: string[]) {
 const MUG = '머그컵 4개 주문';
 const COOKIE = '쿠키 1개 주문';
 const two = () => userWithCards(MUG, COOKIE);
+
+describe('입력 카드를 채팅으로 닫기(#324)', () => {
+  const LOGIN = 'shop.example 로그인';
+  async function loginCard() {
+    const u = await userWithCards();
+    const { taskId, cardId } = await seedTask(e, u.userId);
+    await transitionTask(e.t.db, taskId, 'provisioning');
+    await transitionTask(e.t.db, taskId, 'running');
+    const asked = await askInput({ db: e.t.db, redis: e.redis }, DEFAULT_PERMISSION_LIMITS, {
+      userId: u.userId,
+      taskId,
+      taskCardId: cardId,
+      callId: 'l1',
+      request: { form: 'login', site: 'shop.example' },
+      resume: { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } },
+      now: new Date(),
+    });
+    if ('error' in asked) throw new Error(asked.error);
+    ids.set(LOGIN, asked.requestId);
+    return u;
+  }
+
+  it.each([
+    ['비밀번호를 모르겠어요', true, 'forgot', '비밀번호를 모른다고 했어요'],
+    ['취소해', false, 'dismissed', '입력하지 않았어요'],
+  ])('「%s」는 카드를 닫고 결과 글을 적는다', async (words, passwordUnknown, result, doneText) => {
+    const u = await loginCard();
+    await u.say(words, ({ id }) => toolReply([call('cancel_work', { ids: [id(LOGIN)], quote: words, password_unknown: passwordUnknown })]));
+    expect(await u.request(LOGIN)).toMatchObject({ status: 'answered', answeredBy: 'chat', vault: { result } });
+    expect(await u.cardState(LOGIN)).toMatchObject({ status: 'closed', doneText });
+  });
+});
 
 describe('명세의 대화', () => {
   it('「역시 차가 낫겠어」 → 피클의 물음 → 「맞아」는 차로 바꾼다. 머그컵은 주문되지 않는다', async () => {

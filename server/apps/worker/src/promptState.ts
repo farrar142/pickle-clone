@@ -16,6 +16,8 @@ export interface WaitingPermission extends OpenPermission {
   task: string;
   /** 입력 대기: 채팅 말로는 그만두기·바꾸기만 닿는다. */
   input?: boolean;
+  /** 로그인 입력 카드다. */
+  login?: boolean;
   /** 카드 말풍선의 번호. */
   seq: number | null;
 }
@@ -23,14 +25,14 @@ export interface WaitingPermission extends OpenPermission {
 /** 답을 기다리는(작업이 허락 대기인) 요청들. */
 export async function openPermissions(db: Db, userId: string): Promise<WaitingPermission[]> {
   const rows = await db
-    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows, autonomy: permissionRequests.autonomy, kind: permissionRequests.kind, seq: messages.seq })
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, task: tasks.title, title: permissionRequests.title, options: permissionRequests.options, rows: permissionRequests.rows, autonomy: permissionRequests.autonomy, kind: permissionRequests.kind, vault: permissionRequests.vault, seq: messages.seq })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .leftJoin(cards, eq(cards.requestId, permissionRequests.id))
     .leftJoin(messages, eq(messages.id, cards.messageId))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission')))
     .orderBy(asc(permissionRequests.createdAt));
-  return rows.map(({ kind, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
+  return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
 }
 
 /** 문맥에 싣는 최근 허락의 수와 기간. */

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { asc, eq } from 'drizzle-orm';
+import { isNull, and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { cards, permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
@@ -174,6 +174,23 @@ describe('카드를 넣는 곳', () => {
     expect(await requestsOf(taskId)).toHaveLength(1);
     expect(releases()).toHaveLength(0);
     expect(scripted.seen.at(-1)!.json.split(CARD_REJECTED_TEXT)).toHaveLength(3);
+  });
+});
+
+describe('거절한 결제(#324)', () => {
+  it('「넣지 않기」로 끝낸 작업은 「하지 못했어요」가 아니라 「그만뒀어요」다', async () => {
+    const userId = await newUser();
+    const { itemId } = await addCard(userId);
+    const taskId = await start(userId);
+    script([fill('f1', itemId, 'card_number')], [{ id: 'd1', name: 'end_declined', input: {} }]);
+    await runTask(deps(), taskId);
+    const [request] = await requestsOf(taskId);
+    await answer(request!.id, 'dismissed');
+    await resumeTask(deps(), taskId, request!.id);
+
+    const [card] = await e.t.db.select().from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId)));
+    expect(card!.state).toMatchObject({ status: 'succeeded', declined: true });
+    expect(card!.state).not.toHaveProperty('unable');
   });
 });
 

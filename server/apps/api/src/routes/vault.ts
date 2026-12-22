@@ -417,7 +417,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     await answer(userId, request.id, async () => null, () =>
       reason === 'forgot'
         ? { result: 'forgot', status: 'closed', doneText: null, answerText: '비밀번호를 모름' }
-        : { result: 'dismissed', status: 'closed', doneText: data.form === 'card_site' ? '넣지 않았어요' : null, answerText: '닫음' },
+        : { result: 'dismissed', status: 'closed', doneText: null, answerText: '닫음' },
     );
     return {};
   });

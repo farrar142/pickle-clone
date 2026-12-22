@@ -107,6 +107,32 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     for (const other of [PERMISSION_ALONE_TEXT, 'ask_permission 입력이 제한을 벗어났다']) expect(after(other).some((b) => b.type === 'tool_use' && b.name === 'browser_click')).toBe(false);
   });
 
+  it('열린 로그인 카드를 두고 비밀번호를 모른다고 하면 단추처럼 닫는다(#324)', () => {
+    const system = '- [id r9] 「로그인해 줘」: 「shop.test 로그인」 입력 카드에 사용자가 입력하기를 기다리는 중';
+    expect(reply(said('비밀번호를 모르겠어요', system), ctx)[0]).toMatchObject({ name: 'cancel_work', input: { ids: ['r9'], password_unknown: true } });
+    expect(reply(said('비밀번호를 모르겠어요'), ctx)[0]).toMatchObject({ type: 'text' });
+  });
+
+  it('저장한 카드 결제의 허락 카드에 「끝 N」을 적고, 접근이 꺼져 있다면 접근 카드부터 띄운다(#324)', () => {
+    const use = (id: string, name: string, content: string, is_error = false) => [
+      { role: 'assistant' as const, content: [{ type: 'tool_use', id, name, input: {} }] },
+      { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: id, content, is_error }] },
+    ];
+    const screen = ['[1, 2, 3, 4]', 'CVC', '유효기간 (MM/YY)', '카드 명의자'];
+    const snapshot = `결제 — ${ctx.shopUrl}/checkout\n${[1, 2, 3, 4].map((n) => `textbox "카드 번호 ${n}번째 칸" [ref=e${n}]`).join('\n')}\n${screen.slice(1).map((n, i) => `textbox "${n}" [ref=f${i}]`).join('\n')}`;
+    const pay = (...more: ReturnType<typeof use>[]) =>
+      reply(
+        {
+          system: '(ask_always)\n- [v1] 카드 끝 1111, 12/30, 명의 「TEST」',
+          tools: [...CHAT, { name: 'vault_fill' }, { name: 'end_declined' }],
+          messages: [{ role: 'user', content: '결제해 줘' }, ...use('o', 'browser_open', '열었다'), ...use('r', 'browser_read', snapshot), ...use('f', 'vault_fill', '확인한 곳이라 카드가 뜨지 않았고 구매 허락은 받지 않았다.'), ...more.flat()],
+        },
+        ctx,
+      )[0];
+    expect(pay()).toMatchObject({ name: 'ask_permission', input: { rows: expect.arrayContaining([{ label: '결제 수단', value: '저장한 카드 끝 1111' }]) } });
+    expect(pay(use('a', 'ask_permission', '허락 카드를 띄우지 않았다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.', true))).toMatchObject({ name: 'request_access' });
+  });
+
   it('틀리기 표시는 대화 차례의 말에만 건다', () => {
     expect(markerOf(said('안녕 [오류]'))).toBe('오류');
     expect(markerOf({ ...said('안녕 [오류]'), tools: tools('set_permission_rule') })).toBeNull();
