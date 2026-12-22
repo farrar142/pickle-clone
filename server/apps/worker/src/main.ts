@@ -4,6 +4,7 @@ import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
+import { secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
@@ -29,6 +30,8 @@ if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 �
 // launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
 if (!launcher) console.warn('[worker] LAUNCHER_URL 이 없다 — 컴퓨터 작업 없이 대화만 한다');
+// `VAULT_GATE_URL` 이 없는 배포는 비밀 도구를 끈다.
+const vault = secretVaultFromEnv('worker') ?? undefined;
 // 큐를 받기 전에: 끊긴 작업을 닫고 주인 없는 컨테이너·네트워크를 지운다.
 const recovery = await recoverInterruptedTasks({ db: handle.db, redis, launcher });
 if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[worker] 정리 — 중단 ${recovery.interrupted.length}건, 컴퓨터 ${recovery.removed.length}개 지움`);
@@ -40,9 +43,10 @@ const workers = startWorkers({
   permission: config.permission,
   router,
   ...(store ? { store } : {}),
+  ...(vault ? { vault } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { classifyTimeoutMs: config.classifyTimeoutMs, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
+  runTurn: createTurnRunner(router, { classifyTimeoutMs: config.classifyTimeoutMs, vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
 });
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
