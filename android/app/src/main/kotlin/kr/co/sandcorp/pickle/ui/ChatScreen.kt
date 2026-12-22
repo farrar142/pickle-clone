@@ -450,8 +450,5 @@ fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEng
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    // 기록에서 불러온 끝난 카드가 아니라, 이 화면에서 일을 맡긴 뒤의 진행만 센다(#128).
-    var handedOff by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
-    RequestNotificationPermissionOnFirstCard(shouldAskNotificationPermission(handedOff, state.cards))
-    ChatHomeScreen(pickleName, state, onSend = { handedOff = true; chat.send(it) }, onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
+    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission)
 }
