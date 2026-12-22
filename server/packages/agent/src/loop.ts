@@ -101,6 +101,11 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
   for (const c of calls) {
     const i = (c.input && typeof c.input === 'object' ? c.input : {}) as Record<string, unknown>;
     const what = typeof i.path === 'string' ? i.path : typeof i.url === 'string' ? i.url : typeof i.title === 'string' ? i.title : '';
+    // 브라우저 단계를 「할 일」로 주면 첫 단계(「페이지 열기」)가 제목이 된다(#245): 주소만 자료로 준다.
+    if (c.name.startsWith('browser_')) {
+      if (what) lines.push(`여는 주소: ${what.slice(0, 200)}`);
+      continue;
+    }
     lines.push(`할 일: ${TOOL_DESCRIPTION[c.name] ?? '컴퓨터 작업'}${what ? ` ${what.slice(0, 200)}` : ''}`);
   }
   return lines.join('\n');
@@ -108,6 +113,8 @@ export function titleSource(userTexts: string[], calls: Array<{ name: string; in
 
 const TITLE_SYSTEM = [
   '아래 대화와 할 일을 보고, 지금 맡은 일을 한 줄 제목으로 짓는다.',
+  '제목은 사용자가 이루려는 일(주문·조사·정리)을 말한다. 페이지 열기·장바구니 담기 같은 중간 단계는 제목으로 쓰지 않는다.',
+  '「같은 가게」「거기」처럼 앞을 가리키는 말은 제목에 옮기지 않는다. 무엇인지 알면 그 이름을 쓰고 모르면 뺀다.',
   '제목에는 「이번 말」과 「할 일」에 있는 것만 넣는다. 「이전 말」은 이번 말이 「그거」「응」처럼 앞을 가리킬 때 뜻을 찾는 데만 쓰고, 거기에만 있는 물건·일은 넣지 않는다.',
   '맨 앞에 일에 어울리는 이모지 하나, 띄우고 20자 이내 한국어 명사구.',
   '제목은 할 일만 말한다. 진행·대기·완료·취소 같은 상태는 담지 않는다.',
@@ -204,6 +211,27 @@ const STATE_TAIL = /(?:\s*[·(（-]\s*|\s+)(?:(?:진행|대기|완료)(?:\s*중)
 
 const dropStateTail = (title: string): string => (STATE_TAIL.test(title) ? dropStateTail(title.replace(STATE_TAIL, '')) : title);
 
+/** 제목만 보면 무엇인지 모르는 가리키는 말(「같은 가게」「거기서」). */
+const POINTER = /(?<![\p{L}])(?:(?:같은|그|저)\s*(?:가게|곳|사이트)(?:에서|의)?|(?:거기|여기)(?:서|에서)?)(?![\p{L}])\s*/gu;
+/** 제목 끝에 붙은 첫 단계 말. */
+const STEP_TAIL = /\s*(?:웹\s*)?페이지\s*열기$/;
+
+/**
+ * 허락 카드의 제목으로 작업 제목을 만든다(#245). 카드 제목은 하려는 일을 가장 정확히 말한다.
+ * 명사구로 못 바꾸는 문장이거나 중간 단계(장바구니 담기)를 묻는 카드면 빈 문자열 — 부르는 쪽이 옛 제목을 둔다.
+ */
+export function cardTitle(emoji: string, title: string): string {
+  const phrase = title
+    .trim()
+    .replace(/[?？!.\s]+$/, '')
+    .replace(/\s*([가-힣]+)할까요$/, ' $1')
+    .replace(/\s*하기$/, '')
+    .replace(/(?:을|를)\s+(?=(?:주문|신청|전송|삭제|결제|가입|예약)$)/, ' ');
+  if (/장바구니|(?:까요|나요|세요|어요|아요|해요|니다|니까|할까)$/.test(phrase)) return '';
+  const cleaned = cleanTitle(phrase);
+  return cleaned ? `${emoji} ${cleaned}` : '';
+}
+
 /**
  * 모델이 준 제목을 한 줄로 다듬는다. 첫 줄이 「제목:」·빈 줄·마크다운 머리뿐이어도 다음 줄에서 찾는다
  * (첫 줄만 보면 빈 값이 되어 사용자 말을 자른 대체값이 카드에 남았다 — 리뷰 F4″).
@@ -217,7 +245,7 @@ export function cleanTitle(raw: string): string {
       .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b\s*/g, '')
       .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
       .slice(0, 40);
-    const t = dropStateTail(cleaned);
+    const t = dropStateTail(cleaned.replace(POINTER, '').replace(STEP_TAIL, '')).trim();
     if (/[\p{L}\p{N}]/u.test(t)) return t;
   }
   return '';
