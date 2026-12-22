@@ -242,8 +242,8 @@ stateDiagram-v2
           { "type": "Icon", "emoji": "{{ state.emoji }}" },
           { "type": "Text", "text": "{{ state.title }}", "style": "title" }
         ]},
-        { "type": "Column", "visible": "count(state.rows) > 0", "spacing": 4, "children": [
-          { "type": "Row", "forEach": "state.rows", "as": "row", "spacing": 8, "children": [
+        { "type": "Column", "visible": "count(state.rows) > 0", "spacing": 4, "forEach": "state.rows", "as": "row", "children": [
+          { "type": "Row", "spacing": 8, "children": [
             { "type": "Text", "text": "{{ row.label }}", "style": "caption" },
             { "type": "Text", "text": "{{ row.value }}" }
           ]}
@@ -251,7 +251,7 @@ stateDiagram-v2
         { "type": "Text", "visible": "state.status == 'answered'", "text": "✔ {{ state.answerText }}" }
       ]},
       { "type": "Column", "visible": "state.status == 'open'", "spacing": 6, "children": [
-        { "type": "Column", "forEach": "state.options", "as": "opt", "children": [
+        { "type": "Column", "forEach": "state.options", "as": "opt", "spacing": 6, "children": [
           { "type": "Button", "text": "{{ opt.label }}",
             "onTap": { "action": "answerPermission", "requestId": "{{ state.requestId }}", "optionId": "{{ opt.id }}" },
             "fallback": { "type": "Text", "text": "채팅으로 답해 주세요", "style": "caption" } }

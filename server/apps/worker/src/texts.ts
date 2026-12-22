@@ -59,6 +59,7 @@ const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
   queued: '준비 중',
   provisioning: '준비 중',
   running: '진행 중',
+  awaiting_permission: '허락 대기',
   succeeded: '완료',
   failed: '실패',
   interrupted: '중단',

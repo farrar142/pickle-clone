@@ -78,7 +78,7 @@ describe('작업 넘김부터 완료까지', () => {
     expect(types(c.got).filter((t) => t !== 'status.changed')).toEqual(['message.created', 'message.created', 'message.created', 'card.created', 'card.patch', 'card.patch', 'card.patch', 'message.created', 'card.patch']);
     expect(pickleTexts(c.got)).toEqual(['찾아볼게요.', '서울 맛집 세 곳을 찾았어요.']);
     const created = c.got.find((g) => g.type === 'card.created')!.payload as { bundleRef: string; state: TaskCardState };
-    expect(created).toMatchObject({ bundleRef: 'task-card@1', state: { title: '데이트 코스 조사', status: 'queued', steps: [] } });
+    expect(created).toMatchObject({ bundleRef: 'task-card@2', state: { title: '데이트 코스 조사', status: 'queued', steps: [] } });
     const ops = patchesOf(c.got);
     expect(ops[0]).toEqual([{ op: 'replace', path: '/status', value: 'provisioning' }]);
     expect(ops[1]!.map((o) => [o.path, o.value === undefined ? undefined : typeof o.value])).toEqual([['/status', 'string'], ['/startedAt', 'string'], ['/currentLabel', 'string']]);

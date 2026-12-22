@@ -3,7 +3,7 @@ import { validateEventSchema } from './schemas.js';
 export const SERVER_EVENT_TYPES = [
   'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created',
 ] as const;
-export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select'] as const;
+export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
 export type ServerEventType = (typeof SERVER_EVENT_TYPES)[number];
 export type ClientEventType = (typeof CLIENT_EVENT_TYPES)[number];
@@ -53,7 +53,8 @@ export type ServerEvent =
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }
-  | { type: 'choice.select'; payload: { messageId: string; choiceId: string } };
+  | { type: 'choice.select'; payload: { messageId: string; choiceId: string } }
+  | { type: 'permission.answer'; payload: { requestId: string; optionId: string } };
 
 export function isValidWireMessage(input: unknown): boolean {
   return validateEventSchema(input) === true;

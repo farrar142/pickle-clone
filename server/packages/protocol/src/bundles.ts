@@ -60,10 +60,179 @@ export const TASK_CARD_BUNDLE: Bundle = {
   }
 } as Bundle;
 
-export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = { 'task-card@1': TASK_CARD_BUNDLE };
+/** `task-card@1` 에 허락 대기 줄을 더한 판. 새 작업 카드는 이것을 가리키고, 있던 카드는 `@1` 그대로다. */
+export const TASK_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "task-card",
+  "version": 2,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Row",
+        "visible": "state.status == 'running'",
+        "spacing": 4,
+        "children": [
+          {
+            "type": "Text",
+            "text": "{{ state.currentLabel }}"
+          },
+          {
+            "type": "Text",
+            "text": "· {{ fmtElapsed(state.startedAt, now) }}",
+            "style": "caption"
+          }
+        ]
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.currentLabel }}",
+        "visible": "state.status == 'awaiting_permission'"
+      },
+      {
+        "type": "Text",
+        "text": "준비하는 중",
+        "visible": "state.status == 'queued' || state.status == 'provisioning'"
+      },
+      {
+        "type": "Text",
+        "text": "그동안 다른 얘기 하셔도 돼요",
+        "style": "caption",
+        "visible": "state.status == 'running'"
+      },
+      {
+        "type": "Text",
+        "text": "완료 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded'"
+      },
+      {
+        "type": "Text",
+        "text": "실패 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'failed' && state.finishedAt != null"
+      },
+      {
+        "type": "Text",
+        "text": "실패",
+        "visible": "state.status == 'failed' && state.finishedAt == null"
+      }
+    ]
+  }
+} as Bundle;
+
+/** 허락 카드(둘째 조각 명세 §5). */
+export const PERMISSION_CARD_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "permission-card",
+  "version": 1,
+  "root": {
+    "type": "Column",
+    "spacing": 8,
+    "children": [
+      {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Icon",
+                "emoji": "{{ state.emoji }}"
+              },
+              {
+                "type": "Text",
+                "text": "{{ state.title }}",
+                "style": "title"
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "visible": "count(state.rows) > 0",
+            "spacing": 4,
+            "forEach": "state.rows",
+            "as": "row",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "{{ row.label }}",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "{{ row.value }}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "text": "✔ {{ state.answerText }}",
+            "visible": "state.status == 'answered'"
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "visible": "state.status == 'open'",
+        "spacing": 6,
+        "children": [
+          {
+            "type": "Column",
+            "forEach": "state.options",
+            "as": "opt",
+            "spacing": 6,
+            "children": [
+              {
+                "type": "Button",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+} as Bundle;
+
+export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
+  'task-card@1': TASK_CARD_BUNDLE,
+  'task-card@2': TASK_CARD_V2_BUNDLE,
+  'permission-card@1': PERMISSION_CARD_BUNDLE,
+};
 
 /** 작업 카드가 가리키는 번들 참조. */
-export const TASK_CARD_REF = 'task-card@1';
+export const TASK_CARD_REF = 'task-card@2';
+/** 허락 카드가 가리키는 번들 참조. */
+export const PERMISSION_CARD_REF = 'permission-card@1';
+
+/** `이름@버전` 의 번들. 버전 없이 이름만 주면 가장 높은 버전. */
+export function findBundle(name: string): Bundle | undefined {
+  if (Object.hasOwn(SERVER_BUNDLES, name)) return SERVER_BUNDLES[name];
+  return Object.values(SERVER_BUNDLES)
+    .filter((b) => b.name === name)
+    .sort((a, b) => b.version - a.version)[0];
+}
 
 /** 번들 본문의 ETag(강한 검증자). 같은 본문이면 같은 값. */
 export function bundleEtag(bundle: Bundle): string {

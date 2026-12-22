@@ -30,7 +30,8 @@
         { "if": { "properties": { "type": { "const": "Spacer" } } }, "then": { "$ref": "#/$defs/Spacer" } },
         { "if": { "properties": { "type": { "const": "Divider" } } }, "then": { "$ref": "#/$defs/Divider" } },
         { "if": { "properties": { "type": { "const": "Progress" } } }, "then": { "$ref": "#/$defs/Progress" } },
-        { "if": { "properties": { "type": { "const": "FileCard" } } }, "then": { "$ref": "#/$defs/FileCard" } }
+        { "if": { "properties": { "type": { "const": "FileCard" } } }, "then": { "$ref": "#/$defs/FileCard" } },
+        { "if": { "properties": { "type": { "const": "Button" } } }, "then": { "$ref": "#/$defs/Button" } }
       ]
     },
     "leafCommon": {
@@ -52,13 +53,27 @@
       "required": ["children"]
     },
     "onTap": {
-      "type": "object",
-      "required": ["action", "artifactId"],
-      "additionalProperties": false,
-      "properties": {
-        "action": { "const": "openArtifact" },
-        "artifactId": { "type": "string" }
-      }
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["action", "artifactId"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "const": "openArtifact" },
+            "artifactId": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["action", "requestId", "optionId"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "const": "answerPermission" },
+            "requestId": { "type": "string" },
+            "optionId": { "type": "string" }
+          }
+        }
+      ]
     },
     "Column": {
       "allOf": [{ "$ref": "#/$defs/containerCommon" }],
@@ -106,6 +121,16 @@
     "Progress": {
       "allOf": [{ "$ref": "#/$defs/leafCommon" }],
       "properties": { "indeterminate": { "type": "boolean" } },
+      "unevaluatedProperties": false
+    },
+    "Button": {
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["text", "onTap"],
+      "properties": {
+        "text": { "type": "string" },
+        "onTap": { "$ref": "#/$defs/onTap" },
+        "style": { "enum": ["primary", "secondary"] }
+      },
       "unevaluatedProperties": false
     },
     "FileCard": {
