@@ -2,8 +2,9 @@ import { and, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
-import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
-import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
+import type { VaultMark } from '@pickle/computer';
+import { cards, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { INTERRUPTED_CALL_TEXT } from './texts.js';
 import { transitionTask } from './taskState.js';
@@ -25,37 +26,53 @@ export const WAITING_LABEL = '허락을 기다리는 중';
 /** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
 export interface ResumeState {
   messages: ModelMessage[];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; }; stepCount: number };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean }; stepCount: number; vaultMark?: VaultMark };
 }
 
-export interface AskInput {
+/** 대기 하나를 여는 데 드는 것(허락·입력 공통). */
+export interface WaitInput {
   userId: string;
   taskId: string;
   taskCardId: string;
   callId: string;
-  input: PermissionInput;
   resume: ResumeState;
   now: Date;
   /** 컨테이너를 열지 않고 물었다: 내린 채로 시작한다. */
   noContainer?: boolean;
 }
 
-/**
- * 허락을 여쭙는다: 요청 행·허락 카드·`running → awaiting_permission`·이어갈 이력·단계 줄·작업 카드 패치를 한 트랜잭션에 쓴다.
- * 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
- */
-export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string }> {
-  const { db, redis } = deps;
-  const [asked] = await db.select({ n: count() }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId));
-  if (asked!.n >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
-  const [waiting] = await db.select({ n: count() }).from(tasks).where(and(eq(tasks.userId, a.userId), eq(tasks.status, 'awaiting_permission')));
-  if (waiting!.n >= limits.maxWaiting) return { error: permissionWaitingLimitText(limits.maxWaiting) };
+export interface AskInput extends WaitInput {
+  input: PermissionInput;
+}
 
-  const { emoji, title, rows } = a.input;
-  // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
-  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
-  const options = stored.map(({ id, label }) => ({ id, label }));
-  const label = `허락을 여쭤봤어요: ${title}`;
+export interface WaitSpec {
+  request: Pick<typeof permissionRequests.$inferInsert, 'kind' | 'vault' | 'emoji' | 'title' | 'rows' | 'options'>;
+  createCard: (tx: DbExecutor, requestId: string) => Promise<{ card: { cardId: string }; envs: Envelope[] }>;
+  step: { tool: string; label: string; input: unknown };
+  waitingLabel: string;
+}
+
+export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string };
+
+/** 답을 기다리는 일이 사용자마다 너무 많지 않은가. */
+export async function tooManyWaiting(db: Db, userId: string, max: number): Promise<boolean> {
+  const [waiting] = await db.select({ n: count() }).from(tasks).where(and(eq(tasks.userId, userId), eq(tasks.status, 'awaiting_permission')));
+  return waiting!.n >= max;
+}
+
+/** 이 작업이 지금까지 연 요청 수(허락과 입력은 따로 센다). */
+export async function requestCount(db: Db, taskId: string, kind: 'permission' | 'vault'): Promise<number> {
+  const [asked] = await db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, kind)));
+  return asked!.n;
+}
+
+/**
+ * 대기를 연다: 요청 행·카드·`running → awaiting_permission`·이어갈 이력·단계 줄·작업 카드 패치를 한 트랜잭션에 쓴다.
+ * 그만두거나 바꾸라는 말이 와 있으면 아무것도 쓰지 않는다.
+ */
+export async function openWait(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: WaitInput, spec: WaitSpec): Promise<Opened> {
+  const { db, redis } = deps;
+  const { label } = spec.step;
   const holdUntil = new Date(a.now.getTime() + limits.holdSeconds * 1000);
   const out = await db.transaction(async (tx) => {
     // 쥔 대기의 수는 서버 전체에서 하나씩 센다(동시에 물어도 상한을 넘지 않게).
@@ -76,19 +93,19 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
     await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
     const [request] = await tx
       .insert(permissionRequests)
-      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options: stored, holdUntil, containerReleasedAt: held ? null : a.now })
+      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, ...spec.request, holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
-    const { card, envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
+    const { card, envs } = await spec.createCard(tx, requestId);
     const seq = a.resume.state.seq;
-    await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'ask_permission', label, input: a.input, startedAt: a.now, endedAt: a.now });
+    await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: spec.step.tool, label, input: spec.step.input, startedAt: a.now, endedAt: a.now });
     const patched = await patchCardTx(tx, {
       userId: a.userId,
       cardId: a.taskCardId,
       ops: [
-        { op: 'add', path: '/steps/-', value: { seq, tool: 'ask_permission', label } },
+        { op: 'add', path: '/steps/-', value: { seq, tool: spec.step.tool, label } },
         { op: 'replace', path: '/status', value: 'awaiting_permission' },
-        { op: 'replace', path: '/currentLabel', value: WAITING_LABEL },
+        { op: 'replace', path: '/currentLabel', value: spec.waitingLabel },
       ],
     });
     return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
@@ -96,6 +113,25 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
   if (out.interrupted !== undefined) return { error: out.interrupted };
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
   return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
+}
+
+/**
+ * 허락을 여쭙는다. 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
+ */
+export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<Opened> {
+  if ((await requestCount(deps.db, a.taskId, 'permission')) >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
+  if (await tooManyWaiting(deps.db, a.userId, limits.maxWaiting)) return { error: permissionWaitingLimitText(limits.maxWaiting) };
+
+  const { emoji, title, rows } = a.input;
+  // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
+  const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
+  const options = stored.map(({ id, label }) => ({ id, label }));
+  return openWait(deps, limits, a, {
+    request: { emoji, title, rows, options: stored },
+    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } }),
+    step: { tool: 'ask_permission', label: `허락을 여쭤봤어요: ${title}`, input: a.input },
+    waitingLabel: WAITING_LABEL,
+  });
 }
 
 /** 「내림」: 답이 아직 없고 아무도 내리지 않았을 때만 이긴다. 진 쪽은 그 사이 답이 확정됐거나 이미 내려진 것이다. */
@@ -209,7 +245,7 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
             .where(and(eq(tasks.id, o.taskId), eq(tasks.status, 'awaiting_permission'), exists(held)))
             .returning({ id: tasks.id });
           if (won.length === 0) return null;
-          return { answer: r.answerText!, answeredBy: r.answeredBy, optionId: r.optionId, optionLabel: optionLabelOf(r), startedAt };
+          return { answer: r.answerText ?? '', answeredBy: r.answeredBy, optionId: r.optionId, optionLabel: optionLabelOf(r), startedAt };
         }
         if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
           if (await releaseContainer(db, o.requestId, o.now())) return null;

@@ -86,6 +86,9 @@ const TOOL_DESCRIPTION: Readonly<Record<string, string>> = {
   browser_screenshot: '웹 페이지 화면 보기',
   file_write: '문서 파일 쓰기',
   ask_permission: '허락 받고 하기',
+  request_login: '로그인 정보 여쭙기',
+  request_access: '접근 켜기 여쭙기',
+  vault_fill: '저장한 비밀번호 넣기',
 };
 
 const REQUEST_PREFIX = '이번 말: ';

@@ -38,12 +38,15 @@ export async function runningTasks(db: Db, userId: string): Promise<RunningTask[
   }));
 }
 
+/** 사이트에 무언가 나갈 수 있는 도구(`acted`·`touched` 판정과 「이미 한 것」). */
+export const ACTION_TOOLS = ['browser_click', 'browser_type', 'vault_fill'];
+
 /** 이 작업이 지금까지 누르거나 입력한 단계(실패한 것은 단계 줄이 그렇게 말한다). */
 export async function actionsDone(db: DbExecutor, taskId: string): Promise<string[]> {
   const rows = await db
     .select({ label: taskSteps.label })
     .from(taskSteps)
-    .where(and(eq(taskSteps.taskId, taskId), inArray(taskSteps.tool, ['browser_click', 'browser_type'])))
+    .where(and(eq(taskSteps.taskId, taskId), inArray(taskSteps.tool, ACTION_TOOLS)))
     .orderBy(asc(taskSteps.seq));
   return rows.map((r) => r.label);
 }

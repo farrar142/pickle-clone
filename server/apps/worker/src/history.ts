@@ -50,7 +50,7 @@ export interface DoneStep {
 }
 
 /** 재개 때 도구 결과 뒤에 붙는 사용자 말(명세 §8): 브라우저는 비었고, 지나온 길은 이렇다. */
-export function resumeNotice(steps: DoneStep[]): string {
+export function resumeNotice(steps: DoneStep[], o: { input?: boolean } = {}): string {
   const url = (s: DoneStep): string | null => {
     const u = s.tool === 'browser_open' ? (s.input as { url?: unknown } | null)?.url : undefined;
     return typeof u === 'string' ? u : null;
@@ -61,6 +61,7 @@ export function resumeNotice(steps: DoneStep[]): string {
     '[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 쿠키·장바구니·로그인 같은 페이지 상태는 사라졌다. /workspace 의 파일은 그대로 남아 있다.',
     `지금까지 한 일: ${done.join(' → ') || '없음'}`,
     ...(last ? [`마지막으로 보던 주소: ${last}`] : []),
+    ...(o.input ? ['입력하던 화면까지 다시 간다. 앞에서 읽은 ref 는 쓸 수 없으니 browser_read 로 다시 읽는다.'] : []),
     '컴퓨터가 새로 켜진 것과 장바구니가 비어 다시 담은 것은 내부 사정이다. 결과가 달라지지 않으면 답에서 말하지 않고, 품절·가격 변화·못 한 일처럼 결과에 영향이 있을 때만 말한다.',
     '사용자의 답은 위 도구 결과와 같다. 그 답에 맞게 필요한 화면까지 다시 가서 이어 간다. 같은 허락을 다시 묻지 않는다. 답이 거절이면 그 동작은 하지 않는다.',
   ].join('\n');
