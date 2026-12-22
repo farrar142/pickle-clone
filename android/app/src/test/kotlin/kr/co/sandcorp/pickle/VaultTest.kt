@@ -215,7 +215,7 @@ class VaultTest {
             vault.createKey()
             assertEquals(VaultError.Invalid, vault.saveCard(null, CardInput("4111111111111112", "12/30", "000", "FAKE")))
             assertEquals(VaultError.Invalid, vault.saveCard(null, CardInput("4111111111111111", "13/30", "000", "FAKE")))
-            assertEquals(VaultError.Invalid, vault.saveSecret(null, "가짜", "fake-secret-000", listOf("1.2.3.4"), false))
+            assertEquals(VaultError.Invalid, vault.saveSecret(null, "가짜", "fake-secret-000", listOf("192.0.2.1"), false))
             assertEquals(VaultError.Failed, vault.confirmCardSite("req-1", "rec-fake-0001", listOf("shóp.example")))
         }
         assertEquals(0, server.requests.count { it.path!!.contains("items") || it.path!!.contains("requests") })
