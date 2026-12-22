@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PR 이 무엇을 바꿨나 — base…head 의 바뀐 파일을 보고 돌릴 잡을 고른다. 「문서」·갈래의 정의는 이 파일에만 둔다.
+# PR 이 무엇을 바꿨나 — base…head 의 바뀐 파일을 보고 돌릴 잡을 고른다. 「문서」·갈래의 정의는 lanes.sh 에만 둔다.
 #   bash scripts/ci/changed.sh <base> <head>   →  docs_only=true|false
 #                                                 server=true|false   (서버 잡)
 #                                                 app=true|false      (앱 잡)
@@ -8,22 +8,8 @@
 set -euo pipefail
 [ "$#" = 2 ] || { echo "쓰는 법: changed.sh <base> <head>" >&2; exit 2; }
 
-is_doc() {
-  case "$1" in
-    server/* | android/* | schema/*) return 1 ;;
-    *.md | docs/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-# 파일 하나가 어느 잡을 부르나: server·app·both
-lane_of() {
-  case "$1" in
-    server/* | package.json | pnpm-*.yaml | tsconfig*.json | eslint.config.* | .dockerignore | compose.yaml) echo server ;;
-    android/*) echo app ;;
-    *) echo both ;; # schema/·scripts/ci/·.github/ 와 모르는 파일
-  esac
-}
+# shellcheck source=scripts/ci/lanes.sh
+. "$(dirname "$0")/lanes.sh"
 
 # --no-renames: 코드를 docs/ 로 옮긴 것은 지운 쪽 경로도 봐야 한다.
 files="$(git -c core.quotepath=false diff --no-renames --name-only "$1...$2")"
