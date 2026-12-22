@@ -1,0 +1,317 @@
+import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { and, asc, eq } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { permissionRequests, tasks, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
+import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
+import {
+  keyProofBytes,
+  VaultError,
+  VAULT_LIMITS,
+  verifyVaultSignature,
+  type CommandEnvelope,
+  type CompleteResponse,
+  type VaultErrorCode,
+  type VaultItemView,
+  type VaultNodeInfo,
+  type VaultOverview,
+  type VaultRecord,
+  type VaultRequestData,
+} from '@pickle/vault';
+import type { AppContext, VaultAdapters } from '../app.js';
+import { requireAuth } from '../auth.js';
+import { ApiError, sendError } from '../http.js';
+import { RateLimiter } from '../rateLimit.js';
+import { badRequest, isObject, onlyKeys, parseLoginItem, upsertLogin, type VaultOwner } from '../vaultItems.js';
+import { registrableDomain, storedSiteOf } from '../vaultSite.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
+const CHALLENGE_TTL_SECONDS = 300;
+
+const NODE_STATUS: Partial<Record<VaultErrorCode, number>> = {
+  not_allowed: 403,
+  delegation_absent: 409,
+  key_mismatch: 409,
+  setting_changed: 409,
+  one_time_absent: 409,
+  too_large: 413,
+  record_invalid: 422,
+  account_limit: 429,
+  internal: 500,
+  timeout: 504,
+  not_booted: 503,
+  closing: 503,
+  log_store_unavailable: 503,
+  capacity_unavailable: 503,
+  unreachable: 503,
+};
+
+const challengeKey = (userId: string, challenge: string) => `pickle:vault:challenge:${userId}:${challenge}`;
+
+/** 노드 답의 본문. 서명은 앱이 확인하고, api 는 만료 시각을 적는 데에만 읽는다. */
+function readReply(body: string): { command?: unknown; ok?: unknown; key_id?: unknown; deadline_ms?: unknown } {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    return isObject(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const itemView = (r: typeof vaultItems.$inferSelect): VaultItemView => ({
+  id: r.id,
+  keyId: r.keyId,
+  kind: r.kind as VaultItemView['kind'],
+  site: r.site,
+  username: r.username,
+  label: r.label,
+  sites: r.sites,
+  allowPlain: r.allowPlain,
+  card: r.cardLast4 === null ? null : { last4: r.cardLast4, exp: r.cardExp ?? '', holder: r.cardHolder ?? '' },
+  hasTotp: r.totpRecord !== null,
+  record: r.record as VaultRecord,
+  totpRecord: r.totpRecord as VaultRecord | null,
+  updatedAt: r.updatedAt.toISOString(),
+});
+
+type Handler = (o: { userId: string; sessionId: string; vault: VaultAdapters; req: FastifyRequest; body: unknown; params: Record<string, string> }) => Promise<unknown>;
+
+export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, redis, now } = ctx;
+  const auth = requireAuth(ctx);
+  const perMinute = (max: number) => new RateLimiter(max, 60_000, now);
+  const limits = {
+    saves: perMinute(VAULT_LIMITS.savesPerMinute),
+    commands: perMinute(VAULT_LIMITS.commandsPerMinute),
+    // 명령마다 challenge 를 새로 받으므로 명령 수를 깎지 않게 따로 센다.
+    challenges: perMinute(VAULT_LIMITS.commandsPerMinute),
+  };
+
+  const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, limit: RateLimiter | null, handle: Handler) =>
+    app.route({
+      method,
+      url,
+      preHandler: auth,
+      bodyLimit: 128 * 1024,
+      handler: async (req: FastifyRequest, reply: FastifyReply) => {
+        const { userId, sessionId } = req.auth!;
+        try {
+          if (!ctx.vault) throw new ApiError(404, 'vault_unavailable', '지금은 비밀 보관을 쓸 수 없어요.');
+          const wait = limit?.hit(userId) ?? null;
+          if (wait !== null) throw new ApiError(429, 'rate_limited', '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) });
+          return await handle({ userId, sessionId, vault: ctx.vault, req, body: req.body, params: req.params as Record<string, string> });
+        } catch (e) {
+          if (e instanceof ApiError) return sendError(reply, e);
+          if (e instanceof VaultError) return sendError(reply, new ApiError(NODE_STATUS[e.code] ?? 400, e.code, '보안 서버가 요청을 처리하지 못했어요.'));
+          throw e;
+        }
+      },
+    });
+
+  const keyOf = async (userId: string) => (await db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1))[0];
+  const ownerOf = async (userId: string): Promise<VaultOwner> => {
+    const key = await keyOf(userId);
+    if (!key) throw new ApiError(409, 'key_required', '암호화 키가 필요해요.');
+    return { userId, keyId: key.keyId, signPk: key.signPk };
+  };
+  const nodesOf = async (vault: VaultAdapters): Promise<VaultNodeInfo[]> => vault.secrets.nodes();
+
+  route('GET', '/v1/vault', null, async ({ userId, vault }): Promise<VaultOverview> => {
+    const key = await keyOf(userId);
+    const items = await db.select().from(vaultItems).where(eq(vaultItems.userId, userId)).orderBy(asc(vaultItems.createdAt), asc(vaultItems.id));
+    // 보안 서버가 잠시 없어도 저장한 목록은 보인다.
+    const nodes = await nodesOf(vault).catch((e) => {
+      if (e instanceof VaultError) return [];
+      throw e;
+    });
+    return {
+      key: key ? { keyId: key.keyId, signPk: key.signPk, logPk: key.logPk, createdAt: key.createdAt.toISOString() } : null,
+      access: { until: key?.accessUntil?.toISOString() ?? null },
+      items: items.map(itemView),
+      nodes,
+    };
+  });
+
+  route('POST', '/v1/vault/key/challenge', limits.saves, async ({ userId }) => {
+    const challenge = randomBytes(32).toString('base64url');
+    await redis.set(challengeKey(userId, challenge), '1', 'EX', CHALLENGE_TTL_SECONDS);
+    return { challenge };
+  });
+
+  route('POST', '/v1/vault/key', limits.saves, async ({ userId, sessionId, vault, body }) => {
+    if (!isObject(body) || !onlyKeys(body, ['signPk', 'logPk', 'challenge', 'proof', 'idToken'])) throw badRequest();
+    const { signPk, logPk, challenge, proof, idToken } = body;
+    if (typeof signPk !== 'string' || !PUBLIC_KEY.test(signPk) || typeof logPk !== 'string' || !PUBLIC_KEY.test(logPk)) throw badRequest();
+    if (typeof challenge !== 'string' || !PUBLIC_KEY.test(challenge) || typeof proof !== 'string') throw badRequest();
+    if (idToken !== undefined && typeof idToken !== 'string') throw badRequest();
+    if ((await redis.del(challengeKey(userId, challenge))) !== 1 || !verifyVaultSignature(signPk, keyProofBytes({ userId, challenge, signPk, logPk }), proof)) {
+      throw new ApiError(400, 'bad_proof', '키를 확인하지 못했어요.');
+    }
+    const keyId = createHash('sha256').update(Buffer.from(signPk, 'base64url')).digest().subarray(0, 8).toString('hex');
+    const old = await keyOf(userId);
+    // 같은 키를 다시 올린 것은 답을 못 받은 재전송이다.
+    if (old?.signPk === signPk && old.logPk === logPk) return { keyId };
+    if (old) {
+      if (!(await ctx.reauth.isFresh({ userId, sessionId, ...(idToken ? { idToken } : {}) }))) throw new ApiError(403, 'reauth_required', '다시 로그인해 주세요.');
+      await vault.loginStates.delete({ userId });
+    }
+    const at = new Date(now());
+    await db.transaction(async (tx) => {
+      // 옛 키의 것은 풀 수 없다. 확인한 곳은 항목과 함께 지워진다.
+      await tx.delete(vaultItems).where(eq(vaultItems.userId, userId));
+      await tx.delete(vaultOneTime).where(eq(vaultOneTime.userId, userId));
+      const content = { keyId, signPk, logPk, accessUntil: null, createdAt: at };
+      await tx.insert(vaultKeys).values({ userId, ...content }).onConflictDoUpdate({ target: vaultKeys.userId, set: content });
+    });
+    return { keyId };
+  });
+
+  route('GET', '/v1/vault/nodes', null, async ({ vault }) => ({ nodes: await nodesOf(vault) }));
+
+  const nodeParam = (params: Record<string, string>) => {
+    if (!NODE_ID.test(params.node!)) throw badRequest();
+    return params.node!;
+  };
+
+  route('POST', '/v1/vault/nodes/:node/challenge', limits.challenges, async ({ vault, params }) => vault.secrets.challenge(nodeParam(params)));
+
+  route('POST', '/v1/vault/nodes/:node/commands', limits.commands, async ({ userId, vault, body, params }) => {
+    const node = nodeParam(params);
+    const envelope = isObject(body) && onlyKeys(body, ['envelope']) ? body.envelope : undefined;
+    if (!isObject(envelope) || !onlyKeys(envelope, ['v', 'node', 'enc', 'ct'])) throw badRequest();
+    if (envelope.v !== 4 || envelope.node !== node || typeof envelope.enc !== 'string' || typeof envelope.ct !== 'string') throw badRequest();
+    const answer = await vault.secrets.command(node, { userId, envelope: envelope as unknown as CommandEnvelope });
+    const reply = readReply(answer.reply.body);
+    const key = await keyOf(userId);
+    if (key && reply.ok === true && reply.key_id === key.keyId && typeof reply.deadline_ms === 'number') {
+      // 위임이 없으면(끄기 포함) 지금을 만료로 적는다: 로그인 상태 정리가 놓치지 않는다.
+      const accessUntil = new Date(reply.deadline_ms > 0 ? reply.deadline_ms : now());
+      await db.update(vaultKeys).set({ accessUntil }).where(eq(vaultKeys.userId, userId));
+      // 명령은 노드에서 이미 끝났다. 지우기가 실패해도 답은 돌려주고 worker 의 1분 정리에 맡긴다.
+      if (reply.command === 'off') await vault.loginStates.delete({ userId }).catch((e: unknown) => console.error('[api] 로그인 상태를 지우지 못했다', { userId, error: (e as Error).name }));
+    }
+    return { reply: answer.reply };
+  });
+
+  route('POST', '/v1/vault/items', limits.saves, async ({ userId, body }) => {
+    const owner = await ownerOf(userId);
+    return { id: await upsertLogin(db, owner, parseLoginItem(body, owner), new Date(now())) };
+  });
+
+  const myItem = async (userId: string, id: string) => {
+    const [row] = UUID.test(id) ? await db.select().from(vaultItems).where(and(eq(vaultItems.id, id), eq(vaultItems.userId, userId))).limit(1) : [];
+    if (!row) throw new ApiError(404, 'item_not_found', '저장한 항목이 없어요.');
+    return row;
+  };
+
+  route('PUT', '/v1/vault/items/:id', limits.saves, async ({ userId, vault, body, params }) => {
+    const row = await myItem(userId, params.id!);
+    const owner = await ownerOf(userId);
+    if (row.kind !== 'login') throw badRequest();
+    const item = parseLoginItem(body, owner);
+    // 사이트나 아이디가 바뀌면 옛 계정의 로그인 상태는 남기지 않는다.
+    if (row.site !== item.site || row.username !== item.username) await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    try {
+      await db
+        .update(vaultItems)
+        .set({ keyId: owner.keyId, site: item.site, username: item.username, record: item.record, totpRecord: item.totpRecord, bind: item.bind, updatedAt: new Date(now()) })
+        .where(eq(vaultItems.id, row.id));
+    } catch (e) {
+      const err = e as { code?: string; cause?: { code?: string } };
+      if ((err.cause?.code ?? err.code) === '23505') throw new ApiError(400, 'invalid_request', '같은 아이디가 이미 저장돼 있어요.');
+      throw e;
+    }
+    return { id: row.id };
+  });
+
+  route('DELETE', '/v1/vault/items/:id', limits.saves, async ({ userId, vault, params }) => {
+    const row = await myItem(userId, params.id!);
+    // 연결 끊기는 그 사이트에서 로그아웃이다. 상태를 먼저 지워 실패하면 다시 누를 수 있게 한다.
+    if (row.kind === 'login') await vault.loginStates.delete({ userId, domain: registrableDomain(row.site!) });
+    await db.delete(vaultItems).where(eq(vaultItems.id, row.id));
+    return {};
+  });
+
+  const myRequest = async (userId: string, id: string) => {
+    const [r] = UUID.test(id) ? await db.select().from(permissionRequests).where(and(eq(permissionRequests.id, id), eq(permissionRequests.userId, userId), eq(permissionRequests.kind, 'vault'))).limit(1) : [];
+    if (!r) throw new ApiError(404, 'request_not_found', '입력 카드를 찾을 수 없어요.');
+    return r;
+  };
+
+  /**
+   * 열린 입력 대기를 확정한다. 요청 행을 잠가 채팅 말과 겨루고, `write` 는 답과 같은 트랜잭션에서 돈다.
+   * 이미 닫혔으면 `write` 만 하고 `open: false` 를 준다.
+   */
+  async function answer<T>(
+    userId: string,
+    requestId: string,
+    write: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], open: boolean) => Promise<T>,
+    outcome: (written: T) => Pick<VaultAnswer, 'result' | 'status' | 'doneText' | 'answerText' | 'itemId'>,
+  ): Promise<{ open: boolean; written: T }> {
+    // 새 말의 판정이 끝나기를 기다린다(버튼 답과 같다).
+    const held = `${requestId}:${randomUUID()}`;
+    await markPending(redis, 'held', userId, held, ctx.config.judgeHoldMs * 2);
+    try {
+      await waitNonePending(redis, 'judging', userId, ctx.config.judgeHoldMs);
+      const out = await db.transaction(async (tx) => {
+        const [r] = await tx.select().from(permissionRequests).where(eq(permissionRequests.id, requestId)).for('update').limit(1);
+        const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r!.taskId)).limit(1);
+        const open = r!.status === 'open' && task?.status === 'awaiting_permission';
+        const written = await write(tx, open);
+        const envs = open ? await applyVaultAnswerTx(tx, { userId, requestId, taskId: r!.taskId, answeredBy: 'app', at: new Date(now()), ...outcome(written) }) : null;
+        return { open, written, envs, taskId: r!.taskId };
+      });
+      if (out.envs) {
+        await announcePermissionAnswer(redis, { userId, taskId: out.taskId, requestId, envs: out.envs });
+        // 못 넣어도 답은 확정됐고 worker 의 1분 정리가 다시 넣는다.
+        await ctx.computerQueue.enqueueResume(out.taskId, userId, requestId).catch((e: unknown) => console.error('[api] 재개 job 을 넣지 못했다', { taskId: out.taskId, error: (e as Error).name }));
+      }
+      return out;
+    } finally {
+      await clearPending(redis, 'held', userId, held);
+    }
+  }
+
+  route('POST', '/v1/vault/requests/:id/complete', limits.saves, async ({ userId, body, params }): Promise<CompleteResponse> => {
+    const request = await myRequest(userId, params.id!);
+    const data = request.vault as VaultRequestData;
+    // 같은 답의 재전송은 같은 결과다.
+    const replay = request.answeredBy === 'app' && (data.result === 'saved' || data.result === 'on');
+    if (data.form === 'login') {
+      const owner = await ownerOf(userId);
+      const item = parseLoginItem(body, owner);
+      if (data.site === null || item.site !== storedSiteOf(data.site)) throw badRequest();
+      if (replay) return { saved: true, request: 'answered', itemId: data.itemId! };
+      const out = await answer(
+        userId,
+        request.id,
+        (tx) => upsertLogin(tx, owner, item, new Date(now())),
+        (itemId) => ({ result: 'saved', status: 'done', doneText: '금고에 저장됨', answerText: '저장함', itemId }),
+      );
+      return { saved: true, request: out.open ? 'answered' : 'closed', itemId: out.written };
+    }
+    if (data.form === 'access') {
+      if (!isObject(body) || Object.keys(body).length > 0) throw badRequest();
+      if (replay) return { saved: true, request: 'answered' };
+      const out = await answer(userId, request.id, async () => null, () => ({ result: 'on', status: 'done', doneText: '켰어요', answerText: '접근을 켬' }));
+      return { saved: true, request: out.open ? 'answered' : 'closed' };
+    }
+    // 인증번호·카드·비밀 정보·카드 넣는 곳은 #236.
+    throw badRequest();
+  });
+
+  route('POST', '/v1/vault/requests/:id/dismiss', limits.saves, async ({ userId, body, params }) => {
+    const request = await myRequest(userId, params.id!);
+    const data = request.vault as VaultRequestData;
+    const reason = isObject(body) && onlyKeys(body, ['reason']) ? body.reason : undefined;
+    if (reason !== 'closed' && !(reason === 'forgot' && data.form === 'login')) throw badRequest();
+    // 이미 닫힌 카드의 닫기는 아무것도 하지 않는다.
+    await answer(userId, request.id, async () => null, () =>
+      reason === 'forgot'
+        ? { result: 'forgot', status: 'closed', doneText: null, answerText: '비밀번호를 모름' }
+        : { result: 'dismissed', status: 'closed', doneText: null, answerText: '닫음' },
+    );
+    return {};
+  });
+}
