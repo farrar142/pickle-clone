@@ -159,6 +159,18 @@
               "properties": { "artifact": { "$ref": "#/$defs/artifact" } }
             }
           }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "autonomy.changed" },
+            "payload": {
+              "type": "object",
+              "required": ["autonomy"],
+              "additionalProperties": false,
+              "properties": { "autonomy": { "enum": ["ask_always", "ask_irreversible", "ask_when_needed"] } }
+            }
+          }
         }
       ]
     },

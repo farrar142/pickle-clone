@@ -147,7 +147,7 @@ describe('채팅으로 한 허락 답', () => {
     judge = async (id) => verdict(id, 'o1');
     extra = (names) => (tools.push(names), toolReply([{ id: 'r', name: 'set_permission_rule', input: { op: 'add', text: '앞으로 이메일은 그냥 보내 줘', quote: '앞으로 이메일은 그냥 보내 줘' } }]));
     await turn(w);
-    expect(tools).toEqual([['set_permission_rule']]);
+    expect(tools).toEqual([['set_permission_rule', 'set_autonomy_level']]);
     expect(await listRules(e.t.db, w.userId)).toHaveLength(1);
     expect(await bubbles(w.userId)).toHaveLength(1);
   });

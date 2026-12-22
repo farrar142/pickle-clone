@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { messages, permissionRules, tasks, users } from '@pickle/db';
+import { events, messages, permissionRules, pickles, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { runTask } from '../src/task.js';
 import { addRule, listRules } from '../src/settings.js';
@@ -117,5 +117,41 @@ describe('채팅으로 예외 저장·삭제', () => {
     await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer() }, taskId);
     expect(scripted.seen.at(-1)!.tools).toContain('browser_open');
     expect(scripted.seen.at(-1)!.tools).not.toContain('set_permission_rule');
+  });
+});
+
+describe('채팅으로 자율 수준 바꾸기', () => {
+  const set = (level: string, quote: string) => ({ id: 'r1', name: 'set_autonomy_level', input: { level, quote } });
+  const withPickle = async () => {
+    const userId = await newUser();
+    await e.t.db.insert(pickles).values({ userId, name: '콩이', autonomy: 'ask_always' }).onConflictDoUpdate({ target: pickles.userId, set: { autonomy: 'ask_always' } });
+    return userId;
+  };
+  const changes = async (userId: string) => (await e.t.db.select().from(events).where(eq(events.userId, userId))).filter((ev) => ev.type === 'autonomy.changed');
+
+  it('값·이벤트·알림 말풍선 한 줄을 남기고, 다음 호출부터 새 지침이 실린다. 모델의 빈 답은 정상이다', async () => {
+    const userId = await withPickle();
+    script([set('ask_when_needed', '알아서 해도 돼')], '');
+    const before = scripted.seen.length;
+    await say(userId, '이제 알아서 해도 돼');
+    const [first, second] = scripted.seen.slice(before);
+    expect(second!.system).not.toBe(first!.system);
+    expect(second!.json).toContain('같은 말을 되풀이하지 않는다');
+    expect((await changes(userId)).map((ev) => ev.payload)).toEqual([{ autonomy: 'ask_when_needed' }]);
+    expect(await pickleTexts(userId)).toEqual(['이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.']);
+
+    // 이미 그 값이면 알림이 없다.
+    await say(userId, '알아서 해도 돼');
+    expect(scripted.seen.at(-1)!.json).toContain('\\"unchanged\\":true');
+    expect(await changes(userId)).toHaveLength(1);
+    expect(await pickleTexts(userId)).toHaveLength(1);
+  });
+
+  it('quote 가 말에 없으면 바꾸지 않는다', async () => {
+    const userId = await withPickle();
+    script([set('ask_when_needed', '알아서 해')], '그대로 둘게요');
+    await say(userId, '안녕');
+    expect(await changes(userId)).toEqual([]);
+    expect(await pickleTexts(userId)).toEqual(['그대로 둘게요']);
   });
 });

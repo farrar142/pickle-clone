@@ -1,7 +1,7 @@
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -49,7 +49,8 @@ export type ServerEvent =
   | Envelope<'pickle.ready', Record<string, never>>
   | Envelope<'card.created', { cardId: string; messageId: string; bundleRef: string; state: Record<string, unknown> }>
   | Envelope<'card.patch', { cardId: string; ops: PatchOp[] }>
-  | Envelope<'artifact.created', { artifact: WireArtifact }>;
+  | Envelope<'artifact.created', { artifact: WireArtifact }>
+  | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>;
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }
@@ -74,8 +75,12 @@ export interface ChoiceBody {
   selected?: string;
 }
 
+export const AUTONOMY_LEVELS = ['ask_always', 'ask_irreversible', 'ask_when_needed'] as const;
+export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
+export const isAutonomyLevel = (v: unknown): v is AutonomyLevel => AUTONOMY_LEVELS.includes(v as AutonomyLevel);
+
 /** 자율 수준 3택(명세 §2). id 가 `pickles.autonomy` 에 그대로 저장된다. */
-export const AUTONOMY_OPTIONS: readonly ChoiceOption[] = [
+export const AUTONOMY_OPTIONS: ReadonlyArray<ChoiceOption & { id: AutonomyLevel }> = [
   { id: 'ask_always', title: '매번 허락 받기', description: '부탁하신 일만 하고, 모든 작업 전에 먼저 허락을 받을게요.' },
   { id: 'ask_irreversible', title: '되돌리기 힘든 일만 허락 받기', description: '웹 조사나 문서 정리 정도는 알아서 하고, 전화나 결제는 먼저 허락을 받을게요.' },
   { id: 'ask_when_needed', title: '필요할 때만 허락 받기', description: '스스로 판단하고, 허락이 필요하다고 생각할 때만 여쭤볼게요.' },
