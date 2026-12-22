@@ -19,6 +19,8 @@ let judge: (prompt: string) => Record<string, unknown>;
 let main: (prompt: string, n: number) => unknown;
 let calls: string[] = [];
 let judgeSaw: string[] = [];
+/** 판정 말고 가벼운 모델(제목)이 받은 입력. */
+let titleSaw: string[] = [];
 
 const router: ModelRouter = {
   model: (role) =>
@@ -31,7 +33,10 @@ const router: ModelRouter = {
         })
       : new MockLanguageModelV4({
           doGenerate: async (o) => {
-            if (!(o.tools ?? []).some((t) => t.name === 'judge')) return textReply('제목') as never;
+            if (!(o.tools ?? []).some((t) => t.name === 'judge')) {
+              titleSaw.push(JSON.stringify(o.prompt));
+              return textReply('제목') as never;
+            }
             judgeSaw.push(JSON.stringify(o.prompt));
             return toolReply([{ id: 'j', name: 'judge', input: judge(judgeSaw.at(-1)!) }]) as never;
           },
@@ -52,6 +57,7 @@ beforeEach(() => {
   computer = new FakeComputer();
   calls = [];
   judgeSaw = [];
+  titleSaw = [];
   main = () => textReply('다 했어요.');
 });
 
@@ -130,6 +136,26 @@ describe('도는 작업에 온 말', () => {
     const requests = await requestsOf(taskId);
     expect(requests.map((r) => r.status)).toEqual(['open']);
     expect((await e.t.db.select().from(cards).where(eq(cards.requestId, requests[0]!.id)))[0]!.state as PermissionCardState).toMatchObject({ title: '차 주문' });
+    // 작업 제목은 새로 뜬 카드의 일을 말한다.
+    expect((await taskRow(taskId)).title).toBe('🛒 차 주문');
+    expect((await taskCard(taskId)).title).toBe('🛒 차 주문');
+  });
+
+  it.each([
+    ['끝난 뒤', true],
+    ['아직 멈추는 중', false],
+  ])('그만둔 작업의 말은 다음 작업의 제목 재료에 없다(%s)', async (_name, finished) => {
+    const userId = await readyUser();
+    const { taskId } = await seedTask(e, userId);
+    if (!finished) await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
+    judge = () => verdict('cancel', taskId);
+    await turn(userId, await say(userId, '귤은 됐어'));
+    judge = () => verdict('other', null);
+    main = () => toolReply([SEARCH]);
+    const computerQueue = { enqueue: async () => {} };
+    await createTurnRunner(router, { computerQueue })({ db: e.t.db, redis: e.redis }, userId, await say(userId, '부산 숙소 찾아줘'));
+    expect(titleSaw.at(-1)).toContain('부산 숙소');
+    expect(titleSaw.at(-1)).not.toContain('귤은 됐어');
   });
 
   it('카드를 띄우려는 순간에 온 그만두라는 말은 카드를 만들지 않는다', async () => {

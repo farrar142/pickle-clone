@@ -1,5 +1,5 @@
 import type { ModelMessage } from 'ai';
-import { and, desc, eq, gt, inArray, isNull, like, notLike, or, lte, max } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, tasks, users, type Db } from '@pickle/db';
 import {
   ASK_PERMISSION,
@@ -139,6 +139,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           const text = said.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
           const before = rows.findLast((r) => r.role === 'pickle' && r.kind === 'text')?.body as { text?: string } | undefined;
           if (await answerByChat(deps, { router, userId, messageId, text, open: state.open, running, before: before?.text, timeoutMs: opts.classifyTimeoutMs ?? CLASSIFY_TIMEOUT_MS, computerQueue: opts.computerQueue })) {
+            await markAlso(db, messageId, said.map((r) => r.id));
             await clearPending(redis, 'judging', userId, messageId);
             await applySettingsFromAnswer(deps, router, { userId, messageId, text, deadline }).catch((e) => logFailure('answer_settings_failed', { userId, messageId }, e));
             return;
@@ -281,6 +282,15 @@ async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ titl
   }));
 }
 
+/** 함께 판정한 앞선 말에도 같은 처리 표식을 남긴다: 뒤의 작업 제목에 섞이지 않게. */
+async function markAlso(db: Db, messageId: string, ids: string[]): Promise<void> {
+  const others = ids.filter((id) => id !== messageId);
+  if (others.length === 0) return;
+  const [latest] = await db.select({ body: messages.body }).from(messages).where(eq(messages.id, messageId));
+  const answered = (latest?.body as { answered?: unknown } | undefined)?.answered;
+  if (answered) await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered })}::jsonb` }).where(inArray(messages.id, others));
+}
+
 interface HandOffInput {
   userId: string;
   messageId: string;
@@ -309,14 +319,15 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
     .from(cards)
     .innerJoin(messages, eq(messages.id, cards.messageId))
     .innerJoin(tasks, eq(tasks.id, cards.taskId))
-    .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), eq(tasks.status, 'succeeded')), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
+    .where(and(eq(tasks.userId, o.userId), or(and(isNull(cards.requestId), or(eq(tasks.status, 'succeeded'), isNotNull(tasks.interrupt))), o.apartFrom.length > 0 ? inArray(cards.requestId, o.apartFrom) : undefined)));
   if (card?.seq == null) return null;
   const rows = await db
     .select({ body: messages.body })
     .from(messages)
     .where(and(eq(messages.userId, o.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gt(messages.seq, card.seq), lte(messages.seq, o.messageSeq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
     .orderBy(messages.seq);
-  return rows.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean);
+  // 다른 일에 전한 말(허락의 답·그만두거나 바꾸라는 말)은 새 일의 말이 아니다.
+  return rows.map((r) => r.body as { text?: string; answered?: unknown }).filter((b) => !b.answered).map((b) => b.text ?? '').filter(Boolean);
 }
 
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
