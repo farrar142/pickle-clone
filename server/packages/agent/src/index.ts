@@ -6,3 +6,4 @@ export * from './turn.js';
 export * from './tools.js';
 export * from './loop.js';
 export * from './failure.js';
+export * from './autonomy.js';

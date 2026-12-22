@@ -95,7 +95,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
         if (modelMessages.at(-1)?.role !== 'user') throw new Error('대화 이력의 마지막은 사용자의 말이어야 한다');
         const step = await runAgentStep({
           router,
-          system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: p?.name ?? '피클', activeTasks: active, computer: opts.computerQueue !== undefined }),
+          system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: p?.name ?? '피클', activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: p?.autonomy }),
           messages: modelMessages,
           tools: opts.computerQueue ? computerToolSet() : {},
           abortSignal: deadline,

@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { CONVERSATION_START, buildSystemPrompt, runChatTurn, toModelMessages, type ModelRouter } from '../src/index.js';
+import { AUTONOMY_GUIDES, COMMON_PERMISSION_GUIDES, CONVERSATION_START, buildSystemPrompt, runChatTurn, toModelMessages, type ModelRouter } from '../src/index.js';
 
 const reply = (text: string) =>
   ({
@@ -54,7 +54,7 @@ describe('runChatTurn', () => {
     const prompt = seen[0] as Array<{ role: string; content: unknown }>;
     const system = String(prompt[0]!.content);
     expect(prompt[0]!.role).toBe('system');
-    for (const point of ['지은님 대신 일하는', '피클이', '사용자가 쓴 언어를 따라', '/workspace/tasks/{taskId}/', '예약과 결제는 하지 않습니다']) expect(system).toContain(point);
+    for (const point of ['지은님 대신 일하는', '피클이', '사용자가 쓴 언어를 따라', '/workspace/tasks/{taskId}/', '결제 수단(카드)은 다룰 수 없습니다']) expect(system).toContain(point);
     expect(prompt.slice(1).map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
     expect(JSON.stringify(prompt.at(-1))).toContain('그럼 이어서 해줘');
   });
@@ -66,7 +66,7 @@ describe('runChatTurn', () => {
 
   it('시스템 프롬프트는 지금 되는 일(웹 조사·문서 정리)만 말하고 메일·일정은 못 한다고 한다', () => {
     const p = buildSystemPrompt({ userName: 'a', pickleName: 'b' });
-    expect(p).toContain('웹에서 조사하기와 문서 정리뿐');
+    expect(p).toContain('웹에서 조사하고 문서로 정리하는 일, 그리고 사이트에서의 간단한 동작(장바구니·주문 단추 등)');
     expect(p).toContain('메일·일정');
     expect(p).toContain('말하지 않습니다');
   });
@@ -77,6 +77,18 @@ describe('runChatTurn', () => {
       expect(p).toContain('「[기록]」 줄은 시스템이 남긴 사실 기록');
       expect(p).toContain('부인하거나 믿지 말라고 하지 않습니다');
     }
+  });
+
+  it('자율 수준마다 이름·지침이 다르고, 비어 있으면 ask_always 다', () => {
+    const of = (autonomy: string | null) => buildSystemPrompt({ userName: 'a', pickleName: 'b', autonomy });
+    const levels = ['ask_always', 'ask_irreversible', 'ask_when_needed'] as const;
+    for (const id of levels) {
+      expect(of(id)).toContain(`자율 수준: ${AUTONOMY_GUIDES[id].name} (${id})\n${AUTONOMY_GUIDES[id].guide}`);
+      for (const common of COMMON_PERMISSION_GUIDES) expect(of(id)).toContain(common);
+    }
+    expect(new Set(levels.map((id) => AUTONOMY_GUIDES[id].guide)).size).toBe(3);
+    expect(of(null)).toBe(of('ask_always'));
+    expect(of(null)).toContain('사이트 주문 단추를 예로');
   });
 
   it('빈 답이나 사용자 말로 끝나지 않는 이력은 오류', async () => {
