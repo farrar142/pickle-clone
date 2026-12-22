@@ -22,7 +22,7 @@ const val SETTING_TURNED_ON = "setting_on"
 const val SETTING_TURNED_OFF = "setting_off"
 const val SETTING_PERIOD = "setting_period"
 
-private const val SAME_TASK_GAP_MS = 3_600_000L
+private const val SAME_TASK_GAP_MS = 5 * 60_000L
 private val TASK_MEMO = Regex("^「(.*)」 작업에서 ")
 
 /** 로그인 상태 기록의 메모가 말하는 작업 제목. */
@@ -31,21 +31,18 @@ val AccessEntry.task: String?
 
 /**
  * 같은 작업의 로그인 상태 줄을 한 묶음으로 모은다. [entries] 는 최신부터이고 묶음은 가장 늦은 줄의 자리에 선다.
- * 작업은 메모의 제목으로 알고, 제목이 같아도 한 시간 넘게 떨어지면 다른 묶음이다. 메모를 모르는 줄은 혼자다.
+ * 기록에는 작업을 가를 값이 없어(메모의 제목은 다른 작업도 같을 수 있다), 바로 붙어 있고 제목이 같고 5분 안인 줄만
+ * 묶는다. 작업은 상태를 끝날 때 남기므로, 남긴 뒤에 되살린 줄은 다음 작업의 것이다. 메모를 모르는 줄은 혼자다.
  */
 fun foldLoginStates(entries: List<AccessEntry>): List<List<AccessEntry>> {
     val rows = mutableListOf<MutableList<AccessEntry>>()
-    val byTask = HashMap<String, MutableList<AccessEntry>>()
     for (entry in entries) {
-        val task = entry.task
-        val row = task?.let { byTask[it] }?.takeIf { it.last().timeMs - entry.timeMs <= SAME_TASK_GAP_MS }
-        if (row != null) {
-            row += entry
-        } else {
-            val new = mutableListOf(entry)
-            rows += new
-            if (task != null) byTask[task] = new
+        val row = rows.lastOrNull()?.takeIf {
+            val later = it.last()
+            entry.task != null && later.task == entry.task && later.timeMs - entry.timeMs <= SAME_TASK_GAP_MS &&
+                !(entry.type == STORE && later.type == RELEASE)
         }
+        if (row != null) row += entry else rows += mutableListOf(entry)
     }
     return rows
 }

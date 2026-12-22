@@ -6,13 +6,17 @@ export const ASK_PERMISSION = 'ask_permission';
 /** 작업을 끝내는 모델이 「맡은 일을 하지 않았다」(거절·되묻기)를 알리는 도구. 서버는 선택지와 답의 뜻을 모른다. */
 export const END_DECLINED = 'end_declined';
 export const END_DECLINED_RESULT = '작업 카드에 「그만뒀어요」로 남긴다. 이어서 도구 없이 끝맺는 답을 한다.';
+export const END_UNABLE_RESULT = '작업 카드에 「하지 못했어요」로 남긴다. 이어서 도구 없이 끝맺는 답을 한다.';
+
+/** `end_declined` 가 「거절이 아니라 막혀서 못 했다」를 알리는가. */
+export const saysUnable = (input: unknown): boolean => (input as { unable?: unknown } | null | undefined)?.unable === true;
 
 /** 작업에만 준다(대화 차례에는 없다). */
 export function declineToolSet(): ToolSet {
   return {
     [END_DECLINED]: tool({
-      description: '맡긴 일을 하지 않은 채 끝낼 때(사용자가 허락을 거절했거나, 로그인·본인 확인에 막혔거나, 수량 같은 것을 되물으며 끝낼 때) 끝맺는 답 직전에 한 번 부른다. 일부라도 해냈거나, 조사·문서 결과를 낸 뒤 더 필요한지 묻는 것이거나, 도구가 실패해 못 한 것이면 부르지 않는다.',
-      inputSchema: obj({}, []),
+      description: '맡긴 일을 하지 않은 채 끝낼 때(사용자가 허락을 거절했거나, 로그인·본인 확인에 막혔거나, 수량 같은 것을 되물으며 끝낼 때) 끝맺는 답 직전에 한 번 부른다. 화면에서 필요한 것을 찾지 못했거나 카드·비밀번호·인증번호를 넣지 못해 하지 못하고 끝내면 unable 을 true 로 부른다. 일부라도 해냈거나, 주문·결제·전송이 됐는지 모르거나, 조사·문서 결과를 낸 뒤 더 필요한지 묻는 것이거나, 그 밖의 도구 실패면 부르지 않는다.',
+      inputSchema: obj({ unable: { type: 'boolean', description: '거절이나 되묻기가 아니라 막혀서 하지 못했으면 true' } }, []),
     }),
   };
 }

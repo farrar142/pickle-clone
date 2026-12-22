@@ -228,22 +228,41 @@ class AccessLogTest {
         assertTrue(lines.all { it.verified && it.category == AccessCategory.SETTING })
     }
 
-    private fun state(timeMs: Long, context: String, verified: Boolean = true) =
-        AccessEntry("r$timeMs", timeMs, AccessCategory.STATE, "secret_store", verified, context = context)
+    private fun state(timeMs: Long, context: String, type: String = "secret_store", verified: Boolean = true) =
+        AccessEntry("r$timeMs", timeMs, AccessCategory.STATE, type, verified, context = context)
+
+    private fun memo(task: String) = "「$task」 작업에서 shop.example 로그인 상태를 남김"
+    private val minute = 60_000L
 
     @Test
-    fun `같은 작업의 로그인 상태 줄은 한 묶음이고 확인하지 못한 줄은 혼자다`() {
-        fun memo(task: String) = "「$task」 작업에서 shop.example 로그인 상태를 남김"
-        val hour = 3_600_000L
+    fun `바로 붙은 같은 작업의 로그인 상태 줄만 묶고 확인하지 못한 줄은 혼자다`() {
         val entries = listOf(
-            state(10 * hour, memo("장보기")),
-            state(10 * hour - 1, "", verified = false),
-            state(10 * hour - 2, memo("예약")),
-            state(10 * hour - 3, memo("장보기")),
-            state(8 * hour, memo("장보기")),
+            state(60 * minute, memo("장보기")),
+            state(60 * minute - 1, memo("장보기"), "secret_release"),
+            state(60 * minute - 2, "", verified = false),
+            state(60 * minute - 3, memo("장보기")),
+            state(60 * minute - 4, memo("예약")),
+            state(60 * minute - 5, memo("장보기")),
+            state(50 * minute, memo("장보기")),
         )
         assertEquals(
-            listOf(listOf(entries[0], entries[3]), listOf(entries[1]), listOf(entries[2]), listOf(entries[4])),
+            listOf(listOf(entries[0], entries[1]), listOf(entries[2]), listOf(entries[3]), listOf(entries[4]), listOf(entries[5]), listOf(entries[6])),
+            foldLoginStates(entries),
+        )
+    }
+
+    @Test
+    fun `제목이 같은 작업이 잇따라도 남긴 뒤에 되살린 줄에서 끊고, 카드 줄이 끼어도 끊는다`() {
+        val card = AccessEntry("card", 9 * minute, AccessCategory.CARD, "secret_release", true, context = memo("쿠키 세트 결제"))
+        val entries = listOf(
+            state(10 * minute, memo("쿠키 세트 결제")),
+            card,
+            state(8 * minute, memo("쿠키 세트 결제"), "secret_release"),
+            state(8 * minute - 1, memo("쿠키 세트 결제")),
+            state(8 * minute - 2, memo("쿠키 세트 결제"), "secret_release"),
+        )
+        assertEquals(
+            listOf(listOf(entries[0]), listOf(entries[1]), listOf(entries[2]), listOf(entries[3], entries[4])),
             foldLoginStates(entries),
         )
     }

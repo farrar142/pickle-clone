@@ -133,6 +133,17 @@ describe('허락 요청', () => {
     expect(retitled).toHaveLength(calls);
   });
 
+  it('허락을 받은 뒤 막혀 `unable` 로 끝내면 「하지 못했어요」다(#337)', async () => {
+    handler = (p) =>
+      p.json.includes('「하지 못했어요」로 남긴다') ? textReply('카드를 넣지 못해 결제를 멈췄어요.') : p.json.includes('버튼을 눌렀다') ? toolReply([{ id: 'd1', name: 'end_declined', input: { unable: true } }]) : toolReply([ask('p1')]);
+    const userId = await newSettingUser(e);
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    await run(taskId);
+    await press(taskId, '주문하기', false);
+    await resumeTask(deps(), taskId, (await requestsOf(taskId))[0]!.id);
+    expect((await cardsOf(taskId)).task).toMatchObject({ status: 'succeeded', declined: true, unable: true });
+  });
+
   it('허락 카드가 뜨면 작업 제목이 첫 단계가 아니라 카드의 일을 말하고, 거절해 끝나도 그대로다(#245)', async () => {
     const calls = retitled.length;
     for (const [card, label, title] of [

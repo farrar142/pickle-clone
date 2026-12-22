@@ -1,9 +1,9 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { BrowserToolError, stepLabel, type ToolOutcome } from '@pickle/computer';
+import { BrowserToolError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
+import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
@@ -114,7 +114,7 @@ async function withStall<T>(ms: number, at: string | (() => string), fn: (signal
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
+  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
 class StepLimitError extends Error {}
 const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
@@ -359,6 +359,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}) };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
+    /** 모델이 「막혀서 하지 못했다」고 알렸다. */
+    let gaveUp = false;
     /** 일하는 중에 사용자가 바꿔 말했다. */
     let changed = false;
     /** 마지막 답이 어느 선택지와도 뜻이 같지 않은 채팅 말이다(허락이 확실하지 않다). */
@@ -426,7 +428,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const where = (): string => `tool:${call.name}${current.waitingAt ? `:${current.waitingAt()}` : ''}`;
       try {
         return await withStall(first ? startStallMs : stallMs, where, () => ((attempting ||= isAction), current.run(call.name, call.input, { seq })));
-      } catch (e) {
+      } catch (cause) {
+        // 값을 가리려고 물은 것이 돌아오지 않았다: 멈춤으로 보고, 어느 호출이었는지 남긴다(#337).
+        const e = cause instanceof PageStalledError ? new StalledError(cause.message, `tool:${call.name}:redact:${cause.at}`) : cause;
         if (!first || !(e instanceof StalledError)) throw e;
         // 멈춘 브라우저의 상태는 남기지 않는다(저장도 같이 멈춘다).
         loginState = null;
@@ -552,7 +556,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         return false;
       }
       startedAt = resumed.startedAt;
-      declined = false;
+      declined = gaveUp = false;
       freeAnswer = resumed.answeredBy === 'chat' && !resumed.optionId;
       if (freeAnswer) {
         stepBase = seq;
@@ -611,7 +615,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           // 작업 단계가 아니다: 카드에 줄을 남기지 않는다.
           if (call.name === END_DECLINED && !cut) {
             declined = true;
-            results.push({ call, ok: true, text: END_DECLINED_RESULT });
+            gaveUp = saysUnable(call.input);
+            results.push({ call, ok: true, text: gaveUp ? END_UNABLE_RESULT : END_DECLINED_RESULT });
             continue;
           }
           const isAction = ACTION_TOOLS.includes(call.name);
@@ -676,7 +681,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         limitRefused = false;
         stepBase = seq;
         askBase = await requestCount(db, taskId, 'permission');
-        declined = false;
+        declined = gaveUp = false;
         refusedIdle = false;
         changed = true;
       }
@@ -709,7 +714,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 중간에 한 번 실패해도 뒤 단계가 성공했으면(다른 페이지로 돌아간 경우 등) 요약 답만으로 성립한다(명세 §8).
     // 파일이 하나 남았어도 마지막 도구가 실패했으면 요청의 나머지를 못 한 것이다(메모만 쓰고 열지 못한 주소 같은 경우, S17): 완료가 아니다. 쓴 문서는 실패 뒤에도 남는다.
     // 허락 답 없이 알린 「하지 않았다」는 도구 실패를 덮지 않는다.
-    if (!lastToolOk && !(declined && permissionAnswered)) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
+    if (!lastToolOk && !(declined && permissionAnswered) && !gaveUp) throw new NoResultError(fileWritten ? '문서는 남겼지만 마지막 도구가 실패로 끝났다' : '결과 파일 없이 마지막 도구가 실패로 끝났다');
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => { throw new StorageError(e); });
     // 허락이 확실하지 않은 답 뒤에 아무 동작도 하지 않고 끝났으면 「완료」로 보이지 않게 한다(명세 §6).
     if (freeAnswer && !acted && !fileWritten) declined = true;
@@ -720,8 +725,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 한도 때문에 아무것도 움직이지 못한 일도 완료가 아니다(#327).
     const limited = limitRefused && !acted && !fileWritten;
     if (limited) declined = true;
+    // 막혀서 못 했다고 알렸으면 허락을 받은 뒤라도 「하지 못했어요」다. 주문 번호가 있으면 한 일이다(#337).
+    if (gaveUp && receipts.length > 0) declined = false;
+    const blocked = gaveUp && receipts.length === 0 && !refusedIdle && !(vault && (await inputRefused(db, taskId)));
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-    const unable = limited || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
+    const unable = limited || blocked || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);
@@ -743,7 +751,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return;
     }
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
-    logFailure('task_failed', { taskId, code, ...(e instanceof StalledError ? { at: e.at } : {}) }, e instanceof ComputerOpenError ? e.cause : e);
+    logFailure('task_failed', { taskId, code, ...(e instanceof StalledError || e instanceof PageStalledError ? { at: e.at } : {}) }, e instanceof ComputerOpenError ? e.cause : e);
     const finishedAt = now();
     // 새 컨테이너로도 첫 단계를 못 했으면 「하지 못했어요」로 닫는다. 아무것도 나가지 않았다.
     if (e instanceof StartStalledError) {

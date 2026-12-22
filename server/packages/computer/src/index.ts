@@ -10,3 +10,5 @@ export * from './site.js';
 export * from './redact.js';
 export * from './vaultBrowser.js';
 export * from './guard.js';
+export * from './errors.js';
+export * from './within.js';

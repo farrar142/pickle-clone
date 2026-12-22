@@ -1,4 +1,4 @@
-import { LauncherError, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
@@ -52,14 +52,6 @@ export interface LauncherComputerOptions {
   busyWaitMs?: number;
   /** 사용자별 단계 원문 보관소. 없으면 저장하지 않는다. */
   outputsFor?: (userId: string) => OutputStore;
-}
-
-const TIMED_OUT = Symbol('timed out');
-
-async function within<T>(ms: number, work: Promise<T>): Promise<T | typeof TIMED_OUT> {
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<typeof TIMED_OUT>((resolve) => (timer = setTimeout(() => resolve(TIMED_OUT), ms)));
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 /**

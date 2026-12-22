@@ -1,10 +1,11 @@
 // `VaultComputer` 의 Playwright 구현(명세 §5·§6·§9).
 import type { BrowserContext, ElementHandle, Frame, Locator, Page } from 'playwright-core';
 import type { FillField, LoginState } from '@pickle/vault';
-import { BrowserToolError } from './errors.js';
+import { BrowserToolError, PageStalledError } from './errors.js';
 import { STATE_PAGE_PATH } from './guard.js';
 import { Redactor } from './redact.js';
 import { registrableDomain, siteOf, squash, underSite } from './site.js';
+import { TIMED_OUT, within } from './within.js';
 import type { FillTarget, FrameSite, HeldFields, VaultComputer, VaultMark } from './vault.js';
 
 export interface BrowserVaultOptions {
@@ -15,6 +16,8 @@ export interface BrowserVaultOptions {
   allowHttpHosts: string[];
   /** 컨테이너 자신을 막는 감시가 켜져 있다. 꺼져 있으면 로그인 상태를 넣지 않는다. */
   guarded: boolean;
+  /** 값을 가리려고 페이지에 묻는 호출 하나의 한도(ms). */
+  askTimeoutMs: number;
   /** 우리가 여는 탭은 「새 탭 따라가기」와 탐색 전 훅에서 뺀다. */
   internally: <T>(fn: () => Promise<T>) => Promise<T>;
 }
@@ -246,16 +249,32 @@ export class BrowserVault implements VaultComputer {
     const now: string[] = [];
     for (const page of this.o.context.pages()) {
       for (const frame of page.frames().filter(hasDocument)) {
-        const fields = await frame.$$('input[type=password]').catch(() => []);
+        const fields = await this.ask('password_fields', () => frame.$$('input[type=password]'), []);
         for (const field of fields) {
-          now.push(await field.inputValue({ timeout: 1000 }).catch(() => ''));
-          await field.dispose().catch(() => {});
+          now.push(await this.valueOf('password_value', field));
+          void field.dispose().catch(() => {});
         }
       }
     }
-    for (const h of this.filled) now.push(await h.inputValue({ timeout: 1000 }).catch(() => ''));
+    for (const h of this.filled) now.push(await this.valueOf('filled_value', h));
     for (const v of now) if (v.length >= REMEMBER) this.seen.add(v);
     return [...new Set([...now.filter(Boolean), ...this.seen])];
+  }
+
+  private valueOf(at: string, field: ElementHandle): Promise<string> {
+    return this.ask(at, () => field.inputValue({ timeout: this.o.askTimeoutMs }), '');
+  }
+
+  /**
+   * 페이지에 묻는다. 물을 것이 사라졌으면(닫힌 탭, 바뀐 문서) [gone]. 돌아오지 않으면(이동 중이거나 멈춘 화면)
+   * 한 번 더 묻고, 그래도 없으면 던진다: 읽지 못한 것을 없는 것으로 치면 그 값이 가려지지 않는다(#337).
+   */
+  private async ask<T>(at: string, call: () => Promise<T>, gone: T): Promise<T> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const answer = await within(this.o.askTimeoutMs, call().catch((e: unknown) => ((e as Error).name === 'TimeoutError' ? TIMED_OUT : gone)));
+      if (answer !== TIMED_OUT) return answer;
+    }
+    throw new PageStalledError(at);
   }
 
   get blocksScreenshot(): boolean {
