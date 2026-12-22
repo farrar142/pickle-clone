@@ -24,11 +24,15 @@ class FakeServer {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
                 if (request.path!!.startsWith("/v1/messages")) return MockResponse().setHeader("content-type", "application/json").setBody(history)
+                handler?.invoke(request)?.let { return it }
                 return routes["${request.method} ${request.path}"] ?: MockResponse().setResponseCode(404).setBody("""{"error":{"code":"not_found"}}""")
             }
         }
         server.start()
     }
+
+    /** 요청 본문에 따라 답이 달라지는 가짜(금고 노드 등). null 이면 [on] 의 답. */
+    @Volatile var handler: ((RecordedRequest) -> MockResponse?)? = null
 
     /** `GET /v1/messages` 의 답. */
     @Volatile var history = """{"messages":[],"lastEventId":0}"""

@@ -3,6 +3,7 @@ import java.net.URI
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // google-services.json 은 커밋하지 않는다(CI 가 Secret 에서 풀어 쓴다). 없으면 FCM 없이 빌드한다.
@@ -48,6 +49,8 @@ android {
         versionName = "0.1.${versionCode}"
 
         buildConfigField("String", "SERVER_BASE_URL", "\"$serverUrl\"")
+        // 앱이 받는 금고 노드의 플랫폼. 서버 응답으로 바뀌지 않는다(명세 03 §4).
+        buildConfigField("String", "VAULT_NODE_PLATFORM", "\"local\"")
         // App Link 필터와 평문 허용(로컬 http 서버)이 이 값을 따른다.
         manifestPlaceholders["serverScheme"] = serverUri.scheme
         manifestPlaceholders["serverHost"] = serverUri.host
@@ -150,6 +153,7 @@ dependencies {
     implementation(project(":protocol"))
     implementation(project(":interpreter"))
     implementation(project(":storage"))
+    implementation(project(":vault"))
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
@@ -163,6 +167,8 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.okhttp.mockwebserver)
+    // 가짜 금고 노드가 명령을 풀고 답에 서명한다.
+    testImplementation(libs.bouncycastle)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)

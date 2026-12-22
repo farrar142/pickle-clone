@@ -22,6 +22,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +49,7 @@ import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
+import kr.co.sandcorp.pickle.vault.Vault
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: Int, val parent: MyPage? = null) {
@@ -58,7 +60,13 @@ private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     Devices(R.string.my_devices, Account),
     Terms(R.string.my_terms, Privacy),
     PrivacyPolicy(R.string.privacy_title, Privacy),
+    ConnectedApps(R.string.vault_apps_title),
+    Payments(R.string.my_payment),
+    Secrets(R.string.my_secrets),
 }
+
+/** 금고가 있어야 열리는 화면. */
+private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Secrets)
 
 /** 알림 설정 화면이 쓰는 서버 읽기·쓰기. `load` 는 못 받으면 null, `save` 는 저장됐으면 true. */
 class NotificationSetting(val load: suspend () -> Boolean? = { true }, val save: suspend (Boolean) -> Boolean = { true })
@@ -67,10 +75,10 @@ class NotificationSetting(val load: suspend () -> Boolean? = { true }, val save:
 private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
     R.string.my_usage_limit to null,
     R.string.my_limit_reset to null,
-    R.string.my_connected_apps to null,
+    R.string.my_connected_apps to MyPage.ConnectedApps,
     R.string.my_privacy to MyPage.Privacy,
-    R.string.my_payment to null,
-    R.string.my_secrets to null,
+    R.string.my_payment to MyPage.Payments,
+    R.string.my_secrets to MyPage.Secrets,
     R.string.my_visibility to null,
     R.string.my_permission to MyPage.Permission,
     R.string.my_account to MyPage.Account,
@@ -92,12 +100,25 @@ fun MyTab(
     pickleName: String,
     permission: PermissionUi,
     onTalk: () -> Unit,
+    vault: Vault? = null,
 ) {
     var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
-    BackHandler(enabled = page != null) { page = page?.parent }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val back = { if (editing != null) editing = null else page = page?.parent }
+    BackHandler(enabled = page != null) { back() }
     when (val p = page) {
-        null -> MyList { page = it }
-        else -> SubPage(p.title, onBack = { page = p.parent }) {
+        null -> {
+            val vaultOn = vault != null && vault.available.collectAsState().value
+            if (vault != null) LaunchedEffect(vault) { vault.refreshAvailable() }
+            MyList(vaultOn) { page = it }
+        }
+        else -> SubPage(
+            when {
+                p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
+                p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
+                else -> stringResource(p.title)
+            },
+            onBack = { back() }) {
             when (p) {
                 MyPage.Account -> MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
@@ -109,6 +130,9 @@ fun MyTab(
                 MyPage.PrivacyPolicy -> Document(R.string.privacy_body)
                 MyPage.Notifications -> NotificationPage(notifications)
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
+                MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
+                MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
+                MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit
             }
         }
@@ -116,11 +140,14 @@ fun MyTab(
 }
 
 @Composable
-private fun MyList(onOpen: (MyPage) -> Unit) {
+private fun MyList(hasVault: Boolean, onOpen: (MyPage) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TabTitle(R.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            for ((label, page) in MY_ROWS) MyRow(stringResource(label), page?.let { { onOpen(it) } })
+            for ((label, row) in MY_ROWS) {
+                val page = row?.takeIf { hasVault || it !in VAULT_PAGES }
+                MyRow(stringResource(label), page?.let { { onOpen(it) } })
+            }
             Text(
                 BuildConfig.VERSION_NAME,
                 style = MaterialTheme.typography.labelSmall,
@@ -283,7 +310,7 @@ private fun NotificationPage(setting: NotificationSetting) {
 
 /** 뒤로 가기와 제목이 있는 하위 화면. */
 @Composable
-internal fun SubPage(title: Int, onBack: () -> Unit, content: @Composable () -> Unit) {
+internal fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
     val back = stringResource(R.string.back)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +320,7 @@ internal fun SubPage(title: Int, onBack: () -> Unit, content: @Composable () -> 
             ) {
                 Icon(painterResource(PickleIcons.ArrowBack), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(stringResource(title), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = PickleTheme.spacing.md))
+            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = PickleTheme.spacing.md))
         }
         content()
     }
