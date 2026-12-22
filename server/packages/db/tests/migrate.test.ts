@@ -5,6 +5,7 @@ import { createTestDb, type TestDb } from '../src/testing.js';
 const TABLES = [
   'users', 'auth_identities', 'invites', 'auth_flows', 'auth_tickets', 'devices', 'sessions',
   'pickles', 'messages', 'tasks', 'task_steps', 'cards', 'artifacts', 'events',
+  'permission_rules', 'permission_requests',
 ];
 
 describe('마이그레이션', () => {

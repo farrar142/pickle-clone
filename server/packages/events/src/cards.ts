@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { appendEvent, cards, messages, tasks, type Db } from '@pickle/db';
+import { appendEvent, cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { TASK_CARD_REF, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
@@ -29,7 +29,7 @@ export interface CreatedCard {
  */
 export async function createTaskCard(db: Db, redis: Redis, o: { userId: string; taskId: string; state: TaskCardState }): Promise<CreatedCard & { created: boolean }> {
   const out = await db.transaction(async (tx) => {
-    const [existing] = await tx.select().from(cards).where(eq(cards.taskId, o.taskId)).limit(1);
+    const [existing] = await tx.select().from(cards).where(and(eq(cards.taskId, o.taskId), isNull(cards.requestId))).limit(1);
     if (existing) return { card: { cardId: existing.id, messageId: existing.messageId!, eventSeq: existing.eventSeq }, envs: [] as Envelope[], created: false };
     const cardId = randomUUID();
     const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: TASK_CARD_REF } }).returning();
@@ -45,18 +45,22 @@ export async function createTaskCard(db: Db, redis: Redis, o: { userId: string; 
 }
 
 /**
- * 카드 상태에 연산을 적용하고 `card.patch` 를 낸다. 카드 행을 잠가 같은 카드의 패치를 직렬화하므로
- * 번호 순서와 상태에 반영된 순서가 같다. 스냅샷의 `eventSeq` 이하 패치는 앱이 버린다.
+ * 카드 상태에 연산을 적용하고 `card.patch` 를 쓴다. 카드 행을 잠가 같은 카드의 패치를 직렬화하므로
+ * 번호 순서와 상태에 반영된 순서가 같다. 스냅샷의 `eventSeq` 이하 패치는 앱이 버린다. 발행은 부르는 쪽이 커밋 뒤에 한다.
  */
-export async function patchCard(db: Db, redis: Redis, o: { userId: string; cardId: string; ops: PatchOp[] }): Promise<number> {
-  const { env, seq } = await db.transaction(async (tx) => {
-    const [c] = await tx.select().from(cards).where(eq(cards.id, o.cardId)).for('update').limit(1);
+export async function patchCardTx(tx: DbExecutor, o: { userId: string; cardId: string; ops: PatchOp[] }): Promise<{ seq: number; env: Envelope }> {
+  return tx.transaction(async (t) => {
+    const [c] = await t.select().from(cards).where(eq(cards.id, o.cardId)).for('update').limit(1);
     if (!c) throw new Error(`카드가 없다: ${o.cardId}`);
     const state = applyOps(c.state, o.ops);
-    const ev = await appendEvent(tx, o.userId, 'card.patch', { cardId: o.cardId, ops: o.ops });
-    await tx.update(cards).set({ state, eventSeq: ev.seq }).where(eq(cards.id, o.cardId));
+    const ev = await appendEvent(t, o.userId, 'card.patch', { cardId: o.cardId, ops: o.ops });
+    await t.update(cards).set({ state, eventSeq: ev.seq }).where(eq(cards.id, o.cardId));
     return { seq: ev.seq, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };
   });
+}
+
+export async function patchCard(db: Db, redis: Redis, o: { userId: string; cardId: string; ops: PatchOp[] }): Promise<number> {
+  const { env, seq } = await patchCardTx(db, o);
   await publishEnvelope(redis, o.userId, env);
   return seq;
 }

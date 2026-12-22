@@ -218,3 +218,13 @@ describe('끝난 웹 일 이력(#124)', () => {
     expect(sent).toContain('「[기록]」 줄은 시스템이 남긴 사실 기록');
   });
 });
+
+describe('허락 대기인 작업', () => {
+  it('다음 차례의 「진행 중인 작업」에 「허락 대기」로 실린다', async () => {
+    const userId = await newChatUser();
+    await e.t.db.insert(tasks).values({ userId, title: '🛒 귤 주문', status: 'awaiting_permission' });
+    nextReply = () => '답을 기다리고 있어요';
+    await createTurnRunner(router)({ db: e.t.db, redis: e.redis }, userId, (await userSays(userId, '어떻게 됐어?', 'c1')).id);
+    expect(String(prompts.at(-1)![0]!.content)).toMatch(/귤 주문[^\n]*허락 대기/);
+  });
+});

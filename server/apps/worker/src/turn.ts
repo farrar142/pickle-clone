@@ -21,7 +21,7 @@ import { createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECON
 import type { ChatDeps } from './chat.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
-import { taskFailedText, taskRecordText } from './texts.js';
+import { taskFailedText, taskRecordText, TASK_STATUS_TEXT } from './texts.js';
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -158,12 +158,12 @@ async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ titl
   const rows = await deps.db
     .select({ title: tasks.title, status: tasks.status, state: cards.state })
     .from(tasks)
-    .leftJoin(cards, eq(cards.taskId, tasks.id))
+    .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, [...ACTIVE_STATUSES])))
     .orderBy(tasks.queuedAt);
   return rows.map((r) => ({
     title: r.title ?? '작업',
-    step: r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : '준비하는 중',
+    step: r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? TASK_STATUS_TEXT.awaiting_permission! : '준비하는 중',
   }));
 }
 
