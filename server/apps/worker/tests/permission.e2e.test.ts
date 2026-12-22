@@ -76,7 +76,14 @@ describe.skipIf(!exe)('허락 카드 e2e', () => {
       chrome = await launchChromium(exe!);
       const cdp = new URL(chrome.cdpUrl);
       const ep: ComputerEndpoint = { host: cdp.hostname, cdpPort: Number(cdp.port), apiPort: 1 };
-      const launcher: Launcher = { create: async () => ep, delete: async () => {}, list: async () => ({ containers: [], networks: [] }), ensureVolume: async () => {} };
+      // 답이 오면 컨테이너가 살아 있는지 list 로 확인하므로, 만든 것은 목록에 보여야 한다.
+      const running = new Set<string>();
+      const launcher: Launcher = {
+        create: async (taskId) => (running.add(taskId), ep),
+        delete: async (taskId) => void running.delete(taskId),
+        list: async () => ({ containers: [...running].map((taskId) => ({ taskId, id: taskId, state: 'running', createdAt: new Date().toISOString() })), networks: [] }),
+        ensureVolume: async () => {},
+      };
       const computer = new LauncherComputer({ launcher, waitReady: async () => {} });
       const { router, seen } = scriptedRouter(script(shop.url));
       const userId = await newSettingUser(e);
