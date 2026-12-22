@@ -183,6 +183,12 @@ class AppController(
     /** 로그인된 기기 목록. 못 받으면 null. */
     suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
 
+    /** 「작업 끝」 알림이 켜져 있는가. 못 받으면 null. */
+    suspend fun notifyTaskDone(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyTaskDone
+
+    /** 「작업 끝」 알림을 저장한다. 저장됐으면 true. */
+    suspend fun setNotifyTaskDone(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, on) } is ApiResult.Ok
+
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
         chat.stop()

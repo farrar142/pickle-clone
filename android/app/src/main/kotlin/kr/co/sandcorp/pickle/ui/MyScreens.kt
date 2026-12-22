@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -38,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.BuildConfig
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
@@ -55,6 +59,9 @@ private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     Terms(R.string.my_terms, Privacy),
     PrivacyPolicy(R.string.privacy_title, Privacy),
 }
+
+/** 알림 설정 화면이 쓰는 서버 읽기·쓰기. `load` 는 못 받으면 null, `save` 는 저장됐으면 true. */
+class NotificationSetting(val load: suspend () -> Boolean? = { true }, val save: suspend (Boolean) -> Boolean = { true })
 
 /** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
 private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
@@ -78,7 +85,7 @@ private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
 const val MY_CHEVRON_TAG = "my-chevron"
 
 @Composable
-fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>?) {
+fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>?, notifications: NotificationSetting) {
     var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
     BackHandler(enabled = page != null) { page = page?.parent }
     when (val p = page) {
@@ -93,6 +100,7 @@ fun MyTab(onSignOut: () -> Unit, loadDevices: suspend () -> List<LoggedInDevice>
                 }
                 MyPage.Terms -> Document(R.string.terms_body)
                 MyPage.PrivacyPolicy -> Document(R.string.privacy_body)
+                MyPage.Notifications -> NotificationPage(notifications)
                 else -> Unit
             }
         }
@@ -206,6 +214,60 @@ private fun DeviceRow(d: LoggedInDevice) {
         )
         if (details.isNotEmpty()) {
             Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private sealed interface SettingState {
+    data object Loading : SettingState
+    data object Failed : SettingState
+    data class Loaded(val on: Boolean, val saving: Boolean = false, val saveFailed: Boolean = false) : SettingState
+}
+
+/** 「작업 끝」 켜기·끄기. 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. */
+@Composable
+private fun NotificationPage(setting: NotificationSetting) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(attempt) {
+        state = SettingState.Loading
+        state = setting.load()?.let { SettingState.Loaded(it) } ?: SettingState.Failed
+    }
+    Box(Modifier.fillMaxSize()) {
+        when (val s = state) {
+            SettingState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+            SettingState.Failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.notifications_error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
+            }
+            is SettingState.Loaded -> Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PickleTheme.sizes.touchTarget)
+                        .toggleable(value = s.on, enabled = !s.saving, role = Role.Switch) { on ->
+                            state = SettingState.Loaded(on, saving = true)
+                            scope.launch {
+                                state = if (setting.save(on)) SettingState.Loaded(on) else SettingState.Loaded(s.on, saveFailed = true)
+                            }
+                        }
+                        .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(stringResource(R.string.notifications_task_done), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Switch(checked = s.on, onCheckedChange = null, enabled = !s.saving)
+                }
+                if (s.saveFailed) {
+                    Text(
+                        stringResource(R.string.notifications_save_error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+                    )
+                }
+            }
         }
     }
 }

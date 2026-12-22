@@ -67,6 +67,12 @@ class PickleApi(
             WireJson.decodeFromString<MeResponse>(it)
         }
 
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean): ApiResult<NotificationSettings> =
+        send(
+            Request.Builder().url(url("v1/settings/notifications")).header("Authorization", "Bearer $accessToken")
+                .put(WireJson.encodeToString(NotificationSettings(taskDone)).toRequestBody(jsonType)).build(),
+        ) { WireJson.decodeFromString<NotificationSettings>(it) }
+
     suspend fun agreeTerms(accessToken: String, version: String): ApiResult<StepResponse> =
         send(post("v1/onboarding/terms", WireJson.encodeToString(TermsRequest(version)), accessToken)) { WireJson.decodeFromString<StepResponse>(it) }
 
