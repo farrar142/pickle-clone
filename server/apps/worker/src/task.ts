@@ -23,6 +23,8 @@ export interface Handoff {
   calls: AgentCall[];
   /** 대화 차례의 모델 출력이 상한에 걸려 `calls` 의 입력이 잘려 있다. */
   truncated?: boolean;
+  /** 대화 차례가 같은 응답에서 먼저 실행한 `set_*` 의 결과. */
+  doneResults?: Array<{ call: AgentCall; ok: boolean; text: string }>;
 }
 
 export interface TaskDeps {
@@ -168,8 +170,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
-      const { pickleName, autonomy, waiting } = await promptState(db, userId);
-      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, waiting });
+      const { pickleName, autonomy, rules, waiting } = await promptState(db, userId);
+      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, waiting });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet() };
     let permissionAnswered = Boolean(request);
@@ -194,7 +196,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         { role: 'user', content: resumeNotice(steps.filter((s) => s.tool !== ASK_PERMISSION)) },
       ];
     } else {
-      messages = [...handoff!.messages];
+      // 이어지는 도구 결과와 한 덩이로 합쳐져 그 응답의 모든 tool_use 에 결과가 대응한다.
+      messages = [...handoff!.messages, ...(handoff!.doneResults?.length ? [toolResultMessage(handoff!.doneResults)] : [])];
       pending = handoff!.calls;
       truncated = handoff!.truncated === true;
     }

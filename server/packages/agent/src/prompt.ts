@@ -1,4 +1,5 @@
 import { autonomyLines } from './autonomy.js';
+import { SETTING_GUIDE } from './settings.js';
 
 export interface PromptContext {
   userName: string;
@@ -9,6 +10,10 @@ export interface PromptContext {
   computer?: boolean;
   /** `pickles.autonomy` 의 지금 값. 비었으면 `ask_always`. 모델을 부를 때마다 다시 읽어 넘긴다. */
   autonomy?: string | null;
+  /** 사용자가 정해 둔 한 줄 예외. */
+  rules?: Array<{ no: number; text: string }>;
+  /** `set_*` 도구를 보이는 호출(대화 차례). */
+  settingTools?: boolean;
   /** 답을 기다리는 허락 요청. */
   waiting?: Array<{ task: string; title: string; options: string[] }>;
 }
@@ -38,7 +43,10 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 모르는 것을 아는 척하지 않습니다.',
     '- 이력의 「[기록]」 줄은 시스템이 남긴 사실 기록입니다. 작업은 따로 돌아서 그 도구 호출 원문은 이 대화에 실리지 않습니다. 도구 호출이 안 보인다는 이유로 기록된 작업·연 페이지·남긴 문서와 그 작업 뒤에 한 결과 답을 부인하거나 믿지 말라고 하지 않습니다.',
   ];
+  if (ctx.settingTools) lines.push(SETTING_GUIDE);
   lines.push('', ...autonomyLines(ctx.autonomy));
+  const rules = ctx.rules ?? [];
+  if (rules.length > 0) lines.push('', '사용자가 정해 둔 예외(수준보다 우선한다. 적힌 대로 따른다):', ...rules.map((r) => `[${r.no}] ${r.text}`));
   const waiting = ctx.waiting ?? [];
   if (waiting.length > 0) {
     lines.push('', '허락을 기다리는 일:');
