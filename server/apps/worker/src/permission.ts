@@ -1,9 +1,9 @@
-import { and, count, eq, desc, exists, gt, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput } from '@pickle/agent';
 import { cards, permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
-import { createPermissionCardTx, patchCardTx, permissionChannel, publishEnvelope } from '@pickle/events';
+import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { transitionTask } from './taskState.js';
 
@@ -43,7 +43,7 @@ export interface AskInput {
  * 허락을 여쭙는다: 요청 행·허락 카드·`running → awaiting_permission`·이어갈 이력·단계 줄·작업 카드 패치를 한 트랜잭션에 쓴다.
  * 한도를 넘었으면 아무것도 쓰지 않고 모델에 돌려줄 오류 글을 낸다.
  */
-export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; held: boolean; holdUntil: Date } | { error: string }> {
+export async function askPermission(deps: { db: Db; redis: Redis }, limits: PermissionLimits, a: AskInput): Promise<{ requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string }> {
   const { db, redis } = deps;
   const [asked] = await db.select({ n: count() }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId));
   if (asked!.n >= limits.maxAsksPerTask) return { error: permissionTaskLimitText(limits.maxAsksPerTask) };
@@ -71,7 +71,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
       .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, emoji, title, rows, options, holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
-    const { envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
+    const { card, envs } = await createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } });
     const seq = a.resume.state.seq;
     await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'ask_permission', label, input: a.input, startedAt: a.now, endedAt: a.now });
     const patched = await patchCardTx(tx, {
@@ -83,10 +83,10 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
         { op: 'replace', path: '/currentLabel', value: WAITING_LABEL },
       ],
     });
-    return { requestId, held, envs: [...envs, patched.env] };
+    return { requestId, cardId: card.cardId, held, envs: [...envs, patched.env] };
   });
   for (const env of out.envs) await publishEnvelope(redis, a.userId, env);
-  return { requestId: out.requestId, held: out.held, holdUntil };
+  return { requestId: out.requestId, cardId: out.cardId, held: out.held, holdUntil };
 }
 
 /** 「내림」: 답이 아직 없고 아무도 내리지 않았을 때만 이긴다. 진 쪽은 그 사이 답이 확정됐거나 이미 내려진 것이다. */
@@ -120,7 +120,20 @@ export async function isResumable(db: Db, taskId: string, requestId: string): Pr
 export const optionLabelOf = (r: { options: unknown; optionId: string | null }): string | undefined =>
   (r.options as Array<{ id: string; label: string }>).find((x) => x.id === r.optionId)?.label;
 
+/** 답이 온 지 [olderThanMs] 넘었는데 작업이 아직 허락 대기인 요청: 재개 job 이 못 들어갔거나 잃었다. */
+export async function stuckAnswers(db: Db, before: Date): Promise<Array<{ requestId: string; taskId: string; userId: string }>> {
+  const rows = await db
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, userId: permissionRequests.userId })
+    .from(permissionRequests)
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(and(eq(permissionRequests.status, 'answered'), eq(tasks.status, 'awaiting_permission'), lt(permissionRequests.answeredAt, before)));
+  const stuck = [];
+  for (const r of rows) if (await isResumable(db, r.taskId, r.requestId)) stuck.push(r);
+  return stuck;
+}
+
 export interface AwaitInput {
+  userId: string;
   taskId: string;
   requestId: string;
   startedAt: Date;
@@ -137,7 +150,7 @@ export interface AwaitInput {
 
 /**
  * 컨테이너를 쥔 채 답을 기다린다(Redis 알림, 놓치면 `pollMs` 마다 다시 읽기). 답이 오면 `awaiting_permission → running` 을
- * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
+ * 이긴 쪽만 같은 화면에서 이어 간다. `holdUntil`·비켜 달라는 신호·`stop`·구독이나 DB 오류는 「내림」으로 가고, 그때와 이어 갈 수 없을 때는 null 이다 —
  * 작업은 허락 대기에 남고 부른 쪽이 컨테이너를 내린다.
  */
 export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionLabel?: string; startedAt: Date } | null> {
@@ -145,15 +158,23 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
   const sub = redis.duplicate();
   let wake = (): void => {};
   let broken = false;
+  let preempted = false;
   const onStop = (): void => wake();
   o.stop?.addEventListener('abort', onStop);
   try {
-    sub.on('message', () => wake());
+    sub.on('message', (channel: string, from: string) => {
+      // 자기 작업의 낡은 재개 job 이 쏜 신호로는 비키지 않는다.
+      if (channel === preemptChannel(o.userId)) {
+        if (from === o.taskId) return;
+        preempted = true;
+      }
+      wake();
+    });
     sub.on('error', () => {
       broken = true;
       wake();
     });
-    await sub.subscribe(permissionChannel(o.taskId));
+    await sub.subscribe(permissionChannel(o.taskId), preemptChannel(o.userId));
     for (;;) {
       // 읽기 전에 귀를 연다: 읽는 사이에 온 알림을 놓치지 않는다.
       let timer: NodeJS.Timeout | undefined;
@@ -181,7 +202,7 @@ export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput)
           if (won.length === 0) return null;
           return { answer: r.answerText!, answeredBy: r.answeredBy, optionLabel: optionLabelOf(r), startedAt };
         }
-        if (broken || o.stop?.aborted || o.now() >= o.holdUntil) {
+        if (broken || preempted || o.stop?.aborted || o.now() >= o.holdUntil) {
           if (await releaseContainer(db, o.requestId, o.now())) return null;
           continue; // 졌다: 그 사이 답이 왔거나 이미 내려졌다.
         }

@@ -6,6 +6,8 @@ import type { ServerEventType } from '@pickle/protocol';
 export const eventChannel = (userId: string): string => `pickle:events:${userId}`;
 /** 허락 답이 확정됐음을 기다리는 job 에 알리는 채널. */
 export const permissionChannel = (taskId: string): string => `pickle:permission:${taskId}`;
+/** 같은 사용자의 다른 job 이 컴퓨터를 기다린다. 메시지는 보내는 job 의 작업 id 다. */
+export const preemptChannel = (userId: string): string => `pickle:preempt:${userId}`;
 const statusKey = (userId: string): string => `pickle:status:${userId}`;
 /** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
 /** worker 가 차례 도중 갱신한다. 죽으면 이 시간 뒤에 사라진다. */
