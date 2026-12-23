@@ -53,7 +53,7 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 
 ## 직접 조작
 
-`-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml` 로 띄운다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
+`-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml` 로 띄운다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
 
 | 키 | 값 |
 |---|---|
@@ -68,6 +68,20 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 
 - 가짜 가게 이름이 사설·`100.64/10` 주소로 풀리면 방화벽 규칙이 막는다. `apply`·`status` 에 `LIVE_FW_ALLOW=<그 주소>` 를 준다.
 - 운영과 같은 호스트라면 `LIVE_TURN_IP` 를 운영과 다르게 한다(3478 이 겹친다). 방화벽 규칙은 호스트에 한 벌이라 작업 풀을 운영과 같게 둔다.
+
+## 통화
+
+livekit·음성 에이전트는 「직접 조작」의 겹침에 있다. livekit 은 프록시 없이 `ws` 로 연다. 키는 비워도 스테이징 기본값으로 뜬다.
+
+| 키 | 값 |
+|---|---|
+| `CALLS_ENABLED` | `1` |
+| `LIVEKIT_PUBLIC_URL` | `ws://<STAGING_HOST>:55405` (앱은 평문을 이 호스트만 허용) |
+| `VOICE_API_URL` · `VOICE_API_TOKEN` | 음성 게이트웨이 |
+| `PHONE_STUB_TOKEN` | 개발용 받는 화면의 토큰 |
+| `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | 비우면 스테이징 기본값 |
+| `LIVEKIT_BIND_IP` · `LIVEKIT_NODE_IP` | 비우면 `LIVE_BIND_IP` |
+| `LIVEKIT_BIND_PORT` · `LIVEKIT_TCP_PORT` · `LIVEKIT_UDP_PORT` | 비우면 55405 · 55406 · 55407 |
 
 ## 가짜 가게 이름
 

@@ -83,6 +83,11 @@ export class FallbackTextToSpeech implements TextToSpeech {
   }
 }
 
+/** 목소리를 정하지 않고 부른 문장도 고른 목소리로 말한다(대행 전화). mac 으로 갈아타면 mac 의 기본 목소리다. */
+export function withVoice(tts: TextToSpeech, chosen: string | null): TextToSpeech {
+  return { voices: () => tts.voices(), synth: (text, voice, signal) => tts.synth(text, voice ?? chosen, signal) };
+}
+
 export function selectTextToSpeech(settings: CallSettings, mac: TextToSpeech, outside: TextToSpeech = new EdgeTextToSpeech()): TextToSpeech {
   return settings.ttsProvider === 'mac' ? mac : new FallbackTextToSpeech(outside, mac);
 }

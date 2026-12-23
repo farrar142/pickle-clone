@@ -1,6 +1,6 @@
 # 운영 compose. 값은 배포 폴더의 .env(키 이름은 .env.example)에서 받는다. DB·큐·저장소는 이 묶음의 것이다.
 # 비밀 보관(vault-*)의 비밀값은 서비스마다 다른 env 파일에서 받는다(docs/operations.md). 스테이징도 이 파일을 쓴다.
-# 바깥에 열리는 것은 api 의 127.0.0.1:${API_BIND_PORT} 하나뿐이다.
+# 바깥에 열리는 것은 api 의 127.0.0.1:${API_BIND_PORT} 하나뿐이다(겹침 파일 live·voice 가 더하는 것은 따로).
 name: pickle-clone
 
 # 노드가 쓰는 쪽과 api 가 읽는 쪽이 같은 기록 버킷을 봐야 한다.
@@ -65,6 +65,11 @@ services:
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
       VAULT_LOG_NAME: *vault_log_name
+      # 실제 회선이 없고 개발용 길은 운영에서 켜지 않는다. .env 에 무엇을 적어도 이 값이 이긴다(명세 07 §8).
+      PHONE_LINE: practice
+      PHONE_STUB_ALLOW: ""
+      PHONE_STUB_TOKEN: ""
+      DEV_VOICE_ALLOW: ""
     depends_on:
       db:
         condition: service_healthy
@@ -96,6 +101,11 @@ services:
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
       LAUNCHER_URL: http://launcher:8090
+      # 실제 회선이 없고 개발용 길은 운영에서 켜지 않는다. .env 에 무엇을 적어도 이 값이 이긴다(명세 07 §8).
+      PHONE_LINE: practice
+      PHONE_STUB_ALLOW: ""
+      PHONE_STUB_TOKEN: ""
+      DEV_VOICE_ALLOW: ""
     depends_on:
       db:
         condition: service_healthy

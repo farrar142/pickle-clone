@@ -1,17 +1,11 @@
 // 바깥 합성: Edge TTS(명세 07 §10). 비공식 경로라 연결·토큰은 `msedge-tts` 에 맡기고, 여기서는 mp3 를 PCM16 mono 24kHz 로 푼다.
-import { EDGE_DEFAULT_VOICE } from '@pickle/protocol';
+import { EDGE_DEFAULT_VOICE, EDGE_VOICES } from '@pickle/protocol';
 import { TTS_SAMPLE_RATE, type TextToSpeech, type Voice } from '@pickle/voice';
 import { MPEGDecoder } from 'mpg123-decoder';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 /** 글 하나를 24kHz mono mp3 조각으로. `signal` 이 끊기면 연결을 닫는다. */
 export type EdgeMp3Source = (text: string, voice: string, signal: AbortSignal) => AsyncIterable<Uint8Array>;
-
-const VOICES: Voice[] = [
-  { id: EDGE_DEFAULT_VOICE, label: '선히' },
-  { id: 'ko-KR-InJoonNeural', label: '인준' },
-  { id: 'ko-KR-HyunsuMultilingualNeural', label: '현수' },
-];
 
 /** SSML 에 넣는 글. `msedge-tts` 는 이스케이프하지 않는다. */
 export const escapeSsml = (text: string): string =>
@@ -49,12 +43,12 @@ export class EdgeTextToSpeech implements TextToSpeech {
   constructor(private readonly mp3: EdgeMp3Source = msedgeMp3) {}
 
   async voices(): Promise<Voice[]> {
-    return VOICES;
+    return [...EDGE_VOICES];
   }
 
   async *synth(text: string, voice: string | null, signal: AbortSignal): AsyncIterable<Int16Array> {
     // 다른 어댑터의 목소리 id 가 저장돼 있으면 기본 목소리로 말한다.
-    const name = VOICES.some((v) => v.id === voice) ? voice! : EDGE_DEFAULT_VOICE;
+    const name = EDGE_VOICES.some((v) => v.id === voice) ? voice! : EDGE_DEFAULT_VOICE;
     const decoder = new MPEGDecoder();
     await decoder.ready;
     try {

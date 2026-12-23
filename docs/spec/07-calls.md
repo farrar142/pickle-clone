@@ -525,6 +525,8 @@ sequenceDiagram
 | `GET /v1/calls/availability` | 켜짐 여부와 막힌 까닭 |
 | `POST /v1/calls` | 통화 만들기 → `{callId, url, token}`. 오류 `calls_busy`, `voice_unavailable`, `call_active`, `rate_limited` |
 | `POST /v1/calls/{id}/end` | 끝내기(여러 번 불러도 같다) |
+| `GET /v1/pickle/voice` | 목소리 → `{voices:[{id,label}], voice}`. 고를 것이 없으면(통화 꺼짐·mac 합성) `voices` 는 빈 배열, `voice` 는 null |
+| `PUT /v1/pickle/voice` `{voice}` | 저장 → `{voice}`. 목록에 없는 값 400, 고를 것이 없으면 404 |
 | `GET /v1/phone-calls`, `GET /v1/phone-calls/{id}` | 목록, 말 |
 | `PATCH`·`DELETE /v1/phone-calls/{id}` | 이름·넣어두기, 삭제(통화 중이면 409) |
 | `POST /v1/phone-calls/{id}/end` | 주인이 끊기·걸기 전 취소 |
@@ -605,6 +607,11 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `PHONE_STUB_TOKEN` | 스테이징만 |
 | `DEV_VOICE_ALLOW` | 스테이징·시험만 |
 | `VOICE_TTS_PROVIDER` | `edge`(비었을 때)·`mac` |
+| `LIVEKIT_BIND_IP` | 신호 포트를 열 호스트 주소(비면 `127.0.0.1`) |
+| `LIVEKIT_BIND_PORT` | 신호 포트(비면 7880) |
+| `LIVEKIT_UDP_PORT` | 소리 포트(비면 7882) |
+| `LIVEKIT_TCP_PORT` | 소리 TCP 포트(비면 7881) |
+| `LIVEKIT_NODE_IP` | 앱에 광고할 주소(비면 LiveKit 이 공인 주소를 알아낸다) |
 
 대장 몫:
 

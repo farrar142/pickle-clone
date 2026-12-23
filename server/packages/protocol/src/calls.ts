@@ -7,6 +7,27 @@ export type VoiceTtsProvider = 'mac' | 'edge';
 
 /** 바깥 합성(Edge TTS)의 목소리. */
 export const EDGE_DEFAULT_VOICE = 'ko-KR-SunHiNeural';
+/** 바깥 합성에서 고를 수 있는 목소리. 소리가 오는 ko-KR 목소리만 둔다. */
+export const EDGE_VOICES: readonly CallVoice[] = [
+  { id: EDGE_DEFAULT_VOICE, label: '선히' },
+  { id: 'ko-KR-InJoonNeural', label: '인준' },
+];
+
+export interface CallVoice {
+  id: string;
+  label: string;
+}
+
+/** `GET /v1/pickle/voice`. 고를 것이 없으면 `voices` 는 비고 `voice` 는 null. */
+export interface PickleVoices {
+  voices: CallVoice[];
+  voice: string | null;
+}
+
+/** 「목소리」 줄에 내는 목록. 둘 미만이면 비운다. mac 의 한국어 목소리는 하나다. */
+export function selectableVoices(settings: { enabled: boolean; ttsProvider: 'edge' | 'mac' }): CallVoice[] {
+  return settings.enabled && settings.ttsProvider === 'edge' && EDGE_VOICES.length > 1 ? [...EDGE_VOICES] : [];
+}
 
 export interface LiveKitSettings {
   /** 앱이 붙는 주소. */

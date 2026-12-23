@@ -76,6 +76,19 @@ if [ "$(grep -c 'docker-compose\.live\.yml' "$tmp/calls")" = 7 ] && grep -q 'pul
 fi
 grep -v '^LIVE_REDIS_ADMIN_PASSWORD=' "$tmp/dir/.env" >"$tmp/env" && mv "$tmp/env" "$tmp/dir/.env"
 run '직접 조작의 값이 빠지면 아무것도 바꾸지 않는다' 1 0 ''
+# 통화: LIVEKIT_PUBLIC_URL 이 있을 때만 겹쳐 livekit·voice 를 올린다
+printf 'LIVEKIT_PUBLIC_URL=\nCALLS_ENABLED=1\n' >"$tmp/dir/.env"
+run '통화가 꺼진 배포' 0 7 ''
+if ! grep -qE 'docker-compose\.voice\.yml|livekit| voice( |$)' "$tmp/calls"; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo '실패: LIVEKIT_PUBLIC_URL 이 비면 지금처럼 배포한다'; sed 's/^/  | /' "$tmp/calls"
+fi
+printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY LIVEKIT_API_SECRET >"$tmp/dir/.env"
+run '통화를 켠 배포' 0 7 ''
+if [ "$(grep -c 'docker-compose\.voice\.yml' "$tmp/calls")" = 7 ] && grep -q 'pull .* livekit voice$' "$tmp/calls" && grep -q 'up .* launcher livekit voice$' "$tmp/calls"; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo '실패: 켠 배포는 livekit·voice 를 받고 올린다'; sed 's/^/  | /' "$tmp/calls"
+fi
+printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY >"$tmp/dir/.env"
+run '통화의 키가 빠지면 아무것도 바꾸지 않는다' 1 0 ''
 # 컴퓨터 이미지: .env 의 옛 headless 값은 버리고 compose 기본값을, 다른 값은 그대로 둔다
 echo 'COMPUTER_IMAGE=docker.io/onkernel/chromium-headless:old' >"$tmp/dir/.env"
 : >"$tmp/calls.image"

@@ -7,6 +7,7 @@ import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession,
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { runPhoneSession } from './phoneSession.js';
+import { withVoice } from './tts.js';
 import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
@@ -134,9 +135,11 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   const { stt, tts } = deps.speech(callId);
   let session: SttSession | null = null;
   try {
+    const [pickle] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, userId));
+    const voice = pickle?.voice ?? null;
     if (call.kind === 'phone') {
       // 대화·결과는 대행 전화 쪽이 맡는다. 여기서는 종료·배포만 지켜본다.
-      void runPhoneSession({ ...deps, stt, tts }, { userId, callId }, room).then(
+      void runPhoneSession({ ...deps, stt, tts: withVoice(tts, voice) }, { userId, callId }, room).then(
         () => finish(null),
         (e) => {
           console.error('[voice] 대행 전화 실패', callId, (e as Error).message);
@@ -144,8 +147,6 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         },
       );
     } else {
-      const [pickle] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, userId));
-      const voice = pickle?.voice ?? null;
       for (const text of Object.values(PHRASES)) void deps.phrases.get(tts, voice, text).catch(() => {});
       const open = stt.open('ko').then((s) => (session = s));
       const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>) =>

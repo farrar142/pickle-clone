@@ -1,0 +1,94 @@
+# 통화(일곱째 조각 명세 §11·§16). docker-compose.prod.yml(직접 조작을 켰으면 live 까지) 위에 겹친다.
+# deploy/deploy.sh 는 .env 에 LIVEKIT_PUBLIC_URL 이 있을 때만 겹친다. 통화는 CALLS_ENABLED=1 과 LiveKit·음성 게이트웨이 값이 다 있어야 켜진다.
+# 켜기 전에 할 일(방화벽·도메인·값)은 docs/operations.md 「통화」.
+services:
+  api:
+    environment:
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+    depends_on:
+      livekit:
+        condition: service_started
+      voice:
+        condition: service_started
+
+  # 관리 키는 api·음성 에이전트만 받는다. worker 는 통화가 켜졌는지만 보므로 빈 자리 값으로 덮는다(명세 §9).
+  worker:
+    environment:
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      LIVEKIT_API_KEY: withheld
+      LIVEKIT_API_SECRET: withheld
+    depends_on:
+      livekit:
+        condition: service_started
+      voice:
+        condition: service_started
+
+  # 음성 에이전트. glibc 가 필요해 release 가 `<sha>-voice` 로 따로 올린다(server/Dockerfile 의 voice 단계).
+  voice:
+    image: ${APP_IMAGE:-}-voice
+    command: ["voice"]
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      MINIO_ENDPOINT: minio:9000
+      # 직접 조작을 켠 배포는 Redis 기본 계정에 비밀번호가 있다(docker-compose.live.yml).
+      REDIS_URL: redis://${LIVE_PUBLIC_URL:+default:}${LIVE_PUBLIC_URL:+${LIVE_REDIS_ADMIN_PASSWORD:-}}${LIVE_PUBLIC_URL:+@}redis:6379
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      # 통화 차례가 컴퓨터 작업을 시작할 수 있는지는 worker 와 같은 값으로 안다. 컴퓨터는 worker 가 돌린다.
+      LAUNCHER_URL: http://launcher:8090
+      PHONE_LINE: practice
+      PHONE_STUB_ALLOW: ""
+      PHONE_STUB_TOKEN: ""
+      DEV_VOICE_ALLOW: ""
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    networks: [default, claude-bridge]
+    mem_limit: 1g
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  # 신호(7880)는 127.0.0.1 에만 열고 리버스 프록시가 넘긴다. 소리(UDP·TCP)는 바깥에 연다.
+  # 광고하는 ICE 후보의 포트는 듣는 포트라서 소리 포트는 안팎이 같아야 한다.
+  livekit:
+    image: mirror.gcr.io/livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-}: ${LIVEKIT_API_SECRET:-}"
+      LIVEKIT_NODE_IP: ${LIVEKIT_NODE_IP:-}
+      LIVEKIT_UDP_PORT: ${LIVEKIT_UDP_PORT:-7882}
+      LIVEKIT_TCP_PORT: ${LIVEKIT_TCP_PORT:-7881}
+    # node IP 를 주지 않으면 LiveKit 이 공인 주소를 알아낸다. 음성 에이전트는 내부 후보로 붙는다.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        external=true
+        if [ -n "$$LIVEKIT_NODE_IP" ]; then external=false; export NODE_IP="$$LIVEKIT_NODE_IP"; fi
+        export LIVEKIT_CONFIG="port: 7880
+        rtc:
+          udp_port: $$LIVEKIT_UDP_PORT
+          tcp_port: $$LIVEKIT_TCP_PORT
+          use_external_ip: $$external
+          advertise_internal_ip: true
+        "
+        exec /livekit-server
+    ports:
+      - "${LIVEKIT_BIND_IP:-127.0.0.1}:${LIVEKIT_BIND_PORT:-7880}:7880"
+      - "${LIVEKIT_TCP_PORT:-7881}:${LIVEKIT_TCP_PORT:-7881}/tcp"
+      - "${LIVEKIT_UDP_PORT:-7882}:${LIVEKIT_UDP_PORT:-7882}/udp"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
