@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle
 
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
 import android.view.ViewGroup
 import androidx.compose.ui.test.assertIsEnabled
@@ -171,6 +173,12 @@ class TakeoverTest {
         }
         assertEquals(1, shadowOf(web).webChromeClient.defaultVideoPoster!!.width)
         assertEquals("https://live.example.test/s/#t", shadowOf(web).lastLoadedUrl)
+        // 키보드에 학습·추천을 끄라고 알리고, 여러 줄 글 입력은 그대로 둔다.
+        val multiline = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        val ime = EditorInfo().apply { inputType = multiline }
+        rule.runOnIdle { web.onCreateInputConnection(ime) }
+        assertEquals(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING, ime.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+        assertEquals(multiline or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, ime.inputType)
 
         val engine = t.open.value!!.engine
         rule.runOnIdle {
