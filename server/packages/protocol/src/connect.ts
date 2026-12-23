@@ -11,7 +11,13 @@ export interface GoogleSettings {
   revokeUrl: string;
   gmailUrl: string;
   calendarUrl: string;
+  /** `{PUBLIC_BASE_URL}/connect/google/callback`. api 와 worker 가 같은 값을 써야 토큰 교환이 된다. */
+  redirectUri: string;
 }
+
+export const GOOGLE_MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
+export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_SCOPE, GOOGLE_CALENDAR_SCOPE] as const;
 
 export interface ConnectSettings {
   /** `CONNECTIONS_ENABLED=1` 이고 비밀 보관(`VAULT_GATE_URL`)이 있다. 꺼져 있으면 아무 서비스도 연결할 수 없다. */
@@ -39,6 +45,7 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
           revokeUrl: get('GOOGLE_REVOKE_URL', 'https://oauth2.googleapis.com/revoke'),
           gmailUrl: get('GMAIL_API_URL', 'https://gmail.googleapis.com'),
           calendarUrl: get('CALENDAR_API_URL', 'https://www.googleapis.com/calendar/v3'),
+          redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/google/callback`,
         }
       : null,
     naverImap: { host: get('NAVER_IMAP_HOST', 'imap.naver.com'), port: Number.isInteger(port) && port > 0 ? port : 993 },
@@ -106,3 +113,28 @@ export interface BriefingCardState {
   sections: Array<{ title: string; lines: string[] }>;
   note: string | null;
 }
+
+/** `POST /v1/connections/google/start`. 「다시 연결」이면 연결 id 나 그 연결 카드의 actionId 를 싣는다. */
+export interface GoogleStartRequest {
+  appChallenge: string;
+  connectionId?: string;
+  actionId?: string;
+}
+
+/** 앱이 Custom Tab 으로 여는 동의 주소. 끝나면 `{PUBLIC_BASE_URL}/app/connect?t=…`(실패면 `?error=…`)로 온다. */
+export interface GoogleStartResponse {
+  url: string;
+}
+
+/** `POST /v1/connections/google/complete` → 202. 결과는 `connection.updated`·`connection.failed`. */
+export interface GoogleCompleteRequest {
+  ticket: string;
+  appVerifier: string;
+}
+
+export interface ConnectionPatchRequest {
+  mailOn?: boolean;
+  calendarOn?: boolean;
+}
+
+export type ConnectionFailedReason = 'no_scope' | 'in_use' | 'wrong_account' | 'access_off' | 'failed';

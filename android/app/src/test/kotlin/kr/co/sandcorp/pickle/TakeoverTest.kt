@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -219,8 +220,9 @@ class TakeoverTest {
         // 만료: live 가 세션을 끝냈다고 알리고 api 는 닫힌 요청이라고 답한다.
         fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"not_pending","error":null,"url":null}""")
         rule.runOnIdle { engine.pageState(1, "closed") }
-        rule.waitUntil(5_000) { engine.state.value.phase == LivePhase.NotPending }
-        rule.onNodeWithText("끝난 요청이에요").assertExists()
+        // 엔진 상태는 화면보다 먼저 바뀐다. 화면에 뜬 것을 기다린다.
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("끝난 요청이에요").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(LivePhase.NotPending, engine.state.value.phase)
         rule.onNodeWithTag(LIVE_SURFACE_TAG).assertDoesNotExist()
         rule.onNodeWithText("다 했어요").assertIsNotEnabled()
     }

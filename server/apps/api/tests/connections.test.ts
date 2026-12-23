@@ -1,0 +1,116 @@
+// 구글 연결 API(명세 06 §4·§11): 시작한 세션만 끝낼 수 있다. 교환은 worker 몫이라 여기서는 작업이 들어가는 것까지.
+import { createHash, randomBytes } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { connectFlows, connections, syncJobs, vaultKeys } from '@pickle/db';
+import { loadConnectSettings } from '@pickle/protocol';
+import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+
+let h: Harness;
+const secrets = new FakeSecretVault();
+const jobs: unknown[] = [];
+
+beforeAll(async () => {
+  h = await createHarness({}, {
+    vault: { secrets, loginStates: new FakeLoginStateStore(), logs: new FakeUseLogReader() },
+    connect: loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_AUTH_URL: 'https://google.test/auth' }),
+    connectQueue: { add: (async (_n: string, data: unknown) => void jobs.push(data)) as never },
+  });
+});
+afterAll(() => h.close());
+
+const verifier = () => randomBytes(32).toString('base64url');
+const s256 = (v: string) => createHash('sha256').update(v).digest('base64url');
+
+async function newUser() {
+  const s = await newSession(h);
+  await h.t.db.insert(vaultKeys).values({ userId: s.user.id, keyId: `fake-${s.user.id}`, signPk: 'x', logPk: 'x' });
+  return s;
+}
+type Session = Awaited<ReturnType<typeof newUser>>;
+const post = (s: Session, url: string, payload: object) => h.app.inject({ method: 'POST', url, headers: bearer(s), payload });
+const callback = (q: Record<string, string>) => h.app.inject({ method: 'GET', url: `/connect/google/callback?${new URLSearchParams(q)}` });
+
+async function started(s: Session) {
+  const appVerifier = verifier();
+  const res = await post(s, '/v1/connections/google/start', { appChallenge: s256(appVerifier) });
+  return { appVerifier, state: new URL(res.json<{ url: string }>().url).searchParams.get('state')!, res };
+}
+
+describe('start·callback·complete', () => {
+  it('start 는 §4 의 동의 주소를 준다', async () => {
+    const { res } = await started(await newUser());
+    const url = new URL(res.json<{ url: string }>().url);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ access_type: 'offline', prompt: 'consent', code_challenge_method: 'S256', redirect_uri: 'https://pickle.test/connect/google/callback' });
+    expect(url.searchParams.get('scope')).toBe('openid email https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/calendar.events.owned');
+  });
+
+  it('callback 은 연결을 만들지 않고 표만 내며, 시작한 세션만 한 번 끝낸다', async () => {
+    const s = await newUser();
+    const { appVerifier, state } = await started(s);
+    const back = await callback({ state, code: 'code-1' });
+    const ticket = new URL(back.headers.location as string).searchParams.get('t')!;
+    expect(back.headers['cache-control']).toBe('no-store');
+    expect(await h.t.db.select().from(connections)).toEqual([]);
+    expect((await callback({ state, code: 'code-2' })).headers.location).toContain('error=state_expired');
+
+    const other = await newUser();
+    expect((await post(other, '/v1/connections/google/complete', { ticket, appVerifier })).statusCode).toBe(404);
+    expect((await post(s, '/v1/connections/google/complete', { ticket, appVerifier: verifier() })).statusCode).toBe(404);
+    expect(jobs).toEqual([]);
+    expect((await post(s, '/v1/connections/google/complete', { ticket, appVerifier })).statusCode).toBe(202);
+    expect(jobs).toEqual([{ kind: 'complete', userId: s.user.id, flowState: state }]);
+    expect((await post(s, '/v1/connections/google/complete', { ticket, appVerifier })).statusCode).toBe(404);
+  });
+
+  it('거절하면 흐름을 버리고, 시간이 지난 state 는 받지 않는다', async () => {
+    const s = await newUser();
+    const denied = await started(s);
+    expect((await callback({ state: denied.state, error: 'access_denied' })).headers.location).toContain('error=access_denied');
+    expect(await h.t.db.select().from(connectFlows).where(eq(connectFlows.state, denied.state))).toEqual([]);
+    const late = await started(s);
+    h.clock.now += 11 * 60_000;
+    expect((await callback({ state: late.state, code: 'c' })).headers.location).toContain('error=state_expired');
+    h.clock.now -= 11 * 60_000;
+  });
+
+  it('암호화 키와 접근이 있어야 시작한다', async () => {
+    const bare = await newSession(h);
+    expect((await post(bare, '/v1/connections/google/start', { appChallenge: s256('x') })).json()).toMatchObject({ error: { code: 'key_required' } });
+    const s = await newUser();
+    secrets.off.add(s.user.id);
+    expect((await post(s, '/v1/connections/google/start', { appChallenge: s256('x') })).json()).toMatchObject({ error: { code: 'access_off' } });
+  });
+});
+
+describe('연결 바꾸기·끊기', () => {
+  async function connectionOf(s: Session) {
+    const [row] = await h.t.db.insert(connections).values({ userId: s.user.id, provider: 'google', accountEmail: 'me@example.com', accountKey: `google:${s.user.id}`, granted: { mail: true, calendar: false }, mailOn: true }).returning();
+    await h.t.db.insert(syncJobs).values({ connectionId: row!.id, kind: 'first', status: 'reading' });
+    return row!.id;
+  }
+  const sync = (id: string) => h.t.db.select({ status: syncJobs.status }).from(syncJobs).where(eq(syncJobs.connectionId, id));
+
+  it('메일을 끄면 읽기를 취소하고, 허용하지 않은 것은 켜지 못한다. 남의 연결은 404', async () => {
+    const s = await newUser();
+    const id = await connectionOf(s);
+    const patch = (who: Session, payload: object) => h.app.inject({ method: 'PATCH', url: `/v1/connections/${id}`, headers: bearer(who), payload });
+    expect((await patch(await newUser(), { mailOn: false })).statusCode).toBe(404);
+    expect((await patch(s, { calendarOn: true })).statusCode).toBe(409);
+    expect((await patch(s, { mailOn: false })).json()).toMatchObject({ mailOn: false, sync: { status: 'cancelled' } });
+    expect((await patch(s, { mailOn: true })).json()).toMatchObject({ sync: { status: 'queued' } });
+  });
+
+  it('DELETE 는 「끊는중」으로 바꾸고 작업을 넣는다', async () => {
+    const s = await newUser();
+    const id = await connectionOf(s);
+    jobs.length = 0;
+    const res = await h.app.inject({ method: 'DELETE', url: `/v1/connections/${id}?memories=delete`, headers: bearer(s) });
+    expect(res.statusCode).toBe(202);
+    expect(jobs).toEqual([{ kind: 'disconnect', userId: s.user.id, connectionId: id, deleteMemories: true }]);
+    expect(await sync(id)).toEqual([{ status: 'cancelled' }]);
+    const list = await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) });
+    expect(list.json()).toMatchObject({ available: ['google'], connections: [{ id, status: 'disconnecting' }] });
+  });
+});

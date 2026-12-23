@@ -5,6 +5,14 @@ services:
   api:
     environment:
       CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dev-google-secret}
+      # 동의 화면은 폰이 연다(live 와 같은 주소). 나머지는 compose 안에서만 부른다.
+      GOOGLE_AUTH_URL: ${GOOGLE_AUTH_URL:-http://${LIVE_BIND_IP:-127.0.0.1}:${DEV_GOOGLE_BIND_PORT:-55404}/o/oauth2/v2/auth}
+      GOOGLE_TOKEN_URL: ${GOOGLE_TOKEN_URL:-http://dev-google:8094/token}
+      GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
+      GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
+      CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
@@ -22,6 +30,14 @@ services:
   worker:
     environment:
       CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dev-google-secret}
+      # 동의 화면은 폰이 연다(live 와 같은 주소). 나머지는 compose 안에서만 부른다.
+      GOOGLE_AUTH_URL: ${GOOGLE_AUTH_URL:-http://${LIVE_BIND_IP:-127.0.0.1}:${DEV_GOOGLE_BIND_PORT:-55404}/o/oauth2/v2/auth}
+      GOOGLE_TOKEN_URL: ${GOOGLE_TOKEN_URL:-http://dev-google:8094/token}
+      GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
+      GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
+      CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
       TAKEOVER_DRIVE_SECONDS: ${TAKEOVER_DRIVE_SECONDS:-180}
@@ -30,6 +46,18 @@ services:
         condition: service_started
       coturn:
         condition: service_started
+
+  # 가짜 Google(명세 06 §15). 운영 compose 에는 없다.
+  dev-google:
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["node", "/app/server/apps/api/dist/devGoogleMain.js"]
+    environment:
+      DEV_GOOGLE_ALLOW: "1"
+      DEV_GOOGLE_HOST: 0.0.0.0
+      DEV_GOOGLE_PORT: "8094"
+    ports:
+      - "${LIVE_BIND_IP:?}:${DEV_GOOGLE_BIND_PORT:-55404}:8094"
+    restart: unless-stopped
 
   # 운영과 같은 docker 에서 돌아도 이름이 겹치지 않게 한다.
   launcher:
