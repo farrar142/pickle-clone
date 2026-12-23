@@ -55,7 +55,7 @@ services:
     command: ["launcher"]
     user: "0:0"
     environment:
-      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
+      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036}
       COMPUTER_MEM_LIMIT: ${COMPUTER_MEM_LIMIT:-1536m}
       COMPUTER_CPUS: ${COMPUTER_CPUS:-1}
       COMPUTER_MAX_CONCURRENT: ${COMPUTER_MAX_CONCURRENT:-2}

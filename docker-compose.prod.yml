@@ -146,7 +146,7 @@ services:
     command: ["launcher"]
     user: "0:0"
     environment:
-      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
+      COMPUTER_IMAGE: ${COMPUTER_IMAGE:-ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036}
       COMPUTER_MEM_LIMIT: ${COMPUTER_MEM_LIMIT:-1536m}
       COMPUTER_CPUS: ${COMPUTER_CPUS:-1}
       COMPUTER_MAX_CONCURRENT: ${COMPUTER_MAX_CONCURRENT:-2}
@@ -208,10 +208,10 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD 가 없다}
       VAULT_LOG_NAME: *vault_log_name
 
-  # 배포 스크립트가 컴퓨터 이미지를 미리 받아 두는 자리(profile 이라 평소엔 안 뜬다). 기본값은 onkernel 공식 chromium-headless(arm64 포함)의 다이제스트 고정판이다. 작업 시작 때 받지 않는다.
+  # 배포 스크립트가 컴퓨터 이미지를 미리 받아 두는 자리(profile 이라 평소엔 안 뜬다). 기본값은 computer-image/ 로 구운 이미지(amd64·arm64)의 다이제스트 고정판이다(computer-image/image). 작업 시작 때 받지 않는다.
   computer-image:
     profiles: [prefetch]
-    image: ${COMPUTER_IMAGE:-docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933}
+    image: ${COMPUTER_IMAGE:-ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036}
 
 networks:
   launcher:

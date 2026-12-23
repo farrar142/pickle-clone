@@ -1,0 +1,31 @@
+{
+  "IncognitoModeAvailability": 1,
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "AllowFileSelectionDialogs": false,
+  "CommandLineFlagSecurityWarningsEnabled": false,
+  "URLBlocklist": [
+    "file://*",
+    "view-source:*",
+    "devtools://*",
+    "chrome://settings",
+    "chrome://password-manager",
+    "chrome://history",
+    "chrome://downloads",
+    "chrome://extensions",
+    "chrome://flags",
+    "chrome://bookmarks",
+    "chrome://chrome-urls",
+    "chrome://version",
+    "chrome://policy",
+    "chrome://inspect",
+    "chrome://net-internals",
+    "chrome://net-export",
+    "chrome://system",
+    "chrome://components",
+    "chrome://sync-internals",
+    "chrome://about",
+    "chrome://gpu"
+  ]
+}

@@ -1,0 +1,138 @@
+name: computer-image
+
+# 작업 컴퓨터 이미지(computer-image/)를 amd64·arm64 로 구워 앱 이미지와 같은 패키지에 올리고,
+# 저장소에 고정한 다이제스트(computer-image/image)가 올린 것과 같은지 확인한다. 태그는 입력 파일의 해시라 내용이 같으면 다시 굽지 않는다.
+on:
+  push:
+    paths:
+      - computer-image/**
+      - .github/workflows/computer-image.yml
+
+concurrency:
+  group: computer-image-${{ github.ref }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.found.outputs.tag }}
+      found: ${{ steps.found.outputs.found }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: found
+        env:
+          KEY: ${{ hashFiles('computer-image/Dockerfile', 'computer-image/*.yaml', 'computer-image/*.json') }}
+        run: |
+          tag="computer-${KEY:0:16}"
+          if docker buildx imagetools inspect "$IMAGE:$tag" >/dev/null 2>&1; then found=true; else found=false; fi
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+          echo "found=$found" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.found != 'true'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: computer-image
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir digest
+          touch "digest/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digest
+          retention-days: 1
+
+  image:
+    needs: [plan, build]
+    if: needs.plan.outputs.found != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          algo=sha256
+          sources=()
+          for file in digests/*; do sources+=("$IMAGE@${algo}:${file#digests/}"); done
+          [ "${#sources[@]}" -eq 2 ]
+          docker buildx imagetools create -t "$IMAGE:$TAG" "${sources[@]}"
+
+  pin:
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 고정한 다이제스트가 올린 이미지와 같다
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          built=$(docker buildx imagetools inspect "$IMAGE:$TAG" --format '{{.Manifest.Digest}}')
+          echo "$IMAGE@$built"
+          [ "$(cat computer-image/image)" = "$IMAGE@$built" ]

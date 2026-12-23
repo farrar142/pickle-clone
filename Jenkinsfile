@@ -27,5 +27,5 @@ sandcorpDeploy(
   composeProject: 'pickle-clone',
   deployScript: 'deploy/deploy.sh',
   autoRollback: false,
-  timeoutMinutes: 10,
+  timeoutMinutes: 20, // 컴퓨터 이미지(압축 약 1GB)를 처음 받는 배포까지
 )

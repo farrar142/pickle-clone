@@ -10,6 +10,7 @@ mkdir -p "$tmp/bin" "$tmp/dir"
 cat >"$tmp/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
 echo "$*" >>"$CALLS"
+echo "${COMPUTER_IMAGE-.env}" >>"$CALLS.image"
 # FAIL_ON 이 인자에 들어 있으면 그 호출이 실패한다.
 if [ -n "${FAIL_ON:-}" ] && [[ " $* " == *"$FAIL_ON"* ]]; then exit 7; fi
 exit 0
@@ -74,6 +75,15 @@ if [ "$(grep -c 'docker-compose\.live\.yml' "$tmp/calls")" = 6 ] && grep -q 'pul
 fi
 grep -v '^LIVE_REDIS_ADMIN_PASSWORD=' "$tmp/dir/.env" >"$tmp/env" && mv "$tmp/env" "$tmp/dir/.env"
 run '직접 조작의 값이 빠지면 아무것도 바꾸지 않는다' 1 0 ''
+# 컴퓨터 이미지: .env 의 옛 headless 값은 버리고 compose 기본값을, 다른 값은 그대로 둔다
+echo 'COMPUTER_IMAGE=docker.io/onkernel/chromium-headless:old' >"$tmp/dir/.env"
+: >"$tmp/calls.image"
+run '옛 headless 값' 0 6 ''
+if [ "$(sort -u "$tmp/calls.image")" = '' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo '실패: 옛 headless 값은 빈 값으로 덮는다'; fi
+echo 'COMPUTER_IMAGE=ghcr.io/example/app:v1' >"$tmp/dir/.env"
+: >"$tmp/calls.image"
+run '정한 값' 0 6 ''
+if [ "$(sort -u "$tmp/calls.image")" = '.env' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo '실패: 정한 값은 .env 를 따른다'; fi
 rm "$tmp/dir/.env"
 : >"$tmp/calls"
 rc=0; env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x bash "$deploy" >/dev/null 2>&1 || rc=$?

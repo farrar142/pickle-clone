@@ -123,7 +123,7 @@ adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```sh
 pnpm dev:up
 pnpm migrate
-docker pull docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933   # 컴퓨터 이미지(.env 의 COMPUTER_IMAGE 와 같은 값). 작업 시작 때는 받지 않는다
+docker pull ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036   # 컴퓨터 이미지(.env 의 COMPUTER_IMAGE 와 같은 값). 작업 시작 때는 받지 않는다
 docker compose --profile computer up -d --build                         # launcher·worker
 ```
 

@@ -424,7 +424,7 @@ Vercel AI SDK 의 도구 루프를 BullMQ 작업자가 돌린다. 작업자 하�
 
 ### 피클 컴퓨터
 
-- 작업마다 `onkernel/kernel-images` 가 만든 `onkernel/chromium-headless` 컨테이너(브라우저 + `/fs` + `/process`)를 띄운다. 공식 배포본에 arm64 가 있다. `docker-compose.prod.yml` 이 다이제스트로 고정한 값(`609b62c`, 2026-12-20)을 기본값으로 둔다. 라이브 뷰는 첫 조각에서 쓰지 않는다.
+- 작업마다 `computer-image/`(`onkernel/kernel-images` 의 `chromium-headful` 위에 neko 설정·Chromium 정책) 컨테이너(브라우저 + `/fs` + `/process`)를 띄운다. amd64·arm64 로 굽고 `docker-compose.prod.yml` 이 다이제스트로 고정한 값을 기본값으로 둔다. 라이브 뷰는 [04](04-live-view.md).
 - `/workspace` 는 사용자별 Docker 볼륨을 붙인다. 작업 폴더는 `/workspace/tasks/{taskId}/`.
 - 컨테이너 한 개의 `mem_limit` 은 1.5g. 동시 2개.
 - 컨테이너에는 비밀 환경 변수를 하나도 넘기지 않는다.
@@ -624,7 +624,7 @@ AI_WORKSPACE_ID=
 MODEL_MAIN=
 MODEL_LIGHT=
 LAUNCHER_URL=
-COMPUTER_IMAGE=docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933
+COMPUTER_IMAGE=ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036
 COMPUTER_MEM_LIMIT=1536m
 COMPUTER_CPUS=1
 COMPUTER_MAX_CONCURRENT=2
@@ -712,7 +712,7 @@ Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENT
 
 - Android `applicationId` 는 `kr.co.sandcorp.pickle`.
 - 서버는 Fastify, pnpm 워크스페이스, WebSocket 은 `ws`.
-- 컴퓨터 이미지는 onkernel 공식 `chromium-headless` 를 다이제스트로 고정한다(`COMPUTER_IMAGE` 기본값). 라이브 뷰는 첫 조각에서 쓰지 않는다.
+- 컴퓨터 이미지는 `computer-image/` 로 구운 것을 다이제스트로 고정한다(`COMPUTER_IMAGE` 기본값).
 - 「유휴 5분」: 작업이 끝나면 바로 내리고, 단계가 5분 없으면 멈춘 것으로 보고 실패 처리한다.
 - 검색은 `browser_open` 으로 Naver 검색 URL 을 열고, 단계 label 을 검색 문구로 바꾼다.
 - 진행형 알림은 뒤 조각이다.

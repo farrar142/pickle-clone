@@ -16,6 +16,13 @@ set -euo pipefail
 [ -d "$PICKLE_DEPLOY_DIR" ] || { echo "PICKLE_DEPLOY_DIR 에 들어갈 수 없다" >&2; exit 1; }
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 
+# headless 이미지를 가리키는 .env 값은 지금 launcher 의 env·live 경로와 맞지 않는다(neko 가 없어 직접 조작이 안 된다).
+# 셸의 빈 값이 .env 를 이겨 compose 기본값이 쓰인다.
+if grep -qE '^[[:space:]]*(export[[:space:]]+)?COMPUTER_IMAGE[[:space:]]*=.*/chromium-headless[@:]' "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then
+  export COMPUTER_IMAGE=
+  echo ".env 의 옛 COMPUTER_IMAGE(headless)는 쓰지 않는다. 그 줄은 지운다." >&2
+fi
+
 # 라이브러리가 주는 값을 지운다 — 프로젝트 이름·파일이 바뀌면 떠 있는 서비스와 다른 묶음이 생긴다.
 unset COMPOSE_PROJECT_NAME COMPOSE_FILE
 export APP_IMAGE
