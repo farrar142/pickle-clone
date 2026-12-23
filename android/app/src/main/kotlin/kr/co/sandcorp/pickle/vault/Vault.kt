@@ -48,6 +48,9 @@ sealed interface VaultResult<out T> {
     data class Failed(val error: VaultError) : VaultResult<Nothing>
 }
 
+/** 연결에 실어 보내는 암호화 기록과 그 서명. */
+class SealedConnection(val record: VaultRecord, val bind: String)
+
 /**
  * 접근 기록 화면이 보는 것. [setting] 이 null 이거나 꺼져 있으면 「접근이 꺼져 있어요」.
  * [incomplete] 는 목록을 끝까지 읽지 못한 것, [entries] 는 최신부터.
@@ -232,6 +235,26 @@ class Vault(
                 }
             }
         }
+    }
+
+    /**
+     * 연결한 서비스의 비밀번호를 `CONN_` 기록과 `bind` 로 만든다(명세 06 §7).
+     * 금고 항목으로 저장하지 않아 모델의 비밀 목록에 없다.
+     */
+    suspend fun sealConnection(password: String, site: String): VaultResult<SealedConnection> {
+        if (!VaultValues.isStoredValue(password)) return VaultResult.Failed(VaultError.Invalid)
+        var sealed: SealedConnection? = null
+        val error = withReadyKeys { keys, userId, _ ->
+            val plaintext = VaultValues.secretPlaintext(password, randomName("CONN_"), Sites.Places(listOf(site)))
+            val record = try {
+                Records.seal(keys, userId, RecordKind.VAULT_SECRET, plaintext)
+            } finally {
+                plaintext.fill(0)
+            }
+            sealed = SealedConnection(record, Bind.item(keys, userId, listOf(record.id), listOf(site), false))
+            null
+        }
+        return sealed?.let { VaultResult.Ok(it) } ?: VaultResult.Failed(error ?: VaultError.Failed)
     }
 
     /** 사용자가 접근을 꺼 두었는가(명세 06 §7). 키가 없거나 못 읽으면 false. */

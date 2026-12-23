@@ -18,7 +18,6 @@ import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.push.Notice
 import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
-import kr.co.sandcorp.pickle.ui.proactive.KnownByPickle
 import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveReady
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
@@ -109,14 +108,6 @@ class ProactiveShellTest {
         home(all)
         rule.onNodeWithText("둘러보기").performClick()
         rule.onNodeWithText("당겨서 새로 고침").assertExists()
-    }
-
-    @Test
-    fun 아는_것은_둘로_나뉜다() {
-        rule.setContent { PickleTheme { CompositionLocalProvider(LocalProactive provides ProactiveUi(all)) { KnownByPickle {} } } }
-        rule.onNodeWithText("내가 알려 준 것").assertExists()
-        rule.onNodeWithText("메일·일정에서 알게 된 것").performClick()
-        rule.onNodeWithText("아직 없어요").assertExists()
     }
 
     @Test

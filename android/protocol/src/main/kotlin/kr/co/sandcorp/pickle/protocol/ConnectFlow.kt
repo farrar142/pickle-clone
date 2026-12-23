@@ -4,15 +4,17 @@ import java.net.URI
 import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonObject
 
 /** 열려는 연결. [connectionId] 는 「다시 연결」, [actionId] 는 채팅의 연결 카드에서 온 것. */
 data class ConnectRequest(val provider: String = GOOGLE, val connectionId: String? = null, val actionId: String? = null) {
     companion object {
         const val GOOGLE = "google"
+        const val NAVER = "naver"
     }
 }
 
-enum class ConnectProblem { Denied, Expired, Failed, Network, NoScope, InUse, WrongAccount, AccessOff }
+enum class ConnectProblem { Denied, Expired, Failed, Network, NoScope, InUse, WrongAccount, AccessOff, NaverLogin }
 
 sealed interface ConnectStart {
     data class Open(val url: String) : ConnectStart
@@ -22,7 +24,7 @@ sealed interface ConnectStart {
 }
 
 /**
- * 구글 연결의 앱 쪽 흐름(명세 06 §4): 시작 → Custom Tab → `/app/connect` → `app_verifier` 로 끝내기.
+ * 연결의 앱 쪽 흐름(명세 06 §4). 구글은 시작 → Custom Tab → `/app/connect` → `app_verifier` 로 끝내기.
  * 결과는 `connection.updated`·`connection.failed` 로 온다.
  */
 class ConnectFlow(
@@ -108,6 +110,22 @@ class ConnectFlow(
         return true
     }
 
+    /**
+     * 네이버 연결. 로그인 확인은 서버가 뒤에서 하고 결과는 이벤트로 온다.
+     * [record] 는 애플리케이션 비밀번호의 암호화 기록, [bind] 는 그 서명. 보냈으면 null.
+     */
+    suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String): ConnectStart.Failed? {
+        // 결과 이벤트가 응답보다 먼저 올 수 있다.
+        awaiting = true
+        val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId) }) {
+            is ApiResult.Ok -> null
+            is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
+            is ApiResult.NetworkError -> ConnectStart.Failed(null)
+        }
+        if (failed != null) awaiting = false
+        return failed
+    }
+
     fun onUpdated() {
         awaiting = false
     }
@@ -121,6 +139,7 @@ class ConnectFlow(
             "in_use" -> ConnectProblem.InUse
             "wrong_account" -> ConnectProblem.WrongAccount
             "access_off" -> ConnectProblem.AccessOff
+            "auth" -> ConnectProblem.NaverLogin
             else -> ConnectProblem.Failed
         }
     }
