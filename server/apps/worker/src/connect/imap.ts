@@ -17,6 +17,7 @@ const MAX_BUFFER = 8 * 1024 * 1024;
 /** 메일 하나에서 가져오는 원문의 앞부분. 큰 첨부는 잘린다. */
 const MESSAGE_BYTES = 64 * 1024;
 const FETCH_BATCH = 10;
+const HEADER_BATCH = 100;
 const SEARCH_LIMIT = 500;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -44,7 +45,13 @@ export interface MailMessage {
   subject: string;
   /** 본문 글. HTML 만 있으면 태그를 걷은 것. 앞 64KiB 원문에서 뽑는다. */
   text: string;
+  /** `Message-ID`(꺾쇠 포함). 없으면 빈 글. */
+  messageId: string;
+  /** `In-Reply-To`·`References` 의 id. */
+  replyTo: string[];
 }
+
+export type MailHeaders = Pick<MailMessage, 'uid' | 'messageId' | 'replyTo'>;
 
 export interface MailListQuery {
   /** 이 날(포함) 뒤에 받은 것. 날짜까지만 본다. */
@@ -64,6 +71,8 @@ export interface NaverMail {
   list(box: MailBox, query?: MailListQuery): Promise<{ uidValidity: number; uids: number[] }>;
   /** 준 순서대로. 그 사이 지워진 것은 빠진다. */
   fetch(box: MailBox, uids: number[]): Promise<MailMessage[]>;
+  /** 대화를 잇는 머리말만. 본문은 받지 않는다. */
+  headers(box: MailBox, uids: number[]): Promise<MailHeaders[]>;
   close(): Promise<void>;
 }
 
@@ -192,6 +201,8 @@ const plain = (html: string): string =>
     .replace(/[ \t\r\n]+/g, ' ')
     .trim();
 
+const messageIds = (value: string | undefined): string[] => value?.match(/<[^<>\s]+>/g) ?? [];
+
 async function parse(uid: number, date: Date, raw: Buffer): Promise<MailMessage> {
   const mail = await PostalMime.parse(raw).catch(() => null);
   return {
@@ -201,6 +212,8 @@ async function parse(uid: number, date: Date, raw: Buffer): Promise<MailMessage>
     to: addresses(mail?.to),
     subject: mail?.subject ?? '',
     text: mail?.text?.trim() || plain(mail?.html ?? ''),
+    messageId: messageIds(mail?.messageId)[0] ?? '',
+    replyTo: [...new Set([...messageIds(mail?.inReplyTo), ...messageIds(mail?.references)])],
   };
 }
 
@@ -243,6 +256,21 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
     return selected;
   };
 
+  const fetchParts = async (box: MailBox, uids: number[], part: string, batch: number): Promise<MailMessage[] | null> => {
+    if (uids.length === 0 || !(await examine(box))) return null;
+    const found = new Map<number, MailMessage>();
+    for (let i = 0; i < uids.length; i += batch) {
+      const set = uids.slice(i, i + batch).map((u) => Math.trunc(u)).join(',');
+      for (const r of await imap.command(`UID FETCH ${set} (UID INTERNALDATE ${part})`)) {
+        const uid = Number(/\bUID (\d+)/i.exec(r.line)?.[1]);
+        if (!/^\* \d+ FETCH /i.test(r.line) || !uid || !r.literals[0]) continue;
+        const date = new Date(/INTERNALDATE "([^"]+)"/i.exec(r.line)?.[1]?.trim() ?? 0);
+        found.set(uid, await parse(uid, date, r.literals[0]));
+      }
+    }
+    return uids.flatMap((uid) => found.get(uid) ?? []);
+  };
+
   return {
     async list(box, query = {}) {
       const folder = await examine(box);
@@ -265,18 +293,11 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
     },
 
     async fetch(box, uids) {
-      if (uids.length === 0 || !(await examine(box))) return [];
-      const found = new Map<number, MailMessage>();
-      for (let i = 0; i < uids.length; i += FETCH_BATCH) {
-        const set = uids.slice(i, i + FETCH_BATCH).map((u) => Math.trunc(u)).join(',');
-        for (const r of await imap.command(`UID FETCH ${set} (UID INTERNALDATE BODY.PEEK[]<0.${MESSAGE_BYTES}>)`)) {
-          const uid = Number(/\bUID (\d+)/i.exec(r.line)?.[1]);
-          if (!/^\* \d+ FETCH /i.test(r.line) || !uid || !r.literals[0]) continue;
-          const date = new Date(/INTERNALDATE "([^"]+)"/i.exec(r.line)?.[1]?.trim() ?? 0);
-          found.set(uid, await parse(uid, date, r.literals[0]));
-        }
-      }
-      return uids.flatMap((uid) => found.get(uid) ?? []);
+      return (await fetchParts(box, uids, `BODY.PEEK[]<0.${MESSAGE_BYTES}>`, FETCH_BATCH)) ?? [];
+    },
+
+    async headers(box, uids) {
+      return (await fetchParts(box, uids, 'BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES)]', HEADER_BATCH)) ?? [];
     },
 
     async close() {
