@@ -59,6 +59,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/ci/promote_test.sh
+      - run: bash scripts/ci/merge_test.sh
       - run: bash scripts/ci/changed_test.sh
       - run: bash scripts/ci/apk_plan_test.sh
       - run: bash scripts/ci/check_public_test.sh
