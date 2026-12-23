@@ -1,6 +1,9 @@
 // 가짜 `VaultComputer`: 브라우저 없이 지금 화면을 `page` 로 정한다. 값은 시험용 가짜 문자열만 넣는다.
 import type { LoginState } from '@pickle/vault';
+import type { LiveConnection } from '@pickle/protocol';
 import { BrowserToolError } from './errors.js';
+import type { ComputerEndpoint, ComputerHost } from './launcher.js';
+import type { LiveStream } from './liveStream.js';
 import type { FillTarget, FrameSite, HeldFields, VaultComputer, VaultMark } from './vault.js';
 
 export class FakeVaultComputer implements VaultComputer {
@@ -75,5 +78,36 @@ export class FakeVaultComputer implements VaultComputer {
 
   restoreMark(mark: VaultMark): void {
     this.current = structuredClone(mark);
+  }
+}
+
+export class FakeComputerHost implements ComputerHost {
+  /** live 가 붙어 있는 작업. */
+  readonly attached = new Set<string>();
+
+  async attachLive(taskId: string): Promise<void> {
+    this.attached.add(taskId);
+  }
+
+  async detachLive(taskId: string): Promise<void> {
+    this.attached.delete(taskId);
+  }
+}
+
+export class FakeLiveStream implements LiveStream {
+  running = false;
+  /** 켜기·끄기를 이 글로 실패시킨다. */
+  startError: string | null = null;
+  stopError: string | null = null;
+
+  async start(ep: ComputerEndpoint): Promise<LiveConnection> {
+    if (this.startError) throw new Error(this.startError);
+    this.running = true;
+    return { host: ep.host, port: 8080, credentials: { admin: ep.neko?.adminPassword ?? 'fake-admin', user: ep.neko?.userPassword ?? 'fake-user' } };
+  }
+
+  async stop(): Promise<void> {
+    if (this.stopError) throw new Error(this.stopError);
+    this.running = false;
   }
 }

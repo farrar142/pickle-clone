@@ -1,5 +1,10 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runMigrations } from '../src/index.js';
+import { migrationsFolder } from '../src/migrate.js';
 import { createTestDb, type TestDb } from '../src/testing.js';
 
 const TABLES = [
@@ -32,5 +37,28 @@ describe('마이그레이션', () => {
     expect(first.tables).toEqual([...TABLES].sort());
     await runMigrations(t.db);
     expect(await state()).toEqual(first);
+  });
+});
+
+describe('0009 상태에서 올리기', () => {
+  it('허락 요청이 있는 DB 에 0010 이 걸린다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0009-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 9) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id), k AS (INSERT INTO tasks (user_id, title) SELECT id, 't' FROM u RETURNING id, user_id)
+        INSERT INTO permission_requests (user_id, task_id, call_id, emoji, title, rows, options, hold_until) SELECT user_id, id, 'c', 'e', 't', '[]', '[]', now() FROM k`);
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT kind, takeover FROM permission_requests`);
+      expect(rows).toEqual([{ kind: 'permission', takeover: null }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
   });
 });

@@ -24,6 +24,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@pickle/protocol": "workspace:*",
     "@pickle/vault": "workspace:*",
     "playwright-core": "^1.66.1",
     "tldts": "^7.6.10"

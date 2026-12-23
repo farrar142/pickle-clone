@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "name": "takeover-card",
+  "version": 1,
+  "root": {
+    "type": "Takeover",
+    "requestId": "{{ state.requestId }}",
+    "host": "{{ state.host }}",
+    "reason": "{{ state.reason }}",
+    "status": "{{ state.status }}",
+    "holdUntil": "{{ state.holdUntil }}",
+    "doneText": "{{ state.doneText }}",
+    "fallback": {
+      "type": "Text",
+      "text": "앱을 업데이트해 주세요"
+    }
+  }
+}

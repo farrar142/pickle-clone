@@ -32,7 +32,8 @@
         { "if": { "properties": { "type": { "const": "Progress" } } }, "then": { "$ref": "#/$defs/Progress" } },
         { "if": { "properties": { "type": { "const": "FileCard" } } }, "then": { "$ref": "#/$defs/FileCard" } },
         { "if": { "properties": { "type": { "const": "Button" } } }, "then": { "$ref": "#/$defs/Button" } },
-        { "if": { "properties": { "type": { "const": "SecretForm" } } }, "then": { "$ref": "#/$defs/SecretForm" } }
+        { "if": { "properties": { "type": { "const": "SecretForm" } } }, "then": { "$ref": "#/$defs/SecretForm" } },
+        { "if": { "properties": { "type": { "const": "Takeover" } } }, "then": { "$ref": "#/$defs/Takeover" } }
       ]
     },
     "leafCommon": {
@@ -153,6 +154,20 @@
         "reason": { "type": "string" },
         "username": { "type": "string" },
         "channel": { "type": "string" }
+      },
+      "unevaluatedProperties": false
+    },
+    "Takeover": {
+      "description": "직접 조작 카드. 앱이 네이티브로 그린다. 값은 모두 카드 state 를 가리키는 식이다.",
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["requestId", "host", "status"],
+      "properties": {
+        "requestId": { "type": "string" },
+        "host": { "type": "string" },
+        "reason": { "type": "string" },
+        "status": { "type": "string" },
+        "holdUntil": { "type": "string" },
+        "doneText": { "type": "string" }
       },
       "unevaluatedProperties": false
     },

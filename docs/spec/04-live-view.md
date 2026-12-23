@@ -338,7 +338,7 @@ stateDiagram-v2
 | worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_MAX_PER_TASK`(3) |
 | live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`, `LIVE_REDIS_URL` |
 | coturn | `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
-| launcher | `COMPUTER_IMAGE`, `TAKEOVER_CPUS`(2), live 컨테이너 이름 |
+| launcher | `COMPUTER_IMAGE`, `TAKEOVER_CPUS`(2), `LAUNCHER_LIVE_CONTAINER`(live 컨테이너 이름) |
 
 - relay 주소는 컨테이너에서 닿는 호스트 주소다. 그 주소에 공개 주소 매핑이 걸려 후보가 바뀌지 않아야 한다.
 - 넘기기의 상한은 launcher 의 컨테이너 최대 나이(기본 3600초)다. 스테이징은 `TAKEOVER_*` 를 당기고, 상한 시험은 api·worker 층에서 `capAt` 을 직접 넣어 본다.

@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fake live</title>
+<video></video>
+<textarea></textarea>
+<pre></pre>
+<script>
+  // 앱 덩어리가 live 서비스 없이 쓰는 가짜 화면. 받은 호출을 그대로 적고, PickleLiveNative 가 있으면 알린다.
+  window.pickleLiveCalls = [];
+  const log = document.querySelector('pre');
+  window.pickleLive = Object.fromEntries(
+    ['setMode', 'tap', 'dragStart', 'dragMove', 'dragEnd', 'scroll', 'moveCursor', 'zoom', 'pan', 'center', 'keyboard', 'paste'].map((name) => [
+      name,
+      (...args) => {
+        window.pickleLiveCalls.push([name, ...args]);
+        log.textContent += `${name} ${JSON.stringify(args)}\n`;
+        if (name === 'keyboard' && args[0]) document.querySelector('textarea').focus();
+      },
+    ]),
+  );
+  window.PickleLiveNative?.state('ready');
+  window.PickleLiveNative?.deadline(600, false);
+</script>
