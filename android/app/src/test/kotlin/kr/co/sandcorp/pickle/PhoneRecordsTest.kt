@@ -1,6 +1,13 @@
 package kr.co.sandcorp.pickle
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import org.junit.Assert.assertNull
+import kr.co.sandcorp.pickle.ui.call.PhoneHost
+import kr.co.sandcorp.pickle.protocol.PhoneCall
+import kr.co.sandcorp.pickle.call.PhoneCallController
+import kr.co.sandcorp.pickle.call.PhoneBackend
+import androidx.compose.runtime.collectAsState
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -87,6 +94,12 @@ class PhoneRecordsTest {
     @org.junit.After
     fun down() = server.shutdown()
 
+    private val noForeground = object : CallForeground {
+        override fun start(pickleName: String) = Unit
+
+        override fun stop() = Unit
+    }
+
     private fun entry(enabled: Boolean) = CallEntry(
         CallController(
             CoroutineScope(Dispatchers.Unconfined),
@@ -96,11 +109,7 @@ class PhoneRecordsTest {
                 override suspend fun end(callId: String, reason: String) = Unit
             },
             { error("쓰지 않는다") },
-            object : CallForeground {
-                override fun start(pickleName: String) = Unit
-
-                override fun stop() = Unit
-            },
+            noForeground,
             MutableSharedFlow(),
             { 0L },
         ),
@@ -254,5 +263,43 @@ class PhoneRecordsTest {
         rule.onNodeWithText("대화 보기").performClick()
         await("주고받은 말이 없어요")
         rule.onNodeWithText("연습 전화").assertExists()
+    }
+
+    @Test
+    fun 결과_알림을_누르면_받는_화면_대신_그_기록을_연다() {
+        serve("no_answer")
+        val phone = PhoneCallController(
+            CoroutineScope(Dispatchers.Unconfined),
+            object : PhoneBackend {
+                override suspend fun list() = ApiResult.Ok(emptyList<PhoneCall>())
+
+                override suspend fun get(id: String) = ApiResult.Ok(PhoneCall(id, "한식당", "no_answer"))
+
+                override suspend fun pickUp(id: String): ApiResult<CallJoin> = error("쓰지 않는다")
+
+                override suspend fun decline(id: String) = ApiResult.Ok(Unit)
+
+                override suspend fun end(id: String) = ApiResult.Ok(Unit)
+
+                override suspend fun script(id: String, script: String) = ApiResult.Ok(Unit)
+            },
+            { error("쓰지 않는다") },
+            noForeground,
+            MutableSharedFlow(),
+            "연습 전화",
+        )
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    PeerTalkHost(talk, phoneRecord = phone.record.collectAsState().value, onPhoneRecordShown = phone::recordShown) {}
+                    PhoneHost(phone)
+                }
+            }
+        }
+        rule.runOnIdle { phone.open("p1", tapped = true) }
+        await("주고받은 말이 없어요")
+        rule.onNodeWithText("응답 없음").assertExists()
+        rule.onNodeWithText("이미 끝난 전화예요").assertDoesNotExist()
+        rule.runOnIdle { assertNull(phone.record.value) }
     }
 }

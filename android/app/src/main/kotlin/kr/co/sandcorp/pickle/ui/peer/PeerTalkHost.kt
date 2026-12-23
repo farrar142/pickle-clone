@@ -32,7 +32,13 @@ import kr.co.sandcorp.pickle.ui.call.PhoneRecordScreen
  * [chatRequests] 가 커지면(알림에서 들어옴) 용건 화면을 닫는다.
  */
 @Composable
-fun PeerTalkHost(talk: PeerTalk, chatRequests: Int = 0, content: @Composable (PeerCardActions) -> Unit) {
+fun PeerTalkHost(
+    talk: PeerTalk,
+    chatRequests: Int = 0,
+    /** 알림에서 연 전화 기록. 열었으면 [onPhoneRecordShown]. */
+    phoneRecord: String? = null,
+    onPhoneRecordShown: () -> Unit = {},
+    content: @Composable (PeerCardActions) -> Unit) {
     var openErrand by rememberSaveable { mutableStateOf<String?>(null) }
     var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var seenRequests by rememberSaveable { mutableStateOf(chatRequests) }
@@ -42,6 +48,13 @@ fun PeerTalkHost(talk: PeerTalk, chatRequests: Int = 0, content: @Composable (Pe
             openPhone = null
         }
         seenRequests = chatRequests
+    }
+    LaunchedEffect(phoneRecord) {
+        if (phoneRecord != null) {
+            openErrand = null
+            openPhone = phoneRecord
+            onPhoneRecordShown()
+        }
     }
     val scope = rememberCoroutineScope()
     var answering by remember { mutableStateOf(emptySet<String>()) }

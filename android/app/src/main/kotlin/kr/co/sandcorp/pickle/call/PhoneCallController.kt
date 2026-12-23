@@ -67,6 +67,11 @@ class PhoneCallController(
     /** null 이면 받는 화면이 없다. */
     val state: StateFlow<PhoneUi?> = _state.asStateFlow()
 
+    private val _record = MutableStateFlow<String?>(null)
+
+    /** 열어야 하는 전화 기록. 연 쪽이 [recordShown] 을 부른다. */
+    val record: StateFlow<String?> = _record.asStateFlow()
+
     private var transport: CallTransport? = null
 
     /** 마이크를 쓰는 포그라운드 서비스를 띄웠는가. */
@@ -76,8 +81,8 @@ class PhoneCallController(
         scope.launch { events.collect(::onEvent) }
     }
 
-    /** 알림을 눌렀거나 거는 중이 됐다. */
-    fun open(id: String) {
+    /** 알림을 눌렀거나([tapped]) 거는 중이 됐다. */
+    fun open(id: String, tapped: Boolean = false) {
         if (holding(id)) return
         scope.launch {
             when (val r = backend.get(id)) {
@@ -85,12 +90,18 @@ class PhoneCallController(
                     CALLING -> ring(r.value)
                     // 받는 중(다른 화면)·주인 질문 대기는 채팅에서 본다.
                     "active", "waiting_owner", "queued", "awaiting_approval" -> Unit
+                    // 걸려 옴과 결과 알림은 데이터가 같고, 결과 알림이 걸려 온 알림의 자리를 덮는다.
+                    in REPORTED -> if (tapped) showRecord(id) else gone(id)
                     else -> gone(id)
                 }
                 is ApiResult.Failure -> if (r.status == 404) gone(id)
                 is ApiResult.NetworkError -> Unit
             }
         }
+    }
+
+    fun recordShown() {
+        _record.value = null
     }
 
     /** 앱을 열었거나 다시 이어졌다: 거는 중인 전화가 있으면 띄운다. */
@@ -163,6 +174,7 @@ class PhoneCallController(
     fun reset() {
         hangUp()
         _state.value = null
+        _record.value = null
     }
 
     fun choose(script: PhoneScript) {
@@ -220,6 +232,11 @@ class PhoneCallController(
         _state.value = PhoneUi(id, ui?.label.orEmpty(), PhonePhase.Ended, notice = PhoneNotice.Gone)
     }
 
+    private fun showRecord(id: String) {
+        if (_state.value?.phoneCallId == id) _state.value = null
+        _record.value = id
+    }
+
     private fun retry(id: String) = update(id) { it.copy(phase = PhonePhase.Ringing, busy = false, error = PhoneError.Request) }
 
     private fun finish(id: String, notice: PhoneNotice) {
@@ -275,5 +292,8 @@ class PhoneCallController(
 
     private companion object {
         const val CALLING = "calling"
+
+        /** 결과 말풍선과 알림이 있는 상태(명세 07 §8). 취소한 전화에는 없다. */
+        val REPORTED = setOf("completed", "no_answer", "declined", "failed")
     }
 }
