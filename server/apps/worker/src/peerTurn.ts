@@ -11,6 +11,7 @@ import {
   parseTalkInput,
   REMEMBER_FACT,
   TALK_TO_CONTACT,
+  OFFER_INVITE,
   type AgentCall,
   type PromptPeer,
 } from '@pickle/agent';
@@ -73,6 +74,8 @@ export interface PeerToolContext {
 export interface PeerResult extends SettingResult {
   /** 모델이 아무 말도 없을 때 대신 하는 말. */
   fallback?: string;
+  /** 이 차례의 답에 「초대 링크 만들기」 버튼을 붙인다. */
+  invite?: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -138,6 +141,15 @@ async function remember(c: PeerToolContext, call: AgentCall): Promise<PeerResult
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true })}\n${NOTICE_SENT_TEXT}` };
 }
 
+/** 링크는 사용자가 앱의 버튼으로 만든다: 모델에게는 코드도 주소도 주지 않는다. */
+const offerInvite = (call: AgentCall): PeerResult => ({
+  call,
+  ok: true,
+  invite: true,
+  text: JSON.stringify({ ok: true, note: '답에 「초대 링크 만들기」 버튼이 붙는다. 링크를 지어내지 않는다.' }),
+  fallback: '연락처에 없는 분이에요. 초대 링크를 만들어 보낼 수 있어요.',
+});
+
 /** 한 응답의 호출들을 차례로 실행한다. */
 export async function runPeerTools(c: PeerToolContext, calls: AgentCall[]): Promise<PeerResult[]> {
   const out: PeerResult[] = [];
@@ -145,6 +157,7 @@ export async function runPeerTools(c: PeerToolContext, calls: AgentCall[]): Prom
     if (call.name === TALK_TO_CONTACT) out.push(await talk(c, call));
     else if (call.name === CANCEL_ERRAND) out.push(await cancel(c, call));
     else if (call.name === REMEMBER_FACT) out.push(await remember(c, call));
+    else if (call.name === OFFER_INVITE) out.push(offerInvite(call));
   }
   return out;
 }
