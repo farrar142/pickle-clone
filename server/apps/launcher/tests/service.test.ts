@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { LauncherError } from '@pickle/computer';
+import { computerEntrypoint, LauncherError } from '@pickle/computer';
 import { DEFAULT_IMAGE, loadLauncherConfig, type LauncherConfig } from '../src/config.js';
 import { LauncherService } from '../src/service.js';
 import { FakeDocker } from './fakeDocker.js';
@@ -40,6 +40,7 @@ describe('create', () => {
       memoryBytes: 1536 * 1024 ** 2,
     });
     expect(c.spec!.dropCaps).toContain('NET_RAW');
+    expect(c.spec!.entrypoint).toEqual(computerEntrypoint());
     expect(docker.volumes.get(`pickle-ws-${U1}`)).toEqual({ 'pickle.user': U1 });
   });
 

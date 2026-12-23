@@ -40,6 +40,8 @@ export interface ContainerSpec {
   shmBytes: number;
   pidsLimit: number;
   dropCaps: string[];
+  /** 이미지의 시작 프로그램 대신 돌릴 것. */
+  entrypoint: string[];
 }
 
 export class DockerError extends Error {
@@ -184,6 +186,7 @@ export class DockerClient implements DockerEngine {
     const { json } = await this.request('POST', `/containers/create?name=${encodeURIComponent(s.name)}`, {
       Image: s.image,
       // 환경 변수는 하나도 넘기지 않는다(이미지 기본값만).
+      Entrypoint: s.entrypoint,
       Labels: s.labels,
       HostConfig: {
         Memory: s.memoryBytes,

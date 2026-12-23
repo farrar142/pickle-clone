@@ -62,6 +62,11 @@ async function main(): Promise<void> {
     const opened = await session.open('https://example.com/');
     const read = await session.read();
     check('CDP 로 붙어 페이지를 읽었다', /Example Domain/.test(opened.title) && read.snapshot.length > 0, opened.title);
+    // 감시(guard) 없이 붙은 채로도 브라우저는 컨테이너 자신에게 가지 못한다.
+    for (const url of [`http://127.0.0.1:${a.apiPort}/`, `http://localhost:${a.cdpPort}/json/version`, `http://${a.host}:${a.apiPort}/`]) {
+      const status = await session.open(url).then((r) => r.status, () => null);
+      check(`페이지에서 loopback 에 닿지 않는다: ${new URL(url).host}`, status === null || status === 403, String(status));
+    }
   } finally {
     await session.close();
   }
