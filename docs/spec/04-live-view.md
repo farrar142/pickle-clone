@@ -79,7 +79,7 @@ flowchart LR
 
 ## 3. 먼저 해 본 것
 
-amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제한(메모리·swap 1536m, CPU 1, shm 512m, PID 1024, `NET_RAW`·`MKNOD`·`AUDIT_WRITE`·`SETFCAP` 제거, `no-new-privileges`, 비특권, 작업별 네트워크)을 그대로 걸었다. 후보 이미지는 `onkernel/chromium-headful:eb942d8`(neko v3 기반). **WebRTC 는 지금 제약에서 된다.** 실제 바깥 망(LTE)의 폰, 호스트의 `DOCKER-USER` 규칙이 걸린 기계에서는 확인하지 못했다.
+amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제한(메모리·swap 1536m, CPU 1, shm 512m, PID 1024, `NET_RAW`·`MKNOD`·`AUDIT_WRITE`·`SETFCAP` 제거, `no-new-privileges`, 비특권, 작업별 네트워크)을 그대로 걸었다. 후보 이미지는 `onkernel/chromium-headful:eb942d8`(neko v3 기반). **WebRTC 는 지금 제약에서 된다.** 실제 바깥 망(LTE)의 폰에서는 확인하지 못했다. 방화벽·중계 제한은 amd64 의 docker-in-docker 를 호스트로 삼아 확인했고(#362) 실제 호스트에서는 확인하지 못했다.
 
 | 물음 | 결과 |
 |---|---|
@@ -89,13 +89,17 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 | 움직이는 화면, 영상 없음 | headless 272MiB · CPU 34% · 60fps |
 | 영상 보낼 때(CPU 1) | 1920x1080 거의 정지: 490MiB · 60~92% · 25fps · 0.5Mbps / 1280x720 움직임: 455MiB · 100%(상한) · 15~18fps · 4.6~5.1Mbps / 720x1280 움직임: 428MiB · 100% · 8.5fps · 3.9Mbps |
 | CPU 2 | 720x1280 에서 148% 까지 쓴다. 그때의 fps 는 재지 못했다 |
-| 영상만 켜고 끄기 | 영상 없이 띄운 뒤 `POST :10001/process/exec` 로 `supervisorctl start neko` → 0.5~0.7초에 준비. 끄기(`stop`)는 해 보지 않았다 |
+| 영상만 켜고 끄기 | 영상 없이 띄운 뒤 `POST :10001/process/exec` 로 `supervisorctl start neko` → 0.5~0.7초에 준비. 보는 사람이 있을 때 `stop` 은 11~14초 걸리고 그동안 영상이 계속 간다. neko 설정에 `stopsignal=KILL` 을 주면 1.2~2.8초 |
+| 영상 끊기 | neko 의 `POST /api/logout`(자기 세션), admin 의 `POST /api/sessions/{id}/disconnect` 는 0.1초 안에 영상이 끊긴다. 신호 WebSocket 만 닫으면 8초 뒤에도 영상이 계속 간다 |
+| SDP | offer·answer 에서 `m=application` 섹션을 지우고 `a=group:BUNDLE` 에서 그 mid 를 빼도 영상이 붙는다(DataChannel 0개). 조작은 WebSocket 으로 된다 |
+| 중계 제한 | 송신 차단 규칙 아래 호스트 네트워크 coturn + 피어 제한으로 컨테이너 둘의 영상이 동시에 뜬다. UDP·TCP 3478 둘 다. 허용 피어가 거절 피어를 이기므로 풀 통째를 허용하면 `.1` 거절은 듣지 않는다. 컨테이너에서 호스트로 가는 길은 `INPUT` 규칙만, 다른 네트워크로 전달되는 길은 `DOCKER-USER` 규칙만 막는다 |
 | 포트 | `NEKO_WEBRTC_UDPMUX=8081` 로 영상이 UDP 하나, 신호는 8080. 포트 범위가 필요 없다 |
 | 중계 | 컨테이너 네트워크에 둔 coturn(`iceTransportPolicy: relay`)으로 1280x720 첫 장 2.2초. 컨테이너 포트를 호스트에 열지 않았다 |
 | 컨테이너 둘 | 네트워크 둘에 함께 붙인 coturn 은 한 네트워크의 상대에게만 닿는다(다른 쪽 패킷 100% 손실, 3번 중 3번). **호스트 네트워크 coturn 은 두 네트워크 모두 손실 0%** |
-| 주소 노출 | 그대로 두면 neko 가 외부 조회로 알아낸 공인 주소를 후보에 넣는다. `NEKO_WEBRTC_IP_RETRIEVAL_URL` 을 닿지 않는 주소로 주면 넣지 않는다. 기본 STUN 은 env 로 비워지지 않았다 |
-| 조작 | neko WebSocket 의 `control/request`·`move`·`buttondown`/`up`·`keydown`/`up` 으로 누르기와 영문·한글(유니코드 keysym) 입력이 된다. 스크롤은 해 보지 않았다 |
-| 기존 도구 | CDP(Playwright `connectOverCDP`·입력·화면 사진), `/fs`, `/process` 가 된다. 비밀 채우기(03)·로그인 상태는 CDP 만 쓰지만 headful 에서 끝까지 돌려 보지 않았다 |
+| 주소 노출 | 그대로 두면 neko 가 외부 조회로 알아낸 공인 주소를 후보에 넣는다. `NEKO_WEBRTC_IP_RETRIEVAL_URL` 을 닿지 않는 주소로 줘도 기본 STUN 으로 알아낸 `srflx` 후보가 뒤따라 온다. 기본 STUN 은 env 로 비워지지 않았다 |
+| 조작 | neko WebSocket 의 `control/request`·`move`·`buttondown`/`up`·`keydown`/`up` 으로 누르기·끌기와 영문·한글(유니코드 keysym) 입력이 된다. 스크롤은 `control/scroll` `{"delta_x":0,"delta_y":1}` 이고, `NEKO_DESKTOP_INPUT_ENABLED=false` 면 1 이 휠 한 칸(120px, 양수가 아래·오른쪽)이다. 기본값(xinput 드라이버)은 보낸 값과 움직임이 맞지 않는다. `control_key: true` 는 화면을 확대한다 |
+| 기존 도구 | CDP(Playwright `connectOverCDP`·입력·화면 사진), `/fs`, `/process` 가 된다. headful kiosk 에서 비밀 채우기(03)와 읽기 가리기, 로그인 상태 저장·빈 프로필에 되살리기가 된다. 팝업은 제목 줄과 읽기 전용 주소창이 있는 작은 창으로 뜨고 사람과 CDP 가 누를 수 있다. 팝업이 닫히면 `BrowserSession` 은 닫힌 창을 붙든 채 다음 동작이 실패한다(headful 과 무관) |
+| 화면 크기 | `--no-sandbox` 경고 띠가 56px 를 먹어 1280x664 가 된다. 정책 `CommandLineFlagSecurityWarningsEnabled=false` 로 1280x720 |
 | neko 인증 | 기본 비밀번호가 있다. `NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD`·`_USER_PASSWORD` 로 바꾸면 옛 것은 401. 같은 값을 `NEKO_ADMIN_PASSWORD` 에도 줘야 컨테이너의 API 가 neko 를 부른다. 파일 전송·채팅 플러그인은 설정이 꺼져 있어도 로그에 시작했다고 찍힌다 |
 | arm64 | 레지스트리에 headful 의 arm64 이미지가 있다(압축 약 1.06GB, amd64 1.09GB). Apple Silicon 의 Docker Desktop(aarch64, 에뮬레이션 없음)에서 위 제한으로 뜬다. CDP·`/fs` 준비 3.2~5.1초, `neko` 시작 0.8초, 영상 수신 확인. 1280x720(`WIDTH`·`HEIGHT`) 움직이는 화면을 CPU 2 로 VP8 전송: 25fps(설정 상한)·버린 장 0·3.2Mbps·CPU 39%(1코어=100%)·440MiB·PID 257, 30초 한 번. 화면 크기는 1280x720. 이 기계는 운영 서버(arm64 4코어)보다 빨라 윗값이며, 운영급 기계의 fps 는 재지 않았다 |
 | 디스크 | headful 3.82GB, 지금 headless 3.17GB |
@@ -105,8 +109,8 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 ### 작업 컴퓨터
 
 - 모든 작업을 headful 이미지로 띄우고 영상(neko)은 끈 채 둔다. 막히는 화면은 이미 도는 브라우저에 있으므로 도중에 이미지를 바꿀 수 없다. 넘길 때만 켜고, 끝나면 끈다.
-- 이미지는 headful 을 다이제스트로 고정해 그 위에 얹은 것을 CI 가 amd64·arm64 로 만든다. 얹는 것은 neko 설정(파일 전송·채팅·클립보드 끄기)과 Chromium 정책이다: `DeveloperToolsAvailability=2`, `IncognitoModeAvailability=1`, `PasswordManagerEnabled=false`, 주소·카드 자동완성 끄기, `AllowFileSelectionDialogs=false`, `URLBlocklist`(`file://*`, `chrome://*`, `view-source:*`).
-- launcher 가 env 를 넘긴다: `CHROMIUM_FLAGS`(지금 기본 flags + `--no-sandbox`, `--kiosk`), `WIDTH`·`HEIGHT`·`NEKO_DESKTOP_SCREEN`(1280x720), `NEKO_WEBRTC_UDPMUX=8081`, `NEKO_WEBRTC_IP_RETRIEVAL_URL`(닿지 않는 loopback 주소), 컨테이너마다 새로 만든 neko 비밀번호 셋(`NEKO_ADMIN_PASSWORD` 는 admin 것과 같은 값). `ENABLE_WEBRTC` 는 주지 않는다. neko 비밀번호는 launcher 가 만들고 endpoint 응답에 더해 worker 에게만 준다.
+- 이미지는 headful 을 다이제스트로 고정해 그 위에 얹은 것을 CI 가 amd64·arm64 로 만든다. 얹는 것은 neko 설정(파일 전송·채팅·클립보드 끄기, `neko.conf` 의 `stopsignal=KILL`)과 Chromium 정책이다: `DeveloperToolsAvailability=2`, `IncognitoModeAvailability=1`, `PasswordManagerEnabled=false`, `CommandLineFlagSecurityWarningsEnabled=false`, 주소·카드 자동완성 끄기, `AllowFileSelectionDialogs=false`, `URLBlocklist`(`file://*`, `chrome://*`, `view-source:*`).
+- launcher 가 env 를 넘긴다: `CHROMIUM_FLAGS`(지금 기본 flags + `--no-sandbox`, `--kiosk`), `WIDTH`·`HEIGHT`·`NEKO_DESKTOP_SCREEN`(1280x720), `NEKO_WEBRTC_UDPMUX=8081`, `NEKO_DESKTOP_INPUT_ENABLED=false`(스크롤, §3), `NEKO_WEBRTC_IP_RETRIEVAL_URL`(닿지 않는 loopback 주소), 컨테이너마다 새로 만든 neko 비밀번호 셋(`NEKO_ADMIN_PASSWORD` 는 admin 것과 같은 값). `ENABLE_WEBRTC` 는 주지 않는다. neko 비밀번호는 launcher 가 만들고 endpoint 응답에 더해 worker 에게만 준다.
 - launcher HTTP 에 `POST /computers/{taskId}/live`(live 컨테이너를 그 작업 네트워크에 붙이고 CPU 를 `TAKEOVER_CPUS` 로 올림)·`DELETE …/live`(떼고 되돌림)를 더한다. `DockerEngine` 에 CPU 갱신이 새로 필요하다. 컨테이너를 지울 때도 뗀다.
 - 컨테이너 최대 나이(launcher, 기본 3600초)가 넘기기의 상한이다. launcher 는 endpoint 응답에 `expiresAt`(만든 때 + 최대 나이)을 더하고, worker 는 요청에 `capAt = expiresAt − 60초`(로그인 상태 저장·삭제할 여유)를 적는다. `capAt` 까지 `TAKEOVER_HOLD_SECONDS` + `TAKEOVER_DRIVE_SECONDS`(기본 20분)가 남지 않았으면 넘기기를 거절한다(늦게 넘겨받아도 조작 10분이 있다).
 - 게스트의 `/process`·CDP·8080 은 지금처럼 호스트에 열지 않는다.
@@ -116,16 +120,16 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 - 화면 페이지(`video` 와 `textarea` 만), neko 신호 중계, 조작 거르기. DB 자격·모델 키·MinIO 를 갖지 않는다. 세션 확인과 넘겨받기 확정은 api 의 내부 API 가 한다.
 - Redis 는 live 전용 ACL 계정으로 `live:kill`·`live:host:*` 구독과 `live:lease:*`·`live:host:*` 읽기만 한다. compose 의 전용 네트워크에는 api·redis·live 만 있고 live 는 db·minio·vault-gate 에 닿지 않는다.
 - api 를 작업 네트워크에 붙이지 않는다. 붙는 것은 live 뿐이고 넘기는 동안만이다. live 는 작업 네트워크 대역에서 온 연결을 받지 않는다.
-- neko 자격은 live 밖으로 나가지 않는다. 앱 → neko 는 `control/request`·`release`·`move`·`scroll`·`buttondown`·`buttonup`·`keydown`·`keyup`, `signal/answer`·`signal/candidate`, heartbeat 만 보낸다. neko → 앱은 `signal/provide`·`signal/offer`·`signal/candidate`, 커서 위치, 제어 상태만 준다. 그 밖(클립보드, 화면 설정, 관리, 파일, 채팅, 커서 그림)은 버린다.
-- neko 는 WebRTC DataChannel 로도 입력을 받을 수 있어 거르기를 건너뛸 수 있다. live 는 SDP offer·answer 에서 `m=application` 을 지운다(지워도 영상이 붙는지는 확인 티켓).
-- 키는 허용 목록만 보낸다: 글자(유니코드 keysym), Backspace·Delete·Enter·Tab·Escape·방향키·Home·End·Shift. Ctrl·Alt·Super·F 키는 버린다. 단추는 왼쪽만.
+- neko 자격은 live 밖으로 나가지 않는다. 앱 → neko 는 `control/request`·`release`·`move`·`scroll`·`buttondown`·`buttonup`·`keydown`·`keyup`, `signal/answer`·`signal/candidate`, heartbeat 만 보낸다. neko → 앱은 `signal/provide`·`signal/offer`·`signal/candidate`, 커서 위치, 제어 상태만 준다. neko 의 후보는 `typ host` 만 넘기고 `iceservers` 는 버린다. 그 밖(클립보드, 화면 설정, 관리, 파일, 채팅, 커서 그림)은 버린다.
+- neko 는 WebRTC DataChannel 로도 입력을 받을 수 있어 거르기를 건너뛸 수 있다. live 는 SDP offer·answer 에서 `m=application` 섹션과 `BUNDLE` 의 그 mid 를 지운다(neko 의 다시 협상 offer 도).
+- 키는 허용 목록만 보낸다: 글자(유니코드 keysym), Backspace·Delete·Enter·Tab·Escape·방향키·Home·End·Shift. Ctrl·Alt·Super·F 키는 버린다. 단추는 왼쪽만. 스크롤은 `delta_x`·`delta_y` 만 ±10칸으로 잘라 보내고 `control_key` 는 버린다.
 - 조작은 초당 200건, 말 하나 16KB. 인증 전 WebSocket 은 5초 안에 세션을 내지 않으면 끊는다. 조작 말의 내용은 기록하지 않는다.
-- `live:lease:{requestId}` 가 없어지면 세션을 끊는다.
+- `live:lease:{requestId}` 가 없어지면 세션을 끊는다. 끊기는 WebSocket 닫기가 아니라 neko 의 `POST /api/logout` 이다(§3).
 
 ### 중계(TURN)
 
 - 폰은 중계로만 붙는다(`iceTransportPolicy: relay`). 컨테이너의 영상 포트를 밖에 열지 않는다.
-- coturn 은 컨테이너가 도는 호스트의 네트워크에 둔다(§3). `no-tcp-relay`, 관리 CLI 끔, `denied-peer-ip` 로 IPv4·IPv6 전부와 작업 네트워크의 게이트웨이(`.1`) 주소, `allowed-peer-ip` 는 작업 네트워크 풀만, `total-quota`·`user-quota`·`bps-capacity`. 피어 제한은 실험에서 걸지 않았다.
+- coturn 은 컨테이너가 도는 호스트의 네트워크에 둔다(§3). `no-tcp-relay`, 관리 CLI 끔, `denied-peer-ip` 로 IPv4·IPv6 전부, `allowed-peer-ip` 는 작업 네트워크 풀의 `/24` 마다 `.2`~`.254`(허용이 거절을 이겨서 `.1` 은 허용에서 빼야 한다. `/16` 이면 256줄), `total-quota`·`user-quota`·`max-bps`·`bps-capacity`. 할당 하나가 `max-bps` 만큼 `bps-capacity` 를 미리 잡으므로 `bps-capacity` ≥ `max-bps` × `total-quota` 로 둔다(모자라면 486). 닫지 않은 할당은 10분 남으므로 `user-quota` 는 넉넉히 둔다.
 - coturn 은 피어 포트를 가리지 못하므로 호스트 방화벽에서 coturn 의 송신을 작업 풀의 UDP 8081 로만 연다.
 - 자격은 시한부(`use-auth-secret`, 이름 `만료:userId.requestId`, 만료는 `capAt`)이고 api 가 세션을 열 때마다 새로 만든다. 조작으로 마감이 늘어나는 동안 중계가 끊기지 않게 `capAt` 까지다.
 - 인터넷에 여는 것은 UDP·TCP 3478 뿐이고 relay 포트 범위는 열지 않는다. UDP 가 막힌 망은 TCP 3478 로 붙는다. 443/TLS 는 범위 밖.
@@ -224,6 +228,7 @@ stateDiagram-v2
 | api 재시작 | 영상은 끊기지 않는다 |
 | worker SIGTERM | 행 확정(`lost`) → `live:kill` → 컨테이너 삭제 → 작업 `failed(takeover_lost)`, 고정 글 「직접 하기를 기다리던 화면이 닫혔어요. 다시 부탁해 주세요」. `taskState.ts` 의 `NEXT` 에 `awaiting_permission→failed` 를 더한다 |
 | worker 죽음 | `lease` 가 끊겨 live 가 10초 안에 세션을 끊는다. 1분 정리에 넘기기 전용 단계를 더한다: 그 사용자 락을 얻을 수 있는데 열린 넘기기가 있으면 SIGTERM 길과 같이 닫는다 |
+| 보던 창이 닫힘(팝업) | worker 는 남은 창으로 돌아간다 |
 | `done` 때 컨테이너가 죽어 있음, 영상 끄기 실패 | 컨테이너 삭제, `lost` 로 보고 시간 넘김처럼 마지막 답 |
 | 영상 켜기 실패 | `status='error'`. 요청은 남고 `prepare` 를 다시 부를 수 있다 |
 | 허락 대기·비밀 카드 | 한 작업에 열린 요청은 하나다. 같은 응답의 다른 도구 호출은 실행하지 않고 「넘기는 중이라 하지 않았다」를 돌려준다 |
@@ -236,7 +241,7 @@ stateDiagram-v2
 - `GET …/live-view` 는 로그인한 사용자의 요청만 답한다. 남의 `requestId` 는 없는 것과 같은 404.
 - `url` 은 `https://<live>/s/#<토큰>`. 토큰은 32바이트 무작위, 60초, 한 번. 조각(`#`)이라 접속 기록에 남지 않는다. 페이지가 WebSocket 첫 말로 토큰을 내면 live 가 api 에 교환하고, 세션은 그 연결 하나에만 붙는다. 쿠키를 쓰지 않는다.
 - 답 확정·닫힘·로그아웃·기기 해제·계정 삭제 때 api 가 토큰을 지우고 `live:kill` 을 보낸다.
-- 끊김의 보장은 WebSocket 이 아니라 neko 를 끄는 것이다. worker 는 neko 가 꺼진 것을 확인한 뒤에야 화면을 만지고, 못 끄면 컨테이너를 지운다.
+- 끊김의 보장은 WebSocket 이 아니라 neko 를 끄는 것이다. worker 는 neko 의 세션을 먼저 끊고(즉시) `supervisorctl stop neko` 를 한다(§3). neko 가 꺼진 것을 확인한 뒤에야 화면을 만지고, 못 끄면 컨테이너를 지운다.
 - live 는 `Origin` 을 확인하고 CSP `default-src 'self'`, `frame-ancestors 'none'`, `Referrer-Policy: no-referrer` 를 건다.
 
 ### 모델이 보지 않는 것
@@ -255,14 +260,18 @@ stateDiagram-v2
 
 ### 속이는 페이지
 
-- kiosk 라 주소창이 없다. 머리글의 호스트는 앞에 보이는 창의 **커밋된** 문서 출처다(`Page.frameNavigated`, 요청을 보내기 전의 주소를 쓰지 않는다). punycode 그대로 영상 밖에 보인다. `http(s)` 가 아니거나 알 수 없으면 「알 수 없는 화면」으로 보이고 live 가 입력을 보내지 않는다. 모델은 이 호스트를 정하지 못한다.
+- kiosk 창에는 주소창이 없다(팝업 창에는 읽기 전용 주소창이 있다). 머리글의 호스트는 앞에 보이는 창의 **커밋된** 문서 출처다(`Page.frameNavigated`, 요청을 보내기 전의 주소를 쓰지 않는다). punycode 그대로 영상 밖에 보인다. `http(s)` 가 아니거나 알 수 없으면 「알 수 없는 화면」으로 보이고 live 가 입력을 보내지 않는다. 모델은 이 호스트를 정하지 못한다.
 - `reason` 은 「피클: …」 꼴의 인용으로만 보이고 알림에는 싣지 않는다. 카드의 고정 경고: 「비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요」.
 - 컨테이너의 페이지는 자기 안의 neko(8080)를 부를 수 있다. 컨테이너마다 무작위인 비밀번호가 첫 방어다. 지금 `browser.ts` 의 `routeWebSocket` 은 Web Worker·Service Worker 의 WebSocket 을 막는지 확인되지 않았다. 시험하고, 뚫리면 컨테이너 안에서 막는다.
 
 ### 망
 
 - 컨테이너의 송신 제한(01 §9)은 그대로다. 사용자가 조작해도 내부망·메타데이터에 닿지 않는다. 사람이 연 새 창에도 loopback 차단이 걸리는 것을 시험한다.
-- 새로 여는 길은 컨테이너 UDP 8081 ↔ 중계의 relay 포트 범위뿐이다. 컨테이너에서 호스트로 가는 패킷은 `FORWARD`(`DOCKER-USER`)가 아니라 `INPUT` 이므로 두 체인을 다 확인한다. 컨테이너에서 호스트의 다른 포트에 닿지 않는 것을 시험한다. relay 범위에는 다른 서비스를 두지 않는다.
+- 새로 여는 길은 컨테이너 UDP 8081 ↔ 중계의 relay 포트 범위뿐이다. 컨테이너에서 호스트로 가는 패킷은 `FORWARD`(`DOCKER-USER`)가 아니라 `INPUT` 이므로 두 체인을 다 확인한다. 컨테이너에서 호스트의 다른 포트에 닿지 않는 것을 시험한다. relay 범위에는 다른 서비스를 두지 않고 임시 포트 범위 밖(예: 61000-61099)에 둔다. 규칙의 꼴(#362 에 명령):
+  - `DOCKER-USER`: 작업 풀에서 온 것 중 `ESTABLISHED,RELATED` 는 `RETURN`, 사설·`100.64/10`·`169.254/16` 행은 `DROP`.
+  - `INPUT`: 작업 풀에서 온 것은 `ESTABLISHED,RELATED` 와 UDP 8081 → relay 범위만 받고 `DROP`.
+  - `OUTPUT`: relay 범위에서 나가는 UDP 는 작업 풀의 8081 만 받고 `DROP`.
+  - 호스트에 `br_netfilter` 가 올라 있으면 같은 작업 네트워크 안(worker·live → 컴퓨터)도 `DOCKER-USER` 를 타서 위 `DROP` 에 걸릴 수 있다. 확인하지 못했다. 그 호스트에서는 맨 앞에 `-m physdev --physdev-is-bridged -j RETURN` 을 둔다.
 - 중계 자격을 가진 사용자는 다른 컨테이너의 UDP 8081 까지 보낼 수 있다. neko 의 ICE·DTLS 인증 없이는 영상에 붙지 못한다.
 
 ### 알림
