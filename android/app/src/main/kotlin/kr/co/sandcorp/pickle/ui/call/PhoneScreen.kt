@@ -155,6 +155,10 @@ private fun PhoneScreen(
                         Text(stringResource(R.string.phone_owner_asked), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
                         PhoneQuestionForm(question)
                     }
+                    ui.line?.let {
+                        Text(if (it.speaker == "pickle") stringResource(R.string.peer_mine) else ui.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                        Text(it.text, Modifier.padding(bottom = PickleTheme.spacing.md), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                    }
                     if (!ui.talking) {
                         val chosen = ui.script
                         for (script in if (chosen == null) PhoneScript.entries else listOf(chosen)) {

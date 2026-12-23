@@ -13,7 +13,7 @@ const SWEEP_MS = 10_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ERRORS: Record<CallError, { status: number; message: string }> = {
-  calls_busy: { status: 409, message: '지금 다른 통화가 있어요.' },
+  calls_busy: { status: 409, message: '지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요.' },
   call_active: { status: 409, message: '이미 통화 중이에요.' },
   voice_unavailable: { status: 503, message: '지금은 통화할 수 없어요. 잠시 뒤에 다시 해 주세요.' },
   rate_limited: { status: 429, message: '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.' },

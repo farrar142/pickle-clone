@@ -193,7 +193,7 @@ class CallTest {
         created = ApiResult.Failure(409, ApiErrorBody("calls_busy"))
         calls.start("삐뺘")
         show()
-        rule.onNodeWithText("지금 다른 통화가 있어요").assertExists()
+        rule.onNodeWithText("지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요").assertExists()
         rule.runOnIdle { assertEquals(listOf("start", "stop"), service) }
     }
 

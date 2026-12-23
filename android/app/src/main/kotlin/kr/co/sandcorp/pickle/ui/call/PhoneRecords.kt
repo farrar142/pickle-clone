@@ -147,7 +147,7 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
             Text(call.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         val status = statusText(call.status)?.let { stringResource(it) }
-        val time = runCatching { TIME.format(Instant.parse(call.createdAt).atZone(ZoneId.systemDefault())) }.getOrNull()
+        val time = runCatching { TIME.format(Instant.parse(call.calledAt ?: call.createdAt).atZone(ZoneId.systemDefault())) }.getOrNull()
         Text(listOfNotNull(status, time).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

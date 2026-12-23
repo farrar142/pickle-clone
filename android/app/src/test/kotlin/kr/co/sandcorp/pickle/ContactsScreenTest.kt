@@ -39,7 +39,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** [missing] 이면 서버에 주소가 아직 없는 때다. */
-private class FakeContacts(var list: List<Contact> = emptyList(), val missing: Boolean = false) : ContactsService {
+internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: Boolean = false) : ContactsService {
     val calls = mutableListOf<String>()
     var lookupResult: ApiResult<ContactLookup> = ApiResult.Ok(ContactLookup("콩이", "민지"))
     var appointment = false

@@ -20,6 +20,7 @@ import kr.co.sandcorp.pickle.protocol.choosePhoneScript
 import kr.co.sandcorp.pickle.protocol.declinePhoneCall
 import kr.co.sandcorp.pickle.protocol.endPhoneCall
 import kr.co.sandcorp.pickle.protocol.phoneCall
+import kr.co.sandcorp.pickle.protocol.phoneCallDetail
 import kr.co.sandcorp.pickle.protocol.phoneCalls
 import kr.co.sandcorp.pickle.protocol.pickUpPhoneCall
 import kr.co.sandcorp.pickle.live.Takeovers
@@ -86,6 +87,12 @@ class PickleApp : Application() {
             override suspend fun list() = sessions.authorized { api.phoneCalls(it) }
 
             override suspend fun get(id: String) = sessions.authorized { api.phoneCall(it, id) }
+
+            override suspend fun lines(id: String) = when (val r = sessions.authorized { api.phoneCallDetail(it, id) }) {
+                is ApiResult.Ok -> ApiResult.Ok(r.value.lines)
+                is ApiResult.Failure -> r
+                is ApiResult.NetworkError -> r
+            }
 
             override suspend fun pickUp(id: String) = sessions.authorized { api.pickUpPhoneCall(it, id) }
 

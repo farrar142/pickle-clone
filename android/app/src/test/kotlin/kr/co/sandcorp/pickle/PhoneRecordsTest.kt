@@ -1,5 +1,8 @@
 package kr.co.sandcorp.pickle
 
+import kr.co.sandcorp.pickle.ui.peer.LocalContacts
+import kr.co.sandcorp.pickle.ui.peer.ContactsUi
+import kr.co.sandcorp.pickle.ui.peer.ContactsTab
 import android.app.Application
 import androidx.compose.runtime.getValue
 import org.junit.Assert.assertNull
@@ -277,6 +280,8 @@ class PhoneRecordsTest {
 
                 override suspend fun get(id: String) = ApiResult.Ok(PhoneCall(id, "한식당", "no_answer"))
 
+                override suspend fun lines(id: String) = ApiResult.Ok(emptyList<kr.co.sandcorp.pickle.protocol.PhoneLine>())
+
                 override suspend fun pickUp(id: String): ApiResult<CallJoin> = error("쓰지 않는다")
 
                 override suspend fun decline(id: String) = ApiResult.Ok(Unit)
@@ -303,5 +308,31 @@ class PhoneRecordsTest {
         rule.onNodeWithText("응답 없음").assertExists()
         rule.onNodeWithText("이미 끝난 전화예요").assertDoesNotExist()
         rule.runOnIdle { assertNull(phone.record.value) }
+    }
+
+    @Test
+    fun 연락처의_추가_대화_건수는_들어가면_보이는_전화_줄을_센다() {
+        server.on(
+            "GET",
+            "/v1/phone-calls",
+            """{"phoneCalls":[${call("completed")},${call("completed", archived = true).replace("\"p1\"", "\"p2\"")}]}""",
+        )
+        val ui = ContactsUi(FakeContacts(), "https://pickle.example.test", onContactLinkShown = {})
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalCall provides entry(true), LocalContacts provides ui) {
+                    PeerTalkHost(talk) { ContactsTab(R.string.tab_contacts) }
+                }
+            }
+        }
+        await("추가 대화")
+        await("1")
+    }
+
+    @Test
+    fun 기록의_시각은_건_시각이다() {
+        server.on("GET", "/v1/phone-calls", """{"phoneCalls":[${call("completed").dropLast(1)},"calledAt":"2026-02-03T03:00:00.000Z"}]}""")
+        inbox()
+        await("2월 3일")
     }
 }

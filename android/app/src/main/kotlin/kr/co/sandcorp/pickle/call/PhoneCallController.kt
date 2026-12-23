@@ -13,12 +13,15 @@ import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.CallJoin
 import kr.co.sandcorp.pickle.protocol.PhoneCall
+import kr.co.sandcorp.pickle.protocol.PhoneLine
 import kr.co.sandcorp.pickle.protocol.ServerEvent
 
 interface PhoneBackend {
     suspend fun list(): ApiResult<List<PhoneCall>>
 
     suspend fun get(id: String): ApiResult<PhoneCall>
+
+    suspend fun lines(id: String): ApiResult<List<PhoneLine>>
 
     suspend fun pickUp(id: String): ApiResult<CallJoin>
 
@@ -50,6 +53,8 @@ data class PhoneUi(
     val script: PhoneScript? = null,
     val error: PhoneError? = null,
     val notice: PhoneNotice? = null,
+    /** 방금 한 말. */
+    val line: PhoneLine? = null,
 )
 
 /** 받는 연습 전화 하나의 상태. 앱 수명에 두고 모든 호출은 [scope] 의 스레드에서 한다. */
@@ -73,6 +78,15 @@ class PhoneCallController(
     val record: StateFlow<String?> = _record.asStateFlow()
 
     private var transport: CallTransport? = null
+
+    /** 아직 받지도 거절하지도 않은 전화. */
+    val ringingId: String? get() = ringing()?.phoneCallId
+
+    /** 그 전화의 화면에서 걸려 옴·통화를 보여 주는 중이다. */
+    fun onScreen(id: String): Boolean {
+        val ui = _state.value ?: return false
+        return ui.phoneCallId == id && (ringing() != null || ui.phase == PhonePhase.Connecting || ui.phase == PhonePhase.Active)
+    }
 
     /** 마이크를 쓰는 포그라운드 서비스를 띄웠는가. */
     private var inForeground = false
@@ -258,7 +272,10 @@ class PhoneCallController(
         if (transport !== t) return
         val id = _state.value?.phoneCallId ?: return
         when (event) {
-            TransportEvent.AgentJoined, TransportEvent.Reconnected -> update(id) { it.copy(phase = PhonePhase.Active) }
+            TransportEvent.AgentJoined, TransportEvent.Reconnected -> {
+                update(id) { it.copy(phase = PhonePhase.Active) }
+                readLine(id)
+            }
             TransportEvent.Reconnecting -> update(id) { it.copy(phase = PhonePhase.Connecting) }
             // 끝난 결과는 `phone.changed` 가 알려 준다.
             TransportEvent.Disconnected -> finish(id, PhoneNotice.Ended)
@@ -267,8 +284,9 @@ class PhoneCallController(
     }
 
     private fun onEvent(event: ServerEvent.Proactive) {
-        if (event.type != "phone.changed") return
         val id = event.text("phoneCallId") ?: return
+        if (event.type == "phone.line") return readLine(id)
+        if (event.type != "phone.changed") return
         val status = event.text("status") ?: return
         if (status == CALLING) return open(id)
         val ui = _state.value?.takeIf { it.phoneCallId == id } ?: return
@@ -286,6 +304,15 @@ class PhoneCallController(
             PhonePhase.Ended -> if (ui.notice == PhoneNotice.Ended) {
                 if (status == "failed") update(id) { it.copy(notice = PhoneNotice.Failed) } else if (status == "completed") _state.value = null
             }
+        }
+    }
+
+    private fun readLine(id: String) {
+        if (!holding(id) || ringing() != null) return
+        scope.launch {
+            val last = (backend.lines(id) as? ApiResult.Ok)?.value?.lastOrNull() ?: return@launch
+            // 늦게 온 답이 새 말을 덮지 않는다.
+            update(id) { if (last.seq > (it.line?.seq ?: 0)) it.copy(line = last) else it }
         }
     }
 

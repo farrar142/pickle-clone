@@ -18,7 +18,7 @@
     <string name="call_ended_restart">잠시 뒤에 다시 걸어 주세요</string>
     <string name="call_ended_voice_unavailable">지금은 말소리를 처리할 수 없어요</string>
     <string name="call_ended_model_stall">답이 오지 않아 통화를 끝냈어요</string>
-    <string name="call_busy">지금 다른 통화가 있어요</string>
+    <string name="call_busy">지금은 통화 자리가 다 찼어요. 잠시 뒤에 다시 걸어 주세요</string>
     <string name="call_practice_active">연습 전화 중에는 통화할 수 없어요</string>
     <string name="call_rate_limited">잠시 뒤에 다시 걸어 주세요</string>
     <string name="call_mic_denied">마이크를 허용해야 통화할 수 있어요</string>

@@ -34,15 +34,23 @@ const REPORTED = ['completed', 'no_answer', 'declined', 'failed'] as const;
 type Reported = (typeof REPORTED)[number];
 const STATUS_WORD: Record<Reported, string> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
 const AGREED_LINE: Record<PhoneAgreed, string> = { yes: '상대가 조건대로 답했어요', no: '조건대로 되지 않았어요', unclear: '확인이 필요해요' };
+/** 「확인이 필요해요」의 까닭. 서버가 아는 상태로만 고른다. */
+function unclearReason(result: PhoneResult | null, hasTerms: boolean): string {
+  if (result?.outcome === 'needs_owner') return '나에게 물은 것의 답을 기다리다 끝났어요';
+  if (!result || result.outcome === 'cut') return '이야기를 마치기 전에 통화가 끝났어요';
+  return hasTerms ? '조건대로 되는지 상대가 분명히 말하지 않았어요' : '미리 정한 조건이 없어 확정하지 않았어요';
+}
+
 const NOT_REAL = '실제로 예약·결제·약속된 것은 없어요';
 
 /** 말풍선의 글과 이력에 남는 한 줄. 모델이 쓴 글은 없다. */
-export function phoneResultText(p: { label: string; status: PhoneCallStatus; result: PhoneResult | null }): { text: string; record: string } {
+export function phoneResultText(p: { label: string; status: PhoneCallStatus; result: PhoneResult | null; terms?: PhoneTerms }): { text: string; record: string } {
   const word = STATUS_WORD[p.status as Reported];
   const values = [p.result?.date, p.result?.time, p.result?.price === undefined ? undefined : `${p.result.price.toLocaleString('ko-KR')}원`].filter(Boolean).join(' · ');
   const agreed = p.status === 'completed' ? AGREED_LINE[p.result?.agreed ?? 'unclear'] : null;
+  const reason = agreed === AGREED_LINE.unclear ? unclearReason(p.result, Object.keys(p.terms ?? {}).length > 0) : null;
   return {
-    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, values, agreed, NOT_REAL].filter(Boolean).join('\n'),
+    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, values, agreed, reason, NOT_REAL].filter(Boolean).join('\n'),
     record: [`[기록] ${PHONE_TITLE}(실제 아님)`, p.label, word, values].filter(Boolean).join(' · '),
   };
 }
@@ -52,11 +60,11 @@ const clientIdOf = (phoneCallId: string) => `phone-result:${phoneCallId}`;
 /** 끝난 전화의 결과 말풍선과 알림. 여러 번 불러도 하나다. 취소·삭제한 전화에는 없다. */
 export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, job: PhoneJob): Promise<void> {
   const [phone] = await deps.db
-    .select({ label: phoneCalls.label, status: phoneCalls.status, result: phoneCalls.result })
+    .select({ label: phoneCalls.label, status: phoneCalls.status, result: phoneCalls.result, terms: phoneCalls.terms })
     .from(phoneCalls)
     .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), isNull(phoneCalls.deletedAt), inArray(phoneCalls.status, [...REPORTED])));
   if (!phone) return;
-  const { text, record } = phoneResultText({ label: phone.label, status: phone.status, result: phone.result as PhoneResult | null });
+  const { text, record } = phoneResultText({ label: phone.label, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId: clientIdOf(job.phoneCallId) });
   if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE });
 }
