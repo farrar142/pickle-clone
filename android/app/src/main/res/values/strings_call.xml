@@ -23,4 +23,6 @@
     <string name="call_rate_limited">잠시 뒤에 다시 걸어 주세요</string>
     <string name="call_mic_denied">마이크를 허용해야 통화할 수 있어요</string>
     <string name="call_failed">통화를 연결하지 못했어요</string>
+    <string name="call_start">통화</string>
+    <string name="call_group">통화 · %1$d분</string>
 </resources>

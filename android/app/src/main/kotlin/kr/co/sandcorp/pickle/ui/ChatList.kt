@@ -54,6 +54,8 @@ import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.OlderHistory
 import kr.co.sandcorp.pickle.protocol.awaitingReply
 import kr.co.sandcorp.pickle.push.PushNotifier
+import kr.co.sandcorp.pickle.ui.call.CallHead
+import kr.co.sandcorp.pickle.ui.call.callHeads
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
@@ -161,6 +163,9 @@ internal fun ChatList(
         }
     }
 
+    // 통화마다 첫 말풍선 위에 「통화 · N분」 머리를 단다.
+    val calls = remember(state.items) { callHeads(state.items) }
+
     Box(modifier) {
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(scroll.connection),
@@ -181,7 +186,10 @@ internal fun ChatList(
             }
             items(state.items, key = { it.key }) { item ->
                 Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.key else if (focusedKey == item.key) focusedKey = null }) {
-                    CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry) }
+                    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                        calls[item.key]?.let { CallHead(it) }
+                        CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry) }
+                    }
                 }
             }
             if (waiting) item(key = "typing") { TypingBubble() }

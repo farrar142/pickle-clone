@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,6 +29,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.ui.call.CollapsedCallCard
+import kr.co.sandcorp.pickle.ui.call.LocalCall
+import kr.co.sandcorp.pickle.ui.call.rememberCallsEnabled
+import kr.co.sandcorp.pickle.ui.call.rememberStartCall
 import kr.co.sandcorp.pickle.ui.peer.ContactsTab
 import kr.co.sandcorp.pickle.ui.peer.PeerCardActions
 import kr.co.sandcorp.pickle.ui.peer.InviteLinkButton
@@ -131,6 +136,10 @@ fun ChatHomeScreen(
     BackHandler(enabled = tab != MainTab.Chat && viewer == null) { leaveGuard.tryLeave { tab = MainTab.Chat } }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
     BackHandler(enabled = viewer != null) { archiveActions.onCloseViewer() }
+    // 아래 탭을 바꾸면 통화가 끝난다(명세 07 §12). 통화는 채팅 탭에서만 건다.
+    val call = LocalCall.current
+    androidx.compose.runtime.LaunchedEffect(tab) { if (tab != MainTab.Chat) call?.calls?.end() }
+    val callsEnabled = rememberCallsEnabled(state.connection == ConnectionState.Online)
     val ready = LocalProactive.current.ready
     var profile by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) profile = false }
@@ -144,7 +153,7 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null)
+                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, callsEnabled = callsEnabled)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: stringResource(R.string.app_name), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }
@@ -256,9 +265,13 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit, onLoadOlder: () -> Unit, onProfile: (() -> Unit)?) {
+private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit, onLoadOlder: () -> Unit, onProfile: (() -> Unit)?, callsEnabled: Boolean) {
+    val startCall = rememberStartCall()
+    val focus = LocalFocusManager.current
+    val name = pickleName ?: stringResource(R.string.app_name)
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state, onProfile)
+        CollapsedCallCard()
         // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
         if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
         ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth())
@@ -271,7 +284,15 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
                 modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
             )
         }
-        InputBar(draft, { cardInChat = false; onDraft(it) }) {
+        val onCall: (() -> Unit)? = if (callsEnabled && startCall != null) {
+            {
+                focus.clearFocus()
+                startCall(name)
+            }
+        } else {
+            null
+        }
+        InputBar(draft, { cardInChat = false; onDraft(it) }, onCall) {
             // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
             if (containsCardNumber(it)) {
                 cardInChat = true
@@ -382,9 +403,12 @@ private fun ChoiceCardView(choice: kr.co.sandcorp.pickle.protocol.ChoiceCard, on
 }
 
 @Composable
-private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) -> Boolean) {
+private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, onSend: (String) -> Boolean) {
     val hint = stringResource(R.string.chat_input_hint)
-    val sendLabel = stringResource(R.string.chat_send)
+    // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
+    val call = onCall?.takeIf { text.isBlank() }
+    val enabled = call != null || text.isNotBlank()
+    val label = stringResource(if (call != null) R.string.call_start else R.string.chat_send)
     Row(
         Modifier
             .fillMaxWidth()
@@ -413,15 +437,15 @@ private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) ->
         Box(
             Modifier
                 .size(PickleTheme.sizes.touchTarget)
-                .alpha(if (text.isNotBlank()) 1f else PickleTheme.alpha.disabled)
+                .alpha(if (enabled) 1f else PickleTheme.alpha.disabled)
                 .background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)
-                .clickable(enabled = text.isNotBlank(), role = Role.Button) {
-                    if (onSend(text)) onText("")
+                .clickable(enabled = enabled, role = Role.Button) {
+                    if (call != null) call() else if (onSend(text)) onText("")
                 }
-                .semantics { contentDescription = sendLabel },
+                .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onPrimary)
+            Icon(painterResource(if (call != null) PickleIcons.Call else PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }

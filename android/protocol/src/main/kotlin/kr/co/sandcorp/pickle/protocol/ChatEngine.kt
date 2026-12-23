@@ -30,6 +30,8 @@ data class ChatItem(
     val pending: Boolean = false,
     /** 서버가 받지 않았다. 눌러서 다시 보낸다. */
     val failed: Boolean = false,
+    /** 서버가 적은 시각(ISO 8601). 보내는 중인 말은 비어 있다. */
+    val createdAt: String = "",
 ) {
     val text: String? get() = (body["text"] as? JsonPrimitive)?.content
     /** `kind: card` 의 카드 id·번들 참조(`task-card@1`). */
@@ -468,7 +470,7 @@ class ChatEngine(
         val msgs = st.items.filter { it.messageId != null && !it.pending && !it.failed }.takeLast(CACHE_LIMIT).map { it ->
             val snap = it.cardId?.let { id -> cards.snapshot(id) }
             val body = if (snap == null) it.body else JsonObject(it.body + ("state" to snap.state) + ("eventSeq" to JsonPrimitive(snap.eventSeq)))
-            WireMessage(it.messageId!!, it.seq, it.role, it.kind, body)
+            WireMessage(it.messageId!!, it.seq, it.role, it.kind, body, it.createdAt)
         }
         cache.save(ChatSnapshot(msgs))
     }
@@ -650,7 +652,7 @@ class ChatEngine(
         update { it.copy(clockOffsetMs = ms - deviceNowMs()) }
     }
 
-    private fun WireMessage.toItem() = ChatItem("m:$id", id, null, role, kind, body, seq)
+    private fun WireMessage.toItem() = ChatItem("m:$id", id, null, role, kind, body, seq, createdAt = createdAt)
 
     private fun ChatItem.withSelected(choiceId: String) = copy(body = JsonObject(body + ("selected" to JsonPrimitive(choiceId))))
 
