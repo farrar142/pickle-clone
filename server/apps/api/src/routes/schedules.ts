@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, exists, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { scheduleRuns, schedules, users } from '@pickle/db';
-import { pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
+import { briefingSentToday, pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
 import { isTimeZone, type ScheduleRunsResponse, type SchedulesResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { authenticate, requireAuth } from '../auth.js';
@@ -76,7 +76,15 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       .from(scheduleRuns)
       .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
       .where(and(eq(schedules.userId, userId), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, now())));
-    return { schedules: rows.map((r) => ({ ...toWireSchedule(r), ...(r.state === 'on' && sending?.id === r.id ? { nextAt: sending.at!.toISOString() } : {}) })) };
+    const [me] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+    const sentToday = rows.some((r) => r.kind === 'briefing') && (await briefingSentToday(db, { userId, timeZone: me!.timezone, now: now() }));
+    return {
+      schedules: rows.map((r) => ({
+        ...toWireSchedule(r),
+        ...(r.state === 'on' && sending?.id === r.id ? { nextAt: sending.at!.toISOString() } : {}),
+        ...(r.kind === 'briefing' && r.state === 'on' && sentToday ? { sentToday: true as const } : {}),
+      })),
+    };
   });
 
   route('PATCH', '/v1/schedules/:id', async (req, _reply, userId) => {

@@ -26,7 +26,7 @@ let deps: FeatureDeps;
 const vault = new FakeSecretVault();
 let clock = new Date();
 const pushes: Array<{ userId: string } & NoticePushData> = [];
-let model: () => unknown = () => textReply('- 김하늘님이 회의 시간을 물었어요 https://evil.example.com/x\n- 택배가 내일 와요');
+let model: () => unknown = () => textReply('- 김하늘님이 회의 시간을 물었어요 https://evil.example.com/x [1]\n- 택배가 내일 와요 [2]');
 const scripted = scriptedRouter(() => model());
 
 beforeAll(async () => {
@@ -144,11 +144,11 @@ describe('준비와 보내기', () => {
     const [card, ...more] = await cardsOf(userId);
     expect(more).toEqual([]);
     expect(card!.note).toBeNull();
-    expect(card!.sections.map((s) => s.title)).toEqual(['메일 요약', '밤사이 메일 2통', '오늘 일정', '결정할 일']);
+    expect(card!.sections.map((s) => s.title)).toEqual(['메일 요약', '오늘 일정', '결정할 일']);
     expect(section(card!, /요약/)!.join()).not.toContain('evil.example.com');
-    expect(section(card!, /밤사이/)).toEqual(['김하늘 · 다음 주 회의 시간', '택배 알림 · 택배가 내일 도착해요']);
+    expect(section(card!, /요약/)!.join()).not.toMatch(/\[\d/);
     expect(section(card!, /일정/)![0]).toMatch(/^\d\d:00 치과 · 행복치과$/);
-    expect(section(card!, /결정/)).toEqual(['확인: 장보기 결제', '일정 넣기: 워크숍']);
+    expect(section(card!, /결정/)).toEqual(['확인: 장보기 결제', '일정 넣기: 워크숍 · 12월 30일']);
     expect(pushes).toEqual([{ userId, type: 'briefing', title: READY_PUSH_TITLE }]);
     expect(await runOf(run.id)).toMatchObject({ status: 'succeeded', summary: null });
   });
@@ -168,6 +168,7 @@ describe('준비와 보내기', () => {
     const [card] = await cardsOf(userId);
     expect(card!.sections.map((s) => s.title)).toContain('오늘 일정');
     expect(card!.sections.map((s) => s.title)).not.toContain('메일 요약');
+    expect(section(card!, /밤사이/)).toEqual(['김하늘 · 다음 주 회의 시간', '택배 알림 · 택배가 내일 도착해요']);
     log.mockRestore();
     clock = new Date();
   });
@@ -194,6 +195,18 @@ describe('준비와 보내기', () => {
     await deliverBriefing(deps, run.id);
     expect(await cardsOf(userId)).toEqual([]);
     expect(await runOf(run.id)).toMatchObject({ status: 'cancelled' });
+  });
+
+  it('오늘 아직 받지 않고 멈추면, 보낼 때가 지나도 오지 않는다', async () => {
+    const userId = await connected();
+    await sweep();
+    const { run, schedule } = await queuedRun(userId);
+    await updateSchedule(e.t.db, e.redis, { userId, id: schedule.id, state: 'paused' }, clock);
+    clock = new Date(run.deliverAt!.getTime() + 60_000);
+    await sweep();
+    expect(await cardsOf(userId)).toEqual([]);
+    expect(await runOf(run.id)).toMatchObject({ status: 'cancelled' });
+    clock = new Date();
   });
 });
 

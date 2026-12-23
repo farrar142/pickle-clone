@@ -12,6 +12,8 @@ export interface WireSchedule {
   nextAt: string | null;
   state: ScheduleState;
   version: number;
+  /** 브리핑만: 오늘 것은 이미 보냈다. */
+  sentToday?: true;
 }
 
 export interface WireScheduleRun {

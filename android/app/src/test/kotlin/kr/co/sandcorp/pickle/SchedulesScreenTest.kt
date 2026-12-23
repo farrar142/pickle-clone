@@ -50,8 +50,8 @@ class SchedulesScreenTest {
 
     private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
 
-    private fun bubble() {
-        val body = JsonObject(mapOf("text" to JsonPrimitive("예약했어요"), "scheduleId" to JsonPrimitive("s1")))
+    private fun bubble(vararg extra: Pair<String, JsonPrimitive>) {
+        val body = JsonObject(mapOf("text" to JsonPrimitive("예약했어요"), "scheduleId" to JsonPrimitive("s1"), *extra))
         show { BubbleExtras(ChatItem("m:1", "1", null, "pickle", "text", body, 1)) }
     }
 
@@ -126,6 +126,17 @@ class SchedulesScreenTest {
         rule.onNodeWithText("예약 지우기").performClick()
         rule.onNodeWithText("삭제").performClick()
         await("지웠어요")
+    }
+
+    @Test
+    fun 브리핑_말풍선은_매일_받기를_그만둔다() {
+        routes()
+        bubble("scheduleKind" to JsonPrimitive("briefing"))
+        await("매일 브리핑 그만 받기")
+        rule.onNodeWithText("매일 브리핑 그만 받기").performClick()
+        rule.onNodeWithText("매일 브리핑을 그만 받을까요?").assertExists()
+        rule.onNodeWithText("그만 받기").performClick()
+        await("매일 브리핑을 그만 받아요")
     }
 
     @Test

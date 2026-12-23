@@ -168,7 +168,7 @@ fun MyTab(
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
-                MyPage.Facts -> if (contacts != null) KnownByPickle { FactsPage(contacts) }
+                MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
                 MyPage.Blocked -> if (contacts != null) BlockedPage(contacts)
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit

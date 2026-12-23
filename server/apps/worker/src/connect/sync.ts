@@ -13,7 +13,7 @@ import { ImapError } from './imap.js';
 import { eventLines } from './lookUp.js';
 import type { CalendarEvent, MailSource, MailSummary } from './mail.js';
 import { maskOutside, outsideLine, isSensitiveMail } from './mask.js';
-import { expireMemories, mergeMemories, parseCandidates, type Candidate } from './memory.js';
+import { dropOneSided, expireMemories, isAutomatedSender, mergeMemories, parseCandidates, type Candidate } from './memory.js';
 import { openCalendarSource, openMailSource } from './sources.js';
 
 export const MAIL_BATCH = 10;
@@ -136,15 +136,29 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
   return plan;
 }
 
-/** 민감한 메일을 빼고 번호·링크를 가린 묶음. 보낸 메일만 본문 앞부분을 읽는다. */
-async function mailItems(deps: FeatureDeps, conn: Connection, ids: string[], timeZone: string): Promise<string[]> {
+type Senders = Parameters<typeof dropOneSided>[1];
+
+/** 민감한 메일을 빼고 번호·링크를 가린 묶음과, 「주고받음」이 아닌 보낸이. 보낸 메일만 본문 앞부분을 읽는다. */
+async function mailItems(deps: FeatureDeps, conn: Connection, ids: string[], timeZone: string): Promise<{ items: string[]; senders: Senders }> {
   return withMail(deps, conn.userId, conn.id, async (source) => {
-    const out: string[] = [];
+    const items: string[] = [];
+    const senders: Senders = { automated: [], receivedOnly: [] };
+    const sentTo = new Map<string, boolean>();
+    const since = new Date(deps.now().getTime() - WINDOW);
     for (const m of await source.summaries(ids)) {
       if (isSensitiveMail(m)) continue;
-      out.push(await mailItem(source, m, out.length + 1, timeZone));
+      items.push(await mailItem(source, m, items.length + 1, timeZone));
+      if (m.fromMe) continue;
+      const [, name = '', address = m.from.trim()] = /^\s*"?(.*?)"?\s*<([^<>]*)>\s*$/.exec(m.from) ?? [];
+      if (name.length < 2) continue;
+      if (isAutomatedSender(address, name)) {
+        senders.automated.push(name);
+        continue;
+      }
+      if (!sentTo.has(address)) sentTo.set(address, (await source.list({ box: 'sent', text: address, since, limit: 1 })).length > 0);
+      if (!sentTo.get(address)) senders.receivedOnly.push(name);
     }
-    return out;
+    return { items, senders };
   });
 }
 
@@ -304,7 +318,8 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
     if (batch) {
       const timeZone = await timeZoneOf(deps, userId);
       let items: string[];
-      if (batch.kind === 'mail') items = await mailItems(deps, conn, batch.ids, timeZone);
+      let senders: Senders = { automated: [], receivedOnly: [] };
+      if (batch.kind === 'mail') ({ items, senders } = await mailItems(deps, conn, batch.ids, timeZone));
       else {
         const wanted = new Set(batch.ids);
         items = eventLines((await eventsOf(deps, userId, conn.id)).filter((e) => wanted.has(e.id)), timeZone);
@@ -313,6 +328,7 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
       if (items.length > 0) {
         plan = { ...plan, calls: plan.calls + 1 };
         got = await extract(deps, userId, batch.kind === 'mail' ? '메일' : '일정', items, timeZone);
+        got = { ...got, candidates: dropOneSided(got.candidates, senders) };
       }
       const rest: Plan = { ...plan, [batch.kind]: plan[batch.kind].slice(batch.ids.length) };
       const saved = await saveBatch(deps, {

@@ -7,7 +7,7 @@ export const briefingRules: FeatureRule = (r, said, system, tools) => {
     const prompt = typeof content === 'string' ? content : (content ?? []).map((b) => (b.type === 'text' ? String(b.text ?? '') : '')).join('\n');
     // 덧붙인 부탁에 `[오류]` 가 있으면 빈 답: 읽는 모델이 꺼진 브리핑을 본다.
     if (prompt.includes('[사용자가 덧붙인 부탁]') && prompt.split('[사용자가 덧붙인 부탁]')[1]!.includes('[오류]')) return [{ type: 'text', text: '' }];
-    const subjects = [...prompt.matchAll(/^제목: (.*?)」?$/gm)].slice(0, 5).map((m) => `- ${m[1]} 메일이 왔어요`);
+    const subjects = [...prompt.matchAll(/^제목: (.*?)」?$/gm)].slice(0, 5).map((m, i) => `- ${m[1]} 메일이 왔어요 [${i + 1}]`);
     return [{ type: 'text', text: subjects.join('\n') }];
   }
   if (tools.has('turn_on_briefing') && /브리핑.*(켜|보내)/.test(said)) return [{ type: 'tool_use', name: 'turn_on_briefing', input: { quote: said } }];
