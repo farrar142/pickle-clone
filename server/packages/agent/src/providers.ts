@@ -1,5 +1,6 @@
 import type { wrapLanguageModel } from 'ai';
 import { bridgeProvider } from './bridge.js';
+import { geminiProvider } from './gemini.js';
 import type { ModelCallLimits } from './modelCall.js';
 import type { ModelRole } from './router.js';
 
@@ -25,6 +26,7 @@ export type ProviderFactory = (env: NodeJS.ProcessEnv, deps: { fetch?: typeof gl
 /** 앞선 것이 먼저다: 한 사용자가 두 목록에 있으면 위의 공급자를 쓴다. */
 const PROVIDERS: Readonly<Record<string, ProviderFactory>> = {
   bridge: bridgeProvider,
+  gemini: (env, deps) => geminiProvider(env, deps),
 };
 
 export interface LoadedProviders {
