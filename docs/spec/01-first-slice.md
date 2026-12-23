@@ -263,7 +263,7 @@ pickle-clone/
 | 메서드·경로 | 응답 | 비고 |
 |---|---|---|
 | `GET /v1/messages?before=<seq>&limit=<n>` | `{messages:[…], lastEventId, serverTime}` | 과거 말풍선. 카드 메시지는 번들 참조와 현재 상태(`state`)·반영한 `eventSeq` 를 같이 싣는다 |
-| `GET /v1/cards/{cardId}` | `{bundleRef, state, eventSeq}` | 카드 하나(알림에서 열 때 등) |
+| `GET /v1/cards/{cardId}` | `{taskId, bundleRef, state, eventSeq}` | 카드 하나(알림에서 열 때 등) |
 | `GET /v1/bundles/{name}` | 번들 JSON | `ETag`·`If-None-Match`. 이름에 버전 포함(`task-card@1`) |
 | `GET /v1/artifacts?cursor=<c>` | `{items:[…], next}` | 보관함 목록(최신 순) |
 | `GET /v1/artifacts/{id}` | 메타 | |

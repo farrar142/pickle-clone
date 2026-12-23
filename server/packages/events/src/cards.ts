@@ -130,9 +130,9 @@ export interface CardSnapshot {
 }
 
 /** 요청한 사용자의 카드만 돌려준다(남의 카드는 없는 것). */
-export async function getCardSnapshot(db: Db, userId: string, cardId: string): Promise<CardSnapshot | null> {
+export async function getCardSnapshot(db: Db, userId: string, cardId: string): Promise<(CardSnapshot & { taskId: string }) | null> {
   const [r] = await db
-    .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
+    .select({ cardId: cards.id, taskId: cards.taskId, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
     .from(cards)
     .innerJoin(tasks, eq(tasks.id, cards.taskId))
     .where(and(eq(cards.id, cardId), eq(tasks.userId, userId)))

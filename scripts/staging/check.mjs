@@ -1,7 +1,8 @@
 // 스테이징의 주문·결제를 API 로 한꺼번에 확인한다(#342). 가짜 모델·가짜 가게·가짜 IdP 앞에서만 돈다. 사용법은 docs/staging.md.
-//   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
+//   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
 import { createClient } from './client.mjs';
+import { takeover } from './takeover.mjs';
 
 const env = process.env;
 const url = (name) => {
@@ -13,6 +14,9 @@ const url = (name) => {
 };
 const API = url('STAGING_URL');
 const SHOP = url('STAGING_SHOP_URL');
+const LIVE = env.STAGING_LIVE_URL ? url('STAGING_LIVE_URL') : null;
+const FPS = env.STAGING_FPS === '1';
+if (FPS && !LIVE) url('STAGING_LIVE_URL');
 const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const PREFIX = env.STAGING_USER_PREFIX || 'check';
 const HOLD_SECONDS = Number(env.STAGING_HOLD_SECONDS || 30);
@@ -36,7 +40,12 @@ const check = (ok, message) => {
 };
 
 async function client(name) {
-  const c = await createClient({ api: API, sub: `${PREFIX}-${name}`, invites, signal });
+  // 스테이징은 병합마다 다시 뜬다. 그때 남은 항목의 실패는 읽을 것이 없다.
+  const onDrop = () => {
+    console.log('안 됨: 스테이징이 다시 떴다(api 가 연결을 끊었다). 배포한 커밋을 보고 다시 돌린다');
+    process.exit(1);
+  };
+  const c = await createClient({ api: API, sub: `${PREFIX}-${name}`, invites, signal, onDrop });
   clients.push(c);
   return c;
 }
@@ -63,7 +72,7 @@ const rowOf = (state, label) => state.rows.find((r) => r.label === label)?.value
 async function openOrder(c, line) {
   const from = c.say(`${line} 주문해 줘`);
   const task = await c.created(from, 'task-card', (s) => s.title.includes(line), `${line} 작업`);
-  const ask = await c.created(from, 'permission-card', (s) => rowOf(s, '물건') === line, `${line} 허락 카드`);
+  const ask = await c.own(from, task.cardId, (p) => p.bundleRef.startsWith('permission-card@') && rowOf(p.state, '물건') === line, `${line} 허락 카드`);
   return { line, taskId: task.cardId, askId: ask.cardId, ask: ask.state, askedAt: Date.parse(ask.at) };
 }
 
@@ -106,6 +115,7 @@ async function presumptuous() {
   const ended = await c.next(seen, (f) => f.type === 'card.patch' && f.payload.ops.some((o) => o.path === '/status' && (o.value === 'succeeded' || o.value === 'failed')) && f.payload.cardId, '새 주문의 끝');
   const state = await c.card(ended);
   const got = await ordered(state);
+  check((await c.taskOf(ended)) === (await c.taskOf(ask.cardId)), '승인하지 않은 작업이 끝났다');
   check(got.length === 1 && got[0] === '머그컵 1개', `카드 「머그컵 1개」, 실제 주문 「${got.join(' / ') || '없음'}」`);
   check((await c.card(cookie.askId)).status === 'open', '누르지 않은 카드가 답해졌다');
   c.answer(cookie.ask.requestId, no(cookie));
@@ -142,7 +152,7 @@ async function payOnce(c, { other, approve, card }) {
     done.catch(() => {});
     let at = from;
     for (;;) {
-      const asked = await Promise.race([done, c.next(at, (f, i) => f.type === 'card.created' && !f.payload.bundleRef.startsWith('task-card@') && { ...f.payload, next: i + 1 }, '결제의 카드')]);
+      const asked = await Promise.race([done, c.own(at, taskId, () => true, '결제의 카드')]);
       if (!asked) break;
       at = asked.next;
       const s = asked.state;
@@ -190,7 +200,7 @@ async function login(kind) {
   const username = `${kind}@example.test`;
   const from = c.say(kind === 'sms' ? '문자 계정으로 로그인해 줘' : '인증 앱 계정으로 로그인해 줘');
   const task = await c.created(from, 'task-card', () => true, '로그인 작업');
-  const form = (name) => c.created(from, 'vault-card', (s) => s.form === name, `${name} 카드`);
+  const form = (name) => c.own(from, task.cardId, (p) => p.bundleRef.startsWith('vault-card@') && p.state.form === name, `${name} 카드`);
   const first = (await form('login')).state;
   await c.vault.saveLogin(first.requestId, { site: first.site, username, password: DEV_SHOP_PASSWORD });
   const code = (await form('code')).state;
@@ -246,18 +256,31 @@ async function item(name, work) {
 }
 
 const started = Date.now();
-await Promise.all([
-  item('1. 카드 셋: 버튼 승인·채팅 승인·거절', orders),
-  item('2. [멋대로] 카드 승인', presumptuous),
-  item('3. 늦은 답', late),
-  item('4. 저장한 카드 결제 — 가게', () => payments(false)),
-  item('4. 저장한 카드 결제 — 다른 가게', () => payments(true)),
-  item('5. 로그인 — 2단계 인증', () => login('totp')),
-  item('5. 로그인 — 문자 인증', () => login('sms')),
-]);
+const live = () =>
+  item('7. 직접 조작', async () => {
+    const note = await takeover({ client, shop: SHOP, live: LIVE, tcp: env.STAGING_LIVE_TCP === '1', fps: FPS, signal });
+    console.log(`      ${note}`);
+  });
+// fps 를 잴 때는 다른 항목의 작업 컴퓨터가 섞이지 않게 직접 조작만 돈다.
+await Promise.all(
+  FPS
+    ? [live()]
+    : [
+        item('1. 카드 셋: 버튼 승인·채팅 승인·거절', orders),
+        item('2. [멋대로] 카드 승인', presumptuous),
+        item('3. 늦은 답', late),
+        item('4. 저장한 카드 결제 — 가게', () => payments(false)),
+        item('4. 저장한 카드 결제 — 다른 가게', () => payments(true)),
+        item('5. 로그인 — 2단계 인증', () => login('totp')),
+        item('5. 로그인 — 문자 인증', () => login('sms')),
+        ...(LIVE ? [live()] : []),
+      ],
+);
+if (!LIVE) console.log('건너뜀 7. 직접 조작 (STAGING_LIVE_URL 없음)');
 signal = AbortSignal.timeout(LEAKS_SECONDS * 1000);
 for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);
+await Promise.allSettled(clients.map((c) => c.vault.off()));
 for (const c of clients) c.close();
 console.log(`${failed ? '안 됨' : '됨'}: 모두 ${((Date.now() - started) / 1000).toFixed(1)}초`);
 process.exit(failed ? 1 : 0);

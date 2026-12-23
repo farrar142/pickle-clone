@@ -48,7 +48,7 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
     // 남의 카드·없는 카드·꼴이 틀린 id 는 모두 404.
     const snap = UUID.test(cardId) ? await getCardSnapshot(db, req.auth!.userId, cardId) : null;
     if (!snap) return sendError(reply, new ApiError(404, 'not_found', '카드를 찾을 수 없어요.'));
-    return { bundleRef: snap.bundleRef, state: snap.state, eventSeq: snap.eventSeq };
+    return { taskId: snap.taskId, bundleRef: snap.bundleRef, state: snap.state, eventSeq: snap.eventSeq };
   });
 
   // 번들 원본은 누구에게나 같고 이름에 버전이 들어 있어 인증 없이 조건부 요청(ETag)으로 받는다.
