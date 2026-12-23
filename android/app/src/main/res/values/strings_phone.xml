@@ -45,4 +45,5 @@
     <string name="phone_answer_send">보내기</string>
     <string name="phone_answered_already">이미 답했어요</string>
     <string name="phone_owner_asked">피클이 나(주인)에게 묻는 것</string>
+    <string name="phone_ring_body">%1$s에게 거는 전화예요. 받아 주세요</string>
 </resources>

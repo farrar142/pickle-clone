@@ -4,4 +4,5 @@ export type NoticePushData =
   | { type: 'schedule'; scheduleId: string; title: string }
   | { type: 'connection'; connectionId: string; title: string }
   // 연습 전화(명세 07): 거는 중·주인 질문·결과.
-  | { type: 'phone'; phoneCallId: string; title: string };
+  // 본문은 고정 문구와 카드의 상대 이름뿐이다. 상대의 말·질문은 싣지 않는다.
+  | { type: 'phone'; phoneCallId: string; title: string; body?: string };

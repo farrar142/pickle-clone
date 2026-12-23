@@ -1,5 +1,8 @@
 package kr.co.sandcorp.pickle
 
+import androidx.test.core.app.ApplicationProvider
+import kr.co.sandcorp.pickle.push.PushNotifier
+import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.ui.peer.ContactsUi
 import kr.co.sandcorp.pickle.ui.peer.ContactsTab
@@ -334,5 +337,23 @@ class PhoneRecordsTest {
         server.on("GET", "/v1/phone-calls", """{"phoneCalls":[${call("completed").dropLast(1)},"calledAt":"2026-02-03T03:00:00.000Z"}]}""")
         inbox()
         await("2월 3일")
+    }
+
+    @Test
+    fun 끝난_기록을_보면_그_전화의_알림을_거두고_늦은_푸시도_띄우지_않는다() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        val push = mapOf("type" to "phone", "phoneCallId" to "p1", "title" to "연습 전화", "body" to "한식당 · 거절됨")
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        PushNotifier(context).handle(push)
+        server.on("GET", "/v1/phone-calls", """{"phoneCalls":[${call("declined")}]}""")
+        server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":${call("declined")},"lines":[]}""")
+        inbox()
+        await("한식당")
+        rule.onNodeWithText("한식당").performClick()
+        rule.waitUntil(5_000) { manager.activeNotifications.isEmpty() }
+        assertEquals(false, PushNotifier(context).handle(push))
+        AppForeground.reset()
     }
 }

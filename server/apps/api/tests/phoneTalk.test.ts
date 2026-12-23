@@ -58,7 +58,7 @@ describe('연습 전화의 대본과 주인 답', () => {
     const [q] = await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, questionId));
     expect(q).toMatchObject({ status: 'answered', answer: '[가림]' });
     expect((await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id)))[0]!.status).toBe('active');
-    expect((await states(me.id))[0]!.state).toMatchObject({ status: 'answered' });
+    expect((await states(me.id))[0]!.state).toMatchObject({ status: 'answered', doneText: '답했어요\n내 답: [가림]' });
     expect((await me.post(url, { questionId, text: '아니' })).statusCode).toBe(409);
   });
 

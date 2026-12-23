@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle.ui.call
 
+import kr.co.sandcorp.pickle.push.PushNotifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -152,6 +154,8 @@ private fun PhoneRow(call: PhoneCall, onOpen: (String) -> Unit) {
     }
 }
 
+private val ENDED = setOf("completed", "no_answer", "declined", "failed")
+
 private fun statusText(status: String): Int? = when (status) {
     "queued" -> R.string.phone_status_queued
     "calling" -> R.string.phone_status_calling
@@ -202,6 +206,12 @@ internal fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
         }
     }
     val call = detail?.phoneCall
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val ended = call?.status in ENDED
+    LaunchedEffect(id, ended, lifecycle) {
+        if (ended) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { PushNotifier(context).seenPhone(id) }
+    }
     SubPage(call?.name.orEmpty(), onBack) {
         if (detail == null || call == null) {
             Box(Modifier.fillMaxSize(), Alignment.Center) {

@@ -75,7 +75,9 @@ class MainActivity : ComponentActivity() {
             val chat = controller.chat.state.value
             PushNotifier(this).notifyPending(chat.cards, chat.answering)
             // 받는 화면을 두고 나갔다.
-            (application as PickleApp).calls.phone?.ringingId?.let { PushNotifier(this).notifyRinging(it) }
+            (application as PickleApp).calls.phone?.let { phone ->
+                phone.ringingId?.let { PushNotifier(this).notifyRinging(it, phone.ringingLabel.orEmpty()) }
+            }
         }
         super.onStop()
     }

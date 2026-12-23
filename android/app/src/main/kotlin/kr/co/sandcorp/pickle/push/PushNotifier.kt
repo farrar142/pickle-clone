@@ -38,15 +38,22 @@ class PushNotifier(
         val notice = notices.firstNotNullOfOrNull { it(context, data) }
         if (done == null && permission == null && peer == null && notice == null) return false
         // 연습 전화는 홈으로 가는 사이에도 오므로, 받는 화면이 실제로 보일 때만 알리지 않는다.
-        if (if (notice?.id == PHONE_ID) phoneOnScreen(notice.tag) else isForeground()) return false
+        if (if (notice?.id == PHONE_ID) notice.tag in AppForeground.seenPhones || phoneOnScreen(notice.tag) else isForeground()) return false
         if (notice != null) return post(notice.tag, notice.id, noticeOf(notice))
         if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
         return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
     }
 
     /** 걸려 오는 중에 받는 화면을 두고 나갔다. */
-    fun notifyRinging(phoneCallId: String) {
-        handle(mapOf("type" to "phone", "phoneCallId" to phoneCallId, "title" to context.getString(R.string.phone_channel)))
+    fun notifyRinging(phoneCallId: String, label: String) {
+        val body = context.getString(R.string.phone_ring_body, label)
+        handle(mapOf("type" to "phone", "phoneCallId" to phoneCallId, "title" to context.getString(R.string.phone_channel), "body" to body))
+    }
+
+    /** 그 전화의 결과·기록을 앱에서 봤다: 남은 알림을 거두고, 늦게 온 푸시도 띄우지 않는다. */
+    fun seenPhone(phoneCallId: String) {
+        AppForeground.seenPhones += phoneCallId
+        NotificationManagerCompat.from(context).cancel(phoneCallId, PHONE_ID)
     }
 
     /**
@@ -137,6 +144,7 @@ class PushNotifier(
         }
         return builder(notice.channelId, notice.tag, notice.intent ?: openChatIntent(context, ""))
             .setContentTitle(notice.title)
+            .setContentText(notice.body)
             .setPriority(if (notice.urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
     }

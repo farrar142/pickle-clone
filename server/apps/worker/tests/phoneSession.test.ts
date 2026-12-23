@@ -131,7 +131,7 @@ describe('받은 연습 전화의 대본', () => {
     const bubbles = await report(c);
     expect(bubbles).toHaveLength(1);
     expect(bubbles[0]!.text).toBe('연습 전화 · 치과 · 통화 종료\n12월 25일 오후 7시\n상대가 조건대로 답했어요\n실제로 예약·결제·약속된 것은 없어요');
-    expect(pushed).toEqual([{ type: 'phone', phoneCallId: c.phoneCallId, title: '연습 전화' }]);
+    expect(pushed).toEqual([{ type: 'phone', phoneCallId: c.phoneCallId, title: '연습 전화', body: '치과 · 상대가 조건대로 답했어요' }]);
     // 상대의 말에서 나온 값은 `quote` 근거가 아니고 이력에는 고정 한 줄만 남는다.
     expect(quotableText(bubbles[0])).toBe('');
     expect(modelTextOf(bubbles[0])).toBe('[기록] 연습 전화(실제 아님) · 치과 · 통화 종료 · 2026-12-25 · 19:00');
@@ -224,6 +224,10 @@ describe('결과의 고정 틀', () => {
     expect(line({ outcome: 'cut', agreed: 'unclear' }, TERMS)).toBe('이야기를 마치기 전에 통화가 끝났어요');
     expect(line({ outcome: 'needs_owner', agreed: 'unclear' })).toBe('나에게 물은 것의 답을 기다리다 끝났어요');
     expect(line({ outcome: 'done', agreed: 'yes' }, TERMS)).toBe('상대가 조건대로 답했어요');
+  });
+  it('알림 본문은 상대 이름과 결과 줄뿐이다', () => {
+    const push = (status: 'completed' | 'declined' | 'no_answer') => phoneResultText({ label: '치과', status, result: null }).push;
+    expect([push('declined'), push('no_answer'), push('completed')]).toEqual(['치과 · 거절됨', '치과 · 응답 없음', '치과 · 확인이 필요해요']);
   });
   it('질문의 링크는 지운다', () => {
     expect(cleanQuestion('여기 http://a.b/c 나 evil.com/x 로 보내래요')).toBe('여기 나 로 보내래요');

@@ -82,6 +82,8 @@ class PhoneCallController(
     /** 아직 받지도 거절하지도 않은 전화. */
     val ringingId: String? get() = ringing()?.phoneCallId
 
+    val ringingLabel: String? get() = ringing()?.label
+
     /** 그 전화의 화면에서 걸려 옴·통화를 보여 주는 중이다. */
     fun onScreen(id: String): Boolean {
         val ui = _state.value ?: return false
