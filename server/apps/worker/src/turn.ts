@@ -148,6 +148,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     const { router, provider } = pickRouter(shared, userId);
     let text: string;
     let system = false;
+    let invite = false;
     let current: string | null = THINKING;
     await publishStatus(redis, userId, current);
     // 차례가 길어져도 상태가 TTL 로 사라지지 않게 갱신한다. worker 가 죽으면 TTL 뒤에 저절로 지워진다.
@@ -212,7 +213,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
-          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known });
+          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer });
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -235,6 +236,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: pendingText, before: (before?.body as { text?: string } | undefined)?.text ?? '', peer: opts.peer }, peerCalls);
           settingsRun ||= settingCalls.length > 0 || peerResults.some((r) => r.noticed);
+          invite ||= peerResults.some((r) => r.invite);
           peerFallback = peerResults.findLast((r) => r.fallback)?.fallback ?? peerFallback;
           const results = [...cardOutcome.results, ...settingResults, ...peerResults];
           // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
@@ -287,7 +289,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         if (kept) text = `${text} ${TARGETS_KEPT_TEXT}`;
         if (!(e instanceof LlmNotConfiguredError)) logFailure(unavailable ? 'turn_unavailable' : 'turn_failed', { userId, messageId, elapsedMs: Date.now() - startedAt, deadlineHit: deadline.aborted }, e);
       }
-      await post(system ? { text, [SYSTEM_BODY_FLAG]: true } : { text });
+      await post(system ? { text, [SYSTEM_BODY_FLAG]: true } : { text, ...(invite ? { invite: true } : {}) });
     } finally {
       clearInterval(keepAlive);
       await publishStatus(redis, userId, null);

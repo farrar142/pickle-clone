@@ -112,6 +112,19 @@ describe('talk_to_contact', () => {
   });
 });
 
+describe('offer_invite', () => {
+  it('연락처가 없어도 답에 초대 버튼 표시를 붙인다. 용건 서비스가 없으면 도구를 주지 않는다', async () => {
+    const a = await newUser();
+    handler = once('offer_invite', {}, '');
+    await say(a, '영희한테 안부 전해줘');
+    const last = (await e.t.db.select().from(messages).where(and(eq(messages.userId, a), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).at(-1)!;
+    expect(last.body).toMatchObject({ invite: true, text: expect.stringContaining('초대 링크') });
+    handler = () => textReply('네');
+    await say(a, '고마워', {});
+    expect(scripted.seen.at(-1)!.tools).not.toContain('offer_invite');
+  });
+});
+
 describe('cancel_errand', () => {
   it('진행 중 용건을 주인 말로 그만두고 다음 차례의 목록에서 뺀다', async () => {
     const { a, contactId } = await pair();

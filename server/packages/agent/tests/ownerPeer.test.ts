@@ -18,8 +18,8 @@ describe('받는 사람 자리', () => {
 
 describe('도구와 프롬프트', () => {
   it('줄 것만 준다', () => {
-    expect(Object.keys(ownerPeerToolSet({ talk: false, cancel: false, remember: true }))).toEqual(['remember_fact']);
-    expect(Object.keys(ownerPeerToolSet({ talk: false, cancel: false, remember: false }))).toEqual([]);
+    expect(Object.keys(ownerPeerToolSet({ talk: false, cancel: false, remember: true, invite: false }))).toEqual(['remember_fact']);
+    expect(Object.keys(ownerPeerToolSet({ talk: false, cancel: false, remember: false, invite: false }))).toEqual([]);
   });
 
   it('모르는 분류는 「그 밖」', () => {
