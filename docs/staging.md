@@ -29,7 +29,7 @@
 | 가짜 가게 | `DEV_SHOP_SITE_HOST` | `<SHOP_SITE_HOST>` |
 | 가짜 가게 | `DEV_SHOP_PAY_HOST` | `<SHOP_PAY_HOST>` (없으면 `/checkout` 만 503) |
 | 가짜 가게 | `DEV_SHOP_OTHER_HOST` | `<SHOP_OTHER_HOST>` |
-| 가짜 모델 | `DEV_LLM_SHOP_URL` · `DEV_LLM_OTHER_SHOP_URL` | `docs/dev-llm.md`. 나머지(worker·voice 의 모델 env, `dev-llm` 서비스)는 스테이징 compose 가 정한다. 모델 주소를 바꿀 때만 `STAGING_LLM_URL` |
+| 가짜 모델 | `DEV_LLM_SHOP_URL` · `DEV_LLM_OTHER_SHOP_URL` | `docs/dev-llm.md`. 나머지(api·worker·voice 의 모델 env, `dev-llm` 서비스)는 스테이징 compose 가 정한다. `.env` 의 실제 모델 자격(Gemini·로컬 모델·모델 다리 포함)은 비운다. 모델 주소를 바꿀 때만 `STAGING_LLM_URL` |
 | api | `PUBLIC_BASE_URL` | `http://<STAGING_HOST>:55400` |
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
 | api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
