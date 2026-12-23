@@ -27,6 +27,11 @@ interface SessionStore {
     fun setReadyPickleName(name: String?) {}
 
     /** 마지막으로 받은 보관함 첫 쪽(JSON). 오프라인으로 앱을 열어도 지난 목록을 보이려고 둔다(S20). */
+    /** 링크로 받아 아직 「추가 확인」을 못 띄운 피클 ID. 가입을 마치기 전에 누른 링크가 앱이 죽어도 남는다(명세 05 §10). 세션과 따로 지운다. */
+    fun pendingContact(): String? = null
+
+    fun setPendingContact(contactId: String?) {}
+
     fun archiveCache(): String? = null
 
     fun setArchiveCache(json: String?) {}
@@ -87,6 +92,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setArchiveCache(json: String?) {
         archive = json
+    }
+
+    private var contact: String? = null
+
+    override fun pendingContact() = contact
+
+    override fun setPendingContact(contactId: String?) {
+        contact = contactId
     }
 
     override fun pendingVerifier() = pending

@@ -1,13 +1,13 @@
 import { DelayedError, Queue, QueueEvents, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { and, eq, isNull, ne } from 'drizzle-orm';
-import { cards, permissionRequests, type Db } from '@pickle/db';
+import { cards, peerErrands, permissionRequests, type Db } from '@pickle/db';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
-import { patchCard, preemptChannel, type TaskCardState } from '@pickle/events';
+import { NO_PEER_TASKS, patchCard, preemptChannel, type PeerDeps, type Speaker, type TaskCardState } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
-import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
+import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
 import { resumeTask, runTask } from './task.js';
@@ -18,6 +18,8 @@ import { SLOT_QUEUED_LABEL, slotKeeper } from './slots.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { reclaimStalledTask } from './recovery.js';
+import { runPeerTurn, sweepPeer } from './peer/engine.js';
+import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './workspace.js';
 
 export interface WorkersOptions {
@@ -56,6 +58,12 @@ export interface WorkersOptions {
   live?: LiveDeps;
   /** 작업 끝 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
+  /** 피클끼리 대화의 말하는 쪽. 없으면 `peer` 큐를 돌리지 않는다(차례는 줄에 남는다). */
+  speaker?: Speaker;
+  /** 승인한 부탁을 작업으로 만드는 쪽. 없으면 말하는 쪽에 부탁 도구를 주지 않는다. */
+  peerTasks?: PeerDeps['tasks'];
+  /** 용건의 시계(시험에서 당긴다). */
+  now?: () => Date;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
   onComputerJob?: (job: ComputerJob, phase: 'start' | 'end') => void;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
@@ -66,6 +74,13 @@ export interface Workers {
   setup: Worker<SetupJob>;
   chat: Worker<ChatJob>;
   computer: Worker<ComputerJob>;
+  /** 말하는 쪽이 없으면 null. */
+  peer: Worker<PeerJob> | null;
+  peerNotify: Worker<PeerNotifyJob>;
+  /** 용건 서비스를 부를 때 넘긴다. */
+  peerDeps: PeerDeps;
+  /** 용건의 1분 정리. */
+  sweepPeer(): Promise<void>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
   close(): Promise<void>;
   /** 지금 처리 중인 job 수. */
@@ -234,6 +249,42 @@ export function startWorkers(o: WorkersOptions): Workers {
     { connection: o.redis.duplicate(), prefix, concurrency: slots, ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
   );
 
+  // 피클끼리 대화: 동시 2, 한 사용자는 하나씩. 대화의 잠금과 컴퓨터 칸은 쓰지 않는다(명세 05 §9).
+  const peerQueueRedis = o.redis.duplicate();
+  const peerQueues = createPeerQueues(peerQueueRedis, { prefix });
+  const now = o.now ?? (() => new Date());
+  const peerDeps: PeerDeps = { db: o.db, redis: o.redis, now, transport: peerQueues.peerTransport, tasks: o.peerTasks ?? NO_PEER_TASKS, changed: peerQueues.peerChanged };
+  const notifyDeps: PeerNotifyDeps = { db: o.db, redis: o.redis, now, ...(o.push ? { push: o.push } : {}) };
+  const peerLock = new UserLock(o.redis, { prefix, name: 'peer-lock', queue: false });
+  const speaker = o.speaker;
+  const peer = speaker
+    ? new Worker<PeerJob>(
+        QUEUE_PEER,
+        counted(async (job: Job<PeerJob>, token?: string) => {
+          const [e] = await o.db.select({ turn: peerErrands.turnUserId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
+          if (!e) return;
+          try {
+            await peerLock.run(e.turn, () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn));
+          } catch (err) {
+            if (!(err instanceof LockBusy)) throw err;
+            await job.moveToDelayed(Date.now() + busyRetryMs, token);
+            throw new DelayedError();
+          }
+        }),
+        { connection: o.redis.duplicate(), prefix, concurrency: 2 },
+      )
+    : null;
+  // 카드는 차례대로 맞춘다.
+  const peerNotify = new Worker<PeerNotifyJob>(QUEUE_PEER_NOTIFY, counted(async (job: Job<PeerNotifyJob>) => syncPeerCards(notifyDeps, job.data)), {
+    connection: o.redis.duplicate(),
+    prefix,
+    concurrency: 1,
+  });
+
+  for (const w of [peer, peerNotify]) w?.on('error', (err) => console.error('[worker]', err));
+  peer?.on('failed', (job, err) => console.error('[worker] 대화 차례 실패', job?.data, err));
+  peerNotify.on('failed', (job, err) => console.error('[worker] 용건 카드 맞추기 실패', job?.data, err));
+
   for (const w of [setup, chat, computer]) w.on('error', (err) => console.error('[worker]', err));
   setup.on('failed', (job, err) => console.error('[worker] 세팅 실패', job?.data, err));
   chat.on('failed', (job, err) => console.error('[worker] 대화 작업 실패', job?.data, err));
@@ -243,12 +294,18 @@ export function startWorkers(o: WorkersOptions): Workers {
     setup,
     chat,
     computer,
+    peer,
+    peerNotify,
+    peerDeps,
+    sweepPeer: () => sweepPeer(peerDeps, { notify: notifyDeps, ...(speaker ? { queue: peerQueues.peer } : {}) }),
     active: () => active,
     close: async () => {
       stopping.abort();
-      await Promise.all([setup.close(), chat.close(), computer.close(), events.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), events.close(), peer?.close(), peerNotify.close()]);
       await keeper.settled();
       await queue.close();
+      await peerQueues.close();
+      peerQueueRedis.disconnect();
       queueRedis.disconnect();
       eventsRedis.disconnect();
     },

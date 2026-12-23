@@ -3,7 +3,7 @@ import { randomInt } from 'node:crypto';
 import { and, asc, count, desc, eq, isNull, ne, notExists, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
-import { bumpShareVersion, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder, type PeerWork } from '@pickle/events';
+import { bumpShareVersion, lockPeerPair, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder } from '@pickle/events';
 import {
   CONTACT_LEVELS,
   parsePeerAlias,
@@ -75,12 +75,6 @@ export async function ensureContactId(db: DbExecutor, userId: string): Promise<s
   await db.update(pickles).set({ contactId: newContactId() }).where(and(eq(pickles.userId, userId), isNull(pickles.contactId)));
   const [p] = await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, userId));
   return p?.contactId ?? null;
-}
-
-/** 두 사람의 연결을 바꾸는 길은 줄 선다. 동시에 서로 추가해도 한쪽은 상대의 행을 본다. */
-async function lockPair(w: PeerWork, a: string, b: string): Promise<void> {
-  const key = `contact-pair:${[a, b].sort().join(':')}`;
-  await w.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
 }
 
 export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -210,7 +204,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       alias = peerAlias(found.ownerName, found.contactId);
     }
     const { contact, added } = await runPeer(ctx.peer, async (w) => {
-      await lockPair(w, userId, peerId);
+      await lockPeerPair(w.tx, userId, peerId);
       // 다시 추가하는 것은 차단을 푸는 것이다.
       await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
       const [inserted] = await w.tx.insert(contacts).values({ userId, peerUserId: peerId, alias }).onConflictDoNothing().returning(contactCols);
@@ -264,7 +258,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
     const [found] = await db.select({ peerId: contacts.peerUserId }).from(contacts).where(mine);
     if (!found) throw notFound();
     await runPeer(ctx.peer, async (w) => {
-      await lockPair(w, userId, found.peerId);
+      await lockPeerPair(w.tx, userId, found.peerId);
       const [gone] = await w.tx.delete(contacts).where(mine).returning({ id: contacts.id });
       if (!gone) throw notFound();
       await onDisconnected(w, userId, found.peerId, { blocked: false });
@@ -291,7 +285,7 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
       peerId = (await errandPeer(db, userId, uuid(errandId))).peerId;
     } else throw invalid();
     const id = await runPeer(ctx.peer, async (w) => {
-      await lockPair(w, userId, peerId);
+      await lockPeerPair(w.tx, userId, peerId);
       await w.tx.delete(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
       await w.tx.insert(blocks).values({ userId, peerUserId: peerId }).onConflictDoNothing();
       await onDisconnected(w, userId, peerId, { blocked: true });

@@ -1,0 +1,141 @@
+// 용건이 바뀐 뒤 카드와 푸시를 DB 의 지금 값에 맞춘다(명세 05 §10). 몇 번을 돌려도 같다.
+import { isDeepStrictEqual } from 'node:util';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { cards, contacts, peerErrands, peerMessages, peerProposals, peerQuestions, peerUsage, users, type Db, type DbExecutor } from '@pickle/db';
+import { peerNameOf, proposalRows, publishEnvelope, putPeerCardTx, putPeerResultCardTx, type Envelope } from '@pickle/events';
+import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState } from '@pickle/protocol';
+import type { PeerNotifyJob } from '@pickle/queues';
+import { CANCELLED_APPOINTMENT_TEXT, NOT_AGREED_TEXT, peerCardStateOf, peerResultStateOf, type PeerCardView } from './cardState.js';
+import type { PeerPush, PushSender } from '../push.js';
+
+/** 질문·확인 알림의 상대마다 하루 한도(명세 05 §7). */
+export const ASK_ALERTS_PER_DAY = 5;
+
+export interface PeerNotifyDeps {
+  db: Db;
+  redis: Redis;
+  now: () => Date;
+  push?: PushSender;
+}
+
+type Errand = typeof peerErrands.$inferSelect;
+
+/** 한국 시간의 날짜(`peer_usage.day`). */
+export const kstDay = (now: Date): string => new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+async function viewOf(tx: DbExecutor, e: Errand, userId: string, now: Date, title: string | undefined): Promise<PeerCardView> {
+  const side = userId === e.requesterId ? 'requester' : 'responder';
+  const otherId = side === 'requester' ? e.responderId : e.requesterId;
+  const messages = await tx.select({ senderId: peerMessages.senderId, text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, e.id)).orderBy(asc(peerMessages.n));
+  const [question] = await tx
+    .select({ id: peerQuestions.id })
+    .from(peerQuestions)
+    .where(and(eq(peerQuestions.errandId, e.id), eq(peerQuestions.userId, userId), eq(peerQuestions.status, 'open')));
+  const [p] = await tx.select().from(peerProposals).where(eq(peerProposals.errandId, e.id)).orderBy(desc(peerProposals.version)).limit(1);
+  // 삭제·차단해 뺀 약속의 취소는 상대 화면에 알리지 않으므로, 이쪽에는 확정한 그대로 남는다.
+  const hidden = p && (side === 'requester' ? p.requesterHiddenAt : p.responderHiddenAt);
+  return {
+    errandId: e.id,
+    side,
+    // 연락처를 지운 뒤에도 카드의 이름은 그대로다.
+    name: title ?? (await peerNameOf(tx, userId, otherId)),
+    firstLine: side === 'requester' ? e.quote : (messages[0]?.text ?? ''),
+    peerText: messages.filter((m) => m.senderId === otherId).at(-1)?.text ?? null,
+    state: e.state,
+    closedReason: e.closedReason,
+    deferred: e.turnUserId === e.responderId && !!e.retryAt && e.retryAt.getTime() - now.getTime() > 60 * 60 * 1000,
+    reminded: !!e.remindedAt,
+    question: !!question,
+    proposal: p
+      ? {
+          id: p.id,
+          version: p.version,
+          kind: p.kind,
+          status: hidden && p.status === 'cancelled' && p.cancelledBy !== userId ? 'agreed' : p.status,
+          rows: p.kind === 'action' && side === 'requester' ? [] : proposalRows(p),
+          myAnswer: side === 'requester' ? p.requesterAnswer : p.responderAnswer,
+        }
+      : null,
+  };
+}
+
+async function cardState<T>(tx: DbExecutor, errandId: string, userId: string, bundleRef: string): Promise<{ id: string; state: T } | undefined> {
+  const [c] = await tx
+    .select({ id: cards.id, state: cards.state })
+    .from(cards)
+    .where(and(eq(cards.peerErrandId, errandId), eq(cards.userId, userId), sql`split_part(${cards.bundleRef}, '@', 1) = ${bundleRef.split('@')[0]!}`));
+  return c as { id: string; state: T } | undefined;
+}
+
+/** 알림 하나를 보낼지 정한다: 「피클 대화」 설정, 연락처의 알림 끄기, 질문·확인의 상대별 하루 한도. */
+export async function sendPeerPush(deps: PeerNotifyDeps, e: { requesterId: string; responderId: string }, push: PeerPush): Promise<void> {
+  if (!deps.push?.sendPeer) return;
+  const { db } = deps;
+  const otherId = push.userId === e.requesterId ? e.responderId : e.requesterId;
+  const [u] = await db.select({ on: users.notifyPeer }).from(users).where(eq(users.id, push.userId));
+  if (!u?.on) return;
+  const [contact] = await db.select({ muted: contacts.muted }).from(contacts).where(and(eq(contacts.userId, push.userId), eq(contacts.peerUserId, otherId)));
+  if (contact?.muted) return;
+  if (push.kind === 'ask') {
+    const [counted] = await db
+      .insert(peerUsage)
+      .values({ userId: push.userId, peerUserId: otherId, day: kstDay(deps.now()), alerts: 1 })
+      .onConflictDoUpdate({ target: [peerUsage.userId, peerUsage.peerUserId, peerUsage.day], set: { alerts: sql`${peerUsage.alerts} + 1` }, setWhere: sql`${peerUsage.alerts} < ${ASK_ALERTS_PER_DAY}` })
+      .returning({ alerts: peerUsage.alerts });
+    if (!counted) return;
+  }
+  await deps.push.sendPeer(push);
+}
+
+/** 카드를 지금 값으로 맞추고, 카드가 새로 알릴 것이 생긴 사람에게 푸시한다. */
+export async function syncPeerCards(deps: PeerNotifyDeps, job: PeerNotifyJob): Promise<void> {
+  const envs: Array<{ userId: string; env: Envelope }> = [];
+  const pushes: PeerPush[] = [];
+  const errand = await deps.db.transaction(async (tx) => {
+    const [e] = await tx.select().from(peerErrands).where(eq(peerErrands.id, job.errandId)).for('update');
+    if (!e) return undefined;
+    // 연결이 끊긴 것은 목록에 없는 사람의 열린 카드도 닫는다(차단한 사람 자신의 것). 그 밖에는 목록의 사람에게만 낸다.
+    const targets = job.kind === 'held' ? [e.requesterId, e.responderId] : job.userIds;
+    for (const userId of [...new Set(targets)].sort()) {
+      const before = await cardState<PeerCardState>(tx, e.id, userId, PEER_CARD_REF);
+      const view = await viewOf(tx, e, userId, deps.now(), before?.state.title);
+      const state = peerCardStateOf(view);
+      // 응답자의 카드는 답할 것이 생길 때 뜬다.
+      if (!before && userId !== e.requesterId && state.status !== 'open') continue;
+      let cardId = before?.id;
+      if (!before || !isDeepStrictEqual(before.state, state)) {
+        const put = await putPeerCardTx(tx, userId, state);
+        cardId = put.cardId;
+        envs.push(...put.envs.map((env) => ({ userId, env })));
+      }
+      const push = (kind: PeerPush['kind'], title: string, body: string) => pushes.push({ userId, errandId: e.id, cardId: cardId!, kind, title, body });
+      const asked = state.status === 'open' && (before?.state.status !== 'open' || before.state.proposalId !== state.proposalId);
+      if (asked) push('ask', `${view.name}님 일로 확인이 필요해요`, '');
+
+      const changedTo = (text: string) => state.statusText === text && before?.state.statusText !== text;
+      if (changedTo(CANCELLED_APPOINTMENT_TEXT)) {
+        const [p] = await tx.select({ by: peerProposals.cancelledBy }).from(peerProposals).where(eq(peerProposals.errandId, e.id)).orderBy(desc(peerProposals.version)).limit(1);
+        if (p?.by !== userId) push('result', `${view.name}님과의 약속이 취소됐어요`, '');
+      } else if (userId !== e.requesterId && changedTo(NOT_AGREED_TEXT)) {
+        push('result', view.name, NOT_AGREED_TEXT);
+      }
+
+      if (userId === e.requesterId && e.state === 'closed') {
+        const had = await cardState<{ outcome: string; title: string }>(tx, e.id, userId, PEER_RESULT_CARD_REF);
+        const result = peerResultStateOf(view);
+        if (!had || !isDeepStrictEqual(had.state, result)) {
+          const put = await putPeerResultCardTx(tx, userId, result);
+          envs.push(...put.envs.map((env) => ({ userId, env })));
+          cardId = put.cardId;
+          // 내가 그만둔 것은 알리지 않는다.
+          if (!had && e.closedReason !== 'cancelled') push('result', view.name, result.outcome);
+        }
+      }
+    }
+    return e;
+  });
+  for (const { userId, env } of envs) await publishEnvelope(deps.redis, userId, env);
+  for (const p of pushes) await sendPeerPush(deps, errand!, p);
+}
+

@@ -1,5 +1,125 @@
-// 용건·질문 답·확인 답·약속 취소(명세 05 §11). #421
-import type { FastifyInstance } from 'fastify';
+// 용건·질문 답·확인 답·약속 취소(명세 05 §11). 남의 것은 404 이고, 응답에 상대의 사용자 id·인용·질문·답을 넣지 않는다.
+import { and, asc, desc, eq, or } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { contacts, peerErrands, peerMessages, peerProposals, peerQuestions } from '@pickle/db';
+import { answerProposal, answerQuestion, cancelAppointment, cancelErrand, peerNameOf, proposalRows, type OwnerResult } from '@pickle/events';
+import { asksForSecret, maskCardNumbers, SAY_MAX, type ErrandDetailDto, type ErrandSummaryDto, type ProposalDto } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
+import { requireAuth } from '../auth.js';
+import { ApiError, sendError } from '../http.js';
 
-export const registerPeerRoutes: (app: FastifyInstance, ctx: AppContext) => void = () => {};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Errand = typeof peerErrands.$inferSelect;
+
+const notFound = (reply: FastifyReply) => sendError(reply, new ApiError(404, 'not_found', '찾을 수 없어요.'));
+const invalid = (reply: FastifyReply) => sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+const answered = (reply: FastifyReply, r: OwnerResult) => {
+  if (r.result === 'ok') return reply.status(204).send();
+  if (r.result === 'not_found') return notFound(reply);
+  return sendError(reply, new ApiError(409, 'conflict', '이미 바뀌었어요.'));
+};
+/** 말하는 쪽에 들어가는 주인의 글(답·거절하며 덧붙인 말)에 비밀로 보이는 것이 있는지(명세 §7). */
+const secretLike = (text: string) => asksForSecret(text) || maskCardNumbers(text) !== text;
+const secretRefused = (reply: FastifyReply) => sendError(reply, new ApiError(400, 'secret', '비밀번호·번호는 보낼 수 없어요.'));
+
+/** 전하지 않는 용건(차단당한 쪽이 연 것)은 응답자에게 없는 것이다. */
+const visibleTo = (e: Errand, userId: string) => e.requesterId === userId || (e.responderId === userId && !e.noRedeliver);
+
+export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db } = ctx;
+  const auth = { preHandler: requireAuth(ctx) };
+
+  const firstLine = async (e: Errand, userId: string): Promise<string> => {
+    if (e.requesterId === userId) return e.quote;
+    const [m] = await db.select({ text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, e.id)).orderBy(asc(peerMessages.n)).limit(1);
+    return m?.text ?? '';
+  };
+  const summary = async (e: Errand, userId: string): Promise<ErrandSummaryDto> => ({
+    id: e.id,
+    firstLine: await firstLine(e, userId),
+    state: e.state,
+    closedReason: e.closedReason,
+    createdAt: e.createdAt.toISOString(),
+  });
+
+  app.get('/v1/contacts/:id/errands', auth, async (req, reply) => {
+    const { id: contactId } = req.params as { id: string };
+    const userId = req.auth!.userId;
+    const [c] = UUID.test(contactId) ? await db.select({ peer: contacts.peerUserId }).from(contacts).where(and(eq(contacts.id, contactId), eq(contacts.userId, userId))) : [];
+    if (!c) return notFound(reply);
+    const rows = await db
+      .select()
+      .from(peerErrands)
+      .where(or(and(eq(peerErrands.requesterId, userId), eq(peerErrands.responderId, c.peer)), and(eq(peerErrands.requesterId, c.peer), eq(peerErrands.responderId, userId))))
+      .orderBy(desc(peerErrands.createdAt));
+    return { errands: await Promise.all(rows.filter((e) => visibleTo(e, userId)).map((e) => summary(e, userId))) };
+  });
+
+  app.get('/v1/peer/errands/:id', auth, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const userId = req.auth!.userId;
+    const [e] = UUID.test(id) ? await db.select().from(peerErrands).where(eq(peerErrands.id, id)) : [];
+    if (!e || !visibleTo(e, userId)) return notFound(reply);
+    const mine = e.requesterId === userId;
+    const messages = await db.select().from(peerMessages).where(eq(peerMessages.errandId, id)).orderBy(asc(peerMessages.n));
+    const [question] = await db
+      .select()
+      .from(peerQuestions)
+      .where(and(eq(peerQuestions.errandId, id), eq(peerQuestions.userId, userId), eq(peerQuestions.status, 'open')));
+    const proposals = await db.select().from(peerProposals).where(eq(peerProposals.errandId, id)).orderBy(asc(peerProposals.version));
+    const now = ctx.now();
+    const out: ErrandDetailDto = {
+      ...(await summary(e, userId)),
+      contactName: await peerNameOf(db, userId, mine ? e.responderId : e.requesterId),
+      messages: messages.map((m) => ({ mine: m.senderId === userId, text: m.text, at: m.createdAt.toISOString() })),
+      question: question && question.expiresAt.getTime() > now ? { id: question.id, question: question.question, expiresAt: question.expiresAt.toISOString() } : null,
+      proposals: proposals
+        // 부탁은 해 줄 사람에게만 보인다(명세 §5).
+        .filter((p) => p.kind === 'appointment' || p.targetUserId === userId)
+        .map((p): ProposalDto => {
+          const hidden = mine ? p.requesterHiddenAt : p.responderHiddenAt;
+          return {
+            id: p.id,
+            version: p.version,
+            kind: p.kind,
+            rows: proposalRows(p),
+            myAnswer: mine ? p.requesterAnswer : p.responderAnswer,
+            status: p.status,
+            cancellable: p.kind === 'appointment' && p.status === 'agreed' && !hidden,
+          };
+        }),
+    };
+    return out;
+  });
+
+  app.post('/v1/peer/errands/:id/cancel', auth, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!UUID.test(id)) return notFound(reply);
+    return answered(reply, await cancelErrand(ctx.peer, req.auth!.userId, id));
+  });
+
+  app.post('/v1/peer/proposals/:id/answer', auth, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const { version, approve, text } = (req.body ?? {}) as { version?: unknown; approve?: unknown; text?: unknown };
+    if (!Number.isInteger(version) || typeof approve !== 'boolean' || (text !== undefined && text !== null && (typeof text !== 'string' || text.length > SAY_MAX))) return invalid(reply);
+    if (typeof text === 'string' && secretLike(text)) return secretRefused(reply);
+    if (!UUID.test(id)) return notFound(reply);
+    return answered(reply, await answerProposal(ctx.peer, req.auth!.userId, id, { version: version as number, approve, ...(typeof text === 'string' ? { text } : {}) }));
+  });
+
+  app.post('/v1/peer/proposals/:id/cancel', auth, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!UUID.test(id)) return notFound(reply);
+    return answered(reply, await cancelAppointment(ctx.peer, req.auth!.userId, id));
+  });
+
+  app.post('/v1/peer/questions/:id/answer', auth, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const text = (req.body as { text?: unknown } | null)?.text;
+    if (text !== null && (typeof text !== 'string' || !text.trim() || text.length > SAY_MAX)) return invalid(reply);
+    if (text !== null && secretLike(text)) return secretRefused(reply);
+    if (!UUID.test(id)) return notFound(reply);
+    return answered(reply, await answerQuestion(ctx.peer, req.auth!.userId, id, text));
+  });
+}

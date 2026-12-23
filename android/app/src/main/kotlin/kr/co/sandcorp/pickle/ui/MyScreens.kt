@@ -48,7 +48,12 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
+import kr.co.sandcorp.pickle.ui.peer.BlockedPage
+import kr.co.sandcorp.pickle.ui.peer.FactsPage
+import kr.co.sandcorp.pickle.ui.peer.LocalContacts
+import kr.co.sandcorp.pickle.ui.peer.NeverPage
 import kr.co.sandcorp.pickle.vault.Vault
 
 /** 나의 피클에서 들어가는 화면. */
@@ -63,13 +68,28 @@ private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     ConnectedApps(R.string.vault_apps_title),
     Payments(R.string.my_payment),
     Secrets(R.string.my_secrets),
+    Never(R.string.my_never),
+    Facts(R.string.my_facts),
+    Blocked(R.string.my_blocked),
 }
 
 /** 금고가 있어야 열리는 화면. */
 private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Secrets)
 
+/** 서버에 주소가 있어야 열리는 화면. */
+private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
+
+/** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts)
+
 /** 알림 설정 화면이 쓰는 서버 읽기·쓰기. `load` 는 못 받으면 null, `save` 는 저장됐으면 true. */
-class NotificationSetting(val load: suspend () -> Boolean? = { true }, val save: suspend (Boolean) -> Boolean = { true })
+class NotificationSetting(
+    val load: suspend () -> Boolean? = { true },
+    val save: suspend (Boolean) -> Boolean = { true },
+    /** 「피클 대화」. null 이면 그 줄을 두지 않는다. */
+    val loadPeer: suspend () -> Boolean? = { null },
+    val savePeer: suspend (Boolean) -> Boolean = { true },
+)
 
 /** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
 private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
@@ -82,7 +102,9 @@ private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
     R.string.my_visibility to null,
     R.string.my_permission to MyPage.Permission,
     R.string.my_account to MyPage.Account,
-    R.string.my_blocked to null,
+    R.string.my_never to MyPage.Never,
+    R.string.my_facts to MyPage.Facts,
+    R.string.my_blocked to MyPage.Blocked,
     R.string.my_notifications to MyPage.Notifications,
     R.string.my_display to null,
     R.string.my_widget to null,
@@ -104,13 +126,25 @@ fun MyTab(
 ) {
     var page by rememberSaveable { mutableStateOf<MyPage?>(null) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val contacts = LocalContacts.current
+    var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
     val back = { if (editing != null) editing = null else page = page?.parent }
     BackHandler(enabled = page != null) { back() }
     when (val p = page) {
         null -> {
             val vaultOn = vault != null && vault.available.collectAsState().value
             if (vault != null) LaunchedEffect(vault) { vault.refreshAvailable() }
-            MyList(vaultOn) { page = it }
+            if (contacts != null) {
+                LaunchedEffect(contacts) {
+                    val service = contacts.service
+                    peerPages = buildSet {
+                        if (service.neverItems() is ApiResult.Ok) add(MyPage.Never)
+                        if (service.facts() is ApiResult.Ok) add(MyPage.Facts)
+                        if (service.blocks() is ApiResult.Ok) add(MyPage.Blocked)
+                    }
+                }
+            }
+            MyList(vaultOn, peerPages) { page = it }
         }
         else -> SubPage(
             when {
@@ -132,6 +166,9 @@ fun MyTab(
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
+                MyPage.Never -> if (contacts != null) NeverPage(contacts)
+                MyPage.Facts -> if (contacts != null) FactsPage(contacts)
+                MyPage.Blocked -> if (contacts != null) BlockedPage(contacts)
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit
             }
@@ -140,12 +177,13 @@ fun MyTab(
 }
 
 @Composable
-private fun MyList(hasVault: Boolean, onOpen: (MyPage) -> Unit) {
+private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TabTitle(R.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             for ((label, row) in MY_ROWS) {
-                val page = row?.takeIf { hasVault || it !in VAULT_PAGES }
+                if (row in HIDDEN_UNTIL_READY && row !in peerPages) continue
+                val page = row?.takeIf { (hasVault || it !in VAULT_PAGES) && (it !in PEER_PAGES || it in peerPages) }
                 MyRow(stringResource(label), page?.let { { onOpen(it) } })
             }
             Text(
@@ -257,18 +295,17 @@ private fun DeviceRow(d: LoggedInDevice) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val saving: Boolean = false, val saveFailed: Boolean = false) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?) : SettingState
 }
 
-/** 「작업 끝」 켜기·끄기. 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. */
+/** 「작업 끝」·「피클 대화」 켜기·끄기. */
 @Composable
 private fun NotificationPage(setting: NotificationSetting) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer()) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -278,33 +315,51 @@ private fun NotificationPage(setting: NotificationSetting) {
                 TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
             }
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = PickleTheme.sizes.touchTarget)
-                        .toggleable(value = s.on, enabled = !s.saving, role = Role.Switch) { on ->
-                            state = SettingState.Loaded(on, saving = true)
-                            scope.launch {
-                                state = if (setting.save(on)) SettingState.Loaded(on) else SettingState.Loaded(s.on, saveFailed = true)
-                            }
-                        }
-                        .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.notifications_task_done), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Switch(checked = s.on, onCheckedChange = null, enabled = !s.saving)
-                }
-                if (s.saveFailed) {
-                    Text(
-                        stringResource(R.string.notifications_save_error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                    )
-                }
+                NotificationSwitch(R.string.notifications_task_done, s.on, setting.save)
+                s.peer?.let { NotificationSwitch(R.string.notifications_peer, it, setting.savePeer) }
             }
         }
+    }
+}
+
+/** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. */
+@Composable
+private fun NotificationSwitch(label: Int, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+    var on by remember { mutableStateOf(initial) }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = PickleTheme.sizes.touchTarget)
+            .toggleable(value = on, enabled = !saving, role = Role.Switch) { next ->
+                val before = on
+                on = next
+                saving = true
+                failed = false
+                scope.launch {
+                    if (!save(next)) {
+                        on = before
+                        failed = true
+                    }
+                    saving = false
+                }
+            }
+            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Switch(checked = on, onCheckedChange = null, enabled = !saving)
+    }
+    if (failed) {
+        Text(
+            stringResource(R.string.notifications_save_error),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+        )
     }
 }
 

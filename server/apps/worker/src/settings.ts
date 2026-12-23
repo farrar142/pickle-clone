@@ -37,9 +37,13 @@ export interface SettingContext {
   messageId: string;
   /** 이 차례의 가장 최근 사용자 말. `quote` 는 여기의 부분 문자열이어야 한다. */
   userText: string;
+  /** 이 차례의 프롬프트에 넣은 확정한 약속의 장소. 상대 쪽이 지었을 수 있는 글이다(명세 05 §6). */
+  places?: string[];
 }
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
+
+export const PLACE_IN_RULE_TEXT = '예외 글에 약속 장소의 글이 들어 있고 사용자는 말하지 않아 저장하지 않았다.';
 
 export const NOT_LASTING_TEXT = 'lasting 이 사용자의 가장 최근 말에 없어 저장하지 않았다. 다음 일에도 적용하라는 말일 때만 저장한다.';
 
@@ -78,6 +82,7 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
   const input = parsed.value;
   if (!c.userText.includes(input.quote)) return fail(QUOTE_MISMATCH_TEXT);
   if (parsed.value.op === 'add' && !c.userText.includes(parsed.value.lasting)) return fail(NOT_LASTING_TEXT);
+  if (input.op === 'add' && c.places?.some((place) => input.text.includes(place) && !c.userText.includes(place))) return fail(PLACE_IN_RULE_TEXT);
   // 대상 없는 「묻지 말고 해」는 예외가 아니라 자율 수준이다(#306).
   if (input.op === 'add' && isBlanketDelegation(input.text)) {
     const changed = await applyLevel(c, 'ask_when_needed');

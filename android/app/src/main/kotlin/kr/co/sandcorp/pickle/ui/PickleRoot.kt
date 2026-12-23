@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -12,13 +13,16 @@ import androidx.compose.ui.Modifier
 import kr.co.sandcorp.pickle.AppController
 import kr.co.sandcorp.pickle.Screen
 import kr.co.sandcorp.pickle.ui.live.TakeoverHost
+import kr.co.sandcorp.pickle.ui.peer.PeerTalkHost
+import kr.co.sandcorp.pickle.ui.peer.ContactsUi
+import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.vault.Vault
 
 /** 약관 본문이 바뀌면 올린다. 서버는 동의한 판을 그대로 기록한다. */
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, vault: Vault? = null, onLeaveApp: () -> Unit = rememberLeaveApp()) {
+fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp()) {
     val screen by controller.screen.collectAsState()
     when (val s = screen) {
         Screen.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -41,10 +45,13 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, onLeaveApp: () -
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> Box {
-            ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, chatRequests = controller.chatRequests.collectAsState().value, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
+        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts) { Box {
+            val chatRequests = controller.chatRequests.collectAsState().value
+            PeerTalkHost(controller.peerTalk, chatRequests) { peer ->
+            ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, peer = peer, chatRequests = chatRequests, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone, controller::notifyPeer, controller::setNotifyPeer), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
+            }
             TakeoverHost(controller.takeovers)
-        }
+        } }
     }
 }
 

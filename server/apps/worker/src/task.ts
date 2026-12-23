@@ -11,6 +11,7 @@ import { changeInstruction } from './chatAnswer.js';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import { promptState } from './promptState.js';
+import { confirmedAppointments } from './appointments.js';
 import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, START_STALLED_TEXT, withReceipts } from './texts.js';
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
 import { keepLoginState, type ComputerLoginState } from './loginState.js';
@@ -38,6 +39,8 @@ export interface Handoff {
   truncated?: boolean;
   /** 대화 차례가 같은 응답에서 먼저 실행한 `set_*` 의 결과. */
   doneResults?: Array<{ call: AgentCall; ok: boolean; text: string }>;
+  /** 대화 차례의 프롬프트에 넣은 확정한 약속(명세 05 §6). 작업은 부를 때마다 다시 읽는다. */
+  appointments?: string[];
 }
 
 export interface TaskDeps {
@@ -402,7 +405,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
-      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}) };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
