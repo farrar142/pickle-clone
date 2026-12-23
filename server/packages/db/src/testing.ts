@@ -35,11 +35,15 @@ export async function createTestDb(opts: { migrate?: boolean } = {}): Promise<Te
   await admin.end();
   const url = withDatabase(adminUrl(), name);
   const handle = createDb(url, { max: 5 });
+  // pool.end() 는 소켓이 닫히기를 기다리지 않는다. 닫히는 중에 FORCE 가 끊으면 57P01 이 처리 안 된 오류가 된다.
+  const closed: Promise<void>[] = [];
+  handle.pool.on('connect', (client) => closed.push(new Promise((resolve) => client.once('end', () => resolve()))));
   return {
     ...handle,
     url,
     async drop() {
       await handle.close();
+      await Promise.all(closed);
       const a = new pg.Client({ connectionString: adminUrl() });
       await a.connect();
       await a.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
