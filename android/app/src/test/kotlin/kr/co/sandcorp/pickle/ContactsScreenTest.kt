@@ -190,7 +190,7 @@ class ContactsScreenTest {
         tap("민지")
         rule.onNodeWithText("확정").assertExists()
         rule.onNodeWithText("삭제").performScrollTo().performClick()
-        rule.onNodeWithText("민지님을 삭제하면 연락처 목록에서 사라지고 피클이 답하지 않아요. 다시 추가할 수 있어요").assertExists()
+        rule.onNodeWithText("민지님을 삭제하면 연락처 목록에서 사라지고 내 피클이 민지님에게 답하지 않아요. 다시 추가할 수 있어요").assertExists()
         rule.onNodeWithText("상대에게는 취소로 알려지지 않아요. 취소하려면 먼저 「약속 취소」를 누르세요").assertExists()
         assertEquals(emptyList<String>(), service.calls)
         rule.onAllNodesWithText("삭제")[rule.onAllNodesWithText("삭제").fetchSemanticsNodes().lastIndex].performClick()
