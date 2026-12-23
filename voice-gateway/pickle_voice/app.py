@@ -5,6 +5,7 @@ import hmac
 import json
 import logging
 import re
+from contextlib import contextmanager
 
 from aiohttp import WSMsgType, web
 
@@ -43,6 +44,22 @@ class Sessions:
         self._refs[session] -= 1
         if not self._refs[session]:
             del self._refs[session]
+
+
+@contextmanager
+def _slot(models: Models, sessions: Sessions, session: str):
+    """잡은 자리를 돌려주는 함수를 준다. 받는 쪽이 끝을 알기 전에 불러야 바로 이은 통화가 429 를 안 받는다."""
+    held = [session]
+
+    def free():
+        if held:
+            sessions.release(held.pop())
+            models.touch()
+
+    try:
+        yield free
+    finally:
+        free()
 
 
 def _error(status: int, code: str) -> web.Response:
@@ -122,8 +139,9 @@ async def stt(request):
     models, sessions = request.app[MODELS], request.app[SESSIONS]
     if not sessions.acquire(session):
         return _error(429, "busy")
-    try:
-        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1024 * 1024)
+    with _slot(models, sessions, session) as free:
+        # 닫기 응답은 자리를 돌려준 뒤에 직접 보낸다.
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1024 * 1024, autoclose=False)
         await ws.prepare(request)
         try:
             await models.ensure("stt")
@@ -133,11 +151,9 @@ async def stt(request):
             await ws.send_json({"type": "error", "code": "model_unavailable"})
         except ConnectionError:
             pass
+        free()
         await ws.close()
         return ws
-    finally:
-        sessions.release(session)
-        models.touch()
 
 
 async def _transcribe_loop(ws, models: Models, session: str, lang: str):
@@ -195,37 +211,38 @@ async def tts(request):
         return _error(400, "bad_request")
     if not sessions.acquire(session):
         return _error(429, "busy")
-    chunks = None
-    try:
-        started = models.clock()
+    with _slot(models, sessions, session) as free:
+        chunks = None
         try:
-            await models.ensure("tts")
-            chunks = engine.stream(spell_numbers(text), voice)
-            chunk = await models.run(next, chunks, None)
-        except Exception as error:
-            log.error("tts session=%s failed=%s", session, type(error).__name__)
-            return _error(500, "tts_failed")
-        log.info("tts session=%s first_ms=%d", session, (models.clock() - started) * 1000)
-
-        response = web.StreamResponse(
-            headers={"Content-Type": "audio/pcm", "X-Sample-Rate": str(engine.sample_rate)}
-        )
-        await response.prepare(request)
-        try:
-            while chunk is not None:
-                await response.write(chunk)
+            started = models.clock()
+            try:
+                await models.ensure("tts")
+                chunks = engine.stream(spell_numbers(text), voice)
                 chunk = await models.run(next, chunks, None)
-            await response.write_eof()
-        except ConnectionError:
-            pass  # 끼어들기: 받는 쪽이 끊으면 그만 만든다.
-        except Exception as error:
-            log.error("tts session=%s failed=%s", session, type(error).__name__)
-            # 끝맺지 않고 끊어야 받는 쪽이 잘린 소리를 실패로 안다.
-            if request.transport:
-                request.transport.close()
-        return response
-    finally:
-        if chunks is not None:
-            models.executor.submit(chunks.close)
-        sessions.release(session)
-        models.touch()
+            except Exception as error:
+                log.error("tts session=%s failed=%s", session, type(error).__name__)
+                return _error(500, "tts_failed")
+            log.info("tts session=%s first_ms=%d", session, (models.clock() - started) * 1000)
+
+            response = web.StreamResponse(
+                headers={"Content-Type": "audio/pcm", "X-Sample-Rate": str(engine.sample_rate)}
+            )
+            await response.prepare(request)
+            try:
+                while chunk is not None:
+                    await response.write(chunk)
+                    chunk = await models.run(next, chunks, None)
+                free()
+                await response.write_eof()
+            except ConnectionError:
+                pass  # 끼어들기: 받는 쪽이 끊으면 그만 만든다.
+            except Exception as error:
+                log.error("tts session=%s failed=%s", session, type(error).__name__)
+                free()
+                # 끝맺지 않고 끊어야 받는 쪽이 잘린 소리를 실패로 안다.
+                if request.transport:
+                    request.transport.close()
+            return response
+        finally:
+            if chunks is not None:
+                models.executor.submit(chunks.close)

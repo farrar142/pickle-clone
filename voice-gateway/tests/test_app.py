@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 import pytest
-from aiohttp import ClientPayloadError, WSServerHandshakeError
+from aiohttp import ClientPayloadError, WSServerHandshakeError, web
 from aiohttp.test_utils import TestClient, TestServer
 
 from pickle_voice.app import create_app
@@ -193,6 +193,33 @@ def test_sessions_over_the_limit_get_429():
     run(scenario)
 
 
+def test_the_slot_is_free_once_the_client_sees_the_call_end(monkeypatch):
+    close = web.WebSocketResponse.close
+    hold = []
+
+    async def slow_close(self, **kwargs):
+        # 닫기 응답은 나갔는데 처리기가 아직 안 끝난 상태를 붙잡아 둔다.
+        closed = await close(self, **kwargs)
+        try:
+            await hold[0].wait()
+        except asyncio.CancelledError:
+            await hold[0].wait()
+            raise
+        return closed
+
+    monkeypatch.setattr(web.WebSocketResponse, "close", slow_close)
+
+    async def scenario(g):
+        hold.append(asyncio.Event())
+        async with g.listen("call-1") as ws:
+            await ws.receive_json()
+        async with g.listen("call-2") as ws:
+            assert await ws.receive_json() == {"type": "ready"}
+            hold[0].set()
+
+    run(scenario)
+
+
 def test_models_unload_ten_minutes_after_the_last_call():
     async def scenario(g):
         async with g.listen() as ws:
@@ -201,8 +228,6 @@ def test_models_unload_ten_minutes_after_the_last_call():
             g.clock.now = 10_000
             assert await g.models.unload_if_idle(1) == []
         # 마지막 통화가 끝난 때부터 센다.
-        while (await g.health())["sessions"]:
-            await asyncio.sleep(0)
         g.clock.now += 599
         assert await g.models.unload_if_idle(0) == []
         g.clock.now += 1
