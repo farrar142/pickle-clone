@@ -81,7 +81,7 @@ describe('신호 순서', () => {
     const page = await h.connect();
     page.send({ t: 'auth', token: 'tok-1' });
     await h.neko.got.next((e) => e.event === 'control/request');
-    const candidate = 'candidate:1 1 udp 1 10.240.0.2 50000 typ host';
+    const candidate = 'candidate:1 1 udp 1 192.0.2.2 50000 typ host';
     h.neko.send(1, 'signal/candidate', { candidate });
     h.neko.send(1, 'signal/provide', { sdp: 'v=0\r\n' });
     await page.got.next((m) => m.t === 'candidate');
