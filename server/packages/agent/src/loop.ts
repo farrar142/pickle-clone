@@ -36,6 +36,8 @@ export interface AgentStepInput {
   role?: ModelRole;
   /** 있으면 이 시각(한국 시간)을 이 호출의 맨 끝에 붙인다. */
   now?: Date;
+  /** 사람이 기다리는 대화의 호출. 동시 처리 줄이 있는 공급자에서 작업보다 먼저 나간다. */
+  urgent?: boolean;
 }
 
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
@@ -47,6 +49,7 @@ export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
     tools: i.tools,
     maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
     abortSignal: i.abortSignal,
+    ...(i.urgent ? { providerOptions: { pickle: { urgent: true } } } : {}),
   });
   return {
     text: r.text.trim(),

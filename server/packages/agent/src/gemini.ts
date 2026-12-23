@@ -76,6 +76,14 @@ function respectQuota(e: unknown): unknown {
   });
 }
 
+/** 하루 한도는 태평양 시간 자정에 풀린다(서머타임이 바뀌는 날은 한 시간 어긋나도 다시 429 를 받고 고쳐진다). */
+function nextPacificMidnight(now: number): number {
+  const at = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(now).map((p) => [p.type, Number(p.value)]));
+  return now + (86_400 - (at.hour! * 3_600 + at.minute! * 60 + at.second!)) * 1_000;
+}
+
+const exhaustedUntil = (e: unknown, now: number): number | null => (APICallError.isInstance(e) && e.statusCode === 429 && quotaOf(e.responseBody).daily ? nextPacificMidnight(now) : null);
+
 const middleware = (role: 'main' | 'light'): LanguageModelMiddleware => ({
   specificationVersion: 'v4',
   transformParams: async ({ params }) => forGemini(params, role),
@@ -105,5 +113,5 @@ export const geminiProvider: ProviderFactory = (env, deps) => {
   if (!apiKey || !serves) return null;
   const google = createGoogleGenerativeAI({ apiKey, fetch: recordingFetch(redactingFetch(deps.fetch ?? globalThis.fetch, apiKey)) });
   const models = { main: env.GEMINI_MODEL_MAIN?.trim() || DEFAULT_GEMINI_MODEL_MAIN, light: env.GEMINI_MODEL_LIGHT?.trim() || DEFAULT_GEMINI_MODEL_LIGHT };
-  return { name: 'gemini', serves, model: (role) => wrapLanguageModel({ model: google(models[role]), middleware: middleware(role) }) };
+  return { name: 'gemini', serves, exhaustedUntil, model: (role) => wrapLanguageModel({ model: google(models[role]), middleware: middleware(role) }) };
 };

@@ -36,7 +36,7 @@ import {
 } from '@pickle/agent';
 import { VAULT_CARD_REF } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
 import { approveAtOnce, runCardCalls, type CardTurn } from './chatAnswer.js';
 import { doneWork, promptState } from './promptState.js';
@@ -144,7 +144,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     const keepAlive = setInterval(() => void publishStatus(redis, userId, current).catch(() => undefined), (STATUS_TTL_SECONDS * 1000) / 3);
     keepAlive.unref();
     const startedAt = Date.now();
-    const deadline = AbortSignal.timeout(opts.deadlineMs ?? TURN_DEADLINE_MS);
+    const turnMs = opts.deadlineMs ?? router.patience?.turnMs ?? TURN_DEADLINE_MS;
+    const deadline = AbortSignal.timeout(turnMs);
+    // 느린 공급자는 판정이 끝나기 전에 「판정 중」 표시가 사라지지 않게 늘린다(작업이 「그만」을 놓치지 않게).
+    if (router.patience) await markPending(redis, 'judging', userId, messageId, turnMs);
     const post = (body: Record<string, unknown>) => postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body, clientId: replyId });
     /** 열린 카드·도는 작업이 있는 말이다. */
     let hasTargets = false;
@@ -198,6 +201,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             tools: movable ? { ...baseTools, ...cardToolSet() } : baseTools,
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
+            urgent: true,
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const cardCalls = movable ? step.calls.filter((c) => isCardToolName(c.name)) : [];

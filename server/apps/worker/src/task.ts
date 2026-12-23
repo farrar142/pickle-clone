@@ -171,8 +171,7 @@ export async function resumeTask(deps: TaskDeps, taskId: string, requestId: stri
 async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null): Promise<void> {
   const { db, redis } = deps;
   const now = deps.now ?? (() => new Date());
-  const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
-  const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
+  
   const maxSteps = deps.maxSteps ?? DEFAULT_MAX_STEPS;
 
   const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1);
@@ -182,6 +181,19 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;
   const { router } = pickRouter(deps.router, userId, handoff?.provider ?? DEFAULT_PROVIDER);
+  const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
+  const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
+  const modelStallMs = deps.stallMs ?? router.patience?.stallMs ?? DEFAULT_STALL_MS;
+  const judgeWaitMs = router.patience?.turnMs ?? JUDGE_WAIT_MS;
+  /** 모델 한 번. 줄을 서는 느린 공급자면 끊긴 작업으로 보이지 않게 소식을 남긴다. */
+  const askModel = async (input: Omit<Parameters<typeof runAgentStep>[0], 'router' | 'abortSignal' | 'now'>) => {
+    const beat = router.patience && setInterval(() => void db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId)).catch(() => {}), 60_000);
+    try {
+      return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router, ...input, abortSignal: signal, now: now() }));
+    } finally {
+      clearInterval(beat);
+    }
+  };
   const saved = task.resume as ResumeState | null;
   const [request] = resumeRequestId ? await db.select().from(permissionRequests).where(eq(permissionRequests.id, resumeRequestId)).limit(1) : [];
   // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
@@ -250,7 +262,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   let attempting = false;
   /** 새 말을 판정하는 중이면 끝나기를 기다린 뒤 읽는다: 되돌릴 수 없는 일 앞에서만 쓴다. */
   const heard = async () => {
-    await waitNonePending(redis, 'judging', userId, JUDGE_WAIT_MS);
+    await waitNonePending(redis, 'judging', userId, judgeWaitMs);
     return pendingInterrupt(db, taskId);
   };
 
@@ -267,7 +279,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       try {
         const history: ModelMessage[] = [...messages, { role: 'user', content: STOP_NOTICE }];
         for (let n = 0; n < 2 && !text; n += 1) {
-          const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router, system, messages: history, tools: declineToolSet(), abortSignal: signal, now: now() }));
+          const step = await askModel({ system, messages: history, tools: declineToolSet() });
           text = step.text;
           if (step.calls.length === 0) break;
           declined ||= step.calls.some((c) => c.name === END_DECLINED);
@@ -690,12 +702,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       session ??= await openSession();
-      const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router, system, messages, tools, abortSignal: signal, now: now() }));
+      const step = await askModel({ system, messages, tools });
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
         // 답을 만드는 사이에 온 말이 있으면 그 답은 버리고 말을 받아 다시 한다.
-        await waitNonePending(redis, 'judging', userId, JUDGE_WAIT_MS);
+        await waitNonePending(redis, 'judging', userId, judgeWaitMs);
         if (!(await sealTask(db, taskId))) {
           pending = [];
           continue;
