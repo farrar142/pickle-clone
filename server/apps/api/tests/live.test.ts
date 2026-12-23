@@ -159,6 +159,8 @@ describe('내부 API', () => {
     expect(first).toMatchObject({ requestId: t.requestId, session: 1, capped: false, reportEveryMs: 30_000, connection: (FAKE_LIVE_CONNECTION as { connection: unknown }).connection });
     expect(first.remainingMs).toBeGreaterThan(890_000);
     expect(first.ice).toHaveLength(1);
+    expect(first.extension!.driveMs).toBe(900_000);
+    expect(first.extension!.capInMs).toBeGreaterThan(first.remainingMs - 1000);
     expect(relay.issued.at(-1)).toMatchObject({ userId: t.s.user.id, requestId: t.requestId, expiresAt: new Date((await rowOf(t.requestId)).takeover!.capAt) });
     expect(await cardState(t.cardId)).toMatchObject({ status: 'open', holdUntil: null });
     const second = await open(t);

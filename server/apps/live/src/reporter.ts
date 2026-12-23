@@ -2,6 +2,8 @@
 import type { LiveActivityRequest, LiveDeadline, LiveInternalApi } from '@pickle/protocol';
 
 const RETRY_MS = 2000;
+/** 미리 보이는 값을 실제 마감보다 이만큼 짧게 둔다(폰까지 가는 시간). */
+const EARLY_MARGIN_MS = 5000;
 
 export class ActivityReporter {
   private lastInput = 0;
@@ -12,6 +14,9 @@ export class ActivityReporter {
   private retrying = false;
   private lastSent = -Infinity;
   private until: number;
+  /** 화면에 마지막으로 알린 마감. */
+  private shownUntil: number;
+  private readonly capUntil: number;
   private capped: boolean;
   private closed = false;
   private disposed = false;
@@ -22,6 +27,8 @@ export class ActivityReporter {
       session: Pick<LiveActivityRequest, 'requestId' | 'session'>;
       windowMs: number;
       deadline: LiveDeadline;
+      /** 없으면 미리 늘려 보이지 않는다. */
+      extension?: { driveMs: number; capInMs: number } | undefined;
       onDeadline(d: LiveDeadline): void;
       /** 0행 답. 세션을 끊는다. */
       onGone(): void;
@@ -29,6 +36,8 @@ export class ActivityReporter {
   ) {
     this.until = Date.now() + o.deadline.remainingMs;
     this.capped = o.deadline.capped;
+    this.shownUntil = this.until;
+    this.capUntil = Date.now() + (o.extension?.capInMs ?? 0);
   }
 
   input(): void {
@@ -36,6 +45,7 @@ export class ActivityReporter {
     this.lastInput = Date.now();
     this.pending = true;
     this.schedule();
+    this.foresee();
   }
 
   /** 남은 묶음을 지금 한 번 보낸다. 실패하면 2초 간격으로 다시 보낸다. */
@@ -55,6 +65,27 @@ export class ActivityReporter {
     this.disposed = true;
     this.pending = false;
     this.clear();
+  }
+
+  /** 이번 조작을 api 가 받으면 될 마감. 실제보다 길지 않게 잡는다. */
+  private estimate(): LiveDeadline | null {
+    const { extension } = this.o;
+    if (!extension) return null;
+    const driven = this.lastInput + extension.driveMs;
+    const remainingMs = Math.min(driven, this.capUntil) - EARLY_MARGIN_MS - Date.now();
+    return { remainingMs, capped: driven >= this.capUntil };
+  }
+
+  /** 묶음이 나가기 전에 표시부터 늘린다. 1초 넘게 늘 때만, 알리기가 실패하는 동안은 하지 않는다. */
+  private foresee(): void {
+    if (this.retrying) return;
+    const next = this.estimate();
+    if (next && Date.now() + next.remainingMs > this.shownUntil + 1000) this.show(next);
+  }
+
+  private show(d: LiveDeadline): void {
+    this.shownUntil = Date.now() + d.remainingMs;
+    this.o.onDeadline(d);
   }
 
   private clear(): void {
@@ -112,13 +143,17 @@ export class ActivityReporter {
       this.until = Date.now() + d.remainingMs;
       this.capped = d.capped;
       if (d.capped) this.pending = false;
-      this.o.onDeadline(d);
+      // 답을 기다리는 사이의 조작이 있으면 그만큼은 다시 미리 보인다.
+      const next = this.pending ? this.estimate() : null;
+      this.show(next && next.remainingMs > d.remainingMs ? next : d);
     } catch {
       if (this.disposed) return;
       // 닫힌 세션의 묶음은 마감이 지나면 더 보낼 것이 없다.
       if (this.closed && Date.now() >= this.until) return;
       this.pending = true;
       this.retrying = true;
+      // 알리지 못했다: 미리 늘려 보인 것을 서버가 확인한 값으로 되돌린다.
+      if (this.shownUntil > this.until) this.show({ remainingMs: Math.max(0, this.until - Date.now()), capped: this.capped });
       this.at(Date.now() + RETRY_MS);
     }
   }

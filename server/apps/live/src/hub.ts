@@ -51,6 +51,7 @@ class Session {
       session: { requestId, session: number },
       windowMs: opened.reportEveryMs,
       deadline: opened,
+      extension: opened.extension,
       onDeadline: (d) => {
         if (!this.closing) page.send({ t: 'deadline', remainingMs: d.remainingMs, capped: d.capped });
       },

@@ -140,6 +140,17 @@ describe('끊기', () => {
     await h.neko.got.next((e) => e.event === 'logout');
   });
 
+  it('끝난(live:kill) 뒤의 조작은 컨테이너로 가지 않는다', async () => {
+    h = await harness();
+    const page = await h.open('r1', 1, 1);
+    h.store.publishKill('r1');
+    await page.got.next((m) => m.t === 'closed');
+    page.send({ t: 'down' });
+    await page.done;
+    await h.neko.got.next((e) => e.event === 'logout');
+    expect(controls(1)).not.toContain('control/buttondown');
+  });
+
   it('여는 중에 온 live:kill 도 놓치지 않는다', async () => {
     h = await harness();
     const open = h.api.openSession.bind(h.api);

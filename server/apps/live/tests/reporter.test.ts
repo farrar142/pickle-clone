@@ -6,7 +6,7 @@ beforeEach(() => vi.useFakeTimers({ now: 0 }));
 afterEach(() => vi.useRealTimers());
 
 /** 창 30초, 남은 10분. */
-function make(deadline: LiveDeadline = { remainingMs: 600_000, capped: false }) {
+function make(deadline: LiveDeadline = { remainingMs: 600_000, capped: false }, extension?: { driveMs: number; capInMs: number }) {
   const sent: Array<{ at: number; idleMs: number }> = [];
   const state = { answer: (): LiveDeadline | null => ({ remainingMs: 600_000, capped: false }), gone: 0, shown: [] as LiveDeadline[] };
   const reporter = new ActivityReporter({
@@ -19,6 +19,7 @@ function make(deadline: LiveDeadline = { remainingMs: 600_000, capped: false }) 
     session: { requestId: 'r1', session: 1 },
     windowMs: 30_000,
     deadline,
+    extension,
     onDeadline: (d) => state.shown.push(d),
     onGone: () => state.gone++,
   });
@@ -102,5 +103,43 @@ describe('조작 알리기', () => {
     expect(sent).toEqual([{ at: 1000, idleMs: 1000 }]);
     await wait(600_000);
     expect(sent.at(-1)!.at).toBeLessThanOrEqual(91_000);
+  });
+});
+
+describe('미리 늘려 보이기', () => {
+  const extension = { driveMs: 600_000, capInMs: 3_600_000 };
+
+  it('조작한 순간 조작 시간에서 여유를 뺀 만큼 보이고, 서버 답이 오면 그 값이다', async () => {
+    const { reporter, state } = make({ remainingMs: 140_000, capped: false }, extension);
+    reporter.input();
+    expect(state.shown).toEqual([{ remainingMs: 595_000, capped: false }]);
+    await wait(500);
+    reporter.input();
+    expect(state.shown).toHaveLength(1);
+    state.answer = () => ({ remainingMs: 570_000, capped: false });
+    await wait(30_000);
+    expect(state.shown.at(-1)).toEqual({ remainingMs: 570_000, capped: false });
+  });
+
+  it('상한까지만 늘려 보이고, 상한이 더 가까우면 늘리지 않는다', () => {
+    const near = make({ remainingMs: 140_000, capped: false }, { driveMs: 600_000, capInMs: 200_000 });
+    near.reporter.input();
+    expect(near.state.shown).toEqual([{ remainingMs: 195_000, capped: true }]);
+    const at = make({ remainingMs: 140_000, capped: false }, { driveMs: 600_000, capInMs: 140_000 });
+    at.reporter.input();
+    expect(at.state.shown).toEqual([]);
+  });
+
+  it('알리지 못하면 서버가 확인한 값으로 되돌리고 그동안은 늘려 보이지 않는다', async () => {
+    const { reporter, state } = make({ remainingMs: 140_000, capped: false }, extension);
+    state.answer = () => {
+      throw new Error('api down');
+    };
+    reporter.input();
+    await wait(30_000);
+    expect(state.shown.at(-1)).toEqual({ remainingMs: 110_000, capped: false });
+    reporter.input();
+    expect(state.shown).toHaveLength(2);
+    reporter.dispose();
   });
 });

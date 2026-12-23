@@ -68,6 +68,8 @@ export interface TakeoverPush {
 export interface TakeoverClaim extends LiveDeadline {
   taskId: string;
   session: number;
+  /** `capAt` 까지 남은 시간(DB 시계). */
+  capInMs: number;
 }
 
 /**
@@ -77,7 +79,8 @@ export interface TakeoverClaim extends LiveDeadline {
 export async function claimTakeover(db: Db, redis: Redis, o: { userId: string; requestId: string; driveSeconds: number }): Promise<TakeoverClaim | null> {
   const mine = eq(permissionRequests.userId, o.userId);
   const out = await db.transaction(async (tx) => {
-    const returning = { taskId: permissionRequests.taskId, session: sql<number>`${session}`, ...deadlineColumns };
+    const capInMs = sql<number>`greatest(0, floor(extract(epoch from ((${permissionRequests.takeover}->>'capAt')::timestamptz - now())) * 1000))::int`;
+    const returning = { taskId: permissionRequests.taskId, session: sql<number>`${session}`, capInMs, ...deadlineColumns };
     const [first] = await tx
       .update(permissionRequests)
       .set({

@@ -185,6 +185,7 @@ export function registerLiveRoutes(app: FastifyInstance, ctx: AppContext): void 
       remainingMs: claim.remainingMs,
       capped: claim.capped,
       reportEveryMs: reportEveryMs(driveSeconds),
+      extension: { driveMs: driveSeconds * 1000, capInMs: claim.capInMs },
     };
   });
 

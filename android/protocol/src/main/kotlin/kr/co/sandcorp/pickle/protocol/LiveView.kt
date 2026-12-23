@@ -80,6 +80,10 @@ class LiveViewEngine(
     private var reopenNow = false
     private var generation = 0
     private var claimed = 0
+    /** 영상이 한 번이라도 나온 페이지의 세대. */
+    private var shown = 0
+    /** 다시 여는 동안 마지막 화면만 남긴 앞 페이지다. */
+    private var stale = false
 
     private val ended: Boolean
         get() = _state.value.phase in setOf(LivePhase.NotPending, LivePhase.BrowserGone, LivePhase.Replaced, LivePhase.Failed)
@@ -102,6 +106,10 @@ class LiveViewEngine(
         if (generation != this.generation || _state.value.page == null) return
         when (value) {
             "ready" -> {
+                // 새 주소를 받기 전에 영상이 돌아왔다.
+                if (stale) connecting?.cancel()
+                stale = false
+                shown = generation
                 watchdog?.cancel()
                 retries = 0
                 reopenNow = true
@@ -114,7 +122,7 @@ class LiveViewEngine(
                 _state.update { it.copy(phase = LivePhase.Connecting) }
                 watch(STALL_REOPEN_MS)
             }
-            "closed" -> reopen()
+            "closed" -> if (!stale) reopen(keepPicture = true)
             "replaced" -> end(LivePhase.Replaced)
         }
     }
@@ -131,7 +139,9 @@ class LiveViewEngine(
 
     /** 렌더러가 죽었거나 페이지를 못 받았다: 새 WebView 에 새 주소. */
     fun pageLost(generation: Int) {
-        if (generation == this.generation && _state.value.page != null) reopen()
+        if (generation != this.generation || _state.value.page == null) return
+        // 마지막 화면만 남긴 페이지면 그 그림만 버린다. 새 주소는 이미 받는 중이다.
+        if (stale) _state.update { it.copy(page = null) } else reopen(keepPicture = false)
     }
 
     /** 화면을 떠났다. 60초 뒤 끊는다. */
@@ -162,6 +172,7 @@ class LiveViewEngine(
 
     private fun sleep() {
         sleeping = true
+        stale = false
         leaving?.cancel()
         leaving = null
         stopJobs()
@@ -184,19 +195,23 @@ class LiveViewEngine(
         watchdog?.cancel()
         watchdog = scope.launch {
             delay(ms)
-            reopen()
+            reopen(keepPicture = true)
         }
     }
 
-    /** 새 주소로 다시 연다. 더 해 볼 것이 없으면 열지 못한 것이다. */
-    private fun reopen() {
+    /**
+     * 새 주소로 다시 연다. 더 해 볼 것이 없으면 열지 못한 것이다.
+     * [keepPicture]: 페이지가 살아 있고 영상이 나온 적이 있으면 새 주소가 올 때까지 마지막 화면을 둔다.
+     */
+    private fun reopen(keepPicture: Boolean) {
         if (ended || sleeping) return
         // 떠난 동안에는 열 WebView 가 없다: 횟수를 쓰지 않고 돌아올 때 연다.
         if (leaving != null) return sleep()
         val wait = if (reopenNow) 0 else nextBackoff() ?: return end(LivePhase.Failed)
         reopenNow = false
         stopJobs()
-        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = null) }
+        stale = keepPicture && shown == generation
+        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = if (stale) it.page else null) }
         connect(wait)
     }
 
@@ -249,6 +264,7 @@ class LiveViewEngine(
 
     private fun load(url: String?) {
         if (url == null || !allowed(url)) return end(LivePhase.Failed)
+        stale = false
         _state.update { it.copy(page = LivePageLoad(url, ++generation)) }
         watch(LOAD_TIMEOUT_MS)
     }
