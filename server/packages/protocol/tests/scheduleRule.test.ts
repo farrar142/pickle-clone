@@ -73,7 +73,9 @@ describe('때가 된 예약', () => {
     const lead = 45 * 60_000;
     expect(iso(firstNextAt(daily, SEOUL, at('2026-12-22T22:00:00Z'), lead))).toBe('2026-12-22T23:15:00.000Z');
     // 준비할 틈이 지났으면 다음 날이다.
-    expect(iso(firstNextAt(daily, SEOUL, at('2026-12-22T23:30:00Z'), lead))).toBe('2026-12-23T23:15:00.000Z');
+    // 준비 시간이 지났어도 보내는 때(00:00Z)가 남았으면 그 회차다. 지났으면 다음 날이다.
+    expect(iso(firstNextAt(daily, SEOUL, at('2026-12-22T23:30:00Z'), lead))).toBe('2026-12-22T23:15:00.000Z');
+    expect(iso(firstNextAt(daily, SEOUL, at('2026-12-23T00:00:00Z'), lead))).toBe('2026-12-23T23:15:00.000Z');
     const plan = planDue(daily, SEOUL, at('2026-12-22T23:15:00Z'), at('2026-12-22T23:15:30Z'), lead);
     expect([iso(plan.at), iso(plan.nextAt)]).toEqual(['2026-12-23T00:00:00.000Z', '2026-12-23T23:15:00.000Z']);
     for (const id of ['a', 'b', 'user-1', 'user-2']) {
