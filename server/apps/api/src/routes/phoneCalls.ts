@@ -1,6 +1,6 @@
 // 연습 전화 `/v1/phone-calls` 의 목록·말·이름·삭제·끊기·받기·거절(명세 07 §13, #518).
 // 모든 조회·갱신은 `user_id` 로 가려 남의 전화는 없는 것(404)이다.
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { closeCall, closePhoneAction, lockPhoneAction, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
