@@ -22,6 +22,7 @@ const QUEUE_MS = 200;
 export function createLiveKitTransport(settings: LiveKitSettings): AgentTransport {
   const rooms = new LiveKitRooms(settings);
   return {
+    createRoom: (room) => rooms.createRoom(room),
     deleteRoom: (room) => rooms.deleteRoom(room),
     async join(roomName, identity) {
       const token = new AccessToken(settings.apiKey, settings.apiSecret, { identity });

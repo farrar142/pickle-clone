@@ -431,7 +431,7 @@ sequenceDiagram
 | 위협 | 막는 것 |
 |---|---|
 | 남의 통화에 들어감 | 방 이름은 통화 id, 토큰은 그 사용자·그 방·짧은 만료. 통화 API 는 본인 행만 |
-| LiveKit 관리 키 유출 | api 와 음성 에이전트만 쓴다. 같은 `.env` 를 받는 worker 에는 compose 의 `environment` 로 비워 덮는다. 앱에는 방 토큰만 |
+| LiveKit 관리 키 유출 | api 와 음성 에이전트만 쓴다. 같은 `.env` 를 받는 worker 에는 compose 의 `environment` 로 비워 덮고, worker 는 방 API 클라이언트를 만들지 않는다. 앱에는 방 토큰만 |
 | 음성 게이트웨이를 남이 씀 | 지금 서버가 mac 을 부르는 사설 길로만 듣고 토큰을 검사한다 |
 | LiveKit 관리 API | 신호와 같은 포트라 역프록시로 함께 드러난다. 키로만 막히므로 키를 길게 만들고 로그에 남기지 않는다 |
 | 개발용 화면·시험 API 가 운영에 열림 | §8(운영 compose 가 값을 고정·compose 검사·토큰). `/__dev/calls/{id}/say` 는 로그인한 본인의 통화만 |
@@ -560,7 +560,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `RealtimeTransport` | `createRoom`, `token`, `deleteRoom`, `join → 소리 들어옴/내보내기/참가자 사건` | LiveKit | 프로세스 안 되돌림 |
 | `PhoneLine` | `dial(phoneCall) → answered/no_answer/declined/failed`, `hangup`, `sendDtmf`(미구현) | `practice`(앱의 받는 화면·대본). 실제 회선은 없다 | `stub`(개발용 받는 화면), 프로세스 안 대본 |
 
-통화를 만든 쪽(api, 연습 전화는 worker)은 `voice` 큐에 통화를 넣고, 음성 에이전트가 받아 그 방(이름은 통화 id)에 들어간다.
+통화를 만든 쪽(api, 연습 전화는 worker)은 `voice` 큐에 통화를 넣고, 음성 에이전트가 받아 그 방(이름은 통화 id)에 들어간다. 방은 일반 통화면 api 가, 연습 전화면 음성 에이전트가 들어가기 전에 만든다. worker 는 방 API 를 부르지 않는다(§9).
 
 음성 게이트웨이의 api: `WS /v1/stt`, `POST /v1/tts`, `GET /v1/health`(모델이 올라와 있는지까지), `POST /v1/load`, 모두 토큰(`Authorization: Bearer`). 자리가 없으면 429.
 
