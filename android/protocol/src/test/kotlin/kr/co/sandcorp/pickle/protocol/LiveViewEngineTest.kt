@@ -118,15 +118,13 @@ class LiveViewEngineTest {
     }
 
     @Test
-    fun ready_가_안_오면_2_4_8초_간격으로_다시_연다() = runTest {
+    fun ready_가_안_오면_2_4_8초_간격으로_다시_열고_그만둔다() = runTest {
         val engine = engine(FakeApi(ready))
         engine.start()
         runCurrent()
         val load = LiveViewEngine.LOAD_TIMEOUT_MS
-        pass(load)
-        assertEquals(2, engine.state.value.page!!.generation)
-        var generation = 2
-        for (wait in listOf(2_000L, 4_000L, 8_000L, 8_000L)) {
+        var generation = 1
+        for (wait in listOf(2_000L, 4_000L, 8_000L)) {
             pass(load)
             assertNull(engine.state.value.page)
             pass(wait - 1)
@@ -134,6 +132,73 @@ class LiveViewEngineTest {
             pass(1)
             assertEquals(++generation, engine.state.value.page!!.generation)
         }
+        pass(load)
+        assertEquals(LivePhase.Failed, engine.state.value.phase)
+        assertNull(engine.state.value.page)
+    }
+
+    @Test
+    fun 페이지를_계속_못_받으면_열지_못했다고_하고_다시_누르면_처음부터다() = runTest {
+        val api = FakeApi(ready)
+        val engine = engine(api)
+        engine.start()
+        runCurrent()
+        for (wait in listOf(2_000L, 4_000L, 8_000L)) {
+            engine.pageLost(engine.state.value.page!!.generation)
+            pass(wait)
+        }
+        engine.pageLost(engine.state.value.page!!.generation)
+        assertEquals(LivePhase.Failed, engine.state.value.phase)
+        pass(60_000)
+        assertEquals(4, api.views)
+
+        engine.retry()
+        runCurrent()
+        assertEquals(LivePhase.Opening, engine.state.value.phase)
+        engine.pageLost(5)
+        pass(2_000)
+        assertEquals(6, engine.state.value.page!!.generation)
+    }
+
+    @Test
+    fun 붙었다가_끊기면_바로_한_번_그_뒤_2_4_8초_간격으로_열고_그만둔다() = runTest {
+        val engine = live(FakeApi(ready))
+        engine.pageLost(1)
+        runCurrent()
+        for (wait in listOf(2_000L, 4_000L, 8_000L)) {
+            engine.pageLost(engine.state.value.page!!.generation)
+            assertEquals(LivePhase.Connecting, engine.state.value.phase)
+            pass(wait)
+        }
+        engine.pageLost(engine.state.value.page!!.generation)
+        assertEquals(LivePhase.Failed, engine.state.value.phase)
+    }
+
+    @Test
+    fun 주소를_계속_못_받으면_열지_못했다고_한다() = runTest {
+        for (failure in listOf(ApiResult.NetworkError(java.io.IOException()), ApiResult.Failure(503, null))) {
+            val api = FakeApi(failure)
+            val engine = engine(api)
+            engine.start()
+            pass(2_000 + 4_000 + 8_000)
+            assertEquals(LivePhase.Failed, engine.state.value.phase)
+            assertEquals(4, api.views)
+        }
+    }
+
+    @Test
+    fun 떠난_동안_페이지를_잃으면_다시_열지_않고_돌아오면_연다() = runTest {
+        val api = FakeApi(ready)
+        val engine = live(api)
+        engine.leave()
+        engine.pageLost(1)
+        pass(10 * 60_000)
+        assertEquals(1, api.views)
+        assertEquals(LivePhase.Connecting, engine.state.value.phase)
+
+        engine.resume()
+        runCurrent()
+        assertEquals(2, engine.state.value.page!!.generation)
     }
 
     @Test

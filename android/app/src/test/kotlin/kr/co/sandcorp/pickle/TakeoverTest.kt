@@ -197,6 +197,29 @@ class TakeoverTest {
         assertNull(client.shouldInterceptRequest(web, request("https://live.example.test/s/page.js")))
     }
 
+    @Test
+    fun 주_화면의_오류만_페이지를_잃은_것으로_본다() {
+        var lost = 0
+        val client = LiveWebClient(takeovers()::allowed, lost = { lost++ }, gone = {})
+        val web = WebView(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        fun fail(mainFrame: Boolean) = client.onReceivedHttpError(
+            web,
+            object : android.webkit.WebResourceRequest {
+                override fun getUrl() = android.net.Uri.parse("https://live.example.test/s/")
+                override fun isForMainFrame() = mainFrame
+                override fun isRedirect() = false
+                override fun hasGesture() = false
+                override fun getMethod() = "GET"
+                override fun getRequestHeaders() = emptyMap<String, String>()
+            },
+            android.webkit.WebResourceResponse("text/plain", "utf-8", null),
+        )
+        fail(mainFrame = false)
+        assertEquals(0, lost)
+        fail(mainFrame = true)
+        assertEquals(1, lost)
+    }
+
     private fun findWebView(group: ViewGroup): WebView? {
         for (i in 0 until group.childCount) {
             val child = group.getChildAt(i)

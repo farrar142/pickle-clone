@@ -74,7 +74,10 @@ class LiveViewEngine(
     private var leaving: Job? = null
     private var sleeping = false
     private var opened = false
-    private var attempts = 0
+    /** 마지막으로 붙은(또는 「다시」를 누른) 뒤 간격을 두고 다시 해 본 횟수. */
+    private var retries = 0
+    /** 붙어 있던 것이 끊기면 첫 번은 바로 연다. */
+    private var reopenNow = false
     private var generation = 0
     private var claimed = 0
 
@@ -86,7 +89,7 @@ class LiveViewEngine(
     /** 「다시」. */
     fun retry() {
         if (_state.value.phase != LivePhase.Failed) return
-        attempts = 0
+        retries = 0
         _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening) }
         connect(0)
     }
@@ -100,7 +103,8 @@ class LiveViewEngine(
         when (value) {
             "ready" -> {
                 watchdog?.cancel()
-                attempts = 0
+                retries = 0
+                reopenNow = true
                 opened = true
                 _state.update { it.copy(phase = LivePhase.Live) }
             }
@@ -135,10 +139,7 @@ class LiveViewEngine(
         if (leaving != null || sleeping || ended) return
         leaving = scope.launch {
             delay(LEAVE_MS)
-            sleeping = true
-            leaving = null
-            stopJobs()
-            _state.update { it.copy(phase = LivePhase.Connecting, page = null) }
+            sleep()
         }
     }
 
@@ -147,7 +148,8 @@ class LiveViewEngine(
         leaving = null
         if (sleeping) {
             sleeping = false
-            attempts = 0
+            retries = 0
+            reopenNow = false
             connect(0)
         }
     }
@@ -156,6 +158,14 @@ class LiveViewEngine(
         leaving?.cancel()
         stopJobs()
         _state.update { it.copy(page = null) }
+    }
+
+    private fun sleep() {
+        sleeping = true
+        leaving?.cancel()
+        leaving = null
+        stopJobs()
+        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = null) }
     }
 
     private fun stopJobs() {
@@ -178,22 +188,26 @@ class LiveViewEngine(
         }
     }
 
-    /** 다시 연결: 첫 번은 바로, 그 뒤 2·4·8초 간격. */
+    /** 새 주소로 다시 연다. 더 해 볼 것이 없으면 열지 못한 것이다. */
     private fun reopen() {
         if (ended || sleeping) return
+        // 떠난 동안에는 열 WebView 가 없다: 횟수를 쓰지 않고 돌아올 때 연다.
+        if (leaving != null) return sleep()
+        val wait = if (reopenNow) 0 else nextBackoff() ?: return end(LivePhase.Failed)
+        reopenNow = false
         stopJobs()
         _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = null) }
-        val wait = if (attempts == 0) 0 else backoff(attempts - 1)
-        attempts++
         connect(wait)
     }
+
+    /** 2·4·8초. 다 썼으면 null. */
+    private fun nextBackoff(): Long? = BACKOFF_MS.getOrNull(retries)?.also { retries++ }
 
     private fun connect(waitMs: Long) {
         connecting?.cancel()
         connecting = scope.launch {
             delay(waitMs)
             var prepared = false
-            var failures = 0
             var polls = 0
             while (true) {
                 // `prepare` 는 분당 10건이라 한 번 받아들여지면 주소만 다시 묻는다.
@@ -221,12 +235,12 @@ class LiveViewEngine(
                     }
                     is ApiResult.Failure -> {
                         if (answer.status == 404) return@launch end(LivePhase.NotPending)
-                        delay(backoff(failures++))
+                        delay(nextBackoff() ?: return@launch end(LivePhase.Failed))
                     }
                     is ApiResult.NetworkError -> {
                         // api 나 live 가 다시 떴을 수 있다: 연결부터 다시 시킨다.
                         prepared = false
-                        delay(backoff(failures++))
+                        delay(nextBackoff() ?: return@launch end(LivePhase.Failed))
                     }
                 }
             }
@@ -238,8 +252,6 @@ class LiveViewEngine(
         _state.update { it.copy(page = LivePageLoad(url, ++generation)) }
         watch(LOAD_TIMEOUT_MS)
     }
-
-    private fun backoff(n: Int): Long = BACKOFF_MS[n.coerceAtMost(BACKOFF_MS.lastIndex)]
 
     companion object {
         /** 연 페이지가 `ready` 를 알릴 때까지. */
