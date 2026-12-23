@@ -6,7 +6,8 @@ export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'awaiting_permi
 /** 작업 상태 기계(명세 §8): queued → provisioning → running → succeeded|failed. 대기·준비 중에도 실패로, 그만두라는 말에는 `succeeded` 로 닫는다. */
 const NEXT: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   queued: ['provisioning', 'failed', 'succeeded'],
-  provisioning: ['running', 'failed', 'succeeded'],
+  // `queued`·`awaiting_permission` 으로 돌아가는 것은 도구를 하나도 실행하기 전에 물러난 때뿐이다(칸이 다 참·worker 죽음).
+  provisioning: ['running', 'failed', 'succeeded', 'queued', 'awaiting_permission'],
   running: ['succeeded', 'failed', 'awaiting_permission'],
   // 허락 대기는 답이 올 때까지 남는다. 실패로 가는 것은 직접 조작을 기다리던 화면이 닫힌 때뿐이다(넷째 조각 명세 §6).
   // `succeeded` 는 새 부탁이 대신해 닫는 길이다(명세 §6 「채팅으로 한 답」).

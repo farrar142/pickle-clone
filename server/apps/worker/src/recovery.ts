@@ -11,6 +11,7 @@ import { stuckAnswers } from './permission.js';
 import { expireCode } from './vaultInput.js';
 import { LockBusy, type UserLock } from './userLock.js';
 import { forgetLive } from './takeover.js';
+import type { ComputerProvider } from './computer.js';
 
 export interface RecoveryResult {
   /** `interrupted` 로 닫은 작업 id */
@@ -46,6 +47,25 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
     await announceFailed(db, redis, { userId: t.userId, taskId: t.id, code: 'interrupted', finishedAt });
   }
   return interrupted;
+}
+
+/**
+ * 죽은 worker 에게서 돌아온(stalled) job 의 작업. 사용자 컴퓨터 잠금을 쥔 채 부른다 — 잠금을 얻었다는 것은 이 작업을 돌리는 job 이
+ * 없다는 증거라 [STALE_TASK_MS] 를 기다리지 않는다. 컴퓨터를 지워 칸을 비우고, 도구를 하나도 실행하기 전(`provisioning`)이면
+ * 시작 전으로 되돌린다. `running` 은 주문·결제가 나갔을 수 있어 다시 하지 않고 `failed(interrupted)` 로 닫는다.
+ */
+export async function reclaimStalledTask(deps: { db: Db; redis: Redis; computer: Pick<ComputerProvider, 'cleanup'>; now?: () => Date }, taskId: string): Promise<void> {
+  const [t] = await deps.db.select({ status: tasks.status, userId: tasks.userId, resume: tasks.resume }).from(tasks).where(eq(tasks.id, taskId)).limit(1);
+  if (!t || (t.status !== 'provisioning' && t.status !== 'running')) return;
+  await deps.computer.cleanup?.({ taskId });
+  if (t.status === 'provisioning') {
+    // 이어 갈 이력이 있으면 재개하던 것이다. 답은 확정돼 있어 재개 job(없으면 [requeueResumes])이 잇는다.
+    await transitionTask(deps.db, taskId, t.resume ? 'awaiting_permission' : 'queued');
+    return;
+  }
+  const finishedAt = deps.now?.() ?? new Date();
+  if (!(await transitionTask(deps.db, taskId, 'failed', { errorCode: 'interrupted', finishedAt }))) return;
+  await announceFailed(deps.db, deps.redis, { userId: t.userId, taskId, code: 'interrupted', finishedAt });
 }
 
 /** `failed` 로 닫은 작업의 카드를 패치하고 안내 말풍선을 남긴다. */

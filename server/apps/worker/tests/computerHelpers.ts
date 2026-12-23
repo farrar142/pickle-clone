@@ -1,5 +1,5 @@
 import { MockLanguageModelV4 } from 'ai/test';
-import type { ToolOutcome } from '@pickle/computer';
+import { LauncherError, type ToolOutcome } from '@pickle/computer';
 import type { ModelRouter } from '@pickle/agent';
 import { tasks } from '@pickle/db';
 import { createTaskCard, type TaskCardState } from '@pickle/events';
@@ -68,12 +68,23 @@ export class FakeComputer implements ComputerProvider {
   /** 다음 실행에서 한 번 던진다. */
   failNext: Error | null = null;
   openError: Error | null = null;
+  /** 이 작업들은 여는 데 `openError` 대신 launcher 의 `busy` 로 거절당한다. */
+  full = new Set<string>();
+  cleaned: string[] = [];
   /** 열림·닫힘이 일어날 때마다 불린다(시험이 사건으로 기다리게). */
   onChange: () => void = () => {};
   outcome: (tool: string, input: unknown) => ToolOutcome = (tool, input) => ({ ok: true, label: `${tool} 했어요`, text: `결과 ${JSON.stringify(input)}` });
 
+  async cleanup(o: { taskId: string }): Promise<void> {
+    this.cleaned.push(o.taskId);
+  }
+
   async open(o: { taskId: string }): Promise<ComputerSession> {
     if (this.openError) throw this.openError;
+    if (this.full.has(o.taskId)) {
+      this.onChange();
+      throw new LauncherError('busy', '컴퓨터 칸이 다 찼다');
+    }
     this.opened.push(o.taskId);
     this.running += 1;
     this.maxRunning = Math.max(this.maxRunning, this.running);

@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { BrowserToolError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
+import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
 import { buildSystemPrompt, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
@@ -157,23 +157,36 @@ function loggedInput(input: unknown): unknown {
 }
 
 /**
+ * 칸이 다 찼을 때 job 을 미룰 수 있는 부르는 쪽. 처음 여는 컴퓨터가 `busy` 면 작업을 시작 전 상태로 되돌리고 `'busy'` 를 낸다.
+ * `waiting`: 이미 미뤄 둔 작업의 다시 하기(카드를 「준비 중」으로 바꿨다 되돌리지 않는다). `giveUp`: 더 미루지 않고 실패로 닫는다.
+ */
+export interface BusyWait {
+  waiting: boolean;
+  giveUp: boolean;
+}
+
+/**
  * computer 큐 작업 하나(명세 §8·§9). queued 가 아니면(이미 돌았거나 닫힘) 아무것도 하지 않는다.
  * 어떤 길로 끝나도 컴퓨터는 내리고, 실패하면 카드·안내 말풍선·오류 코드를 남긴다.
  */
-export async function runTask(deps: TaskDeps, taskId: string): Promise<void> {
-  await execute(deps, taskId, null);
+export function runTask(deps: TaskDeps, taskId: string): Promise<void>;
+export function runTask(deps: TaskDeps, taskId: string, busy: BusyWait): Promise<'busy' | void>;
+export async function runTask(deps: TaskDeps, taskId: string, busy?: BusyWait): Promise<'busy' | void> {
+  return execute(deps, taskId, null, busy);
 }
 
 /**
  * 컨테이너를 내린 뒤에 온 답으로 이어 간다(둘째 조각 명세 §8 「재개」). 사용자 락을 얻은 채 부른다.
  * 재개 대상이 아니면(이미 이어 갔거나 끝남) 아무것도 하지 않는다.
  */
-export async function resumeTask(deps: TaskDeps, taskId: string, requestId: string): Promise<void> {
+export function resumeTask(deps: TaskDeps, taskId: string, requestId: string): Promise<void>;
+export function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy: BusyWait): Promise<'busy' | void>;
+export async function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy?: BusyWait): Promise<'busy' | void> {
   if (!(await isResumable(deps.db, taskId, requestId))) return;
-  await execute(deps, taskId, requestId);
+  return execute(deps, taskId, requestId, busy);
 }
 
-async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null): Promise<void> {
+async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
   const { db, redis } = deps;
   const now = deps.now ?? (() => new Date());
   
@@ -332,9 +345,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     await withStall(deps.loginStateSaveMs ?? DEFAULT_LOGIN_STATE_SAVE_MS, () => at, save).catch((le) => logFailure('login_state_not_saved', { taskId, ...(le instanceof StalledError ? { at: le.at } : {}) }, le));
   };
 
+  /** `running` 이 되기 전에는 도구를 하나도 실행하지 않아 처음으로 되돌려도 된다. */
+  let running = false;
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
-    await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
+    if (!busy?.waiting) await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
     if (resumeRequestId ? !saved : !handoff) throw new Error('넘겨받은 이력이 없다');
     if (saved && resumeRequestId) resultFiles.restore(saved.state.resultFiles);
     // 컴퓨터를 열기 전에 온 그만두라는 말.
@@ -342,7 +357,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     const openSession = async (): Promise<ComputerSession> => {
       try {
-        const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId }));
+        const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId, ...(busy && !running ? { busyWaitMs: 0 } : {}) }));
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
         if (saved?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(saved.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
@@ -373,7 +388,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (!asksFirst) session = await openSession();
     // 경과 시간에서 허락을 기다린 시간은 뺀다.
     let startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
-    await transitionTask(db, taskId, 'running', { startedAt });
+    if (!(await transitionTask(db, taskId, 'running', { startedAt }))) return;
+    running = true;
     await patch([
       ...(resumeRequestId ? await whileOpen(await retitle()) : []),
       { op: 'replace', path: '/status', value: 'running' },
@@ -876,6 +892,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (!(e instanceof StoppedError)) logFailure('task_stopped_after_error', { taskId }, e);
       await finishStopped(e instanceof StoppedError);
       return;
+    }
+    // 칸이 찬 것은 실패가 아니라 기다릴 일이다.
+    if (busy && !busy.giveUp && !running && e instanceof ComputerOpenError && e.cause instanceof LauncherError && e.cause.code === 'busy') {
+      if (!(await transitionTask(db, taskId, resumeRequestId ? 'awaiting_permission' : 'queued'))) return;
+      if (!busy.waiting) await patch([{ op: 'replace', path: '/status', value: (card.state as TaskCardState).status }]);
+      return 'busy';
     }
     const code = e instanceof ComputerOpenError ? 'computer_unavailable' : errorCodeOf(e);
     logFailure('task_failed', { taskId, code, ...(e instanceof StalledError || e instanceof PageStalledError ? { at: e.at } : {}) }, e instanceof ComputerOpenError ? e.cause : e);

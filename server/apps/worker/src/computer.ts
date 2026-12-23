@@ -25,7 +25,8 @@ export class ComputerStuckError extends Error {
 
 /** 작업마다 컴퓨터를 하나 연다. 실제 구현은 launcher 와 CDP 로 붙고, 시험은 가짜를 끼운다. */
 export interface ComputerProvider {
-  open(o: { taskId: string; userId: string }): Promise<ComputerSession>;
+  /** `busyWaitMs`: 칸이 다 찼을 때 여기서 기다릴 한도. 부르는 쪽이 job 을 미룰 수 있으면 0 을 준다. */
+  open(o: { taskId: string; userId: string; busyWaitMs?: number }): Promise<ComputerSession>;
   /** 세션을 못 받고 끝난 작업의 뒷정리(여는 도중 멈춘 경우 등). */
   cleanup?(o: { taskId: string }): Promise<void>;
 }

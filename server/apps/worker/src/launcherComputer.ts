@@ -72,9 +72,9 @@ export class LauncherComputer implements ComputerProvider {
   }
 
   /** 칸이 다 찼으면(다른 작업의 컴퓨터가 내려가는 중이거나 지우기가 늦은 고아) 바로 실패하지 않고 잠깐 기다린다. */
-  private async createWhenFree(taskId: string, userId: string): Promise<ComputerEndpoint> {
+  private async createWhenFree(taskId: string, userId: string, waitMs = this.o.busyWaitMs ?? 120_000): Promise<ComputerEndpoint> {
     const retryMs = this.o.busyRetryMs ?? 2_000;
-    const deadline = Date.now() + (this.o.busyWaitMs ?? 120_000);
+    const deadline = Date.now() + waitMs;
     for (;;) {
       try {
         return await this.o.launcher.create(taskId, userId);
@@ -95,11 +95,11 @@ export class LauncherComputer implements ComputerProvider {
     throw new ComputerStuckError(`open:${at}`);
   }
 
-  async open({ taskId, userId }: { taskId: string; userId: string }): Promise<ComputerSession> {
+  async open({ taskId, userId, busyWaitMs }: { taskId: string; userId: string; busyWaitMs?: number }): Promise<ComputerSession> {
     const { launcher } = this.o;
     const teardown = () => launcher.delete(taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId }, e));
     try {
-      const ep = await this.createWhenFree(taskId, userId);
+      const ep = await this.createWhenFree(taskId, userId, busyWaitMs);
       await (this.o.waitReady ?? ((p) => waitForComputer(p, { timeoutMs: this.o.readyTimeoutMs ?? 60_000 })))(ep);
       const conn = await this.connectWithin(ep, taskId, userId);
       let closed = false;
