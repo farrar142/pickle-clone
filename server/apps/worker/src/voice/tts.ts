@@ -1,8 +1,88 @@
-// 쓸 합성을 고른다. 바깥 합성(Edge TTS)과 mac 으로 갈아타기는 여기에 붙는다(명세 07 §10, #514).
+// 쓸 합성을 고른다. 바깥 합성(Edge TTS)이 막히거나 느리면 mac 으로 갈아탄다(명세 07 §10).
 import type { CallSettings } from '@pickle/protocol';
-import type { TextToSpeech } from '@pickle/voice';
+import type { TextToSpeech, Voice } from '@pickle/voice';
+import { EdgeTextToSpeech } from './edge.js';
 
-export function selectTextToSpeech(settings: CallSettings, mac: TextToSpeech): TextToSpeech {
-  void settings;
-  return mac;
+/** 바깥 합성의 첫 소리를 기다리는 시간. */
+export const FIRST_SOUND_MS = 1_500;
+/** 첫 소리 뒤에 다음 조각을 기다리는 시간. */
+export const STALL_MS = 5_000;
+
+/** 갈아탄 합성까지 실패했다. 통화는 이 이유로 끝난다. */
+export class VoiceUnavailableError extends Error {
+  readonly code = 'voice_unavailable';
+  constructor(cause: unknown) {
+    super('voice_unavailable', { cause });
+    this.name = 'VoiceUnavailableError';
+  }
+}
+
+/** `next()` 를 `ms` 안에서 기다린다. `signal` 이 끊기면 끝난 것으로 본다. */
+function nextWithin<T>(iterator: AsyncIterator<T>, ms: number, signal: AbortSignal): Promise<IteratorResult<T>> {
+  return new Promise((resolve, reject) => {
+    const settle = (done: () => void) => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', aborted);
+      done();
+    };
+    const aborted = () => settle(() => resolve({ done: true, value: undefined }));
+    const timer = setTimeout(() => settle(() => reject(new Error(`no sound in ${ms}ms`))), ms);
+    signal.addEventListener('abort', aborted, { once: true });
+    if (signal.aborted) aborted();
+    else iterator.next().then((r) => settle(() => resolve(r)), (e: unknown) => settle(() => reject(e)));
+  });
+}
+
+/** 통화 하나의 합성. 한 번 갈아타면 되돌리지 않으므로 통화마다 새로 만든다. */
+export class FallbackTextToSpeech implements TextToSpeech {
+  private switched = false;
+
+  constructor(
+    private readonly outside: TextToSpeech,
+    private readonly mac: TextToSpeech,
+  ) {}
+
+  voices(): Promise<Voice[]> {
+    return this.outside.voices();
+  }
+
+  async *synth(text: string, voice: string | null, signal: AbortSignal): AsyncIterable<Int16Array> {
+    // 읽을 것이 없는 글은 바깥이 소리를 내지 않는다. 실패로 세지 않는다.
+    if (!/[\p{L}\p{N}]/u.test(text)) return;
+    if (!this.switched) {
+      const attempt = new AbortController();
+      const sounds = this.outside.synth(text, voice, AbortSignal.any([signal, attempt.signal]))[Symbol.asyncIterator]();
+      try {
+        let heard = false;
+        for (;;) {
+          const next = await nextWithin(sounds, heard ? STALL_MS : FIRST_SOUND_MS, signal);
+          if (signal.aborted) return;
+          if (next.done) break;
+          heard = true;
+          yield next.value;
+        }
+        if (heard) return;
+        throw new Error('no sound');
+      } catch (e) {
+        if (signal.aborted) return;
+        this.switched = true;
+        console.warn(JSON.stringify({ event: 'voice_tts_fallback', error: e instanceof Error ? e.message : String(e) }));
+      } finally {
+        attempt.abort();
+        // 멈춘 흐름을 기다리지 않는다.
+        void sounds.return?.().catch(() => {});
+      }
+    }
+    // 바깥의 목소리 id 는 mac 에 없다.
+    try {
+      yield* this.mac.synth(text, null, signal);
+    } catch (e) {
+      if (signal.aborted) return;
+      throw new VoiceUnavailableError(e);
+    }
+  }
+}
+
+export function selectTextToSpeech(settings: CallSettings, mac: TextToSpeech, outside: TextToSpeech = new EdgeTextToSpeech()): TextToSpeech {
+  return settings.ttsProvider === 'mac' ? mac : new FallbackTextToSpeech(outside, mac);
 }
