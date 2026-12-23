@@ -218,8 +218,8 @@ if (!s.livekit.environment.LIVEKIT_NODE_IP) fail("스테이징 livekit 에 광�
 const audio = s.livekit.ports.filter((p) => p.target !== 7880);
 if (audio.length !== 2 || audio.some((p) => String(p.published) !== String(p.target) || String(p.target) !== s.livekit.environment[p.protocol === "udp" ? "LIVEKIT_UDP_PORT" : "LIVEKIT_TCP_PORT"])) fail("스테이징 소리 포트는 안팎과 설정이 같아야 한다");
 for (const n of ["api", "worker"]) for (const d of ["livekit", "voice"]) if (!s[n].depends_on[d]) fail(`스테이징 ${n} 가 ${d} 에 걸려 있지 않다`);
+for (const n of ["api", "worker", "voice"]) if (s[n].environment.ANTHROPIC_BASE_URL !== "http://dev-llm:8092/v1") fail(`스테이징 ${n} 의 모델 주소가 가짜 모델이 아니다`);
 for (const n of ["worker", "voice"]) {
-  if (s[n].environment.ANTHROPIC_BASE_URL !== "http://dev-llm:8092/v1") fail(`스테이징 ${n} 가 가짜 모델을 부르지 않는다`);
   if (!s[n].depends_on["dev-llm"]) fail(`스테이징 ${n} 가 dev-llm 에 걸려 있지 않다`);
 }
 ' "$staging_cfg"
