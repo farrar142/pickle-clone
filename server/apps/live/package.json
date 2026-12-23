@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.page.json",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.page.json --noEmit",
-    "test": "pnpm --filter @pickle/protocol build && vitest run",
+    "test": "sh ../../../scripts/build-deps.sh && vitest run",
     "start": "node --env-file-if-exists=../../../.env dist/main.js"
   },
   "dependencies": {
