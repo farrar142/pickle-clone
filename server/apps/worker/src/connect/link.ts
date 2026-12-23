@@ -209,7 +209,8 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
   const provider: ConnectProvider = flow.appChallenge === NAVER_FLOW ? 'naver' : 'google';
   try {
     const row = provider === 'naver' ? await saveNaver(deps, flow, JSON.parse(flow.code!) as NaverFlowPayload) : await saveGoogle(deps, flow, flow.code!);
-    await emit(deps, job.userId, 'connection.updated', { connectionId: row.id });
+    // `linked` 는 연결 흐름이 끝났다는 뜻이다. 앱은 이것으로 다른 `connection.updated` 와 가른다.
+    await emit(deps, job.userId, 'connection.updated', { connectionId: row.id, linked: provider });
     await say(deps, job.userId, connectedText(row), `connect:${flow.state}`);
     await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${provider}`), { state: 'done', statusText: '연결했어요' });
     await queueFirstRead(deps, job.userId, row.id);

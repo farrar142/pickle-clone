@@ -108,8 +108,29 @@ class ConnectFlowTest {
         val record = buildJsonObject { put("id", "rec-1") }
         assertNull(flow.connectNaver(ConnectRequest(ConnectRequest.NAVER, actionId = "act-1"), "a@naver.com", record, "sig"))
         assertEquals("""POST /v1/connections/naver {"email":"a@naver.com","record":{"id":"rec-1"},"bind":"sig","actionId":"act-1"}""", sent())
-        flow.onFailed("auth")
+        // 입력 화면을 떠난 뒤의 실패는 알림으로.
+        flow.leaveNaver()
+        flow.onFailed("auth", "naver")
         assertEquals(ConnectProblem.NaverLogin, flow.problem.value)
+    }
+
+    @Test
+    fun `기다리는 입력 화면에는 그 로그인의 결과만 간다`() = runBlocking {
+        val request = ConnectRequest(ConnectRequest.NAVER)
+        answer("", 202)
+        flow.connectNaver(request, "a@naver.com", buildJsonObject {}, "sig")
+        // 다른 연결의 바뀜과 다른 공급자의 실패는 흘린다.
+        flow.onUpdated()
+        flow.onFailed("failed", "google")
+        assertEquals(NaverAttempt.Waiting, flow.naver.value)
+        flow.onFailed("auth", "naver")
+        assertEquals(NaverAttempt.Failed(ConnectProblem.NaverLogin), flow.naver.value)
+        assertNull(flow.problem.value)
+
+        answer("", 202)
+        flow.connectNaver(request, "a@naver.com", buildJsonObject {}, "sig")
+        flow.onUpdated("naver")
+        assertEquals(NaverAttempt.Done, flow.naver.value)
     }
 
     @Test

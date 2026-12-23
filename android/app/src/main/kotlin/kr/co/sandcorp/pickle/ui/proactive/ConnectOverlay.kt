@@ -33,8 +33,8 @@ internal fun ConnectOverlay(vault: Vault?) {
     LaunchedEffect(server) {
         server.events.collect {
             when (it.type) {
-                "connection.updated" -> flow.onUpdated()
-                "connection.failed" -> flow.onFailed((it.payload["reason"] as? JsonPrimitive)?.contentOrNull)
+                "connection.updated" -> flow.onUpdated((it.payload["linked"] as? JsonPrimitive)?.contentOrNull)
+                "connection.failed" -> flow.onFailed((it.payload["reason"] as? JsonPrimitive)?.contentOrNull, (it.payload["provider"] as? JsonPrimitive)?.contentOrNull)
             }
         }
     }
@@ -60,7 +60,7 @@ internal fun ConnectOverlay(vault: Vault?) {
     }
 }
 
-private fun problemText(problem: ConnectProblem): Int = when (problem) {
+internal fun problemText(problem: ConnectProblem): Int = when (problem) {
     ConnectProblem.Denied -> R.string.connect_failed_denied
     ConnectProblem.Expired -> R.string.connect_failed_expired
     ConnectProblem.Failed -> R.string.connect_failed

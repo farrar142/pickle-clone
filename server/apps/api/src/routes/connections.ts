@@ -72,6 +72,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       mailOn: row.mailOn,
       calendarOn: row.calendarOn,
       status: row.status,
+      granted: { mail: (row.granted as { mail?: boolean } | null)?.mail === true, calendar: (row.granted as { calendar?: boolean } | null)?.calendar === true },
       sync: sync ? { status: sync.status, done: sync.done, total: sync.total } : null,
     };
   };
@@ -149,6 +150,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   });
 
   const appUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/connect?${new URLSearchParams(q)}`;
+  /** `/app/connect` 를 앱으로 여는 intent 주소. */
+  const appIntent = (params: URLSearchParams, extras = '') => {
+    const base = new URL(config.publicBaseUrl);
+    return `intent://${base.host}/app/connect?${params}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};${extras}end`;
+  };
 
   // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.
   app.get('/connect/google/callback', async (req, reply) => {
@@ -157,7 +163,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if (wait !== null) return sendError(reply, limited(wait));
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     const q = req.query as Record<string, unknown>;
-    const fail = (error: string) => reply.redirect(appUrl({ error }), 302);
+    // 브라우저는 같은 호스트의 https 이동을 앱에 넘기지 않아 Android 에는 intent 로 보낸다. 열지 못하면 `/app/connect` 페이지가 남는다.
+    const android = /Android/i.test(req.headers['user-agent'] ?? '');
+    const back = (q: Record<string, string>) =>
+      reply.redirect(android ? appIntent(new URLSearchParams(q), `S.browser_fallback_url=${encodeURIComponent(appUrl(q))};`) : appUrl(q), 302);
+    const fail = (error: string) => back({ error });
     if (typeof q.state !== 'string') return fail('state_expired');
     // state 는 한 번만 쓴다: 코드나 표가 이미 있거나 worker 가 잡은 흐름은 건드리지 않는다.
     const fresh = and(eq(connectFlows.state, q.state), isNull(connectFlows.code), isNull(connectFlows.ticket), ne(connectFlows.codeVerifier, ''), gt(connectFlows.expiresAt, new Date(now())));
@@ -167,17 +177,16 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     }
     const ticket = randomToken();
     const [flow] = await db.update(connectFlows).set({ code: q.code, ticket }).where(fresh).returning({ state: connectFlows.state });
-    return flow ? reply.redirect(appUrl({ t: ticket }), 302) : fail('state_expired');
+    return flow ? back({ t: ticket }) : fail('state_expired');
   });
 
   // App Link 가 앱을 못 잡았을 때의 페이지. 표는 쓰지 않고 앱으로 넘기기만 한다.
   app.get('/app/connect', async (req, reply) => {
     const q = req.query as Record<string, string | undefined>;
-    const base = new URL(config.publicBaseUrl);
     const params = new URLSearchParams();
     if (q.t) params.set('t', String(q.t).slice(0, 200));
     if (q.error) params.set('error', String(q.error).slice(0, 50));
-    const href = `intent://${base.host}/app/connect?${params}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
+    const href = appIntent(params);
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')

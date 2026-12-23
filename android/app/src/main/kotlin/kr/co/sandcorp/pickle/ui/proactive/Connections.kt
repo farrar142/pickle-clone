@@ -152,7 +152,8 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
         Note("${stringResource(providerName(connection.provider))} · ${stringResource(status)}")
         if (!active) return@Column
         connection.sync?.let { sync ->
-            if (sync.status == "queued" || sync.status == "reading") {
+            // 읽을 것을 세기 전이거나 없으면(0/0) 보이지 않는다.
+            if (sync.total > 0 && (sync.status == "queued" || sync.status == "reading")) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.connect_reading, sync.done, sync.total), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     TextButton(onClick = { run { server.api.cancelSync(it, connection.id) } }, enabled = !busy) { Text(stringResource(R.string.connect_stop_reading)) }
