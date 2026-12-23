@@ -3,12 +3,26 @@ import { wrapLanguageModel, type LanguageModel } from 'ai';
 import { LlmNotConfiguredError, type LlmConfig } from './config.js';
 import { createFederationSession, federatedFetch } from './federation.js';
 import { modelCallMiddleware, recordingFetch, type ModelCallLimits } from './modelCall.js';
+import { DEFAULT_PROVIDER, type ModelProvider } from './providers.js';
 
 export type ModelRole = 'main' | 'light';
 
 /** 역할(주 에이전트·가벼운 일)로 모델을 고르는 자리. 공급자가 늘어도 부르는 쪽은 이것만 본다. */
 export interface ModelRouter {
   model(role: ModelRole): LanguageModel;
+  /** 이 사용자를 맡는 공급자의 이름. */
+  providerFor?(userId: string): string;
+  /** 그 공급자만 쓰는 라우터. 꺼진 공급자면 모델을 쓸 때 `LlmNotConfiguredError`(다른 공급자로 새지 않는다). */
+  use?(provider: string): ModelRouter;
+}
+
+/**
+ * 부르는 쪽이 사용자를 넘기는 자리. 열려 있는 작업은 시작할 때의 공급자 이름을 [provider] 로 준다.
+ * 돌려준 이름을 적어 두고, 돌려준 라우터만 쓴다.
+ */
+export function pickRouter(router: ModelRouter, userId: string, provider?: string): { provider: string; router: ModelRouter } {
+  const name = provider ?? router.providerFor?.(userId) ?? DEFAULT_PROVIDER;
+  return { provider: name, router: router.use?.(name) ?? router };
 }
 
 export interface RouterDeps {
@@ -20,15 +34,37 @@ export interface RouterDeps {
   limits?: Partial<Record<ModelRole, ModelCallLimits>>;
   /** 모델 호출 기록 한 줄. */
   log?: (line: string) => void;
+  /** 사용자를 골라 맡는 공급자(`loadModelProviders`). 앞선 것이 먼저다. */
+  providers?: ModelProvider[];
 }
 
 export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): ModelRouter {
+  const providers = deps.providers ?? [];
+  const wrap = (model: Parameters<typeof wrapLanguageModel>[0]['model'], role: ModelRole, own?: ModelCallLimits): LanguageModel => {
+    const limits = deps.limits?.[role] ?? own;
+    return wrapLanguageModel({ model, middleware: modelCallMiddleware({ role, ...(limits ? { limits } : {}), ...(deps.log ? { log: deps.log } : {}) }) });
+  };
+  const anthropic = anthropicModels(config, deps);
+  const only = (name: string): ModelRouter => ({
+    model: (role) => {
+      if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role);
+      const p = providers.find((x) => x.name === name);
+      if (!p) throw new LlmNotConfiguredError(`공급자 ${name} 가 꺼져 있다`);
+      return wrap(p.model(role), role, p.limits?.[role]);
+    },
+  });
+  return {
+    ...only(DEFAULT_PROVIDER),
+    providerFor: (userId) => providers.find((p) => p.serves(userId))?.name ?? DEFAULT_PROVIDER,
+    use: only,
+  };
+}
+
+function anthropicModels(config: LlmConfig, deps: RouterDeps): (role: ModelRole) => Parameters<typeof wrapLanguageModel>[0]['model'] {
   const { auth } = config;
   if (auth.kind === 'none') {
-    return {
-      model: () => {
-        throw new LlmNotConfiguredError(auth.reason);
-      },
+    return () => {
+      throw new LlmNotConfiguredError(auth.reason);
     };
   }
   const baseFetch = deps.fetch ?? globalThis.fetch;
@@ -43,10 +79,5 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
           authToken: 'federated',
           fetch: federatedFetch(createFederationSession(auth.federation, { fetch: baseFetch, ...(deps.now ? { now: deps.now } : {}) }), apiFetch),
         });
-  return {
-    model: (role) => {
-      const limits = deps.limits?.[role];
-      return wrapLanguageModel({ model: provider(config.models[role]), middleware: modelCallMiddleware({ role, ...(limits ? { limits } : {}), ...(deps.log ? { log: deps.log } : {}) }) });
-    },
-  };
+  return (role) => provider(config.models[role]);
 }

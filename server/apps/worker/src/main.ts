@@ -1,5 +1,5 @@
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
-import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig } from '@pickle/agent';
+import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createRedis } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher } from '@pickle/computer';
@@ -31,7 +31,9 @@ const llm = loadLlmConfig();
 const llmCheck = checkLlmConfig();
 console.log(JSON.stringify({ event: 'llm_config', ...llmCheck }));
 if (!llmCheck.ok) console.warn(`[worker] 모델 자격이 없다(${llmCheck.reason}; 빠진 키: ${llmCheck.missing.join(', ')}) — 대화에는 안내 말풍선만 나간다`);
-const router = createModelRouter(llm);
+const extra = loadModelProviders();
+console.log(`[worker] ${extra.line}`);
+const router = createModelRouter(llm, { providers: extra.providers });
 const minio = minioConfigFromEnv();
 const store = minio ? new MinioStore(minio) : undefined;
 if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 보관하지 않는다');
