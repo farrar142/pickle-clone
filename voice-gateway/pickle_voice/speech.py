@@ -17,6 +17,8 @@ SPEECH_PROB = 0.5
 MIN_SPEECH_RUN = 2
 # 아래 문장은 말소리가 이보다 짧으면 지어낸 것으로 본다(합성 음성의 「감사합니다」는 736ms 이상).
 MIN_PHRASE_VOICED_MS = 500
+# 지어낸 문장을 버릴 때 말소리가 이보다 짧으면 소음, 길면 못 알아들은 말이다.
+MIN_WORD_VOICED_MS = 192
 
 
 def _bare(text: str) -> str:
@@ -118,4 +120,6 @@ class SpeechGate:
         if not has_speech(longest):
             return None
         text = self.engine.transcribe(pcm, lang)
-        return None if is_invented(text, voiced_ms) else text
+        if not is_invented(text, voiced_ms):
+            return text
+        return None if voiced_ms < MIN_WORD_VOICED_MS else ""

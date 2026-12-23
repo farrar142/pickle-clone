@@ -49,6 +49,8 @@ def test_short_answers_and_sentences_pass_through(text):
 @pytest.mark.parametrize("text", ["감사합니다.", " 다음 영상에서 만나요.", "와우 와우 와우"])
 def test_an_invented_sentence_needs_both_the_text_and_too_little_speech(text):
     assert gate(text, voiced(3))[1].transcribe(b"", "ko") is None
+    # 말소리가 낱말만큼 있었으면 못 알아들은 말이다(서버가 「잘 안 들려요」 횟수에 센다).
+    assert gate(text, voiced(10))[1].transcribe(b"", "ko") == ""
     assert gate(text, voiced(23))[1].transcribe(b"", "ko") == text
     assert not is_invented("그래 고마워", 96)
 
