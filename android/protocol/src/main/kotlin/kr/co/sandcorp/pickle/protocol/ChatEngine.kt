@@ -127,6 +127,16 @@ class ChatEngine(
     /** 자율 수준이 바뀌었다(`autonomy.changed`). 값은 `pickles.autonomy` 의 저장값. */
     val autonomy: SharedFlow<String> = _autonomy.asSharedFlow()
 
+    private val _contactsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+
+    /** `contacts.changed`. */
+    val contactsChanged: SharedFlow<Unit> = _contactsChanged.asSharedFlow()
+
+    private val _peerChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
+
+    /** `peer.changed`. 값은 용건 id. */
+    val peerChanged: SharedFlow<String> = _peerChanged.asSharedFlow()
+
     private sealed interface Msg {
         data class Text(val gen: Int, val text: String) : Msg
 
@@ -544,6 +554,8 @@ class ChatEngine(
             is ServerEvent.CardPatch -> if (_state.value.older == OlderHistory.Loading && cards.snapshot(ev.cardId) == null) latePatches += ev else if (cards.onPatch(ev.cardId, ev.id ?: return, ev.ops)) { saveCache(); publishCards(); reconcileAnswers() }
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.AutonomyChanged -> _autonomy.tryEmit(ev.autonomy)
+            is ServerEvent.ContactsChanged -> _contactsChanged.tryEmit(Unit)
+            is ServerEvent.PeerChanged -> _peerChanged.tryEmit(ev.errandId)
             is ServerEvent.Unknown -> Unit
         }
     }
