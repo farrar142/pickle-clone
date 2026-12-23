@@ -73,7 +73,8 @@ const summaryOf = (m: GmailMessage): MailSummary => ({
   subject: header(m, 'Subject'),
   snippet: unescape(m.snippet ?? '').slice(0, SNIPPET),
   date: new Date(Number(m.internalDate ?? 0)),
-  fromMe: m.labelIds?.includes('SENT') ?? false,
+  // 쓰다 만 것(DRAFT)도 내 것이다.
+  fromMe: m.labelIds?.some((l) => l === 'SENT' || l === 'DRAFT') ?? false,
   threadKey: m.threadId,
   replyTo: [],
 });

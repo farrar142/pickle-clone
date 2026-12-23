@@ -7,7 +7,7 @@ import { insertCard, patchCardTx, postMessage, publishEnvelope, type Envelope } 
 import { CALENDAR_ADD_CARD_REF, DEFAULT_TIME_ZONE, quotableText, type CalendarAddCardState, type PatchOp, type PendingActionState } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { ConnectionClosed, openGoogleAccess } from './google.js';
-import type { MailMessage } from './mail.js';
+import type { MailSummary } from './mail.js';
 import { outsideLine } from './mask.js';
 
 export const TITLE_MAX = 40;
@@ -158,7 +158,7 @@ async function propose(deps: FeatureDeps, o: { userId: string; taskId?: string; 
 
 /** `look_up` 이 찾은 메일. `lines[n]` 은 `mails[n]` 을 가려 쓴 읽는 모델용 줄이다. */
 export interface MailFound {
-  mails: MailMessage[];
+  mails: MailSummary[];
   lines: string[];
   timeZone: string;
 }

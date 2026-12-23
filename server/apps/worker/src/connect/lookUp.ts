@@ -7,6 +7,7 @@ import { postMessage } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { proposeFromMail } from './addEvent.js';
+import { planReplyCheck, REPLY_HINT, takeReplyMark, type CheckableMail } from '../schedule/checkReply.js';
 import { answeringView } from '../turn.js';
 import { ConnectionClosed } from './google.js';
 import type { CalendarEvent, MailMessage } from './mail.js';
@@ -97,18 +98,13 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
   });
 
 /** 켠 연결에서 찾는다. 열 수 있는 연결이 하나도 없으면 그 까닭을 던진다. */
-export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string): Promise<string[]> {
-  const { mails, events } = await collect(deps, userId, args, timeZone);
-  return args.kind === 'mail' ? mailLines(mails, timeZone) : eventLines(events, timeZone);
-}
-
-async function collect(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string): Promise<{ mails: MailMessage[]; events: CalendarEvent[] }> {
+export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string, seen?: CheckableMail[]): Promise<string[]> {
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
   const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true)));
   if (rows.length === 0) throw new ConnectionClosed('gone');
   const now = deps.now();
   const range = rangeOf(args, timeZone);
-  const mails: MailMessage[] = [];
+  const mails: Array<MailMessage & { connectionId: string }> = [];
   const events: CalendarEvent[] = [];
   let closed: unknown;
   let opened = 0;
@@ -121,7 +117,7 @@ async function collect(deps: FeatureDeps, userId: string, args: LookUpArgs, time
           const ids = await source.list({ box: 'all', text: args.query, since: range.from ?? new Date(now.getTime() - MAIL_DAYS * DAY), until: range.to, limit: MAIL_LIMIT });
           for (const mailId of ids) {
             const mail = await source.message(mailId);
-            if (mail) mails.push(mail);
+            if (mail) mails.push({ ...mail, connectionId: id });
           }
         } finally {
           await source.close();
@@ -138,10 +134,12 @@ async function collect(deps: FeatureDeps, userId: string, args: LookUpArgs, time
     }
   }
   if (opened === 0) throw closed;
-  return {
-    mails: mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT),
-    events: events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, EVENT_LIMIT),
-  };
+  if (args.kind === 'mail') {
+    const shown = mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT);
+    seen?.push(...shown);
+    return mailLines(shown, timeZone);
+  }
+  return eventLines(events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, EVENT_LIMIT), timeZone);
 }
 
 /** 바로 앞의 바깥 내용 말풍선(이어 묻는 말을 알아듣게). */
@@ -180,6 +178,8 @@ export interface LookUpRequest {
   clientId: string;
   /** 작업 안에서 돈 것. */
   taskId?: string;
+  /** 사용자의 말에서 온 물음에만 답장 확인을 잡는다. 예약 실행은 예약을 낳지 않는다. */
+  mayCheckReply?: boolean;
 }
 
 /** 찾고, 읽는 모델에 묻고, 말풍선을 낸다. 답을 보냈으면 true. 던지지 않는다. */
@@ -192,22 +192,26 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
     const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
     // 읽을 곳이 없으면 메일·일정을 열지 않는다.
     if (readerProviders(deps.router, o.userId, deps.connect.personalDataProviders).length === 0) throw new Error('no reader');
-    const { mails, events } = await collect(deps, o.userId, o.args, timeZone);
-    const found = o.args.kind === 'mail' ? mailLines(mails, timeZone) : eventLines(events, timeZone);
+    const since = deps.now();
+    const mails: CheckableMail[] = [];
+    const found = await searchConnections(deps, o.userId, o.args, timeZone, mails);
     if (found.length === 0) {
       await say({ text: NOTHING_TEXT });
       return false;
     }
     if (o.args.purpose === 'add_event') return await proposeFromMail(deps, o, { mails, lines: found, timeZone });
-    const { text } = await runReader({
+    const reply = await runReader({
       router: deps.router,
       userId: o.userId,
       allowed: deps.connect.personalDataProviders,
-      system: `${READER_SYSTEM}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}`,
+      system: `${READER_SYSTEM}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}${o.mayCheckReply && mails.length > 0 ? `\n\n${REPLY_HINT}` : ''}`,
       prompt: await readerPrompt(deps, o.userId, o.asked, found),
       priority: 'urgent',
     });
-    await say({ text: stripLinks(text).slice(0, ANSWER_LIMIT), external: true });
+    const { text, mark } = takeReplyMark(reply.text);
+    await say({ text: stripLinks(text).slice(0, ANSWER_LIMIT) || FAILED_TEXT, external: true });
+    // 답은 이미 나갔다: 예약을 못 잡아도 「찾지 못했어요」를 덧붙이지 않는다.
+    if (mark && o.mayCheckReply) await planReplyCheck(deps, { userId: o.userId, mark, mails, timeZone, since }).catch((e) => console.warn('[worker] 답장 확인 예약 실패', { error: (e as Error).name }));
     return true;
   } catch (e) {
     console.warn('[worker] look_up 실패', { error: (e as Error).name, ...(e instanceof ConnectionClosed ? { reason: e.reason } : {}) });
@@ -258,7 +262,7 @@ export const lookUpFeature: WorkerFeature = {
     const [looking] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.userId, job.userId), eq(messages.clientId, `turn:${m.id}`))).limit(1);
     const view = await answeringView(deps.db, m);
     const asked = view.pending.filter((r) => !looking || r.seq! < looking.seq!).map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n');
-    await answerLookUp(deps, { userId: job.userId, asked, args, clientId: `lookup:${m.id}` });
+    await answerLookUp(deps, { userId: job.userId, asked, args, clientId: `lookup:${m.id}`, mayCheckReply: true });
   },
 
   async taskTools(deps, ctx) {
@@ -281,7 +285,7 @@ export const lookUpFeature: WorkerFeature = {
         const beat = setInterval(() => void deps.db.update(tasks).set({ heartbeatAt: deps.now() }).where(eq(tasks.id, ctx.taskId)).catch(() => {}), HEARTBEAT_MS);
         beat.unref();
         try {
-          const ok = await answerLookUp(deps, { userId: ctx.userId, asked, args, clientId: `lookup:${ctx.taskId}:${call.id}`, taskId: ctx.taskId });
+          const ok = await answerLookUp(deps, { userId: ctx.userId, asked, args, clientId: `lookup:${ctx.taskId}:${call.id}`, taskId: ctx.taskId, mayCheckReply: !!m });
           return { ok, label, text: ok ? ANSWERED_TEXT : NOT_ANSWERED_TEXT };
         } finally {
           clearInterval(beat);
