@@ -4,6 +4,7 @@
  */
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
+import { saidText } from '@pickle/protocol';
 import { logFailure, type RunningTask } from '@pickle/agent';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, reportPeerTask, type Envelope, type TaskCardState } from '@pickle/events';
@@ -34,7 +35,7 @@ export async function runningTasks(db: Db, userId: string): Promise<RunningTask[
     taskId: r.taskId,
     title: r.title ?? '작업',
     // 부탁 작업의 시작 말·단계 줄은 주 대화에 싣지 않는다.
-    asked: r.peerErrandId ? '' : ((r.body as { text?: string } | null)?.text ?? ''),
+    asked: r.peerErrandId ? '' : saidText(r.body),
     step: r.peerErrandId ? null : ((r.state as TaskCardState | null)?.currentLabel ?? null),
   }));
 }

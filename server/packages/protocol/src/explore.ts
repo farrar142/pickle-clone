@@ -44,9 +44,22 @@ export function localDay(ms: number, timeZone: string): string {
 
 /**
  * `quote` 검사에서 사용자의 말로 치는 글. 둘러보기 「제안」을 눌러 보낸 말(`body.fromExplore`)은 모델이 지은 글이라 빈 글이다(명세 06 §4).
+ * 통화에서 받아 적은 말(`body.voice`, 명세 07 §7)도 틀릴 수 있어 빈 글이다.
  * 새 `quote` 검사가 사용자 말풍선을 DB 에서 읽으면 이것을 거친다.
  */
 export function quotableText(body: unknown): string {
   const b = body as { text?: unknown; fromExplore?: unknown } | null | undefined;
-  return b && !b.fromExplore && typeof b.text === 'string' ? b.text : '';
+  return b && !b.fromExplore && !isSpoken(b) && typeof b.text === 'string' ? b.text : '';
+}
+
+export const TRANSCRIPT_MARK = '[통화에서 받아 적은 말]';
+
+/** 통화에서 생긴 말풍선(`body.voice`). */
+export const isSpoken = (body: unknown): boolean => !!(body as { voice?: unknown } | null | undefined)?.voice;
+
+/** `quote` 검사가 아닌 곳(모델 이력·작업 제목·부탁한 말)에 싣는 사용자 말. 통화의 말에는 표시를 붙인다. */
+export function saidText(body: unknown): string {
+  const b = body as { text?: unknown } | null | undefined;
+  const text = typeof b?.text === 'string' ? b.text : '';
+  return text && isSpoken(b) ? `${TRANSCRIPT_MARK} ${text}` : text;
 }
