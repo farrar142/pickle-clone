@@ -57,7 +57,8 @@ export function toWireSchedule(s: ScheduleRow): WireSchedule {
     title: s.title,
     instruction: s.instruction,
     rule: s.rule as Record<string, unknown>,
-    nextAt: s.state === 'on' ? (s.nextAt?.toISOString() ?? null) : null,
+    // 브리핑의 `next_at` 은 준비를 시작하는 때다. 화면에는 보내는 때를 낸다.
+    nextAt: s.state === 'on' && s.nextAt ? new Date(s.nextAt.getTime() + leadOf(s.kind, s.userId)).toISOString() : null,
     state: s.state,
     version: s.version,
   };

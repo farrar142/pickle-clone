@@ -1,5 +1,5 @@
 // 예약 `/v1/schedules` 와 `X-Time-Zone`, 시험용 `/__dev/schedules/{id}/due`(명세 06 §11·§15, #477).
-import { and, asc, desc, eq, exists, inArray, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, gt, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { scheduleRuns, schedules, users } from '@pickle/db';
 import { pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
@@ -70,7 +70,13 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       .from(schedules)
       .where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), or(ne(schedules.state, 'ended'), running)))
       .orderBy(asc(schedules.nextAt), asc(schedules.createdAt), asc(schedules.id));
-    return { schedules: rows.map(toWireSchedule) };
+    // 준비 중인 브리핑은 `next_at` 이 이미 내일이다: 아직 보내지 않은 것의 때를 낸다.
+    const [sending] = await db
+      .select({ id: scheduleRuns.scheduleId, at: scheduleRuns.deliverAt })
+      .from(scheduleRuns)
+      .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
+      .where(and(eq(schedules.userId, userId), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, now())));
+    return { schedules: rows.map((r) => ({ ...toWireSchedule(r), ...(r.state === 'on' && sending?.id === r.id ? { nextAt: sending.at!.toISOString() } : {}) })) };
   });
 
   route('PATCH', '/v1/schedules/:id', async (req, _reply, userId) => {
