@@ -8,9 +8,10 @@ import { userIdentity, type RoomSession, type SpeechToText } from '@pickle/voice
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
 import { PHRASES } from '../src/voice/conversation.js';
-import { createCallTurn, FIXED_REPLY } from '../src/voice/turn.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
+
+const FIXED_REPLY = '네, 듣고 있어요.';
 
 let e: Env;
 beforeAll(async () => {
@@ -36,7 +37,9 @@ async function setup(over: Partial<AgentDeps> = {}) {
     transport,
     speech: () => ({ stt, tts }),
     detector: () => loudness,
-    turn: createCallTurn(base),
+    turn: async function* () {
+      yield FIXED_REPLY;
+    },
     subscriber: e.subscriber,
     phrases: new PhraseCache(),
     ...over,

@@ -304,6 +304,41 @@ const positive = (raw: string | undefined, fallback: number): number => {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 };
 
+function priorityOf(role: ModelRole, params: Options): CallPriority {
+  const asked = params.providerOptions?.pickle;
+  return (asked?.priority as CallPriority | undefined) ?? (role === 'light' || asked?.urgent === true ? 'urgent' : 'normal');
+}
+
+/** 흐름이 끝나거나 끊기면 줄의 칸을 한 번만 놓는다. */
+function released<T>(stream: ReadableStream<T>, release: () => void, signal: AbortSignal | undefined): ReadableStream<T> {
+  let held = true;
+  const done = () => {
+    if (!held) return;
+    held = false;
+    signal?.removeEventListener('abort', done);
+    release();
+  };
+  signal?.addEventListener('abort', done, { once: true });
+  const reader = stream.getReader();
+  return new ReadableStream<T>({
+    async pull(c) {
+      try {
+        const next = await reader.read();
+        if (!next.done) return c.enqueue(next.value);
+        done();
+        c.close();
+      } catch (e) {
+        done();
+        c.error(e);
+      }
+    },
+    cancel: (reason) => {
+      done();
+      return reader.cancel(reason);
+    },
+  });
+}
+
 /** `LOCAL_MODEL_URL` 이 있으면 켜진다. 목록이 비면 아무도 맡지 않고, 다른 공급자의 넘침만 받는다. */
 export const localProvider: ProviderFactory = (env, deps) => {
   const base = env.LOCAL_MODEL_URL?.trim().replace(/\/+$/, '');
@@ -317,13 +352,21 @@ export const localProvider: ProviderFactory = (env, deps) => {
   const queued = (role: ModelRole): LanguageModelMiddleware => ({
     specificationVersion: 'v4',
     wrapGenerate: async ({ doGenerate, params }) => {
-      const asked = params.providerOptions?.pickle;
-      const priority = (asked?.priority as CallPriority | undefined) ?? (role === 'light' || asked?.urgent === true ? 'urgent' : 'normal');
-      const release = await acquire(priority, params.abortSignal);
+      const release = await acquire(priorityOf(role, params), params.abortSignal);
       try {
         return await doGenerate();
       } finally {
         release();
+      }
+    },
+    wrapStream: async ({ doStream, params }) => {
+      const release = await acquire(priorityOf(role, params), params.abortSignal);
+      try {
+        const streamed = await doStream();
+        return { ...streamed, stream: released(streamed.stream, release, params.abortSignal) };
+      } catch (e) {
+        release();
+        throw e;
       }
     },
   });
