@@ -1,8 +1,8 @@
 // 부탁 작업(명세 05 §8): 승인한 부탁을 주인의 컴퓨터 작업으로 만들고, 그만두고, 요청자에게 고정 문구만 알린다.
-import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, contacts, peerErrands, peerProposals, permissionRequests, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { PEER_RESULT_CARD_REF, TASK_CARD_REF, type PeerRow } from '@pickle/protocol';
+import { PEER_CARD_REF, PEER_RESULT_CARD_REF, TASK_CARD_REF, type PeerRow } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from '../bus.js';
 import { insertCard, patchCardTx, type TaskCardState } from '../cards.js';
 import { postMessageTx } from '../messages.js';
@@ -123,7 +123,7 @@ export const createPeerTasks = (o: { computerQueue: PeerTaskQueue }): PeerTasks 
 });
 
 /**
- * 끝난 부탁 작업이면 요청자의 결과 카드를 「마쳤어요」·「하지 못했어요」로 고친다. 여러 번 불러도 같다.
+ * 끝난 부탁 작업이면 요청자의 결과 카드(용건 카드가 결과를 겸했으면 그 카드)를 「마쳤어요」·「하지 못했어요」로 고친다. 여러 번 불러도 같다.
  * 연결이 끊긴 사이면 아무것도 내지 않는다(삭제·차단은 요청자에게 드러나지 않는다).
  */
 export async function reportPeerTask(deps: { db: Db; redis: Redis }, taskId: string): Promise<void> {
@@ -138,13 +138,16 @@ export async function reportPeerTask(deps: { db: Db; redis: Redis }, taskId: str
   const done = found.status === 'succeeded' && (found.state as TaskCardState | null)?.declined !== true;
   const outcome = done ? PEER_TASK_DONE_TEXT : PEER_TASK_NOT_DONE_TEXT;
   const env = await deps.db.transaction(async (tx) => {
-    const [result] = await tx
-      .select({ id: cards.id, outcome: sql<string | null>`${cards.state}->>'outcome'` })
+    const rows = await tx
+      .select({ id: cards.id, bundleRef: cards.bundleRef, state: cards.state })
       .from(cards)
-      .where(and(eq(cards.peerErrandId, found.errandId), eq(cards.userId, found.requesterId), sql`split_part(${cards.bundleRef}, '@', 1) = ${PEER_RESULT_CARD_REF.split('@')[0]}`))
+      .where(and(eq(cards.peerErrandId, found.errandId), eq(cards.userId, found.requesterId)))
       .for('update');
-    if (!result || result.outcome === outcome) return null;
-    return (await patchCardTx(tx, { userId: found.requesterId, cardId: result.id, ops: [{ op: 'add', path: '/outcome', value: outcome }] })).env;
+    const result = rows.find((c) => c.bundleRef === PEER_RESULT_CARD_REF);
+    const card = result ?? rows.find((c) => c.bundleRef === PEER_CARD_REF);
+    const key = result ? 'outcome' : 'statusText';
+    if (!card || (card.state as Record<string, unknown>)[key] === outcome) return null;
+    return (await patchCardTx(tx, { userId: found.requesterId, cardId: card.id, ops: [{ op: 'add', path: `/${key}`, value: outcome }] })).env;
   });
   if (env) await publishEnvelope(deps.redis, found.requesterId, env);
 }

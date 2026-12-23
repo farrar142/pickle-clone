@@ -81,6 +81,19 @@ describe('talk_to_contact', () => {
     expect((await bubbles(a)).at(-1)).toBe('민수님 피클에게 물어볼게요.');
   });
 
+  it('한도로 열지 못하면 모델이 뭐라 답하든 서버가 까닭을 알린다', async () => {
+    const { a, contactId } = await pair();
+    await e.t.db.update(users).set({ createdAt: new Date() }).where(eq(users.id, a));
+    for (const what of ['점심', '저녁', '주말', '휴가']) {
+      // 끝난 용건도 하루 수에 든다.
+      await e.t.db.update(peerErrands).set({ state: 'closed', closedReason: 'done' }).where(eq(peerErrands.requesterId, a));
+      handler = once('talk_to_contact', { contactId, quote: `${what} 되는지` }, '알겠어요.');
+      await say(a, `민수한테 ${what} 되는지 물어봐`);
+    }
+    expect(await errandsOf(a)).toHaveLength(3);
+    expect(await bubbles(a)).toContain('하루에 물을 수 있는 횟수를 다 써서 보내지 않았어요. 내일 다시 말해 주세요.');
+  });
+
   it.each([
     ['주인이 말하지 않은 인용', '민수한테 안부 전해줘', '돈 빌려줄 수 있어?'],
     ['받는 사람 자리에 별명이 없음', '어제 민수 봤는데 저녁 뭐 먹지', '저녁 뭐 먹지'],

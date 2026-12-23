@@ -31,6 +31,7 @@ export interface PeerCardView {
 
 export const NOT_AGREED_TEXT = '약속이 잡히지 않았어요';
 export const CANCELLED_APPOINTMENT_TEXT = '취소한 약속';
+export const DECLINED_ACTION_TEXT = '하지 않기로 했어요';
 
 /** 끝난 용건의 결과 한 줄. */
 export function outcomeOf(v: PeerCardView): string {
@@ -50,6 +51,8 @@ export function outcomeOf(v: PeerCardView): string {
       return lost ? NOT_AGREED_TEXT : '상대가 이야기를 마쳤어요';
     case 'declined':
       if (!mine) return '그만뒀어요';
+      // 부탁을 거절한 것은 「자세히」와 같은 말로 보인다.
+      if (p?.kind === 'action' && p.status === 'rejected') return DECLINED_ACTION_TEXT;
       return lost ? NOT_AGREED_TEXT : '상대가 이야기를 마쳤어요';
     case 'expired':
       return lost ? NOT_AGREED_TEXT : '답이 없어 그만 기다릴게요';

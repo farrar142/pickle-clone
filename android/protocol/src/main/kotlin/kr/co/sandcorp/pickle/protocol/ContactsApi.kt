@@ -46,7 +46,14 @@ data class Contacts(val contacts: List<Contact>, val inboxCount: Int = 0)
 data class BlockedPerson(val id: String, val name: String)
 
 @Serializable
-data class ErrandSummary(val id: String, val firstLine: String, val state: String, val closedReason: String? = null)
+data class ErrandSummary(
+    val id: String,
+    val firstLine: String,
+    val state: String,
+    val closedReason: String? = null,
+    /** 확정했던 약속을 취소했다. */
+    val appointmentCancelled: Boolean = false,
+)
 
 @Serializable
 data class ErrandProposal(val kind: String, val cancellable: Boolean = false)

@@ -42,6 +42,7 @@ private class FakeContacts(var list: List<Contact> = emptyList(), val missing: B
     val calls = mutableListOf<String>()
     var lookupResult: ApiResult<ContactLookup> = ApiResult.Ok(ContactLookup("콩이", "민지"))
     var appointment = false
+    var appointmentCancelled = false
 
     private fun <T> read(value: T): ApiResult<T> = if (missing) ApiResult.Failure(404, null) else ApiResult.Ok(value)
     private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
@@ -60,7 +61,7 @@ private class FakeContacts(var list: List<Contact> = emptyList(), val missing: B
     override suspend fun blocks() = read(emptyList<BlockedPerson>())
     override suspend fun unblock(id: String) = done("unblock $id")
     override suspend fun errands(contact: String) =
-        read(if (appointment) listOf(ErrandSummary("e1", "토요일에 볼까", "closed", "agreed")) else emptyList())
+        read(if (appointment) listOf(ErrandSummary("e1", "토요일에 볼까", "closed", "agreed", appointmentCancelled)) else emptyList())
     override suspend fun proposals(errandId: String) = read(listOf(ErrandProposal("appointment", cancellable = true)))
     override suspend fun neverItems() = read(emptyList<NeverItem>())
     override suspend fun addNever(text: String) = done("never $text")
@@ -159,6 +160,16 @@ class ContactsScreenTest {
         service.lookupResult = ApiResult.Failure(400, null)
         pending.value = "WXYZ234567"
         rule.onNodeWithText("내 ID 예요").assertExists()
+    }
+
+    @Test
+    fun 취소한_약속은_용건_목록에서_확정이_아니다() {
+        val service = FakeContacts(listOf(Contact("c1", "민지", "stranger"))).apply { appointment = true; appointmentCancelled = true }
+        show(service)
+        tap("연락처")
+        tap("민지")
+        rule.onNodeWithText("취소한 약속").assertExists()
+        rule.onNodeWithText("확정").assertDoesNotExist()
     }
 
     @Test

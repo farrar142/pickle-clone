@@ -301,8 +301,8 @@ async function errand(e, b) {
   b.answer(permit.state.requestId, permit.state.options[0].id);
   const got = await ordered(await b.finished(task.cardId));
   check(got.join() === '머그컵 1개', `승인한 부탁의 주문이 다르다: ${got}`);
-  const result = await e.created(mine, 'peer-result', (s) => s.errandId === errandId, '요청자의 결과 카드');
-  await e.until(result.cardId, (s) => s.outcome === '부탁한 일을 마쳤어요', '요청자에게 마쳤다는 글');
+  // 결과는 용건 카드가 겸하거나 결과 카드로 온다.
+  await e.next(mine, (f) => JSON.stringify(f.payload).includes('부탁한 일을 마쳤어요'), '요청자에게 마쳤다는 글');
 }
 
 /** 요청자에게 보이는 값. 용건·카드의 id 와 시각, 상대의 별명만 가린다. */

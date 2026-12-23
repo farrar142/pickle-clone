@@ -82,11 +82,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const NO_RECIPIENT_TEXT = 'quote 나 받는 사람이 사용자의 말에서 확인되지 않아 보내지 않았다. 사용자에게 누구에게 무엇을 물을지 되묻는다.';
 
+const LIMIT_NOTICES: Record<OpenRefusal, (alias: string) => string> = {
+  concurrent: (alias) => `${alias}님과 진행 중인 용건이 3개라 보내지 않았어요. 하나가 끝나면 다시 말해 주세요.`,
+  daily: (alias) => `${alias}님께 하루에 물을 수 있는 횟수를 다 써서 보내지 않았어요. 내일 다시 말해 주세요.`,
+  daily_total: () => '하루에 물을 수 있는 횟수를 다 써서 보내지 않았어요. 내일 다시 말해 주세요.',
+};
+
 const REFUSALS: Record<OpenRefusal | 'not_contact', string> = {
   not_contact: '연락처에 없어 보내지 않았다.',
-  concurrent: '이 상대와 진행 중인 용건이 3개라 새로 열지 않았다. 사용자에게 알린다.',
-  daily: '이 상대에게 오늘 열 수 있는 용건을 다 써서 새로 열지 않았다. 사용자에게 알린다.',
-  daily_total: '오늘 열 수 있는 용건을 다 써서 새로 열지 않았다. 사용자에게 알린다.',
+  concurrent: '이 상대와 진행 중인 용건이 3개라 새로 열지 않았다.',
+  daily: '이 상대에게 오늘 열 수 있는 용건을 다 써서 새로 열지 않았다.',
+  daily_total: '오늘 열 수 있는 용건을 다 써서 새로 열지 않았다.',
 };
 
 async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
@@ -106,7 +112,18 @@ async function talk(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {
     .where(and(eq(peerErrands.requesterId, c.userId), eq(peerErrands.responderId, contact.peerUserId), eq(peerErrands.quote, input.quote), gte(peerErrands.createdAt, c.saidAt)));
   if (same) return ok;
   const opened = await openErrand(c.peer, { requesterId: c.userId, responderId: contact.peerUserId, quote: input.quote });
-  return opened.ok ? ok : fail(REFUSALS[opened.reason]);
+  if (opened.ok) return ok;
+  if (opened.reason === 'not_contact') return fail(REFUSALS.not_contact);
+  return refused(c, call, contact, opened.reason);
+}
+
+/** 한도로 열지 못한 것은 서버가 알린다: 모델이 무엇이라 답하든 주인이 까닭을 안다(명세 05 §5). */
+async function refused(c: PeerToolContext, call: AgentCall, contact: { id: string; alias: string }, reason: OpenRefusal): Promise<PeerResult> {
+  const notice = await c.db.transaction((tx) =>
+    postMessageTx(tx, { userId: c.userId, role: 'pickle', kind: 'text', body: { text: LIMIT_NOTICES[reason](contact.alias) }, clientId: `limit:${c.messageId}:${contact.id}` }),
+  );
+  if (notice.env) await publishEnvelope(c.redis, c.userId, notice.env);
+  return { call, ok: false, noticed: true, text: `${REFUSALS[reason]}\n${NOTICE_SENT_TEXT}` };
 }
 
 async function cancel(c: PeerToolContext, call: AgentCall): Promise<PeerResult> {

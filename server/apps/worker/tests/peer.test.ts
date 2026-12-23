@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, contacts, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
-import { answerProposal, cancelAppointment, cancelErrand, onDisconnected, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { answerProposal, cancelAppointment, cancelErrand, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../src/peer/engine.js';
 import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../src/peer/cards.js';
@@ -66,6 +66,8 @@ const errand = async (id: string) => (await env.t.db.select().from(peerErrands).
 const cardsOf = async (id: string, userId: string) => (await env.t.db.select().from(cards).where(and(eq(cards.peerErrandId, id), eq(cards.userId, userId))));
 const card = async (id: string, userId: string) => (await cardsOf(id, userId)).find((c) => c.bundleRef === PEER_CARD_REF)?.state as PeerCardState | undefined;
 const result = async (id: string, userId: string) => (await cardsOf(id, userId)).find((c) => c.bundleRef === PEER_RESULT_CARD_REF)?.state as PeerResultCardState | undefined;
+/** 용건 카드를 맨 아래에서 밀어내는 다른 말. */
+const chat = (userId: string) => postMessage(env.t.db, env.redis, { userId, role: 'user', kind: 'text', body: { text: '딴 말' }, clientId: `chat-${userId}` });
 const pushedTo = (userId: string) => pushes.filter((p) => p.userId === userId).map((p) => p.title + (p.body ? ` / ${p.body}` : ''));
 const reply = (text: string): SpeakerAction => ({ kind: 'reply', text });
 const propose: SpeakerAction = { kind: 'propose', startsAt: '2026-12-26T19:00', place: '강남역' };
@@ -92,6 +94,7 @@ describe('대화 차례', () => {
     await sync();
     expect(await card(id, a)).toMatchObject({ status: 'waiting', statusText: '상대 확인을 기다리는 중' });
     expect(pushedTo(b)).toHaveLength(1);
+    await chat(a);
     await answerProposal(deps, b, p.id, { version: p.version, approve: true });
     await sync();
     expect(await card(id, b)).toMatchObject({ status: 'closed', statusText: '약속이 잡혔어요' });
@@ -105,6 +108,34 @@ describe('대화 차례', () => {
     expect((await result(id, a))!.outcome).toBe('취소한 약속');
     expect(pushedTo(a).at(-1)).toBe('민수님과의 약속이 취소됐어요');
     expect(pushedTo(b)).toHaveLength(1);
+  });
+
+  it('용건 카드가 아직 맨 아래 말이면 결과 카드를 더 띄우지 않고, 나중에 취소해도 그렇다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    await turn(id, a, reply('돼?'));
+    await turn(id, b, propose);
+    const p = await proposalOf(id);
+    for (const u of [a, b]) await answerProposal(deps, u, p.id, { version: p.version, approve: true });
+    await sync();
+    expect(await card(id, a)).toMatchObject({ status: 'closed', statusText: '약속이 잡혔어요' });
+    expect(pushedTo(a).at(-1)).toBe('민수 / 약속이 잡혔어요');
+    await chat(a);
+    await cancelAppointment(deps, b, p.id);
+    await sync();
+    expect((await card(id, a))!.statusText).toBe('취소한 약속');
+    expect(await result(id, a)).toBeUndefined();
+  });
+
+  it('부탁을 거절하면 요청자 카드도 「자세히」와 같은 말이다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    await turn(id, a, reply('예약해 줘'));
+    await turn(id, b, { kind: 'request_owner_action', rows: [{ label: '할 일', value: '예약' }] });
+    const p = await proposalOf(id);
+    await answerProposal(deps, b, p.id, { version: p.version, approve: false });
+    await sync();
+    expect((await card(id, a))!.statusText).toBe('하지 않기로 했어요');
   });
 
   it('나를 삭제한 상대가 약속을 취소해도 내 화면은 그대로이고, 내가 지운 사람의 취소는 내게 안 온다', async () => {
@@ -151,7 +182,7 @@ describe('대화 차례', () => {
       if (failures === 2) expect((await errand(id)).failures).toBe(2);
     }
     expect(await errand(id)).toMatchObject({ state: 'closed', closedReason: 'failed' });
-    expect((await result(id, a))!.outcome).toBe('답을 만들지 못했어요');
+    expect((await card(id, a))!.statusText).toBe('답을 만들지 못했어요');
   });
 
   it('상대가 건 용건의 모델 호출은 상대마다 하루 한도까지고, 넘으면 다음 날로 미룬다', async () => {
@@ -185,7 +216,7 @@ describe('대화 차례', () => {
     now = new Date(now.getTime() + 7 * 24 * 60 * 60_000);
     await sweepPeer(deps, { notify });
     await sync();
-    expect((await result(ids[0]!, never.a))!.outcome).toBe('답이 없어 그만 기다릴게요');
+    expect((await card(ids[0]!, never.a))!.statusText).toBe('답이 없어 그만 기다릴게요');
     expect(await card(ids[0]!, never.b)).toBeUndefined();
   });
 
@@ -232,7 +263,7 @@ describe('peer 큐', () => {
         },
       },
     });
-    const finished = new Promise<void>((r) => workers.peerNotify.on('completed', async () => ((await result(id, a)) ? r() : undefined)));
+    const finished = new Promise<void>((r) => workers.peerNotify.on('completed', async () => ((await card(id, a))?.status === 'closed' ? r() : undefined)));
     let id = '';
     const r = await openErrand(workers.peerDeps, { requesterId: a, responderId: b, quote: '물어봐' });
     if (!r.ok) throw new Error(r.reason);

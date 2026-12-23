@@ -154,7 +154,7 @@ private fun errandLabel(e: ErrandSummary): Int = when (e.state) {
     "held", "waiting_owner" -> R.string.errand_waiting
     "active" -> R.string.errand_active
     else -> when (e.closedReason) {
-        "agreed" -> R.string.errand_agreed
+        "agreed" -> if (e.appointmentCancelled) R.string.peer_proposal_cancelled else R.string.errand_agreed
         "cancelled" -> R.string.errand_cancelled
         "expired" -> R.string.errand_expired
         "failed" -> R.string.errand_failed
