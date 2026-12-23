@@ -1,6 +1,7 @@
-import { checkLlmConfig } from '@pickle/agent';
+import { checkLlmConfig, loadModelProviders, providerRouting, readerProviders } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { createPeerTasks, createRedis } from '@pickle/events';
+import { loadConnectSettings } from '@pickle/protocol';
 import { createQueues } from '@pickle/queues';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv, useLogReaderFromEnv } from '@pickle/vault';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -26,7 +27,11 @@ const secrets = secretVaultFromEnv('api');
 if (secrets && !store) console.warn('[api] MINIO_ENDPOINT 가 없다 — 비밀 보관은 404');
 const logs = useLogReaderFromEnv();
 const vault = secrets && logs && store ? { secrets, logs, loginStates: new NodeLoginStateStore({ rows: dbLoginStateRows(handle.db), objects: store, vault: secrets }) } : null;
-const app = buildApp({ db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+// 읽는 모델이 없는 사용자에게는 메일·일정 연결을 열지 않는다. worker 와 같은 env 를 본다.
+const connect = loadConnectSettings(process.env);
+const routing = providerRouting(loadModelProviders().providers);
+const canRead = (userId: string) => readerProviders(routing, userId, connect.personalDataProviders).length > 0;
+const app = buildApp({ connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await app.listen({ host, port });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {

@@ -59,7 +59,11 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
       port: Number.isInteger(port) && port > 0 ? port : 993,
       plain: get('DEV_IMAP_ALLOW') === '1' && host !== NAVER_IMAP_DEFAULT_HOST,
     },
-    personalDataProviders: get('PERSONAL_DATA_PROVIDERS', 'local').split(',').map((s) => s.trim()).filter(Boolean),
+    personalDataProviders: [
+      ...get('PERSONAL_DATA_PROVIDERS', 'local').split(',').map((s) => s.trim()).filter(Boolean),
+      // 가짜 모델 서버(개발·스테이징)를 쓰면 기본 공급자에게 간 것이 밖으로 나가지 않는다.
+      ...(get('DEV_LLM_ALLOW') === '1' && get('ANTHROPIC_BASE_URL').startsWith('http://') ? ['anthropic'] : []),
+    ],
   };
 }
 

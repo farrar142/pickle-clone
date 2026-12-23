@@ -2,8 +2,11 @@
 import { and, eq } from 'drizzle-orm';
 import { connections } from '@pickle/db';
 import type { FeatureDeps } from '../feature.js';
-import { ConnectionClosed } from './google.js';
+import { gmailSource, googleCalendarSource } from './gmail.js';
+import { ConnectionClosed, openGoogleAccess } from './google.js';
+import { openNaverMail } from './imap.js';
 import type { CalendarSource, MailSource } from './mail.js';
+import { naverSource } from './naver.js';
 
 export type SourceDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>;
 export interface SourceRequest {
@@ -19,15 +22,24 @@ async function providerOf(deps: SourceDeps, o: SourceRequest) {
   return row.provider;
 }
 
+async function googleToken(deps: SourceDeps, o: SourceRequest) {
+  if (!deps.connect.google) throw new ConnectionClosed('error');
+  return { google: deps.connect.google, token: await openGoogleAccess(deps, o) };
+}
+
 export async function openMailSource(deps: SourceDeps, o: SourceRequest): Promise<MailSource> {
   switch (await providerOf(deps, o)) {
-    case 'google': // #473
-    case 'naver': // #471
-      throw new ConnectionClosed('error');
+    case 'google': {
+      const { google, token } = await googleToken(deps, o);
+      return gmailSource(google.gmailUrl, token);
+    }
+    case 'naver':
+      return naverSource(await openNaverMail(deps, o));
   }
 }
 
 export async function openCalendarSource(deps: SourceDeps, o: SourceRequest): Promise<CalendarSource> {
-  await providerOf(deps, o);
-  throw new ConnectionClosed('error'); // #473
+  if ((await providerOf(deps, o)) !== 'google') throw new ConnectionClosed('error');
+  const { google, token } = await googleToken(deps, o);
+  return googleCalendarSource(google.calendarUrl, token);
 }

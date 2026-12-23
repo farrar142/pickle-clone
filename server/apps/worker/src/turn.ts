@@ -242,7 +242,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places }, settingCalls);
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
-          const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name)));
+          const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
+          // 컴퓨터 도구와 함께 부른 것 가운데 작업 안에서 돌 것은 그대로 넘긴다.
+          const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];
+          const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c)));
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
           peerFallback = [...peerResults, ...featureResults].findLast((r) => r.fallback)?.fallback ?? peerFallback;
@@ -253,7 +256,6 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             await clearPending(redis, 'judging', userId, messageId);
             if (hasTargets) await waitNonePending(redis, 'held', userId, HELD_ANSWER_WAIT_MS);
           }
-          const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
@@ -261,7 +263,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { provider, messages: [...modelMessages, ...responses], calls, ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { provider, messages: [...modelMessages, ...responses], calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;

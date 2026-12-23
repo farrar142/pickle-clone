@@ -2,7 +2,7 @@
 import { randomInt } from 'node:crypto';
 import { and, desc, eq, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys } from '@pickle/db';
-import { connectionToolSet, type AgentCall } from '@pickle/agent';
+import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
 import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, type ConnectionFailedReason, type ConnectProvider, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
@@ -43,6 +43,10 @@ const NAVER_GUIDE_TEXT = '연결은 끊었어요. 네이버에서 만든 애플�
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */
 const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
+const CARD: Record<ConnectProvider, { title: string; body: string; buttonLabel: string }> = {
+  google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
+  naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
+};
 const REVOKE_GUIDE_TEXT = '연결은 끊었어요. 구글에 남은 권한은 구글 계정의 「타사 앱 및 서비스」에서 직접 지워 주세요.';
 
 class Rejected extends Error {
@@ -282,21 +286,27 @@ export const linkFeature: WorkerFeature = {
     if (!deps.connect.enabled) return null;
     const have = await connectedServices(deps.db, ctx.userId);
     const guides = have.mail ? [] : [PASSWORD_GUIDE];
-    // 채팅의 연결 카드는 구글만 띄운다. 네이버 카드는 다시 연결할 때만 뜬다.
-    if (!deps.connect.google || (have.mail && have.calendar)) return guides.length ? { tools: {}, guides, run: async () => [] } : null;
+    // 읽는 모델이 없으면 연결을 열지 않는다.
+    const offered: ConnectProvider[] = [];
+    if (readerProviders(deps.router, ctx.userId, deps.connect.personalDataProviders).length > 0) {
+      if (deps.connect.google && !(have.mail && have.calendar)) offered.push('google');
+      const [naver] = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, ctx.userId), eq(connections.provider, 'naver'))).limit(1);
+      if (!naver) offered.push('naver');
+    }
+    if (offered.length === 0) return guides.length ? { tools: {}, guides, run: async () => [] } : null;
     return {
-      tools: connectionToolSet(),
-      guides: [...guides, '메일이나 일정을 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다.'],
+      tools: connectionToolSet(offered),
+      guides: [
+        ...guides,
+        ...(offered.includes('google') ? ['메일이나 일정을 봐야 하는 부탁인데 그것이 연결돼 있지 않으면 request_connection 을 부른다.'] : []),
+        ...(offered.includes('naver') ? ['사용자가 네이버 메일을 말했는데 네이버 메일이 연결돼 있지 않으면 request_connection 을 provider=naver 로 부른다.'] : []),
+      ],
       run: async (calls: AgentCall[]) => {
-        const envs = await deps.db.transaction((tx) =>
-          createConnectCardTx(tx, {
-            userId: ctx.userId,
-            payload: { provider: 'google' },
-            title: '구글 연결이 필요해요',
-            body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.',
-            buttonLabel: '구글 연결',
-          }),
-        );
+        const input = (calls[0]?.input ?? {}) as { service?: unknown; provider?: unknown };
+        // 일정은 구글에만 있다.
+        const provider = input.service === 'calendar' ? 'google' : input.provider === 'naver' ? 'naver' : offered[0]!;
+        if (!offered.includes(provider)) return calls.map((call) => ({ call, ok: false, text: '지금 띄울 수 있는 연결 카드가 아니다.' }));
+        const envs = await deps.db.transaction((tx) => createConnectCardTx(tx, { userId: ctx.userId, payload: { provider }, ...CARD[provider] }));
         for (const env of envs) await publishEnvelope(deps.redis, ctx.userId, env);
         return calls.map((call) => ({ call, ok: true, noticed: true, endsTurn: true, text: '연결 카드를 띄웠다.' }));
       },
