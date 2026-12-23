@@ -1,0 +1,116 @@
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { messages, schedules, users } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import { loadConnectSettings } from '@pickle/protocol';
+import type { Features } from '../src/feature.js';
+import { instructionOf, scheduleToolsFeature } from '../src/schedule/tools.js';
+import { createTurnRunner } from '../src/turn.js';
+import { scriptedRouter, textReply, toolReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+describe('할 일은 사용자 말 조각으로만', () => {
+  const said = ['영화 시간표 찾아 줘 매주', '월요일 9시에 그리고 예매율도'];
+
+  it('말한 순서대로 잇는다', () => {
+    expect(instructionOf(['예매율도', '영화 시간표 찾아 줘'], said)).toEqual({ ok: true, text: '영화 시간표 찾아 줘 예매율도' });
+  });
+
+  it('없는 말·짧은 조각·넷 이상·빈 목록은 거절한다', () => {
+    for (const quotes of [['영화표 예매해 줘'], ['영화'], ['영화 시간', '시간표 찾', '월요일 9', '예매율도'], [], '영화 시간표']) expect(instructionOf(quotes, said).ok).toBe(false);
+  });
+});
+
+describe('대화의 예약 도구', () => {
+  let e: Env;
+  const now = new Date('2026-12-22T23:00:00Z'); // 서울 12-23 08:00
+  /** 다음 차례에 모델이 부를 도구. */
+  let next: Array<{ id: string; name: string; input: unknown }> = [];
+  const scripted = scriptedRouter((p) => (p.roles.at(-1) === 'tool' ? textReply(p.json.includes('알림 말풍선은 서버가 이미 냈다') ? '' : '알겠어요') : toolReply(next)));
+  let features: Features;
+
+  beforeAll(async () => {
+    e = await createEnv();
+    features = { list: [scheduleToolsFeature], deps: { db: e.t.db, redis: e.redis, now: () => now, router: scripted.router, push: undefined as never, connect: loadConnectSettings({}), queues: e.queues } };
+  });
+  afterAll(() => e.close());
+
+  const newUser = async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+    return userId;
+  };
+  let n = 0;
+  const say = async (userId: string, body: Record<string, unknown>, name: string, input: unknown) => {
+    next = [{ id: `s${++n}`, name, input }];
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body, clientId: `c${n}` });
+    await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id);
+  };
+  const mine = (userId: string) => e.t.db.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt))).orderBy(asc(schedules.createdAt));
+  const bubbles = async (userId: string) =>
+    (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => m.body as { text: string; scheduleId?: string });
+  const daily = { every: 'daily', time: '09:00' };
+  const NEWS = '상영 시간표 찾아 줘';
+
+  it('만들면 할 일 전문과 「지우기」가 붙는 말풍선 하나만 낸다', async () => {
+    const userId = await newUser();
+    await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    const [s] = await mine(userId);
+    expect(s).toMatchObject({ kind: 'task', madeBy: 'user', instruction: NEWS, title: NEWS });
+    expect(await bubbles(userId)).toEqual([{ text: `예약했어요: ${NEWS} · 매일 09:00 · 다음 12월 23일 (수) 09:00`, scheduleId: s!.id }]);
+    expect(scripted.seen.at(-1)!.system).toContain(`[예약 ${s!.id}] 「${NEWS}」 · 매일 09:00`);
+
+    // 같은 말을 다시 해도 하나다.
+    await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    expect(await mine(userId)).toHaveLength(1);
+  });
+
+  it('시각을 되묻고 받은 답에서 앞의 말을 옮길 수 있다', async () => {
+    const userId = await newUser();
+    await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: `매일 ${NEWS}` }, clientId: 'before' });
+    await say(userId, { text: '9시' }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    expect(await mine(userId)).toHaveLength(1);
+  });
+
+  it('「제안」에서 온 말은 조각으로 치지 않는다', async () => {
+    const userId = await newUser();
+    await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: `매일 ${NEWS}` }, clientId: 'before' });
+    await say(userId, { text: `매일 9시에 ${NEWS}`, fromExplore: true }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    expect(await mine(userId)).toEqual([]);
+  });
+
+  it('고치기·멈추기·다시 시작·지우기는 이번 말의 quote 가 있어야 한다', async () => {
+    const userId = await newUser();
+    await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    const id = (await mine(userId))[0]!.id;
+
+    await say(userId, { text: '고마워 그런데 말이야' }, 'delete_schedule', { id, quote: '예약 지워' });
+    expect(await mine(userId)).toHaveLength(1);
+
+    await say(userId, { text: '예약 멈춰' }, 'pause_schedule', { id, quote: '예약 멈춰' });
+    expect((await mine(userId))[0]).toMatchObject({ state: 'paused' });
+
+    await say(userId, { text: '10시로 다시 시작해' }, 'update_schedule', { id, quote: '다시 시작', rule: { every: 'daily', time: '10:00' }, resume: true });
+    expect((await mine(userId))[0]).toMatchObject({ state: 'on', rule: { every: 'daily', time: '10:00' } });
+
+    await say(userId, { text: '예약 지워' }, 'delete_schedule', { id, quote: '예약 지워' });
+    expect(await mine(userId)).toEqual([]);
+  });
+
+  it('remind_later 는 피클이 만든 것이고 14일 안만, 지운 것은 되살리지 않는다', async () => {
+    const userId = await newUser();
+    const once = (date: string) => ({ text: '우산 챙기기', rule: { every: 'once', date, time: '09:00' } });
+    await say(userId, { text: '우산 챙기라고 내일 알려 줘' }, 'remind_later', once('2027-02-01'));
+    expect(await mine(userId)).toEqual([]);
+
+    await say(userId, { text: '우산 챙기라고 내일 알려 줘' }, 'remind_later', once('2026-12-24'));
+    const [s] = await mine(userId);
+    expect(s).toMatchObject({ kind: 'reminder', madeBy: 'pickle', instruction: '우산 챙기기' });
+    expect(s!.expiresAt).not.toBeNull();
+    expect((await bubbles(userId)).at(-1)).toMatchObject({ scheduleId: s!.id });
+
+    await say(userId, { text: '예약 지워' }, 'delete_schedule', { id: s!.id, quote: '예약 지워' });
+    await say(userId, { text: '아까 그거 말이야' }, 'remind_later', once('2026-12-24'));
+    expect(await mine(userId)).toEqual([]);
+  });
+});
