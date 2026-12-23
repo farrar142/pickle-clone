@@ -41,7 +41,7 @@ import kr.co.sandcorp.pickle.protocol.disconnect
 import kr.co.sandcorp.pickle.protocol.switchConnection
 import kr.co.sandcorp.pickle.vault.Vault
 
-internal const val CONNECTIONS_READY = false
+internal const val CONNECTIONS_READY = true
 
 /** 「연결된 앱 및 서비스」의 `editing` 값이 이것으로 시작하면 연결의 하위 화면이다. */
 internal const val CONNECT_PAGE = "connect:"

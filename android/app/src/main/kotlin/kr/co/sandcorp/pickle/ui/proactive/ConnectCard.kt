@@ -18,7 +18,7 @@ import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.protocol.answerAction
 
-internal const val CONNECT_CARD_READY = false
+internal const val CONNECT_CARD_READY = true
 
 /** `connect-card@1` (#470). */
 @Composable
