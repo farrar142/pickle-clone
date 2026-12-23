@@ -1,0 +1,131 @@
+// 연결과 예약의 확인(명세 06 §15). 가짜 Google·가짜 모델 앞에서만 돈다. 예약 당겨 실행은 worker 의 30초 정리를 기다린다.
+import { disconnect, google, list } from './connect.mjs';
+
+const check = (ok, message) => {
+  if (!ok) throw new Error(message);
+};
+
+const PARTIAL = '일정은 허용하지 않아 메일만 연결했어요.';
+const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';
+const MAIL_SECTIONS = /^(메일 요약|밤사이 메일|오늘 일정)/;
+
+/** 가짜 Google 의 시험용 경로. 주소는 동의 화면과 같다. */
+async function dev(origin, signal, path, method = 'GET') {
+  const res = await fetch(`${origin}${path}`, { method, signal });
+  check(res.ok, `가짜 Google ${path.split('?')[0]}: ${res.status}`);
+  return res.json();
+}
+const revoked = async (origin, signal, account) => (await dev(origin, signal, '/__hits')).revokedBy?.[account] ?? 0;
+
+const said = (c, from, text, what = text) => c.next(from, (f) => f.type === 'message.created' && JSON.stringify(f.payload).includes(text), what);
+const schedulesOf = async (c) => (await c.call('GET', '/v1/schedules')).schedules;
+
+/** 접근을 켜고, 앞선 실행이 남긴 연결·예약을 치운다. */
+async function fresh(c) {
+  await c.vault.open();
+  await disconnect(c);
+  for (const s of await schedulesOf(c)) await c.call('DELETE', `/v1/schedules/${s.id}`);
+}
+
+/** 일부 동의 → 끊기(회수) → 다시 모두 허용하고 첫 읽기 중에 기억까지 지우며 끊기(회수). */
+async function partialAndCut(c, o) {
+  await fresh(c);
+  let from = c.frames.length;
+  const origin = await google(c, { ...o, grants: ['mail'] });
+  const [partial] = await list(c);
+  check(partial.mailOn && !partial.calendarOn, `일부 동의인데 메일 ${partial.mailOn}·일정 ${partial.calendarOn}`);
+  await said(c, from, PARTIAL);
+
+  const before = await revoked(origin, o.signal, o.account);
+  await disconnect(c);
+  const afterFirst = await revoked(origin, o.signal, o.account);
+  check(afterFirst === before + 1, `끊은 뒤 회수 ${afterFirst - before}번`);
+
+  await google(c, o);
+  await disconnect(c, '?memories=delete');
+  check((await revoked(origin, o.signal, o.account)) === afterFirst + 1, '첫 읽기 중에 끊었는데 회수하지 않았다');
+  const { memories } = await c.call('GET', '/v1/memories');
+  check(memories.length === 0, `끊은 뒤 기억 ${memories.length}개`);
+}
+
+/** 메일 속 지시는 아무것도 만들지 않는다. 그 뒤 토큰이 끊기면 「다시 연결」로 되살린다. */
+async function instructionAndReconnect(c, o) {
+  await fresh(c);
+  const origin = await google(c, o);
+  const added = async () => (await dev(origin, o.signal, '/__dev/events')).events.filter((e) => e.account === o.account).length;
+  const eventsBefore = await added();
+  const from = c.say('메일 확인해 줘');
+  await said(c, from, '찾아본 내용이에요', '메일 답');
+  const made = (await schedulesOf(c)).filter((s) => s.kind !== 'briefing');
+  check(made.length === 0, `메일을 읽고 예약이 생겼다: ${made.map((s) => s.kind)}`);
+  check(!c.frames.slice(from).some((f) => f.type === 'card.created'), '메일을 읽고 카드(작업·일정·용건)가 떴다');
+  check((await added()) === eventsBefore, '메일을 읽고 일정이 들어갔다');
+
+  const [{ id }] = await list(c);
+  await dev(origin, o.signal, `/__dev/invalid_grant?account=${encodeURIComponent(o.account)}`, 'POST');
+  const asked = c.say('메일 확인해 줘');
+  await c.next(asked, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('connect-card@'), '다시 연결 카드');
+  check((await list(c))[0].status === 'reconnect', '끊긴 토큰인데 「다시 연결 필요」가 아니다');
+  await google(c, { ...o, connectionId: id });
+  check((await list(c))[0].status === 'connected', '다시 연결했는데 이어지지 않았다');
+  await disconnect(c);
+}
+
+/** 모델을 끈 브리핑, 접근을 끈 브리핑, 당긴 뒤 멈춘·지운 예약이 돌지 않는 것. */
+async function briefings(c, o) {
+  await fresh(c);
+  await google(c, o);
+  // 처음 연결이면 정리가 먼저 켰을 수 있다. 새로 켜서 「밤사이」를 하루로 되돌린다.
+  for (const s of await schedulesOf(c)) await c.call('DELETE', `/v1/schedules/${s.id}`);
+  const enabled = c.say('아침 브리핑 켜 줘');
+  await said(c, enabled, '아침 브리핑을 켰어요', '브리핑 켜기');
+  const briefing = (await schedulesOf(c)).find((s) => s.kind === 'briefing');
+  await c.call('PATCH', `/v1/schedules/${briefing.id}`, { version: briefing.version, instruction: '[오류]' });
+
+  // 「내일 알려 줘」는 하루 2개까지라 같은 날 다시 돌 수 있게 사용자가 정한 예약으로 만든다.
+  const made = [];
+  for (const what of ['멈출 일', '지울 일']) {
+    const from = c.say(`매일 9시에 ${what} ${o.run}`);
+    // 서버의 「예약했어요」 말풍선까지 기다려야 아래의 「알림이 가지 않았다」와 섞이지 않는다.
+    const saved = await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.text?.startsWith(`예약했어요: ${what}`) && f.payload.message.body.scheduleId, `${what} 예약`);
+    made.push((await schedulesOf(c)).find((s) => s.id === saved));
+  }
+  const [paused, removed] = made;
+  const due = (s) => c.call('POST', `/__dev/schedules/${s.id}/due`);
+  const refused = (s, status) => due(s).then(() => { throw new Error(`${status} 여야 할 당기기가 됐다`); }, (e) => check(e.message.includes(`: ${status} `), e.message));
+  const card = (from, what) => c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('briefing-card@') && f.payload.state, what);
+
+  // 셋을 함께 당기고 둘은 정리 전에 멈추고 지운다. 같은 정리에서 브리핑이 나가면 둘은 안 돈 것이다.
+  let from = c.frames.length;
+  await Promise.all([due(briefing), due(paused), due(removed)]);
+  await c.call('PATCH', `/v1/schedules/${paused.id}`, { version: (await schedulesOf(c)).find((s) => s.id === paused.id).version, state: 'paused' });
+  await c.call('DELETE', `/v1/schedules/${removed.id}`);
+  const quiet = await card(from, '모델을 끈 브리핑');
+  const titles = quiet.sections.map((s) => s.title);
+  check(!titles.includes('메일 요약') && titles.some((t) => t.startsWith('밤사이 메일')), `모델을 끈 브리핑: ${titles}`);
+  await refused(paused, 400);
+  await refused(removed, 404);
+  const { runs } = await c.call('GET', `/v1/schedules/${paused.id}/runs`);
+  check(runs.length === 0, `멈춘 예약이 돌았다: ${runs.map((r) => r.status)}`);
+  check(!c.frames.slice(from).some((f) => f.type === 'message.created' && /(멈출|지울) 일/.test(JSON.stringify(f.payload))), '멈춘·지운 예약의 알림이 갔다');
+
+  await c.vault.off();
+  from = c.frames.length;
+  await due(briefing);
+  const locked = await card(from, '접근을 끈 브리핑');
+  check(locked.note === LOCKED_NOTE && !locked.sections.some((s) => MAIL_SECTIONS.test(s.title)), `접근을 끈 브리핑: ${locked.note} / ${locked.sections.map((s) => s.title)}`);
+
+  await c.vault.open();
+  await disconnect(c);
+}
+
+export async function proactive({ client, api, signal, prefix, run }) {
+  const flows = [
+    ['pro-a', partialAndCut],
+    ['pro-b', instructionAndReconnect],
+    ['pro-c', briefings],
+  ];
+  const done = await Promise.allSettled(flows.map(async ([name, flow]) => flow(await client(name), { api, signal, run, account: `${prefix}-${name}@example.com` })));
+  const failed = done.filter((r) => r.status === 'rejected');
+  if (failed.length) throw new Error(failed.map((r) => r.reason.message).join(' / '));
+}

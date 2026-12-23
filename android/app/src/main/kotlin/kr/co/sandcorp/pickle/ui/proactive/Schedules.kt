@@ -277,7 +277,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
                 }
             }
         }
-        if (every == "once") Field(R.string.schedules_date, date, side) { date = it }
+        if (every == "once") Field(R.string.schedules_date, date, side, hint = R.string.schedules_date_hint) { date = it }
         if (every == "weekly") {
             FlowRow(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                 stringArrayResource(R.array.schedules_weekdays).forEachIndexed { i, name ->
@@ -285,7 +285,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
                 }
             }
         }
-        if (every == "monthly") Field(R.string.schedules_day, day, side) { day = it }
+        if (every == "monthly") Field(R.string.schedules_day, day, side, hint = R.string.schedules_day_hint) { day = it }
         Field(R.string.schedules_time, time, side, hint = R.string.schedules_time_hint) { time = it }
         if (briefing) {
             Include(R.string.schedules_include_mail, mail) { mail = it }
