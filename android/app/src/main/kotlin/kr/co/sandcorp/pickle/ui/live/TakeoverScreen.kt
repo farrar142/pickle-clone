@@ -48,6 +48,7 @@ import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -132,6 +133,18 @@ internal fun TakeoverScreen(
     LaunchedEffect(state.page?.generation, live, mode) { if (live) holder.call(LiveCall.setMode(mode)) }
     LaunchedEffect(state.page?.generation) { pasting?.cancel() }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val focused = LocalWindowInfo.current.isWindowFocused
+    fun type() {
+        val web = holder.view() ?: return
+        val input = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        web.requestFocus()
+        holder.call(LiveCall.keyboard(true)) {
+            input.restartInput(web)
+            input.showSoftInput(web, 0)
+        }
+    }
+    // 다른 앱에 다녀오거나 새 페이지로 다시 붙으면 자판은 떠 있어도 친 글이 갈 곳이 없다.
+    LaunchedEffect(focused, keyboardOpen, live, state.page?.generation) { if (focused && keyboardOpen && live) type() }
 
     Column(
         Modifier
@@ -162,14 +175,12 @@ internal fun TakeoverScreen(
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             BarButton(R.string.takeover_keyboard, live, selected = keyboardOpen) {
-                val input = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-                val web = holder.view() ?: return@BarButton
                 if (keyboardOpen) {
+                    val web = holder.view() ?: return@BarButton
                     holder.call(LiveCall.keyboard(false))
-                    input.hideSoftInputFromWindow(web.windowToken, 0)
+                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(web.windowToken, 0)
                 } else {
-                    web.requestFocus()
-                    holder.call(LiveCall.keyboard(true)) { input.showSoftInput(web, 0) }
+                    type()
                 }
             }
             BarButton(R.string.takeover_trackpad, live, selected = mode == PointerMode.Trackpad) {

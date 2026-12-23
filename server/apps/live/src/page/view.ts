@@ -31,6 +31,8 @@ export class View {
   offset: Point = { x: 0, y: 0 };
   screen: Size = { width: 0, height: 0 };
   video: Size = { width: 0, height: 0 };
+  /** 폰이 세로인가. 화면(WebView) 크기로는 알 수 없다: 자판이 뜨면 세로 폰도 폭이 높이보다 크다. */
+  portrait = false;
 
   /** 확대 전 영상 1px 의 화면 px. 크기를 모르면 0. */
   private get fit(): number {
@@ -52,23 +54,24 @@ export class View {
    * 화면이나 영상 크기가 바뀌었다. 폭이나 영상이 바뀌면(처음·돌리기) 처음 상태로,
    * 높이만 바뀌면(키보드) 배율과 보던 가운데를 둔다.
    */
-  resize(screen: Size, video: Size): void {
+  resize(screen: Size, video: Size, portrait = screen.height >= screen.width): void {
     const same = this.scale && screen.width === this.screen.width && video.width === this.video.width && video.height === this.video.height;
     const scale = this.scale;
     const middle = same ? this.middle() : null;
     this.screen = screen;
     this.video = video;
+    this.portrait = portrait;
     if (!middle || !this.fit) return this.reset();
     this.zoom = Math.max(1, scale / this.fit);
     this.lookAt(middle);
   }
 
-  /** 처음 상태: 가로 화면은 영상 전체가 보이게, 세로 화면은 확대해 가운데. */
+  /** 처음 상태: 가로 폰은 영상 전체가 보이게, 세로 폰은 화면 폭의 1.8배로(높이와 상관없이) 가운데. */
   reset(): void {
     this.offset = { x: 0, y: 0 };
     this.zoom = 1;
     if (!this.fit) return;
-    this.zoom = this.screen.width > this.screen.height ? 1 : PORTRAIT_ZOOM;
+    this.zoom = this.portrait ? Math.max(1, (PORTRAIT_ZOOM * (this.screen.width / this.video.width)) / this.fit) : 1;
     this.lookAt({ x: this.video.width / 2, y: this.video.height / 2 });
   }
 
