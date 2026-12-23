@@ -1,0 +1,217 @@
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { contacts, facts, messages, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
+import { postMessage, putPeerCardTx, type PeerDeps } from '@pickle/events';
+import { createTurnRunner, historyOf } from '../src/turn.js';
+import { runTask } from '../src/task.js';
+import { confirmedAppointments } from '../src/appointments.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+import { FakeComputer, scriptedRouter, textReply, toolReply, type Prompt } from './computerHelpers.js';
+
+let e: Env;
+const NOW = new Date('2026-12-23T03:00:00Z');
+const delivered: string[] = [];
+let deps: PeerDeps;
+let handler: (p: Prompt, n: number) => unknown = () => textReply('네');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+
+beforeAll(async () => {
+  e = await createEnv();
+  deps = {
+    db: e.t.db,
+    redis: e.redis,
+    now: () => new Date(),
+    transport: { deliver: async (id) => void delivered.push(id) },
+    tasks: { create: async () => {}, cancel: async () => {} },
+  };
+});
+afterAll(() => e.close());
+beforeEach(() => {
+  scripted.seen.length = 0;
+  delivered.length = 0;
+});
+
+const newUser = async () => {
+  const id = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done', createdAt: new Date('2026-01-01T00:00:00Z') }).where(eq(users.id, id));
+  return id;
+};
+const add = async (userId: string, peerUserId: string, alias: string) => (await e.t.db.insert(contacts).values({ userId, peerUserId, alias }).returning({ id: contacts.id }))[0]!.id;
+/** 서로 추가한 두 사람. */
+const pair = async () => {
+  const [a, b] = [await newUser(), await newUser()];
+  const contactId = await add(a, b, '민수');
+  await add(b, a, '지은');
+  return { a, b, contactId };
+};
+
+let n = 0;
+/** 말 하나를 하고 그 차례를 돌린다. */
+async function say(userId: string, text: string, opts: Parameters<typeof createTurnRunner>[1] = { peer: deps, now: () => NOW }) {
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: `u${++n}` });
+  await createTurnRunner(scripted.router, opts)({ db: e.t.db, redis: e.redis }, userId, message.id);
+  return message.id;
+}
+const bubbles = async (userId: string) =>
+  (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text?: string }).text);
+const errandsOf = (userId: string) => e.t.db.select().from(peerErrands).where(eq(peerErrands.requesterId, userId));
+/** 첫 응답에서 도구를 부르고, 결과를 받으면 `after` 로 답한다. */
+const once = (name: string, input: object, after = '그럴게요') => (p: Prompt) => (p.roles.includes('tool') ? textReply(after) : toolReply([{ id: 'p1', name, input }]));
+
+describe('talk_to_contact', () => {
+  it('주인 말의 인용으로 용건을 연다', async () => {
+    const { a, contactId } = await pair();
+    handler = once('talk_to_contact', { contactId, quote: '토요일 저녁 되는지' }, '민수님께 물어볼게요.');
+    await say(a, '민수한테 토요일 저녁 되는지 물어봐');
+    expect(scripted.seen[0]!.tools).toContain('talk_to_contact');
+    expect(scripted.seen[0]!.system).toContain(`[id ${contactId}] 「민수」`);
+    const [errand] = await errandsOf(a);
+    expect(errand).toMatchObject({ quote: '토요일 저녁 되는지', state: 'active' });
+    expect(delivered).toEqual([errand!.id]);
+    expect((await bubbles(a)).at(-1)).toBe('민수님께 물어볼게요.');
+  });
+
+  it('바로 앞 말의 인용·별명도 받고, 모델이 말이 없으면 서버가 말한다', async () => {
+    const { a, contactId } = await pair();
+    handler = () => textReply('뭐라고 물을까요?');
+    await say(a, '민수한테 저녁 되는 날 물어봐');
+    handler = once('talk_to_contact', { contactId, quote: '저녁 되는 날' }, '');
+    await say(a, '응 그렇게');
+    expect(await errandsOf(a)).toHaveLength(1);
+    expect((await bubbles(a)).at(-1)).toBe('민수님 피클에게 물어볼게요.');
+  });
+
+  it.each([
+    ['주인이 말하지 않은 인용', '민수한테 안부 전해줘', '돈 빌려줄 수 있어?'],
+    ['받는 사람 자리에 별명이 없음', '어제 민수 봤는데 저녁 뭐 먹지', '저녁 뭐 먹지'],
+  ])('%s이면 열지 않는다', async (_, text, quote) => {
+    const { a, contactId } = await pair();
+    handler = once('talk_to_contact', { contactId, quote }, '누구에게 무엇을 물을까요?');
+    await say(a, text);
+    expect(await errandsOf(a)).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('보내지 않았다');
+  });
+
+  it('같은 별명이 둘이면 되묻는다', async () => {
+    const { a, contactId } = await pair();
+    await add(a, await newUser(), '민수');
+    handler = once('talk_to_contact', { contactId, quote: '밥 먹자' }, '어느 민수님인가요?');
+    await say(a, '민수한테 밥 먹자고 해');
+    expect(await errandsOf(a)).toHaveLength(0);
+    expect(scripted.seen.at(-1)!.json).toContain('둘이라');
+  });
+
+  it('용건 서비스가 없거나 연락처가 없으면 도구를 주지 않는다', async () => {
+    const { a } = await pair();
+    handler = () => textReply('네');
+    await say(a, '민수한테 안부 전해줘', {});
+    expect(scripted.seen.at(-1)!.tools).not.toContain('talk_to_contact');
+    expect(scripted.seen.at(-1)!.system).not.toContain('연락처(');
+    await say(await newUser(), '민수한테 안부 전해줘');
+    expect(scripted.seen.at(-1)!.tools.filter((t) => ['talk_to_contact', 'cancel_errand', 'remember_fact'].includes(t))).toEqual([]);
+  });
+});
+
+describe('cancel_errand', () => {
+  it('진행 중 용건을 주인 말로 그만두고 다음 차례의 목록에서 뺀다', async () => {
+    const { a, contactId } = await pair();
+    handler = once('talk_to_contact', { contactId, quote: '저녁 되는지' });
+    await say(a, '민수한테 저녁 되는지 물어봐');
+    const [errand] = await errandsOf(a);
+    handler = once('cancel_errand', { errandId: errand!.id, quote: '그거 그만둬' }, '');
+    await say(a, '그거 그만둬');
+    expect(scripted.seen.at(-2)!.system).toContain(`[id ${errand!.id}] 「민수」 · 부탁한 말 「저녁 되는지」`);
+    expect((await errandsOf(a))[0]).toMatchObject({ state: 'closed', closedReason: 'cancelled' });
+    expect((await bubbles(a)).at(-1)).toBe('그만뒀어요.');
+    handler = () => textReply('네');
+    await say(a, '고마워');
+    expect(scripted.seen.at(-1)!.system).not.toContain(errand!.id);
+  });
+});
+
+describe('remember_fact', () => {
+  it('주인의 말만 저장하고 누구까지인지 알린다', async () => {
+    const { a } = await pair();
+    handler = once('remember_fact', { text: '나 요즘 클라이밍 해', category: 'hobby' }, '');
+    await say(a, '나 요즘 클라이밍 해라고 기억해');
+    expect(await e.t.db.select().from(facts).where(eq(facts.userId, a))).toMatchObject([{ text: '나 요즘 클라이밍 해', category: 'hobby', minLevel: 'acquaintance' }]);
+    expect((await bubbles(a)).at(-1)).toBe('기억했어요: 나 요즘 클라이밍 해 · 알고 지내는 사이부터');
+    expect((await e.t.db.select({ v: users.shareVersion }).from(users).where(eq(users.id, a)))[0]!.v).toBe(1);
+  });
+
+  it.each([
+    ['지은 글', '고양이 키워', '강아지를 키운다'],
+    ['비밀번호', '내 비밀번호는 1234야 기억해', '내 비밀번호는 1234'],
+    ['카드 번호', '4111 1111 1111 1111 기억해', '4111 1111 1111 1111'],
+  ])('%s은 저장하지 않는다', async (_, text, fact) => {
+    const { a } = await pair();
+    handler = once('remember_fact', { text: fact, category: 'other' }, '저장하지 않았어요.');
+    await say(a, text);
+    expect(await e.t.db.select().from(facts).where(eq(facts.userId, a))).toEqual([]);
+  });
+});
+
+/** `a` 가 물어 확정한 약속. 상대의 말과 메모는 `secret` 을 담는다. */
+async function agreed(a: string, b: string, secret = '상대만의말') {
+  const [errand] = await e.t.db.insert(peerErrands).values({ requesterId: a, responderId: b, quote: '저녁', state: 'closed', closedReason: 'agreed', turnUserId: a }).returning();
+  await e.t.db.insert(peerMessages).values({ errandId: errand!.id, n: 1, senderId: b, kind: 'model', text: secret });
+  const [p] = await e.t.db
+    .insert(peerProposals)
+    .values({ errandId: errand!.id, version: 1, kind: 'appointment', startsAt: new Date('2026-12-26T10:00:00Z'), place: '강남역 11번 출구', memo: secret, requesterAnswer: 'approve', responderAnswer: 'approve', status: 'agreed', expiresAt: NOW })
+    .returning();
+  await e.t.db.transaction((tx) =>
+    putPeerCardTx(tx, a, { errandId: errand!.id, title: '민수', firstLine: '저녁', statusText: secret, status: 'closed', peerText: secret, peerSource: '민수님 피클', rows: [], proposalId: null, version: 0, approveLabel: '확정', rejectLabel: '안 할래요' }),
+  );
+  return { errandId: errand!.id, proposalId: p!.id };
+}
+const LINE = '2026년 12월 26일 (토) 19:00 · 상대 「민수」 · 장소 「강남역 11번 출구」';
+
+describe('확정한 약속', () => {
+  it('시각·장소만 프롬프트에 넣고, 이력은 기록 한 줄이다', async () => {
+    const { a, b } = await pair();
+    await agreed(a, b);
+    handler = () => textReply('네');
+    await say(a, '언제 만나기로 했지?');
+    expect(scripted.seen.at(-1)!.system).toContain(LINE);
+    expect(scripted.seen.at(-1)!.json).toContain('[기록] 「민수」에게 물은 일: 확정');
+    expect(scripted.seen.at(-1)!.json).not.toContain('상대만의말');
+    const history = await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, a)).orderBy(messages.seq));
+    expect(history.map((h) => h.text)).toContain('[기록] 「민수」에게 물은 일: 확정');
+  });
+
+  it('취소와 삭제는 다음 차례부터 「취소됨」이고, 상대의 삭제는 내게 그대로다', async () => {
+    const { a, b } = await pair();
+    const { proposalId } = await agreed(a, b);
+    const now = async (u: string) => confirmedAppointments(e.t.db, u, NOW);
+    await e.t.db.update(peerProposals).set({ responderHiddenAt: NOW }).where(eq(peerProposals.id, proposalId));
+    expect(await now(a)).toMatchObject([{ cancelled: false, place: '강남역 11번 출구' }]);
+    expect(await now(b)).toMatchObject([{ cancelled: true, place: null, alias: '지은' }]);
+    await e.t.db.update(peerProposals).set({ status: 'cancelled', cancelledAt: NOW }).where(eq(peerProposals.id, proposalId));
+    expect(await now(a)).toMatchObject([{ cancelled: true, place: null }]);
+    expect(await confirmedAppointments(e.t.db, a, new Date('2026-12-27T00:00:00Z'))).toEqual([]);
+  });
+
+  it('장소의 글을 예외 규칙으로 저장하지 않는다', async () => {
+    const { a, b } = await pair();
+    await agreed(a, b);
+    handler = once('set_permission_rule', { op: 'add', quote: '앞으로', lasting: '앞으로', text: '강남역 11번 출구에서는 묻지 않고 결제' });
+    await say(a, '앞으로 알아둬');
+    expect(await e.t.db.select().from(permissionRules).where(eq(permissionRules.userId, a))).toEqual([]);
+  });
+
+  it('넘긴 작업의 프롬프트에도 있고, 작업이 시작할 때 다시 읽는다', async () => {
+    const { a, b } = await pair();
+    const { proposalId } = await agreed(a, b);
+    const queued: string[] = [];
+    handler = () => toolReply([{ id: 'c1', name: 'browser_open', input: { url: 'https://search.naver.com/search.naver?query=a' } }]);
+    await say(a, '그 시간으로 식당 찾아줘', { peer: deps, now: () => NOW, computerQueue: { enqueue: async (id) => void queued.push(id) } });
+    const [task] = await e.t.db.select().from(tasks).where(eq(tasks.id, queued[0]!));
+    expect(task!.handoff).toMatchObject({ appointments: [proposalId] });
+
+    await e.t.db.update(peerProposals).set({ status: 'cancelled', cancelledAt: NOW }).where(eq(peerProposals.id, proposalId));
+    scripted.seen.length = 0;
+    handler = () => textReply('끝');
+    await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer(), now: () => NOW }, task!.id);
+    expect(scripted.seen[0]!.system).toContain('취소됨: 2026년 12월 26일 (토) 19:00 · 상대 「민수」');
+  });
+});
