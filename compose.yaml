@@ -115,6 +115,19 @@ services:
     ports:
       - "127.0.0.1:${DEV_LLM_PORT:-8092}:${DEV_LLM_PORT:-8092}"
 
+  # --- profile google: 가짜 Google(개발·스테이징 전용, 명세 06 §15) ---
+  dev-google:
+    profiles: [google]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["node", "/app/server/apps/api/dist/devGoogleMain.js"]
+    environment:
+      DEV_GOOGLE_ALLOW: "1"
+      DEV_GOOGLE_HOST: 0.0.0.0
+      DEV_GOOGLE_PORT: ${DEV_GOOGLE_PORT:-8094}
+    ports:
+      - "127.0.0.1:${DEV_GOOGLE_PORT:-8094}:${DEV_GOOGLE_PORT:-8094}"
+
   # --- profile live: 브라우저 직접 조작의 live 와 TURN 중계. 값은 모두 개발용 가짜다 ---
   # api 는 호스트에서 돈다. .env 의 api 쪽 값(LIVE_PUBLIC_URL 등)은 .env.example 을 본다.
   live:

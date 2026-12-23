@@ -27,6 +27,7 @@ object PickleIcons {
     val ArrowBack = R.drawable.ic_arrow_back
     val Share = R.drawable.ic_share
     val Download = R.drawable.ic_download
+    val Delete = R.drawable.ic_delete
     val Search = R.drawable.ic_search
     val Web = R.drawable.ic_language
     val Writing = R.drawable.ic_edit_note

@@ -1,0 +1,113 @@
+// 구글 OAuth 의 worker 쪽: 코드 교환·회수와 연결의 access token 열기(명세 06 §7·§12). 토큰은 로그에 남기지 않는다.
+import { and, eq } from 'drizzle-orm';
+import { connections, vaultKeys } from '@pickle/db';
+import type { GoogleSettings } from '@pickle/protocol';
+import { VaultError, type VaultRecord } from '@pickle/vault';
+import type { FeatureDeps } from '../feature.js';
+import { markReconnect } from './reconnect.js';
+
+export const GOOGLE_SITE = 'googleapis.com';
+const TIMEOUT_MS = 20_000;
+
+/** 구글이 거절했거나 닿지 않았다. `code` 는 OAuth 의 `error` 값이나 상태 코드뿐이다. */
+export class OAuthError extends Error {
+  constructor(readonly code: string) {
+    super(`oauth ${code}`);
+    this.name = 'OAuthError';
+  }
+}
+
+export interface TokenAnswer {
+  accessToken: string;
+  refreshToken: string | null;
+  scopes: string[];
+  idToken: string | null;
+}
+
+async function post(url: string, form: Record<string, string>): Promise<Response> {
+  try {
+    return await fetch(url, { method: 'POST', body: new URLSearchParams(form), redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch {
+    throw new OAuthError('unreachable');
+  }
+}
+
+async function token(google: GoogleSettings, form: Record<string, string>): Promise<TokenAnswer> {
+  const res = await post(google.tokenUrl, { client_id: google.clientId, client_secret: google.clientSecret, ...form });
+  const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; refresh_token?: unknown; scope?: unknown; id_token?: unknown; error?: unknown };
+  if (!res.ok || typeof body.access_token !== 'string') throw new OAuthError(typeof body.error === 'string' ? body.error : String(res.status));
+  return {
+    accessToken: body.access_token,
+    refreshToken: typeof body.refresh_token === 'string' ? body.refresh_token : null,
+    scopes: typeof body.scope === 'string' ? body.scope.split(' ') : [],
+    idToken: typeof body.id_token === 'string' ? body.id_token : null,
+  };
+}
+
+export const exchangeCode = (google: GoogleSettings, code: string, codeVerifier: string): Promise<TokenAnswer> =>
+  token(google, { grant_type: 'authorization_code', code, code_verifier: codeVerifier, redirect_uri: google.redirectUri });
+
+/** 회수했으면 true. 실패는 던지지 않는다. */
+export async function revokeToken(google: GoogleSettings, value: string): Promise<boolean> {
+  return post(google.revokeUrl, { token: value }).then((r) => r.ok, () => false);
+}
+
+/** 토큰 끝점에서 TLS 로 바로 받은 것이라 서명은 보지 않는다(OpenID Connect Core 의 ID 토큰 검증). */
+export function accountOf(idToken: string | null): { sub: string; email: string } | null {
+  try {
+    const { sub, email } = JSON.parse(Buffer.from(idToken!.split('.')[1]!, 'base64url').toString('utf8')) as { sub?: unknown; email?: unknown };
+    return typeof sub === 'string' && typeof email === 'string' ? { sub, email } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 연결을 열지 못했다. `locked`: 접근이 꺼져 있다(앱을 열면 된다). `reconnect`: 다시 연결해야 한다.
+ * `gone`: 없거나 끊는 중. `error`: 구글·비밀 보관의 일시 오류.
+ */
+export class ConnectionClosed extends Error {
+  constructor(readonly reason: 'locked' | 'reconnect' | 'gone' | 'error') {
+    super(`connection ${reason}`);
+    this.name = 'ConnectionClosed';
+  }
+}
+
+type OpenDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>;
+
+/** 저장한 refresh token 을 비밀 보관에서 연다. 소유를 다시 확인한다. */
+export async function openRefreshToken(deps: Pick<OpenDeps, 'vault'>, row: { userId: string; keyRecord: unknown }, context: string): Promise<string> {
+  if (!deps.vault || !row.keyRecord) throw new ConnectionClosed('error');
+  try {
+    const { value } = await deps.vault.release({ userId: row.userId, source: { record: row.keyRecord as VaultRecord }, field: 'value', origin: `https://${GOOGLE_SITE}`, context });
+    return value;
+  } catch (e) {
+    throw new ConnectionClosed(e instanceof VaultError && e.code === 'delegation_absent' ? 'locked' : 'error');
+  }
+}
+
+/**
+ * 연결의 access token 을 연다. 일 하나(묶음·look_up·실행)를 시작할 때 한 번 부르고 메모리에만 둔다.
+ * `invalid_grant` 와 바뀐 암호화 키는 「다시 연결 필요」로 바꾸고 던진다.
+ */
+export async function openGoogleAccess(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<string> {
+  const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'google'))).limit(1);
+  if (!row || row.status === 'disconnecting') throw new ConnectionClosed('gone');
+  if (row.status === 'reconnect') throw new ConnectionClosed('reconnect');
+  if (!deps.connect.google) throw new ConnectionClosed('error');
+  const [key] = await deps.db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, o.userId)).limit(1);
+  if (key?.keyId !== (row.keyRecord as VaultRecord | null)?.key_id) {
+    await markReconnect(deps, o);
+    throw new ConnectionClosed('reconnect');
+  }
+  const refresh = await openRefreshToken(deps, row, o.context);
+  try {
+    return (await token(deps.connect.google, { grant_type: 'refresh_token', refresh_token: refresh })).accessToken;
+  } catch (e) {
+    if (e instanceof OAuthError && e.code === 'invalid_grant') {
+      await markReconnect(deps, o);
+      throw new ConnectionClosed('reconnect');
+    }
+    throw new ConnectionClosed('error');
+  }
+}
