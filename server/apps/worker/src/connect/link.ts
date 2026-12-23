@@ -1,6 +1,6 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { randomInt } from 'node:crypto';
-import { and, eq, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
@@ -19,6 +19,8 @@ type Connection = typeof connections.$inferSelect;
 
 /** 「끊는중」이 이보다 오래 남으면 다시 넣는다. */
 export const DISCONNECT_RETRY_MS = 60_000;
+/** 제공자의 연결이 만드는 기억의 출처. */
+const MEMORY_SOURCES: Record<ConnectProvider, string[]> = { google: ['gmail', 'calendar'], naver: ['naver'] };
 const NAME_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 const recordName = (): string => `CONN_${Array.from({ length: 8 }, () => NAME_CHARS[randomInt(NAME_CHARS.length)]).join('')}`;
 
@@ -248,13 +250,23 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'calendar_add'), inArray(pendingActions.state, ['open', 'failed']), cardsOfThis), { state: 'expired', statusText: '연결을 끊어 닫았어요', wipe: true });
   await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'connectionId' = ${row.id}`), { state: 'expired', statusText: '연결을 끊었어요' });
   await deps.db.transaction(async (tx) => {
-    // 끊는 중 묶음 저장과 겹치지 않게 연결 행을 먼저 잠근다.
-    await tx.select({ id: connections.id }).from(connections).where(where).for('update');
+    // 끊는 중 묶음 저장과 겹치지 않게 연결 행을 먼저 잠근다. 같은 제공자의 것을 모두 잠가, 둘을 한꺼번에 끊어도 뒤의 것이 마지막임을 안다.
+    const same = await tx
+      .select({ id: connections.id })
+      .from(connections)
+      .where(and(eq(connections.userId, job.userId), eq(connections.provider, row.provider)))
+      .orderBy(connections.id)
+      .for('update');
     await tx
       .update(schedules)
       .set({ deletedAt: deps.now(), state: 'ended', nextAt: null, instruction: '' })
       .where(and(eq(schedules.userId, job.userId), eq(schedules.kind, 'check_reply'), sql`${schedules.target}->>'connectionId' = ${row.id}`));
-    if (job.deleteMemories) await tx.delete(memories).where(and(eq(memories.userId, job.userId), eq(memories.connectionId, row.id)));
+    if (job.deleteMemories) {
+      // 앞서 끊은 연결의 기억은 `connection_id` 가 비어 있다. 다른 연결이 남으면 어느 계정 것인지 몰라 둔다.
+      const last = same.every((c) => c.id === row.id);
+      const orphaned = last ? and(isNull(memories.connectionId), inArray(memories.source, MEMORY_SOURCES[row.provider as ConnectProvider])) : undefined;
+      await tx.delete(memories).where(and(eq(memories.userId, job.userId), or(eq(memories.connectionId, row.id), orphaned)));
+    }
     await tx.delete(connections).where(where);
   });
   await emit(deps, job.userId, 'connection.updated', { connectionId: row.id });
