@@ -59,11 +59,12 @@ import kr.co.sandcorp.pickle.ui.SubPage
 import kr.co.sandcorp.pickle.ui.TabTitle
 import java.util.UUID
 
-internal const val EXPLORE_READY = false
+internal const val EXPLORE_READY = true
 
 private const val UNDO_MS = 5_000L
 private const val PENDING_POLL_MS = 3_000L
-private const val PENDING_POLLS = 10
+/** 「제안」은 최대 30초 + 모델 시간 뒤에 온다. 서버의 만드는 중 표시는 5분이면 없어진다. */
+private const val PENDING_POLLS = 100
 
 /** 서버에 둘러보기가 없다(연결 기능이 꺼진 배포·옛 서버). */
 private class ExploreLoad(val explore: Explore?, val off: Boolean = false)
