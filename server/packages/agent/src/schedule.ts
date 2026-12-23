@@ -6,6 +6,7 @@ export const UPDATE_SCHEDULE = 'update_schedule';
 export const PAUSE_SCHEDULE = 'pause_schedule';
 export const DELETE_SCHEDULE = 'delete_schedule';
 export const REMIND_LATER = 'remind_later';
+export const TURN_ON_BRIEFING = 'turn_on_briefing';
 
 const rule = {
   type: 'object',
@@ -58,6 +59,16 @@ export function scheduleToolSet(o: { existing: boolean }): ToolSet {
           [DELETE_SCHEDULE]: tool({ description: '사용자가 지워 달라고 한 예약을 지운다.', inputSchema: obj({ id, quote }, ['id', 'quote']) }),
         }
       : {}),
+  };
+}
+
+/** 지웠거나 아직 없는 아침 브리핑을 켜는 도구(#483). 켜져 있거나 멈춘 것이 있으면 주지 않는다. */
+export function briefingToolSet(): ToolSet {
+  return {
+    [TURN_ON_BRIEFING]: tool({
+      description: '사용자가 아침 브리핑을 켜 달라(다시 보내 달라)고 했을 때 켠다.',
+      inputSchema: obj({ quote, time: { type: 'string', description: 'HH:MM (24시간). 사용자가 시각을 말하지 않았으면 비운다' } }, ['quote']),
+    }),
   };
 }
 
