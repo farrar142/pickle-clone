@@ -133,6 +133,8 @@ export const pickles = pgTable('pickles', {
   readyAt: ts('ready_at'),
   /** 남에게 알려 주는 ID. 처음 볼 때 만든다. */
   contactId: text('contact_id').unique(),
+  /** 통화 목소리(합성 어댑터의 id). null 이면 기본 목소리. */
+  voice: text('voice'),
 }, (t) => [check('pickles_autonomy_check', sql`${t.autonomy} IN ('ask_always', 'ask_irreversible', 'ask_when_needed')`)]);
 
 export const messages = pgTable(
@@ -174,6 +176,8 @@ export const tasks = pgTable(
     /** 도는 작업에 온 취소·변경 말, 또는 마지막 답의 봉인(둘째 조각 명세 §4). */
     /** 예약 실행이 만든 작업이면 그 실행. */
     scheduleRunId: uuid('schedule_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'set null' }),
+    /** 통화 중에 맡긴 작업이면 그 통화(명세 07 §7). */
+    fromCallId: uuid('from_call_id').references((): AnyPgColumn => calls.id, { onDelete: 'set null' }),
     interrupt: jsonb('interrupt').$type<{ kind: 'cancel' | 'change'; texts: string[] } | { kind: 'sealed' }>(),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
@@ -746,4 +750,88 @@ export const exploreCards = pgTable(
     textKey: text('text_key').notNull(),
   },
   (t) => [index('explore_cards_user_idx').on(t.userId, t.createdOn)],
+);
+
+export const calls = pgTable(
+  'calls',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    kind: text('kind').$type<'user' | 'phone'>().notNull(),
+    status: text('status').$type<'starting' | 'active' | 'ended'>().notNull().default('starting'),
+    endReason: text('end_reason'),
+    /** 음성 에이전트가 10초마다 갱신한다. */
+    heartbeatAt: ts('heartbeat_at'),
+    createdAt: createdAt(),
+    endedAt: ts('ended_at'),
+  },
+  (t) => [
+    index('calls_user_idx').on(t.userId, t.createdAt),
+    index('calls_open_idx').on(t.status).where(sql`${t.status} <> 'ended'`),
+    uniqueIndex('calls_one_open_user_key').on(t.userId).where(sql`${t.kind} = 'user' AND ${t.status} <> 'ended'`),
+    check('calls_kind_check', sql`${t.kind} IN ('user', 'phone')`),
+    check('calls_status_check', sql`${t.status} IN ('starting', 'active', 'ended')`),
+  ],
+);
+
+/** 대행 전화(지금은 연습 전화만). 삭제하면 말·조건·결과를 지우고 `created_at`·`called_at` 만 뜻이 남는다(`deleted_at`). */
+export const phoneCalls = pgTable(
+  'phone_calls',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    callId: uuid('call_id').references(() => calls.id, { onDelete: 'set null' }),
+    fromCallId: uuid('from_call_id').references(() => calls.id, { onDelete: 'set null' }),
+    practice: boolean('practice').notNull().default(true),
+    /** 상대 연락처(`contacts.id`). 연락처를 지워도 기록은 남는다. */
+    contactId: uuid('contact_id').references(() => contacts.id, { onDelete: 'set null' }),
+    label: text('label').notNull(),
+    purpose: text('purpose').notNull(),
+    terms: jsonb('terms').$type<{ date?: string; time?: string; people?: number; name?: string }>().notNull().default({}),
+    disclose: jsonb('disclose').$type<string[]>().notNull().default([]),
+    status: text('status')
+      .$type<'awaiting_approval' | 'queued' | 'calling' | 'active' | 'waiting_owner' | 'completed' | 'no_answer' | 'declined' | 'failed' | 'cancelled'>()
+      .notNull(),
+    outcome: text('outcome').$type<'done' | 'not_done' | 'needs_owner' | 'cut'>(),
+    result: jsonb('result').$type<{ outcome: 'done' | 'not_done' | 'needs_owner' | 'cut'; agreed: 'yes' | 'no' | 'unclear'; date?: string; time?: string; price?: number }>(),
+    title: text('title'),
+    archivedAt: ts('archived_at'),
+    deletedAt: ts('deleted_at'),
+    createdAt: createdAt(),
+    queuedAt: ts('queued_at'),
+    /** 거는 중이 된 때. 하루 횟수는 이것을 센다. */
+    calledAt: ts('called_at'),
+    answeredAt: ts('answered_at'),
+    endedAt: ts('ended_at'),
+  },
+  (t) => [
+    index('phone_calls_user_idx').on(t.userId, t.createdAt),
+    check('phone_calls_status_check', sql`${t.status} IN ('awaiting_approval', 'queued', 'calling', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled')`),
+  ],
+);
+
+export const phoneLines = pgTable(
+  'phone_lines',
+  {
+    phoneCallId: uuid('phone_call_id').notNull().references(() => phoneCalls.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    speaker: text('speaker').$type<'pickle' | 'other'>().notNull(),
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.phoneCallId, t.seq] }), check('phone_lines_speaker_check', sql`${t.speaker} IN ('pickle', 'other')`)],
+);
+
+export const phoneQuestions = pgTable(
+  'phone_questions',
+  {
+    id: id(),
+    phoneCallId: uuid('phone_call_id').notNull().references(() => phoneCalls.id, { onDelete: 'cascade' }),
+    question: text('question').notNull(),
+    answer: text('answer'),
+    status: text('status').$type<'open' | 'answered' | 'expired'>().notNull().default('open'),
+    createdAt: createdAt(),
+    answeredAt: ts('answered_at'),
+  },
+  (t) => [index('phone_questions_call_idx').on(t.phoneCallId), check('phone_questions_status_check', sql`${t.status} IN ('open', 'answered', 'expired')`)],
 );

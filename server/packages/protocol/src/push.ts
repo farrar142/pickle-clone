@@ -2,4 +2,6 @@
 export type NoticePushData =
   | { type: 'briefing'; title: string }
   | { type: 'schedule'; scheduleId: string; title: string }
-  | { type: 'connection'; connectionId: string; title: string };
+  | { type: 'connection'; connectionId: string; title: string }
+  // 연습 전화(명세 07): 거는 중·주인 질문·결과.
+  | { type: 'phone'; phoneCallId: string; title: string };

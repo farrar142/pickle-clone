@@ -7,7 +7,8 @@ import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
 import { NO_PEER_TASKS, patchCard, preemptChannel, type PeerDeps, type Speaker, type TaskCardState } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
-import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_SCHEDULE, QUEUE_SYNC, type ConnectJob, type ReadJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
+import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
+import { runPhoneJob } from './voice/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
 import { resumeTask, runTask } from './task.js';
@@ -322,6 +323,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         featureWorker<ReadJob>(QUEUE_READ, 2, async (job) => void (await features.list.find((m) => m.readJob)?.readJob!(features.deps, job))),
         featureWorker<SyncJob>(QUEUE_SYNC, 1, async (job) => void (await features.list.find((m) => m.syncJob)?.syncJob!(features.deps, job))),
         featureWorker<ScheduleJob>(QUEUE_SCHEDULE, 2, (job) => runScheduleJob(features, job)),
+        featureWorker<PhoneJob>(QUEUE_PHONE, 1, (job) => runPhoneJob(features, job)),
       ]
     : [];
 

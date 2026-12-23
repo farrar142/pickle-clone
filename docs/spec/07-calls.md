@@ -437,8 +437,7 @@ sequenceDiagram
 | 개발용 화면·시험 API 가 운영에 열림 | §8(운영 compose 가 값을 고정·compose 검사·토큰). `/__dev/calls/{id}/say` 는 로그인한 본인의 통화만 |
 | 남의 연습 전화를 받음 | 받기·거절·대본 API 는 본인 행만, 토큰은 그 방만 |
 | 연습을 실제 예약·결제로 여김 | §8 「연습임을 드러내기」, 결과는 고정 틀, 작업·기억·약속으로 이어지지 않음 |
-| 합성 요금이 나옴 | §10 무료 분량이 있는 어댑터의 상한(90%에서 mac 목소리로) |
-| 말할 글이 바깥으로 나감 | 바깥 합성을 고르면 피클이 말할 글(이름·약속이 들어갈 수 있다)이 그 회사로 나간다. 받아 적은 소리와 사용자의 말은 보내지 않는다. 자격 값은 음성 에이전트에만 준다 |
+| 말할 글이 바깥으로 나감 | 바깥 합성은 피클이 말할 글(이름·약속이 들어갈 수 있다)이 그 회사로 나간다. 받아 적은 소리와 사용자의 말은 보내지 않는다 |
 | 통화로 허락·설정을 바꿈(옆 사람 목소리, TV) | §6 허용 목록과 「말한 응은 허락이 아니다」 |
 | 상대가 말로 피클을 조종 | §8 따로 만든 문맥·두 도구·정해진 결과 꼴 |
 | 통화를 되풀이해 비용·자리 차지 | 통화 만들기는 채팅과 같은 속도 제한, 30분, 동시 1, 대행 하루 10 |
@@ -450,7 +449,7 @@ sequenceDiagram
 | 실시간 전송 | LiveKit 자체 호스팅 | — | 공식 이미지에 arm64 가 있다([Docker Hub](https://hub.docker.com/r/livekit/livekit-server/tags)) |
 | 음성 인식 | [whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo)(mlx-whisper) | [streaming zipformer-ko](https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16)(Apache 2.0), SenseVoice(sherpa-onnx) | 0.4초, 2.9GB, 첫 로드 17초, 셋 중 가장 정확. MIT |
 | 음성 합성(`mac`) | [Qwen3-TTS 0.6B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice) 8bit(mlx-audio) | [Supertonic 3](https://github.com/supertone-oss-archive/supertonic) | 첫 소리 0.12~0.18초(흘려받기), 문장 완성 1.1~1.4초, 3.4GB, 첫 로드 13초. Apache 2.0 |
-| 음성 합성(바깥 하나) | 미정: Edge TTS·Azure·[Google Cloud Text-to-Speech](https://cloud.google.com/text-to-speech/pricing) 가운데 설정으로 고른다 | mac 의 Qwen3-TTS(갈아탈 곳) | 아래 「합성 어댑터」 |
+| 음성 합성(바깥) | [Edge TTS](https://github.com/rany2/edge-tts) `ko-KR-SunHiNeural` | mac 의 Qwen3-TTS(갈아탈 곳) | 아래 「합성 어댑터」 |
 
 - zipformer-ko 는 0.02초·0.36GB 로 말하는 도중의 글을 내지만 앞머리를 놓치고 전화번호를 틀려 최종 글자로 쓰지 않는다. 말 끝 판단을 돕는 용도로는 뒤에 더할 수 있다.
 - SenseVoice 는 0.05초·0.9GB 지만 전화번호가 깨지고 [라이선스](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)에 상업 이용이 명시되어 있지 않다.
@@ -473,25 +472,12 @@ sequenceDiagram
 
 ### 합성 어댑터
 
-**바깥 합성 하나와 mac 의 Qwen3-TTS** 를 둔다. 바깥이 막히거나 느리면 mac 으로 옮겨 간다. 설정 `VOICE_TTS_PROVIDER`(`mac`·`edge`·`azure`·`google`)로 고르며, **어느 바깥 합성인지는 아직 정하지 않았다.** 비어 있으면 `mac` 이다.
-
-| 바깥 후보 | 아는 것 |
-|---|---|
-| Edge TTS(예: `ko-KR-SunHiNeural`) | 비공식 경로라 예고 없이 막힐 수 있다. 첫 소리 0.31~0.40초(5번 잰 값). 소리가 mp3 라 통화에 쓰려면 푼다 |
-| Azure | 무료 분량과 첫 소리 시간은 고를 때 공식 문서와 측정으로 확인한다 |
-| Google Chirp 3 HD(ko-KR, 흘려받기) | 매달 무료 100만 자(WaveNet·Standard 400만 자), 넘으면 과금, 결제 계정 필요, 공백·줄바꿈도 센다([가격](https://cloud.google.com/text-to-speech/pricing)). [한도](https://docs.cloud.google.com/text-to-speech/quotas) 분당 200회, 동시 흘려받기 100, 요청당 5,000바이트 |
+**바깥 합성은 Edge TTS(`ko-KR-SunHiNeural`)** 이고, 막히거나 느리면 mac 의 Qwen3-TTS 로 옮겨 간다. 설정 `VOICE_TTS_PROVIDER`(`edge`·`mac`)로 고르며 비어 있으면 `edge` 다. Edge TTS 는 비공식 경로라 예고 없이 막힐 수 있고, 첫 소리는 0.31~0.40초(5번 잰 값)이며, 소리가 mp3 라 통화에 쓰려면 푼다. 키와 요금이 없다. 다른 바깥 합성은 만들지 않고 `TextToSpeech` 로 갈아 끼울 수 있게만 둔다.
 
 **갈아타기**
 
 - 바깥 합성이 실패하거나 첫 소리가 1.5초 안에 오지 않으면 **그 문장부터** mac 목소리로 말하고, 그 통화 동안은 되돌리지 않는다. 목소리가 바뀌는 것은 드러나도 되고 안내 문구를 만들지 않는다.
 - 갈아탈 수 있게 통화를 만들 때 mac 합성도 함께 올려 둔다. mac 까지 실패하면 `voice_unavailable` 이다.
-
-**무료 분량이 있는 어댑터의 상한** — 요금이 나오지 않게 한다.
-
-- 서버가 보내기 전에 글자 수를 더해 `tts_usage` 에 어댑터별로 달마다 적는다. 실패한 요청도 센다. 달의 경계는 청구 주기에 맞춘다.
-- 센 값이 `VOICE_TTS_FREE_CHARS` 의 `VOICE_TTS_FREE_LIMIT_PERCENT`(기본 90, 상한 95)를 넘으면 mac 목소리다. 이것은 **통화를 시작할 때** 정한다. 남는 10%는 통화 하나가 쓰는 양보다 훨씬 크다.
-- 자격 값이 없으면 mac 목소리다.
-- 무료 분량은 결제 계정 단위이므로 그 계정에서 합성을 쓰는 곳은 운영 하나다. 스테이징은 `mac` 이다.
 
 **목소리.** 앱에는 아직 목소리 설정이 없다. 합성 어댑터의 `voices()` 는 한국어로 들을 만한 목소리만 내고, 둘 이상일 때만 「나의 피클」의 피클 프로필에 「목소리」 줄을 둔다. Qwen3-TTS 는 목소리 9개 가운데 한국어 원어민이 `Sohee` 하나다. 바깥 합성에 ko-KR 목소리가 둘 이상이면 줄이 생긴다. mac 으로 옮겨 간 통화는 mac 의 목소리로 말한다.
 
@@ -553,7 +539,6 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `phone_lines` | `phone_call_id`, `seq`, `speaker`(pickle·other), `text`, `created_at` |
 | `phone_questions` | `id`, `phone_call_id`, `question`, `answer`, `status`, 시각들 |
 | `tasks` | `from_call_id` 칸 |
-| `tts_usage` | `month`, `provider`, `chars` |
 
 `pending_actions` 의 종류 검사에 `phone_call` 을 더하는 마이그레이션이 필요하다.
 
@@ -562,11 +547,20 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | 어댑터 | 모양 | 실제 | 시험 |
 |---|---|---|---|
 | `SpeechToText` | `open(lang) → push(pcm16 16kHz) / onPartial / onFinal / close` | 음성 게이트웨이 WebSocket | 넣은 글을 그대로 낸다 |
-| `TextToSpeech` | `voices()`, `synth(text, voice, abort) → pcm 흐름` | `mac`(음성 게이트웨이 HTTP) · 바깥 하나(`edge`·`azure`·`google`) | 글 길이만큼의 무음, 글을 기록 |
+| `TextToSpeech` | `voices()`, `synth(text, voice, abort) → pcm 흐름` | `mac`(음성 게이트웨이 HTTP) · 바깥(`edge`) | 글 길이만큼의 무음, 글을 기록 |
 | `RealtimeTransport` | `createRoom`, `token`, `deleteRoom`, `join → 소리 들어옴/내보내기/참가자 사건` | LiveKit | 프로세스 안 되돌림 |
 | `PhoneLine` | `dial(phoneCall) → answered/no_answer/declined/failed`, `hangup`, `sendDtmf`(미구현) | `practice`(앱의 받는 화면·대본). 실제 회선은 없다 | `stub`(개발용 받는 화면), 프로세스 안 대본 |
 
-음성 게이트웨이의 api: `WS /v1/stt`, `POST /v1/tts`, `GET /v1/health`(모델이 올라와 있는지까지), `POST /v1/load`, 모두 토큰. 자리가 없으면 429.
+통화를 만든 쪽(api, 연습 전화는 worker)은 `voice` 큐에 통화를 넣고, 음성 에이전트가 받아 그 방(이름은 통화 id)에 들어간다.
+
+음성 게이트웨이의 api: `WS /v1/stt`, `POST /v1/tts`, `GET /v1/health`(모델이 올라와 있는지까지), `POST /v1/load`, 모두 토큰(`Authorization: Bearer`). 자리가 없으면 429.
+
+| 길 | 주고받는 것 |
+|---|---|
+| `WS /v1/stt?lang=ko` | 보냄: PCM16LE mono 16kHz(binary), 한 말의 끝 `{"type":"end"}`. 받음: `{"type":"partial","text"}`, `end` 마다 `{"type":"final","text"}` 하나. 연결은 이어 쓴다 |
+| `POST /v1/tts` `{text, voice}` | PCM16LE mono 24kHz 흐름(chunked) |
+| `GET /v1/health` | `{"loaded": true}` |
+| `POST /v1/load` | 202 |
 
 ## 15. 저장·보관·로그
 
@@ -603,11 +597,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `PHONE_STUB_ALLOW` | 스테이징만 |
 | `PHONE_STUB_TOKEN` | 스테이징만 |
 | `DEV_VOICE_ALLOW` | 스테이징·시험만 |
-| `VOICE_TTS_PROVIDER` | `mac`(비었을 때)·`edge`·`azure`·`google`. 바깥은 미정. 스테이징은 `mac` |
-| `GOOGLE_TTS_CREDENTIALS_JSON` | 비밀. `google` 일 때, 음성 에이전트만 |
-| `AZURE_SPEECH_KEY`·`AZURE_SPEECH_REGION` | 비밀. `azure` 일 때, 음성 에이전트만 |
-| `VOICE_TTS_FREE_CHARS` | 고른 어댑터의 달 무료 글자 수(`google` 기본 100만) |
-| `VOICE_TTS_FREE_LIMIT_PERCENT` | 기본 90 |
+| `VOICE_TTS_PROVIDER` | `edge`(비었을 때)·`mac` |
 
 대장 몫:
 
@@ -615,7 +605,6 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 2. mac 에 음성 게이트웨이를 띄우고(Python, mlx-whisper·mlx-audio, 모델 두 개 내려받기, 로그인 때 다시 뜨기, 통화가 없으면 10분 뒤 모델 내리기), 서버에서만 닿게 하고 토큰 넣기.
 3. 배포 `.env` 에 위 값. `PHONE_LINE` 은 compose 가 정하므로 적지 않는다.
 4. 스테이징 개발용 받는 화면의 토큰(`PHONE_STUB_TOKEN`) 만들어 넣고 보관.
-5. 바깥 합성이 정해지면: `google`·`azure` 는 결제 계정과 키, 예산 알림(그 계정의 합성은 다른 곳에서 쓰지 않는다). `edge` 는 키가 없다.
 
 ## 17. 시험
 
@@ -623,7 +612,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 
 | 층 | 무엇 |
 |---|---|
-| 단위(순수) | 통화·대행 상태 기계(시한 모두), 말 이어 붙이기, 문장 자르기, 메아리 거르기, 허용 도구 목록, `quotableText` 의 `voice`·`fromCall`, 하루 횟수 경계(새벽 4시), 조건과 `agreed` 견주기, 숫자 가리기, 합성 글자 수와 90% 경계·달 바뀜, 바깥 합성 실패·느림 때 mac 으로 갈아타기, 연습 전화의 고정 문구(카드·거는 말·첫마디·결과·알림에 「연습」, 「예약됐」 없음) |
+| 단위(순수) | 통화·대행 상태 기계(시한 모두), 말 이어 붙이기, 문장 자르기, 메아리 거르기, 허용 도구 목록, `quotableText` 의 `voice`·`fromCall`, 하루 횟수 경계(새벽 4시), 조건과 `agreed` 견주기, 숫자 가리기, 바깥 합성 실패·느림 때 mac 으로 갈아타기, 연습 전화의 고정 문구(카드·거는 말·첫마디·결과·알림에 「연습」, 「예약됐」 없음) |
 | 통합(DB, 되돌림 전송, 스텁 인식·합성, devLlm) | 말 → 답 → 말풍선; 「응」이 카드를 승인하지 않음; 친 말의 차례가 통화 말풍선 때문에 건너뛰어지지 않음; 동시 통화 둘 중 하나만; 끊긴 통화 청소; 대행 전화 대본 다섯; 연습 결과가 사실·기억·약속·일정·작업을 만들지 않음; 컴퓨터 작업에 `phone_call` 이 없음; 남의 전화는 받기·대본이 안 됨 |
 | 앱 | 화면 상태(가짜 전송): 버튼 조건, 탭 이동 때 끝, 접기, 권한 거절, 받는 화면과 「연습」 표시 |
 | 구성 | `compose_check.sh`: 운영 겹침은 `.env` 에 무엇을 적어도 `PHONE_LINE=practice` 이고 개발용 값이 비어 있음, 스테이징 겹침은 `stub`, 새 `:?` 없음 |
@@ -657,12 +646,12 @@ flowchart LR
 
 | 덩어리 | 내용 | 주로 만지는 곳 |
 |---|---|---|
-| S | arm64 에서 LiveKit·Agents(Node)·VAD 가 도는지, mac 에서 두 음성 모델을 함께 올린 메모리·속도, 바깥 합성의 첫 소리 시간(키가 없는 후보는 뒤로) | 버리는 코드 |
+| S | arm64 에서 LiveKit·Agents(Node)·VAD 가 도는지, mac 에서 두 음성 모델을 함께 올린 메모리·속도, 바깥 합성의 첫 소리 시간 | 버리는 코드 |
 | 0 | 프로토콜, DB, env, 어댑터 인터페이스와 스텁, `quotableText`·이력 표시·`call:` 제외·`body.text` 를 읽는 곳 | `packages/*`, `apps/worker` 의 `turn.ts`·`interrupt.ts`·`siteRow.ts`·`peer/cards.ts` |
 | 1 | 음성 게이트웨이(모델 올리기·내리기, 숫자 풀기 포함) | `voice-gateway/`(새 폴더) |
 | 2 | 통화 API, 음성 에이전트, 상태 기계, 청소 | `apps/api`, `apps/worker/src/voice` |
 | 3 | 흘려받는 통화 차례, 허용 도구, 작업의 `from_call_id` | `packages/agent`, `apps/worker`(`voice/`·`task.ts`) |
-| G | 바깥 합성 어댑터, mac 으로 갈아타기, 무료 분량 상한 | `apps/worker/src/voice` |
+| G | Edge TTS 어댑터, mac 으로 갈아타기 | `apps/worker/src/voice` |
 | 4 | compose 겹침 파일, 운영·스테이징 문서, `compose_check.sh` | 배포 |
 | 5 | 통화 화면·서비스·권한, 말풍선 묶음 | `android/app` |
 | 6 | `phone_call`, 카드, 대행 문맥, 가드, 결과 고정 틀, `/v1/phone-calls` 와 받기·대본 | `apps/worker`, `apps/api` |
@@ -686,7 +675,7 @@ flowchart LR
 | 대행 통화 중 주인의 「끊기」 | 둔다 |
 | 통화에서 시작한 작업의 자율 수준 | 최고 수준은 한 단계 낮춘다 |
 | mac 의 음성 모델 | 정확한 짝, 통화가 없으면 내린다 |
-| 음성 모델 | 인식 whisper large-v3-turbo. 합성은 바깥 하나(Edge TTS·Azure·구글, 미정) + mac Qwen3-TTS 0.6B(갈아탈 곳) |
+| 음성 모델 | 인식 whisper large-v3-turbo. 합성은 바깥 Edge TTS + mac Qwen3-TTS 0.6B(갈아탈 곳) |
 | 에이전트 위치 | 서버. mac 은 음성 게이트웨이만 |
 | 말한 「응」 | 허락이 아니다. 카드만 |
 | 받아 적은 글 | 채팅에 남되 `quote`·기억의 근거가 아니다 |

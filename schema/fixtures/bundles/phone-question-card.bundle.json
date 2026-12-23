@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "phone-question-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "연습 전화",
+        "style": "title"
+      },
+      {
+        "type": "PhoneQuestion",
+        "phoneCallId": "{{ state.phoneCallId }}",
+        "questionId": "{{ state.questionId }}",
+        "question": "{{ state.question }}",
+        "status": "{{ state.status }}",
+        "doneText": "{{ state.doneText }}",
+        "fallback": {
+          "type": "Text",
+          "text": "앱을 업데이트하면 답할 수 있어요",
+          "style": "caption"
+        }
+      }
+    ]
+  }
+}

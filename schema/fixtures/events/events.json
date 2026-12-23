@@ -20,7 +20,10 @@
     { "name": "connection.updated", "message": { "id": 90, "type": "connection.updated", "ts": "2026-12-23T04:00:00Z", "payload": { "connectionId": "c1" } } },
     { "name": "connection.failed", "message": { "id": 91, "type": "connection.failed", "ts": "2026-12-23T04:00:00Z", "payload": { "provider": "google","reason": "expired" } } },
     { "name": "schedule.updated", "message": { "id": 92, "type": "schedule.updated", "ts": "2026-12-23T04:00:00Z", "payload": { "scheduleId": "s1" } } },
-    { "name": "memory.updated", "message": { "id": 93, "type": "memory.updated", "ts": "2026-12-23T04:00:00Z", "payload": {} } }
+    { "name": "memory.updated", "message": { "id": 93, "type": "memory.updated", "ts": "2026-12-23T04:00:00Z", "payload": {} } },
+    {"name": "call.changed", "message": {"id": 90, "type": "call.changed", "ts": "2026-12-21T04:00:00Z", "payload": {"callId": "c1", "status": "ended", "endReason": "user"}}},
+    {"name": "phone.changed", "message": {"id": 91, "type": "phone.changed", "ts": "2026-12-21T04:00:00Z", "payload": {"phoneCallId": "p1", "status": "calling"}}},
+    {"name": "phone.line", "message": {"id": 92, "type": "phone.line", "ts": "2026-12-21T04:00:00Z", "payload": {"phoneCallId": "p1", "seq": 1}}}
   ],
   "invalid": [
     { "name": "모르는 자율 수준", "message": { "id": 6, "type": "autonomy.changed", "ts": "2026-12-21T04:00:00Z", "payload": { "autonomy": "never" } } },

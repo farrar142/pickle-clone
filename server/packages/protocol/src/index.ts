@@ -10,6 +10,8 @@ export * from './peer.js';
 export * from './peerBundles.js';
 export * from './invites.js';
 export * from './connect.js';
+export * from './calls.js';
+export * from './callBundles.js';
 export * from './memories.js';
 export * from './schedules.js';
 export * from './scheduleRule.js';

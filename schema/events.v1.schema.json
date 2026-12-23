@@ -218,6 +218,27 @@
             "type": { "const": "memory.updated" },
             "payload": { "type": "object", "additionalProperties": false, "properties": {} }
           }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "call.changed" },
+            "payload": { "type": "object", "required": ["callId", "status", "endReason"], "additionalProperties": false, "properties": { "callId": { "type": "string" }, "status": { "enum": ["starting", "active", "ended"] }, "endReason": { "type": ["string", "null"] } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "phone.changed" },
+            "payload": { "type": "object", "required": ["phoneCallId", "status"], "additionalProperties": false, "properties": { "phoneCallId": { "type": "string" }, "status": { "type": "string" } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "phone.line" },
+            "payload": { "type": "object", "required": ["phoneCallId", "seq"], "additionalProperties": false, "properties": { "phoneCallId": { "type": "string" }, "seq": { "type": "integer", "minimum": 1 } } }
+          }
         }
       ]
     },

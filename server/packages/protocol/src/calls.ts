@@ -1,0 +1,170 @@
+// 통화·연습 전화의 설정·한도·API·카드 상태(명세 07).
+
+import type { PendingActionState } from './connect.js';
+
+export type PhoneLineMode = 'off' | 'practice' | 'stub';
+export type VoiceTtsProvider = 'mac' | 'edge';
+
+/** 바깥 합성(Edge TTS)의 목소리. */
+export const EDGE_DEFAULT_VOICE = 'ko-KR-SunHiNeural';
+
+export interface LiveKitSettings {
+  /** 앱이 붙는 주소. */
+  publicUrl: string;
+  /** 서버끼리 주소. */
+  url: string;
+  apiKey: string;
+  apiSecret: string;
+}
+
+export interface CallSettings {
+  /** `CALLS_ENABLED=1` 이고 LiveKit·음성 게이트웨이 값이 다 있다. 꺼져 있으면 통화 버튼도 연습 전화도 없다. */
+  enabled: boolean;
+  maxConcurrent: number;
+  /** `enabled` 일 때만 값이 있다. */
+  livekit: LiveKitSettings | null;
+  gateway: { url: string; token: string } | null;
+  /** 통화가 꺼져 있으면 `off`. */
+  phoneLine: PhoneLineMode;
+  /** 개발용 받는 화면(`/__dev/phone`)의 토큰. `stub` 이고 `PHONE_STUB_ALLOW=1` 일 때만. */
+  phoneStubToken: string | null;
+  /** `POST /__dev/calls/{id}/say`. */
+  devVoice: boolean;
+  ttsProvider: VoiceTtsProvider;
+}
+
+export function loadCallSettings(env: Record<string, string | undefined>): CallSettings {
+  const get = (key: string): string => env[key]?.trim() ?? '';
+  const livekit = { publicUrl: get('LIVEKIT_PUBLIC_URL'), url: get('LIVEKIT_URL'), apiKey: get('LIVEKIT_API_KEY'), apiSecret: get('LIVEKIT_API_SECRET') };
+  const gateway = { url: get('VOICE_API_URL').replace(/\/+$/, ''), token: get('VOICE_API_TOKEN') };
+  const enabled = get('CALLS_ENABLED') === '1' && [...Object.values(livekit), ...Object.values(gateway)].every((v) => v !== '');
+  const max = Number(get('CALLS_MAX_CONCURRENT'));
+  const line = get('PHONE_LINE');
+  const phoneLine: PhoneLineMode = enabled && (line === 'practice' || line === 'stub') ? line : 'off';
+  return {
+    enabled,
+    maxConcurrent: Number.isInteger(max) && max > 0 ? max : 1,
+    livekit: enabled ? livekit : null,
+    gateway: enabled ? gateway : null,
+    phoneLine,
+    phoneStubToken: phoneLine === 'stub' && get('PHONE_STUB_ALLOW') === '1' ? get('PHONE_STUB_TOKEN') || null : null,
+    devVoice: get('DEV_VOICE_ALLOW') === '1',
+    ttsProvider: get('VOICE_TTS_PROVIDER') === 'mac' ? 'mac' : 'edge',
+  };
+}
+
+/** 시한과 한도(명세 07 §5). 시각은 밀리초. */
+export const CALL_LIMITS = {
+  /** `kind=user` 통화에서 양쪽이 방에 들어올 때까지(에이전트). */
+  joinMs: 40_000,
+  /** 에이전트도 없을 때 api 청소 일이 `starting` 을 닫는 때: `user` / `phone`. */
+  staleStartingUserMs: 60_000,
+  staleStartingPhoneMs: 90_000,
+  reconnectMs: 15_000,
+  heartbeatStaleMs: 30_000,
+  warnMs: 29 * 60_000,
+  maxMs: 30 * 60_000,
+  phoneRingMs: 60_000,
+  phoneQueueMs: 60 * 60_000,
+  phoneMaxMs: 5 * 60_000,
+  ownerAnswerMs: 60_000,
+  phonePerDay: 10,
+} as const;
+
+export const CALL_KINDS = ['user', 'phone'] as const;
+export type CallKind = (typeof CALL_KINDS)[number];
+export const CALL_STATUSES = ['starting', 'active', 'ended'] as const;
+export type CallStatus = (typeof CALL_STATUSES)[number];
+export const CALL_END_REASONS = ['user', 'phone', 'silence', 'max_length', 'lost', 'not_joined', 'agent_lost', 'restart', 'voice_unavailable', 'model_stall'] as const;
+export type CallEndReason = (typeof CALL_END_REASONS)[number];
+
+export type CallError = 'calls_busy' | 'voice_unavailable' | 'call_active' | 'rate_limited';
+
+/** `GET /v1/calls/availability`. */
+export interface CallAvailability {
+  enabled: boolean;
+  /** 지금 걸 수 없는 까닭. 걸 수 있으면 null. */
+  blocked: CallError | null;
+}
+
+/** `POST /v1/calls`, `POST /v1/phone-calls/{id}/pick-up`. */
+export interface CallJoinResponse {
+  callId: string;
+  url: string;
+  token: string;
+}
+
+export const PHONE_CALL_STATUSES = ['awaiting_approval', 'queued', 'calling', 'active', 'waiting_owner', 'completed', 'no_answer', 'declined', 'failed', 'cancelled'] as const;
+export type PhoneCallStatus = (typeof PHONE_CALL_STATUSES)[number];
+export type PhoneOutcome = 'done' | 'not_done' | 'needs_owner' | 'cut';
+export type PhoneAgreed = 'yes' | 'no' | 'unclear';
+
+/** 확정해도 되는 조건. 자유 글 칸은 없다. */
+export interface PhoneTerms {
+  date?: string;
+  time?: string;
+  people?: number;
+  name?: string;
+}
+
+export interface PhoneResult {
+  outcome: PhoneOutcome;
+  agreed: PhoneAgreed;
+  date?: string;
+  time?: string;
+  price?: number;
+}
+
+/** `GET /v1/phone-calls` 의 항목. */
+export interface WirePhoneCall {
+  id: string;
+  contactId: string | null;
+  label: string;
+  title: string | null;
+  purpose: string;
+  status: PhoneCallStatus;
+  result: PhoneResult | null;
+  practice: boolean;
+  archived: boolean;
+  createdAt: string;
+}
+
+export interface WirePhoneLine {
+  seq: number;
+  speaker: 'pickle' | 'other';
+  text: string;
+  createdAt: string;
+}
+
+/** `GET /v1/phone-calls/{id}`. */
+export interface PhoneCallDetail {
+  phoneCall: WirePhoneCall;
+  lines: WirePhoneLine[];
+}
+
+/** `phone-call-card@1` 의 상태. */
+export interface PhoneCallCardState {
+  actionId: string;
+  version: number;
+  title: string;
+  body: string;
+  rows: Array<{ label: string; value: string }>;
+  approveLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
+}
+
+/** `phone-question-card@1` 의 상태. 답은 `POST /v1/phone-calls/{id}/answer`. */
+export interface PhoneQuestionCardState {
+  phoneCallId: string;
+  questionId: string;
+  question: string;
+  status: 'open' | 'answered' | 'expired';
+  /** 닫힌 뒤의 한 줄. 열려 있으면 null. */
+  doneText: string | null;
+}
+
+export interface PhoneAnswerRequest {
+  questionId: string;
+  text: string;
+}

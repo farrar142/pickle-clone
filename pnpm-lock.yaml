@@ -59,6 +59,9 @@ importers:
       '@pickle/vault':
         specifier: workspace:*
         version: link:../../packages/vault
+      '@pickle/voice':
+        specifier: workspace:*
+        version: link:../../packages/voice
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -155,6 +158,9 @@ importers:
       '@pickle/vault':
         specifier: workspace:*
         version: link:../../packages/vault
+      '@pickle/voice':
+        specifier: workspace:*
+        version: link:../../packages/voice
       bullmq:
         specifier: ^5.58.0
         version: 5.81.6
@@ -287,6 +293,8 @@ importers:
       minio:
         specifier: ^8.0.6
         version: 8.0.7
+
+  server/packages/voice: {}
 
 packages:
 
