@@ -40,3 +40,24 @@ export function lookUpToolSet(o: { addEvent?: boolean } = {}): ToolSet {
     }),
   };
 }
+
+export const ADD_EVENT = 'add_event';
+
+/** 캘린더에 넣을 일정을 확인 카드로 띄우는 도구(명세 06 §4). 넣는 것은 사용자의 단추다. */
+export function addEventToolSet(): ToolSet {
+  return {
+    [ADD_EVENT]: tool({
+      description: '사용자가 말한 일정을 캘린더에 넣을지 묻는 확인 카드를 띄운다. 메일에 적힌 일정은 이것 대신 look_up 의 purpose=add_event 를 쓴다.',
+      inputSchema: obj(
+        {
+          quote: { type: 'string', description: '넣어 달라고 한 사용자의 말에서 그대로 옮긴 한 조각.' },
+          title: { type: 'string', description: '일정 제목. 40자 이내.' },
+          start: { type: 'string', description: '시작 YYYY-MM-DDTHH:mm. 종일이면 YYYY-MM-DD.' },
+          end: { type: 'string', description: '끝(start 와 같은 꼴). 말하지 않았으면 뺀다.' },
+          place: { type: 'string', description: '장소. 30자 이내. 말하지 않았으면 뺀다.' },
+        },
+        ['quote', 'title', 'start'],
+      ),
+    }),
+  };
+}
