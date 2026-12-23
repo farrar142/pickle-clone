@@ -147,9 +147,12 @@ export function briefingLeadMs(userId: string): number {
   return (30 + (h % 31)) * MINUTE;
 }
 
-/** `next_at` 을 새로 잡는다. `leadMs` 는 브리핑의 준비 시간(그 밖은 0). */
+/**
+ * `next_at` 을 새로 잡는다. `leadMs` 는 브리핑의 준비 시간(그 밖은 0). 보내는 때가 남았으면 그 회차다:
+ * 준비 시간이 이미 지났으면 `next_at` 은 과거라 바로 준비한다.
+ */
 export function firstNextAt(rule: ScheduleRule, timeZone: string, now: Date, leadMs = 0): Date | null {
-  const found = nextOccurrence(rule, timeZone, new Date(now.getTime() + leadMs));
+  const found = nextOccurrence(rule, timeZone, now);
   return found ? new Date(found.at.getTime() - leadMs) : null;
 }
 

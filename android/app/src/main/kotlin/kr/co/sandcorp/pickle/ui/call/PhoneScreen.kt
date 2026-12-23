@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,7 +50,7 @@ import kr.co.sandcorp.pickle.push.PushNotifier
 
 /** 연습 전화가 오면 앱 위에 받는 화면을 띄운다. 앞에 올 때와 다시 이어졌을 때([online]) 거는 중인 전화를 묻는다. */
 @Composable
-fun PhoneHost(phone: PhoneCallController, online: Int = 0) {
+fun PhoneHost(phone: PhoneCallController, online: Int = 0, questions: List<PhoneQuestion> = emptyList()) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(phone, online, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { phone.check() }
@@ -82,6 +83,7 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0) {
     BackHandler {}
     PhoneScreen(
         ui,
+        questions.lastOrNull { it.phoneCallId == ui.phoneCallId },
         onPickUp = phone::pickUp,
         onDecline = phone::decline,
         onScript = phone::choose,
@@ -96,6 +98,7 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0) {
 @Composable
 private fun PhoneScreen(
     ui: PhoneUi,
+    question: PhoneQuestion?,
     onPickUp: () -> Unit,
     onDecline: () -> Unit,
     onScript: (PhoneScript) -> Unit,
@@ -107,7 +110,7 @@ private fun PhoneScreen(
     val wide = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
     Surface(Modifier.fillMaxSize(), color = scheme.background) {
         Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = PickleTheme.spacing.screenHorizontal),
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = PickleTheme.spacing.screenHorizontal),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -145,6 +148,10 @@ private fun PhoneScreen(
                     verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
                 ) {
                     val active = ui.phase == PhonePhase.Active
+                    if (question != null) {
+                        Text(stringResource(R.string.phone_owner_asked), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                        PhoneQuestionForm(question)
+                    }
                     if (!ui.talking) {
                         val chosen = ui.script
                         for (script in if (chosen == null) PhoneScript.entries else listOf(chosen)) {

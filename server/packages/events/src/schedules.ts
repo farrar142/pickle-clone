@@ -1,7 +1,7 @@
 // 예약을 만들고 고치고 지우는 곳(명세 06 §5). api(`/v1/schedules`)와 worker(대화의 예약 도구·브리핑·답장 확인)가 함께 쓴다.
-import { and, count, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, count, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
+import { cards, scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
 import {
   briefingLeadMs,
   firstNextAt,
@@ -99,6 +99,54 @@ export async function cancelRunsTx(tx: DbExecutor, scheduleId: string, now: Date
     .where(and(eq(scheduleRuns.scheduleId, scheduleId), inArray(scheduleRuns.status, statuses)));
 }
 
+const carded = (tx: DbExecutor) => exists(tx.select({ id: cards.id }).from(cards).where(eq(cards.briefingRunId, scheduleRuns.id)));
+
+/**
+ * 다음 `next_at`. 브리핑은 하루에 한 번이다: 그날 보냈거나 보내는 중인 것이 있으면(지운 예약의 것도) 다음 날로 넘긴다.
+ */
+async function nextAtFor(tx: DbExecutor, o: { kind: ScheduleKind; userId: string; rule: ScheduleRule; timeZone: string; now: Date }): Promise<Date | null> {
+  const lead = leadOf(o.kind, o.userId);
+  let nextAt = firstNextAt(o.rule, o.timeZone, o.now, lead);
+  if (o.kind !== 'briefing' || !nextAt) return nextAt;
+  const sent = await tx
+    .select({ slot: scheduleRuns.slot, deliverAt: scheduleRuns.deliverAt })
+    .from(scheduleRuns)
+    .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
+    .where(
+      and(
+        eq(schedules.userId, o.userId),
+        eq(schedules.kind, 'briefing'),
+        gt(scheduleRuns.slot, new Date(o.now.getTime() - 3 * DAY)),
+        or(inArray(scheduleRuns.status, [...UNFINISHED_RUNS, 'succeeded']), carded(tx)),
+      ),
+    );
+  const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
+  const days = new Set(sent.map((r) => day(r.deliverAt ?? instantOf(r.slot, o.timeZone))));
+  // 회차(그곳의 날짜·시각)가 같으면 시간대를 옮겼어도 다시 돌지 않는다.
+  const slots = new Set(sent.map((r) => r.slot.getTime()));
+  while (nextAt) {
+    const at: Date = new Date(nextAt.getTime() + lead);
+    if (!days.has(day(at)) && !slots.has(wallTime(at, o.timeZone).getTime())) break;
+    nextAt = firstNextAt(o.rule, o.timeZone, at, lead);
+  }
+  return nextAt;
+}
+
+/** 브리핑의 때가 바뀌면 아직 보내지 않은 회차를 버린다(새 때에 다시 만든다). */
+async function dropUnsentTx(tx: DbExecutor, runIds: string[], now: Date): Promise<void> {
+  if (runIds.length === 0) return;
+  await tx
+    .update(scheduleRuns)
+    .set({ status: 'cancelled', summary: null, finishedAt: now })
+    .where(and(inArray(scheduleRuns.id, runIds), inArray(scheduleRuns.status, UNFINISHED_RUNS), not(carded(tx))));
+}
+
+const unsentRuns = (tx: DbExecutor, scheduleId: string, now: Date) =>
+  tx
+    .select({ id: scheduleRuns.id, slot: scheduleRuns.slot, deliverAt: scheduleRuns.deliverAt })
+    .from(scheduleRuns)
+    .where(and(eq(scheduleRuns.scheduleId, scheduleId), inArray(scheduleRuns.status, UNFINISHED_RUNS), gt(scheduleRuns.deliverAt, now)));
+
 export interface NewSchedule {
   userId: string;
   kind: ScheduleKind;
@@ -132,7 +180,7 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
       await assertRoom(tx, input.userId, input.madeBy);
     }
     if (input.madeBy === 'pickle' && input.kind !== 'briefing') await assertPickleMayMake(tx, input, user.timezone, now);
-    const nextAt = firstNextAt(rule, user.timezone, now, leadOf(input.kind, input.userId));
+    const nextAt = await nextAtFor(tx, { kind: input.kind, userId: input.userId, rule, timeZone: user.timezone, now });
     if (!nextAt) throw new ScheduleError('past');
     const life = input.madeBy === 'pickle' && input.kind !== 'briefing' ? new Date(now.getTime() + SCHEDULE_LIMITS.pickleLifeDays * DAY) : null;
     const [row] = await tx
@@ -217,6 +265,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
       const next = parseScheduleRule(patch.rule);
       if (!next || (row.kind === 'briefing' && next.every !== 'daily') || (row.kind === 'check_reply')) throw new ScheduleError('invalid');
       if (row.madeBy === 'pickle' && row.kind !== 'briefing' && next.every !== 'once' && next.every !== 'daily') throw new ScheduleError('invalid');
+      if (row.kind === 'briefing' && next.time !== rule.time) await dropUnsentTx(tx, (await unsentRuns(tx, row.id, now)).map((r) => r.id), now);
       rule = next;
       set.rule = next;
       set.anchorDay = next.every === 'monthly' ? next.day : null;
@@ -230,7 +279,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
     const state: ScheduleState = patch.state ?? (row.state === 'ended' && patch.rule !== undefined ? 'on' : row.state);
     if (state === 'on' && (row.state !== 'on' || patch.rule !== undefined)) {
       if (row.state !== 'on' && row.kind !== 'briefing') await assertRoom(tx, patch.userId, row.madeBy, row.id);
-      const nextAt = firstNextAt(rule, timezone, now, leadOf(row.kind, row.userId));
+      const nextAt = await nextAtFor(tx, { kind: row.kind, userId: row.userId, rule, timeZone: timezone, now });
       if (!nextAt) throw new ScheduleError('past');
       set.nextAt = nextAt;
       if (row.state !== 'on') set.failures = 0;
@@ -266,14 +315,19 @@ export async function setTimeZone(db: Db, redis: Redis, userId: string, timeZone
     const rows = await tx
       .select()
       .from(schedules)
-      .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), gt(schedules.nextAt, now)))
+      // 브리핑은 준비를 시작했어도 보내는 때가 남았으면 다시 잡는다.
+      .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), gt(schedules.nextAt, new Date(now.getTime() - DAY))))
       .for('update');
     const ids: string[] = [];
     for (const row of rows) {
       const rule = parseScheduleRule(row.rule);
-      if (!rule) continue;
+      if (!rule || row.nextAt!.getTime() + leadOf(row.kind, userId) <= now.getTime()) continue;
+      if (row.kind === 'briefing') {
+        const moved = (await unsentRuns(tx, row.id, now)).filter((r) => instantOf(r.slot, timeZone).getTime() !== r.deliverAt!.getTime());
+        await dropUnsentTx(tx, moved.map((r) => r.id), now);
+      }
       // 지난 한 번짜리(동쪽으로 옮긴 경우)는 지금 때가 된 것으로 둔다.
-      const nextAt = firstNextAt(rule, timeZone, now, leadOf(row.kind, userId)) ?? now;
+      const nextAt = (await nextAtFor(tx, { kind: row.kind, userId, rule, timeZone, now })) ?? now;
       if (nextAt.getTime() === row.nextAt!.getTime()) continue;
       await tx.update(schedules).set({ nextAt }).where(eq(schedules.id, row.id));
       ids.push(row.id);

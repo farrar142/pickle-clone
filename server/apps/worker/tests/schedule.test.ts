@@ -193,6 +193,54 @@ describe('예약 엔진', () => {
     expect(await jobIds()).toEqual([`run-${run!.id}`]);
   });
 
+  const connect = (userId: string) => e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: `google:${userId}`, mailOn: true, calendarOn: true, granted: [], keyRecord: 'CONN_x' });
+  const briefing = (userId: string, time: string) => reminder(userId, { kind: 'briefing', title: '아침 브리핑', instruction: '', rule: { every: 'daily', time } });
+  const retime = (userId: string, id: string, time: string) => updateSchedule(e.t.db, e.redis, { userId, id, rule: { every: 'daily', time } }, clock);
+  const sends = async (id: string) => new Date((await row(id)).nextAt!.getTime() + briefingLeadMs((await row(id)).userId));
+  const live = async (id: string) => (await runs(id)).filter((r) => r.status !== 'cancelled');
+
+  it('브리핑은 준비 시간이 지났어도 보내는 때가 남았으면 오늘 간다. 그날 받았으면 다음 날이다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    clock = at('2026-12-22T22:40:00Z'); // 서울 07:40
+    const s = await briefing(userId, '08:00');
+    expect(await sends(s.id)).toEqual(at('2026-12-22T23:00:00Z'));
+    await sweepSchedules(deps);
+    expect(await live(s.id)).toMatchObject([{ status: 'queued', deliverAt: at('2026-12-22T23:00:00Z') }]);
+
+    // 아직 보내지 않았으면 새 시각으로 다시 만든다.
+    await retime(userId, s.id, '07:43');
+    await sweepSchedules(deps);
+    const [run, ...more] = await live(s.id);
+    expect(more).toEqual([]);
+    expect(run).toMatchObject({ status: 'queued', deliverAt: at('2026-12-22T22:43:00Z') });
+
+    await finishRun(deps, run!.id, 'succeeded');
+    await retime(userId, s.id, '21:00');
+    expect(await sends(s.id)).toEqual(at('2026-12-24T12:00:00Z'));
+    // 지우고 다시 켜도 그날은 다시 가지 않는다.
+    await removeSchedule(e.t.db, e.redis, { userId, id: s.id }, clock);
+    const again = await briefing(userId, '21:00');
+    expect(await sends(again.id)).toEqual(at('2026-12-24T12:00:00Z'));
+  });
+
+  it('브리핑을 멈췄다 켜거나 시간대를 바꿔도 남은 오늘 것은 간다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    clock = at('2026-12-22T22:40:00Z');
+    const s = await briefing(userId, '08:00');
+    await sweepSchedules(deps);
+    await updateSchedule(e.t.db, e.redis, { userId, id: s.id, state: 'paused' }, clock);
+    await updateSchedule(e.t.db, e.redis, { userId, id: s.id, state: 'on' }, clock);
+    await sweepSchedules(deps);
+    expect(await live(s.id)).toMatchObject([{ status: 'queued', deliverAt: at('2026-12-22T23:00:00Z') }]);
+
+    // 방콕 05:40: 오늘 08:00 은 2시간 20분 뒤다. 준비하던 서울 08:00 것은 버린다.
+    await setTimeZone(e.t.db, e.redis, userId, 'Asia/Bangkok', clock);
+    expect(await live(s.id)).toEqual([]);
+    expect(await sends(s.id)).toEqual(at('2026-12-23T01:00:00Z'));
+  });
+
   it('시간대가 바뀌면 다음 때를 다시 잡고, 지난 회차는 다시 돌지 않는다', async () => {
     const userId = await newSettingUser(e);
     const s = await reminder(userId);

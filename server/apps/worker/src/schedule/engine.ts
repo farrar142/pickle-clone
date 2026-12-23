@@ -209,6 +209,18 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       }
     }
 
+    // 버린 회차(멈췄다 켬·시간대 바뀜)가 같은 자리를 잡고 있으면 새로 만든다.
+    if (s.kind === 'briefing' && status === 'queued') {
+      await tx.delete(scheduleRuns).where(
+        and(
+          eq(scheduleRuns.scheduleId, s.id),
+          eq(scheduleRuns.slot, plan.slot),
+          inArray(scheduleRuns.status, ['cancelled', 'skipped']),
+          notExists(tx.select({ id: cards.id }).from(cards).where(eq(cards.briefingRunId, scheduleRuns.id))),
+        ),
+      );
+    }
+
     const [run] = await tx
       .insert(scheduleRuns)
       .values({

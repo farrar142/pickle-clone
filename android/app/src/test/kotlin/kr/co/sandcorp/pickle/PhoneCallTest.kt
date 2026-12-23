@@ -36,6 +36,7 @@ import kr.co.sandcorp.pickle.protocol.StoredSession
 import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.ui.call.PhoneHost
+import kr.co.sandcorp.pickle.ui.call.PhoneQuestion
 import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveCard
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
@@ -116,8 +117,10 @@ class PhoneCallTest {
         "연습 전화",
     )
 
+    private var questions = emptyList<PhoneQuestion>()
+
     private fun show() {
-        rule.setContent { PickleTheme { PhoneHost(phone) } }
+        rule.setContent { PickleTheme { PhoneHost(phone, questions = questions) } }
     }
 
     private fun changed(status: String, id: String = "p1") = rule.runOnIdle {
@@ -176,6 +179,15 @@ class PhoneCallTest {
             assertNull(transport.muted)
             assertTrue(service.isEmpty() && transport.closed)
         }
+    }
+
+    @Test
+    fun 받는_화면에도_주인_질문이_뜬다() {
+        questions = listOf(PhoneQuestion("p1", "q1", "창가 자리로 드릴까요?"))
+        pickedUp()
+        rule.onNodeWithText("피클이 나(주인)에게 묻는 것").assertExists()
+        rule.onNodeWithText("창가 자리로 드릴까요?").assertExists()
+        rule.onNodeWithText("보내기").assertExists()
     }
 
     @Test
