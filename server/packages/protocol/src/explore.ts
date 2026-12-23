@@ -1,10 +1,45 @@
-/** `/v1/explore` 의 카드 하나(명세 06 §11). */
+/** 둘러보기 묶음(명세 06 §4). 묶음 제목은 앱이 정한다: 「오늘 많이 맡긴 일」·「이런 일을 맡겨 보세요」·「{피클 이름}의 제안」. */
+export type ExploreGroup = 'popular' | 'starter' | 'suggestion';
+
+/** `/v1/explore` 의 카드 하나(명세 06 §11). `message` 가 「시작하기」로 보내는 글 전체다. */
 export interface WireExploreCard {
   id: string;
-  group: string;
+  group: ExploreGroup;
   title: string;
   body: string;
   message: string;
+}
+
+/** `GET /v1/explore` · `POST /v1/explore/refresh`. 연결 기능이 꺼져 있으면 빈 목록이다. */
+export interface ExploreResponse {
+  /** 「많이 맡긴 일」(또는 정해 둔 카드) 다음에 「제안」. */
+  cards: WireExploreCard[];
+  /** 「제안」을 만드는 중이다. 잠시 뒤 다시 받는다. */
+  pending: boolean;
+  /** 오늘 남은 새로 고침 횟수. */
+  refreshesLeft: number;
+}
+
+/** `POST /v1/explore/{id}/start` 의 답. 본문은 `{ clientId: UUID }` — 같은 값이면 말이 한 번만 들어간다. */
+export interface ExploreStartResponse {
+  messageId: string;
+}
+
+/** 「제안」을 만들어 달라는 사용자 id 의 Redis 집합. api 가 넣고 worker 가 뺀다. */
+export const EXPLORE_WANT_KEY = 'pickle:explore:want';
+/** 만드는 중 표시. */
+export const explorePendingKey = (userId: string): string => `pickle:explore:pending:${userId}`;
+/** 그날의 첫 요청을 한 번만 넣는 표시. */
+export const exploreDailyKey = (userId: string, day: string): string => `pickle:explore:daily:${userId}:${day}`;
+
+/** `YYYY-MM-DD`(사용자 시간대). 모르는 시간대면 `Asia/Seoul`. */
+export function localDay(ms: number, timeZone: string): string {
+  const format = (tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms);
+  try {
+    return format(timeZone);
+  } catch {
+    return format('Asia/Seoul');
+  }
 }
 
 /**
