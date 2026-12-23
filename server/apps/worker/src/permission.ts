@@ -5,6 +5,7 @@ import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type P
 import type { VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, pickles, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope, subscriberConnection } from '@pickle/events';
+import { openCardView } from '@pickle/protocol';
 import type { ResultFile } from './artifacts.js';
 import { INTERRUPTED_CALL_TEXT } from './texts.js';
 import { transitionTask } from './taskState.js';
@@ -167,12 +168,11 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
   const { emoji, title, rows } = a.input;
   // 거절 선택지 표시는 요청 행에만 남긴다. 카드 상태에는 싣지 않는다.
   const stored = a.input.options.map((o, i) => ({ id: `o${i + 1}`, label: o.label, ...(o.declines ? { declines: true } : {}) }));
-  const options = stored.map(({ id, label }) => ({ id, label }));
   const [last] = await deps.db.select({ by: permissionRequests.answeredBy, optionId: permissionRequests.optionId }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId)).orderBy(desc(permissionRequests.createdAt)).limit(1);
   return openWait(deps, limits, a, {
     request: { emoji, title, rows, options: stored },
     ...(a.autonomy ? { autonomy: a.autonomy } : {}),
-    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } }),
+    createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, ...openCardView({ title, rows, options: stored }), status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'ask_permission', label: `허락을 여쭤봤어요: ${title}`, input: a.input },
     waitingLabel: last?.by === 'chat' && !last.optionId ? ASKED_AGAIN_LABEL : WAITING_LABEL,
   });

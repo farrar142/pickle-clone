@@ -14,6 +14,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const STATUS_TEXT = { approved: '넣는 중이에요', dismissed: '닫았어요', expired: '시간이 지나 닫았어요' } as const;
 
+/** 일정 카드를 닫은 것은 넣지 않기를 고른 것이다. */
+const NOT_ADDED_TEXT = '일정에 넣지 않았어요';
+
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const closed = () => new ApiError(409, 'version', '카드가 바뀌었어요. 다시 확인해 주세요.');
 
@@ -69,7 +72,8 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       if (!a) throw notFound();
       // 연결 카드는 승인이 없다(단추가 연결 흐름을 연다). 「나중에」만 받는다.
       if (approve && a.kind !== 'calendar_add') throw notFound();
-      const from: PendingActionState[] = approve ? ['open', 'failed'] : ['open'];
+      // 넣지 못한 일정은 다시 넣거나 넣지 않기를 고른다.
+      const from: PendingActionState[] = approve || a.kind === 'calendar_add' ? ['open', 'failed'] : ['open'];
       if (a.version !== version || !from.includes(a.state)) throw closed();
       const now = ctx.now();
       // 정리가 아직 닫지 않은 만료 카드는 여기서 닫는다.
@@ -82,7 +86,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.actionId, a.id)).limit(1);
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: state },
-        { op: 'replace', path: '/statusText', value: STATUS_TEXT[state] },
+        { op: 'replace', path: '/statusText', value: state === 'dismissed' && a.kind === 'calendar_add' ? NOT_ADDED_TEXT : STATUS_TEXT[state] },
         { op: 'replace', path: '/version', value: next },
       ];
       const env = card ? (await patchCardTx(tx, { userId, cardId: card.id, ops })).env : null;
