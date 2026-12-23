@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, contacts, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
-import { answerProposal, cancelAppointment, cancelErrand, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { PEER_LIMITS, answerProposal, cancelAppointment, cancelErrand, onDisconnected, postMessage, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
 import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../src/peer/engine.js';
 import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../src/peer/cards.js';
@@ -88,6 +88,8 @@ describe('대화 차례', () => {
     expect(await card(id, b)).toMatchObject({ ...open1, title: '지은', firstLine: '토요일 저녁 돼?' });
     expect(pushedTo(a)).toEqual(['민수님 일로 확인이 필요해요']);
     expect(pushedTo(b)).toEqual(['지은님 일로 확인이 필요해요']);
+    // 확인 알림은 답을 기다리는 마감까지만 산다.
+    expect(pushes.find((p) => p.userId === a && p.kind === 'ask')?.ttlMs).toBe(PEER_LIMITS.ownerWaitMs);
 
     const p = await proposalOf(id);
     await answerProposal(deps, a, p.id, { version: p.version, approve: true });

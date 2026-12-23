@@ -15,7 +15,7 @@ export interface TaskDonePush {
 }
 
 /** 허락 요청 푸시 하나(둘째 조각 명세 §9). 끄는 설정은 없다. */
-export interface PermissionPush {
+export interface PermissionPush extends PushOptions {
   userId: string;
   requestId: string;
   taskId: string;
@@ -28,7 +28,7 @@ export interface PermissionPush {
 }
 
 /** 피클끼리 대화의 알림(명세 05 §10). 상대의 글은 넣지 않는다. */
-export interface PeerPush {
+export interface PeerPush extends PushOptions {
   userId: string;
   errandId: string;
   /** 누르면 이 카드의 말풍선으로 간다. 카드가 없으면 빈 글. */
@@ -43,6 +43,11 @@ export function peerDataOf(p: PeerPush): PeerPushData {
   return { type: 'peer', errandId: p.errandId, cardId: p.cardId, title: p.title, body: p.body };
 }
 
+/** 시한이 있는 알림의 남은 시간. 그 안에 기기에 닿지 않으면 FCM 이 버린다. 없으면 FCM 기본(4주). */
+export interface PushOptions {
+  ttlMs?: number;
+}
+
 /** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
 export interface PushSender {
   /** 사용자가 작업 끝 알림을 껐으면 보내지 않는다. */
@@ -50,7 +55,7 @@ export interface PushSender {
   sendPermissionRequest(p: PermissionPush): Promise<void>;
   sendPeer?(p: PeerPush): Promise<void>;
   /** 브리핑·예약 알림·연결 알림. 본문은 고정 문구다. */
-  sendNotice?(userId: string, data: NoticePushData & { body?: string }): Promise<void>;
+  sendNotice?(userId: string, data: NoticePushData & { body?: string }, opts?: PushOptions): Promise<void>;
 }
 
 export const noopPush: PushSender = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {} };
@@ -179,20 +184,22 @@ export class FcmPush implements PushSender {
   }
 
   async sendPermissionRequest(p: PermissionPush): Promise<void> {
-    await this.send(p.userId, p.taskId, async () => permissionDataOf(p));
+    await this.send(p.userId, p.taskId, async () => permissionDataOf(p), p);
   }
 
   /** 설정·한도는 부르는 쪽이 본다. */
   async sendPeer(p: PeerPush): Promise<void> {
-    await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>);
+    await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>, p);
   }
 
-  async sendNotice(userId: string, data: NoticePushData & { body?: string }): Promise<void> {
-    await this.send(userId, data.type, async () => ({ ...data }) as Record<string, string>);
+  async sendNotice(userId: string, data: NoticePushData & { body?: string }, opts?: PushOptions): Promise<void> {
+    await this.send(userId, data.type, async () => ({ ...data }) as Record<string, string>, opts);
   }
 
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */
-  private async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
+  private async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs }: PushOptions = {}): Promise<void> {
+    // FCM HTTP v1 의 `ttl` 은 초 단위 글이다. 0 은 지금 닿지 않으면 버린다.
+    const android = { priority: 'HIGH', ...(ttlMs === undefined ? {} : { ttl: `${Math.max(0, Math.floor(ttlMs / 1000))}s` }) };
     try {
       const data = await dataFor();
       if (!data) return;
@@ -206,7 +213,7 @@ export class FcmPush implements PushSender {
           const res = await this.post(url, {
             method: 'POST',
             headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' },
-            body: JSON.stringify({ message: { token: r.token, data, android: { priority: 'HIGH' } } }),
+            body: JSON.stringify({ message: { token: r.token, data, android } }),
           }, taskId);
           if (res.status === 404 || res.status === 410) {
             // 등록이 풀린 토큰은 지운다.

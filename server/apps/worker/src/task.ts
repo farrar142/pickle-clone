@@ -679,7 +679,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       await follow();
       await publishStatus(redis, userId, null);
       // 기다림을 늦추지 않게 발송은 따로 둔다.
-      void push.sendPermissionRequest(peer ? { ...asked.push, title: `${task.title} · ${asked.push.title}` } : asked.push).catch(() => {});
+      void push.sendPermissionRequest({ ...asked.push, ...(peer ? { title: `${task.title} · ${asked.push.title}` } : {}), ttlMs: live.holdSeconds * 1000 }).catch(() => {});
       deps.onHeld?.();
       const { requestId, run, capAt } = asked;
       const ended = await awaitTakeover({ db, redis }, live, { taskId, requestId, capAt, target, pollMs: limits.pollMs, now, stop: deps.stop, alive: current.alive?.bind(current) });
@@ -756,7 +756,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       await follow();
       await publishStatus(redis, userId, null);
       // 기다림을 늦추지 않게 발송은 따로 둔다.
-      void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}) }).catch(() => {});
+      void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}), ...(prepared.code ? { ttlMs: asked.holdUntil.getTime() - now().getTime() } : {}) }).catch(() => {});
       // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
       if (!asked.held) return false;
       deps.onHeld?.();
