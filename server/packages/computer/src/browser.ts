@@ -132,6 +132,7 @@ export class BrowserSession {
       allowHttpHosts: o.allowHttpHosts ?? [],
       guarded: o.guard !== undefined,
       askTimeoutMs: opts.askTimeoutMs,
+      awaitFrames: () => this.awaitFrames(Date.now() + opts.frameWaitMs),
       internally: async (fn) => {
         this.ownTabs++;
         try {

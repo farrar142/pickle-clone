@@ -82,7 +82,7 @@ export const withReceipts = (text: string, receipts: readonly string[]): string 
   return missing.length > 0 ? `${text}\n\n${missing.join('\n')}` : text;
 };
 
-const notDoneText = (unable?: boolean): string => `${unable ? UNABLE_TEXT : DECLINED_TEXT}(하지 않음)`;
+export const notDoneText = (unable?: boolean): string => `${unable ? UNABLE_TEXT : DECLINED_TEXT}(하지 않음)`;
 
 export const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
   queued: '준비 중',

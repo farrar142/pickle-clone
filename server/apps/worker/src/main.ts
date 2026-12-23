@@ -1,6 +1,6 @@
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createRedis, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
+import { createPeerTasks, createRedis, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher, NekoLiveStream } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -50,8 +50,10 @@ const live = launcher && config.live ? { ...config.live, host: launcher, stream:
 // 큐를 받기 전에: 끊긴 작업을 닫고 주인 없는 컨테이너·네트워크를 지운다.
 const recovery = await recoverInterruptedTasks({ db: handle.db, redis, launcher });
 if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[worker] 정리 — 중단 ${recovery.interrupted.length}건, 컴퓨터 ${recovery.removed.length}개 지움`);
+// 승인한 부탁은 컴퓨터 작업이라, launcher 가 없는 배포에는 부탁 도구를 주지 않는다.
+const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQueue }) : NO_PEER_TASKS;
 // 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
-const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: NO_PEER_TASKS, changed: queues.peerChanged };
+const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const workers = startWorkers({
   db: handle.db,
   redis,
@@ -61,6 +63,7 @@ const workers = startWorkers({
   computerConcurrency: config.computerSlots,
   router,
   speaker: createSpeaker({ db: handle.db, redis, router }),
+  peerTasks,
   ...(store ? { store } : {}),
   ...(vault ? { vault } : {}),
   ...(live ? { live } : {}),

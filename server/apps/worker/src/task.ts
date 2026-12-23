@@ -2,7 +2,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
-import { cards, permissionRequests, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
+import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
 import { buildSystemPrompt, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
@@ -23,12 +23,16 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
+import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
+import { allowPeerPress, hostOfUrl, peerPress, PEER_BLOCKED_TEXT } from './peerTask.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps } from './takeover.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
 export interface Handoff {
+  /** 부탁 작업(명세 05 §8). 용건이 지워져도 제한은 남는다. 공급자는 첫 실행 때 주인의 것으로 정한다. */
+  peer?: boolean;
   /** 대화 차례가 쓴 모델 공급자. 작업은 끝까지 이것만 쓴다. 비면 기본(Anthropic). */
   provider?: string;
   /** 모델 이력: 사용자 말 … 방금 모델이 도구를 부른 메시지까지. */
@@ -175,7 +179,7 @@ export interface BusyWait {
 export function runTask(deps: TaskDeps, taskId: string): Promise<void>;
 export function runTask(deps: TaskDeps, taskId: string, busy: BusyWait): Promise<'busy' | void>;
 export async function runTask(deps: TaskDeps, taskId: string, busy?: BusyWait): Promise<'busy' | void> {
-  return execute(deps, taskId, null, busy);
+  return executeAndReport(deps, taskId, null, busy);
 }
 
 /**
@@ -186,7 +190,14 @@ export function resumeTask(deps: TaskDeps, taskId: string, requestId: string): P
 export function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy: BusyWait): Promise<'busy' | void>;
 export async function resumeTask(deps: TaskDeps, taskId: string, requestId: string, busy?: BusyWait): Promise<'busy' | void> {
   if (!(await isResumable(deps.db, taskId, requestId))) return;
-  return execute(deps, taskId, requestId, busy);
+  return executeAndReport(deps, taskId, requestId, busy);
+}
+
+/** 부탁 작업이 끝났으면 요청자에게 마쳤는지만 알린다(부탁 작업이 아니면 아무것도 하지 않는다). */
+async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
+  const out = await execute(deps, taskId, resumeRequestId, busy);
+  await reportPeerTask(deps, taskId).catch((e) => logFailure('peer_task_not_reported', { taskId }, e));
+  return out;
 }
 
 async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
@@ -201,7 +212,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   if (!card) throw new Error(`작업 카드가 없다: ${taskId}`);
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;
-  const { router } = pickRouter(deps.router, userId, handoff?.provider ?? DEFAULT_PROVIDER);
+  const peer = task.peerErrandId !== null || handoff?.peer === true;
+  const { router, provider } = pickRouter(deps.router, userId, handoff?.provider ?? (peer ? undefined : DEFAULT_PROVIDER));
+  // 부탁 작업은 첫 실행 때 정한 공급자를 끝까지 쓴다.
+  if (peer && handoff && !handoff.provider) await db.update(tasks).set({ handoff: { ...handoff, provider } }).where(eq(tasks.id, taskId));
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
   const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
   const modelStallMs = deps.stallMs ?? router.patience?.stallMs ?? DEFAULT_STALL_MS;
@@ -220,13 +234,15 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
   if (request) await markReleased(db, request.id, now());
   const push = deps.push ?? noopPush;
-  const notify = (ok: boolean, summary: string) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary }).catch(() => {});
+  // 부탁 작업의 알림은 고정 문구다: 답·화면의 글을 싣지 않는다.
+  const notify = (ok: boolean, summary: string, notDone = false) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary: peer ? (ok && !notDone ? PEER_TASK_DONE_TEXT : PEER_TASK_NOT_DONE_TEXT) : summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
 
   /** 완료 화면에서 읽은 번호. 허락 대기 뒤에 이어 가도 남게 카드에 둔다. */
   const receipts: string[] = [...((card.state as TaskCardState).receipts ?? [])];
 
-  const retitle = (done?: string) => retitleOps({ db, router, redact }, task, done);
+  // 부탁 작업의 제목은 「{별명}님 부탁」 그대로다.
+  const retitle = async (done?: string) => (peer ? [] : retitleOps({ db, router, redact }, task, done));
   /** 끝나기 전의 작업 줄 제목 연산. */
   const whileOpen = async (ops: Awaited<ReturnType<typeof retitle>>) => (ops.length > 0 && (await hasClosedCard(db, taskId)) ? [] : ops);
   /** 끝날 때: 그동안 미룬 제목까지 맞춘다. */
@@ -274,9 +290,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const instruction = await changeInstruction(db, userId, requestId);
     return instruction ? `\n바꾼 뒤에 할 일: 「${instruction}」` : '';
   };
+  /** 부탁 작업: 허락을 여쭌 호출마다 그때 열려 있던 호스트. 승인은 그 호스트에서만 센다. */
+  const askedHosts: Record<string, string> = { ...saved?.state.flags.askedHosts };
   /** 「이미 허락받았다」고 한 번 돌려보낸 승인. 다시 물으면 카드를 띄운다. */
   const reminded = new Set<string>();
-  const vault = deps.vault;
+  // 부탁 작업에는 비밀 보관이 없다: 로그인·카드 입력은 주인이 직접 조작으로 한다.
+  const vault = peer ? undefined : deps.vault;
   /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
   const isAsk = (name: string): boolean => name === ASK_PERMISSION || name === REQUEST_TAKEOVER || (vault !== undefined && isVaultRequestName(name));
   /** 밖으로 나가는 글에서 푼 값을 가린다(명세 §6). */
@@ -357,6 +376,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (saved && resumeRequestId) resultFiles.restore(saved.state.resultFiles);
     // 컴퓨터를 열기 전에 온 그만두라는 말.
     if (await takeCancel(db, taskId)) throw new StoppedError();
+    // 부탁 작업은 시작할 때와 이어 갈 때마다 연결을 확인한다.
+    if (peer) {
+      const [e] = task.peerErrandId ? await db.select({ a: peerErrands.requesterId, b: peerErrands.responderId }).from(peerErrands).where(eq(peerErrands.id, task.peerErrandId)) : [];
+      if (!e || !(await isConnected(db, e.a, e.b))) {
+        await finishStopped(false);
+        return;
+      }
+    }
 
     const openSession = async (): Promise<ComputerSession> => {
       try {
@@ -364,7 +391,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
         if (saved?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(saved.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
-        if (deps.loginStates && opened.vault) {
+        if (!peer && deps.loginStates && opened.vault) {
           // 되살린 로그인은 사이트에서 누른 것과 같이 센다(명세 §7).
           const onRestore = (): void => {
             touched = true;
@@ -404,6 +431,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
+      // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
+      if (peer) {
+        const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
+        return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
+      }
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
       return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
@@ -431,6 +463,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let answer = '';
     /** 지금 연 가게 페이지(허락 카드의 사이트 줄). */
     let pageUrl: string | null = null;
+    /** 마지막으로 본 페이지의 호스트(화면을 직접 읽을 수 없을 때). */
+    let lastHost = '';
+    /** 부탁 작업의 승인이 묶이는 지금 호스트. 모르면 빈 글. */
+    const currentHost = async (): Promise<string> => {
+      if (!session) return '';
+      return session.vault ? session.vault.currentSite().then((s) => s.host, () => '') : lastHost;
+    };
     if (request && saved) {
       const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
@@ -548,20 +587,24 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         reminded.add(ACCESS_REMINDED);
         return { error: ACCESS_FIRST_TEXT };
       }
-      const approval = await purchaseApproval(db, taskId, changedAt);
+      const approval = peer ? null : await purchaseApproval(db, taskId, changedAt);
       if (approval && !reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked)) {
         reminded.add(approval.id);
         return { error: alreadyApprovedText(approval) };
       }
       const value = await redactDeep(parsed.value, redact);
-      const input = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: value });
+      const sited = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: value });
+      // 누구의 부탁인지는 서버가 첫 줄에 적는다. 모델이 바꾸지 못한다.
+      const input = peer ? { ...sited, rows: [{ label: '부탁', value: task.title ?? '부탁' }, ...sited.rows.filter((r) => r.label.trim() !== '부탁')] } : sited;
+      if (peer) askedHosts[call.id] = await currentHost();
       return {
-        open: (base) => askPermission({ db, redis }, limits, { ...base, input, asksBefore: askBase }),
+        open: (base) => askPermission({ db, redis }, limits, { ...base, input, asksBefore: askBase, ...(peer ? { autonomy: 'ask_always' } : {}) }),
         opened: async () => {
+          if (peer) return;
           const titled = await whileOpen(await cardTitleOps({ db }, task, value));
           if (titled.length > 0) await patch(titled);
         },
-        title: value.title,
+        title: peer ? (task.title ?? '부탁') : value.title,
         input: false,
       };
     };
@@ -573,7 +616,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const resumeState = (others: ToolResults): ResumeState => ({
       messages: shrinkHistory(messages),
       ...(others.length > 0 ? { results: others } : {}),
-      state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+      state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(peer ? { askedHosts } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
     });
 
     /** 컨테이너를 로그인 상태만 남기고 내린다. 이 작업에서는 다시 열지 않는다. */
@@ -604,7 +647,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (!asked) return answered(false, TAKEOVER_REFUSED_TEXT);
       await publishStatus(redis, userId, null);
       // 기다림을 늦추지 않게 발송은 따로 둔다.
-      void push.sendPermissionRequest(asked.push).catch(() => {});
+      void push.sendPermissionRequest(peer ? { ...asked.push, title: `${task.title} · ${asked.push.title}` } : asked.push).catch(() => {});
       deps.onHeld?.();
       const { requestId, run, capAt } = asked;
       const ended = await awaitTakeover({ db, redis }, live, { taskId, requestId, capAt, target, pollMs: limits.pollMs, now, stop: deps.stop, alive: current.alive?.bind(current) });
@@ -770,7 +813,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           }
           const isAction = ACTION_TOOLS.includes(call.name);
           const overLimit = !cut && limitRefused && isAction;
-          const held = overLimit || (!cut && mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, messages));
+          let held = overLimit || (!cut && mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, messages));
+          let refusal = ASK_FIRST_TEXT;
+          const press = peer && !cut && !held ? peerPress(call.name, call.input, messages) : 'free';
+          if (press !== 'free' && !(await allowPeerPress(db, { taskId, press, host: await currentHost(), askedHosts, after: changedAt, at: now() }))) {
+            held = true;
+            refusal = PEER_BLOCKED_TEXT;
+          }
           if (overLimit) blockedActions += 1;
           seq += 1;
           const startedStep = now();
@@ -779,9 +828,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = true;
           }
-          if (!cut && !held && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
+          if (!peer && !cut && !held && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
           const ran: VaultFillOutcome = cut || held
-            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: cut ? TRUNCATED_CALL_TEXT : overLimit ? LIMIT_BLOCKED_TEXT : ASK_FIRST_TEXT }
+            ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: cut ? TRUNCATED_CALL_TEXT : overLimit ? LIMIT_BLOCKED_TEXT : refusal }
             : isComputerToolName(call.name)
               ? await runTool(call, seq, isAction)
               : call.name === VAULT_FILL && vault
@@ -797,6 +846,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           const input = await redactDeep(call.input, redact);
           resultFiles.record({ ...call, input }, outcome);
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
+          if (outcome.pageUrl) lastHost = hostOfUrl(outcome.pageUrl);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && isAction) acted = true;
           if (outcome.ok && (isAction || call.name === 'file_write')) refusedIdle = false;
@@ -893,7 +943,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
-    await notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : DECLINED_TEXT} · ${answer}` : answer));
+    await notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : DECLINED_TEXT} · ${answer}` : answer), declined);
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {
@@ -921,7 +971,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
       ]).catch((pe) => console.error('[worker] 실패 카드 패치 실패', { taskId }, pe));
       await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: START_STALLED_TEXT, [SYSTEM_BODY_FLAG]: true, taskCardId: card.id }, clientId: `task-failed:${taskId}` }).catch((pe) => console.error('[worker] 실패 안내 실패', { taskId }, pe));
-      await notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`);
+      await notify(true, `${UNABLE_TEXT} · ${START_STALLED_TEXT}`, true);
       return;
     }
     if (await transitionTask(db, taskId, 'failed', { errorCode: code, finishedAt })) {

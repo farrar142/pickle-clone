@@ -18,6 +18,8 @@ export interface BrowserVaultOptions {
   guarded: boolean;
   /** 값을 가리려고 페이지에 묻는 호출 하나의 한도(ms). */
   askTimeoutMs: number;
+  /** 보이는 안쪽 프레임이 문서를 받기를 한도 안에서 기다린다. */
+  awaitFrames: () => Promise<unknown>;
   /** 우리가 여는 탭은 「새 탭 따라가기」와 탐색 전 훅에서 뺀다. */
   internally: <T>(fn: () => Promise<T>) => Promise<T>;
 }
@@ -109,6 +111,8 @@ export class BrowserVault implements VaultComputer {
   // ── 사이트 판정 ──
 
   async currentSite(): Promise<FrameSite> {
+    // 안쪽 프레임은 맨 위 문서보다 늦게 뜬다. 뜨는 중에 판정하면 칸이 없어 보여 맨 위 사이트가 된다.
+    await this.o.awaitFrames();
     const page = this.o.page();
     let target = page.mainFrame();
     for (const frame of page.frames().filter(hasDocument)) {

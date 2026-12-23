@@ -6,6 +6,7 @@ import type { VaultRequestData } from '@pickle/vault';
 import { openedAddresses } from './address.js';
 import { listRules } from './settings.js';
 import { optionLabelOf } from './permission.js';
+import { peerRecordText } from './peerTask.js';
 import { paysFor } from './purchase.js';
 import { askedLevelText, doneLineText, permissionOutcomeText } from './texts.js';
 
@@ -32,7 +33,7 @@ export async function openPermissions(db: Db, userId: string): Promise<WaitingPe
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .leftJoin(cards, eq(cards.requestId, permissionRequests.id))
     .leftJoin(messages, eq(messages.id, cards.messageId))
-    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission')))
+    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission'), isNull(tasks.peerErrandId)))
     .orderBy(asc(permissionRequests.createdAt));
   return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
 }
@@ -56,6 +57,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
         eq(permissionRequests.userId, userId),
         eq(permissionRequests.status, 'answered'),
         eq(permissionRequests.kind, 'permission'),
+        isNull(tasks.peerErrandId),
         gt(permissionRequests.answeredAt, new Date(Date.now() - RECORD_AGE_MS)),
         ...(excludeTaskId ? [ne(permissionRequests.taskId, excludeTaskId)] : []),
       ),
@@ -96,7 +98,7 @@ export const DONE_LIMIT = 30;
  */
 export async function doneWork(db: Db, userId: string): Promise<{ lines: string[]; hidden: number }> {
   const rows = await db
-    .select({ id: tasks.id, title: tasks.title, status: tasks.status, at: tasks.queuedAt, finishedAt: tasks.finishedAt, card: cards.state })
+    .select({ id: tasks.id, peerErrandId: tasks.peerErrandId, title: tasks.title, status: tasks.status, at: tasks.queuedAt, finishedAt: tasks.finishedAt, card: cards.state })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .where(and(eq(tasks.userId, userId), gt(tasks.queuedAt, new Date(Date.now() - RECORD_AGE_MS))))
@@ -115,7 +117,8 @@ export async function doneWork(db: Db, userId: string): Promise<{ lines: string[
     .from(messages)
     .where(and(eq(messages.userId, userId), inArray(messages.clientId, ids.map((id) => `task-final:${id}`))));
   const lines = rows.reverse().map((r) =>
-    doneLineText({
+    // 부탁 작업은 상태만 남긴다(명세 05 §8).
+    r.peerErrandId ? peerRecordText(r.title ?? '부탁', r.status, r.card as TaskCardState | null) : doneLineText({
       at: r.at,
       task: r.title ?? '작업',
       status: r.status,
@@ -144,7 +147,7 @@ async function visitedAddresses(db: Db, userId: string): Promise<string[]> {
     .select({ url, label: taskSteps.label })
     .from(taskSteps)
     .innerJoin(tasks, eq(tasks.id, taskSteps.taskId))
-    .where(and(eq(tasks.userId, userId), eq(taskSteps.tool, 'browser_open'), sql`coalesce(${url}, '') not like '%search.naver.com/search.naver%'`))
+    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), eq(taskSteps.tool, 'browser_open'), sql`coalesce(${url}, '') not like '%search.naver.com/search.naver%'`))
     .groupBy(url, taskSteps.label)
     .orderBy(desc(max(taskSteps.startedAt)))
     .limit(OPEN_SCAN_LIMIT);

@@ -2,8 +2,8 @@ import { and, eq, inArray, isNull, lt, max, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
 import { cards, permissionRequests, tasks, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { SYSTEM_BODY_FLAG } from '@pickle/agent';
-import { closeTakeover, patchCard, postMessage } from '@pickle/events';
+import { logFailure, SYSTEM_BODY_FLAG } from '@pickle/agent';
+import { closeTakeover, patchCard, postMessage, reportPeerTask } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from './texts.js';
@@ -71,6 +71,7 @@ export async function reclaimStalledTask(deps: { db: Db; redis: Redis; computer:
 /** `failed` 로 닫은 작업의 카드를 패치하고 안내 말풍선을 남긴다. */
 async function announceFailed(db: Db, redis: Redis, o: { userId: string; taskId: string; code: string; finishedAt: Date }): Promise<void> {
   const { userId, taskId } = o;
+  await reportPeerTask({ db, redis }, taskId).catch((e) => logFailure('peer_task_not_reported', { taskId }, e));
   const [card] = await db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).limit(1);
   if (card) {
     await patchCard(db, redis, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: o.finishedAt.toISOString() }] }).catch((e) =>

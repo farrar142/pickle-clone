@@ -65,9 +65,14 @@ export const invites = pgTable(
     createdBy: text('created_by'),
     usedBy: uuid('used_by').references(() => users.id),
     usedAt: ts('used_at'),
+    /** 초대 링크를 만든 사용자. 운영자가 발급한 코드는 null. */
+    inviterUserId: uuid('inviter_user_id').references(() => users.id),
+    /** null 이면 만료가 없다. */
+    expiresAt: ts('expires_at'),
+    revokedAt: ts('revoked_at'),
     createdAt: createdAt(),
   },
-  (t) => [check('invites_used_pair', sql`(${t.usedBy} IS NULL) = (${t.usedAt} IS NULL)`)],
+  (t) => [index('invites_inviter_idx').on(t.inviterUserId), check('invites_used_pair', sql`(${t.usedBy} IS NULL) = (${t.usedAt} IS NULL)`)],
 );
 
 export const authFlows = pgTable('auth_flows', {

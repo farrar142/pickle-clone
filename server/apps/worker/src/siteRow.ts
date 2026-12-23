@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { naverSearchQuery, siteName } from '@pickle/computer';
 import { messages, taskSteps, tasks, type Db } from '@pickle/db';
 import type { PermissionInput } from '@pickle/agent';
@@ -28,7 +28,7 @@ async function recentShop(db: Db, userId: string): Promise<string | null> {
     .select({ input: taskSteps.input, label: taskSteps.label })
     .from(taskSteps)
     .innerJoin(tasks, eq(tasks.id, taskSteps.taskId))
-    .where(and(eq(tasks.userId, userId), eq(taskSteps.tool, 'browser_open'), inArray(taskSteps.taskId, acted)))
+    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), eq(taskSteps.tool, 'browser_open'), inArray(taskSteps.taskId, acted)))
     .orderBy(desc(taskSteps.startedAt))
     .limit(SCAN_LIMIT);
   const [last] = openedAddresses(steps.map((s) => ({ url: (s.input as { url?: string } | null)?.url ?? null, label: s.label })));
