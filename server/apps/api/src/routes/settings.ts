@@ -10,9 +10,16 @@ export function registerSettingsRoutes(app: FastifyInstance, ctx: AppContext): v
   const auth = requireAuth(ctx);
 
   app.put('/v1/settings/notifications', { preHandler: auth }, async (req, reply) => {
-    const taskDone = (req.body as { taskDone?: unknown } | null)?.taskDone;
-    if (typeof taskDone !== 'boolean') return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
-    await db.update(users).set({ notifyTaskDone: taskDone }).where(eq(users.id, req.auth!.userId));
-    return { taskDone };
+    const { taskDone, peer } = (req.body ?? {}) as { taskDone?: unknown; peer?: unknown };
+    const valid = (v: unknown): v is boolean | undefined => v === undefined || typeof v === 'boolean';
+    if (!valid(taskDone) || !valid(peer) || (taskDone === undefined && peer === undefined)) {
+      return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    }
+    const [u] = await db
+      .update(users)
+      .set({ notifyTaskDone: taskDone, notifyPeer: peer })
+      .where(eq(users.id, req.auth!.userId))
+      .returning({ taskDone: users.notifyTaskDone, peer: users.notifyPeer });
+    return u;
   });
 }
