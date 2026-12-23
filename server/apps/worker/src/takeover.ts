@@ -167,7 +167,7 @@ export interface TakeoverEnded {
  */
 export async function awaitTakeover(deps: { db: Db; redis: Redis }, live: LiveDeps, o: AwaitTakeover): Promise<TakeoverEnded> {
   const { db, redis } = deps;
-  const sub = redis.duplicate();
+  const sub = redis.duplicate({ enableReadyCheck: false });
   let wake = (): void => {};
   let dirty = false;
   const poke = (): void => {

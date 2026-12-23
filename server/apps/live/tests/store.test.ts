@@ -29,4 +29,29 @@ describe('Redis', () => {
     expect(got.all.filter((m) => m.startsWith('host'))).toEqual(['host shop.example', 'host pay.example']);
     stop();
   });
+
+  it('연결이 준비되기 전에 구독해도 kill 을 받는다', async () => {
+    const base = new Redis(process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379');
+    const got = new Inbox<string>();
+    const errors: string[] = [];
+    let subscribed!: () => void;
+    const listening = new Promise<void>((resolve) => (subscribed = resolve));
+    const duplicate = base.duplicate.bind(base);
+    // 소켓은 붙었고 ready 확인은 아직인 순간에 구독이 나가게 한다.
+    base.duplicate = (options) => {
+      const sub = duplicate(options);
+      sub.on('error', (e) => errors.push(e.message));
+      sub.once('connect', () => void early.onKill((requestId) => got.push(requestId)).then(subscribed));
+      return sub;
+    };
+    const early = redisLiveStore(base);
+    await listening;
+    // 다음 구독은 연결이 ready 를 지나야 끝난다.
+    await early.watchHost(id, () => {});
+    await base.publish(LIVE_KILL_CHANNEL, id);
+    await got.next((m) => m === id);
+    expect(errors).toEqual([]);
+    early.close();
+    base.disconnect();
+  });
 });

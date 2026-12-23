@@ -6,7 +6,7 @@ export const FAKE_LIVE_CONNECTION: LiveConnValue = { state: 'ready', connection:
 
 /** 구독이 선 뒤에 돌아온다. `close()` 로 끊는다. */
 export async function fakeTakeoverWorker(redis: Redis, requestId: string, value: LiveConnValue = FAKE_LIVE_CONNECTION): Promise<{ prepared: () => number; close: () => void }> {
-  const sub = redis.duplicate();
+  const sub = redis.duplicate({ enableReadyCheck: false });
   let prepared = 0;
   sub.on('message', () => {
     prepared++;

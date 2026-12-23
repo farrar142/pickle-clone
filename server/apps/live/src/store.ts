@@ -10,7 +10,8 @@ export interface LiveStore {
 }
 
 export function redisLiveStore(redis: Redis): LiveStore & { close(): void } {
-  const sub = redis.duplicate();
+  // ready 확인(INFO)보다 구독이 먼저 나가면 연결이 끊기고 구독을 잃는다.
+  const sub = redis.duplicate({ enableReadyCheck: false });
   const kills: Array<(requestId: string) => void> = [];
   const hosts = new Map<string, Set<(host: string) => void>>();
   sub.on('message', (channel: string, message: string) => {
