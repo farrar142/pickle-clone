@@ -1,9 +1,62 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatItem
+import kr.co.sandcorp.pickle.protocol.deleteSchedule
 
-/** 말풍선 아래 자리: 「자동으로 만든 것」의 「지우기」(#480). */
-@Suppress("UNUSED_PARAMETER")
+/** 「예약했어요」처럼 만든 것을 알리는 피클의 말은 `body.scheduleId` 를 싣는다. */
+private val ChatItem.scheduleId: String?
+    get() = if (role == "pickle") (body["scheduleId"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } else null
+
+/** 말풍선 아래 자리: 「자동으로 만든 것」의 「지우기」. */
 @Composable
-internal fun BubbleExtras(item: ChatItem) = Unit
+internal fun BubbleExtras(item: ChatItem) {
+    val id = item.scheduleId ?: return
+    val ui = LocalProactive.current
+    val server = ui.server?.takeIf { ui.ready.schedules } ?: return
+    val scope = rememberCoroutineScope()
+    var removed by rememberSaveable(id) { mutableStateOf(false) }
+    var confirming by rememberSaveable(id) { mutableStateOf(false) }
+    var failed by remember(id) { mutableStateOf(false) }
+    if (removed) {
+        Text(stringResource(R.string.schedules_removed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.schedules_remove)) }
+    if (failed) Text(stringResource(R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.schedules_delete_confirm)) },
+            text = { Text(stringResource(R.string.schedules_delete_warning)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    failed = false
+                    scope.launch {
+                        val r = server.sessions.authorized { server.api.deleteSchedule(it, id) }
+                        // 다른 데서 이미 지운 것(404)도 지운 것이다.
+                        if (r is ApiResult.Ok || (r is ApiResult.Failure && r.status == 404)) removed = true else failed = true
+                    }
+                }) { Text(stringResource(R.string.schedules_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
