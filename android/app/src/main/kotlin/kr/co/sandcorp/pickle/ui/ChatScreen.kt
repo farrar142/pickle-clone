@@ -64,6 +64,7 @@ import kr.co.sandcorp.pickle.interpreter.FileBadge
 import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.ConnectionState
+import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
     Chat(PickleIcons.Tab.Chat, R.string.tab_chat),
@@ -396,11 +397,13 @@ private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) ->
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: kr.co.sandcorp.pickle.live.Takeovers, onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
-    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
+    val takeoverAnswers by takeovers.answers.collectAsState()
+    val takeoverActions = TakeoverCardActions(takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers)
+    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
 }
 
 private fun hasOpenInputCard(state: ChatState): Boolean = state.items.any { it.isInputCard && it.isOpenCard(state) }

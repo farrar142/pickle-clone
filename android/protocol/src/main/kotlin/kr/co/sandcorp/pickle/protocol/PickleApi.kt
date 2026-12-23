@@ -126,6 +126,17 @@ class PickleApi(
     suspend fun artifactDownload(accessToken: String, id: String): ApiResult<ByteArray> =
         sendBytes(authorizedGet("v1/artifacts/$id/download", accessToken))
 
+    /** 직접 조작(넷째 조각 명세 §8): worker 에게 연결·영상 켜기를 시킨다(202). */
+    suspend fun prepareLiveView(accessToken: String, requestId: String): ApiResult<Unit> =
+        send(post("v1/requests/$requestId/live-view/prepare", "{}", accessToken)) { }
+
+    suspend fun liveView(accessToken: String, requestId: String): ApiResult<LiveViewResponse> =
+        send(authorizedGet("v1/requests/$requestId/live-view", accessToken)) { WireJson.decodeFromString<LiveViewResponse>(it) }
+
+    /** 「다 했어요」(`done`)·「그만두기」. 이미 닫힌 요청도 200 이다. */
+    suspend fun answerTakeover(accessToken: String, requestId: String, done: Boolean): ApiResult<Unit> =
+        send(post("v1/requests/$requestId/takeover/${if (done) "done" else "dismiss"}", "{}", accessToken)) { }
+
     /** 서버 주도 UI 번들 원본. `etag` 를 주면 조건부 요청이고 안 바뀌었으면 [BundleFetch.NotModified]. */
     suspend fun bundle(ref: String, etag: String? = null): ApiResult<BundleFetch> = withContext(Dispatchers.IO) {
         try {

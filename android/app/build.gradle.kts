@@ -24,14 +24,19 @@ val serverUri = URI(serverUrl)
 // 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
 val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
 val stagingUri = URI(stagingServerUrl)
-// 평문은 스테이징 서버 호스트 하나만 허용한다. 설정 파일은 그 호스트로 빌드 때 만든다.
+// 직접 조작 화면(live)의 주소. 없으면 빈 값이고 앱은 그 화면을 열지 않는다.
+val liveUrl = (providers.gradleProperty("pickle.liveUrl").orNull ?: providers.environmentVariable("PICKLE_LIVE_URL").orNull ?: "").trimEnd('/')
+val stagingLiveUrl = (providers.gradleProperty("pickle.stagingLiveUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_LIVE_URL").orNull ?: "").trimEnd('/')
+val stagingLiveHost = stagingLiveUrl.takeIf { it.startsWith("http://") }?.let { URI(it).host }
+val stagingCleartextHosts = listOfNotNull(stagingUri.host, stagingLiveHost).distinct()
+// 평문은 스테이징 서버(와 http 인 live) 호스트만 허용한다. 설정 파일은 그 호스트로 빌드 때 만든다.
 val stagingResDir = layout.buildDirectory.dir("generated/stagingRes").get().asFile
 File(stagingResDir, "xml").apply { mkdirs() }.resolve("network_security_config.xml").writeText(
     """<?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">${stagingUri.host}</domain>
+        ${stagingCleartextHosts.joinToString("") { "<domain includeSubdomains=\"false\">$it</domain>" }}
     </domain-config>
 </network-security-config>
 """,
@@ -49,6 +54,7 @@ android {
         versionName = "0.1.${versionCode}"
 
         buildConfigField("String", "SERVER_BASE_URL", "\"$serverUrl\"")
+        buildConfigField("String", "LIVE_URL", "\"$liveUrl\"")
         // 앱이 받는 금고 노드의 플랫폼. 서버 응답으로 바뀌지 않는다(명세 03 §4).
         buildConfigField("String", "VAULT_NODE_PLATFORM", "\"local\"")
         // App Link 필터와 평문 허용(로컬 http 서버)이 이 값을 따른다.
@@ -68,6 +74,7 @@ android {
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
             buildConfigField("String", "SERVER_BASE_URL", "\"$stagingServerUrl\"")
+            buildConfigField("String", "LIVE_URL", "\"$stagingLiveUrl\"")
             manifestPlaceholders["serverScheme"] = stagingUri.scheme
             manifestPlaceholders["serverHost"] = stagingUri.host
             manifestPlaceholders["cleartext"] = "false"

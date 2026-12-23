@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import kr.co.sandcorp.pickle.live.Takeovers
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
 import kr.co.sandcorp.pickle.protocol.PickleApi
@@ -52,6 +53,7 @@ class PickleApp : Application() {
             install = InstallInfo(store.deviceId(), Build.MODEL ?: "unknown", BuildConfig.VERSION_NAME),
             serverBaseUrl = ServerConfig.BASE_URL,
             scope = scope,
+            takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { kr.co.sandcorp.pickle.push.Fcm.token(this) },
             chat = chat,
         )

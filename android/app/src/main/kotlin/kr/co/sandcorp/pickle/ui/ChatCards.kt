@@ -36,6 +36,9 @@ import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.interpreter.parseBundle
 import kr.co.sandcorp.pickle.interpreter.resolveBundle
 import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.ui.live.TAKEOVER_NODE
+import kr.co.sandcorp.pickle.ui.live.TakeoverCard
+import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -56,6 +59,8 @@ data class CardsUi(
     val onAnswerPermission: (requestId: String, optionId: String) -> Unit = { _, _ -> },
     /** 입력 카드(`SecretForm`)가 쓰는 금고. 없으면 그 카드는 「앱을 업데이트해 주세요」다. */
     val vault: Vault? = null,
+    /** 직접 조작 카드(`Takeover`)의 단추. */
+    val takeover: TakeoverCardActions = TakeoverCardActions(),
     /** 막 나타나거나 옮겨진 카드의 단추를 받지 않는 시간. 0 이면 늘 받는다. */
     val holdMillis: Long = CARD_HOLD_MS,
 )
@@ -100,6 +105,13 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
         Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
             CompositionLocalProvider(LocalCardArmed provides { hold.armed }) { SecretFormCard(node, ui.vault) }
+        }
+        return
+    }
+    if (bundle.root?.type == TAKEOVER_NODE) {
+        val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
+        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
+            CompositionLocalProvider(LocalCardArmed provides { hold.armed }) { TakeoverCard(node, ui.now, ui.takeover) }
         }
         return
     }
