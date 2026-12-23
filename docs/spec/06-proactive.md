@@ -395,7 +395,7 @@ stateDiagram-v2
 | [`gmail.readonly`](https://developers.google.com/workspace/gmail/api/auth/scopes) | 메일 읽기 | 제한(restricted) |
 | [`calendar.events.owned`](https://developers.google.com/workspace/calendar/api/auth) | 내가 가진 캘린더의 일정 읽기([`events.list`](https://developers.google.com/workspace/calendar/api/v3/reference/events/list))와 추가 | 민감(sensitive)으로 본다. 문서의 scope 표에서 분류를 확인하지 못했다 |
 
-- 일정 추가만 되는 scope 는 없다. 더 넓은 `calendar.events` 는 남이 공유한 캘린더까지 고칠 수 있어 쓰지 않는다. 그래서 첫 판은 기본 캘린더만 읽고, 구독·공유 캘린더는 읽지 않는다.
+- 일정 추가만 되는 scope 는 없다. 더 넓은 `calendar.events` 는 남이 공유한 캘린더까지 고칠 수 있어 쓰지 않는다. 그래서 첫 버전은 기본 캘린더만 읽고, 구독·공유 캘린더는 읽지 않는다.
 - `gmail.metadata` 는 본문을 못 읽어 쓰지 않는다.
 - 두 가지 넘는 권한을 함께 물으면 [사용자가 골라 줄 수 있다](https://developers.google.com/identity/protocols/oauth2/resources/granular-permissions). `access_type=offline`, `prompt=consent` 로 refresh token 을 받는다.
 - [refresh token 은](https://developers.google.com/identity/protocols/oauth2) 사용자의 회수, 6개월 미사용, 지메일 scope 가 있을 때의 비밀번호 변경, 계정당 100개 초과 등으로 끊긴다. 끊기면 「다시 연결」이다.
@@ -434,7 +434,7 @@ stateDiagram-v2
 - 묶음 하나는 입력 3천 토큰, 출력 500 토큰 안팎이다. mac 의 로컬 모델 속도는 재어 둔 값이 없다. 호출 하나를 30~90초로 잡으면 첫 읽기는 30분~2시간이다. 첫 티켓에서 재고 묶음 크기를 정한다. 진행 화면에는 남은 시간이 아니라 읽은 수를 보인다.
 - 로컬 모델은 동시에 하나다. 줄에 지금의 「급한 것」「보통」 아래 「뒤」를 더한다. 첫 읽기·따라잡기·제안은 「뒤」, 브리핑 요약은 「보통」이다. 「뒤」는 앞 두 줄이 비었을 때만 들어간다. 돌던 호출은 끊지 않으므로 채팅은 길어야 묶음 하나를 기다린다.
 - 첫 읽기·따라잡기는 `sync` 큐(동시 1)에서 묶음마다 job 하나로 돈다. 여러 사용자의 첫 읽기가 묶음 단위로 섞인다.
-- 모델이 꺼져 있으면 첫 읽기는 「멈춤」이 되고, 브리핑은 모델 없는 판으로 간다.
+- 모델이 꺼져 있으면 첫 읽기는 「멈춤」이 되고, 브리핑은 모델 없이 만든 것으로 간다.
 
 ## 10. 앱
 
@@ -539,7 +539,7 @@ stateDiagram-v2
 
 | 층 | 보는 것 |
 |---|---|
-| 단위(순수) | 다음 실행 계산(31일·윤년·시간대·서머타임·놓침), 한도, `quote` 검사, 민감 메일 거르기와 가리기, 기억 후보 거르기, 브리핑의 모델 없는 판, 분류 표, 이력에서 바깥 내용 빼기 |
+| 단위(순수) | 다음 실행 계산(31일·윤년·시간대·서머타임·놓침), 한도, `quote` 검사, 민감 메일 거르기와 가리기, 기억 후보 거르기, 모델 없이 만드는 브리핑, 분류 표, 이력에서 바깥 내용 빼기 |
 | DB | 실행 한 번만 잡기, 끊는 중 묶음 저장 거절, 흐름 표를 다른 세션이 못 씀, 용건 문맥에 기억이 없음 |
 | e2e(핵심만) | 가짜 구글 연결 → 첫 읽기 → 메일 묻기, 일정 카드 승인, 예약 당겨 실행, 브리핑 |
 
@@ -588,7 +588,7 @@ flowchart LR
 | 나1 | 다음 실행 계산, 정리·`schedule` 큐, 실행 차례, 컴퓨터 칸 규칙, 만료 | `worker/src/schedule/`, `slots.ts` |
 | 나2 | 예약 도구, 알림 말풍선, 목록·자세히 화면, `remind_later` | `agent/src/schedule.ts`, `routes/schedules.ts` |
 | 나3 | 분류 표, 제안 만들기, 둘러보기 탭 | `routes/explore.ts`, 앱 |
-| 다 | 브리핑 종류, 모델 없는 판, 요약, `check_reply`, 알림 채널 | `worker/src/schedule/briefing.ts` |
+| 다 | 브리핑 종류, 모델 없이 만드는 부분, 요약, `check_reply`, 알림 채널 | `worker/src/schedule/briefing.ts` |
 
 - 가와 나는 0 뒤에 동시에 간다. 둘이 함께 만지는 `turn.ts`·`workers.ts`·`main.ts` 는 0 에서 등록 자리를 만들어 한 줄씩만 더한다.
 - 가2 와 가3 도 동시에 간다. 나2 와 나3 도 같다.
@@ -611,7 +611,7 @@ flowchart LR
 
 | 물음 | 정한 것 |
 |---|---|
-| 바깥 내용을 일하는 모델에 주나 | 안 준다. 도구를 가진 모델이 남의 글을 보면 막을 곳이 길마다 생긴다. 대신 「그 메일 링크로 예약해 줘」는 첫 판에서 못 한다 |
+| 바깥 내용을 일하는 모델에 주나 | 안 준다. 도구를 가진 모델이 남의 글을 보면 막을 곳이 길마다 생긴다. 대신 「그 메일 링크로 예약해 줘」는 첫 버전에서 못 한다 |
 | 첫 읽기가 본문까지 읽나 | 받은 메일은 보낸이·제목·미리보기, 보낸 메일은 본문 앞부분. 나를 알기에는 내가 쓴 글이 낫고, 남의 긴 글이 덜 들어온다 |
 | 메일에서 온 기억을 바로 쓰나 | 읽기와 브리핑에는 바로, 일하는 모델에는 사용자가 확인한 것만 |
 | 기억과 사실을 합치나 | 가른다. 사실은 다른 피클에게 갈 수 있고 기억은 갈 수 없다 |
