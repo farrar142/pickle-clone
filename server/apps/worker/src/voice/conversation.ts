@@ -23,6 +23,8 @@ export const TIMING = {
   /** 마이크 소리의 침묵(음소거면 소리가 안 와서 세지 않는다). */
   listeningSilenceMs: 20_000,
   endSilenceMs: 60_000,
+  /** 안내할 틈이 없을 때 다시 보는 간격. */
+  noticeRetryMs: 500,
   warnMs: 29 * 60_000,
   maxMs: 30 * 60_000,
 } as const;
@@ -39,6 +41,8 @@ export interface TurnRequest {
   signal: AbortSignal;
   /** 말이 확정되면(이어 붙이기 기다림이 끝나면) 저장한 말풍선 id. 끊기면 거절된다. */
   confirmed: Promise<string>;
+  /** 이 답을 다 말한 뒤 통화를 끊는다. */
+  hangUp: () => void;
 }
 
 export interface ConversationIo {
@@ -110,6 +114,8 @@ interface Reply {
   /** 지금·방금 말한 문장(메아리 거르기). */
   saying: string[];
   cancel: Array<() => void>;
+  /** 다 말하면 끊는다. */
+  hangUp: boolean;
   confirm: (messageId: Promise<string>) => void;
   reject: (e: Error) => void;
 }
@@ -172,6 +178,13 @@ export class Conversation {
     this.resetSilence();
     this.draft = null;
     this.decide({ parts: [text], speaking: false, pending: 0, endedAt: this.io.clock.now(), saved: false, overPickle: false });
+  }
+
+  /** 사용자 말·답과 겹치지 않는 틈에 한 번 튼다. */
+  notify(text: string): void {
+    if (this.stopped) return;
+    if (this.speaking || this.reply || this.draft?.pending) return void this.timers.push(this.io.clock.after(TIMING.noticeRetryMs, () => this.notify(text)));
+    void this.say(text);
   }
 
   /** 답과 겹치지 않게 미리 만든 말을 튼다. */
@@ -355,7 +368,7 @@ export class Conversation {
     confirmed.catch(() => {});
     // 같은 말을 이어 붙여 다시 답하면 번호는 그대로다.
     const n = this.turns + 1;
-    const reply: Reply = { draft, n, turn: new AbortController(), queue: new Queue(), playing: null, paused: false, resume: () => {}, discarded: false, sounded: false, heard: [], saying: [], cancel: [], confirm, reject };
+    const reply: Reply = { draft, n, turn: new AbortController(), queue: new Queue(), playing: null, paused: false, resume: () => {}, discarded: false, sounded: false, heard: [], saying: [], cancel: [], hangUp: false, confirm, reject };
     this.reply = reply;
     const wait = Math.max(0, draft.endedAt + TIMING.appendMs - this.io.clock.now());
     reply.cancel.push(
@@ -389,7 +402,7 @@ export class Conversation {
       for (const s of list) reply.queue.push(s);
     };
     try {
-      for await (const chunk of this.io.turn({ text, signal: reply.turn.signal, confirmed })) push(sentences.push(chunk));
+      for await (const chunk of this.io.turn({ text, signal: reply.turn.signal, confirmed, hangUp: () => void (reply.hangUp = true) })) push(sentences.push(chunk));
       push(sentences.flush());
     } catch (e) {
       if (reply.turn.signal.aborted) return;
@@ -434,6 +447,7 @@ export class Conversation {
       this.reply = null;
     }
     this.resetSilence();
+    if (reply.hangUp && !reply.discarded) this.io.end('user');
   }
 
   /** 문장 하나를 낸다. 끼어들었다가 말이 아니었으면 그 문장부터 다시 낸다. 버려졌고 낸 것이 없으면 null. */

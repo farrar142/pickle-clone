@@ -1,14 +1,14 @@
 // 통화 하나를 맡는다: 방에 들어가 양쪽이 모이면 듣고 말하고, 끝낼 일이 생기면 닫는다(명세 07 §4·§5).
 import { and, eq } from 'drizzle-orm';
-import { calls, pickles } from '@pickle/db';
+import { calls, cards, pickles, tasks } from '@pickle/db';
 import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
-import { CALL_LIMITS, type CallEndReason } from '@pickle/protocol';
+import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { runPhoneSession } from './phoneSession.js';
 import { withVoice } from './tts.js';
-import type { CallTurn, CallTurnDeps } from './turn.js';
+import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
 export type AgentTransport = Pick<RealtimeTransport, 'join' | 'deleteRoom'>;
@@ -103,10 +103,21 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   shutdown.addEventListener('abort', onShutdown, { once: true });
   if (shutdown.aborted) onShutdown();
 
+  let conversation: Conversation | null = null;
+  // 이 통화의 작업이 누를 카드를 띄우면 한 번 말한다(명세 07 §6). 다른 것은 말하지 않는다.
+  const announceCard = async (cardId: string) => {
+    const [mine] = await db
+      .select({ requestId: cards.requestId })
+      .from(cards)
+      .innerJoin(tasks, eq(cards.taskId, tasks.id))
+      .where(and(eq(cards.id, cardId), eq(tasks.fromCallId, callId)));
+    if (mine?.requestId) conversation?.notify(CARD_TEXT);
+  };
   // api 가 끝낸 통화는 이벤트로 바로 알고, 놓치면 heartbeat 가 알아챈다.
   const unsubscribe = await deps.subscriber.subscribe(userId, (env) => {
-    const p = env.payload as { callId?: string; status?: string };
+    const p = env.payload as { callId?: string; status?: string; cardId?: string };
     if (env.type === 'call.changed' && p.callId === callId && p.status === 'ended') finish(null);
+    if (env.type === 'card.created' && p.cardId) void announceCard(p.cardId).catch((e) => console.warn('[voice] 카드 안내 실패', (e as Error).message));
   });
   const beat = async () => {
     if (!(await heartbeatCall(db, callId, deps.now().getTime()))) finish(null);
@@ -122,7 +133,6 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
   loop();
 
   const { stt, tts } = deps.speech(callId);
-  let conversation: Conversation | null = null;
   let session: SttSession | null = null;
   try {
     const [pickle] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, userId));
@@ -149,8 +159,9 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         play: (frames, signal) => room.play(frames, signal),
         phrase: (text) => deps.phrases.get(tts, voice, text),
         turn: (input) => deps.turn({ userId, callId, ...input }),
-        saveUser: (n, text) => bubble(n, 'user', { text, voice: { callId } }),
-        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text, voice: { callId, ...(cut ? { cut: true } : {}) } })),
+        // 긴 숫자는 저장하기 전에 가린다(명세 07 §9).
+        saveUser: (n, text) => bubble(n, 'user', { text: maskCardNumbers(text), voice: { callId } }),
+        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } })),
         end: (reason, phrase) => finish(reason, phrase),
       }));
 

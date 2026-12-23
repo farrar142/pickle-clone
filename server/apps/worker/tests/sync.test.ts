@@ -51,21 +51,26 @@ afterAll(async () => {
   await e.close();
 });
 
-async function connected(): Promise<{ userId: string; connectionId: string; syncJobId: string }> {
-  const userId = await newSettingUser(e);
-  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
-  await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+/** 구글 동의를 거쳐 연결(또는 `connectionId` 다시 연결)을 마친다. */
+async function link(userId: string, grants: Array<'mail' | 'calendar'>, connectionId?: string): Promise<void> {
   const verifier = `verifier-${userId}`;
   const url = new URL(`${google.url}/o/oauth2/approve`);
   url.search = new URLSearchParams([
     ['redirect_uri', deps.connect.google!.redirectUri], ['state', 's'], ['code_challenge', createHash('sha256').update(verifier).digest('base64url')],
-    ['account', `${userId}@example.com`], ['decision', 'allow'], ['grant', 'mail'], ['grant', 'calendar'],
+    ['account', `${userId}@example.com`], ['decision', 'allow'], ...grants.map((g) => ['grant', g]),
   ]).toString();
   const code = new URL((await fetch(url, { redirect: 'manual' })).headers.get('location')!).searchParams.get('code')!;
-  const state = `flow-${userId}`;
-  await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: verifier, appChallenge: 'a', code, expiresAt: new Date(clock.getTime() + 600_000) });
+  const state = `flow-${crypto.randomUUID()}`;
+  await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: verifier, appChallenge: 'a', code, connectionId, expiresAt: new Date(clock.getTime() + 600_000) });
   queued.length = 0;
   await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
+}
+
+async function connected(grants: Array<'mail' | 'calendar'> = ['mail', 'calendar']): Promise<{ userId: string; connectionId: string; syncJobId: string }> {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  await e.t.db.insert(vaultKeys).values({ userId, keyId: `fake-${userId}`, signPk: 'x', logPk: 'x' });
+  await link(userId, grants);
   return { userId, connectionId: (await rows(userId))[0]!.id, syncJobId: queued[0]!.syncJobId };
 }
 
@@ -103,7 +108,7 @@ describe('첫 읽기', () => {
     expect((await said(userId)).at(-1)).toContain(`${found.length}개`);
     const [conn] = await rows(userId);
     expect(conn!.nextSyncAt!.getTime()).toBeGreaterThan(clock.getTime());
-    expect(conn!.cursors).toEqual({ mail: '1000' });
+    expect(conn!.cursors).toEqual({ mail: '1000', read: { mail: true, calendar: true } });
 
     // 새벽이 되면 따라잡기가 한 번 돈다.
     clock = new Date(conn!.nextSyncAt!.getTime() + 1);
@@ -171,6 +176,49 @@ describe('첫 읽기', () => {
     await e.t.db.update(syncJobs).set({ status: 'cancelled' }).where(eq(syncJobs.id, syncJobId));
     expect(await saveBatch(deps, batch)).toBe(false);
     expect(await known(userId)).toEqual([]);
+  });
+});
+
+describe('뒤늦게 허락한 몫', () => {
+  it('일정만 읽은 뒤 메일을 허락하면 메일만 첫 읽기를 하고, 시작과 끝을 말한다', async () => {
+    const { userId, connectionId } = await connected(['calendar']);
+    await drain();
+    const events = await known(userId);
+    expect(events.length).toBeGreaterThan(0);
+
+    scripted.seen.length = 0;
+    await link(userId, ['mail', 'calendar'], connectionId);
+    expect((await said(userId)).at(-1)).toContain('메일을 읽고 있어요');
+    await drain();
+
+    expect(scripted.seen.filter(isReader)).toHaveLength(1);
+    const mail = (await known(userId)).filter((m) => m.source === 'gmail');
+    expect(mail.length).toBeGreaterThan(0);
+    expect(await known(userId)).toHaveLength(events.length + mail.length);
+    expect((await said(userId)).at(-1)).toBe(`메일을 읽었어요. 알게 된 것 ${mail.length}개는 「피클이 아는 것」에서 확인해 주세요.`);
+
+    // 다 읽은 뒤의 다시 연결은 다시 읽지 않는다.
+    const before = await jobs(connectionId);
+    await link(userId, ['mail', 'calendar'], connectionId);
+    expect(queued).toEqual([]);
+    expect(await jobs(connectionId)).toHaveLength(before.length);
+    expect((await said(userId)).at(-1)).not.toContain('읽고 있어요');
+  });
+
+  it('끊긴 읽기가 있으면 그 자리에서 잇고, 새로 허락한 몫은 그 뒤에 읽는다', async () => {
+    const { userId, connectionId, syncJobId } = await connected(['calendar']);
+    broken = () => new Error('down');
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await drain();
+    broken = null;
+    log.mockRestore();
+
+    await link(userId, ['mail', 'calendar'], connectionId);
+    expect(queued.map((q) => q.syncJobId)).toEqual([syncJobId]);
+    await drain();
+    expect((await jobs(connectionId)).map((j) => j.status)).toEqual(['done', 'done']);
+    expect(new Set((await known(userId)).map((m) => m.source))).toEqual(new Set(['calendar', 'gmail']));
+    expect((await said(userId)).slice(-2).map((t) => t.split(' ')[0])).toEqual(['일정을', '메일을']);
   });
 });
 

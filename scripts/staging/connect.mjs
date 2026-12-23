@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
 
-const list = async (c) => (await c.call('GET', '/v1/connections')).connections;
+export const list = async (c) => (await c.call('GET', '/v1/connections')).connections;
 
 /** `from` 뒤의 사건으로 연결이 끝날 때까지: 이어졌으면 null, 아니면 실패 까닭. */
 async function settled(c, from, provider) {
@@ -15,10 +15,10 @@ async function settled(c, from, provider) {
   }
 }
 
-async function disconnect(c) {
+export async function disconnect(c, query = '') {
   for (const { id } of await list(c)) {
     let at = c.frames.length;
-    await c.call('DELETE', `/v1/connections/${id}`);
+    await c.call('DELETE', `/v1/connections/${id}${query}`);
     while ((await list(c)).some((x) => x.id === id)) at = await c.next(at, (f, i) => f.type === 'connection.updated' && f.payload.connectionId === id && i + 1, '연결 끊기');
   }
 }
@@ -33,13 +33,13 @@ async function redirected(url, signal, what) {
   return new URL(location, url);
 }
 
-/** 폰이 하듯 동의 화면에서 메일·일정을 허용하고 돌아온다. */
-async function google(c, { api, signal, account }) {
+/** 폰이 하듯 동의 화면에서 [grants] 를 허용하고 돌아온다. `connectionId` 는 「다시 연결」. 가짜 Google 의 주소를 낸다. */
+export async function google(c, { api, signal, account, grants = ['mail', 'calendar'], connectionId }) {
   const appVerifier = randomBytes(32).toString('base64url');
   const appChallenge = createHash('sha256').update(appVerifier).digest('base64url');
-  const consent = new URL((await c.call('POST', '/v1/connections/google/start', { appChallenge })).url);
+  const consent = new URL((await c.call('POST', '/v1/connections/google/start', { appChallenge, ...(connectionId ? { connectionId } : {}) })).url);
   const approve = new URL(`/o/oauth2/approve${consent.search}`, consent);
-  for (const [k, v] of [['account', account], ['grant', 'mail'], ['grant', 'calendar'], ['decision', 'allow']]) approve.searchParams.append(k, v);
+  for (const [k, v] of [['account', account], ...grants.map((g) => ['grant', g]), ['decision', 'allow']]) approve.searchParams.append(k, v);
   const callback = await redirected(approve, signal, '가짜 Google');
   // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
   const back = await redirected(`${api}${callback.pathname}${callback.search}`, signal, '구글 콜백');
@@ -49,6 +49,7 @@ async function google(c, { api, signal, account }) {
   await c.call('POST', '/v1/connections/google/complete', { ticket, appVerifier });
   const reason = await settled(c, from, 'google');
   if (reason) throw new Error(`구글 연결 실패: ${reason}`);
+  return consent.origin;
 }
 
 async function naver(c) {

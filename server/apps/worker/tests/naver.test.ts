@@ -138,7 +138,7 @@ describe('네이버 첫 읽기', () => {
     await runSync(reading, { userId, syncJobId: job!.id });
     expect(scripted.seen[0]!.json).toContain('등산 모임');
     expect(await e.t.db.select().from(syncJobs).where(eq(syncJobs.id, job!.id))).toMatchObject([{ status: 'done' }]);
-    expect((await rows(userId))[0]!.cursors).toEqual({ mail: '1001:7' });
+    expect((await rows(userId))[0]!.cursors).toEqual({ mail: '1001:7', read: { mail: true, calendar: false } });
     expect(await e.t.db.select({ source: memories.source }).from(memories).where(eq(memories.userId, userId))).toEqual([{ source: 'naver' }]);
   });
 });

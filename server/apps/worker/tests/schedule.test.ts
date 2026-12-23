@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, connections, messages, scheduleRuns, schedules, users } from '@pickle/db';
-import { createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSchedule } from '@pickle/events';
+import { createSchedule, removeSchedule, setTimeZone, updateSchedule, type NewSchedule, pullSchedule } from '@pickle/events';
 import { briefingLeadMs, loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import type { FeatureDeps } from '../src/feature.js';
 import { deliverableRun, fairOrder, finishRun, scheduleEngineFeature, startRun, sweepSchedules } from '../src/schedule/engine.js';
@@ -181,6 +181,16 @@ describe('예약 엔진', () => {
     clock = at('2026-12-23T04:00:01Z');
     expect(await deliverableRun(deps, run!.id)).toBeNull();
     expect((await runs(s.id))[0]).toMatchObject({ status: 'missed' });
+  });
+
+  it('당긴 브리핑은 보낼 때가 이미 됐으므로 지연 job 없이 준비 job 만 넣는다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'b@example.com', accountKey: `google:${userId}`, mailOn: true, calendarOn: true, granted: [], keyRecord: 'CONN_x' });
+    const s = await reminder(userId, { kind: 'briefing', title: '아침 브리핑', instruction: '', rule: { every: 'daily', time: '09:00' } });
+    await pullSchedule(e.t.db, userId, s.id, clock);
+    await sweepSchedules(deps);
+    const [run] = await runs(s.id);
+    expect(await jobIds()).toEqual([`run-${run!.id}`]);
   });
 
   const connect = (userId: string) => e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: `google:${userId}`, mailOn: true, calendarOn: true, granted: [], keyRecord: 'CONN_x' });

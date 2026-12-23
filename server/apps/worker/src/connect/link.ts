@@ -1,10 +1,10 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { randomInt } from 'node:crypto';
-import { and, desc, eq, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import { connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
 import { patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
-import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, type ConnectionFailedReason, type ConnectProvider, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
+import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { ConnectJob } from '@pickle/queues';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
@@ -98,14 +98,20 @@ async function discardToken(deps: FeatureDeps, accountKey: string, answer: Token
   if (!used) await revokeToken(deps.connect.google!, answer.refreshToken ?? answer.accessToken);
 }
 
-/** 첫 읽기를 줄 세운다. 끝낸 적이 있으면 따라잡기(#475)에 맡긴다. */
-async function queueFirstRead(deps: FeatureDeps, userId: string, connectionId: string): Promise<void> {
-  const [last] = await deps.db.select().from(syncJobs).where(eq(syncJobs.connectionId, connectionId)).orderBy(desc(syncJobs.createdAt)).limit(1);
-  if (last?.status === 'done' || last?.status === 'reading') return;
-  let id = last?.id;
-  if (last && last.status !== 'cancelled') await deps.db.update(syncJobs).set({ status: 'queued' }).where(eq(syncJobs.id, last.id));
-  else id = (await deps.db.insert(syncJobs).values({ connectionId, kind: 'first' }).returning({ id: syncJobs.id }))[0]!.id;
-  await deps.queues.sync.add('sync', { userId, syncJobId: id! }, { jobId: `sync-${id}` });
+/**
+ * 멈춘 읽기는 끊긴 자리에서 잇고, 아직 첫 읽기를 안 한 몫이 있는데 도는 첫 읽기가 없으면 새로 줄 세운다.
+ * 도는 첫 읽기가 있으면 그것이 끝날 때 남은 몫을 잇는다(`sync.ts`).
+ */
+async function queueRead(deps: FeatureDeps, userId: string, row: Connection): Promise<void> {
+  const active = await deps.db.select().from(syncJobs).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped'])));
+  const ids = active.filter((j) => j.status !== 'reading').map((j) => j.id);
+  if (ids.length > 0) await deps.db.update(syncJobs).set({ status: 'queued' }).where(inArray(syncJobs.id, ids));
+  const unread = unreadScopes(row);
+  if ((unread.mail || unread.calendar) && !active.some((j) => j.kind === 'first')) {
+    ids.push((await deps.db.insert(syncJobs).values({ connectionId: row.id, kind: 'first' }).returning({ id: syncJobs.id }))[0]!.id);
+  }
+  for (const id of ids) await deps.queues.sync.add('sync', { userId, syncJobId: id }, { jobId: `sync-${id}` });
+  if (ids.length > 0) await emit(deps, userId, 'connection.updated', { connectionId: row.id });
 }
 
 async function save(deps: FeatureDeps, flow: { userId: string; connectionId: string | null }, answer: TokenAnswer): Promise<Connection> {
@@ -138,6 +144,8 @@ async function save(deps: FeatureDeps, flow: { userId: string; connectionId: str
       status: 'connected' as const,
       mailOn: granted.mail && (before?.mail ? existing!.mailOn : true),
       calendarOn: granted.calendar && (before?.calendar ? existing!.calendarOn : true),
+      // 옛 허락으로 읽은 몫을 적어 둔다. 새로 허락한 쪽은 안 읽은 것으로 남는다.
+      ...(existing ? { cursors: { ...(existing.cursors as object | null), read: readScopes(existing.cursors, before) } } : {}),
     };
     const [row] = existing
       ? await deps.db.update(connections).set(values).where(and(eq(connections.id, existing.id), ne(connections.status, 'disconnecting'))).returning()
@@ -191,9 +199,11 @@ async function saveGoogle(deps: FeatureDeps, flow: { userId: string; connectionI
 }
 
 function connectedText(row: Connection): string {
-  if (row.provider === 'naver') return `${row.accountEmail} 네이버 메일을 연결했어요.`;
+  const unread = unreadScopes(row);
+  const reading = unread.mail ? (unread.calendar ? ' 메일과 일정을 읽고 있어요.' : ' 메일을 읽고 있어요.') : unread.calendar ? ' 일정을 읽고 있어요.' : '';
+  if (row.provider === 'naver') return `${row.accountEmail} 네이버 메일을 연결했어요.${reading}`;
   const partial = !row.mailOn ? ' 메일은 허용하지 않아 일정만 연결했어요.' : !row.calendarOn ? ' 일정은 허용하지 않아 메일만 연결했어요.' : '';
-  return `${row.accountEmail} 구글 계정을 연결했어요.${partial}`;
+  return `${row.accountEmail} 구글 계정을 연결했어요.${partial}${reading}`;
 }
 
 async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> {
@@ -213,7 +223,7 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
     await emit(deps, job.userId, 'connection.updated', { connectionId: row.id, linked: provider });
     await say(deps, job.userId, connectedText(row), `connect:${flow.state}`);
     await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${provider}`), { state: 'done', statusText: '연결했어요' });
-    await queueFirstRead(deps, job.userId, row.id);
+    await queueRead(deps, job.userId, row);
   } catch (e) {
     const reason = e instanceof Rejected ? e.reason : 'failed';
     console.warn('[worker] 연결 실패', { provider, reason, error: (e as Error).name });

@@ -4,7 +4,7 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, or } from 'driz
 import { connections, memories, syncJobs, users } from '@pickle/db';
 import { jsonReply, material, nowLine, ReaderError, runReader } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
-import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, instantOf, readScopes, unreadScopes, wallTime, type ReadScopes } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { emit } from './events.js';
 import { GoogleApiError } from './gmail.js';
@@ -53,6 +53,8 @@ interface Plan {
   /** 끝내면 `connections.cursors.mail` 에 적을 위치. */
   cursor: string | null;
   calls: number;
+  /** 첫 읽기가 맡은 몫. 끝나면 읽은 것으로 적는다. */
+  scopes?: ReadScopes;
 }
 export interface SyncState {
   plan?: Plan;
@@ -104,8 +106,12 @@ const withMail = async <T>(deps: FeatureDeps, userId: string, connectionId: stri
 
 async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<Plan> {
   const kept = (conn.cursors as { mail?: string } | null)?.mail ?? null;
-  const plan: Plan = { mail: [], events: [], cursor: kept, calls: 0 };
-  if (conn.mailOn) {
+  // 첫 읽기는 아직 안 읽은 몫만, 따라잡기는 읽은 몫만 본다.
+  const unread = unreadScopes(conn);
+  const mail = conn.mailOn && unread.mail === (job.kind === 'first');
+  const calendar = conn.calendarOn && conn.provider === 'google' && unread.calendar === (job.kind === 'first');
+  const plan: Plan = { mail: [], events: [], cursor: kept, calls: 0, ...(job.kind === 'first' ? { scopes: { mail, calendar } } : {}) };
+  if (mail) {
     await withMail(deps, conn.userId, conn.id, async (source) => {
       if (job.kind === 'catchup') {
         const got = await source.changes(kept, CATCHUP_MAILS);
@@ -121,7 +127,7 @@ async function makePlan(deps: FeatureDeps, job: Job, conn: Connection): Promise<
       plan.mail = [...new Set([...inbox, ...sent])];
     });
   }
-  if (conn.calendarOn && conn.provider === 'google') {
+  if (calendar) {
     const now = deps.now();
     const events = await eventsOf(deps, conn.userId, conn.id);
     // 상한에 걸려도 다가오는 것부터 읽는다.
@@ -201,29 +207,51 @@ export async function saveBatch(deps: Pick<FeatureDeps, 'db'>, o: Batch): Promis
   });
 }
 
+/** 첫 읽기를 한 적이 없는 몫이 켜져 있고 도는 첫 읽기가 없으면 이어서 줄 세운다. */
+async function queueUnread(deps: FeatureDeps, userId: string, connectionId: string): Promise<void> {
+  const [conn] = await deps.db.select().from(connections).where(and(eq(connections.id, connectionId), eq(connections.status, 'connected')));
+  if (!conn) return;
+  const unread = unreadScopes(conn);
+  if (!unread.mail && !unread.calendar) return;
+  const [busy] = await deps.db.select({ id: syncJobs.id }).from(syncJobs).where(and(eq(syncJobs.connectionId, conn.id), eq(syncJobs.kind, 'first'), inArray(syncJobs.status, [...ACTIVE]))).limit(1);
+  if (busy) return;
+  const [made] = await deps.db.insert(syncJobs).values({ connectionId: conn.id, kind: 'first' }).returning({ id: syncJobs.id });
+  await enqueue(deps, userId, made!.id, `sync-${made!.id}`);
+  await emit(deps, userId, 'connection.updated', { connectionId: conn.id });
+}
+
 /** 읽기를 끝낸다(다 읽었거나, 7일 멈춘 것은 읽은 데까지). */
 async function finish(deps: FeatureDeps, userId: string, job: Job, from: Job['status']): Promise<void> {
   const timeZone = await timeZoneOf(deps, userId);
   const plan = (job.pendingIds as SyncState | null)?.plan;
+  let scopes: ReadScopes = { mail: false, calendar: false };
   const done = await deps.db.transaction(async (tx) => {
     const [conn] = await tx.select().from(connections).where(eq(connections.id, job.connectionId)).for('update');
     if (!conn || conn.status === 'disconnecting') return null;
     const [row] = await tx.update(syncJobs).set({ status: 'done', pendingIds: null }).where(and(eq(syncJobs.id, job.id), eq(syncJobs.status, from))).returning();
     if (!row) return null;
     const complete = plan && plan.mail.length === 0 && plan.events.length === 0;
-    await tx
-      .update(connections)
-      .set({ nextSyncAt: nextCatchUp(deps.now(), timeZone), ...(complete ? { cursors: { ...(conn.cursors as object | null), mail: plan.cursor } } : {}) })
-      .where(eq(connections.id, conn.id));
+    const read = readScopes(conn.cursors, conn.granted);
+    // 계획을 못 만들고 끝난 첫 읽기는 켜진 몫을 읽은 데(없음)까지로 끝낸다.
+    if (job.kind === 'first') scopes = plan?.scopes ?? unreadScopes(conn);
+    const cursors = {
+      ...(conn.cursors as object | null),
+      ...(complete ? { mail: plan.cursor } : {}),
+      read: { mail: read.mail || scopes.mail, calendar: read.calendar || scopes.calendar },
+    };
+    await tx.update(connections).set({ nextSyncAt: nextCatchUp(deps.now(), timeZone), cursors }).where(eq(connections.id, conn.id));
     return conn;
   });
   if (!done) return;
   await emit(deps, userId, 'connection.updated', { connectionId: done.id });
   if (job.kind !== 'first') return;
-  const found = await deps.db.$count(memories, and(eq(memories.userId, userId), eq(memories.connectionId, done.id), isNull(memories.deletedAt)));
-  const what = done.mailOn ? '메일을' : '일정을';
+  const sources = [...(scopes.mail ? [done.provider === 'naver' ? 'naver' : 'gmail'] : []), ...(scopes.calendar ? ['calendar'] : [])];
+  if (sources.length === 0) return queueUnread(deps, userId, done.id);
+  const found = await deps.db.$count(memories, and(eq(memories.userId, userId), eq(memories.connectionId, done.id), inArray(memories.source, sources), isNull(memories.deletedAt)));
+  const what = scopes.mail ? (scopes.calendar ? '메일과 일정을' : '메일을') : '일정을';
   const text = found > 0 ? `${what} 읽었어요. 알게 된 것 ${found}개는 「피클이 아는 것」에서 확인해 주세요.` : `${what} 읽었어요.`;
   await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `sync-done:${job.id}` });
+  await queueUnread(deps, userId, done.id);
 }
 
 async function stop(deps: FeatureDeps, userId: string, job: Job, state: SyncState): Promise<void> {
@@ -263,9 +291,9 @@ export async function runSync(deps: FeatureDeps, { userId, syncJobId }: { userId
         .set({ pendingIds: { ...state, plan } satisfies SyncState, total: plan.mail.length + plan.events.length, done: 0 })
         .where(and(eq(syncJobs.id, job.id), eq(syncJobs.status, 'reading')));
     }
-    // 끈 쪽은 읽지 않는다.
-    if (!conn.mailOn) plan = { ...plan, mail: [] };
-    if (!conn.calendarOn) plan = { ...plan, events: [] };
+    // 끈 쪽은 읽지 않고, 읽은 것으로 적지도 않는다.
+    if (!conn.mailOn) plan = { ...plan, mail: [], ...(plan.scopes ? { scopes: { ...plan.scopes, mail: false } } : {}) };
+    if (!conn.calendarOn) plan = { ...plan, events: [], ...(plan.scopes ? { scopes: { ...plan.scopes, calendar: false } } : {}) };
     const cap = job.kind === 'first' ? FIRST_CALLS : CATCHUP_CALLS;
     if (plan.calls < cap) {
       if (plan.mail.length > 0) batch = { kind: 'mail', ids: plan.mail.slice(0, MAIL_BATCH) };

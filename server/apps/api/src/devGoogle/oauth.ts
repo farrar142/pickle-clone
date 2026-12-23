@@ -21,7 +21,7 @@ interface Code extends DevGoogleAccount {
 const codes = new Map<string, Code>();
 const refreshTokens = new Map<string, DevGoogleAccount>();
 const accessTokens = new Map<string, DevGoogleAccount>();
-const hits = { revoke: 0 };
+const hits = { revoke: 0, revokedBy: {} as Record<string, number> };
 
 /** Gmail·Calendar 길(`read`·`events`)이 쓴다: `Authorization: Bearer` 의 계정. 없거나 만료면 null. */
 export function devGoogleAccount(req: IncomingMessage): DevGoogleAccount | null {
@@ -113,6 +113,7 @@ export const handleOauth: DevGoogleHandler = async (req, res, url) => {
       if (!account) json(res, 400, { error: 'invalid_token' });
       else {
         hits.revoke += 1;
+        hits.revokedBy[account.email] = (hits.revokedBy[account.email] ?? 0) + 1;
         forget(account.sub);
         json(res, 200, {});
       }
@@ -126,11 +127,13 @@ export const handleOauth: DevGoogleHandler = async (req, res, url) => {
       accessTokens.clear();
       json(res, 200, {});
       return true;
-    case 'POST /__dev/invalid_grant':
-      refreshTokens.clear();
-      accessTokens.clear();
+    // `?account=` 를 주면 그 계정만 끊는다.
+    case 'POST /__dev/invalid_grant': {
+      const only = q.get('account');
+      for (const map of [refreshTokens, accessTokens]) for (const [k, v] of map) if (!only || v.email === only) map.delete(k);
       json(res, 200, {});
       return true;
+    }
     default:
       return false;
   }

@@ -70,7 +70,7 @@ async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Promise<st
   const rows = await deps.db
     .select({ body: messages.body })
     .from(messages)
-    .where(and(eq(messages.userId, ctx.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), lte(messages.seq, mine.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
+    .where(and(eq(messages.userId, ctx.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), lte(messages.seq, mine.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
     .orderBy(desc(messages.seq))
     .limit(RECENT_SAID);
   return rows.reverse().map((r) => quotableText(r.body)).filter(Boolean);
