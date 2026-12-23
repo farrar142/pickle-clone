@@ -116,6 +116,20 @@ class ChatScreenTest {
     }
 
     @Test
+    fun 채팅에_결과_말풍선이_보인_연습_전화의_알림은_거둔다() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        for (id in listOf("p1", "p2")) PushNotifier(context).handle(mapOf("type" to "phone", "phoneCallId" to id, "title" to "연습 전화"))
+        val result = ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("통화 종료"), "fromCall" to JsonPrimitive("p1"))), 1)
+        show(ChatState(items = listOf(result), connection = ConnectionState.Online, loaded = true))
+        rule.waitForIdle()
+        assertEquals(listOf("p2"), nm.activeNotifications.map { it.tag })
+        AppForeground.reset()
+    }
+
+    @Test
     fun 헤더에_피클_이름과_상태_줄() {
         show(ChatState(status = "생각 중...", connection = ConnectionState.Online, loaded = true))
         rule.onNodeWithText("삐뺘").assertExists()

@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,7 +160,10 @@ internal fun ChatList(
     LaunchedEffect(listState, lifecycle) {
         val notifier = PushNotifier(context)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { if (positioned) seenTaskCards(shown, listState.layoutInfo) else emptySet() }.collect(notifier::cancelSeen)
+            launch { snapshotFlow { if (positioned) seenTaskCards(shown, listState.layoutInfo) else emptySet() }.collect(notifier::cancelSeen) }
+            // 결과 말풍선을 본 연습 전화의 알림도 거둔다.
+            snapshotFlow { if (positioned) visibleItems(shown, listState.layoutInfo).mapNotNull { (it.body["fromCall"] as? JsonPrimitive)?.content } else emptyList() }
+                .collect { ids -> ids.forEach(notifier::seenPhone) }
         }
     }
 
@@ -209,11 +213,15 @@ internal fun ChatList(
 }
 
 /** 지금 화면에 결과가 보이는 작업의 카드 id: 끝난 작업 카드이거나 그 결과를 말한 말풍선. */
-private fun seenTaskCards(state: ChatState, info: LazyListLayoutInfo): Set<String> {
+private fun visibleItems(state: ChatState, info: LazyListLayoutInfo): List<ChatItem> {
     val visible = info.visibleItemsInfo
         .filter { it.size > 0 && it.offset < info.viewportEndOffset && it.offset + it.size > info.viewportStartOffset }
         .mapTo(HashSet()) { it.key }
-    return state.items.filter { it.key in visible }.mapNotNullTo(HashSet()) { item ->
+    return state.items.filter { it.key in visible }
+}
+
+private fun seenTaskCards(state: ChatState, info: LazyListLayoutInfo): Set<String> {
+    return visibleItems(state, info).mapNotNullTo(HashSet()) { item ->
         (item.body["taskCardId"] as? JsonPrimitive)?.content
             // 피클끼리 대화 카드는 보면 그 알림을 거둔다.
             ?: item.cardId?.takeIf { id -> item.bundleRef?.startsWith("peer-") == true || ((state.cards[id]?.state as? JsonObject)?.get("status") as? JsonPrimitive)?.content in FINISHED }

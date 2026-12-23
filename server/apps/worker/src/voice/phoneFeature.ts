@@ -23,7 +23,7 @@ import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import type { CallFeature, CallFeatureOptions } from './feature.js';
-import { postPhoneResult, unreportedPhones } from './phoneResult.js';
+import { ASKING_PUSH_BODY, postPhoneResult, ringPushBody, unreportedPhones } from './phoneResult.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
@@ -229,11 +229,11 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       return;
     }
     // 거는 사이에 주인이 취소했으면 알리지 않는다.
-    const [still] = await deps.db.select({ status: phoneCalls.status }).from(phoneCalls).where(eq(phoneCalls.id, job.phoneCallId));
+    const [still] = await deps.db.select({ status: phoneCalls.status, label: phoneCalls.label }).from(phoneCalls).where(eq(phoneCalls.id, job.phoneCallId));
     if (still?.status !== 'calling') return;
     await changed(deps, job.userId, job.phoneCallId, 'calling');
     await queues.phone.add('call', job, { jobId: `phone-ring-${job.phoneCallId}`, delay: CALL_LIMITS.phoneRingMs });
-    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE });
+    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ringPushBody(still.label) });
   }
 
   return {
@@ -268,7 +268,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (phone?.status === 'queued') await dial(deps, job);
       else if (phone?.status === 'calling') await noAnswer(deps, job);
       // 음성 에이전트에는 푸시가 없다. 주인 질문의 알림과 끝난 전화의 결과는 여기서 낸다.
-      else if (phone?.status === 'waiting_owner') await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE });
+      else if (phone?.status === 'waiting_owner') await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ASKING_PUSH_BODY });
       else await postPhoneResult(deps, job);
     },
 

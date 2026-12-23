@@ -74,7 +74,7 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       await tx.update(phoneQuestions).set({ status: 'answered', answer: text, answeredAt: at }).where(eq(phoneQuestions.id, questionId));
       const ops: PatchOp[] = [
         { op: 'replace', path: '/status', value: 'answered' },
-        { op: 'replace', path: '/doneText', value: ANSWERED_TEXT },
+        { op: 'replace', path: '/doneText', value: `${ANSWERED_TEXT}\n내 답: ${text}` },
       ];
       const envs: Envelope[] = await patchPhoneQuestionCard(tx, { userId, questionId, ops });
       if (inTime) {

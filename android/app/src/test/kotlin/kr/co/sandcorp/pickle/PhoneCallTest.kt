@@ -291,8 +291,9 @@ class PhoneCallTest {
         ringing()
         assertFalse(notifier(resumed = true).handle(ringPush))
         assertNull(shade().getNotification("p1", PushNotifier.PHONE_ID))
-        rule.runOnIdle { notifier(resumed = false).notifyRinging(phone.ringingId!!) }
-        assertNotNull(shade().getNotification("p1", PushNotifier.PHONE_ID))
+        rule.runOnIdle { notifier(resumed = false).notifyRinging(phone.ringingId!!, phone.ringingLabel!!) }
+        val left = shade().getNotification("p1", PushNotifier.PHONE_ID)
+        assertEquals("한식당에게 거는 전화예요. 받아 주세요", left.extras.getString("android.text"))
     }
 
     @Test
@@ -328,6 +329,10 @@ class PhoneCallTest {
         val nm = shadowOf(context.getSystemService(NotificationManager::class.java))
         val posted = nm.getNotification("p1", PushNotifier.PHONE_ID)
         assertEquals("연습 전화", posted.extras.getString("android.title"))
+        // 옛 서버의 알림에는 본문이 없다.
+        assertNull(posted.extras.getString("android.text"))
+        assertTrue(PushNotifier(context).handle(data + ("body" to "치과 · 거절됨")))
+        assertEquals("치과 · 거절됨", nm.getNotification("p1", PushNotifier.PHONE_ID).extras.getString("android.text"))
         val intent = shadowOf(posted.contentIntent).savedIntent
         assertEquals(PushNotifier.ACTION_OPEN_PHONE, intent.action)
         assertEquals("p1", intent.getStringExtra(PushNotifier.EXTRA_PHONE_CALL_ID))

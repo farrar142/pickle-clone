@@ -41,10 +41,14 @@ function unclearReason(result: PhoneResult | null, hasTerms: boolean): string {
   return hasTerms ? '조건대로 되는지 상대가 분명히 말하지 않았어요' : '미리 정한 조건이 없어 확정하지 않았어요';
 }
 
+/** 알림의 본문(명세 07 §8). */
+export const ringPushBody = (label: string) => `${label}에게 거는 전화예요. 받아 주세요`;
+export const ASKING_PUSH_BODY = '피클이 물어볼 것이 있어요';
+
 const NOT_REAL = '실제로 예약·결제·약속된 것은 없어요';
 
 /** 말풍선의 글과 이력에 남는 한 줄. 모델이 쓴 글은 없다. */
-export function phoneResultText(p: { label: string; status: PhoneCallStatus; result: PhoneResult | null; terms?: PhoneTerms }): { text: string; record: string } {
+export function phoneResultText(p: { label: string; status: PhoneCallStatus; result: PhoneResult | null; terms?: PhoneTerms }): { text: string; record: string; push: string } {
   const word = STATUS_WORD[p.status as Reported];
   const price = p.result?.price === undefined ? undefined : `${p.result.price.toLocaleString('ko-KR')}원`;
   const values = [p.result?.date, p.result?.time, price].filter(Boolean).join(' · ');
@@ -53,6 +57,7 @@ export function phoneResultText(p: { label: string; status: PhoneCallStatus; res
   const reason = agreed === AGREED_LINE.unclear ? unclearReason(p.result, Object.keys(p.terms ?? {}).length > 0) : null;
   return {
     text: [`${PHONE_TITLE} · ${p.label} · ${word}`, shown, agreed, reason, NOT_REAL].filter(Boolean).join('\n'),
+    push: `${p.label} · ${agreed ?? word}`,
     record: [`[기록] ${PHONE_TITLE}(실제 아님)`, p.label, word, values].filter(Boolean).join(' · '),
   };
 }
@@ -66,9 +71,9 @@ export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | '
     .from(phoneCalls)
     .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), isNull(phoneCalls.deletedAt), inArray(phoneCalls.status, [...REPORTED])));
   if (!phone) return;
-  const { text, record } = phoneResultText({ label: phone.label, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
+  const { text, record, push } = phoneResultText({ label: phone.label, status: phone.status, result: phone.result as PhoneResult | null, terms: phone.terms as PhoneTerms });
   const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId: clientIdOf(job.phoneCallId) });
-  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE });
+  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: push });
 }
 
 /** 하루 안에 끝났는데 결과 말풍선이 없는 전화. */
