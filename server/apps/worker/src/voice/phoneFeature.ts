@@ -20,7 +20,7 @@ import {
 } from '@pickle/events';
 import { CALL_LIMITS, isSecretFact, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
-import { HttpVoiceGateway, LiveKitRooms, type RoomService, type VoiceGateway } from '@pickle/voice';
+import { HttpVoiceGateway, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import type { CallFeature, CallFeatureOptions } from './feature.js';
 import { postPhoneResult, unreportedPhones } from './phoneResult.js';
@@ -95,10 +95,10 @@ export function needsCard(o: { autonomy: string | null | undefined; request: Pho
   return !(quote.length >= 2 && o.said.includes(quote));
 }
 
-export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomService, 'createRoom' | 'deleteRoom'>; gateway?: VoiceGateway }): CallFeature {
+/** worker 에는 LiveKit 관리 키가 없다(명세 07 §9). 방은 음성 에이전트가 만들고 지우니 여기서는 방 클라이언트를 만들지 않는다. */
+export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway }): CallFeature {
   const { settings, queues } = opts;
   const on = settings.phoneLine !== 'off';
-  const rooms = opts.rooms ?? (settings.livekit ? new LiveKitRooms(settings.livekit) : null);
   const gateway = opts.gateway ?? (settings.gateway ? new HttpVoiceGateway(settings.gateway) : null);
 
   const changed = (deps: FeatureDeps, userId: string, phoneCallId: string, status: string) => publishEvent(deps.db, deps.redis, userId, 'phone.changed', { phoneCallId, status });
@@ -168,7 +168,7 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
       .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.status, 'calling'), lte(phoneCalls.calledAt, new Date(now.getTime() - CALL_LIMITS.phoneRingMs))))
       .returning({ callId: phoneCalls.callId });
     if (!row) return;
-    if (row.callId) await closeCall({ db: deps.db, redis: deps.redis, rooms }, row.callId, 'not_joined', now.getTime());
+    if (row.callId) await closeCall({ db: deps.db, redis: deps.redis }, row.callId, 'not_joined', now.getTime());
     await changed(deps, job.userId, job.phoneCallId, 'no_answer');
     await postPhoneResult(deps, job);
   }
@@ -221,15 +221,14 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
     try {
       await gateway!.health();
       await gateway!.load({ tts: settings.ttsProvider === 'mac' });
-      await rooms!.createRoom(callId);
       await queues.voice.add('call', { callId, userId: job.userId }, { jobId: `call-${callId}` });
     } catch (e) {
       console.warn('[worker] 연습 전화를 걸지 못함', { error: e instanceof Error ? e.name : 'unknown' });
       await fail(deps, job, 'calling');
-      await closeCall({ db: deps.db, redis: deps.redis, rooms }, callId, 'voice_unavailable', deps.now().getTime());
+      await closeCall({ db: deps.db, redis: deps.redis }, callId, 'voice_unavailable', deps.now().getTime());
       return;
     }
-    // 방을 만드는 사이에 주인이 취소했으면 알리지 않는다.
+    // 거는 사이에 주인이 취소했으면 알리지 않는다.
     const [still] = await deps.db.select({ status: phoneCalls.status }).from(phoneCalls).where(eq(phoneCalls.id, job.phoneCallId));
     if (still?.status !== 'calling') return;
     await changed(deps, job.userId, job.phoneCallId, 'calling');

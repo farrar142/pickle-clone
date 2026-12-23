@@ -3,10 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { calls, messages } from '@pickle/db';
 import { closeCall } from '@pickle/events';
-import { CALL_LIMITS, type CallEndReason } from '@pickle/protocol';
-import { userIdentity, type RoomSession, type SpeechToText } from '@pickle/voice';
+import { CALL_LIMITS, loadCallSettings, type CallEndReason } from '@pickle/protocol';
+import { userIdentity, type RoomSession, type SpeechToText, type TextToSpeech } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
+import { selectTextToSpeech } from '../src/voice/tts.js';
 import { PHRASES } from '../src/voice/conversation.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
@@ -102,6 +103,33 @@ describe('음성 에이전트', () => {
     await ready;
     type('글로 말함');
     await c.bubbles(2);
+    await c.close('user');
+    await done;
+  });
+
+  it('통화 시작의 안내 말 미리 만들기가 늦어도 답은 바깥 목소리이고, 연결을 하나만 더 연다', async () => {
+    const asked: string[] = [];
+    const outside: TextToSpeech = {
+      voices: async () => [],
+      async *synth(text, _voice, signal) {
+        asked.push(text);
+        if (text !== FIXED_REPLY) await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+        yield new Int16Array(2400);
+      },
+    };
+    const mac = new StubTextToSpeech();
+    const tts = selectTextToSpeech(loadCallSettings({}), mac, outside);
+    const stt = new StubSpeechToText();
+    const c = await setup({ speech: () => ({ stt, tts }) });
+    const user = await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    stt.say('내 말 들려');
+    await speak(user, tone(800), quiet(700));
+    await c.bubbles(2);
+    expect(asked).toHaveLength(2);
+    expect(asked).toContain(FIXED_REPLY);
+    expect(mac.spoken).toEqual([]);
     await c.close('user');
     await done;
   });

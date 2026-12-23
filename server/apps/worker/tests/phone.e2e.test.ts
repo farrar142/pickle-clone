@@ -53,7 +53,7 @@ describe('연습 전화 핵심 흐름', { timeout: 30_000 }, () => {
     await h.t.db.insert(pickles).values({ userId, name: '피클이' }).onConflictDoNothing();
     const now = () => new Date(h.clock.now);
     const router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url, DEV_LLM_ALLOW: '1' }));
-    const feature = phoneFeature({ settings, queues, rooms: transport, gateway: new StubVoiceGateway() });
+    const feature = phoneFeature({ settings, queues, gateway: new StubVoiceGateway() });
     const deps = { db: h.t.db, redis: h.redis, now, router, queues, push: {} } as never as FeatureDeps;
     const call = async (method: 'GET' | 'POST', url: string, payload?: object) => {
       const res = await h.app.inject({ method, url, headers: bearer(session), ...(payload ? { payload } : {}) });
