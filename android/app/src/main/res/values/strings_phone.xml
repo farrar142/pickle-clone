@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_channel">연습 전화</string>
+    <string name="phone_title">연습 전화 · 내가 %1$s 역할</string>
+    <string name="phone_pick_up">받기</string>
+    <string name="phone_decline">거절</string>
+    <string name="phone_hang_up">끊기</string>
+    <string name="phone_talk">직접 말하기</string>
+    <string name="phone_unmute">음소거 해제</string>
+    <string name="phone_earpiece">수화기</string>
+    <string name="phone_script_accept">바로 승낙</string>
+    <string name="phone_script_other_time">다른 시각을 제안</string>
+    <string name="phone_script_deposit">선결제를 요구</string>
+    <string name="phone_script_unknown">카드에 없는 것을 물음</string>
+    <string name="phone_script_hang_up">중간에 끊음</string>
+    <string name="phone_gone">이미 끝난 전화예요</string>
+    <string name="phone_request_failed">보내지 못했어요. 다시 눌러 주세요.</string>
+    <string name="phone_mic_denied">마이크를 허용해야 직접 말할 수 있어요</string>
+    <string name="phone_dial_failed">걸지 못했어요.</string>
+</resources>
