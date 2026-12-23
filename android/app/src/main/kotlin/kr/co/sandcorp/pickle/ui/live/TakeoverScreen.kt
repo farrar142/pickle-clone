@@ -321,7 +321,7 @@ private fun GestureSurface(mode: PointerMode, call: (LiveCall) -> Unit) {
                             }
                             seen = event.changes.first().uptimeMillis
                             val at = { p: androidx.compose.ui.geometry.Offset -> Point(p.x / density, p.y / density) }
-                            event.changes.filter { it.changedToDown() }.forEach { gestures.down(it.id.value, at(it.position)) }
+                            event.changes.filter { it.changedToDown() }.forEach { emit(gestures.down(it.id.value, at(it.position))) }
                             emit(gestures.move(event.changes.filter { it.pressed }.associate { it.id.value to at(it.position) }))
                             event.changes.filter { it.changedToUp() }.forEach { emit(gestures.up(it.id.value)) }
                             event.changes.forEach { it.consume() }
