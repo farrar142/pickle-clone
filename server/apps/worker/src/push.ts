@@ -1,3 +1,4 @@
+import type { PeerPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
@@ -38,7 +39,7 @@ export interface PeerPush {
   body: string;
 }
 
-export function peerDataOf(p: PeerPush): Record<string, string> {
+export function peerDataOf(p: PeerPush): PeerPushData {
   return { type: 'peer', errandId: p.errandId, cardId: p.cardId, title: p.title, body: p.body };
 }
 
@@ -181,7 +182,7 @@ export class FcmPush implements PushSender {
 
   /** 설정·한도는 부르는 쪽이 본다. */
   async sendPeer(p: PeerPush): Promise<void> {
-    await this.send(p.userId, p.errandId, async () => peerDataOf(p));
+    await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>);
   }
 
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */

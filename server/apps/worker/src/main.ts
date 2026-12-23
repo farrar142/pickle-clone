@@ -8,6 +8,7 @@ import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pick
 import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
+import { createSpeaker } from './peer/speaker.js';
 import { sweepLoginStates } from './loginState.js';
 import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
@@ -57,6 +58,7 @@ const workers = startWorkers({
   permission: config.permission,
   computerConcurrency: config.computerSlots,
   router,
+  speaker: createSpeaker({ db: handle.db, redis, router }),
   ...(store ? { store } : {}),
   ...(vault ? { vault } : {}),
   ...(live ? { live } : {}),

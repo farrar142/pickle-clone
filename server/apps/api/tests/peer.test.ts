@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contacts, peerErrands, peerProposals, users } from '@pickle/db';
-import { beginTurn, commitTurn, onDisconnected, openErrand, runPeer, type PeerDeps, type SpeakerAction } from '@pickle/events';
+import { beginTurn, commitTurn, lockPeerPair, onConnected, onDisconnected, openErrand, runPeer, type PeerDeps, type SpeakerAction } from '@pickle/events';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -88,5 +88,27 @@ describe('용건 API', () => {
     expect((await get(sa, `/v1/peer/errands/${id}`)).json()).toMatchObject({ state: 'held', closedReason: null, proposals: [], question: null });
     expect((await h.t.db.select().from(peerErrands).where(eq(peerErrands.id, id)))[0]!.noRedeliver).toBe(true);
     expect((await post(sa, `/v1/peer/errands/${id}/cancel`)).statusCode).toBe(204);
+  });
+
+  it('상대가 나를 추가하는 도중에 연 용건은 추가가 끝나기를 기다려 held 로 남지 않는다', async () => {
+    const [a, b] = [await userOf(await newSession(h)), await userOf(await newSession(h))];
+    await h.t.db.insert(contacts).values({ userId: a, peerUserId: b, alias: '민수' });
+    const waiting = async () => {
+      const r = await h.t.db.execute(sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+      return r.rows.length > 0;
+    };
+    let opened!: ReturnType<typeof openErrand>;
+    await runPeer(deps, async (w) => {
+      await lockPeerPair(w.tx, b, a);
+      await w.tx.insert(contacts).values({ userId: b, peerUserId: a, alias: '지은' });
+      let done = false;
+      opened = openErrand(deps, { requesterId: a, responderId: b, quote: '저녁 되는 날 물어봐' }).finally(() => (done = true));
+      // openErrand 가 잠금에 걸리거나(정상) 그냥 끝날 때까지.
+      while (!done && !(await waiting())) await new Promise((next) => setImmediate(next));
+      await onConnected(w, b, a);
+    });
+    const r = await opened;
+    if (!r.ok) throw new Error(r.reason);
+    expect((await h.t.db.select().from(peerErrands).where(eq(peerErrands.id, r.errandId)))[0]!.state).toBe('active');
   });
 });

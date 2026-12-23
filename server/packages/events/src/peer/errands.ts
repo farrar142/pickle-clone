@@ -53,6 +53,12 @@ export async function isConnected(db: DbExecutor, a: string, b: string): Promise
   return r!.n === 2;
 }
 
+/** 두 사람의 연결을 바꾸거나 읽고 쓰는 길은 줄 선다. 트랜잭션이 끝날 때 풀린다. */
+export async function lockPeerPair(tx: DbExecutor, a: string, b: string): Promise<void> {
+  const key = `contact-pair:${[a, b].sort().join(':')}`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
+}
+
 /** 말하는 쪽에 들어가는 것이 바뀌었다. 만들던 말은 버려진다. */
 export async function bumpShareVersion(tx: DbExecutor, userId: string): Promise<void> {
   await tx.update(users).set({ shareVersion: sql`${users.shareVersion} + 1` }).where(eq(users.id, userId));
@@ -101,6 +107,8 @@ export async function openErrand(deps: PeerDeps, o: { requesterId: string; respo
     const { tx, now } = w;
     // 한도를 세는 동안 같은 사람의 다른 새 용건은 기다린다.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${'peer-open:' + o.requesterId}))`);
+    // 상대가 나를 추가·삭제하는 것과 겹쳐도 커밋된 연결을 읽는다.
+    await lockPeerPair(tx, o.requesterId, o.responderId);
     const [contact] = await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.userId, o.requesterId), eq(contacts.peerUserId, o.responderId)));
     if (!contact) return { ok: false, reason: 'not_contact' };
 
