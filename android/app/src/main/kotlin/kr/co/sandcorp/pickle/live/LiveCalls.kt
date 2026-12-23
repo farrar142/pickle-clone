@@ -39,6 +39,7 @@ data class Point(val x: Float, val y: Float)
 
 /**
  * 손짓을 호출로 바꾼다(넷째 조각 명세 §9의 표). 시간은 재지 않는다: 누른 채 길게 누르기 시간이 지나면 부른 쪽이 [longPress] 를 부른다.
+ * 직접 모드의 한 손가락 끌기는 처음 [slop] 을 넘긴 방향이 가로면 누른 채 끌고(슬라이더), 아니면 스크롤하며 손을 뗄 때까지 간다.
  * 두 손가락은 벌리기(확대)와 끌기 중 먼저 [slop] 을 넘긴 쪽으로 손을 뗄 때까지 간다.
  */
 class LiveGestures(private val slop: Float) {
@@ -53,19 +54,24 @@ class LiveGestures(private val slop: Float) {
     private var last = Point(0f, 0f)
     private var lastSpread = 0f
     private var pinch: Pinch? = null
+    /** 가로로 밀어 시작한 끌기. 둘째 손가락이 닿으면 확대하려던 것으로 보고 단추를 뗀다. */
+    private var swiped = false
 
     /** 아직 누르기·끌기·길게 누르기 중 무엇인지 모른다. */
     val pending: Boolean get() = phase == Phase.Pending
 
-    fun down(id: Long, at: Point) {
+    fun down(id: Long, at: Point): List<LiveCall> {
         pointers[id] = at
+        var out = emptyList<LiveCall>()
         when {
             phase == Phase.Idle -> {
                 phase = Phase.Pending
+                swiped = false
                 start = at
                 last = at
             }
-            pointers.size == 2 && (phase == Phase.Pending || phase == Phase.Moving) -> {
+            pointers.size == 2 && (phase == Phase.Pending || phase == Phase.Moving || (phase == Phase.Dragging && swiped)) -> {
+                if (phase == Phase.Dragging) out = listOf(LiveCall.dragEnd())
                 phase = Phase.Two
                 pinch = null
                 last = centroid()
@@ -73,6 +79,7 @@ class LiveGestures(private val slop: Float) {
                 lastSpread = spread()
             }
         }
+        return out
     }
 
     fun move(points: Map<Long, Point>): List<LiveCall> {
@@ -81,6 +88,11 @@ class LiveGestures(private val slop: Float) {
         return when (phase) {
             Phase.Pending -> if (hypot(first.x - start.x, first.y - start.y) <= slop) {
                 emptyList()
+            } else if (mode == PointerMode.Direct && abs(first.x - start.x) > abs(first.y - start.y)) {
+                phase = Phase.Dragging
+                swiped = true
+                last = first
+                listOf(LiveCall.dragStart(start.x, start.y), LiveCall.dragMove(first.x, first.y))
             } else {
                 phase = Phase.Moving
                 drag(first)

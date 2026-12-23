@@ -40,6 +40,38 @@ class LiveGesturesTest {
     }
 
     @Test
+    fun 가로로_밀면_누른_채_끌고_뗄_때까지_유지한다() {
+        val g = gestures()
+        g.down(1, Point(100f, 100f))
+        assertEquals(listOf(LiveCall.dragStart(100f, 100f), LiveCall.dragMove(130f, 105f)), g.move(130f, 105f))
+        assertEquals(emptyList<LiveCall>(), g.longPress())
+        assertEquals(listOf(LiveCall.dragMove(135f, 200f)), g.move(135f, 200f))
+        assertEquals(listOf(LiveCall.dragEnd()), g.up(1))
+    }
+
+    @Test
+    fun 세로와_대각선은_스크롤이고_가로로_꺾어도_그대로다() {
+        for (to in listOf(Point(105f, 130f), Point(120f, 120f))) {
+            val g = gestures()
+            g.down(1, Point(100f, 100f))
+            assertEquals(listOf(LiveCall.scroll(100f, 100f, to.x - 100f, to.y - 100f)), g.move(to.x, to.y))
+            assertEquals(listOf(LiveCall.scroll(100f, 100f, 200f - to.x, 0f)), g.move(200f, to.y))
+            assertEquals(emptyList<LiveCall>(), g.up(1))
+        }
+    }
+
+    @Test
+    fun 가로로_밀다_둘째_손가락이_닿으면_단추를_떼고_두_손가락이_된다() {
+        val g = gestures()
+        g.down(1, Point(40f, 50f))
+        g.move(60f, 50f)
+        assertEquals(listOf(LiveCall.dragEnd()), g.down(2, Point(80f, 50f)))
+        assertEquals(listOf(LiveCall.zoom(3f, 70f, 50f)), g.two(Point(40f, 50f), Point(100f, 50f)))
+        assertEquals(emptyList<LiveCall>(), g.up(1))
+        assertEquals(emptyList<LiveCall>(), g.up(2))
+    }
+
+    @Test
     fun 길게_누르고_끌면_누른_채_이동한다() {
         val g = gestures()
         g.down(1, Point(10f, 10f))
