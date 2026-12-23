@@ -6,6 +6,7 @@ import { LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, 
 import { postMessage } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import { proposeFromMail } from './addEvent.js';
 import { answeringView } from '../turn.js';
 import { ConnectionClosed } from './google.js';
 import type { CalendarEvent, MailMessage } from './mail.js';
@@ -53,6 +54,8 @@ export interface LookUpArgs {
   query?: string;
   from?: string;
   to?: string;
+  /** 메일에서 찾은 것으로 답하지 않고 일정 카드를 띄운다. */
+  purpose?: 'add_event';
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -62,7 +65,7 @@ export function parseLookUp(input: unknown): LookUpArgs | null {
   if (i.kind !== 'mail' && i.kind !== 'calendar') return null;
   const date = (v: unknown) => (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined);
   const query = typeof i.query === 'string' ? i.query.trim().slice(0, 100) : '';
-  return { kind: i.kind, ...(query ? { query } : {}), ...(date(i.from) ? { from: date(i.from) } : {}), ...(date(i.to) ? { to: date(i.to) } : {}) };
+  return { kind: i.kind, ...(query ? { query } : {}), ...(date(i.from) ? { from: date(i.from) } : {}), ...(date(i.to) ? { to: date(i.to) } : {}), ...(i.purpose === 'add_event' && i.kind === 'mail' ? { purpose: 'add_event' as const } : {}) };
 }
 
 /** 사용자 시간대의 날짜 범위를 시각으로. 비운 쪽은 undefined. */
@@ -95,6 +98,11 @@ export const eventLines = (events: CalendarEvent[], timeZone: string): string[] 
 
 /** 켠 연결에서 찾는다. 열 수 있는 연결이 하나도 없으면 그 까닭을 던진다. */
 export async function searchConnections(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string): Promise<string[]> {
+  const { mails, events } = await collect(deps, userId, args, timeZone);
+  return args.kind === 'mail' ? mailLines(mails, timeZone) : eventLines(events, timeZone);
+}
+
+async function collect(deps: FeatureDeps, userId: string, args: LookUpArgs, timeZone: string): Promise<{ mails: MailMessage[]; events: CalendarEvent[] }> {
   const on = args.kind === 'mail' ? connections.mailOn : connections.calendarOn;
   const rows = await deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected'), eq(on, true)));
   if (rows.length === 0) throw new ConnectionClosed('gone');
@@ -130,8 +138,10 @@ export async function searchConnections(deps: FeatureDeps, userId: string, args:
     }
   }
   if (opened === 0) throw closed;
-  if (args.kind === 'mail') return mailLines(mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT), timeZone);
-  return eventLines(events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, EVENT_LIMIT), timeZone);
+  return {
+    mails: mails.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, MAIL_LIMIT),
+    events: events.sort((a, b) => a.start.getTime() - b.start.getTime()).slice(0, EVENT_LIMIT),
+  };
 }
 
 /** 바로 앞의 바깥 내용 말풍선(이어 묻는 말을 알아듣게). */
@@ -168,6 +178,8 @@ export interface LookUpRequest {
   args: LookUpArgs;
   /** 답 말풍선의 `clientId`. 이미 있으면 다시 하지 않는다. */
   clientId: string;
+  /** 작업 안에서 돈 것. */
+  taskId?: string;
 }
 
 /** 찾고, 읽는 모델에 묻고, 말풍선을 낸다. 답을 보냈으면 true. 던지지 않는다. */
@@ -180,11 +192,13 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
     const timeZone = u?.timezone ?? DEFAULT_TIME_ZONE;
     // 읽을 곳이 없으면 메일·일정을 열지 않는다.
     if (readerProviders(deps.router, o.userId, deps.connect.personalDataProviders).length === 0) throw new Error('no reader');
-    const found = await searchConnections(deps, o.userId, o.args, timeZone);
+    const { mails, events } = await collect(deps, o.userId, o.args, timeZone);
+    const found = o.args.kind === 'mail' ? mailLines(mails, timeZone) : eventLines(events, timeZone);
     if (found.length === 0) {
       await say({ text: NOTHING_TEXT });
       return false;
     }
+    if (o.args.purpose === 'add_event' && proposeFromMail) return await proposeFromMail(deps, o, { mails, lines: found, timeZone });
     const { text } = await runReader({
       router: deps.router,
       userId: o.userId,
@@ -209,6 +223,9 @@ async function available(deps: FeatureDeps, userId: string) {
   return have.mail || have.calendar ? have : null;
 }
 
+/** 메일에서 일정을 넣는 목적은 그것을 맡는 기능이 있고 캘린더도 읽을 수 있을 때만 준다. */
+const toolsFor = (have: { mail: boolean; calendar: boolean }) => lookUpToolSet({ addEvent: proposeFromMail !== null && have.mail && have.calendar });
+
 const GUIDE = '연결된 메일·일정에 대해 물으면 look_up 을 부른다. 찾은 내용은 네가 보지 못하니 내용을 지어 말하지 않는다.';
 
 export const lookUpFeature: WorkerFeature = {
@@ -218,7 +235,7 @@ export const lookUpFeature: WorkerFeature = {
     const connected = await available(deps, ctx.userId);
     if (!connected) return null;
     return {
-      tools: lookUpToolSet(),
+      tools: toolsFor(connected),
       guides: [GUIDE],
       connected,
       runsInTask: [LOOK_UP],
@@ -248,7 +265,7 @@ export const lookUpFeature: WorkerFeature = {
     const connected = await available(deps, ctx.userId);
     if (!connected) return null;
     return {
-      tools: lookUpToolSet(),
+      tools: toolsFor(connected),
       guides: [GUIDE],
       connected,
       ownsTime: [LOOK_UP],
@@ -264,7 +281,7 @@ export const lookUpFeature: WorkerFeature = {
         const beat = setInterval(() => void deps.db.update(tasks).set({ heartbeatAt: deps.now() }).where(eq(tasks.id, ctx.taskId)).catch(() => {}), HEARTBEAT_MS);
         beat.unref();
         try {
-          const ok = await answerLookUp(deps, { userId: ctx.userId, asked, args, clientId: `lookup:${ctx.taskId}:${call.id}` });
+          const ok = await answerLookUp(deps, { userId: ctx.userId, asked, args, clientId: `lookup:${ctx.taskId}:${call.id}`, taskId: ctx.taskId });
           return { ok, label, text: ok ? ANSWERED_TEXT : NOT_ANSWERED_TEXT };
         } finally {
           clearInterval(beat);

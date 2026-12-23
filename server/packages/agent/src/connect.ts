@@ -22,7 +22,7 @@ export function connectionToolSet(providers: readonly ('google' | 'naver')[]): T
 export const LOOK_UP = 'look_up';
 
 /** 메일·일정을 찾는 도구(명세 06 §4). 일하는 모델은 찾을 조건만 고르고 결과는 보지 않는다. */
-export function lookUpToolSet(): ToolSet {
+export function lookUpToolSet(o: { addEvent?: boolean } = {}): ToolSet {
   return {
     [LOOK_UP]: tool({
       description:
@@ -33,6 +33,7 @@ export function lookUpToolSet(): ToolSet {
           query: { type: 'string', description: '메일·일정에 실제로 들어 있을 낱말 한두 개. 기간만 묻는 말이면 뺀다.' },
           from: { type: 'string', description: '찾을 기간의 첫날 YYYY-MM-DD. 모르면 뺀다.' },
           to: { type: 'string', description: '찾을 기간의 마지막 날 YYYY-MM-DD(그날 포함). 모르면 뺀다.' },
+          ...(o.addEvent ? { purpose: { type: 'string' as const, enum: ['add_event'], description: '메일에 적힌 일정을 캘린더에 넣어 달라는 말이면 add_event. 그 밖에는 뺀다.' } } : {}),
         },
         ['kind'],
       ),
