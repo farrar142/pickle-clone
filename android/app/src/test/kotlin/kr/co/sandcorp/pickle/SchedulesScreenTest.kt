@@ -122,8 +122,8 @@ class SchedulesScreenTest {
     fun 말풍선의_지우기() {
         routes()
         bubble()
-        await("지우기")
-        rule.onNodeWithText("지우기").performClick()
+        await("예약 지우기")
+        rule.onNodeWithText("예약 지우기").performClick()
         rule.onNodeWithText("삭제").performClick()
         await("지웠어요")
     }
@@ -133,14 +133,14 @@ class SchedulesScreenTest {
         fake.on("GET", "/v1/schedules/s1/runs", gone, 404)
         bubble()
         await("지웠어요")
-        rule.onNodeWithText("지우기").assertDoesNotExist()
+        rule.onNodeWithText("예약 지우기").assertDoesNotExist()
     }
 
     @Test
     fun 확인하지_못하면_지웠다고_하지_않는다() {
         fake.on("GET", "/v1/schedules/s1/runs", "{}", 500)
         bubble()
-        await("지우기")
+        await("예약 지우기")
         rule.onNodeWithText("지웠어요").assertDoesNotExist()
     }
 
@@ -148,7 +148,7 @@ class SchedulesScreenTest {
     fun 보는_중에_지워지면_말풍선이_바뀐다() {
         routes()
         bubble()
-        await("지우기")
+        await("예약 지우기")
         fake.on("GET", "/v1/schedules/s1/runs", gone, 404)
         events.tryEmit(ServerEvent.Proactive(1, "schedule.updated", JsonObject(mapOf("scheduleId" to JsonPrimitive("s1")))))
         await("지웠어요")

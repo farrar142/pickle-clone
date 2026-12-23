@@ -279,12 +279,17 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
   if (out.sent) await deps.push.sendNotice?.(userId, { type: 'briefing', title: READY_PUSH_TITLE });
 }
 
-const enabledText = (time: string) => `아침 브리핑을 켰어요. 매일 ${time} 에 메일·일정과 결정할 일을 정리해 보내 드려요.`;
+/** 허락하고 켜 둔 것만 말한다. */
+async function enabledText(deps: FeatureDeps, userId: string, time: string): Promise<string> {
+  const rows = await deps.db.select({ mail: connections.mailOn, calendar: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), eq(connections.status, 'connected')));
+  const read = [rows.some((r) => r.mail) && '메일', rows.some((r) => r.calendar) && '일정'].filter(Boolean).join('·');
+  return `아침 브리핑을 켰어요. 매일 ${time} 에 ${read ? `${read}과 ` : ''}결정할 일을 정리해 보내 드려요.`;
+}
 
-/** 켜고 「지우기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
+/** 켜고 「브리핑 지우기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
 async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string): Promise<boolean> {
   const { schedule, created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time } }, deps.now());
-  if (created) await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: enabledText(time), scheduleId: schedule.id }, clientId: `schedule:${schedule.id}` });
+  if (created) await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: await enabledText(deps, userId, time), scheduleId: schedule.id, scheduleKind: 'briefing' }, clientId: `schedule:${schedule.id}` });
   return created;
 }
 

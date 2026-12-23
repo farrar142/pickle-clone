@@ -4,7 +4,9 @@
     <string name="memories_learned">메일·일정에서 알게 된 것</string>
     <string name="memories_empty">아직 없어요</string>
     <string name="memories_confirm">맞아요</string>
+    <string name="memories_confirmed">확인했어요</string>
     <string name="memories_delete">지우기</string>
+    <string name="memories_delete_confirm">이 기억을 지울까요?</string>
     <string name="memories_delete_all">모두 지우기</string>
     <string name="memories_delete_all_confirm">모두 지울까요?</string>
     <string name="memories_delete_all_warning">지운 기억은 되돌릴 수 없어요.</string>
