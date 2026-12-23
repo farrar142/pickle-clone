@@ -3,6 +3,8 @@ import { loadCallSettings } from '@pickle/protocol';
 import type { TextToSpeech } from '@pickle/voice';
 import { StubTextToSpeech } from '@pickle/voice/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PhraseCache } from '../src/voice/agent.js';
+import { PHRASES } from '../src/voice/conversation.js';
 import { EdgeTextToSpeech, escapeSsml } from '../src/voice/edge.js';
 import { FallbackTextToSpeech, FIRST_SOUND_MS, selectTextToSpeech, STALL_MS, VoiceUnavailableError, withVoice } from '../src/voice/tts.js';
 
@@ -111,6 +113,81 @@ describe('selectTextToSpeech', () => {
     const failed = collect(selectTextToSpeech(edge, mac, outsideTts('fail').tts).synth('네', null, never()));
     await expect(failed).rejects.toBeInstanceOf(VoiceUnavailableError);
     await expect(failed).rejects.toMatchObject({ code: 'voice_unavailable' });
+  });
+});
+
+describe('안내 말 미리 만들기', () => {
+  /** `release` 전까지 안내 말은 소리를 내지 않는 바깥 합성. */
+  function slowPhrases() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const texts: string[] = [];
+    const fixed = Object.values(PHRASES) as string[];
+    let slow = true;
+    const tts: TextToSpeech = {
+      voices: async () => [],
+      async *synth(text) {
+        texts.push(text);
+        if (slow && fixed.includes(text)) await gate;
+        yield new Int16Array(3);
+      },
+    };
+    const ready = () => {
+      slow = false;
+      release();
+    };
+    return { tts, texts, ready };
+  }
+
+  it('미리 만들기가 늦어도 통화는 Edge 목소리 그대로이고, 하나씩 만들어 통화끼리 나눠 쓴다', async () => {
+    const mac = new StubTextToSpeech();
+    const outside = slowPhrases();
+    const cache = new PhraseCache();
+    const tts = selectTextToSpeech(edge, mac, outside.tts);
+    const prepared = cache.prepare(tts, null, Object.values(PHRASES));
+    await vi.advanceTimersByTimeAsync(FIRST_SOUND_MS * 4);
+    expect(outside.texts).toHaveLength(1);
+    expect(await collect(tts.synth('네', null, never()))).toEqual([3]);
+    outside.ready();
+    await prepared;
+    const made = outside.texts.length;
+    await cache.prepare(selectTextToSpeech(edge, mac, outside.tts), null, Object.values(PHRASES));
+    await cache.get(tts, null, PHRASES.filler);
+    expect(outside.texts).toHaveLength(made);
+    expect(mac.spoken).toEqual([]);
+  });
+
+  it('아직 없는 문구는 보통 문장처럼 만들고, 늦으면 종류를 남기고 mac 으로 간다', async () => {
+    const mac = new StubTextToSpeech();
+    const cache = new PhraseCache();
+    const tts = selectTextToSpeech(edge, mac, slowPhrases().tts);
+    const got = cache.get(tts, null, PHRASES.filler);
+    await vi.advanceTimersByTimeAsync(FIRST_SOUND_MS);
+    await got;
+    expect(mac.spoken).toEqual([PHRASES.filler]);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('"kind":"filler"'));
+    expect(vi.mocked(console.warn).mock.calls.join()).not.toContain(PHRASES.filler);
+  });
+
+  it('갈아탄 통화의 mac 소리는 다른 통화에 남기지 않고, mac 이 안 되면 만들어 둔 것을 튼다', async () => {
+    let down = false;
+    const stub = new StubTextToSpeech();
+    const mac: TextToSpeech = {
+      voices: () => stub.voices(),
+      async *synth(text, voice, signal) {
+        if (down) throw new Error('mac down');
+        yield* stub.synth(text, voice, signal);
+      },
+    };
+    const cache = new PhraseCache();
+    const switched = selectTextToSpeech(edge, mac, outsideTts('fail').tts);
+    await cache.prepare(selectTextToSpeech(edge, mac, outsideTts(7).tts), null, [PHRASES.sorry]);
+    await collect(switched.synth('네', null, never()));
+    await cache.get(switched, null, PHRASES.sorry);
+    expect(stub.spoken).toEqual(['네', PHRASES.sorry]);
+    down = true;
+    expect((await cache.get(switched, null, PHRASES.sorry)).map((f) => f.length)).toEqual([7]);
+    expect((await cache.get(selectTextToSpeech(edge, mac, outsideTts('fail').tts), null, PHRASES.sorry)).map((f) => f.length)).toEqual([7]);
   });
 });
 
