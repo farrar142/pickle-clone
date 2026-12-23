@@ -2,9 +2,10 @@
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
 import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
-import { voiceCall } from './call.mjs';
+import { disposeRtc, voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';
 import { connections } from './connect.mjs';
+import { practiceCall } from './phone.mjs';
 import { proactive } from './proactive.mjs';
 import { takeover } from './takeover.mjs';
 
@@ -401,6 +402,15 @@ if (invites.length < users.length) {
   }
 }
 
+/** 11·12 는 한 사용자로 차례로 돈다 — 동시에 여는 통화의 기본 상한이 1이고 초대 코드도 늘지 않는다. */
+async function voice() {
+  let caller = null;
+  const shared = () => (caller ??= client('call'));
+  await item('11. 통화: say·소리 파일', async () => voiceCall({ client: await shared(), signal }));
+  await item('12. 연습 전화: 카드·받기·대본·결과·기록', async () => practiceCall({ client: await shared(), signal, run }));
+  await disposeRtc();
+}
+
 const started = Date.now();
 const live = () =>
   item('7. 직접 조작', async () => {
@@ -422,7 +432,7 @@ await Promise.all(
         item('8. 피클끼리 대화: 약속·사실·차단·부탁 작업', peers),
         item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
         item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
-        item('11. 통화: say·소리 파일', async () => voiceCall({ client: await client('call'), signal })),
+        voice(),
         ...(LIVE ? [live()] : []),
       ],
 );

@@ -17,11 +17,11 @@ const LOUD = 500;
 /** 「음,」 한 마디보다 길게 들려야 답 소리다. */
 const HEARD_SAMPLES = RATE / 2;
 
-const broken = (where, message) => Object.assign(new Error(`끊긴 곳: ${where} — ${message}`), { where });
-const seconds = (ms) => `${(ms / 1000).toFixed(1)}초`;
+export const broken = (where, message) => Object.assign(new Error(`끊긴 곳: ${where} — ${message}`), { where });
+export const seconds = (ms) => `${(ms / 1000).toFixed(1)}초`;
 
 /** `work` 를 `ms` 안에서. 넘거나 실패하면 어디서 끊겼는지 붙인다. */
-function within(where, work, what, ms = STEP_MS) {
+export function within(where, work, what, ms = STEP_MS) {
   let timer;
   const late = new Promise((_, reject) => (timer = setTimeout(() => reject(broken(where, `${seconds(ms)} 안에 오지 않았다: ${what}`)), ms)));
   return Promise.race([work, late])
@@ -32,7 +32,7 @@ function within(where, work, what, ms = STEP_MS) {
 }
 
 /** 받는 소리. `reset` 뒤의 것만 센다. */
-function ear() {
+export function ear() {
   let samples = 0;
   let firstAt = 0;
   let wake = () => {};
@@ -56,17 +56,41 @@ function ear() {
   };
 }
 
+let loaded = null;
+
+export async function loadRtc() {
+  const [rtc, { default: logging }] = await (loaded ??= Promise.all([import(`${RTC}/index.js`), import(`${RTC}/log.cjs`)])).catch((e) => {
+    throw broken('네이티브 모듈', `@livekit/rtc-node 를 읽지 못했다(pnpm install): ${e.message}`);
+  });
+  // 운영 꼴이 아니면 debug 줄을 쏟는다.
+  logging.log.level = 'warn';
+  return rtc;
+}
+
+/** 읽었으면 한 번만 내린다. 내리면 다시 쓸 수 없어 방을 쓰는 항목이 모두 끝난 뒤에 부른다. */
+export async function disposeRtc() {
+  if (loaded) await loaded.then(([rtc]) => rtc.dispose()).catch(() => {});
+}
+
+/** 서버의 LiveKit 에 닿아 방에 들어가고, 받는 소리를 `heard` 에 모은다. */
+export async function join({ rtc, room, heard, url, token, signal }) {
+  await within('신호 연결', fetch(url.replace(/^ws/, 'http'), { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }), 'LIVEKIT_PUBLIC_URL 에 닿기');
+  room.on(rtc.RoomEvent.TrackSubscribed, (track) => {
+    if (track.kind !== rtc.TrackKind.KIND_AUDIO) return;
+    void (async () => {
+      for await (const frame of new rtc.AudioStream(track, { sampleRate: RATE, numChannels: 1 })) heard.hear(frame.data);
+    })().catch(() => {});
+  });
+  await within('소리 포트(LiveKit TCP·UDP)', room.connect(url, token, { autoSubscribe: true, dynacast: false }), '방 들어가기');
+}
+
 /** 통화가 꺼진 서버면 `{ skip }`, 아니면 단계별 걸린 시간 한 줄. */
 export async function voiceCall({ client: c, signal }) {
   const availability = await c.call('GET', '/v1/calls/availability');
   if (!availability.enabled) return { skip: '서버의 통화가 꺼져 있다' };
   if (availability.blocked === 'voice_unavailable') throw broken('게이트웨이', 'api 가 음성 게이트웨이에 닿지 않는다');
 
-  const [rtc, { default: logging }] = await Promise.all([import(`${RTC}/index.js`), import(`${RTC}/log.cjs`)]).catch((e) => {
-    throw broken('네이티브 모듈', `@livekit/rtc-node 를 읽지 못했다(pnpm install): ${e.message}`);
-  });
-  // 운영 꼴이 아니면 debug 줄을 쏟는다.
-  logging.log.level = 'warn';
+  const rtc = await loadRtc();
   const wav = await readFile(new URL('./call.wav', import.meta.url));
   const speech = new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + wav.length));
 
@@ -105,14 +129,7 @@ export async function voiceCall({ client: c, signal }) {
   const sound = (where) => within(where, heard.enough(), '답 소리(무음이 아닌 것)');
 
   try {
-    await within('신호 연결', fetch(url.replace(/^ws/, 'http'), { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }), 'LIVEKIT_PUBLIC_URL 에 닿기');
-    room.on(rtc.RoomEvent.TrackSubscribed, (track) => {
-      if (track.kind !== rtc.TrackKind.KIND_AUDIO) return;
-      void (async () => {
-        for await (const frame of new rtc.AudioStream(track, { sampleRate: RATE, numChannels: 1 })) heard.hear(frame.data);
-      })().catch(() => {});
-    });
-    await within('소리 포트(LiveKit TCP·UDP)', room.connect(url, token, { autoSubscribe: true, dynacast: false }), '방 들어가기');
+    await join({ rtc, room, heard, url, token, signal });
     await event('음성 에이전트(voice)', start, status('active'), '통화 active');
 
     // 마이크 없이: 인식을 뺀 길(에이전트·모델·합성·받는 소리).
@@ -152,11 +169,11 @@ export async function voiceCall({ client: c, signal }) {
     const over = await within('api', c.next(closing, (f) => status('ended')(f) && f.payload, '통화 ended'), '통화 ended');
     ended = true;
     if (over.endReason !== 'user') throw broken('api', `끊었는데 끝난 까닭이 ${over.endReason} 다`);
-    return { note: `말 끝 → 글 ${seconds(mine.at - spokeAt)} · 답 글 ${seconds(reply.at - spokeAt)} · 첫 소리 ${seconds(heard.firstAt - spokeAt)}` };
+    // 목표는 명세 07 §4 의 중앙값. 가짜 모델 앞이라 모델의 첫 문장 시간은 빠져 있다.
+    return { note: `말 끝 → 글 ${seconds(mine.at - spokeAt)} · 답 글 ${seconds(reply.at - spokeAt)} · 첫 소리 ${seconds(heard.firstAt - spokeAt)} (목표 첫 소리: mac 모델 2.0초 · 모델 다리 3.0초)` };
   } finally {
     if (!ended) await c.call('POST', `/v1/calls/${callId}/end`).catch(() => {});
     await room.disconnect().catch(() => {});
     await source?.close().catch(() => {});
-    await rtc.dispose().catch(() => {});
   }
 }
