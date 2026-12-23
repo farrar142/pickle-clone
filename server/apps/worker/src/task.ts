@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { buildSystemPrompt, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
@@ -456,7 +456,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
-      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
     const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...feature.tools };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
@@ -625,7 +625,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const input = peer ? { ...sited, rows: [{ label: '부탁', value: task.title ?? '부탁' }, ...sited.rows.filter((r) => r.label.trim() !== '부탁')] } : sited;
       if (peer) askedHosts[call.id] = await currentHost();
       return {
-        open: (base) => askPermission({ db, redis }, limits, { ...base, input, asksBefore: askBase, ...(peer ? { autonomy: 'ask_always' } : {}) }),
+        open: async (base) => {
+          // 통화에서 시작한 작업은 카드에도 실제로 쓴 수준을 남긴다.
+          const [p] = task.fromCallId ? await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)) : [];
+          return askPermission({ db, redis }, limits, { ...base, input, asksBefore: askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
+        },
         opened: async () => {
           if (peer || runId) return;
           const titled = await whileOpen(await cardTitleOps({ db }, task, value));

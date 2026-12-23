@@ -1,5 +1,5 @@
 import type { CallPriority } from './ollama.js';
-import { generateText, type ModelMessage, type ToolSet } from 'ai';
+import { generateText, streamText, type ModelMessage, type ToolSet } from 'ai';
 import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
 
@@ -43,23 +43,49 @@ export interface AgentStepInput {
   priority?: CallPriority;
 }
 
+/** 줄 세우기에 쓰는 호출의 급함. */
+function pickleOptions(i: AgentStepInput): { providerOptions?: { pickle: Record<string, string | boolean> } } {
+  const pickle: Record<string, string | boolean> | null = i.priority ? { priority: i.priority } : i.urgent ? { urgent: true } : null;
+  return pickle ? { providerOptions: { pickle } } : {};
+}
+
+const stepOptions = (i: AgentStepInput) => ({
+  model: i.router.model(i.role ?? 'main'),
+  system: i.system,
+  messages: i.now ? withNow(i.messages, i.now) : i.messages,
+  tools: i.tools,
+  maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
+  abortSignal: i.abortSignal,
+  ...pickleOptions(i),
+});
+
+const stepOf = (text: string, calls: ReadonlyArray<{ toolCallId: string; toolName: string; input: unknown }>, responseMessages: unknown, finishReason: string): AgentStep => ({
+  text: text.trim(),
+  calls: calls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input })),
+  responseMessages: responseMessages as ModelMessage[],
+  truncated: finishReason === 'length',
+});
+
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
 export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
-  const r = await generateText({
-    model: i.router.model(i.role ?? 'main'),
-    system: i.system,
-    messages: i.now ? withNow(i.messages, i.now) : i.messages,
-    tools: i.tools,
-    maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
-    abortSignal: i.abortSignal,
-    ...(i.priority ? { providerOptions: { pickle: { priority: i.priority } } } : i.urgent ? { providerOptions: { pickle: { urgent: true } } } : {}),
-  });
-  return {
-    text: r.text.trim(),
-    calls: r.toolCalls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input })),
-    responseMessages: r.response.messages as ModelMessage[],
-    truncated: r.finishReason === 'length',
-  };
+  const r = await generateText(stepOptions(i));
+  return stepOf(r.text, r.toolCalls, r.response.messages, r.finishReason);
+}
+
+/** `runAgentStep` 의 흘려받는 꼴: 글 조각이 오는 대로 `onText` 에 넘긴다. */
+export async function streamAgentStep(i: AgentStepInput, onText: (delta: string) => void): Promise<AgentStep> {
+  // 오류는 흐름의 `error` 조각으로 받아 던진다. SDK 기본값은 콘솔에 찍는다.
+  const r = streamText({ ...stepOptions(i), onError: () => {} });
+  let text = '';
+  for await (const part of r.stream) {
+    if (part.type === 'text-delta') {
+      text += part.text;
+      onText(part.text);
+    } else if (part.type === 'error') throw part.error;
+    else if (part.type === 'abort') break;
+  }
+  i.abortSignal?.throwIfAborted();
+  return stepOf(text, await r.toolCalls, await r.responseMessages, await r.finishReason);
 }
 
 /** 도구 결과를 모델 메시지로 만든다. 이미지는 그대로 붙인다. */

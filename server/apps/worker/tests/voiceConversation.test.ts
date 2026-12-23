@@ -238,4 +238,22 @@ describe('통화의 듣고 말하기', () => {
     await settle();
     expect(c.ended).toEqual([['voice_unavailable', PHRASES.unavailable]]);
   });
+
+  it('안내는 말하는 틈에 한 번 틀고, 끊기를 부른 답은 다 말한 뒤에 끊는다', async () => {
+    const c = setup();
+    await c.hear(tone(800));
+    c.conversation.notify('카드를 띄웠어요');
+    expect(c.spoken).toEqual([]);
+    c.heard.push('');
+    await c.hear(quiet(700));
+    await c.clock.advance(TIMING.noticeRetryMs);
+    expect(c.spoken).toEqual(['카드를 띄웠어요']);
+
+    c.holdPlayback();
+    await c.say('끊어');
+    c.turns[0]!.hangUp();
+    expect(c.ended).toEqual([]);
+    await c.releasePlayback();
+    expect(c.ended).toEqual([['user']]);
+  });
 });

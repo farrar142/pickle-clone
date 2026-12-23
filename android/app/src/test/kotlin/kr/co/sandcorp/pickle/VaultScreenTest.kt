@@ -133,7 +133,9 @@ class VaultScreenTest {
     fun 닫기_단추는_카드를_닫는다() {
         makeKey()
         showCard("login")
-        rule.onNodeWithContentDescription("닫기").performClick()
+        // 양식이 뜨면 카드가 길어지고 목록이 끝으로 옮겨져 「닫기」가 화면 밖으로 나간다. 뜬 뒤에 끌어와 누른다.
+        awaitText("금고에 저장")
+        rule.onNodeWithContentDescription("닫기").performScrollTo().performClick()
         rule.waitUntil(5_000) { server.count("/v1/vault/requests/req-1/dismiss") == 1 }
         assertEquals("closed", node.sent("POST", "/v1/vault/requests/req-1/dismiss").single().getValue("reason").jsonPrimitive.content)
     }
