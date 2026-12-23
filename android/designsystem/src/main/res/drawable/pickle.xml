@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 돌기 있는 통통한 절인 오이. 머리·빈 화면·통화·앱 아이콘이 같은 그림. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <group android:pivotX="24" android:pivotY="24" android:rotation="45">
+        <path android:fillColor="#FFC8EBD5" android:pathData="M22.2,8 V3.2 a1.8,1.8 0 0 1 3.6,0 V8 z" />
+        <path android:fillColor="#FF8FD5A9" android:pathData="M24,6 a8,8 0 0 1 8,8 V36 a8,8 0 0 1 -16,0 V14 a8,8 0 0 1 8,-8 z" />
+        <path android:fillColor="#FF8FD5A9" android:pathData="M14.2,15 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0 z M14.2,25 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0 z M14.2,35 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0 z M29.400000000000002,20 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0 z M29.400000000000002,30 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0 z M29.6,39 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0 z" />
+        <path android:pathData="M20.5,13 v20" android:strokeColor="#FFC8EBD5" android:strokeWidth="2.2" android:strokeLineCap="round" />
+        <path android:fillColor="#FF1E6B45" android:pathData="M25.6,14 a1.4,1.4 0 1 0 2.8,0 a1.4,1.4 0 1 0 -2.8,0 z M23.6,22 a1.4,1.4 0 1 0 2.8,0 a1.4,1.4 0 1 0 -2.8,0 z M26.6,28 a1.4,1.4 0 1 0 2.8,0 a1.4,1.4 0 1 0 -2.8,0 z M22.6,35 a1.4,1.4 0 1 0 2.8,0 a1.4,1.4 0 1 0 -2.8,0 z" />
+    </group>
+</vector>

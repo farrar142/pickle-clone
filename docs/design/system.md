@@ -1,60 +1,53 @@
-# 디자인 시스템 v1
+# 디자인 시스템 v2
 
 | 항목 | 값 |
 |---|---|
 | 앱 이름 | 피클 클론 |
 | 구조 | 피클과 같음: 화면 흐름, 정보 배치, 하단 탭 5칸, 작업 카드·파일 카드 구성, 상호작용 (`captures/phone/feature-map.md`) |
 | 겉모습 | 자체: 색, 로고, 앱 아이콘, 그림, 글꼴, 말투 |
-| 코드 | `android/designsystem` 모듈의 `PickleTheme` |
+| 코드 | `android/designsystem` 모듈의 `PickleTheme` 과 공통 부품 |
 | 미리보기 | debug 빌드 `DesignPreviewActivity`, 스크린샷 `docs/design/screenshots/design-{light,dark}.png` |
 
 ## 색
 
-브라인(절임물) 초록 + 머스터드. 피클의 파랑·검정 배합과 겹치지 않게 초록을 주색으로 둔다. 기기 배경화면 색(dynamic color)은 따르지 않는다.
+브라인(절임물) 초록이 주색이다. 기기 배경화면 색(dynamic color)은 따르지 않는다.
+
+| 규칙 | 내용 |
+|---|---|
+| 겨자색 | 사용자가 답해야 할 때만. 순서·반영 대기와 닫힘은 회색 |
+| 답만 한 상태 | 「주문하기로 답했어요」 같은 상태에는 완료 체크·완료 색을 쓰지 않는다 |
+| 빨강 | 실패, 데이터나 상대에게 닿는 동작 |
 
 ### 역할 색
 
 | 역할 | 라이트 | 다크 | 쓰는 곳 |
 |---|---|---|---|
-| primary | `#1E6B45` | `#8FD5A9` | 보내기 버튼, 진행 중 단계, 링크, 상태 줄 |
+| primary | `#1E6B45` | `#8FD5A9` | 주 버튼, 링크, 상태 줄, 고른 탭 막대 |
 | onPrimary | `#FFFFFF` | `#00391F` | primary 위 글자·아이콘 |
-| primaryContainer | `#C8EBD5` | `#005231` | 선택된 탭 표지, 파일 표지, 아바타 |
-| onPrimaryContainer | `#002112` | `#ABF2C4` | 위 바탕의 글자·아이콘 |
-| secondary | `#7A5300` | `#F9BC4E` | 강조 하나(혜택·이벤트), 로고 반짝임 |
-| secondaryContainer | `#FFDDA6` | `#644000` | 칩 선택, 배지 |
-| tertiary | `#3D6373` | `#A5CCDF` | 보조 정보(연락처 그룹 등) |
+| primaryContainer | `#C8EBD5` | `#005231` | 파일 표지, 이름 아바타 |
+| secondaryContainer | `#FFDDA6` | `#4C3600` | 칩 선택, 배지 |
 | background / surface | `#FBF9F4` | `#121411` | 화면 바탕 |
 | onSurface | `#1B1C19` | `#E3E3DD` | 본문 글자 |
-| onSurfaceVariant | `#575C54` | `#C3C8BD` | 보조 글자, 꺼진 아이콘 |
-| surfaceContainer | `#EFEDE8` | `#1E201D` | 피클 말풍선, 작업 카드, 파일 카드 |
-| surfaceContainerHigh | `#E9E8E2` | `#282B27` | 입력 막대 |
-| outline | `#767A72` | `#8D9288` | 입력 테두리 |
-| outlineVariant | `#C6C8BF` | `#434840` | 구분선 |
-| error | `#BA1A1A` | `#FFB4AB` | 실패, 되돌릴 수 없는 동작 |
-| errorContainer | `#FFDAD6` | `#93000A` | 오류 띠 |
+| onSurfaceVariant | `#51564E` | `#C3C8BD` | 보조 글자, 꺼진 아이콘 |
+| surfaceContainer | `#F1EFE8` | `#1F221E` | 카드, 입력 막대 |
+| outlineVariant | `#DEDDD3` | `#3A3F37` | 구분선 |
+| errorContainer / onErrorContainer | `#FFE9E6` / `#8C0F0F` | `#4A1512` / `#FFDAD6` | 오류 상자, 실패 머리띠 |
 
 ### 의미 색 (`PickleTheme.colors`)
 
 | 이름 | 라이트 | 다크 | 쓰는 곳 |
 |---|---|---|---|
 | success | `#1E7A3E` | `#7EDB97` | 작업 완료 |
-| successContainer | `#C9F0D2` | `#0F5227` | 완료 띠 |
-| warning | `#8A5100` | `#FFB869` | 한도 가까움, 허락 필요 |
-| warningContainer | `#FFDCBE` | `#6A3C00` | 경고 띠 |
+| warning | `#8A5100` | `#FFB869` | 한도 가까움 |
 | info | `#36618E` | `#A0CAFD` | 안내 |
-| infoContainer | `#D1E4FF` | `#194975` | 안내 띠 |
-| bubbleMine / onBubbleMine | `#1E6B45` / `#FFFFFF` | `#005231` / `#ABF2C4` | 내가 보낸 말풍선 |
-| bubbleAgent / onBubbleAgent | `#EFEDE8` / `#1B1C19` | `#1E201D` / `#E3E3DD` | 피클 말풍선·카드 |
-
-### 대비 (WCAG, 본문 4.5 이상)
-
-| 짝 | 라이트 | 다크 |
-|---|---|---|
-| onSurface / surface | 16.3 | 14.4 |
-| primary 글자 / surface | 6.2 | 10.8 |
-| onPrimary / primary | 6.5 | 7.6 |
-| onSurfaceVariant / 카드 | 5.9 | 9.6 |
-| success·warning·error·info / surface | 5.1–6.1 | 10.9–11.0 |
+| bubbleMine / onBubbleMine | `#1E6B45` / `#FFFFFF` | `#005231` / `#C9F8DA` | 내 말풍선 |
+| bubbleAgent / onBubbleAgent | `#F1EFE8` / `#1B1C19` | `#1F221E` / `#E3E3DD` | 피클 말풍선 |
+| surfaceRaised | `#FFFFFF` | `#2A2D28` | 카드·확인 창·입력 칸 바탕 |
+| textOff | `#62675F` | `#A2A89D` | 못 누르는 것의 글자 |
+| tonal / onTonal | `#E3F2E8` / `#0B4A2C` | `#1C3A2A` / `#B5EFCB` | 진행 중·켜짐의 옅은 면 |
+| askLine / askBand / onAskBand | `#D99A1C` / `#FFDDA6` / `#3F2900` | `#E0A83E` / `#4C3600` / `#FFDDA6` | 답해야 하는 것 |
+| dangerFill / onDangerFill | `#BA1A1A` / `#FFFFFF` | `#C62F2A` / `#FFFFFF` | 끊기·종료 면 |
+| disc | `#1E6B45` | `#1E6B45` | 피클 그림의 원 |
 
 ### 작업 단계 색·아이콘 (`TaskStage`)
 
@@ -67,74 +60,92 @@
 
 ## 글꼴
 
-기기 기본 산세리프(한글은 기기 한글 글꼴). 글꼴 파일은 넣지 않는다. 한글 자간 0.
+Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `assets/licenses/Pretendard-OFL.txt`, OFL 1.1). 한글 자간 0.
 
 | 단계 | 크기/줄높이 (sp) | 굵기 | 쓰는 곳 |
 |---|---|---|---|
-| displaySmall | 32/40 | Bold | 온보딩 큰 제목 |
-| headlineMedium | 28/36 | Bold | 화면 제목(나의 피클 등) |
-| headlineSmall | 24/32 | Bold | 시트 제목 |
-| titleLarge | 20/28 | SemiBold | 섹션 제목, 이모지 아이콘 |
-| titleMedium | 17/24 | SemiBold | 피클 이름, 작업 카드 제목 |
-| titleSmall | 15/20 | SemiBold | 파일 이름, 목록 제목 |
-| bodyLarge | 17/26 | Regular | 말풍선 본문, 입력 |
-| bodyMedium | 15/22 | Regular | 카드 본문, 현재 단계 |
-| bodySmall | 13/18 | Regular | 캡션, 경과 시간, 파일 정보 |
-| labelLarge | 15/20 | Medium | 버튼 |
-| labelMedium | 13/16 | Medium | 상태 줄, 칩 |
-| labelSmall | 11/14 | Medium | 탭 이름 |
+| displaySmall, headlineMedium | 28/36 | 800 | 온보딩·탭 화면 제목 |
+| headlineSmall, titleLarge | 22/30 | 700 | 시트·확인 창·머리 제목 |
+| titleMedium | 17/24 | 600 | 피클 이름, 카드 제목 |
+| titleSmall | 15/20 | 600 | 목록 제목, 파일 이름 |
+| bodyLarge | 17/26 | 400 | 말풍선, 입력 |
+| bodyMedium | 15/22 | 400 | 카드 본문 |
+| bodySmall | 13/18 | 400 | 캡션 |
+| labelLarge | 15/20 | 600 | 버튼 |
+| labelMedium | 13/16 | 600 | 상태 줄, 칩, 머리띠 |
+| labelSmall | 11/14 | 500 | 탭 이름, 구역 제목 |
+| `PickleTheme.type.amount` | 28/36 | 700 | 금액 |
+| `PickleTheme.type.emphasis` | 20/28 | 700 | 카드의 강조 값 |
+| `PickleTheme.type.tabSelected` | 11/14 | 700 | 고른 탭 이름 |
 
 ## 간격 (`PickleTheme.spacing`, 4dp 격자)
 
-| 토큰 | dp | 쓰는 곳 |
-|---|---|---|
-| none | 0 | |
-| xxs | 2 | 아이콘·글자 미세 조정 |
-| xs | 4 | 카드 안 줄 사이(`cardGap`), 아이콘-글자 |
-| sm | 8 | 말풍선 사이, 막대 위아래 |
-| md | 12 | 말풍선 안 위아래, 표지-글자 |
-| lg | 16 | 화면 좌우(`screenHorizontal`), 카드 안(`cardPadding`) |
-| xl | 20 | 섹션 사이 |
-| xxl | 24 | 시트 안 |
-| xxxl | 32 | 빈 상태 위아래 |
+| 토큰 | dp |
+|---|---|
+| none / xxs / xs / sm / md | 0 / 2 / 4 / 8 / 12 |
+| lg / xl / xxl / xxxl | 16 / 20 / 24 / 32 |
+| screenHorizontal / cardPadding / cardGap | 16 / 16 / 4 |
 
 ## 크기 (`PickleTheme.sizes`)
 
 | 토큰 | dp |
 |---|---|
 | iconSm / iconMd / icon / iconLg | 16 / 20 / 24 / 32 |
-| touchTarget | 48 |
-| avatarSm / avatar / avatarLg | 32 / 40 / 72 |
-| tabBarHeight | 64 |
-| tabLabelMaxFontScale | 1.3 (배율. 탭 이름은 글씨 크기 설정을 여기까지만 따른다) |
-| inputBarHeight | 52 |
-| fileBadge | 40 |
-| divider / progressStroke | 1 / 2 |
-| bubbleMaxWidth | 320 |
+| touchTarget / button / row | 48 / 48 / 56 |
+| header / tabHeader / tabBarHeight / inputBarHeight | 56 / 68 / 64 / 52 |
+| avatarSm / avatar / avatarLg / pickleLg | 32 / 40 / 72 / 144 |
+| divider / rule | 1 / 2 |
+| markBar × markWidth / quoteBar | 3 × 32 / 3 |
+| buttonBorder / askBorder | 1.5 / 2 |
+| progress / progressWidth / progressSmallWidth / progressStroke | 40 / 4 / 3 / 2 |
+| callButton / callButtonWidth | 64 / 96 |
+| fileBadge / qr / bubbleMaxWidth | 40 / 200 / 320 |
+| tabLabelMaxFontScale | 1.3 배 |
 
-## 모양
+## 모양·그림자
 
-| 토큰 | 모서리 | 쓰는 곳 |
+| `PickleTheme.shapes` | 모서리 |
+|---|---|
+| bubbleMine / bubbleAgent | 18, 꼬리 4 (오른쪽 위 / 왼쪽 위) |
+| card / button, field / badge | 12 / 10 / 8 |
+| dialog / sheet / pill | 16 / 위 24 / 원 |
+
+| `PickleTheme.elevation` | dp | 쓰는 곳 |
 |---|---|---|
-| shapes.extraSmall | 4 | 꼬리표 |
-| shapes.small | 8 | 색 견본, 작은 칩 |
-| shapes.medium | 12 | 파일 표지, 입력 상자 |
-| shapes.large | 16 | 대화 상자 |
-| shapes.extraLarge | 24 | 큰 카드 |
-| PickleTheme.shapes.card | 16 | 작업 카드, 파일 카드 |
-| PickleTheme.shapes.bubbleMine | 20, 오른쪽 위 6 | 내 말풍선 |
-| PickleTheme.shapes.bubbleAgent | 20, 왼쪽 위 6 | 피클 말풍선 |
-| PickleTheme.shapes.sheet | 위 24 | 바텀 시트(문서 보기) |
-| PickleTheme.shapes.pill | 원 | 입력 막대, 보내기 버튼, 아바타 |
-
-## 그림자 (`PickleTheme.elevation`)
-
-| 토큰 | dp | 쓰는 곳 |
-|---|---|---|
-| flat | 0 | 기본. 카드·말풍선·탭 막대는 면 색으로만 나눈다 |
-| raised | 1 | 눌리는 목록 행 |
+| flat | 0 | 기본 |
+| raised | 1 | 답해야 하는 카드 |
 | floating | 3 | 떠 있는 버튼 |
 | overlay | 6 | 시트, 메뉴 |
+
+## 공통 부품 (`kr.co.sandcorp.pickle.designsystem`)
+
+| 부품 | 쓰는 법 | 규칙 |
+|---|---|---|
+| 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger` |
+| 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
+| 추가 버튼 | `AddButton(label, onClick)` | 화면 좌우 여백 포함 |
+| 통화 조작 버튼 | `CallButton(label, icon, onClick, on, danger, enabled)` | `on` 을 주면 켜짐(진한 채움)·꺼짐 글자 |
+| 확인 창 | `PickleConfirmDialog(title, confirm, onConfirm, onDismiss, message, dismiss, danger, confirmEnabled) { … }` | 제목은 대상이 든 질문, 결과 한 줄. 왼쪽 닫기·오른쪽 동작(가로 배치는 여기만). 데이터나 상대에 닿으면 `danger = true` |
+| 뒤로 머리 | `ScreenHeader(title, onBack, line) { actions }` | |
+| 탭 화면 머리 | `TabHeader(title) { actions }` | |
+| 피클 머리 | `PickleHeader(name, status, ask, onClick)` | `ask = true` 면 상태를 겨자 배지로 |
+| 답 필요 배지 | `AskBadge(text)` | |
+| 아래 탭 | `BottomTabs(listOf(BottomTab(label, icon)), selected, onSelect)` | 고른 칸 위 3dp 막대 |
+| 위 탭 | `TopTabs(labels, selected, onSelect)` | |
+| 구역 제목 | `SectionTitle(text)` | 2dp 선 |
+| 목록 줄 | `ListRow(title, detail, onClick, enabled, leading, trailing)` | 상자 없음. 다음 화면으로 가면 `trailing = { Chevron() }` |
+| 토글 줄 | `SwitchRow(title, checked, onCheckedChange, detail, enabled)` | 줄 전체가 누르는 자리 |
+| 카드 | `StatusCard(CardState.Ask, band) { … }` | `Ask`(겨자)·`Running`·`Waiting`·`Done`·`Failed` |
+| 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(아이콘 없음)·`Declined`·`Failed`·`Waiting` |
+| 바깥 글 인용 | `QuoteBlock(source) { … }` | 세로줄 |
+| 진행 표시 | `Progress(small = false)` | |
+| 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting` |
+| 불러오기 실패 | `LoadFailed(message, onRetry)` | |
+| 빈 화면 | `EmptyView(title, hint, pickle)` | |
+| 화면 단위 오류 | `ErrorBox(text)` | |
+| 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine)` | 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
+| 피클 그림 | `PickleDisc(size)` | |
+| 이름 아바타 | `InitialAvatar(name)` | |
 
 ## 아이콘
 
@@ -148,7 +159,7 @@
 
 | 이름 | 파일 | Symbols |
 |---|---|---|
-| 탭: 채팅 / 둘러보기 / 연락처 / 보관함 / 내 피클 | `ic_tab_*` (+ `_filled`) | chat_bubble / explore / group / inventory_2 / person |
+| 탭: 채팅 / 둘러보기 / 연락처 / 보관함 / 나의 피클 | `ic_tab_*` (+ `_filled`) | chat_bubble / explore / group / inventory_2 / person |
 | 보내기 | `ic_send` | arrow_upward |
 | 첨부 / 받아쓰기 / 통화 | `ic_add` / `ic_mic` / `ic_call` | add / mic / call |
 | 메뉴 / 닫기 / 열기 | `ic_menu` / `ic_close` / `ic_chevron_right` | menu / close / chevron_right |
@@ -163,8 +174,8 @@
 |---|---|
 | 형식 | 적응형 아이콘(벡터), `mipmap-anydpi/ic_launcher.xml`, 테마 아이콘용 monochrome 포함 |
 | 바탕 | `#1E6B45` |
-| 그림 | 40° 기운 오이 피클(`#8FD5A9`, 돌기 `#4E9A6D`) + 오른쪽 위 머스터드 반짝임(`#F9BC4E`) |
-| 피클 캐릭터 | 없음. 아바타는 이름 첫 글자를 primaryContainer 원에 |
+| 그림 | 45° 기운 피클(꼭지·돌기·씨·윤기). 앱 안 그림은 `drawable/pickle.xml`, 알림 아이콘은 한 색 |
+| 피클 아바타 | `PickleDisc`. 사람은 이름 첫 글자(`InitialAvatar`) |
 
 ## 말투
 
@@ -178,27 +189,13 @@
 | 느낌표·이모지 남발 안 함 | 축하·완료에만 하나 |
 | 기계 용어 감추기 | 「샌드박스」 대신 「작업 공간」 |
 
-## 화면별 적용
-
-| 화면 | 적용 |
-|---|---|
-| 상단 | 메뉴 아이콘, 아바타(avatar 40) + 이름(titleMedium) + 상태 줄(labelMedium, primary), 오른쪽 「초대」(labelLarge, primary) |
-| 채팅 | 내 말풍선 bubbleMine 오른쪽, 피클 말풍선 bubbleAgent 왼쪽, 최대 폭 320, 사이 sm |
-| 작업 카드 | 서버 번들 `Card`: surfaceContainer, 모서리 16, 안 16, 줄 사이 4. 제목 titleMedium, 단계 bodyMedium, 경과·안내 bodySmall onSurfaceVariant |
-| 파일 카드 | 서버 번들 `FileCard`: 같은 바탕, 표지 40(primaryContainer + 문서 아이콘), 이름 titleSmall 한 줄 말줄임, 정보 bodySmall, 누를 수 있으면 오른쪽 chevron |
-| 입력 막대 | pill, surfaceContainerHigh, 높이 52. 첨부·받아쓰기 아이콘 onSurfaceVariant, 보내기는 primary 원 |
-| 하단 탭 | surface 바탕, 그림자 없음. 선택: primaryContainer 표지 + 채운 아이콘, 나머지 선 아이콘 onSurfaceVariant. 이름 labelSmall |
-| 둘러보기 | 칩 labelMedium(선택 secondaryContainer), 추천 카드 card 모양, 「시작」 버튼 primary |
-| 연락처 | 행 높이 touchTarget 이상, 아바타 40, 그룹 이름 tertiary |
-| 보관함 | 파일 카드와 같은 표지·글꼴, 목록 사이 sm |
-| 나의 피클 | 행 목록, 사용량 막대 primary(80% 넘으면 warning) |
-| 로그인·온보딩 | 큰 제목 displaySmall, 버튼 pill, 바탕 background |
-| 문서 보기 시트 | sheet 모양, overlay 그림자, 닫기·저장·공유 아이콘 |
-
 ## 지키는 장치
 
 | 장치 | 내용 |
 |---|---|
 | `TokenOnlyTest` (`android/designsystem`) | designsystem 밖 `src/main`·`src/debug` 의 Kotlin 에서 `Color(0x…)`, `Color.Red` 류, `16.dp`·`14.sp` 같은 숫자 크기(`0.dp` 제외), `FontWeight`·`FontFamily`·`fontSize`·`TextStyle(`, `RoundedCornerShape(`, `MaterialTheme {`, 색 배합 생성을 찾으면 실패 |
 | 예외 | 서버 번들이 주는 `spacing`·`size` 값(`(x).dp`)은 데이터라 통과 |
-| 스크린샷 | `./gradlew :app:testDebugUnitTest --tests '*DesignPreviewScreenshotTest*' -Ppickle.screenshotDir=../docs/design/screenshots` (평소 시험에서는 빠짐) |
+| `ContrastTest` (`android/designsystem`) | 라이트·다크의 글자/바탕 짝 대비 4.5 이상 |
+| `ComponentTest` (`android/app`) | 폭 320dp·글씨 200% 에서 결정 버튼 배치, 누르는 자리 48dp 이상 |
+| `ComponentScreenshotTest` (`android/app`) | 부품마다 라이트·다크 렌더. PNG 는 `-Ppickle.screenshotDir` 를 줄 때만 저장 |
+| 미리보기 스크린샷 | `./gradlew :app:testProdDebugUnitTest --tests '*DesignPreviewScreenshotTest*' -Ppickle.screenshotDir=../docs/design/screenshots` |
