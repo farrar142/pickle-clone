@@ -8,6 +8,7 @@
     <string name="phone_talk">직접 말하기</string>
     <string name="phone_unmute">음소거 해제</string>
     <string name="phone_earpiece">수화기</string>
+    <string name="phone_script_chosen">대본 · %1$s</string>
     <string name="phone_script_accept">바로 승낙</string>
     <string name="phone_script_other_time">다른 시각을 제안</string>
     <string name="phone_script_deposit">선결제를 요구</string>
@@ -45,5 +46,5 @@
     <string name="phone_answer_send">보내기</string>
     <string name="phone_answered_already">이미 답했어요</string>
     <string name="phone_owner_asked">피클이 나(주인)에게 묻는 것</string>
-    <string name="phone_ring_body">%1$s에게 거는 전화예요. 받아 주세요</string>
+    <string name="phone_ring_body">%1$s 역할로 받아 주세요</string>
 </resources>

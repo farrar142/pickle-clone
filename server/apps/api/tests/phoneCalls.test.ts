@@ -76,6 +76,8 @@ describe('연습 전화 API', () => {
     expect((await me.call('POST', `/v1/phone-calls/${p.id}/decline`)).statusCode).toBe(204);
     expect((await row(p.id)).status).toBe('declined');
     expect((await h.t.db.select().from(calls).where(eq(calls.id, p.callId!)))[0]!.status).toBe('ended');
+    // 결과 말풍선·알림을 정리 주기까지 미루지 않는다.
+    expect(phoneJobs).toContain(p.id);
   });
 
   it('카드의 단추로 줄 세운다. 다 쓴 날은 실패, 만료·닫기는 취소', async () => {

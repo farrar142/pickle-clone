@@ -178,6 +178,7 @@ class PhoneCallTest {
         }
         rule.onNodeWithText("바로 승낙").performClick()
         rule.onNodeWithText("선결제를 요구").assertDoesNotExist()
+        rule.onNodeWithText("대본 · 바로 승낙").assertExists()
         rule.onNodeWithText("바로 승낙").assertIsNotEnabled()
         changed("completed")
         rule.onNodeWithText("연습 전화 · 내가 한식당 역할").assertDoesNotExist()
@@ -293,7 +294,7 @@ class PhoneCallTest {
         assertNull(shade().getNotification("p1", PushNotifier.PHONE_ID))
         rule.runOnIdle { notifier(resumed = false).notifyRinging(phone.ringingId!!, phone.ringingLabel!!) }
         val left = shade().getNotification("p1", PushNotifier.PHONE_ID)
-        assertEquals("한식당에게 거는 전화예요. 받아 주세요", left.extras.getString("android.text"))
+        assertEquals("한식당 역할로 받아 주세요", left.extras.getString("android.text"))
     }
 
     @Test

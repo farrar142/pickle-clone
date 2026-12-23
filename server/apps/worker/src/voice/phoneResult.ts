@@ -42,7 +42,7 @@ function unclearReason(result: PhoneResult | null, hasTerms: boolean): string {
 }
 
 /** 알림의 본문(명세 07 §8). */
-export const ringPushBody = (label: string) => `${label}에게 거는 전화예요. 받아 주세요`;
+export const ringPushBody = (label: string) => `${label} 역할로 받아 주세요`;
 export const ASKING_PUSH_BODY = '피클이 물어볼 것이 있어요';
 
 const NOT_REAL = '실제로 예약·결제·약속된 것은 없어요';

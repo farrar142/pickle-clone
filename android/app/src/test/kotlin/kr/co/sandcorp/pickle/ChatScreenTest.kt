@@ -1,5 +1,10 @@
 package kr.co.sandcorp.pickle
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -121,13 +126,44 @@ class ChatScreenTest {
         val nm = context.getSystemService(NotificationManager::class.java)
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         AppForeground.reset()
-        for (id in listOf("p1", "p2")) PushNotifier(context).handle(mapOf("type" to "phone", "phoneCallId" to id, "title" to "연습 전화"))
-        val result = ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("통화 종료"), "fromCall" to JsonPrimitive("p1"))), 1)
-        show(ChatState(items = listOf(result), connection = ConnectionState.Online, loaded = true))
+        for (id in listOf("p1", "p2")) PushNotifier(context).handle(phonePush(id))
+        show(ChatState(items = listOf(phoneResult("p1")), connection = ConnectionState.Online, loaded = true))
+        rule.mainClock.advanceTimeBy(5_000)
         rule.waitForIdle()
         assertEquals(listOf("p2"), nm.activeNotifications.map { it.tag })
         AppForeground.reset()
     }
+
+    @Test
+    fun 홈으로_나가는_사이에_그려진_결과_말풍선은_본_것이_아니다() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val nm = context.getSystemService(NotificationManager::class.java)
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        val state = ChatState(items = listOf(phoneResult("p1")), connection = ConnectionState.Online, loaded = true)
+        rule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                PickleTheme { ChatHomeScreen("삐뺘", state, {}, { _, _ -> }, {}) }
+            }
+        }
+        rule.mainClock.advanceTimeBy(500)
+        rule.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+        rule.mainClock.advanceTimeBy(5_000)
+        rule.waitForIdle()
+        PushNotifier(context).handle(phonePush("p1"))
+        assertEquals(listOf("p1"), nm.activeNotifications.map { it.tag })
+        AppForeground.reset()
+    }
+
+    private fun phonePush(id: String) = mapOf("type" to "phone", "phoneCallId" to id, "title" to "연습 전화")
+
+    private fun phoneResult(call: String) =
+        ChatItem("m:1", "1", null, "pickle", "text", JsonObject(mapOf("text" to JsonPrimitive("통화 종료"), "fromCall" to JsonPrimitive(call))), 1)
 
     @Test
     fun 헤더에_피클_이름과_상태_줄() {
