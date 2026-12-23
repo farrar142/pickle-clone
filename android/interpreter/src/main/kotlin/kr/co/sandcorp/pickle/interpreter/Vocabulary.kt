@@ -48,6 +48,13 @@ sealed interface BundleAction {
     data class AnswerPeer(val proposalId: String, val version: Int, val approve: Boolean) : BundleAction
 
     data class OpenPeer(val errandId: String) : BundleAction
+
+    /** 연결 카드의 단추(명세 06). */
+    data class OpenConnect(val actionId: String, val provider: String) : BundleAction
+
+    data class ApproveAction(val actionId: String, val version: Int) : BundleAction
+
+    data class DismissAction(val actionId: String, val version: Int) : BundleAction
 }
 
 /** 지금 누를 수 없는 버튼 동작(보낸 답을 기다리는 중). */
@@ -78,6 +85,15 @@ internal fun ResolvedNode.action(): BundleAction? {
             BundleAction.AnswerPeer(proposalId, version, approve)
         }
         "openPeer" -> arg("errandId")?.let { BundleAction.OpenPeer(it) }
+        "openConnect" -> {
+            val actionId = arg("actionId") ?: return null
+            arg("provider")?.let { BundleAction.OpenConnect(actionId, it) }
+        }
+        "approveAction", "dismissAction" -> {
+            val actionId = arg("actionId") ?: return null
+            val version = (tap.fields["version"] as? Value.Num)?.v?.toInt() ?: return null
+            if (arg("action") == "approveAction") BundleAction.ApproveAction(actionId, version) else BundleAction.DismissAction(actionId, version)
+        }
         else -> null
     }
 }
@@ -92,8 +108,10 @@ fun BundleView(
     modifier: Modifier = Modifier,
     blocked: (BundleAction) -> Boolean = { false },
     pressed: (BundleAction) -> Boolean = { false },
+    /** 이 화면이 그릴 줄 아는 type. 빼면 그 노드는 `fallback` 을 그린다(옛 앱과 같다). */
+    types: Set<String> = KNOWN_TYPES,
 ) {
-    val resolved = remember(bundle, state, now) { resolveBundle(bundle, state, now) }
+    val resolved = remember(bundle, state, now, types) { resolveBundle(bundle, state, now, types) }
     resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked, LocalPressed provides pressed) { RenderNode(it, onAction, modifier) } }
 }
 
@@ -103,7 +121,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
     val spacing = (node.num("spacing") ?: 0f).dp
     when (node.type) {
         "Column" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) { Children(node, onAction) }
-        "PeerActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
+        "PeerActions", "PendingActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
         "Row" -> Row(
             modifier,
             horizontalArrangement = Arrangement.spacedBy(spacing),

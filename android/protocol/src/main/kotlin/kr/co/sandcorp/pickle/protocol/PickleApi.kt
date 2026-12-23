@@ -27,7 +27,7 @@ enum class Provider(val wire: String) { GOOGLE("google"), KAKAO("kakao") }
 /** 서버 REST 호출. 인증이 필요한 호출은 액세스 토큰을 받는다(갱신은 [SessionManager] 가 맡는다). */
 class PickleApi(
     baseUrl: String,
-    private val http: OkHttpClient = OkHttpClient(),
+    private val http: OkHttpClient = pickleHttpClient(),
 ) {
     val baseUrl: HttpUrl = baseUrl.toHttpUrl()
     private val jsonType = "application/json; charset=utf-8".toMediaType()

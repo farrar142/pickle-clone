@@ -25,6 +25,7 @@ import kr.co.sandcorp.pickle.protocol.MeResponse
 import kr.co.sandcorp.pickle.protocol.OnboardingStep
 import kr.co.sandcorp.pickle.protocol.PeerTalk
 import kr.co.sandcorp.pickle.protocol.PickleApi
+import kr.co.sandcorp.pickle.protocol.ProactiveServer
 import kr.co.sandcorp.pickle.protocol.Provider
 import kr.co.sandcorp.pickle.protocol.RedeemRequest
 import kr.co.sandcorp.pickle.protocol.ServerPeerTalk
@@ -108,6 +109,9 @@ class AppController(
 
     /** 피클끼리 대화 화면·카드가 쓰는 서버. */
     val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
+
+    /** 연결·예약·기억·둘러보기 화면이 쓰는 서버. */
+    val proactive = ProactiveServer(api, sessions, chat.proactive)
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen

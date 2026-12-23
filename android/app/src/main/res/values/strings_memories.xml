@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memories_told">내가 알려 준 것</string>
+    <string name="memories_learned">메일·일정에서 알게 된 것</string>
+    <string name="memories_empty">아직 없어요</string>
+</resources>

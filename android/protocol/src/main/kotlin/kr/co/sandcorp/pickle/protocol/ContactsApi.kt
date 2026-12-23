@@ -97,7 +97,7 @@ interface ContactsService {
 class ContactsApi(
     baseUrl: String,
     private val sessions: SessionManager,
-    private val http: OkHttpClient = OkHttpClient(),
+    private val http: OkHttpClient = pickleHttpClient(),
 ) : ContactsService {
     private val base = baseUrl.toHttpUrl()
     private val jsonType = "application/json; charset=utf-8".toMediaType()

@@ -13,6 +13,7 @@ import kr.co.sandcorp.pickle.protocol.ErrorEnvelope
 import kr.co.sandcorp.pickle.protocol.WireJson
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import kr.co.sandcorp.pickle.protocol.pickleHttpClient
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import okhttp3.Request
@@ -108,7 +109,7 @@ private data class DismissBody(val reason: String)
 private const val HELD_ANSWER_SECONDS = 75L
 
 /** `/v1/vault` 아래의 호출(명세 03 §10). 값 평문은 싣지 않는다. 액세스 토큰 갱신은 부르는 쪽(`SessionManager`)이 맡는다. */
-class VaultApi(baseUrl: String, private val http: OkHttpClient = OkHttpClient()) {
+class VaultApi(baseUrl: String, private val http: OkHttpClient = pickleHttpClient()) {
     private val held = http.newBuilder().readTimeout(HELD_ANSWER_SECONDS, TimeUnit.SECONDS).build()
     private val base = baseUrl.toHttpUrl()
     private val jsonType = "application/json; charset=utf-8".toMediaType()

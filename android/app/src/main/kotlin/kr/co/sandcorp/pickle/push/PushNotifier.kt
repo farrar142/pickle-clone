@@ -21,14 +21,21 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.protocol.CardSnapshot
 
 /** 작업 끝·허락 요청 알림. 앱이 전경이면 아무것도 띄우지 않는다. */
-class PushNotifier(private val context: Context, private val isForeground: () -> Boolean = { AppForeground.isForeground }) {
+class PushNotifier(
+    private val context: Context,
+    /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`). */
+    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice),
+    private val isForeground: () -> Boolean = { AppForeground.isForeground },
+) {
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
     fun handle(data: Map<String, String>): Boolean {
         val done = TaskDonePush.from(data)
         val permission = PermissionPush.from(data)
         val peer = PeerPush.from(data)
-        if (done == null && permission == null && peer == null) return false
+        val notice = notices.firstNotNullOfOrNull { it(context, data) }
+        if (done == null && permission == null && peer == null && notice == null) return false
         if (isForeground()) return false
+        if (notice != null) return post(notice.tag, notice.id, noticeOf(notice))
         if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
         return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
     }
@@ -111,6 +118,18 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
             .setContentText(push.body.ifBlank { null })
             .addExtras(Bundle().apply { putString(EXTRA_CARD_ID, push.cardId) })
             .build()
+
+    /** 본문은 고정 문구이고 누르면 채팅이 열린다(명세 06 §10). */
+    private fun noticeOf(notice: Notice): Notification {
+        if (Build.VERSION.SDK_INT >= 26) {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(notice.channelId, context.getString(notice.channelName), NotificationManager.IMPORTANCE_DEFAULT),
+            )
+        }
+        return builder(notice.channelId, notice.tag, openChatIntent(context, ""))
+            .setContentTitle(notice.title)
+            .build()
+    }
 
     private fun permissionRequest(push: PermissionPush): Notification =
         builder(PERMISSION_CHANNEL_ID, push.requestId, openCardIntent(context, push.cardId))
