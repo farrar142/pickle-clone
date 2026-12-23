@@ -763,6 +763,8 @@ export const calls = pgTable(
     /** 음성 에이전트가 10초마다 갱신한다. */
     heartbeatAt: ts('heartbeat_at'),
     createdAt: createdAt(),
+    /** 양쪽이 방에 들어온 때. 채팅에 남는 통화 길이를 여기서부터 센다. */
+    activeAt: ts('active_at'),
     endedAt: ts('ended_at'),
   },
   (t) => [

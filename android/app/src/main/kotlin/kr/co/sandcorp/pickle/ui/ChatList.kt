@@ -187,7 +187,7 @@ internal fun ChatList(
             items(state.items, key = { it.key }) { item ->
                 Box(Modifier.onFocusChanged { if (it.hasFocus) focusedKey = item.key else if (focusedKey == item.key) focusedKey = null }) {
                     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                        calls[item.key]?.let { CallHead(it) }
+                        if (item.key in calls) CallHead(calls[item.key])
                         CompositionLocalProvider(LocalListScroll provides scroll) { MessageRow(item, state, cards, onChoose, onRetry) }
                     }
                 }
