@@ -108,7 +108,7 @@ export async function harness(o: Partial<HubOptions> = {}) {
   const logs: string[] = [];
   const hub = new Hub({ api, store, signaling: nekoSignaling, log: (l) => logs.push(l), leaseCheckMs: 5, authTimeoutMs: 1000, ...o });
   await hub.start();
-  const server = createLiveServer({ hub, publicOrigin: ORIGIN });
+  const server = createLiveServer({ hub, publicOrigin: ORIGIN, taskPool: '10.240.0.0/16' });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   const clients: WebSocket[] = [];

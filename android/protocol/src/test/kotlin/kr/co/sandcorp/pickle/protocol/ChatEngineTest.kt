@@ -383,7 +383,7 @@ class ChatEngineTest {
         dead.say(created(9, "m9", "pickle", "늦은 말")) // 버린 연결의 늦은 글은 무시
         fresh.hello(2)
         fresh.say(created(2, "m2", "pickle", "결과"))
-        until { it.lastEventId == 2L }
+        until { it.items.size == 2 } // lastEventId 는 항목보다 먼저 바뀐다
         assertEquals(listOf<String?>("하나", "결과"), texts())
     }
 
