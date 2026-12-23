@@ -66,7 +66,7 @@ const workers = startWorkers({
   resumeQueue: queues.computerQueue,
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
+  turnRunner: (peer) => createTurnRunner(router, { vault: !!vault, peer, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).

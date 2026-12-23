@@ -31,6 +31,8 @@ export interface WorkersOptions {
   /** 같은 사용자의 작업이 돌고 있을 때 다시 시도하기까지(ms). */
   busyRetryMs?: number;
   runTurn?: ChatDeps['runTurn'];
+  /** 용건 서비스를 쓰는 대화 차례. 있으면 `runTurn` 대신 쓴다. */
+  turnRunner?: (peer: PeerDeps) => ChatDeps['runTurn'];
   /** 컴퓨터 칸이 다 찬 작업을 처음 미룬 뒤 실패로 닫기까지(ms, 기본 [SLOT_WAIT_MS]). */
   slotWaitMs?: number;
   /** 죽은 worker 의 job 을 찾는 간격(ms, BullMQ 기본 30초). 시험에서 당긴다. */
@@ -96,7 +98,11 @@ export const computerUserLock = (redis: Redis, prefix: string = DEFAULT_PREFIX):
 export function startWorkers(o: WorkersOptions): Workers {
   const prefix = o.prefix ?? DEFAULT_PREFIX;
   const setupDeps: SetupDeps = { db: o.db, redis: o.redis, workspace: o.workspace ?? noopWorkspace };
-  const chatDeps: ChatDeps = { db: o.db, redis: o.redis, runTurn: o.runTurn };
+  const peerQueueRedis = o.redis.duplicate();
+  const peerQueues = createPeerQueues(peerQueueRedis, { prefix });
+  const now = o.now ?? (() => new Date());
+  const peerDeps: PeerDeps = { db: o.db, redis: o.redis, now, transport: peerQueues.peerTransport, tasks: o.peerTasks ?? NO_PEER_TASKS, changed: peerQueues.peerChanged };
+  const chatDeps: ChatDeps = { db: o.db, redis: o.redis, runTurn: o.turnRunner?.(peerDeps) ?? o.runTurn };
   const lock = new UserLock(o.redis, { prefix });
   const busyRetryMs = o.busyRetryMs ?? 250;
   let active = 0;
@@ -250,10 +256,6 @@ export function startWorkers(o: WorkersOptions): Workers {
   );
 
   // 피클끼리 대화: 동시 2, 한 사용자는 하나씩. 대화의 잠금과 컴퓨터 칸은 쓰지 않는다(명세 05 §9).
-  const peerQueueRedis = o.redis.duplicate();
-  const peerQueues = createPeerQueues(peerQueueRedis, { prefix });
-  const now = o.now ?? (() => new Date());
-  const peerDeps: PeerDeps = { db: o.db, redis: o.redis, now, transport: peerQueues.peerTransport, tasks: o.peerTasks ?? NO_PEER_TASKS, changed: peerQueues.peerChanged };
   const notifyDeps: PeerNotifyDeps = { db: o.db, redis: o.redis, now, ...(o.push ? { push: o.push } : {}) };
   const peerLock = new UserLock(o.redis, { prefix, name: 'peer-lock', queue: false });
   const speaker = o.speaker;
