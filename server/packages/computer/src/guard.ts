@@ -59,6 +59,26 @@ interface CdpMessage {
   sessionId?: string;
 }
 
+/**
+ * worker(Web·Shared·Service) 안의 WebSocket 은 `Fetch` 도 Playwright 의 `routeWebSocket` 도 지나지 않는다. worker 가 돌기 전에
+ * 평문(`ws:`)을 막는다: 컨테이너 안의 서비스(neko·CDP·컴퓨터 API)는 모두 평문이라 `wss:` 로는 말이 닿지 않고,
+ * 이름을 loopback 으로 돌려도 빠져나가지 못한다. `https` 화면은 loopback 밖에는 원래 평문으로 붙지 못한다.
+ */
+const WORKER_WEBSOCKET_GUARD = `(() => {
+  const Native = self.WebSocket;
+  if (!Native) return;
+  class GuardedWebSocket extends Native {
+    constructor(url, protocols) {
+      const text = String(url);
+      const target = new URL(text, self.location.href);
+      if (target.protocol !== 'wss:' && target.protocol !== 'https:') throw new DOMException('blocked', 'SecurityError');
+      super(text, protocols);
+    }
+  }
+  Object.defineProperty(Native.prototype, 'constructor', { value: GuardedWebSocket });
+  Object.defineProperty(self, 'WebSocket', { value: GuardedWebSocket, writable: false, configurable: false });
+})()`;
+
 export interface GuardStats {
   /** 멈춰 세우고 아직 풀지 않은 요청. */
   paused: Array<{ type: string; ms: number }>;
@@ -140,7 +160,11 @@ export async function startGuard(o: {
   const attached = async ({ sessionId, targetInfo: info }: Attached): Promise<void> => {
     if (info.type === 'page') pages.set(sessionId, info.targetId);
     await Promise.all([send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, sessionId), send('Target.setAutoAttach', autoAttach, sessionId)]);
-    await send('Runtime.runIfWaitingForDebugger', {}, sessionId);
+    // 멈춰 있는 worker 는 답을 풀린 뒤에 줄 수 있어, 보내는 순서만 지키고 함께 기다린다.
+    await Promise.all([
+      ...(info.type.endsWith('worker') ? [send('Runtime.evaluate', { expression: WORKER_WEBSOCKET_GUARD }, sessionId)] : []),
+      send('Runtime.runIfWaitingForDebugger', {}, sessionId),
+    ]);
   };
 
   const starting: Array<Promise<void>> = [];

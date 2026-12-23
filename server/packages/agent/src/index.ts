@@ -16,4 +16,5 @@ export * from './settings.js';
 export * from './now.js';
 export * from './modelCall.js';
 export * from './vault.js';
+export * from './takeover.js';
 export * from './gate.js';

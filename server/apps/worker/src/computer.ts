@@ -1,4 +1,5 @@
 import type { ToolOutcome, VaultComputer } from '@pickle/computer';
+import type { TakeoverTarget } from './takeover.js';
 
 /** 작업 하나가 쓰는 컴퓨터(브라우저·파일). 작업이 끝나면 `close()` 로 내린다. */
 export interface ComputerSession {
@@ -10,6 +11,8 @@ export interface ComputerSession {
   waitingAt?(): string;
   /** 비밀 보관 확장. 없으면 비밀 도구를 쓸 수 없다. */
   vault?: VaultComputer;
+  /** 화면을 사용자에게 넘기는 데 드는 것. 없으면 넘길 수 없다. */
+  takeover?: TakeoverTarget;
 }
 
 /** 컨테이너는 준비됐는데 붙는 쪽이 제 한도 안에 돌아오지 않았다. 던지는 쪽이 컨테이너를 이미 지웠다. */

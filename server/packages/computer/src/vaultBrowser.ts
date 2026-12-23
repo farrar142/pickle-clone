@@ -70,6 +70,8 @@ export class BrowserVault implements VaultComputer {
   private readonly redactor = new Redactor();
   private readonly seen = new Set<string>();
   private filled: ElementHandle[] = [];
+  /** 카드 번호·CVC 를 넣은 칸. 화면을 넘기기 전에 비운다. */
+  private cardFields: ElementHandle[] = [];
   private screenshotBlocked = false;
   private readonly filledHosts = new Set<string>();
   private hook: ((url: string) => Promise<void>) | null = null;
@@ -207,6 +209,7 @@ export class BrowserVault implements VaultComputer {
           this.screenshotBlocked = true;
           this.filledHosts.add(site.host);
           this.filled.push(...handles);
+          if (card) this.cardFields.push(...handles);
           try {
             for (const [i, h] of handles.entries()) await h.fill(parts[i]!);
           } catch {
@@ -221,6 +224,35 @@ export class BrowserVault implements VaultComputer {
       if (e instanceof BrowserToolError) throw e;
       throw new BrowserToolError(FILL_FAILED);
     }
+  }
+
+  /** 채운 카드 칸을 비운다(04 §7). 사라진 칸은 넘어가고, 남아 있는 칸을 비우지 못하면 던진다. */
+  async clearCardFields(): Promise<void> {
+    for (const h of this.cardFields) {
+      const cleared = await within(
+        this.o.askTimeoutMs,
+        h
+          .evaluate((node) => {
+            const el = ((node as HTMLElement).closest('label') as HTMLLabelElement | null)?.control ?? (node as HTMLElement);
+            const input = el as HTMLInputElement;
+            if (!input.isConnected || !input.value) return true;
+            // 화면의 상태를 들고 있는 페이지도 빈 값을 알게 입력 사건을 낸다.
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            return input.value === '';
+          })
+          // 사라진 문서의 칸에는 남은 것이 없다.
+          .catch(async () => (await h.ownerFrame().catch(() => null)) === null),
+      );
+      if (cleared !== true) throw new BrowserToolError('카드 칸을 비우지 못했다');
+    }
+    this.cardFields = [];
+  }
+
+  /** 사용자가 직접 조작하며 친 값. 메모리의 가리기에만 더한다. */
+  addTyped(value: string, domains: string[]): void {
+    this.redactor.addSecret(value, domains);
   }
 
   /** `browser_type` 이 비밀 칸에 적지 못하게 한다. */

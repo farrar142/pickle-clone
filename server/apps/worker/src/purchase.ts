@@ -35,6 +35,11 @@ export async function purchaseApproval(db: Db, taskId: string, after?: Date | nu
     .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')))
     .orderBy(desc(permissionRequests.answeredAt));
   for (const r of rows) {
+    // 화면을 넘겨받았으면 그 앞의 승인은 없다: 사용자가 이미 눌렀을 수 있다. 넘겨받지 않은 넘기기는 답이 아니다.
+    if (r.kind === 'takeover') {
+      if (r.takeover?.openedAt) return null;
+      continue;
+    }
     if (r.spentAt || (after && (!r.answeredAt || r.answeredAt <= after))) return null;
     if (r.kind === 'vault') {
       const v = r.vault as VaultRequestData;

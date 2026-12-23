@@ -48,6 +48,8 @@ const failedReason = (code: string): string => {
   switch (code) {
     case 'stalled':
       return '작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.';
+    case 'takeover_lost':
+      return '직접 하기를 기다리던 화면이 닫혔어요. 다시 부탁해 주세요';
     case 'interrupted':
       return '작업하던 중에 서버가 다시 시작되어 중단됐어요. 다시 부탁해 주세요.';
     case 'step_limit':

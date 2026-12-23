@@ -8,9 +8,9 @@ const NEXT: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   queued: ['provisioning', 'failed', 'succeeded'],
   provisioning: ['running', 'failed', 'succeeded'],
   running: ['succeeded', 'failed', 'awaiting_permission'],
-  // 허락 대기는 답이 올 때까지 남는다. 실패로 바로 가지 않는다(둘째 조각 명세 §4).
+  // 허락 대기는 답이 올 때까지 남는다. 실패로 가는 것은 직접 조작을 기다리던 화면이 닫힌 때뿐이다(넷째 조각 명세 §6).
   // `succeeded` 는 새 부탁이 대신해 닫는 길이다(명세 §6 「채팅으로 한 답」).
-  awaiting_permission: ['running', 'provisioning', 'succeeded'],
+  awaiting_permission: ['running', 'provisioning', 'succeeded', 'failed'],
   succeeded: [],
   failed: [],
 };

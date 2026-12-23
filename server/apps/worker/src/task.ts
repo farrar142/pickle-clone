@@ -2,11 +2,11 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
-import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
+import { cards, permissionRequests, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
+import { buildSystemPrompt, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
+import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
 import { changeInstruction } from './chatAnswer.js';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
@@ -24,6 +24,7 @@ import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
+import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps } from './takeover.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
 export interface Handoff {
@@ -71,6 +72,8 @@ export interface TaskDeps {
   loginStates?: LoginStateStore;
   /** 인증번호 카드가 만료됐을 때 재개를 바로 줄 세운다. */
   resumeQueue?: ResumeQueue;
+  /** 브라우저 직접 조작. 없으면 도구를 모델에 보이지 않는다. */
+  live?: LiveDeps;
 }
 
 type ToolResults = Parameters<typeof toolResultMessage>[0];
@@ -116,8 +119,10 @@ async function withStall<T>(ms: number, at: string | (() => string), fn: (signal
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : 'error';
+  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : 'error';
 class StepLimitError extends Error {}
+/** 직접 조작을 기다리던 화면을 잃었고 이어 갈 수 없다(SIGTERM·컨테이너 죽음). */
+class TakeoverLostError extends Error {}
 const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
@@ -212,6 +217,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const finalTitle = async (ops: Awaited<ReturnType<typeof retitle>>) => (task.title && (await hasClosedCard(db, taskId)) ? [{ op: 'replace' as const, path: '/title', value: task.title }] : ops);
 
   let session: ComputerSession | null = null;
+  /** 직접 조작 뒤 컨테이너를 내렸다: 새 컨테이너를 열지 않고 지금까지의 결과로 마무리한다. */
+  let computerGone = false;
+  /** 직접 조작을 기다리다 시간이 넘어 하지 못했다. */
+  let takeoverMissed = false;
   /** 컴퓨터를 내리기 직전에 남길 로그인 상태. */
   let loginState: ComputerLoginState | null = null;
   // 실패해도 이미 쓴 md 는 남긴다(명세 §8 — 리뷰 F13). 그래서 try 밖에 둔다.
@@ -253,7 +262,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const reminded = new Set<string>();
   const vault = deps.vault;
   /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
-  const isAsk = (name: string): boolean => name === ASK_PERMISSION || (vault !== undefined && isVaultRequestName(name));
+  const isAsk = (name: string): boolean => name === ASK_PERMISSION || name === REQUEST_TAKEOVER || (vault !== undefined && isVaultRequestName(name));
   /** 밖으로 나가는 글에서 푼 값을 가린다(명세 §6). */
   const redact = async (text: string): Promise<string> => (session?.vault ? session.vault.redact(text) : text);
   let messages: ModelMessage[] = [];
@@ -315,6 +324,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     return true;
   };
 
+  /** 컴퓨터를 내리기 직전에 로그인 상태를 남긴다. */
+  const keepLogin = async (): Promise<void> => {
+    if (!session || !loginState) return;
+    let at = 'login_state_save';
+    const save = (signal: AbortSignal) => loginState!.save({ signal, onStep: (step) => (at = `login_state_save:${step}`) });
+    await withStall(deps.loginStateSaveMs ?? DEFAULT_LOGIN_STATE_SAVE_MS, () => at, save).catch((le) => logFailure('login_state_not_saved', { taskId, ...(le instanceof StalledError ? { at: le.at } : {}) }, le));
+  };
+
   try {
     if (!(await transitionTask(db, taskId, 'provisioning'))) return;
     await patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
@@ -369,9 +386,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     const systemNow = async (): Promise<string> => {
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
-      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
-    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}) };
+    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}) };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
     /** 모델이 「막혀서 하지 못했다」고 알렸다. */
@@ -438,6 +455,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
      * 컴퓨터 도구 하나. 첫 단계 앞의 누르기·입력이 아닌 도구는 짧은 한도를 두고, 넘으면 새 컨테이너에서 한 번 더 한다.
      */
     const runTool = async (call: AgentCall, seq: number, isAction: boolean): Promise<ToolOutcome> => {
+      if (computerGone) return { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: COMPUTER_CLOSED_TEXT };
       const first = !isAction && (await noStepYet());
       const current = session!;
       const where = (): string => `tool:${call.name}${current.waitingAt ? `:${current.waitingAt()}` : ''}`;
@@ -467,6 +485,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     /** 대기를 여는 호출 하나를 준비한다. 열 수 없으면 모델에 돌려줄 오류 글. */
     const prepareWait = async (call: AgentCall): Promise<{ error: string } | Prepared> => {
+      if (computerGone) return { error: COMPUTER_CLOSED_TEXT };
       const form = inputFormOf(call.name);
       if (form) {
         if (unattended && (form === 'login' || form === 'code')) return { error: UNATTENDED_TEXT };
@@ -531,6 +550,92 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
      * 대기를 열고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과).
      * false 면 job 을 끝낸다: 작업은 대기에 남고 답이 오면 재개 job 이 잇는다.
      */
+    const resumeState = (others: ToolResults): ResumeState => ({
+      messages: shrinkHistory(messages),
+      ...(others.length > 0 ? { results: others } : {}),
+      state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+    });
+
+    /** 컨테이너를 로그인 상태만 남기고 내린다. 이 작업에서는 다시 열지 않는다. */
+    const dropComputer = async (): Promise<void> => {
+      computerGone = true;
+      await keepLogin();
+      await session?.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
+      session = null;
+    };
+
+    /**
+     * 화면을 사용자에게 넘기고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과).
+     * false 면 job 을 끝낸다: 채팅의 그만두라는 말이 작업을 닫았다.
+     */
+    const takeOver = async (live: LiveDeps, call: AgentCall, others: ToolResults): Promise<boolean> => {
+      const answered = (ok: boolean, text: string) => (messages.push(toolResultMessage([...others, { call, ok, text }])), true);
+      const parsed = parseTakeoverInput(call.input);
+      if (!parsed.ok) return answered(false, parsed.error);
+      if (computerGone) return answered(false, COMPUTER_CLOSED_TEXT);
+      const current = session;
+      const target = current?.takeover;
+      if (!current || !target || (current.alive && !(await current.alive()))) return answered(false, TAKEOVER_REFUSED_TEXT);
+      // 조작 뒤의 화면은 사진으로 보내지 않는다. 표시는 대기에 앞서 이어 갈 이력에 남긴다.
+      current.vault?.blockScreenshot();
+      const askedAt = now();
+      const reason = await redact(parsed.value.reason);
+      const asked = await openTakeover({ db, redis }, live, limits, { userId, taskId, taskCardId: card.id, callId: call.id, reason, target, resume: resumeState(others), now: askedAt });
+      if (!asked) return answered(false, TAKEOVER_REFUSED_TEXT);
+      await publishStatus(redis, userId, null);
+      // 기다림을 늦추지 않게 발송은 따로 둔다.
+      void push.sendPermissionRequest(asked.push).catch(() => {});
+      deps.onHeld?.();
+      const { requestId, run, capAt } = asked;
+      const ended = await awaitTakeover({ db, redis }, live, { taskId, requestId, capAt, target, pollMs: limits.pollMs, now, stop: deps.stop, alive: current.alive?.bind(current) });
+      // 넘겨받았으면 사이트에서 무언가 나갔을 수 있다.
+      if (ended.opened) {
+        touched = touchedAfterAnswer = acted = true;
+        refusedIdle = false;
+      }
+      const result = ended.result;
+      /** 컨테이너를 남기는 끝은 영상을 끄고 가린 뒤에 잇는다. */
+      const keeps = result === 'done' || result === 'dismissed' || (result === 'cancelled' && (await pendingInterrupt(db, taskId)) === 'change');
+      const dead = result === 'done' && current.alive && !(await current.alive());
+      let failed = false;
+      if (keeps) {
+        const stopped = await endTakeover(live, { taskId, requestId, target, run }, redis);
+        failed = dead || !stopped;
+      } else {
+        await live.stream.stop(target.endpoint).catch(() => {});
+        await live.host.detachLive(taskId).catch(() => {});
+        await forgetLive(redis, requestId);
+      }
+      if (result === 'lost') {
+        await closeTakeover(db, redis, { requestId, result: 'lost' });
+        await dropComputer();
+        throw new TakeoverLostError('직접 조작을 기다리던 화면이 닫혔다');
+      }
+      if (result === 'cancelled' && !keeps) return false;
+      const closing = result === 'done' && capAt.getTime() - now().getTime() < CLOSING_MS;
+      if (failed || closing || result === 'timeout') await dropComputer();
+      // 기다린 시간은 경과 시간에서 뺀다.
+      startedAt = new Date(startedAt.getTime() + (now().getTime() - askedAt.getTime()));
+      if (!(await transitionTask(db, taskId, 'running', { startedAt }))) return false;
+      await patch([
+        { op: 'replace', path: '/status', value: 'running' },
+        { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
+      ]);
+      await publishStatus(redis, userId, task.title ?? null);
+      // 컨테이너가 없으면 시간 넘김처럼 마무리한다.
+      if (result === 'timeout' || failed) {
+        takeoverMissed = true;
+        lastToolOk = true;
+        return answered(false, TAKEOVER_TIMEOUT_TEXT);
+      }
+      if (closing) {
+        lastToolOk = true;
+        return answered(true, TAKEOVER_DONE_CLOSING_TEXT);
+      }
+      if (result === 'dismissed') return answered(false, TAKEOVER_DISMISSED_TEXT);
+      return answered(result === 'done', result === 'done' ? TAKEOVER_DONE_TEXT : TAKEOVER_CHANGED_TEXT);
+    };
+
     const waitFor = async (call: AgentCall, prepared: Prepared, others: ToolResults): Promise<boolean> => {
       const answered = (ok: boolean, text: string) => messages.push(toolResultMessage([...others, { call, ok, text }]));
       const askedAt = now();
@@ -539,11 +644,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         taskId,
         taskCardId: card.id,
         callId: call.id,
-        resume: {
-          messages: shrinkHistory(messages),
-          ...(others.length > 0 ? { results: others } : {}),
-          state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
-        },
+        resume: resumeState(others),
         now: askedAt,
         noContainer: !session,
       });
@@ -595,7 +696,16 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     };
 
     for (;;) {
-      if (pending.some((c) => isAsk(c.name))) {
+      const handOver = deps.live ? pending.find((c) => c.name === REQUEST_TAKEOVER) : undefined;
+      if (handOver) {
+        if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        seq += pending.length;
+        const others: ToolResults = pending.filter((c) => c !== handOver).map((call) => ({ call, ok: false, text: TAKEOVER_ALONE_TEXT }));
+        const refuse = (text: string) => messages.push(toolResultMessage([...others, { call: handOver, ok: false, text }]));
+        if (await heard()) refuse(INTERRUPTED_CALL_TEXT);
+        else if (truncated) refuse(TRUNCATED_CALL_TEXT);
+        else if (!(await takeOver(deps.live!, handOver, others))) return;
+      } else if (pending.some((c) => isAsk(c.name))) {
         if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         const refuse = (text: string) => messages.push(toolResultMessage(pending.map((call) => ({ call, ok: false, text }))));
         const call = pending[0]!;
@@ -666,7 +776,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && isAction) acted = true;
           if (outcome.ok && (isAction || call.name === 'file_write')) refusedIdle = false;
-          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
+          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held && !computerGone) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
@@ -701,7 +811,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         changed = true;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
-      session ??= await openSession();
+      if (!computerGone) session ??= await openSession();
       const step = await askModel({ system, messages, tools });
       messages.push(...step.responseMessages);
       truncated = step.truncated;
@@ -737,6 +847,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (vault && !fileWritten && !acted && (await loginBlocked(db, taskId))) declined = true;
     // 입력 카드를 거절하고 그 뒤 아무것도 하지 않은 일도 완료가 아니다(#333). 결제 번호가 있으면 한 일이다.
     if (refusedIdle && !fileWritten && receipts.length === 0) declined = true;
+    // 직접 해 주셔야 하는 단계를 넘기지 못한 채 끝난 일은 「못 함」이다.
+    if (takeoverMissed && receipts.length === 0) declined = true;
     // 한도 때문에 아무것도 움직이지 못한 일도 완료가 아니다(#327).
     const limited = limitRefused && !acted && !fileWritten;
     if (limited) declined = true;
@@ -744,7 +856,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (gaveUp && receipts.length > 0) declined = false;
     const blocked = gaveUp && receipts.length === 0 && !refusedIdle && !(vault && (await inputRefused(db, taskId)));
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-    const unable = limited || blocked || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
+    const unable = limited || blocked || (takeoverMissed && declined) || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);
@@ -801,11 +913,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 작업이 끝났으면 남은 맡긴 값을 지운다(대기에 남은 작업의 것은 둔다).
     if (vault) await discardOneTime(db, vault, { taskId }).catch((de) => logFailure('one_time_not_discarded', { taskId }, de));
     // 컴퓨터를 내리는 모든 길(끝·대기 중 내림·preempt)이 여기를 지난다. 브라우저가 죽었으면 남기지 못하고 넘어간다.
-    if (session && loginState) {
-      let at = 'login_state_save';
-      const save = (signal: AbortSignal) => loginState!.save({ signal, onStep: (step) => (at = `login_state_save:${step}`) });
-      await withStall(deps.loginStateSaveMs ?? DEFAULT_LOGIN_STATE_SAVE_MS, () => at, save).catch((le) => logFailure('login_state_not_saved', { taskId, ...(le instanceof StalledError ? { at: le.at } : {}) }, le));
-    }
+    await keepLogin();
     // 끝났든 실패했든 컴퓨터는 바로 내린다.
     if (session) await session.close().catch((ce) => console.error('[worker] 컴퓨터 내리기 실패', { taskId }, ce));
     await publishStatus(redis, userId, null).catch(() => {});

@@ -1,0 +1,258 @@
+/**
+ * 브라우저 직접 조작의 worker 쪽(넷째 조각 명세 `docs/spec/04-live-view.md` §5~§7): 요청을 열고, 영상을 켜고 끄며
+ * 답을 기다린다. 재개 job 은 없다: 컨테이너가 내려가면 끝이다.
+ */
+import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { logFailure } from '@pickle/agent';
+import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverScreen } from '@pickle/computer';
+import { cards, permissionRequests, taskSteps, tasks, type Db, type TakeoverData, type TakeoverResult } from '@pickle/db';
+import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush } from '@pickle/events';
+import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
+import { releaseContainer, type PermissionLimits, type ResumeState } from './permission.js';
+import { transitionTask } from './taskState.js';
+
+/** 직접 조작을 쓰는 배포의 설정. 없으면 도구를 모델에 보이지 않는다. */
+export interface LiveDeps {
+  host: ComputerHost;
+  stream: LiveStream;
+  holdSeconds: number;
+  driveSeconds: number;
+  maxPerTask: number;
+}
+
+export const TAKEOVER_WAITING_LABEL = '직접 하기를 기다리는 중';
+export const TAKEOVER_QUEUED_LABEL = '직접 하기가 끝나면 시작해요';
+
+/** 컨테이너 최대 나이가 다하기 전에 닫는 여유. */
+const CAP_MARGIN_MS = 60_000;
+/** `done` 때 `capAt` 까지 이보다 적게 남았으면 같은 화면에서 이어 가지 않는다. */
+export const CLOSING_MS = 5 * 60_000;
+/** 마감 타이머는 이보다 짧게 걸지 않는다. */
+const MIN_TIMER_MS = 500;
+const CONN_ERROR = '화면을 열지 못했어요';
+
+/** 작업이 지금 쓰는 컨테이너의 원격 화면. */
+export interface TakeoverTarget {
+  endpoint: ComputerEndpoint;
+  screen: TakeoverScreen;
+}
+
+export interface OpenedTakeover {
+  requestId: string;
+  cardId: string;
+  push: TakeoverPush;
+  run: TakeoverRun;
+  capAt: Date;
+}
+
+export interface OpenInput {
+  userId: string;
+  taskId: string;
+  taskCardId: string;
+  callId: string;
+  reason: string;
+  target: TakeoverTarget;
+  resume: ResumeState;
+  now: Date;
+}
+
+/** 넘길 수 없으면 `null`(모델에는 거절 글 하나). 열면 작업은 `awaiting_permission` 이다. */
+export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDeps, limits: PermissionLimits, a: OpenInput): Promise<OpenedTakeover | null> {
+  const { db, redis } = deps;
+  const before = await db
+    .select({ takeover: permissionRequests.takeover })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.taskId, a.taskId), eq(permissionRequests.kind, 'takeover')));
+  if (before.length >= live.maxPerTask || before.some((r) => (r.takeover as TakeoverData).result === 'dismissed')) return null;
+
+  const expiresAt = a.target.endpoint.expiresAt ? Date.parse(a.target.endpoint.expiresAt) : Number.NaN;
+  const capAt = new Date(expiresAt - CAP_MARGIN_MS);
+  if (!(capAt.getTime() - a.now.getTime() >= (live.holdSeconds + live.driveSeconds) * 1000)) return null;
+  const host = a.target.screen.frontHost();
+  if (!host) return null;
+
+  // 카드 칸 비우기·입력 지켜보기를 요청이 보이기 전에 끝낸다(보인 뒤에는 누가 언제든 넘겨받는다).
+  const sink: { publishHost?: (host: string) => Promise<void> } = {};
+  let run: TakeoverRun;
+  try {
+    run = await a.target.screen.start({ onHost: (h) => void sink.publishHost?.(h) });
+  } catch (e) {
+    logFailure('takeover_screen_not_ready', { taskId: a.taskId }, e);
+    return null;
+  }
+  const opened = await db
+    .transaction(async (tx) => {
+      // 쥔 대기의 수는 허락 대기와 같은 잠금으로 센다.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pickle:permission-holding'))`);
+      const holding = await tx
+        .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
+        .from(permissionRequests)
+        .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)))
+        .orderBy(asc(permissionRequests.createdAt));
+      const over = holding.length - (limits.slots - 1) + 1;
+      const yieldable = holding.filter((h) => !h.code && h.kind !== 'takeover');
+      if (holding.some((h) => h.kind === 'takeover') || over > yieldable.length) return null;
+      await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
+      // 그만두거나 바꾸라는 말이 와 있으면 카드를 만들지 않는다.
+      if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) return null;
+      await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
+      const created = await createTakeoverTx(tx, { userId: a.userId, taskId: a.taskId, callId: a.callId, host, reason: a.reason, capAt, holdSeconds: live.holdSeconds });
+      const { seq } = a.resume.state;
+      await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'request_takeover', label: TAKEOVER_WAITING_LABEL, input: { reason: a.reason }, startedAt: a.now, endedAt: a.now });
+      const patched = await patchCardTx(tx, {
+        userId: a.userId,
+        cardId: a.taskCardId,
+        ops: [
+          { op: 'add', path: '/steps/-', value: { seq, tool: 'request_takeover', label: TAKEOVER_WAITING_LABEL } },
+          { op: 'replace', path: '/status', value: 'awaiting_permission' },
+          { op: 'replace', path: '/currentLabel', value: TAKEOVER_WAITING_LABEL },
+        ],
+      });
+      const yielded: Array<{ requestId: string; taskId: string }> = [];
+      for (const h of yieldable.slice(0, Math.max(0, over))) {
+        if (await releaseContainer(tx, h.requestId, a.now)) yielded.push(h);
+      }
+      return { created, envs: [...created.envs, patched.env], yielded };
+    })
+    .catch(async (e) => {
+      await run.finish().catch((fe) => logFailure('takeover_screen_not_restored', { taskId: a.taskId }, fe));
+      throw e;
+    });
+  if (!opened) {
+    await run.finish();
+    return null;
+  }
+  const { created } = opened;
+  sink.publishHost = hostWriter(redis, created.requestId, capAt);
+  await sink.publishHost(a.target.screen.frontHost());
+  for (const env of opened.envs) await publishEnvelope(redis, a.userId, env);
+  for (const y of opened.yielded) await redis.publish(permissionChannel(y.taskId), y.requestId);
+  return { requestId: created.requestId, cardId: created.card.cardId, push: created.push, run, capAt };
+}
+
+const ttlSeconds = (capAt: Date): number => Math.max(1, Math.ceil((capAt.getTime() - Date.now()) / 1000));
+
+const hostWriter = (redis: Redis, requestId: string, capAt: Date) => async (host: string): Promise<void> => {
+  const key = liveHostKey(requestId);
+  await redis
+    .multi()
+    .set(key, host, 'EX', ttlSeconds(capAt))
+    .publish(key, host)
+    .exec()
+    .catch((e) => logFailure('takeover_host_not_published', { requestId }, e));
+};
+
+export interface AwaitTakeover {
+  taskId: string;
+  requestId: string;
+  capAt: Date;
+  target: TakeoverTarget;
+  /** 알림을 놓쳤을 때 다시 읽는 간격. */
+  pollMs: number;
+  now: () => Date;
+  stop?: AbortSignal;
+  alive?: () => Promise<boolean>;
+}
+
+export interface TakeoverEnded {
+  result: TakeoverResult;
+  /** 누가 한 번이라도 넘겨받았다. */
+  opened: boolean;
+}
+
+/**
+ * 답이 올 때까지 기다린다. 마감은 행의 `hold_until` 하나라 알림이 오거나 타이머가 울릴 때마다 다시 읽는다.
+ * 구독·DB 오류로는 끝내지 않는다. 넘겨받을 수 있는 동안 lease 를 잇고, `prepare` 가 오면 영상을 켠다.
+ */
+export async function awaitTakeover(deps: { db: Db; redis: Redis }, live: LiveDeps, o: AwaitTakeover): Promise<TakeoverEnded> {
+  const { db, redis } = deps;
+  const sub = redis.duplicate();
+  let wake = (): void => {};
+  let dirty = false;
+  const poke = (): void => {
+    dirty = true;
+    wake();
+  };
+  let preparing: Promise<void> | null = null;
+  const conn = (value: LiveConnValue): Promise<unknown> => redis.set(liveConnKey(o.requestId), JSON.stringify(value), 'EX', ttlSeconds(o.capAt));
+  const prepare = async (): Promise<void> => {
+    try {
+      await conn({ state: 'preparing' });
+      await live.host.attachLive(o.taskId);
+      await conn({ state: 'ready', connection: await live.stream.start(o.target.endpoint) });
+    } catch (e) {
+      logFailure('takeover_prepare_failed', { taskId: o.taskId }, e);
+      await conn({ state: 'error', error: CONN_ERROR }).catch(() => {});
+    }
+  };
+  const renew = (): void => void redis.set(liveLeaseKey(o.requestId), '1', 'EX', LIVE_LEASE_TTL_SECONDS).catch(() => {});
+  renew();
+  const lease = setInterval(renew, LIVE_LEASE_RENEW_MS);
+  o.stop?.addEventListener('abort', poke);
+  try {
+    sub.on('message', (channel: string, message: string) => {
+      if (channel !== takeoverChannel(o.requestId)) return poke();
+      if (message === TAKEOVER_PREPARE) preparing ??= prepare().finally(() => (preparing = null));
+    });
+    sub.on('error', (e) => logFailure('takeover_subscribe_failed', { taskId: o.taskId }, e));
+    await sub.subscribe(permissionChannel(o.taskId), takeoverChannel(o.requestId)).catch((e) => logFailure('takeover_subscribe_failed', { taskId: o.taskId }, e));
+    const lose = async (): Promise<boolean> => (await closeTakeover(db, redis, { requestId: o.requestId, result: 'lost' })) !== null;
+    for (;;) {
+      dirty = false;
+      let waitMs = o.pollMs;
+      try {
+        const view = await readTakeover(db, o.requestId);
+        // 행이 없으면(계정 삭제 등) 기다릴 것이 없다.
+        if (!view) return { result: 'lost', opened: false };
+        if (view.status === 'answered') return { result: view.result ?? 'lost', opened: view.session > 0 };
+        if (o.stop?.aborted || (o.alive && !(await o.alive()))) {
+          if (await lose()) return { result: 'lost', opened: view.session > 0 };
+          continue;
+        }
+        if (view.remainingMs === 0 && (await closeTakeover(db, redis, { requestId: o.requestId, result: 'timeout' }))) return { result: 'timeout', opened: view.session > 0 };
+        // 0행이면 늘리기가 먼저였다: 마감을 다시 읽어 건다.
+        waitMs = Math.max(MIN_TIMER_MS, Math.min(o.pollMs, view.remainingMs));
+      } catch (e) {
+        logFailure('takeover_wait_failed', { taskId: o.taskId }, e);
+        // `capAt` 을 지나도록 읽지 못하면 계속할 수 없다.
+        if (o.stop?.aborted || o.now() >= o.capAt) return { result: 'lost', opened: true };
+      }
+      let timer: NodeJS.Timeout | undefined;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+        if (dirty) return resolve();
+        timer = setTimeout(resolve, waitMs);
+      });
+      clearTimeout(timer);
+    }
+  } finally {
+    clearInterval(lease);
+    o.stop?.removeEventListener('abort', poke);
+    sub.disconnect();
+    await preparing;
+  }
+}
+
+/** 영상의 흔적(접속 정보·lease·호스트)을 지운다. */
+export async function forgetLive(redis: Redis, requestId: string): Promise<void> {
+  await redis.del(liveConnKey(requestId), liveLeaseKey(requestId), liveHostKey(requestId));
+}
+
+/**
+ * 조작을 끝맺는다: 영상을 끄고 확인한 뒤에야 화면을 만진다(입력값 가리기·화면 사진 차단·남은 창 하나).
+ * false 면 컨테이너를 남길 수 없다.
+ */
+export async function endTakeover(live: LiveDeps, o: { taskId: string; requestId: string; target: TakeoverTarget; run: TakeoverRun }, redis: Redis): Promise<boolean> {
+  try {
+    await live.stream.stop(o.target.endpoint);
+    await o.run.finish();
+    return true;
+  } catch (e) {
+    logFailure('takeover_not_ended', { taskId: o.taskId }, e);
+    return false;
+  } finally {
+    await live.host.detachLive(o.taskId).catch((e) => logFailure('takeover_live_not_detached', { taskId: o.taskId }, e));
+    await forgetLive(redis, o.requestId).catch((e) => logFailure('takeover_keys_left', { taskId: o.taskId }, e));
+  }
+}

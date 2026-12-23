@@ -1,15 +1,16 @@
 import { and, eq, inArray, isNull, lt, max, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
-import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
+import { cards, permissionRequests, tasks, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
 import { SYSTEM_BODY_FLAG } from '@pickle/agent';
-import { patchCard, postMessage } from '@pickle/events';
+import { closeTakeover, patchCard, postMessage } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import { DEFAULT_STALL_MS } from './task.js';
 import { taskFailedText } from './texts.js';
 import { stuckAnswers } from './permission.js';
 import { expireCode } from './vaultInput.js';
 import { LockBusy, type UserLock } from './userLock.js';
+import { forgetLive } from './takeover.js';
 
 export interface RecoveryResult {
   /** `interrupted` 로 닫은 작업 id */
@@ -42,17 +43,23 @@ export async function closeStaleTasks(deps: { db: Db; redis: Redis; now?: () => 
     const finishedAt = now();
     if (!(await transitionTask(db, t.id, 'failed', { errorCode: 'interrupted', finishedAt }))) continue;
     interrupted.push(t.id);
-    const [card] = await db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, t.id), isNull(cards.requestId))).limit(1);
-    if (card) {
-      await patchCard(db, redis, { userId: t.userId, cardId: card.id, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() }] }).catch((e) =>
-        console.error('[worker] 중단 카드 패치 실패', { taskId: t.id }, e),
-      );
-    }
-    await postMessage(db, redis, { userId: t.userId, role: 'pickle', kind: 'text', body: { text: taskFailedText('interrupted'), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${t.id}` }).catch((e) =>
-      console.error('[worker] 중단 안내 실패', { taskId: t.id }, e),
-    );
+    await announceFailed(db, redis, { userId: t.userId, taskId: t.id, code: 'interrupted', finishedAt });
   }
   return interrupted;
+}
+
+/** `failed` 로 닫은 작업의 카드를 패치하고 안내 말풍선을 남긴다. */
+async function announceFailed(db: Db, redis: Redis, o: { userId: string; taskId: string; code: string; finishedAt: Date }): Promise<void> {
+  const { userId, taskId } = o;
+  const [card] = await db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).limit(1);
+  if (card) {
+    await patchCard(db, redis, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/status', value: 'failed' }, { op: 'replace', path: '/finishedAt', value: o.finishedAt.toISOString() }] }).catch((e) =>
+      console.error('[worker] 중단 카드 패치 실패', { taskId }, e),
+    );
+  }
+  await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: taskFailedText(o.code), [SYSTEM_BODY_FLAG]: true }, clientId: `task-failed:${taskId}` }).catch((e) =>
+    console.error('[worker] 중단 안내 실패', { taskId }, e),
+  );
 }
 
 /** 쥔 job 이 내리고도 남을 만큼 `hold_until` 뒤에 주는 여유. */
@@ -97,6 +104,37 @@ export async function closeOrphanCodeWaits(deps: { db: Db; redis: Redis; lock: U
 }
 
 /**
+ * 기다리던 worker 가 죽은 직접 조작을 SIGTERM 길과 같이 닫는다(넷째 조각 명세 §6): 행 `lost` → `live:kill` →
+ * 컨테이너 삭제 → 작업 `failed(takeover_lost)`. 기다리는 job 은 컴퓨터 잠금([lock])을 가지고 있다.
+ */
+export async function closeOrphanTakeovers(deps: { db: Db; redis: Redis; lock: UserLock; launcher: Pick<Launcher, 'delete'>; now?: () => Date }): Promise<string[]> {
+  const { db, redis } = deps;
+  // 행을 닫은 뒤 작업을 닫기 전에 죽은 것(결과 `lost`)도 마저 닫는다.
+  const left = await db
+    .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, userId: permissionRequests.userId })
+    .from(permissionRequests)
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(and(eq(permissionRequests.kind, 'takeover'), eq(tasks.status, 'awaiting_permission'), sql`(${permissionRequests.status} = 'open' or ${permissionRequests.takeover}->>'result' = 'lost')`));
+  const closed: string[] = [];
+  for (const r of left) {
+    try {
+      await deps.lock.run(r.userId, async () => {
+        await closeTakeover(db, redis, { requestId: r.requestId, result: 'lost' });
+        await deps.launcher.delete(r.taskId).catch((e) => console.error('[worker] 컴퓨터 지우기 실패', { taskId: r.taskId }, e));
+        await forgetLive(redis, r.requestId);
+        const finishedAt = deps.now?.() ?? new Date();
+        if (!(await transitionTask(db, r.taskId, 'failed', { errorCode: TAKEOVER_LOST_ERROR, finishedAt }))) return;
+        closed.push(r.taskId);
+        await announceFailed(db, redis, { userId: r.userId, taskId: r.taskId, code: TAKEOVER_LOST_ERROR, finishedAt });
+      });
+    } catch (e) {
+      if (!(e instanceof LockBusy)) console.error('[worker] 직접 조작 정리 실패', { taskId: r.taskId }, (e as Error).name);
+    }
+  }
+  return closed;
+}
+
+/**
  * worker 시작 때 정리: 끊긴 작업을 닫고([closeStaleTasks]) launcher 의 `list()` 에서 활성 작업이 아닌 컨테이너·네트워크를 지운다.
  * 활성 작업(돌고 있는 남의 것 포함)의 컨테이너는 지우지 않는다. launcher 가 안 닿아도 작업 닫기는 끝낸다.
  */
@@ -112,7 +150,8 @@ async function releaseExpiredHolds(db: Db, now: Date): Promise<string[]> {
     .select({ taskId: permissionRequests.taskId })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
-    .where(eq(tasks.status, 'awaiting_permission'))
+    // 끝난 넘기기의 마감(조작을 이어 간 시각)은 뒤의 대기를 쥐는 시간이 아니다.
+    .where(and(eq(tasks.status, 'awaiting_permission'), sql`(${permissionRequests.kind} <> 'takeover' or ${permissionRequests.status} = 'open')`))
     .groupBy(permissionRequests.taskId)
     .having(lt(max(permissionRequests.holdUntil), new Date(now.getTime() - HOLD_GRACE_MS)));
   const ids = expired.map((r) => r.taskId);

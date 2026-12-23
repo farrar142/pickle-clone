@@ -146,12 +146,17 @@ export async function interruptTask(deps: { db: Db; redis: Redis; computerQueue?
       const [request] = await tx.select().from(permissionRequests).where(eq(permissionRequests.id, noted.open)).for('update').limit(1);
       if (request?.status !== 'open') return null;
       const envs = await applyPermissionAnswerTx(tx, { userId: o.userId, requestId: request.id, taskId: o.taskId, optionId: null, answerText: o.text, answeredBy: 'chat', superseded: o.kind === 'change', declined: o.kind === 'cancel', at }, async () => (await markAnswered(tx, o.messageId, o.taskId), null));
-      if (o.kind === 'cancel') envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at, unsent: !(await everApproved(tx, o.taskId)), collect: o.collect })));
-      return envs;
+      if (o.kind === 'cancel') envs.push(...(await closeStoppedTx(tx, { userId: o.userId, taskId: o.taskId, title: noted.title, at, unsent: request.kind !== 'takeover' && !(await everApproved(tx, o.taskId)), collect: o.collect })));
+      // 직접 조작은 재개가 없다: 기다리는 job 이 같은 컨테이너에서 새 말을 받는다.
+      else if (request.kind === 'takeover') {
+        const [task] = await tx.select({ interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, o.taskId));
+        await tx.update(tasks).set({ interrupt: { kind: 'change', texts: [...(task?.interrupt?.kind === 'change' ? task.interrupt.texts : []), o.text] } }).where(eq(tasks.id, o.taskId));
+      }
+      return { envs, resumes: request.kind !== 'takeover' };
     });
     if (!closed) continue;
-    await announcePermissionAnswer(redis, { userId: o.userId, taskId: o.taskId, requestId: noted.open, envs: closed });
-    if (o.kind === 'change') await deps.computerQueue?.enqueueResume?.(o.taskId, o.userId, noted.open).catch((e) => logFailure('resume_enqueue_failed', { userId: o.userId, taskId: o.taskId }, e));
+    await announcePermissionAnswer(redis, { userId: o.userId, taskId: o.taskId, requestId: noted.open, envs: closed.envs });
+    if (o.kind === 'change' && closed.resumes) await deps.computerQueue?.enqueueResume?.(o.taskId, o.userId, noted.open).catch((e) => logFailure('resume_enqueue_failed', { userId: o.userId, taskId: o.taskId }, e));
     return true;
   }
   return false;

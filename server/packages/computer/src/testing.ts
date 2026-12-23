@@ -4,6 +4,7 @@ import type { LiveConnection } from '@pickle/protocol';
 import { BrowserToolError } from './errors.js';
 import type { ComputerEndpoint, ComputerHost } from './launcher.js';
 import type { LiveStream } from './liveStream.js';
+import type { TakeoverRun, TakeoverScreen } from './takeover.js';
 import type { FillTarget, FrameSite, HeldFields, VaultComputer, VaultMark } from './vault.js';
 
 export class FakeVaultComputer implements VaultComputer {
@@ -109,5 +110,38 @@ export class FakeLiveStream implements LiveStream {
   async stop(): Promise<void> {
     if (this.stopError) throw new Error(this.stopError);
     this.running = false;
+  }
+}
+
+export class FakeTakeoverScreen implements TakeoverScreen {
+  host = 'shop.example';
+  /** 넘기기·끝맺기를 이 글로 실패시킨다. */
+  startError: string | null = null;
+  finishError: string | null = null;
+  started = 0;
+  finished = 0;
+  private onHost: ((host: string) => void) | null = null;
+
+  frontHost(): string {
+    return this.host;
+  }
+
+  async start(o: { onHost(host: string): void }): Promise<TakeoverRun> {
+    if (this.startError) throw new Error(this.startError);
+    this.started++;
+    this.onHost = o.onHost;
+    return {
+      finish: async () => {
+        this.finished++;
+        this.onHost = null;
+        if (this.finishError) throw new Error(this.finishError);
+      },
+    };
+  }
+
+  /** 시험이 조작 중의 화면 이동을 흉내 낸다. */
+  navigate(host: string): void {
+    this.host = host;
+    this.onHost?.(host);
   }
 }
