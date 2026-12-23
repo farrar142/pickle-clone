@@ -141,7 +141,7 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 17개(`STAGING_LIVE_URL` 이 없으면 16개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 20개(`STAGING_LIVE_URL` 이 없으면 19개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
 | `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 240). 마지막 25초는 비밀 값 뒤지기의 몫이다 |

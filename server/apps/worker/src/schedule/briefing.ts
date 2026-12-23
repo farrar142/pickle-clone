@@ -164,7 +164,8 @@ async function prepare(deps: FeatureDeps, runId: string): Promise<void> {
   } finally {
     clearInterval(beat);
   }
-  await readyRun(deps, runId, summary && JSON.stringify(summary));
+  const ready = await readyRun(deps, runId, summary && JSON.stringify(summary));
+  if (ready && run.deliverAt && run.deliverAt <= deps.now()) await deliverBriefing(deps, runId);
 }
 
 const clock = (at: Date, timeZone: string) => {

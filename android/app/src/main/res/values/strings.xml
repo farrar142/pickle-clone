@@ -25,7 +25,7 @@
     <string name="terms_body">제1조 (목적) 이 약관은 피클 클론 서비스의 이용 조건과 절차, 이용자와 운영자의 권리와 의무를 정합니다.\n\n제2조 (개인정보) 서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.</string>
     <string name="my_terms">이용약관</string>
     <string name="privacy_title">개인정보 처리방침</string>
-    <string name="privacy_body">서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.</string>
+    <string name="privacy_body">서비스는 대화를 돕기 위해 필요한 최소한의 정보만 수집하고 보관합니다.\n\n구글·네이버를 연결하면 동의한 범위의 메일과 일정을 읽어 대화 답변, 일정 추가, 아침 브리핑, 예약, 기억처럼 화면에 보이는 기능에만 씁니다. 광고, 판매, 범용 모델 학습에는 쓰지 않습니다.\n\n운영자는 사용자의 동의 없이 내용을 열어 보지 않습니다. 연결 토큰과 내용은 전송과 저장에서 암호화합니다.\n\nGoogle API 로 받은 정보의 사용과 전달은 Limited Use 요건을 포함한 Google API Services User Data Policy 를 지킵니다.</string>
     <string name="terms_agree">약관에 동의해요</string>
     <string name="profile_title">이름과 생년월일을 알려 주세요</string>
     <string name="profile_name">이름</string>
