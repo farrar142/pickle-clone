@@ -346,7 +346,7 @@ MinIO 객체 키는 `users/{userId}/tasks/{taskId}/{정리한 파일명}`. 사�
 
 - **대화 차례(turn)**: 사용자가 보낸 모든 메시지는 사용자별 직렬 큐(`chat`)에서 하나씩 돈다. 에이전트에는 최근 대화 이력(앞서 한 말, 진행 중 작업의 제목·현재 단계 포함)을 넣는다. 컨테이너 없이 시작하고, 컴퓨터 도구 없이 답이 나오면 말풍선으로 끝난다(작업·카드 없음).
 - **작업(task)**: 에이전트가 처음 컴퓨터 도구(`browser_*`·`file_write`)를 부르려 할 때 대화 차례는 거기서 끝나고, 이력과 대기 중인 도구 호출을 담은 작업이 `computer` 큐로 넘어간다. 그때 카드가 생긴다(「준비하는 중」). 사용자가 다시 말하면 새 대화 차례가 돌아 진행 중 작업을 알고 답한다.
-- **컴퓨터 칸**: `computer` 큐의 동시 실행은 2. 넘치면 `queued` 로 BullMQ 에서 기다린다. 한 사용자의 컴퓨터 작업은 동시에 하나만 돌린다.
+- **컴퓨터 칸**: `computer` 큐의 동시 실행은 2. 넘치면 `queued` 로 BullMQ 에서 기다린다. 한 사용자의 컴퓨터 작업은 동시에 하나만 돌린다. 작업을 시작할 때 launcher 의 칸이 다 차 있으면(`busy`) 실패가 아니다: 작업은 `queued`(재개는 허락 대기)로 돌아가고 job 을 2초 뒤로 미뤄 자리를 내준다. 처음 미룬 뒤 15분이 지나면 `computer_unavailable` 로 닫는다.
 
 ```mermaid
 stateDiagram-v2
@@ -357,6 +357,7 @@ stateDiagram-v2
   queued --> failed: 대기 상한 초과
   provisioning --> running: 컨테이너·CDP 준비
   provisioning --> failed: 컨테이너 실패
+  provisioning --> queued: 칸이 다 참·worker 죽음
   running --> succeeded: 최종 답(+ md 보관)
   running --> failed: 모델·브라우저 오류·상한 초과·멈춤·중단
   succeeded --> [*]
@@ -375,6 +376,7 @@ stateDiagram-v2
 
 - worker 는 SIGTERM 을 받으면 새 작업을 받지 않는다.
 - worker 는 작업을 돌리는 동안 단계마다 `tasks.heartbeat_at` 을 갱신한다. 시작 때(그리고 1분마다) 정리: 라벨 `pickle.task` 가 붙은 컨테이너(launcher 의 `list()`)와 전용 네트워크 가운데 활성 작업이 아닌 것을 지우고, `provisioning`·`running` 으로 남았는데 소식이 10분(멈춤 한도의 두 배) 넘게 없는 작업은 `failed(error_code=interrupted)` 로 닫으며 카드를 패치하고 안내 말풍선을 남긴다. 소식이 최근인 작업은 다른 worker 가 돌리는 것이라 건드리지 않는다.
+- 죽은 worker 의 job 이 BullMQ 의 stalled 로 돌아와 사용자 컴퓨터 잠금을 얻으면 10분을 기다리지 않는다(잠금을 얻었으면 그 작업을 돌리는 job 이 없다). 컨테이너를 지우고, `provisioning` 이면 시작 전 상태로 되돌려 다시 하고, `running` 이면 주문·결제가 나갔을 수 있어 `failed(interrupted)` 로 닫는다.
 
 ## 9. 에이전트
 

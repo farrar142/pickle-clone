@@ -17,6 +17,7 @@ import { runSetup, type SetupDeps } from './setup.js';
 import { slotKeeper } from './slots.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
+import { reclaimStalledTask } from './recovery.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './workspace.js';
 
 export interface WorkersOptions {
@@ -28,6 +29,10 @@ export interface WorkersOptions {
   /** 같은 사용자의 작업이 돌고 있을 때 다시 시도하기까지(ms). */
   busyRetryMs?: number;
   runTurn?: ChatDeps['runTurn'];
+  /** 컴퓨터 칸이 다 찬 작업을 처음 미룬 뒤 실패로 닫기까지(ms, 기본 [SLOT_WAIT_MS]). */
+  slotWaitMs?: number;
+  /** 죽은 worker 의 job 을 찾는 간격(ms, BullMQ 기본 30초). 시험에서 당긴다. */
+  stalledIntervalMs?: number;
   /** 컴퓨터 작업이 쓰는 모델·컴퓨터. 없으면 작업은 각각 모델 없음·컴퓨터 없음으로 닫힌다. */
   router?: ModelRouter;
   computer?: ComputerProvider;
@@ -64,6 +69,9 @@ export interface Workers {
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
   close(): Promise<void>;
 }
+
+/** 칸을 기다리는 끝. 죽은 작업을 거두는 `STALE_TASK_MS`(10분)와 정리 간격보다 길어야 그 칸이 비는 것을 본다. */
+export const SLOT_WAIT_MS = 15 * 60_000;
 
 /** 컴퓨터 작업 하나가 쥐는 사용자 잠금. 정리도 같은 잠금으로 쥔 job 이 없는지 본다. */
 export const computerUserLock = (redis: Redis, prefix: string = DEFAULT_PREFIX): UserLock => new UserLock(redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
@@ -146,9 +154,14 @@ export function startWorkers(o: WorkersOptions): Workers {
     if (!card || (card.state as TaskCardState).currentLabel === TAKEOVER_QUEUED_LABEL) return;
     await patchCard(o.db, o.redis, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/currentLabel', value: TAKEOVER_QUEUED_LABEL }] });
   };
-  const computer = new Worker<ComputerJob>(
+  // 컴퓨터 칸이 다 찼을 때 다시 두드리는 간격(기본 2초).
+  const slotRetryMs = Math.min(busyRetryMs * 8, 5_000);
+  const slotWaitMs = o.slotWaitMs ?? SLOT_WAIT_MS;
+  /** `slotBusySince`: 칸이 다 차 처음 미룬 때. job 에 남겨 worker 가 다시 떠도 끝이 있다. */
+  type Waiting = ComputerJob & { slotBusySince?: number };
+  const computer = new Worker<Waiting>(
     QUEUE_COMPUTER,
-    async (job: Job<ComputerJob>, token?: string) => {
+    async (job: Job<Waiting>, token?: string) => {
       const { taskId, requestId } = job.data;
       const leave = keeper.enter(job.data);
       const postpone = async (): Promise<never> => {
@@ -158,9 +171,14 @@ export function startWorkers(o: WorkersOptions): Workers {
         throw new DelayedError();
       };
       let yielded = false;
+      // 돌리던 worker 가 죽어 돌아온 job.
+      const stalled = job.stalledCounter > 0;
+      const since = job.data.slotBusySince;
+      const slot = { waiting: since !== undefined, giveUp: since !== undefined && Date.now() - since >= slotWaitMs };
+      let slotBusy = false;
       try {
         // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
-        if (job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
+        if (!stalled && job.data.kind === 'resume' && !(await isResumable(o.db, taskId, requestId!))) return;
         // 비킨 작업의 재개는 사용자의 다른 일이 컴퓨터를 놓은 뒤에 잇는다(그 일을 비키게 하지 않는다).
         yielded = job.data.kind === 'resume' && (await isYielded(o.db, requestId!));
         if (yielded && (await othersPending(job.data))) await postpone();
@@ -168,11 +186,17 @@ export function startWorkers(o: WorkersOptions): Workers {
           o.onComputerJob?.(job.data, 'start');
           try {
             busyCount.delete(job.data.taskId);
-            await (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!) : runTask(taskDeps, taskId));
+            if (stalled) await reclaimStalledTask(taskDeps, taskId);
+            slotBusy = (await (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot))) === 'busy';
           } finally {
             o.onComputerJob?.(job.data, 'end');
           }
         });
+        if (slotBusy) {
+          if (since === undefined) await job.updateData({ ...job.data, slotBusySince: Date.now() });
+          await job.moveToDelayed(Date.now() + slotRetryMs, token);
+          throw new DelayedError();
+        }
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
         // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
@@ -183,7 +207,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         leave();
       }
     },
-    { connection: o.redis.duplicate(), prefix, concurrency: slots },
+    { connection: o.redis.duplicate(), prefix, concurrency: slots, ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
   );
 
   for (const w of [setup, chat, computer]) w.on('error', (err) => console.error('[worker]', err));
