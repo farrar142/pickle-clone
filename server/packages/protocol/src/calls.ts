@@ -200,3 +200,11 @@ export type PhoneScript = (typeof PHONE_SCRIPTS)[number];
 export interface PhoneScriptRequest {
   script: PhoneScript;
 }
+
+/** 저장한 `YYYY-MM-DD`·24시간 `HH:MM` 을 「12월 30일 오후 3시」 꼴로. 화면에 보일 때만 쓴다. */
+export function phoneWhen(date?: string, time?: string): string {
+  const day = date ? `${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일` : '';
+  if (!time) return day;
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  return [day, h < 12 ? '오전' : '오후', `${h % 12 || 12}시`, m ? `${m}분` : ''].filter(Boolean).join(' ');
+}

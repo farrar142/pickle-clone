@@ -17,7 +17,10 @@ export function phoneCallToolSet(): ToolSet {
             description: '상대와 확정해도 되는 조건. 사용자가 말한 것만. 묻기만 하는 전화면 뺀다.',
             properties: {
               date: { type: 'string', description: 'YYYY-MM-DD' },
-              time: { type: 'string', description: 'HH:MM' },
+              time: {
+                type: 'string',
+                description: 'HH:MM, 24시간 표기(오후 3시는 15:00). 사용자가 오전·오후를 말하지 않았고 용건으로도 분명하지 않으면 이 도구를 부르기 전에 사용자에게 묻는다.',
+              },
               people: { type: 'integer' },
               name: { type: 'string', description: '예약자 이름. 20자 이내.' },
             },
@@ -49,7 +52,7 @@ export function phoneTalkToolSet(): ToolSet {
           outcome: { type: 'string', enum: ['done', 'not_done', 'needs_owner'] },
           agreed: { type: 'string', enum: ['yes', 'no', 'unclear'], description: '상대가 확정해도 되는 조건대로 답했는지' },
           date: { type: 'string', description: '상대와 말한 날짜 YYYY-MM-DD' },
-          time: { type: 'string', description: '상대와 말한 시각 HH:MM' },
+          time: { type: 'string', description: '상대와 말한 시각 HH:MM, 24시간 표기' },
           people: { type: 'integer' },
           name: { type: 'string', description: '예약자 이름' },
           price: { type: 'integer', description: '상대가 말한 금액(원)' },

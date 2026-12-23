@@ -7,6 +7,7 @@ import {
   instantOf,
   PHONE_CALL_CARD_REF,
   PHONE_QUESTION_CARD_REF,
+  phoneWhen,
   wallTime,
   type PatchOp,
   type PhoneCallCardState,
@@ -106,7 +107,7 @@ export interface PhoneCardValues {
 
 export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
   const { date, time, people, name } = v.terms;
-  const terms = [date, time, people && `${people}명`, name && `${name} 이름으로`].filter(Boolean).join(' · ');
+  const terms = [phoneWhen(date, time), people && `${people}명`, name && `${name} 이름으로`].filter(Boolean).join(' · ');
   return [
     { label: '상대', value: v.label },
     { label: '용건', value: v.purpose },
