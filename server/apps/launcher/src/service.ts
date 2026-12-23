@@ -1,5 +1,5 @@
 import { hostname } from 'node:os';
-import { isTaskId, isUserId, LauncherError, type ComputerEndpoint, type Launcher, type LauncherListing } from '@pickle/computer';
+import { computerEntrypoint, isTaskId, isUserId, LauncherError, type ComputerEndpoint, type Launcher, type LauncherListing } from '@pickle/computer';
 import { API_PORT, CDP_PORT, containerName, DROP_CAPS, LABEL_TASK, LABEL_USER, networkName, PIDS_LIMIT, SHM_BYTES, volumeName, type LauncherConfig } from './config.js';
 import { DockerError, type ContainerInfo, type DockerEngine, type NetworkInfo } from './docker.js';
 import { pickSubnet } from './subnet.js';
@@ -81,6 +81,7 @@ export class LauncherService implements Launcher {
         shmBytes: SHM_BYTES,
         pidsLimit: PIDS_LIMIT,
         dropCaps: DROP_CAPS,
+        entrypoint: computerEntrypoint(),
       });
       await this.docker.start(id);
       const worker = await this.findWorker();
