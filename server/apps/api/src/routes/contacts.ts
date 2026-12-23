@@ -1,5 +1,351 @@
-// 연락처 ID·조회·추가·단계·차단·추가 대화(명세 05 §11). #420
-import type { FastifyInstance } from 'fastify';
+// 연락처 ID·조회·추가·단계·차단·추가 대화·말하지 않는 것(명세 05 §11). #420
+import { randomInt } from 'node:crypto';
+import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { blocks, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
+import { bumpShareVersion, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder, type PeerWork } from '@pickle/events';
+import {
+  CONTACT_LEVELS,
+  parsePeerAlias,
+  type BlockDto,
+  type ContactDto,
+  type ContactLevel,
+  type ContactsResponse,
+  type InboxItemDto,
+  type NeverItemDto,
+} from '@pickle/protocol';
 import type { AppContext } from '../app.js';
+import { requireAuth } from '../auth.js';
+import { ApiError, sendError } from '../http.js';
+import { RateLimiter } from '../rateLimit.js';
+import { openAppPage } from './appTicket.js';
 
-export const registerContactRoutes: (app: FastifyInstance, ctx: AppContext) => void = () => {};
+/** 헷갈리는 0·1·I·O 를 뺀 32글자. */
+const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const ID_SHAPE = new RegExp(`^[${ID_ALPHABET}]{10}$`);
+const newContactId = (): string => Array.from({ length: 10 }, () => ID_ALPHABET[randomInt(ID_ALPHABET.length)]).join('');
+
+/** 손으로 적은 ID 의 공백·`-`·소문자를 받아 준다. 꼴이 아니면 null. */
+export function parseContactId(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 40) return null;
+  const s = input.replace(/[\s-]/g, '').toUpperCase();
+  return ID_SHAPE.test(s) ? s : null;
+}
+
+/** 상대가 정한 이름에서 허용하는 글자만 남긴 별명(명세 §7). 2자가 안 되면 「연락처」+ID 끝 4자. */
+export function peerAlias(name: string | null, id: string): string {
+  const kept = (name ?? '').replace(/[^가-힣A-Za-z0-9 ·(),&'-]/gu, '').trim().slice(0, 20);
+  return parsePeerAlias(kept) ?? `연락처${id.slice(-4)}`;
+}
+
+/** 조회·추가가 함께 쓰는 한도(사용자·IP 마다). */
+const LOOKUP_MAX = 20;
+const LOOKUP_WINDOW_MS = 60 * 60 * 1000;
+const NEVER_MAX = 30;
+const NEVER_LENGTH = 100;
+const NOTE_MAX = 500;
+const INBOX_MAX = 20;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
+const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+const uuid = (v: unknown): string => {
+  if (typeof v !== 'string' || !UUID.test(v)) throw notFound();
+  return v;
+};
+const body = (req: FastifyRequest): Record<string, unknown> => (typeof req.body === 'object' && req.body ? (req.body as Record<string, unknown>) : {});
+
+const contactCols = { id: contacts.id, alias: contacts.alias, level: contacts.level, note: contacts.note, muted: contacts.muted };
+
+export function dbContactFinder(db: DbExecutor): ContactFinder {
+  return {
+    async find(key) {
+      const [row] = await db
+        .select({ userId: pickles.userId, pickleName: pickles.name, ownerName: users.name })
+        .from(pickles)
+        .innerJoin(users, eq(users.id, pickles.userId))
+        .where(eq(pickles.contactId, key));
+      return row ? { userId: row.userId, pickleName: row.pickleName ?? '', ownerName: row.ownerName ?? '' } : null;
+    },
+  };
+}
+
+/** 두 사람의 연결을 바꾸는 길은 줄 선다. 동시에 서로 추가해도 한쪽은 상대의 행을 본다. */
+async function lockPair(w: PeerWork, a: string, b: string): Promise<void> {
+  const key = `contact-pair:${[a, b].sort().join(':')}`;
+  await w.tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${key}))`);
+}
+
+export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): void {
+  const { db, redis, config } = ctx;
+  const auth = requireAuth(ctx);
+  const finder = dbContactFinder(db);
+  const limiter = new RateLimiter(LOOKUP_MAX, LOOKUP_WINDOW_MS, ctx.now);
+
+  type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string) => Promise<unknown>;
+  const route = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, handler: Handler) =>
+    app.route({
+      method,
+      url,
+      preHandler: auth,
+      handler: async (req, reply) => {
+        try {
+          return await handler(req, reply, req.auth!.userId);
+        } catch (e) {
+          if (e instanceof ApiError) return sendError(reply, e);
+          throw e;
+        }
+      },
+    });
+
+  const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});
+
+  async function contactIdOf(userId: string): Promise<string> {
+    await db.update(pickles).set({ contactId: newContactId() }).where(and(eq(pickles.userId, userId), isNull(pickles.contactId)));
+    const [p] = await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, userId));
+    if (!p?.contactId) throw notFound();
+    return p.contactId;
+  }
+
+  /** ID 로 상대를 찾는다. 맞든 틀리든 한 번으로 센다. */
+  async function findById(req: FastifyRequest, userId: string) {
+    const waits = [`user:${userId}`, `ip:${req.ip}`].map((k) => limiter.hit(k)).filter((w) => w !== null);
+    if (waits.length) {
+      const wait = Math.max(...waits);
+      throw new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) });
+    }
+    const key = parseContactId(body(req).contactId);
+    const found = key ? await finder.find(key) : null;
+    if (!key || !found) throw new ApiError(404, 'not_found', '찾을 수 없는 ID 예요.');
+    if (found.userId === userId) throw new ApiError(400, 'self_contact', '내 ID 예요.');
+    return { ...found, contactId: key };
+  }
+
+  /** 상대의 이름과, 별명을 지을 때 쓸 ID. */
+  async function peerName(tx: DbExecutor, userId: string): Promise<string> {
+    const [row] = await tx
+      .select({ name: users.name, contactId: pickles.contactId })
+      .from(users)
+      .leftJoin(pickles, eq(pickles.userId, users.id))
+      .where(eq(users.id, userId));
+    return peerAlias(row?.name ?? null, row?.contactId ?? userId.toUpperCase());
+  }
+
+  /** 내가 참여자로 볼 수 있는 용건의 상대. 전하지 않는 용건은 응답자에게 없다. */
+  async function errandPeer(tx: DbExecutor, userId: string, errandId: string) {
+    const [e] = await tx
+      .select({ requesterId: peerErrands.requesterId, responderId: peerErrands.responderId, noRedeliver: peerErrands.noRedeliver })
+      .from(peerErrands)
+      .where(eq(peerErrands.id, errandId));
+    if (e?.requesterId === userId) return { peerId: e.responderId, responder: false };
+    if (e?.responderId === userId && !e.noRedeliver) return { peerId: e.requesterId, responder: true };
+    throw notFound();
+  }
+
+  route('GET', '/v1/contact-id', async (_req, _reply, userId) => ({ contactId: await contactIdOf(userId) }));
+
+  route('POST', '/v1/contact-id/rotate', async (_req, _reply, userId) => {
+    const [p] = await db.update(pickles).set({ contactId: newContactId() }).where(eq(pickles.userId, userId)).returning({ contactId: pickles.contactId });
+    if (!p) throw notFound();
+    return { contactId: p.contactId };
+  });
+
+  route('POST', '/v1/contacts/lookup', async (req, _reply, userId) => {
+    const { pickleName, ownerName } = await findById(req, userId);
+    return { pickleName, ownerName };
+  });
+
+  /** 추가 대화의 용건: 내가 아직 추가·차단하지 않은 상대마다 가장 새 것 하나. */
+  async function inbox(userId: string): Promise<InboxItemDto[]> {
+    const rows = await db
+      .selectDistinctOn([peerErrands.requesterId], {
+        errandId: peerErrands.id,
+        requesterId: peerErrands.requesterId,
+        firstLine: peerMessages.text,
+        createdAt: peerErrands.createdAt,
+      })
+      .from(peerErrands)
+      .innerJoin(peerMessages, and(eq(peerMessages.errandId, peerErrands.id), eq(peerMessages.n, 1), eq(peerMessages.senderId, peerErrands.requesterId)))
+      .where(
+        and(
+          eq(peerErrands.responderId, userId),
+          eq(peerErrands.noRedeliver, false),
+          ne(peerErrands.state, 'closed'),
+          notExists(db.select({ x: sql`1` }).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerErrands.requesterId)))),
+          notExists(db.select({ x: sql`1` }).from(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerErrands.requesterId)))),
+        ),
+      )
+      .orderBy(peerErrands.requesterId, desc(peerErrands.createdAt));
+    const newest = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, INBOX_MAX);
+    return Promise.all(
+      newest.map(async (r) => ({ errandId: r.errandId, name: await peerName(db, r.requesterId), firstLine: r.firstLine, createdAt: r.createdAt.toISOString() })),
+    );
+  }
+
+  route('GET', '/v1/peer/inbox', async (_req, _reply, userId) => ({ items: await inbox(userId) }));
+
+  route('GET', '/v1/contacts', async (_req, _reply, userId): Promise<ContactsResponse> => {
+    const rows = await db.select(contactCols).from(contacts).where(eq(contacts.userId, userId)).orderBy(asc(contacts.alias), asc(contacts.id));
+    return { contacts: rows, inboxCount: (await inbox(userId)).length };
+  });
+
+  route('POST', '/v1/contacts', async (req, reply, userId) => {
+    const errandId = body(req).errandId;
+    let peerId: string;
+    let alias: string;
+    if (errandId !== undefined) {
+      const found = await errandPeer(db, userId, uuid(errandId));
+      if (!found.responder) throw notFound();
+      peerId = found.peerId;
+      alias = await peerName(db, peerId);
+    } else {
+      const found = await findById(req, userId);
+      peerId = found.userId;
+      alias = peerAlias(found.ownerName, found.contactId);
+    }
+    const { contact, added } = await runPeer(ctx.peer, async (w) => {
+      await lockPair(w, userId, peerId);
+      // 다시 추가하는 것은 차단을 푸는 것이다.
+      await w.tx.delete(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
+      const [inserted] = await w.tx.insert(contacts).values({ userId, peerUserId: peerId, alias }).onConflictDoNothing().returning(contactCols);
+      if (inserted) {
+        await onConnected(w, userId, peerId);
+        w.after(() => changed(userId));
+        return { contact: inserted as ContactDto, added: true };
+      }
+      const [existing] = await w.tx.select(contactCols).from(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
+      return { contact: existing! as ContactDto, added: false };
+    });
+    return reply.status(added ? 201 : 200).send(contact);
+  });
+
+  route('PATCH', '/v1/contacts/:id', async (req, _reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    const { level, note, alias, muted } = body(req);
+    const set: Partial<typeof contacts.$inferInsert> = {};
+    if (level !== undefined) {
+      if (!CONTACT_LEVELS.includes(level as ContactLevel)) throw invalid();
+      set.level = level as ContactLevel;
+    }
+    if (note !== undefined) {
+      if (typeof note !== 'string' || note.length > NOTE_MAX) throw invalid();
+      set.note = note.trim();
+    }
+    if (alias !== undefined) {
+      const parsed = typeof alias === 'string' ? parsePeerAlias(alias) : null;
+      if (!parsed) throw new ApiError(400, 'alias_invalid', '별명은 2~20자의 한글·영문·숫자로 정해 주세요.');
+      set.alias = parsed;
+    }
+    if (muted !== undefined) {
+      if (typeof muted !== 'boolean') throw invalid();
+      set.muted = muted;
+    }
+    if (!Object.keys(set).length) throw invalid();
+    const contact = await db.transaction(async (tx) => {
+      const [row] = await tx.update(contacts).set(set).where(and(eq(contacts.id, id), eq(contacts.userId, userId))).returning(contactCols);
+      if (!row) throw notFound();
+      // 알림 끄기는 말하는 쪽에 들어가지 않는다.
+      if (level !== undefined || note !== undefined || alias !== undefined) await bumpShareVersion(tx, userId);
+      return row;
+    });
+    await changed(userId);
+    return contact;
+  });
+
+  route('DELETE', '/v1/contacts/:id', async (req, reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    const mine = and(eq(contacts.id, id), eq(contacts.userId, userId));
+    const [found] = await db.select({ peerId: contacts.peerUserId }).from(contacts).where(mine);
+    if (!found) throw notFound();
+    await runPeer(ctx.peer, async (w) => {
+      await lockPair(w, userId, found.peerId);
+      const [gone] = await w.tx.delete(contacts).where(mine).returning({ id: contacts.id });
+      if (!gone) throw notFound();
+      await onDisconnected(w, userId, found.peerId, { blocked: false });
+      w.after(() => changed(userId));
+    });
+    return reply.status(204).send();
+  });
+
+  route('GET', '/v1/blocks', async (_req, _reply, userId) => {
+    const rows = await db.select({ id: blocks.id, peerId: blocks.peerUserId }).from(blocks).where(eq(blocks.userId, userId)).orderBy(desc(blocks.createdAt), asc(blocks.id));
+    const items: BlockDto[] = await Promise.all(rows.map(async (r) => ({ id: r.id, name: await peerName(db, r.peerId) })));
+    return { items };
+  });
+
+  // `contact` 는 연락처 행의 id 다.
+  route('POST', '/v1/blocks', async (req, reply, userId) => {
+    const { contact, errandId } = body(req);
+    let peerId: string;
+    if (contact !== undefined) {
+      const [c] = await db.select({ peerId: contacts.peerUserId }).from(contacts).where(and(eq(contacts.id, uuid(contact)), eq(contacts.userId, userId)));
+      if (!c) throw notFound();
+      peerId = c.peerId;
+    } else if (errandId !== undefined) {
+      peerId = (await errandPeer(db, userId, uuid(errandId))).peerId;
+    } else throw invalid();
+    const id = await runPeer(ctx.peer, async (w) => {
+      await lockPair(w, userId, peerId);
+      await w.tx.delete(contacts).where(and(eq(contacts.userId, userId), eq(contacts.peerUserId, peerId)));
+      await w.tx.insert(blocks).values({ userId, peerUserId: peerId }).onConflictDoNothing();
+      await onDisconnected(w, userId, peerId, { blocked: true });
+      w.after(() => changed(userId));
+      const [b] = await w.tx.select({ id: blocks.id }).from(blocks).where(and(eq(blocks.userId, userId), eq(blocks.peerUserId, peerId)));
+      return b!.id;
+    });
+    const dto: BlockDto = { id, name: await peerName(db, peerId) };
+    return reply.status(201).send(dto);
+  });
+
+  route('DELETE', '/v1/blocks/:id', async (req, reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    const [gone] = await db.delete(blocks).where(and(eq(blocks.id, id), eq(blocks.userId, userId))).returning({ id: blocks.id });
+    if (!gone) throw notFound();
+    await changed(userId);
+    return reply.status(204).send();
+  });
+
+  route('GET', '/v1/peer/never', async (_req, _reply, userId) => {
+    const items: NeverItemDto[] = await db.select({ id: neverItems.id, text: neverItems.text }).from(neverItems).where(eq(neverItems.userId, userId)).orderBy(asc(neverItems.createdAt), asc(neverItems.id));
+    return { items };
+  });
+
+  route('POST', '/v1/peer/never', async (req, reply, userId) => {
+    const raw = body(req).text;
+    const text = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+    if (!text || text.length > NEVER_LENGTH) throw invalid();
+    const item = await db.transaction(async (tx) => {
+      // 사용자 행 갱신이 먼저라 같은 사람의 추가가 줄 서고, 줄 수를 넘기지 않는다.
+      await bumpShareVersion(tx, userId);
+      const [{ n }] = (await tx.select({ n: count() }).from(neverItems).where(eq(neverItems.userId, userId))) as [{ n: number }];
+      if (n >= NEVER_MAX) throw new ApiError(409, 'never_full', `${NEVER_MAX}줄까지 적을 수 있어요.`);
+      const [row] = await tx.insert(neverItems).values({ userId, text }).returning({ id: neverItems.id, text: neverItems.text });
+      return row!;
+    });
+    return reply.status(201).send(item satisfies NeverItemDto);
+  });
+
+  route('DELETE', '/v1/peer/never/:id', async (req, reply, userId) => {
+    const id = uuid((req.params as { id: string }).id);
+    await db.transaction(async (tx) => {
+      const [gone] = await tx.delete(neverItems).where(and(eq(neverItems.id, id), eq(neverItems.userId, userId))).returning({ id: neverItems.id });
+      if (!gone) throw notFound();
+      await bumpShareVersion(tx, userId);
+    });
+    return reply.status(204).send();
+  });
+
+  // App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. DB 를 읽지 않는다.
+  app.get('/add/:contactId', async (req, reply) => {
+    const id = parseContactId((req.params as { contactId: string }).contactId);
+    if (!id) return sendError(reply, notFound());
+    const base = new URL(config.publicBaseUrl);
+    const href = `intent://${base.host}/add/${id}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
+    return reply
+      .header('cache-control', 'no-store')
+      .header('referrer-policy', 'no-referrer')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+      .type('text/html; charset=utf-8')
+      .send(openAppPage(href));
+  });
+}
