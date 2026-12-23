@@ -241,7 +241,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
 private fun HostName(host: String) {
     var full by remember(host) { mutableStateOf(false) }
     Text(
-        host,
+        if (full) breakable(host) else host,
         Modifier.clickable { full = !full },
         overflow = TextOverflow.StartEllipsis,
         softWrap = full,
@@ -249,6 +249,9 @@ private fun HostName(host: String) {
         style = MaterialTheme.typography.titleSmall,
     )
 }
+
+/** 긴 주소가 숫자나 이름 중간이 아니라 `.`·`:` 앞에서 나뉘게 폭 없는 줄바꿈 자리를 둔다. */
+internal fun breakable(host: String): String = host.replace(Regex("[.:]"), "\u200B$0")
 
 /** 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」. 5분 아래면 강조. */
 @Composable

@@ -35,6 +35,7 @@ import kr.co.sandcorp.pickle.ui.live.LiveWebClient
 import kr.co.sandcorp.pickle.ui.live.TakeoverCard
 import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
 import kr.co.sandcorp.pickle.ui.live.TakeoverHost
+import kr.co.sandcorp.pickle.ui.live.breakable
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -261,6 +262,11 @@ class TakeoverTest {
         assertEquals(0, lost)
         fail(mainFrame = true)
         assertEquals(1, lost)
+    }
+
+    @Test
+    fun `펼친 주소는 점과 쌍점 앞에서만 나눌 자리를 둔다`() {
+        assertEquals("shop\u200B.example\u200B:55402", breakable("shop.example:55402"))
     }
 
     private fun findWebView(group: ViewGroup): WebView? {
