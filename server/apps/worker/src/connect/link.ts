@@ -85,7 +85,7 @@ async function closeActions(
         { op: 'replace', path: '/status', value: o.state },
         { op: 'replace', path: '/statusText', value: o.statusText },
         { op: 'replace', path: '/version', value: version },
-        ...(o.wipe && a.kind === 'calendar_add' ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }] as PatchOp[]) : []),
+        ...(o.wipe && a.kind === 'calendar_add' ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
       ];
       out.push((await patchCardTx(tx, { userId, cardId: card.id, ops })).env);
     }

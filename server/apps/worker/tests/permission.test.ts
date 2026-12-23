@@ -57,7 +57,7 @@ const startAndWaitForCard = async (permission: Partial<PermissionLimits> = {}) =
   const c = await collectEvents(e, userId);
   computer.opened.length = computer.closed.length = computer.runs.length = 0;
   const done = run(taskId, permission);
-  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
   return { userId, taskId, c, done };
 };
 
@@ -110,7 +110,7 @@ describe('허락 요청', () => {
       const c = await collectEvents(e, userId);
       const first = runTask(d, taskId);
       if (resumed) await first;
-      else await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+      else await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
       await e.t.db.update(permissionRequests).set({ status: 'answered', answerText: '귤 말고 차 1개로 해 줘', answeredBy: 'chat', answeredAt: new Date() }).where(eq(permissionRequests.taskId, taskId));
       if (resumed) await resumeTask(d, taskId, (await requestsOf(taskId))[0]!.id);
       else {

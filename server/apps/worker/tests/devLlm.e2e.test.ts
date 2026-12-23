@@ -79,7 +79,7 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
       await turn(deps, userId, message.id);
     };
     const run = (taskId: string) => runTask({ ...deps, router, computer: shop.computer }, taskId);
-    const cards = () => events.got.filter((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1').length;
+    const cards = () => events.got.filter((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2').length;
     /** `count` 번째 허락 카드가 뜰 때까지. 카드 없이 작업이 끝나면 드러낸다. */
     const card = async (done: Promise<void>, count = 1) => {
       await Promise.race([

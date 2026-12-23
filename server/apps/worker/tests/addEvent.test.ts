@@ -68,7 +68,7 @@ async function say(userId: string, input: unknown = dentist, text = '일정에 �
   await turn(userId, await ask(userId, text));
 }
 const actions = (userId: string) => e.t.db.select().from(pendingActions).where(eq(pendingActions.userId, userId));
-const card = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).find((c) => c.bundleRef === 'calendar-add-card@1')!.state as CalendarAddCardState;
+const card = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).find((c) => c.bundleRef === 'calendar-add-card@2')!.state as CalendarAddCardState;
 const added = async (userId: string) =>
   ((await (await fetch(`${google.url}/__dev/events`)).json()) as { events: Array<Record<string, unknown>> }).events.filter((v) => v.account === `${userId}@example.com`);
 const bubbles = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => (m.body as { text?: string }).text);
