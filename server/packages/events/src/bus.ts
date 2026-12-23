@@ -26,6 +26,14 @@ export function createRedis(url: string): Redis {
 }
 
 /**
+ * 구독 전용 연결. 구독은 늘 이것으로 연다.
+ * ready 확인(`INFO`)을 켜면, 연결·재연결 중에 나간 `SUBSCRIBE` 뒤의 `INFO` 가 거절돼 연결이 끊기고 알림을 놓친다.
+ */
+export function subscriberConnection(redis: Redis): Redis {
+  return redis.duplicate({ enableReadyCheck: false });
+}
+
+/**
  * 이벤트를 쓰고(번호는 사용자 행 잠금으로 직렬화) 커밋 뒤에 발행한다.
  * 이미 트랜잭션 안이면 `publishAfterCommit` 쪽을 쓰고 이 함수는 부르지 않는다.
  */
