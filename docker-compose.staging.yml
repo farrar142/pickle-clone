@@ -38,6 +38,10 @@ services:
       GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
       GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
       CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
+      # 네이버 메일 로그인·읽기는 worker 만 한다. 평문 접속은 DEV_IMAP_ALLOW 가 있는 가짜 IMAP 에만.
+      NAVER_IMAP_HOST: ${NAVER_IMAP_HOST:-dev-imap}
+      NAVER_IMAP_PORT: ${NAVER_IMAP_PORT:-8143}
+      DEV_IMAP_ALLOW: ${DEV_IMAP_ALLOW:-1}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
       TAKEOVER_DRIVE_SECONDS: ${TAKEOVER_DRIVE_SECONDS:-180}
@@ -57,6 +61,15 @@ services:
       DEV_GOOGLE_PORT: "8094"
     ports:
       - "${LIVE_BIND_IP:?}:${DEV_GOOGLE_BIND_PORT:-55404}:8094"
+    restart: unless-stopped
+
+  # 가짜 IMAP(명세 06 §15). 운영 compose 에는 없다. 상태는 컨테이너 안에서 `http://dev-imap:8144/__hits`.
+  dev-imap:
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["node", "/app/server/apps/api/dist/devImapMain.js"]
+    environment:
+      DEV_IMAP_ALLOW: "1"
+      DEV_IMAP_HOST: 0.0.0.0
     restart: unless-stopped
 
   # 운영과 같은 docker 에서 돌아도 이름이 겹치지 않게 한다.

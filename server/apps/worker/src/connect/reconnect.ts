@@ -42,7 +42,7 @@ export async function markReconnect(deps: Pick<FeatureDeps, 'db' | 'redis' | 'pu
       userId: o.userId,
       payload: { provider: row.provider, connectionId: o.connectionId },
       title: `${name} 연결을 다시 해 주세요`,
-      body: '연결이 끊겨 메일과 일정을 읽지 못하고 있어요.',
+      body: row.provider === 'naver' ? '연결이 끊겨 메일을 읽지 못하고 있어요.' : '연결이 끊겨 메일과 일정을 읽지 못하고 있어요.',
       buttonLabel: '다시 연결',
     });
   });

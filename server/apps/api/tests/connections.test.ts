@@ -1,10 +1,11 @@
 // 구글 연결 API(명세 06 §4·§11): 시작한 세션만 끝낼 수 있다. 교환은 worker 몫이라 여기서는 작업이 들어가는 것까지.
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectFlows, connections, syncJobs, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
-import { FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { itemBindBytes } from '@pickle/vault';
+import { fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -111,6 +112,27 @@ describe('연결 바꾸기·끊기', () => {
     expect(jobs).toEqual([{ kind: 'disconnect', userId: s.user.id, connectionId: id, deleteMemories: true }]);
     expect(await sync(id)).toEqual([{ status: 'cancelled' }]);
     const list = await h.app.inject({ method: 'GET', url: '/v1/connections', headers: bearer(s) });
-    expect(list.json()).toMatchObject({ available: ['google'], connections: [{ id, status: 'disconnecting' }] });
+    expect(list.json()).toMatchObject({ available: ['google', 'naver'], connections: [{ id, status: 'disconnecting' }] });
+  });
+});
+
+describe('네이버', () => {
+  it('주소·기록·서명을 확인하고 흐름 행에 둔 채 작업에는 흐름 id 만 싣는다', async () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const s = await newSession(h);
+    const keyId = `fake-${s.user.id}`;
+    await h.t.db.insert(vaultKeys).values({ userId: s.user.id, keyId, signPk: publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url'), logPk: 'x' });
+    const record = fakeRecord({ id: `record-${keyId}`, userId: s.user.id, keyId });
+    const bind = sign(null, itemBindBytes({ userId: s.user.id, recordIds: [record.id], sites: ['naver.com'], allowPlain: false }), privateKey).toString('base64url');
+    const submit = (body: object) => post(s, '/v1/connections/naver', { email: 'Me', record, bind, ...body });
+
+    expect((await submit({ email: 'me@example.com' })).json()).toMatchObject({ error: { code: 'invalid_email' } });
+    expect((await submit({ bind: 'x' })).json()).toMatchObject({ error: { code: 'bad_bind' } });
+    expect((await submit({ password: 'plain' })).statusCode).toBe(400);
+    jobs.length = 0;
+    expect((await submit({})).statusCode).toBe(202);
+    const [flow] = await h.t.db.select().from(connectFlows).where(eq(connectFlows.userId, s.user.id));
+    expect(JSON.parse(flow!.code!)).toEqual({ email: 'me@naver.com', record, bind });
+    expect(jobs).toEqual([{ kind: 'complete', userId: s.user.id, flowState: flow!.state }]);
   });
 });

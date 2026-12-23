@@ -1,15 +1,16 @@
-// 메일·일정 연결(명세 06 §4·§11). api 는 토큰을 만지지 않는다: 교환·저장·회수는 worker 의 `connect` 작업이 한다. 네이버는 #471 이 더한다.
+// 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
 import { publishEnvelope, type Envelope } from '@pickle/events';
-import { availableProviders, GOOGLE_SCOPES, type ConnectionsResponse, type GoogleStartResponse, type WireConnection } from '@pickle/protocol';
+import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { randomToken, s256 } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
-import { isObject, onlyKeys } from '../vaultItems.js';
+import { isObject, onlyKeys, parseRecord } from '../vaultItems.js';
 import { openAppPage } from './appTicket.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,6 +34,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   const auth = requireAuth(ctx);
   const starts = new RateLimiter(10, 60_000, now);
   const callbacks = new RateLimiter(60, 10 * 60_000, now);
+  // 네이버는 요청마다 로그인해 본다. 계정이 잠기지 않게 좁게 둔다.
+  const passwords = new RateLimiter(5, 10 * 60_000, now);
 
   const route = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, handle: Handler) =>
     app.route({
@@ -81,6 +84,32 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   };
   const idOf = (req: FastifyRequest) => (req.params as { id: string }).id;
 
+  /** 「다시 연결」의 대상. 연결 id 나 그 연결 카드의 actionId 로 온다. */
+  const reconnectTarget = async (userId: string, body: Record<string, unknown>, provider: ConnectProvider): Promise<string | null> => {
+    let id: unknown = body.connectionId;
+    if (id === undefined && body.actionId !== undefined) {
+      if (typeof body.actionId !== 'string' || !UUID.test(body.actionId)) throw invalid();
+      const [action] = await db.select().from(pendingActions).where(and(eq(pendingActions.id, body.actionId), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'connect'))).limit(1);
+      if (!action) throw notFound();
+      id = (action.payload as { connectionId?: string }).connectionId;
+    }
+    if (id === undefined) return null;
+    if (typeof id !== 'string') throw invalid();
+    const row = await mine(userId, id);
+    if (row.provider !== provider) throw invalid();
+    return row.id;
+  };
+
+  /** 암호화 키가 있고 접근이 켜져 있어야 연결을 시작한다. */
+  const accessibleKey = async (userId: string) => {
+    const [key] = await db.select().from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
+    if (!key) throw new ApiError(409, 'key_required', '암호화 키가 필요해요.');
+    const delegations = await ctx.vault!.secrets.query({ userId, keyIds: [key.keyId] }).catch(() => null);
+    if (!delegations) throw new ApiError(503, 'vault_unreachable', '보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.');
+    if (!delegations.delegations.some((d) => d.present)) throw new ApiError(409, 'access_off', '접근이 꺼져 있어요.');
+    return key;
+  };
+
   route('GET', '/v1/connections', async (_req, _reply, userId): Promise<ConnectionsResponse> => {
     if (!ctx.connect.enabled) return { available: [], connections: [] };
     const rows = await db.select().from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt), asc(connections.id));
@@ -94,23 +123,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const wait = starts.hit(userId);
     if (wait !== null) throw limited(wait);
 
-    let connectionId: string | null = null;
-    if (body.connectionId !== undefined) {
-      if (typeof body.connectionId !== 'string') throw invalid();
-      connectionId = (await mine(userId, body.connectionId)).id;
-    } else if (body.actionId !== undefined) {
-      if (typeof body.actionId !== 'string' || !UUID.test(body.actionId)) throw invalid();
-      const [action] = await db.select().from(pendingActions).where(and(eq(pendingActions.id, body.actionId), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'connect'))).limit(1);
-      if (!action) throw notFound();
-      const target = (action.payload as { connectionId?: string }).connectionId;
-      if (target) connectionId = (await mine(userId, target)).id;
-    }
-
-    const [key] = await db.select({ keyId: vaultKeys.keyId }).from(vaultKeys).where(eq(vaultKeys.userId, userId)).limit(1);
-    if (!key) throw new ApiError(409, 'key_required', '암호화 키가 필요해요.');
-    const delegations = await ctx.vault!.secrets.query({ userId, keyIds: [key.keyId] }).catch(() => null);
-    if (!delegations) throw new ApiError(503, 'vault_unreachable', '보안 서버에 닿지 않아요. 잠시 뒤에 다시 해 주세요.');
-    if (!delegations.delegations.some((d) => d.present)) throw new ApiError(409, 'access_off', '접근이 꺼져 있어요.');
+    const connectionId = await reconnectTarget(userId, body, 'google');
+    await accessibleKey(userId);
 
     const state = randomToken();
     const codeVerifier = randomToken();
@@ -190,6 +204,29 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       .returning({ state: connectFlows.state });
     if (!flow) throw notFound();
     await ctx.connectQueue.add('complete', { kind: 'complete', userId, flowState: flow.state }, { jobId: `complete-${flow.state}` });
+    return reply.status(202).send({});
+  });
+
+  // 로그인 확인은 worker 가 한다. 봉한 기록은 흐름 행에 잠깐 두고 `connect` 작업에는 흐름 id 만 싣는다.
+  route('POST', '/v1/connections/naver', async (req, reply, userId, sessionId) => {
+    if (!ctx.connect.enabled || !ctx.vault) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
+    const body = req.body;
+    if (!isObject(body) || !onlyKeys(body, ['email', 'record', 'bind', 'connectionId', 'actionId']) || typeof body.email !== 'string' || typeof body.bind !== 'string' || body.bind.length > 200) throw invalid();
+    const email = naverEmail(body.email);
+    if (!email) throw new ApiError(400, 'invalid_email', '네이버 메일 주소를 확인해 주세요.');
+    const wait = passwords.hit(userId);
+    if (wait !== null) throw limited(wait);
+
+    const connectionId = await reconnectTarget(userId, body, 'naver');
+    const key = await accessibleKey(userId);
+    const record = parseRecord(body.record, { userId, keyId: key.keyId, signPk: key.signPk }, 'vault_secret');
+    if (!verifyVaultSignature(key.signPk, itemBindBytes({ userId, recordIds: [record.id], sites: [NAVER_SITE], allowPlain: false }), body.bind)) {
+      throw new ApiError(400, 'bad_bind', '서명이 맞지 않아요.');
+    }
+    const state = randomToken();
+    const payload: NaverFlowPayload = { email, record, bind: body.bind };
+    await db.insert(connectFlows).values({ state, userId, sessionId, connectionId, codeVerifier: '', appChallenge: NAVER_FLOW, code: JSON.stringify(payload), expiresAt: new Date(now() + FLOW_TTL_MS) });
+    await ctx.connectQueue.add('complete', { kind: 'complete', userId, flowState: state }, { jobId: `complete-${state}` });
     return reply.status(202).send({});
   });
 
