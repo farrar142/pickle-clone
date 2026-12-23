@@ -48,6 +48,8 @@ export const nekoSignaling: LiveSignaling = {
     const emit = (event: string, payload?: object): void => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ event, payload }));
     };
+    // neko 는 후보를 offer 보다 먼저 보내기도 한다. 브라우저는 offer 를 걸기 전의 후보를 받지 못하므로 뒤로 미룬다.
+    let early: IceCandidate[] | null = [];
     socket.on('message', (raw) => {
       let m: { event?: unknown; payload?: { sdp?: unknown; candidate?: unknown; sdpMid?: string; sdpMLineIndex?: number } };
       try {
@@ -57,9 +59,15 @@ export const nekoSignaling: LiveSignaling = {
       }
       const p = m.payload;
       if (m.event === 'signal/provide' || m.event === 'signal/offer') {
-        if (typeof p?.sdp === 'string') events.offer(stripReflexiveCandidates(stripDataChannel(p.sdp)));
+        if (typeof p?.sdp !== 'string') return;
+        events.offer(stripReflexiveCandidates(stripDataChannel(p.sdp)));
+        for (const c of early ?? []) events.candidate(c);
+        early = null;
       } else if (m.event === 'signal/candidate') {
-        if (typeof p?.candidate === 'string' && isHostCandidate(p.candidate)) events.candidate({ candidate: p.candidate, sdpMid: p.sdpMid, sdpMLineIndex: p.sdpMLineIndex });
+        if (typeof p?.candidate !== 'string' || !isHostCandidate(p.candidate)) return;
+        const c = { candidate: p.candidate, sdpMid: p.sdpMid, sdpMLineIndex: p.sdpMLineIndex };
+        if (early) early.push(c);
+        else events.candidate(c);
       } else if (m.event === 'system/disconnect') {
         socket.close();
       }
