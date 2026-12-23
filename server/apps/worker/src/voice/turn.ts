@@ -26,7 +26,7 @@ import { activeTasks, answeringView, handOff, historyOf } from '../turn.js';
 import { LockBusy, UserLock } from '../userLock.js';
 import { vaultSecrets } from '../vaultInput.js';
 import { callFeatures } from './features.js';
-import { allowedInCall, CALL_TASK_TOOLS, callControlToolSet, HANG_UP, STOP_CALL_TASK, stopCallTasks } from './tools.js';
+import { allowedInCall, CALL_TASK_TOOLS, callControlToolSet, HANG_UP, PHONE_CALL_TOOL, STOP_CALL_TASK, stopCallTasks } from './tools.js';
 
 export interface CallTurnDeps {
   db: Db;
@@ -60,6 +60,8 @@ export interface CallTurnInput {
   confirmed: Promise<string>;
   /** 이 답을 다 말한 뒤 통화를 끊는다. */
   hangUp?: () => void;
+  /** 이 답의 말풍선에 남길 글. 연습 전화를 건 차례는 고정 문구만 남긴다(명세 07 §8). */
+  keepOnly?: (text: string) => void;
 }
 
 /** 답을 흘려 낸다. 문장으로 자르는 것은 받는 쪽이다. */
@@ -231,6 +233,8 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       const results = theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '' })).run(theirs) : [];
       const spoke = results.filter((r) => r.noticed || r.endsTurn || r.ok);
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
+      const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);
+      if (phone?.fallback) input.keepOnly?.(phone.fallback);
       if (calls.some((c) => c.name === HANG_UP)) {
         if (!said && toTask.length === 0 && results.length === 0) say(BYE_TEXT);
         input.hangUp?.();

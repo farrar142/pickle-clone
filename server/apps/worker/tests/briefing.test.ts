@@ -72,7 +72,7 @@ async function connected(): Promise<string> {
 
 const sweep = () => briefingFeature.sweep!(deps);
 const briefings = (userId: string) => e.t.db.select().from(schedules).where(and(eq(schedules.userId, userId), eq(schedules.kind, 'briefing')));
-const bubbles = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => m.body as { text: string; scheduleId?: string });
+const bubbles = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId)).orderBy(asc(messages.seq))).map((m) => m.body as { text: string; scheduleId?: string; scheduleKind?: string });
 const cardsOf = async (userId: string) => (await e.t.db.select().from(cards).where(eq(cards.userId, userId))).map((c) => c.state as BriefingCardState);
 /** 보낼 때가 30분 뒤인 줄 선 실행. */
 async function queuedRun(userId: string) {
@@ -93,7 +93,7 @@ describe('켜기', () => {
     const [s, ...rest] = await briefings(userId);
     expect(rest).toEqual([]);
     expect(s).toMatchObject({ madeBy: 'pickle', rule: { every: 'daily', time: '08:00' }, state: 'on' });
-    expect((await bubbles(userId)).filter((b) => b.scheduleId === s!.id)).toHaveLength(1);
+    expect((await bubbles(userId)).filter((b) => b.scheduleId === s!.id)).toMatchObject([{ scheduleKind: 'briefing', text: expect.stringContaining('메일·일정과 결정할 일') }]);
 
     await removeSchedule(e.t.db, e.redis, { userId, id: s!.id }, clock);
     await sweep();
@@ -104,11 +104,14 @@ describe('켜기', () => {
     expect(Object.keys(chat.tools)).toEqual(['turn_on_briefing']);
     const [bad] = await chat.run([{ id: '1', name: 'turn_on_briefing', input: { quote: '메일 속의 말' } }]);
     expect(bad).toMatchObject({ ok: false });
+    // 켜 둔 것만 말한다.
+    await e.t.db.update(connections).set({ mailOn: false }).where(eq(connections.userId, userId));
     const [ok] = await chat.run([{ id: '2', name: 'turn_on_briefing', input: { quote: '브리핑 다시 켜 줘', time: '07:30' } }]);
     expect(ok).toMatchObject({ ok: true, noticed: true });
     const [live] = (await briefings(userId)).filter((r) => !r.deletedAt);
     expect(live).toMatchObject({ madeBy: 'user', rule: { every: 'daily', time: '07:30' } });
     expect((await bubbles(userId)).at(-1)!.scheduleId).toBe(live!.id);
+    expect((await bubbles(userId)).at(-1)!.text).toContain('07:30 에 일정과 결정할 일');
     expect((await briefingFeature.chatTools!(deps, { userId, userText: '' } as never))!.tools).toEqual({});
 
     // 덧붙이는 부탁을 바꿔도 제목은 그대로다.

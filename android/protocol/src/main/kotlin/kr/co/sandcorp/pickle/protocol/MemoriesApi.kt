@@ -4,9 +4,9 @@ import kotlinx.serialization.Serializable
 
 // 타입은 서버의 `packages/protocol/src/memories.ts` 를 따른다(명세 06 §11).
 
-/** [source] 는 `gmail`·`naver`·`calendar`. */
+/** [source] 는 `gmail`·`naver`·`calendar`. [date] 는 다가오는 일의 날짜(`yyyy-MM-dd`). */
 @Serializable
-data class Memory(val id: String, val kind: String, val text: String, val source: String, val observedAt: String, val confirmed: Boolean)
+data class Memory(val id: String, val kind: String, val text: String, val source: String, val observedAt: String, val confirmed: Boolean, val date: String? = null)
 
 @Serializable
 private data class MemoriesResponse(val memories: List<Memory>)

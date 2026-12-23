@@ -1,0 +1,294 @@
+package kr.co.sandcorp.pickle
+
+import android.app.Application
+import android.app.NotificationManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kr.co.sandcorp.pickle.call.CallForeground
+import kr.co.sandcorp.pickle.call.CallTransport
+import kr.co.sandcorp.pickle.call.PhoneBackend
+import kr.co.sandcorp.pickle.call.PhoneCallController
+import kr.co.sandcorp.pickle.call.PhonePhase
+import kr.co.sandcorp.pickle.call.TransportEvent
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.interpreter.parseBundle
+import kr.co.sandcorp.pickle.interpreter.toValue
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.CallJoin
+import kr.co.sandcorp.pickle.protocol.PhoneCall
+import kr.co.sandcorp.pickle.protocol.ProactiveServer
+import kr.co.sandcorp.pickle.protocol.ServerEvent
+import kr.co.sandcorp.pickle.protocol.StoredSession
+import kr.co.sandcorp.pickle.push.AppForeground
+import kr.co.sandcorp.pickle.push.PushNotifier
+import kr.co.sandcorp.pickle.ui.call.PhoneHost
+import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveCard
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
+import kr.co.sandcorp.pickle.ui.proactive.proactiveCardFor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** 연습 전화의 카드·받는 화면·알림(가짜 전송). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class PhoneCallTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+
+    private val context: Application = ApplicationProvider.getApplicationContext()
+
+    private class FakeTransport : CallTransport {
+        var onEvent: (TransportEvent) -> Unit = {}
+        var muted: Boolean? = null
+        var closed = false
+
+        override suspend fun connect(url: String, token: String, onEvent: (TransportEvent) -> Unit) {
+            this.onEvent = onEvent
+        }
+
+        override suspend fun setMuted(muted: Boolean) {
+            this.muted = muted
+        }
+
+        override fun setSpeaker(on: Boolean) = Unit
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private val calls = mutableListOf<PhoneCall>()
+    private var pickUp: ApiResult<CallJoin> = ApiResult.Ok(CallJoin("c1", "ws://lk", "t"))
+    private val sent = mutableListOf<String>()
+    private val service = mutableListOf<String>()
+    private val transport = FakeTransport()
+    private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
+
+    private val phone = PhoneCallController(
+        CoroutineScope(Dispatchers.Unconfined),
+        object : PhoneBackend {
+            override suspend fun list(): ApiResult<List<PhoneCall>> = ApiResult.Ok(calls.toList())
+
+            override suspend fun get(id: String): ApiResult<PhoneCall> =
+                calls.firstOrNull { it.id == id }?.let { ApiResult.Ok(it) } ?: ApiResult.Failure(404, null)
+
+            override suspend fun pickUp(id: String) = pickUp.also { sent += "pick-up $id" }
+
+            override suspend fun decline(id: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { sent += "decline $id" }
+
+            override suspend fun end(id: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { sent += "end $id" }
+
+            override suspend fun script(id: String, script: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { sent += "script $id $script" }
+        },
+        { transport },
+        object : CallForeground {
+            override fun start(pickleName: String) {
+                service += "start"
+            }
+
+            override fun stop() {
+                service += "stop"
+            }
+        },
+        events,
+        "연습 전화",
+    )
+
+    private fun show() {
+        rule.setContent { PickleTheme { PhoneHost(phone) } }
+    }
+
+    private fun changed(status: String, id: String = "p1") = rule.runOnIdle {
+        events.tryEmit(ServerEvent.Proactive(1, "phone.changed", buildJsonObject { put("phoneCallId", id); put("status", status) }))
+    }
+
+    private fun ringing() {
+        calls += PhoneCall("p1", "한식당", "calling")
+        show()
+        rule.onNodeWithText("연습 전화 · 내가 한식당 역할").assertExists()
+    }
+
+    private fun pickedUp() {
+        ringing()
+        rule.onNodeWithText("받기").performClick()
+        rule.runOnIdle { transport.onEvent(TransportEvent.AgentJoined) }
+    }
+
+    @Test
+    fun 열_때_거는_중인_전화가_없으면_아무것도_안_띄운다() {
+        calls += PhoneCall("p0", "한식당", "completed")
+        show()
+        rule.onNodeWithText("받기").assertDoesNotExist()
+        rule.runOnIdle { assertNull(phone.state.value) }
+    }
+
+    @Test
+    fun 거는_중이_되면_받는_화면이_뜨고_거절하면_닫힌다() {
+        show()
+        calls += PhoneCall("p1", "한식당", "calling")
+        changed("calling")
+        rule.onNodeWithText("연습 전화 · 내가 한식당 역할").assertExists()
+        rule.onNodeWithText("거절").performClick()
+        rule.onNodeWithText("받기").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf("decline p1"), sent) }
+    }
+
+    @Test
+    fun 받으면_대본이_기본이고_마이크는_켜지_않는다() {
+        ringing()
+        rule.onNodeWithText("받기").performClick()
+        rule.onNodeWithText("연결 중").assertExists()
+        rule.onNodeWithText("바로 승낙").assertIsNotEnabled()
+        changed("active")
+        rule.runOnIdle { transport.onEvent(TransportEvent.AgentJoined) }
+        for (label in listOf("다른 시각을 제안", "선결제를 요구", "카드에 없는 것을 물음", "중간에 끊음", "직접 말하기")) {
+            rule.onNodeWithText(label).assertIsEnabled()
+        }
+        rule.onNodeWithText("바로 승낙").performClick()
+        rule.onNodeWithText("선결제를 요구").assertDoesNotExist()
+        rule.onNodeWithText("바로 승낙").assertIsNotEnabled()
+        changed("completed")
+        rule.onNodeWithText("연습 전화 · 내가 한식당 역할").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf("pick-up p1", "script p1 accept"), sent)
+            assertNull(transport.muted)
+            assertTrue(service.isEmpty() && transport.closed)
+        }
+    }
+
+    @Test
+    fun 직접_말하기는_권한이_있으면_마이크를_켜고_끊기로_끝낸다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        pickedUp()
+        rule.onNodeWithText("직접 말하기").performScrollTo().performClick()
+        rule.onNodeWithText("바로 승낙").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(false, transport.muted) }
+        rule.onNodeWithText("음소거").performScrollTo().performClick()
+        rule.onNodeWithText("음소거 해제").assertExists()
+        rule.onNodeWithText("끊기").performClick()
+        rule.onNodeWithText("끊기").assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(listOf("pick-up p1", "end p1"), sent)
+            assertEquals(listOf("start", "stop"), service)
+        }
+    }
+
+    @Test
+    fun 마이크를_거절해도_전화는_남는다() {
+        pickedUp()
+        rule.runOnIdle { phone.micDenied() }
+        rule.onNodeWithText("마이크를 허용해야 직접 말할 수 있어요").assertExists()
+        rule.runOnIdle { assertEquals(PhonePhase.Active, phone.state.value!!.phase) }
+    }
+
+    @Test
+    fun 시간이_지난_전화는_이미_끝났다고_알린다() {
+        ringing()
+        calls[0] = PhoneCall("p1", "한식당", "no_answer")
+        changed("no_answer")
+        rule.onNodeWithText("이미 끝난 전화예요").assertExists()
+        rule.onNodeWithText("닫기").performClick()
+        rule.onNodeWithText("이미 끝난 전화예요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 끝난_전화를_받거나_알림으로_열면_안내한다() {
+        ringing()
+        pickUp = ApiResult.Failure(409, null)
+        rule.onNodeWithText("받기").performClick()
+        rule.onNodeWithText("이미 끝난 전화예요").assertExists()
+        rule.onNodeWithText("닫기").performClick()
+        rule.runOnIdle {
+            calls[0] = PhoneCall("p1", "한식당", "completed")
+            phone.open("p1")
+        }
+        rule.onNodeWithText("이미 끝난 전화예요").assertExists()
+    }
+
+    @Test
+    fun 통화가_실패하면_까닭을_띄운다() {
+        pickedUp()
+        rule.runOnIdle { transport.onEvent(TransportEvent.Disconnected) }
+        rule.onNodeWithText("통화가 끝났어요").assertExists()
+        changed("failed")
+        rule.onNodeWithText("통화를 연결하지 못했어요").assertExists()
+    }
+
+    @Test
+    fun 알림은_제목이_연습_전화이고_누르면_그_전화를_연다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        val data = mapOf("type" to "phone", "phoneCallId" to "p1", "title" to "연습 전화")
+        assertTrue(PushNotifier(context).handle(data))
+        val nm = shadowOf(context.getSystemService(NotificationManager::class.java))
+        val posted = nm.getNotification("p1", PushNotifier.PHONE_ID)
+        assertEquals("연습 전화", posted.extras.getString("android.title"))
+        val intent = shadowOf(posted.contentIntent).savedIntent
+        assertEquals(PushNotifier.ACTION_OPEN_PHONE, intent.action)
+        assertEquals("p1", intent.getStringExtra(PushNotifier.EXTRA_PHONE_CALL_ID))
+    }
+}
+
+/** 허락 카드. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PhoneCallCardTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+
+    private val server = FakeServer()
+    private val harness = Harness(server)
+    private val proactive = ProactiveServer(harness.api, harness.sessions, MutableSharedFlow<ServerEvent.Proactive>())
+
+    @org.junit.After
+    fun down() = server.shutdown()
+
+    @Test
+    fun 카드에_연습_전화와_내용이_보이고_걸기를_승인한다() {
+        harness.store.save(StoredSession("access", "refresh", "u1"))
+        server.on("POST", "/v1/actions/a1/approve", "", 204)
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/phone-call-card.bundle.json").readText())!!
+        val state = buildJsonObject {
+            put("actionId", "a1"); put("version", 0); put("title", "연습 전화"); put("body", "실제로 전화가 가지 않아요. 내 앱에서 내가 받아요")
+            putJsonArray("rows") { addJsonObject { put("label", "상대"); put("value", "한식당") } }
+            put("approveLabel", "연습 전화 걸기"); put("status", "open"); put("statusText", null as String?)
+        }.toValue()
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
+                    proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z") { true })
+                }
+            }
+        }
+        rule.onNodeWithText("연습 전화").assertExists()
+        rule.onNodeWithText("한식당").assertExists()
+        rule.onNodeWithText("취소").assertExists()
+        rule.onNodeWithText("연습 전화 걸기").performClick()
+        rule.waitUntil(5_000) {
+            rule.waitForIdle()
+            server.count("/v1/actions/a1/approve") == 1
+        }
+    }
+}

@@ -51,7 +51,8 @@
     <string name="schedules_run_missed">놓침</string>
     <string name="schedules_run_cancelled">취소됨</string>
     <string name="schedules_run_expired">만료</string>
-    <string name="schedules_remove">지우기</string>
+    <string name="schedules_remove">예약 지우기</string>
+    <string name="schedules_remove_briefing">브리핑 지우기</string>
     <string name="schedules_removed">지웠어요</string>
     <string name="schedules_remove_failed">지우지 못했어요</string>
     <string-array name="schedules_weekdays">
