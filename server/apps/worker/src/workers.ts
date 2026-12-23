@@ -68,6 +68,8 @@ export interface Workers {
   computer: Worker<ComputerJob>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
   close(): Promise<void>;
+  /** 지금 처리 중인 job 수. */
+  active(): number;
 }
 
 /** 칸을 기다리는 끝. 죽은 작업을 거두는 `STALE_TASK_MS`(10분)와 정리 간격보다 길어야 그 칸이 비는 것을 본다. */
@@ -82,8 +84,19 @@ export function startWorkers(o: WorkersOptions): Workers {
   const chatDeps: ChatDeps = { db: o.db, redis: o.redis, runTurn: o.runTurn };
   const lock = new UserLock(o.redis, { prefix });
   const busyRetryMs = o.busyRetryMs ?? 250;
+  let active = 0;
+  const counted =
+    <A extends unknown[]>(process: (...args: A) => Promise<void>) =>
+    async (...args: A): Promise<void> => {
+      active++;
+      try {
+        await process(...args);
+      } finally {
+        active--;
+      }
+    };
 
-  const setup = new Worker<SetupJob>(QUEUE_SETUP, async (job) => runSetup(setupDeps, job.data.userId), {
+  const setup = new Worker<SetupJob>(QUEUE_SETUP, counted(async (job: Job<SetupJob>) => runSetup(setupDeps, job.data.userId)), {
     connection: o.redis.duplicate(),
     prefix,
     concurrency: 2,
@@ -91,7 +104,7 @@ export function startWorkers(o: WorkersOptions): Workers {
 
   const chat = new Worker<ChatJob>(
     QUEUE_CHAT,
-    async (job: Job<ChatJob>, token?: string) => {
+    counted(async (job: Job<ChatJob>, token?: string) => {
       try {
         await lock.run(job.data.userId, async () => {
           o.onChatJob?.(job.data, 'start');
@@ -107,7 +120,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         await job.moveToDelayed(Date.now() + busyRetryMs, token);
         throw new DelayedError();
       }
-    },
+    }),
     { connection: o.redis.duplicate(), prefix, concurrency: o.chatConcurrency ?? 4 },
   );
 
@@ -169,7 +182,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   type Waiting = ComputerJob & { slotBusySince?: number };
   const computer = new Worker<Waiting>(
     QUEUE_COMPUTER,
-    async (job: Job<Waiting>, token?: string) => {
+    counted(async (job: Job<Waiting>, token?: string) => {
       const { taskId, requestId } = job.data;
       const leave = keeper.enter(job.data);
       const postpone = async (): Promise<never> => {
@@ -217,7 +230,7 @@ export function startWorkers(o: WorkersOptions): Workers {
       } finally {
         leave();
       }
-    },
+    }),
     { connection: o.redis.duplicate(), prefix, concurrency: slots, ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
   );
 
@@ -230,6 +243,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     setup,
     chat,
     computer,
+    active: () => active,
     close: async () => {
       stopping.abort();
       await Promise.all([setup.close(), chat.close(), computer.close(), events.close()]);

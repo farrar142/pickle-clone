@@ -36,9 +36,9 @@ run() {
   fi
 }
 
-run '전부 성공' 0 6 ''
+run '전부 성공' 0 7 ''
 # 호출 순서
-expected=$'pull api db redis minio vault-node\n--profile prefetch pull computer-image\nup -d --wait db redis minio\nrun --rm -T vault-setup\nrun --rm api migrate\nup -d --wait vault-gate vault-node api worker launcher'
+expected=$'pull api db redis minio vault-node\n--profile prefetch pull computer-image\nup -d --wait db redis minio\nrun --rm -T vault-setup\nrun --rm api migrate\nstop worker\nup -d --wait vault-gate vault-node api worker launcher'
 : >"$tmp/calls"
 env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x PICKLE_DEPLOY_DIR="$tmp/dir" bash "$deploy" >/dev/null 2>&1
 got="$(sed -E 's/^compose -p pickle-clone (-f [^ ]+ )+--project-directory [^ ]+ //' "$tmp/calls")"
@@ -52,16 +52,17 @@ run '인프라 올림 실패' 1 3 'up -d --wait db'
 run '버킷 단계 실패' 1 4 'vault-setup'
 run '마이그레이션 실패' 1 5 'api migrate'
 # 교체 중 실패는 2
-run '교체 실패' 2 6 'up -d --wait vault-gate'
+run 'worker 내림 실패' 2 6 'stop worker'
+run '교체 실패' 2 7 'up -d --wait vault-gate'
 run 'APP_IMAGE 없음' 1 0 '' ''
 echo 'COMPOSE_PROFILES=claude-bridge' >"$tmp/dir/.env"
-run '다리를 켠 배포' 0 6 ''
+run '다리를 켠 배포' 0 7 ''
 if grep -q 'pull .*claude-bridge$' "$tmp/calls" && grep -q 'up .*launcher claude-bridge$' "$tmp/calls" && ! grep -q build "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 다리는 짓지 않고 받아서 올린다'; sed 's/^/  | /' "$tmp/calls"
 fi
 # 직접 조작: LIVE_PUBLIC_URL 이 있을 때만 겹쳐 live·coturn 을 올린다
 printf 'LIVE_PUBLIC_URL=\nLIVE_TURN_IP=192.0.2.1\n' >"$tmp/dir/.env"
-run '직접 조작이 꺼진 배포' 0 6 ''
+run '직접 조작이 꺼진 배포' 0 7 ''
 if ! grep -qE 'docker-compose\.live\.yml| live( |$)|coturn' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: LIVE_PUBLIC_URL 이 비면 지금처럼 배포한다'; sed 's/^/  | /' "$tmp/calls"
 fi
@@ -69,8 +70,8 @@ live_env() {
   printf '%s=x\n' LIVE_PUBLIC_URL LIVE_INTERNAL_TOKEN LIVE_TURN_URLS LIVE_TURN_SECRET LIVE_TURN_IP LIVE_REDIS_PASSWORD LIVE_REDIS_ADMIN_PASSWORD >"$tmp/dir/.env"
 }
 live_env
-run '직접 조작을 켠 배포' 0 6 ''
-if [ "$(grep -c 'docker-compose\.live\.yml' "$tmp/calls")" = 6 ] && grep -q 'pull .* coturn$' "$tmp/calls" && grep -q 'up .* launcher live coturn$' "$tmp/calls"; then pass=$((pass + 1)); else
+run '직접 조작을 켠 배포' 0 7 ''
+if [ "$(grep -c 'docker-compose\.live\.yml' "$tmp/calls")" = 7 ] && grep -q 'pull .* coturn$' "$tmp/calls" && grep -q 'up .* launcher live coturn$' "$tmp/calls"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo '실패: 켠 배포는 live·coturn 을 받고 올린다'; sed 's/^/  | /' "$tmp/calls"
 fi
 grep -v '^LIVE_REDIS_ADMIN_PASSWORD=' "$tmp/dir/.env" >"$tmp/env" && mv "$tmp/env" "$tmp/dir/.env"
@@ -78,11 +79,11 @@ run '직접 조작의 값이 빠지면 아무것도 바꾸지 않는다' 1 0 ''
 # 컴퓨터 이미지: .env 의 옛 headless 값은 버리고 compose 기본값을, 다른 값은 그대로 둔다
 echo 'COMPUTER_IMAGE=docker.io/onkernel/chromium-headless:old' >"$tmp/dir/.env"
 : >"$tmp/calls.image"
-run '옛 headless 값' 0 6 ''
+run '옛 headless 값' 0 7 ''
 if [ "$(sort -u "$tmp/calls.image")" = '' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo '실패: 옛 headless 값은 빈 값으로 덮는다'; fi
 echo 'COMPUTER_IMAGE=ghcr.io/example/app:v1' >"$tmp/dir/.env"
 : >"$tmp/calls.image"
-run '정한 값' 0 6 ''
+run '정한 값' 0 7 ''
 if [ "$(sort -u "$tmp/calls.image")" = '.env' ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo '실패: 정한 값은 .env 를 따른다'; fi
 rm "$tmp/dir/.env"
 : >"$tmp/calls"

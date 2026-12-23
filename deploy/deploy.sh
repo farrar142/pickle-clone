@@ -4,7 +4,7 @@
 # 전역 DEPLOY_DIR 은 다른 서비스 것이라 읽지 않는다.
 # compose 파일은 저장소의 docker-compose.prod.yml, 프로젝트 폴더는 PICKLE_DEPLOY_DIR 이다.
 # .env 에 LIVE_PUBLIC_URL 이 있으면 docker-compose.live.yml 을 겹쳐 live·coturn 도 올린다(직접 조작). 없으면 겹치지 않는다.
-# 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → vault·api·worker·launcher 교체 → 헬스.
+# 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault·api·worker·launcher 교체 → 헬스.
 # vault-node 는 이미지·설정이 같으면 다시 만들어지지 않는다(다시 만들면 켜 둔 접근이 사라진다).
 # 종료 코드: 1 교체 전에 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 # 실패 출력은 PR 댓글에 실릴 수 있다 — 경로·주소·환경 값을 찍지 않는다.
@@ -56,5 +56,7 @@ compose --profile prefetch pull computer-image || exit 1
 compose up -d --wait db redis minio || exit 1
 compose run --rm -T vault-setup <"$repo/deploy/vault-node/setup.sh" || exit 1
 compose run --rm api migrate || exit 1
+# `up` 은 바뀐 서비스를 모두 내린 뒤에야 새것을 띄운다. worker 를 여기서 먼저 내려, 그 종료 유예(최대 60초) 동안 옛 api 가 응답하게 한다.
+compose stop worker || exit 2
 # worker·launcher 는 api 와 같은 이미지다. 교체된 worker 는 시작 때 남은 작업·컨테이너를 정리한다(§8).
 compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} ${live[@]+"${live[@]}"} || exit 2

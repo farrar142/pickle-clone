@@ -13,6 +13,7 @@ import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
 import { recoverSetups } from './setup.js';
+import { shutdown } from './shutdown.js';
 import { createTurnRunner } from './turn.js';
 import { discardOneTime } from './vaultFill.js';
 import { computerUserLock, startWorkers } from './workers.js';
@@ -105,11 +106,15 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     clearInterval(staleCloser);
     clearInterval(requeuer);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
-    void workers
-      .close()
-      .then(() => queues.close())
-      .then(() => redis.quit())
-      .then(() => handle.close())
-      .then(() => process.exit(0));
+    void shutdown({
+      steps: [
+        ['workers', () => workers.close()],
+        ['queues', () => queues.close()],
+        ['redis', () => redis.quit()],
+        ['db', () => handle.close()],
+      ],
+      active: workers.active,
+      redis,
+    }).then((code) => process.exit(code));
   });
 }
