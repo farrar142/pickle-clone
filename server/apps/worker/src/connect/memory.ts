@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { memories, type Db } from '@pickle/db';
-import { isSecretFact } from '@pickle/protocol';
+import { isSecretFact, UPCOMING_KEEP_MS } from '@pickle/protocol';
 import { stripLinks } from './mask.js';
 
 export const MEMORY_KINDS = ['person', 'interest', 'routine', 'upcoming', 'work', 'place'] as const;
@@ -10,9 +10,6 @@ export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export const MEMORY_TEXT_MAX = 60;
 export const MEMORY_MAX = 100;
 const CANDIDATES_MAX = 15;
-const DAY = 24 * 60 * 60_000;
-/** 「다가오는 일」은 그 날짜가 지나고 7일 뒤 지운다. */
-const UPCOMING_KEEP = 7 * DAY;
 
 export interface Candidate {
   kind: MemoryKind;
@@ -43,8 +40,8 @@ export function parseCandidates(reply: Record<string, unknown>, now: Date): Cand
     let expiresAt: Date | null = null;
     if (c.kind === 'upcoming') {
       const at = typeof c.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.date) ? Date.parse(`${c.date}T00:00:00Z`) : Number.NaN;
-      if (Number.isNaN(at) || at + UPCOMING_KEEP <= now.getTime()) continue;
-      expiresAt = new Date(at + UPCOMING_KEEP);
+      if (Number.isNaN(at) || at + UPCOMING_KEEP_MS <= now.getTime()) continue;
+      expiresAt = new Date(at + UPCOMING_KEEP_MS);
     }
     const same = Number.isInteger(c.same) && (c.same as number) > 0 ? (c.same as number) : undefined;
     out.push({ kind: c.kind as MemoryKind, text, expiresAt, ...(same ? { same } : {}) });

@@ -27,7 +27,10 @@ import kr.co.sandcorp.pickle.protocol.scheduleRuns
 private val ChatItem.scheduleId: String?
     get() = if (role == "pickle") (body["scheduleId"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } else null
 
-/** 말풍선 아래 자리: 바깥 내용 표시, 「자동으로 만든 것」의 「지우기」. */
+private val ChatItem.isBriefing: Boolean
+    get() = (body["scheduleKind"] as? JsonPrimitive)?.contentOrNull == "briefing"
+
+/** 말풍선 아래 자리: 바깥 내용 표시, 「자동으로 만든 것」의 지우기. */
 @Composable
 internal fun BubbleExtras(item: ChatItem) {
     if (item.external) {
@@ -57,7 +60,7 @@ internal fun BubbleExtras(item: ChatItem) {
         return
     }
     if (!checked) return
-    TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.schedules_remove)) }
+    TextButton(onClick = { confirming = true }) { Text(stringResource(if (item.isBriefing) R.string.schedules_remove_briefing else R.string.schedules_remove)) }
     if (failed) Text(stringResource(R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     if (confirming) {
         AlertDialog(

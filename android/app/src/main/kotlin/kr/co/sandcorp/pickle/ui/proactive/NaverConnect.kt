@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -53,8 +54,8 @@ internal fun naverAddress(input: String): String? {
 private val SECTIONS = listOf(
     R.string.connect_read_title to listOf(R.string.connect_read_inbox_naver, R.string.connect_read_sent, R.string.connect_read_asked_naver),
     R.string.connect_memory_title to listOf(R.string.connect_memory_kept, R.string.connect_memory_not_kept, R.string.connect_memory_after, R.string.connect_memory_delete),
-    R.string.connect_model_title to listOf(R.string.connect_model),
-    R.string.connect_does_title to listOf(R.string.connect_does_naver, R.string.connect_does_not_naver),
+    R.string.connect_model_title_naver to listOf(R.string.connect_model),
+    R.string.connect_does_title to listOf(R.string.connect_does_naver, R.string.connect_does_briefing, R.string.connect_does_not_naver),
 )
 
 // 네이버 도움말(회원정보 8584·19238, 메일 21344)에서 확인한 자리.
@@ -87,6 +88,14 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
     val waiting = attempt == NaverAttempt.Waiting
     val scroll = rememberScrollState()
     val links = LocalUriHandler.current
+
+    // 까닭이 끼어들어 밀린 「동의하고 연결」까지 보인다.
+    LaunchedEffect(error, accessOff) {
+        if (error != null || accessOff) {
+            withFrameNanos {}
+            scroll.animateScrollTo(scroll.maxValue)
+        }
+    }
 
     DisposableEffect(server) { onDispose { server.connect.leaveNaver() } }
     LaunchedEffect(attempt) {
