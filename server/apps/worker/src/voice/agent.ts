@@ -12,7 +12,7 @@ import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
 import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
-export type AgentTransport = Pick<RealtimeTransport, 'join' | 'deleteRoom'>;
+export type AgentTransport = Pick<RealtimeTransport, 'createRoom' | 'join' | 'deleteRoom'>;
 
 export interface AgentDeps extends CallTurnDeps {
   clock: Clock;
@@ -91,10 +91,13 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
 
   let room: RoomSession & { onMuted?: (listener: () => void) => void };
   try {
+    // 연습 전화의 방은 관리 키가 있는 여기서 만든다(명세 07 §9). 다른 통화의 방은 api 가 만들었다.
+    if (call.kind === 'phone') await deps.transport.createRoom(callId);
     room = await deps.transport.join(callId, AGENT_IDENTITY);
   } catch (e) {
     console.error('[voice] 방에 들어가지 못했다', callId, (e as Error).message);
     await close('agent_lost');
+    if (call.kind === 'phone') await reportPhone(deps, userId, callId);
     return;
   }
 

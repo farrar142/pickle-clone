@@ -99,7 +99,7 @@ async function setup(script: PhoneScript, handler: (s: Seen) => unknown, terms: 
 const pushed: Array<{ type: string; title?: string }> = [];
 /** worker 의 `phone` job: 결과 말풍선과 알림. */
 async function report(c: { userId: string; phoneCallId: string }) {
-  const feature = phoneFeature({ settings, queues: e.queues, rooms: new LoopbackTransport(), gateway: new StubVoiceGateway() });
+  const feature = phoneFeature({ settings, queues: e.queues, gateway: new StubVoiceGateway() });
   const deps = { db: e.t.db, redis: e.redis, now: () => NOW, push: { sendNotice: async (_u: string, d: { type: string }) => void pushed.push(d) } } as never as FeatureDeps;
   await feature.phoneJob!(deps, { phoneCallId: c.phoneCallId, userId: c.userId });
   await feature.phoneJob!(deps, { phoneCallId: c.phoneCallId, userId: c.userId });
