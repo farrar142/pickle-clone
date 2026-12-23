@@ -278,13 +278,13 @@ mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. `CALLS_MAX_CONC
 
 ## 7. 받아 적은 글
 
-`messages` 에 말풍선으로 남는다: 사용자 말은 `role=user, body={text, voice:{callId}}`, 피클 말은 `role=pickle, body={text, voice:{callId, cut?}}`. 앱은 한 통화의 말풍선을 「통화 · 3분」 머리 아래 묶는다.
+`messages` 에 말풍선으로 남는다: 사용자 말은 `role=user, body={text, voice:{callId}}`, 피클 말은 `role=pickle, body={text, voice:{callId, cut?}}`. 앱은 한 통화의 말풍선을 「통화 · 3분」(1분 미만은 「통화 · 13초」) 머리 아래 묶는다.
 
 ### 채팅의 통화
 
-- 연결됐던 사용자 통화(`active`)를 닫을 때 서버가 `role=pickle, kind=text, body={voice:{callId}, callSeconds}`, `clientId=call:{callId}:end` 한 줄을 남긴다. 오간 말이 없어도 채팅에 「통화 · 1분」이 보이고 앱을 다시 열어도 남는다. 연결되지 못한 통화(`starting`)와 대행 전화는 남기지 않는다.
+- 연결됐던 사용자 통화(`active`)를 닫을 때 서버가 `role=pickle, kind=text, body={voice:{callId}, callSeconds}`, `clientId=call:{callId}:end` 한 줄을 남긴다. 오간 말이 없어도 채팅에 「통화 · 13초」처럼 보이고 앱을 다시 열어도 남는다. 연결되지 못한 통화(`starting`)와 대행 전화는 남기지 않는다.
 - 이 줄에는 `text` 가 없다. 말풍선을 그리지 않고 모델 이력에도 싣지 않으며, 채팅 차례의 「답할 말」을 고를 때 `call:` 과 함께 빠진다.
-- 말이 있는 통화에서도 머리는 `callId` 마다 하나다. 분은 `callSeconds`(통화를 만든 때부터 닫은 때까지)를 올림하고 적어도 1이며, 줄이 아직 없으면(통화 중) 첫 말과 끝 말 사이다.
+- 말이 있는 통화에서도 머리는 `callId` 마다 하나다. 길이는 `callSeconds`(양쪽이 연결된 `active_at` 부터 닫은 때까지)만 쓴다. 1분 미만은 초(적어도 1초), 그 위는 올림한 분이다. 줄이 아직 없으면(통화 중) 머리는 「통화」다.
 
 받아 적은 글은 틀릴 수 있으므로 **사용자가 친 말로 치지 않는다.**
 
@@ -516,7 +516,7 @@ sequenceDiagram
 | 통화 화면 | 피클 모습(정지), 이름, 시간, 스피커·음소거·종료, 접기 | 「연결 중」·「다시 연결 중」·끝난 까닭 |
 | 접은 카드 | 채팅 위쪽 작은 카드: 이름·시간·음소거·종료 | |
 | 통화 권한 | 첫 통화에서 마이크 다음에 알림 허락을 한 번 묻는다(첫 말 보내기와 횟수를 함께 쓴다. 거절해도 통화한다) | 마이크 거절: 「마이크를 허용해야 통화할 수 있어요」, 권한 창이 더 뜨지 않으면 「설정 열기」. 「직접 말하기」도 같다 |
-| 통화 말풍선 | 「통화 · 3분」 아래 묶음. 말이 없던 통화는 머리 한 줄 | |
+| 통화 말풍선 | 「통화 · 3분」·「통화 · 13초」 아래 묶음. 말이 없던 통화는 머리 한 줄 | |
 | 전화 허락 카드 | 「연습 전화」, 상대·용건·조건·알려 줄 것, 연습 전화 걸기·취소 | |
 | 받는 화면 | 「연습 전화 · 내가 {상대} 역할」, 받기·거절, 대본, 직접 말하기, 주인 질문 카드 | 「이미 끝난 전화예요」 |
 | 질문 카드 | 「연습 전화」, 상대의 말, 답 입력, 보내기 | 60초가 지나면 다시 걸기 카드 |
@@ -552,7 +552,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 
 | 표 | 칸 |
 |---|---|
-| `calls` | `id`, `user_id`, `kind`(user·phone), `status`, `end_reason`, `heartbeat_at`, `created_at`, `ended_at`. 사용자당 끝나지 않은 `user` 통화 하나(부분 유일 색인) |
+| `calls` | `id`, `user_id`, `kind`(user·phone), `status`, `end_reason`, `heartbeat_at`, `created_at`, `active_at`, `ended_at`. 사용자당 끝나지 않은 `user` 통화 하나(부분 유일 색인) |
 | `phone_calls` | `id`, `user_id`, `call_id`, `from_call_id`, `practice`(이 조각은 늘 참), `contact_id`, `label`, `purpose`, `terms` jsonb, `disclose` jsonb, `status`, `outcome`, `result` jsonb, `title`, `archived_at`, 시각들 |
 | `phone_lines` | `phone_call_id`, `seq`, `speaker`(pickle·other), `text`, `created_at` |
 | `phone_questions` | `id`, `phone_call_id`, `question`, `answer`, `status`, 시각들 |

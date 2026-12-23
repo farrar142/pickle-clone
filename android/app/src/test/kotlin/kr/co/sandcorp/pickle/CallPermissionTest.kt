@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,8 @@ class CallPermissionTest {
         now = { 0 },
     )
 
+    private fun lifecycle(state: Lifecycle.State) = rule.activityRule.scenario.moveToState(state)
+
     private fun button(): () -> Unit {
         var start: ((String) -> Unit)? = null
         val owner = object : ActivityResultRegistryOwner {
@@ -115,6 +118,41 @@ class CallPermissionTest {
         rule.runOnIdle {
             assertEquals(2, started)
             assertEquals(2, asked.size)
+        }
+    }
+
+    @Test
+    fun 마이크_창과_알림_창을_거쳐_허락하면_한_번_누름으로_통화_하나가_시작된다() {
+        button()()
+        // 권한 창이 뜨면 화면이 멈췄다가 답과 함께 돌아온다.
+        for (i in 1..2) {
+            lifecycle(Lifecycle.State.STARTED)
+            answer(granted = true)
+            lifecycle(Lifecycle.State.RESUMED)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertEquals(listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), asked)
+            assertEquals(1, started)
+            assertNull(calls.state.value!!.notice)
+        }
+    }
+
+    @Test
+    fun 설정에서_마이크를_켜고_돌아와_누르면_알림을_묻고_통화_하나가_시작된다() {
+        val call = button()
+        shadowOf(rule.activity.packageManager).setShouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO, false)
+        call()
+        answer(granted = false)
+        lifecycle(Lifecycle.State.CREATED)
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        lifecycle(Lifecycle.State.RESUMED)
+        call()
+        answer(granted = true)
+        rule.runOnIdle {
+            assertEquals(listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS), asked)
+            assertEquals(1, started)
+            assertNull(calls.state.value!!.notice)
         }
     }
 

@@ -51,7 +51,7 @@ export function agentCallTimeout(call: { kind: CallKind; status: CallStatus; cre
 export async function activateCall({ db, redis }: CallDeps, callId: string, now: number): Promise<boolean> {
   const [row] = await db
     .update(calls)
-    .set({ status: 'active', heartbeatAt: new Date(now) })
+    .set({ status: 'active', activeAt: new Date(now), heartbeatAt: new Date(now) })
     .where(and(eq(calls.id, callId), eq(calls.status, 'starting')))
     .returning({ userId: calls.userId });
   if (!row) return false;
@@ -81,7 +81,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
   const at = new Date(now);
   const closed = await db.transaction(async (tx) => {
     const [row] = await tx
-      .select({ userId: calls.userId, kind: calls.kind, status: calls.status, createdAt: calls.createdAt })
+      .select({ userId: calls.userId, kind: calls.kind, status: calls.status, createdAt: calls.createdAt, activeAt: calls.activeAt })
       .from(calls)
       .where(and(eq(calls.id, callId), ne(calls.status, 'ended')))
       .for('update');
@@ -93,7 +93,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
             userId: row.userId,
             role: 'pickle',
             kind: 'text',
-            body: { voice: { callId }, callSeconds: Math.max(0, Math.round((now - row.createdAt.getTime()) / 1000)) },
+            body: { voice: { callId }, callSeconds: Math.max(0, Math.round((now - (row.activeAt ?? row.createdAt).getTime()) / 1000)) },
             clientId: `call:${callId}:end`,
           })
         : null;
