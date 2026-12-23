@@ -18,6 +18,8 @@ export const TIMING = {
   appendMs: 1500,
   /** 이보다 긴 말소리면 끼어든 것으로 본다. */
   bargeInMs: 500,
+  /** 이보다 짧은 말소리는 받아쓰지 않는다. 합성 음성의 「네」「응」「어」는 224ms 이상, 짧은 소음은 96~160ms. */
+  minVoicedMs: 192,
   fillerMs: 1200,
   stallMs: 20_000,
   /** 마이크 소리의 침묵(음소거면 소리가 안 와서 세지 않는다). */
@@ -50,7 +52,8 @@ export interface TurnRequest {
 export interface ConversationIo {
   clock: Clock;
   detect: SpeechDetector;
-  transcribe(pcm: Int16Array): Promise<string>;
+  /** 말이 아닌 소리였으면 null. */
+  transcribe(pcm: Int16Array): Promise<string | null>;
   synth(text: string, signal: AbortSignal): AsyncIterable<Int16Array>;
   /** 내보낸 표본 수를 돌려준다. */
   play(frames: AsyncIterable<Int16Array>, signal: AbortSignal): Promise<number>;
@@ -73,6 +76,8 @@ interface Draft {
   saved: boolean;
   /** 피클이 소리를 내는 중에 시작한 말. 메아리·맞장구를 거른다. */
   overPickle: boolean;
+  /** 말소리였는데 글이 빈 적이 있다. 소음·메아리는 세지 않는다. */
+  unheard: boolean;
 }
 
 class Queue {
@@ -181,7 +186,7 @@ export class Conversation {
     if (this.stopped) return;
     this.resetSilence();
     this.draft = null;
-    this.decide({ parts: [text], speaking: false, pending: 0, endedAt: this.io.clock.now(), saved: false, overPickle: false });
+    this.decide({ parts: [text], speaking: false, pending: 0, endedAt: this.io.clock.now(), saved: false, overPickle: false, unheard: false });
   }
 
   /** 사용자 말·답과 겹치지 않는 틈에 한 번 튼다. */
@@ -275,7 +280,7 @@ export class Conversation {
       this.segment = prior;
       return;
     }
-    this.segment = { parts: [], speaking: true, pending: 0, endedAt: 0, saved: false, overPickle };
+    this.segment = { parts: [], speaking: true, pending: 0, endedAt: 0, saved: false, overPickle, unheard: false };
   }
 
   private onVoice(voicedMs: number): void {
@@ -297,17 +302,19 @@ export class Conversation {
     draft.endedAt = this.io.clock.now();
     // 피클이 말할 때의 짧은 소리(맞장구)는 말로 치지 않는다.
     if (draft.overPickle && voicedMs <= TIMING.bargeInMs) return this.carryOn();
+    if (voicedMs < TIMING.minVoicedMs) return this.ignore(draft);
     draft.pending += 1;
     this.draft = draft;
     this.io.transcribe(audio).then(
       (text) => {
         draft.pending -= 1;
-        const heard = text.trim();
+        const heard = text?.trim() ?? '';
         const speaking = [...(this.reply?.saying ?? []), this.phraseText];
         const echo = draft.overPickle && isEcho(heard, speaking);
         if (heard && !echo) draft.parts.push(heard);
+        if (text !== null && !heard) draft.unheard = true;
         if (draft.speaking || draft.pending || this.stopped) return;
-        this.decide(draft, echo);
+        this.decide(draft);
       },
       (e) => {
         console.warn('[voice] 인식 실패', (e as Error).message);
@@ -324,12 +331,18 @@ export class Conversation {
     reply.resume();
   }
 
-  private decide(draft: Draft, echo = false): void {
+  /** 소음이었다. 앞말에 이어 붙이던 참이면 앞말로 답한다. */
+  private ignore(draft: Draft): void {
+    if ((draft.parts.length || draft.unheard) && !draft.pending && !this.stopped) return this.decide(draft);
+    this.carryOn();
+  }
+
+  private decide(draft: Draft): void {
     const text = draft.parts.join(' ');
     if (!text) {
       if (this.draft === draft) this.draft = null;
       if (this.reply) return this.carryOn();
-      if (echo) return;
+      if (!draft.unheard) return;
       this.empties += 1;
       if (this.empties >= 2) {
         this.empties = 0;

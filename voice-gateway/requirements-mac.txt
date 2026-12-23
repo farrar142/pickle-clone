@@ -2,3 +2,4 @@
 mlx-whisper==0.4.3
 mlx-audio==0.6.13
 mlx==0.33.0
+onnxruntime==1.32.0

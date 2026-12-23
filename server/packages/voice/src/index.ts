@@ -10,7 +10,8 @@ export interface SttSession {
   /** 한 말이 끝났다. `onFinal` 이 한 번 온다(알아들은 것이 없으면 빈 글). 세션은 이어 쓴다. */
   end(): void;
   onPartial(listener: (text: string) => void): void;
-  onFinal(listener: (text: string) => void): void;
+  /** `noSpeech` 는 말이 아닌 소리라 글을 비운 것이다(옛 게이트웨이는 주지 않는다). */
+  onFinal(listener: (text: string, noSpeech?: boolean) => void): void;
   onError(listener: (error: Error) => void): void;
   close(): void;
 }

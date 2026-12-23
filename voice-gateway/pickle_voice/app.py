@@ -177,6 +177,7 @@ async def _transcribe_loop(ws, models: Models, session: str, lang: str):
             pcm = bytes(audio[: len(audio) - len(audio) % 2])
             audio.clear()
             text = ""
+            no_speech = False
             if len(pcm) >= MIN_UTTERANCE_BYTES:
                 started = models.clock()
                 try:
@@ -186,13 +187,18 @@ async def _transcribe_loop(ws, models: Models, session: str, lang: str):
                     log.error("stt session=%s failed=%s", session, type(error).__name__)
                     await ws.send_json({"type": "error", "code": "stt_failed"})
                     continue
+                no_speech, text = text is None, text or ""
                 log.info(
-                    "stt session=%s audio_ms=%d ms=%d",
+                    "stt session=%s audio_ms=%d ms=%d no_speech=%d",
                     session,
                     len(pcm) * 1000 // (STT_SAMPLE_RATE * 2),
                     (models.clock() - started) * 1000,
+                    no_speech,
                 )
-            await ws.send_json({"type": "final", "text": text.strip()})
+            final = {"type": "final", "text": text.strip()}
+            if no_speech:
+                final["noSpeech"] = True
+            await ws.send_json(final)
         else:
             await ws.send_json({"type": "error", "code": "bad_message"})
 

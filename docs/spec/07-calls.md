@@ -148,7 +148,8 @@ sequenceDiagram
 | 끼어들기 | 0.5초 넘는 말소리면 재생을 멈추고 만들던 답을 버린다(이미 실행한 도구는 되돌리지 않는다). 받아 적은 글이 비면 [이어서 말한다](https://docs.livekit.io/agents/logic/turns.md). 저장하는 피클 말은 들려준 데까지다 |
 | 메아리 | 앱의 [에코 제거](https://docs.livekit.io/reference/client-sdk-android/livekit-android-sdk/io.livekit.android.room.track/-local-audio-track-options/index.html)(기본값 켬)에 더해, 받아 적은 글이 지금 말하는 문장과 거의 같으면 버린다. 처음에는 귀 쪽 스피커, 「스피커」로 바꾼다 |
 | 침묵 | 20초 아무 말 없으면 「듣고 있어요」 한 번. 그 뒤 40초 더 없으면 끊는다 |
-| 못 알아들음 | 말소리는 있었는데 글이 비기를 두 번 이어 하면 「잘 안 들려요. 다시 말해 주시겠어요?」. 뜻이 안 통하는 글이면 모델이 되묻는다 |
+| 말이 아닌 소리 | whisper 는 무음·소음에도 문장을 지어내고, `no_speech_prob`·`avg_logprob` 로는 진짜 말과 갈리지 않는다. 서버는 말소리가 192ms 보다 짧으면 받아쓰지 않는다. 게이트웨이의 받아쓰기 규칙은 소리를 Silero VAD 로 다시 보아 말소리 창이 2개(64ms) 이어지지 않으면 빈 글과 `noSpeech` 를 내고, 지어내기 쉬운 문장(「감사합니다」 등)은 말소리가 500ms 보다 짧을 때만 버린다(192ms 이상이었으면 `noSpeech` 없는 빈 글이라 못 알아들은 말로 센다). VAD 가 말로 듣는 소리(사람 목소리를 닮은 울림, 남의 말, TV)는 거르지 못한다 |
+| 못 알아들음 | 말소리는 있었는데(소음으로 버린 것은 빼고) 글이 비기를 두 번 이어 하면 「잘 안 들려요. 다시 말해 주시겠어요?」. 뜻이 안 통하는 글이면 모델이 되묻는다 |
 | 숫자 | 전화번호·숫자는 인식과 합성이 모두 약하다. 합성 앞에서 숫자를 한글로 푼다(「010」→「공일공」). 알아들은 번호·시각·금액·인원은 되물어 확인한 뒤에 쓴다 |
 | 음소거 | 마이크 트랙을 끊는다. 침묵 시간을 세지 않는다 |
 | 긴 통화 | 29분에 알리고 30분에 끊는다 |
@@ -575,7 +576,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 
 | 길 | 주고받는 것 |
 |---|---|
-| `WS /v1/stt?lang=ko` | 보냄: PCM16LE mono 16kHz(binary), 한 말의 끝 `{"type":"end"}`. 받음: `{"type":"partial","text"}`, `end` 마다 `{"type":"final","text"}` 하나. 연결은 이어 쓴다 |
+| `WS /v1/stt?lang=ko` | 보냄: PCM16LE mono 16kHz(binary), 한 말의 끝 `{"type":"end"}`. 받음: `{"type":"partial","text"}`, `end` 마다 `{"type":"final","text","noSpeech"?}` 하나. `noSpeech: true` 는 말이 아니어서 글을 비운 것이다. 연결은 이어 쓴다 |
 | `POST /v1/tts` `{text, voice}` | PCM16LE mono 24kHz 흐름(chunked) |
 | `GET /v1/health` | `{"loaded": true}`(인식이 올라와 있음) |
 | `POST /v1/load` `{"tts": false}` | 202. 인식은 늘 올리고 `tts` 가 참이면 합성도 올린다. 올리지 않은 합성에 `/v1/tts` 가 오면 그때 올린다 |

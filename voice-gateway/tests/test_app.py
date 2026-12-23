@@ -259,3 +259,15 @@ def test_logs_carry_no_speech(caplog):
     assert "stt session=call-1" in caplog.text
     assert "비밀" not in caplog.text
     assert TOKEN not in caplog.text
+
+
+def test_stt_marks_sound_that_is_not_speech():
+    async def scenario(g):
+        g.stt.transcribe = lambda pcm, lang: None
+        async with g.listen() as ws:
+            await ws.receive_json()
+            await ws.send_bytes(SECOND)
+            await ws.send_json({"type": "end"})
+            assert await ws.receive_json() == {"type": "final", "text": "", "noSpeech": True}
+
+    run(scenario)
