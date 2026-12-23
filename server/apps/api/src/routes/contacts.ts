@@ -1,6 +1,6 @@
 // 연락처 ID·조회·추가·단계·차단·추가 대화·말하지 않는 것(명세 05 §11). #420
 import { randomInt } from 'node:crypto';
-import { and, asc, count, desc, eq, inArray, isNull, ne, notExists, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, ne, notExists, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { blocks, contacts, neverItems, peerErrands, peerMessages, pickles, users, type DbExecutor } from '@pickle/db';
 import { bumpShareVersion, onConnected, onDisconnected, publishEvent, runPeer, type ContactFinder, type PeerWork } from '@pickle/events';
