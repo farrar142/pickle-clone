@@ -47,10 +47,12 @@ object AppForeground {
         return returned
     }
 
-    /** [rotating] 은 회전 등으로 곧 다시 만들어지는 것이라 뒤로 간 것이 아니다. */
-    fun onStop(rotating: Boolean = false) {
+    /** [rotating] 은 회전 등으로 곧 다시 만들어지는 것이라 뒤로 간 것이 아니다. 앱이 뒤로 갔으면 true. */
+    fun onStop(rotating: Boolean = false): Boolean {
         started = (started - 1).coerceAtLeast(0)
-        if (started == 0 && !rotating) left = true
+        val leaving = started == 0 && !rotating
+        if (leaving) left = true
+        return leaving
     }
 
     fun reset() {

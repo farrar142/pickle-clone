@@ -28,15 +28,45 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         val permission = PermissionPush.from(data)
         if (done == null && permission == null) return false
         if (isForeground()) return false
+        return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
+    }
+
+    /**
+     * 앱이 뒤로 갔다: 아직 답을 기다리는 허락·입력·직접 조작 요청을 알린다(전경에서 버린 푸시를 대신한다).
+     * [answering] 은 버튼을 눌러 확정을 기다리는 요청이다.
+     */
+    fun notifyPending(cards: Map<String, CardSnapshot>, answering: Set<String> = emptySet()) {
+        for ((cardId, card) in cards) {
+            val state = card.state as? JsonObject ?: continue
+            val requestId = state.text("requestId") ?: continue
+            if (state.text("status") != "open" || requestId in answering) continue
+            val form = state.text("form")
+            val takeover = state.text("host") != null
+            val title = when {
+                form != null -> inputTitle(form, state)
+                takeover -> context.getString(R.string.push_takeover)
+                else -> state.text("title").orEmpty()
+            }
+            val push = PermissionPush(requestId, taskId = "", cardId, title, input = form != null || takeover)
+            post(requestId, PERMISSION_ID, permissionRequest(push))
+        }
+    }
+
+    /** 입력 카드의 알림 본문. 서버가 푸시에 싣는 제목(`inputTitle`)과 같은 말이다. */
+    private fun inputTitle(form: String, state: JsonObject): String = when (form) {
+        "login" -> context.getString(R.string.push_input_login, state.text("site").orEmpty())
+        "code" -> context.getString(R.string.push_input_code, state.text("site").orEmpty())
+        "card" -> context.getString(R.string.push_input_card)
+        "access" -> context.getString(R.string.push_input_access)
+        "card_site" -> context.getString(R.string.push_input_card_site)
+        else -> state.text("label") ?: context.getString(R.string.push_input_secret)
+    }
+
+    private fun post(tag: String, id: Int, notification: Notification): Boolean {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         ensureChannels()
         // 권한 확인과 notify 를 한 함수에 둔다 — lint(MissingPermission)는 함수 밖의 확인을 보지 못한다.
-        val notifications = NotificationManagerCompat.from(context)
-        if (done != null) {
-            notifications.notify(done.taskId, TASK_DONE_ID, taskDone(done))
-        } else {
-            notifications.notify(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
-        }
+        NotificationManagerCompat.from(context).notify(tag, id, notification)
         return true
     }
 
@@ -45,8 +75,8 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         val notifications = NotificationManagerCompat.from(context)
         for (card in cards) {
             val state = card.state as? JsonObject ?: continue
-            val requestId = (state["requestId"] as? JsonPrimitive)?.contentOrNull ?: continue
-            if ((state["status"] as? JsonPrimitive)?.contentOrNull != "open") notifications.cancel(requestId, PERMISSION_ID)
+            val requestId = state.text("requestId") ?: continue
+            if (state.text("status") != "open") notifications.cancel(requestId, PERMISSION_ID)
         }
     }
 
@@ -58,6 +88,8 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
             if (shown.id == TASK_DONE_ID && shown.notification.extras.getString(EXTRA_CARD_ID) in cardIds) nm.cancel(shown.tag, shown.id)
         }
     }
+
+    private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 
     private fun taskDone(push: TaskDonePush): Notification {
         val label = context.getString(if (push.ok) R.string.push_done else R.string.push_failed)
@@ -76,6 +108,8 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
             .setContentTitle(context.getString(if (push.input) R.string.push_input else R.string.push_permission))
             .setContentText(push.title)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            // 나갈 때마다 같은 요청을 덮어써도 다시 울리지 않는다.
+            .setOnlyAlertOnce(true)
             .build()
 
     private fun builder(channelId: String, key: String, intent: Intent) = NotificationCompat.Builder(context, channelId)

@@ -24,6 +24,8 @@ const openTakeover = (requestId: string, ...more: Array<SQL | undefined>) =>
 
 /** 알림(명세 §7). 제목 「입력이 필요해요」는 `input` 으로 앱이 만든다. 호스트·이유·작업 내용은 싣지 않는다. */
 export const TAKEOVER_PUSH_BODY = '직접 해야 하는 단계가 있어요';
+/** 넘겨받은 뒤 작업 카드의 지금 하는 일. */
+export const TAKEOVER_DRIVING_LABEL = '직접 조작 중';
 
 /**
  * 넘기기 요청과 카드를 만든다. 첫 마감은 지금 + `holdSeconds`(`capAt` 까지).
@@ -92,7 +94,12 @@ export async function claimTakeover(db: Db, redis: Redis, o: { userId: string; r
     if (first) {
       const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.requestId, o.requestId)).for('update');
       const patched = await patchCardTx(tx, { userId: o.userId, cardId: card!.id, ops: [{ op: 'replace', path: '/holdUntil', value: null }] });
-      return { claim: first, envs: [patched.env] };
+      const envs = [patched.env];
+      const [taskCard] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, first.taskId), isNull(cards.requestId))).for('update');
+      if (taskCard) {
+        envs.push((await patchCardTx(tx, { userId: o.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: TAKEOVER_DRIVING_LABEL }] })).env);
+      }
+      return { claim: first, envs };
     }
     const [again] = await tx
       .update(permissionRequests)
