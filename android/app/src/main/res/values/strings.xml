@@ -320,6 +320,13 @@
     <string name="contact_copy">복사</string>
     <string name="contact_my_qr">내 QR</string>
     <string name="contact_share_link">링크 공유</string>
+    <string name="invite_link_create">초대 링크 만들기</string>
+    <string name="invite_link_title">초대 링크</string>
+    <string name="invite_link_remaining">남은 초대 %1$d</string>
+    <string name="invite_link_until">%1$s까지</string>
+    <string name="invite_link_revoke">취소</string>
+    <string name="invite_link_failed">초대 링크를 만들지 못했어요</string>
+    <string name="error_invite_closed">쓸 수 없는 초대예요</string>
     <string name="contact_scan">QR 찍기</string>
     <string name="contact_scan_failed">QR 을 찍지 못했어요</string>
     <string name="contact_their_id">상대 ID</string>

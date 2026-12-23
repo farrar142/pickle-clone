@@ -31,6 +31,7 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
             busy = s.busy,
             onSubmit = { code -> controller.launch { submitInvite(code) } },
             onHaveAccount = controller::haveAccount,
+            linkCode = s.code,
         )
         is Screen.Login -> LoginScreen(
             error = s.error,

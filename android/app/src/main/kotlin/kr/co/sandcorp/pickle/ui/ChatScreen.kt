@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import kr.co.sandcorp.pickle.ui.peer.ContactsTab
 import kr.co.sandcorp.pickle.ui.peer.PeerCardActions
+import kr.co.sandcorp.pickle.ui.peer.InviteLinkButton
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
@@ -314,6 +315,10 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
         if (mine) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
         else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
+        val contacts = LocalContacts.current
+        if (item.offersInvite && contacts != null) {
+            InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).padding(top = PickleTheme.spacing.sm))
+        }
         if (item.pending) Text(stringResource(R.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (item.failed) {
             Text(

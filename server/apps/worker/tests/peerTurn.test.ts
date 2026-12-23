@@ -117,6 +117,8 @@ describe('offer_invite', () => {
     const a = await newUser();
     handler = once('offer_invite', {}, '');
     await say(a, '영희한테 안부 전해줘');
+    expect(scripted.seen[0]!.tools).toContain('offer_invite');
+    expect(scripted.seen[0]!.system).toContain('offer_invite');
     const last = (await e.t.db.select().from(messages).where(and(eq(messages.userId, a), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).at(-1)!;
     expect(last.body).toMatchObject({ invite: true, text: expect.stringContaining('초대 링크') });
     handler = () => textReply('네');

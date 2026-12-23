@@ -22,6 +22,17 @@ import java.io.IOException
 @Serializable
 data class ContactIdResponse(val contactId: String)
 
+/** 만들 때 한 번만 내려온다. */
+@Serializable
+data class CreatedInviteLink(val id: String, val url: String, val expiresAt: String)
+
+/** [status] 는 `active`·`used`·`expired`·`revoked`. */
+@Serializable
+data class InviteLink(val id: String, val status: String, val expiresAt: String)
+
+@Serializable
+data class InviteLinks(val items: List<InviteLink>, val remaining: Int)
+
 @Serializable
 data class ContactLookup(val pickleName: String, val ownerName: String)
 
@@ -53,6 +64,9 @@ data class NeverItem(val id: String, val text: String)
 interface ContactsService {
     suspend fun myId(): ApiResult<String>
     suspend fun rotateId(): ApiResult<String>
+    suspend fun createInviteLink(): ApiResult<CreatedInviteLink>
+    suspend fun inviteLinks(): ApiResult<InviteLinks>
+    suspend fun revokeInviteLink(id: String): ApiResult<Unit>
     suspend fun lookup(contactId: String): ApiResult<ContactLookup>
     suspend fun contacts(): ApiResult<Contacts>
     suspend fun add(contactId: String): ApiResult<Unit>
@@ -84,6 +98,13 @@ class ContactsApi(
     override suspend fun myId() = get("v1/contact-id") { decode(ContactIdResponse.serializer(), it).contactId }
 
     override suspend fun rotateId() = call("POST", "v1/contact-id/rotate", JsonObject(emptyMap())) { decode(ContactIdResponse.serializer(), it).contactId }
+
+    override suspend fun createInviteLink() =
+        call("POST", "v1/invite-links", JsonObject(emptyMap())) { decode(CreatedInviteLink.serializer(), it) }
+
+    override suspend fun inviteLinks() = get("v1/invite-links") { decode(InviteLinks.serializer(), it) }
+
+    override suspend fun revokeInviteLink(id: String) = call("DELETE", "v1/invite-links/$id") { }
 
     override suspend fun lookup(contactId: String) =
         call("POST", "v1/contacts/lookup", body("contactId" to contactId)) { decode(ContactLookup.serializer(), it) }
