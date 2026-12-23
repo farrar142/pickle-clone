@@ -3,6 +3,7 @@
  * 알아듣는 말은 `docs/dev-llm.md` 의 표다. 피클 서버가 모델에 보내는 글 꼴이 바뀌면 여기도 맞춘다.
  */
 
+import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
 
 export interface LlmRequest {
@@ -650,8 +651,9 @@ function report(t: Task, long: boolean): Block[] {
 /** 가짜 캡차: 한 번 읽고 넘긴 뒤, 「다 했어요」면 같은 화면에서 이어 주문한다. */
 function captcha(t: Task): Block[] {
   const asked = resultOf(t, 'request_takeover');
-  if (asked?.result.startsWith('dismissed')) return t.calls.some((x) => x.name === 'end_declined') ? [text('직접 하기를 그만두셔서 주문하지 않았어요.')] : declined('직접 하기를 그만두셔서 주문하지 않았어요.');
-  if (asked && !asked.result.startsWith('done')) return [use('end_declined', { unable: true }), text('화면을 넘겨 마치지 못해 주문하지 않았어요.')];
+  if (asked?.result === TAKEOVER_DISMISSED_TEXT) return t.calls.some((x) => x.name === 'end_declined') ? [text('직접 하기를 그만두셔서 주문하지 않았어요.')] : declined('직접 하기를 그만두셔서 주문하지 않았어요.');
+  if (asked?.result === TAKEOVER_DONE_CLOSING_TEXT) return [text('화면이 닫혀 이어서 할 수 없어요. 주문 내역을 확인해 주세요.')];
+  if (asked && asked.result !== TAKEOVER_DONE_TEXT) return [use('end_declined', { unable: true }), text('화면을 넘겨 마치지 못해 주문하지 않았어요.')];
   if (t.live.length === 0) return open(`${t.c.shopUrl}/captcha`);
   const { page, since } = screen(t);
   if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'request_takeover')) return read;

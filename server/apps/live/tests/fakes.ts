@@ -37,7 +37,8 @@ export interface NekoEvent {
   payload?: Record<string, unknown>;
 }
 
-export async function fakeNeko() {
+/** `onEvent` 는 받은 신호마다 온 차례대로 불린다. */
+export async function fakeNeko(onEvent?: (e: NekoEvent) => void) {
   const got = new Inbox<NekoEvent>();
   const sockets: WebSocket[] = [];
   let logins = 0;
@@ -53,7 +54,11 @@ export async function fakeNeko() {
   wss.on('connection', (ws, req) => {
     const who = Number(req.headers.authorization?.slice('Bearer t'.length));
     sockets[who] = ws;
-    ws.on('message', (raw) => got.push({ who, ...(JSON.parse(String(raw)) as Omit<NekoEvent, 'who'>) }));
+    ws.on('message', (raw) => {
+      const event = { who, ...(JSON.parse(String(raw)) as Omit<NekoEvent, 'who'>) };
+      got.push(event);
+      onEvent?.(event);
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -101,6 +106,21 @@ export class MemoryStore implements LiveStore {
   }
 }
 
+/** 화면 페이지 쪽 WebSocket 손님. */
+export async function pageClient(port: number, headers: { origin?: string } = { origin: ORIGIN }) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/s/ws`, headers);
+  const got = new Inbox<ServerMessage>();
+  let closed!: () => void;
+  const done = new Promise<void>((resolve) => (closed = resolve));
+  ws.on('message', (raw) => got.push(JSON.parse(String(raw)) as ServerMessage));
+  ws.on('close', () => closed());
+  await new Promise<void>((resolve, reject) => {
+    ws.once('open', () => resolve());
+    ws.once('error', reject);
+  });
+  return { ws, got, done, send: (m: PageMessage | Record<string, unknown>) => ws.send(JSON.stringify(m)) };
+}
+
 export async function harness(o: Partial<HubOptions> = {}) {
   const neko = await fakeNeko();
   const api = new FakeLiveApi();
@@ -124,19 +144,10 @@ export async function harness(o: Partial<HubOptions> = {}) {
     ...more,
   });
 
-  const connect = async (headers: { origin?: string } = { origin: ORIGIN }) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/s/ws`, headers);
-    clients.push(ws);
-    const got = new Inbox<ServerMessage>();
-    let closed!: () => void;
-    const done = new Promise<void>((resolve) => (closed = resolve));
-    ws.on('message', (raw) => got.push(JSON.parse(String(raw)) as ServerMessage));
-    ws.on('close', () => closed());
-    await new Promise<void>((resolve, reject) => {
-      ws.once('open', () => resolve());
-      ws.once('error', reject);
-    });
-    return { ws, got, done, send: (m: PageMessage | Record<string, unknown>) => ws.send(JSON.stringify(m)) };
+  const connect = async (headers?: { origin?: string }) => {
+    const page = await pageClient(port, headers);
+    clients.push(page.ws);
+    return page;
   };
 
   return {
