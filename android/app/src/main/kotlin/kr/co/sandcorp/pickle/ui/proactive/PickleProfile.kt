@@ -28,6 +28,7 @@ import kr.co.sandcorp.pickle.ui.SubPage
 @Composable
 internal fun PickleProfile(pickleName: String, onBack: () -> Unit) {
     var schedules by rememberSaveable { mutableStateOf(false) }
+    val featureOn = serverFeatureOn()
     val back = { if (schedules) schedules = false else onBack() }
     BackHandler(onBack = back)
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), color = MaterialTheme.colorScheme.background) {
@@ -36,13 +37,15 @@ internal fun PickleProfile(pickleName: String, onBack: () -> Unit) {
             SchedulesScreen(back)
         } else {
             SubPage(pickleName, back) {
-                Text(
-                    stringResource(R.string.schedules_title),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { schedules = true }
-                        .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+                if (featureOn) {
+                    Text(
+                        stringResource(R.string.schedules_title),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { schedules = true }
+                            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }

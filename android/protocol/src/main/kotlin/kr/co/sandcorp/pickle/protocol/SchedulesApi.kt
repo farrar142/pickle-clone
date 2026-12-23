@@ -43,7 +43,7 @@ data class Schedule(
 data class ScheduleRun(val id: String, val status: String, val scheduledAt: String? = null, val startedAt: String? = null, val finishedAt: String? = null)
 
 @Serializable
-private data class SchedulesResponse(val schedules: List<Schedule>)
+private data class SchedulesResponse(val schedules: List<Schedule>, val disabled: Boolean = false)
 
 @Serializable
 private data class ScheduleRunsResponse(val runs: List<ScheduleRun>)
@@ -92,6 +92,10 @@ fun draftRule(every: String, time: String, date: String, weekday: Int, day: Stri
 
 suspend fun PickleApi.schedules(accessToken: String): ApiResult<List<Schedule>> =
     send(authorizedGet("v1/schedules", accessToken)) { WireJson.decodeFromString<SchedulesResponse>(it).schedules }
+
+/** 서버의 예약 기능(연결 기능과 함께 켜진다)이 켜져 있는가. */
+suspend fun PickleApi.schedulesEnabled(accessToken: String): ApiResult<Boolean> =
+    send(authorizedGet("v1/schedules", accessToken)) { !WireJson.decodeFromString<SchedulesResponse>(it).disabled }
 
 suspend fun PickleApi.scheduleRuns(accessToken: String, id: String): ApiResult<List<ScheduleRun>> =
     send(authorizedGet("v1/schedules/$id/runs", accessToken)) { WireJson.decodeFromString<ScheduleRunsResponse>(it).runs }
