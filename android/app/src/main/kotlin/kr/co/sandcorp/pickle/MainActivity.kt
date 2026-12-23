@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
             PushNotifier.ACTION_OPEN_CARD -> controller.showChat(intent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
             PushNotifier.ACTION_OPEN_PHONE -> {
                 controller.showChat()
-                intent.getStringExtra(PushNotifier.EXTRA_PHONE_CALL_ID)?.let { (application as PickleApp).calls.phone?.open(it) }
+                intent.getStringExtra(PushNotifier.EXTRA_PHONE_CALL_ID)?.let { (application as PickleApp).calls.phone?.open(it, tapped = true) }
             }
         }
     }

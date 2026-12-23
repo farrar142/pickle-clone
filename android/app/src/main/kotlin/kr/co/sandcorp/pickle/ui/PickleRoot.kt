@@ -60,7 +60,8 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
         is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
-            PeerTalkHost(controller.peerTalk, chatRequests) { peer ->
+            val phoneRecord = calls?.phone?.record?.collectAsState()?.value
+            PeerTalkHost(controller.peerTalk, chatRequests, phoneRecord, { calls?.phone?.recordShown() }) { peer ->
             ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, peer = peer, chatRequests = chatRequests, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone, controller::notifyPeer, controller::setNotifyPeer), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
             }
             TakeoverHost(controller.takeovers)
