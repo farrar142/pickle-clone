@@ -200,7 +200,7 @@ describe('끊기', () => {
     await read(first, 'calendar', '금요일마다 회의가 있다');
     await read(first, 'naver', '네이버에서 안 것');
     await e.t.db.update(memories).set({ connectionId: null }).where(and(eq(memories.userId, userId), eq(memories.source, 'naver')));
-    await e.t.db.insert(facts).values({ userId, text: '땅콩 알레르기', category: 'other', minLevel: 'friend' } as typeof facts.$inferInsert);
+    await e.t.db.insert(facts).values({ userId, text: '땅콩 알레르기', category: 'other', minLevel: 'all' } as typeof facts.$inferInsert);
     await cut(first, false);
     await complete(userId, await consent(userId, 'orphan@example.com'));
     await cut({ userId, id: (await rows(userId))[0]!.id }, true);
