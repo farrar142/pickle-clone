@@ -24,8 +24,8 @@ import {
   TURN_FAILED_TEXT,
   TURN_NO_RESPONSE_TEXT,
   isSettingToolName,
-  isPeerToolName,
-  peerToolSet,
+  isOwnerPeerToolName,
+  ownerPeerToolSet,
   isSmallTalk,
   cardToolSet,
   isCardToolName,
@@ -212,7 +212,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
-          const peerTools = peerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known });
+          const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known });
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -232,7 +232,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           const places = appointments.flatMap((a) => a.place ?? []);
           const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: pendingText, places }, settingCalls);
-          const peerCalls = step.calls.filter((c) => isPeerToolName(c.name) && c.name in peerTools);
+          const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: pendingText, before: (before?.body as { text?: string } | undefined)?.text ?? '', peer: opts.peer }, peerCalls);
           settingsRun ||= settingCalls.length > 0 || peerResults.some((r) => r.noticed);
           peerFallback = peerResults.findLast((r) => r.fallback)?.fallback ?? peerFallback;

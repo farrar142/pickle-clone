@@ -169,6 +169,23 @@ class ChatEngineTest {
     }
 
     @Test
+    fun 연락처와_용건_이벤트를_흘린다() = wait {
+        history = """{"messages":[],"lastEventId":5}"""
+        val got = java.util.concurrent.LinkedBlockingQueue<String>()
+        val contacts = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.contactsChanged.collect { got.put("contacts") } }
+        val peer = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.peerChanged.collect { got.put(it) } }
+        engine.start()
+        val c = transport.next()
+        c.hello(5)
+        c.say("""{"id":6,"type":"contacts.changed","ts":"t","payload":{}}""")
+        assertEquals("contacts", got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        c.say("""{"id":7,"type":"peer.changed","ts":"t","payload":{"errandId":"e1"}}""")
+        assertEquals("e1", got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        contacts.cancel()
+        peer.cancel()
+    }
+
+    @Test
     fun 이미_처리한_번호의_이벤트는_버린다() = wait {
         history = """{"messages":[],"lastEventId":5}"""
         engine.start()

@@ -1,7 +1,7 @@
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines } from './autonomy.js';
 import { NOW_GUIDE } from './now.js';
-import { appointmentLines, peerLines, type PromptAppointment, type PromptPeer } from './peer.js';
+import { appointmentLines, peerLines, type PromptAppointment, type PromptPeer } from './ownerPeer.js';
 import { SETTING_GUIDE } from './settings.js';
 import { TAKEOVER_GUIDES } from './takeover.js';
 import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, type VaultSecret } from './vault.js';

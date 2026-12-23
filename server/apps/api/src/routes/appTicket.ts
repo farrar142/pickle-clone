@@ -10,6 +10,14 @@ const ERROR_TEXT: Record<string, string> = {
   server_error: '로그인 중 문제가 생겼어요.',
 };
 
+/** 「앱에서 열기」 페이지. */
+export function openAppPage(href: string, message = ''): string {
+  return `<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>피클</title>
+<style>body{font-family:system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}</style></head>
+<body>${message ? `<p>${escapeHtml(message)}</p>` : ''}<a class="open" href="${escapeHtml(href)}">앱에서 열기</a></body></html>`;
+}
+
 export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { config } = ctx;
 
@@ -28,10 +36,7 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
       .header('referrer-policy', 'no-referrer')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
       .type('text/html; charset=utf-8')
-      .send(`<!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>피클</title>
-<style>body{font-family:system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}</style></head>
-<body>${message ? `<p>${escapeHtml(message)}</p>` : ''}<a class="open" href="${escapeHtml(href)}">앱에서 열기</a></body></html>`);
+      .send(openAppPage(href, message));
   });
 
   app.get('/.well-known/assetlinks.json', async (_req, reply) =>

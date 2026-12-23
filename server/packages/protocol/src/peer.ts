@@ -189,3 +189,17 @@ export interface NeverItemDto {
   id: string;
   text: string;
 }
+
+/**
+ * 피클끼리 대화 푸시의 FCM 데이터(값은 모두 문자열). 앱은 `title`·`body` 를 그대로 보이고, 누르면 `cardId` 말풍선으로 간다.
+ * 질문·확인·결과·24시간 무답이 모두 이 꼴이다. 글은 서버 고정 문구이고 상대의 글은 넣지 않는다.
+ * `users.notify_peer` 가 꺼졌으면 서버가 보내지 않는다.
+ */
+export type PeerPushData = {
+  type: 'peer';
+  errandId: string;
+  cardId: string;
+  /** 「{별명}님 일로 확인이 필요해요」 같은 알림 제목. */
+  title: string;
+  body?: string;
+};

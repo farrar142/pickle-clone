@@ -1,46 +1,105 @@
 import { describe, expect, it } from 'vitest';
-import { appointmentLines, namesRecipient, parseRememberInput, peerLines, peerToolSet } from '../src/peer.js';
+import { MockLanguageModelV4 } from 'ai/test';
+import { CONTACT_LEVELS, type ContactLevel } from '@pickle/protocol';
+import { buildPeerContext, checkOutbound, hitsNever, peerToolSet, type PeerContextInput } from '../src/peer.js';
+import type { ModelRouter } from '../src/router.js';
 
-describe('받는 사람 자리', () => {
-  it.each(['민수한테 토요일 되는지 물어봐', '민수에게 전해줘', '민수님께 여쭤봐', '민수씨 시간 되나', '민수랑 밥 먹을 날 잡아', '지민이한테 물어봐', '민수', '민수?'])('%s', (text) => {
-    expect(namesRecipient(text, text.startsWith('지민') ? '지민' : '민수')).toBe(true);
+const facts: PeerContextInput['facts'] = [
+  { text: '커피를 좋아해', minLevel: 'acquaintance' },
+  { text: '화요일 저녁은 바빠', minLevel: 'close' },
+  { text: '당뇨가 있어', minLevel: 'all' },
+  { text: '홍대 병원에 다녀', minLevel: 'acquaintance' },
+];
+
+const input = (over: Partial<PeerContextInput> = {}): PeerContextInput => ({
+  ownerName: '지은',
+  pickleName: '피클이',
+  alias: '민수',
+  level: 'stranger',
+  note: '',
+  never: ['병원'],
+  facts,
+  quote: '민수한테 저녁 되는지 물어봐',
+  messages: [],
+  answers: [],
+  rejections: [],
+  allowed: ['reply', 'ask_owner'],
+  ...over,
+});
+
+const all = (i: PeerContextInput) => JSON.stringify(buildPeerContext(i));
+
+describe('buildPeerContext', () => {
+  it.each<[ContactLevel, string[]]>([
+    ['stranger', []],
+    ['acquaintance', ['커피를 좋아해']],
+    ['close', ['커피를 좋아해', '화요일 저녁은 바빠']],
+    ['all', ['커피를 좋아해', '화요일 저녁은 바빠', '당뇨가 있어']],
+  ])('%s 단계에 들어가는 사실', (level, expected) => {
+    const text = all(input({ level }));
+    expect(facts.map((f) => f.text).filter((f) => text.includes(f))).toEqual(expected);
   });
 
-  it.each(['민수가 토요일 된대', '민수네 집 근처 맛집', '김민수한테 물어봐', '어제 민수 봤어'])('%s 는 아니다', (text) => {
-    expect(namesRecipient(text, '민수')).toBe(false);
+  it('단계 이름·목록 줄·걸린 사실과 답은 넣지 않는다', () => {
+    for (const level of CONTACT_LEVELS) {
+      const text = all(
+        input({
+          level,
+          note: '반말 금지\n병원 얘기는 하지 마',
+          answers: [{ question: '어디야?', answer: '지금 병원이야' }],
+          rejections: [{ what: '2026년 12월 26일 (토) 19:00 약속', text: '병원 가야 해' }],
+        }),
+      );
+      expect(text).not.toMatch(/stranger|acquaintance|\bminLevel\b|처음 보는|알고 지내는|친한|전부 공유/);
+      expect(text).not.toContain('병원');
+      expect(text).toContain('반말 금지');
+      expect(text).toContain('답하지 않았습니다');
+    }
+    expect(all(input())).not.toContain('알려 줘도 되는');
   });
 
-  it('별명의 정규식 글자는 글자 그대로다', () => {
-    expect(namesRecipient('a(1)한테 물어봐', 'a(1)')).toBe(true);
-    expect(namesRecipient('a1한테 물어봐', 'a(1)')).toBe(false);
+  it('인용은 내 주인의 것만, 상대의 말은 자료로 표시한다', () => {
+    const { messages } = buildPeerContext(input({ quote: null, messages: [{ mine: false, text: '저녁 돼?' }, { mine: true, text: '확인할게요' }] }));
+    expect(JSON.stringify(messages)).not.toContain('[주인의 부탁]');
+    expect(messages.slice(0, 2)).toEqual([
+      { role: 'user', content: '[상대 피클] 저녁 돼?' },
+      { role: 'assistant', content: '확인할게요' },
+    ]);
   });
 });
 
-describe('도구와 프롬프트', () => {
-  it('줄 것만 준다', () => {
-    expect(Object.keys(peerToolSet({ talk: false, cancel: false, remember: true }))).toEqual(['remember_fact']);
-    expect(Object.keys(peerToolSet({ talk: false, cancel: false, remember: false }))).toEqual([]);
+it('도구는 이번 차례에 쓸 수 있는 것뿐이다', () => {
+  expect(Object.keys(peerToolSet(['reply', 'ask_owner']))).toEqual(['reply', 'ask_owner']);
+  expect(Object.keys(peerToolSet(['reply', 'propose', 'request_owner_action']))).toEqual(['reply', 'propose', 'request_owner_action']);
+});
+
+describe('checkOutbound', () => {
+  const guard = (blocked: string) => {
+    const light = new MockLanguageModelV4({
+      doGenerate: async () =>
+        ({
+          content: [{ type: 'text', text: JSON.stringify({ blocked }) }],
+          finishReason: { unified: 'stop', raw: 'x' },
+          usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          warnings: [],
+        }) as never,
+    });
+    const router: ModelRouter = { model: () => light };
+    return { router, light };
+  };
+  const of = (text: string) => ({ text, never: ['우리 집 주소'], note: '', owner: [] });
+
+  it('목록 줄이 그대로 든 글은 모델 없이 막는다', async () => {
+    const g = guard('none');
+    expect(await checkOutbound(g.router, of('우리집  주소는 비밀'))).toEqual({ ok: false, reason: 'never' });
+    expect(g.light.doGenerateCalls).toHaveLength(0);
+    expect(hitsNever('아무 말', [' '])).toBe(false);
   });
 
-  it('모르는 분류는 「그 밖」', () => {
-    expect(parseRememberInput({ text: '화요일마다 투석', category: 'medical' })).toEqual({ ok: true, text: '화요일마다 투석', category: 'other' });
-  });
-
-  it('같은 별명은 뒤 4자를 붙인다', () => {
-    const text = peerLines({ contacts: [{ id: 'x-1111', alias: '민수' }, { id: 'x-2222', alias: '민수' }, { id: 'x-3333', alias: '지은' }], errands: [], awaitingMe: [] }).join('\n');
-    expect(text).toContain('「민수」 (뒤 4자 1111)');
-    expect(text).toContain('「민수」 (뒤 4자 2222)');
-    expect(text).not.toContain('뒤 4자 3333');
-  });
-
-  it('약속은 시각·장소를, 취소한 것은 장소 없이 낸다', () => {
-    const at = new Date('2026-12-26T10:00:00Z');
-    const lines = appointmentLines([
-      { startsAt: at, alias: '민수', place: '강남역 11번 출구', cancelled: false },
-      { startsAt: at, alias: '지은', place: '홍대', cancelled: true },
-    ]);
-    expect(lines).toContain('- 2026년 12월 26일 (토) 19:00 · 상대 「민수」 · 장소 「강남역 11번 출구」');
-    expect(lines).toContain('- 취소됨: 2026년 12월 26일 (토) 19:00 · 상대 「지은」 (이 약속은 쓰지 않는다)');
-    expect(appointmentLines([])).toEqual([]);
+  it('카드 번호를 가리고, 모델의 판정을 따른다', async () => {
+    const g = guard('none');
+    expect(await checkOutbound(g.router, of('번호는 4111 1111 1111 1111 이야'))).toEqual({ ok: true, text: '번호는 [가림] 이야' });
+    expect(JSON.stringify(g.light.doGenerateCalls[0]!.prompt)).not.toContain('4111');
+    expect(await checkOutbound(guard('commit').router, of('그날 갈게'))).toEqual({ ok: false, reason: 'commit' });
   });
 });
