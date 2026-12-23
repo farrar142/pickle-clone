@@ -202,6 +202,30 @@ class LiveViewEngineTest {
     }
 
     @Test
+    fun 끊긴_동안_마지막_화면을_두고_새_주소가_오면_바꾼다() = runTest {
+        val engine = live(FakeApi(ready, answer("preparing"), ready))
+        engine.pageState(1, "closed")
+        runCurrent()
+        assertEquals(1, engine.state.value.page!!.generation)
+        assertEquals(LivePhase.Connecting, engine.state.value.phase)
+        pass(LiveViewEngine.FIRST_POLL_MS)
+        assertEquals(2, engine.state.value.page!!.generation)
+    }
+
+    @Test
+    fun 새_주소를_받기_전에_영상이_돌아오면_그대로_쓴다() = runTest {
+        val api = FakeApi(ready, answer("preparing"))
+        val engine = live(api)
+        engine.pageState(1, "stalled")
+        pass(LiveViewEngine.STALL_REOPEN_MS)
+        engine.pageState(1, "ready")
+        pass(60_000)
+        assertEquals(LivePhase.Live, engine.state.value.phase)
+        assertEquals(1, engine.state.value.page!!.generation)
+        assertEquals(2, api.views)
+    }
+
+    @Test
     fun 다른_기기가_열면_다시_붙지_않는다() = runTest {
         val api = FakeApi(ready)
         val engine = live(api)

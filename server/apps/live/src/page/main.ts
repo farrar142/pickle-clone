@@ -112,9 +112,10 @@ function end(): void {
   ended = true;
   clearTimeout(stall);
   input.stop();
+  // 마지막 화면은 남긴다(다시 붙는 동안 앱이 그 위에 「연결하는 중」을 보인다). 원본을 비우면 WebView 가 재생 그림을 덮는다.
+  video.pause();
   peer?.close();
   peer = null;
-  video.srcObject = null;
 }
 
 const ping = setInterval(() => send({ t: 'ping' }), PING_MS);

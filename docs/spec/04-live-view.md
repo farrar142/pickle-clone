@@ -179,6 +179,7 @@ live 설정이 없으면 도구를 빼고 지금 문장을 그대로 쓴다. 제
 
 - 조작은 live 가 거르고 neko 로 보낸 앱의 입력만이다: `buttondown`·`buttonup`·`scroll`·`keydown`·`keyup`, 단추를 누른 채의 `move`(끌기). 붙여넣기는 `keydown` 으로 센다. 누르지 않은 커서 이동, heartbeat, 다시 붙기, 화면만 보는 것, 끊길 때 live 가 대신 떼는 것은 치지 않는다.
 - live 는 누를 때마다 알리지 않는다. 첫 조작에서 창(api 가 준 `reportEveryMs`, `min(30초, TAKEOVER_DRIVE_SECONDS/10)`)을 열고, 창이 끝날 때 `POST /internal/live/activity { requestId, session, idleMs }`(`idleMs` 는 마지막 조작 뒤 지난 시간) 한 번을 보낸다. 남은 시간이 창의 두 배보다 적을 때 조작이 오면 기다리지 않고 바로 보낸다(동시에 하나만, 창의 1/6 보다 잦지 않게). `capped` 면 더 늘 것이 없으므로 보내지 않는다. 세션을 닫거나 새 세션으로 바꾸기 전에 남은 창을 먼저 보낸다. 전송 실패·5xx 는 마지막 조작 시각을 지닌 채 2초 간격으로 다시 보낸다. 세션을 끊는 것은 0행 답뿐이다.
+- 표시는 먼저 늘린다: 조작을 받은 순간 live 가 `min(마지막 조작 + 조작 시간, capAt) - 5초` 를 페이지에 알린다(api 가 세션을 열 때 `extension { driveMs, capInMs }` 를 준다). 마감 자체는 위의 묶음이 늘린다. 알리기에 실패하면 서버가 확인한 값으로 되돌리고, 답이 오면 그 값(`capped` 포함)에 맞춘다.
 - api 는 DB 시계로 한 문장에 늘린다: `UPDATE … SET hold_until = greatest(hold_until, least(now() - idleMs + drive, capAt)) WHERE status='open' AND openedAt IS NOT NULL AND hold_until > now() AND session = $session`. 답은 `{ remainingMs, capped }` 이고 0행이면 live 가 세션을 끊는다.
 - 만료와의 경쟁: worker 는 타이머가 울리면 `UPDATE … SET status='answered', result='timeout' WHERE status='open' AND hold_until <= now()` 를 이겨야 닫는다. 0행이면 `hold_until` 을 다시 읽어 타이머를 건다. 타이머의 길이는 worker 시계가 아니라 DB 에서 읽은 `hold_until - now()` 이고 500ms 보다 짧게 걸지 않는다. `hold_until`·`capAt` 비교와 첫 값도 DB 시계로 쓴다. 두 조건이 같은 DB 시계에서 겹치지 않으므로 늘리기가 먼저면 안 닫히고, 닫기가 먼저면 늘지 않는다. `permission:{taskId}` 알림이 유실돼도 같다.
 - 아직 안 나간 묶음: 전송이 되는 한 조작 중에는 남은 시간이 9분보다 적어지지 않으므로 끊기지 않는다. 약 10분 쉰 뒤 마지막 몇 초에 누른 것은 바로 보내되, 닫기가 먼저 확정되면 만료다. 기다려 주는 유예는 두지 않는다. live 가 죽어 묶음을 잃으면 마감이 창 하나만큼(30초) 이르다.
@@ -288,7 +289,7 @@ stateDiagram-v2
 
 - 모두 로그인 필요, 본인 요청만. `live-view` 는 분당 30건.
 - live 의 공개 면: `GET /s/`, 정적 파일, `WS /s/ws`.
-- live → api 내부: `POST /internal/live/sessions { token }`(공유 비밀 `LIVE_INTERNAL_TOKEN`, 공개 도메인에서는 거절) → 넘겨받기 확정 후 `{ requestId, session, neko 접속 정보, ice, remainingMs, capped, reportEveryMs }`.
+- live → api 내부: `POST /internal/live/sessions { token }`(공유 비밀 `LIVE_INTERNAL_TOKEN`, 공개 도메인에서는 거절) → 넘겨받기 확정 후 `{ requestId, session, neko 접속 정보, ice, remainingMs, capped, reportEveryMs, extension }`.
 - `POST /internal/live/activity { requestId, session, idleMs }`(같은 비밀) → `{ remainingMs, capped }`(§6).
 - 마이그레이션 0010: `permission_requests.kind` 검사에 `takeover`, `takeover` jsonb. `takeover` 는 `kind='takeover'` 일 때만 있다. `tasks.error_code` 에 `takeover_lost`.
 - 허락 버튼·채팅 답·`vault` API 는 `kind='takeover'` 를 받지 않는다.
@@ -325,7 +326,7 @@ stateDiagram-v2
 - 「다 했어요」를 보내지 못하면 「보내지 못했어요」+「다시」(02 §10).
 - 남은 시간: live 가 받은 `remainingMs`·`capped` 를 페이지가 앱에 넘기고 앱은 거기서부터 센다(폰 시계에 기대지 않는다). 보통은 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」 꼴이고 5분 아래면 강조한다.
 - 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 와 `PickleLiveNative.deadline(remainingSec, capped)`, `PickleLiveNative.host(host)`(앞 문서의 호스트, 빈 문자열은 알 수 없는 화면) 다. live 주소는 앱 빌드 설정 `LIVE_URL`.
-- 다시 연결: 3초 동안 새 프레임이 없으면 「연결하는 중」, 10초면 새 `url` 을 받아 다시 연다(2·4·8초 간격). `not_pending`·`browser_gone` 이면 그만둔다. 렌더러가 죽으면 WebView 를 새로 만든다. 화면을 떠나면 60초 뒤 끊는다.
+- 다시 연결: 3초 동안 새 프레임이 없으면 「연결하는 중」, 10초면 새 `url` 을 받아 다시 연다(2·4·8초 간격). `not_pending`·`browser_gone` 이면 그만둔다. 영상이 나왔던 페이지는 새 `url` 이 올 때까지 남겨 마지막 화면 위에 「연결하는 중」만 보인다. 영상은 접근성 트리에서 뺀다. 렌더러가 죽으면 WebView 를 새로 만든다. 화면을 떠나면 60초 뒤 끊는다.
 - 문구: 「화면을 여는 중」, 「연결하는 중」, 「끝난 요청이에요」, 「브라우저가 닫혔어요」, 「다른 기기에서 열었어요」, 「화면을 열지 못했어요」+「다시」.
 
 ## 10. 어댑터

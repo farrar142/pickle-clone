@@ -113,6 +113,8 @@ export interface LiveSessionResponse extends LiveDeadline {
   ice: IceServer[];
   /** 조작을 묶어 알리는 창. */
   reportEveryMs: number;
+  /** 조작이 늘리는 시간과 `capAt` 까지 남은 시간. live 가 알리기 전에 표시를 먼저 늘리는 데 쓴다. */
+  extension?: { driveMs: number; capInMs: number };
 }
 
 export interface LiveActivityRequest {

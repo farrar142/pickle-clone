@@ -184,6 +184,27 @@ class TakeoverTest {
     }
 
     @Test
+    fun 화면을_연_채_시간이_다_되면_끝난_요청이라_하고_손짓이_가지_않는다() {
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        val t = takeovers()
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
+        rule.runOnIdle { t.show(requestId, "shop.example") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        val engine = t.open.value!!.engine
+        rule.runOnIdle { engine.pageState(1, "ready") }
+        rule.onNodeWithTag(LIVE_SURFACE_TAG).assertExists()
+
+        // 만료: live 가 세션을 끝냈다고 알리고 api 는 닫힌 요청이라고 답한다.
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"not_pending","error":null,"url":null}""")
+        rule.runOnIdle { engine.pageState(1, "closed") }
+        rule.waitUntil(5_000) { engine.state.value.phase == LivePhase.NotPending }
+        rule.onNodeWithText("끝난 요청이에요").assertExists()
+        rule.onNodeWithTag(LIVE_SURFACE_TAG).assertDoesNotExist()
+        rule.onNodeWithText("다 했어요").assertIsNotEnabled()
+    }
+
+    @Test
     fun 끝난_요청_화면에서는_다_했어요가_꺼진다() {
         fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
         fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"not_pending","error":null,"url":null}""")
