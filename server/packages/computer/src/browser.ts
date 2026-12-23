@@ -90,11 +90,18 @@ async function onNewTabScreen(context: BrowserContext, page: Page): Promise<bool
 
 /**
  * CDP 로 붙은 Chromium 하나를 잡고 페이지 하나를 다룬다. 주소만 받으므로 컴퓨터 컨테이너든 평범한 Chromium 이든 같다.
- * 클릭으로 새 탭이 열리면 가장 나중 탭을 따라간다.
+ * 클릭으로 새 탭이 열리면 가장 나중 탭을 따라가고, 그 탭이 닫히면 연 탭(없으면 남은 가장 나중 탭)으로 돌아간다.
  */
 export class BrowserSession {
   private page: Page;
   private ownTabs = 0;
+  /** 열린 순서의 탭(안에서 잠깐 여는 것은 뺀다). */
+  private tabs: Page[] = [];
+  private readonly openers = new WeakMap<Page, Page>();
+  /** 보던 창이 닫혀 옮겼고 아직 알리지 않았다. */
+  private moved = false;
+  /** 옮긴 뒤 다시 읽지 않았다. 닫힌 창에서 읽은 ref 는 지금 창의 다른 요소를 가리킬 수 있다. */
+  private staleRefs = false;
   /** 지금 기다리는 자리(고정 이름). 돌아오지 않을 때 로그에 남긴다. */
   waitingAt = 'idle';
   private guardConnection: Guard | null = null;
@@ -135,17 +142,9 @@ export class BrowserSession {
       },
     });
     this.takeover = new BrowserTakeover({ context, page: () => this.page, vault: this.vault, askTimeoutMs: opts.askTimeoutMs });
-    // 앞의 창이 닫히면(팝업 인증 창) 남은 창으로 돌아간다.
-    const followClose = (p: Page): void => {
-      p.on('close', () => {
-        if (this.page !== p) return;
-        const left = context.pages().filter((x) => !x.isClosed()).at(-1);
-        if (left) this.page = left;
-      });
-    };
     for (const p of context.pages()) {
       this.vault.track(p);
-      followClose(p);
+      this.watchTab(p);
     }
     this.onEmptyFrame = o.onEmptyFrame;
     context.on('request', (r) => {
@@ -181,13 +180,59 @@ export class BrowserSession {
       if (this.ownTabs) return;
       const before = this.page;
       this.page = p;
-      followClose(p);
+      this.watchTab(p);
       // 새 탭의 지난 길에는 연 탭의 것이 붙는다. 연 탭을 모르면 직전에 보던 탭으로 본다.
       void p.opener().then(
-        (opener) => this.vault.track(p, opener ?? before),
+        (opener) => {
+          if (opener) this.openers.set(p, opener);
+          this.vault.track(p, opener ?? before);
+        },
         () => this.vault.track(p, before),
       );
     });
+  }
+
+  private watchTab(p: Page): void {
+    this.tabs.push(p);
+    p.once('close', () => this.leave(p));
+  }
+
+  /** 보던 창이 닫혔으면 연 창(없으면 남은 가장 나중 창)으로 돌아간다. */
+  private leave(closed: Page): void {
+    this.tabs = this.tabs.filter((p) => p !== closed && !p.isClosed());
+    if (this.page !== closed) return;
+    const opener = this.openers.get(closed);
+    const back = opener && !opener.isClosed() ? opener : this.tabs.at(-1);
+    if (!back) return;
+    this.page = back;
+    this.moved = true;
+    this.staleRefs = true;
+  }
+
+  /** 닫힘 소식보다 먼저 다음 동작이 온 경우. */
+  private leaveIfClosed(): void {
+    if (this.page.isClosed()) this.leave(this.page);
+  }
+
+  /** 지난 알림 뒤에 보던 창이 닫혀 다른 창으로 옮겼는가. */
+  takeTabMoved(): boolean {
+    const moved = this.moved;
+    this.moved = false;
+    return moved;
+  }
+
+  private assertFreshRefs(): void {
+    this.leaveIfClosed();
+    if (this.staleRefs) throw new BrowserToolError('보던 창이 닫혔다 — browser_read 로 지금 창을 다시 읽고 누른다');
+  }
+
+  /** 누르거나 적는 사이에 창이 스스로 닫히면 실패가 아니다. */
+  private async unlessClosed(page: Page, act: () => Promise<void>): Promise<void> {
+    try {
+      await act();
+    } catch (e) {
+      if (!page.isClosed()) throw e;
+    }
   }
 
   /** `cdpUrl` 예: `http://127.0.0.1:9222`. */
@@ -233,8 +278,12 @@ export class BrowserSession {
 
   info = async (): Promise<PageInfo> => {
     this.waitingAt = 'title';
-    const title = await within(this.opts.askTimeoutMs, this.page.title().catch(() => ''));
-    return { url: this.page.url(), title: title === TIMED_OUT ? '' : title };
+    this.leaveIfClosed();
+    const page = this.page;
+    const title = await within(this.opts.askTimeoutMs, page.title().catch(() => ''));
+    // 묻는 사이에 닫혔으면 돌아간 창을 답한다.
+    if (page.isClosed() && this.page !== page) return this.info();
+    return { url: page.url(), title: title === TIMED_OUT ? '' : title };
   };
 
   async open(rawUrl: unknown): Promise<PageInfo & { status: number | null }> {
@@ -249,6 +298,8 @@ export class BrowserSession {
     // 감시가 없는 브라우저(시험)에서는 여는 길에서만 훅을 부른다.
     this.waitingAt = 'before_navigate';
     if (!this.guardConnection) await this.vault.beforeNavigate(u.toString()).catch(() => {});
+    this.leaveIfClosed();
+    this.staleRefs = false;
     this.waitingAt = 'goto';
     const res = await this.page.goto(u.toString(), { waitUntil: 'domcontentloaded', timeout: this.opts.navigationTimeoutMs });
     return { ...(await this.info()), status: res?.status() ?? null };
@@ -260,6 +311,8 @@ export class BrowserSession {
    */
   async read(scope?: unknown): Promise<PageInfo & { snapshot: string; pendingFrames: number }> {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
+    this.leaveIfClosed();
+    this.staleRefs = false;
     // 결제 창 같은 안쪽 프레임은 맨 위 문서보다 늦게 뜬다(#337).
     this.waitingAt = 'frames';
     let deadline = Date.now() + this.opts.frameWaitMs;
@@ -374,23 +427,27 @@ export class BrowserSession {
   }
 
   async click(ref: unknown): Promise<PageInfo> {
+    this.assertFreshRefs();
+    const page = this.page;
     const target = await locateRef(this.page, ref);
     this.markActed(ref);
-    await target.click();
+    await this.unlessClosed(page, () => target.click());
     await this.settle();
     return this.info();
   }
 
   async type(ref: unknown, text: unknown, submit?: unknown): Promise<PageInfo> {
     if (typeof text !== 'string') throw new BrowserToolError('text 는 문자열이어야 한다');
-    const el = await resolveRef(this.page, ref);
+    this.assertFreshRefs();
+    const page = this.page;
+    const el = await resolveRef(page, ref);
     await this.vault.assertTypable(el);
     this.markActed(ref);
-    await el.fill(text);
-    if (submit) {
-      await el.press('Enter');
-      await this.settle();
-    }
+    await this.unlessClosed(page, async () => {
+      await el.fill(text);
+      if (submit) await el.press('Enter');
+    });
+    if (submit) await this.settle();
     return this.info();
   }
 

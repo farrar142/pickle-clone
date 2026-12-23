@@ -88,6 +88,7 @@ export class ComputerTools {
       const text = known ? e.message : `도구 실행 실패: ${firstLine(await this.redact(e instanceof Error ? e.message : String(e)))}`;
       outcome = { ok: false, label: stepLabel(tool, i, { pageUrl, failed: true }), text };
     }
+    if (this.o.browser.takeTabMoved()) outcome = { ...outcome, text: `${TAB_MOVED_NOTE}\n${outcome.text}` };
     return {
       ...outcome,
       label: await this.redact(outcome.label),
@@ -151,5 +152,7 @@ export class ComputerTools {
     }
   }
 }
+
+const TAB_MOVED_NOTE = '[창이 바뀜] 보던 창이 닫혀 앞의 창으로 돌아왔다. 앞서 읽은 ref 는 쓰지 말고 browser_read 로 다시 읽는다.';
 
 const firstLine = (message: string): string => message.split('\n')[0]!.slice(0, 300);
