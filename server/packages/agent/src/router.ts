@@ -73,22 +73,24 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
     const own = from(p, role);
     const other = from(to, role);
     const key = `${p.name}:${own.modelId}`;
+    const overflow = async <T>(first: () => PromiseLike<T>, spill: () => PromiseLike<T>): Promise<T> => {
+      if ((exhausted.get(key) ?? 0) > now()) return spill();
+      try {
+        return await first();
+      } catch (e) {
+        const until = p.exhaustedUntil!(e, now());
+        if (until === null) throw e;
+        exhausted.set(key, until);
+        (deps.log ?? console.log)(JSON.stringify({ level: 'info', event: 'model_overflow', role, from: p.name, to: to.name, until: new Date(until).toISOString() }));
+        return spill();
+      }
+    };
     return wrapLanguageModel({
       model: own,
       middleware: {
         specificationVersion: 'v4',
-        wrapGenerate: async ({ doGenerate, params }) => {
-          if ((exhausted.get(key) ?? 0) > now()) return other.doGenerate(params);
-          try {
-            return await doGenerate();
-          } catch (e) {
-            const until = p.exhaustedUntil!(e, now());
-            if (until === null) throw e;
-            exhausted.set(key, until);
-            (deps.log ?? console.log)(JSON.stringify({ level: 'info', event: 'model_overflow', role, from: p.name, to: to.name, until: new Date(until).toISOString() }));
-            return other.doGenerate(params);
-          }
-        },
+        wrapGenerate: ({ doGenerate, params }) => overflow(doGenerate, () => other.doGenerate(params)),
+        wrapStream: ({ doStream, params }) => overflow(doStream, () => other.doStream(params)),
       },
     });
   };

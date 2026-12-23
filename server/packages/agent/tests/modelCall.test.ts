@@ -1,6 +1,6 @@
 import { generateText } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { computerToolSet, createModelRouter, loadLlmConfig, ModelTimeoutError, runAgentStep, type ModelCallLimits } from '../src/index.js';
+import { computerToolSet, createModelRouter, loadLlmConfig, ModelTimeoutError, runAgentStep, streamAgentStep, type ModelCallLimits } from '../src/index.js';
 import { sseEvents, sseResponse, sseText, type Block } from './sse.js';
 
 const LIMITS: ModelCallLimits = { firstChunkMs: 30, idleMs: 30, attempts: 3 };
@@ -23,6 +23,28 @@ function setup(replies: Reply[]) {
   return { router, lines, sent: () => sent };
 }
 const step = (router: ReturnType<typeof setup>['router'], abortSignal?: AbortSignal) => runAgentStep({ router, system: 's', messages: [{ role: 'user', content: '비밀 주문' }], tools: computerToolSet(), ...(abortSignal ? { abortSignal } : {}) });
+
+describe('흘려받는 호출', () => {
+  const stream = (router: ReturnType<typeof setup>['router'], onText: (d: string) => void = () => {}) => streamAgentStep({ router, system: 's', messages: [{ role: 'user', content: '비밀 주문' }], tools: computerToolSet() }, onText);
+
+  it('내용이 오기 전의 조용함은 다시 하고, 글은 조각으로 넘긴다', async () => {
+    const w = setup([silent, () => sseText('안녕')]);
+    const got: string[] = [];
+    expect((await stream(w.router, (d) => got.push(d))).text).toBe('안녕');
+    expect(got.join('')).toBe('안녕');
+    expect(w.sent()).toBe(2);
+    expect(w.lines).toHaveLength(1);
+    expect(w.lines[0]).toMatchObject({ outcome: 'ok', attempts: 2 });
+  });
+
+  it('내용이 나간 뒤의 조용함은 다시 하지 않고 ModelTimeoutError 다', async () => {
+    const w = setup([stallsAfterTool, answers]);
+    await expect(stream(w.router)).rejects.toBeInstanceOf(ModelTimeoutError);
+    expect(w.sent()).toBe(1);
+    expect(w.lines).toHaveLength(1);
+    expect(w.lines[0]).toMatchObject({ outcome: 'timeout', attempts: 1 });
+  });
+});
 
 describe('모델 호출의 한도·재시도·기록', () => {
   it.each([

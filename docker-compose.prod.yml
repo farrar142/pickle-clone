@@ -123,7 +123,7 @@ services:
       MODEL_BRIDGE_TOKEN: ${MODEL_BRIDGE_TOKEN:-}
       BRIDGE_HOST: 0.0.0.0
       BRIDGE_PORT: "8093"
-      BRIDGE_MAX_CONCURRENT: "3"
+      BRIDGE_MAX_CONCURRENT: "4"
     networks: [claude-bridge]
     read_only: true
     tmpfs: [/tmp]

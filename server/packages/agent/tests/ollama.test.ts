@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
 import { generateText, jsonSchema, Output, type ModelMessage } from 'ai';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { computerToolSet, createModelRouter, describeFailure, isUnavailable, loadLlmConfig, loadModelProviders, pickRouter, runAgentStep, toolResultMessage, type ModelRouter } from '../src/index.js';
+import { computerToolSet, createModelRouter, describeFailure, isUnavailable, loadLlmConfig, loadModelProviders, pickRouter, runAgentStep, streamAgentStep, toolResultMessage, type ModelRouter } from '../src/index.js';
 
 interface Body {
   model: string;
@@ -53,7 +53,12 @@ beforeEach(() => {
 const env = (more: NodeJS.ProcessEnv = {}) => ({ LOCAL_MODEL_URL: origin, LOCAL_MODEL_USER_IDS: 'u1', ...more });
 const routerFor = (e: NodeJS.ProcessEnv, deps: Parameters<typeof createModelRouter>[1] = {}, user = 'u1'): ModelRouter =>
   pickRouter(createModelRouter(loadLlmConfig({}), { providers: loadModelProviders(e).providers, log: () => {}, ...deps }), user).router;
-const ask = (router: ModelRouter, text: string, more: Partial<Parameters<typeof runAgentStep>[0]> = {}) => runAgentStep({ router, system: 's', messages: [{ role: 'user', content: text }], tools: computerToolSet(), ...more });
+const input = (router: ModelRouter, text: string, more: Partial<Parameters<typeof runAgentStep>[0]> = {}) => ({ router, system: 's', messages: [{ role: 'user' as const, content: text }], tools: computerToolSet(), ...more });
+const ask = (router: ModelRouter, text: string, more: Partial<Parameters<typeof runAgentStep>[0]> = {}) => runAgentStep(input(router, text, more));
+const WAYS = [
+  ['통째로', ask],
+  ['흘려받아', (router: ModelRouter, text: string, more: Partial<Parameters<typeof runAgentStep>[0]> = {}) => streamAgentStep(input(router, text, more), () => {})],
+] as const;
 /** 채팅 요청이 [n] 번 들어올 때까지. */
 const requests = (n: number) =>
   new Promise<void>((done) => {
@@ -103,7 +108,7 @@ describe('로컬 모델 어댑터', () => {
     expect(seen[0]).toMatchObject({ model: 'qwen3.5:9b-32k', format: schema });
   });
 
-  it('상한을 넘는 호출은 줄을 서고, 급한 호출이 먼저 나가며, 취소하면 줄에서 빠진다', async () => {
+  it.each(WAYS)('상한을 넘는 호출은 줄을 서고, 급한 호출이 먼저 나가며, 취소하면 줄에서 빠진다(%s)', async (_, ask) => {
     let release: () => void = () => {};
     replies = [(res) => void (release = () => say('첫째')(res))];
     // 줄에서 기다리는 시간이 무응답 한도에 들면 뒤 호출이 끊긴다.
@@ -145,7 +150,7 @@ describe('로컬 모델 어댑터', () => {
     }
   });
 
-  it('Gemini 하루 한도 429 만 넘기고, 풀릴 때까지 로컬로 보낸다', async () => {
+  it.each(WAYS)('Gemini 하루 한도 429 만 넘기고, 풀릴 때까지 로컬로 보낸다(%s)', async (_, ask) => {
     const quota = (quotaId: string) =>
       new Response(JSON.stringify({ error: { code: 429, details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '0s' }] } }), { status: 429 });
     const ok = () => new Response(`data: ${JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'gemini' }] }, finishReason: 'STOP' }] })}\n\n`, { headers: { 'content-type': 'text/event-stream' } });
