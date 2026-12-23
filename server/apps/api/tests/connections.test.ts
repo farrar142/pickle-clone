@@ -119,6 +119,18 @@ describe('연결 바꾸기·끊기', () => {
     expect((await patch(s, { mailOn: true })).json()).toMatchObject({ sync: { status: 'queued' } });
   });
 
+  it('뒤늦게 켠 몫의 첫 읽기가 없었으면 줄 세우고, 읽은 몫은 다시 읽지 않는다', async () => {
+    const s = await newUser();
+    const [row] = await h.t.db.insert(connections).values({ userId: s.user.id, provider: 'google', accountEmail: 'me@example.com', accountKey: `google:${s.user.id}`, granted: { mail: true, calendar: true }, mailOn: false, calendarOn: true, cursors: { mail: null, read: { mail: false, calendar: true } } }).returning();
+    await h.t.db.insert(syncJobs).values({ connectionId: row!.id, kind: 'first', status: 'done' });
+    const patch = (payload: object) => h.app.inject({ method: 'PATCH', url: `/v1/connections/${row!.id}`, headers: bearer(s), payload });
+    await patch({ calendarOn: false });
+    await patch({ calendarOn: true });
+    expect(await sync(row!.id)).toHaveLength(1);
+    expect((await patch({ mailOn: true })).json()).toMatchObject({ sync: { status: 'queued' } });
+    expect(await sync(row!.id)).toHaveLength(2);
+  });
+
   it('DELETE 는 「끊는중」으로 바꾸고 작업을 넣는다', async () => {
     const s = await newUser();
     const id = await connectionOf(s);

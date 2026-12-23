@@ -1,9 +1,9 @@
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
 import { publishEnvelope, type Envelope } from '@pickle/events';
-import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
+import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -268,10 +268,14 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const mailOn = (body.mailOn as boolean | undefined) ?? row.mailOn;
     const calendarOn = (body.calendarOn as boolean | undefined) ?? row.calendarOn;
     const [next] = await db.update(connections).set({ mailOn, calendarOn }).where(eq(connections.id, row.id)).returning();
-    if (row.mailOn && !mailOn) await db.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped'])));
-    // 다시 켰는데 첫 읽기를 끝낸 적이 없으면 새로 줄 세운다(#475 의 정리가 넣는다). 끝냈으면 따라잡기가 읽는다.
-    if ((mailOn && !row.mailOn) || (calendarOn && !row.calendarOn)) {
-      const [busy] = await db.select({ id: syncJobs.id }).from(syncJobs).where(and(eq(syncJobs.connectionId, row.id), sql`${syncJobs.status} <> 'cancelled'`)).limit(1);
+    const stopped = row.mailOn && !mailOn
+      ? await db.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped']))).returning({ id: syncJobs.id })
+      : [];
+    // 켠 몫(또는 메일을 끄며 함께 멈춘 몫)의 첫 읽기를 한 적이 없으면 줄 세운다(worker 의 정리가 넣는다).
+    // 끝냈으면 따라잡기가 읽고, 도는 첫 읽기가 있으면 그것이 끝날 때 잇는다.
+    const unread = unreadScopes(next!);
+    if (((mailOn && !row.mailOn) || (calendarOn && !row.calendarOn) || stopped.length > 0) && (unread.mail || unread.calendar)) {
+      const [busy] = await db.select({ id: syncJobs.id }).from(syncJobs).where(and(eq(syncJobs.connectionId, row.id), eq(syncJobs.kind, 'first'), inArray(syncJobs.status, ['queued', 'reading', 'stopped']))).limit(1);
       if (!busy) await db.insert(syncJobs).values({ connectionId: row.id, kind: 'first' });
     }
     await emit(userId, row.id);

@@ -184,3 +184,24 @@ export interface ConnectionPatchRequest {
 
 /** `auth` 는 네이버 로그인 실패(2단계 인증·IMAP 사용·비밀번호 확인). */
 export type ConnectionFailedReason = 'no_scope' | 'in_use' | 'wrong_account' | 'access_off' | 'auth' | 'failed';
+
+/** 메일·일정의 몫. */
+export interface ReadScopes {
+  mail: boolean;
+  calendar: boolean;
+}
+
+/**
+ * 첫 읽기를 끝낸 몫(`connections.cursors.read`). 그 칸이 없는 옛 행은 메일은 새 메일 위치가 있으면,
+ * 일정은 첫 읽기를 끝내 위치 칸이 생겼고 그때 허락(`granted`)이 있었으면 읽은 것으로 본다.
+ */
+export function readScopes(cursors: unknown, granted: unknown): ReadScopes {
+  const c = (cursors ?? {}) as { mail?: unknown; read?: ReadScopes };
+  return c.read ?? { mail: typeof c.mail === 'string', calendar: 'mail' in c && (granted as Partial<ReadScopes> | null)?.calendar === true };
+}
+
+/** 켜져 있는데 첫 읽기를 한 적이 없는 몫. */
+export function unreadScopes(row: { cursors: unknown; granted: unknown; mailOn: boolean; calendarOn: boolean }): ReadScopes {
+  const read = readScopes(row.cursors, row.granted);
+  return { mail: row.mailOn && !read.mail, calendar: row.calendarOn && !read.calendar };
+}
