@@ -248,7 +248,7 @@ export interface AwaitInput {
  */
 export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionId: string | null; optionLabel?: string; card: AnsweredCard; startedAt: Date } | null> {
   const { db, redis } = deps;
-  const sub = redis.duplicate();
+  const sub = redis.duplicate({ enableReadyCheck: false });
   let wake = (): void => {};
   let broken = false;
   let preempted = false;

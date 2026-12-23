@@ -29,7 +29,7 @@ export async function waitNonePending(redis: Redis, kind: PendingKind, userId: s
   };
   if ((await latest()) === null) return;
   const deadline = Date.now() + timeoutMs;
-  const sub = redis.duplicate();
+  const sub = redis.duplicate({ enableReadyCheck: false });
   let wake = (): void => {};
   try {
     sub.on('message', () => wake());
