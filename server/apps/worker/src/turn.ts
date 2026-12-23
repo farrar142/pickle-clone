@@ -36,7 +36,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, quotableText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -182,11 +182,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 이번 말: 카드가 있으면 아직 답하지 않은 말 전부. */
         const pendingText = hasTargets ? view.pending.map((r) => (r.body as { text?: string }).text ?? '').filter(Boolean).join('\n') : userText;
         const saidIds = view.pending.map((r) => r.id);
+        /** `quote` 검사가 보는 말: 둘러보기 「제안」에서 온 것은 뺀다. */
+        const quotable = hasTargets ? view.pending.map((r) => quotableText(r.body)).filter(Boolean).join('\n') : quotableText(m.body);
         const lastSaid = view.rows.findLast((r) => r.role === 'pickle' && (r.kind === 'text' || r.kind === 'choice'));
         const cardTurn = (): CardTurn => ({
           userId,
           messageId,
-          text: pendingText,
+          text: quotable,
           firstSeq: view.pending[0]!.seq!,
           said: lastSaid ? { seq: lastSaid.seq!, text: modelTextOf(lastSaid.body) } : null,
           open: state.open,
@@ -218,7 +220,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer });
-          const feature = await loadChatTools(opts.features, { userId, messageId, userText: pendingText });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable });
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -237,9 +239,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             await markAlso(db, messageId, saidIds);
           }
           const places = appointments.flatMap((a) => a.place ?? []);
-          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: pendingText, places }, settingCalls);
+          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places }, settingCalls);
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
-          const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: pendingText, before: (before?.body as { text?: string } | undefined)?.text ?? '', peer: opts.peer }, peerCalls);
+          const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
           const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name)));
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
