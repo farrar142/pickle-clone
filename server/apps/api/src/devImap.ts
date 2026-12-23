@@ -39,8 +39,6 @@ const INBOX: DevMail[] = [
 ];
 const SENT: DevMail[] = [utf8(1, 4, ['나', me], 'Re: 토요일 등산 모임', '좋아요, 9시에 갈게요.', 'seoyeon@example.com')];
 
-const FOLDERS: Record<string, DevMail[]> = { INBOX, 'Sent Messages': SENT };
-
 export interface DevImapHits {
   login: number;
   loginFailed: number;
@@ -65,6 +63,8 @@ export interface DevImap {
   /** 참이면 로그인을 거절한다(비밀번호를 지운 것처럼). */
   reject(value: boolean): void;
   close(): void;
+  /** 새 받은 메일 하나(답장 시험용). */
+  deliver(o: { from: [string, string]; subject: string; inReplyTo?: string; body?: string }): void;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -114,6 +114,8 @@ function search(folder: DevMail[], args: string[], literal: string | null): numb
 export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
   const hits: DevImapHits = { login: 0, loginFailed: 0, examine: 0, fetch: 0, write: 0 };
   let rejecting = false;
+  const inbox = [...INBOX];
+  const folders: Record<string, DevMail[]> = { INBOX: inbox, 'Sent Messages': SENT };
 
   const session = (socket: Socket) => {
     let folder: DevMail[] | null = null;
@@ -146,7 +148,7 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
         return void ok();
       }
       if (command === 'EXAMINE') {
-        folder = FOLDERS[args[0] ?? ''] ?? null;
+        folder = folders[args[0] ?? ''] ?? null;
         if (!folder) return void refuse();
         hits.examine++;
         send(`* ${folder.length} EXISTS`);
@@ -231,6 +233,11 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
     url: `http://${o.host}:${portOf(http)}`,
     hits,
     reject: (value) => void (rejecting = value),
+    deliver: ({ from, subject, inReplyTo, body = '' }) => {
+      const uid = inbox.at(-1)!.uid + 1;
+      const headers = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : [])];
+      inbox.push(mail(uid, 0, `${word(from[0])} <${from[1]}>`, me, word(subject), headers, b64(body)));
+    },
     close: () => {
       server.close();
       http.close();

@@ -1,5 +1,5 @@
 // 네이버 IMAP(`imap.ts`)을 `MailSource` 로 감싼다(명세 06 §12). id 는 `{box}:{uidValidity}:{uid}`.
-// 스레드(Message-ID)는 아직 읽지 않는다: `threadKey` 는 id 이고 `thread` 로는 아무것도 찾지 않는다.
+// `threadKey` 는 `Message-ID` 이고, `thread` 는 그 메일과 그것에 답한 것(`In-Reply-To`·`References`)을 찾는다.
 import type { MailBox, MailMessage as ImapMessage, NaverMail } from './imap.js';
 import type { MailMessage, MailQuery, MailSource, MailSummary } from './mail.js';
 
@@ -20,8 +20,8 @@ export function naverSource(mail: NaverMail): MailSource {
       snippet: m.text.replace(/\s+/g, ' ').slice(0, SNIPPET),
       date: m.date,
       fromMe: box === 'sent',
-      threadKey: id,
-      replyTo: [],
+      threadKey: m.messageId,
+      replyTo: m.replyTo,
       body: m.text,
     };
     read.set(id, found);
@@ -41,6 +41,12 @@ export function naverSource(mail: NaverMail): MailSource {
       .map((m) => keep(box, uidValidity, m));
   }
 
+  /** 머리말만 훑어 그 대화의 것을 고른다(서버의 머리말 검색에 기대지 않는다). */
+  async function inThread(box: MailBox, thread: string, q: MailQuery): Promise<string[]> {
+    const { uidValidity, uids } = await mail.list(box, { since: q.since });
+    return (await mail.headers(box, uids)).filter((m) => m.messageId === thread || m.replyTo.includes(thread)).map((m) => `${box}:${uidValidity}:${m.uid}`);
+  }
+
   const message = async (id: string): Promise<MailMessage | null> => {
     const known = read.get(id);
     if (known) return known;
@@ -54,9 +60,14 @@ export function naverSource(mail: NaverMail): MailSource {
 
   return {
     async list(q) {
-      if (q.thread) return [];
+      const boxes = q.box === 'all' ? (['inbox', 'sent'] as const) : [q.box];
       const found: MailMessage[] = [];
-      for (const box of q.box === 'all' ? (['inbox', 'sent'] as const) : [q.box]) found.push(...(await search(box, q)));
+      if (q.thread) {
+        const ids: string[] = [];
+        for (const box of boxes) ids.push(...(await inThread(box, q.thread, q)));
+        return ids.slice(0, q.limit);
+      }
+      for (const box of boxes) found.push(...(await search(box, q)));
       return found.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, q.limit).map((m) => m.id);
     },
     async summaries(ids) {
