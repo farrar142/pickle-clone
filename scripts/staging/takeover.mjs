@@ -159,7 +159,9 @@ export async function takeover({ client, shop, live, tcp, fps, signal }) {
 
     await c.call('POST', `/v1/requests/${requestId}/takeover/done`, {});
     answered = true;
-    await page.waitForFunction(() => window.probe.states.includes('closed') && !document.querySelector('video').srcObject, null, { timeout: 15_000 }).catch(() => {
+    // 페이지는 마지막 화면을 남긴다. 끝난 것은 화면이 아니라 연결로 본다.
+    const over = () => window.probe.states.includes('closed') && window.probe.peers.every((p) => p.connectionState === 'closed');
+    await page.waitForFunction(over, null, { timeout: 15_000 }).catch(() => {
       throw new Error('「다 했어요」 뒤에도 영상이 끊기지 않는다');
     });
     const state = await c.finished(task.cardId);

@@ -1,7 +1,7 @@
 // 스테이징의 주문·결제를 API 로 한꺼번에 확인한다(#342). 가짜 모델·가짜 가게·가짜 IdP 앞에서만 돈다. 사용법은 docs/staging.md.
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
-import { createClient } from './client.mjs';
+import { createClient, needsInvite } from './client.mjs';
 import { takeover } from './takeover.mjs';
 
 const env = process.env;
@@ -252,6 +252,17 @@ async function item(name, work) {
   } catch (e) {
     failed = true;
     console.log(`안 됨 ${name} (${spent()}) — ${mask(signal.aborted ? `시간 한도: ${e.message}` : e.message)}`);
+  }
+}
+
+// 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', ...(LIVE ? ['takeover'] : [])];
+if (invites.length < users.length) {
+  const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
+  const need = fresh.filter(Boolean).length;
+  if (need > invites.length) {
+    console.log(`안 됨: 초대 코드가 ${need}개 필요한데 ${invites.length}개다(STAGING_INVITES)`);
+    process.exit(1);
   }
 }
 

@@ -19,6 +19,29 @@ function patch(state, ops) {
   }
 }
 
+/** 가짜 IdP 로 로그인한다. 처음 보는 사용자만 초대 코드를 쓴다. */
+async function signIn({ api, sub, signal, inviteToken }) {
+  const verifier = b64u(randomBytes(32));
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  let url = new URL(`${api}/auth/start?provider=google&app_challenge=${challenge}${inviteToken ? `&invite_token=${encodeURIComponent(inviteToken)}` : ''}`);
+  for (let hop = 0; hop < 6; hop++) {
+    const res = await fetch(url, { redirect: 'manual', signal });
+    const location = res.headers.get('location');
+    if (!location) throw new Error(`로그인: ${url.pathname} 가 ${res.status} 로 답했다`);
+    url = new URL(location, url);
+    if (url.pathname.startsWith('/login/')) url.searchParams.set('sub', sub);
+    // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
+    if (url.pathname === '/auth/callback') url = new URL(`${api}${url.pathname}${url.search}`);
+    if (url.pathname === '/app/ticket') return { ticket: url.searchParams.get('t'), error: url.searchParams.get('error'), verifier };
+  }
+  throw new Error('로그인: 돌아오지 않는다');
+}
+
+/** 아직 가입하지 않아 초대 코드를 쓸 사용자인가. */
+export async function needsInvite(o) {
+  return (await signIn(o)).error === 'invite_required';
+}
+
 /**
  * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void }} o
  * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도). `onDrop` 은 api 가 연결을 끊었을 때.
@@ -42,24 +65,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop })
     return text ? JSON.parse(text) : {};
   }
 
-  /** 가짜 IdP 로 로그인한다. 처음 보는 사용자만 초대 코드를 쓴다. */
-  async function ticket(inviteToken) {
-    const verifier = b64u(randomBytes(32));
-    const challenge = createHash('sha256').update(verifier).digest('base64url');
-    let url = new URL(`${api}/auth/start?provider=google&app_challenge=${challenge}${inviteToken ? `&invite_token=${encodeURIComponent(inviteToken)}` : ''}`);
-    for (let hop = 0; hop < 6; hop++) {
-      const res = await fetch(url, { redirect: 'manual', signal });
-      const location = res.headers.get('location');
-      if (!location) throw new Error(`로그인: ${url.pathname} 가 ${res.status} 로 답했다`);
-      url = new URL(location, url);
-      if (url.pathname.startsWith('/login/')) url.searchParams.set('sub', sub);
-      // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
-      if (url.pathname === '/auth/callback') url = new URL(`${api}${url.pathname}${url.search}`);
-      if (url.pathname === '/app/ticket') return { ticket: url.searchParams.get('t'), error: url.searchParams.get('error'), verifier };
-    }
-    throw new Error('로그인: 돌아오지 않는다');
-  }
-
+  const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken });
   let login = await ticket();
   if (login.error === 'invite_required') {
     let inviteToken = null;
