@@ -65,6 +65,12 @@ sealed class ServerEvent(val id: Long?) {
     class AutonomyChanged(id: Long?, val autonomy: String) : ServerEvent(id)
 
     /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
+    /** 연락처나 「추가 대화」가 바뀌었다. 받으면 다시 조회한다. */
+    class ContactsChanged(id: Long?) : ServerEvent(id)
+
+    /** 용건 하나가 바뀌었다. 받으면 다시 조회한다. */
+    class PeerChanged(id: Long?, val errandId: String) : ServerEvent(id)
+
     class Unknown(id: Long?, val type: String) : ServerEvent(id)
 }
 
@@ -92,6 +98,8 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "card.patch" -> ServerEvent.CardPatch(id, p["cardId"]!!.jsonPrimitive.content, p["ops"] as? JsonArray ?: JsonArray(emptyList()))
         "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
+        "contacts.changed" -> ServerEvent.ContactsChanged(id)
+        "peer.changed" -> ServerEvent.PeerChanged(id, p["errandId"]!!.jsonPrimitive.content)
         else -> ServerEvent.Unknown(id, type)
     }
 } catch (_: Exception) {
