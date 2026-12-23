@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../app.js';
 
-const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const ERROR_TEXT: Record<string, string> = {
   access_denied: '로그인이 취소됐어요.',
@@ -10,12 +10,12 @@ const ERROR_TEXT: Record<string, string> = {
   server_error: '로그인 중 문제가 생겼어요.',
 };
 
-/** 「앱에서 열기」 페이지. */
-export function openAppPage(href: string, message = ''): string {
+/** 「앱에서 열기」 페이지. `href` 가 null 이면 버튼이 없다. `extra` 는 버튼 아래에 붙는 이미 안전한 HTML 이다. */
+export function openAppPage(href: string | null, message = '', extra = ''): string {
   return `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>피클</title>
-<style>body{font-family:system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}</style></head>
-<body>${message ? `<p>${escapeHtml(message)}</p>` : ''}<a class="open" href="${escapeHtml(href)}">앱에서 열기</a></body></html>`;
+<style>body{font-family:system-ui,sans-serif;background:#FBF9F4;color:#1B1C19;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;margin:0;gap:16px;padding:24px;text-align:center}a.open{background:#1E6B45;color:#fff;border-radius:12px;padding:14px 28px;text-decoration:none;font-size:18px}a{color:#1E6B45}code{font-size:22px;letter-spacing:2px}</style></head>
+<body>${message ? `<p>${escapeHtml(message)}</p>` : ''}${href === null ? '' : `<a class="open" href="${escapeHtml(href)}">앱에서 열기</a>`}${extra}</body></html>`;
 }
 
 export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): void {

@@ -70,6 +70,13 @@ export function dbContactFinder(db: DbExecutor): ContactFinder {
   };
 }
 
+/** 내 연락처 ID(없으면 만든다). 피클이 없으면 null. */
+export async function ensureContactId(db: DbExecutor, userId: string): Promise<string | null> {
+  await db.update(pickles).set({ contactId: newContactId() }).where(and(eq(pickles.userId, userId), isNull(pickles.contactId)));
+  const [p] = await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, userId));
+  return p?.contactId ?? null;
+}
+
 export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, config } = ctx;
   const auth = requireAuth(ctx);
@@ -95,10 +102,9 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});
 
   async function contactIdOf(userId: string): Promise<string> {
-    await db.update(pickles).set({ contactId: newContactId() }).where(and(eq(pickles.userId, userId), isNull(pickles.contactId)));
-    const [p] = await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, userId));
-    if (!p?.contactId) throw notFound();
-    return p.contactId;
+    const id = await ensureContactId(db, userId);
+    if (!id) throw notFound();
+    return id;
   }
 
   /** ID 로 상대를 찾는다. 맞든 틀리든 한 번으로 센다. */

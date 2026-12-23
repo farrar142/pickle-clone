@@ -8,3 +8,4 @@ export * from './bundles.js';
 export * from './live.js';
 export * from './peer.js';
 export * from './peerBundles.js';
+export * from './invites.js';

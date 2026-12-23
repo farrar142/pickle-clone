@@ -592,6 +592,8 @@ AUTH_TICKET_TTL_SECONDS=60
 INVITE_TOKEN_TTL_SECONDS=
 INVITE_CHECK_MAX_ATTEMPTS=10
 INVITE_CHECK_WINDOW_SECONDS=600
+# 초대 링크(/join, 명세 05 §12) 페이지의 APK 받는 곳. 비우면 GitHub 릴리스의 최신 판
+APP_DOWNLOAD_URL=
 REFRESH_GRACE_SECONDS=10
 AUTH_FLOW_TTL_SECONDS=600
 # assetlinks.json 에는 릴리스 키와 저장소의 고정 debug 키 지문이 기본으로 들어간다. 그 밖에 더할 지문(쉼표로 구분)

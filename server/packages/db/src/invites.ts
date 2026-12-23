@@ -1,14 +1,19 @@
 import { createHash, randomInt } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, or } from 'drizzle-orm';
 import type { DbExecutor } from './client.js';
 import { invites } from './schema.js';
 
-/** 초대 코드를 한 번만 쓴다. 조건부 UPDATE 라 동시에 불러도 하나만 true 다. */
-export async function consumeInvite(db: DbExecutor, inviteId: string, userId: string): Promise<boolean> {
+/** 안 썼고, 취소하지 않았고, 만료 전인 초대. */
+export function usableInvite(now: Date) {
+  return and(isNull(invites.usedBy), isNull(invites.revokedAt), or(isNull(invites.expiresAt), gt(invites.expiresAt, now)));
+}
+
+/** 초대 코드를 한 번만 쓴다. 조건부 UPDATE 라 동시에 불러도 하나만 true 다. 만료·취소한 초대는 false. */
+export async function consumeInvite(db: DbExecutor, inviteId: string, userId: string, now = new Date()): Promise<boolean> {
   const rows = await db
     .update(invites)
-    .set({ usedBy: userId, usedAt: new Date() })
-    .where(and(eq(invites.id, inviteId), isNull(invites.usedBy)))
+    .set({ usedBy: userId, usedAt: now })
+    .where(and(eq(invites.id, inviteId), usableInvite(now)))
     .returning({ id: invites.id });
   return rows.length === 1;
 }
@@ -43,9 +48,13 @@ export async function issueInvites(db: DbExecutor, count: number, createdBy: str
   return codes;
 }
 
-/** 아직 안 쓴 초대 코드의 id. 틀린 코드는 `unknown`, 이미 쓴 코드는 `used`. */
-export async function lookupInvite(db: DbExecutor, code: string): Promise<{ status: 'ok'; id: string } | { status: 'unknown' | 'used' }> {
-  const [row] = await db.select({ id: invites.id, usedBy: invites.usedBy }).from(invites).where(eq(invites.codeHash, hashInviteCode(code))).limit(1);
+export type InviteLookup = { status: 'ok'; id: string; inviterUserId: string | null } | { status: 'unknown' | 'used' | 'closed' };
+
+/** 쓸 수 있는 초대 코드의 id. 틀린 코드는 `unknown`, 이미 쓴 코드는 `used`, 만료·취소는 `closed`. */
+export async function lookupInvite(db: DbExecutor, code: string, now = new Date()): Promise<InviteLookup> {
+  const [row] = await db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code))).limit(1);
   if (!row) return { status: 'unknown' };
-  return row.usedBy ? { status: 'used' } : { status: 'ok', id: row.id };
+  if (row.usedBy) return { status: 'used' };
+  if (row.revokedAt || (row.expiresAt && row.expiresAt <= now)) return { status: 'closed' };
+  return { status: 'ok', id: row.id, inviterUserId: row.inviterUserId };
 }

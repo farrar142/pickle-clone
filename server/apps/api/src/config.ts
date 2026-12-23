@@ -28,6 +28,8 @@ export interface Config {
   /** 이 주소에서 온 연결만 프록시로 믿어 X-Forwarded-For 를 따른다(쉼표 목록, loopback·uniquelocal 같은 이름 가능). */
   trustedProxies: string[];
   androidPackage: string;
+  /** `/join` 페이지의 APK 받는 곳. */
+  appDownloadUrl: string;
   redisUrl: string;
   /** 브라우저 직접 조작(넷째 조각). `null` 이면 꺼진다. */
   live: LiveConfig | null;
@@ -108,6 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     assetlinksFingerprints: [...new Set([RELEASE_SHA256, DEBUG_SHA256, ...extra])],
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
     androidPackage: env.ANDROID_PACKAGE || 'kr.co.sandcorp.pickle',
+    appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
   };

@@ -23,6 +23,7 @@ import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerPickleRoutes } from './routes/pickle.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
+import { registerInviteLinkRoutes } from './routes/inviteLinks.js';
 import { registerSessionRoutes } from './routes/session.js';
 import { registerSettingsRoutes } from './routes/settings.js';
 import { registerVaultRoutes } from './routes/vault.js';
@@ -142,6 +143,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerContactRoutes(app, ctx);
   registerPeerRoutes(app, ctx);
   registerFactRoutes(app, ctx);
+  registerInviteLinkRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;
