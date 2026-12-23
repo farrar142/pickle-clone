@@ -28,8 +28,13 @@ const form = `
 
 const frameOf = (src: string, extra = '') => `<h1>바깥</h1><iframe ${extra} src="${src}"></iframe>`;
 
+/** `/held` 는 답을 붙잡아 둔다. 시험이 받은 요청을 놓아 주면 로그인 화면이 온다. */
+let onHeld: (release: () => void) => void = () => {};
+const nextHeld = () => new Promise<() => void>((r) => (onHeld = r));
+
 const route: Route = (_req, res, u) => {
   const { pathname: path } = u;
+  if (path === '/held') return onHeld(() => html(res, form));
   if (path === '/form') return html(res, form);
   if (path === '/frame') return html(res, frameOf(u.searchParams.get('src')!, u.searchParams.get('sandbox') !== null ? `sandbox="${u.searchParams.get('sandbox')}"` : ''));
   if (path === '/blank') return html(res, `<iframe></iframe><script>const d = frames[0].document; d.body.innerHTML = '<label>번호 <input></label>';</script>`);
@@ -131,6 +136,17 @@ describe.skipIf(!exe)('비밀 채우기·가리기 — 실제 Chromium', () => {
 
     await session.open('https://shop.example/frame?sandbox=allow-scripts+allow-same-origin&src=https://shop.example/form');
     await expect(fill(await target(['비밀번호'], 'password'), PASSWORD)).rejects.toThrow('sandbox');
+  });
+
+  it('안쪽 프레임이 늦게 떠도 그 프레임을 기다려 판정한다', async () => {
+    const held = nextHeld();
+    await session.open('https://evil.example/frame?src=https://shop.example/held');
+    const release = await held;
+    const site = session.vault.currentSite();
+    // 판정이 먼저 보낸 물음이 있으면 이 왕복 전에 답이 정해진다. 그 뒤에 프레임을 보낸다.
+    await inner(session).page.evaluate(() => 0);
+    release();
+    expect((await site).host).toBe('shop.example');
   });
 
   it('field 마다 넣을 수 있는 칸이 다르다', async () => {
