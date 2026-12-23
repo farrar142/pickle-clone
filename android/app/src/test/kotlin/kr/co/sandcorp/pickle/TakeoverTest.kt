@@ -27,6 +27,7 @@ import kr.co.sandcorp.pickle.protocol.InMemorySessionStore
 import kr.co.sandcorp.pickle.protocol.LivePhase
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
+import kr.co.sandcorp.pickle.protocol.LiveCountdown
 import kr.co.sandcorp.pickle.protocol.RedeemResponse
 import kr.co.sandcorp.pickle.protocol.UserSummary
 import kr.co.sandcorp.pickle.ui.live.LIVE_SURFACE_TAG
@@ -103,6 +104,13 @@ class TakeoverTest {
         rule.onNodeWithText("조작 중").assertExists()
         rule.onNodeWithText("직접 하기").assertIsNotEnabled()
         rule.onNodeWithText("다 했어요").assertIsEnabled()
+    }
+
+    @Test
+    fun 화면을_열어_본_넘겨받은_카드는_남은_시간도_보인다() {
+        card(open(null), TakeoverCardActions(canOpen = true, countdowns = mapOf(requestId to LiveCountdown(endsAtMs = 571_000, capped = false)), clock = { 1_000 }))
+        rule.onNodeWithText("조작 중").assertExists()
+        rule.onNodeWithText("남은 시간 9:30").assertExists()
     }
 
     @Test

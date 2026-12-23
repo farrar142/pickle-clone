@@ -203,6 +203,85 @@ export const TASK_CARD_V3_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+/** `task-card@3` 이 시작 전에도 기다리는 까닭(`currentLabel`)을 보이는 판. */
+export const TASK_CARD_V4_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "task-card",
+  "version": 4,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Row",
+        "visible": "state.status == 'running'",
+        "spacing": 4,
+        "children": [
+          {
+            "type": "Text",
+            "text": "{{ state.currentLabel }}"
+          },
+          {
+            "type": "Text",
+            "text": "· {{ fmtElapsed(state.startedAt, now) }}",
+            "style": "caption"
+          }
+        ]
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.currentLabel }}",
+        "visible": "state.status == 'awaiting_permission'"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.currentLabel }}",
+        "visible": "(state.status == 'queued' || state.status == 'provisioning') && state.currentLabel != null"
+      },
+      {
+        "type": "Text",
+        "text": "준비하는 중",
+        "visible": "(state.status == 'queued' || state.status == 'provisioning') && state.currentLabel == null"
+      },
+      {
+        "type": "Text",
+        "text": "그동안 다른 얘기 하셔도 돼요",
+        "style": "caption",
+        "visible": "state.status == 'running'"
+      },
+      {
+        "type": "Text",
+        "text": "완료 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded' && state.declined != true"
+      },
+      {
+        "type": "Text",
+        "text": "그만뒀어요 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded' && state.declined == true && state.unable != true"
+      },
+      {
+        "type": "Text",
+        "text": "하지 못했어요 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'succeeded' && state.unable == true"
+      },
+      {
+        "type": "Text",
+        "text": "실패 · {{ fmtAgo(state.finishedAt, now) }}",
+        "visible": "state.status == 'failed' && state.finishedAt != null"
+      },
+      {
+        "type": "Text",
+        "text": "실패",
+        "visible": "state.status == 'failed' && state.finishedAt == null"
+      }
+    ]
+  }
+} as Bundle;
+
 /** 허락 카드(둘째 조각 명세 §5). */
 export const PERMISSION_CARD_BUNDLE: Bundle = {
   "schema": 1,
@@ -382,13 +461,14 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'task-card@1': TASK_CARD_BUNDLE,
   'task-card@2': TASK_CARD_V2_BUNDLE,
   'task-card@3': TASK_CARD_V3_BUNDLE,
+  'task-card@4': TASK_CARD_V4_BUNDLE,
   'permission-card@1': PERMISSION_CARD_BUNDLE,
   'vault-card@1': VAULT_CARD_BUNDLE,
   'takeover-card@1': TAKEOVER_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */
-export const TASK_CARD_REF = 'task-card@3';
+export const TASK_CARD_REF = 'task-card@4';
 /** 허락 카드가 가리키는 번들 참조. */
 export const PERMISSION_CARD_REF = 'permission-card@1';
 
