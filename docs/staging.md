@@ -78,7 +78,7 @@ livekit·음성 에이전트는 「직접 조작」의 겹침에 있다. livekit
 | `CALLS_ENABLED` | `1` |
 | `LIVEKIT_PUBLIC_URL` | `ws://<STAGING_HOST>:55405` (앱은 평문을 이 호스트만 허용) |
 | `VOICE_API_URL` · `VOICE_API_TOKEN` | 음성 게이트웨이 |
-| `PHONE_STUB_TOKEN` | 개발용 받는 화면의 토큰 |
+| `PHONE_STUB_TOKEN` | 개발용 받는 화면(api 의 `/__dev/phone`)의 토큰. 마이크는 https·localhost 주소로 열어야 켜진다 |
 | `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | 비우면 스테이징 기본값 |
 | `LIVEKIT_BIND_IP` · `LIVEKIT_NODE_IP` | 비우면 `LIVE_BIND_IP` |
 | `LIVEKIT_BIND_PORT` · `LIVEKIT_TCP_PORT` · `LIVEKIT_UDP_PORT` | 비우면 55405 · 55406 · 55407 |
