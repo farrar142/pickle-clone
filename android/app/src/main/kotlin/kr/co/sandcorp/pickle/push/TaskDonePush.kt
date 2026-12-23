@@ -52,6 +52,9 @@ object AppForeground {
 
     val isForeground: Boolean get() = started > 0
 
+    /** 화면이 맨 앞에서 입력을 받는 중이다. 홈으로 가는 순간 거짓이 된다([isForeground] 는 조금 뒤에야). */
+    @Volatile var resumed = false
+
     /** 화면이 하나 시작됐다. 앱이 뒤에 갔다가 돌아온 것이면 true. */
     fun onStart(): Boolean {
         val returned = left && started == 0
@@ -71,5 +74,6 @@ object AppForeground {
     fun reset() {
         started = 0
         left = false
+        resumed = false
     }
 }

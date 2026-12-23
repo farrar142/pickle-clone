@@ -101,6 +101,16 @@ describe('연습 전화 API', () => {
     expect((await row(full.phoneId)).status).toBe('cancelled');
   });
 
+  it('목록은 건 시각 순이고, 걸기 전이면 만든 시각이다', async () => {
+    const me = await user();
+    const at = (min: number) => new Date(h.clock.now + min * 60_000);
+    const early = await phone(me.id, 'completed', { createdAt: at(0), calledAt: at(10) });
+    const queued = await phone(me.id, 'queued', { createdAt: at(5) });
+    const late = await phone(me.id, 'completed', { createdAt: at(1), calledAt: at(2) });
+    const list = (await me.call('GET', '/v1/phone-calls')).json().phoneCalls as Array<{ id: string; calledAt: string | null }>;
+    expect(list.map((p) => [p.id, p.calledAt])).toEqual([[early.id, at(10).toISOString()], [queued.id, null], [late.id, at(2).toISOString()]]);
+  });
+
   it('목록·이름·삭제: 삭제하면 말·조건·카드의 행을 지운다', async () => {
     const me = await user();
     const { phoneId, actionId } = await withCard(me.id);

@@ -103,7 +103,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
         "contacts.changed" -> ServerEvent.ContactsChanged(id)
         "peer.changed" -> ServerEvent.PeerChanged(id, p["errandId"]!!.jsonPrimitive.content)
-        "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed" -> ServerEvent.Proactive(id, type, p)
+        "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed", "phone.line" -> ServerEvent.Proactive(id, type, p)
         else -> ServerEvent.Unknown(id, type)
     }
 } catch (_: Exception) {

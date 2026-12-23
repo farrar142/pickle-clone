@@ -17,14 +17,17 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.MainActivity
+import kr.co.sandcorp.pickle.PickleApp
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.protocol.CardSnapshot
 
-/** 작업 끝·허락 요청 알림. 앱이 전경이면 아무것도 띄우지 않는다. */
+/** 작업 끝·허락 요청 알림. 앱이 전경이면 띄우지 않는다(연습 전화는 받는 화면이 보일 때만). */
 class PushNotifier(
     private val context: Context,
     /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`·`phone`). */
     private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice),
+    /** 그 전화의 받는 화면·통화 화면이 지금 눈앞에 있다. */
+    private val phoneOnScreen: (String) -> Boolean = { id -> AppForeground.resumed && (context.applicationContext as? PickleApp)?.calls?.phone?.onScreen(id) == true },
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) {
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
@@ -34,10 +37,16 @@ class PushNotifier(
         val peer = PeerPush.from(data)
         val notice = notices.firstNotNullOfOrNull { it(context, data) }
         if (done == null && permission == null && peer == null && notice == null) return false
-        if (isForeground()) return false
+        // 연습 전화는 홈으로 가는 사이에도 오므로, 받는 화면이 실제로 보일 때만 알리지 않는다.
+        if (if (notice?.id == PHONE_ID) phoneOnScreen(notice.tag) else isForeground()) return false
         if (notice != null) return post(notice.tag, notice.id, noticeOf(notice))
         if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
         return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
+    }
+
+    /** 걸려 오는 중에 받는 화면을 두고 나갔다. */
+    fun notifyRinging(phoneCallId: String) {
+        handle(mapOf("type" to "phone", "phoneCallId" to phoneCallId, "title" to context.getString(R.string.phone_channel)))
     }
 
     /**

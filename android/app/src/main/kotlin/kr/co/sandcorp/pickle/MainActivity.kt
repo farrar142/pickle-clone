@@ -60,10 +60,22 @@ class MainActivity : ComponentActivity() {
         if (AppForeground.onStart()) controller.chat.resume()
     }
 
+    override fun onResume() {
+        super.onResume()
+        AppForeground.resumed = true
+    }
+
+    override fun onPause() {
+        AppForeground.resumed = false
+        super.onPause()
+    }
+
     override fun onStop() {
         if (AppForeground.onStop(isChangingConfigurations)) {
             val chat = controller.chat.state.value
             PushNotifier(this).notifyPending(chat.cards, chat.answering)
+            // 받는 화면을 두고 나갔다.
+            (application as PickleApp).calls.phone?.ringingId?.let { PushNotifier(this).notifyRinging(it) }
         }
         super.onStop()
     }

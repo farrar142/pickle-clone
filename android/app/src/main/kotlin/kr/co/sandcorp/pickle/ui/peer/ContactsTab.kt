@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.ui.call.rememberPhoneList
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.Contacts
@@ -83,6 +84,8 @@ internal fun ContactsTab(title: Int) {
 private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: (() -> Unit)?, onContact: (String) -> Unit) {
     val loader = rememberLoad<Contacts>(Unit) { ui.service.contacts() }
     if (loader.state is Load.Missing) return EmptyState(title, R.string.empty_contacts)
+    // 들어가면 보이는 줄: 다른 피클의 말과 넣어 두지 않은 전화.
+    val calls = rememberPhoneList()?.calls.orEmpty().count { !it.archived }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { TabTitle(title) }
@@ -94,7 +97,7 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
             LazyColumn(Modifier.fillMaxSize()) {
                 if (onInbox != null) item {
                     PeerRow(stringResource(R.string.peer_inbox), onClick = onInbox) {
-                        Text("${list.inboxCount}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("${list.inboxCount + calls}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 if (list.contacts.isEmpty()) item {

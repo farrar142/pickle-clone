@@ -1,5 +1,9 @@
 package kr.co.sandcorp.pickle
 
+import kr.co.sandcorp.pickle.protocol.parseServerEvent
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import kr.co.sandcorp.pickle.protocol.PhoneLine
 import android.app.Application
 import android.app.NotificationManager
 import androidx.activity.ComponentActivity
@@ -81,6 +85,7 @@ class PhoneCallTest {
     }
 
     private val calls = mutableListOf<PhoneCall>()
+    private val lines = mutableListOf<PhoneLine>()
     private var pickUp: ApiResult<CallJoin> = ApiResult.Ok(CallJoin("c1", "ws://lk", "t"))
     private val sent = mutableListOf<String>()
     private val service = mutableListOf<String>()
@@ -94,6 +99,8 @@ class PhoneCallTest {
 
             override suspend fun get(id: String): ApiResult<PhoneCall> =
                 calls.firstOrNull { it.id == id }?.let { ApiResult.Ok(it) } ?: ApiResult.Failure(404, null)
+
+            override suspend fun lines(id: String): ApiResult<List<PhoneLine>> = ApiResult.Ok(lines.toList())
 
             override suspend fun pickUp(id: String) = pickUp.also { sent += "pick-up $id" }
 
@@ -261,6 +268,55 @@ class PhoneCallTest {
         rule.onNodeWithText("통화가 끝났어요").assertExists()
         changed("failed")
         rule.onNodeWithText("통화를 연결하지 못했어요").assertExists()
+    }
+
+    private fun shade() = shadowOf(context.getSystemService(NotificationManager::class.java))
+
+    private val ringPush = mapOf("type" to "phone", "phoneCallId" to "p1", "title" to "연습 전화")
+
+    private fun notifier(resumed: Boolean) = PushNotifier(context, isForeground = { true }, phoneOnScreen = { resumed && phone.onScreen(it) })
+
+    @Test
+    fun 앱이_아직_전경이어도_받는_화면이_안_보이면_알린다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        // 홈으로 가는 사이: 화면은 시작된 채지만 맨 앞이 아니다.
+        ringing()
+        assertTrue(notifier(resumed = false).handle(ringPush))
+        assertNotNull(shade().getNotification("p1", PushNotifier.PHONE_ID))
+    }
+
+    @Test
+    fun 받는_화면이_보이면_알리지_않고_두고_나가면_알린다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ringing()
+        assertFalse(notifier(resumed = true).handle(ringPush))
+        assertNull(shade().getNotification("p1", PushNotifier.PHONE_ID))
+        rule.runOnIdle { notifier(resumed = false).notifyRinging(phone.ringingId!!) }
+        assertNotNull(shade().getNotification("p1", PushNotifier.PHONE_ID))
+    }
+
+    @Test
+    fun 거절한_뒤의_결과_알림은_전경이어도_띄운다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ringing()
+        rule.onNodeWithText("거절").performClick()
+        rule.waitForIdle()
+        assertTrue(notifier(resumed = true).handle(ringPush))
+    }
+
+    @Test
+    fun 통화_중에_방금_한_말이_보인다() {
+        pickedUp()
+        rule.runOnIdle { transport.onEvent(TransportEvent.AgentJoined) }
+        lines += PhoneLine(1, "pickle", "안녕하세요, 연습 전화예요")
+        rule.runOnIdle { events.tryEmit(ServerEvent.Proactive(1, "phone.line", buildJsonObject { put("phoneCallId", "p1"); put("seq", 1) })) }
+        rule.onNodeWithText("안녕하세요, 연습 전화예요").assertExists()
+        // 실제 소켓 글자도 앱에 닿는 사건으로 읽힌다(모르는 type 은 버려진다).
+        assertTrue(parseServerEvent("""{"type":"phone.line","id":2,"payload":{"phoneCallId":"p1","seq":2}}""") is ServerEvent.Proactive)
+        lines += PhoneLine(2, "other", "네 말씀하세요")
+        rule.runOnIdle { events.tryEmit(ServerEvent.Proactive(2, "phone.line", buildJsonObject { put("phoneCallId", "p1"); put("seq", 2) })) }
+        rule.onNodeWithText("네 말씀하세요").assertExists()
+        rule.onNodeWithText("안녕하세요, 연습 전화예요").assertDoesNotExist()
     }
 
     @Test

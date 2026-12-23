@@ -18,6 +18,8 @@ data class PhoneCall(
     val practice: Boolean = true,
     val archived: Boolean = false,
     val createdAt: String = "",
+    /** 건 시각. 걸기 전이면 null. */
+    val calledAt: String? = null,
 ) {
     val name: String get() = title?.takeIf { it.isNotBlank() } ?: label
 }

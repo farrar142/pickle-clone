@@ -217,6 +217,14 @@ describe('결과의 고정 틀', () => {
       expect(text).not.toContain('예약됐');
     }
   });
+  it('「확인이 필요해요」에는 상태로 고른 까닭 한 줄이 붙는다', () => {
+    const line = (result: Parameters<typeof phoneResultText>[0]['result'], terms = {}) => phoneResultText({ label: '치과', status: 'completed', result, terms }).text.split('\n').at(-2);
+    expect(line({ outcome: 'done', agreed: 'unclear' }, TERMS)).toBe('조건대로 되는지 상대가 분명히 말하지 않았어요');
+    expect(line({ outcome: 'done', agreed: 'unclear' })).toBe('미리 정한 조건이 없어 확정하지 않았어요');
+    expect(line({ outcome: 'cut', agreed: 'unclear' }, TERMS)).toBe('이야기를 마치기 전에 통화가 끝났어요');
+    expect(line({ outcome: 'needs_owner', agreed: 'unclear' })).toBe('나에게 물은 것의 답을 기다리다 끝났어요');
+    expect(line({ outcome: 'done', agreed: 'yes' }, TERMS)).toBe('상대가 조건대로 답했어요');
+  });
   it('질문의 링크는 지운다', () => {
     expect(cleanQuestion('여기 http://a.b/c 나 evil.com/x 로 보내래요')).toBe('여기 나 로 보내래요');
   });

@@ -148,6 +148,8 @@ export interface WirePhoneCall {
   practice: boolean;
   archived: boolean;
   createdAt: string;
+  /** 건 시각. 걸기 전이면 null. */
+  calledAt: string | null;
 }
 
 export interface WirePhoneLine {
