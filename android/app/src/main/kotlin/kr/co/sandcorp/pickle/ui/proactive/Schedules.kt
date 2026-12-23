@@ -1,7 +1,7 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,12 +32,34 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleField
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.R as DesignR
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.ScreenHeader
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.SwitchRow
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.BriefingInclude
@@ -54,10 +76,6 @@ import kr.co.sandcorp.pickle.protocol.remaining
 import kr.co.sandcorp.pickle.protocol.scheduleRuns
 import kr.co.sandcorp.pickle.protocol.schedules
 import kr.co.sandcorp.pickle.protocol.updateSchedule
-import kr.co.sandcorp.pickle.ui.SubPage
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 internal const val SCHEDULES_READY = true
 
@@ -91,11 +109,12 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
         }
     }
     BackHandler(onBack = back)
-    SubPage(stringResource(R.string.schedules_title), back) {
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(stringResource(R.string.schedules_title), onBack = back)
         val list = loaded
         when {
-            server == null -> ProactiveEmpty(R.string.schedules_empty)
-            list == null -> if (failed) LoadFailed(reload)
+            server == null -> EmptyView(stringResource(R.string.schedules_empty))
+            list == null -> if (failed) LoadFailed(stringResource(R.string.schedules_load_failed), reload)
             open != null && editing -> EditSchedule(server, open) {
                 editing = false
                 reload()
@@ -104,7 +123,7 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
                 openId = null
                 reload()
             }
-            list.isEmpty() -> ProactiveEmpty(R.string.schedules_empty)
+            list.isEmpty() -> EmptyView(stringResource(R.string.schedules_empty))
             else -> ScheduleList(list) {
                 openId = it
                 editing = false
@@ -114,35 +133,23 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun LoadFailed(retry: () -> Unit) {
-    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.schedules_load_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = retry) { Text(stringResource(R.string.schedules_retry)) }
-    }
-}
-
-@Composable
 private fun ScheduleList(list: List<Schedule>, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         for (group in ScheduleGroup.entries) {
             val rows = list.filter { it.group == group }
             if (rows.isEmpty()) continue
-            Heading(
-                when (group) {
-                    ScheduleGroup.Once -> R.string.schedules_once
-                    ScheduleGroup.Repeating -> R.string.schedules_repeating
-                    ScheduleGroup.Paused -> R.string.schedules_paused
-                },
+            SectionTitle(
+                stringResource(
+                    when (group) {
+                        ScheduleGroup.Once -> R.string.schedules_once
+                        ScheduleGroup.Repeating -> R.string.schedules_repeating
+                        ScheduleGroup.Paused -> R.string.schedules_paused
+                    },
+                ),
             )
             for (s in rows) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { onOpen(s.id) }
-                        .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-                ) {
-                    Text(s.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Note(listOfNotNull(cycleText(s.rule), sentTodayText(s), untilText(s.nextAt)).joinToString(" · "))
-                    if (s.madeBy == "pickle") Note(stringResource(R.string.schedules_by_pickle))
-                }
+                val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
+                ListRow(s.title, detail = listOfNotNull(whenText(s), by).joinToString(" · "), onClick = { onOpen(s.id) }, trailing = { Chevron() })
             }
         }
     }
@@ -181,54 +188,62 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)) {
-            Text(s.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        ) {
+            Text(s.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
+            Text(listOfNotNull(whenText(s), by).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (s.instruction.isNotBlank() && s.instruction != s.title) {
                 Text(s.instruction, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
-            Note(listOfNotNull(cycleText(s.rule), sentTodayText(s), untilText(s.nextAt)).joinToString(" · "))
-            if (s.madeBy == "pickle") Note(stringResource(R.string.schedules_by_pickle))
-            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm)) {
-            when (s.state) {
-                "on" -> TextButton(onClick = { act({ server.api.updateSchedule(it, s.id, s.version, state = "paused") }, reload) }, enabled = !busy) {
-                    Text(stringResource(R.string.schedules_pause))
-                }
-                "paused" -> TextButton(onClick = { act({ server.api.updateSchedule(it, s.id, s.version, state = "on") }, reload) }, enabled = !busy) {
-                    Text(stringResource(R.string.schedules_resume))
+            error?.let { ErrorBox(it) }
+            // 답장 확인은 서버가 고치기를 받지 않는다.
+            val editable = s.kind != "check_reply"
+            val toggle = when (s.state) {
+                "on" -> R.string.schedules_pause to "paused"
+                "paused" -> R.string.schedules_resume to "on"
+                else -> null
+            }
+            if (toggle != null || editable) {
+                Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                    if (toggle != null) {
+                        val (label, state) = toggle
+                        PickleButton(stringResource(label), { act({ server.api.updateSchedule(it, s.id, s.version, state = state) }, reload) }, Modifier.weight(1f), ButtonKind.Outline, !busy)
+                    }
+                    if (editable) PickleButton(stringResource(R.string.schedules_edit), onEdit, Modifier.weight(1f), ButtonKind.Outline)
                 }
             }
-            // 답장 확인은 서버가 고치기를 받지 않는다.
-            if (s.kind != "check_reply") TextButton(onClick = onEdit) { Text(stringResource(R.string.schedules_edit)) }
-            TextButton(onClick = { deleting = true }, enabled = !busy) { Text(stringResource(R.string.schedules_delete), color = MaterialTheme.colorScheme.error) }
+            PickleButton(stringResource(R.string.schedules_delete), { deleting = true }, Modifier.align(Alignment.CenterHorizontally), ButtonKind.TextDanger, !busy)
         }
-        Heading(R.string.schedules_history)
+        SectionTitle(stringResource(R.string.schedules_history))
         val history = runs
-        val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+        val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)
         when {
             history == null -> if (runsFailed) Note(stringResource(R.string.schedules_load_failed), side)
             history.isEmpty() -> Note(stringResource(R.string.schedules_history_empty), side)
             else -> for (run in history) {
-                Row(side.fillMaxWidth(), Arrangement.SpaceBetween) {
+                Column(side.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
+                    ResultLine(runKind(run.status), runStatus(run.status))
                     Note(localTime(run.finishedAt ?: run.startedAt ?: run.scheduledAt))
-                    Text(runStatus(run.status), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
+                HorizontalDivider(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
     }
     if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            title = { Text(stringResource(R.string.schedules_delete_confirm)) },
-            text = { Text(stringResource(R.string.schedules_delete_warning)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = false
-                    act({ server.api.deleteSchedule(it, s.id) }, onDeleted)
-                }) { Text(stringResource(R.string.schedules_delete), color = MaterialTheme.colorScheme.error) }
+        PickleConfirmDialog(
+            title = stringResource(R.string.schedules_delete_title, s.title),
+            message = stringResource(R.string.schedules_delete_warning),
+            dismiss = stringResource(R.string.cancel),
+            confirm = stringResource(R.string.schedules_delete),
+            danger = true,
+            onDismiss = { deleting = false },
+            onConfirm = {
+                deleting = false
+                act({ server.api.deleteSchedule(it, s.id) }, onDeleted)
             },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -262,93 +277,105 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
         else -> listOf("once", "daily", "weekly", "monthly")
     }
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+    // 어느 칸이 틀렸는지는 다른 칸을 맞는 값으로 두고 같은 검사로 가린다. 빈 칸에는 꼴 안내만 보인다.
+    val timeError = time.isNotBlank() && draftRule("daily", time, "", 1, "", null) == null
+    val dateError = date.isNotBlank() && draftRule("once", "00:00", date, 1, "", null) == null
+    val dayError = day.isNotBlank() && draftRule("monthly", "00:00", "", 1, day, null) == null
 
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-        OutlinedTextField(
-            instruction,
-            { instruction = it.take(INSTRUCTION_MAX) },
-            modifier = side,
-            label = { Text(stringResource(if (briefing) R.string.schedules_request else R.string.schedules_instruction)) },
-        )
-        if (choices.size > 1) {
-            FlowRow(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                for (choice in choices) {
-                    FilterChip(selected = every == choice, onClick = { every = choice }, label = { Text(stringResource(everyLabel(choice))) })
+    val save: () -> Unit = save@{
+        busy = true
+        error = null
+        // 바꾸지 않은 것은 보내지 않는다. 같은 규칙을 다시 보내면 서버가 다음 때를 새로 잡는다.
+        val newRule = rule!!.takeIf { it != draftRule(s.rule.every, s.rule.time, s.rule.date.orEmpty(), s.rule.weekday ?: 1, s.rule.day?.toString().orEmpty(), if (briefing) start else null) }
+        val newText = text.takeIf { it != s.instruction }
+        if (newRule == null && newText == null) {
+            onSaved()
+            return@save
+        }
+        scope.launch {
+            val r = server.sessions.authorized { server.api.updateSchedule(it, s.id, s.version, rule = newRule, instruction = newText) }
+            busy = false
+            if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: failedText
+        }
+    }
+
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            PickleField(
+                instruction,
+                { instruction = it.take(INSTRUCTION_MAX) },
+                stringResource(if (briefing) R.string.schedules_request else R.string.schedules_instruction),
+                side,
+                singleLine = false,
+            )
+            if (choices.size > 1) {
+                FlowRow(side.selectableGroup(), Arrangement.spacedBy(PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                    for (choice in choices) Choice(stringResource(everyLabel(choice)), every == choice, check = true) { every = choice }
+                }
+            }
+            if (every == "once") {
+                Field(R.string.schedules_date, date, side, R.string.schedules_date_hint, R.string.schedules_date_error.takeIf { dateError }) { date = it }
+            }
+            if (every == "weekly") {
+                FlowRow(side.selectableGroup(), Arrangement.spacedBy(PickleTheme.spacing.xs), Arrangement.spacedBy(PickleTheme.spacing.xs)) {
+                    stringArrayResource(R.array.schedules_weekdays).forEachIndexed { i, name ->
+                        Choice(name, weekday == i, Modifier.weight(1f)) { weekday = i }
+                    }
+                }
+            }
+            if (every == "monthly") {
+                Field(R.string.schedules_day, day, side, R.string.schedules_day_hint, R.string.schedules_day_error.takeIf { dayError }) { day = it }
+            }
+            Field(R.string.schedules_time, time, side, R.string.schedules_time_hint, R.string.schedules_time_error.takeIf { timeError }) { time = it }
+            if (briefing) {
+                Column {
+                    SwitchRow(stringResource(R.string.schedules_include_mail), mail, { mail = it })
+                    SwitchRow(stringResource(R.string.schedules_include_calendar), calendar, { calendar = it })
+                    SwitchRow(stringResource(R.string.schedules_include_decisions), decisions, { decisions = it })
                 }
             }
         }
-        if (every == "once") Field(R.string.schedules_date, date, side, hint = R.string.schedules_date_hint) { date = it }
-        if (every == "weekly") {
-            FlowRow(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                stringArrayResource(R.array.schedules_weekdays).forEachIndexed { i, name ->
-                    FilterChip(selected = weekday == i, onClick = { weekday = i }, label = { Text(name) })
-                }
-            }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(side.padding(vertical = PickleTheme.spacing.md), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            error?.let { ErrorBox(it) }
+            PickleButton(stringResource(R.string.schedules_save), save, Modifier.fillMaxWidth(), enabled = valid && !busy)
         }
-        if (every == "monthly") Field(R.string.schedules_day, day, side, hint = R.string.schedules_day_hint) { day = it }
-        Field(R.string.schedules_time, time, side, hint = R.string.schedules_time_hint) { time = it }
-        if (briefing) {
-            Include(R.string.schedules_include_mail, mail) { mail = it }
-            Include(R.string.schedules_include_calendar, calendar) { calendar = it }
-            Include(R.string.schedules_include_decisions, decisions) { decisions = it }
-        }
-        error?.let { Text(it, modifier = side, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        TextButton(
-            onClick = {
-                busy = true
-                error = null
-                // 바꾸지 않은 것은 보내지 않는다. 같은 규칙을 다시 보내면 서버가 다음 때를 새로 잡는다.
-                val newRule = rule!!.takeIf { it != draftRule(s.rule.every, s.rule.time, s.rule.date.orEmpty(), s.rule.weekday ?: 1, s.rule.day?.toString().orEmpty(), if (briefing) start else null) }
-                val newText = text.takeIf { it != s.instruction }
-                if (newRule == null && newText == null) {
-                    onSaved()
-                    return@TextButton
-                }
-                scope.launch {
-                    val r = server.sessions.authorized { server.api.updateSchedule(it, s.id, s.version, rule = newRule, instruction = newText) }
-                    busy = false
-                    if (r is ApiResult.Ok) onSaved() else error = serverMessage(r) ?: failedText
-                }
-            },
-            enabled = valid && !busy,
-            modifier = Modifier.padding(horizontal = PickleTheme.spacing.sm),
-        ) { Text(stringResource(R.string.schedules_save)) }
     }
 }
 
 @Composable
-private fun Field(label: Int, value: String, modifier: Modifier, hint: Int? = null, onChange: (String) -> Unit) {
-    OutlinedTextField(
+private fun Field(label: Int, value: String, modifier: Modifier, hint: Int, error: Int?, onChange: (String) -> Unit) {
+    PickleField(
         value,
         onChange,
-        modifier = modifier,
-        singleLine = true,
-        label = { Text(stringResource(label)) },
+        stringResource(label),
+        modifier,
+        error = error?.let { stringResource(it) },
         // 꼴 안내는 칸이 비었을 때만 보인다.
-        placeholder = hint?.let { { Text(stringResource(it)) } },
+        help = if (value.isEmpty()) stringResource(hint) else null,
     )
 }
 
+/** 여럿 가운데 하나를 고르는 칸. [check] 면 고른 것 앞에 ✓. */
 @Composable
-private fun Include(label: Int, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(on, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = PickleTheme.spacing.screenHorizontal),
-        verticalAlignment = Alignment.CenterVertically,
+private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, check: Boolean = false, onSelect: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Surface(
+        modifier.heightIn(min = PickleTheme.sizes.button).selectable(selected, role = Role.RadioButton, onClick = onSelect),
+        shape = PickleTheme.shapes.button,
+        color = if (selected) c.primaryContainer else c.background,
+        contentColor = if (selected) c.onPrimaryContainer else c.onSurface,
+        border = BorderStroke(if (selected) PickleTheme.sizes.askBorder else PickleTheme.sizes.divider, if (selected) c.primary else c.outline),
     ) {
-        Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Switch(checked = on, onCheckedChange = null)
+        Row(
+            Modifier.heightIn(min = PickleTheme.sizes.button).padding(horizontal = if (check) PickleTheme.spacing.lg else PickleTheme.spacing.xs),
+            Arrangement.Center,
+            Alignment.CenterVertically,
+        ) {
+            if (check && selected) Icon(painterResource(DesignR.drawable.ic_task_succeeded), null, Modifier.padding(end = PickleTheme.spacing.xs).size(PickleTheme.sizes.iconSm))
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
     }
-}
-
-@Composable
-private fun Heading(text: Int) {
-    Text(
-        stringResource(text),
-        modifier = Modifier.padding(start = PickleTheme.spacing.screenHorizontal, top = PickleTheme.spacing.md),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 @Composable
@@ -366,16 +393,33 @@ private fun everyLabel(every: String): Int = when (every) {
     else -> R.string.schedules_every_monthly
 }
 
+/** 「매주 토요일 10:00 · 2일 뒤」. 오늘 이미 보냈으면 남은 때 앞에 「다음」. */
+@Composable
+private fun whenText(s: Schedule): String {
+    val until = untilText(s.nextAt)
+    return listOfNotNull(
+        cycleText(s.rule),
+        if (s.sentToday) stringResource(R.string.schedules_sent_today) else null,
+        if (s.sentToday && until != null) stringResource(R.string.schedules_next, until) else until,
+    ).joinToString(" · ")
+}
+
 @Composable
 private fun cycleText(rule: ScheduleRule): String = when (rule.every) {
-    "once" -> stringResource(R.string.schedules_cycle_once, rule.date.orEmpty(), rule.time)
+    "once" -> stringResource(R.string.schedules_cycle_once, dayText(rule.date.orEmpty()), rule.time)
     "weekly" -> stringResource(R.string.schedules_cycle_weekly, stringArrayResource(R.array.schedules_weekdays).getOrElse(rule.weekday ?: 0) { "" }, rule.time)
     "monthly" -> stringResource(R.string.schedules_cycle_monthly, rule.day ?: 1, rule.time)
     else -> stringResource(R.string.schedules_cycle_daily, rule.time)
 }
 
-@Composable
-private fun sentTodayText(s: Schedule): String? = if (s.sentToday) stringResource(R.string.schedules_sent_today) else null
+/** 올해면 해를 빼고 보인다. */
+private fun dayText(date: String): String {
+    val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return date
+    return (if (day.year == LocalDate.now().year) MONTH_DAY else YEAR_MONTH_DAY).format(day)
+}
+
+private val MONTH_DAY = DateTimeFormatter.ofPattern("M월 d일")
+private val YEAR_MONTH_DAY = DateTimeFormatter.ofPattern("yyyy년 M월 d일")
 
 @Composable
 private fun untilText(nextAt: String?): String? {
@@ -392,6 +436,13 @@ private val RUN_TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm")
 
 private fun localTime(iso: String?): String =
     iso?.let { runCatching { RUN_TIME.format(Instant.parse(it).atZone(ZoneId.systemDefault())) }.getOrNull() }.orEmpty()
+
+private fun runKind(status: String): ResultKind = when (status) {
+    "succeeded" -> ResultKind.Succeeded
+    "failed" -> ResultKind.Failed
+    "queued", "running", "delivering", "waiting" -> ResultKind.Waiting
+    else -> ResultKind.Declined
+}
 
 @Composable
 private fun runStatus(status: String): String = when (status) {

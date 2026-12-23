@@ -89,8 +89,8 @@ class SchedulesScreenTest {
         show { SchedulesScreen {} }
         await("상영 시간표 찾기")
         rule.onNodeWithText("반복성").assertExists()
-        rule.onNodeWithText("일시 중지됨").assertExists()
-        rule.onNodeWithText("피클이 만듦").assertExists()
+        rule.onNodeWithText("일시정지됨").assertExists()
+        rule.onNodeWithText("피클이 만듦", substring = true).assertExists()
         rule.onNodeWithText("상영 시간표 찾기").performClick()
         await("완료")
         rule.onNodeWithText("일시정지").performClick()
