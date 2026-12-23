@@ -1,6 +1,6 @@
 // 용건이 바뀐 뒤 카드와 푸시를 DB 의 지금 값에 맞춘다(명세 05 §10). 몇 번을 돌려도 같다.
 import { isDeepStrictEqual } from 'node:util';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, lt, notLike, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, contacts, messages, peerErrands, peerMessages, peerProposals, peerQuestions, peerUsage, users, type Db, type DbExecutor } from '@pickle/db';
 import { peerNameOf, proposalRows, proposalStatusFor, publishEnvelope, putPeerCardTx, putPeerResultCardTx, type Envelope } from '@pickle/events';
@@ -66,10 +66,22 @@ async function cardState<T>(tx: DbExecutor, errandId: string, userId: string, bu
   return c as { id: string; state: T } | undefined;
 }
 
-async function isLastMessage(tx: DbExecutor, userId: string, cardId: string): Promise<boolean> {
-  const [last] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.userId, userId)).orderBy(desc(messages.seq)).limit(1);
-  const [card] = await tx.select({ messageId: cards.messageId }).from(cards).where(eq(cards.id, cardId));
-  return !!last && last.id === card?.messageId;
+/** 용건 카드 뒤에 용건을 연 그 차례의 피클 말풍선만 있으면 아직 밀려나지 않은 것이다. */
+async function isNotPushedAway(tx: DbExecutor, userId: string, cardId: string): Promise<boolean> {
+  const [card] = await tx.select({ seq: messages.seq }).from(cards).innerJoin(messages, eq(messages.id, cards.messageId)).where(eq(cards.id, cardId));
+  if (card?.seq == null) return false;
+  const after = await tx.select({ role: messages.role, clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), gt(messages.seq, card.seq)));
+  if (after.length === 0) return true;
+  // 그 차례는 카드 앞의 마지막 말에서 시작했다. 승인 답(`perm:`)은 차례를 새로 열지 않는다.
+  const [said] = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), lt(messages.seq, card.seq), or(isNull(messages.clientId), notLike(messages.clientId, 'perm:%'))))
+    .orderBy(desc(messages.seq))
+    .limit(1);
+  if (!said) return false;
+  const ofThatTurn = new RegExp(`^(?:(?:turn|lead|limit|confirm|autonomy|stop-all):${said.id}(?::|$)|fact:)`);
+  return after.every((m) => m.role === 'pickle' && ofThatTurn.test(m.clientId ?? ''));
 }
 
 /** 알림 하나를 보낼지 정한다: 「피클 대화」 설정, 연락처의 알림 끄기, 질문·확인의 상대별 하루 한도. */
@@ -129,8 +141,8 @@ export async function syncPeerCards(deps: PeerNotifyDeps, job: PeerNotifyJob): P
         const had = await cardState<{ outcome: string; title: string }>(tx, e.id, userId, PEER_RESULT_CARD_REF);
         const result = peerResultStateOf(view);
         const ended = before?.state.status !== 'closed';
-        // 용건 카드가 아직 맨 아래 말이면 그 카드가 곧 결과다. 같은 카드를 바로 아래에 또 띄우지 않는다.
-        if (!had && (!ended || (await isLastMessage(tx, userId, cardId!)))) {
+        // 용건 카드가 아직 밀려나지 않았으면 그 카드가 곧 결과다. 같은 카드를 바로 아래에 또 띄우지 않는다.
+        if (!had && (!ended || (await isNotPushedAway(tx, userId, cardId!)))) {
           if (ended && e.closedReason !== 'cancelled') push('result', view.name, result.outcome);
         } else if (!had || !isDeepStrictEqual(had.state, result)) {
           const put = await putPeerResultCardTx(tx, userId, result);
