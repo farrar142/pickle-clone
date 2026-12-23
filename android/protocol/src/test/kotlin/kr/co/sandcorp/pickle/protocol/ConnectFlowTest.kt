@@ -1,6 +1,8 @@
 package kr.co.sandcorp.pickle.protocol
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -98,5 +100,23 @@ class ConnectFlowTest {
         assertEquals("""PATCH /v1/connections/c1 {"calendarOn":true}""", sent())
         assertEquals("DELETE /v1/connections/c1?memories=delete", sent())
         assertEquals("POST /v1/connections/c1/sync/cancel {}", sent())
+    }
+
+    @Test
+    fun `네이버는 기록과 서명만 보내고 실패 이벤트는 로그인 안내가 된다`() = runBlocking {
+        answer("", 202)
+        val record = buildJsonObject { put("id", "rec-1") }
+        assertNull(flow.connectNaver(ConnectRequest(ConnectRequest.NAVER, actionId = "act-1"), "a@naver.com", record, "sig"))
+        assertEquals("""POST /v1/connections/naver {"address":"a@naver.com","record":{"id":"rec-1"},"bind":"sig","actionId":"act-1"}""", sent())
+        flow.onFailed("failed")
+        assertEquals(ConnectProblem.NaverLogin, flow.problem.value)
+    }
+
+    @Test
+    fun `네이버 요청이 거절되면 코드를 돌려주고 뒤의 실패 이벤트를 알리지 않는다`() = runBlocking {
+        answer("""{"error":{"code":"access_off","message":"x"}}""", 409)
+        assertEquals(ConnectStart.Failed("access_off"), flow.connectNaver(ConnectRequest(ConnectRequest.NAVER), "a@naver.com", buildJsonObject {}, "sig"))
+        flow.onFailed("failed")
+        assertNull(flow.problem.value)
     }
 }

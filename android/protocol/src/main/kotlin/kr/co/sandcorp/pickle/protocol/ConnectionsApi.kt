@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.protocol
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
@@ -53,6 +54,17 @@ suspend fun PickleApi.startGoogleConnect(accessToken: String, appChallenge: Stri
 suspend fun PickleApi.completeGoogleConnect(accessToken: String, ticket: String, appVerifier: String): ApiResult<Unit> {
     val body = buildJsonObject { put("ticket", ticket); put("appVerifier", appVerifier) }
     return send(post("v1/connections/google/complete", body.toString(), accessToken)) { }
+}
+
+suspend fun PickleApi.connectNaver(accessToken: String, address: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {
+    val body = buildJsonObject {
+        put("address", address)
+        put("record", record)
+        put("bind", bind)
+        connectionId?.let { put("connectionId", it) }
+        actionId?.let { put("actionId", it) }
+    }
+    return send(post("v1/connections/naver", body.toString(), accessToken)) { }
 }
 
 suspend fun PickleApi.switchConnection(accessToken: String, id: String, mailOn: Boolean? = null, calendarOn: Boolean? = null): ApiResult<Unit> {

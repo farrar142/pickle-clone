@@ -81,7 +81,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                         // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                         LazyColumn(Modifier.fillMaxSize()) {
                             item { AccessLogRow(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onEdit(ACCESS_LOG) } }
-                            if (ready.connections) item { ConnectSection(vault, onEdit) }
+                            if (ready.connections) item { ConnectSection(vault, onOpen = onEdit) }
                             if (s.value.isEmpty()) item {
                                 Text(
                                     stringResource(R.string.vault_apps_empty),

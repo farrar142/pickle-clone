@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -53,7 +56,7 @@ private fun consentPage(provider: String, connectionId: String? = null) = "$CONN
  * 서버의 연결 기능이 꺼져 있으면 아무것도 그리지 않는다.
  */
 @Composable
-internal fun ConnectSection(vault: Vault, onOpen: (String?) -> Unit) {
+internal fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, onOpen: (String?) -> Unit) {
     val server = LocalProactive.current.server ?: return
     var attempt by remember { mutableIntStateOf(0) }
     var data by remember { mutableStateOf<Connections?>(null) }
@@ -73,12 +76,30 @@ internal fun ConnectSection(vault: Vault, onOpen: (String?) -> Unit) {
         if (accessOff) Text(stringResource(R.string.connect_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         if (shown.connections.isEmpty()) ProactiveEmpty(R.string.connections_empty, Modifier.fillMaxWidth())
         for (connection in shown.connections) {
-            ConnectionRow(server, connection, onReconnect = { onOpen(consentPage(connection.provider, connection.id)) }) { attempt++ }
+            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id)) }) { attempt++ }
         }
-        // 네이버의 연결 화면은 #472 가 더한다.
-        if (ConnectRequest.GOOGLE in shown.available) {
-            TextButton(onClick = { onOpen(consentPage(ConnectRequest.GOOGLE)) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.connect_add))
+        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
+        if (addable.isNotEmpty()) AddConnection(addable) { onOpen(consentPage(it)) }
+    }
+}
+
+/** 고를 서비스가 하나면 바로 열고, 둘이면 먼저 고른다. */
+@Composable
+private fun AddConnection(providers: List<String>, onPick: (String) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        TextButton(onClick = { providers.singleOrNull()?.let(onPick) ?: run { choosing = true } }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.connect_add))
+        }
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            for (provider in providers) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(providerName(provider))) },
+                    onClick = {
+                        choosing = false
+                        onPick(provider)
+                    },
+                )
             }
         }
     }
@@ -94,12 +115,13 @@ internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) 
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        ConnectConsent(vault, ConnectRequest(provider, connectionId)) { onOpen(null) }
+        val request = ConnectRequest(provider, connectionId)
+        if (provider == ConnectRequest.NAVER) NaverConnect(vault, request) { onOpen(null) } else ConnectConsent(vault, request) { onOpen(null) }
     }
 }
 
 @Composable
-private fun ConnectionRow(server: ProactiveServer, connection: Connection, onReconnect: () -> Unit, onChanged: () -> Unit) {
+private fun ConnectionRow(server: ProactiveServer, connection: Connection, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -139,9 +161,11 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, onRec
                 Note(stringResource(R.string.connect_read_stopped))
             }
         }
-        val sides = listOf(
+        val naver = connection.provider == ConnectRequest.NAVER
+        // 네이버는 메일만 있다.
+        val sides = listOfNotNull(
             Triple(R.string.connect_mail, connection.mailOn, connection.granted?.mail),
-            Triple(R.string.connect_calendar, connection.calendarOn, connection.granted?.calendar),
+            if (naver) null else Triple(R.string.connect_calendar, connection.calendarOn, connection.granted?.calendar),
         )
         var missing = false
         for ((label, on, granted) in sides) {
@@ -163,7 +187,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, onRec
             }
         }
         if (failed) Text(stringResource(R.string.connect_change_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        if ((connection.status == "reconnect" || missing) && connection.provider == ConnectRequest.GOOGLE) {
+        if ((connection.status == "reconnect" || missing) && (!naver || naverReady)) {
             TextButton(onClick = onReconnect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect_again)) }
         }
         TextButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {

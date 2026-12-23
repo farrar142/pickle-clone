@@ -14,6 +14,7 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.interpreter.BundleAction
 import kr.co.sandcorp.pickle.interpreter.BundleView
+import kr.co.sandcorp.pickle.interpreter.Value
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.protocol.answerAction
@@ -22,7 +23,8 @@ internal const val CONNECT_CARD_READY = true
 
 /** `connect-card@1` (#470). */
 @Composable
-internal fun ConnectCard(card: ProactiveCard, ready: Boolean = CONNECT_CARD_READY) {
+internal fun ConnectCard(card: ProactiveCard, ready: Boolean = CONNECT_CARD_READY, naverReady: Boolean = NAVER_CONNECT_READY) {
+    val naver = (card.state as? Value.Obj)?.fields?.get("provider") == Value.Str(ConnectRequest.NAVER)
     val server = LocalProactive.current.server
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -47,7 +49,7 @@ internal fun ConnectCard(card: ProactiveCard, ready: Boolean = CONNECT_CARD_READ
                     else -> Unit
                 }
             },
-            types = cardTypes(ready),
+            types = cardTypes(ready && (naverReady || !naver)),
         )
         if (failed) Text(stringResource(R.string.connect_dismiss_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
