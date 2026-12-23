@@ -5,6 +5,7 @@ import kr.co.sandcorp.pickle.interpreter.Bundle
 import kr.co.sandcorp.pickle.interpreter.KNOWN_TYPES
 import kr.co.sandcorp.pickle.interpreter.Value
 import kr.co.sandcorp.pickle.ui.call.PhoneCallCard
+import kr.co.sandcorp.pickle.ui.call.PhoneQuestionCard
 
 /** 여섯째 조각의 카드 하나. [armed] 가 거짓이면 막 나타난 카드라 누름을 버린다. */
 internal class ProactiveCard(val bundle: Bundle, val state: Value, val now: String, val armed: () -> Boolean)
@@ -18,5 +19,6 @@ internal fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) 
     "calendar-add-card" -> { card -> CalendarAddCard(card) }
     "briefing-card" -> { card -> BriefingCard(card) }
     "phone-call-card" -> { card -> PhoneCallCard(card) }
+    "phone-question-card" -> { card -> PhoneQuestionCard(card) }
     else -> null
 }

@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +32,9 @@ import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.PeerInboxItem
 import kr.co.sandcorp.pickle.protocol.PeerTalk
 import kr.co.sandcorp.pickle.ui.SubPage
+import kr.co.sandcorp.pickle.ui.call.PhoneRecordScreen
+import kr.co.sandcorp.pickle.ui.call.phoneRows
+import kr.co.sandcorp.pickle.ui.call.rememberPhoneList
 
 /** 「추가 대화」: 연락처에 없는 사람이 건 말. */
 @Composable
@@ -48,12 +53,28 @@ internal fun PeerInboxScreen(talk: PeerTalk, onBack: () -> Unit) {
             inbox.reload()
         }
     }
+    // null 이면 통화가 꺼져 있어 전화 줄이 없다.
+    val phones = rememberPhoneList()
+    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    openPhone?.let { id ->
+        // 이름·넣어두기는 서버가 이벤트를 안 보내므로 돌아올 때 다시 읽는다.
+        val close = {
+            openPhone = null
+            phones?.reload?.invoke()
+            Unit
+        }
+        BackHandler(onBack = close)
+        PhoneRecordScreen(id, close)
+        return
+    }
     SubPage(stringResource(R.string.peer_inbox), onBack) {
         val items = inbox.value
         when {
             items == null -> LoadingOrFailed(inbox.failure, inbox.reload)
-            items.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                Text(stringResource(R.string.peer_inbox_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            items.isEmpty() && phones != null && phones.calls == null && !phones.failed -> LoadingOrFailed(null, phones.reload)
+            items.isEmpty() && phones?.failed != true && phones?.calls.isNullOrEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text(stringResource(if (phones == null) R.string.peer_inbox_empty else R.string.phone_records_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                 items(items, key = { it.errandId }) { item ->
@@ -73,6 +94,7 @@ internal fun PeerInboxScreen(talk: PeerTalk, onBack: () -> Unit) {
                         }
                     }
                 }
+                if (phones != null) phoneRows(phones, showArchived, { showArchived = !showArchived }) { openPhone = it }
             }
         }
     }
