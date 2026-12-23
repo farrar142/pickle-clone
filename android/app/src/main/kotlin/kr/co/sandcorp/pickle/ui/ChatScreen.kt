@@ -31,7 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import kr.co.sandcorp.pickle.ui.peer.ContactsTab
 import kr.co.sandcorp.pickle.ui.peer.PeerCardActions
 import kr.co.sandcorp.pickle.ui.peer.InviteLinkButton
+import kr.co.sandcorp.pickle.ui.peer.LeaveGuard
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
+import kr.co.sandcorp.pickle.ui.peer.LocalLeaveGuard
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
 import kr.co.sandcorp.pickle.designsystem.Text
@@ -106,21 +108,23 @@ fun ChatHomeScreen(
     var tab by rememberSaveable { mutableStateOf(MainTab.Chat) }
     // 입력창 초안은 탭을 오가도 남는다.
     var draft by rememberSaveable { mutableStateOf("") }
+    // 저장할 것이 남은 화면이 있으면 탭을 옮기기 전에 묻는다.
+    val leaveGuard = remember { LeaveGuard() }
     val example = stringResource(R.string.permission_talk_example)
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
-        if (chatRequests > 0) tab = MainTab.Chat
+        if (chatRequests > 0) leaveGuard.tryLeave { tab = MainTab.Chat }
         if (chatRequests > 0 && focusCardId != null) archiveActions.onCloseViewer()
     }
     // 추가 링크로 들어오면 연락처 탭이 「추가 확인」을 띄운다.
     val pendingContact = LocalContacts.current?.pendingContact?.collectAsState()?.value
     androidx.compose.runtime.LaunchedEffect(pendingContact) {
         if (pendingContact != null) {
-            tab = MainTab.Contacts
+            if (tab != MainTab.Contacts) leaveGuard.tryLeave { tab = MainTab.Contacts }
             archiveActions.onCloseViewer()
         }
     }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
-    BackHandler(enabled = tab != MainTab.Chat && viewer == null) { tab = MainTab.Chat }
+    BackHandler(enabled = tab != MainTab.Chat && viewer == null) { leaveGuard.tryLeave { tab = MainTab.Chat } }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
     BackHandler(enabled = viewer != null) { archiveActions.onCloseViewer() }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -136,14 +140,14 @@ fun ChatHomeScreen(
                 MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
-                MainTab.Contacts -> ContactsTab(tab.label)
+                MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
                 })
             }
         }
-        if (!keyboardOpen) TabBar(tab) { tab = it }
+        if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
     }
     // 시트는 탭 막대까지 덮는다.
     if (viewer != null) {

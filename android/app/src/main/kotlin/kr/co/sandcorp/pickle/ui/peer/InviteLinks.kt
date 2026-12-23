@@ -1,6 +1,8 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.CreatedInviteLink
 import kr.co.sandcorp.pickle.protocol.InviteLinks
 import java.time.Instant
 import java.time.ZoneId
@@ -29,14 +32,27 @@ import java.time.format.DateTimeFormatter
 
 private val DAY = DateTimeFormatter.ofPattern("M월 d일")
 
-/** 「초대 링크 만들기」: 만들자마자 공유한다. 코드는 이때만 내려온다(명세 05 §12). */
+/**
+ * 「초대 링크 만들기」: 만들자마자 공유한다. 코드는 이때만 내려온다(명세 05 §12).
+ * 방금 만든 링크는 이 화면에 있는 동안만 들고 있다(기기에 저장하지 않는다).
+ */
 @Composable
-internal fun InviteLinkButton(ui: ContactsUi, modifier: Modifier = Modifier, onCreated: () -> Unit = {}) {
+internal fun InviteLinkButton(
+    ui: ContactsUi,
+    modifier: Modifier = Modifier,
+    links: Loader<InviteLinks> = rememberLoad(Unit) { ui.service.inviteLinks() },
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf<String?>(null) }
     val fallback = stringResource(R.string.invite_link_failed)
+    var created by remember { mutableStateOf<CreatedInviteLink?>(null) }
+    val blocked = when (links.value?.blockedReason) {
+        "invite_too_new" -> R.string.invite_link_too_new
+        "invite_limit" -> R.string.invite_link_limit
+        else -> null
+    }
     Column(modifier) {
         Button(
             onClick = {
@@ -45,8 +61,9 @@ internal fun InviteLinkButton(ui: ContactsUi, modifier: Modifier = Modifier, onC
                 scope.launch {
                     when (val r = ui.service.createInviteLink()) {
                         is ApiResult.Ok -> {
+                            created = r.value
                             share(context, r.value.url)
-                            onCreated()
+                            links.reload()
                         }
                         // 한도·30일 제한은 서버의 문구를 그대로 보인다.
                         is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 403 || r.status == 409 } ?: fallback
@@ -55,10 +72,18 @@ internal fun InviteLinkButton(ui: ContactsUi, modifier: Modifier = Modifier, onC
                     busy = false
                 }
             },
-            enabled = !busy,
+            enabled = !busy && blocked == null && links.state !is Load.Loading,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(stringResource(R.string.invite_link_create)) }
+        blocked?.let { Note(stringResource(it)) }
         failed?.let { ErrorText(it) }
+        // 취소한 링크는 다시 내놓지 않는다.
+        created?.takeIf { c -> links.value?.items.orEmpty().none { it.id == c.id && it.status != "active" } }?.let { link ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { share(context, link.url) }) { Text(stringResource(R.string.invite_link_share_again)) }
+                TextButton(onClick = { copy(context, link.url) }) { Text(stringResource(R.string.contact_copy)) }
+            }
+        }
     }
 }
 
@@ -69,7 +94,7 @@ internal fun InviteLinksPage(ui: ContactsUi) {
     val loader = rememberLoad<InviteLinks>(Unit) { ui.service.inviteLinks() }
     var revokeFailed by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        InviteLinkButton(ui, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), loader.reload)
+        InviteLinkButton(ui, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), loader)
         if (revokeFailed) ErrorText(stringResource(R.string.error_save_failed))
         LoadContent(loader, R.string.list_failed) { links ->
             Column {

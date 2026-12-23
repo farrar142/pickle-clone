@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
@@ -42,6 +43,8 @@ private class FakeContacts(var list: List<Contact> = emptyList(), val missing: B
     val calls = mutableListOf<String>()
     var lookupResult: ApiResult<ContactLookup> = ApiResult.Ok(ContactLookup("콩이", "민지"))
     var appointment = false
+    var inviteBlocked: String? = null
+    var updateFails = false
     var appointmentCancelled = false
 
     private fun <T> read(value: T): ApiResult<T> = if (missing) ApiResult.Failure(404, null) else ApiResult.Ok(value)
@@ -50,12 +53,16 @@ private class FakeContacts(var list: List<Contact> = emptyList(), val missing: B
     override suspend fun myId() = read("ABCD234567")
     override suspend fun rotateId() = read("WXYZ234567")
     override suspend fun createInviteLink() = ApiResult.Ok(CreatedInviteLink("i1", "https://pickle.example.test/join/AAAABBBBCCCC", "2026-12-30T00:00:00Z")).also { calls += "invite" }
-    override suspend fun inviteLinks() = read(InviteLinks(listOf(InviteLink("i1", "active", "2026-12-30T00:00:00Z")), 4))
+    override suspend fun inviteLinks() = read(InviteLinks(listOf(InviteLink("i1", "active", "2026-12-30T00:00:00Z")), 4, inviteBlocked))
     override suspend fun revokeInviteLink(id: String) = done("revoke $id")
     override suspend fun lookup(contactId: String) = lookupResult
     override suspend fun contacts() = read(Contacts(list))
     override suspend fun add(contactId: String) = done("add $contactId")
-    override suspend fun update(id: String, level: String?, note: String?, alias: String?, muted: Boolean?) = done("update $id $level $muted")
+    override suspend fun update(id: String, level: String?, note: String?, alias: String?, muted: Boolean?): ApiResult<Unit> {
+        if (updateFails) return ApiResult.Failure(500, null)
+        list = list.map { if (it.id == id) it.copy(alias = alias ?: it.alias, note = note ?: it.note) else it }
+        return done("update $id " + listOfNotNull(level, muted, alias, note).joinToString(" "))
+    }
     override suspend fun delete(id: String) = done("delete $id").also { list = list.filterNot { it.id == id } }
     override suspend fun block(contact: String) = done("block $contact")
     override suspend fun blocks() = read(emptyList<BlockedPerson>())
@@ -63,9 +70,10 @@ private class FakeContacts(var list: List<Contact> = emptyList(), val missing: B
     override suspend fun errands(contact: String) =
         read(if (appointment) listOf(ErrandSummary("e1", "토요일에 볼까", "closed", "agreed", appointmentCancelled)) else emptyList())
     override suspend fun proposals(errandId: String) = read(listOf(ErrandProposal("appointment", cancellable = true)))
-    override suspend fun neverItems() = read(emptyList<NeverItem>())
-    override suspend fun addNever(text: String) = done("never $text")
-    override suspend fun deleteNever(id: String) = done("deleteNever $id")
+    var never = listOf<NeverItem>()
+    override suspend fun neverItems() = read(never)
+    override suspend fun addNever(text: String) = done("never $text").also { never = never + NeverItem("n2", text) }
+    override suspend fun deleteNever(id: String) = done("deleteNever $id").also { never = never.filterNot { it.id == id } }
     override suspend fun facts() = read(emptyList<Fact>())
     override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) = done("fact $id")
     override suspend fun deleteFact(id: String) = done("deleteFact $id")
@@ -126,6 +134,8 @@ class ContactsScreenTest {
         rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
         rule.onNodeWithText("남은 초대 4").assertExists()
         tap("초대 링크 만들기")
+        rule.onNodeWithText("다시 공유").assertExists()
+        rule.onNodeWithText("복사").assertExists()
         tap("취소")
         assertEquals(listOf("invite", "revoke i1"), service.calls)
     }
@@ -180,11 +190,98 @@ class ContactsScreenTest {
         tap("민지")
         rule.onNodeWithText("확정").assertExists()
         rule.onNodeWithText("삭제").performScrollTo().performClick()
-        rule.onNodeWithText("민지님을 삭제하면 피클이 답하지 않아요").assertExists()
+        rule.onNodeWithText("민지님을 삭제하면 연락처 목록에서 사라지고 피클이 답하지 않아요. 다시 추가할 수 있어요").assertExists()
         rule.onNodeWithText("상대에게는 취소로 알려지지 않아요. 취소하려면 먼저 「약속 취소」를 누르세요").assertExists()
         assertEquals(emptyList<String>(), service.calls)
         rule.onAllNodesWithText("삭제")[rule.onAllNodesWithText("삭제").fetchSemanticsNodes().lastIndex].performClick()
         rule.onNodeWithText("아직 연락처가 없어요").assertExists()
         assertEquals(listOf("delete c1"), service.calls)
     }
+
+    private val two = listOf(Contact("c1", "민지", "stranger"), Contact("c2", "지수", "close"))
+
+    private fun openDetail(service: FakeContacts) {
+        show(service)
+        tap("연락처")
+        tap("민지")
+    }
+
+    private fun type(current: String, next: String) = rule.onNodeWithText(current).performTextReplacement(next)
+
+    private fun back() = rule.onNodeWithContentDescription("뒤로").performClick()
+
+    @Test
+    fun 별명은_저장_버튼_없이_뒤로_가면_저장된다() {
+        val service = FakeContacts(two)
+        openDetail(service)
+        type("별명", "민지 언니")
+        rule.onNodeWithText("저장").assertDoesNotExist()
+        back()
+        rule.onNodeWithText("민지 언니").assertExists()
+        assertEquals(listOf("update c1 민지 언니"), service.calls)
+    }
+
+    @Test
+    fun 탭을_옮겨도_당부_문구가_저장된다() {
+        val service = FakeContacts(two)
+        openDetail(service)
+        type("당부 문구", "존댓말")
+        tap("나의 피클")
+        assertEquals(listOf("update c1 존댓말"), service.calls)
+    }
+
+    @Test
+    fun 저장할_수_없는_별명은_까닭을_보이고_머문다() {
+        val service = FakeContacts(two)
+        openDetail(service)
+        for ((typed, reason) in listOf("" to "별명을 적어 주세요", "지수" to "같은 별명의 연락처가 있어요")) {
+            type("별명", typed)
+            back()
+            rule.onAllNodesWithText(reason)[0].assertExists()
+            tap("고치기")
+            rule.onNodeWithText("삭제").assertExists()
+        }
+        back()
+        tap("버리고 나가기")
+        rule.onNodeWithText("민지").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+    }
+
+    @Test
+    fun 저장에_실패하면_버리지_않고_묻는다() {
+        val service = FakeContacts(two).apply { updateFails = true }
+        openDetail(service)
+        type("별명", "민지 언니")
+        tap("채팅")
+        rule.onAllNodesWithText("저장하지 못했어요. 다시 시도해 주세요.")[0].assertExists()
+        tap("고치기")
+        service.updateFails = false
+        back()
+        assertEquals(listOf("update c1 민지 언니"), service.calls)
+    }
+
+    @Test
+    fun 초대를_만들_수_없으면_까닭을_보이고_버튼을_끈다() {
+        val service = FakeContacts().apply { inviteBlocked = "invite_too_new" }
+        show(service)
+        tap("연락처")
+        tap("추가")
+        rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
+        rule.onNodeWithText("초대 링크로 가입하면 30일 뒤부터 만들 수 있어요").assertExists()
+        rule.onNodeWithText("초대 링크 만들기").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 지운_말하지_않는_것을_되돌린다() {
+        val service = FakeContacts().apply { never = listOf(NeverItem("n1", "주소")) }
+        show(service)
+        tap("나의 피클")
+        rule.onNodeWithText("말하지 않는 것").performScrollTo().performClick()
+        tap("삭제")
+        tap("되돌리기")
+        rule.onNodeWithText("지움").assertDoesNotExist()
+        rule.onNodeWithText("주소").assertExists()
+        assertEquals(listOf("deleteNever n1", "never 주소"), service.calls)
+    }
+
 }

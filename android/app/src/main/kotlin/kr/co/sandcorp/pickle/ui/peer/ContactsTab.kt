@@ -41,18 +41,19 @@ private const val ERRAND = "errand:"
 internal fun ContactsTab(title: Int) {
     val ui = LocalContacts.current ?: return EmptyState(title, R.string.empty_contacts)
     val screens = LocalPeerTalkScreens.current
+    val guard = LocalLeaveGuard.current
     var stack by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     val push = { page: String -> stack = ArrayList(stack + page) }
     val pop = { stack = ArrayList(stack.dropLast(1)) }
     val pending by ui.pendingContact.collectAsState()
     LaunchedEffect(pending) {
         pending?.let {
-            stack = arrayListOf(CONFIRM + it)
+            guard.tryLeave { stack = arrayListOf(CONFIRM + it) }
             ui.onContactLinkShown()
         }
     }
     val page = stack.lastOrNull()
-    BackHandler(enabled = page != null) { pop() }
+    BackHandler(enabled = page != null) { guard.tryLeave(pop) }
     when {
         page == null -> ContactList(
             ui,
@@ -69,8 +70,9 @@ internal fun ContactsTab(title: Int) {
         page.startsWith(DETAIL) -> ContactDetail(
             ui,
             page.removePrefix(DETAIL),
-            onErrand = screens.errand?.let { { id: String -> push(ERRAND + id) } },
-            onBack = pop,
+            onErrand = screens.errand?.let { { id: String -> guard.tryLeave { push(ERRAND + id) } } },
+            onBack = { guard.tryLeave(pop) },
+            onRemoved = pop,
         )
         page == INBOX -> screens.inbox?.invoke(pop)
         page.startsWith(ERRAND) -> screens.errand?.invoke(page.removePrefix(ERRAND), pop)

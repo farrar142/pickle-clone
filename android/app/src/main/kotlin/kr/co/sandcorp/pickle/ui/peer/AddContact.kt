@@ -190,8 +190,8 @@ private fun QrImage(value: String, label: String) {
     }
 }
 
-private fun copy(context: Context, id: String) {
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("pickle id", id))
+internal fun copy(context: Context, id: String) {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("pickle", id))
 }
 
 internal fun share(context: Context, link: String) {

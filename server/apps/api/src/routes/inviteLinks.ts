@@ -84,7 +84,9 @@ export function registerInviteLinkRoutes(app: FastifyInstance, ctx: AppContext):
         expiresAt: r.expiresAt!.toISOString(),
       }),
     );
-    return { items, remaining: (await joinedByLinkRecently(db, userId, at)) ? 0 : await remainingLinks(db, userId, at) };
+    const tooNew = await joinedByLinkRecently(db, userId, at);
+    const remaining = tooNew ? 0 : await remainingLinks(db, userId, at);
+    return { items, remaining, blockedReason: tooNew ? 'invite_too_new' : remaining === 0 ? 'invite_limit' : null };
   });
 
   // 행은 지우지 않고 `revoked_at` 을 적는다. 이미 취소한 것은 그대로 204.
