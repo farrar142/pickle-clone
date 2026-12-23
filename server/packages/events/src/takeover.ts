@@ -22,14 +22,17 @@ const extended = (from: SQL, driveSeconds: number): SQL => sql`greatest(${permis
 const openTakeover = (requestId: string, ...more: Array<SQL | undefined>) =>
   and(eq(permissionRequests.id, requestId), eq(permissionRequests.kind, 'takeover'), eq(permissionRequests.status, 'open'), ...more);
 
+/** 알림(명세 §7). 제목 「입력이 필요해요」는 `input` 으로 앱이 만든다. 호스트·이유·작업 내용은 싣지 않는다. */
+export const TAKEOVER_PUSH_BODY = '직접 해야 하는 단계가 있어요';
+
 /**
  * 넘기기 요청과 카드를 만든다. 첫 마감은 지금 + `holdSeconds`(`capAt` 까지).
- * 작업 상태·단계 줄은 부르는 쪽(worker)이 같은 트랜잭션에서 바꾸고, `envs` 는 커밋 뒤에 발행한다.
+ * 작업 상태·단계 줄은 부르는 쪽(worker)이 같은 트랜잭션에서 바꾸고, `envs` 는 커밋 뒤에 발행하고 `push` 는 발송기에 넘긴다.
  */
 export async function createTakeoverTx(
   tx: DbExecutor,
   o: { userId: string; taskId: string; callId: string; host: string; reason: string; capAt: Date; holdSeconds: number },
-): Promise<{ requestId: string; holdUntil: Date; card: CreatedCard; envs: Envelope[] }> {
+): Promise<{ requestId: string; holdUntil: Date; card: CreatedCard; envs: Envelope[]; push: TakeoverPush }> {
   const takeover: TakeoverData = { host: o.host, reason: o.reason, openedAt: null, capAt: o.capAt.toISOString(), session: 0, result: null };
   const [row] = await tx
     .insert(permissionRequests)
@@ -48,7 +51,18 @@ export async function createTakeoverTx(
     .returning({ id: permissionRequests.id, holdUntil: permissionRequests.holdUntil });
   const state: TakeoverCardState = { requestId: row!.id, host: o.host, reason: o.reason, status: 'open', holdUntil: row!.holdUntil.toISOString(), doneText: null };
   const { card, envs } = await createTakeoverCardTx(tx, { userId: o.userId, taskId: o.taskId, requestId: row!.id, state });
-  return { requestId: row!.id, holdUntil: row!.holdUntil, card, envs };
+  const push: TakeoverPush = { userId: o.userId, taskId: o.taskId, requestId: row!.id, cardId: card.cardId, title: TAKEOVER_PUSH_BODY, input: true };
+  return { requestId: row!.id, holdUntil: row!.holdUntil, card, envs, push };
+}
+
+/** worker 의 `PushSender.sendPermissionRequest` 에 그대로 넘긴다. */
+export interface TakeoverPush {
+  userId: string;
+  taskId: string;
+  requestId: string;
+  cardId: string;
+  title: string;
+  input: true;
 }
 
 export interface TakeoverClaim extends LiveDeadline {

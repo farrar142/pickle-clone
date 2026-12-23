@@ -4,14 +4,17 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber } from '@pickle/events';
+import type { MediaRelay } from '@pickle/protocol';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
+import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerLiveRoutes } from './routes/live.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerPickleRoutes } from './routes/pickle.js';
@@ -65,6 +68,8 @@ export interface AppDeps {
   vault?: VaultAdapters;
   /** 키를 바꾸기 전의 「새로 로그인했는가」. */
   reauth?: ReauthVerifier;
+  /** 직접 조작의 중계 자격. 기본은 설정의 coturn. */
+  relay?: MediaRelay;
 }
 
 export interface AppContext {
@@ -80,6 +85,7 @@ export interface AppContext {
   store: ObjectStore | null;
   vault: VaultAdapters | null;
   reauth: ReauthVerifier;
+  relay: MediaRelay | null;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -98,6 +104,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     store: deps.store ?? null,
     vault: deps.vault ?? null,
     reauth: deps.reauth ?? sessionReauth(deps.redis),
+    relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
   };
@@ -117,6 +124,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerDeviceRoutes(app, ctx);
   registerSettingsRoutes(app, ctx);
   registerVaultRoutes(app, ctx);
+  registerLiveRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

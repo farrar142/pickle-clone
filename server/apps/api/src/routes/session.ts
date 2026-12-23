@@ -6,6 +6,7 @@ import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { s256 } from '../idp.js';
+import { cutLive } from '../liveCut.js';
 import { markFreshLogin } from '../reauth.js';
 import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '../session.js';
 
@@ -53,7 +54,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
         await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
       }
       // 같은 기기의 옛 세션(앞사람 것 포함)은 새 로그인으로 대체한다.
-      await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt)));
+      const replaced = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt))).returning({ userId: sessions.userId });
       const sessionId = randomUUID();
       const refresh = refreshToken(config, sessionId, 0);
       await tx.insert(sessions).values({
@@ -63,8 +64,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
         refreshHash: sha256Hex(refresh),
         expiresAt: new Date(now() + config.refreshTokenTtlSeconds * 1000),
       });
-      return { sessionId, refresh };
+      return { sessionId, refresh, replaced: [...new Set(replaced.map((r) => r.userId))] };
     });
+    await cutLive(db, ctx.redis, result.replaced);
     await markFreshLogin(ctx.redis, result.sessionId);
     return {
       accessToken: await signAccessToken(config, used.userId, result.sessionId, now()),
@@ -119,6 +121,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       }
       // 유예가 지난 뒤 직전 토큰이 또 왔다: 토큰이 새어 나갔을 수 있어 세션을 닫는다.
       await db.update(sessions).set({ revokedAt: at }).where(eq(sessions.id, sid));
+      await cutLive(db, ctx.redis, [s.userId]);
     }
     return bad();
   });
@@ -130,6 +133,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       const [s] = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId))).returning({ deviceId: sessions.deviceId });
       if (s?.deviceId) await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId)));
     });
+    await cutLive(db, ctx.redis, [userId]);
     return reply.status(204).send();
   });
 

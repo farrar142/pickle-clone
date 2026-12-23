@@ -77,6 +77,15 @@ const complete = (s: Session, requestId: string, body: object) => call(s, 'POST'
 const dismiss = (s: Session, requestId: string, reason: string) => call(s, 'POST', `/v1/vault/requests/${requestId}/dismiss`, { reason });
 const resumesOf = (requestId: string) => h.resumes.filter((r) => r.requestId === requestId);
 
+it('vault API 는 직접 조작 요청을 받지 않는다', async () => {
+  const s = await newSession(h);
+  const w = await waiting(s.user.id, 'login');
+  await h.t.db.update(permissionRequests).set({ kind: 'takeover', vault: null, takeover: { host: 'shop.example', reason: '캡차', openedAt: null, capAt: new Date().toISOString(), session: 0, result: null } }).where(eq(permissionRequests.id, w.requestId));
+  expect((await dismiss(s, w.requestId, 'closed')).statusCode).toBe(404);
+  expect((await complete(s, w.requestId, {})).statusCode).toBe(404);
+  expect((await requestOf(w.requestId)).status).toBe('open');
+});
+
 describe('보관소가 없는 배포', () => {
   it('404 vault_unavailable', async () => {
     const bare = await createHarness();
