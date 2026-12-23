@@ -533,7 +533,7 @@ sequenceDiagram
 | `POST /v1/phone-calls/{id}/answer` | 주인 질문에 답하기 |
 | `POST /v1/phone-calls/{id}/pick-up` | 연습 전화 받기 → `{url, token}` |
 | `POST /v1/phone-calls/{id}/decline` | 거절 |
-| `POST /v1/phone-calls/{id}/script` | 받은 전화에서 대본 고르기 |
+| `POST /v1/phone-calls/{id}/script` `{script}` | 받은 전화에서 대본 고르기(`accept`·`other_time`·`deposit`·`unknown`·`hangup`). 전화당 한 번, 끝난 전화는 409 `phone_ended` |
 | `POST /__dev/calls/{id}/say` | 시험: 받아 적은 글 넣기(`DEV_VOICE_ALLOW=1`, 로그인한 본인 통화) |
 | `/__dev/phone` 아래 | 개발용 받는 화면 |
 

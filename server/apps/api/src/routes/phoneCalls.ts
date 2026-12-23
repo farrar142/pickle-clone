@@ -3,7 +3,7 @@
 import { and, asc, desc, eq, gt, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, lockPhoneAction, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { closeCall, closePhoneAction, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
 import { CALL_LIMITS, type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -124,13 +124,19 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       if (phone.status === 'calling' || phone.status === 'active' || phone.status === 'waiting_owner') throw inProgress();
       // 카드의 행에도 용건과 조건이 남아 있다.
       const closed = action ? await closePhoneAction(tx, { userId, action, state: action.state === 'open' ? 'dismissed' : (action.state as 'done' | 'failed' | 'dismissed' | 'expired'), statusText: '지웠어요', now: at, wipe: true }) : null;
+      // 질문 카드에도 상대의 말에서 나온 글이 남아 있다.
+      const asked = await tx.select({ id: phoneQuestions.id }).from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
+      const blanked: Envelope[] = [];
+      for (const q of asked) {
+        blanked.push(...(await patchPhoneQuestionCard(tx, { userId, questionId: q.id, ops: [{ op: 'replace', path: '/question', value: '' }, { op: 'replace', path: '/status', value: 'expired' }, { op: 'replace', path: '/doneText', value: '지웠어요' }] })));
+      }
       await tx.delete(phoneLines).where(eq(phoneLines.phoneCallId, id));
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
         .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null, ...(phone.status === 'queued' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
         .where(eq(phoneCalls.id, id));
-      return closed?.envs ?? [];
+      return [...(closed?.envs ?? []), ...blanked];
     });
     for (const env of envs) await publishEnvelope(redis, userId, env);
     await changed(userId, id, 'cancelled');

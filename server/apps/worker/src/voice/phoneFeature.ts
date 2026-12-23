@@ -2,23 +2,37 @@
 import { and, eq, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import { calls, contacts, messages, pendingActions, phoneCalls, pickles } from '@pickle/db';
 import { PHONE_CALL, phoneCallToolSet, type AgentCall } from '@pickle/agent';
-import { closeCall, closePhoneAction, insertCard, lockCallSlots, lockPhoneAction, phoneLimitReached, PHONE_LIMIT_TEXT, PHONE_TITLE, postMessage, publishEnvelope, publishEvent } from '@pickle/events';
-import { CALL_LIMITS, isSecretFact, PHONE_CALL_CARD_REF, type PhoneCallCardState, type PhoneTerms } from '@pickle/protocol';
+import {
+  closeCall,
+  closePhoneAction,
+  insertPhoneCallCard,
+  lockCallSlots,
+  lockPhoneAction,
+  PHONE_APPROVE_LABEL,
+  PHONE_CARD_BODY,
+  phoneCardRows,
+  phoneLimitReached,
+  PHONE_LIMIT_TEXT,
+  PHONE_TITLE,
+  postMessage,
+  publishEnvelope,
+  publishEvent,
+} from '@pickle/events';
+import { CALL_LIMITS, isSecretFact, type PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import { HttpVoiceGateway, LiveKitRooms, type RoomService, type VoiceGateway } from '@pickle/voice';
 import type { ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import type { CallFeature, CallFeatureOptions } from './feature.js';
+import { postPhoneResult, unreportedPhones } from './phoneResult.js';
 
 export const DIALING_TEXT = '연습 전화를 걸게요. 직접 받아 주세요';
 export const CARD_TEXT = '연습 전화 카드를 올렸어요. 「연습 전화 걸기」를 누르면 걸게요';
 export const CALL_CARD_TEXT = '연습 전화 카드를 띄웠어요. 누르면 통화를 마친 뒤에 걸게요';
-export const CARD_BODY = '실제로 전화가 가지 않아요. 내 앱에서 내가 받아요';
-export const APPROVE_LABEL = '연습 전화 걸기';
+export { PHONE_APPROVE_LABEL as APPROVE_LABEL, PHONE_CARD_BODY as CARD_BODY, phoneCardRows as cardRows };
 const EXPIRED_TEXT = '시간이 지나 닫았어요';
 const CANCELLED_TEXT = '닫았어요';
 const INVALID_TEXT = '연습 전화를 준비하지 못했어요. 누구에게 어떤 용건인지 다시 말해 주세요.';
 
-const CARD_TTL_MS = 24 * 60 * 60_000;
 export const PHONE_LIMITS = { label: 30, purpose: 100, disclose: 5, discloseItem: 40, name: 20 } as const;
 
 const GUIDE = [
@@ -81,17 +95,6 @@ export function needsCard(o: { autonomy: string | null | undefined; request: Pho
   return !(quote.length >= 2 && o.said.includes(quote));
 }
 
-export function cardRows(r: PhoneRequest): PhoneCallCardState['rows'] {
-  const { date, time, people, name } = r.terms;
-  const terms = [date, time, people && `${people}명`, name && `${name} 이름으로`].filter(Boolean).join(' · ');
-  return [
-    { label: '상대', value: r.label },
-    { label: '용건', value: r.purpose },
-    { label: '확정해도 되는 조건', value: terms || '없음' },
-    { label: '알려 줄 것', value: r.disclose.join(' · ') || '없음' },
-  ];
-}
-
 export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomService, 'createRoom' | 'deleteRoom'>; gateway?: VoiceGateway }): CallFeature {
   const { settings, queues } = opts;
   const on = settings.phoneLine !== 'off';
@@ -145,12 +148,7 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
         .values({ ...values, userId: ctx.userId, contactId: contact?.id ?? null, fromCallId: inCall?.callId ?? null, status: card ? 'awaiting_approval' : 'queued', createdAt: now, queuedAt: card ? null : now })
         .returning({ id: phoneCalls.id });
       if (!card) return { id: phone!.id, envs: [] };
-      const [action] = await tx
-        .insert(pendingActions)
-        .values({ userId: ctx.userId, kind: 'phone_call', payload: { phoneCallId: phone!.id }, expiresAt: new Date(now.getTime() + CARD_TTL_MS) })
-        .returning({ id: pendingActions.id });
-      const state: PhoneCallCardState = { actionId: action!.id, version: 0, title: PHONE_TITLE, body: CARD_BODY, rows: cardRows(request), approveLabel: APPROVE_LABEL, status: 'open', statusText: null };
-      return { id: phone!.id, envs: (await insertCard(tx, { userId: ctx.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs };
+      return { id: phone!.id, envs: await insertPhoneCallCard(tx, { userId: ctx.userId, phoneCallId: phone!.id, values, now }) };
     });
     if (made) {
       for (const env of made.envs) await publishEnvelope(deps.redis, ctx.userId, env);
@@ -172,6 +170,7 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
     if (!row) return;
     if (row.callId) await closeCall({ db: deps.db, redis: deps.redis, rooms }, row.callId, 'not_joined', now.getTime());
     await changed(deps, job.userId, job.phoneCallId, 'no_answer');
+    await postPhoneResult(deps, job);
   }
 
   async function fail(deps: FeatureDeps, job: PhoneJob, from: 'queued' | 'calling'): Promise<boolean> {
@@ -180,7 +179,10 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
       .set({ status: 'failed', endedAt: deps.now() })
       .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), eq(phoneCalls.status, from)))
       .returning({ id: phoneCalls.id });
-    if (row) await changed(deps, job.userId, job.phoneCallId, 'failed');
+    if (row) {
+      await changed(deps, job.userId, job.phoneCallId, 'failed');
+      await postPhoneResult(deps, job);
+    }
     return !!row;
   }
 
@@ -266,6 +268,9 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
         .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId)));
       if (phone?.status === 'queued') await dial(deps, job);
       else if (phone?.status === 'calling') await noAnswer(deps, job);
+      // 음성 에이전트에는 푸시가 없다. 주인 질문의 알림과 끝난 전화의 결과는 여기서 낸다.
+      else if (phone?.status === 'waiting_owner') await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE });
+      else await postPhoneResult(deps, job);
     },
 
     async sweep(deps) {
@@ -297,6 +302,8 @@ export function phoneFeature(opts: CallFeatureOptions & { rooms?: Pick<RoomServi
         if (status === 'calling') await noAnswer(deps, { phoneCallId, userId });
         else if (queuedAt && now.getTime() - queuedAt.getTime() >= CALL_LIMITS.phoneQueueMs) await fail(deps, { phoneCallId, userId }, 'queued');
       }
+      // 에이전트가 죽어 api 가 닫은 전화도 결과는 남는다.
+      for (const job of await unreportedPhones(deps.db, now)) await postPhoneResult(deps, job);
     },
   };
 }

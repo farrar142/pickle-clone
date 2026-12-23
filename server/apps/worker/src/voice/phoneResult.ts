@@ -1,0 +1,74 @@
+// 연습 전화의 결과: 정해진 꼴, `agreed` 다시 정하기, 고정 틀의 말풍선(명세 07 §8, #519).
+import { and, eq, gte, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import { messages, phoneCalls, type DbExecutor } from '@pickle/db';
+import { PHONE_TITLE, postMessage } from '@pickle/events';
+import type { PhoneAgreed, PhoneCallStatus, PhoneOutcome, PhoneResult, PhoneTerms } from '@pickle/protocol';
+import type { PhoneJob } from '@pickle/queues';
+import type { FeatureDeps } from '../feature.js';
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** `agreed` 는 서버가 다시 정한다. 조건의 모든 칸이 결과에 있고 값이 같을 때만 `yes` 다. */
+export function agreedOf(terms: PhoneTerms, input: Record<string, unknown>): PhoneAgreed {
+  const keys = Object.keys(terms) as Array<keyof PhoneTerms>;
+  if (!keys.length) return 'unclear';
+  if (input.agreed === 'no') return 'no';
+  return input.agreed === 'yes' && keys.every((k) => input[k] === terms[k]) ? 'yes' : 'unclear';
+}
+
+/** `end_call` 의 입력을 저장할 꼴로. 자유 글은 남기지 않는다. */
+export function resultOf(terms: PhoneTerms, input: unknown): PhoneResult {
+  const i = (input ?? {}) as Record<string, unknown>;
+  const outcome: PhoneOutcome = i.outcome === 'done' || i.outcome === 'not_done' || i.outcome === 'needs_owner' ? i.outcome : 'cut';
+  return {
+    outcome,
+    agreed: agreedOf(terms, i),
+    ...(typeof i.date === 'string' && DATE.test(i.date) ? { date: i.date } : {}),
+    ...(typeof i.time === 'string' && TIME.test(i.time) ? { time: i.time } : {}),
+    ...(Number.isInteger(i.price) && (i.price as number) >= 0 && (i.price as number) < 1e9 ? { price: i.price as number } : {}),
+  };
+}
+
+const REPORTED = ['completed', 'no_answer', 'declined', 'failed'] as const;
+type Reported = (typeof REPORTED)[number];
+const STATUS_WORD: Record<Reported, string> = { completed: '통화 종료', no_answer: '응답 없음', declined: '거절됨', failed: '연결 실패' };
+const AGREED_LINE: Record<PhoneAgreed, string> = { yes: '상대가 조건대로 답했어요', no: '조건대로 되지 않았어요', unclear: '확인이 필요해요' };
+const NOT_REAL = '실제로 예약·결제·약속된 것은 없어요';
+
+/** 말풍선의 글과 이력에 남는 한 줄. 모델이 쓴 글은 없다. */
+export function phoneResultText(p: { label: string; status: PhoneCallStatus; result: PhoneResult | null }): { text: string; record: string } {
+  const word = STATUS_WORD[p.status as Reported];
+  const values = [p.result?.date, p.result?.time, p.result?.price === undefined ? undefined : `${p.result.price.toLocaleString('ko-KR')}원`].filter(Boolean).join(' · ');
+  const agreed = p.status === 'completed' ? AGREED_LINE[p.result?.agreed ?? 'unclear'] : null;
+  return {
+    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, values, agreed, NOT_REAL].filter(Boolean).join('\n'),
+    record: [`[기록] ${PHONE_TITLE}(실제 아님)`, p.label, word, values].filter(Boolean).join(' · '),
+  };
+}
+
+const clientIdOf = (phoneCallId: string) => `phone-result:${phoneCallId}`;
+
+/** 끝난 전화의 결과 말풍선과 알림. 여러 번 불러도 하나다. 취소·삭제한 전화에는 없다. */
+export async function postPhoneResult(deps: Pick<FeatureDeps, 'db' | 'redis' | 'push'>, job: PhoneJob): Promise<void> {
+  const [phone] = await deps.db
+    .select({ label: phoneCalls.label, status: phoneCalls.status, result: phoneCalls.result })
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.id, job.phoneCallId), eq(phoneCalls.userId, job.userId), isNull(phoneCalls.deletedAt), inArray(phoneCalls.status, [...REPORTED])));
+  if (!phone) return;
+  const { text, record } = phoneResultText({ label: phone.label, status: phone.status, result: phone.result as PhoneResult | null });
+  const { created } = await postMessage(deps.db, deps.redis, { userId: job.userId, role: 'pickle', kind: 'text', body: { text, fromCall: job.phoneCallId, record }, clientId: clientIdOf(job.phoneCallId) });
+  if (created) await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE });
+}
+
+/** 하루 안에 끝났는데 결과 말풍선이 없는 전화. */
+export async function unreportedPhones(db: DbExecutor, now: Date): Promise<PhoneJob[]> {
+  const posted = db
+    .select({ one: sql`1` })
+    .from(messages)
+    .where(and(eq(messages.userId, phoneCalls.userId), eq(messages.clientId, sql`'phone-result:' || ${phoneCalls.id}`)));
+  return db
+    .select({ phoneCallId: phoneCalls.id, userId: phoneCalls.userId })
+    .from(phoneCalls)
+    .where(and(inArray(phoneCalls.status, [...REPORTED]), isNull(phoneCalls.deletedAt), gte(phoneCalls.endedAt, new Date(now.getTime() - 24 * 60 * 60_000)), notExists(posted)));
+}

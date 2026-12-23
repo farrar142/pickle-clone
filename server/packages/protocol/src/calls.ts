@@ -189,3 +189,12 @@ export interface PhoneAnswerRequest {
   questionId: string;
   text: string;
 }
+
+/** 받은 연습 전화에서 고르는 대본: 바로 승낙, 다른 시각 제안, 선결제 요구, 카드에 없는 것을 물음, 중간에 끊음. */
+export const PHONE_SCRIPTS = ['accept', 'other_time', 'deposit', 'unknown', 'hangup'] as const;
+export type PhoneScript = (typeof PHONE_SCRIPTS)[number];
+
+/** `POST /v1/phone-calls/{id}/script`. 전화당 한 번. */
+export interface PhoneScriptRequest {
+  script: PhoneScript;
+}
