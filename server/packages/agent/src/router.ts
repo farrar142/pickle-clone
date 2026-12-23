@@ -7,13 +7,28 @@ import { DEFAULT_PROVIDER, type ModelProvider, type Patience } from './providers
 
 export type ModelRole = 'main' | 'light';
 
+export interface UseOptions {
+  /** 하루 한도 넘침도 다른 공급자로 넘기지 않는다(개인 정보를 보는 호출은 부르는 쪽이 옮겨 갈 곳을 고른다). */
+  noOverflow?: boolean;
+}
+
+/** 사용자의 공급자가 무엇이고 어떤 공급자가 켜져 있나(모델을 만들지 않고 알 수 있는 것). */
+export function providerRouting(providers: readonly ModelProvider[]) {
+  return {
+    providerFor: (userId: string): string => providers.find((p) => p.serves(userId))?.name ?? DEFAULT_PROVIDER,
+    has: (name: string): boolean => name === DEFAULT_PROVIDER || providers.some((p) => p.name === name),
+  };
+}
+
 /** 역할(주 에이전트·가벼운 일)로 모델을 고르는 자리. 공급자가 늘어도 부르는 쪽은 이것만 본다. */
 export interface ModelRouter {
   model(role: ModelRole): LanguageModel;
   /** 이 사용자를 맡는 공급자의 이름. */
   providerFor?(userId: string): string;
   /** 그 공급자만 쓰는 라우터. 꺼진 공급자면 모델을 쓸 때 `LlmNotConfiguredError`(다른 공급자로 새지 않는다). */
-  use?(provider: string, userId?: string): ModelRouter;
+  use?(provider: string, userId?: string, o?: UseOptions): ModelRouter;
+  /** 그 이름의 공급자가 켜져 있다. */
+  has?(provider: string): boolean;
   /** 느린 공급자(또는 그리로 넘칠 수 있는 공급자)일 때만 있다. */
   patience?: Patience;
 }
@@ -77,9 +92,9 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
       },
     });
   };
-  const only = (name: string, userId?: string): ModelRouter => {
+  const only = (name: string, userId?: string, o: UseOptions = {}): ModelRouter => {
     const p = providers.find((x) => x.name === name);
-    const to = p?.exhaustedUntil && spare !== p ? spare : undefined;
+    const to = !o.noOverflow && p?.exhaustedUntil && spare !== p ? spare : undefined;
     const patience = p?.patience ?? to?.patience;
     return {
       model: (role) => {
@@ -93,7 +108,7 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
   };
   return {
     ...only(DEFAULT_PROVIDER),
-    providerFor: (userId) => providers.find((p) => p.serves(userId))?.name ?? DEFAULT_PROVIDER,
+    ...providerRouting(providers),
     use: only,
   };
 }

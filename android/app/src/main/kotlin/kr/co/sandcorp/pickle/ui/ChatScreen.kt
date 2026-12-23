@@ -326,7 +326,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
             .let { if (item.pending) it.alpha(PickleTheme.alpha.pending) else it }
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
-        if (mine) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
+        if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
         else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
         val contacts = LocalContacts.current
         if (item.offersInvite && contacts != null) {

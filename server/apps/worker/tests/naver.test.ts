@@ -9,6 +9,7 @@ import { fakeRecord, FakeSecretVault } from '@pickle/vault/testing';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../api/src/devImap.js';
 import { imapLogin, openNaverMail } from '../src/connect/imap.js';
 import { linkFeature } from '../src/connect/link.js';
+import { openMailSource } from '../src/connect/sources.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -85,6 +86,23 @@ describe('네이버 연결', () => {
     const userId = await submitted({ forged: true });
     expect(released()).toBe(before);
     expect(await rows(userId)).toEqual([]);
+  });
+});
+
+describe('네이버 MailSource', () => {
+  it('받은·보낸 메일함을 합쳐 찾고, 새 메일 위치를 준다', async () => {
+    await e.t.db.delete(connections);
+    const userId = await submitted();
+    const [row] = await rows(userId);
+    const source = await openMailSource(deps, { userId, connectionId: row!.id, context: '시험' });
+    const ids = await source.list({ box: 'all', text: '등산', limit: 10 });
+    expect((await source.summaries(ids)).map((m) => m.subject).sort()).toEqual(['Re: 토요일 등산 모임', '토요일 등산 모임']);
+    expect((await source.message(ids[0]!))!.body).toContain('9시');
+    const old = await source.list({ box: 'inbox', until: new Date(Date.now() - 100 * 86_400_000), limit: 10 });
+    expect(old).toEqual(['inbox:1001:1']);
+    expect(await source.changes(null, 10)).toEqual({ ids: [], cursor: '1001:7' });
+    expect(await source.changes('1001:5', 10)).toEqual({ ids: ['inbox:1001:7', 'inbox:1001:6'], cursor: '1001:7' });
+    await source.close();
   });
 });
 

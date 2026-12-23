@@ -45,6 +45,10 @@ export interface ChatToolResult extends SettingResult {
 
 interface ToolsBase {
   tools: ToolSet;
+  /** 컴퓨터 도구와 함께 부르면 대화 차례에서 돌리지 않고 작업에 넘기는 도구. */
+  runsInTask?: string[];
+  /** 제 시간 한도를 가진 도구: 작업의 도구 한도로 끊지 않는다. */
+  ownsTime?: string[];
   /** 시스템 프롬프트에 더할 줄. */
   guides?: string[];
   connected?: Connected;
@@ -86,6 +90,8 @@ interface Loaded<T extends ToolsBase> {
   connected: Connected;
   parts: T[];
   has(name: string): boolean;
+  runsInTask: string[];
+  ownsTime: string[];
 }
 
 function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded<T> {
@@ -95,6 +101,8 @@ function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded
     tools,
     guides: parts.flatMap((p) => p.guides ?? []),
     connected: Object.assign({}, ...parts.map((p) => p.connected)),
+    runsInTask: parts.flatMap((p) => p.runsInTask ?? []),
+    ownsTime: parts.flatMap((p) => p.ownsTime ?? []),
     parts,
     has: (name) => Object.hasOwn(tools, name),
   };

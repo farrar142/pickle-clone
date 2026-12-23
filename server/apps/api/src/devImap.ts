@@ -97,6 +97,9 @@ function search(folder: DevMail[], args: string[], literal: string | null): numb
     else if (key === 'SINCE') {
       const since = Date.parse(`${args[++i]!.replace(/-/g, ' ')} UTC`);
       found = found.filter((m) => ago(m.daysAgo).getTime() >= since);
+    } else if (key === 'BEFORE') {
+      const before = Date.parse(`${args[++i]!.replace(/-/g, ' ')} UTC`);
+      found = found.filter((m) => ago(m.daysAgo).getTime() < before);
     } else if (key === 'UID') {
       const set = args[++i]!;
       found = found.filter((m) => inSet(set, m.uid, last));

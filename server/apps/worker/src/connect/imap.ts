@@ -49,6 +49,8 @@ export interface MailMessage {
 export interface MailListQuery {
   /** 이 날(포함) 뒤에 받은 것. 날짜까지만 본다. */
   since?: Date;
+  /** 이 날(제외) 앞에 받은 것. 날짜까지만 본다. */
+  before?: Date;
   /** 이 UID 뒤의 것(따라잡기). */
   afterUid?: number;
   /** 머리말·본문에 든 낱말. */
@@ -247,6 +249,7 @@ export async function imapLogin(settings: ConnectSettings['naverImap'], user: st
       if (!folder) return { uidValidity: 0, uids: [] };
       const criteria = [
         ...(query.since ? [`SINCE ${day(query.since)}`] : []),
+        ...(query.before ? [`BEFORE ${day(query.before)}`] : []),
         ...(query.afterUid !== undefined ? [`UID ${query.afterUid + 1}:*`] : []),
       ];
       const replies = query.text

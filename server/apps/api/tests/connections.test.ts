@@ -2,7 +2,7 @@
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connectFlows, connections, syncJobs, vaultKeys } from '@pickle/db';
+import { connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
 import { loadConnectSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
@@ -82,6 +82,14 @@ describe('start·callback·complete', () => {
     const s = await newUser();
     secrets.off.add(s.user.id);
     expect((await post(s, '/v1/connections/google/start', { appChallenge: s256('x') })).json()).toMatchObject({ error: { code: 'access_off' } });
+  });
+});
+
+describe('네이버 카드', () => {
+  it('구글 시작에 쓰지 못한다', async () => {
+    const s = await newUser();
+    const [action] = await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind: 'connect', payload: { provider: 'naver' } }).returning({ id: pendingActions.id });
+    expect((await post(s, '/v1/connections/google/start', { appChallenge: s256(verifier()), actionId: action!.id })).statusCode).toBe(400);
   });
 });
 
