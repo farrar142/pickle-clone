@@ -65,7 +65,7 @@ describe('보이는 곳', () => {
     return t;
   }
 
-  it('세로는 1.8배로 가운데, 가로는 폭에 꽉 차게 열고 「가운데로」가 돌려놓는다', () => {
+  it('세로는 1.8배로 가운데, 가로는 전체가 보이게 열고 「가운데로」가 돌려놓는다', () => {
     const { view, input } = at(portrait);
     expect(view.zoom).toBe(1.8);
     expect(view.toVideo(200, 400)).toEqual({ x: 640, y: 360 });
@@ -74,9 +74,17 @@ describe('보이는 곳', () => {
     input.center();
     expect(view.zoom).toBe(1.8);
 
+  });
+
+  it('가로로 돌리면 영상의 네 귀가 화면 안에 있고, 확대했다가 「가운데로」 해도 같다', () => {
+    const { view, input } = at(portrait);
+    const corners = () => [[0, 0], [video.width, 0], [0, video.height], [video.width, video.height]].map(([x, y]) => view.isVisible({ x: x!, y: y! }));
+    input.pan(-100, 0);
     input.resize(landscape, video);
-    expect(view.scale * video.width).toBeCloseTo(800);
-    expect(view.toVideo(400, 180)!.y).toBeCloseTo(360);
+    expect([view.zoom, ...corners()]).toEqual([1, true, true, true, true]);
+    input.zoom(3, 400, 180);
+    input.center();
+    expect([view.zoom, ...corners()]).toEqual([1, true, true, true, true]);
   });
 
   it('확대한 채 옮기면 영상의 네 모서리에 닿고 빈 곳은 생기지 않는다', () => {

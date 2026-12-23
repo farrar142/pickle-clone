@@ -132,7 +132,7 @@ describe('직접 조작', () => {
     expect(await isResumable(e.t.db, w.taskId, w.requestId)).toBe(false);
   });
 
-  it('「그만두기」 는 컨테이너를 남기고, 다시 부르면 거절한다', async () => {
+  it('「그만두기」 는 컨테이너를 남기고, 다시 부르면 거절한다. 카드는 「그만뒀어요」', async () => {
     handler = (p) => (p.json.includes(TAKEOVER_REFUSED_TEXT) ? textReply('못 했어요') : p.json.includes(TAKEOVER_DISMISSED_TEXT) ? toolReply([takeover('t2')]) : toolReply([takeover()]));
     const w = await start();
     await answer(w.requestId, 'dismissed');
@@ -141,6 +141,8 @@ describe('직접 조작', () => {
     expect(await requestsOf(w.taskId)).toHaveLength(1);
     expect(computer.screen.finished).toBe(1);
     expect(computer.opened).toHaveLength(1);
+    const card = await cardOf(w.taskId);
+    expect([card.declined, card.unable]).toEqual([true, undefined]);
   });
 
   it('시간이 지나면 컨테이너를 지우고 컴퓨터 도구 없이 마무리한다. 카드는 「못 함」', async () => {

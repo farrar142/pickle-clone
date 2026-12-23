@@ -246,7 +246,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   /** 허락 답을 받은 뒤 사이트에서 누르거나 입력한 적이 있다. */
   let acted = false;
   let permissionAnswered = request?.kind === 'permission' || saved?.state.flags.permitted === true;
-  /** 입력 카드를 거절한 뒤 누르기·입력·파일 쓰기가 한 번도 없었다(#333). */
+  /** 입력 카드나 화면 넘겨받기를 그만둔 뒤 누르기·입력·파일 쓰기가 한 번도 없었다(#333). */
   let refusedIdle = saved?.state.flags.refusedIdle === true;
   /** 입력 카드의 답: 거절이면 세우고, 값을 주거나 말을 바꿨으면 거둔다. 모름·만료는 그대로 둔다. */
   const heardInput = (result: VaultRequestData['result']): void => {
@@ -648,7 +648,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         lastToolOk = true;
         return answered(true, TAKEOVER_DONE_CLOSING_TEXT);
       }
-      if (result === 'dismissed') return answered(false, TAKEOVER_DISMISSED_TEXT);
+      if (result === 'dismissed') {
+        // 사용자가 그만둔 것이다. 그 뒤 아무것도 하지 않고 끝나면 「그만뒀어요」다.
+        refusedIdle = true;
+        return answered(false, TAKEOVER_DISMISSED_TEXT);
+      }
       return answered(result === 'done', result === 'done' ? TAKEOVER_DONE_TEXT : TAKEOVER_CHANGED_TEXT);
     };
 
@@ -861,7 +865,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (freeAnswer && !acted && !fileWritten) declined = true;
     // 로그인 카드가 닫힌 채 결과물 없이 끝난 일은 완료가 아니다(#286).
     if (vault && !fileWritten && !acted && (await loginBlocked(db, taskId))) declined = true;
-    // 입력 카드를 거절하고 그 뒤 아무것도 하지 않은 일도 완료가 아니다(#333). 결제 번호가 있으면 한 일이다.
+    // 입력 카드나 직접 조작을 그만두고 그 뒤 아무것도 하지 않은 일도 완료가 아니다(#333). 결제 번호가 있으면 한 일이다.
     if (refusedIdle && !fileWritten && receipts.length === 0) declined = true;
     // 직접 해 주셔야 하는 단계를 넘기지 못한 채 끝난 일은 「못 함」이다.
     if (takeoverMissed && receipts.length === 0) declined = true;
