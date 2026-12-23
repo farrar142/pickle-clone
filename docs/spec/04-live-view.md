@@ -79,7 +79,7 @@ flowchart LR
 
 ## 3. 먼저 해 본 것
 
-amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제한(메모리·swap 1536m, CPU 1, shm 512m, PID 1024, `NET_RAW`·`MKNOD`·`AUDIT_WRITE`·`SETFCAP` 제거, `no-new-privileges`, 비특권, 작업별 네트워크)을 그대로 걸었다. 후보 이미지는 `onkernel/chromium-headful:eb942d8`(neko v3 기반). **WebRTC 는 지금 제약에서 된다.** arm64 실행, 실제 바깥 망(LTE)의 폰, 호스트의 `DOCKER-USER` 규칙이 걸린 기계에서는 확인하지 못했다.
+amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제한(메모리·swap 1536m, CPU 1, shm 512m, PID 1024, `NET_RAW`·`MKNOD`·`AUDIT_WRITE`·`SETFCAP` 제거, `no-new-privileges`, 비특권, 작업별 네트워크)을 그대로 걸었다. 후보 이미지는 `onkernel/chromium-headful:eb942d8`(neko v3 기반). **WebRTC 는 지금 제약에서 된다.** 실제 바깥 망(LTE)의 폰, 호스트의 `DOCKER-USER` 규칙이 걸린 기계에서는 확인하지 못했다.
 
 | 물음 | 결과 |
 |---|---|
@@ -97,7 +97,7 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 | 조작 | neko WebSocket 의 `control/request`·`move`·`buttondown`/`up`·`keydown`/`up` 으로 누르기와 영문·한글(유니코드 keysym) 입력이 된다. 스크롤은 해 보지 않았다 |
 | 기존 도구 | CDP(Playwright `connectOverCDP`·입력·화면 사진), `/fs`, `/process` 가 된다. 비밀 채우기(03)·로그인 상태는 CDP 만 쓰지만 headful 에서 끝까지 돌려 보지 않았다 |
 | neko 인증 | 기본 비밀번호가 있다. `NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD`·`_USER_PASSWORD` 로 바꾸면 옛 것은 401. 같은 값을 `NEKO_ADMIN_PASSWORD` 에도 줘야 컨테이너의 API 가 neko 를 부른다. 파일 전송·채팅 플러그인은 설정이 꺼져 있어도 로그에 시작했다고 찍힌다 |
-| arm64 | 레지스트리에 headful 의 arm64 이미지가 있다(압축 약 1.06GB, amd64 1.09GB). 실행은 확인하지 못했다 |
+| arm64 | 레지스트리에 headful 의 arm64 이미지가 있다(압축 약 1.06GB, amd64 1.09GB). Apple Silicon 의 Docker Desktop(aarch64, 에뮬레이션 없음)에서 위 제한으로 뜬다. CDP·`/fs` 준비 3.2~5.1초, `neko` 시작 0.8초, 영상 수신 확인. 1280x720(`WIDTH`·`HEIGHT`) 움직이는 화면을 CPU 2 로 VP8 전송: 25fps(설정 상한)·버린 장 0·3.2Mbps·CPU 39%(1코어=100%)·440MiB·PID 257, 30초 한 번. 화면 크기는 1280x720. 이 기계는 운영 서버(arm64 4코어)보다 빨라 윗값이며, 운영급 기계의 fps 는 재지 않았다 |
 | 디스크 | headful 3.82GB, 지금 headless 3.17GB |
 
 ## 4. 구성
@@ -344,7 +344,7 @@ stateDiagram-v2
 - 넘기기의 상한은 launcher 의 컨테이너 최대 나이(기본 3600초)다. 스테이징은 `TAKEOVER_*` 를 당기고, 상한 시험은 api·worker 층에서 `capAt` 을 직접 넣어 본다.
 - `LIVE_PUBLIC_URL` 이 없으면 도구·화면이 꺼진 채 지금처럼 돈다. 이미지 교체는 그와 따로 되고 되돌릴 수 있다.
 - `compose.yaml`·`docker-compose.prod.yml`·`computer-smoke` 워크플로·`deploy.sh` 의 서비스 목록을 함께 고친다. `scripts/ci/compose_check.sh` 는 셋을 고친다: `chromium-headless@sha256` 확인, `ports` 는 api 하나라는 검사(live 를 더함), `.env.example` 키 목록에 이 절의 키. 호스트 네트워크의 coturn 은 `ports` 검사에 잡히지 않으므로 서비스 설정(명령줄의 피어 제한)을 따로 검사한다.
-- 운영 기계는 arm64 4코어에 동시 2대다. 영상 1대(CPU 2)와 일 1대(CPU 1)가 함께 돌 수 있다. arm64 의 VP8 인코딩 속도는 재지 못했으므로 첫 티켓에서 재고, 1280x720 이 12fps 에 못 미치면 1024x576 으로 낮춘다.
+- 운영 기계는 arm64 4코어에 동시 2대다. 영상 1대(CPU 2)와 일 1대(CPU 1)가 함께 돌 수 있다. 운영급 arm64 의 VP8 인코딩 속도는 재지 못했으므로(§3) 그 기계에서 다시 재고, 1280x720 이 12fps 에 못 미치면 1024x576 으로 낮춘다.
 
 ## 12. 시험
 
