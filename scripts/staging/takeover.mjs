@@ -1,5 +1,6 @@
 // 「직접 조작」 확인(#369): 가짜 캡차 → 넘기기 카드 → live 화면을 Chromium 으로 열어 풀고 「다 했어요」.
 // 일회용 주소·토큰·중계 자격은 던지는 글에도 넣지 않는다.
+/* global window, document -- page.evaluate 안은 브라우저에서 돈다 */
 import { chromium } from '../../server/apps/api/node_modules/playwright-core/index.mjs';
 import { DEV_SHOP_CAPTCHA_WORD } from '../../server/apps/api/dist/devShopFixtures.js';
 
