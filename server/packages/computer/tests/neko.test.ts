@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NekoLiveStream } from '../src/neko.js';
 
-const ep = { host: '10.0.0.2', cdpPort: 9222, apiPort: 10001, neko: { adminPassword: 'fake-admin', userPassword: 'fake-user' } };
+const ep = { host: '192.0.2.2', cdpPort: 9222, apiPort: 10001, neko: { adminPassword: 'fake-admin', userPassword: 'fake-user' } };
 
 function fake(o: { notReady?: number; stuck?: boolean } = {}) {
   const calls: string[] = [];
@@ -31,7 +31,7 @@ function fake(o: { notReady?: number; stuck?: boolean } = {}) {
 describe('NekoLiveStream', () => {
   it('켜고 답할 때까지 다시 물은 뒤 접속 정보를 준다', async () => {
     const { stream, calls } = fake({ notReady: 2 });
-    await expect(stream.start(ep)).resolves.toEqual({ host: '10.0.0.2', port: 8080, credentials: { admin: 'fake-admin', user: 'fake-user' } });
+    await expect(stream.start(ep)).resolves.toEqual({ host: '192.0.2.2', port: 8080, credentials: { admin: 'fake-admin', user: 'fake-user' } });
     expect(calls).toEqual(['supervisorctl start', 'POST /api/login', 'POST /api/logout']);
   });
 
