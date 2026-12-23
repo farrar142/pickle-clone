@@ -73,10 +73,12 @@ const internalDate = (d: Date): string => `${String(d.getUTCDate()).padStart(2, 
 /** `"a b"`, `atom` 을 차례로 뽑는다. */
 const words = (text: string): string[] => [...text.matchAll(/"((?:\\.|[^"\\])*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? m[1].replace(/\\(.)/g, '$1') : m[2]!));
 
-const bodyText = (m: DevMail): string => {
+/** 검색용: 머리말의 `=?UTF-8?B?…?=` 와 base64 본문을 풀어 붙인다(EUC-KR 메일은 안 걸린다). */
+const searchText = (m: DevMail): string => {
   const text = m.raw.toString('utf8');
-  const encoded = text.split('\r\n\r\n')[1] ?? '';
-  return /base64/i.test(text) ? `${Buffer.from(encoded, 'base64').toString('utf8')}` : text;
+  const [head = '', body = ''] = text.split('\r\n\r\n');
+  const decoded = head.replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b: string) => Buffer.from(b, 'base64').toString('utf8'));
+  return `${decoded}\n${/base64/i.test(head) ? Buffer.from(body, 'base64').toString('utf8') : body}`;
 };
 
 function inSet(set: string, uid: number, last: number): boolean {
@@ -100,7 +102,7 @@ function search(folder: DevMail[], args: string[], literal: string | null): numb
       found = found.filter((m) => inSet(set, m.uid, last));
     } else if (key === 'TEXT') {
       const text = (literal ?? args[++i] ?? '').toLowerCase();
-      found = found.filter((m) => bodyText(m).toLowerCase().includes(text));
+      found = found.filter((m) => searchText(m).toLowerCase().includes(text));
     }
   }
   return found.map((m) => m.uid);
