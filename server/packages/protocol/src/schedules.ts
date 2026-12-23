@@ -25,6 +25,8 @@ export interface WireScheduleRun {
 
 /** `GET /v1/schedules`. */
 export interface SchedulesResponse {
+  /** 연결 기능이 꺼진 배포만 싣는다. 앱은 예약 화면으로 가는 줄을 내지 않는다. */
+  disabled?: true;
   schedules: WireSchedule[];
 }
 

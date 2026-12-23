@@ -104,7 +104,7 @@ describe('예약 API 가 꺼진 배포', () => {
   it('목록은 비고 고치기·지우기·당기기는 없으며 시간대를 적지 않는다', async () => {
     const { me, call, make } = await setup(h);
     const s = await make();
-    expect((await call('GET', '/v1/schedules', undefined, { 'x-time-zone': 'Europe/Paris' })).json()).toEqual({ schedules: [] });
+    expect((await call('GET', '/v1/schedules', undefined, { 'x-time-zone': 'Europe/Paris' })).json()).toEqual({ schedules: [], disabled: true });
     expect((await call('PATCH', `/v1/schedules/${s.id}`, { version: 0, state: 'paused' })).statusCode).toBe(404);
     expect((await call('DELETE', `/v1/schedules/${s.id}`)).statusCode).toBe(404);
     expect((await call('POST', `/__dev/schedules/${s.id}/due`)).statusCode).toBe(404);

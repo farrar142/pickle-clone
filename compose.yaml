@@ -128,6 +128,19 @@ services:
     ports:
       - "127.0.0.1:${DEV_GOOGLE_PORT:-8094}:${DEV_GOOGLE_PORT:-8094}"
 
+  # 가짜 IMAP(명세 06 §15). 호스트의 worker: NAVER_IMAP_HOST=127.0.0.1 NAVER_IMAP_PORT=8143 DEV_IMAP_ALLOW=1
+  dev-imap:
+    profiles: [imap]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["node", "/app/server/apps/api/dist/devImapMain.js"]
+    environment:
+      DEV_IMAP_ALLOW: "1"
+      DEV_IMAP_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:${DEV_IMAP_PORT:-8143}:8143"
+      - "127.0.0.1:${DEV_IMAP_HTTP_PORT:-8144}:8144"
+
   # --- profile live: 브라우저 직접 조작의 live 와 TURN 중계. 값은 모두 개발용 가짜다 ---
   # api 는 호스트에서 돈다. .env 의 api 쪽 값(LIVE_PUBLIC_URL 등)은 .env.example 을 본다.
   live:

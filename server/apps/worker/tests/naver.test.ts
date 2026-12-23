@@ -1,0 +1,109 @@
+// 네이버 메일 연결(명세 06 §4·§7): 서명을 확인한 뒤에만 열고, 읽기 전용으로만 본다. IMAP 은 가짜 서버, 비밀 보관은 가짜.
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { desc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { connectFlows, connections, events, syncJobs, vaultKeys } from '@pickle/db';
+import { loadConnectSettings, NAVER_FLOW } from '@pickle/protocol';
+import { itemBindBytes } from '@pickle/vault';
+import { fakeRecord, FakeSecretVault } from '@pickle/vault/testing';
+import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../api/src/devImap.js';
+import { imapLogin, openNaverMail } from '../src/connect/imap.js';
+import { linkFeature } from '../src/connect/link.js';
+import type { FeatureDeps } from '../src/feature.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+let e: Env;
+let imap: DevImap;
+let deps: FeatureDeps;
+const vault = new FakeSecretVault();
+const notices: unknown[] = [];
+
+beforeAll(async () => {
+  e = await createEnv();
+  imap = await startDevImap({ host: '127.0.0.1', port: 0, httpPort: 0 });
+  const connect = loadConnectSettings({ CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', DEV_IMAP_ALLOW: '1', NAVER_IMAP_HOST: '127.0.0.1', NAVER_IMAP_PORT: String(imap.port) });
+  deps = {
+    db: e.t.db, redis: e.redis, now: () => new Date(), router: undefined as never, connect, queues: e.queues, vault,
+    push: { sendNotice: async (_u: string, n: unknown) => void notices.push(n) } as never,
+  };
+});
+afterAll(async () => {
+  imap.close();
+  await e.close();
+});
+
+/** 앱처럼 비밀번호를 기록으로 맡기고 서명해, api 가 둔 모양의 흐름 행을 만든다. */
+async function submitted(o: { password?: string; email?: string; forged?: boolean; userId?: string } = {}) {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const signPk = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
+  const userId = o.userId ?? (await newSettingUser(e));
+  const keyId = `fake-${userId}`;
+  await e.t.db.insert(vaultKeys).values({ userId, keyId, signPk, logPk: 'x' }).onConflictDoUpdate({ target: vaultKeys.userId, set: { signPk } });
+  const record = fakeRecord({ id: `naver-${Math.random()}`, userId, keyId });
+  vault.put(userId, record.id, 'value', o.password ?? DEV_IMAP_ACCOUNT.password);
+  const sites = [o.forged ? 'example.com' : 'naver.com'];
+  const bind = sign(null, itemBindBytes({ userId, recordIds: [record.id], sites, allowPlain: false }), privateKey).toString('base64url');
+  const state = `naver-${Math.random()}`;
+  const payload = { email: o.email ?? DEV_IMAP_ACCOUNT.email, record, bind };
+  await e.t.db.insert(connectFlows).values({ state, userId, sessionId: crypto.randomUUID(), codeVerifier: '', appChallenge: NAVER_FLOW, code: JSON.stringify(payload), expiresAt: new Date(Date.now() + 600_000) });
+  await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
+  return userId;
+}
+
+const rows = (userId: string) => e.t.db.select().from(connections).where(eq(connections.userId, userId));
+const failure = async (userId: string) => (await e.t.db.select().from(events).where(eq(events.userId, userId)).orderBy(desc(events.seq))).find((v) => v.type === 'connection.failed')?.payload;
+
+describe('네이버 연결', () => {
+  it('로그인해 본 뒤 연결을 만들고 첫 읽기를 줄 세운다. 같은 주소는 남이 못 붙인다', async () => {
+    const userId = await submitted();
+    const [row] = await rows(userId);
+    expect(row).toMatchObject({ provider: 'naver', accountEmail: DEV_IMAP_ACCOUNT.email, mailOn: true, calendarOn: false, status: 'connected', granted: { mail: true, calendar: false } });
+    expect(await e.t.db.select().from(syncJobs).where(eq(syncJobs.connectionId, row!.id))).toMatchObject([{ kind: 'first', status: 'queued' }]);
+    expect(await failure(await submitted())).toEqual({ provider: 'naver', reason: 'in_use' });
+
+    // 비밀번호를 네이버에서 지우면 「다시 연결 필요」가 되고 카드·알림이 한 번 나간다.
+    imap.reject(true);
+    notices.length = 0;
+    await expect(openNaverMail(deps, { userId, connectionId: row!.id, context: '시험' })).rejects.toMatchObject({ reason: 'reconnect' });
+    await expect(openNaverMail(deps, { userId, connectionId: row!.id, context: '시험' })).rejects.toMatchObject({ reason: 'reconnect' });
+    imap.reject(false);
+    expect((await rows(userId))[0]).toMatchObject({ status: 'reconnect', keyRecord: null });
+    expect(notices).toHaveLength(1);
+  });
+
+  it('틀린 비밀번호와 꺼진 접근은 연결하지 않고 알린다', async () => {
+    const wrong = await submitted({ password: 'wrong', email: 'other@naver.com' });
+    expect(await rows(wrong)).toEqual([]);
+    expect(await failure(wrong)).toEqual({ provider: 'naver', reason: 'auth' });
+    vault.failNext('release', 'delegation_absent');
+    expect(await failure(await submitted())).toEqual({ provider: 'naver', reason: 'access_off' });
+  });
+
+  it('bind 가 맞지 않으면 기록을 열지 않는다', async () => {
+    const released = () => vault.calls.filter((c) => c.method === 'release').length;
+    const before = released();
+    const userId = await submitted({ forged: true });
+    expect(released()).toBe(before);
+    expect(await rows(userId)).toEqual([]);
+  });
+});
+
+describe('IMAP 어댑터', () => {
+  it('읽기 명령만 보내고 한글 머리말·본문을 푼다', async () => {
+    const mail = await imapLogin(deps.connect.naverImap, DEV_IMAP_ACCOUNT.email, DEV_IMAP_ACCOUNT.password);
+    const since = new Date(Date.now() - 90 * 86_400_000);
+    const inbox = await mail.list('inbox', { since });
+    expect(inbox).toEqual({ uidValidity: 1001, uids: [7, 6, 5, 4, 3, 2] });
+    expect((await mail.list('inbox', { afterUid: 5 })).uids).toEqual([7, 6]);
+    expect((await mail.list('inbox', { afterUid: 7 })).uids).toEqual([]);
+    expect((await mail.list('inbox', { text: '등산' })).uids).toEqual([2]);
+    const [korean, html] = await mail.fetch('inbox', [6, 7]);
+    expect(korean).toMatchObject({ uid: 6, subject: '회의 일정 안내', text: '다음 주 화요일 오후 3시 회의실에서 봅니다.', from: { address: 'team@example.com' } });
+    expect(html).toMatchObject({ uid: 7, from: { name: '동네서점' }, text: '주문하신 책이 도착 했어요.' });
+    expect(Date.now() - html!.date.getTime()).toBeLessThan(2 * 86_400_000);
+    const sent = await mail.list('sent');
+    expect((await mail.fetch('sent', sent.uids))[0]).toMatchObject({ to: [{ address: 'seoyeon@example.com' }], text: '좋아요, 9시에 갈게요.' });
+    await mail.close();
+    expect(imap.hits).toMatchObject({ write: 0 });
+  });
+});
