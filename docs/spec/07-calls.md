@@ -525,6 +525,8 @@ sequenceDiagram
 | `GET /v1/calls/availability` | 켜짐 여부와 막힌 까닭 |
 | `POST /v1/calls` | 통화 만들기 → `{callId, url, token}`. 오류 `calls_busy`, `voice_unavailable`, `call_active`, `rate_limited` |
 | `POST /v1/calls/{id}/end` | 끝내기(여러 번 불러도 같다) |
+| `GET /v1/pickle/voice` | 목소리 → `{voices:[{id,label}], voice}`. 고를 것이 없으면(통화 꺼짐·mac 합성) `voices` 는 빈 배열, `voice` 는 null |
+| `PUT /v1/pickle/voice` `{voice}` | 저장 → `{voice}`. 목록에 없는 값 400, 고를 것이 없으면 404 |
 | `GET /v1/phone-calls`, `GET /v1/phone-calls/{id}` | 목록, 말 |
 | `PATCH`·`DELETE /v1/phone-calls/{id}` | 이름·넣어두기, 삭제(통화 중이면 409) |
 | `POST /v1/phone-calls/{id}/end` | 주인이 끊기·걸기 전 취소 |

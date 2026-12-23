@@ -4,7 +4,7 @@ import type { TextToSpeech } from '@pickle/voice';
 import { StubTextToSpeech } from '@pickle/voice/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EdgeTextToSpeech, escapeSsml } from '../src/voice/edge.js';
-import { FIRST_SOUND_MS, selectTextToSpeech, STALL_MS, VoiceUnavailableError } from '../src/voice/tts.js';
+import { FallbackTextToSpeech, FIRST_SOUND_MS, selectTextToSpeech, STALL_MS, VoiceUnavailableError, withVoice } from '../src/voice/tts.js';
 
 const edge = loadCallSettings({});
 const never = () => new AbortController().signal;
@@ -138,4 +138,19 @@ describe('EdgeTextToSpeech', () => {
   it('SSML 글을 이스케이프한다', () => {
     expect(escapeSsml('A&B <c>\u0001')).toBe('A&amp;B &lt;c&gt; ');
   });
+});
+
+it('고른 목소리는 목소리 없이 부른 문장에도 쓰고, mac 으로 갈아타면 mac 의 기본 목소리다', async () => {
+  const asked: (string | null)[] = [];
+  const spy = (fails: boolean): TextToSpeech => ({
+    voices: async () => [],
+    async *synth(_text, voice) {
+      asked.push(voice);
+      if (fails) throw new Error('blocked');
+      yield new Int16Array(1);
+    },
+  });
+  const tts = withVoice(new FallbackTextToSpeech(spy(true), spy(false)), 'ko-KR-InJoonNeural');
+  for await (const _ of tts.synth('안녕', null, new AbortController().signal)) void _;
+  expect(asked).toEqual(['ko-KR-InJoonNeural', null]);
 });
