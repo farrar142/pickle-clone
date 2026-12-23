@@ -4,7 +4,7 @@ import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { connections, memories, messages, tasks, users } from '@pickle/db';
 import { LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, type AgentCall } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
-import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
+import { DEFAULT_TIME_ZONE, instantOf, isSpoken, saidText, wallTime } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { planReplyCheck, REPLY_HINT, takeReplyMark, type CheckableMail } from '../schedule/checkReply.js';
 import { answeringView } from '../turn.js';
@@ -272,11 +272,11 @@ export const lookUpFeature: WorkerFeature = {
         const [m] = task?.messageId ? await deps.db.select({ body: messages.body }).from(messages).where(eq(messages.id, task.messageId)).limit(1) : [];
         // 예약 실행에는 사용자 말풍선이 없다: 넘겨받은 한 마디(`instruction`)가 물음이다.
         const handed = (task?.handoff as { messages?: Array<{ content: unknown }> } | null)?.messages?.[0]?.content;
-        const asked = m ? ((m.body as { text?: string }).text ?? '') : typeof handed === 'string' ? handed : '';
+        const asked = m ? saidText(m.body) : typeof handed === 'string' ? handed : '';
         const beat = setInterval(() => void deps.db.update(tasks).set({ heartbeatAt: deps.now() }).where(eq(tasks.id, ctx.taskId)).catch(() => {}), HEARTBEAT_MS);
         beat.unref();
         try {
-          const ok = await answerLookUp(deps, { userId: ctx.userId, asked, args, clientId: `lookup:${ctx.taskId}:${call.id}`, mayCheckReply: !!m });
+          const ok = await answerLookUp(deps, { userId: ctx.userId, asked, args, clientId: `lookup:${ctx.taskId}:${call.id}`, mayCheckReply: !!m && !isSpoken(m.body) });
           return { ok, label, text: ok ? ANSWERED_TEXT : NOT_ANSWERED_TEXT };
         } finally {
           clearInterval(beat);
