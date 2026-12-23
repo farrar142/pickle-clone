@@ -83,7 +83,7 @@ describe('claude-bridge', () => {
     expect((await post(ask('fake-ok', { system: '너는 피클', messages, tools: [tool('search')] }))).status).toBe(200);
     const { input } = seen();
     expect(input[0].request).toEqual({ subtype: 'initialize', systemPrompt: ['너는 피클'] });
-    expect(input.slice(1).map((m: any) => [m.type, m.shouldQuery ?? true])).toEqual([['user', false], ['assistant', true], ['user', false], ['user', true]]);
+    expect(input.slice(1).map((m: { type: string; shouldQuery?: boolean }) => [m.type, m.shouldQuery ?? true])).toEqual([['user', false], ['assistant', true], ['user', false], ['user', true]]);
     expect(input[2].message.content[0].name).toBe('mcp__pickle__search');
     // `/` 로 시작하는 말은 명령이 아니라 말이다.
     expect(input[4].message.content).toEqual([{ type: 'text', text: ' /cost' }]);

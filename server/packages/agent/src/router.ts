@@ -13,7 +13,7 @@ export interface ModelRouter {
   /** 이 사용자를 맡는 공급자의 이름. */
   providerFor?(userId: string): string;
   /** 그 공급자만 쓰는 라우터. 꺼진 공급자면 모델을 쓸 때 `LlmNotConfiguredError`(다른 공급자로 새지 않는다). */
-  use?(provider: string): ModelRouter;
+  use?(provider: string, userId?: string): ModelRouter;
 }
 
 /**
@@ -22,7 +22,7 @@ export interface ModelRouter {
  */
 export function pickRouter(router: ModelRouter, userId: string, provider?: string): { provider: string; router: ModelRouter } {
   const name = provider ?? router.providerFor?.(userId) ?? DEFAULT_PROVIDER;
-  return { provider: name, router: router.use?.(name) ?? router };
+  return { provider: name, router: router.use?.(name, userId) ?? router };
 }
 
 export interface RouterDeps {
@@ -45,11 +45,12 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
     return wrapLanguageModel({ model, middleware: modelCallMiddleware({ role, ...(limits ? { limits } : {}), ...(deps.log ? { log: deps.log } : {}) }) });
   };
   const anthropic = anthropicModels(config, deps);
-  const only = (name: string): ModelRouter => ({
+  const only = (name: string, userId?: string): ModelRouter => ({
     model: (role) => {
       if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role);
       const p = providers.find((x) => x.name === name);
       if (!p) throw new LlmNotConfiguredError(`공급자 ${name} 가 꺼져 있다`);
+      if (p.onlyServed && (userId === undefined || !p.serves(userId))) throw new LlmNotConfiguredError(`공급자 ${name} 는 이 사용자를 맡지 않는다`);
       return wrap(p.model(role), role, p.limits?.[role]);
     },
   });

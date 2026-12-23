@@ -47,7 +47,8 @@ function blocks(content: unknown): Block[] {
   return content.map((c) => {
     const b = object(c);
     if (typeof b.type !== 'string') throw new BadRequest('content 블록에 type 이 없다');
-    const { cache_control: _, ...rest } = b;
+    const rest = { ...b };
+    delete rest.cache_control;
     return rest as Block;
   });
 }

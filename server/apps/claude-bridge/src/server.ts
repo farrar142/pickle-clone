@@ -19,6 +19,8 @@ export interface BridgeOptions {
   log?: (line: string) => void;
 }
 
+// 밖에서 온 JSON 조각이라 꼴을 좁히지 않는다.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;
 
 const digest = (s: string) => createHash('sha256').update(s).digest();

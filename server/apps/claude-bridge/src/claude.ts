@@ -75,6 +75,8 @@ export const claudeArgs = (r: BridgeRequest, mcpUrl: string | null): string[] =>
   ...(r.effort ? ['--effort', r.effort] : []),
 ];
 
+// 밖에서 온 JSON 조각이라 꼴을 좁히지 않는다.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = Record<string, any>;
 
 /**
@@ -131,7 +133,8 @@ export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | n
         if (block.type === 'thinking' || block.type === 'redacted_thinking') return;
         indexes.set(e.index, indexes.size);
         if (block.type === 'tool_use') {
-          const { caller: _, ...rest } = block;
+          const rest = { ...block };
+          delete rest.caller;
           return onEvent({ ...e, index: indexes.get(e.index), content_block: { ...rest, name: String(block.name).replace(TOOL_PREFIX, '') } });
         }
       }
