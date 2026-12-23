@@ -1,4 +1,5 @@
 import type { wrapLanguageModel } from 'ai';
+import { bridgeProvider } from './bridge.js';
 import type { ModelCallLimits } from './modelCall.js';
 import type { ModelRole } from './router.js';
 
@@ -10,6 +11,8 @@ export interface ModelProvider {
   name: string;
   /** 이 사용자를 맡는가. */
   serves(userId: string): boolean;
+  /** 이름을 적어 둔 작업이라도 `serves` 인 사용자만 쓴다(다른 계정의 요청을 보내면 안 되는 공급자). */
+  onlyServed?: boolean;
   /** 감싸지 않은 모델. 무응답 한도·재시도·기록은 라우터가 붙인다. 응답 기록은 `recordingFetch` 를 쓴다. */
   model(role: ModelRole): Parameters<typeof wrapLanguageModel>[0]['model'];
   /** 첫 응답이 늦은 공급자만 둔다. 비우면 `MODEL_CALL_LIMITS`. */
@@ -20,7 +23,9 @@ export interface ModelProvider {
 export type ProviderFactory = (env: NodeJS.ProcessEnv, deps: { fetch?: typeof globalThis.fetch }) => ModelProvider | null;
 
 /** 앞선 것이 먼저다: 한 사용자가 두 목록에 있으면 위의 공급자를 쓴다. */
-const PROVIDERS: Readonly<Record<string, ProviderFactory>> = {};
+const PROVIDERS: Readonly<Record<string, ProviderFactory>> = {
+  bridge: bridgeProvider,
+};
 
 export interface LoadedProviders {
   providers: ModelProvider[];

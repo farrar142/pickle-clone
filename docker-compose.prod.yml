@@ -105,11 +105,47 @@ services:
         condition: service_started
       launcher:
         condition: service_healthy
-    networks: [default, launcher]
+    networks: [default, launcher, claude-bridge]
     mem_limit: 768m
     restart: unless-stopped
     # 배포 때 SIGTERM 을 받으면 새 작업을 받지 않고 진행 중인 것을 마무리한다(§8).
     stop_grace_period: 60s
+
+  # 정해 둔 계정의 모델 호출을 `claude -p` 로 처리하는 임시 다리(profile 을 켠 배포에만 뜬다).
+  # 구독 토큰(.env.claude-bridge)은 이 컨테이너만 받고, worker 와만 이어진다. 공용 이미지 위에 공식 claude 만 얹어 배포 기계에서 만든다.
+  claude-bridge:
+    profiles: [claude-bridge]
+    image: pickle-clone-claude-bridge
+    pull_policy: build
+    build:
+      dockerfile_inline: |
+        FROM ${APP_IMAGE:?APP_IMAGE 가 없다}
+        USER root
+        RUN apk add --no-cache libgcc libstdc++ && npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.347 && npm cache clean --force
+        USER node
+    command: ["claude-bridge"]
+    env_file:
+      - path: .env.claude-bridge
+        required: false
+    environment:
+      MODEL_BRIDGE_TOKEN: ${MODEL_BRIDGE_TOKEN:-}
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8093"
+      BRIDGE_MAX_CONCURRENT: "3"
+    networks: [claude-bridge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1g
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8093/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
 
   launcher:
     # docker.sock 을 쥔 유일한 서비스. worker 와만 이어지고, 바깥 네트워크에도 컴퓨터 네트워크에도 붙지 않는다.
@@ -190,6 +226,8 @@ networks:
     internal: true
   vault-node:
     internal: true
+  # 밖(모델 API)으로 나가야 해서 internal 이 아니다.
+  claude-bridge:
 
 volumes:
   pgdata:
