@@ -50,10 +50,10 @@ class ComponentTest {
                     ListRow("줄", onClick = {})
                     SwitchRow("알림", true, {})
                     TopTabs(listOf("갈래"), 0, {})
-                    CallButton("스피커", R.drawable.ic_speaker, {}, on = false)
+                    CallControls(listOf(CallToggle("스피커", R.drawable.ic_speaker, false, {})), "끊기", R.drawable.ic_call_end, {})
                 }
             }
         }
-        for (label in listOf("글자", "줄", "알림", "갈래", "스피커")) rule.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
+        for (label in listOf("글자", "줄", "알림", "갈래", "스피커", "끊기")) rule.onNodeWithText(label).assertHeightIsAtLeast(48.dp)
     }
 }

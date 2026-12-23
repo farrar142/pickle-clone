@@ -98,7 +98,6 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | markBar × markWidth / quoteBar | 3 × 32 / 3 |
 | buttonBorder / askBorder | 1.5 / 2 |
 | progress / progressWidth / progressSmallWidth / progressStroke | 40 / 4 / 3 / 2 |
-| callButton / callButtonWidth | 64 / 96 |
 | fileBadge / qr / bubbleMaxWidth | 40 / 200 / 320 |
 | tabLabelMaxFontScale | 1.3 배 |
 
@@ -124,7 +123,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger` |
 | 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
 | 추가 버튼 | `AddButton(label, onClick)` | 화면 좌우 여백 포함 |
-| 통화 조작 버튼 | `CallButton(label, icon, onClick, on, danger, enabled)` | `on` 을 주면 켜짐(진한 채움)·꺼짐 글자 |
+| 통화 조작 묶음 | `CallControls(listOf(CallToggle(label, icon, on, onToggle, state)), end, endIcon, onEnd)` | 토글은 켜짐이면 진한 채움, 「끊기」는 따로 아래. 글씨를 크게 키우면 아이콘 없이 한 줄 |
 | 확인 창 | `PickleConfirmDialog(title, confirm, onConfirm, onDismiss, message, dismiss, danger, confirmEnabled) { … }` | 제목은 대상이 든 질문, 결과 한 줄. 왼쪽 닫기·오른쪽 동작(가로 배치는 여기만). 데이터나 상대에 닿으면 `danger = true` |
 | 뒤로 머리 | `ScreenHeader(title, onBack, line) { actions }` | |
 | 탭 화면 머리 | `TabHeader(title) { actions }` | |

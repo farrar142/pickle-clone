@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -21,9 +20,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 
 /** [Text] 는 빨간 글자 버튼을 [TextDanger] 로 쓴다. [Danger] 는 끊기·종료처럼 빨간 면. */
@@ -103,50 +105,70 @@ fun AddButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     )
 }
 
+/** 통화 조작의 켜고 끄는 버튼 하나. 이름은 고정하고 상태는 [state] 글로(기본 「켜짐/꺼짐」). */
+data class CallToggle(
+    val label: String,
+    @DrawableRes val icon: Int,
+    val on: Boolean,
+    val onToggle: () -> Unit,
+    val state: String? = null,
+)
+
 /**
- * 통화 조작 버튼(스피커·음소거·종료). 켜짐은 진한 채움, 이름은 고정하고 상태는 [on] 의 「켜짐/꺼짐」 글로.
- * [on] 이 null 이면 켜고 끄는 버튼이 아니다(종료·걸기).
+ * 전화·음성 통화·접힌 통화 바의 조작 묶음. 위에 토글(켜짐은 진한 채움), 아래에 따로 떨어진 [end](끊기).
+ * 글씨를 1.5배 넘게 키우면 한 줄로 놓고 아이콘과 상태 글을 숨긴다. 상태 글은 읽어 주기에는 남는다.
  */
 @Composable
-fun CallButton(
-    label: String,
-    @DrawableRes icon: Int,
-    onClick: () -> Unit,
+fun CallControls(
+    toggles: List<CallToggle>,
+    end: String,
+    @DrawableRes endIcon: Int,
+    onEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    on: Boolean? = null,
-    danger: Boolean = false,
-    enabled: Boolean = true,
-    state: String? = on?.let { stringResource(if (it) R.string.ds_on else R.string.ds_off) },
 ) {
-    val c = MaterialTheme.colorScheme
-    val t = PickleTheme.colors
-    val press = if (on != null) {
-        Modifier.toggleable(on, enabled, Role.Switch) { onClick() }
+    val compact = LocalDensity.current.fontScale > COMPACT_FONT_SCALE
+    val gap = Arrangement.spacedBy(PickleTheme.spacing.sm)
+    if (compact) {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = gap) {
+            toggles.forEach { Toggle(it, compact = true, Modifier.weight(1f)) }
+            PickleButton(end, onEnd, Modifier.weight(1f), ButtonKind.Danger)
+        }
     } else {
-        Modifier.clickableButton(enabled, onClick)
+        Column(modifier.fillMaxWidth(), verticalArrangement = gap) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                toggles.forEach { Toggle(it, compact = false, Modifier.weight(1f)) }
+            }
+            PickleButton(end, onEnd, Modifier.fillMaxWidth(), ButtonKind.Danger, icon = endIcon)
+        }
     }
-    val (fill, content) = when {
-        !enabled -> c.surfaceContainer to t.textOff
-        danger -> t.dangerFill to t.onDangerFill
-        on == true -> c.primary to c.onPrimary
-        else -> Color.Transparent to c.onSurface
-    }
-    Column(
-        modifier.widthIn(min = PickleTheme.sizes.callButtonWidth).then(press),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs),
+}
+
+private const val COMPACT_FONT_SCALE = 1.5f
+
+@Composable
+private fun Toggle(toggle: CallToggle, compact: Boolean, modifier: Modifier) {
+    val c = MaterialTheme.colorScheme
+    val state = toggle.state ?: stringResource(if (toggle.on) R.string.ds_on else R.string.ds_off)
+    Surface(
+        modifier = modifier
+            .heightIn(min = if (compact) PickleTheme.sizes.button else PickleTheme.sizes.row)
+            .toggleable(toggle.on, role = Role.Switch) { toggle.onToggle() }
+            .then(if (compact) Modifier.semantics { stateDescription = state } else Modifier),
+        shape = PickleTheme.shapes.button,
+        color = if (toggle.on) c.primary else Color.Transparent,
+        contentColor = if (toggle.on) c.onPrimary else c.onSurface,
+        border = if (toggle.on) null else BorderStroke(PickleTheme.sizes.buttonBorder, c.outline),
     ) {
-        Surface(
-            shape = PickleTheme.shapes.pill,
-            color = fill,
-            contentColor = content,
-            border = if (enabled && !danger && on != true) BorderStroke(PickleTheme.sizes.buttonBorder, c.outline) else null,
+        Row(
+            Modifier.padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.size(PickleTheme.sizes.callButton), Arrangement.Center, Alignment.CenterVertically) {
-                Icon(painterResource(icon), null, Modifier.size(PickleTheme.sizes.iconLg))
+            if (!compact) Icon(painterResource(toggle.icon), null, Modifier.size(PickleTheme.sizes.icon))
+            Column {
+                Text(toggle.label, style = MaterialTheme.typography.labelLarge)
+                if (!compact) Text(state, style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = c.onSurface, textAlign = TextAlign.Center)
-        if (state != null) Text(state, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
