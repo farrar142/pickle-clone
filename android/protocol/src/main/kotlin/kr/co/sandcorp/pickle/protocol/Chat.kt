@@ -38,6 +38,13 @@ data class MessagesResponse(
 @Serializable
 data class OpenCard(val cardId: String, val state: JsonElement, val eventSeq: Long)
 
+/** 연락처·용건이 바뀌었다(`contacts.changed`·`peer.changed`). */
+sealed interface PeerSignal {
+    data object Contacts : PeerSignal
+
+    data class Errand(val errandId: String) : PeerSignal
+}
+
 /** 서버 → 앱. 번호(`id`)가 있는 것만 재생 대상이다(`status.changed` 와 `message.ack` 는 없다). */
 sealed class ServerEvent(val id: Long?) {
     class Hello(val lastEventId: Long, val status: String?, val serverTime: String? = null) : ServerEvent(null)
@@ -63,6 +70,9 @@ sealed class ServerEvent(val id: Long?) {
     class ArtifactCreated(id: Long?, val artifact: JsonObject) : ServerEvent(id)
 
     class AutonomyChanged(id: Long?, val autonomy: String) : ServerEvent(id)
+
+    /** 피클끼리 대화(명세 05 §11). 받으면 다시 조회한다. */
+    class Peer(id: Long?, val signal: PeerSignal) : ServerEvent(id)
 
     /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
     class Unknown(id: Long?, val type: String) : ServerEvent(id)
@@ -92,6 +102,8 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "card.patch" -> ServerEvent.CardPatch(id, p["cardId"]!!.jsonPrimitive.content, p["ops"] as? JsonArray ?: JsonArray(emptyList()))
         "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
+        "contacts.changed" -> ServerEvent.Peer(id, PeerSignal.Contacts)
+        "peer.changed" -> ServerEvent.Peer(id, PeerSignal.Errand(p["errandId"]!!.jsonPrimitive.content))
         else -> ServerEvent.Unknown(id, type)
     }
 } catch (_: Exception) {
