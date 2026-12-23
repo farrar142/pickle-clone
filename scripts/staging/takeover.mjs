@@ -63,7 +63,13 @@ export async function takeover({ client, shop, live, tcp, fps, signal }) {
   try {
     const from = c.say('가짜 캡차 열어');
     const task = await c.created(from, 'task-card', () => true, '캡차 작업');
-    const card = await c.own(from, task.cardId, (p) => p.bundleRef.startsWith('takeover-card@'), '넘기기 카드');
+    // 넘기기는 한 번에 하나라, 자리가 없으면 카드 없이 작업이 끝난다(명세 04 §8). 클라이언트는 거절 까닭을 받지 못한다.
+    const card = await Promise.race([
+      c.own(from, task.cardId, (p) => p.bundleRef.startsWith('takeover-card@'), '넘기기 카드'),
+      c.finished(task.cardId).then(() => {
+        throw new Error('넘기기가 거절됐다: 다른 넘기기가 쥐고 있다(아니면 worker 로그의 takeover_screen_not_ready)');
+      }),
+    ]);
     requestId = card.state.requestId;
 
     await c.call('POST', `/v1/requests/${requestId}/live-view/prepare`, {});
