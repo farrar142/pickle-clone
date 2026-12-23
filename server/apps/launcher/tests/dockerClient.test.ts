@@ -113,6 +113,13 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
     await expect(client.connect('n1', 'w')).rejects.toBeInstanceOf(DockerError);
   });
 
+  // 이름이 앞선 작업 네트워크가 기본 게이트웨이를 가져가면 live 의 게시 포트가 끊긴다.
+  it('붙이기: 그 네트워크는 기본 게이트웨이가 되지 않는다', async () => {
+    seen.length = 0;
+    await client.connect('n1', 'live');
+    expect(seen[0]!.body).toEqual({ Container: 'live', EndpointConfig: { GwPriority: -1 } });
+  });
+
   it('목록: 라벨로 거르고 응답을 풀어 읽는다', async () => {
     seen.length = 0;
     reply.push({

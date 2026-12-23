@@ -155,7 +155,8 @@ export class DockerClient implements DockerEngine {
 
   async connect(networkId: string, containerId: string): Promise<void> {
     try {
-      await this.request('POST', `/networks/${encodeURIComponent(networkId)}/connect`, { Container: containerId });
+      // docker 는 이름이 앞선 네트워크를 기본 게이트웨이로 삼는다. 뒤에 붙는 것이 가져가면 게시한 포트의 응답 길이 바뀐다.
+      await this.request('POST', `/networks/${encodeURIComponent(networkId)}/connect`, { Container: containerId, EndpointConfig: { GwPriority: -1 } });
     } catch (e) {
       // 이미 붙어 있으면 그대로 둔다.
       if (!(e instanceof DockerError && /already exists in network|endpoint with name .* already exists/i.test(e.message))) throw e;
