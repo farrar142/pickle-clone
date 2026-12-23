@@ -2,6 +2,7 @@
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, phoneCalls } from '@pickle/db';
+import { phoneScriptKey } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { buildApp } from '../src/app.js';
@@ -136,7 +137,7 @@ describe('개발용 받는 화면', () => {
     await call('POST', `/calls/${p.id}/pick-up`);
     expect((await choose('nope')).statusCode).toBe(400);
     expect((await choose('deposit')).statusCode).toBe(204);
-    expect(await h.redis.get(`pickle:phone-script:${p.id}`)).toBe('deposit');
+    expect(await h.redis.get(phoneScriptKey(p.id))).toBe('deposit');
     expect((await choose('accept')).json().error.code).toBe('script_chosen');
   });
 

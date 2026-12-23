@@ -1,12 +1,13 @@
 // 통화 하나를 맡는다: 방에 들어가 양쪽이 모이면 듣고 말하고, 끝낼 일이 생기면 닫는다(명세 07 §4·§5).
 import { and, eq } from 'drizzle-orm';
-import { calls, cards, pickles, tasks } from '@pickle/db';
+import { calls, cards, phoneCalls, pickles, tasks } from '@pickle/db';
 import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
 import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { runPhoneSession } from './phoneSession.js';
+import { transcriber } from './transcriber.js';
 import { withVoice } from './tts.js';
 import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
@@ -27,7 +28,6 @@ export interface AgentDeps extends CallTurnDeps {
 }
 
 export const HEARTBEAT_MS = 10_000;
-const STT_FINAL_MS = 15_000;
 
 /** 안내 말은 한 번 만들어 두고 통화마다 다시 쓴다(게이트웨이가 꺼져도 틀 수 있게). */
 export class PhraseCache {
@@ -50,31 +50,9 @@ export class PhraseCache {
   }
 }
 
-/** 끝난 말마다 하나씩 오는 `final` 을 차례로 짝짓는다. */
-function transcriber(open: Promise<SttSession>, clock: Clock): (pcm: Int16Array) => Promise<string> {
-  const waiting: Array<{ resolve: (text: string) => void; reject: (e: Error) => void }> = [];
-  let failure: Error | null = null;
-  const ready = open.then((s) => {
-    s.onFinal((text) => waiting.shift()?.resolve(text));
-    s.onError((e) => {
-      failure = e;
-      for (const w of waiting.splice(0)) w.reject(e);
-    });
-    return s;
-  });
-  ready.catch(() => {});
-  return async (pcm) => {
-    const s = await ready;
-    if (failure) throw failure;
-    let cancel = () => {};
-    const final = new Promise<string>((resolve, reject) => {
-      waiting.push({ resolve, reject });
-      cancel = clock.after(STT_FINAL_MS, () => reject(new Error('stt_timeout')));
-    });
-    s.push(pcm);
-    s.end();
-    return final.finally(cancel);
-  };
+async function reportPhone(deps: AgentDeps, userId: string, callId: string): Promise<void> {
+  const [phone] = await deps.db.select({ id: phoneCalls.id }).from(phoneCalls).where(and(eq(phoneCalls.callId, callId), eq(phoneCalls.userId, userId)));
+  if (phone) await deps.queues.phone.add('call', { phoneCallId: phone.id, userId }, { jobId: `phone-result-${phone.id}` });
 }
 
 /** `voice` 큐의 통화 하나. 통화가 끝나면 돌아온다. `shutdown` 이 끊기면 안내하고 닫는다. */
@@ -134,12 +112,14 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
 
   const { stt, tts } = deps.speech(callId);
   let session: SttSession | null = null;
+  // 대행 전화는 자기 말·결과를 스스로 맡는다. 여기서는 멈추라고만 알린다.
+  const phoneStop = new AbortController();
+  let phoneRun: Promise<void> | null = null;
   try {
     const [pickle] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, userId));
     const voice = pickle?.voice ?? null;
     if (call.kind === 'phone') {
-      // 대화·결과는 대행 전화 쪽이 맡는다. 여기서는 종료·배포만 지켜본다.
-      void runPhoneSession({ ...deps, stt, tts: withVoice(tts, voice) }, { userId, callId }, room).then(
+      phoneRun = runPhoneSession({ ...deps, stt, tts: withVoice(tts, voice) }, { userId, callId }, room, phoneStop.signal).then(
         () => finish(null),
         (e) => {
           console.error('[voice] 대행 전화 실패', callId, (e as Error).message);
@@ -211,7 +191,11 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     const { reason, phrase } = await finished;
     for (const cancel of cancels) cancel();
     await conversation?.stop(phrase);
+    phoneStop.abort(phrase);
+    await phoneRun;
     if (reason) await close(reason);
+    // 결과 말풍선과 알림은 worker 가 낸다(누가 끝냈든 여기를 지난다).
+    if (call.kind === 'phone') await reportPhone(deps, userId, callId);
   } catch (e) {
     console.error('[voice] 통화 실패', callId, (e as Error).message);
     await close('agent_lost');

@@ -168,6 +168,7 @@ describe('phone 큐', () => {
     await job(phone);
     expect((await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.id, phone.id)))[0]!.status).toBe('failed');
     await say(userId);
-    expect(await texts(userId)).toEqual(['오늘 걸 수 있는 횟수를 다 썼어요']);
+    // 걸지 못하고 끝난 전화의 결과 말풍선이 먼저 있다.
+    expect(await texts(userId)).toEqual([expect.stringContaining('연결 실패'), '오늘 걸 수 있는 횟수를 다 썼어요']);
   });
 });

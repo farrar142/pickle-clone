@@ -1,9 +1,20 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, count, eq, gte, sql } from 'drizzle-orm';
 import { cards, pendingActions, phoneCalls, users, type DbExecutor } from '@pickle/db';
-import { CALL_LIMITS, DEFAULT_TIME_ZONE, instantOf, wallTime, type PatchOp } from '@pickle/protocol';
+import {
+  CALL_LIMITS,
+  DEFAULT_TIME_ZONE,
+  instantOf,
+  PHONE_CALL_CARD_REF,
+  PHONE_QUESTION_CARD_REF,
+  wallTime,
+  type PatchOp,
+  type PhoneCallCardState,
+  type PhoneQuestionCardState,
+  type PhoneTerms,
+} from '@pickle/protocol';
 import type { Envelope } from './bus.js';
-import { patchCardTx } from './cards.js';
+import { insertCard, patchCardTx } from './cards.js';
 
 export const PHONE_TITLE = '연습 전화';
 export const PHONE_LIMIT_TEXT = '오늘 걸 수 있는 횟수를 다 썼어요';
@@ -77,4 +88,63 @@ export async function closePhoneAction(
     ...(o.wipe ? ([{ op: 'replace', path: '/rows', value: [] }] as PatchOp[]) : []),
   ];
   return { envs: [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops })).env], version, cancelled };
+}
+
+export const PHONE_CARD_BODY = '실제로 전화가 가지 않아요. 내 앱에서 내가 받아요';
+export const PHONE_APPROVE_LABEL = '연습 전화 걸기';
+const PHONE_CARD_TTL_MS = 24 * HOUR;
+
+/** 받은 전화에서 고른 대본을 두는 Redis 열쇠. api 가 쓰고 음성 에이전트가 읽는다. */
+export const phoneScriptKey = (phoneCallId: string) => `pickle:phone-script:${phoneCallId}`;
+
+export interface PhoneCardValues {
+  label: string;
+  purpose: string;
+  terms: PhoneTerms;
+  disclose: string[];
+}
+
+export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
+  const { date, time, people, name } = v.terms;
+  const terms = [date, time, people && `${people}명`, name && `${name} 이름으로`].filter(Boolean).join(' · ');
+  return [
+    { label: '상대', value: v.label },
+    { label: '용건', value: v.purpose },
+    { label: '확정해도 되는 조건', value: terms || '없음' },
+    { label: '알려 줄 것', value: v.disclose.join(' · ') || '없음' },
+  ];
+}
+
+/** 허락을 기다리는 전화의 `phone-call-card@1`. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
+export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values: PhoneCardValues; now: Date; body?: string }): Promise<Envelope[]> {
+  const [action] = await tx
+    .insert(pendingActions)
+    .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
+    .returning({ id: pendingActions.id });
+  const state: PhoneCallCardState = { actionId: action!.id, version: 0, title: PHONE_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: phoneCardRows(o.values), approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
+  return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
+}
+
+/**
+ * 주인 질문의 `phone-question-card@1`. 카드의 주인 칸을 채우려고 닫힌(`done`) 확인 행을 함께 만든다.
+ * payload 에 `phoneCallId` 를 두지 않아 [lockPhoneAction] 은 이 행을 보지 않는다.
+ */
+export async function insertPhoneQuestionCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; questionId: string; question: string }): Promise<Envelope[]> {
+  const [action] = await tx
+    .insert(pendingActions)
+    .values({ userId: o.userId, kind: 'phone_call', state: 'done', payload: { phoneQuestionId: o.questionId } })
+    .returning({ id: pendingActions.id });
+  const state: PhoneQuestionCardState = { phoneCallId: o.phoneCallId, questionId: o.questionId, question: o.question, status: 'open', doneText: null };
+  return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_QUESTION_CARD_REF, state })).envs;
+}
+
+export async function patchPhoneQuestionCard(tx: DbExecutor, o: { userId: string; questionId: string; ops: PatchOp[] }): Promise<Envelope[]> {
+  const [card] = await tx
+    .select({ id: cards.id })
+    .from(cards)
+    .innerJoin(pendingActions, eq(cards.actionId, pendingActions.id))
+    .where(and(eq(pendingActions.userId, o.userId), sql`${pendingActions.payload}->>'phoneQuestionId' = ${o.questionId}`))
+    .limit(1);
+  if (!card) return [];
+  return [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops: o.ops })).env];
 }

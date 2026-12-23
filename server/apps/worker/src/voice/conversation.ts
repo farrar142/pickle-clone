@@ -201,6 +201,12 @@ export class Conversation {
     return this.lane;
   }
 
+  /** 지금까지 맡은 답과 말을 다 하고 저장할 때까지. */
+  async settled(): Promise<void> {
+    await this.lane;
+    await this.writes;
+  }
+
   /** 듣기·답을 멈추고, 말한 데까지를 저장한다. 끝내기 전에 `phrase` 를 튼다. */
   async stop(phrase?: string): Promise<void> {
     if (this.stopped) return;
