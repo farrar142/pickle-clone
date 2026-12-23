@@ -31,6 +31,8 @@ class ChatCardsTest {
     private val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/task-card.bundle.json").readText())!!
     private val now = "2026-12-21T04:00:23.000Z"
 
+    private var taskBundle = bundle
+
     private fun obj(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
     private fun cardItem() = ChatItem("m:m9", "m9", null, "pickle", "card", obj("""{"cardId":"c1","bundleRef":"task-card@1"}"""), 3)
     private fun show(items: List<ChatItem>, cards: Map<String, CardSnapshot> = emptyMap(), opened: MutableList<String> = mutableListOf()) {
@@ -43,7 +45,7 @@ class ChatCardsTest {
                     onChoose = { _, _ -> },
                     onSignOut = {},
                     archiveActions = ArchiveActions(onOpen = { id, _ -> opened += id }),
-                    cards = CardsUi(mapOf("task-card@1" to bundle), now),
+                    cards = CardsUi(mapOf("task-card@1" to taskBundle), now),
                 )
             }
         }
@@ -85,5 +87,18 @@ class ChatCardsTest {
         rule.onNodeWithText("MD · 1.5 KB").assertExists()
         rule.onNodeWithText("데이트_코스.md").performClick()
         assertEquals(listOf("a1"), opened)
+    }
+
+    @Test
+    fun 결정_카드가_떠_있으면_기다리는_작업은_한_줄로_준다() {
+        val permission = ChatItem("m:m10", "m10", null, "pickle", "card", obj("""{"cardId":"p1","bundleRef":"permission-card@1"}"""), 4)
+        taskBundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/task-card-4.bundle.json").readText())!!
+        show(
+            listOf(cardItem(), permission),
+            snap("""{"title":"장보기","status":"awaiting_permission","currentLabel":"허락을 기다리는 중","steps":[]}""") +
+                ("p1" to CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)),
+        )
+        rule.onNodeWithText("장보기 · 허락을 기다리는 중").assertExists()
+        rule.onNodeWithText("내 허락이 필요해요").assertExists()
     }
 }

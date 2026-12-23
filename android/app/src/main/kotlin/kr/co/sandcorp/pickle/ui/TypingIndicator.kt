@@ -8,6 +8,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kr.co.sandcorp.pickle.R
@@ -28,6 +32,7 @@ internal fun TypingBubble() {
     val label = stringResource(R.string.chat_typing)
     val dim = PickleTheme.alpha.pending
     val transition = rememberInfiniteTransition(label = "typing")
+    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
     Row(
         Modifier
             .semantics { contentDescription = label }
@@ -53,5 +58,8 @@ internal fun TypingBubble() {
             )
             Box(Modifier.size(PickleTheme.spacing.sm).alpha(a).background(PickleTheme.colors.onBubbleAgent, PickleTheme.shapes.pill))
         }
+    }
+    // 점이 이미 같은 말로 읽힌다.
+    Text(label, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

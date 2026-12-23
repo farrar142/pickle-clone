@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,6 +127,15 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         }
         return
     }
+    if (bundle.name == TASK_CARD) {
+        val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
+        val task = taskCardText(node)
+        if (task != null) {
+            val decision = state.items.any { it.isDecisionCard(state) }
+            TaskStatusCard(task, snapshot.state, decision)
+            return
+        }
+    }
     Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
     BundleView(
         bundle,
@@ -179,14 +189,16 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     Row(
         Modifier
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
-            .background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card)
+            .fillMaxWidth()
+            .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.card)
+            .border(PickleTheme.sizes.divider, MaterialTheme.colorScheme.outlineVariant, PickleTheme.shapes.card)
             .clickable(role = Role.Button) { onOpen(id, name) }
             .padding(PickleTheme.spacing.cardPadding),
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileBadge(mime)
-        Column(Modifier.weight(1f, fill = false)) {
+        Column(Modifier.weight(1f)) {
             Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

@@ -94,6 +94,7 @@
     <string name="chat_older_failed">지난 대화를 불러오지 못했어요</string>
     <string name="chat_older_start">대화의 처음</string>
     <string name="chat_card_waiting">답할 카드</string>
+    <string name="chat_ask_needed">내 허락이 필요해요</string>
     <string name="connect_retry">다시 시도</string>
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
@@ -247,7 +248,7 @@
     <string name="vault_pay_and_fill">결제하고 이곳에 넣기</string>
     <string name="vault_do_not_fill">넣지 않기</string>
     <string name="vault_refused">넣지 않았어요</string>
-    <string name="vault_card_in_chat">카드 번호는 결제 수단 카드에 넣어 주세요.</string>
+    <string name="vault_card_in_chat">카드 번호는 채팅에 적지 말고 「나의 피클 › 연결된 결제 수단」에서 넣어 주세요.</string>
     <string name="vault_payments_empty">연결된 결제 수단이 없어요</string>
     <string name="vault_card_add">카드 추가</string>
     <string name="vault_card_delete">카드 삭제</string>

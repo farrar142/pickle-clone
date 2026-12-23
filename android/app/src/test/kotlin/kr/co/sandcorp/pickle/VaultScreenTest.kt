@@ -504,7 +504,7 @@ class VaultScreenTest {
         rule.setContent { Chat("future", onSend = { sent += it }) }
         rule.onNodeWithContentDescription("메시지를 입력하세요").performTextInput("번호는 4111-1111-1111-1111 이야")
         rule.onNodeWithContentDescription("보내기").performClick()
-        rule.onNodeWithText("카드 번호는 결제 수단 카드에 넣어 주세요.").assertExists()
+        rule.onNodeWithText("카드 번호는 채팅에 적지 말고 「나의 피클 › 연결된 결제 수단」에서 넣어 주세요.").assertExists()
         rule.onNodeWithText("번호는 4111-1111-1111-1111 이야").assertExists()
         assertEquals(emptyList<String>(), sent)
     }

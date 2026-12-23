@@ -52,15 +52,15 @@
     <string name="schedules_run_missed">놓침</string>
     <string name="schedules_run_cancelled">취소됨</string>
     <string name="schedules_run_expired">만료</string>
-    <string name="schedules_remove">예약 지우기</string>
+    <string name="schedules_remove">예약 삭제</string>
     <string name="schedules_remove_briefing">매일 브리핑 그만 받기</string>
-    <string name="schedules_stop_briefing_confirm">매일 브리핑을 그만 받을까요?</string>
+    <string name="schedules_stop_briefing_confirm">아침 브리핑을 그만 받을까요?</string>
     <string name="schedules_stop_briefing_warning">채팅에서 켜 달라고 하면 다시 받을 수 있어요.</string>
     <string name="schedules_stop_briefing">그만 받기</string>
     <string name="schedules_stopped_briefing">매일 브리핑을 그만 받아요</string>
     <string name="schedules_stop_briefing_failed">바꾸지 못했어요</string>
-    <string name="schedules_removed">지웠어요</string>
-    <string name="schedules_remove_failed">지우지 못했어요</string>
+    <string name="schedules_removed">삭제했어요</string>
+    <string name="schedules_remove_failed">삭제하지 못했어요</string>
     <string-array name="schedules_weekdays">
         <item>일</item>
         <item>월</item>
