@@ -1,3 +1,4 @@
+import type { PeerPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
@@ -26,11 +27,28 @@ export interface PermissionPush {
   input?: boolean;
 }
 
+/** 피클끼리 대화의 알림(명세 05 §10). 상대의 글은 넣지 않는다. */
+export interface PeerPush {
+  userId: string;
+  errandId: string;
+  /** 누르면 이 카드의 말풍선으로 간다. 카드가 없으면 빈 글. */
+  cardId: string;
+  /** `ask` 는 질문·확인(상대마다 하루 한도). 앱에 보내는 값은 아니다. */
+  kind: 'ask' | 'result';
+  title: string;
+  body: string;
+}
+
+export function peerDataOf(p: PeerPush): PeerPushData {
+  return { type: 'peer', errandId: p.errandId, cardId: p.cardId, title: p.title, body: p.body };
+}
+
 /** 발송기. 실제(FCM)와 가짜(시험·자격 없음)가 같은 모양. 실패해도 던지지 않는다. */
 export interface PushSender {
   /** 사용자가 작업 끝 알림을 껐으면 보내지 않는다. */
   sendTaskDone(p: TaskDonePush): Promise<void>;
   sendPermissionRequest(p: PermissionPush): Promise<void>;
+  sendPeer?(p: PeerPush): Promise<void>;
 }
 
 export const noopPush: PushSender = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {} };
@@ -160,6 +178,11 @@ export class FcmPush implements PushSender {
 
   async sendPermissionRequest(p: PermissionPush): Promise<void> {
     await this.send(p.userId, p.taskId, async () => permissionDataOf(p));
+  }
+
+  /** 설정·한도는 부르는 쪽이 본다. */
+  async sendPeer(p: PeerPush): Promise<void> {
+    await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>);
   }
 
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */

@@ -4,6 +4,10 @@ import type { Redis } from 'ioredis';
 export const QUEUE_SETUP = 'setup';
 export const QUEUE_CHAT = 'chat';
 export const QUEUE_COMPUTER = 'computer';
+/** 피클끼리 대화의 차례(명세 05 §9). */
+export const QUEUE_PEER = 'peer';
+/** 용건이 바뀐 뒤 카드·푸시를 맞추는 일. 모델 호출 뒤에 줄 서지 않게 차례와 나눈다. */
+export const QUEUE_PEER_NOTIFY = 'peer-notify';
 
 /** BullMQ 키 접두사. 시험은 실행마다 다른 값을 쓴다. */
 export const DEFAULT_PREFIX = 'pickle';
@@ -27,11 +31,32 @@ export interface ComputerJob {
   requestId?: string;
 }
 
+/** 용건 하나의 차례. 누구 차례인지는 DB 를 본다. */
+export interface PeerJob {
+  errandId: string;
+}
+
+export interface PeerNotifyJob {
+  errandId: string;
+  /** 화면을 다시 맞출 사람들. */
+  userIds: string[];
+  kind: string;
+}
+
+export interface PeerQueues {
+  peer: Queue<PeerJob>;
+  peerNotify: Queue<PeerNotifyJob>;
+  /** 용건 서비스의 `PeerDeps.transport`. */
+  peerTransport: { deliver(errandId: string, step: number): Promise<void> };
+  /** 용건 서비스의 `PeerDeps.changed`. */
+  peerChanged(change: PeerNotifyJob): Promise<void>;
+}
+
 export interface QueueOptions {
   prefix?: string;
 }
 
-export interface Queues {
+export interface Queues extends PeerQueues {
   setup: Queue<SetupJob>;
   chat: Queue<ChatJob>;
   computer: Queue<ComputerJob>;
@@ -51,6 +76,25 @@ export interface Queues {
 }
 
 const conn = (redis: Redis): ConnectionOptions => redis;
+
+export function createPeerQueues(redis: Redis, opts: QueueOptions = {}): PeerQueues & { close(): Promise<void> } {
+  const prefix = opts.prefix ?? DEFAULT_PREFIX;
+  // 실패한 job 이 남으면 같은 jobId 가 무시되고, 차례는 1분 정리가 다시 넣으므로 남기지 않는다.
+  const defaultJobOptions = { attempts: 1, removeOnComplete: true, removeOnFail: true };
+  const peer = new Queue<PeerJob>(QUEUE_PEER, { connection: conn(redis), prefix, defaultJobOptions });
+  const peerNotify = new Queue<PeerNotifyJob>(QUEUE_PEER_NOTIFY, {
+    connection: conn(redis),
+    prefix,
+    defaultJobOptions: { ...defaultJobOptions, attempts: 3, backoff: { type: 'exponential', delay: 1000 } },
+  });
+  return {
+    peer,
+    peerNotify,
+    peerTransport: { deliver: async (errandId, step) => void (await peer.add('turn', { errandId }, { jobId: `peer-${errandId}-${step}` })) },
+    peerChanged: async ({ errandId, userIds, kind }) => void (await peerNotify.add(kind, { errandId, userIds, kind })),
+    close: async () => void (await Promise.all([peer.close(), peerNotify.close()])),
+  };
+}
 
 /** 큐 생산자. 연결은 부르는 쪽이 준다(BullMQ 가 필요하면 복제해 쓴다). */
 export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
@@ -72,7 +116,12 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     prefix,
     defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
   });
+  const peerQueues = createPeerQueues(redis, opts);
   return {
+    peer: peerQueues.peer,
+    peerNotify: peerQueues.peerNotify,
+    peerTransport: peerQueues.peerTransport,
+    peerChanged: peerQueues.peerChanged,
     setup,
     chat,
     computer,
@@ -91,7 +140,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close(), computer.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), peerQueues.close()]);
     },
   };
 }

@@ -8,6 +8,7 @@ import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pick
 import { storeOutputs } from './artifacts.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
+import { createSpeaker } from './peer/speaker.js';
 import { sweepLoginStates } from './loginState.js';
 import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
@@ -57,6 +58,7 @@ const workers = startWorkers({
   permission: config.permission,
   computerConcurrency: config.computerSlots,
   router,
+  speaker: createSpeaker({ db: handle.db, redis, router }),
   ...(store ? { store } : {}),
   ...(vault ? { vault } : {}),
   ...(live ? { live } : {}),
@@ -66,6 +68,10 @@ const workers = startWorkers({
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
   runTurn: createTurnRunner(router, { vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
 });
+
+// 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
+const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
+peerSweeper.unref();
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
 const recovered = await recoverSetups(handle.db, queues.setupQueue.enqueue);
@@ -104,6 +110,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     stopping = true;
     if (sweeper) clearInterval(sweeper);
     clearInterval(staleCloser);
+    clearInterval(peerSweeper);
     clearInterval(requeuer);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
     void shutdown({

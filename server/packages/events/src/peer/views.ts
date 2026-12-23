@@ -1,0 +1,22 @@
+// 카드(worker)와 API(api)가 같은 값으로 그리는 것들.
+import { and, eq } from 'drizzle-orm';
+import { contacts, pickles, type DbExecutor, type peerProposals } from '@pickle/db';
+import { formatStartsAt, parsePeerAlias, type PeerRow } from '@pickle/protocol';
+
+/** 「시각」·「장소」·「메모」 줄은 서버가 저장한 값으로 만든다(명세 05 §5). 부탁은 그 줄 그대로다. */
+export function proposalRows(p: Pick<typeof peerProposals.$inferSelect, 'kind' | 'startsAt' | 'place' | 'memo' | 'rows'>): PeerRow[] {
+  if (p.kind === 'action') return p.rows ?? [];
+  return [
+    { label: '시각', value: formatStartsAt(p.startsAt!) },
+    ...(p.place ? [{ label: '장소', value: p.place }] : []),
+    ...(p.memo ? [{ label: '메모', value: p.memo }] : []),
+  ];
+}
+
+/** `viewerId` 가 부르는 상대의 이름: 연락처 별명, 없으면 상대 피클 이름, 그것도 못 쓰면 「연락처」+ID 끝 4자. */
+export async function peerNameOf(db: DbExecutor, viewerId: string, otherId: string): Promise<string> {
+  const [c] = await db.select({ alias: contacts.alias }).from(contacts).where(and(eq(contacts.userId, viewerId), eq(contacts.peerUserId, otherId)));
+  if (c) return c.alias;
+  const [p] = await db.select({ name: pickles.name, contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, otherId));
+  return (p?.name ? parsePeerAlias(p.name) : null) ?? `연락처${p?.contactId?.slice(-4) ?? otherId.slice(-4)}`;
+}
