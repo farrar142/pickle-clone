@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, max, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, max, ne, or, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
@@ -168,7 +168,7 @@ async function repliedSince(db: Db, userId: string, requestIds: string[]): Promi
   const [last] = await db
     .select({ seq: max(messages.seq) })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'), like(messages.clientId, 'turn:%')));
+    .where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'), eq(messages.kind, 'text'), or(like(messages.clientId, 'turn:%'), like(messages.clientId, 'call:%:reply'))));
   return new Set(bubbles.filter((b) => (last?.seq ?? 0) > (b.seq ?? Infinity)).map((b) => b.requestId!));
 }
 
