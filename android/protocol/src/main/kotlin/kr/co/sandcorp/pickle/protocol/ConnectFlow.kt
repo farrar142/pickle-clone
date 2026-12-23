@@ -44,7 +44,6 @@ class ConnectFlow(
 
     /** 끝내기를 보내고 결과 이벤트를 기다리는 중. 동의 화면을 닫고 만 흐름의 실패는 알리지 않는다. */
     @Volatile private var awaiting = false
-    @Volatile private var awaitingProvider = ConnectRequest.GOOGLE
 
     fun open(request: ConnectRequest) {
         _request.value = request
@@ -94,7 +93,6 @@ class ConnectFlow(
             }
             return true
         }
-        awaitingProvider = ConnectRequest.GOOGLE
         awaiting = true
         when (val r = sessions.authorized { api.completeGoogleConnect(it, ticket, verifier) }) {
             is ApiResult.Ok -> Unit
@@ -118,7 +116,6 @@ class ConnectFlow(
      */
     suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String): ConnectStart.Failed? {
         // 결과 이벤트가 응답보다 먼저 올 수 있다.
-        awaitingProvider = ConnectRequest.NAVER
         awaiting = true
         val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId) }) {
             is ApiResult.Ok -> null
@@ -142,7 +139,8 @@ class ConnectFlow(
             "in_use" -> ConnectProblem.InUse
             "wrong_account" -> ConnectProblem.WrongAccount
             "access_off" -> ConnectProblem.AccessOff
-            else -> if (awaitingProvider == ConnectRequest.NAVER) ConnectProblem.NaverLogin else ConnectProblem.Failed
+            "auth" -> ConnectProblem.NaverLogin
+            else -> ConnectProblem.Failed
         }
     }
 

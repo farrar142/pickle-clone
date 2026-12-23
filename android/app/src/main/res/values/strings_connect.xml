@@ -64,5 +64,7 @@
     <string name="connect_naver_password">애플리케이션 비밀번호</string>
     <string name="connect_failed_naver_login">네이버에 로그인하지 못했어요. 2단계 인증, IMAP 사용 설정, 애플리케이션 비밀번호를 확인해 주세요.</string>
 
+    <string name="connect_failed_naver_email">네이버 메일 주소를 확인해 주세요.</string>
+    <string name="connect_failed_too_many">너무 여러 번 시도했어요. 잠시 뒤에 다시 해 주세요.</string>
     <string name="vault_log_connection">연결한 서비스</string>
 </resources>

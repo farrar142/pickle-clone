@@ -107,8 +107,8 @@ class ConnectFlowTest {
         answer("", 202)
         val record = buildJsonObject { put("id", "rec-1") }
         assertNull(flow.connectNaver(ConnectRequest(ConnectRequest.NAVER, actionId = "act-1"), "a@naver.com", record, "sig"))
-        assertEquals("""POST /v1/connections/naver {"address":"a@naver.com","record":{"id":"rec-1"},"bind":"sig","actionId":"act-1"}""", sent())
-        flow.onFailed("failed")
+        assertEquals("""POST /v1/connections/naver {"email":"a@naver.com","record":{"id":"rec-1"},"bind":"sig","actionId":"act-1"}""", sent())
+        flow.onFailed("auth")
         assertEquals(ConnectProblem.NaverLogin, flow.problem.value)
     }
 

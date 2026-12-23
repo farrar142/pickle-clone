@@ -56,9 +56,9 @@ suspend fun PickleApi.completeGoogleConnect(accessToken: String, ticket: String,
     return send(post("v1/connections/google/complete", body.toString(), accessToken)) { }
 }
 
-suspend fun PickleApi.connectNaver(accessToken: String, address: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {
+suspend fun PickleApi.connectNaver(accessToken: String, email: String, record: JsonObject, bind: String, connectionId: String?, actionId: String?): ApiResult<Unit> {
     val body = buildJsonObject {
-        put("address", address)
+        put("email", email)
         put("record", record)
         put("bind", bind)
         connectionId?.let { put("connectionId", it) }

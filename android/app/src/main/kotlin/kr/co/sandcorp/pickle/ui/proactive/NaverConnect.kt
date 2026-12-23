@@ -95,7 +95,8 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> U
         when (result.code) {
             "access_off" -> accessOff = true
             "key_required", "key_mismatch" -> vault.openSetup()
-            "in_use" -> error = R.string.connect_failed_in_use
+            "invalid_email" -> error = R.string.connect_failed_naver_email
+            "rate_limited" -> error = R.string.connect_failed_too_many
             null -> error = R.string.connect_failed_network
             else -> error = R.string.connect_failed
         }

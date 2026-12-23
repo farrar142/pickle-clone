@@ -117,7 +117,7 @@ class ConnectScreenTest {
         rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
         rule.waitUntil(5_000) { flow.request.value == null }
         val body = server.requests.last { it.path == "/v1/connections/naver" }.body.clone().readUtf8()
-        assertTrue(body.contains(""""address":"someone@naver.com""""))
+        assertTrue(body.contains(""""email":"someone@naver.com""""))
         assertTrue(body.contains(""""record":{"""))
         assertTrue(body.contains(""""bind":""""))
         assertFalse(body.contains("ABCD"))
