@@ -100,6 +100,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | progress / progressWidth / progressSmallWidth / progressStroke | 40 / 4 / 3 / 2 |
 | callButton / callButtonWidth | 64 / 96 |
 | fileBadge / qr / bubbleMaxWidth | 40 / 200 / 320 |
+| stateButtonWidth | 128 |
 | tabLabelMaxFontScale | 1.3 배 |
 
 ## 모양·그림자
@@ -139,7 +140,8 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(아이콘 없음)·`Declined`·`Failed`·`Waiting` |
 | 바깥 글 인용 | `QuoteBlock(source) { … }` | 세로줄 |
 | 진행 표시 | `Progress(small = false)` | |
-| 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting` |
+| 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting`. 아이콘 없이 가운데 글 + 외곽선 버튼 |
+| 아래 고정 버튼 자리 | `BottomDock { … }` | 주 동작은 본문 스크롤 밖 여기에 |
 | 불러오기 실패 | `LoadFailed(message, onRetry)` | |
 | 빈 화면 | `EmptyView(title, hint, pickle)` | |
 | 화면 단위 오류 | `ErrorBox(text)` | |

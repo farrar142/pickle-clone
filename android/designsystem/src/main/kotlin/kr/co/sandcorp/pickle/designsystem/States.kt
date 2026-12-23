@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,7 +50,7 @@ fun Progress(modifier: Modifier = Modifier, small: Boolean = false) {
 /** 화면 전체의 상태. */
 enum class ScreenStateKind { Failed, Done, Waiting }
 
-/** 화면 전체가 실패·끝남·기다림일 때. [action] 은 주 버튼 하나(「닫기」「다시 시도」). */
+/** 화면 전체가 실패·끝남·기다림일 때. 가운데 글, [action] 은 가운데 외곽선 버튼 하나(「닫기」「다시 시도」). */
 @Composable
 fun ScreenState(
     kind: ScreenStateKind,
@@ -59,14 +61,10 @@ fun ScreenState(
     onAction: () -> Unit = {},
 ) {
     Centered(modifier) {
-        when (kind) {
-            ScreenStateKind.Waiting -> Progress()
-            ScreenStateKind.Done -> Icon(painterResource(R.drawable.ic_task_succeeded), null, Modifier.size(PickleTheme.sizes.iconLg), tint = PickleTheme.colors.success)
-            ScreenStateKind.Failed -> Icon(painterResource(R.drawable.ic_task_failed), null, Modifier.size(PickleTheme.sizes.iconLg), tint = MaterialTheme.colorScheme.error)
-        }
-        Text(title, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-        if (detail != null) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-        if (action != null) PickleButton(action, onAction, Modifier.fillMaxWidth())
+        if (kind == ScreenStateKind.Waiting) Progress()
+        Text(title, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        if (detail != null) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+        if (action != null) PickleButton(action, onAction, Modifier.widthIn(min = PickleTheme.sizes.stateButtonWidth), ButtonKind.Outline)
     }
 }
 
@@ -112,6 +110,24 @@ fun ErrorBox(text: String, modifier: Modifier = Modifier) {
             Icon(painterResource(R.drawable.ic_task_failed), null, Modifier.size(PickleTheme.sizes.iconMd))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/** 화면 아래에 고정하는 주 동작 자리: 위 선 + 세로 버튼. 본문 스크롤 밖에 둔다. */
+@Composable
+fun BottomDock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            Modifier.fillMaxWidth().padding(
+                start = PickleTheme.spacing.screenHorizontal,
+                end = PickleTheme.spacing.screenHorizontal,
+                top = PickleTheme.spacing.md,
+                bottom = PickleTheme.spacing.xs,
+            ),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            content = content,
+        )
     }
 }
 
