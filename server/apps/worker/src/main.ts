@@ -1,6 +1,6 @@
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createRedis } from '@pickle/events';
+import { createRedis, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { HttpLauncher, NekoLiveStream } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
@@ -50,6 +50,8 @@ const live = launcher && config.live ? { ...config.live, host: launcher, stream:
 // 큐를 받기 전에: 끊긴 작업을 닫고 주인 없는 컨테이너·네트워크를 지운다.
 const recovery = await recoverInterruptedTasks({ db: handle.db, redis, launcher });
 if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[worker] 정리 — 중단 ${recovery.interrupted.length}건, 컴퓨터 ${recovery.removed.length}개 지움`);
+// 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
+const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: NO_PEER_TASKS, changed: queues.peerChanged };
 const workers = startWorkers({
   db: handle.db,
   redis,
@@ -66,7 +68,7 @@ const workers = startWorkers({
   resumeQueue: queues.computerQueue,
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
