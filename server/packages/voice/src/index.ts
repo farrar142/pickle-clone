@@ -80,3 +80,6 @@ export interface PhoneLine {
   /** 숫자 누르기. 이 조각에는 구현이 없다. */
   sendDtmf?(phoneCallId: string, digits: string): Promise<void>;
 }
+
+export * from './gateway.js';
+export * from './livekitRooms.js';

@@ -1,0 +1,157 @@
+import { and, eq, ne } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { calls, events, phoneCalls } from '@pickle/db';
+import { activateCall, heartbeatCall } from '@pickle/events';
+import { loadCallSettings } from '@pickle/protocol';
+import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
+import { sweepCalls } from '../src/routes/calls.js';
+import { bearer, createHarness, newSession, type Harness } from './helpers.js';
+
+const settings = loadCallSettings({
+  CALLS_ENABLED: '1',
+  LIVEKIT_PUBLIC_URL: 'wss://rtc.pickle.test',
+  LIVEKIT_URL: 'ws://livekit:7880',
+  LIVEKIT_API_KEY: 'key',
+  LIVEKIT_API_SECRET: 'secret',
+  VOICE_API_URL: 'http://voice.test',
+  VOICE_API_TOKEN: 'token',
+  PHONE_LINE: 'practice',
+});
+
+const gateway = new StubVoiceGateway();
+const rooms = new LoopbackTransport();
+const voiceJobs: string[] = [];
+const phoneJobs: string[] = [];
+
+const user = async (h: Harness) => {
+  const s = await newSession(h);
+  const call = (method: 'GET' | 'POST', url: string, payload?: object) => h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+  return { id: s.user.id, call };
+};
+
+const row = async (h: Harness, id: string) => (await h.t.db.select().from(calls).where(eq(calls.id, id)))[0]!;
+
+describe('통화 API', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness({}, {
+      calls: settings,
+      rooms,
+      voiceGateway: gateway,
+      voiceQueue: { add: async (_name, job) => void voiceJobs.push(job.callId) as never },
+      phoneQueue: { add: async (_name, job) => void phoneJobs.push(job.phoneCallId) as never },
+    });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+  // 자리는 서버 전체에 하나라 시험마다 비운다.
+  beforeEach(async () => {
+    await h.t.db.update(calls).set({ status: 'ended' }).where(ne(calls.status, 'ended'));
+    await h.t.db.delete(phoneCalls);
+  });
+
+  it('만들고 끝낸다. 끝내기는 여러 번 불러도 같고 call.changed 가 남는다', async () => {
+    const me = await user(h);
+    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: true, blocked: null });
+    const made = await me.call('POST', '/v1/calls');
+    const { callId, url, token } = made.json();
+    expect({ status: made.statusCode, url, token }).toEqual({ status: 200, url: 'wss://rtc.pickle.test', token: `loopback:${callId}:user:${me.id}` });
+    expect(voiceJobs).toContain(callId);
+    expect((await me.call('GET', '/v1/calls/availability')).json().blocked).toBe('call_active');
+    expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('call_active');
+
+    const other = await user(h);
+    expect((await other.call('POST', `/v1/calls/${callId}/end`)).statusCode).toBe(404);
+    expect((await me.call('POST', `/v1/calls/${callId}/end`)).statusCode).toBe(204);
+    expect((await me.call('POST', `/v1/calls/${callId}/end`, { reason: 'phone' })).statusCode).toBe(204);
+    expect(await row(h, callId)).toMatchObject({ status: 'ended', endReason: 'user' });
+    const sent = await h.t.db.select().from(events).where(and(eq(events.userId, me.id), eq(events.type, 'call.changed')));
+    expect(sent.map((e) => (e.payload as { status: string }).status)).toEqual(['starting', 'ended']);
+  });
+
+  it('동시에 둘이 걸면 하나만 잡는다', async () => {
+    const [a, b] = [await user(h), await user(h)];
+    const res = await Promise.all([a.call('POST', '/v1/calls'), b.call('POST', '/v1/calls')]);
+    expect(res.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(res.find((r) => r.statusCode === 409)!.json().error.code).toBe('calls_busy');
+  });
+
+  it('게이트웨이가 꺼져 있으면 만들지 않는다', async () => {
+    const me = await user(h);
+    const health = gateway.health;
+    gateway.health = async () => {
+      throw new Error('down');
+    };
+    try {
+      expect((await me.call('GET', '/v1/calls/availability')).json().blocked).toBe('voice_unavailable');
+      expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('voice_unavailable');
+      expect(await h.t.db.select().from(calls).where(eq(calls.userId, me.id))).toEqual([]);
+    } finally {
+      gateway.health = health;
+    }
+  });
+
+  it('분당 한도를 넘으면 rate_limited', async () => {
+    const me = await user(h);
+    for (let i = 0; i < h.config.chatRatePerMinute; i++) await h.redis.incr(`pickle:rate:call:${me.id}:${Math.floor(h.clock.now / 60_000)}`);
+    expect((await me.call('POST', '/v1/calls')).json().error.code).toBe('rate_limited');
+  });
+
+  it('아무도 안 들어온 통화는 60초, 소식이 끊긴 통화는 30초 뒤에 닫는다', async () => {
+    const me = await user(h);
+    const ctx = { db: h.t.db, redis: h.redis, rooms, calls: settings, now: () => h.clock.now, phoneQueue: { add: async () => undefined as never } } as never;
+    const first = (await me.call('POST', '/v1/calls')).json().callId as string;
+    h.clock.now += 60_000;
+    await sweepCalls(ctx);
+    expect((await row(h, first)).status).toBe('starting');
+    h.clock.now += 1;
+    await sweepCalls(ctx);
+    expect(await row(h, first)).toMatchObject({ status: 'ended', endReason: 'not_joined' });
+
+    const second = (await me.call('POST', '/v1/calls')).json().callId as string;
+    expect(await activateCall({ db: h.t.db, redis: h.redis }, second, h.clock.now)).toBe(true);
+    h.clock.now += 20_000;
+    expect(await heartbeatCall(h.t.db, second, h.clock.now)).toBe(true);
+    h.clock.now += 30_000;
+    await sweepCalls(ctx);
+    expect((await row(h, second)).status).toBe('active');
+    h.clock.now += 1;
+    // 만들기 앞에서도 청소한다: 자리가 비어 새 통화가 걸린다.
+    expect((await me.call('POST', '/v1/calls')).statusCode).toBe(200);
+    expect(await row(h, second)).toMatchObject({ status: 'ended', endReason: 'agent_lost' });
+    expect(await heartbeatCall(h.t.db, second, h.clock.now)).toBe(false);
+  });
+
+  it('통화를 닫으면 그 대행 전화도 닫고, 줄 선 전화는 다시 넣는다', async () => {
+    const me = await user(h);
+    const phone = async (status: 'calling' | 'active' | 'queued', callId: string | null) =>
+      (await h.t.db.insert(phoneCalls).values({ userId: me.id, label: '가게', purpose: '예약', status, callId }).returning())[0]!.id;
+    const callId = (await me.call('POST', '/v1/calls')).json().callId as string;
+    const calling = await phone('calling', callId);
+    const active = await phone('active', callId);
+    const queued = await phone('queued', null);
+    await me.call('POST', `/v1/calls/${callId}/end`);
+    const got = new Map((await h.t.db.select().from(phoneCalls)).map((p) => [p.id, [p.status, p.outcome]]));
+    expect(got.get(calling)).toEqual(['failed', null]);
+    expect(got.get(active)).toEqual(['completed', 'cut']);
+    await sweepCalls({ db: h.t.db, redis: h.redis, rooms, calls: settings, now: () => h.clock.now, phoneQueue: { add: async (_n: string, j: { phoneCallId: string }) => void phoneJobs.push(j.phoneCallId) } } as never);
+    expect(phoneJobs).toContain(queued);
+  });
+});
+
+describe('통화가 꺼진 배포', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness({}, { calls: loadCallSettings({}) });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('걸 수 없다', async () => {
+    const me = await user(h);
+    expect((await me.call('GET', '/v1/calls/availability')).json()).toEqual({ enabled: false, blocked: null });
+    expect((await me.call('POST', '/v1/calls')).statusCode).toBe(404);
+  });
+});
