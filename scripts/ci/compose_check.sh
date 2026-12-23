@@ -159,6 +159,14 @@ const total = Number(val("total-quota")), user = Number(val("user-quota")), bps 
 if (!(total > 0 && user > 0 && user <= total && bps > 0 && Number(val("bps-capacity")) >= bps * total)) fail("coturn 쿼터: bps-capacity ≥ max-bps × total-quota 여야 한다");
 if (val("min-port") + ":" + val("max-port") !== process.argv[3]) fail("relay 포트 범위가 deploy/live-firewall.sh 와 다르다: " + process.argv[3]);
 ' "$live_cfg" "$tmp/turn.conf" "$relay"
-# 스테이징 겹침도 해석된다.
-LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config -q
+# 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
+grep -v '^TAKEOVER_' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
+staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
+node -e '
+const s = JSON.parse(process.argv[1]).services;
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+if (!s.worker.environment.LIVE_PUBLIC_URL) fail("스테이징 worker 에 LIVE_PUBLIC_URL 이 없다");
+for (const k of ["TAKEOVER_HOLD_SECONDS", "TAKEOVER_DRIVE_SECONDS"])
+  if (!s.api.environment[k] || s.api.environment[k] !== s.worker.environment[k]) fail("스테이징 api 와 worker 의 " + k + " 가 다르다");
+' "$staging_cfg"
 echo "✓ compose 검사 통과"

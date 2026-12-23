@@ -344,7 +344,7 @@ stateDiagram-v2
 | 대상 | 키 |
 |---|---|
 | api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600, 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(600, 마지막 조작부터) |
-| worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_MAX_PER_TASK`(3) |
+| worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_DRIVE_SECONDS`, `TAKEOVER_MAX_PER_TASK`(3) |
 | live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`(비우면 `http://api:8080`), `LIVE_REDIS_URL`(비우면 compose 가 만든다), `LIVE_BIND_PORT`(18421), `COMPUTER_NETWORK_SUBNET_POOL`(launcher 와 같은 값) |
 | redis | `LIVE_REDIS_PASSWORD`(live 계정, 읽기·구독만), `LIVE_REDIS_ADMIN_PASSWORD`(기본 계정) |
 | coturn | `LIVE_TURN_IP`, `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
