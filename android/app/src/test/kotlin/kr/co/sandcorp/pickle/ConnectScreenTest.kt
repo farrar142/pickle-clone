@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -141,6 +142,7 @@ class ConnectScreenTest {
         rule.runOnIdle { flow.onFailed("auth", ConnectRequest.NAVER) }
         awaitText("네이버에 로그인하지 못했어요. 2단계 인증, IMAP 사용 설정, 애플리케이션 비밀번호를 확인해 주세요.")
         rule.onNodeWithText("someone").assertExists()
+        rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("동의하고 연결").assertIsDisplayed() }.isSuccess }
         // 비밀번호가 비어 있어 다시 누를 수 없다.
         rule.onNodeWithText("동의하고 연결").assertIsNotEnabled()
         assertNull(flow.problem.value)

@@ -71,7 +71,7 @@ sealed class ServerEvent(val id: Long?) {
     /** 용건 하나가 바뀌었다. 받으면 다시 조회한다. */
     class PeerChanged(id: Long?, val errandId: String) : ServerEvent(id)
 
-    /** 연결·예약·기억이 바뀌었다(`connection.updated`·`connection.failed`·`schedule.updated`·`memory.updated`). 받으면 다시 조회한다. 통화 상태(`call.changed`)도 여기로 온다. */
+    /** 연결·예약·기억이 바뀌었다(`connection.updated`·`connection.failed`·`schedule.updated`·`memory.updated`). 받으면 다시 조회한다. 통화·연습 전화 상태(`call.changed`·`phone.changed`)도 여기로 온다. */
     class Proactive(id: Long?, val type: String, val payload: JsonObject) : ServerEvent(id)
 
     class Unknown(id: Long?, val type: String) : ServerEvent(id)
@@ -103,7 +103,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
         "contacts.changed" -> ServerEvent.ContactsChanged(id)
         "peer.changed" -> ServerEvent.PeerChanged(id, p["errandId"]!!.jsonPrimitive.content)
-        "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed" -> ServerEvent.Proactive(id, type, p)
+        "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed" -> ServerEvent.Proactive(id, type, p)
         else -> ServerEvent.Unknown(id, type)
     }
 } catch (_: Exception) {

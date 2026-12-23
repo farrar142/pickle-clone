@@ -45,6 +45,8 @@ describe('기억 API', () => {
     expect((await me.call('GET', '/v1/memories')).json().memories[0].confirmed).toBe(true);
     expect((await me.call('DELETE', `/v1/memories/${a!.id}`)).statusCode).toBe(204);
     expect((await h.t.db.select().from(memories).where(eq(memories.id, a!.id)))[0]).toMatchObject({ text: '', textHash: 'a', confirmedAt: null });
+    await h.t.db.insert(memories).values({ ...row, kind: 'upcoming', text: '치과', textHash: 'e', expiresAt: new Date('2099-12-31T00:00:00Z') });
+    expect((await me.call('GET', '/v1/memories')).json().memories).toContainEqual(expect.objectContaining({ text: '치과', date: '2099-12-24' }));
     expect((await me.call('DELETE', '/v1/memories')).statusCode).toBe(204);
     expect((await me.call('GET', '/v1/memories')).json().memories).toEqual([]);
   });

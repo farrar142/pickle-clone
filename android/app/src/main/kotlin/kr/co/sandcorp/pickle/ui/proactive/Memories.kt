@@ -40,6 +40,7 @@ import kr.co.sandcorp.pickle.protocol.deleteMemory
 import kr.co.sandcorp.pickle.protocol.memories
 import kr.co.sandcorp.pickle.ui.SecureScreen
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -147,12 +148,28 @@ private fun LearnedMemories(server: ProactiveServer) {
 
 @Composable
 private fun MemoryRow(memory: Memory, enabled: Boolean, onConfirm: () -> Unit, onDelete: () -> Unit) {
+    var confirming by rememberSaveable(memory.id) { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(stringResource(R.string.memories_delete_confirm)) },
+            text = { Text(stringResource(R.string.memories_delete_all_warning)) },
+            confirmButton = {
+                TextButton(onClick = { confirming = false; onDelete() }) { Text(stringResource(R.string.memories_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
         Text(memory.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Note("${sourceName(memory.source)} · ${day(memory.observedAt)}") }
-            if (!memory.confirmed) TextButton(onClick = onConfirm, enabled = enabled) { Text(stringResource(R.string.memories_confirm)) }
-            TextButton(onClick = onDelete, enabled = enabled) { Text(stringResource(R.string.memories_delete), color = MaterialTheme.colorScheme.error) }
+            Box(Modifier.weight(1f)) { Note("${sourceName(memory.source)} · ${memory.date?.let { eventDay(it) } ?: day(memory.observedAt)}") }
+            if (memory.confirmed) {
+                Note(stringResource(R.string.memories_confirmed))
+            } else {
+                TextButton(onClick = onConfirm, enabled = enabled) { Text(stringResource(R.string.memories_confirm)) }
+            }
+            TextButton(onClick = { confirming = true }, enabled = enabled) { Text(stringResource(R.string.memories_delete), color = MaterialTheme.colorScheme.error) }
         }
     }
 }
@@ -169,6 +186,12 @@ private fun sourceName(source: String): String = when (source) {
 private fun day(at: String): String {
     val pattern = stringResource(R.string.memories_date_pattern)
     return runCatching { DateTimeFormatter.ofPattern(pattern).withZone(ZoneId.systemDefault()).format(Instant.parse(at)) }.getOrDefault("")
+}
+
+@Composable
+private fun eventDay(date: String): String {
+    val pattern = stringResource(R.string.memories_date_pattern)
+    return runCatching { DateTimeFormatter.ofPattern(pattern).format(LocalDate.parse(date)) }.getOrDefault("")
 }
 
 @Composable

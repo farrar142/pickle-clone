@@ -8,6 +8,8 @@ import { calls, permissionRequests, phoneCalls, pickles, tasks, users } from '@p
 import { postMessage } from '@pickle/events';
 import { runTask } from '../src/task.js';
 import { UserLock } from '../src/userLock.js';
+import { loadCallSettings } from '@pickle/protocol';
+import { CALL_CARD_TEXT, phoneFeature } from '../src/voice/phoneFeature.js';
 import { CALL_ALLOWED_TOOLS } from '../src/voice/tools.js';
 import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/voice/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from './computerHelpers.js';
@@ -73,6 +75,18 @@ describe('허용 도구', () => {
     expect(m.seen[0]!.tools).toContain('browser_open');
     expect(m.seen[0]!.tools.filter((t) => !CALL_ALLOWED_TOOLS.includes(t))).toEqual([]);
     expect(m.seen[0]!.system).toContain('지금은 통화다');
+  });
+
+  it('전화를 부탁하면 카드를 띄우고 고정 문구를 말하며, 말풍선에는 그것만 남기게 한다', async () => {
+    const u = await caller();
+    const settings = loadCallSettings({ CALLS_ENABLED: '1', LIVEKIT_PUBLIC_URL: 'wss://a.test', LIVEKIT_URL: 'ws://a.test', LIVEKIT_API_KEY: 'k', LIVEKIT_API_SECRET: 's', VOICE_API_URL: 'http://a.test', VOICE_API_TOKEN: 't', PHONE_LINE: 'practice' });
+    const m = streaming(() => ({ content: [{ type: 'text', text: '알겠어요.' }, { type: 'tool-call', toolCallId: 'p', toolName: 'phone_call', input: JSON.stringify({ contact: '치과', purpose: '시간 묻기', quote: '전화해' }) }], finishReason: { unified: 'tool-calls', raw: 'x' }, usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } } }));
+    const features = { list: [phoneFeature({ settings, queues: e.queues })], deps: { db: e.t.db, redis: e.redis, now: () => new Date(), router: m.router, queues: e.queues, push: {} as never, connect: undefined as never } };
+    const kept: string[] = [];
+    const said = await collect(turnWith(m.router, { features })(input(u, '치과에 전화해 줘', u.bubble('치과에 전화해 줘'), { keepOnly: (t) => void kept.push(t) })));
+    expect({ said, kept }).toEqual({ said: `알겠어요.\n${CALL_CARD_TEXT}`, kept: [CALL_CARD_TEXT] });
+    const [phone] = await e.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, u.userId));
+    expect(phone).toMatchObject({ status: 'awaiting_approval', fromCallId: u.callId });
   });
 
   it('말한 「응」은 열린 허락 카드를 승인하지 않고, 목록 밖 도구를 불러도 실행하지 않는다', async () => {

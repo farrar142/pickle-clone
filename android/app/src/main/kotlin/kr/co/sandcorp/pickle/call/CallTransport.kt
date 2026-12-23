@@ -12,7 +12,7 @@ enum class TransportEvent {
 
 /** 통화 하나의 소리 연결. 통화마다 새로 만든다. */
 interface CallTransport {
-    /** 방에 들어가 마이크를 켠다. 못 들어가면 던진다. [onEvent] 는 아무 스레드에서나 부른다. */
+    /** 방에 들어가 마이크를 켠다(연습 전화의 전송은 끈 채로). 못 들어가면 던진다. [onEvent] 는 아무 스레드에서나 부른다. */
     suspend fun connect(url: String, token: String, onEvent: (TransportEvent) -> Unit)
 
     suspend fun setMuted(muted: Boolean)

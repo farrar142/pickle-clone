@@ -23,8 +23,8 @@ import kr.co.sandcorp.pickle.protocol.CardSnapshot
 /** 작업 끝·허락 요청 알림. 앱이 전경이면 아무것도 띄우지 않는다. */
 class PushNotifier(
     private val context: Context,
-    /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`). */
-    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice),
+    /** 종류별 파일이 만드는 알림(`type=briefing`·`schedule`·`connection`·`phone`). */
+    private val notices: List<(Context, Map<String, String>) -> Notice?> = listOf(::briefingNotice, ::scheduleNotice, ::connectionNotice, ::phoneNotice),
     private val isForeground: () -> Boolean = { AppForeground.isForeground },
 ) {
     /** 데이터 메시지를 받았다. 알림을 띄웠으면 true. */
@@ -123,11 +123,12 @@ class PushNotifier(
     private fun noticeOf(notice: Notice): Notification {
         if (Build.VERSION.SDK_INT >= 26) {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(notice.channelId, context.getString(notice.channelName), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(notice.channelId, context.getString(notice.channelName), if (notice.urgent) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT),
             )
         }
-        return builder(notice.channelId, notice.tag, openChatIntent(context, ""))
+        return builder(notice.channelId, notice.tag, notice.intent ?: openChatIntent(context, ""))
             .setContentTitle(notice.title)
+            .setPriority(if (notice.urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .build()
     }
 
@@ -160,6 +161,9 @@ class PushNotifier(
         const val PERMISSION_ID = 2
         const val PEER_CHANNEL_ID = "peer_talk"
         const val PEER_ID = 3
+        const val PHONE_ID = 12
+        const val ACTION_OPEN_PHONE = "kr.co.sandcorp.pickle.OPEN_PHONE"
+        const val EXTRA_PHONE_CALL_ID = "phoneCallId"
         const val ACTION_OPEN_CHAT = "kr.co.sandcorp.pickle.OPEN_CHAT"
         const val ACTION_OPEN_CARD = "kr.co.sandcorp.pickle.OPEN_CARD"
         const val EXTRA_CARD_ID = "cardId"
@@ -170,6 +174,10 @@ class PushNotifier(
                 .setAction(ACTION_OPEN_CHAT)
                 .putExtra(EXTRA_CARD_ID, cardId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+
+        /** 그 연습 전화의 받는 화면을 연다. */
+        fun openPhoneIntent(context: Context, phoneCallId: String): Intent =
+            openChatIntent(context, "").setAction(ACTION_OPEN_PHONE).putExtra(EXTRA_PHONE_CALL_ID, phoneCallId)
 
         /** 채팅의 그 카드 말풍선으로 간다. */
         fun openCardIntent(context: Context, cardId: String): Intent = openChatIntent(context, cardId).setAction(ACTION_OPEN_CARD)

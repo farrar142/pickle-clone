@@ -43,6 +43,8 @@ export interface TurnRequest {
   confirmed: Promise<string>;
   /** 이 답을 다 말한 뒤 통화를 끊는다. */
   hangUp: () => void;
+  /** 이 답의 말풍선에는 들려준 말 대신 이 글만 남긴다(연습 전화의 고정 문구). */
+  keepOnly: (text: string) => void;
 }
 
 export interface ConversationIo {
@@ -116,6 +118,8 @@ interface Reply {
   cancel: Array<() => void>;
   /** 다 말하면 끊는다. */
   hangUp: boolean;
+  /** 말풍선에 들려준 말 대신 남길 글. */
+  only?: string;
   confirm: (messageId: Promise<string>) => void;
   reject: (e: Error) => void;
 }
@@ -402,7 +406,7 @@ export class Conversation {
       for (const s of list) reply.queue.push(s);
     };
     try {
-      for await (const chunk of this.io.turn({ text, signal: reply.turn.signal, confirmed, hangUp: () => void (reply.hangUp = true) })) push(sentences.push(chunk));
+      for await (const chunk of this.io.turn({ text, signal: reply.turn.signal, confirmed, hangUp: () => void (reply.hangUp = true), keepOnly: (only) => void (reply.only = only) })) push(sentences.push(chunk));
       push(sentences.flush());
     } catch (e) {
       if (reply.turn.signal.aborted) return;
@@ -437,7 +441,7 @@ export class Conversation {
     const cut = reply.discarded;
     const heard = reply.heard.filter(Boolean).join(' ');
     if (reply.sounded && heard) {
-      const saved = this.writes.then(() => this.io.saveReply(reply.n, heard, cut));
+      const saved = this.writes.then(() => this.io.saveReply(reply.n, reply.only ?? heard, cut));
       this.writes = saved.catch((e) => console.error('[voice] 답 저장 실패', (e as Error).message));
     }
     if (this.reply === reply) {

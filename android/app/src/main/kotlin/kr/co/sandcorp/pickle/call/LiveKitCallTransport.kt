@@ -17,7 +17,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /** LiveKit 방 하나. 오디오 포커스와 기기 전환은 SDK 의 [AudioSwitchHandler] 가 맡는다. */
-class LiveKitCallTransport(context: Context) : CallTransport {
+class LiveKitCallTransport(
+    context: Context,
+    /** 연습 전화는 끈 채로 들어가고 「직접 말하기」에서 [setMuted] 로 켠다. */
+    private val openMic: Boolean = true,
+) : CallTransport {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var onEvent: (TransportEvent) -> Unit = {}
     private var closed = false
@@ -55,7 +59,7 @@ class LiveKitCallTransport(context: Context) : CallTransport {
         }
         room.connect(url, token)
         if (closed) return
-        room.localParticipant.setMicrophoneEnabled(true)
+        if (openMic) room.localParticipant.setMicrophoneEnabled(true)
         if (room.remoteParticipants.isNotEmpty()) onEvent(TransportEvent.AgentJoined)
     }
 

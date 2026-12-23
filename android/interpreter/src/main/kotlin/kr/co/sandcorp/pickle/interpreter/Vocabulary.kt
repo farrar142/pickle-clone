@@ -121,7 +121,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
     val spacing = (node.num("spacing") ?: 0f).dp
     when (node.type) {
         "Column" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) { Children(node, onAction) }
-        "PeerActions", "PendingActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
+        "PeerActions", "PendingActions", "PhoneActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
         "Row" -> Row(
             modifier,
             horizontalArrangement = Arrangement.spacedBy(spacing),

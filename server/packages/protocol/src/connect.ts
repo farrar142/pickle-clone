@@ -94,7 +94,7 @@ export interface ConnectionsResponse {
   connections: WireConnection[];
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'phone_call';
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
 
 /** `connect-card@1` 의 상태. */
