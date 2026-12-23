@@ -43,6 +43,25 @@ describe('개발용 가짜 IdP', () => {
     }
   });
 
+  const next = '/authorize?response_type=code&state=s';
+  const loginPage = (params: Record<string, string>) => fetch(`${dev.url}/login/kakao?${new URLSearchParams(params)}`, { redirect: 'manual' });
+
+  it('로그인 화면에서 새 사용자 이름을 넣어 보낼 수 있고 기존 링크 셋도 남는다', async () => {
+    const html = await (await loginPage({ next })).text();
+    expect(html).toContain('<meta name="viewport"');
+    expect(html).toContain('<form method="get" action="/login/kakao">');
+    expect(html).toContain(`<input type="hidden" name="next" value="${next.replaceAll('&', '&#38;')}">`);
+    expect(html).toMatch(/<input name="sub"[^>]* required/);
+    expect(html).toContain('<button type="submit">로그인</button>');
+    for (const s of ['dev-user-1', 'dev-user-2', 'dev-user-3']) expect(html).toContain(`>${s}</a>`);
+  });
+
+  it.each(['sub', 'dev_sub'])('/login 은 %s 를 받으면 그 사용자로 넘긴다', async (name) => {
+    const res = await loginPage({ next, [name]: '새 사람' });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe(`${next}&dev_sub=${encodeURIComponent('새 사람')}`);
+  });
+
   it('토큰 교환은 id_token 의 서명·nonce 를 api 의 검증 그대로 통과한다', async () => {
     const client = createIdpClient({ ...h.config, authIssuer: dev.url });
     const verifier = 'v'.repeat(43);
