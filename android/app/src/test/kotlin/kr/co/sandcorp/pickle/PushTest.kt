@@ -80,6 +80,52 @@ class PushNotifyTest {
         assertEquals(1, nm.size())
     }
 
+    private fun open(requestId: String, vararg fields: Pair<String, String>, status: String = "open") = CardSnapshot(
+        buildJsonObject {
+            put("requestId", requestId)
+            put("status", status)
+            fields.forEach { put(it.first, it.second) }
+        },
+        1,
+    )
+
+    private fun posted(id: String) = nm.getNotification(id, PushNotifier.PERMISSION_ID)
+
+    @Test
+    fun 전경에서_버린_요청은_앱을_나갈_때_알린다() {
+        AppForeground.onStart()
+        val notifier = PushNotifier(context)
+        assertFalse(notifier.handle(ASK))
+        assertTrue(AppForeground.onStop())
+        notifier.notifyPending(mapOf("p1" to open("r1", "title" to "귤을 주문할까요?")))
+        assertEquals("허락이 필요해요", posted("r1").extras.getString("android.title"))
+        assertEquals("귤을 주문할까요?", posted("r1").extras.getString("android.text"))
+        assertEquals("p1", shadowOf(posted("r1").contentIntent).savedIntent.getStringExtra(PushNotifier.EXTRA_CARD_ID))
+    }
+
+    @Test
+    fun 입력과_직접_조작_요청도_하나씩만_알린다() {
+        val notifier = PushNotifier(context)
+        val cards = mapOf(
+            "v1" to open("r2", "form" to "login", "site" to "shop.example"),
+            "k1" to open("r3", "host" to "shop.example"),
+            "old" to open("r4", "title" to "지난 요청", status = "answered"),
+            "sent" to open("r5", "title" to "방금 누른 요청"),
+        )
+        notifier.notifyPending(cards, answering = setOf("r5"))
+        notifier.notifyPending(cards, answering = setOf("r5"))
+        assertEquals(2, nm.size())
+        assertEquals("입력이 필요해요", posted("r2").extras.getString("android.title"))
+        assertEquals("shop.example 로그인", posted("r2").extras.getString("android.text"))
+        assertEquals("직접 해야 하는 단계가 있어요", posted("r3").extras.getString("android.text"))
+    }
+
+    @Test
+    fun 회전은_나간_것이_아니다() {
+        AppForeground.onStart()
+        assertFalse(AppForeground.onStop(rotating = true))
+    }
+
     @Test
     fun 전경이면_표시하지_않는다() {
         AppForeground.onStart()

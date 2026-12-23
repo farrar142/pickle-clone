@@ -42,6 +42,7 @@ describe('넘겨받기', () => {
     expect(first).toMatchObject({ taskId: o.taskId, session: 1, capped: false });
     expect(first.remainingMs).toBeGreaterThan(890_000);
     expect(await cardState(o.cardId)).toMatchObject({ status: 'open', holdUntil: null });
+    expect(await cardState(o.taskCardId)).toMatchObject({ currentLabel: '직접 조작 중' });
     const again = (await claim(o, 3000))!;
     expect(again.session).toBe(2);
     expect(again.remainingMs).toBeLessThanOrEqual(first.remainingMs);

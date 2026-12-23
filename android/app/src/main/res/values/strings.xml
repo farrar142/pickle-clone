@@ -133,6 +133,13 @@
     <string name="permission_talk">%1$s에게 말하기</string>
     <string name="permission_talk_example">앞으로 OO에 보내는 이메일은 그냥 보내 줘</string>
     <string name="push_input">입력이 필요해요</string>
+    <string name="push_takeover">직접 해야 하는 단계가 있어요</string>
+    <string name="push_input_login">%1$s 로그인</string>
+    <string name="push_input_code">%1$s 인증번호</string>
+    <string name="push_input_card">결제 수단</string>
+    <string name="push_input_secret">비밀 정보</string>
+    <string name="push_input_access">접근이 꺼져 있어요</string>
+    <string name="push_input_card_site">처음 넣는 곳이에요</string>
     <string name="vault_login_title">%1$s 로그인</string>
     <string name="vault_username">이메일 또는 아이디</string>
     <string name="vault_password">비밀번호</string>

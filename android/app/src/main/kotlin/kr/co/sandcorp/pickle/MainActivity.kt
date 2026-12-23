@@ -58,7 +58,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        AppForeground.onStop(isChangingConfigurations)
+        if (AppForeground.onStop(isChangingConfigurations)) {
+            val chat = controller.chat.state.value
+            PushNotifier(this).notifyPending(chat.cards, chat.answering)
+        }
         super.onStop()
     }
 

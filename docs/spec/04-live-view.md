@@ -299,7 +299,7 @@ stateDiagram-v2
 { "requestId": "…", "host": "shop.example", "reason": "캡차가 나왔어요", "status": "open", "holdUntil": "…", "doneText": null }
 ```
 
-`status` 는 `open` → `done`·`closed`·`expired`. 열림이면 「직접 하기」「다 했어요」「그만두기」. 넘겨받기 전에는 `holdUntil` 로 남은 시간을 보이고, 넘겨받으면 카드를 한 번 고쳐 `holdUntil` 을 비우고 「조작 중」을 보인다(그 화면을 연 앱은 페이지가 알린 남은 시간을 함께 보인다)(늘릴 때마다 카드를 쓰지 않는다). 모르는 앱 판은 `fallback` 「앱을 업데이트해 주세요」. 푸시는 03 의 입력 대기와 같이 `type=permission_request`, `input=1` 이다.
+`status` 는 `open` → `done`·`closed`·`expired`. 열림이면 「직접 하기」「다 했어요」「그만두기」. 넘겨받기 전에는 `holdUntil` 로 남은 시간을 보이고, 넘겨받으면 카드를 한 번 고쳐 `holdUntil` 을 비우고 「조작 중」을 보인다(작업 카드의 지금 하는 일도 「직접 조작 중」이 된다)(그 화면을 연 앱은 페이지가 알린 남은 시간을 함께 보인다)(늘릴 때마다 카드를 쓰지 않는다). 모르는 앱 판은 `fallback` 「앱을 업데이트해 주세요」. 푸시는 03 의 입력 대기와 같이 `type=permission_request`, `input=1` 이다.
 
 ## 9. 앱
 
