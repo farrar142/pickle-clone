@@ -258,6 +258,7 @@ await Promise.all([
 signal = AbortSignal.timeout(LEAKS_SECONDS * 1000);
 for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);
+await Promise.allSettled(clients.map((c) => c.vault.off()));
 for (const c of clients) c.close();
 console.log(`${failed ? '안 됨' : '됨'}: 모두 ${((Date.now() - started) / 1000).toFixed(1)}초`);
 process.exit(failed ? 1 : 0);

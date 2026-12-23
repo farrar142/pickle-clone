@@ -187,14 +187,18 @@ export async function createClient({ api, sub, invites, signal: first }) {
   const record = (kind, plaintext) => sealRecord({ userKey: keys.userKey, userId, keyId: keys.keyId, kind, plaintext });
   const logPk = () => b64u(keys.logPk);
 
+  let opened = false;
   const vault = {
     /** 새 키를 올리고 접근을 켠다. 방금 로그인했으므로 앞선 키는 바뀐다(저장한 것은 지워진다). */
     async open() {
       const { challenge } = await call('POST', '/v1/vault/key/challenge', {});
       const pk = { signPk: b64u(keys.signPk), logPk: logPk() };
       await call('POST', '/v1/vault/key', { ...pk, challenge, proof: sign(keyProofBytes({ userId, challenge, ...pk })) });
+      opened = true;
       await command({ type: 'set', log_pk: logPk(), user_key: b64u(keys.userKey), seen: setting, days: 30, first_gen: randomBytes(6).readUIntBE(0, 6) + 1 });
     },
+    /** 접근을 끈다. 새 키를 올려도 옛 키의 위임은 만료까지 남아 계정마다 8개에서 막힌다(#404). */
+    off: () => opened && command({ type: 'off', log_pk: logPk(), name_key: b64u(keys.nameKey), first_gen: randomBytes(6).readUIntBE(0, 6) + 1 }),
     saveCard: (requestId, c) =>
       complete(requestId, { kind: 'card', record: record('vault_card', Buffer.from(JSON.stringify({ number: c.number, cvc: c.cvc }))), card: { last4: c.number.slice(-4), exp: c.expiry, holder: c.holder } }),
     confirmCardSite: (s) => complete(s.requestId, { bind: sign(cardSiteBindBytes({ userId, recordId: s.recordId, chain: s.chain })) }),
