@@ -3,7 +3,11 @@ package kr.co.sandcorp.pickle
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.webkit.WebView
+import android.view.View
 import android.view.ViewGroup
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -219,6 +223,49 @@ class TakeoverTest {
         rule.onNodeWithText("끝난 요청이에요").assertExists()
         rule.onNodeWithTag(LIVE_SURFACE_TAG).assertDoesNotExist()
         rule.onNodeWithText("다 했어요").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 자판이_뜬_채_돌아오거나_다시_붙으면_글칸에_초점을_다시_준다() {
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        val t = takeovers()
+        var root: ViewGroup? = null
+        var view: View? = null
+        rule.setContent {
+            view = LocalView.current
+            root = LocalView.current.rootView as ViewGroup
+            PickleTheme { TakeoverHost(t, now = { 0 }) }
+        }
+        rule.runOnIdle { t.show(requestId, "shop.example") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        val engine = t.open.value!!.engine
+        rule.runOnIdle { engine.pageState(1, "ready") }
+        val focus = "window.pickleLive&&window.pickleLive.keyboard(true)"
+        fun web() = rule.runOnIdle { findWebView(root!!)!! }
+        val first = web()
+        rule.runOnIdle {
+            val ime = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300)).build()
+            ViewCompat.dispatchApplyWindowInsets(view!!, ime)
+        }
+        rule.runOnIdle { assertEquals(focus, shadowOf(first).lastEvaluatedJavascript) }
+
+        // 다른 앱에 다녀왔다.
+        rule.runOnIdle {
+            view!!.dispatchWindowFocusChanged(false)
+            first.evaluateJavascript("away()", null)
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { view!!.dispatchWindowFocusChanged(true) }
+        rule.runOnIdle { assertEquals(focus, shadowOf(first).lastEvaluatedJavascript) }
+
+        // 다시 연결: 새 페이지에도 준다.
+        rule.runOnIdle { engine.pageState(1, "closed") }
+        rule.waitUntil(5_000) { engine.state.value.page?.generation == 2 }
+        rule.waitForIdle()
+        rule.runOnIdle { engine.pageState(2, "ready") }
+        val second = web()
+        rule.runOnIdle { assertEquals(focus, shadowOf(second).lastEvaluatedJavascript) }
     }
 
     @Test

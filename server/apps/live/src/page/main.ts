@@ -46,12 +46,17 @@ const draw = (): void => {
 
 const input = new InputController(view, send, {
   viewChanged: draw,
-  keyboard: (open) => (open ? textarea.focus() : textarea.blur()),
+  // 이미 초점이 있어도 다시 준다: 앱에 다녀온 뒤에는 초점이 남아 있어도 자판과 이어지지 않는다.
+  keyboard: (open) => {
+    textarea.blur();
+    if (open) textarea.focus();
+  },
 });
 window.pickleLive = input;
 
 const measure = (): void => {
-  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight });
+  // `screen` 은 자판에 줄지 않는다.
+  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight }, window.screen.height >= window.screen.width);
 };
 addEventListener('resize', measure);
 video.addEventListener('resize', measure);

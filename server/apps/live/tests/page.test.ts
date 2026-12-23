@@ -87,6 +87,21 @@ describe('보이는 곳', () => {
     expect([view.zoom, ...corners()]).toEqual([1, true, true, true, true]);
   });
 
+  it('세로 폰에서 자판이 뜬 채 새로 열면 낮은 화면이어도 가로로 보지 않고, 글 크기는 폭을 따른다', () => {
+    const { view, input } = make();
+    const full = (1.8 * portrait.width) / video.width;
+    input.resize({ width: 400, height: 360 }, video, true);
+    expect(view.scale).toBeCloseTo(full);
+    input.resize(portrait, video, true);
+    expect(view.scale).toBeCloseTo(full);
+    input.center();
+    expect(view.zoom).toBe(1.8);
+
+    const low = make();
+    low.input.resize({ width: 400, height: 200 }, video, true);
+    expect(low.view.scale).toBeCloseTo(full);
+  });
+
   it('확대한 채 옮기면 영상의 네 모서리에 닿고 빈 곳은 생기지 않는다', () => {
     const { view, input } = at(portrait);
     input.pan(9999, 9999);

@@ -35,8 +35,8 @@ export class InputController implements PickleLivePage {
   }
 
   /** 화면 크기가 바뀌었다(돌리기·키보드). */
-  resize(screen: Size, video: Size): void {
-    this.view.resize(screen, video);
+  resize(screen: Size, video: Size, portrait?: boolean): void {
+    this.view.resize(screen, video, portrait);
     if (this.mode === 'trackpad' && this.cursor) this.view.follow(this.cursor);
     this.ui.viewChanged();
   }
