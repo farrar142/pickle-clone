@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { authFlows, authIdentities, authTickets, consumeInvite, invites, users } from '@pickle/db';
-import { appPair, createHarness, login, newInvite as helperNewInvite, type Harness } from './helpers.js';
+import { authFlows, authIdentities, authTickets, consumeInvite, invites, issueInvites, users } from '@pickle/db';
+import { appPair, createHarness, login, TEST_ENV, newInvite as helperNewInvite, type Harness } from './helpers.js';
 
 describe('로그인 중개', () => {
   let h: Harness;
@@ -79,7 +80,7 @@ describe('로그인 중개', () => {
       expect(row!.usedBy).toBe(user!.id);
       const [ticket] = await h.t.db.select().from(authTickets).where(eq(authTickets.id, r.ticket!));
       expect(ticket).toMatchObject({ userId: user!.id, appChallenge: challenge, usedAt: null });
-      expect(ticket!.expiresAt.getTime()).toBe(h.clock.now + 60_000);
+      expect(ticket!.expiresAt.getTime()).toBe(h.clock.now + 300_000);
     });
 
     it('아는 신원 → 로그인만(초대 소모 안 함, 사용자 그대로)', async () => {
@@ -184,6 +185,72 @@ describe('로그인 중개', () => {
       const state = new URL(decodeURIComponent(new URL(start.headers.location as string).searchParams.get('next')!), 'http://x').searchParams.get('state');
       const cb = await h.app.inject({ method: 'GET', url: `/auth/callback?code=unknown&state=${state}` });
       expect(cb.headers.location).toBe('https://pickle.test/app/ticket?error=server_error');
+    });
+  });
+
+  describe('로그인을 끝내지 못한 가입', () => {
+    let ip = 0;
+    const freshInvite = async () => {
+      const [code] = await issueInvites(h.t.db, 1, 'test');
+      return code!;
+    };
+    /** 앱처럼 코드를 확인해 inviteToken 을 받는다. */
+    const check = (code: string) => h.app.inject({ method: 'POST', url: '/v1/invites/check', payload: { code }, headers: { 'x-forwarded-for': `192.0.2.${++ip}` } });
+    const tokenOf = async (code: string) => {
+      const res = await check(code);
+      expect(res.statusCode).toBe(200);
+      return res.json<{ inviteToken: string }>().inviteToken;
+    };
+    const redeem = (ticket: string, verifier: string) =>
+      h.app.inject({ method: 'POST', url: '/v1/auth/ticket/redeem', payload: { ticket, appVerifier: verifier, device: { id: randomUUID(), model: 'Pixel', appVersion: '1.0' } } });
+    /** 콜백까지 갔지만 티켓을 늦게 내 세션을 못 받은 상태. */
+    const abandoned = async () => {
+      const code = await freshInvite();
+      const token = await tokenOf(code);
+      const s = sub();
+      const { challenge, verifier } = appPair();
+      const r = await login(h, { challenge, sub: s, inviteToken: token });
+      h.clock.now += 301_000;
+      expect((await redeem(r.ticket!, verifier)).statusCode).toBe(400);
+      return { code, token, s };
+    };
+    const signups = async () => (await h.t.db.select().from(users)).length;
+
+    it('같은 코드로 같은 계정이 다시 들어오고, 끝낸 뒤에는 쓴 코드다', async () => {
+      const { code, s } = await abandoned();
+      const before = await signups();
+      const { challenge, verifier } = appPair();
+      const r = await login(h, { challenge, sub: s, inviteToken: await tokenOf(code) });
+      expect((await redeem(r.ticket!, verifier)).statusCode).toBe(200);
+      expect(await signups()).toBe(before);
+      expect((await check(code)).json()).toMatchObject({ error: { code: 'invite_used' } });
+    });
+
+    it('로그인 화면에 남아 처음 받은 inviteToken 으로 다시 눌러도 들어온다', async () => {
+      const { token, s } = await abandoned();
+      expect((await login(h, { challenge: appPair().challenge, sub: s, inviteToken: token })).ticket).not.toBeNull();
+    });
+
+    it('다른 계정은 동시에 와도 그 코드로 가입하지 못한다', async () => {
+      const { code } = await abandoned();
+      const token = await tokenOf(code);
+      const before = await signups();
+      const rs = await Promise.all([1, 2].map(() => login(h, { challenge: appPair().challenge, sub: sub(), inviteToken: token })));
+      expect(rs.map((r) => r.error)).toEqual(['invite_required', 'invite_required']);
+      expect(await signups()).toBe(before);
+    });
+
+    it('새 코드에 두 사람이 동시에 와도 한 사람만 가입한다', async () => {
+      const token = await tokenOf(await freshInvite());
+      const before = await signups();
+      const rs = await Promise.all([1, 2].map(() => login(h, { challenge: appPair().challenge, sub: sub(), inviteToken: token })));
+      expect(rs.filter((r) => r.ticket)).toHaveLength(1);
+      expect(await signups()).toBe(before + 1);
+    });
+
+    it('환경 값이 짧아도 티켓은 5분 아래로 내려가지 않는다', async () => {
+      const { loadConfig } = await import('../src/config.js');
+      expect(loadConfig({ ...TEST_ENV, AUTH_TICKET_TTL_SECONDS: '60' }).authTicketTtlSeconds).toBe(300);
     });
   });
 

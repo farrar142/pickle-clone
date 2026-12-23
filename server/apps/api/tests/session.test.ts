@@ -42,9 +42,9 @@ describe('세션', () => {
       expect(again.json().error.code).toBe('ticket_invalid');
     });
 
-    it('만료된 티켓(60초 뒤)은 거부', async () => {
+    it('만료된 티켓(5분 뒤)은 거부', async () => {
       const { ticket, verifier } = await loginNewUser(h);
-      h.clock.now += 61_000;
+      h.clock.now += 301_000;
       expect((await redeem({ ticket, appVerifier: verifier, device: device() })).statusCode).toBe(400);
     });
 

@@ -1,6 +1,6 @@
 import { and, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authFlows, authIdentities, authTickets, consumeInvite, invites, usableInvite, users } from '@pickle/db';
+import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { buildLoginUrl, PROVIDERS, randomToken, s256, type Provider } from '../idp.js';
@@ -40,7 +40,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (q.invite_token) {
       inviteId = await verifyInviteToken(config.sessionJwtSecret, q.invite_token, now());
       if (inviteId) {
-        const [inv] = await db.select({ id: invites.id }).from(invites).where(and(eq(invites.id, inviteId), usableInvite(new Date(now())))).limit(1);
+        const [inv] = await db.select({ id: invites.id }).from(invites).where(and(eq(invites.id, inviteId), enterableInvite(new Date(now())))).limit(1);
         if (!inv) inviteId = null;
       }
       if (!inviteId) return reply.redirect(fail('invite_required'), 302);

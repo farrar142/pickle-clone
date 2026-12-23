@@ -102,7 +102,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     chatRatePerMinute: int(env, 'CHAT_RATE_PER_MINUTE', 20),
     permissionAnswerRatePerMinute: int(env, 'PERMISSION_ANSWER_RATE_PER_MINUTE', 30),
     judgeHoldMs: int(env, 'JUDGE_HOLD_MS', 60_000),
-    authTicketTtlSeconds: int(env, 'AUTH_TICKET_TTL_SECONDS', 60),
+    // 티켓은 브라우저에서 「앱에서 열기」를 누를 때까지 살아야 한다. 짧게 적힌 환경 값은 올린다.
+    authTicketTtlSeconds: Math.max(int(env, 'AUTH_TICKET_TTL_SECONDS', 300), 300),
     authFlowTtlSeconds: int(env, 'AUTH_FLOW_TTL_SECONDS', 600),
     inviteTokenTtlSeconds: int(env, 'INVITE_TOKEN_TTL_SECONDS', 600),
     inviteCheckMaxAttempts: int(env, 'INVITE_CHECK_MAX_ATTEMPTS', 10),

@@ -1,6 +1,6 @@
 import { jwtVerify } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { consumeInvite, hashInviteCode, invites, issueInvites, normalizeInviteCode, users } from '@pickle/db';
+import { consumeInvite, hashInviteCode, invites, issueInvites, normalizeInviteCode, sessions, users } from '@pickle/db';
 import { eq } from 'drizzle-orm';
 import { createHarness, TEST_ENV, type Harness } from './helpers.js';
 
@@ -47,6 +47,7 @@ describe('초대 코드', () => {
     const [inv] = await h.t.db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code!)));
     const [u] = await h.t.db.insert(users).values({}).returning();
     expect(await consumeInvite(h.t.db, inv!.id, u!.id)).toBe(true);
+    await h.t.db.insert(sessions).values({ userId: u!.id, refreshHash: 'h', expiresAt: new Date(h.clock.now + 1000) });
     const res = await check(code, {}, '198.51.100.4');
     expect(res.statusCode).toBe(409);
     expect((res.json() as { error: { code: string } }).error.code).toBe('invite_used');

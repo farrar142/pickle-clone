@@ -238,10 +238,10 @@ pickle-clone/
 |---|---|---|---|
 | `POST /v1/invites/check` | `{code}` | `{inviteToken}` | 인증 없음. IP·기기당 시도 횟수를 제한한다. 토큰은 일회성·짧은 수명 |
 | `GET /auth/start` | 쿼리 `provider`(`google`\|`kakao`), `app_challenge`, `invite_token?` | 302 | `https://auth.sandcorp.co.kr/login/{google\|kakao}?next=<URL 인코딩한 /authorize?…>` 로. `next` 는 같은 출처만 받는다(Sandcorp-Auth 에 공급자 지정 인자가 없어 로그인 경로로 공급자를 고른다). state·PKCE·nonce·`app_challenge` 는 서버가 보관 |
-| `GET /auth/callback` | 쿼리 `code`, `state` | 302 | 코드 교환·id_token 검증 뒤 신원으로 분기: 아는 신원 → 로그인(초대 소모 안 함) / 모르는 신원 + 유효한 초대 → 가입·초대 소모 / 모르는 신원 + 초대 없음 → `error=invite_required`. 성공이면 `/app/ticket?t=` , 실패(`access_denied`·`state_expired`·`invite_required`·`server_error`)는 `/app/ticket?error=` 로 보낸다 |
+| `GET /auth/callback` | 쿼리 `code`, `state` | 302 | 코드 교환·id_token 검증 뒤 신원으로 분기: 아는 신원 → 로그인(초대 소모 안 함) / 모르는 신원 + 유효한 초대 → 가입·초대 소모 / 모르는 신원 + 초대 없음 → `error=invite_required`. 가입했지만 세션을 한 번도 받지 못한 계정의 초대 코드는 확인·시작을 다시 받고, 그 계정만 들어온다. 성공이면 `/app/ticket?t=` , 실패(`access_denied`·`state_expired`·`invite_required`·`server_error`)는 `/app/ticket?error=` 로 보낸다 |
 | `GET /app/ticket` | 쿼리 `t` 또는 `error` | HTML | App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. 티켓을 쓰지 않고 「앱에서 열기」(intent URI) 버튼만 둔다 |
 | `GET /.well-known/assetlinks.json` | — | JSON | App Link 검증 |
-| `POST /v1/auth/ticket/redeem` | `{ticket, appVerifier, device:{id, model, appVersion}}` | `{accessToken, refreshToken, user}` | 티켓은 1회·60초. `appVerifier` 의 해시가 `app_challenge` 와 같아야 한다 |
+| `POST /v1/auth/ticket/redeem` | `{ticket, appVerifier, device:{id, model, appVersion}}` | `{accessToken, refreshToken, user}` | 티켓은 1회·5분. `appVerifier` 의 해시가 `app_challenge` 와 같아야 한다 |
 | `POST /v1/auth/refresh` | `{refreshToken}` | `{accessToken, refreshToken}` | 갱신 토큰 회전. 직전 토큰은 몇 초 동안 한 번 더 받는다(동시 갱신 대비) |
 | `POST /v1/auth/logout` | — | 204 | 이 기기 세션 폐기, 그 기기의 `fcm_token` 삭제 |
 
@@ -327,7 +327,7 @@ pickle-clone/
 | `auth_identities` | id, user_id, provider, subject, email | Sandcorp-Auth `sub` 와 연결 |
 | `invites` | id, code_hash, created_by, used_by, used_at, created_at | 초대 코드. 소모는 `UPDATE … SET used_by=… WHERE id=… AND used_by IS NULL` 조건부로 |
 | `auth_flows` | state, nonce, code_verifier, app_challenge, invite_id, expires_at | 로그인 진행 중 값 |
-| `auth_tickets` | id, user_id, app_challenge, expires_at, used_at | App Link 일회용 티켓(60초) |
+| `auth_tickets` | id, user_id, app_challenge, expires_at, used_at | App Link 일회용 티켓(5분) |
 | `devices` | id, user_id, model, app_version, fcm_token, last_seen_at | 기기 |
 | `sessions` | id, user_id, device_id, refresh_hash, prev_refresh_hash, expires_at, revoked_at | 앱 세션 |
 | `pickles` | id, user_id, name, autonomy, ready_at | 사용자당 피클 하나 |
@@ -588,7 +588,7 @@ PICKLE_AUTH_REDIRECT_URI=
 SESSION_JWT_SECRET=
 ACCESS_TOKEN_TTL_SECONDS=
 REFRESH_TOKEN_TTL_SECONDS=
-AUTH_TICKET_TTL_SECONDS=60
+AUTH_TICKET_TTL_SECONDS=300
 INVITE_TOKEN_TTL_SECONDS=
 INVITE_CHECK_MAX_ATTEMPTS=10
 INVITE_CHECK_WINDOW_SECONDS=600
@@ -723,7 +723,7 @@ Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENT
 - 하단 탭은 피클과 같이 5개 자리를 두고, 채팅·보관함만 기능이 있다.
 - `file_write` 도구를 결정 목록의 도구 5종에 더한다(컨테이너 `/fs` API).
 - 초대 코드는 관리 스크립트로 발급한다. 10자 이상 무작위, 한 사람이 한 번, 만료 없음.
-- 액세스·갱신 토큰·초대 토큰 수명은 구현 때 보수적인 값으로 정해 `.env` 키로 둔다(티켓은 60초).
+- 액세스·갱신 토큰·초대 토큰 수명은 구현 때 보수적인 값으로 정해 `.env` 키로 둔다(티켓은 5분).
 - 작업 상한(최대 단계 수·최대 시간·`queued` 대기 상한)과 실패 문구는 구현 때 정해 `.env` 로 둔다. 재시도는 하지 않는다(`attempts=1`).
 - Haiku 는 첫 조각에서 작업 카드 제목에만 쓴다.
 - 알림 권한은 이 기기에서 처음 말을 보낼 때 요청한다.
