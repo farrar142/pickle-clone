@@ -252,6 +252,12 @@ export async function createClient({ api, sub, invites, signal: first, onDrop })
       await complete(requestId, { oneTimeId: id });
     },
     completeAccess: (requestId) => complete(requestId, {}),
+    /** 앱 비밀번호를 봉해 네이버 메일 연결을 낸다. 로그인은 worker 가 하고 결과는 사건으로 온다. */
+    async connectNaver(email, password) {
+      const item = record('vault_secret', secretPlaintext(password, `CONN_${randomBytes(4).toString('hex').toUpperCase()}`, ['naver.com']));
+      const bind = sign(itemBindBytes({ userId, recordIds: [item.id], sites: ['naver.com'], allowPlain: false }));
+      await call('POST', '/v1/connections/naver', { email, record: item, bind });
+    },
     /** 접근 기록(실행 기록)을 앱처럼 읽어 푼 글. */
     async log() {
       const { statement } = await call('POST', '/v1/vault/log/list', { request: listRequest(keys, 'e').request });
