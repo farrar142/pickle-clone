@@ -16,19 +16,26 @@ x-fake-model: &fake_model
   MODEL_BRIDGE_TOKEN: ""
   CLAUDE_CODE_OAUTH_TOKEN: ""
 
+# 메일·일정 연결(가짜 구글·가짜 IMAP). 연결 설정을 읽는 서비스(api·worker·voice)가 여기 한 곳에서 같은 값을 받는다(같은 검사).
+x-fake-connections: &fake_connections
+  CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dev-google-secret}
+  # 동의 화면은 폰이 연다(live 와 같은 주소). 나머지는 compose 안에서만 부른다.
+  GOOGLE_AUTH_URL: ${GOOGLE_AUTH_URL:-http://${LIVE_BIND_IP:-127.0.0.1}:${DEV_GOOGLE_BIND_PORT:-55404}/o/oauth2/v2/auth}
+  GOOGLE_TOKEN_URL: ${GOOGLE_TOKEN_URL:-http://dev-google:8094/token}
+  GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
+  GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
+  CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
+  # 네이버 메일 로그인·읽기는 worker 만 한다. 평문 접속은 DEV_IMAP_ALLOW 가 있는 가짜 IMAP 에만.
+  NAVER_IMAP_HOST: ${NAVER_IMAP_HOST:-dev-imap}
+  NAVER_IMAP_PORT: ${NAVER_IMAP_PORT:-8143}
+  DEV_IMAP_ALLOW: ${DEV_IMAP_ALLOW:-1}
+
 services:
   api:
     environment:
-      <<: *fake_model
-      CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dev-google-secret}
-      # 동의 화면은 폰이 연다(live 와 같은 주소). 나머지는 compose 안에서만 부른다.
-      GOOGLE_AUTH_URL: ${GOOGLE_AUTH_URL:-http://${LIVE_BIND_IP:-127.0.0.1}:${DEV_GOOGLE_BIND_PORT:-55404}/o/oauth2/v2/auth}
-      GOOGLE_TOKEN_URL: ${GOOGLE_TOKEN_URL:-http://dev-google:8094/token}
-      GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
-      GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
-      CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
+      <<: [*fake_model, *fake_connections]
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
@@ -54,20 +61,7 @@ services:
 
   worker:
     environment:
-      <<: *fake_model
-      CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-dev-google-client}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-dev-google-secret}
-      # 동의 화면은 폰이 연다(live 와 같은 주소). 나머지는 compose 안에서만 부른다.
-      GOOGLE_AUTH_URL: ${GOOGLE_AUTH_URL:-http://${LIVE_BIND_IP:-127.0.0.1}:${DEV_GOOGLE_BIND_PORT:-55404}/o/oauth2/v2/auth}
-      GOOGLE_TOKEN_URL: ${GOOGLE_TOKEN_URL:-http://dev-google:8094/token}
-      GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
-      GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
-      CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
-      # 네이버 메일 로그인·읽기는 worker 만 한다. 평문 접속은 DEV_IMAP_ALLOW 가 있는 가짜 IMAP 에만.
-      NAVER_IMAP_HOST: ${NAVER_IMAP_HOST:-dev-imap}
-      NAVER_IMAP_PORT: ${NAVER_IMAP_PORT:-8143}
-      DEV_IMAP_ALLOW: ${DEV_IMAP_ALLOW:-1}
+      <<: [*fake_model, *fake_connections]
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
       PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
@@ -163,7 +157,7 @@ services:
       dev-llm:
         condition: service_started
     environment:
-      <<: *fake_model
+      <<: [*fake_model, *fake_connections]
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
       PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
