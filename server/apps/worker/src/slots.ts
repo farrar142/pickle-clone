@@ -2,6 +2,7 @@
  * 컴퓨터 칸 지키기(02-autonomy §8 「칸」). 컨테이너를 쥔 대기는 job 이 끝나지 않아 칸을 차지한다.
  * 칸이 다 찼는데 줄에 선 일이 있으면 쥔 허락·입력 대기 하나를 비키게 한다. 인증번호 대기는 화면을 잃으면 번호를 못 쓰니, 직접 조작은 이어 갈 수 없으니 비키지 않는다.
  */
+import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Queue } from 'bullmq';
@@ -9,6 +10,37 @@ import { permissionRequests, type Db } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
 import type { ComputerJob } from '@pickle/queues';
 import { isResumable, isYielded, releaseContainer } from './permission.js';
+import { scheduledTaskIds } from './schedule/taskRun.js';
+
+const RELEASE = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end`;
+const RENEW = `if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end`;
+
+/**
+ * 예약 작업의 자리 하나(명세 06 §5): 서버 전체에서 예약에서 온 job 은 이것을 쥐어야 돈다.
+ * 다른 컴퓨터는 사용자가 지금 맡기는 일의 몫이다. 쥔 worker 가 죽으면 수명이 지나 풀린다.
+ */
+export interface ScheduleSeat {
+  /** 잡았으면 놓는 함수, 남이 쥐고 있으면 null. */
+  take(taskId: string): Promise<(() => Promise<void>) | null>;
+  /** 쥔 작업 id. */
+  holder(): Promise<string | null>;
+}
+
+export function scheduleSeat(redis: Redis, prefix: string, ttlMs = 60_000): ScheduleSeat {
+  const key = `${prefix}:schedule-seat`;
+  return {
+    async take(taskId) {
+      const token = `${taskId}:${randomUUID()}`;
+      if ((await redis.set(key, token, 'PX', ttlMs, 'NX')) !== 'OK') return null;
+      const renew = setInterval(() => void redis.eval(RENEW, 1, key, token, String(ttlMs)).catch(() => {}), ttlMs / 2);
+      return async () => {
+        clearInterval(renew);
+        await redis.eval(RELEASE, 1, key, token).catch(() => {});
+      };
+    },
+    holder: async () => (await redis.get(key))?.split(':')[0] ?? null,
+  };
+}
 
 export interface SlotKeeper {
   /** 컴퓨터 job 하나가 칸을 얻었다. 돌려받은 함수로 놓는다. */
@@ -26,6 +58,8 @@ export function slotKeeper(o: {
   redis: Redis;
   queue: Queue<ComputerJob>;
   slots: number;
+  /** 예약 작업의 자리. 잡지 못할 예약 job 은 대기로 세지 않는다. */
+  seat?: ScheduleSeat;
   /** 칸이 다 찼고 비킬 것도 없어 줄에 그대로 남는 job 들. */
   onFull?: (waiting: ComputerJob[]) => Promise<void>;
 }): SlotKeeper {
@@ -38,7 +72,11 @@ export function slotKeeper(o: {
     if (active.size < o.slots) return;
     const running = [...active];
     if (yielding && running.some((j) => j.taskId === yielding)) return;
-    const waiting = await o.queue.getJobs(['waiting', 'delayed'], 0, 49, true);
+    const queued = await o.queue.getJobs(['waiting', 'delayed'], 0, 49, true);
+    const scheduled = await scheduledTaskIds(o.db, queued.map((j) => j.data.taskId));
+    const holder = scheduled.size > 0 ? await o.seat?.holder() : null;
+    // 자리를 못 얻는 예약 job 때문에는 남의 대기를 내리지 않는다. 같은 사용자의 것도 예약 job 은 비키게 하지 않는다.
+    const waiting = queued.filter(({ data }) => !scheduled.has(data.taskId) || ((!holder || holder === data.taskId) && !running.some((j) => j.userId === data.userId)));
     if (waiting.length === 0) return;
     const now = new Date();
     const open = await o.db

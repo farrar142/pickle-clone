@@ -28,6 +28,7 @@ import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnect
 import { allowPeerPress, hostOfUrl, peerPress, PEER_BLOCKED_TEXT } from './peerTask.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
+import { computerRunsOfDay, followRun, lookUpCount, runHeading, usedComputer, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY, LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, RUN_LIMIT_MS } from './schedule/taskRun.js';
 import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps } from './takeover.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
@@ -129,8 +130,10 @@ async function withStall<T>(ms: number, at: string | (() => string), fn: (signal
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : 'error';
+  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : 'error';
 class StepLimitError extends Error {}
+/** 예약한 작업이 대기를 뺀 시간 한도를 넘겼다. */
+class TimeLimitError extends Error {}
 /** 직접 조작을 기다리던 화면을 잃었고 이어 갈 수 없다(SIGTERM·컨테이너 죽음). */
 class TakeoverLostError extends Error {}
 const ACCESS_REMINDED = 'access-off';
@@ -199,6 +202,7 @@ export async function resumeTask(deps: TaskDeps, taskId: string, requestId: stri
 /** 부탁 작업이 끝났으면 요청자에게 마쳤는지만 알린다(부탁 작업이 아니면 아무것도 하지 않는다). */
 async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
   const out = await execute(deps, taskId, resumeRequestId, busy);
+  if (deps.features) await followRun(deps.features.deps, taskId).catch((e) => logFailure('schedule_run_not_followed', { taskId }, e));
   await reportPeerTask(deps, taskId).catch((e) => logFailure('peer_task_not_reported', { taskId }, e));
   return out;
 }
@@ -237,6 +241,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
   if (request) await markReleased(db, request.id, now());
   const push = deps.push ?? noopPush;
+  /** 예약 실행이 만든 작업. 제목은 예약의 것 그대로고, 컴퓨터는 처음 쓸 때 연다. */
+  const runId = task.scheduleRunId;
+  const heading = runId ? `${runHeading(task.title ?? '작업')}\n` : '';
+  const follow = async (): Promise<void> => {
+    if (runId && deps.features) await followRun(deps.features.deps, taskId).catch((e) => logFailure('schedule_run_not_followed', { taskId }, e));
+  };
   // 부탁 작업의 알림은 고정 문구다: 답·화면의 글을 싣지 않는다.
   const notify = (ok: boolean, summary: string, notDone = false) => push.sendTaskDone({ userId, taskId, cardId: card.id, title: task.title ?? '작업', ok, summary: peer ? (ok && !notDone ? PEER_TASK_DONE_TEXT : PEER_TASK_NOT_DONE_TEXT) : summary }).catch(() => {});
   const patch = (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops });
@@ -245,7 +255,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const receipts: string[] = [...((card.state as TaskCardState).receipts ?? [])];
 
   // 부탁 작업의 제목은 「{별명}님 부탁」 그대로다.
-  const retitle = async (done?: string) => (peer ? [] : retitleOps({ db, router, redact }, task, done));
+  const retitle = async (done?: string) => (peer || runId ? [] : retitleOps({ db, router, redact }, task, done));
   /** 끝나기 전의 작업 줄 제목 연산. */
   const whileOpen = async (ops: Awaited<ReturnType<typeof retitle>>) => (ops.length > 0 && (await hasClosedCard(db, taskId)) ? [] : ops);
   /** 끝날 때: 그동안 미룬 제목까지 맞춘다. */
@@ -337,7 +347,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
     }
     text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting), receipts));
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text, taskCardId: card.id }, clientId: `task-final:${taskId}` });
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + text, taskCardId: card.id }, clientId: `task-final:${taskId}` });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
     if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
@@ -418,11 +428,14 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const asksFirst = !resumeRequestId && !handoff!.truncated && handoff!.calls.length === 1 && ((handoff!.calls[0]!.name === ASK_PERMISSION && parsePermissionInput(handoff!.calls[0]!.input).ok) || (vault !== undefined && ['access', 'card'].includes(inputFormOf(handoff!.calls[0]!.name) ?? '')));
     // 재개는 같은 taskId 의 남은 흔적을 먼저 지운다.
     if (resumeRequestId) await deps.computer.cleanup?.({ taskId });
-    if (!asksFirst) session = await openSession();
+    // 예약한 작업은 컴퓨터를 처음 쓸 때 연다. 쓰던 것을 이어 갈 때만 미리 연다.
+    const lazy = runId !== null && !(resumeRequestId && (await usedComputer(db, taskId)));
+    if (!asksFirst && !lazy) session = await openSession();
     // 경과 시간에서 허락을 기다린 시간은 뺀다.
     let startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
     if (!(await transitionTask(db, taskId, 'running', { startedAt }))) return;
     running = true;
+    await follow();
     await patch([
       ...(resumeRequestId ? await whileOpen(await retitle()) : []),
       { op: 'replace', path: '/status', value: 'running' },
@@ -460,6 +473,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     let fileWriteTried = false;
     let fileWritten = false;
     let lastToolOk = true;
+    /** 오늘 예약 작업의 컴퓨터 횟수를 다 써서 열지 않았다. */
+    let computerDenied = false;
     let seq = 0;
     /** 도구 호출 한도를 세기 시작한 곳. 사용자가 바꾸라고 답할 때마다 새로 센다(#306). */
     let stepBase = 0;
@@ -520,6 +535,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
      */
     const runTool = async (call: AgentCall, seq: number, isAction: boolean): Promise<ToolOutcome> => {
       if (computerGone) return { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: COMPUTER_CLOSED_TEXT };
+      if (!session) {
+        if (runId && (await computerRunsOfDay(db, { userId, runId, taskId })) >= COMPUTER_RUNS_PER_DAY) {
+          computerDenied = true;
+          return { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: COMPUTER_LIMIT_TEXT };
+        }
+        session = await openSession();
+      }
       const first = !isAction && (await noStepYet());
       const current = session!;
       const where = (): string => `tool:${call.name}${current.waitingAt ? `:${current.waitingAt()}` : ''}`;
@@ -605,7 +627,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return {
         open: (base) => askPermission({ db, redis }, limits, { ...base, input, asksBefore: askBase, ...(peer ? { autonomy: 'ask_always' } : {}) }),
         opened: async () => {
-          if (peer) return;
+          if (peer || runId) return;
           const titled = await whileOpen(await cardTitleOps({ db }, task, value));
           if (titled.length > 0) await patch(titled);
         },
@@ -621,7 +643,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     const resumeState = (others: ToolResults): ResumeState => ({
       messages: shrinkHistory(messages),
       ...(others.length > 0 ? { results: others } : {}),
-      state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(peer ? { askedHosts } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : {}) },
+      state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(peer ? { askedHosts } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : resumeRequestId && saved?.state.vaultMark ? { vaultMark: saved.state.vaultMark } : {}) },
     });
 
     /** 컨테이너를 로그인 상태만 남기고 내린다. 이 작업에서는 다시 열지 않는다. */
@@ -650,6 +672,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const reason = await redact(parsed.value.reason);
       const asked = await openTakeover({ db, redis }, live, limits, { userId, taskId, taskCardId: card.id, callId: call.id, reason, target, resume: resumeState(others), now: askedAt });
       if (!asked) return answered(false, TAKEOVER_REFUSED_TEXT);
+      await follow();
       await publishStatus(redis, userId, null);
       // 기다림을 늦추지 않게 발송은 따로 둔다.
       void push.sendPermissionRequest(peer ? { ...asked.push, title: `${task.title} · ${asked.push.title}` } : asked.push).catch(() => {});
@@ -689,6 +712,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         { op: 'replace', path: '/status', value: 'running' },
         { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
       ]);
+      await follow();
       await publishStatus(redis, userId, task.title ?? null);
       // 컨테이너가 없으면 시간 넘김처럼 마무리한다.
       if (result === 'timeout' || failed) {
@@ -725,6 +749,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         return (answered(false, asked.error), true);
       }
       await prepared.opened();
+      await follow();
       await publishStatus(redis, userId, null);
       // 기다림을 늦추지 않게 발송은 따로 둔다.
       void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}) }).catch(() => {});
@@ -761,6 +786,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         { op: 'replace', path: '/status', value: 'running' },
         { op: 'replace', path: '/startedAt', value: startedAt.toISOString() },
       ]);
+      await follow();
       await publishStatus(redis, userId, task.title ?? null);
       const changedTo = await afterAnswer(asked.requestId);
       answered(true, prepared.input ? await inputResultText(db, userId, asked.requestId) : `${permissionResultText(resumed.answeredBy, resumed.answer, resumed.optionLabel, resumed.card)}${changedTo}`);
@@ -840,7 +866,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               ? await runTool(call, seq, isAction)
               : call.name === VAULT_FILL && vault
                 ? await withStall(stallMs, 'vault_fill', () => ((attempting = true), fill(call)))
-                : feature.has(call.name)
+                : runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN
+                  ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: LOOK_UP_LIMIT_TEXT }
+                  : feature.has(call.name)
                   ? await withStall(stallMs, call.name, () => feature.run(call))
                   : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
           if ('confirm' in ran) {
@@ -857,7 +885,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
           if (permissionAnswered && outcome.ok && isAction) acted = true;
           if (outcome.ok && (isAction || call.name === 'file_write')) refusedIdle = false;
-          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held && !computerGone) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
+          if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held && !computerGone && !computerDenied) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
           await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
@@ -892,7 +920,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         changed = true;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
-      if (!computerGone) session ??= await openSession();
+      if (!computerGone && !lazy) session ??= await openSession();
+      if (runId && now().getTime() - startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
       const step = await askModel({ system, messages, tools });
       messages.push(...step.responseMessages);
       truncated = step.truncated;
@@ -913,7 +942,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     answer = withReceipts(answer, receipts);
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: answer, taskCardId: card.id }, clientId: `task-final:${taskId}` });
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + answer, taskCardId: card.id }, clientId: `task-final:${taskId}` });
     answered = true;
     if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
     // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.
@@ -933,11 +962,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 한도 때문에 아무것도 움직이지 못한 일도 완료가 아니다(#327).
     const limited = limitRefused && !acted && !fileWritten;
     if (limited) declined = true;
+    // 컴퓨터를 열지 못한 채 끝난 일도 하지 못한 것이다.
+    if (computerDenied && !fileWritten) declined = true;
     // 막혀서 못 했다고 알렸으면 허락을 받은 뒤라도 「하지 못했어요」다. 주문 번호가 있으면 한 일이다(#337).
     if (gaveUp && receipts.length > 0) declined = false;
     const blocked = gaveUp && receipts.length === 0 && !refusedIdle && !(vault && (await inputRefused(db, taskId)));
     // 사용자가 거절하거나 말을 바꾼 적이 없는데 하지 않고 끝났으면 「그만뒀어요」가 아니다(#269).
-    const unable = limited || blocked || (takeoverMissed && declined) || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
+    const unable = limited || (computerDenied && declined) || blocked || (takeoverMissed && declined) || (declined && !permissionAnswered && !changed && !refusedIdle && !(vault && (await inputRefused(db, taskId))));
     const finishedAt = now();
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);

@@ -4,9 +4,10 @@ import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
 import { cancelRunsTx, leadOf, lockScheduleOwner, postMessage, publishEvent, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { firstNextAt, instantOf, isMissed, parseScheduleRule, planDue, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import { closeDroppedRuns, createRunTaskTx, openRunTask, sweepTaskRuns } from './taskRun.js';
 
-/** 지금 돌릴 수 있는 종류. 예약한 작업(`task`)은 실행하는 쪽(#478)이 더한다. 빠진 종류는 때가 돼도 잡지 않는다. */
-export const RUNNABLE_KINDS: ScheduleKind[] = ['reminder', 'briefing', 'check_reply'];
+/** 지금 돌릴 수 있는 종류. 빠진 종류는 때가 돼도 잡지 않는다. 예약한 작업(`task`)은 `taskRun.ts` 가 작업으로 돌린다. */
+export const RUNNABLE_KINDS: ScheduleKind[] = ['reminder', 'briefing', 'check_reply', 'task'];
 /** 「줄섬」이 이만큼 남아 있으면 큐에 다시 넣는다. */
 export const REQUEUE_AFTER_MS = 60_000;
 /** 작업이 없는 「도는 중」은 소식이 이만큼 멎으면 실패다. */
@@ -157,6 +158,8 @@ export function fairOrder<T extends { userId: string; nextAt: Date | null }>(due
 interface Claimed {
   schedule: ScheduleRow;
   run: ScheduleRunRow;
+  /** 예약한 작업이면 만든 작업. */
+  taskId: string | null;
   /** 채팅에 알릴 것. */
   tell: string | null;
 }
@@ -228,6 +231,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       .set({ nextAt: state === 'ended' ? null : plan.nextAt, state, ...(dueNow ? { target: Object.keys(target).length > 0 ? target : null } : {}) })
       .where(eq(schedules.id, s.id));
     if (!run) return null;
+    const taskId = s.kind === 'task' && status === 'queued' ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction }) : null;
 
     if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
     else if (busy) {
@@ -237,7 +241,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         tell = `앞 실행이 끝나지 않아 ${SKIPS_TO_TELL}번 건너뛰었어요: 「${s.title}」`;
       }
     }
-    return { schedule: s, run, tell };
+    return { schedule: s, run, tell, taskId };
   });
   if (claimed) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: id });
   return claimed;
@@ -254,7 +258,8 @@ async function claimDue(deps: FeatureDeps): Promise<void> {
     try {
       const c = await claim(deps, d.id, d.userId);
       if (!c) continue;
-      if (c.run.status === 'queued') await enqueueRun(deps, { id: c.run.id, kind: c.schedule.kind, userId: d.userId, deliverAt: c.run.deliverAt });
+      if (c.taskId) await openRunTask(deps, { userId: d.userId, taskId: c.taskId, title: c.schedule.title });
+      else if (c.run.status === 'queued') await enqueueRun(deps, { id: c.run.id, kind: c.schedule.kind, userId: d.userId, deliverAt: c.run.deliverAt });
       if (c.tell) await notifySchedule(deps, { userId: d.userId, scheduleId: d.id, clientId: `schedule-missed:${c.run.id}`, text: c.tell });
     } catch (e) {
       // 하나가 실패해도 나머지는 돈다. 못 넣은 실행은 아래 다시 넣기가 거둔다.
@@ -263,7 +268,7 @@ async function claimDue(deps: FeatureDeps): Promise<void> {
   }
 }
 
-/** 작업이 없는 실행: 남은 「줄섬」 다시 넣기, 놓침, 멎은 「도는 중」, 잃은 지연 job. 작업이 있는 실행은 작업의 상태를 따른다(#478). */
+/** 작업이 없는 실행: 남은 「줄섬」 다시 넣기, 놓침, 멎은 「도는 중」, 잃은 지연 job. 작업이 있는 실행은 `sweepTaskRuns` 가 본다. */
 async function recoverRuns(deps: FeatureDeps): Promise<void> {
   const rows = await deps.db
     .select({ run: scheduleRuns, schedule: schedules, timezone: users.timezone })
@@ -277,6 +282,11 @@ async function recoverRuns(deps: FeatureDeps): Promise<void> {
     const now = deps.now();
     const silent = now.getTime() - (run.heartbeatAt?.getTime() ?? 0);
     try {
+      // 작업을 잃은 예약한 작업(작업 행이 지워짐)은 남겨 두면 뒤의 실행이 모두 건너뛴다.
+      if (schedule.kind === 'task') {
+        await finishRun(deps, run.id, 'failed');
+        continue;
+      }
       if (run.status === 'running') {
         if (silent <= STALL_AFTER_MS) continue;
         // 브리핑 준비가 멎으면 요약 없이 보낸다.
@@ -325,7 +335,11 @@ async function retire(deps: FeatureDeps): Promise<void> {
 export async function sweepSchedules(deps: FeatureDeps): Promise<void> {
   await retire(deps);
   await recoverRuns(deps);
+  // 잡기 전에 작업의 상태를 맞춘다: 「대기」가 낡았으면 답을 받은 실행을 만료시킨다.
+  await sweepTaskRuns(deps);
   await claimDue(deps);
+  // 방금 만료시킨 앞 실행의 작업까지 바로 닫아 칸과 잠금을 비운다.
+  await closeDroppedRuns(deps);
 }
 
 /** 모델 없는 알림: 적어 둔 글을 말풍선으로 보낸다. */
