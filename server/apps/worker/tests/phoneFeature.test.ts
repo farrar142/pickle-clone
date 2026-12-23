@@ -145,6 +145,19 @@ describe('phone 큐', () => {
     await job(phone);
     expect((await phones(userId))[0]!.status).toBe('no_answer');
     expect((await e.t.db.select().from(calls).where(eq(calls.id, calling!.callId!)))[0]).toMatchObject({ status: 'ended' });
+    // 결과 알림은 같은 전화 id 라 앱에서 걸려 온 알림의 칸을 덮는다.
+    expect(pushed.at(-1)).toEqual({ type: 'phone', phoneCallId: phone.id, title: '연습 전화', body: '치과 · 응답 없음' });
+  });
+
+  it('울리는 중에 취소한 전화에는 결과 알림이 없다', async () => {
+    const userId = await newUser();
+    const phone = await queued(userId);
+    await job(phone);
+    await e.t.db.update(phoneCalls).set({ status: 'cancelled', endedAt: clock }).where(eq(phoneCalls.id, phone.id));
+    clock = new Date(clock.getTime() + CALL_LIMITS.phoneRingMs);
+    await job(phone);
+    await feature.sweep!(deps);
+    expect(pushed).toHaveLength(1);
   });
 
   it('내 통화가 살아 있거나 자리가 없으면 줄에 서고, 60분이 지나면 연결 실패다', async () => {

@@ -57,6 +57,24 @@ describe('FCM 발송(가짜 fetch)', () => {
     expect(left.map((r) => r.t).filter(Boolean)).toEqual(['good']);
   });
 
+  it('시한이 있는 알림만 `android.ttl` 을 싣고, 데이터에는 넣지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    await e.t.db.insert(devices).values({ userId, fcmToken: `ttl-${userId}` });
+    const sent: Array<{ data: object; android: object }> = [];
+    const fetchFn = (async (url: string, init: { body: string }) => {
+      if (String(url).includes('oauth2')) return new Response(JSON.stringify({ access_token: 'at', expires_in: 3600 }));
+      sent.push(JSON.parse(init.body).message);
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const push = new FcmPush({ db: e.t.db, account, fetchFn });
+    await push.sendNotice(userId, { type: 'phone', phoneCallId: 'x', title: '연습 전화' }, { ttlMs: 60_000 });
+    await push.sendNotice(userId, { type: 'phone', phoneCallId: 'x', title: '연습 전화' });
+    await push.sendPermissionRequest({ userId, requestId: 'r', taskId: 't', cardId: 'c', title: '제목', ttlMs: 119_900 });
+    await push.sendTaskDone(p(userId));
+    expect(sent.map((m) => m.android)).toEqual([{ priority: 'HIGH', ttl: '60s' }, { priority: 'HIGH' }, { priority: 'HIGH', ttl: '119s' }, { priority: 'HIGH' }]);
+    expect(sent.filter((m) => 'ttlMs' in m.data)).toEqual([]);
+  });
+
   it('작업 끝을 끈 사용자에게는 작업 끝만 안 보내고, 다시 켜면 다음 것부터 보낸다. 허락 요청은 거르지 않는다', async () => {
     const userId = await newSettingUser(e);
     await e.t.db.insert(devices).values({ userId, fcmToken: `t-${userId}` });

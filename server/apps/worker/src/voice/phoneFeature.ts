@@ -233,7 +233,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     if (still?.status !== 'calling') return;
     await changed(deps, job.userId, job.phoneCallId, 'calling');
     await queues.phone.add('call', job, { jobId: `phone-ring-${job.phoneCallId}`, delay: CALL_LIMITS.phoneRingMs });
-    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ringPushBody(still.label) });
+    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ringPushBody(still.label) }, { ttlMs: CALL_LIMITS.phoneRingMs });
   }
 
   return {
@@ -268,7 +268,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
       if (phone?.status === 'queued') await dial(deps, job);
       else if (phone?.status === 'calling') await noAnswer(deps, job);
       // 음성 에이전트에는 푸시가 없다. 주인 질문의 알림과 끝난 전화의 결과는 여기서 낸다.
-      else if (phone?.status === 'waiting_owner') await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ASKING_PUSH_BODY });
+      else if (phone?.status === 'waiting_owner') await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ASKING_PUSH_BODY }, { ttlMs: CALL_LIMITS.ownerAnswerMs });
       else await postPhoneResult(deps, job);
     },
 

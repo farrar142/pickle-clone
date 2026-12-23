@@ -298,6 +298,17 @@ class PhoneCallTest {
     }
 
     @Test
+    fun 걸려_온_알림이_남은_채_끝나면_결과_알림이_같은_칸을_덮는다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ringing()
+        val away = notifier(resumed = false)
+        assertTrue(away.handle(ringPush + ("body" to "한식당 역할로 받아 주세요")))
+        assertTrue(away.handle(ringPush + ("body" to "한식당 · 응답 없음")))
+        assertEquals(1, shade().size())
+        assertEquals("한식당 · 응답 없음", shade().getNotification("p1", PushNotifier.PHONE_ID).extras.getString("android.text"))
+    }
+
+    @Test
     fun 거절한_뒤의_결과_알림은_전경이어도_띄운다() {
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         ringing()

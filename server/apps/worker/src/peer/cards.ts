@@ -125,9 +125,9 @@ export async function syncPeerCards(deps: PeerNotifyDeps, job: PeerNotifyJob): P
         cardId = put.cardId;
         envs.push(...put.envs.map((env) => ({ userId, env })));
       }
-      const push = (kind: PeerPush['kind'], title: string, body: string) => pushes.push({ userId, errandId: e.id, cardId: cardId!, kind, title, body });
+      const push = (kind: PeerPush['kind'], title: string, body: string, ttlMs?: number) => pushes.push({ userId, errandId: e.id, cardId: cardId!, kind, title, body, ...(ttlMs === undefined ? {} : { ttlMs }) });
       const asked = state.status === 'open' && (before?.state.status !== 'open' || before.state.proposalId !== state.proposalId);
-      if (asked) push('ask', `${view.name}님 일로 확인이 필요해요`, '');
+      if (asked) push('ask', `${view.name}님 일로 확인이 필요해요`, '', e.waitUntil ? e.waitUntil.getTime() - deps.now().getTime() : undefined);
 
       const changedTo = (text: string) => state.statusText === text && before?.state.statusText !== text;
       if (changedTo(CANCELLED_APPOINTMENT_TEXT)) {
