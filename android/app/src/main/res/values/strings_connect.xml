@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connections_empty">연결한 서비스가 없어요</string>
+</resources>

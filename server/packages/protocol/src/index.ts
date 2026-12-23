@@ -12,6 +12,7 @@ export * from './invites.js';
 export * from './connect.js';
 export * from './memories.js';
 export * from './schedules.js';
+export * from './scheduleRule.js';
 export * from './explore.js';
 export * from './push.js';
 export * from './proactiveBundles.js';

@@ -16,6 +16,9 @@ import kr.co.sandcorp.pickle.ui.live.TakeoverHost
 import kr.co.sandcorp.pickle.ui.peer.PeerTalkHost
 import kr.co.sandcorp.pickle.ui.peer.ContactsUi
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
+import kr.co.sandcorp.pickle.ui.proactive.ConnectOverlay
+import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
 import kr.co.sandcorp.pickle.vault.Vault
 
 /** 약관 본문이 바뀌면 올린다. 서버는 동의한 판을 그대로 기록한다. */
@@ -46,12 +49,13 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts) { Box {
+        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive)) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             PeerTalkHost(controller.peerTalk, chatRequests) { peer ->
             ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, peer = peer, chatRequests = chatRequests, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone, controller::notifyPeer, controller::setNotifyPeer), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
             }
             TakeoverHost(controller.takeovers)
+            ConnectOverlay(vault)
         } }
     }
 }

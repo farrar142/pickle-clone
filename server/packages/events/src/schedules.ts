@@ -1,0 +1,294 @@
+// 예약을 만들고 고치고 지우는 곳(명세 06 §5). api(`/v1/schedules`)와 worker(대화의 예약 도구·브리핑·답장 확인)가 함께 쓴다.
+import { and, count, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
+import {
+  briefingLeadMs,
+  firstNextAt,
+  instantOf,
+  parseScheduleRule,
+  wallTime,
+  type ScheduleKind,
+  type ScheduleRule,
+  type ScheduleState,
+  type WireSchedule,
+  type WireScheduleRun,
+} from '@pickle/protocol';
+import { publishEvent } from './bus.js';
+
+export type ScheduleRow = typeof schedules.$inferSelect;
+export type ScheduleRunRow = typeof scheduleRuns.$inferSelect;
+export type ScheduleRunStatus = ScheduleRunRow['status'];
+
+/** 아직 끝나지 않은 실행의 상태. */
+export const UNFINISHED_RUNS: ScheduleRunStatus[] = ['queued', 'running', 'delivering', 'waiting'];
+
+/** 켜진 예약(브리핑 제외)과 피클이 스스로 만드는 것의 상한. */
+export const SCHEDULE_LIMITS = { on: 10, pickleOn: 3, pickleNewPerDay: 2, pickleLifeDays: 14, pickleDailyRuns: 7, reviveDays: 90 };
+
+export const INSTRUCTION_MAX = 200;
+export const BRIEFING_TITLE = '아침 브리핑';
+const DAY = 24 * 60 * 60_000;
+
+export type ScheduleErrorCode = 'invalid' | 'not_found' | 'version' | 'limit' | 'past' | 'revived';
+
+const MESSAGES: Record<ScheduleErrorCode, string> = {
+  invalid: '요청이 올바르지 않아요.',
+  not_found: '찾을 수 없어요.',
+  version: '그새 바뀌었어요. 새로 불러와 주세요.',
+  limit: '켜 둘 수 있는 예약이 꽉 찼어요.',
+  past: '지난 시각이에요. 시각을 새로 정해 주세요.',
+  revived: '지웠거나 멈춘 것과 같아요.',
+};
+
+export class ScheduleError extends Error {
+  constructor(readonly code: ScheduleErrorCode) {
+    super(MESSAGES[code]);
+  }
+}
+
+export const leadOf = (kind: ScheduleKind, userId: string): number => (kind === 'briefing' ? briefingLeadMs(userId) : 0);
+
+export function toWireSchedule(s: ScheduleRow): WireSchedule {
+  return {
+    id: s.id,
+    kind: s.kind,
+    madeBy: s.madeBy,
+    title: s.title,
+    instruction: s.instruction,
+    rule: s.rule as Record<string, unknown>,
+    nextAt: s.state === 'on' ? (s.nextAt?.toISOString() ?? null) : null,
+    state: s.state,
+    version: s.version,
+  };
+}
+
+export function toWireRun(r: ScheduleRunRow, timeZone: string): WireScheduleRun {
+  return {
+    id: r.id,
+    status: r.status,
+    scheduledAt: (r.deliverAt ?? instantOf(r.slot, timeZone)).toISOString(),
+    startedAt: r.startedAt?.toISOString() ?? null,
+    finishedAt: r.finishedAt?.toISOString() ?? null,
+  };
+}
+
+/** 사용자 행을 잠근다: 같은 사람의 한도 검사와 실행 만들기가 줄 선다. */
+export async function lockScheduleOwner(tx: DbExecutor, userId: string): Promise<{ timezone: string } | null> {
+  const [u] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)).for('no key update');
+  return u ?? null;
+}
+
+/** 켜진 예약 한도. `except` 는 다시 켜는 예약 자신. */
+async function assertRoom(tx: DbExecutor, userId: string, madeBy: ScheduleRow['madeBy'], except?: string): Promise<void> {
+  const where = and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), ...(except ? [ne(schedules.id, except)] : []));
+  const [all] = await tx.select({ n: count() }).from(schedules).where(where);
+  if (all!.n >= SCHEDULE_LIMITS.on) throw new ScheduleError('limit');
+  if (madeBy !== 'pickle') return;
+  const [own] = await tx.select({ n: count() }).from(schedules).where(and(where, eq(schedules.madeBy, 'pickle')));
+  if (own!.n >= SCHEDULE_LIMITS.pickleOn) throw new ScheduleError('limit');
+}
+
+/** 끝나지 않은 실행을 취소한다. `running` 은 지울 때만. 작업이 달린 실행의 작업을 멈추는 것은 실행 쪽이 한다. */
+export async function cancelRunsTx(tx: DbExecutor, scheduleId: string, now: Date, o: { running: boolean }): Promise<void> {
+  const statuses: ScheduleRunStatus[] = o.running ? UNFINISHED_RUNS : ['queued', 'delivering', 'waiting'];
+  await tx
+    .update(scheduleRuns)
+    .set({ status: 'cancelled', summary: null, finishedAt: now })
+    .where(and(eq(scheduleRuns.scheduleId, scheduleId), inArray(scheduleRuns.status, statuses)));
+}
+
+export interface NewSchedule {
+  userId: string;
+  kind: ScheduleKind;
+  madeBy: ScheduleRow['madeBy'];
+  title: string;
+  instruction?: string;
+  rule: ScheduleRule;
+  /** 종류가 쓰는 값(답장 확인의 메일 대화 등). */
+  target?: Record<string, unknown>;
+  /** 같은 대상(메일 대화, 같은 글)의 키. 피클이 만드는 것은 지웠거나 멈춘 것을 90일 동안 되살리지 않는다. */
+  key?: string;
+  expiresAt?: Date;
+}
+
+/** 예약을 만든다. 브리핑은 하나뿐이라 이미 있으면 그것을 돌려준다(`created: false`). 한도·꼴은 `ScheduleError`. */
+export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, now: Date): Promise<{ schedule: ScheduleRow; created: boolean }> {
+  const rule = parseScheduleRule(input.rule);
+  const instruction = (input.instruction ?? '').trim();
+  const title = input.title.trim().slice(0, INSTRUCTION_MAX);
+  if (!rule || !title || instruction.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
+  if (input.kind === 'briefing' && rule.every !== 'daily') throw new ScheduleError('invalid');
+  if (input.madeBy === 'pickle' && rule.every !== 'once' && rule.every !== 'daily') throw new ScheduleError('invalid');
+  const out = await db.transaction(async (tx) => {
+    const user = await lockScheduleOwner(tx, input.userId);
+    if (!user) throw new ScheduleError('not_found');
+    if (input.kind === 'briefing') {
+      await tx.update(users).set({ briefingState: 'created' }).where(eq(users.id, input.userId));
+      const [existing] = await tx.select().from(schedules).where(and(eq(schedules.userId, input.userId), eq(schedules.kind, 'briefing'), isNull(schedules.deletedAt)));
+      if (existing) return { schedule: existing, created: false };
+    } else {
+      await assertRoom(tx, input.userId, input.madeBy);
+    }
+    if (input.madeBy === 'pickle' && input.kind !== 'briefing') await assertPickleMayMake(tx, input, user.timezone, now);
+    const nextAt = firstNextAt(rule, user.timezone, now, leadOf(input.kind, input.userId));
+    if (!nextAt) throw new ScheduleError('past');
+    const life = input.madeBy === 'pickle' && input.kind !== 'briefing' ? new Date(now.getTime() + SCHEDULE_LIMITS.pickleLifeDays * DAY) : null;
+    const [row] = await tx
+      .insert(schedules)
+      .values({
+        userId: input.userId,
+        kind: input.kind,
+        madeBy: input.madeBy,
+        title,
+        instruction,
+        rule,
+        anchorDay: rule.every === 'monthly' ? rule.day : null,
+        nextAt,
+        target: input.key ? { ...input.target, key: input.key } : (input.target ?? null),
+        expiresAt: life && input.expiresAt ? new Date(Math.min(life.getTime(), input.expiresAt.getTime())) : (input.expiresAt ?? life),
+        createdAt: now,
+      })
+      .returning();
+    return { schedule: row!, created: true };
+  });
+  if (out.created) await publishEvent(db, redis, input.userId, 'schedule.updated', { scheduleId: out.schedule.id });
+  return out;
+}
+
+async function assertPickleMayMake(tx: DbExecutor, input: NewSchedule, timeZone: string, now: Date): Promise<void> {
+  const today = wallTime(now, timeZone);
+  today.setUTCHours(0, 0, 0, 0);
+  const [made] = await tx
+    .select({ n: count() })
+    .from(schedules)
+    .where(and(eq(schedules.userId, input.userId), eq(schedules.madeBy, 'pickle'), ne(schedules.kind, 'briefing'), gte(schedules.createdAt, instantOf(today, timeZone))));
+  if (made!.n >= SCHEDULE_LIMITS.pickleNewPerDay) throw new ScheduleError('limit');
+  if (!input.key) return;
+  const since = new Date(now.getTime() - SCHEDULE_LIMITS.reviveDays * DAY);
+  const [blocked] = await tx
+    .select({ id: schedules.id })
+    .from(schedules)
+    .where(
+      and(
+        eq(schedules.userId, input.userId),
+        eq(schedules.kind, input.kind),
+        sql`${schedules.target}->>'key' = ${input.key}`,
+        or(and(isNull(schedules.deletedAt), inArray(schedules.state, ['on', 'paused'])), gt(schedules.deletedAt, since)),
+      ),
+    )
+    .limit(1);
+  if (blocked) throw new ScheduleError('revived');
+}
+
+export interface SchedulePatch {
+  userId: string;
+  id: string;
+  /** 주면 지금 판과 같아야 한다. */
+  version?: number;
+  state?: 'on' | 'paused';
+  rule?: unknown;
+  instruction?: string;
+}
+
+async function lockMine(tx: DbExecutor, userId: string, id: string): Promise<{ row: ScheduleRow; timezone: string }> {
+  const user = await lockScheduleOwner(tx, userId);
+  const [row] = await tx
+    .select()
+    .from(schedules)
+    .where(and(eq(schedules.id, id), eq(schedules.userId, userId), isNull(schedules.deletedAt)))
+    .for('update');
+  if (!user || !row) throw new ScheduleError('not_found');
+  return { row, timezone: user.timezone };
+}
+
+/**
+ * 고치기·멈추기·다시 시작. 도는 실행은 시작할 때의 내용으로 끝나고, 멈추면 아직 돌지 않는 실행을 취소한다.
+ * 끝난 예약은 때를 새로 주면 다시 켜진다.
+ */
+export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch, now: Date): Promise<ScheduleRow> {
+  const saved = await db.transaction(async (tx) => {
+    const { row, timezone } = await lockMine(tx, patch.userId, patch.id);
+    if (patch.version !== undefined && patch.version !== row.version) throw new ScheduleError('version');
+    const set: Partial<typeof schedules.$inferInsert> = { version: row.version + 1 };
+    let rule = parseScheduleRule(row.rule)!;
+    if (patch.rule !== undefined) {
+      const next = parseScheduleRule(patch.rule);
+      if (!next || (row.kind === 'briefing' && next.every !== 'daily') || (row.kind === 'check_reply')) throw new ScheduleError('invalid');
+      if (row.madeBy === 'pickle' && row.kind !== 'briefing' && next.every !== 'once' && next.every !== 'daily') throw new ScheduleError('invalid');
+      rule = next;
+      set.rule = next;
+      set.anchorDay = next.every === 'monthly' ? next.day : null;
+    }
+    if (patch.instruction !== undefined) {
+      const text = patch.instruction.trim();
+      if (row.kind === 'check_reply' || text.length > INSTRUCTION_MAX || (!text && row.kind !== 'briefing')) throw new ScheduleError('invalid');
+      set.instruction = text;
+      if (row.kind !== 'briefing') set.title = text;
+    }
+    const state: ScheduleState = patch.state ?? (row.state === 'ended' && patch.rule !== undefined ? 'on' : row.state);
+    if (state === 'on' && (row.state !== 'on' || patch.rule !== undefined)) {
+      if (row.state !== 'on' && row.kind !== 'briefing') await assertRoom(tx, patch.userId, row.madeBy, row.id);
+      const nextAt = firstNextAt(rule, timezone, now, leadOf(row.kind, row.userId));
+      if (!nextAt) throw new ScheduleError('past');
+      set.nextAt = nextAt;
+      if (row.state !== 'on') set.failures = 0;
+    }
+    if (state === 'paused' && row.state === 'ended') throw new ScheduleError('invalid');
+    set.state = state;
+    if (state === 'paused') set.nextAt = null;
+    if (state === 'paused' && row.state === 'on') await cancelRunsTx(tx, row.id, now, { running: false });
+    if (row.kind === 'briefing' && patch.state !== undefined) await tx.update(users).set({ briefingState: patch.state === 'on' ? 'created' : 'removed' }).where(eq(users.id, patch.userId));
+    const [updated] = await tx.update(schedules).set(set).where(eq(schedules.id, row.id)).returning();
+    return updated!;
+  });
+  await publishEvent(db, redis, patch.userId, 'schedule.updated', { scheduleId: saved.id });
+  return saved;
+}
+
+/** 지운다. 행은 90일 되살리기 금지에 쓰려고 남기고 할 일은 비운다. 도는 실행까지 취소한다. */
+export async function removeSchedule(db: Db, redis: Redis, o: { userId: string; id: string }, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { row } = await lockMine(tx, o.userId, o.id);
+    await tx.update(schedules).set({ deletedAt: now, instruction: '', nextAt: null, version: row.version + 1 }).where(eq(schedules.id, row.id));
+    await cancelRunsTx(tx, row.id, now, { running: true });
+    if (row.kind === 'briefing') await tx.update(users).set({ briefingState: 'removed' }).where(eq(users.id, o.userId));
+  });
+  await publishEvent(db, redis, o.userId, 'schedule.updated', { scheduleId: o.id });
+}
+
+/** 앱이 보낸 시간대를 적고, 바뀌었으면 켜진 예약의 다음 때를 다시 잡는다. 이미 때가 된 것은 그대로 둔다. */
+export async function setTimeZone(db: Db, redis: Redis, userId: string, timeZone: string, now: Date): Promise<boolean> {
+  const moved = await db.transaction(async (tx) => {
+    const [changed] = await tx.update(users).set({ timezone: timeZone }).where(and(eq(users.id, userId), ne(users.timezone, timeZone))).returning({ id: users.id });
+    if (!changed) return null;
+    const rows = await tx
+      .select()
+      .from(schedules)
+      .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), gt(schedules.nextAt, now)))
+      .for('update');
+    const ids: string[] = [];
+    for (const row of rows) {
+      const rule = parseScheduleRule(row.rule);
+      if (!rule) continue;
+      // 지난 한 번짜리(동쪽으로 옮긴 경우)는 지금 때가 된 것으로 둔다.
+      const nextAt = firstNextAt(rule, timeZone, now, leadOf(row.kind, userId)) ?? now;
+      if (nextAt.getTime() === row.nextAt!.getTime()) continue;
+      await tx.update(schedules).set({ nextAt }).where(eq(schedules.id, row.id));
+      ids.push(row.id);
+    }
+    return ids;
+  });
+  for (const scheduleId of moved ?? []) await publishEvent(db, redis, userId, 'schedule.updated', { scheduleId });
+  return moved !== null;
+}
+
+/** 시험용(`DEV_CLOCK_ALLOW`): 그 예약의 때를 지금으로 당긴다. 브리핑은 보내는 때도 지금이다. */
+export async function pullSchedule(db: Db, userId: string, id: string, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { row } = await lockMine(tx, userId, id);
+    if (row.state === 'paused') throw new ScheduleError('invalid');
+    const target = row.kind === 'briefing' ? { ...(row.target as Record<string, unknown> | null), dueNow: true } : row.target;
+    await tx.update(schedules).set({ state: 'on', nextAt: now, target }).where(eq(schedules.id, row.id));
+  });
+}

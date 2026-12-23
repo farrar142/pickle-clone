@@ -8,14 +8,13 @@ import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBo
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
+import { sendUserMessage } from '../userMessage.js';
 
 /** 액세스 토큰이 만료된 연결을 닫는 코드. 앱은 갱신한 뒤 마지막 이벤트 번호로 다시 붙는다. */
 export const CLOSE_TOKEN_EXPIRED = 4401;
 const MAX_TEXT = 4000;
 /** 사용자가 정하는 clientId 는 UUID 만 받는다(서버가 만드는 `setup:`·`turn:`·`confirm:` 이름과 겹치지 않게). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** 대화가 열리는 온보딩 단계(자율 수준 고르기부터). */
-const CHAT_STEPS = new Set(['autonomy', 'done']);
 /** setTimeout 의 상한(약 24.8일). 넘기면 즉시 실행된다. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -126,19 +125,11 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
         const clientId = msg.payload.clientId!;
         if (!UUID.test(clientId)) return closeSocket(1008, 'invalid clientId');
         const reject = (code: string) => s.send(JSON.stringify({ type: 'error', ts: new Date(now()).toISOString(), payload: { code, clientId } }));
-        const [u] = await db.select({ step: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
-        if (!u || !CHAT_STEPS.has(u.step)) return reject('onboarding_required');
-        // 사용자당 분당 한도(고정 창). 넘으면 저장도 모델 호출도 하지 않는다.
-        const key = `pickle:rate:${userId}:${Math.floor(now() / 60_000)}`;
-        const count = await redis.incr(key);
-        if (count === 1) await redis.expire(key, 120);
-        if (count > ctx.config.chatRatePerMinute) return reject('rate_limited');
-        const posted = await postMessage(db, redis, { userId, role: 'user', kind: 'text', body: { text }, clientId });
-        // 새 말의 판정이 끝날 때까지 버튼 답을 잡아 둔다(둘째 조각 명세 §6). 표시는 worker 가 치운다.
-        if (posted.created) await markPending(redis, 'judging', userId, posted.message.id, ctx.config.judgeHoldMs);
-        // 같은 clientId 의 재전송은 같은 ack. 이미 있던 메시지는 대화 차례를 다시 만들지 않는다.
-        s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: posted.message.id } }));
-        if (posted.created) await ctx.chatQueue.enqueueTurn(userId, posted.message.id);
+        const sent = await sendUserMessage(ctx, userId, { text }, clientId);
+        if (!sent.ok) return reject(sent.code);
+        // 같은 clientId 의 재전송은 같은 ack.
+        s.send(JSON.stringify({ type: 'message.ack', ts: new Date(now()).toISOString(), payload: { clientId, messageId: sent.messageId } }));
+        await sent.enqueue();
       } else if (msg.type === 'permission.answer') {
         // 판정을 기다리는 동안 다음 말(다시 바꾸는 말)을 막지 않게 입력 줄 밖에서 돈다.
         void answer(s, msg.payload.requestId!, msg.payload.optionId!).catch((e) => req.log.error({ err: e, userId }, '허락 답 처리 실패'));

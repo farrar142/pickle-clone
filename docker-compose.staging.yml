@@ -13,6 +13,8 @@ services:
       GOOGLE_REVOKE_URL: ${GOOGLE_REVOKE_URL:-http://dev-google:8094/revoke}
       GMAIL_API_URL: ${GMAIL_API_URL:-http://dev-google:8094}
       CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
+      # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
+      DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:?}
       LIVE_TURN_URLS: ${LIVE_TURN_URLS:?}

@@ -2,6 +2,7 @@ import { addEventFeature } from './connect/addEvent.js';
 import { linkFeature } from './connect/link.js';
 import { lookUpFeature } from './connect/lookUp.js';
 import { syncFeature } from './connect/sync.js';
+import { exploreFeature } from './explore.js';
 import type { WorkerFeature } from './feature.js';
 import { briefingFeature } from './schedule/briefing.js';
 import { checkReplyFeature } from './schedule/checkReply.js';
@@ -18,4 +19,5 @@ export const FEATURES: readonly WorkerFeature[] = [
   scheduleToolsFeature,
   briefingFeature,
   checkReplyFeature,
+  exploreFeature,
 ];
