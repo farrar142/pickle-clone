@@ -13,7 +13,7 @@ import { html, startFakeWeb, type Route } from './fakeWeb.js';
 const exe = findChromium();
 const ownAddress = Object.values(networkInterfaces())
   .flat()
-  .find((i) => i && !i.internal && i.family === 'IPv4')?.address;
+  .find((i) => i && !i['internal'] && i.family === 'IPv4')?.address;
 
 /** 문을 컨테이너에서와 같은 방식(`node -e`)으로 띄운다. `map` 은 가짜 이름을 가짜 웹으로 보낸다. */
 async function startGate(map: Record<string, string>): Promise<{ port: number; child: ChildProcess }> {

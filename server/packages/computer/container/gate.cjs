@@ -10,24 +10,20 @@ const dns = require('node:dns');
 /** `map` 은 시험의 가짜 웹만 쓴다(명령줄로만 받는다). */
 const { port = 3129, map = {} } = JSON.parse(process.argv[1] || '{}');
 
-const fixed = [
-  ['0.0.0.0', 8, 'ipv4'],
-  ['127.0.0.0', 8, 'ipv4'],
-  ['169.254.0.0', 16, 'ipv4'],
-  ['::', 128, 'ipv6'],
-  ['::1', 128, 'ipv6'],
-  ['fe80::', 10, 'ipv6'],
-];
+const fixed = ['0.0.0.0/8', '127.0.0.0/8', '169.254.0.0/16', '::/128', '::1/128', 'fe80::/10'];
 
 /** 컨테이너의 망 주소는 떠 있는 동안 늘 수 있어 연결마다 다시 본다. */
 function closed() {
   const list = new net.BlockList();
-  for (const [address, prefix, family] of fixed) list.addSubnet(address, prefix, family);
+  for (const range of fixed) {
+    const [address, prefix] = range.split('/');
+    list.addSubnet(address, Number(prefix), net.isIPv6(address) ? 'ipv6' : 'ipv4');
+  }
   for (const i of Object.values(os.networkInterfaces()).flat()) {
     const [address, prefix] = (i.cidr || `${i.address}/${i.family === 'IPv4' ? 32 : 128}`).split('/');
     const family = i.family === 'IPv4' ? 'ipv4' : 'ipv6';
     list.addAddress(address, family);
-    if (!i.internal) list.addSubnet(address, Number(prefix), family);
+    if (!i['internal']) list.addSubnet(address, Number(prefix), family);
   }
   return list;
 }
