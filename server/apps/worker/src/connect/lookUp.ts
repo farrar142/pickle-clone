@@ -199,7 +199,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
       await say({ text: NOTHING_TEXT });
       return false;
     }
-    if (o.args.purpose === 'add_event' && proposeFromMail) return await proposeFromMail(deps, o, { mails, lines: found, timeZone });
+    if (o.args.purpose === 'add_event') return await proposeFromMail(deps, o, { mails, lines: found, timeZone });
     const reply = await runReader({
       router: deps.router,
       userId: o.userId,
@@ -228,7 +228,7 @@ async function available(deps: FeatureDeps, userId: string) {
 }
 
 /** 메일에서 일정을 넣는 목적은 그것을 맡는 기능이 있고 캘린더도 읽을 수 있을 때만 준다. */
-const toolsFor = (have: { mail: boolean; calendar: boolean }) => lookUpToolSet({ addEvent: proposeFromMail !== null && have.mail && have.calendar });
+const toolsFor = (have: { mail: boolean; calendar: boolean }) => lookUpToolSet({ addEvent: have.mail && have.calendar });
 
 const GUIDE = '연결된 메일·일정에 대해 물으면 look_up 을 부른다. 찾은 내용은 네가 보지 못하니 내용을 지어 말하지 않는다.';
 

@@ -327,3 +327,14 @@ describe('가짜 모델 서버 — 예약', () => {
     expect(ask('우산 챙기라고 내일 알려 줘')).toMatchObject({ name: 'remind_later', input: { rule: { every: 'once', date: '2027-01-01', time: '09:00' } } });
   });
 });
+
+describe('가짜 모델 서버 — 일정 넣기', () => {
+  const NOW = { role: 'user', content: '[지금] 2026년 12월 31일 (목) 08:00 (한국 시간)' };
+  const ask = (text: string, ...names: string[]) => reply({ system: '', tools: tools(...names), messages: [{ role: 'user', content: text }, NOW] }, ctx)[0];
+
+  it('말에서 만들고, 연결이 없으면 연결을 권하고, 메일 일정은 look_up 을 부른다', () => {
+    expect(ask('일정에 치과 넣어 줘', 'add_event')).toMatchObject({ name: 'add_event', input: { quote: '일정에 치과 넣어 줘', title: '치과', start: '2027-01-01T15:00' } });
+    expect(ask('일정에 치과 넣어 줘', 'request_connection')).toMatchObject({ name: 'request_connection', input: { service: 'calendar' } });
+    expect(ask('그 예약 메일 일정에 넣어 줘', 'look_up', 'add_event')).toMatchObject({ name: 'look_up', input: { kind: 'mail', purpose: 'add_event' } });
+  });
+});

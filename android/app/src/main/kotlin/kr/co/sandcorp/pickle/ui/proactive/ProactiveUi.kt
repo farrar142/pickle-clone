@@ -30,7 +30,12 @@ data class ProactiveReady(
     val explore: Boolean = EXPLORE_READY,
 )
 
-data class ProactiveUi(val ready: ProactiveReady = ProactiveReady(), val server: ProactiveServer? = null)
+data class ProactiveUi(
+    val ready: ProactiveReady = ProactiveReady(),
+    val server: ProactiveServer? = null,
+    /** 서버가 금고의 값을 써야 하는 누름 앞에서 접근을 갱신한다. */
+    val keepAccess: suspend () -> Unit = {},
+)
 
 val LocalProactive = compositionLocalOf { ProactiveUi() }
 
