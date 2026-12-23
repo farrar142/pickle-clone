@@ -63,12 +63,12 @@ export class View {
     this.lookAt(middle);
   }
 
-  /** 처음 상태: 가로 화면은 폭에 꽉 차게, 세로 화면은 확대해 가운데. */
+  /** 처음 상태: 가로 화면은 영상 전체가 보이게, 세로 화면은 확대해 가운데. */
   reset(): void {
     this.offset = { x: 0, y: 0 };
     this.zoom = 1;
     if (!this.fit) return;
-    this.zoom = this.screen.width > this.screen.height ? this.screen.width / (this.video.width * this.fit) : PORTRAIT_ZOOM;
+    this.zoom = this.screen.width > this.screen.height ? 1 : PORTRAIT_ZOOM;
     this.lookAt({ x: this.video.width / 2, y: this.video.height / 2 });
   }
 
