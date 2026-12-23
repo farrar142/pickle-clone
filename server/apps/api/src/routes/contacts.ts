@@ -70,6 +70,13 @@ export function dbContactFinder(db: DbExecutor): ContactFinder {
   };
 }
 
+/** 내 연락처 ID(없으면 만든다). 피클이 없으면 null. */
+export async function ensureContactId(db: DbExecutor, userId: string): Promise<string | null> {
+  await db.update(pickles).set({ contactId: newContactId() }).where(and(eq(pickles.userId, userId), isNull(pickles.contactId)));
+  const [p] = await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, userId));
+  return p?.contactId ?? null;
+}
+
 /** 두 사람의 연결을 바꾸는 길은 줄 선다. 동시에 서로 추가해도 한쪽은 상대의 행을 본다. */
 async function lockPair(w: PeerWork, a: string, b: string): Promise<void> {
   const key = `contact-pair:${[a, b].sort().join(':')}`;
@@ -101,10 +108,9 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   const changed = (userId: string) => publishEvent(db, redis, userId, 'contacts.changed', {});
 
   async function contactIdOf(userId: string): Promise<string> {
-    await db.update(pickles).set({ contactId: newContactId() }).where(and(eq(pickles.userId, userId), isNull(pickles.contactId)));
-    const [p] = await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, userId));
-    if (!p?.contactId) throw notFound();
-    return p.contactId;
+    const id = await ensureContactId(db, userId);
+    if (!id) throw notFound();
+    return id;
   }
 
   /** ID 로 상대를 찾는다. 맞든 틀리든 한 번으로 센다. */

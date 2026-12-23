@@ -85,6 +85,13 @@
       "when": 1798002646248,
       "tag": "0011_peer_talk",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798004604613,
+      "tag": "0012_invite_links",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { lookupInvite } from '@pickle/db';
+import { eq } from 'drizzle-orm';
+import { lookupInvite, normalizeInviteCode, pickles } from '@pickle/db';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
 import { signInviteToken } from '../tokens.js';
+import { escapeHtml, openAppPage } from './appTicket.js';
+
+const JOIN_MAX = 30;
+const JOIN_WINDOW_MS = 10 * 60 * 1000;
+/** 발급하는 코드의 꼴(`generateInviteCode`). 꼴이 아니면 DB 를 읽지 않는다. */
+const CODE_SHAPE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{12}$/;
 
 export function registerInviteRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config, now } = ctx;
@@ -28,10 +35,38 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: AppContext): voi
     const code = typeof body?.code === 'string' ? body.code.trim() : '';
     if (!code || code.length > 64) return fail(400, 'invite_invalid', '초대 코드를 확인해 주세요.');
 
-    const found = await lookupInvite(db, code);
+    const found = await lookupInvite(db, code, new Date(now()));
     if (found.status === 'unknown') return fail(400, 'invite_invalid', '초대 코드를 확인해 주세요.');
-    if (found.status !== 'ok') return fail(409, 'invite_used', '이미 사용된 초대 코드예요.');
+    if (found.status === 'used') return fail(409, 'invite_used', '이미 사용된 초대 코드예요.');
+    if (found.status === 'closed') return fail(409, 'invite_closed', '쓸 수 없는 초대예요.');
     const inviteToken = await signInviteToken(config.sessionJwtSecret, found.id, config.inviteTokenTtlSeconds, now());
-    return { inviteToken };
+    const [inviter] = found.inviterUserId ? await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, found.inviterUserId)) : [];
+    return { inviteToken, ...(inviter?.contactId ? { inviterContactId: inviter.contactId } : {}) };
+  });
+
+  const joinLimiter = new RateLimiter(JOIN_MAX, JOIN_WINDOW_MS, now);
+
+  // 초대 링크를 브라우저로 연 사람의 페이지(명세 05 §12). 앱이 있으면 App Link 가 먼저 잡는다.
+  app.get('/join/:code', async (req, reply) => {
+    const wait = joinLimiter.hit(`ip:${req.ip}`);
+    if (wait !== null) return sendError(reply, new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) }));
+    const code = normalizeInviteCode((req.params as { code: string }).code);
+    const usable = CODE_SHAPE.test(code) && (await lookupInvite(db, code, new Date(now()))).status === 'ok';
+    let page: string;
+    if (usable) {
+      const base = new URL(config.publicBaseUrl);
+      const href = `intent://${base.host}/join/${code}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
+      const shown = code.match(/.{4}/g)!.join('-');
+      page = openAppPage(href, '', `<a href="${escapeHtml(config.appDownloadUrl)}">앱 받기</a><p>초대 코드<br><code>${shown}</code></p>`);
+    } else {
+      page = openAppPage(null, '쓸 수 없는 초대예요');
+    }
+    return reply
+      .code(usable ? 200 : 404)
+      .header('cache-control', 'no-store')
+      .header('referrer-policy', 'no-referrer')
+      .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+      .type('text/html; charset=utf-8')
+      .send(page);
   });
 }
