@@ -1,0 +1,245 @@
+import { and, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cards, contacts, peerErrands, peerMessages, peerProposals, peerUsage, pickles, users } from '@pickle/db';
+import { answerProposal, cancelAppointment, cancelErrand, onDisconnected, openErrand, runPeer, type PeerChange, type PeerDeps, type Speaker, type SpeakerAction } from '@pickle/events';
+import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState, type PeerResultCardState } from '@pickle/protocol';
+import { PEER_TURNS_PER_PEER, runPeerTurn, sweepPeer } from '../src/peer/engine.js';
+import { ASK_ALERTS_PER_DAY, kstDay, sendPeerPush, syncPeerCards, type PeerNotifyDeps } from '../src/peer/cards.js';
+import { noopPush, type PeerPush } from '../src/push.js';
+import { startWorkers } from '../src/workers.js';
+import { createEnv, type Env } from './helpers.js';
+
+let env: Env;
+let now = new Date('2026-12-23T00:00:00Z');
+const delivered: string[] = [];
+let changes: PeerChange[] = [];
+const pushes: PeerPush[] = [];
+let deps: PeerDeps;
+let notify: PeerNotifyDeps;
+
+beforeAll(async () => {
+  env = await createEnv();
+  deps = {
+    db: env.t.db,
+    redis: env.redis,
+    now: () => now,
+    transport: { deliver: async (id) => void delivered.push(id) },
+    tasks: { create: async () => {}, cancel: async () => {} },
+    changed: async (c) => void changes.push(c),
+  };
+  notify = { db: env.t.db, redis: env.redis, now: () => now, push: { ...noopPush, sendPeer: async (p) => void pushes.push(p) } };
+});
+afterAll(() => env.close());
+
+/** 모인 변화를 worker 처럼 카드에 옮긴다. */
+const sync = async () => {
+  const todo = changes;
+  changes = [];
+  for (const c of todo) await syncPeerCards(notify, c);
+};
+const newUser = async () => (await env.t.db.insert(users).values({ onboardingStep: 'done', createdAt: new Date('2026-01-01T00:00:00Z') }).returning({ id: users.id }))[0]!.id;
+const add = (userId: string, peerUserId: string, alias: string) => env.t.db.insert(contacts).values({ userId, peerUserId, alias });
+const pair = async (connected = true) => {
+  const [a, b] = [await newUser(), await newUser()];
+  await env.t.db.insert(pickles).values({ userId: a, name: '지은피클' });
+  await add(a, b, '민수');
+  if (connected) await add(b, a, '지은');
+  return { a, b };
+};
+const open = async (a: string, b: string) => {
+  const r = await openErrand(deps, { requesterId: a, responderId: b, quote: '저녁 되는 날 물어봐' });
+  if (!r.ok) throw new Error(r.reason);
+  await sync();
+  return r.errandId;
+};
+const speaks = (action: SpeakerAction | Error): Speaker => ({
+  speak: async () => {
+    if (action instanceof Error) throw action;
+    return action;
+  },
+});
+const turn = async (id: string, userId: string, action: SpeakerAction | Error) => {
+  await runPeerTurn(deps, speaks(action), id, userId);
+  await sync();
+};
+const errand = async (id: string) => (await env.t.db.select().from(peerErrands).where(eq(peerErrands.id, id)))[0]!;
+const cardsOf = async (id: string, userId: string) => (await env.t.db.select().from(cards).where(and(eq(cards.peerErrandId, id), eq(cards.userId, userId))));
+const card = async (id: string, userId: string) => (await cardsOf(id, userId)).find((c) => c.bundleRef === PEER_CARD_REF)?.state as PeerCardState | undefined;
+const result = async (id: string, userId: string) => (await cardsOf(id, userId)).find((c) => c.bundleRef === PEER_RESULT_CARD_REF)?.state as PeerResultCardState | undefined;
+const pushedTo = (userId: string) => pushes.filter((p) => p.userId === userId).map((p) => p.title + (p.body ? ` / ${p.body}` : ''));
+const reply = (text: string): SpeakerAction => ({ kind: 'reply', text });
+const propose: SpeakerAction = { kind: 'propose', startsAt: '2026-12-26T19:00', place: '강남역' };
+const proposalOf = async (id: string) => (await env.t.db.select().from(peerProposals).where(eq(peerProposals.errandId, id)))[0]!;
+
+describe('대화 차례', () => {
+  it('묻기 → 약속 → 둘 다 승인: 카드·결과 카드·알림이 따라가고, 취소는 상대에게 알린다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    expect(await card(id, a)).toMatchObject({ title: '민수', firstLine: '저녁 되는 날 물어봐', statusText: '이야기하는 중', status: 'waiting' });
+
+    await turn(id, a, reply('토요일 저녁 돼?'));
+    // 답할 것이 없는 응답자에게는 카드가 없다.
+    expect(await card(id, b)).toBeUndefined();
+    await turn(id, b, propose);
+    const open1 = { status: 'open', statusText: '확인해 주세요', approveLabel: '확정', rows: [{ label: '시각', value: '2026년 12월 26일 (토) 19:00' }, { label: '장소', value: '강남역' }] };
+    expect(await card(id, a)).toMatchObject(open1);
+    expect(await card(id, b)).toMatchObject({ ...open1, title: '지은', firstLine: '토요일 저녁 돼?' });
+    expect(pushedTo(a)).toEqual(['민수님 일로 확인이 필요해요']);
+    expect(pushedTo(b)).toEqual(['지은님 일로 확인이 필요해요']);
+
+    const p = await proposalOf(id);
+    await answerProposal(deps, a, p.id, { version: p.version, approve: true });
+    await sync();
+    expect(await card(id, a)).toMatchObject({ status: 'waiting', statusText: '상대 확인을 기다리는 중' });
+    expect(pushedTo(b)).toHaveLength(1);
+    await answerProposal(deps, b, p.id, { version: p.version, approve: true });
+    await sync();
+    expect(await card(id, b)).toMatchObject({ status: 'closed', statusText: '약속이 잡혔어요' });
+    expect(await result(id, a)).toMatchObject({ title: '민수', outcome: '약속이 잡혔어요', rows: open1.rows });
+    expect(await result(id, b)).toBeUndefined();
+    expect(pushedTo(a)).toEqual(['민수님 일로 확인이 필요해요', '민수 / 약속이 잡혔어요']);
+
+    await cancelAppointment(deps, b, p.id);
+    await sync();
+    expect(await card(id, a)).toMatchObject({ statusText: '취소한 약속' });
+    expect((await result(id, a))!.outcome).toBe('취소한 약속');
+    expect(pushedTo(a).at(-1)).toBe('민수님과의 약속이 취소됐어요');
+    expect(pushedTo(b)).toHaveLength(1);
+  });
+
+  it('나를 삭제한 상대가 약속을 취소해도 내 화면은 그대로이고, 내가 지운 사람의 취소는 내게 안 온다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    await turn(id, a, reply('돼?'));
+    await turn(id, b, propose);
+    const p = await proposalOf(id);
+    for (const u of [a, b]) await answerProposal(deps, u, p.id, { version: p.version, approve: true });
+    await runPeer(deps, (w) => onDisconnected(w, a, b, { blocked: false }));
+    await sync();
+    const before = await card(id, a);
+    await cancelAppointment(deps, b, p.id);
+    await sync();
+    expect(await card(id, a)).toEqual(before);
+    expect(await card(id, b)).toMatchObject({ statusText: '취소한 약속' });
+  });
+
+  it('같은 차례의 job 이 겹쳐도 말은 하나이고, 지난 차례의 job 은 아무것도 하지 않는다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    const speaker = speaks(reply('안녕'));
+    await runPeerTurn(deps, speaker, id, a);
+    await runPeerTurn(deps, speaker, id, a);
+    expect(await env.t.db.select().from(peerMessages).where(eq(peerMessages.errandId, id))).toHaveLength(1);
+    expect((await errand(id)).turnUserId).toBe(b);
+  });
+
+  it('실패는 5분 뒤에 다시 하고 세 번이면 끝난다. 부탁 작업이 없으면 부탁 도구를 주지 않는다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    await turn(id, a, reply('예약해 줘'));
+    let allowed: string[] = [];
+    const { NO_PEER_TASKS } = await import('@pickle/events');
+    await runPeerTurn({ ...deps, tasks: NO_PEER_TASKS }, { speak: async (t) => ((allowed = t.allowed), { kind: 'request_owner_action', rows: [{ label: '할 일', value: '예약' }] }) }, id, b);
+    expect(allowed).not.toContain('request_owner_action');
+    expect(await errand(id)).toMatchObject({ failures: 1, state: 'active' });
+    for (const failures of [2, 3]) {
+      now = new Date(now.getTime() + 6 * 60_000);
+      delivered.length = 0;
+      await sweepPeer(deps, { notify, queue: env.queues.peer });
+      expect(delivered).toContain(id);
+      await turn(id, b, new Error('모델 실패'));
+      if (failures === 2) expect((await errand(id)).failures).toBe(2);
+    }
+    expect(await errand(id)).toMatchObject({ state: 'closed', closedReason: 'failed' });
+    expect((await result(id, a))!.outcome).toBe('답을 만들지 못했어요');
+  });
+
+  it('상대가 건 용건의 모델 호출은 상대마다 하루 한도까지고, 넘으면 다음 날로 미룬다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    await turn(id, a, reply('돼?'));
+    await env.t.db.insert(peerUsage).values({ userId: b, peerUserId: a, day: kstDay(now), modelTurns: PEER_TURNS_PER_PEER });
+    await turn(id, b, new Error('부르면 안 된다'));
+    expect(await errand(id)).toMatchObject({ state: 'active', failures: 0, n: 1 });
+    expect((await errand(id)).retryAt!.getTime()).toBeGreaterThan(now.getTime());
+    expect((await card(id, a))!.statusText).toBe('답을 기다리는 중');
+  });
+
+  it('미추가·삭제는 요청자에게 같게 보이고, 24시간 무답은 한 번 알린 뒤 7일에 끝난다', async () => {
+    const never = await pair(false);
+    const gone = await pair();
+    const ids = [await open(never.a, never.b), await open(gone.a, gone.b)];
+    await runPeer(deps, (w) => onDisconnected(w, gone.b, gone.a, { blocked: true }));
+    await sync();
+    for (const [id, u] of [[ids[0]!, never], [ids[1]!, gone]] as const) await turn(id, u.a, reply('돼?'));
+    const [x, y] = [await card(ids[0]!, never.a), await card(ids[1]!, gone.a)];
+    expect({ ...y, errandId: ids[0] }).toEqual(x);
+    expect(x).toMatchObject({ statusText: '아직 답이 없어요. 상대도 나를 추가해야 답이 와요', status: 'waiting' });
+
+    now = new Date(now.getTime() + 25 * 60 * 60_000);
+    for (let i = 0; i < 2; i++) await sweepPeer(deps, { notify });
+    await sync();
+    expect(pushedTo(never.a)).toEqual(['민수 / 아직 답이 없어요']);
+    expect(pushedTo(gone.a)).toEqual(pushedTo(never.a));
+
+    now = new Date(now.getTime() + 7 * 24 * 60 * 60_000);
+    await sweepPeer(deps, { notify });
+    await sync();
+    expect((await result(ids[0]!, never.a))!.outcome).toBe('답이 없어 그만 기다릴게요');
+    expect(await card(ids[0]!, never.b)).toBeUndefined();
+  });
+
+  it('요청자가 그만두면 응답자의 열린 카드가 닫힌다', async () => {
+    const { a, b } = await pair();
+    const id = await open(a, b);
+    await turn(id, a, reply('뭐 좋아해?'));
+    await turn(id, b, { kind: 'ask_owner', question: '뭘 좋아한다고 할까요?' });
+    expect(await card(id, b)).toMatchObject({ status: 'open', statusText: '답을 기다려요', proposalId: null });
+    await cancelErrand(deps, a, id);
+    await sync();
+    expect(await card(id, b)).toMatchObject({ status: 'closed', statusText: '상대가 이야기를 마쳤어요' });
+    expect(await card(id, a)).toMatchObject({ statusText: '그만뒀어요' });
+  });
+
+  it('알림은 설정·알림 끄기·질문의 하루 한도를 따른다', async () => {
+    const { a, b } = await pair();
+    const push: PeerPush = { userId: a, errandId: 'e', cardId: 'c', kind: 'ask', title: 't', body: '' };
+    const e = { requesterId: a, responderId: b };
+    for (let i = 0; i <= ASK_ALERTS_PER_DAY; i++) await sendPeerPush(notify, e, push);
+    expect(pushedTo(a)).toHaveLength(ASK_ALERTS_PER_DAY);
+    await env.t.db.update(contacts).set({ muted: true }).where(eq(contacts.userId, a));
+    await sendPeerPush(notify, e, { ...push, kind: 'result' });
+    await env.t.db.update(contacts).set({ muted: false }).where(eq(contacts.userId, a));
+    await env.t.db.update(users).set({ notifyPeer: false }).where(eq(users.id, a));
+    await sendPeerPush(notify, e, { ...push, kind: 'result' });
+    expect(pushedTo(a)).toHaveLength(ASK_ALERTS_PER_DAY);
+  });
+});
+
+describe('peer 큐', () => {
+  it('넣은 차례를 가짜 말하는 쪽으로 돌리고 카드를 맞춘다', async () => {
+    const { a, b } = await pair();
+    let spoke!: () => void;
+    const done = new Promise<void>((r) => (spoke = r));
+    const workers = startWorkers({
+      db: env.t.db,
+      redis: env.redis,
+      prefix: env.prefix,
+      speaker: {
+        speak: async (t) => {
+          if (t.side === 'responder') spoke();
+          return t.side === 'requester' ? reply('돼?') : { kind: 'reply', text: '돼', close: true };
+        },
+      },
+    });
+    const finished = new Promise<void>((r) => workers.peerNotify.on('completed', async () => ((await result(id, a)) ? r() : undefined)));
+    let id = '';
+    const r = await openErrand(workers.peerDeps, { requesterId: a, responderId: b, quote: '물어봐' });
+    if (!r.ok) throw new Error(r.reason);
+    id = r.errandId;
+    await done;
+    await finished;
+    expect(await errand(id)).toMatchObject({ state: 'closed', closedReason: 'done' });
+    await workers.close();
+  });
+});

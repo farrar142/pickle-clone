@@ -26,7 +26,7 @@ const secrets = secretVaultFromEnv('api');
 if (secrets && !store) console.warn('[api] MINIO_ENDPOINT 가 없다 — 비밀 보관은 404');
 const logs = useLogReaderFromEnv();
 const vault = secrets && logs && store ? { secrets, logs, loginStates: new NodeLoginStateStore({ rows: dbLoginStateRows(handle.db), objects: store, vault: secrets }) } : null;
-const app = buildApp({ db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, peer: { tasks: createPeerTasks({ computerQueue: queues.computerQueue }) } });
+const app = buildApp({ db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await app.listen({ host, port });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
