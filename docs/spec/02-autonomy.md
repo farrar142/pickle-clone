@@ -371,6 +371,34 @@ stateDiagram-v2
 - `answerText` 는 버튼이면 그 버튼의 `label`, 채팅이면 사용자가 쓴 글(최대 200자로 줄임, 말풍선 원문은 그대로).
 - 글은 모두 평문이다. 앱은 마크업을 해석하지 않는다.
 
+### 카드의 끝난 상태·금액·바깥 글 (#609)
+
+번들을 고치면 새 판을 낸다. 새 카드는 `permission-card@2`·`connect-card@2`·`calendar-add-card@2`·`briefing-card@2`·`peer-card@2`·`peer-result@2` 를 가리키고, 이미 있는 카드와 `@1` 번들은 그대로다. 카드는 이름으로 찾는다. 새 표시는 `Text`·`Column` 의 `style` 값과 state 값뿐이라 옛 앱은 본문 글로 그리고 같은 버튼으로 답한다.
+
+| `style` | 뜻 |
+|---|---|
+| `Text` `amount` | 열린 허락 카드의 금액. 버튼 위에 크게 |
+| `Text` `resultAnswered` | 하겠다고 **답했다**. 끝난 것이 아니므로 완료 표시를 쓰지 않는다 |
+| `Text` `resultOk` | 실제로 끝났다 |
+| `Text` `resultNo` | 하지 않았다 |
+| `Text` `resultFail` | 하지 못했다 |
+| `Column` `quote` | 바깥에서 온 글. 세로 선으로 묶고 첫 자식은 출처 caption |
+
+허락 카드의 state:
+
+| 값 | 뜻 |
+|---|---|
+| `rows[].kind = 'amount'` | 금액 줄(하나, 맨 뒤) |
+| `options[].myAnswer` | 「내 답: {label}」. 보내는 중·반영 대기·확인 못 함에서 앱이 그린다 |
+| `options[].unconfirmedText` | 결제·주문 카드의 하는 쪽 선택지에만. 반영을 확인하지 못했을 때의 글(주문이면 「주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요.」) |
+| `resultText`·`result` | 답한 카드의 첫 줄과 종류(`answered`\|`no`). 「주문하기로 답했어요」·「주문하지 않았어요」·「이대로는 주문하지 않았어요」·「내 답: …」 |
+| `resultNote` | 첫 줄에 담지 못한 것(「내 답: …」, 서버가 닫은 까닭) |
+| `myAnswer` | 「내 답: …」. 서버가 닫았으면 `null` |
+
+`resultText` 가 없는 답한 카드는 `@2` 번들도 ✔·✕·↻ 줄로 그린다(서버를 바꾸는 사이). `answerText` 의 뜻은 그대로다.
+
+다른 카드: `connect-card` 의 `scopeText`(읽는 범위 한 줄), `calendar-add-card` 의 `quote`(출처가 있을 때 일정 제목), `briefing-card` 의 `sections[].external`, `peer-card` 의 `firstExternal`(받은 첫 말). 일정 카드는 `open`·`failed` 에서 「넣지 않기」를 고를 수 있고 고르면 「일정에 넣지 않았어요」다. 부탁 카드에서 내가 답할 질문은 「내 답이 필요해요」다.
+
 ## 6. 도구
 
 모델에 보이는 새 도구 4개(넷째는 아래 `end_declined`). 형식은 첫 조각 도구와 같다(JSON Schema, `additionalProperties: false`). 입력이 어긋나면 서버는 실행하지 않고 어긋난 까닭을 도구 결과 글(`ok:false`)로 돌려 모델이 고쳐 다시 부르게 한다.

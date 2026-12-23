@@ -227,7 +227,7 @@ describe('대화 차례', () => {
     const id = await open(a, b);
     await turn(id, a, reply('뭐 좋아해?'));
     await turn(id, b, { kind: 'ask_owner', question: '뭘 좋아한다고 할까요?' });
-    expect(await card(id, b)).toMatchObject({ status: 'open', statusText: '답을 기다려요', proposalId: null });
+    expect(await card(id, b)).toMatchObject({ status: 'open', statusText: '내 답이 필요해요', proposalId: null });
     await cancelErrand(deps, a, id);
     await sync();
     expect(await card(id, b)).toMatchObject({ status: 'closed', statusText: '상대가 이야기를 마쳤어요' });

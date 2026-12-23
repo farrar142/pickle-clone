@@ -146,6 +146,7 @@ async function propose(deps: FeatureDeps, o: { userId: string; taskId?: string; 
         ...(o.event.place ? [{ label: '장소', value: o.event.place }] : []),
       ],
       source: o.sender === null ? null : `메일에서 가져온 내용 · ${o.sender}`,
+      quote: o.sender === null ? null : o.event.title,
       approveLabel: APPROVE_LABEL,
       status: 'open',
       statusText: null,
@@ -304,7 +305,7 @@ async function close(deps: FeatureDeps, userId: string, actionId: string, from: 
     const ops: PatchOp[] = [
       ...statusOps(final, version),
       ...(final.state === 'failed' ? ([{ op: 'replace', path: '/approveLabel', value: RETRY_LABEL }] as PatchOp[]) : []),
-      ...(wipe ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }] as PatchOp[]) : []),
+      ...(wipe ? ([{ op: 'replace', path: '/rows', value: [] }, { op: 'replace', path: '/source', value: null }, { op: 'add', path: '/quote', value: null }] as PatchOp[]) : []),
     ];
     return [(await patchCardTx(tx, { userId, cardId: card.id, ops })).env] as Envelope[];
   });

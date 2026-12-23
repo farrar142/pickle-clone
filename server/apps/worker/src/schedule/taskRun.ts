@@ -218,7 +218,7 @@ async function stopRunTask(deps: FeatureDeps, o: { userId: string; taskId: strin
     const [open] = await tx.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))).for('update');
     const envs: Envelope[] = [];
     if (open) {
-      envs.push(...(await applyPermissionAnswerTx(tx, { userId, requestId: open.id, taskId, optionId: null, answerText: EXPIRED_TEXT, answeredBy: 'chat', declined: true, at: now }, async () => null)));
+      envs.push(...(await applyPermissionAnswerTx(tx, { userId, requestId: open.id, taskId, optionId: null, answerText: EXPIRED_TEXT, answeredBy: 'chat', declined: true, system: true, at: now }, async () => null)));
       // 카드의 값은 옛 앱도 아는 것으로 두고, 만료는 요청 행에 남긴다.
       await tx.update(permissionRequests).set({ answeredBy: 'expired' }).where(eq(permissionRequests.id, open.id));
     }

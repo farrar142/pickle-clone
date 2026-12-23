@@ -1,12 +1,11 @@
 // `peer` 큐의 차례 하나와 1분 정리(명세 05 §5·§9). 모델·검사는 `Speaker` 뒤에 있고, 볼트·컴퓨터 의존은 받지 않는다.
-import { and, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lte, ne, or, sql, like } from 'drizzle-orm';
 import type { Queue } from 'bullmq';
 import { cards, peerErrands, peerMessages, peerProposals, peerUsage, type Db } from '@pickle/db';
 import {
   beginTurn, commitTurn, deferTurn, expireDue, kstDayStart, markReminded, NO_PEER_TASKS, peerNameOf, requeueErrand,
   type PeerDeps, type Speaker, type SpeakerAction, type TurnToken,
 } from '@pickle/events';
-import { PEER_CARD_REF } from '@pickle/protocol';
 import type { PeerJob } from '@pickle/queues';
 import { kstDay, sendPeerPush, type PeerNotifyDeps } from './cards.js';
 
@@ -81,7 +80,7 @@ async function remind(deps: PeerDeps, notify: PeerNotifyDeps): Promise<void> {
     const [card] = await deps.db
       .select({ id: cards.id })
       .from(cards)
-      .where(and(eq(cards.peerErrandId, e.id), eq(cards.userId, e.requesterId), eq(cards.bundleRef, PEER_CARD_REF)));
+      .where(and(eq(cards.peerErrandId, e.id), eq(cards.userId, e.requesterId), like(cards.bundleRef, 'peer-card@%')));
     await sendPeerPush(notify, e, {
       userId: e.requesterId,
       errandId: e.id,
