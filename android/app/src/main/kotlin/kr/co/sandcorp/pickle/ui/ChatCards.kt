@@ -40,6 +40,8 @@ import kr.co.sandcorp.pickle.ui.live.TAKEOVER_NODE
 import kr.co.sandcorp.pickle.ui.live.TakeoverCard
 import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
 import kr.co.sandcorp.pickle.ui.peer.PeerCardActions
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveCard
+import kr.co.sandcorp.pickle.ui.proactive.proactiveCardFor
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -117,6 +119,13 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         }
         return
     }
+    val proactive = proactiveCardFor(bundle.name)
+    if (proactive != null) {
+        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
+            proactive(ProactiveCard(bundle, snapshot.state.toValue(), ui.now) { hold.armed })
+        }
+        return
+    }
     Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
     BundleView(
         bundle,
@@ -133,6 +142,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
                     ui.peer.onAnswer(action.proposalId, action.version, action.approve, label == "확정")
                 }
                 is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
+                // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
+                is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction -> Unit
             }
         },
         blocked = {

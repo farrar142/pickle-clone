@@ -38,7 +38,7 @@ const val CLOSE_TOKEN_EXPIRED = 4401
 /** `GET /v1/ws?after=` 에 OkHttp 로 붙는다. 앱 ping 은 20초(NPMplus 읽기 제한 60초 안). */
 class OkHttpChatTransport(
     private val baseUrl: HttpUrl,
-    client: OkHttpClient = OkHttpClient(),
+    client: OkHttpClient = pickleHttpClient(),
     pingSeconds: Long = 20,
 ) : ChatTransport {
     private val http = client.newBuilder().pingInterval(pingSeconds, TimeUnit.SECONDS).build()

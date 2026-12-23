@@ -35,6 +35,10 @@ import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.ui.proactive.CONNECT_PAGE
+import kr.co.sandcorp.pickle.ui.proactive.ConnectPage
+import kr.co.sandcorp.pickle.ui.proactive.ConnectSection
+import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.vault.KeyState
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultError
@@ -59,6 +63,8 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
         if (status is VaultResult.Ok && status.value.key != KeyState.Ready) vault.openSetup()
     }
     SecureScreen()
+    val ready = LocalProactive.current.ready
+    if (ready.connections && editing?.startsWith(CONNECT_PAGE) == true) return ConnectPage(vault, editing, onEdit)
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
@@ -75,6 +81,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                         // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
                         LazyColumn(Modifier.fillMaxSize()) {
                             item { AccessLogRow(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onEdit(ACCESS_LOG) } }
+                            if (ready.connections) item { ConnectSection(vault, onEdit) }
                             if (s.value.isEmpty()) item {
                                 Text(
                                     stringResource(R.string.vault_apps_empty),

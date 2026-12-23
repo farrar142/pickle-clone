@@ -54,6 +54,7 @@ import kr.co.sandcorp.pickle.ui.peer.BlockedPage
 import kr.co.sandcorp.pickle.ui.peer.FactsPage
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.ui.peer.NeverPage
+import kr.co.sandcorp.pickle.ui.proactive.KnownByPickle
 import kr.co.sandcorp.pickle.vault.Vault
 
 /** 나의 피클에서 들어가는 화면. */
@@ -167,7 +168,7 @@ fun MyTab(
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
                 MyPage.Payments -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { PaymentMethods(vault, editing) { editing = it } }
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
-                MyPage.Facts -> if (contacts != null) FactsPage(contacts)
+                MyPage.Facts -> if (contacts != null) KnownByPickle { FactsPage(contacts) }
                 MyPage.Blocked -> if (contacts != null) BlockedPage(contacts)
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit

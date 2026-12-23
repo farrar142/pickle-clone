@@ -34,6 +34,10 @@ import kr.co.sandcorp.pickle.ui.peer.InviteLinkButton
 import kr.co.sandcorp.pickle.ui.peer.LeaveGuard
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.ui.peer.LocalLeaveGuard
+import kr.co.sandcorp.pickle.ui.proactive.BubbleExtras
+import kr.co.sandcorp.pickle.ui.proactive.ExploreTab
+import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
+import kr.co.sandcorp.pickle.ui.proactive.PickleProfile
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
 import kr.co.sandcorp.pickle.designsystem.Text
@@ -127,6 +131,9 @@ fun ChatHomeScreen(
     BackHandler(enabled = tab != MainTab.Chat && viewer == null) { leaveGuard.tryLeave { tab = MainTab.Chat } }
     // md 시트가 열려 있으면 뒤로 가기는 시트만 닫는다.
     BackHandler(enabled = viewer != null) { archiveActions.onCloseViewer() }
+    val ready = LocalProactive.current.ready
+    var profile by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(chatRequests) { if (chatRequests > 0) profile = false }
     val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Column(
         Modifier
@@ -137,9 +144,9 @@ fun ChatHomeScreen(
     ) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder)
+                MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
-                MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
+                MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
@@ -149,7 +156,8 @@ fun ChatHomeScreen(
         }
         if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
     }
-    // 시트는 탭 막대까지 덮는다.
+    // 피클 프로필과 시트는 탭 막대까지 덮는다.
+    if (profile) PickleProfile(pickleName ?: stringResource(R.string.app_name), onBack = { profile = false })
     if (viewer != null) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
     }
@@ -248,9 +256,9 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit, onLoadOlder: () -> Unit) {
+private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraft: (String) -> Unit, onSend: (String) -> Unit, onChoose: (String, String) -> Unit, onRetry: (String) -> Unit, cards: CardsUi, focusCardId: String?, onCardFocused: () -> Unit, onLoadOlder: () -> Unit, onProfile: (() -> Unit)?) {
     Column(Modifier.fillMaxSize()) {
-        ChatHeader(pickleName, state)
+        ChatHeader(pickleName, state, onProfile)
         // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
         if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
         ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth())
@@ -278,12 +286,13 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
 
 /** 상단: 가운데 아바타·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
-private fun ChatHeader(pickleName: String?, state: ChatState) {
+private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val line = state.status ?: if (state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline)) null else stringResource(R.string.chat_offline)
     val name = pickleName ?: stringResource(R.string.app_name)
     Box(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.sm)) {
-        Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+        val open = if (onProfile != null) Modifier.clickable(role = Role.Button, onClick = onProfile) else Modifier
+        Column(Modifier.align(Alignment.Center).then(open), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(PickleTheme.sizes.avatar).background(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
                 Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
@@ -323,6 +332,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
         if (item.offersInvite && contacts != null) {
             InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).padding(top = PickleTheme.spacing.sm))
         }
+        BubbleExtras(item)
         if (item.pending) Text(stringResource(R.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (item.failed) {
             Text(
