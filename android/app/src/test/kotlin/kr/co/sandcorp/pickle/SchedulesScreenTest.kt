@@ -86,6 +86,8 @@ class SchedulesScreenTest {
         rule.onNodeWithText("일시정지").performClick()
         rule.waitUntil(5_000) { requests("PATCH").isNotEmpty() }
         assertEquals("""{"version":3,"state":"paused"}""", requests("PATCH").single().body.readUtf8())
+        // 답을 받은 뒤에야 단추가 다시 눌린다. 그 뒤에 목록을 다시 읽는다.
+        rule.waitUntil(5_000) { fake.count("/v1/schedules") >= 2 }
         rule.onNodeWithText("삭제").performClick()
         assertTrue(requests("DELETE").isEmpty())
         rule.onAllNodesWithText("삭제")[1].performClick()
