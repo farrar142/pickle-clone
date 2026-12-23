@@ -2,7 +2,9 @@ package kr.co.sandcorp.pickle
 
 import android.app.Application
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -79,7 +81,7 @@ class ChatCallTest {
 
     @Before
     fun 마이크를_허용한다() {
-        shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun show(enabled: Boolean?, items: List<ChatItem> = emptyList()) = rule.setContent {
@@ -163,5 +165,28 @@ class ChatCallTest {
             ),
         )
         rule.onNodeWithText("통화 · 3분").assertExists()
+    }
+
+    private fun marker(callId: String, seconds: Int) = ChatItem(
+        "m:end-$callId", "end-$callId", null, "pickle", "text",
+        JsonObject(mapOf("voice" to JsonObject(mapOf("callId" to JsonPrimitive(callId))), "callSeconds" to JsonPrimitive(seconds))),
+        null, createdAt = "2026-12-23T10:00:00.000Z",
+    )
+
+    @Test
+    fun 말_없이_끝난_통화도_한_줄이_남는다() {
+        show(enabled = false, items = listOf(marker("c9", 42)))
+        rule.onNodeWithText("통화 · 1분").assertExists()
+    }
+
+    @Test
+    fun 말이_있는_통화는_머리가_하나이고_통화_길이를_쓴다() {
+        val said = ChatItem(
+            "m:1", "1", null, "user", "text",
+            JsonObject(mapOf("text" to JsonPrimitive("여보세요"), "voice" to JsonObject(mapOf("callId" to JsonPrimitive("c9"))))),
+            null, createdAt = "2026-12-23T09:59:50.000Z",
+        )
+        show(enabled = false, items = listOf(said, marker("c9", 150)))
+        rule.onAllNodesWithText("통화 · 3분").assertCountEquals(1)
     }
 }

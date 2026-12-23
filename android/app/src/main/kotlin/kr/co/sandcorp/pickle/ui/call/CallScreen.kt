@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle.ui.call
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -50,7 +54,20 @@ import kr.co.sandcorp.pickle.designsystem.Text
 fun CallHost(calls: CallController, now: () -> Long = android.os.SystemClock::elapsedRealtime) {
     val ui = calls.state.collectAsState().value ?: return
     when {
-        ui.phase == CallPhase.Ended -> CallEndedLine(stringResource(noticeText(ui.notice ?: CallNotice.Ended)), calls::dismiss)
+        ui.phase == CallPhase.Ended -> {
+            val context = LocalContext.current
+            val blocked = ui.notice == CallNotice.MicBlocked
+            // 설정에서 켜고 돌아오면 안내를 걷는다. 통화 버튼을 다시 누르면 걸린다.
+            LifecycleResumeEffect(blocked) {
+                if (blocked && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) calls.dismiss()
+                onPauseOrDispose {}
+            }
+            CallEndedLine(
+                stringResource(noticeText(ui.notice ?: CallNotice.Ended)),
+                calls::dismiss,
+                onSettings = if (blocked) ({ context.openAppSettings() }) else null,
+            )
+        }
         !ui.collapsed -> {
             BackHandler(onBack = calls::collapse)
             CallScreen(ui, now, onSpeaker = calls::toggleSpeaker, onMute = calls::toggleMute, onEnd = { calls.end() }, onCollapse = calls::collapse)
@@ -136,7 +153,7 @@ private fun CallButton(icon: Int, label: Int, on: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-internal fun CallEndedLine(line: String, onClose: () -> Unit) {
+internal fun CallEndedLine(line: String, onClose: () -> Unit, onSettings: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize().statusBarsPadding().padding(PickleTheme.spacing.screenHorizontal), Alignment.TopCenter) {
         Surface(Modifier.fillMaxWidth(), shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = PickleTheme.elevation.floating) {
             Row(Modifier.padding(start = PickleTheme.spacing.cardPadding), verticalAlignment = Alignment.CenterVertically) {
@@ -147,6 +164,11 @@ internal fun CallEndedLine(line: String, onClose: () -> Unit) {
                     color = MaterialTheme.colorScheme.inverseOnSurface,
                     textAlign = TextAlign.Start,
                 )
+                if (onSettings != null) {
+                    TextButton(onClick = onSettings, modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget)) {
+                        Text(stringResource(R.string.call_open_settings), color = MaterialTheme.colorScheme.inversePrimary)
+                    }
+                }
                 TextButton(onClick = onClose, modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget)) {
                     Text(stringResource(R.string.call_close), color = MaterialTheme.colorScheme.inversePrimary)
                 }
@@ -167,7 +189,7 @@ private fun noticeText(notice: CallNotice): Int = when (notice) {
     CallNotice.Busy -> R.string.call_busy
     CallNotice.PracticeCall -> R.string.call_practice_active
     CallNotice.RateLimited -> R.string.call_rate_limited
-    CallNotice.MicDenied -> R.string.call_mic_denied
+    CallNotice.MicDenied, CallNotice.MicBlocked -> R.string.call_mic_denied
     CallNotice.Failed -> R.string.call_failed
     CallNotice.Ended -> R.string.call_ended
 }

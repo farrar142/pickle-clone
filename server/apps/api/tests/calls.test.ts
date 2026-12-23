@@ -70,6 +70,24 @@ describe('통화 API', () => {
     expect(sent.map((e) => (e.payload as { status: string }).status)).toEqual(['starting', 'ended']);
   });
 
+  it('연결됐던 통화는 말이 없어도 채팅에 한 줄이 남고, 연결되지 못한 통화는 남기지 않는다', async () => {
+    const me = await user(h);
+    const lines = async () => (await me.call('GET', '/v1/messages')).json().messages as Array<{ role: string; clientId: string; body: unknown }>;
+    const missed = (await me.call('POST', '/v1/calls')).json().callId as string;
+    await me.call('POST', `/v1/calls/${missed}/end`);
+    expect(await lines()).toEqual([]);
+
+    const callId = (await me.call('POST', '/v1/calls')).json().callId as string;
+    await activateCall({ db: h.t.db, redis: h.redis }, callId, h.clock.now);
+    h.clock.now += 70_000;
+    await me.call('POST', `/v1/calls/${callId}/end`);
+    await me.call('POST', `/v1/calls/${callId}/end`);
+    const [line, ...rest] = await lines();
+    expect(rest).toEqual([]);
+    expect(line!.role).toBe('pickle');
+    expect(line!.body).toEqual({ voice: { callId }, callSeconds: 70 });
+  });
+
   it('동시에 둘이 걸면 하나만 잡는다', async () => {
     const [a, b] = [await user(h), await user(h)];
     const res = await Promise.all([a.call('POST', '/v1/calls'), b.call('POST', '/v1/calls')]);

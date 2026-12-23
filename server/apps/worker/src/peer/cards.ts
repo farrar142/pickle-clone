@@ -66,11 +66,11 @@ async function cardState<T>(tx: DbExecutor, errandId: string, userId: string, bu
   return c as { id: string; state: T } | undefined;
 }
 
-/** 용건 카드 뒤에 용건을 연 그 차례의 피클 말풍선만 있으면 아직 밀려나지 않은 것이다. */
+/** 용건 카드 뒤에 용건을 연 그 차례의 피클 말풍선만 있으면 아직 밀려나지 않은 것이다. 통화를 닫으며 남긴 줄(`call:…:end`)은 세지 않는다. */
 async function isNotPushedAway(tx: DbExecutor, userId: string, cardId: string): Promise<boolean> {
   const [card] = await tx.select({ seq: messages.seq }).from(cards).innerJoin(messages, eq(messages.id, cards.messageId)).where(eq(cards.id, cardId));
   if (card?.seq == null) return false;
-  const after = await tx.select({ role: messages.role, clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), gt(messages.seq, card.seq)));
+  const after = await tx.select({ role: messages.role, clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), gt(messages.seq, card.seq), or(isNull(messages.clientId), notLike(messages.clientId, 'call:%:end'))));
   if (after.length === 0) return true;
   // 그 차례는 카드 앞의 마지막 말에서 시작했다. 승인 답(`perm:`)과 통화의 말(`call:`)은 채팅 차례를 열지 않는다.
   const [said] = await tx

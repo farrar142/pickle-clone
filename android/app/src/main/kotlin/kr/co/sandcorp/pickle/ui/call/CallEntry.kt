@@ -1,7 +1,11 @@
 package kr.co.sandcorp.pickle.ui.call
 
 import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -18,6 +22,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import kr.co.sandcorp.pickle.call.CallController
 import kr.co.sandcorp.pickle.call.PhoneCallController
 import kr.co.sandcorp.pickle.protocol.CallAvailability
+import kr.co.sandcorp.pickle.ui.activity
+import kr.co.sandcorp.pickle.ui.askNotificationAfter
 
 /** 통화 버튼·화면을 앱에 내보일 만큼 채워졌는가. */
 internal const val CALL_READY = true
@@ -47,19 +53,29 @@ fun rememberCallsEnabled(online: Boolean): Boolean {
     return enabled
 }
 
-/** 마이크 권한을 묻고 통화를 시작한다. 부르는 값은 피클 이름. [LocalCall] 이 없으면 null. */
+/** 마이크를 거절한 뒤 권한 창이 더 뜨지 않는가. 앱 설정에서만 켤 수 있다. */
+internal fun Context.micBlocked(): Boolean = activity()?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == false
+
+internal fun Context.openAppSettings() = startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+
+/** 마이크 권한을 묻고, 알림 권한을 아직 묻지 않았으면 물은 뒤(답은 따지지 않는다) 통화를 시작한다. 부르는 값은 피클 이름. [LocalCall] 이 없으면 null. */
 @Composable
 fun rememberStartCall(): ((String) -> Unit)? {
     val entry = LocalCall.current ?: return null
     val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf("") }
+    // 알림 창의 답을 기다렸다 시작해야 통화 중 알림이 처음부터 뜬다.
+    val askNotification = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { entry.calls.start(name) }
+    fun start() {
+        if (!askNotificationAfter(context, 0) { askNotification.launch(it) }) entry.calls.start(name)
+    }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) entry.calls.start(name) else entry.calls.permissionDenied(name)
+        if (granted) start() else entry.calls.permissionDenied(name, context.micBlocked())
     }
     return { pickleName ->
         name = pickleName
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            entry.calls.start(pickleName)
+            start()
         } else {
             ask.launch(Manifest.permission.RECORD_AUDIO)
         }
