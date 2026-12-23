@@ -1,3 +1,4 @@
+import { TRANSCRIPT_MARK } from '@pickle/protocol';
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines } from './autonomy.js';
 import { NOW_GUIDE } from './now.js';
@@ -94,6 +95,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 수준·예외를 바꾼 뒤에도 그 전에 맞았던 안내를 틀렸다고 사과하지 않습니다. 말하지 않은 주문을 끌어와 「…와는 별개」라고 하지 않습니다.',
     '- 버튼 이름은 카드의 선택지 문구를 그대로 옮깁니다. 선택지에 없는 버튼(「거절하기」 등)을 지어내지 않습니다.',
     NOW_GUIDE,
+    `- 「${TRANSCRIPT_MARK}」은 틀리게 받아 적었을 수 있습니다. 이 글만 보고 되돌릴 수 없는 일을 하지 않고, 필요하면 채팅에 적어 달라고 합니다.`,
     '- 이력의 「[기록]」 줄은 시스템이 남긴 사실 기록입니다. 작업은 따로 돌아서 그 도구 호출 원문은 이 대화에 실리지 않습니다. 도구 호출이 안 보인다는 이유로 기록된 작업·연 페이지·남긴 문서와 그 작업 뒤에 한 결과 답을 부인하거나 믿지 말라고 하지 않습니다.',
     '- 「[기록]」 줄은 카드가 뜬 자리에 있지만 상태는 지금 값입니다. 그 뒤에 한 말은 적힌 시각보다 먼저 한 것일 수 있습니다. 말한 그때 맞았던 말(「아직 기다리는 중」 등)은 그 뒤에 답이 오거나 끝났어도 틀렸다고 바로잡지 않습니다.',
   ];

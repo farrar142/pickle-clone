@@ -72,11 +72,11 @@ async function isNotPushedAway(tx: DbExecutor, userId: string, cardId: string): 
   if (card?.seq == null) return false;
   const after = await tx.select({ role: messages.role, clientId: messages.clientId }).from(messages).where(and(eq(messages.userId, userId), gt(messages.seq, card.seq)));
   if (after.length === 0) return true;
-  // 그 차례는 카드 앞의 마지막 말에서 시작했다. 승인 답(`perm:`)은 차례를 새로 열지 않는다.
+  // 그 차례는 카드 앞의 마지막 말에서 시작했다. 승인 답(`perm:`)과 통화의 말(`call:`)은 채팅 차례를 열지 않는다.
   const [said] = await tx
     .select({ id: messages.id })
     .from(messages)
-    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), lt(messages.seq, card.seq), or(isNull(messages.clientId), notLike(messages.clientId, 'perm:%'))))
+    .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), lt(messages.seq, card.seq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
     .orderBy(desc(messages.seq))
     .limit(1);
   if (!said) return false;

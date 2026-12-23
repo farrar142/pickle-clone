@@ -2,6 +2,7 @@
  * 채팅 말로 카드를 움직이는 것의 마지막 안전장치(명세 §6). 무엇을 할지는 대화 모델이 도구로 고르고,
  * 여기서는 말의 뜻을 읽지 않는다: 승인으로만 된 말인지, 무엇을 가리키는지만 본다. 틀리면 카드가 남는다.
  */
+import { TRANSCRIPT_MARK } from '@pickle/protocol';
 import type { OpenPermission, RunningTask } from './cards.js';
 
 /** 말이 가리킬 수 있는 것 하나(열린 카드 또는 도는 작업). */
@@ -45,7 +46,7 @@ const cardTarget = (r: OpenPermission): Target => ({
   id: r.requestId,
   items: itemsOf([r.title, ...(r.rows ?? []).filter((x) => !NOT_ITEM_ROW.test(x.label)).map((x) => x.value)]),
 });
-const taskTarget = (t: RunningTask): Target => ({ id: t.taskId, items: itemsOf([t.title, t.asked]) });
+const taskTarget = (t: RunningTask): Target => ({ id: t.taskId, items: itemsOf([t.title, t.asked.replace(TRANSCRIPT_MARK, '')]) });
 
 const sameItem = (word: string, item: string): boolean => word === item || (item.length > 1 && word.startsWith(item)) || (word.length > 1 && item.startsWith(word));
 const mentions = (text: string, t: Target): boolean => tokens(text).map(stem).some((w) => t.items.some((i) => sameItem(w, i)));

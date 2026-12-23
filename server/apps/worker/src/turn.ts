@@ -36,7 +36,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, quotableText } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef, quotableText, saidText } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -140,11 +140,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     if (!u || !CHAT_STEPS.has(u.onboardingStep)) return; // 온보딩 전에는 모델을 부르지 않는다
-    // 더 나중 사용자 말(선택·허락 버튼 말풍선 제외)이 있으면 그 차례가 대신 답한다.
+    // 더 나중 사용자 말(선택·허락 버튼·통화 말풍선 제외)이 있으면 그 차례가 대신 답한다.
     const [latest] = await db
       .select({ id: messages.id })
       .from(messages)
-      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
+      .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%'), notLike(messages.clientId, 'call:%')))))
       .orderBy(desc(messages.seq))
       .limit(1);
     if (latest && latest.id !== messageId) return;
@@ -200,7 +200,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
-        const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:'));
+        const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
         /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
         let peerFallback = '';
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
@@ -314,6 +314,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
 type MessageRow = typeof messages.$inferSelect;
 
+const isCallBubble = (r: MessageRow): boolean => !!r.clientId?.startsWith('call:');
+
 /** 메일·일정의 글을 옮긴 말풍선(`body.external`)은 모델에 원문을 싣지 않는다(명세 06 §7). */
 export const EXTERNAL_RECORD = '[기록] 메일·일정을 보고 답함';
 export function modelTextOf(body: unknown): string {
@@ -325,17 +327,18 @@ export function modelTextOf(body: unknown): string {
  * 지금 답하는 말 [m] 기준의 이력. `pending` 은 아직 답하지 않은 사용자 말(m 까지)이고, `rows` 에서 맨 뒤에 온다.
  * 저장 순서는 믿지 않는다: 앞 차례의 답·카드와 작업의 허락 카드는 이어 보낸 말보다 뒤에 저장된다(#268).
  * m 보다 나중의 사용자 말은 그 말의 차례가 답하므로 뺀다.
+ * 통화의 말(`call:`)은 이력에만 남고 답 안 한 말이 아니다. 통화 차례의 답할 말은 지금 말 하나다(명세 07 §6).
  */
 export async function answeringView(db: Db, m: MessageRow): Promise<{ rows: MessageRow[]; pending: MessageRow[] }> {
   const all = (await db.select().from(messages).where(eq(messages.userId, m.userId)).orderBy(desc(messages.seq)).limit(HISTORY_LIMIT)).reverse();
   const replies = new Set(all.flatMap((r) => /^(?:turn|lead|confirm|autonomy):([^:]+)/.exec(r.clientId ?? '')?.[1] ?? []));
-  const earlier = all.filter((r) => r.role === 'user' && r.seq! < m.seq! && !r.clientId?.startsWith('perm:'));
+  const earlier = isCallBubble(m) ? [] : all.filter((r) => r.role === 'user' && r.seq! < m.seq! && !r.clientId?.startsWith('perm:') && !isCallBubble(r));
   const handed = earlier.length > 0 ? await db.select({ id: tasks.messageId }).from(tasks).where(inArray(tasks.messageId, earlier.map((r) => r.id))) : [];
   for (const t of handed) replies.add(t.id!);
   const done = (r: MessageRow) => replies.has(r.id) || !!(r.body as { answered?: unknown }).answered || !!r.clientId?.startsWith('choice:');
   const pending = [...earlier.slice(earlier.findLastIndex(done) + 1), m];
   const ids = new Set(pending.map((r) => r.id));
-  const rest = all.filter((r) => !ids.has(r.id) && !(r.role === 'user' && r.seq! > m.seq! && !r.clientId?.startsWith('perm:')));
+  const rest = all.filter((r) => !ids.has(r.id) && !(r.role === 'user' && r.seq! > m.seq! && !r.clientId?.startsWith('perm:') && !isCallBubble(r)));
   return { rows: [...rest, ...pending], pending };
 }
 
@@ -366,7 +369,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
     const body = r.body as Record<string, unknown>;
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: modelTextOf(body) });
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidText(body) : modelTextOf(body) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {
@@ -435,14 +438,15 @@ async function toldToTasks(deps: ChatDeps, userId: string): Promise<Map<string, 
     .where(and(eq(messages.userId, userId), eq(messages.role, 'user'), sql`(${messages.body}->'answered') ?| array['requestId', 'taskId']`))
     .orderBy(desc(messages.seq))
     .limit(HISTORY_LIMIT);
-  const bodies = said.map((m) => m.body as { text?: string; answered: { requestId?: string; taskId?: string } });
+  const bodies = said.map((m) => m.body as { answered: { requestId?: string; taskId?: string } });
   const requestIds = bodies.flatMap((b) => b.answered.requestId ?? []);
   const requests = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, taskId: permissionRequests.taskId }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
   const taskOf = new Map(requests.map((r) => [r.id, r.taskId]));
   const out = new Map<string, string>();
   for (const b of bodies) {
     const taskId = b.answered.taskId ?? taskOf.get(b.answered.requestId ?? '');
-    if (taskId && b.text && !out.has(taskId)) out.set(taskId, b.text);
+    const text = saidText(b);
+    if (taskId && text && !out.has(taskId)) out.set(taskId, text);
   }
   return out;
 }
@@ -492,7 +496,7 @@ async function saidSinceOtherWork(db: Db, o: HandOffInput): Promise<string[] | n
     .where(and(eq(messages.userId, o.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), gt(messages.seq, card.seq), lte(messages.seq, o.messageSeq), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
     .orderBy(messages.seq);
   // 다른 일에 전한 말(허락의 답·그만두거나 바꾸라는 말)은 새 일의 말이 아니다.
-  return rows.map((r) => r.body as { text?: string; answered?: unknown }).filter((b) => !b.answered).map((b) => b.text ?? '').filter(Boolean);
+  return rows.map((r) => r.body as { answered?: unknown }).filter((b) => !b.answered).map(saidText).filter(Boolean);
 }
 
 /** 작업 행·카드를 만들고 `computer` 큐에 넣는다. 큐에 못 넣으면 그 자리에서 실패로 닫는다. */
