@@ -208,6 +208,19 @@ describe('통화의 듣고 말하기', () => {
     expect(c.ended).toEqual([['max_length']]);
   });
 
+  it('연습 전화를 건 답은 들려준 말 대신 고정 문구만 남긴다', async () => {
+    const c = setup();
+    c.answer(async function* () {
+      c.turns.at(-1)!.keepOnly('카드를 띄웠어요.');
+      yield '알겠어요. ';
+      yield '카드를 띄웠어요.';
+    });
+    await c.say('치과에 전화해');
+    c.clock.advance(1_500);
+    await settle();
+    expect(c.saved.at(-1)).toEqual(['pickle', 1, '카드를 띄웠어요.', false]);
+  });
+
   it('20초 안에 첫 문장이 없으면 사과하고, 두 번 이어지면 끝낸다', async () => {
     const c = setup();
     c.answer(async function* () {
