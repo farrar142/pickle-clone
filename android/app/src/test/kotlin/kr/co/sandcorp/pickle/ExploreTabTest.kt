@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ExploreTabTest {
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createComposeRule(screenEffects())
 
     private val server = FakeServer()
     private var chatOpened = 0
