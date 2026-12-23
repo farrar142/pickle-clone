@@ -207,7 +207,8 @@ private fun seenTaskCards(state: ChatState, info: LazyListLayoutInfo): Set<Strin
         .mapTo(HashSet()) { it.key }
     return state.items.filter { it.key in visible }.mapNotNullTo(HashSet()) { item ->
         (item.body["taskCardId"] as? JsonPrimitive)?.content
-            ?: item.cardId?.takeIf { id -> ((state.cards[id]?.state as? JsonObject)?.get("status") as? JsonPrimitive)?.content in FINISHED }
+            // 피클끼리 대화 카드는 보면 그 알림을 거둔다.
+            ?: item.cardId?.takeIf { id -> item.bundleRef?.startsWith("peer-") == true || ((state.cards[id]?.state as? JsonObject)?.get("status") as? JsonPrimitive)?.content in FINISHED }
     }
 }
 

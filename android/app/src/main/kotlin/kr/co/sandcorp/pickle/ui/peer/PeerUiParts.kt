@@ -61,7 +61,7 @@ internal fun <T> rememberLoad(key: Any?, load: suspend () -> ApiResult<T>): Load
 
 /** 읽는 중·실패를 그리고, 읽었으면 [content]. */
 @Composable
-internal fun <T> Loaded(loader: Loader<T>, failed: Int, missing: Int = failed, content: @Composable (T) -> Unit) {
+internal fun <T> LoadContent(loader: Loader<T>, failed: Int, missing: Int = failed, content: @Composable (T) -> Unit) {
     when (val s = loader.state) {
         Load.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         Load.Missing -> Centered(stringResource(missing))

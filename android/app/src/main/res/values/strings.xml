@@ -314,7 +314,6 @@
     <string name="vault_log_turn_off">카드·연결 접근 끄기</string>
     <string name="contacts_empty">아직 연락처가 없어요</string>
     <string name="contacts_failed">연락처를 불러오지 못했어요</string>
-    <string name="peer_inbox">추가 대화</string>
     <string name="contact_add">추가</string>
     <string name="contact_confirm">추가 확인</string>
     <string name="contact_my_id">내 ID</string>

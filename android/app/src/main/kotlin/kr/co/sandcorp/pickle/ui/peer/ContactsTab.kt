@@ -86,7 +86,7 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
                 TextButton(onClick = onAdd, modifier = Modifier.padding(end = PickleTheme.spacing.sm)) { Text(stringResource(R.string.contact_add)) }
             }
         }
-        Loaded(loader, R.string.contacts_failed) { list ->
+        LoadContent(loader, R.string.contacts_failed) { list ->
             LazyColumn(Modifier.fillMaxSize()) {
                 if (onInbox != null) item {
                     PeerRow(stringResource(R.string.peer_inbox), onClick = onInbox) {

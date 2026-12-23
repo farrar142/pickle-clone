@@ -50,7 +50,8 @@ export interface PeerTransport {
 export type GuardVerdict = { ok: true; text: string } | { ok: false; reason: 'never' | 'note' | 'commit' };
 
 export interface OutboundGuard {
-  check(input: { userId: string; text: string; never: string[]; note: string }): Promise<GuardVerdict>;
+  /** `owner` 는 내 주인의 부탁·답이다. 수락·약속이 여기 있는 것인지 본다. 상대의 말은 넣지 않는다. */
+  check(input: { userId: string; text: string; never: string[]; note: string; owner: string[] }): Promise<GuardVerdict>;
 }
 
 /** 용건에 일어난 일. 커밋 뒤에 카드·알림을 맞추는 쪽이 받는다. */

@@ -14,12 +14,18 @@ describe('알림 설정', () => {
   it('처음은 켜짐이고, 바꾼 값이 /v1/me 에 보이며 남의 설정은 그대로다', async () => {
     const s = await newSession(h);
     const other = await newSession(h);
-    expect(await settings(s)).toEqual({ notifyTaskDone: true });
+    expect(await settings(s)).toEqual({ notifyTaskDone: true, notifyPeer: true });
     const res = await put(s, { taskDone: false });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ taskDone: false });
-    expect(await settings(s)).toEqual({ notifyTaskDone: false });
-    expect(await settings(other)).toEqual({ notifyTaskDone: true });
+    expect(res.json()).toEqual({ taskDone: false, peer: true });
+    expect(await settings(s)).toEqual({ notifyTaskDone: false, notifyPeer: true });
+    expect(await settings(other)).toEqual({ notifyTaskDone: true, notifyPeer: true });
+  });
+
+  it('「피클 대화」 알림은 작업 끝과 따로 끈다', async () => {
+    const s = await newSession(h);
+    expect((await put(s, { peer: false })).json()).toEqual({ taskDone: true, peer: false });
+    expect(await settings(s)).toEqual({ notifyTaskDone: true, notifyPeer: false });
   });
 
   it('로그인 안 했거나 값이 불리언이 아니면 거부', async () => {

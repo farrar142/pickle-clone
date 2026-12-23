@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import kr.co.sandcorp.pickle.AppController
 import kr.co.sandcorp.pickle.Screen
 import kr.co.sandcorp.pickle.ui.live.TakeoverHost
+import kr.co.sandcorp.pickle.ui.peer.PeerTalkHost
 import kr.co.sandcorp.pickle.ui.peer.ContactsUi
 import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.vault.Vault
@@ -45,7 +46,10 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
         is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts) { Box {
-            ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, chatRequests = controller.chatRequests.collectAsState().value, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
+            val chatRequests = controller.chatRequests.collectAsState().value
+            PeerTalkHost(controller.peerTalk, chatRequests) { peer ->
+            ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, peer = peer, chatRequests = chatRequests, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone, controller::notifyPeer, controller::setNotifyPeer), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
+            }
             TakeoverHost(controller.takeovers)
         } }
     }

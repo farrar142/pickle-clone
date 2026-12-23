@@ -31,6 +31,19 @@ data class PermissionPush(val requestId: String, val taskId: String, val cardId:
     }
 }
 
+/** 피클끼리 대화 알림(`type=peer`, `server/packages/protocol` 의 `PeerPushData`). 글은 서버 고정 문구다. */
+data class PeerPush(val errandId: String, val cardId: String, val title: String, val body: String) {
+    companion object {
+        fun from(data: Map<String, String>): PeerPush? {
+            if (data["type"] != "peer") return null
+            val errandId = data["errandId"]?.takeIf { it.isNotBlank() } ?: return null
+            val cardId = data["cardId"]?.takeIf { it.isNotBlank() } ?: return null
+            val title = data["title"]?.takeIf { it.isNotBlank() } ?: return null
+            return PeerPush(errandId, cardId, title, data["body"].orEmpty())
+        }
+    }
+}
+
 /** 화면에 떠 있는 액티비티 수. 0 이면 앱은 후경이다. */
 object AppForeground {
     @Volatile private var started = 0

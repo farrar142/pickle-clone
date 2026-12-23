@@ -26,8 +26,10 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
     fun handle(data: Map<String, String>): Boolean {
         val done = TaskDonePush.from(data)
         val permission = PermissionPush.from(data)
-        if (done == null && permission == null) return false
+        val peer = PeerPush.from(data)
+        if (done == null && permission == null && peer == null) return false
         if (isForeground()) return false
+        if (peer != null) return post(peer.errandId, PEER_ID, peerTalk(peer))
         return if (done != null) post(done.taskId, TASK_DONE_ID, taskDone(done)) else post(permission!!.requestId, PERMISSION_ID, permissionRequest(permission))
     }
 
@@ -80,12 +82,12 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         }
     }
 
-    /** 채팅에서 본 작업의 끝 알림을 거둔다. 보지 않은 작업의 알림은 남긴다(#339). */
+    /** 채팅에서 본 작업의 끝·피클 대화 알림을 거둔다. 보지 않은 작업의 알림은 남긴다(#339). */
     fun cancelSeen(cardIds: Set<String>) {
         if (cardIds.isEmpty()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         for (shown in nm.activeNotifications) {
-            if (shown.id == TASK_DONE_ID && shown.notification.extras.getString(EXTRA_CARD_ID) in cardIds) nm.cancel(shown.tag, shown.id)
+            if ((shown.id == TASK_DONE_ID || shown.id == PEER_ID) && shown.notification.extras.getString(EXTRA_CARD_ID) in cardIds) nm.cancel(shown.tag, shown.id)
         }
     }
 
@@ -102,6 +104,13 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
             .addExtras(Bundle().apply { putString(EXTRA_CARD_ID, push.cardId) })
             .build()
     }
+
+    private fun peerTalk(push: PeerPush): Notification =
+        builder(PEER_CHANNEL_ID, push.errandId, openCardIntent(context, push.cardId))
+            .setContentTitle(push.title)
+            .setContentText(push.body.ifBlank { null })
+            .addExtras(Bundle().apply { putString(EXTRA_CARD_ID, push.cardId) })
+            .build()
 
     private fun permissionRequest(push: PermissionPush): Notification =
         builder(PERMISSION_CHANNEL_ID, push.requestId, openCardIntent(context, push.cardId))
@@ -121,6 +130,7 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         if (Build.VERSION.SDK_INT < 26) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(TASK_DONE_CHANNEL_ID, context.getString(R.string.push_channel), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(PEER_CHANNEL_ID, context.getString(R.string.push_peer_channel), NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(PERMISSION_CHANNEL_ID, context.getString(R.string.push_permission_channel), NotificationManager.IMPORTANCE_HIGH))
     }
 
@@ -129,6 +139,8 @@ class PushNotifier(private val context: Context, private val isForeground: () ->
         const val PERMISSION_CHANNEL_ID = "permission"
         const val TASK_DONE_ID = 1
         const val PERMISSION_ID = 2
+        const val PEER_CHANNEL_ID = "peer_talk"
+        const val PEER_ID = 3
         const val ACTION_OPEN_CHAT = "kr.co.sandcorp.pickle.OPEN_CHAT"
         const val ACTION_OPEN_CARD = "kr.co.sandcorp.pickle.OPEN_CARD"
         const val EXTRA_CARD_ID = "cardId"

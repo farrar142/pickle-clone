@@ -83,7 +83,13 @@ private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts)
 
 /** 알림 설정 화면이 쓰는 서버 읽기·쓰기. `load` 는 못 받으면 null, `save` 는 저장됐으면 true. */
-class NotificationSetting(val load: suspend () -> Boolean? = { true }, val save: suspend (Boolean) -> Boolean = { true })
+class NotificationSetting(
+    val load: suspend () -> Boolean? = { true },
+    val save: suspend (Boolean) -> Boolean = { true },
+    /** 「피클 대화」. null 이면 그 줄을 두지 않는다. */
+    val loadPeer: suspend () -> Boolean? = { null },
+    val savePeer: suspend (Boolean) -> Boolean = { true },
+)
 
 /** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
 private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
@@ -289,18 +295,17 @@ private fun DeviceRow(d: LoggedInDevice) {
 private sealed interface SettingState {
     data object Loading : SettingState
     data object Failed : SettingState
-    data class Loaded(val on: Boolean, val saving: Boolean = false, val saveFailed: Boolean = false) : SettingState
+    data class Loaded(val on: Boolean, val peer: Boolean?) : SettingState
 }
 
-/** 「작업 끝」 켜기·끄기. 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. */
+/** 「작업 끝」·「피클 대화」 켜기·끄기. */
 @Composable
 private fun NotificationPage(setting: NotificationSetting) {
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<SettingState>(SettingState.Loading) }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(attempt) {
         state = SettingState.Loading
-        state = setting.load()?.let { SettingState.Loaded(it) } ?: SettingState.Failed
+        state = setting.load()?.let { SettingState.Loaded(it, setting.loadPeer()) } ?: SettingState.Failed
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
@@ -310,33 +315,51 @@ private fun NotificationPage(setting: NotificationSetting) {
                 TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
             }
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth()) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = PickleTheme.sizes.touchTarget)
-                        .toggleable(value = s.on, enabled = !s.saving, role = Role.Switch) { on ->
-                            state = SettingState.Loaded(on, saving = true)
-                            scope.launch {
-                                state = if (setting.save(on)) SettingState.Loaded(on) else SettingState.Loaded(s.on, saveFailed = true)
-                            }
-                        }
-                        .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.notifications_task_done), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Switch(checked = s.on, onCheckedChange = null, enabled = !s.saving)
-                }
-                if (s.saveFailed) {
-                    Text(
-                        stringResource(R.string.notifications_save_error),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                    )
-                }
+                NotificationSwitch(R.string.notifications_task_done, s.on, setting.save)
+                s.peer?.let { NotificationSwitch(R.string.notifications_peer, it, setting.savePeer) }
             }
         }
+    }
+}
+
+/** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. */
+@Composable
+private fun NotificationSwitch(label: Int, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+    var on by remember { mutableStateOf(initial) }
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = PickleTheme.sizes.touchTarget)
+            .toggleable(value = on, enabled = !saving, role = Role.Switch) { next ->
+                val before = on
+                on = next
+                saving = true
+                failed = false
+                scope.launch {
+                    if (!save(next)) {
+                        on = before
+                        failed = true
+                    }
+                    saving = false
+                }
+            }
+            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Switch(checked = on, onCheckedChange = null, enabled = !saving)
+    }
+    if (failed) {
+        Text(
+            stringResource(R.string.notifications_save_error),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+        )
     }
 }
 

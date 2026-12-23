@@ -64,7 +64,7 @@ internal fun NeverPage(ui: ContactsUi) {
     val change = rememberChanges(loader.reload)
     var input by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().imePadding()) {
-        Loaded(loader, R.string.list_failed) { items ->
+        LoadContent(loader, R.string.list_failed) { items ->
             Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(input, { input = it.take(NEVER_MAX) }, singleLine = true, modifier = Modifier.weight(1f))
                 TextButton(onClick = { change({ ui.service.addNever(input.trim()) }) { input = "" } }, enabled = input.isNotBlank()) {
@@ -94,8 +94,8 @@ internal fun BlockedPage(ui: ContactsUi) {
     val change = rememberChanges(loader.reload)
     Column(Modifier.fillMaxSize()) {
         if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
-        Loaded(loader, R.string.list_failed) { people ->
-            if (people.isEmpty()) return@Loaded Centered(stringResource(R.string.blocked_empty))
+        LoadContent(loader, R.string.list_failed) { people ->
+            if (people.isEmpty()) return@LoadContent Centered(stringResource(R.string.blocked_empty))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(people, key = { it.id }) { p ->
                     PeerRow(p.name) {
@@ -134,8 +134,8 @@ internal fun FactsPage(ui: ContactsUi) {
     var editing by remember { mutableStateOf<Fact?>(null) }
     Column(Modifier.fillMaxSize()) {
         if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
-        Loaded(loader, R.string.list_failed) { facts ->
-            if (facts.isEmpty()) return@Loaded Centered(stringResource(R.string.facts_empty))
+        LoadContent(loader, R.string.list_failed) { facts ->
+            if (facts.isEmpty()) return@LoadContent Centered(stringResource(R.string.facts_empty))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(facts, key = { it.id }) { f ->
                     val category = CATEGORIES.firstOrNull { it.first == f.category }?.second ?: R.string.category_other

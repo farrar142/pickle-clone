@@ -145,7 +145,7 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
     var failed by remember { mutableStateOf(false) }
     // 400 `self_contact`: 내 ID 를 넣었다.
     val failedText = if ((found.state as? Load.Failed)?.status == 400) R.string.contact_self else R.string.contact_lookup_failed
-    Loaded(found, failedText, missing = R.string.contact_not_found) { person ->
+    LoadContent(found, failedText, missing = R.string.contact_not_found) { person ->
         Column(
             Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.CenterVertically),

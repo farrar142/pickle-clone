@@ -47,7 +47,7 @@ internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Un
     val loader = rememberLoad(id) { ui.service.contacts() }
     val contact = loader.value?.contacts?.firstOrNull { it.id == id }
     SubPage(contact?.alias.orEmpty(), onBack) {
-        Loaded(loader, R.string.contacts_failed) {
+        LoadContent(loader, R.string.contacts_failed) {
             if (contact == null) Centered(stringResource(R.string.contact_gone)) else Detail(ui, contact, loader.reload, onErrand, onBack)
         }
     }
