@@ -316,6 +316,16 @@ describe('가짜 모델 서버 — 피클끼리 대화(명세 05 §15)', () => {
   });
 });
 
+describe('가짜 모델 서버 — 연습 전화의 시각(명세 07 §8)', () => {
+  it('오전·오후 말이 없는 1~7시는 오후, 말이 있으면 그대로', () => {
+    const time = (when: string) => {
+      const [block] = reply({ system: '', tools: tools('phone_call'), messages: [{ role: 'user', content: `치과에 ${when} 예약 되는지 연습 전화해 줘` }] }, ctx);
+      return (block as { input: { terms?: { time?: string } } }).input.terms?.time;
+    };
+    expect(['3시', '9시', '12시', '새벽 3시', '오전 7시', '낮 2시', '저녁 7시', '15시'].map(time)).toEqual(['15:00', '09:00', '12:00', '03:00', '07:00', '14:00', '19:00', '15:00']);
+  });
+});
+
 describe('가짜 모델 서버 — 예약', () => {
   const NOW = { role: 'user', content: '[지금] 2026년 12월 31일 (목) 08:00 (한국 시간)' };
   const ask = (text: string, system = '') => reply({ system, tools: tools('set_autonomy_level', 'create_schedule'), messages: [{ role: 'user', content: text }, NOW] }, ctx)[0];

@@ -2,7 +2,7 @@
 import { and, eq, gte, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { messages, phoneCalls, type DbExecutor } from '@pickle/db';
 import { PHONE_TITLE, postMessage } from '@pickle/events';
-import type { PhoneAgreed, PhoneCallStatus, PhoneOutcome, PhoneResult, PhoneTerms } from '@pickle/protocol';
+import { phoneWhen, type PhoneAgreed, PhoneCallStatus, PhoneOutcome, PhoneResult, PhoneTerms } from '@pickle/protocol';
 import type { PhoneJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
 
@@ -46,11 +46,13 @@ const NOT_REAL = '실제로 예약·결제·약속된 것은 없어요';
 /** 말풍선의 글과 이력에 남는 한 줄. 모델이 쓴 글은 없다. */
 export function phoneResultText(p: { label: string; status: PhoneCallStatus; result: PhoneResult | null; terms?: PhoneTerms }): { text: string; record: string } {
   const word = STATUS_WORD[p.status as Reported];
-  const values = [p.result?.date, p.result?.time, p.result?.price === undefined ? undefined : `${p.result.price.toLocaleString('ko-KR')}원`].filter(Boolean).join(' · ');
+  const price = p.result?.price === undefined ? undefined : `${p.result.price.toLocaleString('ko-KR')}원`;
+  const values = [p.result?.date, p.result?.time, price].filter(Boolean).join(' · ');
+  const shown = [phoneWhen(p.result?.date, p.result?.time), price].filter(Boolean).join(' · ');
   const agreed = p.status === 'completed' ? AGREED_LINE[p.result?.agreed ?? 'unclear'] : null;
   const reason = agreed === AGREED_LINE.unclear ? unclearReason(p.result, Object.keys(p.terms ?? {}).length > 0) : null;
   return {
-    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, values, agreed, reason, NOT_REAL].filter(Boolean).join('\n'),
+    text: [`${PHONE_TITLE} · ${p.label} · ${word}`, shown, agreed, reason, NOT_REAL].filter(Boolean).join('\n'),
     record: [`[기록] ${PHONE_TITLE}(실제 아님)`, p.label, word, values].filter(Boolean).join(' · '),
   };
 }

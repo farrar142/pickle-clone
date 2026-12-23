@@ -130,7 +130,7 @@ describe('받은 연습 전화의 대본', () => {
     pushed.length = 0;
     const bubbles = await report(c);
     expect(bubbles).toHaveLength(1);
-    expect(bubbles[0]!.text).toBe('연습 전화 · 치과 · 통화 종료\n2026-12-25 · 19:00\n상대가 조건대로 답했어요\n실제로 예약·결제·약속된 것은 없어요');
+    expect(bubbles[0]!.text).toBe('연습 전화 · 치과 · 통화 종료\n12월 25일 오후 7시\n상대가 조건대로 답했어요\n실제로 예약·결제·약속된 것은 없어요');
     expect(pushed).toEqual([{ type: 'phone', phoneCallId: c.phoneCallId, title: '연습 전화' }]);
     // 상대의 말에서 나온 값은 `quote` 근거가 아니고 이력에는 고정 한 줄만 남는다.
     expect(quotableText(bubbles[0])).toBe('');

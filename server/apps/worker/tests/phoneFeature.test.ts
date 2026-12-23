@@ -1,4 +1,5 @@
 // 연습 전화 걸기(명세 07 §5·§8). 모델은 목 모델, LiveKit·음성 게이트웨이는 가짜, 시계는 주입한다.
+import { phoneWhen } from '@pickle/protocol';
 import { asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calls, cards, messages, pendingActions, phoneCalls, pickles, users } from '@pickle/db';
@@ -109,7 +110,7 @@ describe('phone_call 도구', () => {
     await say(userId, { ...ask, terms: { date: '2026-12-25', time: '19:00', people: 2 } });
     expect(await texts(userId)).toEqual([CARD_TEXT]);
     const card = async () => (await e.t.db.select().from(cards).where(eq(cards.userId, userId)))[0]!.state as PhoneCallCardState;
-    expect(await card()).toMatchObject({ title: '연습 전화', approveLabel: '연습 전화 걸기', status: 'open', rows: [{ value: '치과' }, { value: '진료 시간 묻기' }, { value: '2026-12-25 · 19:00 · 2명' }, { value: '없음' }] });
+    expect(await card()).toMatchObject({ title: '연습 전화', approveLabel: '연습 전화 걸기', status: 'open', rows: [{ value: '치과' }, { value: '진료 시간 묻기' }, { value: '12월 25일 오후 7시 · 2명' }, { value: '없음' }] });
     expect(jobs).toEqual([]);
     clock = new Date(clock.getTime() + 24 * 3_600_000);
     await feature.sweep!(deps);
@@ -169,5 +170,14 @@ describe('phone 큐', () => {
     await say(userId);
     // 걸지 못하고 끝난 전화의 결과 말풍선이 먼저 있다.
     expect(await texts(userId)).toEqual([expect.stringContaining('연결 실패'), '오늘 걸 수 있는 횟수를 다 썼어요']);
+  });
+});
+
+describe('조건의 날짜·시각 표시', () => {
+  it('24시간 값을 오전·오후로 보인다', () => {
+    expect(phoneWhen('2026-12-30', '15:00')).toBe('12월 30일 오후 3시');
+    expect(phoneWhen(undefined, '00:30')).toBe('오전 12시 30분');
+    expect(phoneWhen(undefined, '12:00')).toBe('오후 12시');
+    expect(phoneWhen('2026-01-05')).toBe('1월 5일');
   });
 });

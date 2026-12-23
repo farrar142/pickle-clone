@@ -8,12 +8,14 @@ const two = (n: string | number) => String(n).padStart(2, '0');
 
 const ASK = /^(.+?)(?:에|한테) (.*?) ?연습 전화(?:를)? ?(?:해|걸어) ?(?:줘|주세요)/;
 
-/** 말의 `12월 30일`·`저녁 7시` 를 확정해도 되는 조건으로. 해는 서버가 붙인 「[지금]」 줄의 것. */
+/** 말의 `12월 30일`·`저녁 7시` 를 확정해도 되는 조건으로. 해는 서버가 붙인 「[지금]」 줄의 것. 오전·오후 말이 없는 1~7시는 낮 시각(오후)이다. */
 function termsOf(said: string, messages: unknown): Record<string, unknown> {
   const year = [...JSON.stringify(messages).matchAll(/\[지금\] (\d{4})년/g)].at(-1)?.[1];
   const day = /(\d{1,2})월 (\d{1,2})일/.exec(said);
-  const hour = /(오전|아침|오후|저녁|밤)? ?(\d{1,2})시/.exec(said);
-  const at = hour ? Number(hour[2]) + (/오후|저녁|밤/.test(hour[1] ?? '') && Number(hour[2]) < 12 ? 12 : 0) : null;
+  const hour = /(오전|아침|새벽|낮|오후|저녁|밤)? ?(\d{1,2})시/.exec(said);
+  const h = hour ? Number(hour[2]) : null;
+  const pm = hour && (/오후|저녁|밤/.test(hour[1] ?? '') ? h! < 12 : (!hour[1] || hour[1] === '낮') && h! >= 1 && h! <= 7);
+  const at = h === null ? null : h + (pm ? 12 : 0);
   return {
     ...(year && day ? { date: `${year}-${two(day[1]!)}-${two(day[2]!)}` } : {}),
     ...(at !== null && at < 24 ? { time: `${two(at)}:00` } : {}),

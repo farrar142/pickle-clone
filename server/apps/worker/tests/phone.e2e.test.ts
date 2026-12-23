@@ -93,7 +93,7 @@ describe('연습 전화 핵심 흐름', { timeout: 30_000 }, () => {
 
     const said = await h.t.db.select({ body: messages.body }).from(messages).where(eq(messages.userId, userId));
     expect(said.map((m) => m.body as { text?: string; fromCall?: string }).find((b) => b.fromCall === phoneCallId)?.text).toBe(
-      `연습 전화 · 확인 치과 · 통화 종료\n${now().getUTCFullYear()}-12-30 · 19:00\n상대가 조건대로 답했어요\n실제로 예약·결제·약속된 것은 없어요`,
+      `연습 전화 · 확인 치과 · 통화 종료\n12월 30일 오후 7시\n상대가 조건대로 답했어요\n실제로 예약·결제·약속된 것은 없어요`,
     );
     const detail = (await call('GET', `/v1/phone-calls/${phoneCallId}`)) as PhoneCallDetail;
     expect(detail.phoneCall).toMatchObject({ status: 'completed', practice: true, result: { outcome: 'done', agreed: 'yes' } });
