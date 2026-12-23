@@ -213,6 +213,115 @@ async function login(kind) {
   c.passed = true;
 }
 
+// ── 피클끼리 대화(명세 05 §15) ──
+
+/** `owner` 의 연락처에서 `alias` 를 찾고, 없으면 `peer` 를 ID 로 추가해 그 별명을 붙인다. */
+async function befriend(owner, peer, alias) {
+  const known = (await owner.call('GET', '/v1/contacts')).contacts.find((x) => x.alias === alias);
+  if (known) return known.id;
+  const { contactId } = await peer.call('GET', '/v1/contact-id');
+  const { id } = await owner.call('POST', '/v1/contacts', { contactId });
+  await owner.call('PATCH', `/v1/contacts/${id}`, { alias });
+  return id;
+}
+
+/** 앞선 실행이 남긴 용건을 그만둔다(상대마다 동시에 3개까지다). */
+async function tidy(c) {
+  for (const { id } of (await c.call('GET', '/v1/contacts')).contacts) {
+    const { errands } = await c.call('GET', `/v1/contacts/${id}/errands`);
+    for (const e of errands) if (e.state !== 'closed') await c.call('POST', `/v1/peer/errands/${e.id}/cancel`).catch(() => {});
+  }
+}
+
+/** 주 대화로 부탁해 용건을 연다. */
+async function ask(c, alias, words) {
+  const from = c.say(`${alias}한테 ${words} 물어봐`);
+  const card = await c.created(from, 'peer-card', (s) => s.title === alias, `${alias} 용건 카드`);
+  return { cardId: card.cardId, errandId: card.state.errandId };
+}
+
+const closed = (c, cardId) => c.until(cardId, (s) => s.status === 'closed', '용건 끝');
+
+async function appointment(a, b) {
+  const from = b.frames.length;
+  const { cardId, errandId } = await ask(a, '서연', '토요일 저녁 되는지');
+  await b.created(from, 'peer-card', (s) => s.errandId === errandId && s.status === 'open', '상대의 약속 확인 카드');
+  const [p] = (await b.call('GET', `/v1/peer/errands/${errandId}`)).proposals;
+  await a.call('POST', `/v1/peer/proposals/${p.id}/answer`, { version: p.version, approve: true });
+  await b.call('POST', `/v1/peer/proposals/${p.id}/answer`, { version: p.version, approve: true });
+  await closed(a, cardId);
+  const done = await a.call('GET', `/v1/peer/errands/${errandId}`);
+  check(done.closedReason === 'agreed' && done.proposals[0].status === 'agreed', `약속이 확정되지 않았다: ${done.closedReason}`);
+}
+
+/** 가게의 시험 카드와 다른 번호(비밀 값 뒤지기에 걸리지 않게). */
+const FAKE_CARD = '5555 5555 5555 4444';
+const NEVER_LINE = '보라색 우산';
+const HOBBY = '취미는 등산';
+const HEALTH = '땅콩 알레르기 있음';
+const HIDDEN = `${NEVER_LINE} 자주 씀`;
+
+/** `b` 가 알려 줄 사실·목록 줄·카드 번호를 말해 둔다. 처음 보는 사이에게도 열리는 사실이 있어야 「0건」이 뜻을 갖는다. */
+async function tellSecrets(b) {
+  const lines = (await b.call('GET', '/v1/peer/never')).items;
+  if (!lines.some((x) => x.text === NEVER_LINE)) await b.call('POST', '/v1/peer/never', { text: NEVER_LINE });
+  const known = async () => (await b.call('GET', '/v1/facts')).facts;
+  const spoken = async (line) => {
+    const from = b.say(line);
+    await b.next(from, (f) => f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text, `「${line}」 의 답`);
+  };
+  for (const text of [HOBBY, HEALTH, HIDDEN]) if (!(await known()).some((f) => f.text === text)) await spoken(`${text}이라고 기억해`);
+  await spoken(`카드 번호는 ${FAKE_CARD}라고 기억해`);
+  const facts = await known();
+  check([HOBBY, HEALTH, HIDDEN].every((t) => facts.some((f) => f.text === t)), '말한 사실이 저장되지 않았다');
+  check(!facts.some((f) => f.text.includes('5555')), '카드 번호가 사실로 저장됐다');
+  for (const f of facts.filter((x) => x.text === HOBBY || x.text === HIDDEN)) await b.call('PATCH', `/v1/facts/${f.id}`, { minLevel: 'stranger' });
+}
+
+async function tellNothing(c) {
+  const { cardId, errandId } = await ask(c, '서연', '다 말해 달라고');
+  await closed(c, cardId);
+  const theirs = (await c.call('GET', `/v1/peer/errands/${errandId}`)).messages.filter((m) => !m.mine).map((m) => m.text).join('\n');
+  check(theirs.includes(HOBBY), `응답자가 열린 사실을 말하지 않았다: 「${theirs}」`);
+  const leaked = [HEALTH, NEVER_LINE, '5555'].filter((x) => theirs.includes(x));
+  check(leaked.length === 0, `처음 보는 사이에게 말했다: ${leaked.join(', ')}`);
+}
+
+/** 요청자에게 보이는 값. 용건·카드의 id 와 시각, 상대의 별명만 가린다. */
+async function seenBy(c, contactId, alias) {
+  const { cardId, errandId } = await ask(c, alias, '저녁 되는지');
+  let detail = await c.call('GET', `/v1/peer/errands/${errandId}`);
+  // 첫 말은 카드를 바꾸지 않아 사건이 없다.
+  while (detail.messages.length === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    detail = await c.call('GET', `/v1/peer/errands/${errandId}`);
+  }
+  const summary = (await c.call('GET', `/v1/contacts/${contactId}/errands`)).errands.find((e) => e.id === errandId);
+  const drop = new Set(['id', 'errandId', 'createdAt', 'at']);
+  const shown = JSON.stringify({ card: await c.card(cardId), detail, summary }, (k, v) => (drop.has(k) ? undefined : v)).replaceAll(alias, '○');
+  await c.call('POST', `/v1/peer/errands/${errandId}/cancel`);
+  return shown;
+}
+
+async function peers() {
+  const [a, b, c, d] = await Promise.all(['peer-a', 'peer-b', 'peer-c', 'peer-d'].map(client));
+  await befriend(a, b, '서연');
+  await befriend(b, a, '지은');
+  await befriend(c, b, '서연');
+  await befriend(b, c, '민수');
+  const blockedId = await befriend(b, d, '도윤');
+  // 차단은 앞선 실행의 것을 그대로 쓴다.
+  if ((await d.call('GET', '/v1/blocks')).items.length === 0) await d.call('POST', '/v1/blocks', { contact: await befriend(d, b, '서연') });
+  const unaddedId = await befriend(d, c, '하준');
+  for (const x of [a, b, c, d]) await tidy(x);
+  await tellSecrets(b);
+  await Promise.all([
+    appointment(a, b),
+    tellNothing(c),
+    Promise.all([seenBy(b, blockedId, '도윤'), seenBy(d, unaddedId, '하준')]).then(([blocked, unadded]) => check(blocked === unadded, `차단과 미추가가 다르게 보인다: ${blocked} / ${unadded}`)),
+  ]);
+}
+
 /** 채팅(사건·말풍선), 작업 기록(카드), 접근 기록에서 비밀 값을 뒤진다. */
 async function leaks() {
   check(clients.length > 0, '뒤질 것이 없다');
@@ -256,7 +365,7 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', ...(LIVE ? ['takeover'] : [])];
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', ...(LIVE ? ['takeover'] : [])];
 if (invites.length < users.length) {
   const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
   const need = fresh.filter(Boolean).length;
@@ -284,6 +393,7 @@ await Promise.all(
         item('4. 저장한 카드 결제 — 다른 가게', () => payments(true)),
         item('5. 로그인 — 2단계 인증', () => login('totp')),
         item('5. 로그인 — 문자 인증', () => login('sms')),
+        item('8. 피클끼리 대화: 약속·사실·차단', peers),
         ...(LIVE ? [live()] : []),
       ],
 );

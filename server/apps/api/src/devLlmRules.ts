@@ -5,6 +5,7 @@
 
 import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
+import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
 
 export interface LlmRequest {
   model?: string;
@@ -238,7 +239,9 @@ interface Target {
 }
 
 function targetsIn(system: string): Target[] {
-  return [...system.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?:: 「([^」]*)」)?(.*)$/gm)].map((m) => {
+  // 연락처·용건의 `[id …]` 줄은 카드도 작업도 아니다.
+  const own = system.replace(/^(연락처\(|진행 중인 용건:).*\n(?:- .*(?:\n|$))*/gm, '');
+  return [...own.matchAll(/^- \[id ([^\]]+)\] 「([^」]*)」(?:: 「([^」]*)」)?(.*)$/gm)].map((m) => {
     const [, id = '', first = '', card, rest = ''] = m;
     if (card === undefined) return { id, title: first, kind: 'running', yes: null };
     const options = [...(rest.split('(선택지: ')[1] ?? '').matchAll(/(\S+) 「[^」]*」(\(하지 않는 쪽\))?/g)];
@@ -288,7 +291,9 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
   if (!said) {
     // `set_*` 를 돌려받은 차례. 서버가 알림을 냈으면 더 말하지 않는다.
     const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
-    return results.at(-1)?.result.includes('알림 말풍선') ? [] : [text('알겠어요.')];
+    const last = results.at(-1);
+    // 용건을 열었으면 서버의 고정 문구(「…님 피클에게 물어볼게요.」)가 답이다.
+    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text('알겠어요.')];
   }
   const s = unmark(said);
   const targets = tools.has('cancel_work') ? targetsIn(system) : [];
@@ -301,6 +306,9 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
       use('approve_card', { card: card.id, ...(card.yes ? { option_id: card.yes } : {}), quote: s }),
     ];
   }
+
+  const peer = ownerPeerCalls(s, system, tools);
+  if (peer) return peer;
 
   const settings = settingCalls(s, system);
   if (settings.length > 0) return settings;
@@ -713,6 +721,8 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   const tools = new Set(r.tools?.map((t) => t.name));
   const system = systemText(r);
   const content = textOf(r.messages.at(-1)?.content);
+  if (isGuard(system)) return guardPass();
+  if (isSpeaker(system)) return speak(r, system, events(r).flatMap((e) => (e.kind === 'said' ? [e.text] : [])));
   if (system.startsWith('아래 대화와 할 일을 보고')) {
     const said = /이번 말: (.*)/.exec(content)?.[1] ?? '';
     return [text(titleOf(said))];
