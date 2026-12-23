@@ -21,7 +21,7 @@ export class GatewayStt implements SpeechToText {
       headers: { authorization: `Bearer ${token}` },
       handshakeTimeout: READY_MS,
     });
-    const finals: Array<(text: string) => void> = [];
+    const finals: Array<(text: string, noSpeech: boolean) => void> = [];
     const errors: Array<(error: Error) => void> = [];
     let closed = false;
     let failure: Error | null = null;
@@ -65,11 +65,11 @@ export class GatewayStt implements SpeechToText {
       ws.on('error', down);
       ws.on('close', (code) => down(new Error(`stt_closed_${code}`)));
       ws.on('message', (data) => {
-        const msg = JSON.parse(String(data)) as { type: string; text?: string; code?: string };
+        const msg = JSON.parse(String(data)) as { type: string; text?: string; noSpeech?: boolean; code?: string };
         if (msg.type === 'ready') {
           clearTimeout(timer);
           resolve(stt);
-        } else if (msg.type === 'final') for (const l of finals) l(msg.text ?? '');
+        } else if (msg.type === 'final') for (const l of finals) l(msg.text ?? '', msg.noSpeech === true);
         else if (msg.type === 'error') down(new Error(`stt_${msg.code}`));
       });
     });

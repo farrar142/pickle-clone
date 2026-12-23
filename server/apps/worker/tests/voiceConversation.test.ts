@@ -5,7 +5,8 @@ import { loudness, ManualClock, quiet, settle, tone } from './voiceHelpers.js';
 
 function setup() {
   const clock = new ManualClock();
-  const heard: string[] = [];
+  /** 받아쓰기 결과. null 은 게이트웨이의 「말이 아니어서 버림」. */
+  const heard: Array<string | null> = [];
   const spoken: string[] = [];
   const saved: Array<[string, number, string, boolean?]> = [];
   const ended: Array<[CallEndReason, string?]> = [];
@@ -25,7 +26,10 @@ function setup() {
   const io: ConversationIo = {
     clock,
     detect: loudness,
-    transcribe: async () => heard.shift() ?? '',
+    transcribe: async () => {
+      const next = heard.shift();
+      return next === undefined ? '' : next;
+    },
     synth: async function* (text) {
       yield marker(text);
     },
@@ -56,7 +60,7 @@ function setup() {
     for (const p of pcm) await conversation.hear(p);
     await settle();
   };
-  const say = (text: string) => {
+  const say = (text: string | null) => {
     heard.push(text);
     return hear(tone(800), quiet(700));
   };
@@ -184,6 +188,48 @@ describe('통화의 듣고 말하기', () => {
     expect(c.spoken).toEqual([]);
     await c.say('');
     expect(c.spoken).toEqual([PHRASES.cantHear]);
+  });
+
+  it('말이 아니라고 버린 소리는 못 알아들은 것으로 세지 않는다', async () => {
+    const c = setup();
+    await c.say('');
+    await c.say(null);
+    await c.say(null);
+    expect(c.spoken).toEqual([]);
+    await c.say('');
+    expect(c.spoken).toEqual([PHRASES.cantHear]);
+    expect(c.turns).toEqual([]);
+  });
+
+  it('피클이 조용할 때도 아주 짧은 소리는 받아쓰지 않고 세지 않는다', async () => {
+    const c = setup();
+    c.heard.push('감사합니다');
+    for (let i = 0; i < 3; i++) await c.hear(tone(128), quiet(700));
+    expect(c.heard).toEqual(['감사합니다']);
+    expect(c.turns).toEqual([]);
+    expect(c.spoken).toEqual([]);
+  });
+
+  it.each(['네', '응', '어'])('짧은 대답은 산다: %s', async (word) => {
+    const c = setup();
+    c.heard.push(word);
+    await c.hear(tone(224), quiet(700));
+    expect(c.turns.map((t) => t.text)).toEqual([word]);
+  });
+
+  it('확정 전에 짧은 소음이 끼면 앞말로 답한다', async () => {
+    const c = setup();
+    c.answer(async function* () {
+      if (c.turns.length === 1) await new Promise(() => {});
+      yield '알겠어요.';
+    });
+    await c.say('금요일 일곱 시');
+    await c.hear(tone(128), quiet(700));
+    expect(c.turns.map((t) => t.text)).toEqual(['금요일 일곱 시', '금요일 일곱 시']);
+    expect(c.saved).toEqual([
+      ['user', 1, '금요일 일곱 시'],
+      ['pickle', 1, '알겠어요.', false],
+    ]);
   });
 
   it('20초 조용하면 한 번 묻고, 40초 더 조용하면 끊는다. 음소거(소리 없음)는 세지 않는다', async () => {

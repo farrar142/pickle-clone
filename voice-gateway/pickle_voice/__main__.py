@@ -7,6 +7,7 @@ from aiohttp import web
 from .app import create_app
 from .engines import QwenTts, WhisperStt
 from .models import Models
+from .speech import SpeechGate
 
 
 def main() -> None:
@@ -19,7 +20,7 @@ def main() -> None:
 
     models = Models(
         {
-            "stt": WhisperStt(env.get("VOICE_STT_MODEL") or "mlx-community/whisper-large-v3-turbo"),
+            "stt": SpeechGate(WhisperStt(env.get("VOICE_STT_MODEL") or "mlx-community/whisper-large-v3-turbo")),
             "tts": QwenTts(env.get("VOICE_TTS_MODEL") or "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"),
         },
         idle_seconds=float(env.get("VOICE_IDLE_UNLOAD_SECONDS") or 600),

@@ -153,7 +153,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
   };
 
   let session: SttSession | null = null;
-  let hear: ((pcm: Int16Array) => Promise<string>) | null = null;
+  let hear: ((pcm: Int16Array) => Promise<string | null>) | null = null;
   /** `end_call` 로 정해졌고 인사를 다 하면 남길 결과. */
   let ending: PhoneResult | null = null;
   let waiting: { id: string; question: string; cancel: () => void } | null = null;

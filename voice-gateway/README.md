@@ -42,7 +42,7 @@ launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/kr.sandcorp.pickl
 launchctl bootout "gui/$(id -u)/kr.sandcorp.pickle-voice"
 ```
 
-저장소를 새로 받은 뒤에는 `launchctl kickstart -k "gui/$(id -u)/kr.sandcorp.pickle-voice"`.
+저장소를 새로 받은 뒤에는 `VIRTUAL_ENV=.venv uv pip install -r requirements-mac.txt` 를 돌리고 `launchctl kickstart -k "gui/$(id -u)/kr.sandcorp.pickle-voice"`.
 
 ## API
 
@@ -63,10 +63,12 @@ launchctl bootout "gui/$(id -u)/kr.sandcorp.pickle-voice"
 | 보냄 | 바이너리: PCM s16le 16kHz 모노 |
 | 보냄 | `{"type":"end"}` — 말 하나의 끝 |
 | 보냄 | `{"type":"reset"}` — 모은 소리를 버린다 |
-| 받음 | `{"type":"final","text":"…"}` — `end` 마다 하나. 0.1초 미만이면 빈 글 |
+| 받음 | `{"type":"final","text":"…"}` — `end` 마다 하나. 0.1초 미만이면 빈 글. 말이 아니면 `{"type":"final","text":"","noSpeech":true}` |
 | 받음 | `{"type":"error","code":"model_unavailable"\|"stt_failed"\|"bad_message"}` |
 
 중간 글은 내지 않는다. 말 하나는 마지막 60초까지다.
+
+말이 아닌 소리의 판정(`pickle_voice/speech.py`)은 `../server/apps/worker/assets/silero_vad.onnx` 를 쓴다. 판정기를 못 올리면 로그에 `load detector failed` 를 남기고 거르지 않는다.
 
 모델은 열린 `session` 이 없고 마지막 사용에서 `VOICE_IDLE_UNLOAD_SECONDS`(600초)가 지나면 내린다. 합성은 `/v1/load` 나 첫 `/v1/tts` 때 올린다.
 
@@ -78,4 +80,10 @@ launchctl bootout "gui/$(id -u)/kr.sandcorp.pickle-voice"
 python3 -m venv .venv-test
 .venv-test/bin/pip install -r requirements-test.txt
 .venv-test/bin/pytest tests
+```
+
+실제 모델로 재기(mac, 1분 안). 말이 아닌 소리가 빈 글이 아니거나 말이 빈 글이면 실패한다.
+
+```sh
+VOICE_STT_MODEL="$HOME/.local/share/pickle-voice/stt" .venv/bin/python measure_nonspeech.py
 ```

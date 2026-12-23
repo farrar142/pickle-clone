@@ -1,3 +1,4 @@
+import { transcriber } from '../src/voice/transcriber.js';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,8 +32,9 @@ beforeAll(async () => {
     ws.on('message', (data: Buffer, binary) => {
       if (binary) return void (bytes += data.length);
       received.push(bytes);
+      // 3200바이트(0.1초) 말은 소음으로 답한다. 그 밖의 final 은 옛 게이트웨이처럼 `noSpeech` 가 없다.
+      ws.send(JSON.stringify(bytes === 3200 ? { type: 'final', text: '', noSpeech: true } : { type: 'final', text: '안녕' }));
       bytes = 0;
-      ws.send(JSON.stringify({ type: 'final', text: '안녕' }));
     });
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -52,6 +54,14 @@ describe('게이트웨이 어댑터', () => {
     await expect(final).resolves.toBe('안녕');
     expect(received).toEqual([80_000]);
     stt.close();
+  });
+
+  it('말이 아니어서 버린 것은 null, 칸이 없으면 글 그대로다', async () => {
+    const stt = new GatewayStt({ url, token: 't', session: 'c1' }).open('ko');
+    const transcribe = transcriber(stt, { now: () => 0, after: () => () => {} });
+    await expect(transcribe(new Int16Array(1600))).resolves.toBeNull();
+    await expect(transcribe(new Int16Array(3200))).resolves.toBe('안녕');
+    (await stt).close();
   });
 
   it('토큰이 틀리면 열지 못한다', async () => {
