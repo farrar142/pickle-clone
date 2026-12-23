@@ -113,7 +113,7 @@ export interface LauncherConfig {
   takeoverCpus: number;
 }
 
-export const DEFAULT_IMAGE = 'docker.io/onkernel/chromium-headless@sha256:615a5a5db2049b8a754f331a0f132b289c879421113d4c895f8e2819b6c36933';
+export const DEFAULT_IMAGE = 'ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036';
 
 const IMAGE_PATTERN = /^[a-z0-9][a-z0-9./_-]*(:[\w.-]+)?@sha\x32\x35\x36:[0-9a-f]{64}$/;
 

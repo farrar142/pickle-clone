@@ -39,6 +39,9 @@ describe('loadLauncherConfig', () => {
     expect(loadLauncherConfig({})).toMatchObject({ takeoverCpus: 2 });
     expect(loadLauncherConfig({ LAUNCHER_LIVE_CONTAINER: 'live-1', TAKEOVER_CPUS: '1.5' })).toMatchObject({ liveContainer: 'live-1', takeoverCpus: 1.5 });
   });
+  it('기본 이미지는 computer-image 워크플로가 구운 것이다', () => {
+    expect(DEFAULT_IMAGE).toBe(readFileSync(new URL('../../../../computer-image/image', import.meta.url), 'utf8').trim());
+  });
   it('기본 이미지가 compose·.env.example 의 다이제스트와 같다(배포 스크립트가 미리 받는 것과 같은 이미지)', () => {
     expect(repo('docker-compose.prod.yml')).toContain(DEFAULT_IMAGE);
     expect(repo('.env.example')).toContain(`COMPUTER_IMAGE=${DEFAULT_IMAGE}`);
