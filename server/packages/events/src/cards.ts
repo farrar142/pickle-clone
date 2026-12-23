@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { appendEvent, cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { PERMISSION_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, type PatchOp } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
 
@@ -38,6 +38,17 @@ export interface PermissionCardState {
   declined?: boolean;
   /** 채팅 말이 먼저 카드를 닫아 반영하지 못한 버튼의 글. */
   ignoredTap?: string;
+}
+
+/** 직접 조작 카드 상태(`takeover-card` 번들이 읽는 값). */
+export interface TakeoverCardState {
+  requestId: string;
+  host: string;
+  reason: string;
+  status: 'open' | 'done' | 'closed' | 'expired';
+  /** 넘겨받으면 비운다(「조작 중」). */
+  holdUntil: string | null;
+  doneText: string | null;
 }
 
 export interface CreatedCard {
@@ -83,6 +94,11 @@ export async function createPermissionCardTx(tx: DbExecutor, o: { userId: string
 /** 입력 대기 하나의 카드. `state` 는 `@pickle/vault` 의 `VaultCardState`. */
 export async function createVaultCardTx(tx: DbExecutor, o: { userId: string; taskId: string; requestId: string; state: object }): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   return insertCard(tx, { ...o, bundleRef: VAULT_CARD_REF });
+}
+
+/** 직접 조작 하나의 카드. */
+export async function createTakeoverCardTx(tx: DbExecutor, o: { userId: string; taskId: string; requestId: string; state: TakeoverCardState }): Promise<{ card: CreatedCard; envs: Envelope[] }> {
+  return insertCard(tx, { ...o, bundleRef: TAKEOVER_CARD_REF });
 }
 
 /**

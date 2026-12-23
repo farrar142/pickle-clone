@@ -179,6 +179,9 @@ importers:
 
   server/packages/computer:
     dependencies:
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@pickle/vault':
         specifier: workspace:*
         version: link:../vault

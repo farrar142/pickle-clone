@@ -1,0 +1,111 @@
+{
+  "description": "takeover-card.bundle.json 을 상태로 푼 결과. 앱 해석기도 같은 트리를 내야 한다. 열림에서 holdUntil 이 비면 「조작 중」이다.",
+  "bundle": "takeover-card.bundle.json",
+  "cases": [
+    {
+      "name": "열림",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "open",
+        "holdUntil": "2026-12-23T04:10:00Z",
+        "doneText": null
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Takeover",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "open",
+        "holdUntil": "2026-12-23T04:10:00Z",
+        "doneText": null
+      }
+    },
+    {
+      "name": "조작 중",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "open",
+        "holdUntil": null,
+        "doneText": null
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Takeover",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "open",
+        "holdUntil": null,
+        "doneText": null
+      }
+    },
+    {
+      "name": "done",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "done",
+        "holdUntil": null,
+        "doneText": "직접 했어요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Takeover",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "done",
+        "holdUntil": null,
+        "doneText": "직접 했어요"
+      }
+    },
+    {
+      "name": "closed",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "closed",
+        "holdUntil": null,
+        "doneText": "그만뒀어요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Takeover",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "closed",
+        "holdUntil": null,
+        "doneText": "그만뒀어요"
+      }
+    },
+    {
+      "name": "expired",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "expired",
+        "holdUntil": null,
+        "doneText": "시간이 지나 닫았어요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Takeover",
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "host": "shop.example",
+        "reason": "캡차가 나왔어요",
+        "status": "expired",
+        "holdUntil": null,
+        "doneText": "시간이 지나 닫았어요"
+      }
+    }
+  ]
+}

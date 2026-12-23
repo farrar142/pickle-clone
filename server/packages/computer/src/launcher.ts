@@ -5,6 +5,15 @@ export interface ComputerEndpoint {
   host: string;
   cdpPort: number;
   apiPort: number;
+  /** 원격 화면 서버(neko)의 자격. launcher 가 컨테이너마다 새로 만들고 worker 에게만 준다. */
+  neko?: NekoCredentials;
+  /** 컨테이너 최대 나이가 다하는 때(ISO 8601). */
+  expiresAt?: string;
+}
+
+export interface NekoCredentials {
+  adminPassword: string;
+  userPassword: string;
 }
 
 export interface ListedContainer {
@@ -35,6 +44,15 @@ export interface Launcher {
   ensureVolume(userId: string): Promise<void>;
 }
 
+/** 넘기는 동안 live 를 작업 네트워크에 붙이고 CPU 를 올린다(넷째 조각 명세 §4). 여러 번 불러도 같다. */
+export interface ComputerHost {
+  attachLive(taskId: string): Promise<void>;
+  detachLive(taskId: string): Promise<void>;
+}
+
+/** launcher 의 live 경로(`POST` 붙이기·`DELETE` 떼기). 답은 204. */
+export const liveAttachPath = (taskId: string): string => `/computers/${taskId}/live`;
+
 export const USER_ID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 export const isTaskId = (v: unknown): v is string => typeof v === 'string' && TASK_ID_PATTERN.test(v);
 export const isUserId = (v: unknown): v is string => typeof v === 'string' && USER_ID_PATTERN.test(v);
@@ -59,7 +77,7 @@ export interface HttpLauncherOptions {
 }
 
 /** worker 쪽 launcher 클라이언트. */
-export class HttpLauncher implements Launcher {
+export class HttpLauncher implements Launcher, ComputerHost {
   private readonly base: string;
   private readonly doFetch: typeof globalThis.fetch;
   private readonly timeoutMs: number;
@@ -86,7 +104,15 @@ export class HttpLauncher implements Launcher {
     await this.call('POST', '/v1/volumes/ensure', { userId });
   }
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: object): Promise<T> {
+  async attachLive(taskId: string): Promise<void> {
+    await this.call('POST', liveAttachPath(taskId));
+  }
+
+  async detachLive(taskId: string): Promise<void> {
+    await this.call('DELETE', liveAttachPath(taskId));
+  }
+
+  private async call<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: object): Promise<T> {
     let res: Response;
     try {
       res = await this.doFetch(`${this.base}${path}`, {

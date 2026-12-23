@@ -358,12 +358,33 @@ export const VAULT_CARD_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+/** 직접 조작 카드(넷째 조각 명세 §8). 앱이 네이티브로 그린다. */
+export const TAKEOVER_CARD_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "takeover-card",
+  "version": 1,
+  "root": {
+    "type": "Takeover",
+    "requestId": "{{ state.requestId }}",
+    "host": "{{ state.host }}",
+    "reason": "{{ state.reason }}",
+    "status": "{{ state.status }}",
+    "holdUntil": "{{ state.holdUntil }}",
+    "doneText": "{{ state.doneText }}",
+    "fallback": {
+      "type": "Text",
+      "text": "앱을 업데이트해 주세요"
+    }
+  }
+} as Bundle;
+
 export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'task-card@1': TASK_CARD_BUNDLE,
   'task-card@2': TASK_CARD_V2_BUNDLE,
   'task-card@3': TASK_CARD_V3_BUNDLE,
   'permission-card@1': PERMISSION_CARD_BUNDLE,
   'vault-card@1': VAULT_CARD_BUNDLE,
+  'takeover-card@1': TAKEOVER_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */
@@ -373,6 +394,8 @@ export const PERMISSION_CARD_REF = 'permission-card@1';
 
 /** 입력 카드가 가리키는 번들 참조. */
 export const VAULT_CARD_REF = 'vault-card@1';
+/** 직접 조작 카드가 가리키는 번들 참조. */
+export const TAKEOVER_CARD_REF = 'takeover-card@1';
 
 /** `이름@버전` 의 번들. 버전 없이 이름만 주면 가장 높은 버전. */
 export function findBundle(name: string): Bundle | undefined {

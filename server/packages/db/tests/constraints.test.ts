@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { consumeInvite, events, invites, messages, users, vaultItems, } from '../src/index.js';
+import { consumeInvite, events, invites, messages, users, vaultItems, permissionRequests, tasks } from '../src/index.js';
 import { createTestDb, type TestDb } from '../src/testing.js';
 
 // pg 오류 코드를 꺼낸다(drizzle 이 원인을 cause 에 싸 둔다).
@@ -81,4 +81,15 @@ describe('제약', () => {
     expect(await pgCode(t.db.insert(vaultItems).values(row))).toBe('23505');
     await t.db.insert(vaultItems).values([{ ...row, kind: 'secret' }, { ...row, kind: 'secret' }]);
   });
+
+  it("takeover 는 kind='takeover' 인 행에만, 그리고 반드시 있다", async () => {
+    const [u] = await t.db.insert(users).values({}).returning();
+    const [k] = await t.db.insert(tasks).values({ userId: u!.id, title: '예약' }).returning();
+    const row = { userId: u!.id, taskId: k!.id, callId: 'c', emoji: 'e', title: 't', rows: [], options: [], holdUntil: new Date() };
+    const takeover = { host: 'shop.example', reason: '캡차', openedAt: null, capAt: new Date().toISOString(), session: 0, result: null };
+    expect(await pgCode(t.db.insert(permissionRequests).values({ ...row, kind: 'takeover' }))).toBe('23514');
+    expect(await pgCode(t.db.insert(permissionRequests).values({ ...row, takeover }))).toBe('23514');
+    await t.db.insert(permissionRequests).values({ ...row, kind: 'takeover', takeover });
+  });
+
 });

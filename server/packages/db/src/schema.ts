@@ -190,6 +190,24 @@ export const permissionRules = pgTable(
   (t) => [unique('permission_rules_user_no_key').on(t.userId, t.no)],
 );
 
+export type TakeoverResult = 'done' | 'dismissed' | 'timeout' | 'cancelled' | 'lost';
+
+/** `kind='takeover'` 행의 `takeover`(넷째 조각 명세 §6). 시각은 DB 가 읽는 ISO 8601 이다. */
+export interface TakeoverData {
+  host: string;
+  reason: string;
+  /** 처음 넘겨받은 때. 비어 있으면 아직이다. */
+  openedAt: string | null;
+  /** 컨테이너를 더 켜 둘 수 없는 때. `hold_until` 의 상한. */
+  capAt: string;
+  /** 넘겨받거나 다시 붙을 때마다 올라간다. */
+  session: number;
+  result: TakeoverResult | null;
+}
+
+/** 직접 조작을 기다리던 화면이 닫혀 실패한 작업의 `tasks.error_code`. */
+export const TAKEOVER_LOST_ERROR = 'takeover_lost';
+
 /** `ask_permission` 한 번. 허락 카드 하나와 짝이다. */
 export const permissionRequests = pgTable(
   'permission_requests',
@@ -214,6 +232,8 @@ export const permissionRequests = pgTable(
     // 'vault' 는 입력 대기(셋째 조각 명세 §8). `vault` 의 꼴은 `@pickle/vault` 의 `VaultRequestData`.
     kind: text('kind').notNull().default('permission'),
     vault: jsonb('vault'),
+    // 'takeover' 는 직접 조작 대기(넷째 조각 명세 §6).
+    takeover: jsonb('takeover').$type<TakeoverData>(),
     // 물을 때의 자율 수준. 이 열이 생기기 전의 행은 비어 있다.
     autonomy: text('autonomy'),
     // 이 답(구매 승인)을 결제에 쓴 것으로 본 때. 비어 있으면 아직이다.
@@ -223,8 +243,9 @@ export const permissionRequests = pgTable(
   (t) => [
     check('permission_requests_status_check', sql`${t.status} IN ('open', 'answered')`),
     check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat', 'app')`),
-    check('permission_requests_kind_check', sql`${t.kind} IN ('permission', 'vault')`),
+    check('permission_requests_kind_check', sql`${t.kind} IN ('permission', 'vault', 'takeover')`),
     check('permission_requests_vault_pair', sql`(${t.kind} = 'vault') = (${t.vault} IS NOT NULL)`),
+    check('permission_requests_takeover_pair', sql`(${t.kind} = 'takeover') = (${t.takeover} IS NOT NULL)`),
     uniqueIndex('permission_requests_open_task_key').on(t.taskId).where(sql`${t.status} = 'open'`),
     index('permission_requests_user_status_idx').on(t.userId, t.status),
     index('permission_requests_task_idx').on(t.taskId),
