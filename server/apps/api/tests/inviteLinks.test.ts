@@ -58,6 +58,7 @@ describe('초대 링크', () => {
     const made: CreatedInviteLink[] = [];
     for (let i = 0; i < 5; i++) made.push((await create(a)).json() as CreatedInviteLink);
     expect((await create(a)).statusCode).toBe(409);
+    expect((await list(a)).blockedReason).toBe('invite_limit');
 
     expect(await consumeInvite(h.t.db, await inviteId(made[0]!.code), await newUserId(), new Date(h.clock.now))).toBe(true);
     expect((await revoke(a, made[0]!.id)).statusCode).toBe(409);
@@ -102,7 +103,7 @@ describe('초대 링크', () => {
     const b = await member();
     await consumeInvite(h.t.db, await inviteId(made.code), b.id, new Date(h.clock.now));
     expect((await create(b)).statusCode).toBe(403);
-    expect((await list(b)).remaining).toBe(0);
+    expect(await list(b)).toMatchObject({ remaining: 0, blockedReason: 'invite_too_new' });
     h.clock.now += 30 * DAY;
     expect((await create(b)).statusCode).toBe(201);
   });

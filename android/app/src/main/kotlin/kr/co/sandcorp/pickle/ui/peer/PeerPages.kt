@@ -63,6 +63,8 @@ internal fun NeverPage(ui: ContactsUi) {
     val loader = rememberLoad<List<NeverItem>>(Unit) { ui.service.neverItems() }
     val change = rememberChanges(loader.reload)
     var input by rememberSaveable { mutableStateOf("") }
+    // 지운 줄은 이 화면에 있는 동안 되돌릴 수 있다.
+    var removed by remember { mutableStateOf(listOf<NeverItem>()) }
     Column(Modifier.fillMaxSize().imePadding()) {
         LoadContent(loader, R.string.list_failed) { items ->
             Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
@@ -72,13 +74,20 @@ internal fun NeverPage(ui: ContactsUi) {
                 }
             }
             if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
-            if (items.isEmpty()) {
+            for (item in removed) {
+                PeerRow(item.text, stringResource(R.string.never_removed)) {
+                    TextButton(onClick = { change({ ui.service.addNever(item.text) }) { removed = removed - item } }) {
+                        Text(stringResource(R.string.never_undo))
+                    }
+                }
+            }
+            if (items.isEmpty() && removed.isEmpty()) {
                 Centered(stringResource(R.string.never_empty))
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(items, key = { it.id }) { item ->
                         PeerRow(item.text) {
-                            TextButton(onClick = { change({ ui.service.deleteNever(item.id) }) {} }) { Text(stringResource(R.string.contact_delete)) }
+                            TextButton(onClick = { change({ ui.service.deleteNever(item.id) }) { removed = removed + item } }) { Text(stringResource(R.string.contact_delete)) }
                         }
                     }
                 }

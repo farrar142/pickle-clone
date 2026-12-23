@@ -31,7 +31,7 @@ data class CreatedInviteLink(val id: String, val url: String, val expiresAt: Str
 data class InviteLink(val id: String, val status: String, val expiresAt: String)
 
 @Serializable
-data class InviteLinks(val items: List<InviteLink>, val remaining: Int)
+data class InviteLinks(val items: List<InviteLink>, val remaining: Int, val blockedReason: String? = null)
 
 @Serializable
 data class ContactLookup(val pickleName: String, val ownerName: String)
