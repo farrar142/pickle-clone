@@ -3,7 +3,7 @@ import { httpLiveApi } from './api.js';
 import { loadConfig } from './config.js';
 import { Hub } from './hub.js';
 import { nekoSignaling } from './neko.js';
-import { createLiveServer, startupAddresses } from './server.js';
+import { createLiveServer } from './server.js';
 import { redisLiveStore } from './store.js';
 
 const PORT = 8080;
@@ -15,7 +15,7 @@ redis.on('error', () => console.error('redis error'));
 const store = redisLiveStore(redis);
 const hub = new Hub({ api: httpLiveApi(config), signaling: nekoSignaling, store, log: (line) => console.log(line) });
 await hub.start();
-const server = createLiveServer({ hub, publicOrigin: config.publicOrigin, addresses: startupAddresses() });
+const server = createLiveServer({ hub, publicOrigin: config.publicOrigin, taskPool: config.taskPool });
 server.listen(PORT, '0.0.0.0', () => console.log(`live :${PORT}`));
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

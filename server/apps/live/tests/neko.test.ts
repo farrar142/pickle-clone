@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nekoSignaling } from '../src/neko.js';
 import { stripDataChannel } from '../src/sdp.js';
-import { startupAddresses } from '../src/server.js';
 import { fakeNeko, Inbox } from './fakes.js';
 
 const sdp = [
@@ -53,9 +52,4 @@ describe('SDP·후보', () => {
     expect(got.all.some(([kind]) => kind === 'closed')).toBe(false);
     neko.close();
   });
-});
-
-it('뜬 뒤에 붙는 네트워크의 주소는 받는 목록에 없다', () => {
-  const info = (address: string) => ({ address, netmask: '', family: 'IPv4' as const, mac: '', internal: false, cidr: null });
-  expect([...startupAddresses({ lo: [info('127.0.0.1')], eth0: [info('192.0.2.2')] })]).toEqual(['127.0.0.1', '192.0.2.2']);
 });

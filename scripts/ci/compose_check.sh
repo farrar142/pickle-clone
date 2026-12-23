@@ -134,12 +134,13 @@ if (members("live") !== "api,live,redis") fail("live 네트워크에는 api·liv
 if (members("live-edge") !== "live") fail("live-edge 네트워크에는 live 만: " + members("live-edge"));
 if (Object.keys(s.live.networks).sort().join() !== "live,live-edge") fail("live 는 제 두 네트워크에만 있어야 한다");
 const keys = Object.keys(s.live.environment).sort().join();
-if (keys !== "LIVE_API_URL,LIVE_INTERNAL_TOKEN,LIVE_PUBLIC_URL,LIVE_REDIS_URL") fail("live 가 받는 env 키가 다르다: " + keys);
+if (keys !== "COMPUTER_NETWORK_SUBNET_POOL,LIVE_API_URL,LIVE_INTERNAL_TOKEN,LIVE_PUBLIC_URL,LIVE_REDIS_URL") fail("live 가 받는 env 키가 다르다: " + keys);
 if (s.live.volumes || s.live.env_file) fail("live 는 볼륨·env_file 이 없어야 한다");
 const sock = Object.entries(s).filter(([, v]) => (v.volumes ?? []).some((x) => String(x.source).includes("docker.sock"))).map(([n]) => n);
 if (sock.join() !== "launcher") fail("docker.sock 은 launcher 에만: " + sock);
 if (s.launcher.environment.LAUNCHER_LIVE_CONTAINER !== s.live.container_name) fail("launcher 가 붙일 이름이 live 컨테이너 이름과 다르다");
 
+if (s.live.environment.COMPUTER_NETWORK_SUBNET_POOL !== s.coturn.environment.LIVE_TURN_PEER_POOL) fail("live 와 coturn 의 작업 풀이 다르다");
 const redis = s.redis.command.join(" ");
 if (!redis.includes("--requirepass ")) fail("live 를 켜면 Redis 기본 계정에 비밀번호가 있어야 한다");
 const acl = redis.slice(redis.indexOf("--user live "));
@@ -158,6 +159,14 @@ const total = Number(val("total-quota")), user = Number(val("user-quota")), bps 
 if (!(total > 0 && user > 0 && user <= total && bps > 0 && Number(val("bps-capacity")) >= bps * total)) fail("coturn 쿼터: bps-capacity ≥ max-bps × total-quota 여야 한다");
 if (val("min-port") + ":" + val("max-port") !== process.argv[3]) fail("relay 포트 범위가 deploy/live-firewall.sh 와 다르다: " + process.argv[3]);
 ' "$live_cfg" "$tmp/turn.conf" "$relay"
-# 스테이징 겹침도 해석된다.
-LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config -q
+# 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
+grep -v '^TAKEOVER_' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
+staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
+node -e '
+const s = JSON.parse(process.argv[1]).services;
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+if (!s.worker.environment.LIVE_PUBLIC_URL) fail("스테이징 worker 에 LIVE_PUBLIC_URL 이 없다");
+for (const k of ["TAKEOVER_HOLD_SECONDS", "TAKEOVER_DRIVE_SECONDS"])
+  if (!s.api.environment[k] || s.api.environment[k] !== s.worker.environment[k]) fail("스테이징 api 와 worker 의 " + k + " 가 다르다");
+' "$staging_cfg"
 echo "✓ compose 검사 통과"

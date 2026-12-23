@@ -20,6 +20,7 @@ services:
     environment:
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
+      TAKEOVER_DRIVE_SECONDS: ${TAKEOVER_DRIVE_SECONDS:-180}
     depends_on:
       live:
         condition: service_started
