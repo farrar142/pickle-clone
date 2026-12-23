@@ -187,7 +187,8 @@ async function attempt(model: Model, params: CallOptions, limits: ModelCallLimit
       model.doStream({
         ...params,
         abortSignal: dog.signal,
-        providerOptions: { ...params.providerOptions, anthropic: { ...params.providerOptions?.anthropic, includePings: true } },
+        // Anthropic 꼴이 아닌 공급자에게는 Anthropic 전용 옵션을 만들지 않는다.
+        ...(model.provider.startsWith('anthropic') ? { providerOptions: { ...params.providerOptions, anthropic: { ...params.providerOptions?.anthropic, includePings: true } } } : {}),
       }),
     );
     const streamed = await dog.race(opening);
