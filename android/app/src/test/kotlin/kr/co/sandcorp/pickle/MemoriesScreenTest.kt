@@ -1,0 +1,133 @@
+package kr.co.sandcorp.pickle
+
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.InMemorySessionStore
+import kr.co.sandcorp.pickle.protocol.PickleApi
+import kr.co.sandcorp.pickle.protocol.ProactiveServer
+import kr.co.sandcorp.pickle.protocol.ServerEvent
+import kr.co.sandcorp.pickle.protocol.SessionManager
+import kr.co.sandcorp.pickle.protocol.StoredSession
+import kr.co.sandcorp.pickle.ui.proactive.KnownByPickle
+import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveReady
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MemoriesScreenTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>(screenEffects())
+
+    private val fake = FakeServer()
+    private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 1)
+
+    @After
+    fun down() = fake.shutdown()
+
+    private fun show() {
+        val api = PickleApi(fake.baseUrl)
+        val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
+        val server = ProactiveServer(api, sessions, events)
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(ProactiveReady(memories = true), server)) {
+                    KnownByPickle { Text("사실 목록") }
+                }
+            }
+        }
+    }
+
+    private fun await(condition: () -> Boolean) = rule.waitUntil(5_000) {
+        rule.waitForIdle()
+        condition()
+    }
+
+    private fun awaitText(text: String) = await { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun requests(method: String) = fake.requests.filter { it.method == method }
+
+    private fun secured() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+
+    private fun list(vararg rows: String) = fake.on("GET", "/v1/memories", """{"memories":[${rows.joinToString(",")}]}""")
+
+    private val row = """{"id":"m1","kind":"interest","text":"달리기를 좋아함","source":"gmail","observedAt":"2026-12-20T03:00:00Z","confirmed":false}"""
+
+    private fun openLearned() {
+        fake.on("GET", "/v1/schedules", """{"schedules":[]}""")
+        show()
+        awaitText("메일·일정에서 알게 된 것")
+        rule.onNodeWithText("메일·일정에서 알게 된 것").performClick()
+    }
+
+    @Test
+    fun 기능이_꺼진_서버에서는_알려_준_것만_있다() {
+        fake.on("GET", "/v1/schedules", """{"schedules":[],"disabled":true}""")
+        show()
+        await { fake.count("/v1/schedules") >= 1 }
+        rule.onNodeWithText("사실 목록").assertExists()
+        rule.onNodeWithText("메일·일정에서 알게 된 것").assertDoesNotExist()
+        assertEquals(false, secured())
+    }
+
+    @Test
+    fun 빈_상태() {
+        list()
+        openLearned()
+        awaitText("아직 없어요")
+        assertTrue(secured())
+    }
+
+    @Test
+    fun 확인하고_지우고_확인_뒤에_모두_지운다() {
+        list(row)
+        fake.on("POST", "/v1/memories/m1/confirm", "{}")
+        fake.on("DELETE", "/v1/memories/m1", "", 204)
+        fake.on("DELETE", "/v1/memories", "", 204)
+        openLearned()
+        awaitText("달리기를 좋아함")
+        rule.onNodeWithText("지메일 · 2026.12.20").assertExists()
+
+        list(row.replace("false", "true"))
+        rule.onNodeWithText("맞아요").performClick()
+        await { rule.onAllNodesWithText("맞아요").fetchSemanticsNodes().isEmpty() }
+        assertEquals("/v1/memories/m1/confirm", requests("POST").single().path)
+
+        rule.onNodeWithText("지우기").performClick()
+        await { requests("DELETE").size == 1 }
+
+        rule.onNodeWithText("모두 지우기").performClick()
+        rule.onNodeWithText("모두 지울까요?").assertExists()
+        assertEquals(1, requests("DELETE").size)
+        list()
+        rule.onAllNodesWithText("모두 지우기")[1].performClick()
+        awaitText("아직 없어요")
+        assertEquals(listOf("/v1/memories/m1", "/v1/memories"), requests("DELETE").map { it.path })
+    }
+
+    @Test
+    fun memory_updated_를_받으면_다시_읽는다() {
+        list()
+        openLearned()
+        awaitText("아직 없어요")
+        list(row)
+        events.tryEmit(ServerEvent.Proactive(1, "memory.updated", kotlinx.serialization.json.JsonObject(emptyMap())))
+        awaitText("달리기를 좋아함")
+    }
+}
