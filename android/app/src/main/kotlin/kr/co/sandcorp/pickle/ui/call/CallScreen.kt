@@ -100,7 +100,7 @@ internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMu
 }
 
 @Composable
-private fun elapsed(since: Long?, now: () -> Long): String {
+internal fun elapsed(since: Long?, now: () -> Long): String {
     var time by remember { mutableLongStateOf(now()) }
     LaunchedEffect(since) {
         while (since != null) {
