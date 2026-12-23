@@ -54,9 +54,10 @@ run '마이그레이션 실패' 1 5 'api migrate'
 run '교체 실패' 2 6 'up -d --wait vault-gate'
 run 'APP_IMAGE 없음' 1 0 '' ''
 echo 'COMPOSE_PROFILES=claude-bridge' >"$tmp/dir/.env"
-run '다리를 켠 배포' 0 7 ''
-run '다리 빌드 실패는 교체 전' 1 6 'build claude-bridge'
-grep -q 'launcher claude-bridge$' <(env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x PICKLE_DEPLOY_DIR="$tmp/dir" bash "$deploy" >/dev/null 2>&1; cat "$tmp/calls") && pass=$((pass + 1)) || { fail=$((fail + 1)); echo '실패: 다리를 올리지 않는다'; }
+run '다리를 켠 배포' 0 6 ''
+if grep -q 'pull .*claude-bridge$' "$tmp/calls" && grep -q 'up .*launcher claude-bridge$' "$tmp/calls" && ! grep -q build "$tmp/calls"; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo '실패: 다리는 짓지 않고 받아서 올린다'; sed 's/^/  | /' "$tmp/calls"
+fi
 rm "$tmp/dir/.env"
 : >"$tmp/calls"
 rc=0; env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" APP_IMAGE=x bash "$deploy" >/dev/null 2>&1 || rc=$?

@@ -22,16 +22,15 @@ compose() {
   docker compose -p pickle-clone -f "$repo/docker-compose.prod.yml" --project-directory "$PICKLE_DEPLOY_DIR" "$@"
 }
 
-# 모델 다리는 .env 의 COMPOSE_PROFILES 에 켠 배포에만 만든다.
+# 모델 다리는 .env 의 COMPOSE_PROFILES 에 켠 배포에만 받고 올린다.
 bridge=()
 if grep -qE '^COMPOSE_PROFILES=.*claude-bridge' "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then bridge=(claude-bridge); fi
 
-compose pull api db redis minio vault-node || exit 1
+compose pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} || exit 1
 # 컴퓨터(kernel-images) 이미지는 작업 시작 때 받지 않으니 미리 받아 둔다.
 compose --profile prefetch pull computer-image || exit 1
 compose up -d --wait db redis minio || exit 1
 compose run --rm -T vault-setup <"$repo/deploy/vault-node/setup.sh" || exit 1
 compose run --rm api migrate || exit 1
-if [ ${#bridge[@]} -gt 0 ]; then compose build claude-bridge || exit 1; fi
 # worker·launcher 는 api 와 같은 이미지다. 교체된 worker 는 시작 때 남은 작업·컨테이너를 정리한다(§8).
 compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} || exit 2

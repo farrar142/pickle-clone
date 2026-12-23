@@ -79,6 +79,7 @@ const bridged = Object.entries(c.services).filter(([, s]) => "claude-bridge" in 
 if (bridged.join() !== "claude-bridge,worker") fail("claude-bridge 네트워크에는 claude-bridge 와 worker 만: " + bridged);
 const bridge = c.services["claude-bridge"];
 if (Object.keys(bridge.networks).join() !== "claude-bridge" || bridge.volumes) fail("claude-bridge 는 제 네트워크에만 있고 볼륨이 없어야 한다");
+if (bridge.build || bridge.image !== process.argv[3] + "-bridge") fail("claude-bridge 는 release 가 올린 같은 커밋의 이미지를 받기만 한다: " + bridge.image);
 const extra = Object.keys(bridge.environment).filter((k) => !/^(MODEL_BRIDGE_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|BRIDGE_[A-Z_]+)$/.test(k));
 if (extra.length) fail("claude-bridge 가 받으면 안 되는 값: " + extra);
 
@@ -102,6 +103,8 @@ for (const [marker, allowed] of Object.entries(owners)) {
   const got = Object.entries(c.services).filter(([, s]) => Object.values(s.environment ?? {}).includes(marker)).map(([n]) => n).sort();
   if (got.join() !== [...allowed].sort().join()) fail(marker + " 를 받는 서비스가 다르다: " + got);
 }
-' "$cfg" "$(cat deploy/vault-node/image)"
+' "$cfg" "$(cat deploy/vault-node/image)" "$APP_IMAGE"
 grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개발 compose 의 vault-node 이미지가 deploy/vault-node/image 와 다르다" >&2; exit 1; }
+grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge' .github/workflows/release.yml || { echo "✗ release 가 다리 이미지를 올리지 않는다" >&2; exit 1; }
+grep -qF 'needs: [reuse, check, image, bridge-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리 이미지를 기다리지 않는다" >&2; exit 1; }
 echo "✓ compose 검사 통과"
