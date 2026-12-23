@@ -25,6 +25,8 @@ esac
 MOCK
 chmod +x "$tmp/iptables"
 export IPTABLES="$tmp/iptables" RULES="$tmp/rules" LIVE_TURN_IP=192.0.2.5
+# 규칙이 /24 마다 하나라 시험의 풀은 작게 둔다(기본 /16 은 한 번만 본다).
+export COMPUTER_NETWORK_SUBNET_POOL=10.240.0.0/22
 others=$'-A INPUT -p tcp --dport 22 -j ACCEPT\n-N DOCKER-USER\n-A DOCKER-USER -s 172.20.0.0/16 -j ACCEPT'
 echo "$others" >"$RULES"
 fw() { bash "$here/live-firewall.sh" "$@" >"$tmp/out" 2>&1; }
@@ -45,13 +47,18 @@ ok '건 뒤 status 는 성공' fw status
 once="$(sort "$RULES")"
 ok '되풀이' fw apply
 ok '되풀이해도 같다' [ "$(sort "$RULES")" = "$once" ]
-ok '작업 풀 출발만 다룬다' [ "$(grep -cE '^-A (INPUT|DOCKER-USER) -s 10\.240\.0\.0/16 -j PICKLE-' "$RULES")" = 2 ]
+ok '작업 풀 출발만 다룬다' [ "$(grep -cE '^-A (INPUT|DOCKER-USER) -s 10\.240\.0\.0/22 -j PICKLE-' "$RULES")" = 2 ]
 ok 'OUTPUT 은 relay 포트에서 나가는 것만' grep -qxF -- '-A OUTPUT -p udp --sport 61000:61099 -j PICKLE-OUT' "$RULES"
 ok '호스트로는 영상 → relay 만' grep -qxF -- '-A PICKLE-IN -p udp --sport 8081 -d 192.0.2.5 --dport 61000:61099 -j ACCEPT' "$RULES"
+ok 'br_netfilter 를 올리는 physdev 매치를 쓰지 않는다' not grep -q physdev "$RULES"
+ok '작업 /24 마다 같은 망 안의 통신을 둔다' [ "$(grep -cE '^-A PICKLE-FWD -s (10\.240\.[0-3]\.0/24) -d \1 -j RETURN$' "$RULES")" = 4 ]
 ok '상태가 없는 규칙을 알아챈다' "$IPTABLES" -D PICKLE-IN -j DROP
 ok '빠진 규칙이 있으면 status 실패' not fw status
 ok '풀을 바꿔 다시 걸기' env COMPUTER_NETWORK_SUBNET_POOL=10.99.0.0/16 bash "$here/live-firewall.sh" apply
 ok '옛 풀의 줄이 남지 않는다' not grep -q '10\.240\.' "$RULES"
+ok '기본 풀(/16)은 256 줄' env -u COMPUTER_NETWORK_SUBNET_POOL bash "$here/live-firewall.sh" apply
+ok '256 줄' [ "$(grep -cE '^-A PICKLE-FWD -s 10\.240\.[0-9]+\.0/24 ' "$RULES")" = 256 ]
+ok '/8 풀은 거절한다' not env COMPUTER_NETWORK_SUBNET_POOL=10.0.0.0/8 bash "$here/live-firewall.sh" apply
 ok '되돌리기' fw remove
 ok '되돌리면 남의 규칙만 남는다' [ "$(sort "$RULES")" = "$(sort <<<"$others")" ]
 ok '두 번 되돌려도 된다' fw remove

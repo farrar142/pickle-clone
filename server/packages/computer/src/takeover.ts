@@ -90,6 +90,12 @@ const SWEEP = `(() => {
   return { values: out, host: location.hostname };
 })()`;
 
+/**
+ * 읽는 사이에 그 문서가 바뀌었거나 프레임이 다른 프로세스로 옮겨 갔다는 거절. 페이지가 멈춘 것이 아니다.
+ * 없어진 문서에는 읽을 것이 없고(친 값은 칸을 떠날 때 왔다), 옮겨 간 프레임은 따로 붙는다.
+ */
+const DOCUMENT_GONE = /No frame for given id|Cannot find context with specified id|Execution context was destroyed|Inspected target navigated or closed/;
+
 interface Swept {
   values: Array<{ value: string; preset: boolean }>;
   host: string;
@@ -138,6 +144,10 @@ export class BrowserTakeover implements TakeoverScreen {
         const cdp = await context.newCDPSession(target).catch(() => null);
         if (!cdp) return;
         sessions.set(target, cdp);
+        // 프레임이 같은 프로세스로 돌아오면 세션만 닫힌다. 지워야 다시 옮겨 갈 때 새로 붙는다.
+        cdp.on('close', () => {
+          if (sessions.get(target) === cdp) sessions.delete(target);
+        });
         cdp.on('Runtime.bindingCalled', (e: { name: string; payload: string }) => {
           if (e.name !== BINDING) return;
           const host = 'url' in target && URL.canParse(target.url()) ? new URL(target.url()).hostname : '';
@@ -159,16 +169,21 @@ export class BrowserTakeover implements TakeoverScreen {
           const read = async (): Promise<void> => {
             const { frameTree } = await cdp.send('Page.getFrameTree');
             const walk = async (node: typeof frameTree): Promise<void> => {
-              const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: node.frame.id, worldName: 'pickle_sweep' });
-              const { result } = await cdp.send('Runtime.evaluate', { expression: SWEEP, contextId: executionContextId, returnByValue: true });
-              const swept = result.value as Swept;
-              for (const v of swept.values) take(v, swept.host);
+              try {
+                const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: node.frame.id, worldName: 'pickle_sweep' });
+                const { result } = await cdp.send('Runtime.evaluate', { expression: SWEEP, contextId: executionContextId, returnByValue: true });
+                const swept = result.value as Swept;
+                for (const v of swept.values) take(v, swept.host);
+              } catch (e) {
+                if (!DOCUMENT_GONE.test(String(e))) throw e;
+                return;
+              }
               for (const child of node.childFrames ?? []) await walk(child);
             };
             await walk(frameTree);
           };
-          // 그 사이에 닫힌 탭·사라진 프레임에는 읽을 것이 없다.
-          const gone = (): boolean => ('isClosed' in target ? target.isClosed() : target.isDetached());
+          // 그 사이에 닫힌 탭·사라진 프레임·닫힌 세션에는 읽을 것이 없다.
+          const gone = (): boolean => sessions.get(target) !== cdp || ('isClosed' in target ? target.isClosed() : target.isDetached());
           const done = await within(
             this.o.askTimeoutMs,
             read().then(

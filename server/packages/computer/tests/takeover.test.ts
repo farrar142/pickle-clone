@@ -38,6 +38,37 @@ describe.skipIf(!exe)('직접 조작 — 실제 Chromium', () => {
 
   const page = () => (session as unknown as { page: Page }).page;
 
+  // #394: 읽는 사이에 문서가 바뀐 것은 페이지가 멈춘 것이 아니다.
+  it('iframe 이 아직 뜨는 중이어도 넘긴다', async () => {
+    for (let i = 0; i < 10; i++) {
+      await session.open(`https://shop.example/?load=${i}`);
+      await (await session.takeover.start({ onHost: () => {} })).finish();
+    }
+  });
+
+  it('iframe 이 같은 출처로 갔다가 다시 다른 출처가 되어도 끝맺고, 거기 친 값을 가린다', async () => {
+    await session.open('https://shop.example/');
+    await page().waitForLoadState('load');
+    const run = await session.takeover.start({ onHost: () => {} });
+    const go = (src: string) =>
+      page().evaluate(
+        (to) =>
+          new Promise((resolve) => {
+            const frame = document.querySelector('iframe')!;
+            frame.onload = resolve;
+            frame.src = to;
+          }),
+        src,
+      );
+    await go('https://shop.example/frame');
+    await go('https://other.example/frame?again');
+    await page().frameLocator('iframe').getByLabel('안쪽').pressSequentially('typed-after-swaps');
+    await page().frameLocator('iframe').getByLabel('안쪽').press('Tab');
+    await go('https://shop.example/frame');
+    await run.finish();
+    expect(await session.vault.redact('x typed-after-swaps y')).toBe('x •••• y');
+  });
+
   it('조작하며 친 값은 이후의 읽기에 남지 않고 화면 사진이 막히며 앞의 창만 남는다', async () => {
     await session.open('https://shop.example/');
     const hosts: string[] = [];
