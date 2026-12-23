@@ -44,6 +44,7 @@ import { confirmedAppointments } from './appointments.js';
 import { peerRecords } from './peerHistory.js';
 import { peerState, runPeerTools } from './peerTurn.js';
 import { approveAtOnce, runCardCalls, type CardTurn } from './chatAnswer.js';
+import { peerRecordText, peerStatusText, peerTasksOf } from './peerTask.js';
 import { doneWork, promptState } from './promptState.js';
 import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
@@ -324,7 +325,14 @@ export async function answeringView(db: Db, m: MessageRow): Promise<{ rows: Mess
  */
 export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof messages.$inferSelect>): Promise<HistoryItem[]> {
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
-  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef, peerErrandId: cards.peerErrandId }).from(cards).where(inArray(cards.id, cardIds)) : [];
+  // 부탁 작업은 「[기록] {별명}님 부탁: {상태}」 한 줄로만 싣는다(명세 05 §8): 시작·결과 말풍선과 파일, 허락 카드는 버린다.
+  const peers = rows.length > 0 ? await peerTasksOf(deps.db, rows[0]!.userId) : [];
+  const peerById = new Map(peers.map((t) => [t.id, t]));
+  const peerBubbles = new Set(peers.map((t) => t.messageId));
+  const ofPeerTask = (clientId: string | null) => /^task-(?:final|failed|file):/.test(clientId ?? '') && peerById.has(clientId!.split(':')[1]!);
+  const peerAsks = peers.length > 0 ? await deps.db.select({ id: permissionRequests.id }).from(permissionRequests).where(inArray(permissionRequests.taskId, peers.map((t) => t.id))) : [];
+  const peerRequestIds = new Set(peerAsks.map((q) => q.id));
+  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, taskId: cards.taskId, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef, peerErrandId: cards.peerErrandId }).from(cards).where(inArray(cards.id, cardIds)) : [];
   const cardById = new Map(cardRows.map((c) => [c.id, c]));
   const requestIds = cardRows.map((c) => c.requestId).filter((id): id is string => id !== null);
   const requestRows = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, options: permissionRequests.options, optionId: permissionRequests.optionId, answeredAt: permissionRequests.answeredAt }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
@@ -335,6 +343,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
+    if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
       if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: body.text });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
@@ -349,6 +358,12 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       if (card && isPeerCardRef(card.bundleRef)) {
         const line = records.get(card.peerErrandId ?? '');
         if (line && !out.some((h) => h.text === line)) out.push({ role: 'pickle', text: line });
+        continue;
+      }
+      const peer = card?.taskId ? peerById.get(card.taskId) : undefined;
+      if (peer) {
+        const st = card!.state as TaskCardState;
+        if (!card!.requestId) out.push({ role: 'pickle', text: peerRecordText(peer.title ?? '부탁', st.status, st) });
         continue;
       }
       if (card && !RECORDED_CARDS.has(card.bundleRef.split('@')[0]!)) continue;
@@ -369,14 +384,15 @@ async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): 
   const rows = await deps.db
     .select({ title: permissionRequests.title, rows: permissionRequests.rows, answer: permissionRequests.answerText })
     .from(permissionRequests)
-    .where(and(eq(permissionRequests.userId, userId), inArray(permissionRequests.id, ids)));
+    .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
+    .where(and(eq(permissionRequests.userId, userId), inArray(permissionRequests.id, ids), isNull(tasks.peerErrandId)));
   return rows.map((r) => ({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, answer: r.answer ?? '' }));
 }
 
 /** 진행 중인 작업의 제목과 현재 단계 줄(모델이 새 말에 답할 때 본다). */
 async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ title: string; step: string | null; told?: string }>> {
   const rows = await deps.db
-    .select({ id: tasks.id, title: tasks.title, status: tasks.status, state: cards.state, interrupt: tasks.interrupt })
+    .select({ id: tasks.id, title: tasks.title, status: tasks.status, state: cards.state, interrupt: tasks.interrupt, peerErrandId: tasks.peerErrandId })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, [...ACTIVE_STATUSES])))
@@ -386,7 +402,7 @@ async function activeTasks(deps: ChatDeps, userId: string): Promise<Array<{ titl
     ...(told.has(r.id) ? { told: told.get(r.id) } : {}),
     title: r.title ?? '작업',
     // 그만두라고 전한 일은 아직 안 닫혔어도 「준비하는 중」이 아니다(#306).
-    step: r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
+    step: r.peerErrandId ? peerStatusText(r.status, r.state as TaskCardState | null) : r.interrupt?.kind === 'cancel' ? '그만두는 중' : r.status === 'running' ? ((r.state as TaskCardState | null)?.currentLabel ?? null) : r.status === 'awaiting_permission' ? ((r.state as TaskCardState | null)?.currentLabel === INPUT_WAITING_LABEL ? '입력 대기' : TASK_STATUS_TEXT.awaiting_permission!) : '준비하는 중',
   }));
 }
 

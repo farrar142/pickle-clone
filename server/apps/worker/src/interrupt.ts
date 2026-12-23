@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { logFailure, type RunningTask } from '@pickle/agent';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope, type TaskCardState } from '@pickle/events';
+import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, reportPeerTask, type Envelope, type TaskCardState } from '@pickle/events';
 import { transitionTask } from './taskState.js';
 import { stoppedText } from './texts.js';
 
@@ -17,7 +17,7 @@ const notSealed = sql`coalesce(${tasks.interrupt}->>'kind', '') <> 'sealed'`;
 /** 말이 닿을 수 있는, 열린 허락 요청이 없는 작업. */
 export async function runningTasks(db: Db, userId: string): Promise<RunningTask[]> {
   const rows = await db
-    .select({ taskId: tasks.id, title: tasks.title, state: cards.state, body: messages.body })
+    .select({ taskId: tasks.id, title: tasks.title, peerErrandId: tasks.peerErrandId, state: cards.state, body: messages.body })
     .from(tasks)
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
     .leftJoin(messages, eq(messages.id, tasks.messageId))
@@ -33,8 +33,9 @@ export async function runningTasks(db: Db, userId: string): Promise<RunningTask[
   return rows.map((r) => ({
     taskId: r.taskId,
     title: r.title ?? '작업',
-    asked: (r.body as { text?: string } | null)?.text ?? '',
-    step: (r.state as TaskCardState | null)?.currentLabel ?? null,
+    // 부탁 작업의 시작 말·단계 줄은 주 대화에 싣지 않는다.
+    asked: r.peerErrandId ? '' : ((r.body as { text?: string } | null)?.text ?? ''),
+    step: r.peerErrandId ? null : ((r.state as TaskCardState | null)?.currentLabel ?? null),
   }));
 }
 
@@ -53,7 +54,9 @@ export async function actionsDone(db: DbExecutor, taskId: string): Promise<strin
 
 /** 도는 job 이 없는 작업을 그 자리에서 「그만뒀어요」로 닫고 안내를 남긴다. 이미 다른 상태면 빈 배열. */
 async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: string; title: string; at: Date; unsent?: boolean; collect?: Stopped[] }): Promise<Envelope[]> {
-  const actions = await actionsDone(tx, o.taskId);
+  const [of] = await tx.select({ peerErrandId: tasks.peerErrandId }).from(tasks).where(eq(tasks.id, o.taskId));
+  // 모아 내는 「그만뒀어요」 말풍선은 주 대화에 실린다: 부탁 작업의 누른 것은 적지 않는다.
+  const actions = o.collect && of?.peerErrandId ? [] : await actionsDone(tx, o.taskId);
   if (!(await transitionTask(tx, o.taskId, 'succeeded', { finishedAt: o.at }))) return [];
   const envs: Envelope[] = [];
   const [card] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, o.taskId), isNull(cards.requestId)));
@@ -120,6 +123,12 @@ const markAnswered = async (tx: DbExecutor, messageId: string | undefined, taskI
 
 /** 말을 작업에 전한다. 끝났거나 마지막 답을 내는 중이라 닿지 않으면 false. */
 export async function interruptTask(deps: { db: Db; redis: Redis; computerQueue?: ResumeQueue }, o: InterruptInput): Promise<boolean> {
+  const reached = await deliverInterrupt(deps, o);
+  if (reached) await reportPeerTask(deps, o.taskId).catch((e) => logFailure('peer_task_not_reported', { taskId: o.taskId }, e));
+  return reached;
+}
+
+async function deliverInterrupt(deps: { db: Db; redis: Redis; computerQueue?: ResumeQueue }, o: InterruptInput): Promise<boolean> {
   const { db, redis } = deps;
   const at = new Date();
   // 카드가 그사이 뜨거나 닫히면 한 번 더 본다.

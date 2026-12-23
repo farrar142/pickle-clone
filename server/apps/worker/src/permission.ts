@@ -41,7 +41,7 @@ export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
   results?: Parameters<typeof toolResultMessage>[0];
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; askedHosts?: Record<string, string>; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
 }
 
 /** 대기 하나를 여는 데 드는 것(허락·입력 공통). */
@@ -60,6 +60,8 @@ export interface AskInput extends WaitInput {
   input: PermissionInput;
   /** 사용자가 마지막으로 바꾸라고 하기 전까지의 허락 요청 수. 한도는 그 뒤부터 센다(#312). */
   asksBefore?: number;
+  /** 부탁 작업의 허락은 주인의 수준 대신 `ask_always` 로 남긴다(명세 05 §8). */
+  autonomy?: string;
 }
 
 export interface WaitSpec {
@@ -69,6 +71,8 @@ export interface WaitSpec {
   waitingLabel: string;
   /** 인증번호: 따로 둔 자리를 쥐지 못하면 열지 않는다. */
   codeSlot?: boolean;
+  /** 지정하면 주인의 자율 수준 대신 이 수준을 남긴다. */
+  autonomy?: string;
 }
 
 export type Opened = { requestId: string; cardId: string; held: boolean; holdUntil: Date } | { error: string; limit?: boolean };
@@ -124,7 +128,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     const [p] = await tx.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, a.userId));
     const [request] = await tx
       .insert(permissionRequests)
-      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, ...spec.request, autonomy: p?.autonomy ?? 'ask_always', holdUntil, containerReleasedAt: held ? null : a.now })
+      .values({ userId: a.userId, taskId: a.taskId, callId: a.callId, ...spec.request, autonomy: spec.autonomy ?? p?.autonomy ?? 'ask_always', holdUntil, containerReleasedAt: held ? null : a.now })
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
     const { card, envs } = await spec.createCard(tx, requestId);
@@ -167,6 +171,7 @@ export async function askPermission(deps: { db: Db; redis: Redis }, limits: Perm
   const [last] = await deps.db.select({ by: permissionRequests.answeredBy, optionId: permissionRequests.optionId }).from(permissionRequests).where(eq(permissionRequests.taskId, a.taskId)).orderBy(desc(permissionRequests.createdAt)).limit(1);
   return openWait(deps, limits, a, {
     request: { emoji, title, rows, options: stored },
+    ...(a.autonomy ? { autonomy: a.autonomy } : {}),
     createCard: (tx, requestId) => createPermissionCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state: { requestId, emoji, title, rows, options, status: 'open', answerText: null, answeredBy: null } }),
     step: { tool: 'ask_permission', label: `허락을 여쭤봤어요: ${title}`, input: a.input },
     waitingLabel: last?.by === 'chat' && !last.optionId ? ASKED_AGAIN_LABEL : WAITING_LABEL,
