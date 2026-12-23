@@ -61,8 +61,8 @@ const step = (messages: ModelMessage[]) => runAgentStep({ router: router(), syst
 describe('Gemini 어댑터', () => {
   it('키나 목록이 비면 꺼지고, 기동 줄에는 켜짐·꺼짐만 남는다', () => {
     expect(loadModelProviders({ GEMINI_API_KEY: KEY }).providers).toEqual([]);
-    expect(loadModelProviders({ GEMINI_USER_IDS: '*' }).line).toBe('모델 공급자: gemini=꺼짐');
-    expect(loadModelProviders({ GEMINI_API_KEY: KEY, GEMINI_USER_IDS: '*' }).line).toBe('모델 공급자: gemini=켜짐');
+    expect(loadModelProviders({ GEMINI_USER_IDS: '*' }).line).toBe('모델 공급자: bridge=꺼짐 gemini=꺼짐');
+    expect(loadModelProviders({ GEMINI_API_KEY: KEY, GEMINI_USER_IDS: '*' }).line).toBe('모델 공급자: bridge=꺼짐 gemini=켜짐');
   });
 
   it('동시 도구 호출, 저장 뒤에도 이어지는 thought signature, 스크린샷 결과', async () => {

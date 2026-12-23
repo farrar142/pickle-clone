@@ -51,9 +51,10 @@ env_file .env.vault-node CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID CREDENTIAL_ENCLAVE
 env_file .env.vault-gate VAULT_GATE_API_TOKEN VAULT_GATE_WORKER_TOKEN
 env_file .env.vault-api VAULT_GATE_API_TOKEN VAULT_LOG_READ_ACCESS_KEY VAULT_LOG_READ_SECRET_KEY
 env_file .env.vault-worker VAULT_GATE_WORKER_TOKEN
+env_file .env.claude-bridge CLAUDE_CODE_OAUTH_TOKEN
 
 export APP_IMAGE=ghcr.io/example/app:test
-cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch --profile setup config --format json)"
+cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile prefetch --profile setup --profile claude-bridge config --format json)"
 
 # COMPUTER_IMAGE 가 비어도(없어도) 고정된 기본값으로 보간된다.
 grep -v '^COMPUTER_IMAGE=' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
@@ -74,6 +75,13 @@ const nets = c.services.worker.networks ?? {};
 if (!("launcher" in nets)) fail("worker 는 launcher 네트워크에 있어야 한다");
 if ("launcher" in (c.services.api.networks ?? {})) fail("api 는 launcher 네트워크에 없어야 한다");
 
+const bridged = Object.entries(c.services).filter(([, s]) => "claude-bridge" in (s.networks ?? {})).map(([n]) => n).sort();
+if (bridged.join() !== "claude-bridge,worker") fail("claude-bridge 네트워크에는 claude-bridge 와 worker 만: " + bridged);
+const bridge = c.services["claude-bridge"];
+if (Object.keys(bridge.networks).join() !== "claude-bridge" || bridge.volumes) fail("claude-bridge 는 제 네트워크에만 있고 볼륨이 없어야 한다");
+const extra = Object.keys(bridge.environment).filter((k) => !/^(MODEL_BRIDGE_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|BRIDGE_[A-Z_]+)$/.test(k));
+if (extra.length) fail("claude-bridge 가 받으면 안 되는 값: " + extra);
+
 const members = Object.entries(c.services).filter(([, s]) => "vault-node" in (s.networks ?? {})).map(([n]) => n).sort();
 if (members.join() !== "vault-gate,vault-node") fail("vault-node 네트워크에는 vault-gate 와 vault-node 만: " + members);
 if (c.networks["vault-node"]?.internal !== true) fail("vault-node 네트워크는 internal 이어야 한다");
@@ -88,6 +96,7 @@ const owners = {
   "marker-.env.vault-gate": ["vault-gate"],
   "marker-.env.vault-api": ["api", "vault-setup"],
   "marker-.env.vault-worker": ["worker"],
+  "marker-.env.claude-bridge": ["claude-bridge"],
 };
 for (const [marker, allowed] of Object.entries(owners)) {
   const got = Object.entries(c.services).filter(([, s]) => Object.values(s.environment ?? {}).includes(marker)).map(([n]) => n).sort();

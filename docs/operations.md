@@ -19,6 +19,22 @@
 
 `production` 은 앞으로만 간다(강제 push·삭제 금지). 되돌리려면 main 에 revert PR 을 병합한다. 새 커밋이 같은 흐름으로 승격·배포된다.
 
+## 모델 다리(임시)
+
+정해 둔 계정의 모델 호출만 `claude -p`(구독)로 처리하는 `claude-bridge`.
+
+| 키 | 두는 곳 | 값 |
+|---|---|---|
+| `COMPOSE_PROFILES` | `.env` | `claude-bridge` |
+| `MODEL_BRIDGE_URL` | `.env` | `http://claude-bridge:8093` |
+| `MODEL_BRIDGE_TOKEN` | `.env` | 16자 이상의 임의 값(worker·다리가 함께 쓴다) |
+| `MODEL_BRIDGE_USER_IDS` | `.env` | 구독 주인의 사용자 id(쉼표) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | `.env.claude-bridge` | `claude setup-token` 의 값 |
+
+- 끄기: `MODEL_BRIDGE_USER_IDS` 를 비우고 다시 배포한다.
+- 구독 토큰으로는 그 구독 주인의 요청만 처리할 수 있다. 다른 사람의 id 를 넣지 않는다.
+- 다리가 실패하면 그 요청은 실패한다. 다른 공급자로 넘어가지 않는다.
+
 ## 컴퓨터 이미지
 
 `COMPUTER_IMAGE`(`docker-compose.prod.yml` 기본값)는 onkernel 공식 `chromium-headless` 를 다이제스트로 고정한 값이다. 올릴 때는 새 다이제스트(arm64 포함 여부 확인)로 compose 기본값·`.env.example`·명세를 같이 바꾼다. 운영 `.env` 에 값이 있으면 그것이 우선한다.
