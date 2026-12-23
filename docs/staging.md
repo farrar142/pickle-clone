@@ -49,6 +49,8 @@ node /app/server/apps/api/dist/devGoogleMain.js  # 가짜 Google(DEV_GOOGLE_ALLO
 node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1). 스테이징 compose 에 들어 있다. 계정은 server/apps/api/src/devImap.ts
 ```
 
+스테이징 compose 에 새 서비스를 더하면 쓰는 쪽(api·worker)의 `depends_on` 에 건다. 갱신은 서비스를 골라 띄워, 걸리지 않은 것은 뜨지 않는다.
+
 ## 직접 조작
 
 `-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml` 로 띄운다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
@@ -125,7 +127,7 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 15개(`STAGING_LIVE_URL` 이 없으면 14개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 16개(`STAGING_LIVE_URL` 이 없으면 15개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
 | `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 240). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
