@@ -202,10 +202,10 @@ class PushNotifyTest {
     }
 
     @Test
-    fun 알림_채널은_작업_끝_기본과_허락_높음_둘이다() {
+    fun 알림_채널은_작업_끝_기본과_허락_피클_대화_높음이다() {
         PushNotifier(context).handle(ASK)
         val channels = context.getSystemService(NotificationManager::class.java).notificationChannels.associate { it.id to it.importance }
-        assertEquals(mapOf("task_done" to NotificationManager.IMPORTANCE_DEFAULT, "permission" to NotificationManager.IMPORTANCE_HIGH), channels)
+        assertEquals(mapOf("task_done" to NotificationManager.IMPORTANCE_DEFAULT, "permission" to NotificationManager.IMPORTANCE_HIGH, "peer_talk" to NotificationManager.IMPORTANCE_HIGH), channels)
     }
 
     @Test

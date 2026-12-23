@@ -127,13 +127,17 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
                 is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
                 // 단추가 흐려지기 전 한 프레임의 누름도 버린다.
                 is BundleAction.AnswerPermission -> if (hold.armed) ui.onAnswerPermission(action.requestId, action.optionId)
-                is BundleAction.AnswerPeer -> if (hold.armed) ui.peer.onAnswer(action.proposalId, action.version, action.approve)
+                is BundleAction.AnswerPeer -> if (hold.armed) {
+                    // 단추 글은 서버 고정이다: 약속은 「확정」, 부탁은 「해 주세요」.
+                    val label = ((snapshot.state as? kotlinx.serialization.json.JsonObject)?.get("approveLabel") as? JsonPrimitive)?.content
+                    ui.peer.onAnswer(action.proposalId, action.version, action.approve, label == "확정")
+                }
                 is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             }
         },
         blocked = {
             (it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed)) ||
-                (it is BundleAction.AnswerPeer && !hold.armed)
+                (it is BundleAction.AnswerPeer && (!hold.armed || it.proposalId in ui.peer.answering))
         },
         pressed = { it is BundleAction.AnswerPermission && state.pressed[it.requestId] == it.optionId },
     )

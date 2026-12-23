@@ -21,9 +21,11 @@ import kr.co.sandcorp.pickle.protocol.Device
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.protocol.MeResponse
 import kr.co.sandcorp.pickle.protocol.OnboardingStep
+import kr.co.sandcorp.pickle.protocol.PeerTalk
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.Provider
 import kr.co.sandcorp.pickle.protocol.RedeemRequest
+import kr.co.sandcorp.pickle.protocol.ServerPeerTalk
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.protocol.SessionStore
 
@@ -99,6 +101,9 @@ class AppController(
     private var settingSince: Long? = null
 
     private var pickleName: String? = null
+
+    /** 피클끼리 대화 화면·카드가 쓰는 서버. */
+    val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen
@@ -191,6 +196,11 @@ class AppController(
 
     /** 「작업 끝」 알림을 저장한다. 저장됐으면 true. */
     suspend fun setNotifyTaskDone(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, on) } is ApiResult.Ok
+
+    /** 「피클 대화」 알림이 켜져 있는가. 못 받았거나 서버에 없으면 null. */
+    suspend fun notifyPeer(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyPeer
+
+    suspend fun setNotifyPeer(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, peer = on) } is ApiResult.Ok
 
     /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
     suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }
