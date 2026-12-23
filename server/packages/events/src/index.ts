@@ -11,3 +11,4 @@ export * from './takeover.js';
 export * from './peer/index.js';
 export * from './schedules.js';
 export * from './calls.js';
+export * from './phone.js';
