@@ -36,9 +36,11 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: AppContext): voi
     if (!code || code.length > 64) return fail(400, 'invite_invalid', '초대 코드를 확인해 주세요.');
 
     const found = await lookupInvite(db, code, new Date(now()));
-    if (found.status === 'unknown') return fail(400, 'invite_invalid', '초대 코드를 확인해 주세요.');
-    if (found.status === 'used') return fail(409, 'invite_used', '이미 사용된 초대 코드예요.');
-    if (found.status === 'closed') return fail(409, 'invite_closed', '쓸 수 없는 초대예요.');
+    if (found.status !== 'ok') {
+      if (found.status === 'used') return fail(409, 'invite_used', '이미 사용된 초대 코드예요.');
+      if (found.status === 'closed') return fail(409, 'invite_closed', '쓸 수 없는 초대예요.');
+      return fail(400, 'invite_invalid', '초대 코드를 확인해 주세요.');
+    }
     const inviteToken = await signInviteToken(config.sessionJwtSecret, found.id, config.inviteTokenTtlSeconds, now());
     const [inviter] = found.inviterUserId ? await db.select({ contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, found.inviterUserId)) : [];
     return { inviteToken, ...(inviter?.contactId ? { inviterContactId: inviter.contactId } : {}) };
