@@ -78,6 +78,13 @@
       "when": 1797985971264,
       "tag": "0010_takeover",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798002646248,
+      "tag": "0011_peer_talk",
+      "breakpoints": true
     }
   ]
 }

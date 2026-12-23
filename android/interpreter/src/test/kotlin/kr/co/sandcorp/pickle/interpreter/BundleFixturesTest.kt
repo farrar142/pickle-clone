@@ -59,6 +59,19 @@ class BundleFixturesTest {
     }
 
     @Test
+    fun 피클_대화_카드의_단추에서_동작을_읽는다() {
+        val doc = Fixtures.json("bundles/peer-card.cases.json")
+        val bundle = parseBundle(Fixtures.text("bundles/peer-card.bundle.json"))!!
+        val c = doc.cases().first { it.str("name") == "약속 확인" }
+        val tree = resolveBundle(bundle, c.getValue("state").toValue(), c.str("now"))!!
+        fun all(n: ResolvedNode): List<ResolvedNode> = listOf(n) + n.children.orEmpty().flatMap(::all)
+        assertEquals(
+            listOf(BundleAction.AnswerPeer("p1", 2, true), BundleAction.AnswerPeer("p1", 2, false), BundleAction.OpenPeer("e1")),
+            all(tree).mapNotNull { it.action() },
+        )
+    }
+
+    @Test
     fun 읽을_수_없는_문서는_null() {
         assertEquals(null, parseBundle("not json"))
         assertEquals(null, parseBundle("[1]"))

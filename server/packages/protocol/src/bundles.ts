@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Bundle } from './bundle.js';
+import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE } from './peerBundles.js';
 
 /** 서버가 내려주는 UI 번들 원본(`GET /v1/bundles/{이름@버전}`). 앱 해석기 시험과 같은 원본이다(schema/fixtures/bundles). */
 export const TASK_CARD_BUNDLE: Bundle = {
@@ -465,6 +466,8 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'permission-card@1': PERMISSION_CARD_BUNDLE,
   'vault-card@1': VAULT_CARD_BUNDLE,
   'takeover-card@1': TAKEOVER_CARD_BUNDLE,
+  'peer-card@1': PEER_CARD_BUNDLE,
+  'peer-result@1': PEER_RESULT_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */

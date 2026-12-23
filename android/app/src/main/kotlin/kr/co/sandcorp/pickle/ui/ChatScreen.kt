@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.ui.peer.ContactsTab
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
 import kr.co.sandcorp.pickle.designsystem.Text
@@ -124,7 +125,7 @@ fun ChatHomeScreen(
                 MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
                 MainTab.Explore -> EmptyState(tab.label, R.string.empty_explore)
-                MainTab.Contacts -> EmptyState(tab.label, R.string.empty_contacts)
+                MainTab.Contacts -> ContactsTab(tab.label)
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
@@ -184,7 +185,7 @@ private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
 }
 
 @Composable
-private fun EmptyState(title: Int, text: Int) {
+internal fun EmptyState(title: Int, text: Int) {
     Column(Modifier.fillMaxSize()) {
         TabTitle(title)
         Box(Modifier.weight(1f).fillMaxWidth()) { EmptyState(text) }

@@ -384,7 +384,7 @@ stateDiagram-v2
 - `peer-card@1`(용건마다 주인에게 하나): 별명, 첫 줄(요청자는 자기 인용, 응답자는 받은 첫 말), 상태, 상대의 마지막 말(출처 붙임), 확인이면 `rows` 와 버튼. 요청자는 용건을 열 때, 응답자는 질문·확인이 생길 때 뜬다.
 - `peer-result@1`: 용건이 끝나면 요청자의 채팅 맨 아래에 하나. 별명, 결과, 상대의 마지막 말(출처 붙임), 확정한 시각·장소·메모, 「자세히」(`openPeer`).
 - 카드 `state.status` 는 내가 답해야 할 때만 `open` 이다(앱의 「답할 카드」 표시).
-- 새 `onTap` 동작 `answerPeer {proposalId, version, approve}`·`openPeer {errandId}`. 「안 할래요」 뒤에는 「다른 말 전하기」(선택)를 네이티브 화면에서 쓴다. 옛 앱에서는 버튼이 눌리지 않으므로 번들에 「앱을 업데이트하면 답할 수 있어요」 대체 글을 둔다.
+- 새 `onTap` 동작 `answerPeer {proposalId, version, approve}`·`openPeer {errandId}`. 「안 할래요」 뒤에는 「다른 말 전하기」(선택)를 네이티브 화면에서 쓴다. 버튼은 `PeerActions` 묶음에 담는다. 옛 앱은 이 묶음을 몰라 대체 글 「앱을 업데이트하면 답할 수 있어요」를 보인다.
 - 알림: 질문·확인(「{별명}님 일로 확인이 필요해요」), 요청한 용건의 결과와 24시간 무답(알림 설정 「피클 대화」, 기본 켬). 추가에는 알림이 없다. 「추가 대화」 새 카드도 알림 없이 연락처 탭의 수만 바뀐다.
 - QR 은 앱 안 스캐너와 기본 카메라(App Link) 둘 다로 읽힌다. 로그인 전에 누른 `/add/`·`/join/` 링크는 앱이 가입을 마칠 때까지 갖고 있다.
 - App Link: `AndroidManifest.xml` 의 `autoVerify` intent-filter 에 `/add/`·`/join/` `pathPrefix` 를 지금 `path` 와 다른 `<data>` 줄로 더한다.

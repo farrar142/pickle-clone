@@ -8,3 +8,4 @@ export * from './pending.js';
 export * from './autonomy.js';
 export * from './vaultAnswer.js';
 export * from './takeover.js';
+export * from './peer/index.js';

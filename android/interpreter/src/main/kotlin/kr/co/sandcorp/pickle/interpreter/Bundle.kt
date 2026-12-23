@@ -12,7 +12,7 @@ import kotlinx.serialization.json.intOrNull
 internal val STRUCTURAL_KEYS = setOf("type", "visible", "forEach", "as", "fallback", "children")
 
 /** 그릴 줄 아는 type. */
-val KNOWN_TYPES = setOf("Column", "Row", "Card", "Text", "Icon", "Spacer", "Divider", "Progress", "FileCard", "Button", "SecretForm", "Takeover")
+val KNOWN_TYPES = setOf("Column", "Row", "Card", "Text", "Icon", "Spacer", "Divider", "Progress", "FileCard", "Button", "SecretForm", "Takeover", "PeerActions")
 
 class BundleNode(val type: String, internal val raw: JsonObject) {
     /** 문자열이 아닌 visible·forEach 는 식 오류로 본다(null 로 두면 항상 그림). */

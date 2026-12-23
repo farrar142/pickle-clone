@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "name": "peer-result",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.outcome }}"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.peerText }}",
+        "visible": "state.peerText != null"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.peerSource }}",
+        "style": "caption",
+        "visible": "state.peerText != null"
+      },
+      {
+        "type": "Column",
+        "forEach": "state.rows",
+        "as": "row",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Text",
+                "text": "{{ row.label }}",
+                "style": "caption"
+              },
+              {
+                "type": "Text",
+                "text": "{{ row.value }}"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "PeerActions",
+        "children": [
+          {
+            "type": "Button",
+            "text": "자세히",
+            "onTap": {
+              "action": "openPeer",
+              "errandId": "{{ state.errandId }}"
+            },
+            "style": "secondary"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ const TABLES = [
   'pickles', 'messages', 'tasks', 'task_steps', 'cards', 'artifacts', 'events',
   'permission_rules', 'permission_requests',
   'vault_keys', 'vault_items', 'vault_card_sites', 'vault_one_time', 'vault_login_states',
+  'contacts', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items',
 ];
 
 describe('마이그레이션', () => {
@@ -56,6 +57,29 @@ describe('0009 상태에서 올리기', () => {
       await runMigrations(t.db);
       const { rows } = await t.pool.query(`SELECT kind, takeover FROM permission_requests`);
       expect(rows).toEqual([{ kind: 'permission', takeover: null }]);
+    } finally {
+      await rm(old, { recursive: true, force: true });
+      await t.drop();
+    }
+  });
+});
+
+describe('0010 상태에서 올리기', () => {
+  it('카드의 주인을 작업에서 채운다', async () => {
+    const t = await createTestDb({ migrate: false });
+    const old = await mkdtemp(join(tmpdir(), 'drizzle-0010-'));
+    try {
+      await cp(migrationsFolder, old, { recursive: true });
+      const journal = join(old, 'meta', '_journal.json');
+      const j = JSON.parse(await readFile(journal, 'utf8')) as { entries: Array<{ idx: number }> };
+      await writeFile(journal, JSON.stringify({ ...j, entries: j.entries.filter((e) => e.idx <= 10) }));
+      await migrate(t.db, { migrationsFolder: old });
+      await t.pool.query(`
+        WITH u AS (INSERT INTO users DEFAULT VALUES RETURNING id), k AS (INSERT INTO tasks (user_id, title) SELECT id, 't' FROM u RETURNING id)
+        INSERT INTO cards (task_id, bundle_ref, state) SELECT id, 'task-card@4', '{}' FROM k`);
+      await runMigrations(t.db);
+      const { rows } = await t.pool.query(`SELECT c.user_id = k.user_id AS same FROM cards c JOIN tasks k ON k.id = c.task_id`);
+      expect(rows).toEqual([{ same: true }]);
     } finally {
       await rm(old, { recursive: true, force: true });
       await t.drop();

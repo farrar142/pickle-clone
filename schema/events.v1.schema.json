@@ -171,6 +171,25 @@
               "properties": { "autonomy": { "enum": ["ask_always", "ask_irreversible", "ask_when_needed"] } }
             }
           }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "contacts.changed" },
+            "payload": { "type": "object", "additionalProperties": false }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "peer.changed" },
+            "payload": {
+              "type": "object",
+              "required": ["errandId"],
+              "additionalProperties": false,
+              "properties": { "errandId": { "$ref": "#/$defs/uuid" } }
+            }
+          }
         }
       ]
     },

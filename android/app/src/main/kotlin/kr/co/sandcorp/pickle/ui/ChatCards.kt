@@ -39,6 +39,7 @@ import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.ui.live.TAKEOVER_NODE
 import kr.co.sandcorp.pickle.ui.live.TakeoverCard
 import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
+import kr.co.sandcorp.pickle.ui.peer.PeerCardActions
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -61,6 +62,7 @@ data class CardsUi(
     val vault: Vault? = null,
     /** 직접 조작 카드(`Takeover`)의 단추. */
     val takeover: TakeoverCardActions = TakeoverCardActions(),
+    val peer: PeerCardActions = PeerCardActions(),
     /** 막 나타나거나 옮겨진 카드의 단추를 받지 않는 시간. 0 이면 늘 받는다. */
     val holdMillis: Long = CARD_HOLD_MS,
 )
@@ -125,9 +127,14 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
                 is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
                 // 단추가 흐려지기 전 한 프레임의 누름도 버린다.
                 is BundleAction.AnswerPermission -> if (hold.armed) ui.onAnswerPermission(action.requestId, action.optionId)
+                is BundleAction.AnswerPeer -> if (hold.armed) ui.peer.onAnswer(action.proposalId, action.version, action.approve)
+                is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             }
         },
-        blocked = { it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed) },
+        blocked = {
+            (it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed)) ||
+                (it is BundleAction.AnswerPeer && !hold.armed)
+        },
         pressed = { it is BundleAction.AnswerPermission && state.pressed[it.requestId] == it.optionId },
     )
     if (requestId != null && requestId in state.answering) {
