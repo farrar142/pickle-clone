@@ -532,7 +532,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 대장 몫:
 
 1. LiveKit 신호용 도메인·인증서와 역프록시(WebSocket), UDP 7882·TCP 7881 열기(클라우드 보안 목록과 호스트 방화벽), 키 만들기. 스테이징 몫 따로.
-2. mac 에 음성 게이트웨이를 띄우고(모델 내려받기, 로그인 때 다시 뜨기), 서버에서만 닿게 하고 토큰 넣기.
+2. mac 에 음성 게이트웨이를 띄우고(Python, mlx-whisper·mlx-audio, 모델 두 개 내려받기, 로그인 때 다시 뜨기, 통화가 없으면 10분 뒤 모델 내리기), 서버에서만 닿게 하고 토큰 넣기.
 3. 배포 `.env` 에 위 값. 운영은 `PHONE_LINE=off`.
 4. 스테이징 받는 화면의 토큰 보관.
 
@@ -575,7 +575,7 @@ flowchart LR
 |---|---|---|
 | S | arm64 에서 LiveKit·Agents(Node)·VAD 가 도는지, mac 에서 두 음성 모델을 함께 올린 메모리·속도 | 버리는 코드 |
 | 0 | 프로토콜, DB, env, 어댑터 인터페이스와 스텁, `quotableText`·이력 표시·`call:` 제외·`body.text` 를 읽는 곳 | `packages/*`, `apps/worker` 의 `turn.ts`·`interrupt.ts`·`siteRow.ts`·`peer/cards.ts` |
-| 1 | 음성 게이트웨이 | `voice-gateway/`(새 폴더) |
+| 1 | 음성 게이트웨이(모델 올리기·내리기, 숫자 풀기 포함) | `voice-gateway/`(새 폴더) |
 | 2 | 통화 API, 음성 에이전트, 상태 기계, 청소 | `apps/api`, `apps/worker/src/voice` |
 | 3 | 흘려받는 통화 차례, 허용 도구, 작업의 `from_call_id` | `packages/agent`, `apps/worker`(`voice/`·`task.ts`) |
 | 4 | compose 겹침 파일, 운영 문서, `compose_check.sh` | 배포 |
