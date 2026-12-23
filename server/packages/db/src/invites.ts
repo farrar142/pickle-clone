@@ -1,11 +1,22 @@
 import { createHash, randomInt } from 'node:crypto';
-import { and, eq, gt, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { DbExecutor } from './client.js';
-import { invites } from './schema.js';
+import { invites, sessions } from './schema.js';
 
 /** 안 썼고, 취소하지 않았고, 만료 전인 초대. */
 export function usableInvite(now: Date) {
   return and(isNull(invites.usedBy), isNull(invites.revokedAt), or(isNull(invites.expiresAt), gt(invites.expiresAt, now)));
+}
+
+/** 가입은 만들어졌지만 그 계정이 한 번도 세션을 받지 못했다(로그인을 끝내지 못했다). */
+const unfinishedSignup = and(isNotNull(invites.usedBy), sql`NOT EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.userId} = ${invites.usedBy})`);
+
+/**
+ * 로그인을 시작할 수 있는 초대: 쓸 수 있거나, 그 초대의 가입이 아직 안 끝났다.
+ * 끝나지 않은 초대는 다시 소모되지 않아(`consumeInvite`) 그 계정만 들어온다.
+ */
+export function enterableInvite(now: Date) {
+  return or(usableInvite(now), unfinishedSignup);
 }
 
 /** 초대 코드를 한 번만 쓴다. 조건부 UPDATE 라 동시에 불러도 하나만 true 다. 만료·취소한 초대는 false. */
@@ -50,11 +61,13 @@ export async function issueInvites(db: DbExecutor, count: number, createdBy: str
 
 export type InviteLookup = { status: 'ok'; id: string; inviterUserId: string | null } | { status: 'unknown' | 'used' | 'closed' };
 
-/** 쓸 수 있는 초대 코드의 id. 틀린 코드는 `unknown`, 이미 쓴 코드는 `used`, 만료·취소는 `closed`. */
+/** 로그인을 시작할 수 있는(`enterableInvite`) 초대 코드의 id. 틀린 코드는 `unknown`, 가입이 끝난 코드는 `used`, 만료·취소는 `closed`. */
 export async function lookupInvite(db: DbExecutor, code: string, now = new Date()): Promise<InviteLookup> {
   const [row] = await db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code))).limit(1);
   if (!row) return { status: 'unknown' };
-  if (row.usedBy) return { status: 'used' };
-  if (row.revokedAt || (row.expiresAt && row.expiresAt <= now)) return { status: 'closed' };
+  if (row.usedBy) {
+    const [open] = await db.select({ id: invites.id }).from(invites).where(and(eq(invites.id, row.id), unfinishedSignup));
+    if (!open) return { status: 'used' };
+  } else if (row.revokedAt || (row.expiresAt && row.expiresAt <= now)) return { status: 'closed' };
   return { status: 'ok', id: row.id, inviterUserId: row.inviterUserId };
 }
