@@ -4,6 +4,7 @@
 # 전역 DEPLOY_DIR 은 다른 서비스 것이라 읽지 않는다.
 # compose 파일은 저장소의 docker-compose.prod.yml, 프로젝트 폴더는 PICKLE_DEPLOY_DIR 이다.
 # .env 에 LIVE_PUBLIC_URL 이 있으면 docker-compose.live.yml 을 겹쳐 live·coturn 도 올린다(직접 조작). 없으면 겹치지 않는다.
+# .env 에 LIVEKIT_PUBLIC_URL 이 있으면 docker-compose.voice.yml 을 겹쳐 livekit·voice 도 올린다(통화). 없으면 겹치지 않는다.
 # 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault·api·worker·launcher 교체 → 헬스.
 # vault-node 는 이미지·설정이 같으면 다시 만들어지지 않는다(다시 만들면 켜 둔 접근이 사라진다).
 # 종료 코드: 1 교체 전에 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
@@ -42,6 +43,15 @@ if has_value LIVE_PUBLIC_URL; then
   live=(live coturn)
   turn=(coturn)
 fi
+# 통화: LIVEKIT_PUBLIC_URL 이 있을 때만 겹쳐 livekit·음성 에이전트를 올린다.
+voice=()
+if has_value LIVEKIT_PUBLIC_URL; then
+  for key in LIVEKIT_API_KEY LIVEKIT_API_SECRET; do
+    has_value "$key" || { echo "LIVEKIT_PUBLIC_URL 이 있는데 $key 가 비어 있다" >&2; exit 1; }
+  done
+  files+=(-f "$repo/docker-compose.voice.yml")
+  voice=(livekit voice)
+fi
 compose() {
   docker compose -p pickle-clone "${files[@]}" --project-directory "$PICKLE_DEPLOY_DIR" "$@"
 }
@@ -50,7 +60,7 @@ compose() {
 bridge=()
 if grep -qE '^COMPOSE_PROFILES=.*claude-bridge' "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then bridge=(claude-bridge); fi
 
-compose pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${turn[@]+"${turn[@]}"} || exit 1
+compose pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${turn[@]+"${turn[@]}"} ${voice[@]+"${voice[@]}"} || exit 1
 # 컴퓨터(kernel-images) 이미지는 작업 시작 때 받지 않으니 미리 받아 둔다.
 compose --profile prefetch pull computer-image || exit 1
 compose up -d --wait db redis minio || exit 1
@@ -59,4 +69,4 @@ compose run --rm api migrate || exit 1
 # `up` 은 바뀐 서비스를 모두 내린 뒤에야 새것을 띄운다. worker 를 여기서 먼저 내려, 그 종료 유예(최대 60초) 동안 옛 api 가 응답하게 한다.
 compose stop worker || exit 2
 # worker·launcher 는 api 와 같은 이미지다. 교체된 worker 는 시작 때 남은 작업·컨테이너를 정리한다(§8).
-compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} ${live[@]+"${live[@]}"} || exit 2
+compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} ${live[@]+"${live[@]}"} ${voice[@]+"${voice[@]}"} || exit 2

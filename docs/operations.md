@@ -6,9 +6,9 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## 배포 흐름
 
-1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리 이미지(arm64)는 같은 패키지에 `<sha>-bridge` 태그로 나란히 올린다.
+1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리와 음성 에이전트 이미지(arm64)는 같은 패키지에 `<sha>-bridge`·`<sha>-voice` 태그로 나란히 올린다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
-3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 옛 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
+3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn, 통화를 켰으면 livekit·voice) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 옛 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
 
 종료 코드: 1 교체 전 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 
@@ -140,6 +140,44 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `NAVER_IMAP_PORT` | 비우면 993 |
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
 | `DEV_CLOCK_ALLOW` | `1` 이면 api 에 시험용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
+
+## 통화
+
+`.env` 에 `LIVEKIT_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.voice.yml` 을 겹쳐 livekit·voice(`<sha>-voice` 이미지)를 띄운다. 통화는 `CALLS_ENABLED=1` 과 아래 값이 다 있어야 켜진다.
+
+```mermaid
+flowchart LR
+  app[앱] -->|WSS| proxy[리버스 프록시] -->|7880| livekit
+  app -->|7882 UDP · 7881 TCP| livekit
+  api --> livekit
+  voice --- livekit
+  voice --> gateway[mac 음성 게이트웨이]
+  api --> gateway
+```
+
+### 켜기 전
+
+1. 신호 도메인·TLS 를 만들고 리버스 프록시를 `127.0.0.1:7880`(`LIVEKIT_BIND_PORT`)으로 보낸다. WebSocket 을 넘기고 `/twirp/` 는 404 로 막는다.
+2. 7882/UDP·7881/TCP 를 바깥에 연다(클라우드 보안 목록과 호스트 방화벽). 7880 은 열지 않는다.
+3. mac 에 음성 게이트웨이를 띄운다([voice-gateway/README.md](../voice-gateway/README.md)).
+4. `.env` 를 채운다. `PHONE_LINE` 은 compose 가 정하므로 적지 않는다.
+
+   | 키 | 값 |
+   |---|---|
+   | `CALLS_ENABLED` | `1` |
+   | `LIVEKIT_PUBLIC_URL` | `wss://<신호 도메인>` |
+   | `LIVEKIT_URL` | 비워 둔다(`ws://livekit:7880`) |
+   | `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | 임의 값(secret 은 32자 이상, 영문·숫자) |
+   | `LIVEKIT_NODE_IP` | 비워 둔다. 공인 주소를 알아내지 못하면 그 주소 |
+   | `VOICE_API_URL` · `VOICE_API_TOKEN` | 게이트웨이 주소·토큰 |
+
+### 끄기
+
+`LIVEKIT_PUBLIC_URL` 을 비우고 배포한 뒤 남은 컨테이너를 지운다.
+
+```sh
+docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.voice.yml --project-directory <배포 폴더> rm -sf livekit voice
+```
 
 ## 비밀 보관
 

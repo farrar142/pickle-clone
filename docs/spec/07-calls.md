@@ -607,6 +607,11 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `PHONE_STUB_TOKEN` | 스테이징만 |
 | `DEV_VOICE_ALLOW` | 스테이징·시험만 |
 | `VOICE_TTS_PROVIDER` | `edge`(비었을 때)·`mac` |
+| `LIVEKIT_BIND_IP` | 신호 포트를 열 호스트 주소(비면 `127.0.0.1`) |
+| `LIVEKIT_BIND_PORT` | 신호 포트(비면 7880) |
+| `LIVEKIT_UDP_PORT` | 소리 포트(비면 7882) |
+| `LIVEKIT_TCP_PORT` | 소리 TCP 포트(비면 7881) |
+| `LIVEKIT_NODE_IP` | 앱에 광고할 주소(비면 LiveKit 이 공인 주소를 알아낸다) |
 
 대장 몫:
 

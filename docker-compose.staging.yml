@@ -1,6 +1,6 @@
-# 스테이징의 직접 조작. prod·live 위에 겹친다.
-#   docker compose -p <스테이징> -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml …
-# 값의 뜻은 docs/staging.md 「직접 조작」.
+# 스테이징의 직접 조작·통화. prod·live·voice 위에 겹친다.
+#   docker compose -p <스테이징> -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml …
+# 값의 뜻은 docs/staging.md 「직접 조작」·「통화」.
 services:
   api:
     environment:
@@ -15,6 +15,13 @@ services:
       CALENDAR_API_URL: ${CALENDAR_API_URL:-http://dev-google:8094/calendar/v3}
       # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
       DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
+      # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
+      PHONE_LINE: stub
+      PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
+      PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
+      DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-pickle-staging}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-pickle-staging-not-a-secret-0000}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:?}
       LIVE_TURN_URLS: ${LIVE_TURN_URLS:?}
@@ -44,6 +51,11 @@ services:
       NAVER_IMAP_HOST: ${NAVER_IMAP_HOST:-dev-imap}
       NAVER_IMAP_PORT: ${NAVER_IMAP_PORT:-8143}
       DEV_IMAP_ALLOW: ${DEV_IMAP_ALLOW:-1}
+      # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
+      PHONE_LINE: stub
+      PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
+      PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
+      DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
       TAKEOVER_DRIVE_SECONDS: ${TAKEOVER_DRIVE_SECONDS:-180}
@@ -98,3 +110,28 @@ services:
   coturn:
     environment:
       LIVE_TURN_IP: ${LIVE_TURN_IP:?}
+
+  # 통화(docker-compose.voice.yml 위에 겹친다). voice 파일 없이도 해석되게 image 를 함께 적는다.
+  voice:
+    image: ${APP_IMAGE:-}-voice
+    environment:
+      # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
+      PHONE_LINE: stub
+      PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
+      PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
+      DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-pickle-staging}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-pickle-staging-not-a-secret-0000}
+
+  # 역프록시 없이 ws 로 직접 연다. LIVEKIT_PUBLIC_URL 은 이 주소·신호 포트의 ws 주소다. 운영과 겹치지 않는 포트를 쓴다.
+  livekit:
+    image: mirror.gcr.io/livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-pickle-staging}: ${LIVEKIT_API_SECRET:-pickle-staging-not-a-secret-0000}"
+      LIVEKIT_NODE_IP: ${LIVEKIT_NODE_IP:-${LIVE_BIND_IP:-}}
+      LIVEKIT_UDP_PORT: ${LIVEKIT_UDP_PORT:-55407}
+      LIVEKIT_TCP_PORT: ${LIVEKIT_TCP_PORT:-55406}
+    ports: !override
+      - "${LIVEKIT_BIND_IP:-${LIVE_BIND_IP:-127.0.0.1}}:${LIVEKIT_BIND_PORT:-55405}:7880"
+      - "${LIVEKIT_TCP_PORT:-55406}:${LIVEKIT_TCP_PORT:-55406}/tcp"
+      - "${LIVEKIT_UDP_PORT:-55407}:${LIVEKIT_UDP_PORT:-55407}/udp"
