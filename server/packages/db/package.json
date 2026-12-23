@@ -18,7 +18,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "generate": "drizzle-kit generate",
-    "test": "pnpm build && vitest run",
+    "test": "sh ../../../scripts/build-deps.sh @pickle/db && vitest run",
     "migrate": "node --env-file-if-exists=../../../.env dist/migrate-cli.js",
     "invite": "node --env-file-if-exists=../../../.env dist/invite-cli.js"
   },

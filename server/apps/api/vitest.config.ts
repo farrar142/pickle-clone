@@ -15,5 +15,7 @@ export default defineConfig({
     testTimeout: 5000,
     hookTimeout: 20000,
     fileParallelism: false,
+    // 한 작업자가 파일을 차례로 돌며 모듈을 다시 불러오지 않는다(import 가 시험 시간의 절반이었다).
+    isolate: false,
   },
 });
