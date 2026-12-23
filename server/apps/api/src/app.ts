@@ -10,6 +10,9 @@ import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
+import { registerContactRoutes } from './routes/contacts.js';
+import { registerFactRoutes } from './routes/facts.js';
+import { registerPeerRoutes } from './routes/peer.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
@@ -125,6 +128,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerSettingsRoutes(app, ctx);
   registerVaultRoutes(app, ctx);
   registerLiveRoutes(app, ctx);
+  registerContactRoutes(app, ctx);
+  registerPeerRoutes(app, ctx);
+  registerFactRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

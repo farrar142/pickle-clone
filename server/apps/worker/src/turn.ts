@@ -34,7 +34,7 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { VAULT_CARD_REF } from '@pickle/protocol';
+import { VAULT_CARD_REF, isPeerCardRef } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
 import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
@@ -318,6 +318,8 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
+      // 피클끼리 대화 카드는 상대의 말이 들어 있어 여기 싣지 않는다(명세 05 §6).
+      if (card && isPeerCardRef(card.bundleRef)) continue;
       if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
       else if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {

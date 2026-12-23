@@ -1,0 +1,548 @@
+{
+  "description": "peer-card.bundle.json 을 상태로 푼 결과. 앱 해석기도 같은 트리를 내야 한다.",
+  "bundle": "peer-card.bundle.json",
+  "cases": [
+    {
+      "name": "이야기하는 중",
+      "state": {
+        "errandId": "e1",
+        "title": "민수",
+        "firstLine": "저녁 되는 날 있어?",
+        "statusText": "이야기하는 중",
+        "status": "waiting",
+        "peerText": null,
+        "peerSource": null,
+        "rows": [],
+        "proposalId": null,
+        "version": 0,
+        "approveLabel": "확정",
+        "rejectLabel": "안 할래요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Text",
+            "text": "민수",
+            "style": "title"
+          },
+          {
+            "type": "Text",
+            "text": "저녁 되는 날 있어?"
+          },
+          {
+            "type": "Text",
+            "text": "이야기하는 중",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "children": []
+          },
+          {
+            "type": "PeerActions",
+            "children": [
+              {
+                "type": "Button",
+                "text": "자세히",
+                "onTap": {
+                  "action": "openPeer",
+                  "errandId": "e1"
+                },
+                "style": "secondary"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "질문에 답해야 함",
+      "state": {
+        "errandId": "e1",
+        "title": "민수",
+        "firstLine": "저녁 되는 날 있어?",
+        "statusText": "답을 기다려요",
+        "status": "open",
+        "peerText": "토요일 저녁 7시 어때요?",
+        "peerSource": "민수님 피클의 말",
+        "rows": [],
+        "proposalId": null,
+        "version": 0,
+        "approveLabel": "확정",
+        "rejectLabel": "안 할래요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Text",
+            "text": "민수",
+            "style": "title"
+          },
+          {
+            "type": "Text",
+            "text": "저녁 되는 날 있어?"
+          },
+          {
+            "type": "Text",
+            "text": "답을 기다려요",
+            "style": "caption"
+          },
+          {
+            "type": "Text",
+            "text": "토요일 저녁 7시 어때요?"
+          },
+          {
+            "type": "Text",
+            "text": "민수님 피클의 말",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "children": []
+          },
+          {
+            "type": "PeerActions",
+            "children": [
+              {
+                "type": "Button",
+                "text": "답하기",
+                "onTap": {
+                  "action": "openPeer",
+                  "errandId": "e1"
+                },
+                "style": "primary"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "약속 확인",
+      "state": {
+        "errandId": "e1",
+        "title": "민수",
+        "firstLine": "저녁 되는 날 있어?",
+        "statusText": "확인해 주세요",
+        "status": "open",
+        "peerText": "토요일 저녁 7시 어때요?",
+        "peerSource": "민수님 피클의 말",
+        "rows": [
+          {
+            "label": "시각",
+            "value": "2026년 12월 26일 (토) 19:00"
+          },
+          {
+            "label": "장소",
+            "value": "강남역 11번 출구"
+          }
+        ],
+        "proposalId": "p1",
+        "version": 2,
+        "approveLabel": "확정",
+        "rejectLabel": "안 할래요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Text",
+            "text": "민수",
+            "style": "title"
+          },
+          {
+            "type": "Text",
+            "text": "저녁 되는 날 있어?"
+          },
+          {
+            "type": "Text",
+            "text": "확인해 주세요",
+            "style": "caption"
+          },
+          {
+            "type": "Text",
+            "text": "토요일 저녁 7시 어때요?"
+          },
+          {
+            "type": "Text",
+            "text": "민수님 피클의 말",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "시각",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "2026년 12월 26일 (토) 19:00"
+                  }
+                ]
+              },
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "장소",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "강남역 11번 출구"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "PeerActions",
+            "children": [
+              {
+                "type": "Button",
+                "text": "확정",
+                "onTap": {
+                  "action": "answerPeer",
+                  "proposalId": "p1",
+                  "version": 2,
+                  "approve": true
+                },
+                "style": "primary"
+              },
+              {
+                "type": "Button",
+                "text": "안 할래요",
+                "onTap": {
+                  "action": "answerPeer",
+                  "proposalId": "p1",
+                  "version": 2,
+                  "approve": false
+                },
+                "style": "secondary"
+              },
+              {
+                "type": "Button",
+                "text": "자세히",
+                "onTap": {
+                  "action": "openPeer",
+                  "errandId": "e1"
+                },
+                "style": "secondary"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "상대 확인을 기다림",
+      "state": {
+        "errandId": "e1",
+        "title": "민수",
+        "firstLine": "저녁 되는 날 있어?",
+        "statusText": "상대 확인을 기다리는 중",
+        "status": "waiting",
+        "peerText": "토요일 저녁 7시 어때요?",
+        "peerSource": "민수님 피클의 말",
+        "rows": [
+          {
+            "label": "시각",
+            "value": "2026년 12월 26일 (토) 19:00"
+          },
+          {
+            "label": "장소",
+            "value": "강남역 11번 출구"
+          }
+        ],
+        "proposalId": "p1",
+        "version": 2,
+        "approveLabel": "확정",
+        "rejectLabel": "안 할래요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Text",
+            "text": "민수",
+            "style": "title"
+          },
+          {
+            "type": "Text",
+            "text": "저녁 되는 날 있어?"
+          },
+          {
+            "type": "Text",
+            "text": "상대 확인을 기다리는 중",
+            "style": "caption"
+          },
+          {
+            "type": "Text",
+            "text": "토요일 저녁 7시 어때요?"
+          },
+          {
+            "type": "Text",
+            "text": "민수님 피클의 말",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "시각",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "2026년 12월 26일 (토) 19:00"
+                  }
+                ]
+              },
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "장소",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "강남역 11번 출구"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "PeerActions",
+            "children": [
+              {
+                "type": "Button",
+                "text": "자세히",
+                "onTap": {
+                  "action": "openPeer",
+                  "errandId": "e1"
+                },
+                "style": "secondary"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "끝남",
+      "state": {
+        "errandId": "e1",
+        "title": "민수",
+        "firstLine": "저녁 되는 날 있어?",
+        "statusText": "취소한 약속",
+        "status": "closed",
+        "peerText": null,
+        "peerSource": null,
+        "rows": [
+          {
+            "label": "시각",
+            "value": "2026년 12월 26일 (토) 19:00"
+          },
+          {
+            "label": "장소",
+            "value": "강남역 11번 출구"
+          }
+        ],
+        "proposalId": null,
+        "version": 0,
+        "approveLabel": "확정",
+        "rejectLabel": "안 할래요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Text",
+            "text": "민수",
+            "style": "title"
+          },
+          {
+            "type": "Text",
+            "text": "저녁 되는 날 있어?"
+          },
+          {
+            "type": "Text",
+            "text": "취소한 약속",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "시각",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "2026년 12월 26일 (토) 19:00"
+                  }
+                ]
+              },
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "장소",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "강남역 11번 출구"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "PeerActions",
+            "children": [
+              {
+                "type": "Button",
+                "text": "자세히",
+                "onTap": {
+                  "action": "openPeer",
+                  "errandId": "e1"
+                },
+                "style": "secondary"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "부탁 확인",
+      "state": {
+        "errandId": "e1",
+        "title": "민수",
+        "firstLine": "저녁 되는 날 있어?",
+        "statusText": "확인해 주세요",
+        "status": "open",
+        "peerText": null,
+        "peerSource": null,
+        "rows": [
+          {
+            "label": "할 일",
+            "value": "식당 예약"
+          }
+        ],
+        "proposalId": "p2",
+        "version": 1,
+        "approveLabel": "해 주세요",
+        "rejectLabel": "안 할래요"
+      },
+      "now": "2026-12-23T04:00:00Z",
+      "expect": {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Text",
+            "text": "민수",
+            "style": "title"
+          },
+          {
+            "type": "Text",
+            "text": "저녁 되는 날 있어?"
+          },
+          {
+            "type": "Text",
+            "text": "확인해 주세요",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "할 일",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "식당 예약"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "PeerActions",
+            "children": [
+              {
+                "type": "Button",
+                "text": "해 주세요",
+                "onTap": {
+                  "action": "answerPeer",
+                  "proposalId": "p2",
+                  "version": 1,
+                  "approve": true
+                },
+                "style": "primary"
+              },
+              {
+                "type": "Button",
+                "text": "안 할래요",
+                "onTap": {
+                  "action": "answerPeer",
+                  "proposalId": "p2",
+                  "version": 1,
+                  "approve": false
+                },
+                "style": "secondary"
+              },
+              {
+                "type": "Button",
+                "text": "자세히",
+                "onTap": {
+                  "action": "openPeer",
+                  "errandId": "e1"
+                },
+                "style": "secondary"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

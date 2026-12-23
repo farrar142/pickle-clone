@@ -6,3 +6,5 @@ export { uiBundleSchema, eventsSchema, schemaDir } from './schemas.js';
 export { translateErrors, type SchemaIssue } from './errors.js';
 export * from './bundles.js';
 export * from './live.js';
+export * from './peer.js';
+export * from './peerBundles.js';

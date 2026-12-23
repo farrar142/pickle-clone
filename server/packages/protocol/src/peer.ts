@@ -1,0 +1,182 @@
+// 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
+
+/** 연락처 단계. 뒤로 갈수록 가깝다. */
+export const CONTACT_LEVELS = ['stranger', 'acquaintance', 'close', 'all'] as const;
+export type ContactLevel = (typeof CONTACT_LEVELS)[number];
+export const levelAtLeast = (level: ContactLevel, min: ContactLevel): boolean => CONTACT_LEVELS.indexOf(level) >= CONTACT_LEVELS.indexOf(min);
+
+export const FACT_CATEGORIES = ['general', 'hobby', 'schedule', 'place', 'health', 'money', 'relationship', 'belief', 'other'] as const;
+export type FactCategory = (typeof FACT_CATEGORIES)[number];
+/** 분류마다 처음 정하는 「누구까지」(명세 §6). */
+export const categoryMinLevel = (c: FactCategory): ContactLevel =>
+  c === 'general' || c === 'hobby' ? 'acquaintance' : c === 'schedule' || c === 'place' ? 'close' : 'all';
+/** 이 분류는 `all` 아래로 내릴 수 없다(DB check 와 같다). */
+export const isSensitiveCategory = (c: FactCategory): boolean => categoryMinLevel(c) === 'all';
+
+export const ERRAND_STATES = ['held', 'active', 'waiting_owner', 'closed'] as const;
+export type ErrandState = (typeof ERRAND_STATES)[number];
+export const CLOSED_REASONS = ['done', 'agreed', 'declined', 'cancelled', 'expired', 'limit', 'failed'] as const;
+export type ClosedReason = (typeof CLOSED_REASONS)[number];
+
+/** 확인 카드의 줄(부탁). */
+export interface PeerRow {
+  label: string;
+  value: string;
+}
+
+export const PLACE_MAX = 30;
+export const MEMO_MAX = 80;
+export const SAY_MAX = 500;
+export const ROWS_MAX = 6;
+export const ROW_LABEL_MAX = 12;
+export const ROW_VALUE_MAX = 80;
+
+/** 장소·별명에 허용하는 글자(명세 §6). 공백은 U+0020 만이다. */
+const PLAIN = /^[가-힣A-Za-z0-9 ·(),&'-]+$/u;
+
+/** 앞뒤 공백을 자른 장소. 꼴이 틀리면 null. */
+export function parsePlace(input: string): string | null {
+  const s = input.replace(/^ +| +$/g, '');
+  return s.length >= 1 && s.length <= PLACE_MAX && PLAIN.test(s) ? s : null;
+}
+
+/** 상대가 정한 이름을 별명으로 쓸 수 있는지(2~20자, 장소와 같은 글자). 안 되면 null. */
+export function parsePeerAlias(input: string): string | null {
+  const s = input.replace(/^ +| +$/g, '');
+  return s.length >= 2 && s.length <= 20 && PLAIN.test(s) ? s : null;
+}
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+/** 한국 시간 `YYYY-MM-DDTHH:mm` 을 읽는다. 꼴이 틀리거나 지금보다 뒤가 아니거나 1년을 넘으면 null. */
+export function parseStartsAt(input: string, now: Date): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(input);
+  if (!m) return null;
+  const [y, mo, d, h, mi] = m.slice(1).map(Number) as [number, number, number, number, number];
+  const wall = new Date(Date.UTC(y, mo - 1, d, h, mi));
+  // 2월 30일처럼 넘친 값은 다른 날짜로 바뀌므로 거른다.
+  if (wall.toISOString().slice(0, 16) !== input) return null;
+  const at = new Date(wall.getTime() - KST_OFFSET_MS);
+  const limit = new Date(now);
+  limit.setUTCFullYear(limit.getUTCFullYear() + 1);
+  return at > now && at <= limit ? at : null;
+}
+
+/** 카드와 주 대화 프롬프트가 함께 쓰는 시각 글: `2026년 12월 26일 (토) 19:00`. */
+export function formatStartsAt(at: Date): string {
+  const k = new Date(at.getTime() + KST_OFFSET_MS);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${k.getUTCFullYear()}년 ${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 (${'일월화수목금토'[k.getUTCDay()]}) ${two(k.getUTCHours())}:${two(k.getUTCMinutes())}`;
+}
+
+/** 상대의 질문·부탁 줄에 있으면 거절하는 낱말(명세 §7). */
+export const asksForSecret = (text: string): boolean => /비밀번호|인증\s*번호|계좌|카드\s*번호/.test(text);
+
+/** 13~19자리(공백·`-` 허용)이고 Luhn 이 맞는 번호를 가린다. */
+export function maskCardNumbers(text: string): string {
+  return text.replace(/\d(?:[ -]?\d){12,18}/g, (m) => (luhn(m.replace(/[ -]/g, '')) ? '[가림]' : m));
+}
+
+function luhn(digits: string): boolean {
+  let sum = 0;
+  for (let i = 0; i < digits.length; i++) {
+    let d = Number(digits[digits.length - 1 - i]);
+    if (i % 2 === 1) d = d * 2 > 9 ? d * 2 - 9 : d * 2;
+    sum += d;
+  }
+  return sum % 10 === 0;
+}
+
+// --- API(명세 §11). 시각은 ISO 8601 이다. ---
+
+export interface ContactIdResponse {
+  contactId: string;
+}
+
+export interface ContactLookupResponse {
+  pickleName: string;
+  ownerName: string;
+}
+
+export interface ContactDto {
+  id: string;
+  alias: string;
+  level: ContactLevel;
+  note: string;
+  muted: boolean;
+}
+
+export interface ContactsResponse {
+  contacts: ContactDto[];
+  /** 「추가 대화」의 수. */
+  inboxCount: number;
+}
+
+export interface BlockDto {
+  id: string;
+  name: string;
+}
+
+export interface InboxItemDto {
+  errandId: string;
+  name: string;
+  firstLine: string;
+  createdAt: string;
+}
+
+export interface ErrandSummaryDto {
+  id: string;
+  firstLine: string;
+  state: ErrandState;
+  closedReason: ClosedReason | null;
+  createdAt: string;
+}
+
+export interface ProposalDto {
+  id: string;
+  version: number;
+  kind: 'appointment' | 'action';
+  /** 카드와 같은 「시각」·「장소」·「메모」 또는 부탁의 줄. */
+  rows: PeerRow[];
+  myAnswer: 'approve' | 'reject' | null;
+  status: 'open' | 'agreed' | 'rejected' | 'void' | 'expired' | 'cancelled';
+  /** 내가 「약속 취소」를 할 수 있는지. */
+  cancellable: boolean;
+}
+
+export interface QuestionDto {
+  id: string;
+  question: string;
+  expiresAt: string;
+}
+
+export interface ErrandDetailDto extends ErrandSummaryDto {
+  contactName: string;
+  messages: Array<{ mine: boolean; text: string; at: string }>;
+  question: QuestionDto | null;
+  proposals: ProposalDto[];
+}
+
+export interface AnswerProposalRequest {
+  version: number;
+  approve: boolean;
+  /** 거절하며 덧붙이는 말. */
+  text?: string;
+}
+
+/** `text: null` 은 「답하지 않기」. */
+export interface AnswerQuestionRequest {
+  text: string | null;
+}
+
+export interface FactDto {
+  id: string;
+  text: string;
+  category: FactCategory;
+  minLevel: ContactLevel;
+}
+
+export interface NeverItemDto {
+  id: string;
+  text: string;
+}

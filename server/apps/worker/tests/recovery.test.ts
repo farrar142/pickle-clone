@@ -138,7 +138,7 @@ describe('허락 대기인 작업', () => {
   const statusOf = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!.status;
   const permissionCard = async (userId: string, taskId: string) => {
     const [req] = await e.t.db.insert(permissionRequests).values({ userId, taskId, callId: 'call-1', emoji: '🛒', title: '주문할까요?', rows: [], options: [], holdUntil: new Date() }).returning();
-    const [card] = await e.t.db.insert(cards).values({ taskId, requestId: req!.id, bundleRef: 'permission-card@1', state: {} }).returning();
+    const [card] = await e.t.db.insert(cards).values({ userId, taskId, requestId: req!.id, bundleRef: 'permission-card@1', state: {} }).returning();
     return card!;
   };
 

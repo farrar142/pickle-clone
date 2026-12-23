@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -20,6 +21,13 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const createdAt = () => ts('created_at').notNull().defaultNow();
 
+// `@pickle/protocol` 의 피클끼리 대화 타입과 같다(db 는 protocol 에 기대지 않는다).
+type ContactLevel = 'stranger' | 'acquaintance' | 'close' | 'all';
+type FactCategory = 'general' | 'hobby' | 'schedule' | 'place' | 'health' | 'money' | 'relationship' | 'belief' | 'other';
+type ErrandState = 'held' | 'active' | 'waiting_owner' | 'closed';
+type ClosedReason = 'done' | 'agreed' | 'declined' | 'cancelled' | 'expired' | 'limit' | 'failed';
+type PeerRow = { label: string; value: string };
+
 export const users = pgTable('users', {
   id: id(),
   name: text('name'),
@@ -30,6 +38,10 @@ export const users = pgTable('users', {
   // 사용자별 이벤트 순번. appendEvent 가 한 트랜잭션에서 올린다.
   lastEventSeq: bigint('last_event_seq', { mode: 'number' }).notNull().default(0),
   notifyTaskDone: boolean('notify_task_done').notNull().default(true),
+  /** 알림 설정 「피클 대화」. */
+  notifyPeer: boolean('notify_peer').notNull().default(true),
+  /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
+  shareVersion: integer('share_version').notNull().default(0),
   createdAt: createdAt(),
 });
 
@@ -111,6 +123,8 @@ export const pickles = pgTable('pickles', {
   name: text('name'),
   autonomy: text('autonomy'),
   readyAt: ts('ready_at'),
+  /** 남에게 알려 주는 ID. 처음 볼 때 만든다. */
+  contactId: text('contact_id').unique(),
 }, (t) => [check('pickles_autonomy_check', sql`${t.autonomy} IN ('ask_always', 'ask_irreversible', 'ask_when_needed')`)]);
 
 export const messages = pgTable(
@@ -145,6 +159,8 @@ export const tasks = pgTable(
     errorCode: text('error_code'),
     // 대화 차례가 넘긴 것: 모델 이력과 아직 실행하지 않은 도구 호출. 작업이 끝나면 지운다.
     handoff: jsonb('handoff'),
+    /** 상대의 부탁으로 만든 작업의 용건(명세 05 §8). 용건이 지워져도 작업 기록은 남는다. */
+    peerErrandId: uuid('peer_errand_id').references((): AnyPgColumn => peerErrands.id, { onDelete: 'set null' }),
     // 허락을 기다렸다 이어 갈 때 모델에 먼저 주는 이력과 진행 상태. 작업이 끝나면 지운다.
     resume: jsonb('resume'),
     /** 도는 작업에 온 취소·변경 말, 또는 마지막 답의 봉인(둘째 조각 명세 §4). */
@@ -256,7 +272,11 @@ export const cards = pgTable(
   'cards',
   {
     id: id(),
-    taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+    /** 카드의 주인. 소유 확인은 이 열만 본다. */
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    // 작업의 카드이거나 용건의 카드다(둘 중 하나만).
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
+    peerErrandId: uuid('peer_errand_id').references((): AnyPgColumn => peerErrands.id, { onDelete: 'cascade' }),
     messageId: uuid('message_id').references(() => messages.id),
     bundleRef: text('bundle_ref').notNull(),
     state: jsonb('state').notNull(),
@@ -264,7 +284,13 @@ export const cards = pgTable(
     // 허락 카드면 그 요청. 작업 카드는 비어 있고 작업당 하나다.
     requestId: uuid('request_id').unique().references(() => permissionRequests.id, { onDelete: 'cascade' }),
   },
-  (t) => [uniqueIndex('cards_task_card_key').on(t.taskId).where(sql`${t.requestId} IS NULL`)],
+  (t) => [
+    uniqueIndex('cards_task_card_key').on(t.taskId).where(sql`${t.requestId} IS NULL`),
+    check('cards_owner_check', sql`(${t.taskId} IS NULL) <> (${t.peerErrandId} IS NULL)`),
+    // 용건 하나에 주인마다 번들 이름별로 하나.
+    uniqueIndex('cards_peer_card_key').on(t.peerErrandId, t.userId, sql`split_part(${t.bundleRef}, '@', 1)`).where(sql`${t.peerErrandId} IS NOT NULL`),
+    index('cards_user_idx').on(t.userId),
+  ],
 );
 
 export const artifacts = pgTable(
@@ -369,4 +395,179 @@ export const vaultLoginStates = pgTable(
     updatedAt: ts('updated_at').notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.domain] })],
+);
+
+// --- 피클끼리 대화(명세 05 §11) ---
+
+const userRef = (name: string) => uuid(name).notNull().references(() => users.id, { onDelete: 'cascade' });
+
+export const contacts = pgTable(
+  'contacts',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    peerUserId: userRef('peer_user_id'),
+    alias: text('alias').notNull(),
+    level: text('level').$type<ContactLevel>().notNull().default('stranger'),
+    note: text('note').notNull().default(''),
+    muted: boolean('muted').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('contacts_user_peer_key').on(t.userId, t.peerUserId),
+    check('contacts_level_check', sql`${t.level} IN ('stranger', 'acquaintance', 'close', 'all')`),
+    check('contacts_self_check', sql`${t.userId} <> ${t.peerUserId}`),
+    index('contacts_peer_idx').on(t.peerUserId),
+  ],
+);
+
+export const blocks = pgTable(
+  'blocks',
+  { id: id(), userId: userRef('user_id'), peerUserId: userRef('peer_user_id'), createdAt: createdAt() },
+  (t) => [unique('blocks_user_peer_key').on(t.userId, t.peerUserId)],
+);
+
+/** 용건 하나. 상태 전이는 `@pickle/events` 의 용건 서비스만 한다. */
+export const peerErrands = pgTable(
+  'peer_errands',
+  {
+    id: id(),
+    requesterId: userRef('requester_id'),
+    responderId: userRef('responder_id'),
+    /** 요청자가 채팅에서 말한 것의 인용. */
+    quote: text('quote').notNull(),
+    state: text('state').$type<ErrandState>().notNull(),
+    closedReason: text('closed_reason').$type<ClosedReason>(),
+    turnUserId: uuid('turn_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 마지막 말의 번호. */
+    n: integer('n').notNull().default(0),
+    /** 큐에 넣은 횟수. job id 에 쓴다. */
+    step: integer('step').notNull().default(0),
+    modelMessages: integer('model_messages').notNull().default(0),
+    failures: integer('failures').notNull().default(0),
+    retryAt: ts('retry_at'),
+    /** 차단당한 쪽이 연 용건. 연결돼도 전하지 않는다. */
+    noRedeliver: boolean('no_redeliver').notNull().default(false),
+    /** 24시간 무답 알림을 보낸 때. */
+    remindedAt: ts('reminded_at'),
+    createdAt: createdAt(),
+    /** `waiting_owner` 가 만료되는 때. */
+    waitUntil: ts('wait_until'),
+  },
+  (t) => [
+    check('peer_errands_state_check', sql`${t.state} IN ('held', 'active', 'waiting_owner', 'closed')`),
+    check('peer_errands_reason_check', sql`${t.closedReason} IN ('done', 'agreed', 'declined', 'cancelled', 'expired', 'limit', 'failed')`),
+    check('peer_errands_closed_pair', sql`(${t.state} = 'closed') = (${t.closedReason} IS NOT NULL)`),
+    index('peer_errands_requester_idx').on(t.requesterId, t.createdAt),
+    index('peer_errands_responder_idx').on(t.responderId, t.createdAt),
+    index('peer_errands_state_idx').on(t.state),
+  ],
+);
+
+const errandRef = () => uuid('errand_id').notNull().references(() => peerErrands.id, { onDelete: 'cascade' });
+
+export const peerMessages = pgTable(
+  'peer_messages',
+  {
+    id: id(),
+    errandId: errandRef(),
+    n: integer('n').notNull(),
+    senderId: userRef('sender_id'),
+    kind: text('kind').$type<'model' | 'fixed'>().notNull(),
+    text: text('text').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('peer_messages_errand_n_key').on(t.errandId, t.n), check('peer_messages_kind_check', sql`${t.kind} IN ('model', 'fixed')`)],
+);
+
+export const peerQuestions = pgTable(
+  'peer_questions',
+  {
+    id: id(),
+    errandId: errandRef(),
+    /** 답할 주인. */
+    userId: userRef('user_id'),
+    question: text('question').notNull(),
+    answer: text('answer'),
+    /** `declined` 는 「답하지 않기」. */
+    status: text('status').$type<'open' | 'answered' | 'declined' | 'void' | 'expired'>().notNull().default('open'),
+    createdAt: createdAt(),
+    expiresAt: ts('expires_at').notNull(),
+  },
+  (t) => [
+    check('peer_questions_status_check', sql`${t.status} IN ('open', 'answered', 'declined', 'void', 'expired')`),
+    index('peer_questions_errand_idx').on(t.errandId),
+    index('peer_questions_user_status_idx').on(t.userId, t.status),
+  ],
+);
+
+export const peerProposals = pgTable(
+  'peer_proposals',
+  {
+    id: id(),
+    errandId: errandRef(),
+    version: integer('version').notNull(),
+    kind: text('kind').$type<'appointment' | 'action'>().notNull(),
+    /** 부탁이면 해 줄 사람(응답자). 약속은 비어 있다. */
+    targetUserId: uuid('target_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    startsAt: ts('starts_at'),
+    place: text('place'),
+    memo: text('memo'),
+    rows: jsonb('rows').$type<PeerRow[]>(),
+    requesterAnswer: text('requester_answer').$type<'approve' | 'reject'>(),
+    responderAnswer: text('responder_answer').$type<'approve' | 'reject'>(),
+    /** 거절하며 덧붙인 말. */
+    rejectText: text('reject_text'),
+    status: text('status').$type<'open' | 'agreed' | 'rejected' | 'void' | 'expired' | 'cancelled'>().notNull().default('open'),
+    createdAt: createdAt(),
+    expiresAt: ts('expires_at').notNull(),
+    cancelledAt: ts('cancelled_at'),
+    cancelledBy: uuid('cancelled_by').references(() => users.id, { onDelete: 'set null' }),
+    /** 그 쪽이 상대를 삭제·차단해 주 대화에서 빠진 때. */
+    requesterHiddenAt: ts('requester_hidden_at'),
+    responderHiddenAt: ts('responder_hidden_at'),
+  },
+  (t) => [
+    unique('peer_proposals_errand_version_key').on(t.errandId, t.version),
+    check('peer_proposals_kind_check', sql`${t.kind} IN ('appointment', 'action')`),
+    check('peer_proposals_status_check', sql`${t.status} IN ('open', 'agreed', 'rejected', 'void', 'expired', 'cancelled')`),
+    check('peer_proposals_shape_check', sql`CASE WHEN ${t.kind} = 'appointment' THEN ${t.startsAt} IS NOT NULL ELSE ${t.rows} IS NOT NULL AND ${t.targetUserId} IS NOT NULL END`),
+  ],
+);
+
+/** 상대가 일으킨 하루 사용량(명세 05 §9). `day` 는 한국 시간 날짜. */
+export const peerUsage = pgTable(
+  'peer_usage',
+  {
+    userId: userRef('user_id'),
+    peerUserId: userRef('peer_user_id'),
+    day: date('day').notNull(),
+    modelTurns: integer('model_turns').notNull().default(0),
+    alerts: integer('alerts').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.peerUserId, t.day] })],
+);
+
+export const facts = pgTable(
+  'facts',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    text: text('text').notNull(),
+    category: text('category').$type<FactCategory>().notNull(),
+    minLevel: text('min_level').$type<ContactLevel>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('facts_category_check', sql`${t.category} IN ('general', 'hobby', 'schedule', 'place', 'health', 'money', 'relationship', 'belief', 'other')`),
+    check('facts_level_check', sql`${t.minLevel} IN ('stranger', 'acquaintance', 'close', 'all')`),
+    check('facts_sensitive_check', sql`${t.category} IN ('general', 'hobby', 'schedule', 'place') OR ${t.minLevel} = 'all'`),
+    index('facts_user_idx').on(t.userId),
+  ],
+);
+
+export const neverItems = pgTable(
+  'never_items',
+  { id: id(), userId: userRef('user_id'), text: text('text').notNull(), createdAt: createdAt() },
+  (t) => [index('never_items_user_idx').on(t.userId)],
 );

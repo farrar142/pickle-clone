@@ -1,7 +1,7 @@
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -50,7 +50,10 @@ export type ServerEvent =
   | Envelope<'card.created', { cardId: string; messageId: string; bundleRef: string; state: Record<string, unknown> }>
   | Envelope<'card.patch', { cardId: string; ops: PatchOp[] }>
   | Envelope<'artifact.created', { artifact: WireArtifact }>
-  | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>;
+  | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>
+  // 앱은 받으면 다시 조회한다(명세 05 §11).
+  | Envelope<'contacts.changed', Record<string, never>>
+  | Envelope<'peer.changed', { errandId: string }>;
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }

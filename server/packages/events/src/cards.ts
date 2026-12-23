@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { appendEvent, cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { appendEvent, cards, messages, type Db, type DbExecutor } from '@pickle/db';
 import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, type PatchOp } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 import { toWireMessage } from './messages.js';
@@ -59,16 +59,16 @@ export interface CreatedCard {
 }
 
 /** 카드 말풍선(`message.created`, kind=card)·`card.created`·`cards` 행을 쓴다. 트랜잭션 안에서 부르고, 발행은 커밋 뒤. */
-async function insertCard(
+export async function insertCard(
   tx: DbExecutor,
-  o: { userId: string; taskId: string; bundleRef: string; state: object; requestId?: string },
+  o: { userId: string; bundleRef: string; state: object; requestId?: string } & ({ taskId: string; peerErrandId?: never } | { peerErrandId: string; taskId?: never }),
 ): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   const cardId = randomUUID();
   const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: o.bundleRef } }).returning();
   const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
   await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
   const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state: o.state });
-  await tx.insert(cards).values({ id: cardId, taskId: o.taskId, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, eventSeq: c.seq, requestId: o.requestId ?? null });
+  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, eventSeq: c.seq, requestId: o.requestId ?? null });
   const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
   return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)] };
 }
@@ -130,12 +130,11 @@ export interface CardSnapshot {
 }
 
 /** 요청한 사용자의 카드만 돌려준다(남의 카드는 없는 것). */
-export async function getCardSnapshot(db: Db, userId: string, cardId: string): Promise<(CardSnapshot & { taskId: string }) | null> {
+export async function getCardSnapshot(db: Db, userId: string, cardId: string): Promise<(CardSnapshot & { taskId: string | null }) | null> {
   const [r] = await db
     .select({ cardId: cards.id, taskId: cards.taskId, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
     .from(cards)
-    .innerJoin(tasks, eq(tasks.id, cards.taskId))
-    .where(and(eq(cards.id, cardId), eq(tasks.userId, userId)))
+    .where(and(eq(cards.id, cardId), eq(cards.userId, userId)))
     .limit(1);
   return r ?? null;
 }
@@ -155,9 +154,8 @@ export async function getOpenCards(db: Db, userId: string): Promise<CardSnapshot
   return db
     .select({ cardId: cards.id, bundleRef: cards.bundleRef, state: cards.state, eventSeq: cards.eventSeq })
     .from(cards)
-    .innerJoin(tasks, eq(tasks.id, cards.taskId))
     .innerJoin(messages, eq(messages.id, cards.messageId))
-    .where(and(eq(tasks.userId, userId), sql`${cards.state}->>'status' = 'open'`))
+    .where(and(eq(cards.userId, userId), sql`${cards.state}->>'status' = 'open'`))
     .orderBy(asc(messages.seq));
 }
 

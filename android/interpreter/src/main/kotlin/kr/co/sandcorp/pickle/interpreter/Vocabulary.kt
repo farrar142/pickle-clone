@@ -43,6 +43,11 @@ sealed interface BundleAction {
     data class OpenArtifact(val artifactId: String) : BundleAction
 
     data class AnswerPermission(val requestId: String, val optionId: String) : BundleAction
+
+    /** 피클끼리 대화의 확인 답. */
+    data class AnswerPeer(val proposalId: String, val version: Int, val approve: Boolean) : BundleAction
+
+    data class OpenPeer(val errandId: String) : BundleAction
 }
 
 /** 지금 누를 수 없는 버튼 동작(보낸 답을 기다리는 중). */
@@ -66,6 +71,13 @@ internal fun ResolvedNode.action(): BundleAction? {
             val optionId = arg("optionId") ?: return null
             BundleAction.AnswerPermission(requestId, optionId)
         }
+        "answerPeer" -> {
+            val proposalId = arg("proposalId") ?: return null
+            val version = (tap.fields["version"] as? Value.Num)?.v?.toInt() ?: return null
+            val approve = (tap.fields["approve"] as? Value.Bool)?.v ?: return null
+            BundleAction.AnswerPeer(proposalId, version, approve)
+        }
+        "openPeer" -> arg("errandId")?.let { BundleAction.OpenPeer(it) }
         else -> null
     }
 }
@@ -91,6 +103,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
     val spacing = (node.num("spacing") ?: 0f).dp
     when (node.type) {
         "Column" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) { Children(node, onAction) }
+        "PeerActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
         "Row" -> Row(
             modifier,
             horizontalArrangement = Arrangement.spacedBy(spacing),
