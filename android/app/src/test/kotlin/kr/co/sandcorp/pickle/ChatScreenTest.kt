@@ -201,14 +201,14 @@ class ChatScreenTest {
         rule.onNodeWithText("미디어").performClick()
         rule.onNodeWithText("아직 생성한 미디어가 없어요").assertExists()
         // 빈 탭에도 탭 이름이 화면 제목으로 있다(탭 막대의 이름과 둘).
-        listOf("둘러보기", "연락처").forEach { name ->
+        listOf("둘러보기" to "당겨서 새로 고침", "연락처" to "준비 중이에요").forEach { (name, empty) ->
             rule.onNodeWithText(name).performClick()
             rule.onAllNodesWithText(name).assertCountEquals(2)
-            rule.onNodeWithText("준비 중이에요").assertExists()
-            // 제목은 화면 맨 위, 「준비 중이에요」보다 위에 보인다(탭 막대의 같은 이름은 맨 아래).
+            rule.onNodeWithText(empty).assertExists()
+            // 제목은 화면 맨 위, 빈 상태 글보다 위에 보인다(탭 막대의 같은 이름은 맨 아래).
             val title = rule.onAllNodesWithText(name)[0]
             title.assertIsDisplayed()
-            assertTrue(title.fetchSemanticsNode().positionInRoot.y < rule.onNodeWithText("준비 중이에요").fetchSemanticsNode().positionInRoot.y)
+            assertTrue(title.fetchSemanticsNode().positionInRoot.y < rule.onNodeWithText(empty).fetchSemanticsNode().positionInRoot.y)
         }
         rule.onNodeWithText("나의 피클").performClick()
         rule.onAllNodesWithText("나의 피클").assertCountEquals(2)

@@ -146,7 +146,7 @@ fun ChatHomeScreen(
             when (tab) {
                 MainTab.Chat -> ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null)
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
-                MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, R.string.empty_explore)
+                MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: stringResource(R.string.app_name), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, R.string.empty_explore)
                 MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }
                 MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
