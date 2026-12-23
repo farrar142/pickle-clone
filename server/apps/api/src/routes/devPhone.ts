@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { and, asc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { phoneCalls, users } from '@pickle/db';
-import { closeCall } from '@pickle/events';
+import { closeCall, publishEvent } from '@pickle/events';
 import { CALL_LIMITS } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
@@ -24,6 +24,11 @@ export const DEV_PHONE_TRIES_PER_IP = 10;
 export const DEV_PHONE_TRIES_TOTAL = 50;
 
 const LIVEKIT_CLIENT = createRequire(import.meta.url).resolve('livekit-client');
+
+// 앱의 `/v1/phone-calls/{id}/script` 와 같은 약속(#519): 전화당 한 번, 음성 에이전트가 `phone.changed` 에 읽는다.
+const SCRIPTS = ['accept', 'other_time', 'deposit', 'unknown', 'hangup'];
+const scriptKey = (phoneCallId: string) => `pickle:phone-script:${phoneCallId}`;
+const SCRIPT_TTL_SECONDS = 10 * 60;
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const locked = () => new ApiError(401, 'unauthorized', '토큰을 넣어 주세요.');
@@ -154,6 +159,15 @@ export function registerDevPhoneRoutes(app: FastifyInstance, ctx: AppContext): v
       return reply.status(204).send();
     });
   }
+
+  action('script', async (phone, req, reply) => {
+    const script = (req.body as { script?: unknown } | null)?.script;
+    if (typeof script !== 'string' || !SCRIPTS.includes(script)) throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+    if (phone.status !== 'active' && phone.status !== 'waiting_owner') throw phoneEnded();
+    if (!(await redis.set(scriptKey(phone.id), script, 'EX', SCRIPT_TTL_SECONDS, 'NX'))) throw new ApiError(409, 'script_chosen', '대본을 이미 골랐어요');
+    await publishEvent(db, redis, phone.userId, 'phone.changed', { phoneCallId: phone.id, status: phone.status });
+    return reply.status(204).send();
+  });
 
   action('end', async (phone, _req, reply) => {
     if ((phone.status !== 'active' && phone.status !== 'waiting_owner') || !phone.callId) throw phoneEnded();

@@ -16,7 +16,7 @@ const ENV = {
 const ID = '00000000-0000-4000-8000-000000000000';
 const ROUTES = [
   ['GET', ''], ['GET', '/app.js'], ['GET', '/livekit.js'], ['POST', '/login'], ['GET', '/calls'],
-  ...['pick-up', 'decline', 'no-answer', 'fail', 'end'].map((a) => ['POST', `/calls/${ID}/${a}`] as const),
+  ...['pick-up', 'decline', 'no-answer', 'fail', 'script', 'end'].map((a) => ['POST', `/calls/${ID}/${a}`] as const),
 ] as const;
 const dev = { 'x-dev-phone': '1' };
 
@@ -44,7 +44,8 @@ describe('개발용 받는 화면', () => {
   const login = (token: string, remoteAddress = from()) => h.app.inject({ method: 'POST', url: '/__dev/phone/login', headers: dev, payload: { token }, remoteAddress });
   const session = async () => {
     const cookie = String((await login(TOKEN)).headers['set-cookie']).split(';')[0]!;
-    return (method: 'GET' | 'POST', path: string, headers: Record<string, string> = dev) => h.app.inject({ method, url: `/__dev/phone${path}`, headers: { ...headers, cookie } });
+    return (method: 'GET' | 'POST', path: string, headers: Record<string, string> = dev, payload?: object) =>
+      h.app.inject({ method, url: `/__dev/phone${path}`, headers: { ...headers, cookie }, ...(payload ? { payload } : {}) });
   };
   const ringing = async (calledAt = h.clock.now) => {
     const s = await newSession(h);
@@ -125,6 +126,18 @@ describe('개발용 받는 화면', () => {
     expect((await call('POST', `/calls/${p.id}/fail`)).statusCode).toBe(409);
     expect((await call('POST', `/calls/${p.id}/end`)).statusCode).toBe(204);
     expect(await state(p)).toMatchObject({ phone: 'completed', call: { status: 'ended', endReason: 'user' } });
+  });
+
+  it('받은 전화에 대본을 한 번 고른다', async () => {
+    const call = await session();
+    const p = await ringing();
+    const choose = (script: string) => call('POST', `/calls/${p.id}/script`, dev, { script });
+    expect((await choose('accept')).statusCode).toBe(409);
+    await call('POST', `/calls/${p.id}/pick-up`);
+    expect((await choose('nope')).statusCode).toBe(400);
+    expect((await choose('deposit')).statusCode).toBe(204);
+    expect(await h.redis.get(`pickle:phone-script:${p.id}`)).toBe('deposit');
+    expect((await choose('accept')).json().error.code).toBe('script_chosen');
   });
 
   it('앱이 먼저 받으면 이 화면은 409', async () => {

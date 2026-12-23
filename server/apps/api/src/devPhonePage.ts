@@ -28,6 +28,7 @@ export const DEV_PHONE_SCRIPT = `(() => {
   'use strict';
   const POLL_MS = 2000;
   const STATUS = { calling: '거는 중', active: '통화 중', waiting_owner: '주인 답 기다림' };
+  const SCRIPTS = [['accept', '바로 승낙'], ['other_time', '다른 시각을 제안'], ['deposit', '선결제를 요구'], ['unknown', '카드에 없는 것을 물음'], ['hangup', '중간에 끊음']];
   const $ = (id) => document.getElementById(id);
   const error = (text) => { $('error').textContent = text; };
   /** 이 화면이 받은 전화. */
@@ -99,6 +100,14 @@ export const DEV_PHONE_SCRIPT = `(() => {
       el.append(button('받기', () => join(call.id), 'main'), button('거절', act('decline')), button('무응답', act('no-answer')), button('연결 실패', act('fail'), 'danger'));
     } else if (mine && mine.id === call.id) {
       if (mine.room && !mine.room.canPlaybackAudio) el.append(button('소리 켜기', () => mine.room.startAudio(), 'main'));
+      if (!mine.scripted) {
+        for (const [script, label] of SCRIPTS) {
+          el.append(button(label, async () => {
+            await api('POST', '/calls/' + call.id + '/script', { script });
+            mine.scripted = true;
+          }));
+        }
+      }
       el.append(button('직접 말하기', mic), button('끊기', act('end'), 'danger'));
     }
     return el;
