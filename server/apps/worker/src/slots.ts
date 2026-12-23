@@ -1,8 +1,8 @@
 /**
  * 컴퓨터 칸 지키기(02-autonomy §8 「칸」). 컨테이너를 쥔 대기는 job 이 끝나지 않아 칸을 차지한다.
- * 칸이 다 찼는데 줄에 선 일이 있으면 쥔 허락·입력 대기 하나를 비키게 한다. 인증번호 대기는 화면을 잃으면 번호를 못 쓰니 비키지 않는다.
+ * 칸이 다 찼는데 줄에 선 일이 있으면 쥔 허락·입력 대기 하나를 비키게 한다. 인증번호 대기는 화면을 잃으면 번호를 못 쓰니, 직접 조작은 이어 갈 수 없으니 비키지 않는다.
  */
-import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Queue } from 'bullmq';
 import { permissionRequests, type Db } from '@pickle/db';
@@ -35,7 +35,7 @@ export function slotKeeper(o: { db: Db; redis: Redis; queue: Queue<ComputerJob>;
     const open = await o.db
       .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, userId: permissionRequests.userId })
       .from(permissionRequests)
-      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, now), sql`coalesce(${permissionRequests.vault}->>'form', '') <> 'code'`))
+      .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, now), ne(permissionRequests.kind, 'takeover'), sql`coalesce(${permissionRequests.vault}->>'form', '') <> 'code'`))
       .orderBy(asc(permissionRequests.createdAt));
     const held = open.filter((h) => running.some((j) => j.taskId === h.taskId));
     if (held.length === 0) return;

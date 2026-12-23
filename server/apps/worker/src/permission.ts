@@ -98,7 +98,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     // 쥔 대기의 수는 서버 전체에서 하나씩 센다(동시에 물어도 상한을 넘지 않게).
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pickle:permission-holding'))`);
     const holding = await tx
-      .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
+      .select({ requestId: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind, code: sql<boolean>`coalesce(${permissionRequests.vault}->>'form', '') = 'code'` })
       .from(permissionRequests)
       .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, a.now)))
       .orderBy(asc(permissionRequests.createdAt));
@@ -106,8 +106,10 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
     let held = !a.noContainer && holding.filter((h) => h.code === codeSlot).length < (codeSlot ? limits.maxCodeHolding : limits.maxHolding);
     // 종류를 합친 상한: 넘치면 인증번호 대기만 허락 대기를 비키게 하고 들어간다(허락은 나중에 처음부터 이어 갈 수 있다).
     const over = holding.length - (limits.slots - 1) + 1;
-    const yieldable = codeSlot ? holding.filter((h) => !h.code) : [];
+    // 직접 조작은 비키지 않고, 그것이 쥔 동안에는 인증번호 대기를 받지 않는다(넷째 조각 명세 §6).
+    const yieldable = codeSlot ? holding.filter((h) => !h.code && h.kind !== 'takeover') : [];
     if (over > 0 && yieldable.length < over) held = false;
+    if (codeSlot && holding.some((h) => h.kind === 'takeover')) held = false;
     if (spec.codeSlot && !held) return { refused: CODE_BUSY_TEXT };
     // 카드 → 사용자 순서로 잠근다(답을 확정하는 쪽과 같은 순서).
     await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
@@ -189,13 +191,14 @@ export async function markReleased(db: Db, requestId: string, at: Date): Promise
 /** 이 요청이 아직 재개 대상인가: 그 작업의 마지막 요청이 답을 받았고 작업이 그대로 허락 대기다. */
 export async function isResumable(db: Db, taskId: string, requestId: string): Promise<boolean> {
   const [last] = await db
-    .select({ id: permissionRequests.id, status: permissionRequests.status, task: tasks.status })
+    .select({ id: permissionRequests.id, status: permissionRequests.status, kind: permissionRequests.kind, task: tasks.status })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .where(eq(permissionRequests.taskId, taskId))
     .orderBy(desc(permissionRequests.createdAt))
     .limit(1);
-  return last?.id === requestId && last.status === 'answered' && last.task === 'awaiting_permission';
+  // 직접 조작은 재개가 없다: 컨테이너가 내려가면 끝이다.
+  return last?.id === requestId && last.kind !== 'takeover' && last.status === 'answered' && last.task === 'awaiting_permission';
 }
 
 /** 다른 일에 비켜 닫힌 요청인가: 그 재개는 사용자의 답이 아니라서 새 일보다 먼저 돌지 않는다. */

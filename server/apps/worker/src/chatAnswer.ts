@@ -150,6 +150,7 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
   const done = (ok: boolean): Verdict => ({ result: ok ? 'done' : 'lost' });
   const closable = (ids: string[], cancel: boolean) => canClose(t.text, ids, t.open, t.running, reply, cancel);
   const cancelCard = async (card: WaitingPermission): Promise<Verdict> => {
+    if (card.takeover) return done(await tell(deps, t, [card.taskId], 'cancel', t.text));
     const optionId = card.input ? 'stop' : (card.options.find((o) => o.declines)?.id ?? null);
     if (await confirm(deps, t, { card, optionId, kind: 'cancel' })) return done(true);
     // 버튼이 먼저 확정했다: 그만두라는 말은 그 작업에 전한다.
@@ -184,7 +185,7 @@ async function runCardCall(deps: Deps, t: CardTurn, c: CardCall, reply: Reply | 
     if (!closable([c.id], false)) return { result: 'refused' };
     const said = `${c.instruction} (${t.text})`;
     const card = cardOf(c.id);
-    if (card && (await confirm(deps, t, { card, optionId: null, kind: 'change', instruction: c.instruction }))) return done(true);
+    if (card && !card.takeover && (await confirm(deps, t, { card, optionId: null, kind: 'change', instruction: c.instruction }))) return done(true);
     return done(await tell(deps, t, [taskOf(c.id)], 'change', said));
   }
 

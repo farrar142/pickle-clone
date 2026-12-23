@@ -1,10 +1,11 @@
 import { DelayedError, Queue, QueueEvents, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
-import type { Db } from '@pickle/db';
+import { and, eq, isNull, ne } from 'drizzle-orm';
+import { cards, permissionRequests, type Db } from '@pickle/db';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
-import { preemptChannel } from '@pickle/events';
+import { patchCard, preemptChannel, type TaskCardState } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
 import { DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_SETUP, type ChatJob, type ComputerJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
@@ -14,6 +15,7 @@ import { isResumable, isYielded, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { slotKeeper } from './slots.js';
+import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './workspace.js';
 
@@ -45,6 +47,8 @@ export interface WorkersOptions {
   loginStates?: LoginStateStore;
   /** 작업이 스스로 만든 답(인증번호 만료)의 재개를 바로 줄 세운다. 없으면 1분 정리가 넣는다. */
   resumeQueue?: ResumeQueue;
+  /** 브라우저 직접 조작. 없으면 도구를 모델에 보이지 않는다. */
+  live?: LiveDeps;
   /** 작업 끝 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
@@ -117,7 +121,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   events.on('error', (err) => console.error('[worker]', err));
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */
@@ -128,6 +132,19 @@ export function startWorkers(o: WorkersOptions): Workers {
       if ((await isResumable(o.db, data.taskId, data.requestId!)) && !(await isYielded(o.db, data.requestId!))) return true;
     }
     return false;
+  };
+  /** 같은 사용자의 화면을 넘긴 동안 온 새 일은 카드에 까닭을 적고 기다린다. */
+  const tellWaitingForTakeover = async ({ userId, taskId, kind }: ComputerJob): Promise<void> => {
+    if (kind === 'resume') return;
+    const [open] = await o.db
+      .select({ id: permissionRequests.id })
+      .from(permissionRequests)
+      .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.kind, 'takeover'), eq(permissionRequests.status, 'open'), ne(permissionRequests.taskId, taskId)))
+      .limit(1);
+    if (!open) return;
+    const [card] = await o.db.select({ id: cards.id, state: cards.state }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).limit(1);
+    if (!card || (card.state as TaskCardState).currentLabel === TAKEOVER_QUEUED_LABEL) return;
+    await patchCard(o.db, o.redis, { userId, cardId: card.id, ops: [{ op: 'replace', path: '/currentLabel', value: TAKEOVER_QUEUED_LABEL }] });
   };
   const computer = new Worker<ComputerJob>(
     QUEUE_COMPUTER,
@@ -160,6 +177,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         if (!(e instanceof LockBusy)) throw e;
         // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
         if (!yielded) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
+        await tellWaitingForTakeover(job.data).catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
         await postpone();
       } finally {
         leave();

@@ -1,0 +1,333 @@
+import { and, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { FakeComputerHost, FakeLiveStream, FakeTakeoverScreen } from '@pickle/computer/testing';
+import { TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { cards, messages, permissionRequests, tasks, type TakeoverData } from '@pickle/db';
+import { claimTakeover, closeTakeover, createTakeoverTx, permissionChannel, type TaskCardState } from '@pickle/events';
+import { LIVE_KILL_CHANNEL, liveConnKey, liveHostKey, liveLeaseKey, takeoverChannel, TAKEOVER_PREPARE } from '@pickle/protocol';
+import { runTask, type TaskDeps } from '../src/task.js';
+import { interruptTask } from '../src/interrupt.js';
+import { closeOrphanTakeovers } from '../src/recovery.js';
+import { DEFAULT_PERMISSION_LIMITS, isResumable, openWait, type PermissionLimits } from '../src/permission.js';
+import { purchaseApproval } from '../src/purchase.js';
+import { openTakeover, TAKEOVER_QUEUED_LABEL, TAKEOVER_WAITING_LABEL, type LiveDeps } from '../src/takeover.js';
+import { computerUserLock, startWorkers } from '../src/workers.js';
+import { noopPush, type PermissionPush } from '../src/push.js';
+import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+
+/** 화면을 넘길 수 있는 가짜 컴퓨터. 컨테이너 남은 나이와 살아 있는지를 시험이 고른다. */
+class LiveComputer extends FakeComputer {
+  screen = new FakeTakeoverScreen();
+  lifeMs = 60 * 60_000;
+  dead = false;
+  blocked = 0;
+  /** `alive` 를 물을 때마다 불린다(대기 루프가 한 바퀴 돌 때). */
+  onAlive: () => void = () => {};
+  override async open(o: { taskId: string }) {
+    const session = await super.open(o);
+    return {
+      ...session,
+      alive: async () => (this.onAlive(), !this.dead),
+      takeover: { endpoint: { host: 'computer', cdpPort: 1, apiPort: 2, expiresAt: new Date(Date.now() + this.lifeMs).toISOString() }, screen: this.screen },
+    };
+  }
+}
+
+let e: Env;
+let computer: LiveComputer;
+let host: FakeComputerHost;
+let stream: FakeLiveStream;
+let handler: (p: Prompt, n: number) => unknown = () => textReply('끝');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+const pushed: PermissionPush[] = [];
+const push = { ...noopPush, sendPermissionRequest: async (p: PermissionPush) => void pushed.push(p) };
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+beforeEach(async () => {
+  // 앞 시험이 남긴 열린 요청이 칸을 차지하지 않게.
+  await e.t.db.update(permissionRequests).set({ status: 'answered', containerReleasedAt: new Date() });
+  computer = new LiveComputer();
+  host = new FakeComputerHost();
+  stream = new FakeLiveStream();
+  pushed.length = 0;
+  scripted.seen.length = 0;
+});
+
+const live = (over: Partial<LiveDeps> = {}): LiveDeps => ({ host, stream, holdSeconds: 600, driveSeconds: 600, maxPerTask: 3, ...over });
+const deps = (over: Partial<TaskDeps> = {}): TaskDeps => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, push, live: live(), permission: { maxHolding: 100, slots: 101 }, ...over });
+const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const requestsOf = (taskId: string) => e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(permissionRequests.createdAt);
+const cardOf = async (taskId: string) => (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).find((c) => !c.requestId)!.state as TaskCardState;
+const takeover = (id = 't1') => ({ id, name: 'request_takeover', input: { reason: '사람인지 확인하는 화면이에요' } });
+/** 작업을 돌려 넘기기 카드가 뜰 때까지 기다린다. */
+const start = async (over: Partial<TaskDeps> = {}) => {
+  const userId = await newSettingUser(e);
+  const { taskId } = await seedTask(e, userId, [SEARCH]);
+  const c = await collectEvents(e, userId);
+  const done = runTask(deps(over), taskId);
+  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'takeover-card@1'));
+  const [request] = await requestsOf(taskId);
+  return { userId, taskId, done, c, requestId: request!.id };
+};
+const answer = (requestId: string, result: 'done' | 'dismissed') => closeTakeover(e.t.db, e.redis, { requestId, result, answeredBy: 'app' });
+const toolResults = () => scripted.seen.at(-1)!.json;
+/** 키가 [check] 를 만족할 때까지: 상대가 쓰는 것을 되풀이 읽는다(고정 대기 없이). */
+const eventually = async <T>(check: () => Promise<T | null | undefined | false>): Promise<T> => {
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    await new Promise<void>((r) => setImmediate(r));
+  }
+};
+const listen = async (channel: string) => {
+  const sub = e.redis.duplicate();
+  const got: string[] = [];
+  sub.on('message', (_c, m: string) => got.push(m));
+  await sub.subscribe(channel);
+  return { got, close: () => sub.disconnect() };
+};
+
+describe('직접 조작', () => {
+  it('카드·알림을 내고, prepare 에 영상을 켜고, 「다 했어요」 뒤 같은 화면에서 영상을 끄고 가린 채 이어 간다', async () => {
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) ? textReply('확인했어요') : toolReply([takeover(), { id: 'b1', name: 'browser_read', input: {} }]));
+    const w = await start();
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'awaiting_permission' });
+    expect(await cardOf(w.taskId)).toMatchObject({ status: 'awaiting_permission', currentLabel: TAKEOVER_WAITING_LABEL });
+    await eventually(async () => pushed.length === 1);
+    expect(pushed[0]).toMatchObject({ userId: w.userId, requestId: w.requestId, taskId: w.taskId, title: '직접 해야 하는 단계가 있어요', input: true });
+    expect(scripted.seen[0]!.tools).toContain('request_takeover');
+    expect(scripted.seen[0]!.system).toContain('request_takeover 를 부른다');
+    expect(computer.screen.started).toBe(1);
+
+    const calls = scripted.seen.length;
+    const runs = computer.runs.length;
+    await eventually(() => e.redis.get(liveLeaseKey(w.requestId)));
+    expect(await e.redis.get(liveHostKey(w.requestId))).toBe('shop.example');
+    await eventually(async () => (await e.redis.publish(takeoverChannel(w.requestId), TAKEOVER_PREPARE), (await e.redis.get(liveConnKey(w.requestId)))?.includes('ready')));
+    expect(host.attached.has(w.taskId)).toBe(true);
+    expect(stream.running).toBe(true);
+    computer.screen.navigate('pay.example');
+    await eventually(async () => (await e.redis.get(liveHostKey(w.requestId))) === 'pay.example');
+    await claimTakeover(e.t.db, e.redis, { userId: w.userId, requestId: w.requestId, driveSeconds: 600 });
+    // 조작 동안 모델도 컴퓨터 도구도 돌지 않는다.
+    expect([scripted.seen.length, computer.runs.length]).toEqual([calls, runs]);
+
+    await answer(w.requestId, 'done');
+    await w.done;
+    expect(toolResults()).toContain(TAKEOVER_ALONE_TEXT);
+    expect(computer.runs.map((r) => r.tool)).toEqual(['browser_open']);
+    expect(computer.opened).toHaveLength(1);
+    expect(computer.screen.finished).toBe(1);
+    expect(stream.running).toBe(false);
+    expect(host.attached.size).toBe(0);
+    expect(await e.redis.exists(liveConnKey(w.requestId), liveLeaseKey(w.requestId), liveHostKey(w.requestId))).toBe(0);
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await cardOf(w.taskId)).declined).toBeUndefined();
+    expect(await isResumable(e.t.db, w.taskId, w.requestId)).toBe(false);
+  });
+
+  it('「그만두기」 는 컨테이너를 남기고, 다시 부르면 거절한다', async () => {
+    handler = (p) => (p.json.includes(TAKEOVER_REFUSED_TEXT) ? textReply('못 했어요') : p.json.includes(TAKEOVER_DISMISSED_TEXT) ? toolReply([takeover('t2')]) : toolReply([takeover()]));
+    const w = await start();
+    await answer(w.requestId, 'dismissed');
+    await w.done;
+    expect(toolResults()).toContain(TAKEOVER_REFUSED_TEXT);
+    expect(await requestsOf(w.taskId)).toHaveLength(1);
+    expect(computer.screen.finished).toBe(1);
+    expect(computer.opened).toHaveLength(1);
+  });
+
+  it('시간이 지나면 컨테이너를 지우고 컴퓨터 도구 없이 마무리한다. 카드는 「못 함」', async () => {
+    handler = (p) => (p.json.includes(COMPUTER_CLOSED_TEXT) ? textReply('직접 해 주셔야 하는데 시간이 지났어요') : p.json.includes(TAKEOVER_TIMEOUT_TEXT) ? toolReply([{ id: 'b1', name: 'browser_read', input: {} }]) : toolReply([takeover()]));
+    const w = await start();
+    await e.t.db.update(permissionRequests).set({ holdUntil: sql`now()` }).where(eq(permissionRequests.id, w.requestId));
+    await e.redis.publish(permissionChannel(w.taskId), w.requestId);
+    await w.done;
+    expect(computer.opened).toHaveLength(1);
+    expect(computer.closed).toHaveLength(1);
+    expect(computer.runs.map((r) => r.tool)).toEqual(['browser_open']);
+    expect(await taskRow(w.taskId)).toMatchObject({ errorCode: null, status: 'succeeded' });
+    expect(await cardOf(w.taskId)).toMatchObject({ declined: true, unable: true });
+    const [r] = await requestsOf(w.taskId);
+    expect((r!.takeover as TakeoverData).result).toBe('timeout');
+  });
+
+  it('마감이 늘었으면 알림이 없어도 타이머에서 다시 읽고 내리지 않는다', async () => {
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) ? textReply('끝') : toolReply([takeover()]));
+    const w = await start({ live: live({ holdSeconds: 1 }), permission: { maxHolding: 100, slots: 101, pollMs: 100 } });
+    // live 의 늘리기처럼 행만 늘린다(알림은 잃었다).
+    await e.t.db.update(permissionRequests).set({ holdUntil: sql`now() + interval '10 minutes'` }).where(eq(permissionRequests.id, w.requestId));
+    const rounds = deferred();
+    let n = 0;
+    computer.onAlive = () => void (++n >= 2 && rounds.resolve());
+    await rounds.promise;
+    expect((await requestsOf(w.taskId))[0]).toMatchObject({ status: 'open' });
+    expect(computer.closed).toHaveLength(0);
+    await answer(w.requestId, 'done');
+    await w.done;
+  });
+
+  it('「다 했어요」 때 컨테이너를 곧 지워야 하면 닫고 내역 확인을 전한다', async () => {
+    computer.lifeMs = 4 * 60_000;
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_CLOSING_TEXT) ? textReply('내역을 확인해 주세요') : toolReply([takeover()]));
+    const w = await start({ live: live({ holdSeconds: 10, driveSeconds: 10 }) });
+    await answer(w.requestId, 'done');
+    await w.done;
+    expect(toolResults()).toContain(TAKEOVER_DONE_CLOSING_TEXT);
+    expect(computer.closed).toHaveLength(1);
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('영상을 못 끄면 컨테이너를 지우고 시간 넘김처럼 마무리한다', async () => {
+    stream.stopError = 'neko 가 안 꺼진다';
+    handler = (p) => (p.json.includes(TAKEOVER_TIMEOUT_TEXT) ? textReply('못 했어요') : toolReply([takeover()]));
+    const w = await start();
+    await answer(w.requestId, 'done');
+    await w.done;
+    expect(computer.screen.finished).toBe(0);
+    expect(computer.closed).toHaveLength(1);
+    expect(toolResults()).toContain(TAKEOVER_TIMEOUT_TEXT);
+  });
+
+  it('채팅의 그만두라는 말은 작업을 닫고 live 를 끊고 컨테이너를 지운다', async () => {
+    handler = () => toolReply([takeover()]);
+    const w = await start();
+    const killed = await listen(LIVE_KILL_CHANNEL);
+    expect(await interruptTask({ db: e.t.db, redis: e.redis }, { userId: w.userId, taskId: w.taskId, kind: 'cancel', text: '그만해' })).toBe(true);
+    await w.done;
+    await eventually(async () => killed.got.includes(w.requestId));
+    killed.close();
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await cardOf(w.taskId)).toMatchObject({ declined: true });
+    expect(computer.closed).toHaveLength(1);
+    expect((await requestsOf(w.taskId))[0]!.takeover).toMatchObject({ result: 'cancelled' });
+  });
+
+  it('바꾸는 말은 영상을 끄고 가린 뒤 같은 컨테이너의 루프가 받는다', async () => {
+    handler = (p) => (p.json.includes('두 개로 바꿔') ? textReply('바꿨어요') : toolReply([takeover()]));
+    const w = await start();
+    const enqueued: string[] = [];
+    await interruptTask({ db: e.t.db, redis: e.redis, computerQueue: { enqueueResume: async (t) => void enqueued.push(t) } }, { userId: w.userId, taskId: w.taskId, kind: 'change', text: '두 개로 바꿔' });
+    await w.done;
+    expect(toolResults()).toContain(TAKEOVER_CHANGED_TEXT);
+    expect(enqueued).toEqual([]);
+    expect(computer.screen.finished).toBe(1);
+    expect(computer.opened).toHaveLength(1);
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('worker 가 내려가면 컨테이너를 지우고 고정 글로 실패한다', async () => {
+    handler = () => toolReply([takeover()]);
+    const stop = new AbortController();
+    const w = await start({ stop: stop.signal });
+    stop.abort();
+    await w.done;
+    expect(await taskRow(w.taskId)).toMatchObject({ status: 'failed', errorCode: 'takeover_lost' });
+    expect(computer.closed).toHaveLength(1);
+    expect((await requestsOf(w.taskId))[0]!.takeover).toMatchObject({ result: 'lost' });
+    const texts = await e.t.db.select().from(messages).where(and(eq(messages.userId, w.userId), eq(messages.clientId, `task-failed:${w.taskId}`)));
+    expect((texts[0]!.body as { text: string }).text).toBe('직접 하기를 기다리던 화면이 닫혔어요. 다시 부탁해 주세요');
+  });
+
+  it('넘겨받으면 그 앞의 구매 승인은 없고, 넘겨받지 않은 넘기기는 승인을 바꾸지 않는다', async () => {
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) ? textReply('끝') : toolReply([takeover()]));
+    const w = await start();
+    await e.t.db.insert(permissionRequests).values({ userId: w.userId, taskId: w.taskId, callId: 'p0', emoji: '🛒', title: '귤 1,000원 주문할까요?', rows: [], options: [{ id: 'o1', label: '주문하기' }], status: 'answered', optionId: 'o1', answeredAt: new Date(0), holdUntil: new Date(0) });
+    expect(await purchaseApproval(e.t.db, w.taskId)).toMatchObject({ title: '귤 1,000원 주문할까요?' });
+    await claimTakeover(e.t.db, e.redis, { userId: w.userId, requestId: w.requestId, driveSeconds: 600 });
+    await answer(w.requestId, 'done');
+    await w.done;
+    expect(await purchaseApproval(e.t.db, w.taskId)).toBeNull();
+  });
+});
+
+describe('넘기기 거절과 자리', () => {
+  const limits = (over: Partial<PermissionLimits> = {}): PermissionLimits => ({ ...DEFAULT_PERMISSION_LIMITS, ...over });
+  const running = async () => {
+    const userId = await newSettingUser(e);
+    const { taskId, cardId } = await seedTask(e, userId);
+    await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
+    return { userId, taskId, cardId };
+  };
+  const resume = { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } };
+  const open = async (t: Awaited<ReturnType<typeof running>>, lifeMs = 60 * 60_000) =>
+    openTakeover({ db: e.t.db, redis: e.redis }, live(), limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'c', reason: '확인', target: { endpoint: { host: 'c', cdpPort: 1, apiPort: 2, expiresAt: new Date(Date.now() + lifeMs).toISOString() }, screen: computer.screen }, resume, now: new Date() });
+  const wait = async (t: Awaited<ReturnType<typeof running>>, codeSlot: boolean) =>
+    openWait({ db: e.t.db, redis: e.redis }, limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'w', resume, now: new Date() }, {
+      request: { emoji: '🛒', title: '허락', rows: [], options: [], ...(codeSlot ? { kind: 'vault' as const, vault: { form: 'code' } as never } : {}) },
+      createCard: async () => ({ card: { cardId: t.cardId }, envs: [] }),
+      step: { tool: 'ask_permission', label: '여쭤봤어요', input: {} },
+      waitingLabel: '대기',
+      codeSlot,
+    });
+
+  it('남은 나이가 모자라거나 지금 화면이 웹 페이지가 아니면 화면을 건드리지 않고 거절한다', async () => {
+    expect(await open(await running(), 15 * 60_000)).toBeNull();
+    computer.screen.host = '';
+    expect(await open(await running())).toBeNull();
+    expect(computer.screen.started).toBe(0);
+  });
+
+  it('차 있으면 허락 대기를 비키게 하고, 인증번호 대기나 다른 넘기기가 쥐었으면 거절한다. 쥔 동안 인증번호 대기도 거절한다', async () => {
+    const first = await running();
+    const permission = await wait(first, false);
+    expect(permission).toMatchObject({ held: true });
+    const second = await running();
+    expect(await open(second)).not.toBeNull();
+    expect((await requestsOf(first.taskId))[0]!.containerReleasedAt).not.toBeNull();
+    expect(await open(await running())).toBeNull();
+    expect(computer.screen.finished).toBe(1);
+    expect(await wait(await running(), true)).toHaveProperty('error');
+    expect(await wait(await running(), false)).toMatchObject({ held: false });
+
+    await e.t.db.update(permissionRequests).set({ containerReleasedAt: new Date() });
+    expect(await wait(await running(), true)).toMatchObject({ held: true });
+    expect(await open(await running())).toBeNull();
+  });
+
+  it('기다리던 worker 가 죽은 넘기기는 잠금을 얻어 닫고 컨테이너를 지운다', async () => {
+    const t = await running();
+    await e.t.db.update(tasks).set({ status: 'awaiting_permission' }).where(eq(tasks.id, t.taskId));
+    const { requestId } = await e.t.db.transaction((tx) => createTakeoverTx(tx, { userId: t.userId, taskId: t.taskId, callId: 'c', host: 'shop.example', reason: '확인', capAt: new Date(Date.now() + 3_600_000), holdSeconds: 600 }));
+    const deleted: string[] = [];
+    const lock = computerUserLock(e.redis, e.prefix);
+    const clean = () => closeOrphanTakeovers({ db: e.t.db, redis: e.redis, lock, launcher: { delete: async (id) => void deleted.push(id) } });
+    // 쥔 job 이 있으면(잠금을 못 얻으면) 건드리지 않는다.
+    await lock.run(t.userId, async () => expect(await clean()).toEqual([]));
+    expect(await clean()).toEqual([t.taskId]);
+    expect(deleted).toEqual([t.taskId]);
+    expect(await taskRow(t.taskId)).toMatchObject({ status: 'failed', errorCode: 'takeover_lost' });
+    expect((await requestsOf(t.taskId))[0]).toMatchObject({ id: requestId, status: 'answered' });
+    expect(await cardOf(t.taskId)).toMatchObject({ status: 'failed' });
+  });
+
+  it('같은 사용자의 새 컴퓨터 일은 끝날 때까지 기다리며 카드에 까닭을 적는다', async () => {
+    // 첫 일만 넘기고, 둘째 일은 말로 끝낸다.
+    let asked = false;
+    handler = (p) => (p.json.includes(TAKEOVER_DONE_TEXT) || asked ? textReply('끝') : ((asked = true), toolReply([takeover()])));
+    const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: scripted.router, computer, live: live(), busyRetryMs: 20 });
+    try {
+      const userId = await newSettingUser(e);
+      const c = await collectEvents(e, userId);
+      const first = await seedTask(e, userId);
+      await e.queues.computerQueue.enqueue(first.taskId, userId);
+      await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'takeover-card@1'));
+      const second = await seedTask(e, userId);
+      await e.queues.computerQueue.enqueue(second.taskId, userId);
+      await eventually(async () => (await cardOf(second.taskId)).currentLabel === TAKEOVER_QUEUED_LABEL);
+      expect(await taskRow(second.taskId)).toMatchObject({ status: 'queued' });
+      const [request] = await requestsOf(first.taskId);
+      expect(request).toMatchObject({ status: 'open', containerReleasedAt: null });
+      await answer(request!.id, 'done');
+      await eventually(async () => (await taskRow(second.taskId)).status === 'succeeded');
+    } finally {
+      await workers.close();
+    }
+  });
+});

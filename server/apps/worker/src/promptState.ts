@@ -16,6 +16,8 @@ export interface WaitingPermission extends OpenPermission {
   task: string;
   /** 입력 대기: 채팅 말로는 그만두기·바꾸기만 닿는다. */
   input?: boolean;
+  /** 직접 조작 대기다(입력 대기이기도 하다). 답이 아니라 작업에 전하는 말로만 닫는다. */
+  takeover?: boolean;
   /** 로그인 입력 카드다. */
   login?: boolean;
   /** 카드 말풍선의 번호. */
@@ -32,7 +34,7 @@ export async function openPermissions(db: Db, userId: string): Promise<WaitingPe
     .leftJoin(messages, eq(messages.id, cards.messageId))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission')))
     .orderBy(asc(permissionRequests.createdAt));
-  return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
+  return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
 }
 
 /** 문맥에 싣는 최근 허락의 수와 기간. */
