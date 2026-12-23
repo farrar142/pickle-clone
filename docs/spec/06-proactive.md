@@ -139,7 +139,7 @@ sequenceDiagram
 - 읽는 모델의 답은 일하는 모델에게 돌아가지 않는다. 뒤의 이력에도 「[기록] 메일·일정을 보고 답함」 한 줄만 들어간다. 「그 두 번째 거 언제야?」처럼 이어 물으면 다시 `look_up` 을 부르고, 읽는 모델은 바로 앞의 바깥 내용 말풍선 3개를 함께 받는다.
 - 대화의 `look_up` 은 서버 고정 말풍선 「찾아볼게요」(`clientId` `turn:{messageId}`)를 내고 그 차례를 끝낸다. 찾기와 읽는 호출은 `read` 큐의 job 이 맡아 `lookup:{messageId}` 말풍선으로 답한다. 채팅 잠금을 쥐지 않으므로 기다리는 동안에도 말을 주고받는다. job 이 끝내 실패하면 「찾지 못했어요」를 낸다.
 - 같은 걸음에 컴퓨터 도구와 함께 나오면 작업으로 넘기고, `look_up` 은 작업 안에서 돈다.
-- 작업의 `look_up` 은 결과 말풍선을 내고 작업을 성공으로 끝낸다. 기다리는 동안 `heartbeat_at` 을 남긴다.
+- 작업의 `look_up` 은 결과 말풍선을 내고 모델에게는 「답을 보냈다」만 돌려준다. 작업은 이어 가고, 남은 일이 없으면 모델이 마친다. 기다리는 동안 `heartbeat_at` 을 남긴다.
 - 읽는 호출의 제한 시간은 읽는 공급자의 것(로컬 모델의 줄 대기 포함)을 쓴다. 일하는 공급자의 차례 시간이나 도구 호출 시간으로 끊지 않는다.
 - 찾은 것이 없거나 연결을 못 열면 서버 고정 문구로 답한다.
 
@@ -179,7 +179,7 @@ sequenceDiagram
 사용자가 만든 예약(`kind='task'`)은 때가 되면 **작업 하나**가 된다. 대화 차례를 거치지 않고 정리 루프가 작업과 작업 카드를 만든다.
 
 - 넘겨받는 이력(`handoff`)은 시스템 말과 `instruction` 한 마디로 만든다. 대화 이력은 싣지 않는다. 공급자는 만들 때의 사용자 설정이다.
-- 도구는 작업이 지금 쓰는 것(컴퓨터, 비밀 채우기·직접 조작, `ask_permission`)에 `look_up`·`add_event`(카드)를 더한다. 예약·설정·사실·연락처·용건 도구는 없다. 그래서 실행이 예약을 낳거나 다른 피클에게 번지지 않는다.
+- 도구는 작업이 지금 쓰는 것(컴퓨터, 비밀 채우기·직접 조작, `ask_permission`)에 `look_up`·`add_event`(카드)를 더한다. 대화에서 `look_up` 을 함께 넘긴 작업도 `look_up` 을 받는다. 예약·설정·사실·연락처·용건 도구는 없다. 그래서 실행이 예약을 낳거나 다른 피클에게 번지지 않는다.
 - 컴퓨터는 처음 컴퓨터 도구를 부를 때 연다. `look_up` 만 쓰는 실행은 컴퓨터 없이 끝난다.
 - 실행 안의 `look_up` 물음은 `instruction` 이고, `add_event` 는 `quote` 를 `instruction` 에서 검사한다.
 - 결제·주문 앞에서는 지금의 자율 수준과 예외대로 묻는다. 그 카드와 입력·직접 조작 카드는 아래의 만료를 따른다.
@@ -196,7 +196,7 @@ sequenceDiagram
 | 연결이 모두 없어짐 | 예약은 남고 실행하지 않는다. 다시 연결하면 이어진다 |
 | 시각·담을 것 바꾸기 | 채팅이나 예약 화면에서. 담을 것은 「메일·일정·결정할 일」 켜고 끄기와 덧붙이는 부탁 한 줄(200자, `quote` 검사) |
 
-만드는 순서. 준비를 마친 실행은 「보낼 때 대기」가 되고 `deliver_at` 에 맞춘 지연 job 이 보낸다. 지연 job 이 없어졌으면 정리가 다시 넣는다. 예약의 `next_at` 은 준비를 시작하는 때(정한 시각 30~60분 전, 사용자마다 흩는다)이고, 실행의 `deliver_at` 이 보내는 때다.
+만드는 순서. 준비 때는 메일 요약만 만들어 `schedule_runs.summary` 에 두고 보낸 뒤 비운다. 모델 없이 만드는 부분은 `deliver_at` 에 만든다. 메일 글은 job 데이터에 싣지 않는다. 준비를 마친 실행은 「보낼 때 대기」가 되고 `deliver_at` 에 맞춘 지연 job 이 보낸다. 지연 job 이 없어졌으면 정리가 다시 넣는다. 예약의 `next_at` 은 준비를 시작하는 때(정한 시각 30~60분 전, 사용자마다 흩는다)이고, 실행의 `deliver_at` 이 보내는 때다.
 
 1. 모델 없이: 오늘 일정(시각·제목·장소), 결정할 일(답을 기다리는 허락·확인 카드, 용건 확인, 일정 추가 카드), 밤사이(어제 브리핑 뒤) 받은 메일의 수와 보낸이·제목 10줄.
 2. 읽는 모델: 따라잡기 뒤 메일을 3~5줄로 요약한다.
@@ -281,6 +281,8 @@ stateDiagram-v2
     줄섬 --> 도는중
     도는중 --> 보낼때대기: 브리핑 준비 끝
     보낼때대기 --> 완료: deliver_at
+    보낼때대기 --> 취소됨: 예약 삭제·일시중지
+    보낼때대기 --> 놓침: deliver_at 4시간 뒤
     줄섬 --> 건너뜀: 앞 실행이 안 끝남 · 한도 · 연결 없음
     줄섬 --> 놓침: 너무 늦음
     줄섬 --> 취소됨: 예약 삭제·일시중지
@@ -313,7 +315,7 @@ stateDiagram-v2
 - 컴퓨터는 서버 전체에 둘이다. 예약에서 온 작업은 그 가운데 하나만 쓴다. 다른 하나는 사용자가 지금 맡기는 일의 몫이다.
 - 예약에서 온 작업도 `computer` 큐에 들어간다(재개도 같은 큐다). 예약에서 온 job(`tasks.schedule_run_id` 가 있는 것)은 처음이든 재개든 Redis 의 자리 하나를 잡아야 돌고, job 이 끝나면 놓는다. 자리는 만료 시간이 있고 job 이 도는 동안 늘린다.
 - 자리를 못 얻은 예약 job 은 칸 지킴이의 대기 수에 넣지 않는다. 돌지 못할 job 때문에 사용자의 허락 대기를 내리지 않는다.
-- 예약 작업의 칸 대기는 지금의 15분이 아니라 「놓침」 기준을 따른다. 놓치면 작업을 `failed(missed)` 로 닫고 job 을 지운다.
+- 예약 작업의 칸 대기는 지금의 15분이 아니라 「놓침」 기준을 따른다. 놓치면 작업을 `failed(missed)` 로 닫고 job 을 지운다. 놓침은 한 번도 시작하지 않은(`queued`) 작업에만 적용한다. 재개는 자리가 날 때까지 기다린다.
 - 예약에서 온 job 은 사용자 컴퓨터 잠금이 잡혀 있어도 `preempt` 를 보내지 않고 뒤로 미룬다. 거꾸로 사용자의 새 일은 예약 작업이 쥔 대기를 비키게 한다.
 - 도는 중인 예약 작업은 비키지 않는다. 같은 사용자의 새 일은 그 작업이 끝날 때까지(길어야 15분) 기다리고, 지금처럼 대기를 알린다.
 - 같은 시각의 실행은 예정된 순서, 같으면 사용자를 돌아가며 넣는다.
@@ -327,7 +329,7 @@ stateDiagram-v2
 | 주기 | 한 번·매일·매주·매월 |
 | 하루 실행 | 사람당 20번, 그 가운데 컴퓨터를 쓰는 것 5번 |
 | 실행 하나 | 모델 호출은 작업의 지금 상한, 시간 15분(대기 제외), `look_up` 3번 |
-| 대화의 `look_up` | 차례마다 2번, 결과 메일 10통·본문 1통 4,000자 |
+| 대화의 `look_up` | 차례마다 1번, 결과 메일 10통·본문 1통 4,000자 |
 | 첫 읽기 | 모델 호출 80번 |
 | 따라잡기 | 하루 메일 100통, 모델 호출 12번 |
 
@@ -515,7 +517,7 @@ stateDiagram-v2
 | `memories` | `user_id`, `kind`, `text`, `text_hash`, `source`, `connection_id`(끊으면 비움), `observed_at`, `last_seen_at`, `expires_at`, `confirmed_at`, `deleted_at`(지우면 `text` 를 비움) |
 | `pending_actions` | `user_id`, `kind`(`connect`·`calendar_add`), `payload`, `state`(`open`→`approved`→`done`·`failed`, `open`→`dismissed`·`expired`, `failed`→`approved`), `version`, `task_id`, `expires_at` |
 | `schedules` | `user_id`, `kind`(`task`·`briefing`·`check_reply`·`reminder`), `made_by`(`user`·`pickle`), `title`, `instruction`, `rule`, `anchor_day`, `next_at`, `state`, `version`, `target`, `expires_at`, `failures`, `deleted_at` |
-| `schedule_runs` | `schedule_id`, `slot`(유일 짝), `status`, `task_id`, `deliver_at`, `heartbeat_at`, `started_at`, `finished_at` |
+| `schedule_runs` | `schedule_id`, `slot`(유일 짝), `status`, `task_id`, `summary`, `deliver_at`, `heartbeat_at`, `started_at`, `finished_at` |
 | `explore_cards` | `user_id`, `group`, `title`, `body`, `message`, `created_on`, `dismissed_at`, `text_key` |
 | `cards` 바꿈 | `action_id`, `briefing_run_id` 를 더한다. `cards_owner_check` 는 `task_id`·`peer_errand_id`·`action_id`·`briefing_run_id` 가운데 정확히 하나. 실행 안에서 띄운 일정 카드도 `action_id` 만 둔다 |
 | `permission_requests` 바꿈 | `answered_by` 에 `expired` |
@@ -543,6 +545,7 @@ stateDiagram-v2
 | 연결 정보 | 암호화 기록 | 끊을 때까지 |
 | 연결 계정 주소, 따라잡기 위치 | DB | 끊을 때까지 |
 | 메일·일정 원문 | 저장하지 않는다 | 호출하는 동안만 메모리 |
+| 보내기 전 브리핑 요약 | DB | 보내거나 취소하면 비움 |
 | 첫 읽기의 남은 메일 id | DB | 끝나거나 취소하면 지움 |
 | 기억 | DB | 사용자가 지울 때까지, 다가오는 일은 날짜+7일 |
 | 바깥 내용 말풍선·브리핑 카드 | 대화 | 대화와 같다. 메일 요약이 들어 있다 |
@@ -613,7 +616,7 @@ flowchart LR
 
 | 덩어리 | 내용 | 주로 만지는 곳 |
 |---|---|---|
-| 0 | 마이그레이션 0013 전부, `protocol` 타입, 도구 모음을 모듈로 등록하는 자리, 정리 루프 등록 자리, `body.external` 을 이력에서 빼기, 앱의 화면·카드 자리, 로컬 모델 속도 재기 | `db`, `protocol`, `turn.ts`, `main.ts`, 앱 내비게이션 |
+| 0 | 마이그레이션 0013 전부, `protocol` 타입, 도구 모음을 모듈로 등록하는 자리, 정리 루프 등록 자리, `body.external` 을 이력에서 빼기, 시스템 프롬프트의 「메일·일정·알림은 아직 연결되어 있지 않다」 문장을 연결 상태에 따라 바꾸기, 앱의 화면·카드 자리, 로컬 모델 속도 재기 | `db`, `protocol`, `turn.ts`, `prompt.ts`, `main.ts`, 앱 내비게이션 |
 | 가1 | OAuth 흐름, 비밀 보관 저장, 끊기, 연결 화면·안내·카드, 가짜 구글 | `routes/connections.ts`, `worker/src/connect/`, 새 화면 |
 | 가2 | IMAP 어댑터, 네이버 카드, 가짜 IMAP | `worker/src/connect/imap.ts` |
 | 가3 | `look_up`, 읽는 모델, 공급자 목록, `add_event` 와 카드 | `agent/src/connect*.ts`, `worker/src/connect/` |
