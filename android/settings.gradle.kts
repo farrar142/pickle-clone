@@ -11,6 +11,10 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // LiveKit 의 오디오 기기 전환(audioswitch)만 JitPack 에 있다.
+        maven("https://jitpack.io") {
+            content { includeModule("com.github.davidliu", "audioswitch") }
+        }
     }
 }
 
