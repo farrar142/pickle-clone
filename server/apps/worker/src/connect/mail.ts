@@ -1,0 +1,67 @@
+// 메일 읽기 어댑터의 모양(명세 06 §12). 지메일(#473)과 IMAP(#471)이 같은 꼴로 붙는다.
+// 메일 쓰기 메서드는 두지 않는다. 여는 데 실패하면 `ConnectionClosed`(`google.ts`)를 던진다.
+
+export interface MailSummary {
+  /** 어댑터 안에서만 뜻이 있다(지메일 id, IMAP 은 편지함과 UID). */
+  id: string;
+  /** 보낸이 머리말 그대로(`이름 <주소>`). */
+  from: string;
+  subject: string;
+  /** 본문 앞 200자 안팎. */
+  snippet: string;
+  date: Date;
+  /** 사용자가 보낸 것. 답장으로 치지 않는다. */
+  fromMe: boolean;
+  /** 대화를 가르는 값: 지메일 `threadId`, IMAP 은 `Message-ID`. */
+  threadKey: string;
+  /** IMAP 의 `In-Reply-To`·`References`. 지메일은 빈 배열. */
+  replyTo: string[];
+}
+
+export interface MailMessage extends MailSummary {
+  /** 글로만 된 본문. 가리기 전의 원문이다. */
+  body: string;
+}
+
+export interface MailQuery {
+  /** `all` 은 받은 것과 보낸 것. 스팸·휴지통은 어느 쪽에도 없다. */
+  box: 'inbox' | 'sent' | 'all';
+  /** 사용자의 검색어. */
+  text?: string;
+  since?: Date;
+  until?: Date;
+  /** 지메일의 프로모션·소셜 분류를 뺀다. 분류가 없는 어댑터는 무시한다. */
+  excludeBulk?: boolean;
+  /** 이 대화(`threadKey`)에 속하거나 답한 것. */
+  thread?: string;
+  limit: number;
+}
+
+export interface MailSource {
+  /** 새것부터 id. */
+  list(query: MailQuery): Promise<string[]>;
+  /** 없어진 id 는 뺀다. 순서는 `ids` 를 따른다. */
+  summaries(ids: string[]): Promise<MailSummary[]>;
+  message(id: string): Promise<MailMessage | null>;
+  /**
+   * [cursor] 뒤에 온 받은 메일. null 이면 지금 위치만 돌려준다(`ids` 는 빈 배열).
+   * cursor 가 낡았으면(지메일 404, `UIDVALIDITY` 바뀜) 최근 이틀을 다시 훑는다. cursor 의 꼴은 어댑터가 정한다.
+   */
+  changes(cursor: string | null, limit: number): Promise<{ ids: string[]; cursor: string }>;
+  close(): Promise<void>;
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  /** 종일 일정이면 `allDay` 이고 사용자 시간대의 날짜 0시다. */
+  start: Date;
+  end: Date;
+  allDay: boolean;
+  place: string | null;
+}
+
+export interface CalendarSource {
+  /** 기본 캘린더의 [from, to) 에 걸친 일정을 시작 순서로. 설명·참석자는 읽지 않는다. */
+  list(query: { from: Date; to: Date; text?: string; limit: number; timeZone: string }): Promise<CalendarEvent[]>;
+}
