@@ -2,4 +2,62 @@
 <resources>
     <string name="schedules_title">예약한 작업</string>
     <string name="schedules_empty">예약한 작업이 없어요</string>
+    <string name="schedules_load_failed">불러오지 못했어요</string>
+    <string name="schedules_retry">다시 시도</string>
+    <string name="schedules_save_failed">저장하지 못했어요</string>
+    <string name="schedules_once">일회성</string>
+    <string name="schedules_repeating">반복성</string>
+    <string name="schedules_paused">일시 중지됨</string>
+    <string name="schedules_by_pickle">피클이 만듦</string>
+    <string name="schedules_cycle_once">한 번 · %1$s %2$s</string>
+    <string name="schedules_cycle_daily">매일 %1$s</string>
+    <string name="schedules_cycle_weekly">매주 %1$s요일 %2$s</string>
+    <string name="schedules_cycle_monthly">매월 %1$d일 %2$s</string>
+    <string name="schedules_soon">곧</string>
+    <string name="schedules_in_minutes">%1$d분 뒤</string>
+    <string name="schedules_in_hours">%1$d시간 뒤</string>
+    <string name="schedules_in_days">%1$d일 뒤</string>
+    <string name="schedules_pause">일시정지</string>
+    <string name="schedules_resume">다시 시작</string>
+    <string name="schedules_edit">수정</string>
+    <string name="schedules_delete">삭제</string>
+    <string name="schedules_delete_confirm">예약을 삭제할까요?</string>
+    <string name="schedules_delete_warning">삭제하면 되돌릴 수 없어요.</string>
+    <string name="schedules_history">기록</string>
+    <string name="schedules_history_empty">아직 없어요</string>
+    <string name="schedules_save">저장</string>
+    <string name="schedules_instruction">할 일</string>
+    <string name="schedules_request">덧붙이는 부탁</string>
+    <string name="schedules_every_once">한 번</string>
+    <string name="schedules_every_daily">매일</string>
+    <string name="schedules_every_weekly">매주</string>
+    <string name="schedules_every_monthly">매월</string>
+    <string name="schedules_date">날짜 (2027-01-31)</string>
+    <string name="schedules_time">시각 (09:00)</string>
+    <string name="schedules_day">일 (1–31)</string>
+    <string name="schedules_include_mail">메일</string>
+    <string name="schedules_include_calendar">일정</string>
+    <string name="schedules_include_decisions">결정할 일</string>
+    <string name="schedules_run_queued">줄섬</string>
+    <string name="schedules_run_running">도는 중</string>
+    <string name="schedules_run_delivering">보낼 때 대기</string>
+    <string name="schedules_run_waiting">답을 기다려요</string>
+    <string name="schedules_run_succeeded">완료</string>
+    <string name="schedules_run_failed">실패</string>
+    <string name="schedules_run_skipped">건너뜀</string>
+    <string name="schedules_run_missed">놓침</string>
+    <string name="schedules_run_cancelled">취소됨</string>
+    <string name="schedules_run_expired">만료</string>
+    <string name="schedules_remove">지우기</string>
+    <string name="schedules_removed">지웠어요</string>
+    <string name="schedules_remove_failed">지우지 못했어요</string>
+    <string-array name="schedules_weekdays">
+        <item>일</item>
+        <item>월</item>
+        <item>화</item>
+        <item>수</item>
+        <item>목</item>
+        <item>금</item>
+        <item>토</item>
+    </string-array>
 </resources>

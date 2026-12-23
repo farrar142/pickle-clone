@@ -52,7 +52,7 @@ class ProactiveShellTest {
 
     @Test
     fun 채워지기_전에는_새_화면이_보이지_않는다() {
-        home(ProactiveReady())
+        home(ProactiveReady(connections = false, memories = false, schedules = false, explore = false))
         rule.onNodeWithText("삐뺘").performClick()
         rule.onNodeWithText("예약한 작업").assertDoesNotExist()
         rule.onNodeWithText("둘러보기").performClick()

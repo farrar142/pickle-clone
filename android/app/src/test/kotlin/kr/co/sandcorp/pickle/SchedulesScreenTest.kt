@@ -1,0 +1,129 @@
+package kr.co.sandcorp.pickle
+
+import android.app.Application
+import android.app.NotificationManager
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.protocol.ChatItem
+import kr.co.sandcorp.pickle.protocol.InMemorySessionStore
+import kr.co.sandcorp.pickle.protocol.PickleApi
+import kr.co.sandcorp.pickle.protocol.ProactiveServer
+import kr.co.sandcorp.pickle.protocol.SessionManager
+import kr.co.sandcorp.pickle.protocol.StoredSession
+import kr.co.sandcorp.pickle.push.AppForeground
+import kr.co.sandcorp.pickle.push.PushNotifier
+import kr.co.sandcorp.pickle.ui.proactive.BubbleExtras
+import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveReady
+import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
+import kr.co.sandcorp.pickle.ui.proactive.SchedulesScreen
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SchedulesScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val fake = FakeServer()
+
+    @After
+    fun down() = fake.shutdown()
+
+    private fun show(content: @androidx.compose.runtime.Composable () -> Unit) {
+        val api = PickleApi(fake.baseUrl)
+        val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
+        val server = ProactiveServer(api, sessions, MutableSharedFlow())
+        rule.setContent {
+            PickleTheme {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(ProactiveReady(schedules = true), server)) { content() }
+            }
+        }
+    }
+
+    private fun await(text: String) = rule.waitUntil(5_000) { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    private fun requests(method: String) = fake.requests.filter { it.method == method }
+
+    private val list = """{"schedules":[
+        {"id":"s1","kind":"task","madeBy":"user","title":"상영 시간표 찾기","instruction":"상영 시간표 찾기","rule":{"every":"weekly","weekday":1,"time":"09:00"},"nextAt":"2999-01-01T00:00:00Z","state":"on","version":3},
+        {"id":"s2","kind":"reminder","madeBy":"pickle","title":"약 먹기","instruction":"약 먹기","rule":{"every":"once","date":"2999-01-02","time":"08:00"},"nextAt":null,"state":"paused","version":1}]}"""
+
+    private fun routes() {
+        fake.on("GET", "/v1/schedules", list)
+        fake.on("GET", "/v1/schedules/s1/runs", """{"runs":[{"id":"r1","status":"succeeded","startedAt":"2026-12-21T00:00:00Z","finishedAt":"2026-12-21T00:01:00Z"}]}""")
+        fake.on("PATCH", "/v1/schedules/s1", "{}")
+        fake.on("DELETE", "/v1/schedules/s1", "", 204)
+    }
+
+    @Test
+    fun 목록에서_자세히로_가서_멈추고_확인_뒤에_지운다() {
+        routes()
+        show { SchedulesScreen {} }
+        await("상영 시간표 찾기")
+        rule.onNodeWithText("반복성").assertExists()
+        rule.onNodeWithText("일시 중지됨").assertExists()
+        rule.onNodeWithText("피클이 만듦").assertExists()
+        rule.onNodeWithText("상영 시간표 찾기").performClick()
+        await("완료")
+        rule.onNodeWithText("일시정지").performClick()
+        rule.waitUntil(5_000) { requests("PATCH").isNotEmpty() }
+        assertEquals("""{"version":3,"state":"paused"}""", requests("PATCH").single().body.readUtf8())
+        rule.onNodeWithText("삭제").performClick()
+        assertTrue(requests("DELETE").isEmpty())
+        rule.onAllNodesWithText("삭제")[1].performClick()
+        await("반복성")
+        assertEquals("/v1/schedules/s1", requests("DELETE").single().path)
+    }
+
+    @Test
+    fun 시각만_고치면_규칙만_보낸다() {
+        routes()
+        show { SchedulesScreen {} }
+        await("상영 시간표 찾기")
+        rule.onNodeWithText("상영 시간표 찾기").performClick()
+        rule.onNodeWithText("수정").performClick()
+        rule.onNodeWithText("09:00").performTextReplacement("10:30")
+        rule.onNodeWithText("저장").performClick()
+        rule.waitUntil(5_000) { requests("PATCH").isNotEmpty() }
+        assertEquals("""{"version":3,"rule":{"every":"weekly","time":"10:30","weekday":1}}""", requests("PATCH").single().body.readUtf8())
+    }
+
+    @Test
+    fun 말풍선의_지우기() {
+        routes()
+        val body = JsonObject(mapOf("text" to JsonPrimitive("예약했어요"), "scheduleId" to JsonPrimitive("s1")))
+        show { BubbleExtras(ChatItem("m:1", "1", null, "pickle", "text", body, 1)) }
+        rule.onNodeWithText("지우기").performClick()
+        rule.onNodeWithText("삭제").performClick()
+        await("지웠어요")
+    }
+
+    @Test
+    fun 예약_알림은_예약한_작업_채널로_뜬다() {
+        val context: Application = ApplicationProvider.getApplicationContext()
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        AppForeground.reset()
+        assertTrue(PushNotifier(context).handle(mapOf("type" to "schedule", "scheduleId" to "s1", "title" to "예약한 알림이 있어요")))
+        val manager = context.getSystemService(NotificationManager::class.java)
+        assertEquals("예약한 작업", manager.getNotificationChannel("schedule").name.toString())
+        assertEquals(1, shadowOf(manager).size())
+    }
+}

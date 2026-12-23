@@ -31,10 +31,11 @@ internal fun PickleProfile(pickleName: String, onBack: () -> Unit) {
     val back = { if (schedules) schedules = false else onBack() }
     BackHandler(onBack = back)
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), color = MaterialTheme.colorScheme.background) {
-        SubPage(if (schedules) stringResource(R.string.schedules_title) else pickleName, back) {
-            if (schedules) {
-                SchedulesScreen()
-            } else {
+        if (schedules) {
+            // 목록·자세히·수정의 뒤로 가기는 그 화면이 정한다.
+            SchedulesScreen(back)
+        } else {
+            SubPage(pickleName, back) {
                 Text(
                     stringResource(R.string.schedules_title),
                     modifier = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { schedules = true }
