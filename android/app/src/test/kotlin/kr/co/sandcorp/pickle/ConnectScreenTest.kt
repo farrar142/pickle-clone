@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle
 
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
@@ -22,6 +24,8 @@ import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -98,5 +102,46 @@ class ConnectScreenTest {
         assertEquals(0, server.count("/v1/connections/c1"))
         rule.onNodeWithText("a@example.test 연결을 끊을까요?").assertExists()
         rule.onNodeWithText("기억도 지우기").assertExists()
+    }
+
+    @Test
+    fun 네이버_비밀번호는_암호화_기록으로만_나간다() {
+        runBlocking { assertNull(vault.createKey()) }
+        server.on("POST", "/v1/connections/naver", "{}", 202)
+        flow.open(ConnectRequest(ConnectRequest.NAVER))
+        show { ConnectOverlay(vault) }
+        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 한다").assertExists()
+        assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+        rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("Someone")
+        rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
+        rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.waitUntil(5_000) { flow.request.value == null }
+        val body = server.requests.last { it.path == "/v1/connections/naver" }.body.clone().readUtf8()
+        assertTrue(body.contains(""""email":"someone@naver.com""""))
+        assertTrue(body.contains(""""record":{"""))
+        assertTrue(body.contains(""""bind":""""))
+        assertFalse(body.contains("ABCD"))
+        assertEquals("renew", node.types.last())
+    }
+
+    @Test
+    fun 네이버를_켜기_전에는_연결_추가가_구글을_바로_연다() {
+        server.on("GET", "/v1/connections", """{"available":["google","naver"],"connections":[]}""")
+        var opened: String? = null
+        show { ConnectSection(vault, naverReady = false) { opened = it } }
+        awaitText("연결 추가")
+        rule.onNodeWithText("연결 추가").performClick()
+        assertEquals("connect:google:", opened)
+    }
+
+    @Test
+    fun 네이버를_켜면_연결_추가에서_고른다() {
+        server.on("GET", "/v1/connections", """{"available":["google","naver"],"connections":[]}""")
+        var opened: String? = null
+        show { ConnectSection(vault, naverReady = true) { opened = it } }
+        awaitText("연결 추가")
+        rule.onNodeWithText("연결 추가").performClick()
+        rule.onNodeWithText("네이버").performClick()
+        assertEquals("connect:naver:", opened)
     }
 }

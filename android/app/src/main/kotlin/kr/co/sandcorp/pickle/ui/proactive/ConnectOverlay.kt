@@ -20,6 +20,7 @@ import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ConnectProblem
+import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.ui.SecureScreen
 import kr.co.sandcorp.pickle.ui.SubPage
 import kr.co.sandcorp.pickle.vault.Vault
@@ -46,7 +47,7 @@ internal fun ConnectOverlay(vault: Vault?) {
         BackHandler(onBack = flow::close)
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), color = MaterialTheme.colorScheme.background) {
             SubPage(stringResource(R.string.connect_consent_title, stringResource(providerName(open.provider))), flow::close) {
-                ConnectConsent(vault, open, flow::close)
+                if (open.provider == ConnectRequest.NAVER) NaverConnect(vault, open, flow::close) else ConnectConsent(vault, open, flow::close)
             }
         }
     }
@@ -68,4 +69,5 @@ private fun problemText(problem: ConnectProblem): Int = when (problem) {
     ConnectProblem.InUse -> R.string.connect_failed_in_use
     ConnectProblem.WrongAccount -> R.string.connect_failed_wrong_account
     ConnectProblem.AccessOff -> R.string.connect_access_off
+    ConnectProblem.NaverLogin -> R.string.connect_failed_naver_login
 }
