@@ -8,7 +8,7 @@ import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { runPhoneSession } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
-import { withVoice } from './tts.js';
+import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
 import { CARD_TEXT, type CallTurn, type CallTurnDeps } from './turn.js';
 import type { SpeechDetector } from './vad.js';
 
@@ -29,24 +29,50 @@ export interface AgentDeps extends CallTurnDeps {
 
 export const HEARTBEAT_MS = 10_000;
 
-/** 안내 말은 한 번 만들어 두고 통화마다 다시 쓴다(게이트웨이가 꺼져도 틀 수 있게). */
-export class PhraseCache {
-  private readonly made = new Map<string, Promise<Int16Array[]>>();
+async function synthAll(tts: TextToSpeech, voice: string | null, text: string): Promise<Int16Array[]> {
+  const out: Int16Array[] = [];
+  for await (const f of tts.synth(text, voice, AbortSignal.timeout(20_000))) out.push(f);
+  if (!out.length) throw new Error('empty_phrase');
+  return out;
+}
 
-  get(tts: TextToSpeech, voice: string | null, text: string): Promise<Int16Array[]> {
-    const key = `${voice ?? ''}\n${text}`;
-    let frames = this.made.get(key);
-    if (!frames) {
-      frames = (async () => {
-        const out: Int16Array[] = [];
-        for await (const f of tts.synth(text, voice, AbortSignal.timeout(20_000))) out.push(f);
-        if (!out.length) throw new Error('empty_phrase');
-        return out;
-      })();
-      this.made.set(key, frames);
-      frames.catch(() => this.made.delete(key));
+/** 안내 말은 목소리별로 한 번 만들어 두고 통화끼리 나눠 쓴다(게이트웨이가 꺼져도 틀 수 있게). */
+export class PhraseCache {
+  private readonly made = new Map<string, Int16Array[]>();
+  private queue: Promise<void> = Promise.resolve();
+
+  /** 급하지 않은 미리 만들기. 프로세스에서 한 번에 하나씩 만들고, 늦어도 통화의 합성을 갈아태우지 않는다. */
+  prepare(tts: TextToSpeech, voice: string | null, texts: string[]): Promise<void> {
+    const ahead = tts instanceof FallbackTextToSpeech ? tts.outside : tts;
+    for (const text of texts) {
+      const key = `${voice ?? ''}\n${text}`;
+      this.queue = this.queue.then(async () => {
+        if (this.made.has(key)) return;
+        try {
+          this.made.set(key, await synthAll(ahead, voice, text));
+        } catch (e) {
+          console.warn(JSON.stringify({ event: 'voice_phrase_prepare_failed', kind: sentenceKind(text), error: (e as Error).message }));
+        }
+      });
     }
-    return frames;
+    return this.queue;
+  }
+
+  /** 지금 들려줄 말. 아직 없으면 보통 문장처럼 만든다. mac 으로 갈아탄 통화는 mac 목소리로, 그것도 안 되면 만들어 둔 것을 튼다. */
+  async get(tts: TextToSpeech, voice: string | null, text: string): Promise<Int16Array[]> {
+    const switched = () => tts instanceof FallbackTextToSpeech && tts.switched;
+    const key = `${voice ?? ''}\n${text}`;
+    const ready = this.made.get(key);
+    if (ready && !switched()) return ready;
+    try {
+      const frames = await synthAll(tts, voice, text);
+      // mac 목소리는 바깥 목소리 자리에 담지 않는다.
+      if (!switched()) this.made.set(key, frames);
+      return frames;
+    } catch (e) {
+      if (ready) return ready;
+      throw e;
+    }
   }
 }
 
@@ -127,7 +153,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         },
       );
     } else {
-      for (const text of Object.values(PHRASES)) void deps.phrases.get(tts, voice, text).catch(() => {});
+      void deps.phrases.prepare(tts, voice, Object.values(PHRASES));
       const open = stt.open('ko').then((s) => (session = s));
       const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>) =>
         (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}` })).message.id;
