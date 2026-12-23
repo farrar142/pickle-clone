@@ -591,6 +591,7 @@ env:
 | `NAVER_IMAP_HOST` | 비우면 `imap.naver.com` |
 | `NAVER_IMAP_PORT` | 비우면 993 |
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
+| `DEV_CLOCK_ALLOW` | `1` 이면 api 에 시험용 시각 당기기(§15)를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
 
 ## 15. 시험
 

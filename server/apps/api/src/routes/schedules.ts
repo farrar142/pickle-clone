@@ -1,8 +1,110 @@
 // 예약 `/v1/schedules` 와 `X-Time-Zone`, 시험용 `/__dev/schedules/{id}/due`(명세 06 §11·§15, #477).
-import type { FastifyInstance } from 'fastify';
+import { and, asc, desc, eq, exists, inArray, isNull, ne, or } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { scheduleRuns, schedules, users } from '@pickle/db';
+import { pullSchedule, removeSchedule, ScheduleError, setTimeZone, toWireRun, toWireSchedule, UNFINISHED_RUNS, updateSchedule } from '@pickle/events';
+import { isTimeZone, type ScheduleRunsResponse, type SchedulesResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
+import { authenticate, requireAuth } from '../auth.js';
+import { ApiError, sendError } from '../http.js';
+import { verifyAccessToken } from '../session.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RUNS_MAX = 30;
+
+const STATUS: Record<ScheduleError['code'], number> = { invalid: 400, past: 400, not_found: 404, version: 409, limit: 409, revived: 409 };
+const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
+const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
 
 export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): void {
-  void app;
-  void ctx;
+  const { db, redis } = ctx;
+  const auth = requireAuth(ctx);
+  const now = () => new Date(ctx.now());
+
+  // 세션 요청의 `X-Time-Zone` 을 사용자에게 적는다. 마지막에 적은 값과 같으면 DB 를 보지 않는다.
+  const seen = new Map<string, string>();
+  app.addHook('preHandler', async (req) => {
+    const zone = req.headers['x-time-zone'];
+    if (!ctx.connect.enabled || !isTimeZone(zone)) return;
+    const token = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+    if (!token) return;
+    const check = await verifyAccessToken(ctx.config, token, ctx.now());
+    if (!check.ok || seen.get(check.userId) === zone) return;
+    // 끊은 세션의 토큰은 적지 않는다. 오류 응답은 라우트의 인증이 낸다.
+    const info = await authenticate(ctx, req).catch(() => null);
+    if (!info) return;
+    await setTimeZone(db, redis, info.userId, zone, now());
+    seen.set(info.userId, zone);
+  });
+
+  type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string) => Promise<unknown>;
+  const route = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, handler: Handler) =>
+    app.route({
+      method,
+      url,
+      preHandler: auth,
+      handler: async (req, reply) => {
+        try {
+          return await handler(req, reply, req.auth!.userId);
+        } catch (e) {
+          if (e instanceof ApiError) return sendError(reply, e);
+          if (e instanceof ScheduleError) return sendError(reply, new ApiError(STATUS[e.code], e.code === 'invalid' ? 'invalid_request' : e.code, e.message));
+          throw e;
+        }
+      },
+    });
+
+  /** 기능이 꺼진 배포에는 예약이 없다. */
+  const scheduleId = (req: FastifyRequest): string => {
+    const { id } = req.params as { id: string };
+    if (!ctx.connect.enabled || !UUID.test(id)) throw notFound();
+    return id;
+  };
+
+  route('GET', '/v1/schedules', async (_req, _reply, userId): Promise<SchedulesResponse> => {
+    if (!ctx.connect.enabled) return { schedules: [] };
+    // 끝난 것은 마지막 실행이 아직 도는 동안만 보인다.
+    const running = exists(db.select({ id: scheduleRuns.id }).from(scheduleRuns).where(and(eq(scheduleRuns.scheduleId, schedules.id), inArray(scheduleRuns.status, UNFINISHED_RUNS))));
+    const rows = await db
+      .select()
+      .from(schedules)
+      .where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), or(ne(schedules.state, 'ended'), running)))
+      .orderBy(asc(schedules.nextAt), asc(schedules.createdAt), asc(schedules.id));
+    return { schedules: rows.map(toWireSchedule) };
+  });
+
+  route('PATCH', '/v1/schedules/:id', async (req, _reply, userId) => {
+    const id = scheduleId(req);
+    const body = (typeof req.body === 'object' && req.body ? req.body : {}) as Record<string, unknown>;
+    const { version, state, rule, instruction } = body;
+    if (typeof version !== 'number' || (state === undefined && rule === undefined && instruction === undefined)) throw invalid();
+    if ((state !== undefined && state !== 'on' && state !== 'paused') || (instruction !== undefined && typeof instruction !== 'string')) throw invalid();
+    const saved = await updateSchedule(db, redis, { userId, id, version, state, rule, instruction: instruction as string | undefined }, now());
+    return toWireSchedule(saved);
+  });
+
+  route('DELETE', '/v1/schedules/:id', async (req, reply, userId) => {
+    await removeSchedule(db, redis, { userId, id: scheduleId(req) }, now());
+    return reply.status(204).send();
+  });
+
+  route('GET', '/v1/schedules/:id/runs', async (req, _reply, userId): Promise<ScheduleRunsResponse> => {
+    const id = scheduleId(req);
+    const [found] = await db
+      .select({ timezone: users.timezone })
+      .from(schedules)
+      .innerJoin(users, eq(users.id, schedules.userId))
+      .where(and(eq(schedules.id, id), eq(schedules.userId, userId), isNull(schedules.deletedAt)));
+    if (!found) throw notFound();
+    const rows = await db.select().from(scheduleRuns).where(eq(scheduleRuns.scheduleId, id)).orderBy(desc(scheduleRuns.slot)).limit(RUNS_MAX);
+    return { runs: rows.map((r) => toWireRun(r, found.timezone)) };
+  });
+
+  // 시험·스테이징에서만 연다. 운영에는 이 env 가 없어 경로가 없다.
+  if (process.env.DEV_CLOCK_ALLOW === '1') {
+    route('POST', '/__dev/schedules/:id/due', async (req, reply, userId) => {
+      await pullSchedule(db, userId, scheduleId(req), now());
+      return reply.status(204).send();
+    });
+  }
 }
