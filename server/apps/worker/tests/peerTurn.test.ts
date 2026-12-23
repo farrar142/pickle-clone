@@ -1,8 +1,10 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { contacts, facts, messages, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
-import { postMessage, putPeerCardTx, type PeerDeps } from '@pickle/events';
+import { cards, contacts, facts, messages, peerErrands, peerMessages, peerProposals, permissionRules, tasks, users } from '@pickle/db';
+import { cancelErrand, postMessage, putPeerCardTx, putPeerResultCardTx, type PeerDeps } from '@pickle/events';
 import { createTurnRunner, historyOf } from '../src/turn.js';
+import { syncPeerCards } from '../src/peer/cards.js';
+import { PEER_CARD_REF, PEER_RESULT_CARD_REF } from '@pickle/protocol';
 import { runTask } from '../src/task.js';
 import { confirmedAppointments } from '../src/appointments.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -57,6 +59,44 @@ const bubbles = async (userId: string) =>
 const errandsOf = (userId: string) => e.t.db.select().from(peerErrands).where(eq(peerErrands.requesterId, userId));
 /** 첫 응답에서 도구를 부르고, 결과를 받으면 `after` 로 답한다. */
 const once = (name: string, input: object, after = '그럴게요') => (p: Prompt) => (p.roles.includes('tool') ? textReply(after) : toolReply([{ id: 'p1', name, input }]));
+
+describe('용건 카드가 결과를 겸하는 때', () => {
+  /** 실제처럼 도구를 부른 차례 안에서 카드가 먼저 생기고 답 말풍선이 뒤에 붙는다. */
+  async function ask() {
+    const { a, contactId } = await pair();
+    const live: PeerDeps = { ...deps, changed: (c) => syncPeerCards({ db: e.t.db, redis: e.redis, now: () => new Date() }, c) };
+    handler = once('talk_to_contact', { contactId, quote: '토요일 저녁 되는지' }, '민수님 피클에게 물어볼게요.');
+    await say(a, '민수한테 토요일 저녁 되는지 물어봐', { peer: live, now: () => NOW });
+    const [errand] = await errandsOf(a);
+    const rows = await e.t.db.select({ role: messages.role, kind: messages.kind }).from(messages).where(eq(messages.userId, a)).orderBy(asc(messages.seq));
+    expect(rows.map((r) => `${r.role}:${r.kind}`)).toEqual(['user:text', 'pickle:card', 'pickle:text']);
+    const close = () => cancelErrand(live, a, errand!.id);
+    const refs = async () => (await e.t.db.select({ ref: cards.bundleRef }).from(cards).where(eq(cards.userId, a))).map((c) => c.ref);
+    return { a, close, refs };
+  }
+
+  it('그 차례의 답 말풍선만 뒤에 있으면 결과 카드를 더 띄우지 않는다', async () => {
+    const { close, refs } = await ask();
+    await close();
+    expect(await refs()).toEqual([PEER_CARD_REF]);
+  });
+
+  it('사용자의 새 말이 뒤에 있으면 맨 아래에 결과를 띄운다', async () => {
+    const { a, close, refs } = await ask();
+    handler = () => textReply('네');
+    await say(a, '고마워');
+    await close();
+    expect(await refs()).toContain(PEER_RESULT_CARD_REF);
+  });
+
+  it('다른 카드가 뒤에 있으면 맨 아래에 결과를 띄운다', async () => {
+    const { a, close, refs } = await ask();
+    const [other] = await e.t.db.insert(peerErrands).values({ requesterId: a, responderId: (await pair()).a, quote: '점심', state: 'closed', closedReason: 'done', turnUserId: a }).returning();
+    await e.t.db.transaction((tx) => putPeerResultCardTx(tx, a, { errandId: other!.id, title: '지은', outcome: '끝났어요', peerText: null, peerSource: null, rows: [] }));
+    await close();
+    expect((await refs()).filter((r) => r === PEER_RESULT_CARD_REF)).toHaveLength(2);
+  });
+});
 
 describe('talk_to_contact', () => {
   it('주인 말의 인용으로 용건을 연다', async () => {
