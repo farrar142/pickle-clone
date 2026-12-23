@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.ui.PickleRoot
+import kr.co.sandcorp.pickle.ui.call.CALL_READY
 import kr.co.sandcorp.pickle.ui.matchSystemBarIcons
 import kr.co.sandcorp.pickle.ui.peer.GmsQrScanner
 
@@ -28,7 +29,7 @@ class MainActivity : ComponentActivity() {
         val contacts = (application as PickleApp).contacts.withScanner(GmsQrScanner(this))
         setContent {
             PickleTheme {
-                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts)
+                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = if (CALL_READY) (application as PickleApp).calls else null)
             }
         }
         lifecycleScope.launch {

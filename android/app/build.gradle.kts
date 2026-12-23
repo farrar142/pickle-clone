@@ -61,6 +61,8 @@ android {
         manifestPlaceholders["serverScheme"] = serverUri.scheme
         manifestPlaceholders["serverHost"] = serverUri.host
         manifestPlaceholders["cleartext"] = (serverUri.scheme == "http").toString()
+        // LiveKit 네이티브 라이브러리가 크다. 폰은 모두 ARM 이라 x86 은 넣지 않는다.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     flavorDimensions += "env"
@@ -120,6 +122,11 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    // APK 는 GitHub 릴리스에서 직접 받는다. 네이티브 라이브러리를 압축해 받는 크기를 줄인다.
+    packaging {
+        jniLibs.useLegacyPackaging = true
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -173,6 +180,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.kotlinx.coroutines.android)
+    // 통화의 실시간 소리(명세 07).
+    implementation(libs.livekit.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

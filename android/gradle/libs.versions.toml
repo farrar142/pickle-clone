@@ -10,6 +10,7 @@ serializationJson = "1.12.0"
 okhttp = "5.3.2"
 coroutines = "1.11.0"
 browser = "1.10.0"
+livekit = "2.32.0"
 firebaseBom = "35.3.0"
 bouncycastle = "1.87"
 
@@ -33,6 +34,7 @@ firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "fir
 play-services-auth-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
 play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
+livekit-android = { module = "io.livekit:livekit-android", version.ref = "livekit" }
 zxing-core = { module = "com.google.zxing:core", version = "3.5.3" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
