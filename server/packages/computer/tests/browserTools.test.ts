@@ -42,6 +42,32 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     await site?.stop();
   });
 
+  it('새 창이 닫히면 연 창으로 돌아가 다음 동작이 이어진다', async () => {
+    const ref = (text: string, name: string) => new RegExp(`button "${name}"[^\\n]*\\[ref=(\\w+)\\]`).exec(text)![1];
+    await tools.execute('browser_open', { url: `${site.origin}/shop` }, { seq: 101 });
+    const shop = await tools.execute('browser_read', {}, { seq: 102 });
+    await tools.execute('browser_click', { ref: ref(shop.text, '로그인 창') }, { seq: 103 });
+    await expect.poll(async () => (await session.info()).url).toBe(`${site.origin}/login`);
+    const popup = await tools.execute('browser_read', {}, { seq: 104 });
+    const done = ref(popup.text, '마치기');
+
+    const closed = await tools.execute('browser_click', { ref: done }, { seq: 105 });
+    expect(closed.ok, closed.text).toBe(true);
+    await expect.poll(async () => (await session.info()).url).toBe(`${site.origin}/shop`);
+
+    // 닫힌 창에서 읽은 ref 는 다른 창의 요소를 가리킬 수 있다.
+    const stale = await tools.execute('browser_click', { ref: done }, { seq: 106 });
+    expect(stale.ok).toBe(false);
+    expect(closed.text + stale.text).toContain('창이 닫혀');
+
+    const back = await tools.execute('browser_read', {}, { seq: 107 });
+    expect(back.ok, back.text).toBe(true);
+    expect(back.text).toContain('가게');
+    const again = await tools.execute('browser_click', { ref: ref(back.text, '로그인 창') }, { seq: 108 });
+    expect(again.ok, again.text).toBe(true);
+    expect(again.text).not.toContain('창이 닫혀');
+  });
+
   it('열기 → 읽기 → 입력 → 클릭 → 스크린샷 → 파일 쓰기', async () => {
     const open = await tools.execute('browser_open', { url: `${site.origin}/` }, { seq: 1 });
     expect(open).toMatchObject({ ok: true, label: '127.0.0.1 페이지를 읽었어요' });
