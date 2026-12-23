@@ -8,7 +8,7 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리 이미지(arm64)는 같은 패키지에 `<sha>-bridge` 태그로 나란히 올린다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
-3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn) 교체 → 헬스.
+3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 옛 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
 
 종료 코드: 1 교체 전 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 
