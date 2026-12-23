@@ -36,7 +36,7 @@ enum class PhonePhase { Ringing, Connecting, Active, Ended }
 
 enum class PhoneNotice { Gone, Ended, Failed }
 
-enum class PhoneError { Request, MicDenied }
+enum class PhoneError { Request, MicDenied, MicBlocked }
 
 data class PhoneUi(
     val phoneCallId: String,
@@ -201,7 +201,8 @@ class PhoneCallController(
         scope.launch { t.setMuted(muted) }
     }
 
-    fun micDenied() = _state.update { it?.copy(error = PhoneError.MicDenied) }
+    /** [blocked] 면 권한 창이 더 뜨지 않는다. */
+    fun micDenied(blocked: Boolean = false) = _state.update { it?.copy(error = if (blocked) PhoneError.MicBlocked else PhoneError.MicDenied) }
 
     fun toggleSpeaker() {
         val on = !(_state.value ?: return).speaker

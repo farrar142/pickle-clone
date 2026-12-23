@@ -30,7 +30,7 @@ interface CallForeground {
 enum class CallPhase { Connecting, Active, Reconnecting, Ended }
 
 /** 사용자가 끝내지 않은 통화에 띄우는 까닭. */
-enum class CallNotice { Phone, Silence, MaxLength, Lost, NotJoined, Restart, VoiceUnavailable, ModelStall, Busy, PracticeCall, RateLimited, MicDenied, Failed, Ended }
+enum class CallNotice { Phone, Silence, MaxLength, Lost, NotJoined, Restart, VoiceUnavailable, ModelStall, Busy, PracticeCall, RateLimited, MicDenied, MicBlocked, Failed, Ended }
 
 /** [activeSince] 는 양쪽이 방에 들어온 때. */
 data class CallUi(
@@ -82,8 +82,9 @@ class CallController(
         scope.launch { join(s) }
     }
 
-    fun permissionDenied(pickleName: String) {
-        if (session == null) _state.value = CallUi(pickleName, CallPhase.Ended, notice = CallNotice.MicDenied)
+    /** [blocked] 면 권한 창이 더 뜨지 않는다. */
+    fun permissionDenied(pickleName: String, blocked: Boolean = false) {
+        if (session == null) _state.value = CallUi(pickleName, CallPhase.Ended, notice = if (blocked) CallNotice.MicBlocked else CallNotice.MicDenied)
     }
 
     /** 종료 버튼·탭 이동은 `user`, 일반 전화는 `phone`. */

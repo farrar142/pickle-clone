@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle
 
+import org.robolectric.Shadows.shadowOf
+import androidx.test.core.app.ApplicationProvider
 import android.app.Application
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -210,6 +212,20 @@ class CallTest {
         calls.permissionDenied("삐뺘")
         show()
         rule.onNodeWithText("마이크를 허용해야 통화할 수 있어요").assertExists()
+        rule.onNodeWithText("설정 열기").assertDoesNotExist()
         rule.runOnIdle { assertTrue(service.isEmpty()) }
+    }
+
+    @Test
+    fun 권한_창이_더_뜨지_않으면_설정_단추를_함께_보인다() {
+        calls.permissionDenied("삐뺘", blocked = true)
+        show()
+        rule.onNodeWithText("마이크를 허용해야 통화할 수 있어요").assertExists()
+        rule.onNodeWithText("닫기").assertExists()
+        rule.onNodeWithText("설정 열기").performClick()
+        rule.runOnIdle {
+            val opened = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+            assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, opened.action)
+        }
     }
 }

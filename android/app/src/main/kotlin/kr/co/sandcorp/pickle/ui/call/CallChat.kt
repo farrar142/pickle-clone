@@ -27,6 +27,7 @@ import java.time.Instant
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.call.CallPhase
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
@@ -87,14 +88,18 @@ private fun CardButton(icon: Int, label: Int, on: Boolean, onClick: () -> Unit, 
 
 private val ChatItem.callId: String? get() = ((body["voice"] as? JsonObject)?.get("callId") as? JsonPrimitive)?.content
 
-/** 통화마다 첫 말풍선의 key → 분. 분은 그 통화의 첫 말과 끝 말 사이를 올림한 값이고 적어도 1이다. */
+/**
+ * 통화마다 첫 말풍선의 key → 분. 분은 올림한 값이고 적어도 1이다. 서버가 통화를 닫으며 남긴 줄의 `callSeconds`(통화 길이)를 쓰고,
+ * 그 줄이 없으면(통화 중) 첫 말과 끝 말 사이다.
+ */
 internal fun callHeads(items: List<ChatItem>): Map<String, Int> = items
     .filter { it.callId != null }
     .groupBy { it.callId }
     .values
     .associate { group ->
         val times = group.mapNotNull { instant(it.createdAt) }
-        val millis = if (times.isEmpty()) 0 else times.max() - times.min()
+        val length = group.firstNotNullOfOrNull { (it.body["callSeconds"] as? JsonPrimitive)?.longOrNull }
+        val millis = length?.times(1_000) ?: if (times.isEmpty()) 0 else times.max() - times.min()
         group.first().key to ((millis + 59_999) / 60_000).toInt().coerceAtLeast(1)
     }
 

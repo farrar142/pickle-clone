@@ -216,6 +216,20 @@ class PhoneCallTest {
     }
 
     @Test
+    fun 마이크_권한_창이_더_뜨지_않으면_설정_단추를_함께_보인다() {
+        pickedUp()
+        rule.runOnIdle { phone.micDenied(blocked = true) }
+        rule.onNodeWithText("마이크를 허용해야 직접 말할 수 있어요").assertExists()
+        rule.onNodeWithText("설정 열기").performClick()
+        rule.runOnIdle { assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(rule.activity).nextStartedActivity.action) }
+        // 설정에서 켜고 돌아오면 다시 말할 수 있다.
+        shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        rule.onNodeWithText("직접 말하기").performScrollTo().performClick()
+        rule.onNodeWithText("설정 열기").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(false, transport.muted) }
+    }
+
+    @Test
     fun 시간이_지난_전화는_이미_끝났다고_알린다() {
         ringing()
         calls[0] = PhoneCall("p1", "한식당", "no_answer")

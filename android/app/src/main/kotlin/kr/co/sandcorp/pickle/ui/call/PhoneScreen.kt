@@ -77,7 +77,7 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0, questions: List<Phone
         return
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) phone.talk() else phone.micDenied()
+        if (granted) phone.talk() else phone.micDenied(context.micBlocked())
     }
     // 60초 안에 받지 않으면 서버가 「응답 없음」으로 끝낸다. 뒤로 가기로는 닫지 않는다.
     BackHandler {}
@@ -92,6 +92,7 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0, questions: List<Phone
         },
         onSpeaker = phone::toggleSpeaker,
         onHangUp = phone::hangUp,
+        onSettings = { context.openAppSettings() },
     )
 }
 
@@ -105,6 +106,7 @@ private fun PhoneScreen(
     onTalk: () -> Unit,
     onSpeaker: () -> Unit,
     onHangUp: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val wide = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
@@ -125,11 +127,12 @@ private fun PhoneScreen(
             }
             ui.error?.let {
                 Text(
-                    stringResource(if (it == PhoneError.MicDenied) R.string.phone_mic_denied else R.string.phone_request_failed),
+                    stringResource(if (it == PhoneError.Request) R.string.phone_request_failed else R.string.phone_mic_denied),
                     Modifier.padding(top = PickleTheme.spacing.md),
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.error,
                 )
+                if (it == PhoneError.MicBlocked) TextButton(onSettings) { Text(stringResource(R.string.call_open_settings)) }
             }
             if (ui.phase == PhonePhase.Ringing) {
                 Spacer(Modifier.weight(1f))
