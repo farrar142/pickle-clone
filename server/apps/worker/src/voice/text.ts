@@ -1,0 +1,56 @@
+// 통화의 글 다루기: 문장 자르기, 메아리 거르기, 들려준 데까지(명세 07 §4).
+
+/** 흘려받는 글을 문장으로 자른다. */
+export class SentenceBuffer {
+  private rest = '';
+
+  push(chunk: string): string[] {
+    this.rest += chunk;
+    const out: string[] = [];
+    // 끝 부호 뒤가 숫자면 소수점이다. 글 끝의 부호는 앞이 숫자일 때만 다음 조각을 기다린다.
+    const end = /(?:[!?…。\n]+|\.+(?!\d)(?!(?<=\d\.)$))["'」』)\]]*/g;
+    let from = 0;
+    for (let m = end.exec(this.rest); m; m = end.exec(this.rest)) {
+      out.push(this.rest.slice(from, m.index + m[0].length));
+      from = m.index + m[0].length;
+    }
+    this.rest = this.rest.slice(from);
+    return out.map((s) => s.trim()).filter(Boolean);
+  }
+
+  flush(): string[] {
+    const last = this.rest.trim();
+    this.rest = '';
+    return last ? [last] : [];
+  }
+}
+
+const bare = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+const bigrams = (s: string): Set<string> => new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2)));
+
+/** 받아 적은 글이 지금 말하는 문장과 거의 같다. */
+export function isEcho(heard: string, speaking: readonly string[]): boolean {
+  const h = bare(heard);
+  if (h.length < 2) return false;
+  return speaking.some((sentence) => {
+    const s = bare(sentence);
+    if (h === s) return true;
+    if (s.includes(h)) return h.length >= Math.max(4, s.length / 2);
+    const a = bigrams(h);
+    const b = bigrams(s);
+    const both = [...a].filter((g) => b.has(g)).length;
+    return a.size + b.size > 0 && (2 * both) / (a.size + b.size) >= 0.8;
+  });
+}
+
+/** 합성한 소리의 어림: 글자당 0.15초(24kHz). */
+const SAMPLES_PER_CHAR = 3600;
+
+/** 끊긴 문장에서 들려준 데까지(낱말 단위 어림). */
+export function heardPart(sentence: string, playedSamples: number): string {
+  const ratio = playedSamples / (sentence.length * SAMPLES_PER_CHAR);
+  if (ratio >= 1) return sentence;
+  const cut = sentence.lastIndexOf(' ', Math.floor(sentence.length * ratio));
+  return cut > 0 ? sentence.slice(0, cut) : '';
+}

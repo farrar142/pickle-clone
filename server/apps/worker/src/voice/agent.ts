@@ -1,0 +1,214 @@
+// 통화 하나를 맡는다: 방에 들어가 양쪽이 모이면 듣고 말하고, 끝낼 일이 생기면 닫는다(명세 07 §4·§5).
+import { and, eq } from 'drizzle-orm';
+import { calls, pickles } from '@pickle/db';
+import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
+import { CALL_LIMITS, type CallEndReason } from '@pickle/protocol';
+import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
+import type { VoiceJob } from '@pickle/queues';
+import { Conversation, PHRASES, type Clock } from './conversation.js';
+import { runPhoneSession } from './phoneSession.js';
+import type { CallTurn, CallTurnDeps } from './turn.js';
+import type { SpeechDetector } from './vad.js';
+
+export type AgentTransport = Pick<RealtimeTransport, 'join' | 'deleteRoom'>;
+
+export interface AgentDeps extends CallTurnDeps {
+  clock: Clock;
+  transport: AgentTransport;
+  /** 통화마다의 인식·합성. */
+  speech(callId: string): { stt: SpeechToText; tts: TextToSpeech };
+  detector(): SpeechDetector;
+  turn: CallTurn;
+  subscriber: Pick<Subscriber, 'subscribe'>;
+  /** 시험(`/__dev/calls/{id}/say`)의 글. 켜지 않은 배포에는 없다. 돌려주는 함수로 그만 듣는다. */
+  typed?: (callId: string, onText: (text: string) => void) => Promise<() => Promise<void>>;
+  phrases: PhraseCache;
+}
+
+export const HEARTBEAT_MS = 10_000;
+const STT_FINAL_MS = 15_000;
+
+/** 안내 말은 한 번 만들어 두고 통화마다 다시 쓴다(게이트웨이가 꺼져도 틀 수 있게). */
+export class PhraseCache {
+  private readonly made = new Map<string, Promise<Int16Array[]>>();
+
+  get(tts: TextToSpeech, voice: string | null, text: string): Promise<Int16Array[]> {
+    const key = `${voice ?? ''}\n${text}`;
+    let frames = this.made.get(key);
+    if (!frames) {
+      frames = (async () => {
+        const out: Int16Array[] = [];
+        for await (const f of tts.synth(text, voice, AbortSignal.timeout(20_000))) out.push(f);
+        if (!out.length) throw new Error('empty_phrase');
+        return out;
+      })();
+      this.made.set(key, frames);
+      frames.catch(() => this.made.delete(key));
+    }
+    return frames;
+  }
+}
+
+/** 끝난 말마다 하나씩 오는 `final` 을 차례로 짝짓는다. */
+function transcriber(open: Promise<SttSession>, clock: Clock): (pcm: Int16Array) => Promise<string> {
+  const waiting: Array<{ resolve: (text: string) => void; reject: (e: Error) => void }> = [];
+  let failure: Error | null = null;
+  const ready = open.then((s) => {
+    s.onFinal((text) => waiting.shift()?.resolve(text));
+    s.onError((e) => {
+      failure = e;
+      for (const w of waiting.splice(0)) w.reject(e);
+    });
+    return s;
+  });
+  ready.catch(() => {});
+  return async (pcm) => {
+    const s = await ready;
+    if (failure) throw failure;
+    let cancel = () => {};
+    const final = new Promise<string>((resolve, reject) => {
+      waiting.push({ resolve, reject });
+      cancel = clock.after(STT_FINAL_MS, () => reject(new Error('stt_timeout')));
+    });
+    s.push(pcm);
+    s.end();
+    return final.finally(cancel);
+  };
+}
+
+/** `voice` 큐의 통화 하나. 통화가 끝나면 돌아온다. `shutdown` 이 끊기면 안내하고 닫는다. */
+export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSignal): Promise<void> {
+  const { db, redis, clock } = deps;
+  const { callId, userId } = job;
+  const [call] = await db.select({ kind: calls.kind, status: calls.status, createdAt: calls.createdAt }).from(calls).where(and(eq(calls.id, callId), eq(calls.userId, userId)));
+  if (!call || call.status !== 'starting') return;
+  const close = (reason: CallEndReason) => closeCall({ db, redis }, callId, reason, deps.now().getTime());
+
+  let room: RoomSession & { onMuted?: (listener: () => void) => void };
+  try {
+    room = await deps.transport.join(callId, AGENT_IDENTITY);
+  } catch (e) {
+    console.error('[voice] 방에 들어가지 못했다', callId, (e as Error).message);
+    await close('agent_lost');
+    return;
+  }
+
+  let finish!: (reason: CallEndReason | null, phrase?: string) => void;
+  const finished = new Promise<{ reason: CallEndReason | null; phrase?: string }>((resolve) => {
+    finish = (reason, phrase) => resolve({ reason, ...(phrase ? { phrase } : {}) });
+  });
+  const cancels: Array<() => void> = [];
+  const onShutdown = () => finish('restart', PHRASES.restart);
+  shutdown.addEventListener('abort', onShutdown, { once: true });
+  if (shutdown.aborted) onShutdown();
+
+  // api 가 끝낸 통화는 이벤트로 바로 알고, 놓치면 heartbeat 가 알아챈다.
+  const unsubscribe = await deps.subscriber.subscribe(userId, (env) => {
+    const p = env.payload as { callId?: string; status?: string };
+    if (env.type === 'call.changed' && p.callId === callId && p.status === 'ended') finish(null);
+  });
+  const beat = async () => {
+    if (!(await heartbeatCall(db, callId, deps.now().getTime()))) finish(null);
+  };
+  let stopBeat = () => {};
+  const loop = () => {
+    stopBeat = clock.after(HEARTBEAT_MS, () => {
+      void beat().catch((e) => console.warn('[voice] heartbeat 실패', (e as Error).message));
+      loop();
+    });
+  };
+  await beat();
+  loop();
+
+  const { stt, tts } = deps.speech(callId);
+  let conversation: Conversation | null = null;
+  let session: SttSession | null = null;
+  try {
+    if (call.kind === 'phone') {
+      // 대화·결과는 대행 전화 쪽이 맡는다. 여기서는 종료·배포만 지켜본다.
+      void runPhoneSession({ ...deps, stt, tts }, { userId, callId }, room).then(
+        () => finish(null),
+        (e) => {
+          console.error('[voice] 대행 전화 실패', callId, (e as Error).message);
+          finish((e as { code?: string }).code === 'voice_unavailable' ? 'voice_unavailable' : 'agent_lost');
+        },
+      );
+    } else {
+      const [pickle] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, userId));
+      const voice = pickle?.voice ?? null;
+      for (const text of Object.values(PHRASES)) void deps.phrases.get(tts, voice, text).catch(() => {});
+      const open = stt.open('ko').then((s) => (session = s));
+      const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>) =>
+        (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}` })).message.id;
+      const talk = (conversation = new Conversation({
+        clock,
+        detect: deps.detector(),
+        transcribe: transcriber(open, clock),
+        synth: (text, signal) => tts.synth(text, voice, signal),
+        play: (frames, signal) => room.play(frames, signal),
+        phrase: (text) => deps.phrases.get(tts, voice, text),
+        turn: (input) => deps.turn({ userId, callId, ...input }),
+        saveUser: (n, text) => bubble(n, 'user', { text, voice: { callId } }),
+        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text, voice: { callId, ...(cut ? { cut: true } : {}) } })),
+        end: (reason, phrase) => finish(reason, phrase),
+      }));
+
+      const user = userIdentity(userId);
+      let joined = false;
+      let cancelLost = () => {};
+      // `since` 부터 `limit` 이 지나면 그 상태의 시한 까닭으로 닫는다.
+      const deadline = (status: 'starting' | 'active', since: number, limit: number) =>
+        clock.after(Math.max(0, since + limit - deps.now().getTime()), () =>
+          finish(agentCallTimeout({ kind: call.kind, status, createdAt: call.createdAt.getTime(), disconnectedAt: since }, since + limit)),
+        );
+      const cancelJoin = deadline('starting', call.createdAt.getTime(), CALL_LIMITS.joinMs);
+      cancels.push(cancelJoin, () => cancelLost());
+      const arrive = async () => {
+        cancelLost();
+        if (joined) return;
+        joined = true;
+        cancelJoin();
+        if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finish(null);
+        talk.start();
+        open.catch((e) => {
+          console.warn('[voice] 인식을 열지 못했다', (e as Error).message);
+          finish('voice_unavailable', PHRASES.unavailable);
+        });
+        if (deps.typed) {
+          const off = await deps.typed(callId, (text) => talk.type(text));
+          cancels.push(() => void off());
+        }
+      };
+      const onArrive = () => void arrive().catch((e) => {
+        console.error('[voice] 통화 시작 실패', callId, (e as Error).message);
+        finish('agent_lost');
+      });
+      room.onAudio((pcm, identity) => {
+        if (joined && identity === user) void talk.hear(pcm);
+      });
+      room.onMuted?.(() => talk.muted());
+      room.onParticipant((identity, here) => {
+        if (identity !== user) return;
+        if (here) return onArrive();
+        cancelLost();
+        cancelLost = deadline('active', deps.now().getTime(), CALL_LIMITS.reconnectMs);
+      });
+      if (room.participants().includes(user)) onArrive();
+    }
+
+    const { reason, phrase } = await finished;
+    for (const cancel of cancels) cancel();
+    await conversation?.stop(phrase);
+    if (reason) await close(reason);
+  } catch (e) {
+    console.error('[voice] 통화 실패', callId, (e as Error).message);
+    await close('agent_lost');
+  } finally {
+    shutdown.removeEventListener('abort', onShutdown);
+    stopBeat();
+    (session as SttSession | null)?.close();
+    await unsubscribe();
+    await deps.transport.deleteRoom(callId).catch(() => {});
+    await room.leave().catch(() => {});
+  }
+}

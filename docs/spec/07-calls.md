@@ -85,7 +85,7 @@ flowchart LR
 
 **서버에 에이전트를 둔다.** 서버가 mac 의 Ollama 를 부르는 길이 이미 있고, mac 에는 상태 없는 모델 서버만 늘어난다. 서버↔mac 의 손실이 문제가 되면 음성 게이트웨이의 전송만 바꾼다(어댑터).
 
-에이전트는 [LiveKit Agents](https://docs.livekit.io/agents/logic/nodes.md) 의 Node 판에 인식·모델·합성 단계를 우리 것으로 갈아 끼워 만든다. 에이전트는 LiveKit 에 WebSocket 으로 붙어 일을 받으며 [들어오는 포트가 필요 없다](https://docs.livekit.io/deploy/custom/deployments.md). LiveKit Cloud 의 추론·잡음 제거·적응형 끼어들기는 쓰지 않는다. 자체 호스팅에서 [적응형 끼어들기](https://docs.livekit.io/agents/logic/turns/adaptive-interruption-handling.md)와 [향상된 잡음 제거](https://docs.livekit.io/transport/media/noise-cancellation.md)는 바깥 서비스를 거치기 때문이다. 끼어들기 방식은 `vad` 로 분명히 적어 둔다.
+에이전트는 `voice` 큐에서 통화를 받아 [LiveKit Node SDK](https://github.com/livekit/node-sdks) 로 방에 들어가고, Silero VAD(ONNX)·인식·모델·합성을 직접 잇는다. 일은 LiveKit 이 아니라 큐가 나눠 주므로 LiveKit Agents 프레임워크는 쓰지 않는다. LiveKit 에는 나가는 연결만 있어 들어오는 포트가 필요 없다. 네이티브 모듈이 glibc 에만 있어 `server/Dockerfile` 의 `voice` 단계(`--target voice`)를 따로 짓는다. LiveKit Cloud 의 추론·잡음 제거·적응형 끼어들기는 쓰지 않는다. 자체 호스팅에서 [적응형 끼어들기](https://docs.livekit.io/agents/logic/turns/adaptive-interruption-handling.md)와 [향상된 잡음 제거](https://docs.livekit.io/transport/media/noise-cancellation.md)는 바깥 서비스를 거치기 때문이다. 끼어들기 방식은 `vad` 로 분명히 적어 둔다.
 
 ### 통화 한 번
 

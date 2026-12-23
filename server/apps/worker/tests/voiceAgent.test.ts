@@ -1,0 +1,159 @@
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createModelRouter, loadLlmConfig } from '@pickle/agent';
+import { calls, messages } from '@pickle/db';
+import { closeCall } from '@pickle/events';
+import { CALL_LIMITS, type CallEndReason } from '@pickle/protocol';
+import { userIdentity, type RoomSession, type SpeechToText } from '@pickle/voice';
+import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
+import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
+import { PHRASES } from '../src/voice/conversation.js';
+import { createCallTurn, FIXED_REPLY } from '../src/voice/turn.js';
+import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
+import { loudness, ManualClock, quiet, tone } from './voiceHelpers.js';
+
+let e: Env;
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+async function setup(over: Partial<AgentDeps> = {}) {
+  const userId = await newSettingUser(e);
+  const [row] = await e.t.db.insert(calls).values({ userId, kind: 'user' }).returning({ id: calls.id, createdAt: calls.createdAt });
+  const callId = row!.id;
+  const transport = new LoopbackTransport();
+  const stt = new StubSpeechToText();
+  const tts = new StubTextToSpeech();
+  const clock = new ManualClock();
+  const events = await collectEvents(e, userId);
+  const base = { db: e.t.db, redis: e.redis, now: () => row!.createdAt, router: createModelRouter(loadLlmConfig({})), queues: e.queues };
+  const deps: AgentDeps = {
+    ...base,
+    clock,
+    transport,
+    speech: () => ({ stt, tts }),
+    detector: () => loudness,
+    turn: createCallTurn(base),
+    subscriber: e.subscriber,
+    phrases: new PhraseCache(),
+    ...over,
+  };
+  const stopping = new AbortController();
+  const joinUser = () => transport.join(callId, userIdentity(userId));
+  const run = () => runCall(deps, { callId, userId }, stopping.signal);
+  const status = async () => (await e.t.db.select({ status: calls.status, endReason: calls.endReason }).from(calls).where(eq(calls.id, callId)))[0]!;
+  /** 통화가 그 상태라는 이벤트까지. */
+  const changed = (to: string) => events.until(() => events.got.find((v) => v.type === 'call.changed' && (v.payload as { status: string }).status === to));
+  const bubbles = (n: number) => events.until(() => events.got.filter((v) => v.type === 'message.created').length >= n);
+  const close = (reason: CallEndReason) => closeCall(deps, callId, reason, Date.now());
+  return { close, userId, callId, stt, tts, clock, events, deps, stopping, joinUser, run, status, changed, bubbles };
+}
+
+async function speak(user: RoomSession, ...parts: Int16Array[]) {
+  await user.play(
+    (async function* () {
+      yield* parts;
+    })(),
+    new AbortController().signal,
+  );
+}
+
+describe('음성 에이전트', () => {
+  it('방에 들어가 말을 듣고 고정 문구로 답하며 말풍선 둘을 남긴다', async () => {
+    const c = await setup();
+    const user = await c.joinUser();
+    let samples = 0;
+    user.onAudio((pcm) => void (samples += pcm.length));
+    const done = c.run();
+    await c.changed('active');
+    c.stt.say('내 말 들려');
+    await speak(user, tone(800), quiet(700));
+    await c.bubbles(2);
+    const rows = await e.t.db.select().from(messages).where(eq(messages.userId, c.userId)).orderBy(messages.seq);
+    expect(rows.map((r) => [r.role, r.clientId, r.body])).toEqual([
+      ['user', `call:${c.callId}:1`, { text: '내 말 들려', voice: { callId: c.callId } }],
+      ['pickle', `call:${c.callId}:1:reply`, { text: FIXED_REPLY, voice: { callId: c.callId } }],
+    ]);
+    expect(samples).toBeGreaterThan(0);
+    await c.close('user');
+    await done;
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'user' });
+  });
+
+  it('시험용 글은 인식 없이 말이 된다', async () => {
+    let type!: (text: string) => void;
+    let listening!: () => void;
+    const ready = new Promise<void>((r) => (listening = r));
+    const c = await setup({
+      typed: async (_id, onText) => {
+        type = onText;
+        listening();
+        return async () => {};
+      },
+    });
+    await c.joinUser();
+    const done = c.run();
+    await ready;
+    type('글로 말함');
+    await c.bubbles(2);
+    await c.close('user');
+    await done;
+  });
+
+  it('게이트웨이가 꺼졌으면 안내를 틀고 voice_unavailable 로 닫는다', async () => {
+    const down: SpeechToText = { open: async () => Promise.reject(new Error('ECONNREFUSED')) };
+    const tts = new StubTextToSpeech();
+    const c = await setup({ speech: () => ({ stt: down, tts }) });
+    await c.joinUser();
+    await c.run();
+    expect(tts.spoken).toContain(PHRASES.unavailable);
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'voice_unavailable' });
+  });
+
+  it('종료 신호를 받으면 안내하고 restart 로 닫는다', async () => {
+    const c = await setup();
+    await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    c.stopping.abort();
+    await done;
+    expect(c.tts.spoken).toContain(PHRASES.restart);
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'restart' });
+  });
+
+  it('40초 안에 사람이 안 들어오면 not_joined', async () => {
+    const c = await setup();
+    const armed = c.clock.waitFor(CALL_LIMITS.joinMs);
+    const done = c.run();
+    await armed;
+    await c.clock.advance(CALL_LIMITS.joinMs);
+    await done;
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'not_joined' });
+  });
+
+  it('사람이 끊기고 15초 안에 안 돌아오면 lost', async () => {
+    const c = await setup();
+    const user = await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    const armed = c.clock.waitFor(CALL_LIMITS.reconnectMs);
+    await user.leave();
+    await armed;
+    await c.clock.advance(CALL_LIMITS.reconnectMs);
+    await done;
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'lost' });
+  });
+
+  it('api 가 끝낸 통화는 따라 나온다', async () => {
+    const c = await setup();
+    await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    await c.close('phone');
+    await done;
+    expect(await c.status()).toEqual({ status: 'ended', endReason: 'phone' });
+  });
+});

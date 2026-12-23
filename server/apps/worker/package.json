@@ -9,6 +9,7 @@
     "start": "node --env-file-if-exists=../../../.env dist/main.js"
   },
   "dependencies": {
+    "@livekit/rtc-node": "1.2.4",
     "@pickle/agent": "workspace:*",
     "@pickle/computer": "workspace:*",
     "@pickle/db": "workspace:*",
@@ -21,12 +22,16 @@
     "bullmq": "^5.58.0",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^5.6.1",
+    "livekit-server-sdk": "^2.21.0",
     "mpg123-decoder": "^1.0.3",
     "msedge-tts": "^2.1.1",
-    "postal-mime": "^4.3.0"
+    "onnxruntime-node": "1.24.3",
+    "postal-mime": "^4.3.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
     "ai": "^7.1.16",
     "minio": "^8.0.7",
     "pg": "^8.23.1"

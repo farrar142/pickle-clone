@@ -1,7 +1,95 @@
-// 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다(#511).
+// 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다.
+import { Worker } from 'bullmq';
+import { createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
+import { createDb, databaseUrlFromEnv } from '@pickle/db';
+import { callSayChannel, createRedis, Subscriber, subscriberConnection } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
+import { createQueues, DEFAULT_PREFIX, QUEUE_VOICE, type VoiceJob } from '@pickle/queues';
+import { loadWorkerConfig } from '../config.js';
+import { PhraseCache, runCall, type AgentDeps } from './agent.js';
+import { GatewayStt, GatewayTts } from './gateway.js';
+import { createLiveKitTransport } from './livekit.js';
+import { selectTextToSpeech } from './tts.js';
+import { createCallTurn } from './turn.js';
+import { loadSileroVad } from './vad.js';
 
 const settings = loadCallSettings(process.env);
 console.log(JSON.stringify({ event: 'voice_start', enabled: settings.enabled }));
-const keep = setInterval(() => {}, 60_000);
-for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => clearInterval(keep));
+if (!settings.enabled) {
+  // 꺼진 배포에서 컨테이너가 다시 뜨기를 되풀이하지 않게 가만히 있는다.
+  const keep = setInterval(() => {}, 60_000);
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.once(sig, () => clearInterval(keep));
+} else {
+  const { gateway, livekit } = settings;
+  const config = loadWorkerConfig();
+  const handle = createDb(databaseUrlFromEnv());
+  const redis = createRedis(config.redisUrl);
+  const queues = createQueues(redis);
+  const subscriber = new Subscriber(subscriberConnection(redis));
+  const router = createModelRouter(loadLlmConfig(), { providers: loadModelProviders().providers });
+  const base = { db: handle.db, redis, now: () => new Date(), router, queues };
+  const detector = await loadSileroVad();
+  const saying = subscriberConnection(redis);
+  const typed = new Map<string, (text: string) => void>();
+  saying.on('message', (channel: string, text: string) => typed.get(channel)?.(text));
+  const deps: AgentDeps = {
+    ...base,
+    clock: {
+      now: Date.now,
+      after: (ms, fn) => {
+        const timer = setTimeout(fn, ms);
+        return () => clearTimeout(timer);
+      },
+    },
+    transport: createLiveKitTransport(livekit!),
+    speech: (callId) => {
+      const at = { ...gateway!, session: callId };
+      return { stt: new GatewayStt(at), tts: selectTextToSpeech(settings, new GatewayTts(at)) };
+    },
+    detector,
+    turn: createCallTurn(base),
+    subscriber,
+    phrases: new PhraseCache(),
+    ...(settings.devVoice
+      ? {
+          typed: async (callId: string, onText: (text: string) => void) => {
+            const channel = callSayChannel(callId);
+            typed.set(channel, onText);
+            await saying.subscribe(channel);
+            return async () => {
+              typed.delete(channel);
+              await saying.unsubscribe(channel);
+            };
+          },
+        }
+      : {}),
+  };
+
+  const stopping = new AbortController();
+  const worker = new Worker<VoiceJob>(QUEUE_VOICE, (job) => runCall(deps, job.data, stopping.signal), {
+    connection: redis.duplicate(),
+    prefix: DEFAULT_PREFIX,
+    concurrency: settings.maxConcurrent,
+    // 죽은 에이전트의 통화는 api 의 청소가 닫는다. 다시 들어가지 않는다.
+    maxStalledCount: 0,
+  });
+  worker.on('error', (e) => console.error('[voice] 큐 오류', e.message));
+
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+    process.once(sig, () => {
+      stopping.abort();
+      void (async () => {
+        await worker.close();
+        await queues.close();
+        await subscriber.close();
+        saying.disconnect();
+        redis.disconnect();
+        await handle.close();
+        process.exit(0);
+      })().catch((e) => {
+        console.error('[voice] 종료 실패', e);
+        process.exit(1);
+      });
+    });
+  }
+}
