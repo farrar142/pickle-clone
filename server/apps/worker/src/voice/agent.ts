@@ -1,11 +1,10 @@
 // 통화 하나를 맡는다: 방에 들어가 양쪽이 모이면 듣고 말하고, 끝낼 일이 생기면 닫는다(명세 07 §4·§5).
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { calls, pickles } from '@pickle/db';
-import { postMessage, publishEvent, type Subscriber } from '@pickle/events';
+import { activateCall, agentCallTimeout, closeCall, heartbeatCall, postMessage, type Subscriber } from '@pickle/events';
 import { CALL_LIMITS, type CallEndReason } from '@pickle/protocol';
 import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
-import { closeCall } from './close.js';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
 import { runPhoneSession } from './phoneSession.js';
 import type { CallTurn, CallTurnDeps } from './turn.js';
@@ -81,15 +80,16 @@ function transcriber(open: Promise<SttSession>, clock: Clock): (pcm: Int16Array)
 export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSignal): Promise<void> {
   const { db, redis, clock } = deps;
   const { callId, userId } = job;
-  const [call] = await db.select({ kind: calls.kind, status: calls.status }).from(calls).where(and(eq(calls.id, callId), eq(calls.userId, userId)));
+  const [call] = await db.select({ kind: calls.kind, status: calls.status, createdAt: calls.createdAt }).from(calls).where(and(eq(calls.id, callId), eq(calls.userId, userId)));
   if (!call || call.status !== 'starting') return;
+  const close = (reason: CallEndReason) => closeCall({ db, redis }, callId, reason, deps.now().getTime());
 
   let room: RoomSession & { onMuted?: (listener: () => void) => void };
   try {
     room = await deps.transport.join(callId, AGENT_IDENTITY);
   } catch (e) {
     console.error('[voice] 방에 들어가지 못했다', callId, (e as Error).message);
-    await closeCall(deps, callId, 'agent_lost');
+    await close('agent_lost');
     return;
   }
 
@@ -108,8 +108,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     if (env.type === 'call.changed' && p.callId === callId && p.status === 'ended') finish(null);
   });
   const beat = async () => {
-    const rows = await db.update(calls).set({ heartbeatAt: deps.now() }).where(and(eq(calls.id, callId), ne(calls.status, 'ended'))).returning({ id: calls.id });
-    if (!rows.length) finish(null);
+    if (!(await heartbeatCall(db, callId, deps.now().getTime()))) finish(null);
   };
   let stopBeat = () => {};
   const loop = () => {
@@ -157,16 +156,19 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
       const user = userIdentity(userId);
       let joined = false;
       let cancelLost = () => {};
-      const cancelJoin = clock.after(CALL_LIMITS.joinMs, () => finish('not_joined'));
+      // `since` 부터 `limit` 이 지나면 그 상태의 시한 까닭으로 닫는다.
+      const deadline = (status: 'starting' | 'active', since: number, limit: number) =>
+        clock.after(Math.max(0, since + limit - deps.now().getTime()), () =>
+          finish(agentCallTimeout({ kind: call.kind, status, createdAt: call.createdAt.getTime(), disconnectedAt: since }, since + limit)),
+        );
+      const cancelJoin = deadline('starting', call.createdAt.getTime(), CALL_LIMITS.joinMs);
       cancels.push(cancelJoin, () => cancelLost());
       const arrive = async () => {
         cancelLost();
         if (joined) return;
         joined = true;
         cancelJoin();
-        const rows = await db.update(calls).set({ status: 'active', heartbeatAt: deps.now() }).where(and(eq(calls.id, callId), eq(calls.status, 'starting'))).returning({ id: calls.id });
-        if (!rows.length) return finish(null);
-        await publishEvent(db, redis, userId, 'call.changed', { callId, status: 'active', endReason: null });
+        if (!(await activateCall({ db, redis }, callId, deps.now().getTime()))) return finish(null);
         talk.start();
         open.catch((e) => {
           console.warn('[voice] 인식을 열지 못했다', (e as Error).message);
@@ -189,7 +191,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         if (identity !== user) return;
         if (here) return onArrive();
         cancelLost();
-        cancelLost = clock.after(CALL_LIMITS.reconnectMs, () => finish('lost'));
+        cancelLost = deadline('active', deps.now().getTime(), CALL_LIMITS.reconnectMs);
       });
       if (room.participants().includes(user)) onArrive();
     }
@@ -197,10 +199,10 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     const { reason, phrase } = await finished;
     for (const cancel of cancels) cancel();
     await conversation?.stop(phrase);
-    if (reason) await closeCall(deps, callId, reason);
+    if (reason) await close(reason);
   } catch (e) {
     console.error('[voice] 통화 실패', callId, (e as Error).message);
-    await closeCall(deps, callId, 'agent_lost');
+    await close('agent_lost');
   } finally {
     shutdown.removeEventListener('abort', onShutdown);
     stopBeat();

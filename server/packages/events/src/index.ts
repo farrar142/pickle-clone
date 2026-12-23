@@ -10,3 +10,4 @@ export * from './vaultAnswer.js';
 export * from './takeover.js';
 export * from './peer/index.js';
 export * from './schedules.js';
+export * from './calls.js';

@@ -10,7 +10,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import kr.co.sandcorp.pickle.call.CallBackend
+import kr.co.sandcorp.pickle.call.CallController
+import kr.co.sandcorp.pickle.call.CallService
+import kr.co.sandcorp.pickle.call.LiveKitCallTransport
 import kr.co.sandcorp.pickle.live.Takeovers
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.callAvailability
+import kr.co.sandcorp.pickle.protocol.createCall
+import kr.co.sandcorp.pickle.protocol.endCall
+import kr.co.sandcorp.pickle.ui.call.CallEntry
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.ContactsApi
 import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
@@ -52,6 +61,22 @@ class PickleApp : Application() {
             pendingContact = controller.pendingContact,
             onContactLinkShown = controller::contactLinkShown,
         )
+    }
+
+    val calls: CallEntry by lazy {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val backend = object : CallBackend {
+            override suspend fun create() = sessions.authorized { api.createCall(it) }
+
+            override suspend fun end(callId: String, reason: String) {
+                sessions.authorized { api.endCall(it, callId, reason) }
+            }
+        }
+        val controller = controller
+        val calls = CallController(scope, backend, { LiveKitCallTransport(this) }, CallService.foreground(this), controller.proactive.events, android.os.SystemClock::elapsedRealtime)
+        // 로그아웃하면 통화도 끝낸다.
+        scope.launch { controller.screen.collect { if (it is Screen.Login || it is Screen.Invite) calls.end() } }
+        CallEntry(calls) { (sessions.authorized { api.callAvailability(it) } as? ApiResult.Ok)?.value }
     }
 
     val controller: AppController by lazy {

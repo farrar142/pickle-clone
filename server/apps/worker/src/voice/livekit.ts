@@ -11,18 +11,18 @@ import {
   TrackSource,
   type RemoteTrack,
 } from '@livekit/rtc-node';
-import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
+import { AccessToken } from 'livekit-server-sdk';
 import type { LiveKitSettings } from '@pickle/protocol';
-import { STT_SAMPLE_RATE, TTS_SAMPLE_RATE, type RoomSession } from '@pickle/voice';
+import { LiveKitRooms, STT_SAMPLE_RATE, TTS_SAMPLE_RATE, type RoomSession } from '@pickle/voice';
 import type { AgentTransport } from './agent.js';
 
 /** 끼어들 때 바로 멈추게 재생 줄은 짧게 둔다. */
 const QUEUE_MS = 200;
 
 export function createLiveKitTransport(settings: LiveKitSettings): AgentTransport {
-  const rooms = new RoomServiceClient(settings.url, settings.apiKey, settings.apiSecret);
+  const rooms = new LiveKitRooms(settings);
   return {
-    deleteRoom: async (room) => void (await rooms.deleteRoom(room)),
+    deleteRoom: (room) => rooms.deleteRoom(room),
     async join(roomName, identity) {
       const token = new AccessToken(settings.apiKey, settings.apiSecret, { identity });
       token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true });

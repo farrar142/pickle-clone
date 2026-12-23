@@ -2,11 +2,11 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { calls, messages } from '@pickle/db';
-import { CALL_LIMITS } from '@pickle/protocol';
+import { closeCall } from '@pickle/events';
+import { CALL_LIMITS, type CallEndReason } from '@pickle/protocol';
 import { userIdentity, type RoomSession, type SpeechToText } from '@pickle/voice';
 import { LoopbackTransport, StubSpeechToText, StubTextToSpeech } from '@pickle/voice/testing';
 import { PhraseCache, runCall, type AgentDeps } from '../src/voice/agent.js';
-import { closeCall } from '../src/voice/close.js';
 import { PHRASES } from '../src/voice/conversation.js';
 import { createCallTurn, FIXED_REPLY } from '../src/voice/turn.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
@@ -22,14 +22,14 @@ afterAll(async () => {
 
 async function setup(over: Partial<AgentDeps> = {}) {
   const userId = await newSettingUser(e);
-  const [row] = await e.t.db.insert(calls).values({ userId, kind: 'user' }).returning({ id: calls.id });
+  const [row] = await e.t.db.insert(calls).values({ userId, kind: 'user' }).returning({ id: calls.id, createdAt: calls.createdAt });
   const callId = row!.id;
   const transport = new LoopbackTransport();
   const stt = new StubSpeechToText();
   const tts = new StubTextToSpeech();
   const clock = new ManualClock();
   const events = await collectEvents(e, userId);
-  const base = { db: e.t.db, redis: e.redis, now: () => new Date(), router: createModelRouter(loadLlmConfig({})), queues: e.queues };
+  const base = { db: e.t.db, redis: e.redis, now: () => row!.createdAt, router: createModelRouter(loadLlmConfig({})), queues: e.queues };
   const deps: AgentDeps = {
     ...base,
     clock,
@@ -48,7 +48,8 @@ async function setup(over: Partial<AgentDeps> = {}) {
   /** 통화가 그 상태라는 이벤트까지. */
   const changed = (to: string) => events.until(() => events.got.find((v) => v.type === 'call.changed' && (v.payload as { status: string }).status === to));
   const bubbles = (n: number) => events.until(() => events.got.filter((v) => v.type === 'message.created').length >= n);
-  return { userId, callId, stt, tts, clock, events, deps, stopping, joinUser, run, status, changed, bubbles };
+  const close = (reason: CallEndReason) => closeCall(deps, callId, reason, Date.now());
+  return { close, userId, callId, stt, tts, clock, events, deps, stopping, joinUser, run, status, changed, bubbles };
 }
 
 async function speak(user: RoomSession, ...parts: Int16Array[]) {
@@ -77,7 +78,7 @@ describe('음성 에이전트', () => {
       ['pickle', `call:${c.callId}:1:reply`, { text: FIXED_REPLY, voice: { callId: c.callId } }],
     ]);
     expect(samples).toBeGreaterThan(0);
-    await closeCall(c.deps, c.callId, 'user');
+    await c.close('user');
     await done;
     expect(await c.status()).toEqual({ status: 'ended', endReason: 'user' });
   });
@@ -98,7 +99,7 @@ describe('음성 에이전트', () => {
     await ready;
     type('글로 말함');
     await c.bubbles(2);
-    await closeCall(c.deps, c.callId, 'user');
+    await c.close('user');
     await done;
   });
 
@@ -151,7 +152,7 @@ describe('음성 에이전트', () => {
     await c.joinUser();
     const done = c.run();
     await c.changed('active');
-    await closeCall(c.deps, c.callId, 'phone');
+    await c.close('phone');
     await done;
     expect(await c.status()).toEqual({ status: 'ended', endReason: 'phone' });
   });

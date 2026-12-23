@@ -1,8 +1,132 @@
 // 통화 `/v1/calls/*` 와 끊긴 통화 청소(명세 07 §5·§13, #510).
-import type { FastifyInstance } from 'fastify';
+import { and, count, eq, inArray, isNull, ne } from 'drizzle-orm';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
+import { closeCall, lockCallSlots, publishEvent, staleCall } from '@pickle/events';
+import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
+import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
+import { requireAuth } from '../auth.js';
+import { ApiError, sendError } from '../http.js';
+
+const SWEEP_MS = 10_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const ERRORS: Record<CallError, { status: number; message: string }> = {
+  calls_busy: { status: 409, message: '지금 다른 통화가 있어요.' },
+  call_active: { status: 409, message: '이미 통화 중이에요.' },
+  voice_unavailable: { status: 503, message: '지금은 통화할 수 없어요. 잠시 뒤에 다시 해 주세요.' },
+  rate_limited: { status: 429, message: '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.' },
+};
+const callError = (reply: FastifyReply, code: CallError) => sendError(reply, new ApiError(ERRORS[code].status, code, ERRORS[code].message));
+const notFound = (reply: FastifyReply) => sendError(reply, new ApiError(404, 'not_found', '통화를 찾을 수 없어요.'));
+
+/** 지금 자리를 잡지 못하는 까닭. 만들 때는 `lockCallSlots` 뒤에 부른다. */
+async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'call_active' | 'calls_busy' | null> {
+  const [own] = await db.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), eq(calls.kind, 'user'), ne(calls.status, 'ended'))).limit(1);
+  if (own) return 'call_active';
+  // 받는 사람이 사용자 자신이라, 연습 전화가 거는 중·통화 중이면 자기 통화를 걸 수 없다.
+  const [phone] = await db
+    .select({ id: phoneCalls.id })
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['calling', 'active', 'waiting_owner'])))
+    .limit(1);
+  if (phone) return 'call_active';
+  const [open] = await db.select({ n: count() }).from(calls).where(ne(calls.status, 'ended'));
+  return (open?.n ?? 0) >= max ? 'calls_busy' : null;
+}
+
+/** 끊긴 통화를 닫고, 줄 선 대행 전화를 다시 넣는다(jobId 가 같아 이미 있으면 아무 일도 없다). */
+export async function sweepCalls(ctx: AppContext): Promise<void> {
+  const { db, redis, rooms, now } = ctx;
+  const open = await db.select().from(calls).where(ne(calls.status, 'ended'));
+  for (const call of open) {
+    const reason = staleCall(call, now());
+    if (reason) await closeCall({ db, redis, rooms }, call.id, reason, now());
+  }
+  if (ctx.calls.phoneLine === 'off') return;
+  const queued = await db
+    .select({ id: phoneCalls.id, userId: phoneCalls.userId })
+    .from(phoneCalls)
+    .where(and(eq(phoneCalls.status, 'queued'), isNull(phoneCalls.deletedAt)));
+  for (const p of queued) await ctx.phoneQueue.add('call', { phoneCallId: p.id, userId: p.userId }, { jobId: `phone-${p.id}` });
+}
 
 export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void {
-  void app;
-  void ctx;
+  const { db, redis, now, rooms, voiceGateway } = ctx;
+  const auth = requireAuth(ctx);
+  /** 꺼진 배포에는 통화가 없다. */
+  const on = ctx.calls.enabled && rooms && voiceGateway ? { rooms, gateway: voiceGateway } : null;
+
+  const sweep = () =>
+    sweepCalls(ctx).catch((e: unknown) => console.warn(JSON.stringify({ event: 'call_sweep_failed', error: e instanceof Error ? e.name : 'unknown' })));
+
+  if (on) {
+    let timer: NodeJS.Timeout | undefined;
+    app.addHook('onReady', async () => {
+      timer = setInterval(() => void sweep(), SWEEP_MS);
+      timer.unref();
+    });
+    app.addHook('onClose', async () => clearInterval(timer));
+  }
+
+  app.get('/v1/calls/availability', { preHandler: auth }, async (req): Promise<CallAvailability> => {
+    if (!on) return { enabled: false, blocked: null };
+    let blocked: CallError | null = await slotBlock(db, req.auth!.userId, ctx.calls.maxConcurrent);
+    blocked ??= await on.gateway.health().then(
+      () => null,
+      () => 'voice_unavailable' as const,
+    );
+    return { enabled: true, blocked };
+  });
+
+  app.post('/v1/calls', { preHandler: auth }, async (req, reply) => {
+    if (!on) return notFound(reply);
+    const userId = req.auth!.userId;
+    // 채팅과 같은 분당 한도(따로 센다).
+    const key = `pickle:rate:call:${userId}:${Math.floor(now() / 60_000)}`;
+    const tries = await redis.incr(key);
+    if (tries === 1) await redis.expire(key, 120);
+    if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
+
+    await sweep();
+    try {
+      await on.gateway.health();
+    } catch {
+      return callError(reply, 'voice_unavailable');
+    }
+
+    const made = await db.transaction(async (tx) => {
+      await lockCallSlots(tx);
+      const block = await slotBlock(tx, userId, ctx.calls.maxConcurrent);
+      if (block) return block;
+      const [row] = await tx.insert(calls).values({ userId, kind: 'user', createdAt: new Date(now()) }).returning({ id: calls.id });
+      return { id: row!.id };
+    });
+    if (typeof made === 'string') return callError(reply, made);
+    const callId = made.id;
+
+    try {
+      await publishEvent(db, redis, userId, 'call.changed', { callId, status: 'starting', endReason: null });
+      await on.gateway.load({ tts: ctx.calls.ttsProvider === 'mac' });
+      await on.rooms.createRoom(callId);
+      const token = await on.rooms.token(callId, userIdentity(userId));
+      await ctx.voiceQueue.add('call', { callId, userId }, { jobId: `call-${callId}` });
+      return { callId, url: ctx.calls.livekit!.publicUrl, token } satisfies CallJoinResponse;
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'call_start_failed', callId, error: e instanceof Error ? e.name : 'unknown' }));
+      await closeCall({ db, redis, rooms: on.rooms }, callId, 'voice_unavailable', now());
+      return callError(reply, 'voice_unavailable');
+    }
+  });
+
+  app.post('/v1/calls/:id/end', { preHandler: auth }, async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const [own] = UUID.test(id) ? await db.select({ id: calls.id }).from(calls).where(and(eq(calls.id, id), eq(calls.userId, req.auth!.userId))).limit(1) : [];
+    if (!own) return notFound(reply);
+    // 일반 전화가 와서 끊으면 앱이 `{reason:'phone'}` 을 보낸다.
+    const reason = (req.body as { reason?: unknown } | undefined)?.reason === 'phone' ? 'phone' : 'user';
+    await closeCall({ db, redis, rooms }, id, reason, now());
+    return reply.status(204).send();
+  });
 }

@@ -315,7 +315,11 @@ importers:
         specifier: ^8.0.6
         version: 8.0.7
 
-  server/packages/voice: {}
+  server/packages/voice:
+    dependencies:
+      livekit-server-sdk:
+        specifier: ^2.21.0
+        version: 2.21.0
 
 packages:
 
