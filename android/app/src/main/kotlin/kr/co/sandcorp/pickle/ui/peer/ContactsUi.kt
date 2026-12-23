@@ -1,0 +1,29 @@
+package kr.co.sandcorp.pickle.ui.peer
+
+import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kr.co.sandcorp.pickle.protocol.ContactsService
+
+/** QR 하나를 읽는다. 그만두면 null, 찍을 수 없으면 예외다. */
+fun interface QrScanner {
+    suspend fun scan(): String?
+}
+
+/** 연락처 화면들이 쓰는 것(명세 05 §10). */
+class ContactsUi(
+    val service: ContactsService,
+    val serverBaseUrl: String,
+    /** 다시 조회할 때. */
+    val changes: Flow<Any> = emptyFlow(),
+    /** 링크로 받은 피클 ID. 「추가 확인」을 띄우고 [onContactLinkShown] 을 부른다. */
+    val pendingContact: StateFlow<String?> = MutableStateFlow(null),
+    val onContactLinkShown: () -> Unit = {},
+    val scanner: QrScanner = QrScanner { null },
+) {
+    fun withScanner(scanner: QrScanner) = ContactsUi(service, serverBaseUrl, changes, pendingContact, onContactLinkShown, scanner)
+}
+
+val LocalContacts = staticCompositionLocalOf<ContactsUi?> { null }

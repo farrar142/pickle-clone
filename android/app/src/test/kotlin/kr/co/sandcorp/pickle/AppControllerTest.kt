@@ -128,6 +128,17 @@ class AppControllerTest {
     }
 
     @Test
+    fun 추가_링크는_띄울_때까지_남는다() = runBlocking {
+        c.onLink("${fake.baseUrl}/add/AB12")
+        assertEquals("AB12", c.pendingContact.value)
+        assertEquals("AB12", h.store.pendingContact())
+        c.contactLinkShown()
+        assertNull(c.pendingContact.value)
+        assertNull(h.store.pendingContact())
+        assertEquals(0, fake.requests.size)
+    }
+
+    @Test
     fun 프로세스가_죽어_verifier_를_잃었으면_다시_로그인() = runBlocking {
         c.haveAccount()
         c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
