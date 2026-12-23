@@ -5,6 +5,8 @@ services:
   api:
     environment:
       CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
+      # 예약을 지금으로 당기는 시험용 경로(`/__dev/schedules/{id}/due`). 운영에는 없다.
+      DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
       LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:?}
       LIVE_TURN_URLS: ${LIVE_TURN_URLS:?}
