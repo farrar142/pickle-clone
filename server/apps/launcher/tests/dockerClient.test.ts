@@ -52,6 +52,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
       shmBytes: SHM_BYTES,
       pidsLimit: PIDS_LIMIT,
       dropCaps: DROP_CAPS,
+      entrypoint: ['/bin/sh', '-c', 'exec /wrapper'],
     });
     const s = seen[0]!;
     expect(s.method).toBe('POST');
@@ -59,7 +60,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
     const b = s.body as { Env?: unknown; HostConfig: Record<string, unknown> } & Record<string, unknown>;
     expect(b.Env).toBeUndefined();
     expect(b.Cmd).toBeUndefined();
-    expect(b.Entrypoint).toBeUndefined();
+    expect(b.Entrypoint).toEqual(['/bin/sh', '-c', 'exec /wrapper']);
     expect(JSON.stringify(s.body)).not.toMatch(/canary|jwt-secret|ANTHROPIC|SECRET|PASSWORD/);
     expect(b.HostConfig).toMatchObject({
       Memory: 1536 * 1024 ** 2,

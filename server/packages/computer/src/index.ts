@@ -15,3 +15,4 @@ export * from './vaultBrowser.js';
 export * from './guard.js';
 export * from './errors.js';
 export * from './within.js';
+export * from './computerBoot.js';
