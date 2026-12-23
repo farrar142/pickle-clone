@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.ChatEvent
+import kr.co.sandcorp.pickle.protocol.ContactLink
 import kr.co.sandcorp.pickle.protocol.Device
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.protocol.MeResponse
@@ -121,6 +122,20 @@ class AppController(
     /** 알림에서 가야 할 카드. 채팅 화면이 그 말풍선으로 옮긴 뒤 [cardFocused] 로 비운다. */
     val focusCard: StateFlow<String?> = _focusCard
 
+    private val _pendingContact = MutableStateFlow(store.pendingContact())
+
+    /** 링크로 받은 피클 ID. 채팅에 들어와 있으면 연락처 탭이 「추가 확인」을 띄우고 [contactLinkShown] 으로 비운다. */
+    val pendingContact: StateFlow<String?> = _pendingContact
+
+    fun contactLinkShown() {
+        setPendingContact(null)
+    }
+
+    private fun setPendingContact(contactId: String?) {
+        store.setPendingContact(contactId)
+        _pendingContact.value = contactId
+    }
+
     fun showChat(cardId: String? = null) {
         _focusCard.value = cardId
         _chatRequests.value += 1
@@ -213,6 +228,7 @@ class AppController(
         takeovers.close()
         archive.clear()
         _focusCard.value = null
+        setPendingContact(null)
         sessions.signOut()
         store.setPendingVerifier(null)
         pickleName = null
@@ -232,6 +248,7 @@ class AppController(
 
     /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
     suspend fun onLink(url: String?) {
+        ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
         when (val link = AuthLink.parse(url, serverBaseUrl)) {
             AuthLinkResult.NotAuthLink -> Unit
             AuthLinkResult.MissingTicket -> failLogin(UiError.LoginFailed)

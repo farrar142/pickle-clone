@@ -32,6 +32,8 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebaseBom" }
 play-services-auth-blockstore = { module = "com.google.android.gms:play-services-auth-blockstore", version = "16.4.0" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging" }
+play-services-code-scanner = { module = "com.google.android.gms:play-services-code-scanner", version = "16.1.0" }
+zxing-core = { module = "com.google.zxing:core", version = "3.5.3" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 

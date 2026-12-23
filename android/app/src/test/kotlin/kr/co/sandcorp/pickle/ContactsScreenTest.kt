@@ -1,0 +1,148 @@
+package kr.co.sandcorp.pickle
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import kotlinx.coroutines.flow.MutableStateFlow
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.BlockedPerson
+import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.Contact
+import kr.co.sandcorp.pickle.protocol.ContactLookup
+import kr.co.sandcorp.pickle.protocol.Contacts
+import kr.co.sandcorp.pickle.protocol.ContactsService
+import kr.co.sandcorp.pickle.protocol.ErrandProposal
+import kr.co.sandcorp.pickle.protocol.ErrandSummary
+import kr.co.sandcorp.pickle.protocol.Fact
+import kr.co.sandcorp.pickle.protocol.NeverItem
+import kr.co.sandcorp.pickle.ui.ChatHomeScreen
+import kr.co.sandcorp.pickle.ui.peer.ContactsUi
+import kr.co.sandcorp.pickle.ui.peer.LocalContacts
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** [missing] 이면 서버에 주소가 아직 없는 때다. */
+private class FakeContacts(var list: List<Contact> = emptyList(), val missing: Boolean = false) : ContactsService {
+    val calls = mutableListOf<String>()
+    var lookupResult: ApiResult<ContactLookup> = ApiResult.Ok(ContactLookup("콩이", "민지"))
+    var appointment = false
+
+    private fun <T> read(value: T): ApiResult<T> = if (missing) ApiResult.Failure(404, null) else ApiResult.Ok(value)
+    private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
+
+    override suspend fun myId() = read("ABCD234567")
+    override suspend fun rotateId() = read("WXYZ234567")
+    override suspend fun lookup(contactId: String) = lookupResult
+    override suspend fun contacts() = read(Contacts(list))
+    override suspend fun add(contactId: String) = done("add $contactId")
+    override suspend fun update(id: String, level: String?, note: String?, alias: String?, muted: Boolean?) = done("update $id $level $muted")
+    override suspend fun delete(id: String) = done("delete $id").also { list = list.filterNot { it.id == id } }
+    override suspend fun block(contact: String) = done("block $contact")
+    override suspend fun blocks() = read(emptyList<BlockedPerson>())
+    override suspend fun unblock(id: String) = done("unblock $id")
+    override suspend fun errands(contact: String) =
+        read(if (appointment) listOf(ErrandSummary("e1", "토요일에 볼까", "closed", "agreed")) else emptyList())
+    override suspend fun proposals(errandId: String) = read(listOf(ErrandProposal("appointment", cancellable = true)))
+    override suspend fun neverItems() = read(emptyList<NeverItem>())
+    override suspend fun addNever(text: String) = done("never $text")
+    override suspend fun deleteNever(id: String) = done("deleteNever $id")
+    override suspend fun facts() = read(emptyList<Fact>())
+    override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) = done("fact $id")
+    override suspend fun deleteFact(id: String) = done("deleteFact $id")
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ContactsScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val pending = MutableStateFlow<String?>(null)
+
+    private fun show(service: ContactsService) {
+        val ui = ContactsUi(service, "https://pickle.example.test", pendingContact = pending, onContactLinkShown = { pending.value = null })
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
+        }
+    }
+
+    private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+
+    @Test
+    fun 서버에_주소가_없으면_준비_중이고_새_줄이_없다() {
+        show(FakeContacts(missing = true))
+        tap("연락처")
+        rule.onNodeWithText("준비 중이에요").assertExists()
+        rule.onNodeWithText("추가").assertDoesNotExist()
+        tap("나의 피클")
+        rule.onNodeWithText("말하지 않는 것").assertDoesNotExist()
+        rule.onNodeWithText("피클이 아는 것").assertDoesNotExist()
+        rule.onNodeWithText("차단한 사람").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 빈_상태_문구() {
+        show(FakeContacts())
+        tap("연락처")
+        rule.onNodeWithText("아직 연락처가 없어요").assertExists()
+        tap("나의 피클")
+        for ((row, empty) in listOf(
+            "말하지 않는 것" to "누구에게도 말하지 않을 것을 적어 두세요",
+            "피클이 아는 것" to "아직 아는 것이 없어요",
+            "차단한 사람" to "차단한 사람이 없어요",
+        )) {
+            rule.onNodeWithText(row).performScrollTo().performClick()
+            rule.onNodeWithText(empty).assertExists()
+            rule.onNodeWithContentDescription("뒤로").performClick()
+        }
+    }
+
+    @Test
+    fun 링크로_오면_추가_확인을_띄우고_추가한다() {
+        val service = FakeContacts()
+        show(service)
+        pending.value = "ABCD234567"
+        rule.onNodeWithText("콩이").assertExists()
+        rule.onNodeWithText("민지").assertExists()
+        tap("추가")
+        rule.onNodeWithText("아직 연락처가 없어요").assertExists()
+        assertEquals(listOf("add ABCD234567"), service.calls)
+    }
+
+    @Test
+    fun 없는_ID_와_내_ID() {
+        val service = FakeContacts().apply { lookupResult = ApiResult.Failure(404, null) }
+        show(service)
+        pending.value = "ABCD234567"
+        rule.onNodeWithText("찾을 수 없는 ID 예요").assertExists()
+        service.lookupResult = ApiResult.Failure(400, null)
+        pending.value = "WXYZ234567"
+        rule.onNodeWithText("내 ID 예요").assertExists()
+    }
+
+    @Test
+    fun 삭제는_확인을_거치고_확정한_약속을_알린다() {
+        val service = FakeContacts(listOf(Contact("c1", "민지", "stranger"))).apply { appointment = true }
+        show(service)
+        tap("연락처")
+        tap("민지")
+        rule.onNodeWithText("확정").assertExists()
+        rule.onNodeWithText("삭제").performScrollTo().performClick()
+        rule.onNodeWithText("민지님을 삭제하면 피클이 답하지 않아요").assertExists()
+        rule.onNodeWithText("상대에게는 취소로 알려지지 않아요. 취소하려면 먼저 「약속 취소」를 누르세요").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+        rule.onAllNodesWithText("삭제")[rule.onAllNodesWithText("삭제").fetchSemanticsNodes().lastIndex].performClick()
+        rule.onNodeWithText("아직 연락처가 없어요").assertExists()
+        assertEquals(listOf("delete c1"), service.calls)
+    }
+}

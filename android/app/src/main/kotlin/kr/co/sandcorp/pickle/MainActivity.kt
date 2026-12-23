@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.push.AppForeground
 import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.ui.PickleRoot
 import kr.co.sandcorp.pickle.ui.matchSystemBarIcons
+import kr.co.sandcorp.pickle.ui.peer.GmsQrScanner
 
 class MainActivity : ComponentActivity() {
     private val controller get() = (application as PickleApp).controller
@@ -24,9 +25,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         matchSystemBarIcons()
+        val contacts = (application as PickleApp).contacts.withScanner(GmsQrScanner(this))
         setContent {
             PickleTheme {
-                PickleRoot(controller, vault = (application as PickleApp).vault)
+                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts)
             }
         }
         lifecycleScope.launch {

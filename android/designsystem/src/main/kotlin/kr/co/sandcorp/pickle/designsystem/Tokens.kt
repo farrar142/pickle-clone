@@ -44,6 +44,7 @@ data class PickleSizes(
     val tabLabelMaxFontScale: Float = 1.3f,
     val inputBarHeight: Dp = 52.dp,
     val fileBadge: Dp = 40.dp,
+    val qr: Dp = 200.dp,
     val divider: Dp = 1.dp,
     val progressStroke: Dp = 2.dp,
     /** 말풍선·카드 최대 폭(화면 폭 대비가 아니라 절대값). */

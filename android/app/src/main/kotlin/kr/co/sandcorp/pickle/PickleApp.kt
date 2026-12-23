@@ -7,14 +7,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kr.co.sandcorp.pickle.live.Takeovers
 import kr.co.sandcorp.pickle.protocol.ChatEngine
+import kr.co.sandcorp.pickle.protocol.ContactsApi
 import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.push.PushNotifier
+import kr.co.sandcorp.pickle.ui.peer.ContactsUi
 import kr.co.sandcorp.pickle.storage.SharedPrefsOutboxStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
 import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
@@ -38,6 +41,16 @@ class PickleApp : Application() {
             BackedUpMasterKeyStore(KeystoreMasterKeyStore(this), PlayBlockStore(this)),
             nodeVerifier(BuildConfig.VAULT_NODE_PLATFORM),
             SharedPrefsPendingKeyStore(this),
+        )
+    }
+
+    val contacts: ContactsUi by lazy {
+        ContactsUi(
+            service = ContactsApi(ServerConfig.BASE_URL, sessions),
+            serverBaseUrl = ServerConfig.BASE_URL,
+            changes = merge(controller.chat.contactsChanged, controller.chat.peerChanged),
+            pendingContact = controller.pendingContact,
+            onContactLinkShown = controller::contactLinkShown,
         )
     }
 

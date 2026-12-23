@@ -35,8 +35,17 @@
                     android:scheme="${serverScheme}"
                     android:host="${serverHost}"
                     android:path="/app/ticket" />
+                <!-- 연락처 추가 링크·QR(명세 05 §10). -->
+                <data
+                    android:scheme="${serverScheme}"
+                    android:host="${serverHost}"
+                    android:pathPrefix="/add/" />
             </intent-filter>
         </activity>
+        <!-- QR 스캐너 모듈을 설치할 때 함께 받는다 -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_notification" />

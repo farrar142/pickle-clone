@@ -51,6 +51,12 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (verifier == null) remove(VERIFIER) else write(VERIFIER, verifier) }.apply()
     }
 
+    override fun pendingContact(): String? = read(CONTACT)
+
+    override fun setPendingContact(contactId: String?) {
+        prefs.edit().apply { if (contactId == null) remove(CONTACT) else write(CONTACT, contactId) }.apply()
+    }
+
     override fun readyPickleName(): String? = read(READY)
 
     override fun setReadyPickleName(name: String?) {
@@ -88,5 +94,6 @@ class SharedPrefsSessionStore(
         private const val ARCHIVE = "archive_cache"
         private const val CHAT = "chat_cache"
         private const val BUNDLES = "bundle_cache"
+        private const val CONTACT = "pending_contact"
     }
 }
