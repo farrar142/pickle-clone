@@ -20,8 +20,7 @@ class CallService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_END) {
-            (application as PickleApp).calls.calls.end()
-            stopSelf()
+            endAll()
             return START_NOT_STICKY
         }
         val name = intent?.getStringExtra(EXTRA_NAME) ?: getString(R.string.app_name)
@@ -43,8 +42,13 @@ class CallService : Service() {
     }
 
     /** 최근 앱에서 밀어내면 통화를 끝낸다. */
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        (application as PickleApp).calls.calls.end()
+    override fun onTaskRemoved(rootIntent: Intent?) = endAll()
+
+    /** 통화나 받은 연습 전화. 둘은 겹치지 않는다. */
+    private fun endAll() {
+        val entry = (application as PickleApp).calls
+        entry.calls.end()
+        entry.phone?.hangUp()
         stopSelf()
     }
 

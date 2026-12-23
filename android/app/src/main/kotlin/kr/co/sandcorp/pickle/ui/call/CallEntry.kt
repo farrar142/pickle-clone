@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kr.co.sandcorp.pickle.call.CallController
+import kr.co.sandcorp.pickle.call.PhoneCallController
 import kr.co.sandcorp.pickle.protocol.CallAvailability
 
 /** 통화 버튼·화면을 앱에 내보일 만큼 채워졌는가. */
@@ -26,6 +27,8 @@ class CallEntry(
     val calls: CallController,
     /** 통화 시간을 세는 시계([CallController] 의 것과 같아야 한다). */
     val now: () -> Long = android.os.SystemClock::elapsedRealtime,
+    /** 받는 연습 전화. */
+    val phone: PhoneCallController? = null,
     val availability: suspend () -> CallAvailability?,
 )
 
