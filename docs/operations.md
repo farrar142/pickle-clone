@@ -39,7 +39,11 @@
 
 ## 컴퓨터 이미지
 
-`COMPUTER_IMAGE`(`docker-compose.prod.yml` 기본값)는 `computer-image/`(onkernel `chromium-headful` 위에 neko 설정·Chromium 정책)를 CI 가 amd64·arm64 로 구운 이미지의 다이제스트다. 올릴 때는 `computer-image/` 를 바꿔 push 하고, `computer-image` 워크플로가 알려 주는 다이제스트로 `computer-image/image`·compose 기본값·`.env.example` 을 같이 바꾼다. 운영 `.env` 에 값이 있으면 그것이 우선한다.
+`COMPUTER_IMAGE`(`docker-compose.prod.yml` 기본값)는 `computer-image/`(onkernel `chromium-headful` 위에 neko 설정·Chromium 정책)를 CI 가 amd64·arm64 로 구운 이미지의 다이제스트다. 올릴 때는 `computer-image/` 를 바꿔 push 하고, `computer-image` 워크플로가 알려 주는 다이제스트로 `computer-image/image`·compose 기본값·`.env.example` 을 같이 바꾼다. 운영 `.env` 에 값이 있으면 그것이 우선한다. 다만 `chromium-headless` 를 가리키는 값은 `deploy.sh` 가 버린다(그 이미지에는 neko 가 없다).
+
+`deploy.sh` 는 서비스를 바꾸기 전에 이 이미지를 받는다. 받지 못하면 종료 코드 1 이고 살아 있는 서비스는 그대로다.
+
+이미지를 되돌리려면 바꾼 PR 을 revert 한다([되돌리기](#되돌리기)). 급하면 `.env` 의 `COMPUTER_IMAGE` 에 앞의 `computer-image/image` 값을 넣고 다시 배포한다.
 
 ## 직접 조작
 
