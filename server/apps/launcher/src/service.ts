@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
-import { computerEntrypoint, isTaskId, isUserId, LauncherError, type ComputerEndpoint, type Launcher, type LauncherListing } from '@pickle/computer';
-import { API_PORT, CDP_PORT, containerName, DROP_CAPS, LABEL_TASK, LABEL_USER, networkName, PIDS_LIMIT, SHM_BYTES, volumeName, type LauncherConfig } from './config.js';
+import { computerEntrypoint, isTaskId, isUserId, LauncherError, type ComputerEndpoint, type ComputerHost, type Launcher, type LauncherListing, type NekoCredentials } from '@pickle/computer';
+import { API_PORT, CDP_PORT, computerEnv, containerName, DROP_CAPS, LABEL_TASK, LABEL_USER, networkName, PIDS_LIMIT, SHM_BYTES, volumeName, type LauncherConfig } from './config.js';
 import { DockerError, type ContainerInfo, type DockerEngine, type NetworkInfo } from './docker.js';
 import { pickSubnet } from './subnet.js';
 
@@ -20,7 +21,7 @@ export interface LauncherServiceOptions {
  * 컴퓨터 컨테이너 수명 전담. 입력은 id 뿐이고 이미지·메모리·볼륨·라벨·네트워크는 모두 여기서 고정한다.
  * 컨테이너와 네트워크에는 모두 `pickle.task` 라벨을 붙여 `list`·정리가 그것만 본다.
  */
-export class LauncherService implements Launcher {
+export class LauncherService implements Launcher, ComputerHost {
   private readonly docker: DockerEngine;
   private readonly cfg: LauncherConfig;
   private readonly now: () => number;
@@ -58,7 +59,7 @@ export class LauncherService implements Launcher {
     if (existing?.state === 'running') {
       // 같은 작업이 다시 부르면 새로 만들지 않고 같은 곳을 알려 준다.
       const nets = await this.docker.listNetworks(label);
-      if (nets[0]) return this.endpoint(existing, nets[0]);
+      if (nets[0]) return this.endpoint(existing, nets[0], nekoFromEnv(await this.docker.containerEnv(existing.id)));
     }
     const all = await this.docker.listContainers({ label: [LABEL_TASK] });
     if (all.filter((c) => c.labels[LABEL_TASK] !== taskId).length >= this.cfg.maxConcurrent) {
@@ -70,6 +71,7 @@ export class LauncherService implements Launcher {
     try {
       const labels = { [LABEL_TASK]: taskId, [LABEL_USER]: userId };
       await this.docker.ensureVolume(volumeName(userId), { [LABEL_USER]: userId });
+      const neko: NekoCredentials = { adminPassword: randomPassword(), userPassword: randomPassword() };
       const id = await this.docker.createContainer({
         name: containerName(taskId),
         image: this.cfg.image,
@@ -82,6 +84,7 @@ export class LauncherService implements Launcher {
         pidsLimit: PIDS_LIMIT,
         dropCaps: DROP_CAPS,
         entrypoint: computerEntrypoint(),
+        env: computerEnv(neko),
       });
       await this.docker.start(id);
       const worker = await this.findWorker();
@@ -89,7 +92,7 @@ export class LauncherService implements Launcher {
       else this.log(`worker 컨테이너를 찾지 못했다 — ${taskId} 의 네트워크에 붙이지 않았다`);
       const c = (await this.docker.listContainers({ label: [label] }))[0];
       if (!c) throw new LauncherError('docker', '만든 컨테이너를 찾지 못했다');
-      return this.endpoint(c, subnet);
+      return this.endpoint(c, subnet, neko);
     } catch (e) {
       await this.delete(taskId).catch((e2) => this.log(`정리 실패 ${taskId}: ${e2 instanceof Error ? e2.message : String(e2)}`));
       throw e;
@@ -113,10 +116,11 @@ export class LauncherService implements Launcher {
     throw new LauncherError('docker', '겹치지 않는 대역을 잡지 못했다');
   }
 
-  private endpoint(c: ContainerInfo, net: NetworkInfo): ComputerEndpoint {
+  private endpoint(c: ContainerInfo, net: NetworkInfo, neko: NekoCredentials | undefined): ComputerEndpoint {
     const host = c.ips[net.name];
     if (!host) throw new LauncherError('docker', '컴퓨터 컨테이너의 주소를 알 수 없다');
-    return { host, cdpPort: CDP_PORT, apiPort: API_PORT };
+    const expiresAt = new Date(c.createdMs + this.cfg.maxAgeSeconds * 1000).toISOString();
+    return { host, cdpPort: CDP_PORT, apiPort: API_PORT, ...(neko ? { neko } : {}), expiresAt };
   }
 
   /** worker 컨테이너: 설정으로 지정했으면 그것, 아니면 자기와 같은 compose 프로젝트의 `worker` 서비스. */
@@ -133,6 +137,46 @@ export class LauncherService implements Launcher {
     }
   }
 
+  /** live 를 작업 네트워크에 붙이고 컴퓨터의 CPU 를 올린다. 여러 번 불러도 같다. */
+  attachLive(taskId: string): Promise<void> {
+    if (!isTaskId(taskId)) return Promise.reject(new LauncherError('bad_request', 'taskId 가 올바르지 않다'));
+    return this.serial(() => this.dockerErrors(async () => {
+      const live = this.cfg.liveContainer;
+      if (!live) throw new LauncherError('docker', 'LAUNCHER_LIVE_CONTAINER 가 없어 live 를 붙일 수 없다');
+      const label = `${LABEL_TASK}=${taskId}`;
+      const c = (await this.docker.listContainers({ label: [label], status: ['running'] }))[0];
+      const net = (await this.docker.listNetworks(label))[0];
+      if (!c || !net) throw new LauncherError('bad_request', '넘길 컴퓨터가 없다');
+      await this.docker.connect(net.id, live);
+      try {
+        await this.docker.updateCpus(c.id, this.cfg.takeoverCpus);
+      } catch (e) {
+        await this.docker.disconnect(net.id, live).catch((e2) => this.log(`live 떼기 실패 ${taskId}: ${message(e2)}`));
+        throw e;
+      }
+    }));
+  }
+
+  /** live 를 떼고 CPU 를 되돌린다. 붙어 있지 않거나 컴퓨터가 이미 없어도 된다. */
+  detachLive(taskId: string): Promise<void> {
+    if (!isTaskId(taskId)) return Promise.reject(new LauncherError('bad_request', 'taskId 가 올바르지 않다'));
+    return this.serial(() => this.dockerErrors(async () => {
+      const label = `${LABEL_TASK}=${taskId}`;
+      const live = this.cfg.liveContainer;
+      if (live) for (const n of await this.docker.listNetworks(label)) await this.docker.disconnect(n.id, live);
+      for (const c of await this.docker.listContainers({ label: [label], status: ['running'] })) await this.docker.updateCpus(c.id, this.cfg.cpus);
+    }));
+  }
+
+  private async dockerErrors<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof LauncherError) throw e;
+      throw new LauncherError('docker', message(e));
+    }
+  }
+
   /** 컨테이너·네트워크를 지운다. 없는 것은 넘어가고, 하나가 실패해도 나머지는 계속한 뒤 마지막에 알린다. */
   async delete(taskId: string): Promise<void> {
     if (!isTaskId(taskId)) throw new LauncherError('bad_request', 'taskId 가 올바르지 않다');
@@ -142,11 +186,14 @@ export class LauncherService implements Launcher {
       try {
         await fn();
       } catch (e) {
-        errors.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+        errors.push(`${what}: ${message(e)}`);
       }
     };
     const containers = await this.docker.listContainers({ label: [label] });
     const nets = await this.docker.listNetworks(label);
+    // live 는 멈춰 있으면 네트워크의 붙은 목록에 없다. 붙은 채 네트워크가 사라지면 다시 뜨지 못하므로 이름으로도 뗀다.
+    const live = this.cfg.liveContainer;
+    if (live) for (const n of nets) await attempt(`live 떼기 ${n.name}`, () => this.docker.disconnect(n.id, live));
     // 네트워크에 붙은 worker 를 먼저 뗀다 — 붙은 채로는 네트워크를 못 지운다.
     const own = new Set(containers.map((c) => c.id));
     for (const n of nets) for (const cid of n.containerIds) if (!own.has(cid)) await attempt(`떼기 ${n.name}`, () => this.docker.disconnect(n.id, cid));
@@ -192,4 +239,15 @@ export class LauncherService implements Launcher {
     }
     return n;
   }
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const randomPassword = (): string => randomBytes(24).toString('base64url');
+
+/** 이미 뜬 컨테이너의 neko 비밀번호(launcher 가 다시 떠도 컨테이너가 갖고 있다). 옛 launcher 가 만든 것에는 없다. */
+function nekoFromEnv(env: string[]): NekoCredentials | undefined {
+  const value = (key: string) => env.find((e) => e.startsWith(`${key}=`))?.slice(key.length + 1);
+  const adminPassword = value('NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD');
+  const userPassword = value('NEKO_MEMBER_MULTIUSER_USER_PASSWORD');
+  return adminPassword && userPassword ? { adminPassword, userPassword } : undefined;
 }

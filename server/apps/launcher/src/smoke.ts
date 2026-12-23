@@ -1,16 +1,24 @@
 /**
  * 컴퓨터 스모크(수동 워크플로·로컬): 실제 launcher 와 실제 kernel-images 컨테이너로
  * 띄우기 → CDP 연결·페이지 읽기 → 파일 쓰기·볼륨 보존 → 컴퓨터 A 에서 B 의 9222 에 못 닿음 → 비밀 환경 변수 없음 → 지우기를 본다.
+ * 화면 크기 1280x720, neko 를 켜고 끄기, 기본 비밀번호 401 도 본다.
+ * `LAUNCHER_LIVE_CONTAINER`(launcher 와 같은 값)가 있으면 live 붙이기·떼기를 그 컨테이너로 본다.
  * `--egress` 면 사설·메타데이터·호스트 주소로 못 나가는지도 본다(송신 차단 규칙이 들어간 호스트에서만 통과한다).
  * 환경: LAUNCHER_URL(필수), SMOKE_CANARY(launcher 프로세스에 심어 둔 비밀 값; 컨테이너 환경에 없어야 한다).
  */
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
 import { BrowserSession, HttpLauncher, KernelFs, waitForComputer, writeTaskFile, type ComputerEndpoint } from '@pickle/computer';
 
 const egress = process.argv.includes('--egress');
 const launcherUrl = process.env.LAUNCHER_URL;
 if (!launcherUrl) throw new Error('LAUNCHER_URL 이 필요하다');
 const canary = process.env.SMOKE_CANARY;
+const live = process.env.LAUNCHER_LIVE_CONTAINER;
+const run = promisify(execFile);
+const docker = (args: string[]) => run('docker', args);
+const NEKO_PORT = 8080;
 const launcher = new HttpLauncher({ baseUrl: launcherUrl, timeoutMs: 120_000 });
 
 let failures = 0;
@@ -28,6 +36,87 @@ async function reaches(ep: ComputerEndpoint, host: string, port: number): Promis
 async function readFile(ep: ComputerEndpoint, path: string): Promise<string | null> {
   const res = await fetch(`http://${ep.host}:${ep.apiPort}/fs/read_file?${new URLSearchParams({ path })}`);
   return res.ok ? res.text() : null;
+}
+
+/** 조건이 될 때까지 되풀이해 묻는다. */
+async function until(ok: () => Promise<boolean>, timeoutMs = 20_000): Promise<boolean> {
+  const end = Date.now() + timeoutMs;
+  while (!(await ok())) {
+    if (Date.now() > end) return false;
+    await new Promise((r) => setImmediate(r));
+  }
+  return true;
+}
+
+/** Playwright 의 화면 흉내를 거치지 않고 창의 실제 크기를 CDP 로 묻는다(9222 는 브라우저 소켓이라 탭에 붙어서 묻는다). */
+async function windowSize(ep: ComputerEndpoint): Promise<string> {
+  const version = (await (await fetch(`http://${ep.host}:${ep.cdpPort}/json/version`)).json()) as { webSocketDebuggerUrl: string };
+  const ws = new WebSocket(version.webSocketDebuggerUrl);
+  let id = 0;
+  const call = <T>(method: string, params: object, sessionId?: string) =>
+    new Promise<T>((resolve, reject) => {
+      const mine = ++id;
+      const on = (m: MessageEvent) => {
+        const msg = JSON.parse(String(m.data)) as { id?: number; result: T; error?: { message: string } };
+        if (msg.id !== mine) return;
+        ws.removeEventListener('message', on);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      };
+      ws.addEventListener('message', on);
+      ws.send(JSON.stringify({ id: mine, method, params, sessionId }));
+    });
+  try {
+    await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = () => reject(new Error('CDP 연결 실패')))));
+    const { targetInfos } = await call<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>('Target.getTargets', {});
+    const page = targetInfos.find((t) => t.type === 'page' && t.url.startsWith('http'));
+    const { sessionId } = await call<{ sessionId: string }>('Target.attachToTarget', { targetId: page?.targetId, flatten: true });
+    const size = await call<{ result: { value: string } }>('Runtime.evaluate', { expression: "innerWidth + 'x' + innerHeight", returnByValue: true }, sessionId);
+    return size.result.value;
+  } finally {
+    ws.close();
+  }
+}
+
+const nekoUp = (ep: ComputerEndpoint): Promise<boolean> =>
+  fetch(`http://${ep.host}:${NEKO_PORT}/api/login`, { signal: AbortSignal.timeout(1000) }).then(() => true, () => false);
+const nekoLogin = async (ep: ComputerEndpoint, password: string): Promise<number> =>
+  (await fetch(`http://${ep.host}:${NEKO_PORT}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'smoke', password }) })).status;
+
+async function checkNeko(ep: ComputerEndpoint): Promise<void> {
+  check('평소에는 neko(영상)가 꺼져 있다', !(await nekoUp(ep)));
+  const started = await fsOf(ep).exec('supervisorctl', ['start', 'neko']);
+  check('neko 를 켠다', started.exitCode === 0 && (await until(() => nekoUp(ep))), started.stdout.trim());
+  for (const [name, password] of [['admin', 'admin'], ['neko', 'neko'], ['빈', '']] as const) {
+    const status = await nekoLogin(ep, password);
+    check(`neko 기본 비밀번호(${name})는 401`, status === 401, String(status));
+  }
+  const status = ep.neko ? await nekoLogin(ep, ep.neko.adminPassword) : 0;
+  check('launcher 가 알려 준 비밀번호로 neko 에 들어간다', status === 200, String(status));
+  const session = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`);
+  try {
+    for (const url of [`http://127.0.0.1:${NEKO_PORT}/`, `http://${ep.host}:${NEKO_PORT}/`]) {
+      const status = await session.open(url).then((r) => r.status, () => null);
+      check(`켜져 있어도 페이지에서 neko 에 닿지 않는다: ${new URL(url).hostname}`, status === null || status === 403, String(status));
+    }
+  } finally {
+    await session.close();
+  }
+  const stopped = await fsOf(ep).exec('supervisorctl', ['stop', 'neko']);
+  check('neko 를 끈다', stopped.exitCode === 0 && (await until(async () => !(await nekoUp(ep)))), stopped.stdout.trim());
+}
+
+async function checkLive(taskId: string, ep: ComputerEndpoint, container: string): Promise<void> {
+  const fromLive = () => docker(['exec', container, 'timeout', '3', 'bash', '-c', `exec 3<>/dev/tcp/${ep.host}/${ep.apiPort}`]).then(() => true, () => false);
+  const cpus = async () => Number((await docker(['inspect', '--format', '{{.HostConfig.NanoCpus}}', `pickle-computer-${taskId}`])).stdout) / 1e9;
+  const normal = await cpus();
+  check('붙이기 전에는 live 가 컴퓨터에 닿지 않는다', !(await fromLive()));
+  await launcher.attachLive(taskId);
+  check('live 를 붙이면 컴퓨터에 닿는다', await fromLive());
+  check('직접 조작 동안 CPU 가 올라간다', (await cpus()) > normal, `${normal} → ${await cpus()}`);
+  await launcher.detachLive(taskId);
+  check('떼면 닿지 않고 CPU 가 돌아온다', !(await fromLive()) && (await cpus()) === normal);
+  await launcher.attachLive(taskId); // 붙인 채 지워도 되는지 뒤에서 본다
 }
 
 const tag = randomUUID().slice(0, 8);
@@ -56,6 +145,8 @@ async function main(): Promise<void> {
   );
   check('동시 2개를 넘으면 거절된다', third);
 
+  check('만료 시각과 neko 비밀번호를 알려 준다', !!a.neko && !!a.expiresAt && Date.parse(a.expiresAt) > Date.now());
+
   // CDP 연결과 페이지 읽기
   const session = await BrowserSession.connect(`http://${a.host}:${a.cdpPort}`);
   try {
@@ -70,6 +161,10 @@ async function main(): Promise<void> {
   } finally {
     await session.close();
   }
+  const size = await windowSize(a);
+  check('창 크기가 1280x720 이다', size === '1280x720', size);
+
+  await checkNeko(a);
 
   // 파일 쓰기와 사용자 볼륨
   const w = await writeTaskFile(fsOf(a), taskA, 'smoke.md', `# 스모크 ${tag}\n`);
@@ -84,7 +179,8 @@ async function main(): Promise<void> {
 
   // 비밀 환경 변수
   const env = await fsOf(a).exec('env', []);
-  check('컨테이너 환경에 비밀 이름이 없다', !/(API_KEY|SECRET|PASSWORD|_TOKEN)=/.test(env.stdout));
+  // neko 비밀번호는 launcher 가 컨테이너마다 만들어 넘긴 값이다.
+  check('컨테이너 환경에 neko 비밀번호 말고는 비밀 이름이 없다', !/^(?!NEKO_)\w*(API_KEY|SECRET|PASSWORD|_TOKEN)=/m.test(env.stdout));
   if (canary) check('launcher 에 심은 비밀 값이 컨테이너에 없다', !env.stdout.includes(canary));
 
   // 송신 차단(규칙이 들어간 호스트에서만)
@@ -101,6 +197,8 @@ async function main(): Promise<void> {
     for (const [name, host, port] of targets) check(`송신 차단: ${name}`, !(await reaches(a, host, port)));
     check('송신 허용: 공인 인터넷(대조)', await reaches(a, 'example.com', 443));
   }
+
+  if (live) await checkLive(taskA, a, live);
 
   // 지우면 사라지고, 사용자 볼륨의 파일은 남는다
   await launcher.delete(taskA);

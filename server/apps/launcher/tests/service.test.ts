@@ -22,7 +22,13 @@ beforeEach(() => {
 describe('create', () => {
   it('고정 옵션으로 전용 네트워크와 컨테이너를 만들고 worker 를 붙인다', async () => {
     const ep = await svc.create('task-a', U1);
-    expect(ep).toEqual({ host: expect.stringMatching(/^10\.240\.0\.\d+$/), cdpPort: 9222, apiPort: 10001 });
+    expect(ep).toEqual({
+      host: expect.stringMatching(/^10\.240\.0\.\d+$/),
+      cdpPort: 9222,
+      apiPort: 10001,
+      neko: { adminPassword: expect.stringMatching(/^[\w-]{32}$/), userPassword: expect.stringMatching(/^[\w-]{32}$/) },
+      expiresAt: new Date(docker.now + 3600_000).toISOString(),
+    });
 
     const net = [...docker.networks.values()].find((n) => n.name === 'pickle-net-task-a')!;
     expect(net.subnet).toBe('10.240.0.0/24');
@@ -180,5 +186,55 @@ describe('list·reap', () => {
     docker.now += 2_000; // task-a 는 3601초, task-b 는 2초
     expect(await svc.reapExpired()).toBe(2);
     expect(docker.leftovers()).toEqual({ containers: ['pickle-computer-task-b'], networks: ['pickle-net-task-b'] });
+  });
+});
+
+describe('live 붙이기·떼기', () => {
+  const liveOf = (taskId: string) => [...docker.networks.values()].find((n) => n.name === `pickle-net-${taskId}`)!.containerIds;
+  const cpusOf = (taskId: string) => [...docker.containers.values()].find((c) => c.name === `pickle-computer-${taskId}`)!.spec!.cpus;
+
+  beforeEach(async () => {
+    docker.addContainer({ id: 'live0', name: 'pickle-live' });
+    svc = new LauncherService({ docker, config: { ...cfg, liveContainer: 'pickle-live' }, now: () => docker.now, selfId: 'launcher0', log: (m) => logs.push(m) });
+    await svc.create('task-a', U1);
+  });
+
+  it('작업 네트워크에 live 를 붙이고 CPU 를 올리며, 떼면 되돌린다. 여러 번 불러도 같다', async () => {
+    await svc.attachLive('task-a');
+    await svc.attachLive('task-a');
+    expect(liveOf('task-a').filter((c) => c === 'live0')).toHaveLength(1);
+    expect(cpusOf('task-a')).toBe(2);
+    await svc.detachLive('task-a');
+    await svc.detachLive('task-a');
+    expect(liveOf('task-a')).not.toContain('live0');
+    expect(cpusOf('task-a')).toBe(1);
+  });
+
+  it('컴퓨터를 지울 때 live 도 뗀다', async () => {
+    await svc.attachLive('task-a');
+    await svc.delete('task-a');
+    expect(docker.leftovers()).toEqual({ containers: [], networks: [] });
+    await expect(svc.detachLive('task-a')).resolves.toBeUndefined();
+  });
+
+  it('컴퓨터가 없거나 live 설정이 없으면 거절하고 아무것도 붙이지 않는다', async () => {
+    await expect(svc.attachLive('task-none')).rejects.toMatchObject({ code: 'bad_request' });
+    const bare = new LauncherService({ docker, config: cfg, selfId: 'launcher0', log: () => {} });
+    await expect(bare.attachLive('task-a')).rejects.toMatchObject({ code: 'docker' });
+    expect(liveOf('task-a')).not.toContain('live0');
+  });
+
+  it('CPU 를 못 올리면 붙인 live 를 도로 뗀다', async () => {
+    docker.failOn.add('updateCpus');
+    await expect(svc.attachLive('task-a')).rejects.toMatchObject({ code: 'docker' });
+    expect(liveOf('task-a')).not.toContain('live0');
+  });
+
+  it('같은 작업을 다시 부르면 컨테이너가 가진 neko 비밀번호를 그대로 알려 준다', async () => {
+    const again = await svc.create('task-a', U1);
+    const c = [...docker.containers.values()].find((x) => x.name === 'pickle-computer-task-a')!;
+    expect(c.spec!.env).toContain(`NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD=${again.neko!.adminPassword}`);
+    const other = await svc.create('task-b', U2);
+    expect(other.neko!.adminPassword).not.toBe(again.neko!.adminPassword);
   });
 });

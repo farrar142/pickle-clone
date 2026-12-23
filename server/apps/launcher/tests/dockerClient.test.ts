@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DockerClient, DockerError } from '../src/docker.js';
-import { DROP_CAPS, loadLauncherConfig, PIDS_LIMIT, SHM_BYTES } from '../src/config.js';
+import { DROP_CAPS, loadLauncherConfig, PIDS_LIMIT, SHM_BYTES, computerEnv } from '../src/config.js';
 import { LauncherService } from '../src/service.js';
 
 interface Seen {
@@ -53,12 +53,13 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
       pidsLimit: PIDS_LIMIT,
       dropCaps: DROP_CAPS,
       entrypoint: ['/bin/sh', '-c', 'exec /wrapper'],
+      env: ['WIDTH=1280'],
     });
     const s = seen[0]!;
     expect(s.method).toBe('POST');
     expect(s.url).toBe('/containers/create?name=pickle-computer-t1');
-    const b = s.body as { Env?: unknown; HostConfig: Record<string, unknown> } & Record<string, unknown>;
-    expect(b.Env).toBeUndefined();
+    const b = s.body as { Env: string[]; HostConfig: Record<string, unknown> } & Record<string, unknown>;
+    expect(b.Env).toEqual(['WIDTH=1280']); // 이 프로세스의 env 는 섞이지 않는다
     expect(b.Cmd).toBeUndefined();
     expect(b.Entrypoint).toEqual(['/bin/sh', '-c', 'exec /wrapper']);
     expect(JSON.stringify(s.body)).not.toMatch(/canary|jwt-secret|ANTHROPIC|SECRET|PASSWORD/);
@@ -78,6 +79,15 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
     });
     expect(b.HostConfig.Binds).toBeUndefined(); // docker.sock 등 호스트 경로를 붙이지 않는다
     expect(b.HostConfig.Devices).toBeUndefined();
+  });
+
+  it('live: env 읽기와 CPU 갱신', async () => {
+    seen.length = 0;
+    reply.push({ status: 200, json: { Config: { Env: ['A=1'] } } }, { status: 200, json: { Warnings: [] } });
+    expect(await client.containerEnv('c1')).toEqual(['A=1']);
+    await client.updateCpus('c1', 2);
+    expect(seen.map((s) => `${s.method} ${s.url}`)).toEqual(['GET /containers/c1/json', 'POST /containers/c1/update']);
+    expect(seen[1]!.body).toEqual({ NanoCpus: 2_000_000_000 });
   });
 
   it('네트워크: 풀의 /24, 브리지, 라벨', async () => {
@@ -145,5 +155,7 @@ describe('DockerClient — 엔진에 보내는 요청의 모양', () => {
       'POST /networks/n1/connect',
       'GET /containers/json',
     ]);
+    const created = seen.find((r) => r.url.startsWith('/containers/create'))!.body as { Env: string[] };
+    expect(created.Env).toEqual(computerEnv(ep.neko!));
   });
 });

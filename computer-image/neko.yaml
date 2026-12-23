@@ -1,0 +1,67 @@
+# 윗 이미지의 neko 설정에서 클립보드·파일 전송·채팅을 끈 것(넷째 조각 명세 §4). 비밀번호는 launcher 가 env 로 덮는다.
+# https://neko.m1k1o.net/docs/v3/configuration#file
+
+desktop:
+  screen: "1280x720@25"
+  input:
+    enabled: true
+    socket: "/tmp/xf86-input-neko.sock"
+
+member:
+  provider: multiuser
+  multiuser:
+    admin_password: "admin"
+    admin_profile:
+      name: "" # if empty, the login username is used
+      is_admin: true
+      can_login: true
+      can_connect: true
+      can_watch: true
+      can_host: true
+      can_share_media: true
+      can_access_clipboard: false
+      sends_inactive_cursor: true
+      can_see_inactive_cursors: true
+    # View-only member, used by the live-view proxy for read-only links.
+    user_password: "live-view-read-only"
+    user_profile:
+      name: "" # if empty, the login username is used
+      is_admin: false
+      can_login: true
+      can_connect: true
+      can_watch: true
+      can_host: false
+      can_share_media: false
+      can_access_clipboard: false
+      sends_inactive_cursor: false
+      can_see_inactive_cursors: false
+
+session:
+  merciful_reconnect: true
+  implicit_hosting: true
+  cookie:
+    # needed for legacy API
+    enabled: false
+
+capture:
+  audio:
+    # Capture from the monitor of the recorder's playback sink so live view
+    # streams the same browser audio that gets recorded. Neko defaults to
+    # "audio_output.monitor", which does not exist here (our sink is
+    # KernelOutput), so without this override live view has no audio.
+    device: "KernelOutput.monitor"
+
+plugins:
+  enabled: false
+
+chat:
+  enabled: false
+
+filetransfer:
+  enabled: false
+
+scaletozero:
+  enabled: true
+
+telemetry:
+  enabled: false

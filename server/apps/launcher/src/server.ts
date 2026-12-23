@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { LauncherError, TASK_ID_PATTERN, USER_ID_PATTERN, type Launcher } from '@pickle/computer';
+import { LauncherError, liveAttachPath, TASK_ID_PATTERN, USER_ID_PATTERN, type ComputerHost, type Launcher } from '@pickle/computer';
 
 const taskBody = {
   type: 'object',
@@ -20,10 +20,17 @@ const volumeBody = {
   properties: { userId: { type: 'string', pattern: USER_ID_PATTERN.source } },
 } as const;
 
+const taskParams = {
+  type: 'object',
+  required: ['taskId'],
+  additionalProperties: false,
+  properties: { taskId: { type: 'string', pattern: TASK_ID_PATTERN.source } },
+} as const;
+
 const STATUS: Record<LauncherError['code'], number> = { busy: 429, bad_request: 400, docker: 502, unreachable: 502 };
 
 /** launcher HTTP. 입력은 id 뿐이고 그 밖의 필드는 거절한다. worker 와만 이어진 내부 네트워크에서 듣는다. */
-export function buildLauncherApp(service: Launcher): FastifyInstance {
+export function buildLauncherApp(service: Launcher & ComputerHost): FastifyInstance {
   const app = Fastify({ logger: false, ajv: { customOptions: { removeAdditional: false } } }) // 모르는 필드는 지우지 않고 거절한다;
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof LauncherError) return reply.code(STATUS[err.code]).send({ error: { code: err.code, message: err.message } });
@@ -48,6 +55,14 @@ export function buildLauncherApp(service: Launcher): FastifyInstance {
   app.get('/v1/list', async () => service.list());
   app.post('/v1/volumes/ensure', { schema: { body: volumeBody } }, async (req, reply) => {
     await service.ensureVolume((req.body as { userId: string }).userId);
+    return reply.code(204).send();
+  });
+  app.post(liveAttachPath(':taskId'), { schema: { params: taskParams } }, async (req, reply) => {
+    await service.attachLive((req.params as { taskId: string }).taskId);
+    return reply.code(204).send();
+  });
+  app.delete(liveAttachPath(':taskId'), { schema: { params: taskParams } }, async (req, reply) => {
+    await service.detachLive((req.params as { taskId: string }).taskId);
     return reply.code(204).send();
   });
   return app;

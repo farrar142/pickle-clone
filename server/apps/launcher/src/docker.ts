@@ -42,6 +42,8 @@ export interface ContainerSpec {
   dropCaps: string[];
   /** 이미지의 시작 프로그램 대신 돌릴 것. */
   entrypoint: string[];
+  /** `이름=값`. 여기 든 것만 컨테이너에 넘어간다. */
+  env: string[];
 }
 
 export class DockerError extends Error {
@@ -66,6 +68,10 @@ export interface DockerEngine {
   createContainer(spec: ContainerSpec): Promise<string>;
   start(id: string): Promise<void>;
   removeContainer(id: string): Promise<void>;
+  /** 컨테이너를 만들 때 넘긴 env(이미지 기본값 포함). */
+  containerEnv(id: string): Promise<string[]>;
+  /** 돌고 있는 컨테이너의 CPU 코어 수를 바꾼다. */
+  updateCpus(id: string, cpus: number): Promise<void>;
   ensureVolume(name: string, labels: Record<string, string>): Promise<void>;
 }
 
@@ -185,7 +191,8 @@ export class DockerClient implements DockerEngine {
   async createContainer(s: ContainerSpec): Promise<string> {
     const { json } = await this.request('POST', `/containers/create?name=${encodeURIComponent(s.name)}`, {
       Image: s.image,
-      // 환경 변수는 하나도 넘기지 않는다(이미지 기본값만).
+      // launcher 프로세스의 env 는 넘기지 않는다. 컨테이너가 받는 것은 `computerEnv` 뿐이다.
+      Env: s.env,
       Entrypoint: s.entrypoint,
       Labels: s.labels,
       HostConfig: {
@@ -214,6 +221,15 @@ export class DockerClient implements DockerEngine {
 
   async removeContainer(id: string): Promise<void> {
     await this.request('DELETE', `/containers/${encodeURIComponent(id)}?force=true&v=true`, undefined, [404]);
+  }
+
+  async containerEnv(id: string): Promise<string[]> {
+    const { json } = await this.request('GET', `/containers/${encodeURIComponent(id)}/json`);
+    return (json as { Config?: { Env?: string[] } }).Config?.Env ?? [];
+  }
+
+  async updateCpus(id: string, cpus: number): Promise<void> {
+    await this.request('POST', `/containers/${encodeURIComponent(id)}/update`, { NanoCpus: Math.round(cpus * 1e9) });
   }
 
   async ensureVolume(name: string, labels: Record<string, string>): Promise<void> {

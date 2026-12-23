@@ -64,15 +64,17 @@ export class FakeDocker implements DockerEngine {
   async connect(networkId: string, containerId: string): Promise<void> {
     this.fail('connect');
     const n = this.networks.get(networkId)!;
-    if (!n.containerIds.includes(containerId)) n.containerIds.push(containerId);
-    this.containers.get(containerId)!.ips[n.name] = this.ip(n);
+    const c = this.find(containerId);
+    if (!n.containerIds.includes(c.id)) n.containerIds.push(c.id);
+    c.ips[n.name] = this.ip(n);
   }
   async disconnect(networkId: string, containerId: string): Promise<void> {
     this.fail('disconnect');
     const n = this.networks.get(networkId);
     if (!n) return;
-    n.containerIds = n.containerIds.filter((c) => c !== containerId);
-    delete this.containers.get(containerId)?.ips[n.name];
+    const c = [...this.containers.values()].find((x) => x.id === containerId || x.name === containerId);
+    n.containerIds = n.containerIds.filter((x) => x !== c?.id);
+    delete c?.ips[n.name];
   }
   async listContainers(f: { label?: string[]; status?: string[]; name?: string; id?: string }): Promise<ContainerInfo[]> {
     return [...this.containers.values()].filter((c) => {
@@ -107,6 +109,14 @@ export class FakeDocker implements DockerEngine {
     for (const n of this.networks.values()) n.containerIds = n.containerIds.filter((x) => x !== id);
     this.containers.delete(id);
   }
+  async containerEnv(id: string): Promise<string[]> {
+    return this.containers.get(id)?.spec?.env ?? [];
+  }
+  async updateCpus(id: string, cpus: number): Promise<void> {
+    this.fail('updateCpus');
+    const c = this.containers.get(id)!;
+    c.spec = { ...c.spec!, cpus };
+  }
   async ensureVolume(name: string, labels: Record<string, string>): Promise<void> {
     this.fail('ensureVolume');
     if (!this.volumes.has(name)) this.volumes.set(name, labels);
@@ -118,6 +128,13 @@ export class FakeDocker implements DockerEngine {
       containers: [...this.containers.values()].filter((c) => 'pickle.task' in c.labels).map((c) => c.name),
       networks: [...this.networks.values()].filter((n) => 'pickle.task' in n.labels).map((n) => n.name),
     };
+  }
+
+  /** 엔진처럼 id 나 이름으로 찾는다. */
+  private find(ref: string): FakeContainer {
+    const c = [...this.containers.values()].find((x) => x.id === ref || x.name === ref);
+    if (!c) throw new DockerError(404, `No such container: ${ref}`);
+    return c;
   }
 
   private ip(n: FakeNet): string {
