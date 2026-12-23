@@ -15,7 +15,7 @@ afterAll(async () => {
 const state: TaskCardState = { title: '조사', status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
 const makeCard = async (userId: string) => {
   const [t] = await h.t.db.insert(tasks).values({ userId, title: '조사' }).returning({ id: tasks.id });
-  return createTaskCard(h.t.db, h.redis, { userId, taskId: t!.id, state });
+  return { ...(await createTaskCard(h.t.db, h.redis, { userId, taskId: t!.id, state })), taskId: t!.id };
 };
 
 describe('카드 조회', () => {
@@ -26,7 +26,7 @@ describe('카드 조회', () => {
     await patchCard(h.t.db, h.redis, { userId: a.user.id, cardId: c.cardId, ops: [{ op: 'replace', path: '/status', value: 'running' }] });
     const r = await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}`, headers: bearer(a) });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toMatchObject({ bundleRef: 'task-card@3', state: { status: 'running' }, eventSeq: c.eventSeq + 1 });
+    expect(r.json()).toMatchObject({ taskId: c.taskId, bundleRef: 'task-card@3', state: { status: 'running' }, eventSeq: c.eventSeq + 1 });
     expect((await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}`, headers: bearer(b) })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: '/v1/cards/nope', headers: bearer(a) })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}` })).statusCode).toBe(401);

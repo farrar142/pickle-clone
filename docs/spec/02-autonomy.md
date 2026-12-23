@@ -614,7 +614,7 @@ stateDiagram-v2
 | `PUT /v1/settings/notifications` | `{taskDone: boolean}` | `{taskDone}` | `users.notify_task_done` |
 | `GET /v1/devices` | — | `{items:[{id, model, appVersion, lastSeenAt, current}]}` | 요청한 사용자의 기기 가운데 살아 있는(취소·만료 안 된) 세션이 있는 것만. `current` 는 요청 세션의 기기 |
 | `POST /v1/auth/logout` | — | 204 | 첫 조각 그대로(이 기기만) |
-| `GET /v1/cards/{cardId}` | — | `{bundleRef, state, eventSeq}` | 허락 카드도 같은 길. 남의 카드는 404 |
+| `GET /v1/cards/{cardId}` | — | `{taskId, bundleRef, state, eventSeq}` | 허락 카드도 같은 길. 남의 카드는 404 |
 | `GET /v1/bundles/{name}` | — | 번들 | `permission-card@1`, `task-card@2` 추가 |
 
 허락 답은 HTTP 가 아니라 WebSocket 으로만 받는다. 채팅 말과 달리 앱은 버튼 답을 보관했다가 나중에 보내지 않는다(§10).

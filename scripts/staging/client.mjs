@@ -20,10 +20,10 @@ function patch(state, ops) {
 }
 
 /**
- * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal }} o
- * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도).
+ * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void }} o
+ * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도). `onDrop` 은 api 가 연결을 끊었을 때.
  */
-export async function createClient({ api, sub, invites, signal: first }) {
+export async function createClient({ api, sub, invites, signal: first, onDrop }) {
   let signal = first;
   /** api 에서 받은 글 전부. 비밀 값이 섞였는지 뒤진다. */
   const received = [];
@@ -77,13 +77,14 @@ export async function createClient({ api, sub, invites, signal: first }) {
 
   // ── 사건 ──
 
-  const { lastEventId, openCards } = await call('GET', '/v1/messages?limit=1');
+  const { lastEventId } = await call('GET', '/v1/messages?limit=1');
   const frames = [];
   const waiters = new Set();
   const wake = () => waiters.forEach((w) => w());
   // Node 의 WebSocket 은 둘째 인자로 헤더를 받는다.
   const ws = new WebSocket(`${api.replace(/^http/, 'ws')}/v1/ws?after=${lastEventId ?? 0}`, { headers: { authorization: `Bearer ${token}` } });
   let closed = false;
+  let closing = false;
   ws.addEventListener('message', (e) => {
     received.push(String(e.data));
     frames.push(JSON.parse(String(e.data)));
@@ -91,6 +92,7 @@ export async function createClient({ api, sub, invites, signal: first }) {
   });
   ws.addEventListener('close', () => {
     closed = true;
+    if (!closing) onDrop?.();
     wake();
   });
   signal.addEventListener('abort', wake);
@@ -143,6 +145,24 @@ export async function createClient({ api, sub, invites, signal: first }) {
   }
   const finished = (cardId) => until(cardId, (s) => DONE.has(s.status), '작업 끝').then(() => card(cardId));
 
+  /** 카드가 속한 작업. */
+  async function taskOf(cardId) {
+    const { taskId } = await call('GET', `/v1/cards/${cardId}`);
+    if (!taskId) throw new Error('api 가 카드의 작업(taskId)을 주지 않는다');
+    return taskId;
+  }
+
+  /** `from` 뒤에 뜬 요청 카드 가운데 `taskCardId` 의 작업 것. 다른 작업의 카드는 지나친다. */
+  async function own(from, taskCardId, match, what) {
+    const taskId = await taskOf(taskCardId);
+    let at = from;
+    for (;;) {
+      const found = await next(at, (f, i) => f.type === 'card.created' && !f.payload.bundleRef.startsWith('task-card@') && match(f.payload) && { ...f.payload, at: f.ts, next: i + 1 }, what);
+      if ((await taskOf(found.cardId)) === taskId) return found;
+      at = found.next;
+    }
+  }
+
   // ── 온보딩 ──
 
   let me = await call('GET', '/v1/me');
@@ -153,11 +173,22 @@ export async function createClient({ api, sub, invites, signal: first }) {
   if (me.onboardingStep === 'setting') await next(0, (f) => f.type === 'pickle.ready', 'pickle.ready');
   await call('PUT', '/v1/pickle/autonomy', { autonomy: 'ask_irreversible' });
 
-  // 앞선 실행이 남긴 카드는 거절하고 시작한다.
-  for (const c of openCards ?? []) {
-    const state = c.state ?? (await card(c.cardId ?? c.id));
-    if (state.form) await call('POST', `/v1/vault/requests/${state.requestId}/dismiss`, { reason: 'closed' });
-    else if (state.options) answer(state.requestId, state.options.at(-1).id);
+  // 앞선 실행이 남긴 작업은 그만두고(되살아나 카드를 띄운다), 남은 카드는 거절하고 시작한다.
+  const { messages: past } = await call('GET', '/v1/messages?limit=100');
+  const left = [];
+  for (const m of past) {
+    if (m.kind === 'card' && m.body.bundleRef.startsWith('task-card@') && !DONE.has((await card(m.body.cardId)).status)) left.push(m.body.cardId);
+  }
+  if (left.length) {
+    say('전부 취소해');
+    const ended = (cardId) => next(0, (f) => f.type === 'card.patch' && f.payload.cardId === cardId && f.payload.ops.some((o) => o.path === '/status' && DONE.has(o.value)), '남은 작업 그만두기');
+    await Promise.all(left.map(ended));
+  }
+  const { openCards: still } = await call('GET', '/v1/messages?limit=1');
+  for (const c of still ?? []) {
+    if (c.state.form) await call('POST', `/v1/vault/requests/${c.state.requestId}/dismiss`, { reason: 'closed' });
+    else if (c.state.options) answer(c.state.requestId, c.state.options.at(-1).id);
+    else if (c.state.requestId) await call('POST', `/v1/requests/${c.state.requestId}/takeover/dismiss`, {});
   }
 
   // ── 비밀 보관 ──
@@ -230,5 +261,8 @@ export async function createClient({ api, sub, invites, signal: first }) {
     signal.addEventListener('abort', wake);
   };
 
-  return { sub, extend, call, frames, next, say, answer, card, created, until, finished, vault, received, close: () => ws.close() };
+  return { sub, extend, call, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
+    closing = true;
+    ws.close();
+  } };
 }
