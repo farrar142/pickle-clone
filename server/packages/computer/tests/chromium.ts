@@ -4,6 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
+/** 시험에서 같은 Chromium 에 하나 더 붙을 때(playwright-core 가 없는 패키지). */
+export { chromium };
+export type { Page } from 'playwright-core';
+
 /** 시험에서 띄울 Chromium 실행 파일. CI 는 `CHROMIUM_PATH=google-chrome`, 로컬은 Playwright 가 받아 둔 것이나 Edge. */
 export function findChromium(): string | null {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;

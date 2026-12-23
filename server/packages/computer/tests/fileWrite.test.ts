@@ -67,7 +67,7 @@ describe('file_write append', () => {
   it('append 는 같은 작업에서 앞서 쓴 내용 뒤에 이어 붙여 통째로 쓰고, 단계 줄은 「이어 썼어요」', async () => {
     const { ComputerTools } = await import('../src/tools.js');
     const { fs, written } = fakeFs();
-    const tools = new ComputerTools({ taskId: 't1', browser: { vault: { redact: async (t: string) => t } } as never, fs, outputs: {} as never });
+    const tools = new ComputerTools({ taskId: 't1', browser: { takeTabMoved: () => false, vault: { redact: async (t: string) => t } } as never, fs, outputs: {} as never });
     await tools.execute('file_write', { path: '긴문서.md', content: '# 1부\n' }, { seq: 1 });
     const r = await tools.execute('file_write', { path: '긴문서.md', content: '# 2부\n', append: true }, { seq: 2 });
     expect(r).toMatchObject({ ok: true, label: '긴문서.md 파일에 이어 썼어요', file: { path: '긴문서.md' } });

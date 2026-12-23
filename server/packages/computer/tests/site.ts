@@ -10,7 +10,11 @@ export async function startSite(): Promise<{ origin: string; hits: string[]; sto
     const u = new URL(req.url ?? '/', 'http://x');
     hits.push(u.pathname + u.search);
     res.setHeader('content-type', 'text/html; charset=utf-8');
-    if (u.pathname === '/about') {
+    if (u.pathname === '/shop') {
+      res.end(page('가게', `<h1>가게</h1><button onclick="window.open('/login')">로그인 창</button>`));
+    } else if (u.pathname === '/login') {
+      res.end(page('로그인 창', '<button onclick="window.close()">마치기</button>'));
+    } else if (u.pathname === '/about') {
       res.end(page('소개 페이지', '<h1>소개</h1><p>피클 시험용 사이트입니다.</p>'));
     } else if (u.pathname === '/order') {
       res.end(page('주문', '<form action="/done"><button type="submit">주문하기</button></form>'));

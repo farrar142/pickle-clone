@@ -1,3 +1,4 @@
+import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PERMISSION_ALONE_TEXT, permissionTaskLimitText, permissionWaitingLimitText } from '@pickle/agent';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DEV_LLM_API_KEY, devLlmOptionsFromEnv, startDevLlm } from '../src/devLlm.js';
@@ -209,10 +210,10 @@ describe('가짜 모델 서버 — 가짜 캡차', () => {
   });
 
   it('done 이면 다시 읽어 주문하고, 그만두거나 시간이 넘으면 주문하지 않는다', () => {
-    expect(after(...opened, ['request_takeover', 'done'])).toMatchObject({ name: 'browser_read' });
-    expect(after(...opened, ['request_takeover', 'done'], ['browser_read', solved])).toMatchObject({ name: 'browser_click', input: { ref: 'e2' } });
-    expect(after(...opened, ['request_takeover', 'dismissed'])).toEqual({ type: 'tool_use', name: 'end_declined', input: {} });
-    expect(after(...opened, ['request_takeover', 'timeout'])).toMatchObject({ name: 'end_declined', input: { unable: true } });
+    expect(after(...opened, ['request_takeover', TAKEOVER_DONE_TEXT])).toMatchObject({ name: 'browser_read' });
+    expect(after(...opened, ['request_takeover', TAKEOVER_DONE_TEXT], ['browser_read', solved])).toMatchObject({ name: 'browser_click', input: { ref: 'e2' } });
+    expect(after(...opened, ['request_takeover', TAKEOVER_DISMISSED_TEXT])).toEqual({ type: 'tool_use', name: 'end_declined', input: {} });
+    expect(after(...opened, ['request_takeover', TAKEOVER_TIMEOUT_TEXT])).toMatchObject({ name: 'end_declined', input: { unable: true } });
   });
 });
 
