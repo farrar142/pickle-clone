@@ -141,10 +141,12 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 19개(`STAGING_LIVE_URL` 이 없으면 18개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 20개(`STAGING_LIVE_URL` 이 없으면 19개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
 | `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 240). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
+
+통화 항목은 LiveKit 에 직접 붙는다(`LIVEKIT_PUBLIC_URL` 의 신호 포트와 TCP·UDP 소리 포트). `say` 로 한 번, `scripts/staging/call.wav`(합성음)로 한 번 말해 말풍선과 답 소리를 확인하고, 말 끝에서 글·답 글·첫 소리까지의 시간을 찍는다. 안 되면 「끊긴 곳」을 함께 찍고, 통화가 꺼진 서버에서는 건너뛴다.
 
 항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 가게에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다.
 
