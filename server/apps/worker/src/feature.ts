@@ -26,6 +26,7 @@ export interface Connected {
   mail?: boolean;
   calendar?: boolean;
   reminder?: boolean;
+  phone?: boolean;
 }
 
 export interface ChatToolContext {

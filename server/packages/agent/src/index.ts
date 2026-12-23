@@ -13,6 +13,7 @@ export * from './autonomy.js';
 export * from './permission.js';
 export * from './cards.js';
 export * from './connect.js';
+export * from './phone.js';
 export * from './reader.js';
 export * from './settings.js';
 export * from './now.js';
