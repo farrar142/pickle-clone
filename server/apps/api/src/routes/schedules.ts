@@ -62,7 +62,7 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
   };
 
   route('GET', '/v1/schedules', async (_req, _reply, userId): Promise<SchedulesResponse> => {
-    if (!ctx.connect.enabled) return { schedules: [] };
+    if (!ctx.connect.enabled) return { schedules: [], disabled: true };
     // 끝난 것은 마지막 실행이 아직 도는 동안만 보인다.
     const running = exists(db.select({ id: scheduleRuns.id }).from(scheduleRuns).where(and(eq(scheduleRuns.scheduleId, schedules.id), inArray(scheduleRuns.status, UNFINISHED_RUNS))));
     const rows = await db
