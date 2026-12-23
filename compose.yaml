@@ -23,7 +23,9 @@ services:
 
   redis:
     image: mirror.gcr.io/library/redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    # live 계정(읽기·구독만)은 profile live 가 쓴다. 기본 계정은 개발에서 비밀번호 없이 둔다.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--user", "live", "on", ">dev-live-redis-fake", "resetkeys", "%R~live:lease:*", "%R~live:host:*", "resetchannels", "&live:kill", "&live:host:*", "-@all", "+get", "+exists", "+subscribe", "+unsubscribe", "+ping"]
+    networks: [default, live]
     ports:
       - "127.0.0.1:${DEV_REDIS_PORT:-46379}:6379"
     volumes:
@@ -57,6 +59,8 @@ services:
       COMPUTER_MEM_LIMIT: ${COMPUTER_MEM_LIMIT:-1536m}
       COMPUTER_CPUS: ${COMPUTER_CPUS:-1}
       COMPUTER_MAX_CONCURRENT: ${COMPUTER_MAX_CONCURRENT:-2}
+      LAUNCHER_LIVE_CONTAINER: ${LAUNCHER_LIVE_CONTAINER:-pickle-dev-live}
+      TAKEOVER_CPUS: ${TAKEOVER_CPUS:-2}
       LAUNCHER_PORT: "8090"  # 호스트에 열지 않는다(가짜 IdP 의 8090 과 겹치지 않는다)
     networks: [launcher]
     volumes:
@@ -111,6 +115,33 @@ services:
     ports:
       - "127.0.0.1:${DEV_LLM_PORT:-8092}:${DEV_LLM_PORT:-8092}"
 
+  # --- profile live: 브라우저 직접 조작의 live 와 TURN 중계. 값은 모두 개발용 가짜다 ---
+  # api 는 호스트에서 돈다. .env 의 api 쪽 값(LIVE_PUBLIC_URL 등)은 .env.example 을 본다.
+  live:
+    profiles: [live]
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-dev-app
+    command: ["live"]
+    container_name: ${LAUNCHER_LIVE_CONTAINER:-pickle-dev-live}
+    environment:
+      LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:-http://127.0.0.1:18421}
+      LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:-dev-live-token-fake}
+      LIVE_API_URL: http://devhost:8080
+      LIVE_REDIS_URL: redis://live:dev-live-redis-fake@redis:6379
+    extra_hosts: ["devhost:host-gateway"]
+    depends_on: [redis]
+    networks: [live]
+    ports:
+      - "127.0.0.1:${LIVE_BIND_PORT:-18421}:8080"
+
+  # 호스트 네트워크라 리눅스에서만 영상이 지난다. LIVE_TURN_IP 는 컨테이너에서 닿는 호스트 주소를 넣는다.
+  coturn:
+    profiles: [live]
+    extends: { file: docker-compose.live.yml, service: coturn }
+    environment:
+      LIVE_TURN_IP: ${LIVE_TURN_IP:-127.0.0.1}
+      LIVE_TURN_SECRET: ${LIVE_TURN_SECRET:-dev-turn-secret-fake}
+
   # --- profile vault: 비밀 보관(vault-node 와 그 앞의 vault-gate). 토큰·비밀번호는 모두 개발용 가짜다 ---
   # 호스트의 api·worker: VAULT_GATE_URL=http://127.0.0.1:48090 과 아래 토큰을 .env 에 둔다.
   vault-gate:
@@ -158,6 +189,8 @@ services:
 networks:
   launcher:
     internal: true
+  # redis·live 만 있다. api 는 호스트에서 돌아 internal 로 두지 않는다.
+  live:
   vault-node:
     internal: true
 

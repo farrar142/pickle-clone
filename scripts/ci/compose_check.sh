@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며,
+# 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며(직접 조작을 켜면 api·live 둘),
 # .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
 # 비밀 보관은 네트워크 분리·서비스별 비밀값·노드 이미지 고정을 본다(03 §14).
 #   bash scripts/ci/compose_check.sh
@@ -109,4 +109,55 @@ for (const [marker, allowed] of Object.entries(owners)) {
 grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개발 compose 의 vault-node 이미지가 deploy/vault-node/image 와 다르다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge' .github/workflows/release.yml || { echo "✗ release 가 다리 이미지를 올리지 않는다" >&2; exit 1; }
 grep -qF 'needs: [reuse, check, image, bridge-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리 이미지를 기다리지 않는다" >&2; exit 1; }
+# 4) 직접 조작(docker-compose.live.yml). coturn 은 호스트 네트워크라 포트 검사에 안 잡히므로 설정을 만들어 따로 본다.
+sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"
+live_cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml --project-directory "$tmp" --profile prefetch --profile setup --profile claude-bridge config --format json)"
+# coturn 의 시작 스크립트를 가짜 turnserver 로 돌려 설정 파일을 만든다(config 출력의 $$ 는 $ 다).
+mkdir "$tmp/bin"
+printf '#!/bin/sh\n' >"$tmp/bin/turnserver"
+chmod +x "$tmp/bin/turnserver"
+node -e 'process.stdout.write(JSON.parse(process.argv[1]).services.coturn.entrypoint[2].replaceAll("$$", "$"))' "$live_cfg" >"$tmp/coturn.sh"
+LIVE_TURN_IP=192.0.2.5 LIVE_TURN_SECRET=marker-turn LIVE_TURN_PEER_POOL=10.240.0.0/16 TURN_CONF="$tmp/turn.conf" PATH="$tmp/bin:$PATH" sh "$tmp/coturn.sh"
+relay="$(sed -n 's/^relay=\([0-9:]*\)$/\1/p' deploy/live-firewall.sh)"
+node -e '
+const c = JSON.parse(process.argv[1]);
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+const s = c.services;
+
+const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n} ${p.host_ip}:${p.target}`)).sort();
+if (ports.join() !== "api 127.0.0.1:8080,live 127.0.0.1:8080") fail("live 를 켜면 바깥에 여는 포트는 api·live 의 127.0.0.1 둘이어야 한다: " + ports);
+if (s.coturn.network_mode !== "host" || s.coturn.ports) fail("coturn 은 호스트 네트워크에서 돈다");
+
+const members = (net) => Object.entries(s).filter(([, v]) => net in (v.networks ?? {})).map(([n]) => n).sort().join();
+if (c.networks.live?.internal !== true) fail("live 네트워크는 internal 이어야 한다");
+if (members("live") !== "api,live,redis") fail("live 네트워크에는 api·live·redis 만: " + members("live"));
+if (members("live-edge") !== "live") fail("live-edge 네트워크에는 live 만: " + members("live-edge"));
+if (Object.keys(s.live.networks).sort().join() !== "live,live-edge") fail("live 는 제 두 네트워크에만 있어야 한다");
+const keys = Object.keys(s.live.environment).sort().join();
+if (keys !== "LIVE_API_URL,LIVE_INTERNAL_TOKEN,LIVE_PUBLIC_URL,LIVE_REDIS_URL") fail("live 가 받는 env 키가 다르다: " + keys);
+if (s.live.volumes || s.live.env_file) fail("live 는 볼륨·env_file 이 없어야 한다");
+const sock = Object.entries(s).filter(([, v]) => (v.volumes ?? []).some((x) => String(x.source).includes("docker.sock"))).map(([n]) => n);
+if (sock.join() !== "launcher") fail("docker.sock 은 launcher 에만: " + sock);
+if (s.launcher.environment.LAUNCHER_LIVE_CONTAINER !== s.live.container_name) fail("launcher 가 붙일 이름이 live 컨테이너 이름과 다르다");
+
+const redis = s.redis.command.join(" ");
+if (!redis.includes("--requirepass ")) fail("live 를 켜면 Redis 기본 계정에 비밀번호가 있어야 한다");
+const acl = redis.slice(redis.indexOf("--user live "));
+if (!acl.endsWith("-@all +get +exists +subscribe +unsubscribe +ping") || !acl.includes("%R~live:lease:*") || acl.includes(" ~")) fail("Redis 의 live 계정은 읽기·구독만: " + acl);
+for (const n of ["api", "worker"]) if (!s[n].environment.REDIS_URL.startsWith("redis://default:")) fail(n + " 가 Redis 비밀번호를 쓰지 않는다");
+
+const conf = require("fs").readFileSync(process.argv[2], "utf8").split("\n");
+const val = (k) => conf.find((l) => l.startsWith(k + "="))?.slice(k.length + 1);
+for (const l of ["use-auth-secret", "static-auth-secret=marker-turn", "no-tcp-relay", "no-multicast-peers",
+  "denied-peer-ip=0.0.0.0-255.255.255.255", "denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"])
+  if (!conf.includes(l)) fail("coturn 설정에 없다: " + l);
+const allowed = conf.filter((l) => l.startsWith("allowed-peer-ip="));
+const want = Array.from({ length: 256 }, (_, i) => `allowed-peer-ip=10.240.${i}.2-10.240.${i}.254`);
+if (allowed.join() !== want.join()) fail("coturn 이 허용하는 피어는 작업 풀의 /24 마다 .2-.254 여야 한다");
+const total = Number(val("total-quota")), user = Number(val("user-quota")), bps = Number(val("max-bps"));
+if (!(total > 0 && user > 0 && user <= total && bps > 0 && Number(val("bps-capacity")) >= bps * total)) fail("coturn 쿼터: bps-capacity ≥ max-bps × total-quota 여야 한다");
+if (val("min-port") + ":" + val("max-port") !== process.argv[3]) fail("relay 포트 범위가 deploy/live-firewall.sh 와 다르다: " + process.argv[3]);
+' "$live_cfg" "$tmp/turn.conf" "$relay"
+# 스테이징 겹침도 해석된다.
+LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config -q
 echo "✓ compose 검사 통과"

@@ -133,6 +133,14 @@ docker compose --profile computer up -d --build                         # launch
 - 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`.
 - 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 거둔다.
 
+## 직접 조작(로컬)
+
+```sh
+docker compose --profile computer --profile live up -d --build   # live http://127.0.0.1:18421, coturn
+```
+
+api(호스트)와 worker 의 `.env` 에 `LIVE_PUBLIC_URL=http://127.0.0.1:18421`, `LIVE_INTERNAL_TOKEN=dev-live-token-fake`, `LIVE_TURN_SECRET=dev-turn-secret-fake`, `LIVE_TURN_URLS=turn:<LIVE_TURN_IP>:3478` 을 둔다. 영상까지 지나가게 하려면 리눅스에서 `LIVE_TURN_IP` 를 컨테이너에서 닿는 호스트 주소로 준다.
+
 ## 가짜 가게
 
 ```sh
@@ -165,4 +173,4 @@ worker 의 env 와 알아듣는 말은 [docs/dev-llm.md](docs/dev-llm.md).
 | `server/packages/protocol` | 서버 주도 UI 식 해석기·번들 검증기·이벤트 타입 |
 | `android/` | Kotlin·Compose 앱: `app`·`protocol`·`interpreter`(번들 해석·렌더)·`storage` |
 | `schema/` | UI 번들·이벤트 JSON Schema와 공용 fixtures |
-| `deploy/`, `docker-compose.prod.yml`, `Jenkinsfile` | 운영 배포 |
+| `deploy/`, `docker-compose.prod.yml`·`docker-compose.live.yml`, `Jenkinsfile` | 운영 배포 |

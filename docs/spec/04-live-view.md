@@ -345,10 +345,12 @@ stateDiagram-v2
 |---|---|
 | api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600, 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(600, 마지막 조작부터) |
 | worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_MAX_PER_TASK`(3) |
-| live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`, `LIVE_REDIS_URL` |
-| coturn | `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
+| live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`(비우면 `http://api:8080`), `LIVE_REDIS_URL`(비우면 compose 가 만든다), `LIVE_BIND_PORT`(18421) |
+| redis | `LIVE_REDIS_PASSWORD`(live 계정, 읽기·구독만), `LIVE_REDIS_ADMIN_PASSWORD`(기본 계정) |
+| coturn | `LIVE_TURN_IP`, `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
 | launcher | `COMPUTER_IMAGE`, `TAKEOVER_CPUS`(2), `LAUNCHER_LIVE_CONTAINER`(live 컨테이너 이름) |
 
+- live·coturn·Redis 계정은 `docker-compose.live.yml` 에 있고, `deploy.sh` 는 `LIVE_PUBLIC_URL` 이 있을 때만 겹친다. 절차는 `docs/operations.md` 「직접 조작」.
 - relay 주소는 컨테이너에서 닿는 호스트 주소다. 그 주소에 공개 주소 매핑이 걸려 후보가 바뀌지 않아야 한다.
 - 넘기기의 상한은 launcher 의 컨테이너 최대 나이(기본 3600초)다. 스테이징은 `TAKEOVER_*` 를 당기고, 상한 시험은 api·worker 층에서 `capAt` 을 직접 넣어 본다.
 - `LIVE_PUBLIC_URL` 이 없으면 도구·화면이 꺼진 채 지금처럼 돈다. 이미지 교체는 그와 따로 되고 되돌릴 수 있다.

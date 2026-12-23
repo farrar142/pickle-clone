@@ -3,6 +3,7 @@
 # 입력: APP_IMAGE(올릴 이미지:커밋 SHA), PICKLE_DEPLOY_DIR(환경 파일 .env 가 있는 폴더, Jenkins 설정).
 # 전역 DEPLOY_DIR 은 다른 서비스 것이라 읽지 않는다.
 # compose 파일은 저장소의 docker-compose.prod.yml, 프로젝트 폴더는 PICKLE_DEPLOY_DIR 이다.
+# .env 에 LIVE_PUBLIC_URL 이 있으면 docker-compose.live.yml 을 겹쳐 live·coturn 도 올린다(직접 조작). 없으면 겹치지 않는다.
 # 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → vault·api·worker·launcher 교체 → 헬스.
 # vault-node 는 이미지·설정이 같으면 다시 만들어지지 않는다(다시 만들면 켜 둔 접근이 사라진다).
 # 종료 코드: 1 교체 전에 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
@@ -18,19 +19,35 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 # 라이브러리가 주는 값을 지운다 — 프로젝트 이름·파일이 바뀌면 떠 있는 서비스와 다른 묶음이 생긴다.
 unset COMPOSE_PROJECT_NAME COMPOSE_FILE
 export APP_IMAGE
+
+# .env 에 값(빈 따옴표·주석 제외)이 있는 키인가.
+has_value() { grep -qE "^$1=[\"']?[^\"'[:space:]#]" "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; }
+
+files=(-f "$repo/docker-compose.prod.yml")
+live=()
+turn=()
+if has_value LIVE_PUBLIC_URL; then
+  # 빠진 채 올리면 Redis 가 비밀번호 없이 뜨거나 live 가 되풀이해 죽는다. 교체 전에 멈춘다.
+  for key in LIVE_INTERNAL_TOKEN LIVE_TURN_URLS LIVE_TURN_SECRET LIVE_TURN_IP LIVE_REDIS_PASSWORD LIVE_REDIS_ADMIN_PASSWORD; do
+    has_value "$key" || { echo "LIVE_PUBLIC_URL 이 있는데 $key 가 비어 있다" >&2; exit 1; }
+  done
+  files+=(-f "$repo/docker-compose.live.yml")
+  live=(live coturn)
+  turn=(coturn)
+fi
 compose() {
-  docker compose -p pickle-clone -f "$repo/docker-compose.prod.yml" --project-directory "$PICKLE_DEPLOY_DIR" "$@"
+  docker compose -p pickle-clone "${files[@]}" --project-directory "$PICKLE_DEPLOY_DIR" "$@"
 }
 
 # 모델 다리는 .env 의 COMPOSE_PROFILES 에 켠 배포에만 받고 올린다.
 bridge=()
 if grep -qE '^COMPOSE_PROFILES=.*claude-bridge' "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then bridge=(claude-bridge); fi
 
-compose pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} || exit 1
+compose pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${turn[@]+"${turn[@]}"} || exit 1
 # 컴퓨터(kernel-images) 이미지는 작업 시작 때 받지 않으니 미리 받아 둔다.
 compose --profile prefetch pull computer-image || exit 1
 compose up -d --wait db redis minio || exit 1
 compose run --rm -T vault-setup <"$repo/deploy/vault-node/setup.sh" || exit 1
 compose run --rm api migrate || exit 1
 # worker·launcher 는 api 와 같은 이미지다. 교체된 worker 는 시작 때 남은 작업·컨테이너를 정리한다(§8).
-compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} || exit 2
+compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} ${live[@]+"${live[@]}"} || exit 2
