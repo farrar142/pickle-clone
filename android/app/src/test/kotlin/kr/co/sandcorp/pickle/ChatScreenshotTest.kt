@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.interpreter.parseBundle
 import kr.co.sandcorp.pickle.protocol.CardSnapshot
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.ConnectionState
 import kr.co.sandcorp.pickle.protocol.OlderHistory
 import kr.co.sandcorp.pickle.ui.CardsUi
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
@@ -73,6 +74,7 @@ class ChatScreenshotTest {
                 ),
                 status = "웹 둘러보는 중",
                 loaded = true,
+                connection = ConnectionState.Online,
             ),
             "",
         ),
@@ -85,6 +87,7 @@ class ChatScreenshotTest {
                     "p1" to snap("""{"status":"open","requestId":"r1","title":"「가람마트」 주문","summary":"우유 2개, 식빵 1개 · 12,400원","options":[{"id":"ok","label":"주문하기","style":"primary"},{"id":"no","label":"주문하지 않기"}]}"""),
                 ),
                 loaded = true,
+                connection = ConnectionState.Online,
             ),
             "",
         ),
@@ -96,11 +99,12 @@ class ChatScreenshotTest {
                     mine("예산은 1인 4만 원", pending = true), mine("우유는 1개 더 담아서 다시 해 줘", failed = true),
                 ),
                 loaded = true,
+                connection = ConnectionState.Online,
                 older = OlderHistory.Failed,
             ),
             "",
         ),
-        Triple("card-number", ChatState(items = listOf(mine("결제는 이 카드로 해")), loaded = true), "4111 1111 1111 1111"),
+        Triple("card-number", ChatState(items = listOf(mine("결제는 이 카드로 해")), loaded = true, connection = ConnectionState.Online), "4111 1111 1111 1111"),
         Triple("loading", ChatState(), ""),
     )
 

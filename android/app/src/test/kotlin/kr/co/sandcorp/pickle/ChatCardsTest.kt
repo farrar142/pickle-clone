@@ -11,6 +11,7 @@ import kr.co.sandcorp.pickle.interpreter.parseBundle
 import kr.co.sandcorp.pickle.protocol.CardSnapshot
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.ConnectionState
 import kr.co.sandcorp.pickle.ui.ArchiveActions
 import kr.co.sandcorp.pickle.ui.CardsUi
 import kr.co.sandcorp.pickle.ui.ChatHomeScreen
@@ -40,7 +41,7 @@ class ChatCardsTest {
             PickleTheme {
                 ChatHomeScreen(
                     pickleName = "피클",
-                    state = ChatState(items = items, loaded = true, cards = cards),
+                    state = ChatState(items = items, loaded = true, cards = cards, connection = ConnectionState.Online),
                     onSend = {},
                     onChoose = { _, _ -> },
                     onSignOut = {},

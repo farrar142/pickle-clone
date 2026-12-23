@@ -188,7 +188,6 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val kind = if (mime.startsWith("text/markdown") || name.endsWith(".md", ignoreCase = true)) stringResource(R.string.artifact_kind_md) else mime
     Row(
         Modifier
-            .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
             .fillMaxWidth()
             .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.card)
             .border(PickleTheme.sizes.divider, MaterialTheme.colorScheme.outlineVariant, PickleTheme.shapes.card)
