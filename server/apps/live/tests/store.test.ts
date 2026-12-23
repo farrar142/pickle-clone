@@ -4,7 +4,8 @@ import { LIVE_KILL_CHANNEL, liveHostKey, liveLeaseKey } from '@pickle/protocol';
 import { redisLiveStore } from '../src/store.js';
 import { Inbox } from './fakes.js';
 
-const redis = new Redis(process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379');
+// 운영(main.ts)과 같게 ready check 를 끈다. 켜면 복제한 연결의 SUBSCRIBE 가 INFO 보다 먼저 나갈 때 ready check 가 깨진다.
+const redis = new Redis(process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379', { enableReadyCheck: false });
 const store = redisLiveStore(redis);
 const id = `live-test-${process.pid}-${Date.now()}`;
 
