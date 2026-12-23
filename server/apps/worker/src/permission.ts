@@ -4,7 +4,7 @@ import type { Redis } from 'ioredis';
 import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage, type AnsweredCard } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, pickles, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope } from '@pickle/events';
+import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope, subscriberConnection } from '@pickle/events';
 import type { ResultFile } from './artifacts.js';
 import { INTERRUPTED_CALL_TEXT } from './texts.js';
 import { transitionTask } from './taskState.js';
@@ -248,7 +248,7 @@ export interface AwaitInput {
  */
 export async function awaitAnswer(deps: { db: Db; redis: Redis }, o: AwaitInput): Promise<{ answer: string; answeredBy: string | null; optionId: string | null; optionLabel?: string; card: AnsweredCard; startedAt: Date } | null> {
   const { db, redis } = deps;
-  const sub = redis.duplicate({ enableReadyCheck: false });
+  const sub = subscriberConnection(redis);
   let wake = (): void => {};
   let broken = false;
   let preempted = false;

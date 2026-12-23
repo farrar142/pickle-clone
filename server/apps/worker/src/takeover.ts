@@ -7,7 +7,7 @@ import type { Redis } from 'ioredis';
 import { logFailure } from '@pickle/agent';
 import type { ComputerEndpoint, ComputerHost, LiveStream, TakeoverRun, TakeoverScreen } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, type Db, type TakeoverData, type TakeoverResult } from '@pickle/db';
-import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush } from '@pickle/events';
+import { closeTakeover, createTakeoverTx, patchCardTx, permissionChannel, publishEnvelope, readTakeover, type TakeoverPush, subscriberConnection } from '@pickle/events';
 import { liveConnKey, liveHostKey, liveLeaseKey, LIVE_LEASE_RENEW_MS, LIVE_LEASE_TTL_SECONDS, takeoverChannel, TAKEOVER_PREPARE, type LiveConnValue } from '@pickle/protocol';
 import { releaseContainer, type PermissionLimits, type ResumeState } from './permission.js';
 import { transitionTask } from './taskState.js';
@@ -167,7 +167,7 @@ export interface TakeoverEnded {
  */
 export async function awaitTakeover(deps: { db: Db; redis: Redis }, live: LiveDeps, o: AwaitTakeover): Promise<TakeoverEnded> {
   const { db, redis } = deps;
-  const sub = redis.duplicate({ enableReadyCheck: false });
+  const sub = subscriberConnection(redis);
   let wake = (): void => {};
   let dirty = false;
   const poke = (): void => {

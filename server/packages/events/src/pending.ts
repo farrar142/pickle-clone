@@ -1,4 +1,5 @@
 import type { Redis } from 'ioredis';
+import { subscriberConnection } from './bus.js';
 
 /**
  * 사용자별 「아직 안 끝난 일」 표시. 버튼 답이 새 말의 판정을 기다리고(`judging`), 대화 차례가 그렇게 기다리던
@@ -29,7 +30,7 @@ export async function waitNonePending(redis: Redis, kind: PendingKind, userId: s
   };
   if ((await latest()) === null) return;
   const deadline = Date.now() + timeoutMs;
-  const sub = redis.duplicate({ enableReadyCheck: false });
+  const sub = subscriberConnection(redis);
   let wake = (): void => {};
   try {
     sub.on('message', () => wake());
