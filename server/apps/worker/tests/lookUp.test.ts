@@ -124,7 +124,7 @@ describe('look_up', () => {
     const ctx = { userId, messageId: crypto.randomUUID(), userText: '' };
     expect(await lookUpFeature.chatTools!(deps, ctx)).toBeNull();
     const closed = { ...deps, connect: { ...deps.connect, personalDataProviders: ['local'] } };
-    expect(await linkFeature.chatTools!(closed, ctx)).toBeNull();
+    expect((await linkFeature.chatTools!(closed, ctx))!.tools).toEqual({});
     expect(await lookUpFeature.chatTools!(closed, { ...ctx, userId: await connected() })).toBeNull();
   });
 
