@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { contacts, peerErrands, peerMessages, peerProposals, peerQuestions } from '@pickle/db';
-import { answerProposal, answerQuestion, cancelAppointment, cancelErrand, peerNameOf, proposalRows, type OwnerResult } from '@pickle/events';
+import { answerProposal, answerQuestion, cancelAppointment, cancelErrand, peerNameOf, proposalRows, proposalStatusFor, type OwnerResult } from '@pickle/events';
 import { asksForSecret, maskCardNumbers, SAY_MAX, type ErrandDetailDto, type ErrandSummaryDto, type ProposalDto } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -35,11 +35,17 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
     const [m] = await db.select({ text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, e.id)).orderBy(asc(peerMessages.n)).limit(1);
     return m?.text ?? '';
   };
+  const appointmentCancelled = async (e: Errand, userId: string): Promise<boolean> => {
+    const side = e.requesterId === userId ? 'requester' : 'responder';
+    const rows = await db.select().from(peerProposals).where(and(eq(peerProposals.errandId, e.id), eq(peerProposals.kind, 'appointment')));
+    return rows.some((p) => proposalStatusFor(p, userId, side) === 'cancelled');
+  };
   const summary = async (e: Errand, userId: string): Promise<ErrandSummaryDto> => ({
     id: e.id,
     firstLine: await firstLine(e, userId),
     state: e.state,
     closedReason: e.closedReason,
+    ...(e.closedReason === 'agreed' && (await appointmentCancelled(e, userId)) ? { appointmentCancelled: true } : {}),
     createdAt: e.createdAt.toISOString(),
   });
 
@@ -85,7 +91,7 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
             kind: p.kind,
             rows: proposalRows(p),
             myAnswer: mine ? p.requesterAnswer : p.responderAnswer,
-            status: p.status,
+            status: proposalStatusFor(p, userId, mine ? 'requester' : 'responder'),
             cancellable: p.kind === 'appointment' && p.status === 'agreed' && !hidden,
           };
         }),

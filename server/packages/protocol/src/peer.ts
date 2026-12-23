@@ -134,6 +134,8 @@ export interface ErrandSummaryDto {
   firstLine: string;
   state: ErrandState;
   closedReason: ClosedReason | null;
+  /** 확정했던 약속을 취소했다(`closedReason` 은 `agreed` 그대로다). */
+  appointmentCancelled?: boolean;
   createdAt: string;
 }
 

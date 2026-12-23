@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, contacts, messages, peerErrands, peerProposals, permissionRequests, tasks } from '@pickle/db';
-import { answerProposal, createPeerTasks, onDisconnected, PEER_TASK_DONE_TEXT, permissionChannel, putPeerResultCardTx, runPeer, type PeerDeps, type TaskCardState } from '@pickle/events';
+import { answerProposal, createPeerTasks, onDisconnected, PEER_TASK_DONE_TEXT, permissionChannel, putPeerCardTx, putPeerResultCardTx, reportPeerTask, runPeer, type PeerDeps, type TaskCardState } from '@pickle/events';
 import { historyOf } from '../src/turn.js';
 import { doneWork, promptState } from '../src/promptState.js';
 import { runTask } from '../src/task.js';
@@ -27,7 +27,7 @@ afterAll(async () => {
 });
 
 /** 요청자의 부탁을 응답자가 승인해 작업이 생긴 데까지. */
-const approved = async () => {
+const approved = async (resultCard = true) => {
   const [requesterId, responderId] = [await newSettingUser(e, '민수'), await newSettingUser(e)];
   await e.t.db.insert(contacts).values([
     { userId: responderId, peerUserId: requesterId, alias: '민수' },
@@ -38,7 +38,7 @@ const approved = async () => {
     .insert(peerProposals)
     .values({ errandId: errand!.id, version: 1, kind: 'action', targetUserId: responderId, rows: [{ label: '상품', value: '비밀스러운 귤' }], expiresAt: new Date(Date.now() + 60_000) })
     .returning({ id: peerProposals.id });
-  await runPeer(deps, (w) => putPeerResultCardTx(w.tx, requesterId, { errandId: errand!.id, title: '지은', outcome: '맡아서 하기로 했어요', peerText: null, peerSource: null, rows: [] }));
+  if (resultCard) await runPeer(deps, (w) => putPeerResultCardTx(w.tx, requesterId, { errandId: errand!.id, title: '지은', outcome: '맡아서 하기로 했어요', peerText: null, peerSource: null, rows: [] }));
   expect(await answerProposal(deps, responderId, p!.id, { version: 1, approve: true })).toEqual({ result: 'ok' });
   const [task] = await e.t.db.select().from(tasks).where(eq(tasks.userId, responderId));
   return { requesterId, responderId, errandId: errand!.id, taskId: task!.id };
@@ -48,6 +48,15 @@ const outcomeOf = async (userId: string) => ((await e.t.db.select().from(cards).
 const historyText = async (userId: string) => (await historyOf({ db: e.t.db }, await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq))).map((h) => h.text);
 
 describe('부탁 작업', () => {
+  it('용건 카드가 결과를 겸했으면 마친 것을 그 카드에 적는다', async () => {
+    const { requesterId, errandId, taskId } = await approved(false);
+    await runPeer(deps, (w) => putPeerCardTx(w.tx, requesterId, { errandId, title: '지은', firstLine: '', statusText: '맡아서 하기로 했어요', status: 'closed', peerText: null, peerSource: null, rows: [], proposalId: null, version: 0, approveLabel: '', rejectLabel: '' }));
+    await e.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, taskId));
+    await reportPeerTask({ db: e.t.db, redis: e.redis }, taskId);
+    const [card] = await e.t.db.select().from(cards).where(eq(cards.userId, requesterId));
+    expect(card!.state).toMatchObject({ statusText: PEER_TASK_DONE_TEXT });
+  });
+
   it('고정 문맥·도구로 돌고, 허락 단추의 승인 없이는 누르지 않으며, 주 대화와 요청자에게는 고정 문구만 남는다', async () => {
     const script = [
       toolReply([{ id: 'o', name: 'browser_open', input: { url: 'http://shop.test/cart' } }]),

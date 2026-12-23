@@ -43,6 +43,8 @@ data class PeerErrand(
     /** `held`·`active`·`waiting_owner`·`closed`. */
     val state: String,
     val closedReason: String? = null,
+    /** 확정했던 약속을 취소했다. */
+    val appointmentCancelled: Boolean = false,
     val contactName: String,
     val messages: List<PeerMessage> = emptyList(),
     val question: PeerQuestion? = null,

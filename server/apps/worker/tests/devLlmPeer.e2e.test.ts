@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createModelRouter, loadLlmConfig } from '@pickle/agent';
 import { cards, messages, peerErrands, pickles, users } from '@pickle/db';
 import { postMessage, type PeerChange, type PeerDeps } from '@pickle/events';
-import { PEER_RESULT_CARD_REF } from '@pickle/protocol';
+import { PEER_CARD_REF } from '@pickle/protocol';
 import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from '../../api/tests/helpers.js';
 import { syncPeerCards } from '../src/peer/cards.js';
@@ -98,7 +98,7 @@ describe('가짜 모델 서버로 도는 피클끼리 대화', { timeout: 20_000
     await drain();
     expect(await detail(a, id)).toMatchObject({ state: 'closed', closedReason: 'agreed', proposals: [{ status: 'agreed' }] });
     const mine = await h.t.db.select().from(cards).where(eq(cards.userId, a.user.id));
-    expect(mine.find((c) => c.bundleRef === PEER_RESULT_CARD_REF)?.state).toMatchObject({ outcome: '약속이 잡혔어요' });
+    expect(mine.find((c) => c.bundleRef === PEER_CARD_REF)?.state).toMatchObject({ status: 'closed', statusText: '약속이 잡혔어요' });
   });
 
   it('미추가 → 추가 → 전달', async () => {

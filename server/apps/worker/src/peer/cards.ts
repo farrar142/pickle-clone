@@ -2,8 +2,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { cards, contacts, peerErrands, peerMessages, peerProposals, peerQuestions, peerUsage, users, type Db, type DbExecutor } from '@pickle/db';
-import { peerNameOf, proposalRows, publishEnvelope, putPeerCardTx, putPeerResultCardTx, type Envelope } from '@pickle/events';
+import { cards, contacts, messages, peerErrands, peerMessages, peerProposals, peerQuestions, peerUsage, users, type Db, type DbExecutor } from '@pickle/db';
+import { peerNameOf, proposalRows, proposalStatusFor, publishEnvelope, putPeerCardTx, putPeerResultCardTx, type Envelope } from '@pickle/events';
 import { PEER_CARD_REF, PEER_RESULT_CARD_REF, type PeerCardState } from '@pickle/protocol';
 import type { PeerNotifyJob } from '@pickle/queues';
 import { CANCELLED_APPOINTMENT_TEXT, NOT_AGREED_TEXT, peerCardStateOf, peerResultStateOf, type PeerCardView } from './cardState.js';
@@ -33,8 +33,6 @@ async function viewOf(tx: DbExecutor, e: Errand, userId: string, now: Date, titl
     .from(peerQuestions)
     .where(and(eq(peerQuestions.errandId, e.id), eq(peerQuestions.userId, userId), eq(peerQuestions.status, 'open')));
   const [p] = await tx.select().from(peerProposals).where(eq(peerProposals.errandId, e.id)).orderBy(desc(peerProposals.version)).limit(1);
-  // 삭제·차단해 뺀 약속의 취소는 상대 화면에 알리지 않으므로, 이쪽에는 확정한 그대로 남는다.
-  const hidden = p && (side === 'requester' ? p.requesterHiddenAt : p.responderHiddenAt);
   return {
     errandId: e.id,
     side,
@@ -52,7 +50,7 @@ async function viewOf(tx: DbExecutor, e: Errand, userId: string, now: Date, titl
           id: p.id,
           version: p.version,
           kind: p.kind,
-          status: hidden && p.status === 'cancelled' && p.cancelledBy !== userId ? 'agreed' : p.status,
+          status: proposalStatusFor(p, userId, side),
           rows: p.kind === 'action' && side === 'requester' ? [] : proposalRows(p),
           myAnswer: side === 'requester' ? p.requesterAnswer : p.responderAnswer,
         }
@@ -66,6 +64,12 @@ async function cardState<T>(tx: DbExecutor, errandId: string, userId: string, bu
     .from(cards)
     .where(and(eq(cards.peerErrandId, errandId), eq(cards.userId, userId), sql`split_part(${cards.bundleRef}, '@', 1) = ${bundleRef.split('@')[0]!}`));
   return c as { id: string; state: T } | undefined;
+}
+
+async function isLastMessage(tx: DbExecutor, userId: string, cardId: string): Promise<boolean> {
+  const [last] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.userId, userId)).orderBy(desc(messages.seq)).limit(1);
+  const [card] = await tx.select({ messageId: cards.messageId }).from(cards).where(eq(cards.id, cardId));
+  return !!last && last.id === card?.messageId;
 }
 
 /** 알림 하나를 보낼지 정한다: 「피클 대화」 설정, 연락처의 알림 끄기, 질문·확인의 상대별 하루 한도. */
@@ -124,7 +128,11 @@ export async function syncPeerCards(deps: PeerNotifyDeps, job: PeerNotifyJob): P
       if (userId === e.requesterId && e.state === 'closed') {
         const had = await cardState<{ outcome: string; title: string }>(tx, e.id, userId, PEER_RESULT_CARD_REF);
         const result = peerResultStateOf(view);
-        if (!had || !isDeepStrictEqual(had.state, result)) {
+        const ended = before?.state.status !== 'closed';
+        // 용건 카드가 아직 맨 아래 말이면 그 카드가 곧 결과다. 같은 카드를 바로 아래에 또 띄우지 않는다.
+        if (!had && (!ended || (await isLastMessage(tx, userId, cardId!)))) {
+          if (ended && e.closedReason !== 'cancelled') push('result', view.name, result.outcome);
+        } else if (!had || !isDeepStrictEqual(had.state, result)) {
           const put = await putPeerResultCardTx(tx, userId, result);
           envs.push(...put.envs.map((env) => ({ userId, env })));
           cardId = put.cardId;

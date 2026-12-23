@@ -20,3 +20,14 @@ export async function peerNameOf(db: DbExecutor, viewerId: string, otherId: stri
   const [p] = await db.select({ name: pickles.name, contactId: pickles.contactId }).from(pickles).where(eq(pickles.userId, otherId));
   return (p?.name ? parsePeerAlias(p.name) : null) ?? `연락처${p?.contactId?.slice(-4) ?? otherId.slice(-4)}`;
 }
+
+type Proposal = typeof peerProposals.$inferSelect;
+
+/**
+ * 이 사람에게 보이는 확인의 상태. 삭제·차단해 뺀 약속을 상대가 취소한 것은 알리지 않으므로, 이쪽에는 확정한 그대로 남는다(명세 05 §5).
+ */
+export function proposalStatusFor(p: Proposal, userId: string, side: 'requester' | 'responder'): Proposal['status'] {
+  const hidden = side === 'requester' ? p.requesterHiddenAt : p.responderHiddenAt;
+  return hidden && p.status === 'cancelled' && p.cancelledBy !== userId ? 'agreed' : p.status;
+}
+

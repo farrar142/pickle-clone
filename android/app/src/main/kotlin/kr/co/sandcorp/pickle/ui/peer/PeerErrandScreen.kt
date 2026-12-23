@@ -105,7 +105,7 @@ private fun stateText(errand: PeerErrand): Int = when (errand.state) {
     "held" -> R.string.peer_state_held
     "waiting_owner" -> R.string.peer_state_waiting
     "closed" -> when (errand.closedReason) {
-        "agreed" -> R.string.peer_closed_agreed
+        "agreed" -> if (errand.appointmentCancelled) R.string.peer_proposal_cancelled else R.string.peer_closed_agreed
         "declined" -> R.string.peer_closed_declined
         "cancelled" -> R.string.peer_closed_cancelled
         "expired" -> R.string.peer_closed_expired
