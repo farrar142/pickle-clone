@@ -26,8 +26,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 
-/** [Text] 는 빨간 글자 버튼을 [TextDanger] 로 쓴다. [Danger] 는 끊기·종료처럼 빨간 면. */
-enum class ButtonKind { Primary, Outline, Text, TextDanger, Danger }
+/** 빨간 글은 글자 버튼이면 [TextDanger], 외곽선 버튼이면 [OutlineDanger]. [Danger] 는 끊기·종료처럼 빨간 면. */
+enum class ButtonKind { Primary, Outline, Text, TextDanger, Danger, OutlineDanger }
 
 /** 모든 버튼. 최소 48dp, 모서리 10. 글은 줄을 바꿀 수 있고 버튼이 따라 자란다. */
 @Composable
@@ -48,6 +48,7 @@ fun PickleButton(
         ButtonKind.Text -> Color.Transparent to c.primary
         ButtonKind.TextDanger -> Color.Transparent to c.error
         ButtonKind.Danger -> t.dangerFill to t.onDangerFill
+        ButtonKind.OutlineDanger -> Color.Transparent to c.error
     }
     Button(
         onClick = onClick,
@@ -60,7 +61,7 @@ fun PickleButton(
             disabledContainerColor = if (textOnly) Color.Transparent else c.surfaceContainer,
             disabledContentColor = t.textOff,
         ),
-        border = if (kind == ButtonKind.Outline && enabled) BorderStroke(PickleTheme.sizes.buttonBorder, c.outline) else null,
+        border = if ((kind == ButtonKind.Outline || kind == ButtonKind.OutlineDanger) && enabled) BorderStroke(PickleTheme.sizes.buttonBorder, c.outline) else null,
         contentPadding = PaddingValues(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.xs),
     ) {
         if (icon != null) Icon(painterResource(icon), null, Modifier.padding(end = PickleTheme.spacing.sm).size(PickleTheme.sizes.iconMd))

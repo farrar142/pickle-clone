@@ -123,7 +123,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 
 | 부품 | 쓰는 법 | 규칙 |
 |---|---|---|
-| 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger` |
+| 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger`·`OutlineDanger` |
 | 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
 | 추가 버튼 | `AddButton(label, onClick)` | 화면 좌우 여백 포함 |
 | 통화 조작 버튼 | `CallButton(label, icon, onClick, on, danger, enabled)` | `on` 을 주면 켜짐(진한 채움)·꺼짐 글자 |
