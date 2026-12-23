@@ -100,6 +100,8 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | progress / progressWidth / progressSmallWidth / progressStroke | 40 / 4 / 3 / 2 |
 | callButton / callButtonWidth | 64 / 96 |
 | fileBadge / qr / bubbleMaxWidth | 40 / 200 / 320 |
+| stateButtonWidth | 128 |
+| pickleIntro / pickleKey | 64 / 96 |
 | tabLabelMaxFontScale | 1.3 배 |
 
 ## 모양·그림자
@@ -121,7 +123,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 
 | 부품 | 쓰는 법 | 규칙 |
 |---|---|---|
-| 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger` |
+| 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger`·`OutlineDanger` |
 | 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
 | 추가 버튼 | `AddButton(label, onClick)` | 화면 좌우 여백 포함 |
 | 통화 조작 버튼 | `CallButton(label, icon, onClick, on, danger, enabled)` | `on` 을 주면 켜짐(진한 채움)·꺼짐 글자 |
@@ -139,11 +141,12 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(아이콘 없음)·`Declined`·`Failed`·`Waiting` |
 | 바깥 글 인용 | `QuoteBlock(source) { … }` | 세로줄 |
 | 진행 표시 | `Progress(small = false)` | |
-| 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting` |
+| 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting`. 아이콘 없이 가운데 글 + 외곽선 버튼 |
+| 아래 고정 버튼 자리 | `BottomDock { … }` | 주 동작은 본문 스크롤 밖 여기에 |
 | 불러오기 실패 | `LoadFailed(message, onRetry)` | |
 | 빈 화면 | `EmptyView(title, hint, pickle)` | |
 | 화면 단위 오류 | `ErrorBox(text)` | |
-| 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine)` | 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
+| 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine)` | 이름은 칸 위. 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
 | 피클 그림 | `PickleDisc(size)` | |
 | 이름 아바타 | `InitialAvatar(name)` | |
 
