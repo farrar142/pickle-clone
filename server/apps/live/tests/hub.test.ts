@@ -72,6 +72,23 @@ describe('거르기', () => {
   });
 });
 
+describe('신호 순서', () => {
+  // neko 는 후보를 offer 보다 먼저 보내기도 한다. 페이지는 offer 를 걸기 전의 후보를 받지 못한다.
+  it('offer 보다 먼저 온 후보는 offer 뒤에 보낸다', async () => {
+    h = await harness();
+    h.api.tokens.set('tok-1', h.session('r1', 1));
+    h.store.leases.add('r1');
+    const page = await h.connect();
+    page.send({ t: 'auth', token: 'tok-1' });
+    await h.neko.got.next((e) => e.event === 'control/request');
+    const candidate = 'candidate:1 1 udp 1 10.240.0.2 50000 typ host';
+    h.neko.send(1, 'signal/candidate', { candidate });
+    h.neko.send(1, 'signal/provide', { sdp: 'v=0\r\n' });
+    await page.got.next((m) => m.t === 'candidate');
+    expect(page.got.all.map((m) => m.t).filter((t) => t === 'offer' || t === 'candidate')).toEqual(['offer', 'candidate']);
+  });
+});
+
 describe('마감 늘리기', () => {
   it('조작만 알리고 heartbeat·커서 이동·다시 붙기는 치지 않는다', async () => {
     h = await harness();
