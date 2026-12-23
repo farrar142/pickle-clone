@@ -12,6 +12,7 @@ export * from './failure.js';
 export * from './autonomy.js';
 export * from './permission.js';
 export * from './cards.js';
+export * from './connect.js';
 export * from './settings.js';
 export * from './now.js';
 export * from './modelCall.js';
