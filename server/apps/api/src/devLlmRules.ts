@@ -5,6 +5,7 @@
 
 import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
+import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
 
 export interface LlmRequest {
@@ -740,6 +741,8 @@ export function reply(r: LlmRequest, c: RuleContext): Block[] {
   }
   // 허락의 답에 섞인 규칙 말.
   if (system.startsWith('사용자의 말은 허락 요청에 대한 답')) return settingCalls(unmark(lastLine(withoutNow(content))), system);
+  const feature = featureReply(r, latestSaid(r), system, tools);
+  if (feature) return feature;
   if (tools.has('end_declined')) return task(r, c);
   return chat(r, c);
 }

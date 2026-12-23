@@ -1,7 +1,7 @@
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -53,7 +53,12 @@ export type ServerEvent =
   | Envelope<'autonomy.changed', { autonomy: AutonomyLevel }>
   // 앱은 받으면 다시 조회한다(명세 05 §11).
   | Envelope<'contacts.changed', Record<string, never>>
-  | Envelope<'peer.changed', { errandId: string }>;
+  | Envelope<'peer.changed', { errandId: string }>
+  // 연결·예약·기억이 바뀌었다. 앱은 받으면 다시 조회한다(명세 06 §11).
+  | Envelope<'connection.updated', { connectionId: string }>
+  | Envelope<'connection.failed', { provider: string; reason: string }>
+  | Envelope<'schedule.updated', { scheduleId: string }>
+  | Envelope<'memory.updated', Record<string, never>>;
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }

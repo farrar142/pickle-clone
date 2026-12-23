@@ -252,34 +252,49 @@ function ollamaModel(o: { base: string; model: string; numCtx: number; fetch: ty
   };
 }
 
-/** 동시 처리 수 상한. 넘는 호출은 줄을 서고, 급한 호출(대화·가벼운 일)이 먼저 나간다. */
-function gate(limit: number) {
+/** 줄의 세 단(명세 06 §9): 급함(대화·가벼운 일) > 보통(작업) > 뒤(읽기·정리). */
+export type CallPriority = 'urgent' | 'normal' | 'back';
+
+/** 「뒤」가 이만큼 기다리면 「보통」의 끝으로 올린다. */
+export const BACK_PROMOTE_MS = 30 * 60_000;
+
+/** 동시 처리 수 상한. 넘는 호출은 줄을 서고, 앞 단이 먼저 나간다. */
+export function createGate(limit: number, now: () => number = Date.now) {
   let running = 0;
-  const queues: Array<Array<() => void>> = [[], []];
+  type Entry = { enter: () => void; since: number };
+  const queues: Record<CallPriority, Entry[]> = { urgent: [], normal: [], back: [] };
+  const promote = () => {
+    while (queues.back.length > 0 && now() - queues.back[0]!.since >= BACK_PROMOTE_MS) queues.normal.push(queues.back.shift()!);
+  };
   const release = () => {
-    const next = queues[0]!.shift() ?? queues[1]!.shift();
+    promote();
+    const next = (queues.urgent.shift() ?? queues.normal.shift() ?? queues.back.shift())?.enter;
     // 다음 사람이 있으면 칸을 그대로 넘긴다.
     if (next) next();
     else running -= 1;
   };
-  return (urgent: boolean, signal: AbortSignal | undefined): Promise<() => void> => {
+  return (priority: CallPriority, signal: AbortSignal | undefined): Promise<() => void> => {
     signal?.throwIfAborted();
     if (running < limit) {
       running += 1;
       return Promise.resolve(release);
     }
-    const queue = queues[urgent ? 0 : 1]!;
+    // 이미 오래 기다린 「뒤」는 지금 서는 「보통」보다 앞이다.
+    promote();
     return new Promise((resolve, reject) => {
       const enter = () => {
         signal?.removeEventListener('abort', leave);
         resolve(release);
       };
+      const entry: Entry = { enter, since: now() };
       const leave = () => {
-        queue.splice(queue.indexOf(enter), 1);
+        // 올려진 뒤일 수 있다.
+        const queue = Object.values(queues).find((q) => q.includes(entry))!;
+        queue.splice(queue.indexOf(entry), 1);
         reject(signal!.reason);
       };
       signal?.addEventListener('abort', leave, { once: true });
-      queue.push(enter);
+      queues[priority].push(entry);
     });
   };
 }
@@ -297,12 +312,14 @@ export const localProvider: ProviderFactory = (env, deps) => {
   const fetch = recordingFetch(probe);
   const numCtx = positive(env.LOCAL_MODEL_NUM_CTX, DEFAULT_NUM_CTX);
   const models = { main: env.LOCAL_MODEL_MAIN?.trim() || DEFAULT_LOCAL_MODEL, light: env.LOCAL_MODEL_LIGHT?.trim() || DEFAULT_LOCAL_MODEL };
-  const acquire = gate(positive(env.LOCAL_MODEL_CONCURRENCY, DEFAULT_CONCURRENCY));
+  const acquire = createGate(positive(env.LOCAL_MODEL_CONCURRENCY, DEFAULT_CONCURRENCY));
   // 줄은 무응답 한도·재시도 감싸개의 바깥이라, 서 있는 동안 한도가 흐르지 않는다.
   const queued = (role: ModelRole): LanguageModelMiddleware => ({
     specificationVersion: 'v4',
     wrapGenerate: async ({ doGenerate, params }) => {
-      const release = await acquire(role === 'light' || params.providerOptions?.pickle?.urgent === true, params.abortSignal);
+      const asked = params.providerOptions?.pickle;
+      const priority = (asked?.priority as CallPriority | undefined) ?? (role === 'light' || asked?.urgent === true ? 'urgent' : 'normal');
+      const release = await acquire(priority, params.abortSignal);
       try {
         return await doGenerate();
       } finally {

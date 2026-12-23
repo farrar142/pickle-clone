@@ -42,6 +42,9 @@ export const users = pgTable('users', {
   notifyPeer: boolean('notify_peer').notNull().default(true),
   /** 말하는 쪽에 들어가는 것(사실·연락처·말하지 않는 것)이 바뀌면 오른다. 만든 말은 이 값이 같을 때만 보낸다(명세 05 §5). */
   shareVersion: integer('share_version').notNull().default(0),
+  /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
+  timezone: text('timezone').notNull().default('Asia/Seoul'),
+  briefingState: text('briefing_state').$type<'created' | 'removed'>(),
   createdAt: createdAt(),
 });
 
@@ -169,6 +172,8 @@ export const tasks = pgTable(
     // 허락을 기다렸다 이어 갈 때 모델에 먼저 주는 이력과 진행 상태. 작업이 끝나면 지운다.
     resume: jsonb('resume'),
     /** 도는 작업에 온 취소·변경 말, 또는 마지막 답의 봉인(둘째 조각 명세 §4). */
+    /** 예약 실행이 만든 작업이면 그 실행. */
+    scheduleRunId: uuid('schedule_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'set null' }),
     interrupt: jsonb('interrupt').$type<{ kind: 'cancel' | 'change'; texts: string[] } | { kind: 'sealed' }>(),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
@@ -263,7 +268,7 @@ export const permissionRequests = pgTable(
   },
   (t) => [
     check('permission_requests_status_check', sql`${t.status} IN ('open', 'answered')`),
-    check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat', 'app')`),
+    check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat', 'app', 'expired')`),
     check('permission_requests_kind_check', sql`${t.kind} IN ('permission', 'vault', 'takeover')`),
     check('permission_requests_vault_pair', sql`(${t.kind} = 'vault') = (${t.vault} IS NOT NULL)`),
     check('permission_requests_takeover_pair', sql`(${t.kind} = 'takeover') = (${t.takeover} IS NOT NULL)`),
@@ -279,9 +284,11 @@ export const cards = pgTable(
     id: id(),
     /** 카드의 주인. 소유 확인은 이 열만 본다. */
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    // 작업의 카드이거나 용건의 카드다(둘 중 하나만).
+    // 작업·용건·확인 카드(action)·브리핑 실행 가운데 하나만.
     taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'cascade' }),
     peerErrandId: uuid('peer_errand_id').references((): AnyPgColumn => peerErrands.id, { onDelete: 'cascade' }),
+    actionId: uuid('action_id').references((): AnyPgColumn => pendingActions.id, { onDelete: 'cascade' }),
+    briefingRunId: uuid('briefing_run_id').references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'cascade' }),
     messageId: uuid('message_id').references(() => messages.id),
     bundleRef: text('bundle_ref').notNull(),
     state: jsonb('state').notNull(),
@@ -291,7 +298,7 @@ export const cards = pgTable(
   },
   (t) => [
     uniqueIndex('cards_task_card_key').on(t.taskId).where(sql`${t.requestId} IS NULL`),
-    check('cards_owner_check', sql`(${t.taskId} IS NULL) <> (${t.peerErrandId} IS NULL)`),
+    check('cards_owner_check', sql`num_nonnulls(${t.taskId}, ${t.peerErrandId}, ${t.actionId}, ${t.briefingRunId}) = 1`),
     // 용건 하나에 주인마다 번들 이름별로 하나.
     uniqueIndex('cards_peer_card_key').on(t.peerErrandId, t.userId, sql`split_part(${t.bundleRef}, '@', 1)`).where(sql`${t.peerErrandId} IS NOT NULL`),
     index('cards_user_idx').on(t.userId),
@@ -575,4 +582,168 @@ export const neverItems = pgTable(
   'never_items',
   { id: id(), userId: userRef('user_id'), text: text('text').notNull(), createdAt: createdAt() },
   (t) => [index('never_items_user_idx').on(t.userId)],
+);
+
+// --- 연결·예약·브리핑·둘러보기(명세 06 §11) ---
+
+export const connectFlows = pgTable('connect_flows', {
+  state: text('state').primaryKey(),
+  userId: userRef('user_id'),
+  sessionId: uuid('session_id').notNull(),
+  /** 다시 연결이면 그 연결. */
+  connectionId: uuid('connection_id').references((): AnyPgColumn => connections.id, { onDelete: 'cascade' }),
+  codeVerifier: text('code_verifier').notNull(),
+  appChallenge: text('app_challenge').notNull(),
+  code: text('code'),
+  ticket: text('ticket').unique(),
+  expiresAt: ts('expires_at').notNull(),
+});
+
+export const connections = pgTable(
+  'connections',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    provider: text('provider').$type<'google' | 'naver'>().notNull(),
+    accountEmail: text('account_email').notNull(),
+    accountKey: text('account_key').notNull().unique(),
+    mailOn: boolean('mail_on').notNull().default(false),
+    calendarOn: boolean('calendar_on').notNull().default(false),
+    granted: jsonb('granted'),
+    keyRecord: jsonb('key_record'),
+    bind: text('bind'),
+    status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
+    cursors: jsonb('cursors'),
+    nextSyncAt: ts('next_sync_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('connections_user_idx').on(t.userId),
+    check('connections_provider_check', sql`${t.provider} IN ('google', 'naver')`),
+    check('connections_status_check', sql`${t.status} IN ('connected', 'reconnect', 'disconnecting')`),
+  ],
+);
+
+export const syncJobs = pgTable(
+  'sync_jobs',
+  {
+    id: id(),
+    connectionId: uuid('connection_id').notNull().references(() => connections.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    status: text('status').$type<'queued' | 'reading' | 'stopped' | 'done' | 'cancelled'>().notNull().default('queued'),
+    pendingIds: jsonb('pending_ids'),
+    total: integer('total').notNull().default(0),
+    done: integer('done').notNull().default(0),
+    failures: integer('failures').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index('sync_jobs_connection_idx').on(t.connectionId), check('sync_jobs_status_check', sql`${t.status} IN ('queued', 'reading', 'stopped', 'done', 'cancelled')`)],
+);
+
+export const memories = pgTable(
+  'memories',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    kind: text('kind').notNull(),
+    text: text('text').notNull(),
+    textHash: text('text_hash').notNull(),
+    source: text('source').notNull(),
+    /** 연결을 끊으면 비운다. */
+    connectionId: uuid('connection_id').references(() => connections.id, { onDelete: 'set null' }),
+    observedAt: ts('observed_at').notNull().defaultNow(),
+    lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
+    expiresAt: ts('expires_at'),
+    confirmedAt: ts('confirmed_at'),
+    /** 지우면 `text` 를 비운다. */
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [index('memories_user_idx').on(t.userId)],
+);
+
+export const pendingActions = pgTable(
+  'pending_actions',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    kind: text('kind').$type<'connect' | 'calendar_add'>().notNull(),
+    payload: jsonb('payload').notNull(),
+    state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
+    version: integer('version').notNull().default(0),
+    taskId: uuid('task_id').references((): AnyPgColumn => tasks.id, { onDelete: 'set null' }),
+    expiresAt: ts('expires_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('pending_actions_user_idx').on(t.userId, t.state),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add')`),
+    check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
+  ],
+);
+
+export const schedules = pgTable(
+  'schedules',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    kind: text('kind').$type<'task' | 'briefing' | 'check_reply' | 'reminder'>().notNull(),
+    madeBy: text('made_by').$type<'user' | 'pickle'>().notNull(),
+    title: text('title').notNull(),
+    instruction: text('instruction').notNull().default(''),
+    rule: jsonb('rule').notNull(),
+    anchorDay: integer('anchor_day'),
+    nextAt: ts('next_at'),
+    state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
+    version: integer('version').notNull().default(0),
+    target: jsonb('target'),
+    expiresAt: ts('expires_at'),
+    failures: integer('failures').notNull().default(0),
+    deletedAt: ts('deleted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('schedules_user_idx').on(t.userId),
+    index('schedules_due_idx').on(t.nextAt).where(sql`${t.state} = 'on' AND ${t.deletedAt} IS NULL`),
+    uniqueIndex('schedules_one_briefing_key').on(t.userId).where(sql`${t.kind} = 'briefing' AND ${t.deletedAt} IS NULL`),
+    check('schedules_kind_check', sql`${t.kind} IN ('task', 'briefing', 'check_reply', 'reminder')`),
+    check('schedules_made_by_check', sql`${t.madeBy} IN ('user', 'pickle')`),
+    check('schedules_state_check', sql`${t.state} IN ('on', 'paused', 'ended')`),
+  ],
+);
+
+export const scheduleRuns = pgTable(
+  'schedule_runs',
+  {
+    id: id(),
+    scheduleId: uuid('schedule_id').notNull().references(() => schedules.id, { onDelete: 'cascade' }),
+    /** 회차. 한 회차는 한 번만 돈다. */
+    slot: ts('slot').notNull(),
+    status: text('status').$type<'queued' | 'running' | 'delivering' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'missed' | 'cancelled' | 'expired'>().notNull().default('queued'),
+    taskId: uuid('task_id').references((): AnyPgColumn => tasks.id, { onDelete: 'set null' }),
+    summary: text('summary'),
+    deliverAt: ts('deliver_at'),
+    heartbeatAt: ts('heartbeat_at'),
+    startedAt: ts('started_at'),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    unique('schedule_runs_slot_key').on(t.scheduleId, t.slot),
+    check('schedule_runs_status_check', sql`${t.status} IN ('queued', 'running', 'delivering', 'waiting', 'succeeded', 'failed', 'skipped', 'missed', 'cancelled', 'expired')`),
+  ],
+);
+
+export const exploreCards = pgTable(
+  'explore_cards',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    group: text('group').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    message: text('message').notNull(),
+    createdOn: date('created_on').notNull(),
+    dismissedAt: ts('dismissed_at'),
+    textKey: text('text_key').notNull(),
+  },
+  (t) => [index('explore_cards_user_idx').on(t.userId, t.createdOn)],
 );

@@ -576,6 +576,22 @@ stateDiagram-v2
 5. `.env`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PERSONAL_DATA_PROVIDERS=bridge,local`. api 와 worker 가 함께 쓴다.
 6. DB 볼륨 암호화를 확인한다.
 
+env:
+
+| 키 | 값 |
+|---|---|
+| `CONNECTIONS_ENABLED` | `1` 이면 연결·예약 기능을 켠다. 기본 꺼짐. 비밀 보관(`VAULT_GATE_URL`)이 있어야 켜진다 |
+| `GOOGLE_CLIENT_ID` | OAuth 클라이언트. 비우면 Google 연결이 없다 |
+| `GOOGLE_CLIENT_SECRET` | OAuth 클라이언트 비밀 |
+| `GOOGLE_AUTH_URL` | 비우면 Google 의 주소. 시험·스테이징은 가짜 Google |
+| `GOOGLE_TOKEN_URL` | 위와 같다 |
+| `GOOGLE_REVOKE_URL` | 위와 같다 |
+| `GMAIL_API_URL` | 위와 같다 |
+| `CALENDAR_API_URL` | 위와 같다 |
+| `NAVER_IMAP_HOST` | 비우면 `imap.naver.com` |
+| `NAVER_IMAP_PORT` | 비우면 993 |
+| `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
+
 ## 15. 시험
 
 `test-speed-budget` 를 따른다. 시계를 주입하고 고정 대기를 두지 않는다. 모델의 말솜씨는 시험하지 않는다.

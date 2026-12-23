@@ -12,7 +12,7 @@ const TABLES = [
   'pickles', 'messages', 'tasks', 'task_steps', 'cards', 'artifacts', 'events',
   'permission_rules', 'permission_requests',
   'vault_keys', 'vault_items', 'vault_card_sites', 'vault_one_time', 'vault_login_states',
-  'contacts', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items',
+  'contacts', 'blocks', 'peer_errands', 'peer_messages', 'peer_questions', 'peer_proposals', 'peer_usage', 'facts', 'never_items', 'connect_flows', 'connections', 'sync_jobs', 'memories', 'pending_actions', 'schedules', 'schedule_runs', 'explore_cards',
 ];
 
 describe('마이그레이션', () => {

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며(직접 조작을 켜면 api·live 둘),
-# .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
+# .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11 + 06 §14) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
 # 비밀 보관은 네트워크 분리·서비스별 비밀값·노드 이미지 고정을 본다(03 §14).
 #   bash scripts/ci/compose_check.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11 의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14 의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -14,8 +14,10 @@ first_keys="$(keys_in docs/spec/01-first-slice.md '^### `.env.example` 키 이�
 second_keys="$(keys_in docs/spec/02-autonomy.md '^## 13[.] ' 2)"
 # 넷째 조각 §11 은 표다: 표 안의 `키` 를 모은다.
 fourth_keys="$(awk '/^## 11[.] /{f=1;next} f&&/^## /{exit} f&&/^\|/' docs/spec/04-live-view.md | grep -oE '`[A-Z][A-Z0-9_]+`' | tr -d '`')"
-[ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n%s\n%s\n' "$first_keys" "$second_keys" "$fourth_keys" | sort -u)"
+# 여섯째 조각 §14 의 표: 첫 칸의 키만(값 칸에는 다른 조각의 키도 나온다).
+sixth_keys="$(awk '/^## 14[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/06-proactive.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
+[ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n%s\n%s\n%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then

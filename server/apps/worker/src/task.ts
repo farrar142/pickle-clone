@@ -16,6 +16,7 @@ import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STO
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
 import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
+import { loadTaskTools, type Features } from './feature.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
@@ -48,6 +49,8 @@ export interface Handoff {
 }
 
 export interface TaskDeps {
+  /** 여섯째 조각 기능의 도구. */
+  features?: Features;
   db: Db;
   redis: Redis;
   router: ModelRouter;
@@ -430,6 +433,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
+    // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
+    const feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId });
     const systemNow = async (): Promise<string> => {
       // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
       if (peer) {
@@ -438,9 +443,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
-      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
-    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}) };
+    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...feature.tools };
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
     /** 모델이 「막혀서 하지 못했다」고 알렸다. */
@@ -835,7 +840,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
               ? await runTool(call, seq, isAction)
               : call.name === VAULT_FILL && vault
                 ? await withStall(stallMs, 'vault_fill', () => ((attempting = true), fill(call)))
-                : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
+                : feature.has(call.name)
+                  ? await withStall(stallMs, call.name, () => feature.run(call))
+                  : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
           if ('confirm' in ran) {
             confirm = { call, request: ran.confirm };
             attempting = false;

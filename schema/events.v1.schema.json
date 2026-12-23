@@ -190,6 +190,34 @@
               "properties": { "errandId": { "$ref": "#/$defs/uuid" } }
             }
           }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "connection.updated" },
+            "payload": { "type": "object", "required": ["connectionId"], "additionalProperties": false, "properties": { "connectionId": { "type": "string" } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "connection.failed" },
+            "payload": { "type": "object", "required": ["provider", "reason"], "additionalProperties": false, "properties": { "provider": { "type": "string" }, "reason": { "type": "string" } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "schedule.updated" },
+            "payload": { "type": "object", "required": ["scheduleId"], "additionalProperties": false, "properties": { "scheduleId": { "type": "string" } } }
+          }
+        },
+        {
+          "required": ["id"],
+          "properties": {
+            "type": { "const": "memory.updated" },
+            "payload": { "type": "object", "additionalProperties": false, "properties": {} }
+          }
         }
       ]
     },

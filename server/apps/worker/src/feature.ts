@@ -1,0 +1,140 @@
+import type { Redis } from 'ioredis';
+import type { ToolSet } from 'ai';
+import type { AgentCall, ModelRouter } from '@pickle/agent';
+import type { Db } from '@pickle/db';
+import type { ConnectSettings } from '@pickle/protocol';
+import type { ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
+import type { SecretVault } from '@pickle/vault';
+import type { PushSender } from './push.js';
+import type { SettingResult } from './settings.js';
+
+// 여섯째 조각(명세 06)의 worker 기능이 꽂히는 자리. 기능마다 모듈 하나를 채우고 `features.ts` 에는 이미 올라 있다.
+
+export interface FeatureDeps {
+  db: Db;
+  redis: Redis;
+  now: () => Date;
+  router: ModelRouter;
+  push: PushSender;
+  connect: ConnectSettings;
+  queues: Pick<Queues, 'connect' | 'read' | 'sync' | 'schedule' | 'computerQueue'>;
+  vault?: SecretVault;
+}
+
+/** 프롬프트의 「아직 연결되어 있지 않으니」에서 빠질 것. */
+export interface Connected {
+  mail?: boolean;
+  calendar?: boolean;
+  reminder?: boolean;
+}
+
+export interface ChatToolContext {
+  userId: string;
+  /** 이 차례의 사용자 말풍선. */
+  messageId: string;
+  /** 이 차례의 사용자 말. */
+  userText: string;
+}
+
+export interface ChatToolResult extends SettingResult {
+  /** 이어서 모델을 부르지 않고 차례를 끝낸다. 말풍선은 도구가 이미 냈다(「찾아볼게요」). */
+  endsTurn?: boolean;
+  /** 모델이 아무 말도 하지 않으면 낼 글. */
+  fallback?: string;
+}
+
+interface ToolsBase {
+  tools: ToolSet;
+  /** 시스템 프롬프트에 더할 줄. */
+  guides?: string[];
+  connected?: Connected;
+}
+
+export interface ChatTools extends ToolsBase {
+  /** `tools` 에 있는 이름의 호출만 온다. 호출마다 결과 하나. */
+  run(calls: AgentCall[]): Promise<ChatToolResult[]>;
+}
+
+export interface TaskTools extends ToolsBase {
+  run(call: AgentCall): Promise<{ ok: boolean; label: string; text: string }>;
+}
+
+type Handlers<J extends { kind: string }> = { [K in J['kind']]?: (deps: FeatureDeps, job: Extract<J, { kind: K }>) => Promise<void> };
+
+export interface WorkerFeature {
+  name: string;
+  connectJobs?: Handlers<ConnectJob>;
+  readJob?(deps: FeatureDeps, job: ReadJob): Promise<void>;
+  syncJob?(deps: FeatureDeps, job: SyncJob): Promise<void>;
+  scheduleJobs?: { [K in ScheduleJob['kind']]?: (deps: FeatureDeps, job: ScheduleJob) => Promise<void> };
+  /** 30초 정리(명세 06 §9). */
+  sweep?(deps: FeatureDeps): Promise<void>;
+  /** 주 대화의 도구. null 이면 없다. */
+  chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
+  /** 작업의 도구. 부탁 작업에는 주지 않는다. */
+  taskTools?(deps: FeatureDeps, ctx: { userId: string; taskId: string }): Promise<TaskTools | null>;
+}
+
+export interface Features {
+  list: readonly WorkerFeature[];
+  deps: FeatureDeps;
+}
+
+interface Loaded<T extends ToolsBase> {
+  tools: ToolSet;
+  guides: string[];
+  connected: Connected;
+  parts: T[];
+  has(name: string): boolean;
+}
+
+function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded<T> {
+  const parts = loaded.filter((p): p is T => !!p);
+  const tools: ToolSet = Object.assign({}, ...parts.map((p) => p.tools));
+  return {
+    tools,
+    guides: parts.flatMap((p) => p.guides ?? []),
+    connected: Object.assign({}, ...parts.map((p) => p.connected)),
+    parts,
+    has: (name) => Object.hasOwn(tools, name),
+  };
+}
+
+export async function loadChatTools(f: Features | undefined, ctx: ChatToolContext) {
+  const all = merge<ChatTools>(await Promise.all((f?.list ?? []).map((m) => m.chatTools?.(f!.deps, ctx))));
+  return {
+    ...all,
+    async run(calls: AgentCall[]): Promise<ChatToolResult[]> {
+      const out: ChatToolResult[] = [];
+      for (const p of all.parts) {
+        const mine = calls.filter((c) => Object.hasOwn(p.tools, c.name));
+        if (mine.length > 0) out.push(...(await p.run(mine)));
+      }
+      return out;
+    },
+  };
+}
+
+export async function loadTaskTools(f: Features | undefined, ctx: { userId: string; taskId: string }) {
+  const all = merge<TaskTools>(await Promise.all((f?.list ?? []).map((m) => m.taskTools?.(f!.deps, ctx))));
+  return { ...all, run: (call: AgentCall) => all.parts.find((p) => Object.hasOwn(p.tools, call.name))!.run(call) };
+}
+
+export async function runConnectJob(f: Features, job: ConnectJob): Promise<void> {
+  for (const m of f.list) {
+    const handle = m.connectJobs?.[job.kind] as ((d: FeatureDeps, j: ConnectJob) => Promise<void>) | undefined;
+    if (handle) return handle(f.deps, job);
+  }
+  console.warn('[worker] 처리할 곳이 없는 연결 job', { kind: job.kind });
+}
+
+export async function runScheduleJob(f: Features, job: ScheduleJob): Promise<void> {
+  const handle = f.list.map((m) => m.scheduleJobs?.[job.kind]).find(Boolean);
+  if (handle) return handle(f.deps, job);
+  console.warn('[worker] 처리할 곳이 없는 예약 job', { kind: job.kind });
+}
+
+/** 한 모듈의 정리가 실패해도 나머지는 돈다. */
+export async function sweepFeatures(f: Features): Promise<void> {
+  for (const m of f.list) await m.sweep?.(f.deps).catch((e) => console.error('[worker] 정리 실패', { feature: m.name }, e));
+}

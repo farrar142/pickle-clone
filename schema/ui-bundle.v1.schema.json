@@ -34,7 +34,8 @@
         { "if": { "properties": { "type": { "const": "Button" } } }, "then": { "$ref": "#/$defs/Button" } },
         { "if": { "properties": { "type": { "const": "SecretForm" } } }, "then": { "$ref": "#/$defs/SecretForm" } },
         { "if": { "properties": { "type": { "const": "Takeover" } } }, "then": { "$ref": "#/$defs/Takeover" } },
-        { "if": { "properties": { "type": { "const": "PeerActions" } } }, "then": { "$ref": "#/$defs/PeerActions" } }
+        { "if": { "properties": { "type": { "const": "PeerActions" } } }, "then": { "$ref": "#/$defs/PeerActions" } },
+        { "if": { "properties": { "type": { "const": "PendingActions" } } }, "then": { "$ref": "#/$defs/PendingActions" } }
       ]
     },
     "leafCommon": {
@@ -89,6 +90,26 @@
         },
         {
           "type": "object",
+          "required": ["action", "actionId"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "const": "openConnect" },
+            "actionId": { "type": "string" },
+            "provider": { "type": "string" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["action", "actionId", "version"],
+          "additionalProperties": false,
+          "properties": {
+            "action": { "enum": ["approveAction", "dismissAction"] },
+            "actionId": { "type": "string" },
+            "version": { "type": ["string", "integer"] }
+          }
+        },
+        {
+          "type": "object",
           "required": ["action", "errandId"],
           "additionalProperties": false,
           "properties": {
@@ -105,6 +126,11 @@
     },
     "PeerActions": {
       "description": "피클끼리 대화 카드의 버튼 묶음. Column 처럼 그린다. 이것을 모르는 옛 앱은 버튼을 눌러도 할 수 있는 것이 없으므로 fallback 글을 보인다.",
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "unevaluatedProperties": false
+    },
+    "PendingActions": {
+      "description": "연결·일정 추가 확인 카드의 버튼 묶음. Column 처럼 그린다. 모르는 옛 앱은 fallback 글을 보인다.",
       "allOf": [{ "$ref": "#/$defs/containerCommon" }],
       "unevaluatedProperties": false
     },

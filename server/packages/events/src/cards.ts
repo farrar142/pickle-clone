@@ -61,14 +61,19 @@ export interface CreatedCard {
 /** 카드 말풍선(`message.created`, kind=card)·`card.created`·`cards` 행을 쓴다. 트랜잭션 안에서 부르고, 발행은 커밋 뒤. */
 export async function insertCard(
   tx: DbExecutor,
-  o: { userId: string; bundleRef: string; state: object; requestId?: string } & ({ taskId: string; peerErrandId?: never } | { peerErrandId: string; taskId?: never }),
+  o: { userId: string; bundleRef: string; state: object; requestId?: string } & (
+    | { taskId: string; peerErrandId?: never; actionId?: never; briefingRunId?: never }
+    | { peerErrandId: string; taskId?: never; actionId?: never; briefingRunId?: never }
+    | { actionId: string; taskId?: never; peerErrandId?: never; briefingRunId?: never }
+    | { briefingRunId: string; taskId?: never; peerErrandId?: never; actionId?: never }
+  ),
 ): Promise<{ card: CreatedCard; envs: Envelope[] }> {
   const cardId = randomUUID();
   const [row] = await tx.insert(messages).values({ userId: o.userId, role: 'pickle', kind: 'card', body: { cardId, bundleRef: o.bundleRef } }).returning();
   const m = await appendEvent(tx, o.userId, 'message.created', (seq) => ({ message: toWireMessage({ ...row!, seq }) }));
   await tx.update(messages).set({ seq: m.seq }).where(eq(messages.id, row!.id));
   const c = await appendEvent(tx, o.userId, 'card.created', { cardId, messageId: row!.id, bundleRef: o.bundleRef, state: o.state });
-  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, eventSeq: c.seq, requestId: o.requestId ?? null });
+  await tx.insert(cards).values({ id: cardId, userId: o.userId, taskId: o.taskId ?? null, peerErrandId: o.peerErrandId ?? null, actionId: o.actionId ?? null, briefingRunId: o.briefingRunId ?? null, messageId: row!.id, bundleRef: o.bundleRef, state: o.state, eventSeq: c.seq, requestId: o.requestId ?? null });
   const env = (ev: typeof m): Envelope => ({ id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload });
   return { card: { cardId, messageId: row!.id, eventSeq: c.seq }, envs: [env(m), env(c)] };
 }

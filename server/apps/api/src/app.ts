@@ -4,11 +4,17 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber, subscriberConnection, type PeerDeps } from '@pickle/events';
-import type { MediaRelay } from '@pickle/protocol';
+import { loadConnectSettings, type ConnectSettings, type MediaRelay } from '@pickle/protocol';
+import type { Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
+import { registerActionRoutes } from './routes/actions.js';
+import { registerConnectionRoutes } from './routes/connections.js';
+import { registerExploreRoutes } from './routes/explore.js';
+import { registerMemoryRoutes } from './routes/memories.js';
+import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerContactRoutes } from './routes/contacts.js';
 import { registerFactRoutes } from './routes/facts.js';
@@ -76,6 +82,11 @@ export interface AppDeps {
   relay?: MediaRelay;
   /** 용건 서비스의 바꿔 끼우는 자리. 비우면 아무것도 하지 않는다. */
   peer?: Partial<Pick<PeerDeps, 'transport' | 'tasks' | 'changed'>>;
+  /** 메일·일정 연결 설정. 기본은 env. */
+  connect?: ConnectSettings;
+  /** `connect`·`schedule` 큐 생산자. 없으면 버린다. */
+  connectQueue?: Pick<Queues['connect'], 'add'>;
+  scheduleQueue?: Pick<Queues['schedule'], 'add'>;
 }
 
 export interface AppContext {
@@ -93,6 +104,9 @@ export interface AppContext {
   reauth: ReauthVerifier;
   relay: MediaRelay | null;
   peer: PeerDeps;
+  connect: ConnectSettings;
+  connectQueue: Pick<Queues['connect'], 'add'>;
+  scheduleQueue: Pick<Queues['schedule'], 'add'>;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -114,6 +128,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
+    connect: deps.connect ?? loadConnectSettings(process.env),
+    connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
+    scheduleQueue: deps.scheduleQueue ?? { add: async () => undefined as never },
   } as AppContext;
   ctx.peer = {
     db: ctx.db,
@@ -144,6 +161,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPeerRoutes(app, ctx);
   registerFactRoutes(app, ctx);
   registerInviteLinkRoutes(app, ctx);
+  registerConnectionRoutes(app, ctx);
+  registerActionRoutes(app, ctx);
+  registerMemoryRoutes(app, ctx);
+  registerScheduleRoutes(app, ctx);
+  registerExploreRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;
