@@ -1,4 +1,4 @@
-# api·worker·launcher·vault-gate 공용 이미지. 빌드 컨텍스트는 저장소 뿌리: docker build -f server/Dockerfile .
+# api·worker·launcher·vault-gate·live 공용 이미지. 빌드 컨텍스트는 저장소 뿌리: docker build -f server/Dockerfile .
 FROM mirror.gcr.io/library/node:22-alpine AS build
 WORKDIR /app
 RUN corepack enable

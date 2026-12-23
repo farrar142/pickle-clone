@@ -111,6 +111,22 @@ importers:
         specifier: ^5.12.10
         version: 5.12.10
 
+  server/apps/live:
+    dependencies:
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      ioredis:
+        specifier: ^5.6.1
+        version: 5.11.1
+      ws:
+        specifier: ^8.18.3
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+
   server/apps/vault-gate: {}
 
   server/apps/worker:
