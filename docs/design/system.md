@@ -125,7 +125,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
 | 추가 버튼 | `AddButton(label, onClick)` | 화면 좌우 여백 포함 |
 | 통화 조작 버튼 | `CallButton(label, icon, onClick, on, danger, enabled)` | `on` 을 주면 켜짐(진한 채움)·꺼짐 글자 |
-| 확인 창 | `PickleConfirmDialog(title, confirm, onConfirm, onDismiss, message, dismiss, danger, confirmEnabled) { … }` | 제목은 대상이 든 질문, 결과 한 줄. 왼쪽 닫기·오른쪽 동작(가로 배치는 여기만). 데이터나 상대에 닿으면 `danger = true` |
+| 확인 창 | `PickleConfirmDialog(title, confirm?, onConfirm, onDismiss, message, dismiss, danger, confirmEnabled) { … }` | 제목은 대상이 든 질문, 결과 한 줄. 왼쪽 닫기·오른쪽 동작(가로 배치는 여기만). 데이터나 상대에 닿으면 `danger = true` |
 | 뒤로 머리 | `ScreenHeader(title, onBack, line) { actions }` | |
 | 탭 화면 머리 | `TabHeader(title) { actions }` | |
 | 피클 머리 | `PickleHeader(name, status, ask, onClick)` | `ask = true` 면 상태를 겨자 배지로 |
@@ -133,7 +133,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 아래 탭 | `BottomTabs(listOf(BottomTab(label, icon)), selected, onSelect)` | 고른 칸 위 3dp 막대 |
 | 위 탭 | `TopTabs(labels, selected, onSelect)` | |
 | 구역 제목 | `SectionTitle(text)` | 2dp 선 |
-| 목록 줄 | `ListRow(title, detail, onClick, enabled, leading, trailing)` | 상자 없음. 다음 화면으로 가면 `trailing = { Chevron() }` |
+| 목록 줄 | `ListRow(title, detail, onClick, enabled, leading, trailing, below)` | 상자 없음. 다음 화면으로 가면 `trailing = { Chevron() }` |
 | 토글 줄 | `SwitchRow(title, checked, onCheckedChange, detail, enabled)` | 줄 전체가 누르는 자리 |
 | 카드 | `StatusCard(CardState.Ask, band) { … }` | `Ask`(겨자)·`Running`·`Waiting`·`Done`·`Failed` |
 | 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(아이콘 없음)·`Declined`·`Failed`·`Waiting` |
@@ -143,7 +143,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 불러오기 실패 | `LoadFailed(message, onRetry)` | |
 | 빈 화면 | `EmptyView(title, hint, pickle)` | |
 | 화면 단위 오류 | `ErrorBox(text)` | |
-| 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine)` | 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
+| 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine, keyboardOptions, keyboardActions)` | 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
 | 피클 그림 | `PickleDisc(size)` | |
 | 이름 아바타 | `InitialAvatar(name)` | |
 

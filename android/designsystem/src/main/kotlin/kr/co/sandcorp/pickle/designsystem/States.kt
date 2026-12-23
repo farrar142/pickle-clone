@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -120,12 +122,15 @@ fun ErrorBox(text: String, modifier: Modifier = Modifier) {
 fun PickleField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
+    /** 위에 [SectionTitle] 이 있어 이름이 겹치면 null. */
+    label: String?,
     modifier: Modifier = Modifier,
     error: String? = null,
     help: String? = null,
     enabled: Boolean = true,
     singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val under = error ?: help
     OutlinedTextField(
@@ -133,10 +138,12 @@ fun PickleField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
-        label = { Text(label) },
+        label = label?.let { { Text(it) } },
         isError = error != null,
         supportingText = under?.let { { Text(it) } },
         singleLine = singleLine,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         shape = PickleTheme.shapes.field,
         textStyle = MaterialTheme.typography.bodyLarge,
         colors = OutlinedTextFieldDefaults.colors(
@@ -156,7 +163,8 @@ fun PickleField(
 @Composable
 fun PickleConfirmDialog(
     title: String,
-    confirm: String,
+    /** null 이면 알리기만 하는 창이라 닫기 하나다. */
+    confirm: String?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     message: String? = null,
@@ -178,7 +186,7 @@ fun PickleConfirmDialog(
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     PickleButton(dismiss, onDismiss, kind = ButtonKind.Text)
                     Spacer(Modifier.weight(1f))
-                    PickleButton(confirm, onConfirm, kind = if (danger) ButtonKind.TextDanger else ButtonKind.Text, enabled = confirmEnabled)
+                    if (confirm != null) PickleButton(confirm, onConfirm, kind = if (danger) ButtonKind.TextDanger else ButtonKind.Text, enabled = confirmEnabled)
                 }
             }
         }
