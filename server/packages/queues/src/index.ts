@@ -8,6 +8,14 @@ export const QUEUE_COMPUTER = 'computer';
 export const QUEUE_PEER = 'peer';
 /** 용건이 바뀐 뒤 카드·푸시를 맞추는 일. 모델 호출 뒤에 줄 서지 않게 차례와 나눈다. */
 export const QUEUE_PEER_NOTIFY = 'peer-notify';
+/** 연결 마무리·끊기·일정 넣기(명세 06 §9). */
+export const QUEUE_CONNECT = 'connect';
+/** 대화의 look_up. */
+export const QUEUE_READ = 'read';
+/** 첫 읽기·따라 읽기. 동시 1. */
+export const QUEUE_SYNC = 'sync';
+/** 브리핑·답장 확인·알림. 예약한 작업(task)은 `computer` 를 쓴다. job id 는 `run-{runId}`. */
+export const QUEUE_SCHEDULE = 'schedule';
 
 /** BullMQ 키 접두사. 시험은 실행마다 다른 값을 쓴다. */
 export const DEFAULT_PREFIX = 'pickle';
@@ -43,6 +51,30 @@ export interface PeerNotifyJob {
   kind: string;
 }
 
+export type ConnectJob =
+  | { kind: 'complete'; userId: string; flowState: string }
+  | { kind: 'disconnect'; userId: string; connectionId: string; deleteMemories: boolean }
+  | { kind: 'calendar_add'; userId: string; actionId: string };
+
+export interface ReadJob {
+  userId: string;
+  /** 「찾아볼게요」를 낸 차례의 사용자 말. */
+  messageId: string;
+  /** look_up 의 인자 등. 읽기 쪽이 정한다. */
+  args?: Record<string, unknown>;
+}
+
+export interface SyncJob {
+  userId: string;
+  syncJobId: string;
+}
+
+export interface ScheduleJob {
+  kind: 'reminder' | 'briefing' | 'briefing_deliver' | 'check_reply';
+  runId: string;
+  userId: string;
+}
+
 export interface PeerQueues {
   peer: Queue<PeerJob>;
   peerNotify: Queue<PeerNotifyJob>;
@@ -60,6 +92,10 @@ export interface Queues extends PeerQueues {
   setup: Queue<SetupJob>;
   chat: Queue<ChatJob>;
   computer: Queue<ComputerJob>;
+  connect: Queue<ConnectJob>;
+  read: Queue<ReadJob>;
+  sync: Queue<SyncJob>;
+  schedule: Queue<ScheduleJob>;
   /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
   computerQueue: {
     enqueue(taskId: string, userId: string): Promise<void>;
@@ -116,8 +152,18 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     prefix,
     defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
   });
+  // 다시 하기는 DB 상태를 보고 1분 정리가 넣는다(명세 06 §9).
+  const once = { connection: conn(redis), prefix, defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: true } };
+  const connect = new Queue<ConnectJob>(QUEUE_CONNECT, once);
+  const read = new Queue<ReadJob>(QUEUE_READ, once);
+  const sync = new Queue<SyncJob>(QUEUE_SYNC, once);
+  const schedule = new Queue<ScheduleJob>(QUEUE_SCHEDULE, once);
   const peerQueues = createPeerQueues(redis, opts);
   return {
+    connect,
+    read,
+    sync,
+    schedule,
     peer: peerQueues.peer,
     peerNotify: peerQueues.peerNotify,
     peerTransport: peerQueues.peerTransport,
@@ -140,7 +186,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close(), computer.close(), peerQueues.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), connect.close(), read.close(), sync.close(), schedule.close(), peerQueues.close()]);
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { CallPriority } from './ollama.js';
 import { generateText, type ModelMessage, type ToolSet } from 'ai';
 import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
@@ -38,6 +39,8 @@ export interface AgentStepInput {
   now?: Date;
   /** 사람이 기다리는 대화의 호출. 동시 처리 줄이 있는 공급자에서 작업보다 먼저 나간다. */
   urgent?: boolean;
+  /** 줄의 단을 직접 정한다(`back`: 읽기·정리). 있으면 `urgent` 보다 앞선다. */
+  priority?: CallPriority;
 }
 
 /** 모델을 한 번 부른다. 도구는 실행하지 않고 호출만 돌려준다(루프는 부르는 쪽이 돈다). */
@@ -49,7 +52,7 @@ export async function runAgentStep(i: AgentStepInput): Promise<AgentStep> {
     tools: i.tools,
     maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
     abortSignal: i.abortSignal,
-    ...(i.urgent ? { providerOptions: { pickle: { urgent: true } } } : {}),
+    ...(i.priority ? { providerOptions: { pickle: { priority: i.priority } } } : i.urgent ? { providerOptions: { pickle: { urgent: true } } } : {}),
   });
   return {
     text: r.text.trim(),

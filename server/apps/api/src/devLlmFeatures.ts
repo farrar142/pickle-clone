@@ -1,0 +1,21 @@
+/**
+ * 여섯째 조각의 가짜 모델 규칙. 기능마다 파일 하나를 채운다. 알아듣는 말이 아니면 null — 기존 규칙이 답한다.
+ */
+import { addEventRules } from './devLlmAddEvent.js';
+import { lookUpRules } from './devLlmLookUp.js';
+import type { Block, LlmRequest } from './devLlmRules.js';
+import { scheduleRules } from './devLlmSchedule.js';
+import { syncRules } from './devLlmSync.js';
+
+/** `said` 는 마지막 사용자 말(도구 결과를 돌려받는 차례면 빈 글), `system` 은 시스템 프롬프트, `tools` 는 받은 도구 이름. */
+export type FeatureRule = (r: LlmRequest, said: string, system: string, tools: ReadonlySet<string>) => Block[] | null;
+
+const RULES: readonly FeatureRule[] = [lookUpRules, addEventRules, syncRules, scheduleRules];
+
+export function featureReply(...args: Parameters<FeatureRule>): Block[] | null {
+  for (const rule of RULES) {
+    const out = rule(...args);
+    if (out) return out;
+  }
+  return null;
+}

@@ -1,4 +1,4 @@
-import type { PeerPushData } from '@pickle/protocol';
+import type { NoticePushData, PeerPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
@@ -49,6 +49,8 @@ export interface PushSender {
   sendTaskDone(p: TaskDonePush): Promise<void>;
   sendPermissionRequest(p: PermissionPush): Promise<void>;
   sendPeer?(p: PeerPush): Promise<void>;
+  /** 브리핑·예약 알림·연결 알림. 본문은 고정 문구다. */
+  sendNotice?(userId: string, data: NoticePushData & { body?: string }): Promise<void>;
 }
 
 export const noopPush: PushSender = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {} };
@@ -183,6 +185,10 @@ export class FcmPush implements PushSender {
   /** 설정·한도는 부르는 쪽이 본다. */
   async sendPeer(p: PeerPush): Promise<void> {
     await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>);
+  }
+
+  async sendNotice(userId: string, data: NoticePushData & { body?: string }): Promise<void> {
+    await this.send(userId, data.type, async () => ({ ...data }) as Record<string, string>);
   }
 
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */

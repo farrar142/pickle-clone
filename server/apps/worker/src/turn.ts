@@ -49,6 +49,7 @@ import { doneWork, promptState } from './promptState.js';
 import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
+import { loadChatTools, type Features } from './feature.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
@@ -100,6 +101,8 @@ export interface TurnOptions {
   vault?: boolean;
   /** 피클끼리 대화의 용건 서비스. 없으면 `talk_to_contact`·`cancel_errand` 를 주지 않는다. */
   peer?: PeerDeps;
+  /** 여섯째 조각 기능의 도구. */
+  features?: Features;
 }
 
 
@@ -185,7 +188,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           messageId,
           text: pendingText,
           firstSeq: view.pending[0]!.seq!,
-          said: lastSaid ? { seq: lastSaid.seq!, text: (lastSaid.body as { text?: string }).text ?? '' } : null,
+          said: lastSaid ? { seq: lastSaid.seq!, text: modelTextOf(lastSaid.body) } : null,
           open: state.open,
           running,
           computerQueue: opts.computerQueue,
@@ -215,11 +218,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: pendingText });
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
-            tools: { ...baseTools, ...peerTools, ...(movable ? cardToolSet() : {}) },
+            tools: { ...baseTools, ...peerTools, ...feature.tools, ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             urgent: true,
@@ -236,10 +240,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: pendingText, places }, settingCalls);
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: pendingText, before: (before?.body as { text?: string } | undefined)?.text ?? '', peer: opts.peer }, peerCalls);
-          settingsRun ||= settingCalls.length > 0 || peerResults.some((r) => r.noticed);
+          const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name)));
+          settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
-          peerFallback = peerResults.findLast((r) => r.fallback)?.fallback ?? peerFallback;
-          const results = [...cardOutcome.results, ...settingResults, ...peerResults];
+          peerFallback = [...peerResults, ...featureResults].findLast((r) => r.fallback)?.fallback ?? peerFallback;
+          const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults];
           // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
           if (!released) {
             released = true;
@@ -250,7 +255,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
-          const spoken = cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults].some((r) => r.noticed) ? '' : step.text;
+          const spoken = cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults, ...featureResults].some((r) => r.noticed) ? '' : step.text;
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
@@ -258,12 +263,17 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
+          // 도구가 말풍선을 내고 차례를 끝냈다(답은 뒤의 job 이 낸다). 이 말에는 처리 표식을 남긴다.
+          if (featureResults.some((r) => r.endsTurn)) {
+            await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
+            return;
+          }
           // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
           if (step.calls.length === 0 && n < MAX_TURN_CALLS && (await buttonAnswersAfter(deps, userId, m.seq)).length > lateAnswers.length) continue;
           said = spoken || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if (cardCalls.length === 0 && peerResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
+          if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId);
           running = idle();
@@ -299,6 +309,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 }
 
 type MessageRow = typeof messages.$inferSelect;
+
+/** 메일·일정의 글을 옮긴 말풍선(`body.external`)은 모델에 원문을 싣지 않는다(명세 06 §7). */
+export const EXTERNAL_RECORD = '[기록] 메일·일정을 보고 답함';
+export function modelTextOf(body: unknown): string {
+  const b = body as { text?: string; external?: unknown };
+  return b.external ? EXTERNAL_RECORD : (b.text ?? '');
+}
 
 /**
  * 지금 답하는 말 [m] 기준의 이력. `pending` 은 아직 답하지 않은 사용자 말(m 까지)이고, `rows` 에서 맨 뒤에 온다.
@@ -345,7 +362,7 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
     const body = r.body as Record<string, unknown>;
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: body.text });
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: modelTextOf(body) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {

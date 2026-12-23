@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bundleEtag, findBundle, PERMISSION_CARD_BUNDLE, PERMISSION_CARD_REF, SERVER_BUNDLES, TASK_CARD_BUNDLE, TASK_CARD_REF, TASK_CARD_V2_BUNDLE, TASK_CARD_V3_BUNDLE, TASK_CARD_V4_BUNDLE, validateBundle, VAULT_CARD_BUNDLE, TAKEOVER_CARD_BUNDLE, PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE } from '../src/index.js';
+import { bundleEtag, findBundle, PERMISSION_CARD_BUNDLE, PERMISSION_CARD_REF, SERVER_BUNDLES, TASK_CARD_BUNDLE, TASK_CARD_REF, TASK_CARD_V2_BUNDLE, TASK_CARD_V3_BUNDLE, TASK_CARD_V4_BUNDLE, validateBundle, VAULT_CARD_BUNDLE, TAKEOVER_CARD_BUNDLE, PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, CONNECT_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, BRIEFING_CARD_BUNDLE } from '../src/index.js';
 import { fixture } from './fixtures.js';
 
 describe('서버 번들 원본', () => {
@@ -13,6 +13,9 @@ describe('서버 번들 원본', () => {
     ['takeover-card@1', TAKEOVER_CARD_BUNDLE, 'takeover-card.bundle.json'],
     ['peer-card@1', PEER_CARD_BUNDLE, 'peer-card.bundle.json'],
     ['peer-result@1', PEER_RESULT_BUNDLE, 'peer-result.bundle.json'],
+    ['connect-card@1', CONNECT_CARD_BUNDLE, 'connect-card.bundle.json'],
+    ['calendar-add-card@1', CALENDAR_ADD_CARD_BUNDLE, 'calendar-add-card.bundle.json'],
+    ['briefing-card@1', BRIEFING_CARD_BUNDLE, 'briefing-card.bundle.json'],
   ])('%s 는 검증을 통과하고 앱 해석기 시험의 원본과 같다', (ref, bundle, file) => {
     expect(validateBundle(bundle)).toMatchObject({ ok: true });
     expect(bundle).toEqual(fixture(`bundles/${file}`));

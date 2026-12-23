@@ -7,7 +7,7 @@ import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
 import { NO_PEER_TASKS, patchCard, preemptChannel, type PeerDeps, type Speaker, type TaskCardState } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
-import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
+import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_SCHEDULE, QUEUE_SYNC, type ConnectJob, type ReadJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
 import { resumeTask, runTask } from './task.js';
@@ -20,6 +20,7 @@ import { LockBusy, UserLock } from './userLock.js';
 import { reclaimStalledTask } from './recovery.js';
 import { runPeerTurn, sweepPeer } from './peer/engine.js';
 import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
+import { runConnectJob, runScheduleJob, sweepFeatures, type Features } from './feature.js';
 import { noopWorkspace, type WorkspaceProvisioner } from './workspace.js';
 
 export interface WorkersOptions {
@@ -64,6 +65,8 @@ export interface WorkersOptions {
   peerTasks?: PeerDeps['tasks'];
   /** 용건의 시계(시험에서 당긴다). */
   now?: () => Date;
+  /** 여섯째 조각의 기능. 없으면(설정이 꺼짐) 그 큐를 돌리지 않는다. */
+  features?: Features;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
   onComputerJob?: (job: ComputerJob, phase: 'start' | 'end') => void;
   /** 시험에서 작업 처리 앞뒤를 보려고 끼운다. */
@@ -81,6 +84,8 @@ export interface Workers {
   peerDeps: PeerDeps;
   /** 용건의 1분 정리. */
   sweepPeer(): Promise<void>;
+  /** 여섯째 조각 기능의 30초 정리. */
+  sweepFeatures(): Promise<void>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
   close(): Promise<void>;
   /** 지금 처리 중인 job 수. */
@@ -178,7 +183,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   events.on('error', (err) => console.error('[worker]', err));
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */
@@ -281,6 +286,22 @@ export function startWorkers(o: WorkersOptions): Workers {
     concurrency: 1,
   });
 
+  const features = o.features;
+  const featureWorker = <J>(name: string, concurrency: number, process: (data: J) => Promise<void>): Worker<J> => {
+    const w = new Worker<J>(name, counted(async (job: Job<J>) => process(job.data)), { connection: o.redis.duplicate(), prefix, concurrency });
+    w.on('error', (err) => console.error('[worker]', err));
+    w.on('failed', (job, err) => console.error('[worker] 작업 실패', { queue: name, data: job?.data }, err));
+    return w;
+  };
+  const featureWorkers = features
+    ? [
+        featureWorker<ConnectJob>(QUEUE_CONNECT, 2, (job) => runConnectJob(features, job)),
+        featureWorker<ReadJob>(QUEUE_READ, 2, async (job) => void (await features.list.find((m) => m.readJob)?.readJob!(features.deps, job))),
+        featureWorker<SyncJob>(QUEUE_SYNC, 1, async (job) => void (await features.list.find((m) => m.syncJob)?.syncJob!(features.deps, job))),
+        featureWorker<ScheduleJob>(QUEUE_SCHEDULE, 2, (job) => runScheduleJob(features, job)),
+      ]
+    : [];
+
   for (const w of [peer, peerNotify]) w?.on('error', (err) => console.error('[worker]', err));
   peer?.on('failed', (job, err) => console.error('[worker] 대화 차례 실패', job?.data, err));
   peerNotify.on('failed', (job, err) => console.error('[worker] 용건 카드 맞추기 실패', job?.data, err));
@@ -298,10 +319,11 @@ export function startWorkers(o: WorkersOptions): Workers {
     peerNotify,
     peerDeps,
     sweepPeer: () => sweepPeer(peerDeps, { notify: notifyDeps, ...(speaker ? { queue: peerQueues.peer } : {}) }),
+    sweepFeatures: async () => void (features && (await sweepFeatures(features))),
     active: () => active,
     close: async () => {
       stopping.abort();
-      await Promise.all([setup.close(), chat.close(), computer.close(), events.close(), peer?.close(), peerNotify.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), events.close(), peer?.close(), peerNotify.close(), ...featureWorkers.map((w) => w.close())]);
       await keeper.settled();
       await queue.close();
       await peerQueues.close();

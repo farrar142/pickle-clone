@@ -41,6 +41,16 @@ export interface PromptContext {
   peer?: PromptPeer;
   /** 확정한 약속의 시각·장소(대화 차례와 넘긴 작업, 명세 05 §6). */
   appointments?: PromptAppointment[];
+  /** 지금 할 수 있게 된 것(명세 06). 「아직 연결되어 있지 않으니」 목록에서 빠진다. */
+  connected?: { mail?: boolean; calendar?: boolean; reminder?: boolean };
+  /** 연결·예약 기능이 더하는 줄. */
+  guides?: string[];
+}
+
+/** 아직 할 수 없는 것. */
+function notConnected(ctx: PromptContext): string {
+  const c = ctx.connected ?? {};
+  return [c.mail ? null : '메일', c.calendar ? null : '일정·캘린더', c.reminder ? null : '알림', '전화', ctx.vault ? null : '결제·예약'].filter(Boolean).join('·');
 }
 
 /**
@@ -74,7 +84,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
           '- 주소가 열리지 않으면 열리지 않았다는 것만 말합니다. 「서버가 멈췄다」·「사이트가 닫혔다」처럼 확인하지 않은 원인을 사실처럼 말하지 않습니다.',
         ]
       : ['- 이번 차례에는 컴퓨터(브라우저·파일) 도구가 연결되어 있지 않습니다. 컴퓨터가 필요한 일을 맡기면 곧 할 수 있게 된다고 안내하고, 지금 말로 도울 수 있는 부분은 돕습니다.']),
-    `- 지금 할 수 있는 일은 웹에서 조사하고 문서로 정리하는 일, 그리고 사이트에서의 간단한 동작(장바구니·주문 단추${ctx.vault ? '·저장한 비밀번호로 로그인·저장한 카드로 결제' : ''} 등)입니다. 메일·일정·캘린더·알림·전화${ctx.vault ? '' : '·결제·예약'}은 아직 연결되어 있지 않으니, 그런 일을 알아서 챙기겠다거나 이미 하고 있다고 말하지 않습니다. 자율 수준(허락을 받는 정도)을 이야기할 때도 웹 조사·문서 정리·사이트 주문 단추를 예로 듭니다.`,
+    `- 지금 할 수 있는 일은 웹에서 조사하고 문서로 정리하는 일, 그리고 사이트에서의 간단한 동작(장바구니·주문 단추${ctx.vault ? '·저장한 비밀번호로 로그인·저장한 카드로 결제' : ''} 등)입니다. ${notConnected(ctx)}은 아직 연결되어 있지 않으니, 그런 일을 알아서 챙기겠다거나 이미 하고 있다고 말하지 않습니다. 자율 수준(허락을 받는 정도)을 이야기할 때도 웹 조사·문서 정리·사이트 주문 단추를 예로 듭니다.`,
     '- 말풍선 답은 몇 줄의 요약입니다. 말풍선에는 md 표를 쓰지 않습니다(표는 파일에 씁니다). 굵게·목록은 써도 됩니다.',
     '- 카드에 답하며 단 조건·거절한 까닭(「1만 원 넘으면 하지 마」)은 그 카드에만 씁니다. 다른 주문에는 그 조건을 꺼내지도 따지지도 않습니다. 「앞으로」처럼 규칙으로 말해 예외 목록에 있는 것만 뒤의 일에 씁니다.',
     '- 나중에 알아서 하겠다는 약속(「그 주문이 끝나면 한 번 더 할게요」)은 지킬 장치가 없으니 하지 않습니다. 할 수 있으면 지금 시작하고, 아니면 하지 않는다고 말합니다.',
@@ -96,6 +106,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
   if (ctx.peer) lines.push(...peerLines(ctx.peer));
   lines.push(...appointmentLines(ctx.appointments ?? []));
+  lines.push(...(ctx.guides ?? []));
   lines.push('', ...autonomyLines(ctx.autonomy, ctx.vault !== undefined));
   const takeover = ctx.takeover === true && ctx.computer === true && !ctx.settingTools;
   if (takeover) lines.push('', ...TAKEOVER_GUIDES.map((g) => `- ${g}`));

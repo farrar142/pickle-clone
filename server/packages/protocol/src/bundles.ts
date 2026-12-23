@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Bundle } from './bundle.js';
 import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE } from './peerBundles.js';
+import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE } from './proactiveBundles.js';
 
 /** 서버가 내려주는 UI 번들 원본(`GET /v1/bundles/{이름@버전}`). 앱 해석기 시험과 같은 원본이다(schema/fixtures/bundles). */
 export const TASK_CARD_BUNDLE: Bundle = {
@@ -468,6 +469,9 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'takeover-card@1': TAKEOVER_CARD_BUNDLE,
   'peer-card@1': PEER_CARD_BUNDLE,
   'peer-result@1': PEER_RESULT_BUNDLE,
+  'connect-card@1': CONNECT_CARD_BUNDLE,
+  'calendar-add-card@1': CALENDAR_ADD_CARD_BUNDLE,
+  'briefing-card@1': BRIEFING_CARD_BUNDLE,
 };
 
 /** 작업 카드가 가리키는 번들 참조. */

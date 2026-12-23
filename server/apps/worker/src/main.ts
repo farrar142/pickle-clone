@@ -2,10 +2,13 @@ import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createPeerTasks, createRedis, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
+import { loadConnectSettings } from '@pickle/protocol';
 import { HttpLauncher, NekoLiveStream } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from './artifacts.js';
+import type { Features } from './feature.js';
+import { FEATURES } from './features.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
 import { createSpeaker } from './peer/speaker.js';
@@ -54,11 +57,18 @@ if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[wor
 const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQueue }) : NO_PEER_TASKS;
 // 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
+const push = createPush(handle.db);
+// 여섯째 조각(연결·예약)은 설정이 켜진 배포에만 올린다.
+const connect = loadConnectSettings(process.env);
+const features: Features | undefined = connect.enabled
+  ? { list: FEATURES, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
+  : undefined;
 const workers = startWorkers({
   db: handle.db,
   redis,
   chatConcurrency: config.chatConcurrency,
-  push: createPush(handle.db),
+  push,
+  ...(features ? { features } : {}),
   permission: config.permission,
   computerConcurrency: config.computerSlots,
   router,
@@ -71,12 +81,15 @@ const workers = startWorkers({
   resumeQueue: queues.computerQueue,
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
 const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
 peerSweeper.unref();
+
+const featureSweeper = features ? setInterval(() => void workers.sweepFeatures(), 30_000) : undefined;
+featureSweeper?.unref();
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
 const recovered = await recoverSetups(handle.db, queues.setupQueue.enqueue);
@@ -117,6 +130,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     clearInterval(staleCloser);
     clearInterval(peerSweeper);
     clearInterval(requeuer);
+    if (featureSweeper) clearInterval(featureSweeper);
     // 새 작업을 받지 않고, 돌던 작업이 끝나면 닫는다.
     void shutdown({
       steps: [
