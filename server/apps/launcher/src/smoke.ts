@@ -69,7 +69,7 @@ async function windowSize(ep: ComputerEndpoint): Promise<string> {
   try {
     await new Promise((resolve, reject) => ((ws.onopen = resolve), (ws.onerror = () => reject(new Error('CDP 연결 실패')))));
     const { targetInfos } = await call<{ targetInfos: Array<{ targetId: string; type: string; url: string }> }>('Target.getTargets', {});
-    const page = targetInfos.find((t) => t.type === 'page' && t.url.startsWith('http'));
+    const page = targetInfos.find((t) => t.type === 'page' && !t.url.startsWith('chrome://'));
     const { sessionId } = await call<{ sessionId: string }>('Target.attachToTarget', { targetId: page?.targetId, flatten: true });
     const size = await call<{ result: { value: string } }>('Runtime.evaluate', { expression: "innerWidth + 'x' + innerHeight", returnByValue: true }, sessionId);
     return size.result.value;
