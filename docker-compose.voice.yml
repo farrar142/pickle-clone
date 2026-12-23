@@ -35,6 +35,8 @@ services:
       # 직접 조작을 켠 배포는 Redis 기본 계정에 비밀번호가 있다(docker-compose.live.yml).
       REDIS_URL: redis://${LIVE_PUBLIC_URL:+default:}${LIVE_PUBLIC_URL:+${LIVE_REDIS_ADMIN_PASSWORD:-}}${LIVE_PUBLIC_URL:+@}redis:6379
       LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      # 통화 차례가 컴퓨터 작업을 시작할 수 있는지는 worker 와 같은 값으로 안다. 컴퓨터는 worker 가 돌린다.
+      LAUNCHER_URL: http://launcher:8090
       PHONE_LINE: practice
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""

@@ -176,6 +176,95 @@ function collector() {
   };
 }
 
+/** Anthropic 꼴이 아닌 공급자에게는 Anthropic 전용 옵션을 만들지 않는다. */
+function callOptions(model: Model, params: CallOptions, abortSignal: AbortSignal): CallOptions {
+  return {
+    ...params,
+    abortSignal,
+    ...(model.provider.startsWith('anthropic') ? { providerOptions: { ...params.providerOptions, anthropic: { ...params.providerOptions?.anthropic, includePings: true } } } : {}),
+  };
+}
+
+/** 내용이 실린 조각. 이것이 나가기 전까지는 같은 호출을 다시 할 수 있다. */
+const CONTENT_PARTS = new Set(['text-delta', 'reasoning-delta', 'tool-input-start', 'tool-call', 'file', 'source', 'finish']);
+
+/**
+ * 흘려받는 시도 하나. 첫 내용 조각까지 모은 뒤 흐름을 돌려준다(그 전의 조용함은 던져서 다시 건다).
+ * 그 뒤의 조용함·끊김은 흐름의 오류다. `done` 은 흐름이 끝날 때 한 번 부른다.
+ */
+async function openStream(model: Model, params: CallOptions, limits: ModelCallLimits, record: AttemptRecord, done: (error: unknown) => void): Promise<Awaited<ReturnType<Model['doStream']>>> {
+  const startedAt = Date.now();
+  const dog = watchdog(params.abortSignal);
+  let reader: ReadableStreamDefaultReader<StreamPart> | undefined;
+  let finished = false;
+  const fail = (e: unknown): void => {
+    record.failure = params.abortSignal?.aborted ? 'aborted' : e instanceof Silence ? e.reason : 'error';
+  };
+  const stop = () => {
+    record.ms = Date.now() - startedAt;
+    dog.stop();
+    void reader?.cancel().catch(() => {});
+  };
+  const read = async (): Promise<StreamPart | null> => {
+    const next = await dog.race(reader!.read());
+    if (next.done) {
+      if (!finished) throw new Silence('interrupted');
+      return null;
+    }
+    const { type } = next.value as { type: string };
+    if (type !== 'stream-start') {
+      record.firstChunkMs ??= Date.now() - startedAt;
+      dog.arm(limits.idleMs, 'idle_timeout');
+    }
+    if (type === 'error') throw (next.value as { error: unknown }).error;
+    if (type === 'finish') finished = true;
+    return next.value;
+  };
+  const head: StreamPart[] = [];
+  let streamed: Awaited<ReturnType<Model['doStream']>>;
+  try {
+    dog.arm(limits.firstChunkMs, 'first_chunk_timeout');
+    streamed = await dog.race(attemptContext.run({ startedAt, record }, () => model.doStream(callOptions(model, params, dog.signal))));
+    reader = streamed.stream.getReader() as ReadableStreamDefaultReader<StreamPart>;
+    for (;;) {
+      const part = await read();
+      if (!part) break;
+      head.push(part);
+      if (CONTENT_PARTS.has((part as { type: string }).type)) break;
+    }
+  } catch (e) {
+    fail(e);
+    stop();
+    throw e;
+  }
+  let closed = false;
+  const close = (error: unknown) => {
+    if (closed) return;
+    closed = true;
+    stop();
+    done(error);
+  };
+  const stream = new ReadableStream<StreamPart>({
+    async pull(c) {
+      try {
+        const part = head.shift() ?? (await read());
+        if (part) return c.enqueue(part);
+        close(undefined);
+        c.close();
+      } catch (e) {
+        fail(e);
+        close(e);
+        c.error(e instanceof Silence ? new ModelTimeoutError(`모델 응답이 끝까지 오지 않았다(${e.reason})`) : e);
+      }
+    },
+    cancel: () => {
+      if (!finished) record.failure = 'aborted';
+      close(finished ? undefined : new Error('cancelled'));
+    },
+  });
+  return { ...streamed, stream: stream as typeof streamed.stream };
+}
+
 /** 시도 하나. 다 받으면 결과, 아니면 던진다(`record` 에는 어느 쪽이든 적는다). */
 async function attempt(model: Model, params: CallOptions, limits: ModelCallLimits, record: AttemptRecord): Promise<GenerateResult> {
   const startedAt = Date.now();
@@ -183,14 +272,7 @@ async function attempt(model: Model, params: CallOptions, limits: ModelCallLimit
   let reader: ReadableStreamDefaultReader<StreamPart> | undefined;
   try {
     dog.arm(limits.firstChunkMs, 'first_chunk_timeout');
-    const opening = attemptContext.run({ startedAt, record }, () =>
-      model.doStream({
-        ...params,
-        abortSignal: dog.signal,
-        // Anthropic 꼴이 아닌 공급자에게는 Anthropic 전용 옵션을 만들지 않는다.
-        ...(model.provider.startsWith('anthropic') ? { providerOptions: { ...params.providerOptions, anthropic: { ...params.providerOptions?.anthropic, includePings: true } } } : {}),
-      }),
-    );
+    const opening = attemptContext.run({ startedAt, record }, () => model.doStream(callOptions(model, params, dog.signal)));
     const streamed = await dog.race(opening);
     reader = streamed.stream.getReader() as ReadableStreamDefaultReader<StreamPart>;
     const out = collector();
@@ -229,31 +311,38 @@ export interface ModelCallOptions {
  * HTTP·연결 오류는 AI SDK 의 재시도에 맡긴다(겹쳐 세지 않는다).
  */
 export function modelCallMiddleware({ role, limits = MODEL_CALL_LIMITS[role], log = console.log }: ModelCallOptions): LanguageModelMiddleware {
+  /** 한 호출의 시도들. `once` 는 시도 하나이고, `write` 는 끝에 한 번 부른다. */
+  const retrying = async <T>(modelId: string, once: (record: AttemptRecord, write: (error: unknown) => void) => Promise<T>): Promise<T> => {
+    const startedAt = Date.now();
+    const tries: AttemptRecord[] = [];
+    const write = (error: unknown) => {
+      const last = tries.at(-1)!;
+      const outcome = error === undefined ? 'ok' : last.failure === 'aborted' ? 'aborted' : last.failure === 'first_chunk_timeout' || last.failure === 'idle_timeout' || last.failure === 'interrupted' ? 'timeout' : 'error';
+      log(JSON.stringify({ level: outcome === 'ok' ? 'info' : 'error', event: 'model_call', role, model: modelId, outcome, attempts: tries.length, elapsedMs: Date.now() - startedAt, firstChunkMs: last.firstChunkMs ?? null, requestId: last.requestId ?? null, tries }));
+    };
+    for (;;) {
+      const record: AttemptRecord = {};
+      tries.push(record);
+      try {
+        return await once(record, write);
+      } catch (e) {
+        const midStream = record.firstChunkMs !== undefined && (e as { isRetryable?: unknown } | null)?.isRetryable === true;
+        const retry = record.failure !== 'aborted' && (e instanceof Silence || midStream);
+        if (retry && tries.length < limits.attempts) continue;
+        write(e);
+        if (e instanceof Silence) throw new ModelTimeoutError(`모델 응답을 ${tries.length}번 모두 받지 못했다(${e.reason})`);
+        throw e;
+      }
+    }
+  };
   return {
     specificationVersion: 'v4',
-    wrapGenerate: async ({ model, params }) => {
-      const startedAt = Date.now();
-      const tries: AttemptRecord[] = [];
-      const write = (outcome: 'ok' | 'timeout' | 'aborted' | 'error') => {
-        const last = tries.at(-1)!;
-        log(JSON.stringify({ level: outcome === 'ok' ? 'info' : 'error', event: 'model_call', role, model: model.modelId, outcome, attempts: tries.length, elapsedMs: Date.now() - startedAt, firstChunkMs: last.firstChunkMs ?? null, requestId: last.requestId ?? null, tries }));
-      };
-      for (;;) {
-        const record: AttemptRecord = {};
-        tries.push(record);
-        try {
-          const result = await attempt(model, params, limits, record);
-          write('ok');
-          return result;
-        } catch (e) {
-          const midStream = record.firstChunkMs !== undefined && (e as { isRetryable?: unknown } | null)?.isRetryable === true;
-          const retry = record.failure !== 'aborted' && (e instanceof Silence || midStream);
-          if (retry && tries.length < limits.attempts) continue;
-          write(record.failure === 'aborted' ? 'aborted' : e instanceof Silence ? 'timeout' : 'error');
-          if (e instanceof Silence) throw new ModelTimeoutError(`모델 응답을 ${tries.length}번 모두 받지 못했다(${e.reason})`);
-          throw e;
-        }
-      }
-    },
+    wrapGenerate: ({ model, params }) =>
+      retrying(model.modelId, async (record, write) => {
+        const result = await attempt(model, params, limits, record);
+        write(undefined);
+        return result;
+      }),
+    wrapStream: ({ model, params }) => retrying(model.modelId, (record, write) => openStream(model, params, limits, record, write)),
   };
 }
