@@ -4,6 +4,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -11,6 +12,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -19,6 +21,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.deleteSchedule
+import kr.co.sandcorp.pickle.protocol.scheduleRuns
 
 /** 「예약했어요」처럼 만든 것을 알리는 피클의 말은 `body.scheduleId` 를 싣는다. */
 private val ChatItem.scheduleId: String?
@@ -35,12 +38,25 @@ internal fun BubbleExtras(item: ChatItem) {
     val server = ui.server?.takeIf { ui.ready.schedules } ?: return
     val scope = rememberCoroutineScope()
     var removed by rememberSaveable(id) { mutableStateOf(false) }
+    var checked by rememberSaveable(id) { mutableStateOf(false) }
     var confirming by rememberSaveable(id) { mutableStateOf(false) }
     var failed by remember(id) { mutableStateOf(false) }
+    // 화면·다른 기기·채팅 어디서 지웠든 서버에 묻는다. 끝난 예약은 목록에 없어서, 지운 것만 404 인 기록 주소를 본다.
+    LaunchedEffect(server, id) {
+        suspend fun check() {
+            val r = server.sessions.authorized { server.api.scheduleRuns(it, id) }
+            if (r is ApiResult.Failure && r.status == 404 && r.error?.code == "not_found") removed = true
+            checked = true
+        }
+        server.events.onSubscription { check() }.collect {
+            if (it.type == "schedule.updated" && (it.payload["scheduleId"] as? JsonPrimitive)?.contentOrNull == id) check()
+        }
+    }
     if (removed) {
         Text(stringResource(R.string.schedules_removed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
+    if (!checked) return
     TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.schedules_remove)) }
     if (failed) Text(stringResource(R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     if (confirming) {
