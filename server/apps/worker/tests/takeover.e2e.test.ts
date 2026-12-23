@@ -165,7 +165,7 @@ describe.skipIf(!exe)('직접 조작 e2e', { timeout: 30_000 }, () => {
     const store = redisLiveStore(h.redis);
     const hub = new Hub({ api: httpLiveApi({ apiUrl: api, internalToken: INTERNAL_TOKEN }), signaling: nekoSignaling, store, leaseCheckMs: 20 });
     await hub.start();
-    const live = createLiveServer({ hub, publicOrigin: ORIGIN });
+    const live = createLiveServer({ hub, publicOrigin: ORIGIN, taskPool: '10.240.0.0/16' });
     const port = await listen(live);
     closers.push(async () => {
       await hub.close();
