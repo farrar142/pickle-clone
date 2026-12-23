@@ -18,3 +18,4 @@ export * from './modelCall.js';
 export * from './vault.js';
 export * from './takeover.js';
 export * from './gate.js';
+export * from './peer.js';
