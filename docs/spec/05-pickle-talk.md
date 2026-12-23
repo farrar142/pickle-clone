@@ -504,9 +504,9 @@ QR 찍기·App Link·알림은 에뮬레이터 리뷰에서 본다.
 | 덩어리 | 내용 | 가짜로 대신하는 것 |
 |---|---|---|
 | 연락처 api | ID·조회·추가·단계·차단·추가 대화(연결 변화는 용건 서비스 호출) | — |
-| 대화 엔진 | `peer` 큐, 전달, 확인·질문 API, 정리, 카드, 푸시 | 가짜 `Speaker` |
+| 대화 엔진 | `peer` 큐, 전달, 확인·질문·약속 취소 API, 정리, 카드, 푸시 | 가짜 `Speaker` |
 | 말하는 쪽 | `Speaker` 구현: `buildPeerContext`, 도구, 나가는 검사 | 행을 직접 넣은 용건 |
-| 주 대화 | `talk_to_contact`·`cancel_errand`·`remember_fact`, 연락처·용건·기록 줄, `historyOf` 분기, 사실·목록 API | 용건 서비스 |
+| 주 대화 | `talk_to_contact`·`cancel_errand`·`remember_fact`, 연락처·용건·기록 줄, `historyOf` 분기, 확정한 약속 절과 `handoff`, 사실·목록 API | 용건 서비스 |
 | 부탁 작업 | `createPeerTask`, §8 의 문맥·도구·관문·기록 줄 | 직접 만든 승인 |
 | 앱 연락처 | 탭·추가·상세·QR·App Link·말하지 않는 것·아는 것·차단 | 가짜 api |
 | 앱 대화 | 카드 동작·용건·질문 답·추가 대화·알림 | fixtures |
