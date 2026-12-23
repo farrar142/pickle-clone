@@ -2,7 +2,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { connectFlows, connections, events, syncJobs, vaultKeys } from '@pickle/db';
+import { connectFlows, connections, events, memories, syncJobs, vaultKeys } from '@pickle/db';
 import { loadConnectSettings, NAVER_FLOW } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { fakeRecord, FakeSecretVault } from '@pickle/vault/testing';
@@ -10,7 +10,9 @@ import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../api/src/devI
 import { imapLogin, openNaverMail } from '../src/connect/imap.js';
 import { linkFeature } from '../src/connect/link.js';
 import { openMailSource } from '../src/connect/sources.js';
+import { runSync } from '../src/connect/sync.js';
 import type { FeatureDeps } from '../src/feature.js';
+import { scriptedRouter, textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
@@ -123,5 +125,20 @@ describe('IMAP 어댑터', () => {
     expect((await mail.fetch('sent', sent.uids))[0]).toMatchObject({ to: [{ address: 'seoyeon@example.com' }], text: '좋아요, 9시에 갈게요.' });
     await mail.close();
     expect(imap.hits).toMatchObject({ write: 0 });
+  });
+});
+
+describe('네이버 첫 읽기', () => {
+  it('읽는 모델이 메일을 읽고 새 메일 위치를 남긴다', async () => {
+    await e.t.db.delete(connections);
+    const userId = await submitted();
+    const [job] = await e.t.db.select({ id: syncJobs.id, connectionId: syncJobs.connectionId }).from(syncJobs).innerJoin(connections, eq(connections.id, syncJobs.connectionId)).where(eq(connections.userId, userId));
+    const scripted = scriptedRouter(() => textReply('{"memories":[{"kind":"interest","text":"등산을 좋아함"}]}'));
+    const reading: FeatureDeps = { ...deps, router: scripted.router, connect: { ...deps.connect, personalDataProviders: ['anthropic'] }, queues: { ...e.queues, sync: { add: async () => {} } as never } };
+    await runSync(reading, { userId, syncJobId: job!.id });
+    expect(scripted.seen[0]!.json).toContain('등산 모임');
+    expect(await e.t.db.select().from(syncJobs).where(eq(syncJobs.id, job!.id))).toMatchObject([{ status: 'done' }]);
+    expect((await rows(userId))[0]!.cursors).toEqual({ mail: '1001:7' });
+    expect(await e.t.db.select({ source: memories.source }).from(memories).where(eq(memories.userId, userId))).toEqual([{ source: 'naver' }]);
   });
 });

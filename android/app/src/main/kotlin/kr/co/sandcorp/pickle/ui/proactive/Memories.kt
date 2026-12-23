@@ -43,7 +43,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-internal const val MEMORIES_READY = false
+internal const val MEMORIES_READY = true
 
 /** 「피클이 아는 것」: 「내가 알려 준 것」([facts])과 「메일·일정에서 알게 된 것」. 서버 기능이 꺼져 있으면 [facts] 만 있다. */
 @Composable

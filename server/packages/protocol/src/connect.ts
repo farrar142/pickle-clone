@@ -82,6 +82,8 @@ export interface WireConnection {
   mailOn: boolean;
   calendarOn: boolean;
   status: ConnectionStatus;
+  /** 동의 때 허락받은 쪽. */
+  granted: { mail: boolean; calendar: boolean };
   /** 첫 읽기 진행. 없으면 null. */
   sync: { status: string; done: number; total: number } | null;
 }

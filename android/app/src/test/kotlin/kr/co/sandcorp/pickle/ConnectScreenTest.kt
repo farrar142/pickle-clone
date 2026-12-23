@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -110,11 +111,14 @@ class ConnectScreenTest {
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }
-        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 한다").assertExists()
+        rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요").assertExists()
         assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("Someone")
         rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
         rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.count("/v1/connections/naver") == 1 }
+        rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
+        rule.runOnIdle { flow.onUpdated(ConnectRequest.NAVER) }
         rule.waitUntil(5_000) { flow.request.value == null }
         val body = server.requests.last { it.path == "/v1/connections/naver" }.body.clone().readUtf8()
         assertTrue(body.contains(""""email":"someone@naver.com""""))
@@ -122,6 +126,34 @@ class ConnectScreenTest {
         assertTrue(body.contains(""""bind":""""))
         assertFalse(body.contains("ABCD"))
         assertEquals("renew", node.types.last())
+    }
+
+    @Test
+    fun 네이버_로그인에_실패하면_주소를_남기고_비밀번호를_비운_채_남는다() {
+        runBlocking { assertNull(vault.createKey()) }
+        server.on("POST", "/v1/connections/naver", "{}", 202)
+        flow.open(ConnectRequest(ConnectRequest.NAVER))
+        show { ConnectOverlay(vault) }
+        rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("someone")
+        rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("abcdefgh")
+        rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
+        rule.runOnIdle { flow.onFailed("auth", ConnectRequest.NAVER) }
+        awaitText("네이버에 로그인하지 못했어요. 2단계 인증, IMAP 사용 설정, 애플리케이션 비밀번호를 확인해 주세요.")
+        rule.onNodeWithText("someone").assertExists()
+        // 비밀번호가 비어 있어 다시 누를 수 없다.
+        rule.onNodeWithText("동의하고 연결").assertIsNotEnabled()
+        assertNull(flow.problem.value)
+    }
+
+    @Test
+    fun 허락하지_않은_쪽은_바로_보이고_읽을_것이_없으면_읽는_중이_없다() {
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":false,"calendarOn":true,"status":"connected","granted":{"mail":false,"calendar":true},"sync":{"status":"queued","done":0,"total":0}}]}""")
+        show { ConnectSection(vault) {} }
+        awaitText("메일 허용하지 않음")
+        rule.onNodeWithText("다시 연결").assertExists()
+        rule.onNodeWithText("읽는 중 0/0").assertDoesNotExist()
+        rule.onNodeWithText("그만 읽기").assertDoesNotExist()
     }
 
     @Test
