@@ -171,9 +171,23 @@ flowchart LR
    | `LIVEKIT_NODE_IP` | 비워 둔다. 공인 주소를 알아내지 못하면 그 주소 |
    | `VOICE_API_URL` · `VOICE_API_TOKEN` | 게이트웨이 주소·토큰 |
 
+### 연습 전화
+
+통화가 켜지면 함께 켜진다. 운영 compose 가 `PHONE_LINE=practice` 로 정하고, 개발용 받는 화면·대본 시험 토큰·`say` 경로는 비운다. 포트는 통화와 같다.
+
+### mac 게이트웨이가 꺼졌을 때
+
+| 때 | 사용자에게 보이는 것 |
+|---|---|
+| 통화를 시작 | 통화가 만들어지지 않고 「지금은 통화할 수 없어요」(`voice_unavailable`) |
+| 통화 중 | 미리 만들어 둔 안내를 틀고 끊는다 |
+| 연습 전화를 거는 때 | 벨이 울리지 않고 「연결 실패」 결과 말풍선 |
+
+채팅·작업·예약은 그대로 돈다. 게이트웨이를 다시 띄우면 배포 없이 돌아온다([voice-gateway/README.md](../voice-gateway/README.md)).
+
 ### 끄기
 
-`LIVEKIT_PUBLIC_URL` 을 비우고 배포한 뒤 남은 컨테이너를 지운다.
+통화와 연습 전화를 함께 끈다. `LIVEKIT_PUBLIC_URL` 을 비우고 배포한 뒤 남은 컨테이너를 지운다.
 
 ```sh
 docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.voice.yml --project-directory <배포 폴더> rm -sf livekit voice
