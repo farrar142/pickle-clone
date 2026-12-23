@@ -355,7 +355,6 @@ export async function onConnected(w: PeerWork, a: string, b: string): Promise<vo
  * 확정한 약속은 내 쪽에서만 빠지고, 내가 맡은 부탁 작업은 그만둔다.
  */
 export async function onDisconnected(w: PeerWork, by: string, other: string, o: { blocked: boolean }): Promise<void> {
-  await bumpShareVersion(w.tx, by);
   const rows = await w.tx.select().from(peerErrands).where(between(by, other)).orderBy(asc(peerErrands.id)).for('update');
   for (const e of rows) {
     const mine = e.requesterId === by;
@@ -372,6 +371,8 @@ export async function onDisconnected(w: PeerWork, by: string, other: string, o: 
       w.changed({ errandId: e.id, userIds: noRedeliver ? [e.requesterId] : audience(e), kind: 'held' });
     }
   }
+  // 차례를 쓰는 쪽(용건 → 사용자)과 같은 순서로 잠근다.
+  await bumpShareVersion(w.tx, by);
   await w.deps.tasks.cancel(w, { userId: by, peerId: other });
 }
 

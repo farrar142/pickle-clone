@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
-import { Subscriber, subscriberConnection } from '@pickle/events';
+import { Subscriber, subscriberConnection, type PeerDeps } from '@pickle/events';
 import type { MediaRelay } from '@pickle/protocol';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
@@ -73,6 +73,8 @@ export interface AppDeps {
   reauth?: ReauthVerifier;
   /** 직접 조작의 중계 자격. 기본은 설정의 coturn. */
   relay?: MediaRelay;
+  /** 용건 서비스의 바꿔 끼우는 자리. 비우면 아무것도 하지 않는다. */
+  peer?: Partial<Pick<PeerDeps, 'transport' | 'tasks' | 'changed'>>;
 }
 
 export interface AppContext {
@@ -89,6 +91,7 @@ export interface AppContext {
   vault: VaultAdapters | null;
   reauth: ReauthVerifier;
   relay: MediaRelay | null;
+  peer: PeerDeps;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -96,7 +99,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   // 클라이언트가 왼쪽에 적은 값으로는 `req.ip` 를 바꿀 수 없다.
   const app = Fastify({ logger: false, trustProxy: deps.config.trustedProxies });
   const subscriber = new Subscriber(subscriberConnection(deps.redis));
-  const ctx: AppContext = {
+  const ctx = {
     db: deps.db,
     config: deps.config,
     redis: deps.redis,
@@ -110,6 +113,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     relay: deps.relay ?? (deps.config.live ? new CoturnRelay(deps.config.live.turnUrls, deps.config.live.turnSecret) : null),
     computerQueue: deps.computerQueue ?? { enqueueResume: async () => {} },
     chatQueue: deps.chatQueue ?? { enqueueTurn: async () => {}, enqueueChoiceConfirm: async () => {} },
+  } as AppContext;
+  ctx.peer = {
+    db: ctx.db,
+    redis: ctx.redis,
+    now: () => new Date(ctx.now()),
+    transport: deps.peer?.transport ?? { deliver: async () => {} },
+    tasks: deps.peer?.tasks ?? { create: async () => {}, cancel: async () => {} },
+    changed: deps.peer?.changed,
   };
   app.addHook('onClose', async () => {
     await subscriber.close();
