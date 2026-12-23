@@ -91,6 +91,8 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
       if (typeof body.actionId !== 'string' || !UUID.test(body.actionId)) throw invalid();
       const [action] = await db.select().from(pendingActions).where(and(eq(pendingActions.id, body.actionId), eq(pendingActions.userId, userId), eq(pendingActions.kind, 'connect'))).limit(1);
       if (!action) throw notFound();
+      // 다른 공급자의 카드로는 시작하지 않는다(네이버 카드를 모르는 옛 앱이 구글 동의 화면을 열지 않게).
+      if ((action.payload as { provider?: string }).provider !== provider) throw invalid();
       id = (action.payload as { connectionId?: string }).connectionId;
     }
     if (id === undefined) return null;
@@ -113,11 +115,12 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   route('GET', '/v1/connections', async (_req, _reply, userId): Promise<ConnectionsResponse> => {
     if (!ctx.connect.enabled) return { available: [], connections: [] };
     const rows = await db.select().from(connections).where(eq(connections.userId, userId)).orderBy(asc(connections.createdAt), asc(connections.id));
-    return { available: availableProviders(ctx.connect), connections: await Promise.all(rows.map(wire)) };
+    return { available: ctx.canRead(userId) ? availableProviders(ctx.connect) : [], connections: await Promise.all(rows.map(wire)) };
   });
 
   route('POST', '/v1/connections/google/start', async (req, _reply, userId, sessionId): Promise<GoogleStartResponse> => {
     const settings = google();
+    if (!ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
     const body = req.body;
     if (!isObject(body) || !onlyKeys(body, ['appChallenge', 'connectionId', 'actionId']) || typeof body.appChallenge !== 'string' || !CHALLENGE.test(body.appChallenge)) throw invalid();
     const wait = starts.hit(userId);
@@ -210,6 +213,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   // 로그인 확인은 worker 가 한다. 봉한 기록은 흐름 행에 잠깐 두고 `connect` 작업에는 흐름 id 만 싣는다.
   route('POST', '/v1/connections/naver', async (req, reply, userId, sessionId) => {
     if (!ctx.connect.enabled || !ctx.vault) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
+    if (!ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
     const body = req.body;
     if (!isObject(body) || !onlyKeys(body, ['email', 'record', 'bind', 'connectionId', 'actionId']) || typeof body.email !== 'string' || typeof body.bind !== 'string' || body.bind.length > 200) throw invalid();
     const email = naverEmail(body.email);

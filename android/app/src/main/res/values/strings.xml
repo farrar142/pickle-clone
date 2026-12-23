@@ -386,4 +386,5 @@
     <string name="category_relationship">관계</string>
     <string name="category_belief">신념</string>
     <string name="category_other">그 밖</string>
+    <string name="external_content">바깥에서 온 내용</string>
 </resources>

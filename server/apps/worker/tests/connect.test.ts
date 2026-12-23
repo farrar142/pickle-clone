@@ -1,6 +1,6 @@
 // 구글 연결의 worker 쪽: 교환·보관·끊기·다시 연결 필요(명세 06 §4·§5). 구글은 가짜 구글 서버, 비밀 보관은 가짜.
 import { createHash } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, connectFlows, connections, events, memories, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings } from '@pickle/protocol';
@@ -22,11 +22,12 @@ beforeAll(async () => {
   e = await createEnv();
   google = await startDevGoogle({ host: '127.0.0.1', port: 0 });
   const connect = loadConnectSettings({
+    PERSONAL_DATA_PROVIDERS: 'anthropic',
     CONNECTIONS_ENABLED: '1', VAULT_GATE_URL: 'http://gate', PUBLIC_BASE_URL: 'https://pickle.test', GOOGLE_CLIENT_ID: 'c', GOOGLE_CLIENT_SECRET: 's',
     GOOGLE_TOKEN_URL: `${google.url}/token`, GOOGLE_REVOKE_URL: `${google.url}/revoke`,
   });
   deps = {
-    db: e.t.db, redis: e.redis, now: () => clock, router: undefined as never, connect, queues: e.queues, vault,
+    db: e.t.db, redis: e.redis, now: () => clock, router: {} as never, connect, queues: e.queues, vault,
     push: { sendNotice: async (_u: string, n: unknown) => void notices.push(n) } as never,
   };
 });
@@ -193,13 +194,18 @@ describe('끊기', () => {
 });
 
 describe('request_connection', () => {
-  it('연결 카드를 띄우고 차례를 끝낸다. 둘 다 연결돼 있으면 도구가 없다', async () => {
+  it('연결 카드를 띄우고 차례를 끝낸다. 구글이 다 연결돼 있으면 네이버만 띄운다', async () => {
     const userId = await newUser();
     const tools = (await linkFeature.chatTools!(deps, { userId, messageId: crypto.randomUUID(), userText: '메일 확인해 줘' }))!;
     expect(await tools.run([{ toolCallId: '1', toolName: 'request_connection', input: { service: 'mail' } }] as never)).toMatchObject([{ ok: true, endsTurn: true }]);
     const [card] = await e.t.db.select({ state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(eq(pendingActions.userId, userId));
     expect(card!.state).toMatchObject({ provider: 'google', status: 'open' });
     const c = await connected('l@example.com');
-    expect(await linkFeature.chatTools!(deps, { userId: c.userId, messageId: crypto.randomUUID(), userText: '' })).toBeNull();
+    const rest = (await linkFeature.chatTools!(deps, { userId: c.userId, messageId: crypto.randomUUID(), userText: '' }))!;
+    const run = (input: object) => rest.run([{ id: '2', name: 'request_connection', input }]);
+    expect(await run({ service: 'calendar' })).toMatchObject([{ ok: false }]);
+    expect(await run({ service: 'mail', provider: 'naver' })).toMatchObject([{ ok: true }]);
+    const [naver] = await e.t.db.select({ state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(and(eq(pendingActions.userId, c.userId), eq(pendingActions.state, 'open')));
+    expect(naver!.state).toMatchObject({ provider: 'naver', buttonLabel: '네이버 메일 연결' });
   });
 });

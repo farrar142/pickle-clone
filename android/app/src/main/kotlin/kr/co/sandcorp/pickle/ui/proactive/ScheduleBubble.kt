@@ -24,9 +24,12 @@ import kr.co.sandcorp.pickle.protocol.deleteSchedule
 private val ChatItem.scheduleId: String?
     get() = if (role == "pickle") (body["scheduleId"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } else null
 
-/** 말풍선 아래 자리: 「자동으로 만든 것」의 「지우기」. */
+/** 말풍선 아래 자리: 바깥 내용 표시, 「자동으로 만든 것」의 「지우기」. */
 @Composable
 internal fun BubbleExtras(item: ChatItem) {
+    if (item.external) {
+        Text(stringResource(R.string.external_content), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     val id = item.scheduleId ?: return
     val ui = LocalProactive.current
     val server = ui.server?.takeIf { ui.ready.schedules } ?: return

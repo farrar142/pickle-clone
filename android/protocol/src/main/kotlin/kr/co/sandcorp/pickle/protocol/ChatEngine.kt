@@ -36,6 +36,9 @@ data class ChatItem(
     val cardId: String? get() = if (kind == "card") (body["cardId"] as? JsonPrimitive)?.content else null
     val bundleRef: String? get() = if (kind == "card") (body["bundleRef"] as? JsonPrimitive)?.content else null
 
+    /** 메일·일정 같은 바깥 내용이 든 피클의 말(명세 06 §6). */
+    val external: Boolean get() = role == "pickle" && (body["external"] as? JsonPrimitive)?.content == "true"
+
     /** 연락처에 없는 사람을 부탁받은 말. 아래에 「초대 링크 만들기」가 붙는다(명세 05 §4). */
     val offersInvite: Boolean get() = role == "pickle" && (body["invite"] as? JsonPrimitive)?.content == "true"
 

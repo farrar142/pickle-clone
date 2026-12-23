@@ -869,7 +869,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
                 : runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN
                   ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: LOOK_UP_LIMIT_TEXT }
                   : feature.has(call.name)
-                  ? await withStall(stallMs, call.name, () => feature.run(call))
+                  ? await (feature.ownsTime.includes(call.name) ? feature.run(call) : withStall(stallMs, call.name, () => feature.run(call)))
                   : { ok: false, label: stepLabel(call.name, call.input), text: `알 수 없는 도구: ${call.name}` };
           if ('confirm' in ran) {
             confirm = { call, request: ran.confirm };
