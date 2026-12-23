@@ -48,7 +48,7 @@ jobs:
           bash scripts/ci/changed.sh "$BASE" "$HEAD" >>"$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
 
-  # 워크플로·CI 스크립트의 셸 시험.
+  # 워크플로·CI 스크립트의 셸 시험과 음성 게이트웨이 시험.
   scripts:
     needs: plan
     if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.scripts == 'true'
@@ -68,6 +68,8 @@ jobs:
       - run: bash deploy/deploy_test.sh
       - run: bash deploy/live_firewall_test.sh
       - run: bash scripts/ci/compose_check.sh
+      # 음성 게이트웨이(mac)의 모델 없이 도는 시험.
+      - run: python3 -m venv "$RUNNER_TEMP/voice" && "$RUNNER_TEMP/voice/bin/pip" install -q -r voice-gateway/requirements-test.txt && "$RUNNER_TEMP/voice/bin/pytest" -q voice-gateway/tests
       # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
       - id: record
         if: github.event_name == 'pull_request'
