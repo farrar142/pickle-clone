@@ -15,6 +15,7 @@ LIVE_FW_ALLOW="${LIVE_FW_ALLOW:-}"
 relay=61000:61099
 video=8081
 ipt="${IPTABLES:-iptables}"
+[[ "$pool" =~ /(1[6-9]|2[0-4])$ ]] || { echo "작업 풀은 /16 ~ /24 여야 한다" >&2; exit 2; }
 
 # 체인, 그 체인으로 보내는 곳
 hooks=("PICKLE-FWD DOCKER-USER" "PICKLE-IN INPUT" "PICKLE-OUT OUTPUT")
@@ -26,12 +27,25 @@ jump_match() {
   esac
 }
 
+# 작업 풀의 /24 들(launcher 가 작업마다 하나씩 만든다).
+task_nets() {
+  local len="${pool#*/}" a b c d count first i n
+  IFS=. read -r a b c d <<<"${pool%/*}"
+  count=$((1 << (24 - len)))
+  first=$((((a * 65536 + b * 256 + c) / count) * count))
+  for ((i = 0; i < count; i++)); do
+    n=$((first + i))
+    echo "$((n / 65536)).$((n / 256 % 256)).$((n % 256)).0/24"
+  done
+}
+
 # 체인의 규칙을 한 줄에 하나씩(순서가 뜻이다).
 rules() {
   case "$1" in
     PICKLE-FWD)
-      # br_netfilter 가 올라 있으면 같은 작업 네트워크 안(worker·live → 컴퓨터)도 여기를 탄다.
-      echo "-m physdev --physdev-is-bridged -j RETURN"
+      # br_netfilter 가 올라 있으면 같은 작업 네트워크(/24) 안의 통신(worker·live → 컴퓨터)도 여기를 탄다.
+      # physdev 매치는 그 모듈을 올려 같은 기계의 다른 서비스까지 바꾸므로 주소로 가린다.
+      for net in $(task_nets); do echo "-s $net -d $net -j RETURN"; done
       echo "-m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"
       # --ctorigdst: docker 가 게시한 포트는 DOCKER-USER 에서 목적지가 이미 컨테이너 주소라 원래 주소로 본다.
       for d in ${LIVE_FW_ALLOW//,/ }; do echo "-m conntrack --ctorigdst $d -j RETURN"; done
@@ -112,7 +126,8 @@ status() {
     done < <(rules "$chain")
     [ "$got" = "$((want))" ] || { echo "✗ $chain 의 규칙 수가 다르다: $got (기대 $((want)))"; ok=1; }
     $ipt -S "$parent" 2>/dev/null | grep -- "-j $chain\$" || true
-    $ipt -S "$chain" 2>/dev/null || true
+    # /24 마다의 줄(많으면 256)은 수만 찍는다.
+    $ipt -S "$chain" 2>/dev/null | awk '/-s [0-9.]+\/24 -d [0-9.]+\/24 -j RETURN$/ { n++; next } 1; END { if (n) print "(작업 네트워크 안 RETURN " n "줄)" }' || true
   done
   [ "$ok" != 0 ] || echo "✓ 방화벽 규칙이 걸려 있다"
   return "$ok"

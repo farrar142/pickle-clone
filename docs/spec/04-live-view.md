@@ -271,7 +271,7 @@ stateDiagram-v2
   - `DOCKER-USER`: 작업 풀에서 온 것 중 `ESTABLISHED,RELATED` 는 `RETURN`, 사설·`100.64/10`·`169.254/16` 행은 `DROP`.
   - `INPUT`: 작업 풀에서 온 것은 `ESTABLISHED,RELATED` 와 UDP 8081 → relay 범위만 받고 `DROP`.
   - `OUTPUT`: relay 범위에서 나가는 UDP 는 작업 풀의 8081 만 받고 `DROP`.
-  - 호스트에 `br_netfilter` 가 올라 있으면 같은 작업 네트워크 안(worker·live → 컴퓨터)도 `DOCKER-USER` 를 타서 위 `DROP` 에 걸릴 수 있다. 확인하지 못했다. 그 호스트에서는 맨 앞에 `-m physdev --physdev-is-bridged -j RETURN` 을 둔다.
+  - 호스트에 `br_netfilter` 가 올라 있으면 같은 작업 네트워크 안(worker·live → 컴퓨터)도 `DOCKER-USER` 를 탄다. 맨 앞에 작업 풀의 /24 마다 출발·목적이 같은 망이면 `RETURN` 을 둔다. `physdev` 매치는 쓰지 않는다(그 규칙을 넣으면 커널이 `br_netfilter` 를 올린다).
 - 중계 자격을 가진 사용자는 다른 컨테이너의 UDP 8081 까지 보낼 수 있다. neko 의 ICE·DTLS 인증 없이는 영상에 붙지 못한다.
 
 ### 알림
