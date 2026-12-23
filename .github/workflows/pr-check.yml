@@ -65,6 +65,7 @@ jobs:
       - run: bash scripts/ci/check_digests_test.sh
       - run: bash scripts/ci/checked_test.sh
       - run: bash deploy/deploy_test.sh
+      - run: bash deploy/live_firewall_test.sh
       - run: bash scripts/ci/compose_check.sh
       # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
       - id: record

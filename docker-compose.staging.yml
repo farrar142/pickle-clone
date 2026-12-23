@@ -1,0 +1,48 @@
+# 스테이징의 직접 조작. prod·live 위에 겹친다.
+#   docker compose -p <스테이징> -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml …
+# 값의 뜻은 docs/staging.md 「직접 조작」.
+services:
+  api:
+    environment:
+      LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
+      LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:?}
+      LIVE_TURN_URLS: ${LIVE_TURN_URLS:?}
+      LIVE_TURN_SECRET: ${LIVE_TURN_SECRET:?}
+      TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
+      TAKEOVER_DRIVE_SECONDS: ${TAKEOVER_DRIVE_SECONDS:-180}
+    depends_on:
+      live:
+        condition: service_started
+      coturn:
+        condition: service_started
+
+  worker:
+    environment:
+      LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:?}
+      TAKEOVER_HOLD_SECONDS: ${TAKEOVER_HOLD_SECONDS:-180}
+    depends_on:
+      live:
+        condition: service_started
+      coturn:
+        condition: service_started
+
+  # 운영과 같은 docker 에서 돌아도 이름이 겹치지 않게 한다.
+  launcher:
+    environment:
+      LAUNCHER_LIVE_CONTAINER: ${LAUNCHER_LIVE_CONTAINER:-pickle-staging-live}
+
+  redis:
+    environment:
+      REDISCLI_AUTH: ${LIVE_REDIS_ADMIN_PASSWORD:?}
+
+  # 리버스 프록시 없이 http 로 직접 연다. LIVE_PUBLIC_URL 은 이 주소·포트의 http 주소다.
+  live:
+    container_name: ${LAUNCHER_LIVE_CONTAINER:-pickle-staging-live}
+    environment:
+      LIVE_REDIS_URL: redis://live:${LIVE_REDIS_PASSWORD:?}@redis:6379
+    ports: !override
+      - "${LIVE_BIND_IP:?}:${LIVE_BIND_PORT:-55403}:8080"
+
+  coturn:
+    environment:
+      LIVE_TURN_IP: ${LIVE_TURN_IP:?}

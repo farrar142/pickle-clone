@@ -4,7 +4,7 @@
 
 1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리 이미지(arm64)는 같은 패키지에 `<sha>-bridge` 태그로 나란히 올린다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
-3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → vault-gate·vault-node·api·worker·launcher 교체 → 헬스.
+3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn) 교체 → 헬스.
 
 종료 코드: 1 교체 전 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 
@@ -40,6 +40,73 @@
 ## 컴퓨터 이미지
 
 `COMPUTER_IMAGE`(`docker-compose.prod.yml` 기본값)는 onkernel 공식 `chromium-headless` 를 다이제스트로 고정한 값이다. 올릴 때는 새 다이제스트(arm64 포함 여부 확인)로 compose 기본값·`.env.example`·명세를 같이 바꾼다. 운영 `.env` 에 값이 있으면 그것이 우선한다.
+
+## 직접 조작
+
+`.env` 에 `LIVE_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.live.yml` 을 겹쳐 live·coturn 을 띄운다. 없으면 배포는 `docker-compose.prod.yml` 하나 그대로다.
+
+```mermaid
+flowchart LR
+  app[앱] -->|HTTPS·WSS| proxy[리버스 프록시] --> live
+  app -->|3478 UDP·TCP| coturn
+  live --- api
+  live --- redis
+  live -.넘기는 동안만.-> computer[작업 컴퓨터]
+  coturn <-->|UDP 61000-61099 ↔ 8081| computer
+```
+
+### 켜기 전
+
+1. live 의 공개 도메인·TLS 를 만들고 리버스 프록시를 `127.0.0.1:18421`(`LIVE_BIND_PORT`)로 보낸다. WebSocket 을 넘긴다. api 의 공개 도메인에서는 `/internal/` 을 막는다.
+2. 3478(UDP·TCP)만 바깥에 연다. relay 포트(61000-61099)는 열지 않는다. coturn 에 `external-ip` 는 두지 않는다.
+3. 방화벽 규칙을 건다. 켜기 **전에** 건다.
+
+   ```sh
+   sudo LIVE_TURN_IP=<중계 주소> deploy/live-firewall.sh apply
+   sudo LIVE_TURN_IP=<중계 주소> deploy/live-firewall.sh status
+   ```
+
+   재부팅하면 사라진다. docker 뒤에 도는 systemd 유닛에 같은 `apply` 를 둔다.
+
+   ```ini
+   [Unit]
+   After=docker.service
+   Requires=docker.service
+   PartOf=docker.service
+
+   [Service]
+   Type=oneshot
+   RemainAfterExit=yes
+   Environment=LIVE_TURN_IP=<중계 주소>
+   ExecStart=<배포 폴더의 저장소>/deploy/live-firewall.sh apply
+
+   [Install]
+   WantedBy=multi-user.target docker.service
+   ```
+
+4. `.env` 를 채운다.
+
+   | 키 | 값 |
+   |---|---|
+   | `LIVE_PUBLIC_URL` | `https://<live 도메인>` |
+   | `LIVE_INTERNAL_TOKEN` | 임의 값(api·live 가 함께 쓴다) |
+   | `LIVE_TURN_URLS` | `turn:<이름>:3478?transport=udp,turn:<이름>:3478?transport=tcp` |
+   | `LIVE_TURN_SECRET` | 임의 값(api·coturn 이 함께 쓴다) |
+   | `LIVE_TURN_IP` | 컨테이너에서 닿는 호스트 주소. 3478 의 공개 주소가 이 주소로 온다 |
+   | `LIVE_REDIS_PASSWORD` · `LIVE_REDIS_ADMIN_PASSWORD` | 서로 다른 임의 값(영문·숫자만 — URL 에 들어간다) |
+   | `LIVE_API_URL` · `LIVE_REDIS_URL` | 비워 둔다 |
+
+5. 앱 빌드의 Secret `LIVE_URL` 에 `LIVE_PUBLIC_URL` 과 같은 값을 넣는다.
+
+### 켜기·끄기
+
+- 켜고 끄는 배포는 Redis 를 다시 만든다. 교체 전의 api·worker 가 잠깐 `NOAUTH` 를 받으므로 도는 작업이 없을 때 한다.
+- 끄기: `LIVE_PUBLIC_URL` 을 비우고 배포한 뒤, 남은 컨테이너를 지우고 방화벽 규칙을 되돌린다.
+
+  ```sh
+  docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml --project-directory <배포 폴더> rm -sf live coturn
+  sudo deploy/live-firewall.sh remove
+  ```
 
 ## 비밀 보관
 

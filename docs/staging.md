@@ -47,6 +47,24 @@ node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
 node /app/server/apps/api/dist/devLlmMain.js    # 가짜 모델(docs/dev-llm.md)
 ```
 
+## 직접 조작
+
+`-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml` 로 띄운다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
+
+| 키 | 값 |
+|---|---|
+| `LIVE_PUBLIC_URL` | `http://<STAGING_HOST>:55403` |
+| `LIVE_BIND_IP` | live 포트를 열 호스트 주소 |
+| `LIVE_BIND_PORT` | 비우면 55403 |
+| `LIVE_INTERNAL_TOKEN` · `LIVE_TURN_SECRET` | 임의 값 |
+| `LIVE_TURN_URLS` · `LIVE_TURN_IP` | 운영과 같은 꼴 |
+| `LIVE_REDIS_PASSWORD` · `LIVE_REDIS_ADMIN_PASSWORD` | 영문·숫자 |
+| `TAKEOVER_HOLD_SECONDS` · `TAKEOVER_DRIVE_SECONDS` | 비우면 180 |
+| Secret `STAGING_LIVE_URL` | `LIVE_PUBLIC_URL` 과 같은 값(APK 빌드) |
+
+- 가짜 가게 이름이 사설·`100.64/10` 주소로 풀리면 방화벽 규칙이 막는다. `apply`·`status` 에 `LIVE_FW_ALLOW=<그 주소>` 를 준다.
+- 운영과 같은 호스트라면 `LIVE_TURN_IP` 를 운영과 다르게 한다(3478 이 겹친다). 방화벽 규칙은 호스트에 한 벌이라 작업 풀을 운영과 같게 둔다.
+
 ## 가짜 가게 이름
 
 - 셋 다 라벨 둘 이상의 호스트 이름이다(IP·포트·스킴 없이). 셋의 등록 도메인(eTLD+1)이 서로 달라야 한다.

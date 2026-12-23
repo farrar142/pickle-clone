@@ -1,0 +1,154 @@
+# 브라우저 직접 조작(넷째 조각 명세 §11). docker-compose.prod.yml 위에 겹친다.
+# deploy/deploy.sh 는 .env 에 LIVE_PUBLIC_URL 이 있을 때만 겹치므로, 없으면 배포는 prod 파일 하나 그대로다.
+#   docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml --project-directory <배포 폴더> …
+# 켜기 전에 할 일(방화벽·도메인·값)은 docs/operations.md 「직접 조작」.
+services:
+  # 켜면 Redis 의 기본 계정에 비밀번호를 걸고, live 에는 읽기·구독만 되는 계정을 준다.
+  redis:
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 200mb
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${LIVE_REDIS_ADMIN_PASSWORD:-}
+      - --user
+      - live
+      - "on"
+      - ">${LIVE_REDIS_PASSWORD:-}"
+      - resetkeys
+      - "%R~live:lease:*"
+      - "%R~live:host:*"
+      - resetchannels
+      - "&live:kill"
+      - "&live:host:*"
+      - -@all
+      - +get
+      - +exists
+      - +subscribe
+      - +unsubscribe
+      - +ping
+    environment:
+      REDISCLI_AUTH: ${LIVE_REDIS_ADMIN_PASSWORD:-}
+    networks: [default, live]
+
+  api:
+    environment:
+      REDIS_URL: redis://default:${LIVE_REDIS_ADMIN_PASSWORD:-}@redis:6379
+    networks: [default, live]
+
+  worker:
+    environment:
+      REDIS_URL: redis://default:${LIVE_REDIS_ADMIN_PASSWORD:-}@redis:6379
+
+  launcher:
+    environment:
+      LAUNCHER_LIVE_CONTAINER: ${LAUNCHER_LIVE_CONTAINER:-pickle-clone-live}
+      TAKEOVER_CPUS: ${TAKEOVER_CPUS:-2}
+
+  # DB·MinIO·모델 자격을 받지 않는다(.env 를 통째로 주지 않는다). 작업 네트워크에는 launcher 가 넘기는 동안만 붙인다.
+  live:
+    image: ${APP_IMAGE:-}
+    command: ["live"]
+    container_name: ${LAUNCHER_LIVE_CONTAINER:-pickle-clone-live}
+    environment:
+      LIVE_PUBLIC_URL: ${LIVE_PUBLIC_URL:-}
+      LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:-}
+      LIVE_API_URL: ${LIVE_API_URL:-http://api:8080}
+      LIVE_REDIS_URL: ${LIVE_REDIS_URL:-redis://live:${LIVE_REDIS_PASSWORD:-}@redis:6379}
+    depends_on:
+      redis:
+        condition: service_healthy
+    # live: api·redis 만 있는 안쪽 망. live-edge: 호스트의 리버스 프록시가 들어오는 망.
+    networks: [live, live-edge]
+    ports:
+      - "127.0.0.1:${LIVE_BIND_PORT:-18421}:8080"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  # 컴퓨터 컨테이너가 도는 호스트의 네트워크에서 도는 TURN 중계. 피어는 작업 풀의 /24 마다 .2-.254 만 된다
+  # (허용이 거절을 이기므로 게이트웨이 .1 은 허용에 넣지 않는다). relay 포트 범위는 deploy/live-firewall.sh 와 같아야 한다.
+  coturn:
+    image: mirror.gcr.io/coturn/coturn:4.19.2-alpine@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
+    network_mode: host
+    environment:
+      LIVE_TURN_IP: ${LIVE_TURN_IP:-}
+      LIVE_TURN_SECRET: ${LIVE_TURN_SECRET:-}
+      LIVE_TURN_PEER_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        : "$${LIVE_TURN_IP:?LIVE_TURN_IP 가 없다}" "$${LIVE_TURN_SECRET:?LIVE_TURN_SECRET 이 없다}"
+        len="$${LIVE_TURN_PEER_POOL#*/}"
+        [ "$$len" -ge 16 ] && [ "$$len" -le 24 ] || { echo "작업 풀은 /16 ~ /24 여야 한다" >&2; exit 1; }
+        IFS=. read -r a b c d <<EOF
+        $${LIVE_TURN_PEER_POOL%/*}
+        EOF
+        count=$$((1 << (24 - len)))
+        first=$$(( ((a * 65536 + b * 256 + c) / count) * count ))
+        conf="$${TURN_CONF:-/tmp/turnserver.conf}"
+        umask 077
+        {
+          cat <<EOF
+        listening-port=3478
+        listening-ip=$$LIVE_TURN_IP
+        relay-ip=$$LIVE_TURN_IP
+        min-port=61000
+        max-port=61099
+        use-auth-secret
+        static-auth-secret=$$LIVE_TURN_SECRET
+        realm=pickle
+        fingerprint
+        no-tcp-relay
+        no-multicast-peers
+        no-tls
+        total-quota=40
+        user-quota=12
+        max-bps=1000000
+        bps-capacity=40000000
+        pidfile=/tmp/turnserver.pid
+        denied-peer-ip=0.0.0.0-255.255.255.255
+        denied-peer-ip=::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+        EOF
+          i=0
+          while [ "$$i" -lt "$$count" ]; do
+            n=$$((first + i))
+            p="$$((n / 65536)).$$((n / 256 % 256)).$$((n % 256))"
+            echo "allowed-peer-ip=$$p.2-$$p.254"
+            i=$$((i + 1))
+          done
+        } >"$$conf"
+        exec turnserver -c "$$conf" --log-file=stdout
+    # turnserver 파일에 NET_BIND_SERVICE 가 박혀 있어 이것까지 떼면 실행되지 않는다.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "turnutils_stunclient -p 3478 \"$$LIVE_TURN_IP\" >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+networks:
+  live:
+    internal: true
+  live-edge:
