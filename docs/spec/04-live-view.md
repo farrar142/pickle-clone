@@ -322,7 +322,7 @@ stateDiagram-v2
 - 붙여넣기: 클립보드를 앱이 읽어 사용자가 누른 때만 같은 길로 보낸다(500자까지, 초당 50자로 나눠 보낸다). 컨테이너의 클립보드는 앱으로 오지 않는다.
 - 「다 했어요」를 보내지 못하면 「보내지 못했어요」+「다시」(02 §10).
 - 남은 시간: live 가 받은 `remainingMs`·`capped` 를 페이지가 앱에 넘기고 앱은 거기서부터 센다(폰 시계에 기대지 않는다). 보통은 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」 꼴이고 5분 아래면 강조한다.
-- 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 와 `PickleLiveNative.deadline(remainingSec, capped)` 다. live 주소는 앱 빌드 설정 `LIVE_URL`.
+- 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 와 `PickleLiveNative.deadline(remainingSec, capped)`, `PickleLiveNative.host(host)`(앞 문서의 호스트, 빈 문자열은 알 수 없는 화면) 다. live 주소는 앱 빌드 설정 `LIVE_URL`.
 - 다시 연결: 3초 동안 새 프레임이 없으면 「연결하는 중」, 10초면 새 `url` 을 받아 다시 연다(2·4·8초 간격). `not_pending`·`browser_gone` 이면 그만둔다. 렌더러가 죽으면 WebView 를 새로 만든다. 화면을 떠나면 60초 뒤 끊는다.
 - 문구: 「화면을 여는 중」, 「연결하는 중」, 「끝난 요청이에요」, 「브라우저가 닫혔어요」, 「다른 기기에서 열었어요」, 「화면을 열지 못했어요」+「다시」.
 

@@ -1,0 +1,208 @@
+package kr.co.sandcorp.pickle
+
+import android.webkit.WebView
+import android.view.ViewGroup
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.Json
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.interpreter.parseBundle
+import kr.co.sandcorp.pickle.interpreter.resolveBundle
+import kr.co.sandcorp.pickle.interpreter.toValue
+import kr.co.sandcorp.pickle.live.Takeovers
+import kr.co.sandcorp.pickle.protocol.InMemorySessionStore
+import kr.co.sandcorp.pickle.protocol.LivePhase
+import kr.co.sandcorp.pickle.protocol.PickleApi
+import kr.co.sandcorp.pickle.protocol.SessionManager
+import kr.co.sandcorp.pickle.protocol.RedeemResponse
+import kr.co.sandcorp.pickle.protocol.UserSummary
+import kr.co.sandcorp.pickle.ui.live.LIVE_SURFACE_TAG
+import kr.co.sandcorp.pickle.ui.live.LiveWebClient
+import kr.co.sandcorp.pickle.ui.live.TakeoverCard
+import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
+import kr.co.sandcorp.pickle.ui.live.TakeoverHost
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class TakeoverTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val fake = FakeServer()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+    private val requestId = "11111111-1111-4111-8111-111111111111"
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        fake.shutdown()
+    }
+
+    private fun takeovers(liveUrl: String = "https://live.example.test"): Takeovers {
+        val api = PickleApi(fake.baseUrl)
+        val sessions = SessionManager(api, InMemorySessionStore())
+        sessions.signIn(RedeemResponse("access", "refresh", 3600, UserSummary("u1", "u@example.test", "u")))
+        return Takeovers(api, sessions, scope, liveUrl, now = { 0 })
+    }
+
+    private fun bundleFile(name: String) = File(System.getProperty("pickle.fixtures")!!, "bundles/$name").readText()
+
+    private fun card(state: String, actions: TakeoverCardActions, now: String = "2026-12-23T04:00:00Z") {
+        val node = resolveBundle(parseBundle(bundleFile("takeover-card.bundle.json"))!!, Json.parseToJsonElement(state).toValue(), now)!!
+        rule.setContent { PickleTheme { TakeoverCard(node, now, actions) } }
+    }
+
+    private fun open(holdUntil: String?) =
+        """{"requestId":"$requestId","host":"shop.example","reason":"캡차가 나왔어요","status":"open","holdUntil":${holdUntil?.let { "\"$it\"" }},"doneText":null}"""
+
+    @Test
+    fun 열린_카드는_사이트_이유_남은_시간_경고와_세_단추를_보인다() {
+        val calls = mutableListOf<String>()
+        card(
+            open("2026-12-23T04:09:30Z"),
+            TakeoverCardActions(canOpen = true, onOpen = { _, host -> calls += "open $host" }, onAnswer = { _, done -> calls += "done=$done" }),
+        )
+        rule.onNodeWithText("shop.example").assertExists()
+        rule.onNodeWithText("피클: 캡차가 나왔어요").assertExists()
+        rule.onNodeWithText("남은 시간 9:30").assertExists()
+        rule.onNodeWithText("비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요").assertExists()
+        rule.onNodeWithText("직접 하기").performClick()
+        rule.onNodeWithText("다 했어요").performClick()
+        rule.onNodeWithText("그만두기").performClick()
+        assertEquals(listOf("open shop.example", "done=true", "done=false"), calls)
+    }
+
+    @Test
+    fun 넘겨받은_카드는_조작_중_이고_live_주소가_없으면_직접_하기가_꺼진다() {
+        card(open(null), TakeoverCardActions(canOpen = takeovers("").canOpen))
+        rule.onNodeWithText("조작 중").assertExists()
+        rule.onNodeWithText("직접 하기").assertIsNotEnabled()
+        rule.onNodeWithText("다 했어요").assertIsEnabled()
+    }
+
+    @Test
+    fun 끝난_카드는_끝말만_남는다() {
+        card("""{"requestId":"$requestId","host":"shop.example","reason":"캡차","status":"expired","holdUntil":null,"doneText":"시간이 지나 닫았어요"}""", TakeoverCardActions(canOpen = true))
+        rule.onNodeWithText("시간이 지나 닫았어요").assertExists()
+        rule.onNodeWithText("직접 하기").assertDoesNotExist()
+    }
+
+    @Test
+    fun 빌드한_live_출처만_연다() {
+        val t = takeovers()
+        assertTrue(t.allowed("https://live.example.test/s/#token"))
+        for (url in listOf("http://live.example.test/s/", "https://live.example.test:8443/s/", "https://live.example.test.evil.test/", "file:///etc/hosts", "javascript:alert(1)")) {
+            assertFalse(url, t.allowed(url))
+        }
+        takeovers("").run {
+            show(requestId, "shop.example")
+            assertNull(open.value)
+        }
+    }
+
+    @Test
+    fun 답을_보내지_못하면_다시_보낼_수_있다() {
+        val t = takeovers()
+        val path = "/v1/requests/$requestId/takeover/done"
+        fake.on("POST", path, """{"error":"busy"}""", status = 503)
+        t.answer(requestId, true)
+        rule.waitUntil(5_000) { t.answers.value[requestId]?.failed == true }
+        fake.on("POST", path, """{"request":"answered"}""")
+        t.answer(requestId, true)
+        rule.waitUntil(5_000) { requestId !in t.answers.value }
+    }
+
+    @Test
+    fun 직접_조작_화면은_WebView_를_가두고_손짓을_페이지에_넘긴다() {
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"ready","error":null,"url":"https://live.example.test/s/#t"}""")
+        val t = takeovers()
+        var root: ViewGroup? = null
+        rule.setContent {
+            root = LocalView.current.rootView as ViewGroup
+            PickleTheme { TakeoverHost(t, now = { 0 }) }
+        }
+        rule.runOnIdle { t.show(requestId, "shop.example") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.page != null }
+        rule.onNodeWithText("shop.example").assertExists()
+        rule.onNodeWithText("화면을 여는 중").assertExists()
+
+        rule.waitForIdle()
+        val web = rule.runOnIdle { findWebView(root!!)!! }
+        with(web.settings) {
+            assertTrue(javaScriptEnabled)
+            assertFalse(allowFileAccess)
+            assertFalse(allowContentAccess)
+            assertFalse(domStorageEnabled)
+        }
+        assertEquals("https://live.example.test/s/#t", shadowOf(web).lastLoadedUrl)
+
+        val engine = t.open.value!!.engine
+        rule.runOnIdle {
+            engine.pageState(1, "ready")
+            engine.host(1, "")
+            engine.deadline(1, 250, true)
+        }
+        rule.onNodeWithText("알 수 없는 화면").assertExists()
+        rule.onNodeWithText("최대 4:10").assertExists()
+        rule.onNodeWithTag(LIVE_SURFACE_TAG).performTouchInput { click(topLeft + androidx.compose.ui.geometry.Offset(10f, 20f)) }
+        rule.runOnIdle { assertTrue(shadowOf(web).lastEvaluatedJavascript, shadowOf(web).lastEvaluatedJavascript.startsWith("window.pickleLive&&window.pickleLive.tap(")) }
+        rule.onNodeWithText("가운데로").performClick()
+        rule.runOnIdle { assertEquals("window.pickleLive&&window.pickleLive.center()", shadowOf(web).lastEvaluatedJavascript) }
+
+        rule.runOnIdle { engine.pageState(1, "replaced") }
+        rule.onNodeWithText("다른 기기에서 열었어요").assertExists()
+        assertEquals(LivePhase.Replaced, engine.state.value.phase)
+    }
+
+    @Test
+    fun WebView_는_live_밖으로_가지_않는다() {
+        val client = LiveWebClient(takeovers()::allowed, lost = {}, gone = {})
+        fun request(url: String) = object : android.webkit.WebResourceRequest {
+            override fun getUrl() = android.net.Uri.parse(url)
+            override fun isForMainFrame() = true
+            override fun isRedirect() = false
+            override fun hasGesture() = true
+            override fun getMethod() = "GET"
+            override fun getRequestHeaders() = emptyMap<String, String>()
+        }
+        val web = WebView(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        assertTrue(client.shouldOverrideUrlLoading(web, request("https://shop.example/")))
+        assertEquals(403, client.shouldInterceptRequest(web, request("https://shop.example/a.js"))!!.statusCode)
+        assertNull(client.shouldInterceptRequest(web, request("https://live.example.test/s/page.js")))
+    }
+
+    private fun findWebView(group: ViewGroup): WebView? {
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is WebView) return child
+            if (child is ViewGroup) findWebView(child)?.let { return it }
+        }
+        return null
+    }
+}

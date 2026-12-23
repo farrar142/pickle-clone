@@ -1,0 +1,255 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+
+/** `GET /v1/requests/{id}/live-view`. `url` 은 `ready` 일 때만 있다. */
+@Serializable
+data class LiveViewResponse(val status: String, val error: String? = null, val url: String? = null)
+
+/** 연결에 쓰는 두 호출. */
+interface LiveViewApi {
+    suspend fun prepare(): ApiResult<Unit>
+
+    suspend fun view(): ApiResult<LiveViewResponse>
+}
+
+enum class LivePhase {
+    /** 「화면을 여는 중」. */
+    Opening,
+
+    /** 「연결하는 중」. */
+    Connecting,
+    Live,
+
+    /** 「끝난 요청이에요」. */
+    NotPending,
+
+    /** 「브라우저가 닫혔어요」. */
+    BrowserGone,
+
+    /** 「다른 기기에서 열었어요」. */
+    Replaced,
+
+    /** 「화면을 열지 못했어요」+「다시」. */
+    Failed,
+}
+
+/** WebView 가 열 주소. 토큰이 한 번이라 `generation` 마다 새 WebView 다. */
+data class LivePageLoad(val url: String, val generation: Int)
+
+/** 마감. `endsAtMs` 는 앱의 단조 시계다(폰의 벽시계에 기대지 않는다). */
+data class LiveCountdown(val endsAtMs: Long, val capped: Boolean)
+
+data class LiveViewState(
+    val phase: LivePhase = LivePhase.Opening,
+    val page: LivePageLoad? = null,
+    val countdown: LiveCountdown? = null,
+    /** 페이지가 알린 앞 문서의 호스트. 아직 없으면 null, 알 수 없는 화면이면 빈 문자열. */
+    val host: String? = null,
+)
+
+/**
+ * 직접 조작 화면의 연결 상태(넷째 조각 명세 §9). 안드로이드에 기대지 않아 JVM 에서 가상 시각으로 시험한다.
+ * 새 주소를 받아 [LiveViewState.page] 에 내고, 페이지가 알리는 상태를 받아 다시 연결한다.
+ */
+class LiveViewEngine(
+    private val api: LiveViewApi,
+    private val scope: CoroutineScope,
+    /** 받은 `url` 을 열어도 되는가(빌드한 live 주소의 출처). */
+    private val allowed: (String) -> Boolean,
+    private val now: () -> Long,
+) {
+    private val _state = MutableStateFlow(LiveViewState())
+    val state: StateFlow<LiveViewState> = _state
+
+    private var connecting: Job? = null
+    private var watchdog: Job? = null
+    private var leaving: Job? = null
+    private var sleeping = false
+    private var opened = false
+    private var attempts = 0
+    private var generation = 0
+    private var claimed = 0
+
+    private val ended: Boolean
+        get() = _state.value.phase in setOf(LivePhase.NotPending, LivePhase.BrowserGone, LivePhase.Replaced, LivePhase.Failed)
+
+    fun start() = connect(0)
+
+    /** 「다시」. */
+    fun retry() {
+        if (_state.value.phase != LivePhase.Failed) return
+        attempts = 0
+        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening) }
+        connect(0)
+    }
+
+    /** 그 주소를 WebView 가 처음 쓰는가. 다시 만들어진 WebView 는 쓴 토큰으로 열 수 없다. */
+    fun claim(generation: Int): Boolean = (generation > claimed).also { if (it) claimed = generation }
+
+    /** 페이지의 `PickleLiveNative.state`. 앞 세대 페이지의 말은 버린다. */
+    fun pageState(generation: Int, value: String) {
+        if (generation != this.generation || _state.value.page == null) return
+        when (value) {
+            "ready" -> {
+                watchdog?.cancel()
+                attempts = 0
+                opened = true
+                _state.update { it.copy(phase = LivePhase.Live) }
+            }
+            // 페이지는 3초 동안 새 프레임이 없으면 알린다. 처음부터 10초면 다시 연다.
+            "stalled" -> {
+                if (_state.value.phase != LivePhase.Live) return
+                _state.update { it.copy(phase = LivePhase.Connecting) }
+                watch(STALL_REOPEN_MS)
+            }
+            "closed" -> reopen()
+            "replaced" -> end(LivePhase.Replaced)
+        }
+    }
+
+    fun deadline(generation: Int, remainingSec: Long, capped: Boolean) {
+        if (generation != this.generation || ended) return
+        _state.update { it.copy(countdown = LiveCountdown(now() + remainingSec.coerceAtLeast(0) * 1000, capped)) }
+    }
+
+    fun host(generation: Int, host: String) {
+        if (generation != this.generation || ended) return
+        _state.update { it.copy(host = host) }
+    }
+
+    /** 렌더러가 죽었거나 페이지를 못 받았다: 새 WebView 에 새 주소. */
+    fun pageLost(generation: Int) {
+        if (generation == this.generation && _state.value.page != null) reopen()
+    }
+
+    /** 화면을 떠났다. 60초 뒤 끊는다. */
+    fun leave() {
+        if (leaving != null || sleeping || ended) return
+        leaving = scope.launch {
+            delay(LEAVE_MS)
+            sleeping = true
+            leaving = null
+            stopJobs()
+            _state.update { it.copy(phase = LivePhase.Connecting, page = null) }
+        }
+    }
+
+    fun resume() {
+        leaving?.cancel()
+        leaving = null
+        if (sleeping) {
+            sleeping = false
+            attempts = 0
+            connect(0)
+        }
+    }
+
+    fun close() {
+        leaving?.cancel()
+        stopJobs()
+        _state.update { it.copy(page = null) }
+    }
+
+    private fun stopJobs() {
+        connecting?.cancel()
+        watchdog?.cancel()
+    }
+
+    private fun end(phase: LivePhase) {
+        stopJobs()
+        leaving?.cancel()
+        leaving = null
+        _state.update { it.copy(phase = phase, page = null, countdown = null) }
+    }
+
+    private fun watch(ms: Long) {
+        watchdog?.cancel()
+        watchdog = scope.launch {
+            delay(ms)
+            reopen()
+        }
+    }
+
+    /** 다시 연결: 첫 번은 바로, 그 뒤 2·4·8초 간격. */
+    private fun reopen() {
+        if (ended || sleeping) return
+        stopJobs()
+        _state.update { it.copy(phase = if (opened) LivePhase.Connecting else LivePhase.Opening, page = null) }
+        val wait = if (attempts == 0) 0 else backoff(attempts - 1)
+        attempts++
+        connect(wait)
+    }
+
+    private fun connect(waitMs: Long) {
+        connecting?.cancel()
+        connecting = scope.launch {
+            delay(waitMs)
+            var prepared = false
+            var failures = 0
+            var polls = 0
+            while (true) {
+                // `prepare` 는 분당 10건이라 한 번 받아들여지면 주소만 다시 묻는다.
+                val answer = if (prepared) api.view() else api.prepare().let { r ->
+                    when (r) {
+                        is ApiResult.Ok -> {
+                            prepared = true
+                            api.view()
+                        }
+                        is ApiResult.Failure -> r
+                        is ApiResult.NetworkError -> r
+                    }
+                }
+                when (answer) {
+                    is ApiResult.Ok -> when (answer.value.status) {
+                        "ready" -> return@launch load(answer.value.url)
+                        "not_pending" -> return@launch end(LivePhase.NotPending)
+                        "browser_gone" -> return@launch end(LivePhase.BrowserGone)
+                        "preparing" -> {
+                            if (++polls > MAX_POLLS) return@launch end(LivePhase.Failed)
+                            // `live-view` 는 분당 30건이라 곧 2초 간격으로 늦춘다.
+                            delay(if (polls == 1) FIRST_POLL_MS else POLL_MS)
+                        }
+                        else -> return@launch end(LivePhase.Failed)
+                    }
+                    is ApiResult.Failure -> {
+                        if (answer.status == 404) return@launch end(LivePhase.NotPending)
+                        delay(backoff(failures++))
+                    }
+                    is ApiResult.NetworkError -> {
+                        // api 나 live 가 다시 떴을 수 있다: 연결부터 다시 시킨다.
+                        prepared = false
+                        delay(backoff(failures++))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun load(url: String?) {
+        if (url == null || !allowed(url)) return end(LivePhase.Failed)
+        _state.update { it.copy(page = LivePageLoad(url, ++generation)) }
+        watch(LOAD_TIMEOUT_MS)
+    }
+
+    private fun backoff(n: Int): Long = BACKOFF_MS[n.coerceAtMost(BACKOFF_MS.lastIndex)]
+
+    companion object {
+        /** 연 페이지가 `ready` 를 알릴 때까지. */
+        const val LOAD_TIMEOUT_MS = 10_000L
+        /** `stalled`(3초) 뒤 더 기다리는 시간. */
+        const val STALL_REOPEN_MS = 7_000L
+        const val LEAVE_MS = 60_000L
+        const val FIRST_POLL_MS = 1_000L
+        const val POLL_MS = 2_000L
+        const val MAX_POLLS = 30
+        private val BACKOFF_MS = longArrayOf(2_000, 4_000, 8_000)
+    }
+}

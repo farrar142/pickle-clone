@@ -167,4 +167,6 @@ export interface PickleLiveNative {
   state(state: LiveScreenState): void;
   /** 남은 초. 앱은 여기서부터 센다(폰 시계에 기대지 않는다). */
   deadline(remainingSec: number, capped: boolean): void;
+  /** 지금 앞에 있는 문서의 호스트. 빈 문자열은 알 수 없는 화면이다. */
+  host(host: string): void;
 }

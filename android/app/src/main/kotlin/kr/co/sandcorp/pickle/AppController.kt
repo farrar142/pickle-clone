@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import kr.co.sandcorp.pickle.live.Takeovers
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.AppVerifier
 import kr.co.sandcorp.pickle.protocol.ArchiveEngine
@@ -86,6 +87,8 @@ class AppController(
     /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
     val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope, StoreArchiveCache(store)),
     val bundles: BundleStore = BundleStore(api, store),
+    /** 브라우저 직접 조작. live 주소가 없으면 카드의 「직접 하기」가 열리지 않는다. */
+    val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,
@@ -197,6 +200,7 @@ class AppController(
     /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
     suspend fun signOut(next: Screen = Screen.Invite()) {
         chat.stop()
+        takeovers.close()
         archive.clear()
         _focusCard.value = null
         sessions.signOut()
