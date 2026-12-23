@@ -16,6 +16,13 @@ data class ConnectRequest(val provider: String = GOOGLE, val connectionId: Strin
 
 enum class ConnectProblem { Denied, Expired, Failed, Network, NoScope, InUse, WrongAccount, AccessOff, NaverLogin }
 
+/** 입력 화면이 기다리는 네이버 로그인 확인. */
+sealed interface NaverAttempt {
+    data object Waiting : NaverAttempt
+    data object Done : NaverAttempt
+    data class Failed(val problem: ConnectProblem) : NaverAttempt
+}
+
 sealed interface ConnectStart {
     data class Open(val url: String) : ConnectStart
 
@@ -42,8 +49,17 @@ class ConnectFlow(
     private val _problem = MutableStateFlow<ConnectProblem?>(null)
     val problem: StateFlow<ConnectProblem?> = _problem
 
-    /** 끝내기를 보내고 결과 이벤트를 기다리는 중. 동의 화면을 닫고 만 흐름의 실패는 알리지 않는다. */
-    @Volatile private var awaiting = false
+    private val _naver = MutableStateFlow<NaverAttempt?>(null)
+
+    /** 입력 화면이 열려 있는 동안의 확인. 화면을 떠났으면 null 이고 실패는 [problem] 으로 알린다. */
+    val naver: StateFlow<NaverAttempt?> = _naver
+
+    /** 결과 이벤트를 기다리는 공급자. 동의 화면을 닫고 만 흐름의 실패는 알리지 않는다. */
+    @Volatile private var awaiting: String? = null
+
+    fun leaveNaver() {
+        _naver.value = null
+    }
 
     fun open(request: ConnectRequest) {
         _request.value = request
@@ -60,7 +76,8 @@ class ConnectFlow(
     fun clear() {
         close()
         problemShown()
-        awaiting = false
+        leaveNaver()
+        awaiting = null
         store.setConnectVerifier(null)
     }
 
@@ -93,16 +110,16 @@ class ConnectFlow(
             }
             return true
         }
-        awaiting = true
+        awaiting = ConnectRequest.GOOGLE
         when (val r = sessions.authorized { api.completeGoogleConnect(it, ticket, verifier) }) {
             is ApiResult.Ok -> Unit
             is ApiResult.Failure -> {
-                awaiting = false
+                awaiting = null
                 _problem.value = if (r.status == 404) ConnectProblem.Expired else ConnectProblem.Failed
             }
             is ApiResult.NetworkError -> {
                 // 표는 아직 살아 있을 수 있다. 「앱에서 열기」를 다시 누를 수 있게 남긴다.
-                awaiting = false
+                awaiting = null
                 store.setConnectVerifier(verifier)
                 _problem.value = ConnectProblem.Network
             }
@@ -116,25 +133,34 @@ class ConnectFlow(
      */
     suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String): ConnectStart.Failed? {
         // 결과 이벤트가 응답보다 먼저 올 수 있다.
-        awaiting = true
+        awaiting = ConnectRequest.NAVER
+        _naver.value = NaverAttempt.Waiting
         val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId) }) {
             is ApiResult.Ok -> null
             is ApiResult.Failure -> ConnectStart.Failed(r.error?.code.orEmpty())
             is ApiResult.NetworkError -> ConnectStart.Failed(null)
         }
-        if (failed != null) awaiting = false
+        if (failed != null) {
+            awaiting = null
+            _naver.value = null
+        }
         return failed
     }
 
-    fun onUpdated() {
-        awaiting = false
+    /** `connection.updated`. [linked] 는 연결 흐름이 끝난 공급자이고, 그 밖의 바뀜에는 없다. */
+    fun onUpdated(linked: String? = null) {
+        // 다른 연결의 읽기 진행 같은 바뀜을 네이버 로그인 성공으로 보지 않는다.
+        if (awaiting == ConnectRequest.NAVER && linked != ConnectRequest.NAVER) return
+        awaiting = null
+        if (_naver.value == NaverAttempt.Waiting && linked == ConnectRequest.NAVER) _naver.value = NaverAttempt.Done
     }
 
-    /** `connection.failed` 의 `reason`. */
-    fun onFailed(reason: String?) {
-        if (!awaiting) return
-        awaiting = false
-        _problem.value = when (reason) {
+    /** `connection.failed` 의 `reason` 과 `provider`. */
+    fun onFailed(reason: String?, provider: String? = null) {
+        val waited = awaiting ?: return
+        if (provider != null && provider != waited) return
+        awaiting = null
+        val problem = when (reason) {
             "no_scope" -> ConnectProblem.NoScope
             "in_use" -> ConnectProblem.InUse
             "wrong_account" -> ConnectProblem.WrongAccount
@@ -142,6 +168,7 @@ class ConnectFlow(
             "auth" -> ConnectProblem.NaverLogin
             else -> ConnectProblem.Failed
         }
+        if (waited == ConnectRequest.NAVER && _naver.value == NaverAttempt.Waiting) _naver.value = NaverAttempt.Failed(problem) else _problem.value = problem
     }
 
     private fun connectQuery(url: String?): Map<String, String>? {

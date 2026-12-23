@@ -293,10 +293,10 @@ class VaultScreenTest {
     fun 연결된_앱이_없으면_빈_상태() {
         makeKey()
         openApps()
-        awaitText("연결된 앱이 없어요")
+        awaitText("저장한 로그인이 없어요")
         rule.onNodeWithText("피클에 연결된 앱 및 서비스").assertExists()
         // 다른 요소가 덮으면 화면 읽기의 트리에서 빠진다(#308).
-        assertEquals("연결된 앱이 없어요", accessibilityNodeOf("연결된 앱이 없어요")?.text?.toString())
+        assertEquals("저장한 로그인이 없어요", accessibilityNodeOf("저장한 로그인이 없어요")?.text?.toString())
         assertEquals(true, secured())
     }
 
@@ -320,7 +320,7 @@ class VaultScreenTest {
         rule.onNode(hasText("fake-user") and hasAnyAncestor(isDialog())).assertExists()
         assertEquals(0, server.requests.count { it.method == "DELETE" })
         rule.onAllNodes(hasText("연결 끊기"))[1].performClick()
-        awaitText("연결된 앱이 없어요")
+        awaitText("저장한 로그인이 없어요")
         assertEquals(1, server.requests.count { it.method == "DELETE" })
     }
 

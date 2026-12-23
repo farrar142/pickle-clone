@@ -56,7 +56,7 @@ export type ServerEvent =
   | Envelope<'contacts.changed', Record<string, never>>
   | Envelope<'peer.changed', { errandId: string }>
   // 연결·예약·기억이 바뀌었다. 앱은 받으면 다시 조회한다(명세 06 §11).
-  | Envelope<'connection.updated', { connectionId: string }>
+  | Envelope<'connection.updated', { connectionId: string; linked?: 'google' | 'naver' }>
   | Envelope<'connection.failed', { provider: string; reason: string }>
   | Envelope<'schedule.updated', { scheduleId: string }>
   | Envelope<'memory.updated', Record<string, never>>
