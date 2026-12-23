@@ -1,4 +1,197 @@
-import type { WorkerFeature } from '../feature.js';
+import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
+import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
+import { messages, schedules, users } from '@pickle/db';
+import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
+import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, wallTime, type ScheduleRule } from '@pickle/protocol';
+import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
+import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
-// 대화의 예약 도구(#479).
-export const scheduleToolsFeature: WorkerFeature = { name: 'schedule-tools' };
+// 대화의 예약 도구(#479, 명세 06 §4).
+
+/** `quotes` 를 찾는 사용자 말의 수. 시각을 되묻고 받은 답에서 앞의 부탁을 옮길 수 있어야 한다. */
+const RECENT_SAID = 5;
+const QUOTE_MIN = 4;
+const LISTED = 20;
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+const two = (n: number) => String(n).padStart(2, '0');
+
+export function ruleText(rule: ScheduleRule): string {
+  switch (rule.every) {
+    case 'once':
+      return '한 번';
+    case 'daily':
+      return `매일 ${rule.time}`;
+    case 'weekly':
+      return `매주 ${WEEKDAYS[rule.weekday]}요일 ${rule.time}`;
+    case 'monthly':
+      return `매월 ${rule.day}일 ${rule.time}`;
+  }
+}
+
+function whenText(at: Date, timeZone: string): string {
+  const w = wallTime(at, timeZone);
+  return `${w.getUTCMonth() + 1}월 ${w.getUTCDate()}일 (${WEEKDAYS[w.getUTCDay()]}) ${two(w.getUTCHours())}:${two(w.getUTCMinutes())}`;
+}
+
+/** 다음에 사용자에게 닿는 때. 브리핑의 `next_at` 은 준비를 시작하는 때다. */
+const arrivesAt = (s: ScheduleRow): Date | null => (s.nextAt && s.kind === 'briefing' ? new Date(s.nextAt.getTime() + briefingLeadMs(s.userId)) : s.nextAt);
+
+/**
+ * 조각마다 사용자 말 하나의 부분 문자열이어야 한다. 말한 순서대로 잇는다. 틀리면 모델에 돌려줄 까닭.
+ */
+export function instructionOf(input: unknown, said: readonly string[]): { ok: true; text: string } | { ok: false; error: string } {
+  const bad = (error: string) => ({ ok: false as const, error });
+  const list = Array.isArray(input) ? [...new Set(input.map((q) => (typeof q === 'string' ? q.trim() : '')))] : [];
+  if (list.length < 1 || list.length > 3 || list.some((q) => [...q].length < QUOTE_MIN)) return bad(`quotes 는 1~3개, 조각마다 ${QUOTE_MIN}자 이상이다. 무엇을 할지 말에 없으면 사용자에게 묻는다.`);
+  const found = list.map((q) => {
+    const message = said.findIndex((s) => s.includes(q));
+    return { q, message, at: message < 0 ? -1 : said[message]!.indexOf(q) };
+  });
+  if (found.some((f) => f.message < 0)) return bad('quotes 가 사용자의 최근 말에 없어 실행하지 않았다. 사용자의 말을 그대로 옮긴다.');
+  const text = found.sort((a, b) => a.message - b.message || a.at - b.at).map((f) => f.q).join(' ').replace(/\s*[\r\n]+\s*/g, ' ');
+  return text.length <= INSTRUCTION_MAX ? { ok: true, text } : bad(`quotes 는 합쳐 ${INSTRUCTION_MAX}자 이하다.`);
+}
+
+const RULE_ERROR = 'rule 이 맞지 않아 실행하지 않았다. 시각이 없으면 지어내지 말고 사용자에게 묻는다.';
+
+const ERRORS: Record<ScheduleErrorCode, string> = {
+  invalid: RULE_ERROR,
+  not_found: '그 예약이 없다.',
+  version: '그새 바뀌었다. 다시 한다.',
+  limit: `예약 한도를 넘어 하지 않았다(켜진 것 ${SCHEDULE_LIMITS.on}개, 스스로 만드는 것은 동시에 ${SCHEDULE_LIMITS.pickleOn}개·하루 ${SCHEDULE_LIMITS.pickleNewPerDay}개). 사용자에게 알린다.`,
+  past: '지난 시각이라 하지 않았다. 새 시각을 사용자에게 묻는다.',
+  revived: '사용자가 지웠거나 멈춘 것과 같아 만들지 않았다. 사용자가 다시 해 달라고 말했으면 create_schedule 로 사용자의 말을 옮겨 만든다.',
+};
+
+async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Promise<string[]> {
+  const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId)));
+  if (!mine) return [];
+  const rows = await deps.db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, ctx.userId), eq(messages.role, 'user'), eq(messages.kind, 'text'), lte(messages.seq, mine.seq!), or(isNull(messages.clientId), and(notLike(messages.clientId, 'choice:%'), notLike(messages.clientId, 'perm:%')))))
+    .orderBy(desc(messages.seq))
+    .limit(RECENT_SAID);
+  return rows.reverse().map((r) => quotableText(r.body)).filter(Boolean);
+}
+
+const listed = (deps: FeatureDeps, userId: string): Promise<ScheduleRow[]> =>
+  deps.db.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), ne(schedules.state, 'ended'))).orderBy(asc(schedules.createdAt)).limit(LISTED);
+
+const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> => (await deps.db.select({ tz: users.timezone }).from(users).where(eq(users.id, userId)))[0]?.tz ?? DEFAULT_TIME_ZONE;
+
+function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] {
+  const zone = timeZone === DEFAULT_TIME_ZONE ? '' : `- 예약의 날짜·시각은 사용자 시간대(${timeZone}, 지금 ${whenText(now, timeZone)})로 적습니다.`;
+  const lines = rows.map((s) => {
+    const rule = parseScheduleRule(s.rule);
+    const when = rule ? (rule.every === 'once' ? `한 번 ${rule.date} ${rule.time}` : ruleText(rule)) : '';
+    return `[예약 ${s.id}] 「${s.title}」 · ${when}${s.state === 'paused' ? ' · 멈춤' : ''}${s.madeBy === 'pickle' ? ' · 스스로 만든 것' : ''}`;
+  });
+  return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...(lines.length > 0 ? ['- 지금 있는 예약:', ...lines] : [])];
+}
+
+/** 만들고 「지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
+async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
+  const rule = input.rule;
+  const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, input.kind), eq(schedules.instruction, input.instruction), eq(schedules.state, 'on'), isNull(schedules.deletedAt)));
+  if (rows.some((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule))) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
+  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: input.instruction }, deps.now());
+  await postMessage(deps.db, deps.redis, {
+    userId: ctx.userId,
+    role: 'pickle',
+    kind: 'text',
+    body: { text: `예약했어요: ${schedule.instruction} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id },
+    clientId: `schedule:${schedule.id}`,
+  });
+  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: schedule.id })}\n${NOTICE_SENT_TEXT}` };
+}
+
+async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall): Promise<ChatToolResult> {
+  const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
+  const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '예약은 하지 못했어요. 다시 말해 주세요.' });
+  const done = (text: string, s: ScheduleRow, timeZone: string): ChatToolResult => {
+    const next = arrivesAt(s);
+    return { call, ok: true, text: JSON.stringify({ ok: true, title: s.title, state: s.state, next: next ? whenText(next, timeZone) : null }), fallback: text };
+  };
+  try {
+    const timeZone = await timeZoneOf(deps, ctx.userId);
+
+    if (call.name === CREATE_SCHEDULE || call.name === REMIND_LATER) {
+      const rule = parseScheduleRule(i.rule);
+      if (!rule) return fail(RULE_ERROR);
+      if (rule.every === 'daily') delete rule.include;
+      if (call.name === CREATE_SCHEDULE) {
+        // 이번 말이 사용자의 말이 아니면(둘러보기 「제안」) 앞의 말을 모아 만들지 않는다.
+        if (!ctx.userText) return fail(QUOTE_MISMATCH_TEXT);
+        const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
+        if (!what.ok) return fail(what.error);
+        return await make(deps, ctx, call, { kind: 'task', madeBy: 'user', instruction: what.text, rule }, timeZone);
+      }
+      const text = typeof i.text === 'string' ? i.text.replace(/\s+/g, ' ').trim() : '';
+      if (!text || text.length > INSTRUCTION_MAX) return fail(`text 는 1~${INSTRUCTION_MAX}자 한 줄이다.`);
+      const first = firstNextAt(rule, timeZone, deps.now());
+      if ((rule.every !== 'once' && rule.every !== 'daily') || (first && first.getTime() - deps.now().getTime() > SCHEDULE_LIMITS.pickleLifeDays * 24 * 60 * 60_000)) {
+        return fail(`remind_later 는 ${SCHEDULE_LIMITS.pickleLifeDays}일 안의 once 나 daily 만 된다. 그 밖은 create_schedule 을 쓴다.`);
+      }
+      return await make(deps, ctx, call, { kind: 'reminder', madeBy: 'pickle', instruction: text, rule, key: text }, timeZone);
+    }
+
+    const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
+    if (!quote || !ctx.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
+    // 모델이 낸 id 는 내 예약 가운데서만 고른다.
+    const row = (await listed(deps, ctx.userId)).find((s) => s.id === i.id);
+    if (!row) return fail(ERRORS.not_found);
+    const mine = { userId: ctx.userId, id: row.id };
+
+    if (call.name === DELETE_SCHEDULE) {
+      await removeSchedule(deps.db, deps.redis, mine, deps.now());
+      return { call, ok: true, text: JSON.stringify({ ok: true, deleted: row.title }), fallback: '예약을 지웠어요.' };
+    }
+    if (call.name === PAUSE_SCHEDULE) return done('예약을 멈췄어요.', await updateSchedule(deps.db, deps.redis, { ...mine, state: 'paused' }, deps.now()), timeZone);
+
+    const patch: { instruction?: string; rule?: ScheduleRule; state?: 'on' } = {};
+    if (i.quotes !== undefined) {
+      const what = instructionOf(i.quotes, await saidRecently(deps, ctx));
+      if (!what.ok) return fail(what.error);
+      patch.instruction = what.text;
+    }
+    const current = parseScheduleRule(row.rule)!;
+    if (i.rule !== undefined || i.include !== undefined) {
+      const next = parseScheduleRule(i.rule ?? current);
+      if (!next) return fail(RULE_ERROR);
+      // 담을 것은 브리핑에만 있다. 말하지 않은 항목은 그대로 둔다.
+      if (next.every === 'daily') {
+        delete next.include;
+        if (row.kind === 'briefing') {
+          const include = parseScheduleRule({ ...next, include: { ...(current.every === 'daily' ? current.include : {}), ...(i.include as object | undefined) } });
+          if (include?.every === 'daily') next.include = include.include;
+        }
+      }
+      patch.rule = next;
+    }
+    if (i.resume === true) patch.state = 'on';
+    if (Object.keys(patch).length === 0) return fail('바꿀 것이 없다. quotes·rule·include·resume 가운데 하나를 준다.');
+    return done('예약을 고쳤어요.', await updateSchedule(deps.db, deps.redis, { ...mine, ...patch }, deps.now()), timeZone);
+  } catch (e) {
+    if (e instanceof ScheduleError) return fail(ERRORS[e.code]);
+    throw e;
+  }
+}
+
+export const scheduleToolsFeature: WorkerFeature = {
+  name: 'schedule-tools',
+  async chatTools(deps, ctx) {
+    const rows = await listed(deps, ctx.userId);
+    return {
+      tools: scheduleToolSet({ existing: rows.length > 0 }),
+      guides: guideLines(rows, await timeZoneOf(deps, ctx.userId), deps.now()),
+      connected: { reminder: true },
+      async run(calls) {
+        const out: ChatToolResult[] = [];
+        for (const call of calls) out.push(await runOne(deps, ctx, call));
+        return out;
+      },
+    };
+  },
+};
