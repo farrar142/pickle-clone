@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.InMemorySessionStore
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.ProactiveServer
+import kr.co.sandcorp.pickle.protocol.ServerEvent
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.protocol.StoredSession
 import kr.co.sandcorp.pickle.push.AppForeground
@@ -47,10 +48,19 @@ class SchedulesScreenTest {
     @After
     fun down() = fake.shutdown()
 
+    private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
+
+    private fun bubble() {
+        val body = JsonObject(mapOf("text" to JsonPrimitive("예약했어요"), "scheduleId" to JsonPrimitive("s1")))
+        show { BubbleExtras(ChatItem("m:1", "1", null, "pickle", "text", body, 1)) }
+    }
+
+    private val gone = """{"error":{"code":"not_found","message":"찾을 수 없어요."}}"""
+
     private fun show(content: @androidx.compose.runtime.Composable () -> Unit) {
         val api = PickleApi(fake.baseUrl)
         val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
-        val server = ProactiveServer(api, sessions, MutableSharedFlow())
+        val server = ProactiveServer(api, sessions, events)
         rule.setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalProactive provides ProactiveUi(ProactiveReady(schedules = true), server)) { content() }
@@ -111,10 +121,36 @@ class SchedulesScreenTest {
     @Test
     fun 말풍선의_지우기() {
         routes()
-        val body = JsonObject(mapOf("text" to JsonPrimitive("예약했어요"), "scheduleId" to JsonPrimitive("s1")))
-        show { BubbleExtras(ChatItem("m:1", "1", null, "pickle", "text", body, 1)) }
+        bubble()
+        await("지우기")
         rule.onNodeWithText("지우기").performClick()
         rule.onNodeWithText("삭제").performClick()
+        await("지웠어요")
+    }
+
+    @Test
+    fun 다른_데서_지운_예약의_말풍선은_처음부터_지웠어요다() {
+        fake.on("GET", "/v1/schedules/s1/runs", gone, 404)
+        bubble()
+        await("지웠어요")
+        rule.onNodeWithText("지우기").assertDoesNotExist()
+    }
+
+    @Test
+    fun 확인하지_못하면_지웠다고_하지_않는다() {
+        fake.on("GET", "/v1/schedules/s1/runs", "{}", 500)
+        bubble()
+        await("지우기")
+        rule.onNodeWithText("지웠어요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 보는_중에_지워지면_말풍선이_바뀐다() {
+        routes()
+        bubble()
+        await("지우기")
+        fake.on("GET", "/v1/schedules/s1/runs", gone, 404)
+        events.tryEmit(ServerEvent.Proactive(1, "schedule.updated", JsonObject(mapOf("scheduleId" to JsonPrimitive("s1")))))
         await("지웠어요")
     }
 

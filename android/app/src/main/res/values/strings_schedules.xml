@@ -33,7 +33,8 @@
     <string name="schedules_every_weekly">매주</string>
     <string name="schedules_every_monthly">매월</string>
     <string name="schedules_date">날짜 (2027-01-31)</string>
-    <string name="schedules_time">시각 (09:00)</string>
+    <string name="schedules_time">시각</string>
+    <string name="schedules_time_hint">09:00</string>
     <string name="schedules_day">일 (1–31)</string>
     <string name="schedules_include_mail">메일</string>
     <string name="schedules_include_calendar">일정</string>
