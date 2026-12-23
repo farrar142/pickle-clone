@@ -1,5 +1,9 @@
 # 운영
 
+## 병합
+
+PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에 main 이 앞으로 갔으면 main 을 합친 상태의 typecheck 를 통과해야 병합된다.
+
 ## 배포 흐름
 
 1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리 이미지(arm64)는 같은 패키지에 `<sha>-bridge` 태그로 나란히 올린다.
