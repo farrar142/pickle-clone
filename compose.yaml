@@ -128,6 +128,7 @@ services:
       LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:-dev-live-token-fake}
       LIVE_API_URL: http://devhost:8080
       LIVE_REDIS_URL: redis://live:dev-live-redis-fake@redis:6379
+      COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
     extra_hosts: ["devhost:host-gateway"]
     depends_on: [redis]
     networks: [live]

@@ -134,12 +134,13 @@ if (members("live") !== "api,live,redis") fail("live 네트워크에는 api·liv
 if (members("live-edge") !== "live") fail("live-edge 네트워크에는 live 만: " + members("live-edge"));
 if (Object.keys(s.live.networks).sort().join() !== "live,live-edge") fail("live 는 제 두 네트워크에만 있어야 한다");
 const keys = Object.keys(s.live.environment).sort().join();
-if (keys !== "LIVE_API_URL,LIVE_INTERNAL_TOKEN,LIVE_PUBLIC_URL,LIVE_REDIS_URL") fail("live 가 받는 env 키가 다르다: " + keys);
+if (keys !== "COMPUTER_NETWORK_SUBNET_POOL,LIVE_API_URL,LIVE_INTERNAL_TOKEN,LIVE_PUBLIC_URL,LIVE_REDIS_URL") fail("live 가 받는 env 키가 다르다: " + keys);
 if (s.live.volumes || s.live.env_file) fail("live 는 볼륨·env_file 이 없어야 한다");
 const sock = Object.entries(s).filter(([, v]) => (v.volumes ?? []).some((x) => String(x.source).includes("docker.sock"))).map(([n]) => n);
 if (sock.join() !== "launcher") fail("docker.sock 은 launcher 에만: " + sock);
 if (s.launcher.environment.LAUNCHER_LIVE_CONTAINER !== s.live.container_name) fail("launcher 가 붙일 이름이 live 컨테이너 이름과 다르다");
 
+if (s.live.environment.COMPUTER_NETWORK_SUBNET_POOL !== s.coturn.environment.LIVE_TURN_PEER_POOL) fail("live 와 coturn 의 작업 풀이 다르다");
 const redis = s.redis.command.join(" ");
 if (!redis.includes("--requirepass ")) fail("live 를 켜면 Redis 기본 계정에 비밀번호가 있어야 한다");
 const acl = redis.slice(redis.indexOf("--user live "));

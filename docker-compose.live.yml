@@ -59,6 +59,8 @@ services:
       LIVE_INTERNAL_TOKEN: ${LIVE_INTERNAL_TOKEN:-}
       LIVE_API_URL: ${LIVE_API_URL:-http://api:8080}
       LIVE_REDIS_URL: ${LIVE_REDIS_URL:-redis://live:${LIVE_REDIS_PASSWORD:-}@redis:6379}
+      # launcher 가 작업 네트워크를 만드는 대역. 거기서 온 연결은 받지 않는다.
+      COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
     depends_on:
       redis:
         condition: service_healthy

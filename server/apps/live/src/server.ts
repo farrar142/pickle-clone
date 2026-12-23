@@ -1,7 +1,7 @@
 // live 의 공개 면: `GET /s/`, 정적 파일, `WS /s/ws`. 그 밖은 없다.
 import { readFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
-import { networkInterfaces } from 'node:os';
+import { BlockList, isIPv4 } from 'node:net';
 import { LIVE_PAGE_PATH, LIVE_SOCKET_PATH } from '@pickle/protocol';
 import { WebSocketServer } from 'ws';
 import { MAX_MESSAGE_BYTES } from './filter.js';
@@ -25,14 +25,15 @@ const FILES = new Map<string, [base: URL, file: string, type: string]>([
 
 const plain = (address: string | undefined): string => (address ?? '').replace(/^::ffff:/, '');
 
-/**
- * 뜰 때 있던 주소로 온 연결만 받는다. 넘기는 동안 붙는 작업 네트워크는 나중에 생기므로 거기서 온 연결은 끊긴다.
- */
-export function startupAddresses(interfaces = networkInterfaces()): Set<string> {
-  return new Set(Object.values(interfaces).flatMap((list) => list?.map((a) => a.address) ?? []));
+/** 주소가 작업 네트워크 대역 안인가. */
+export function inPool(pool: string): (address: string | undefined) => boolean {
+  const [base, prefix] = pool.split('/');
+  const list = new BlockList();
+  list.addSubnet(base!, Number(prefix), 'ipv4');
+  return (address) => isIPv4(plain(address)) && list.check(plain(address), 'ipv4');
 }
 
-export function createLiveServer(o: { hub: Hub; publicOrigin: string; addresses?: Set<string> }): Server {
+export function createLiveServer(o: { hub: Hub; publicOrigin: string; taskPool: string }): Server {
   const server = createServer((req, res) => {
     const path = (req.url ?? '').split('?')[0]!;
     const entry = req.method === 'GET' && path.startsWith(LIVE_PAGE_PATH) ? FILES.get(path.slice(LIVE_PAGE_PATH.length)) : undefined;
@@ -48,12 +49,11 @@ export function createLiveServer(o: { hub: Hub; publicOrigin: string; addresses?
       () => reply(404, 'text/plain', ''),
     );
   });
-  const addresses = o.addresses;
-  if (addresses) {
-    server.on('connection', (socket) => {
-      if (!addresses.has(plain(socket.localAddress))) socket.destroy();
-    });
-  }
+  // 넘기는 동안 붙는 작업 네트워크에서 온 연결은 끊는다. 붙은 채 다시 떠도 같게 대역으로 본다.
+  const fromTask = inPool(o.taskPool);
+  server.on('connection', (socket) => {
+    if (fromTask(socket.localAddress) || fromTask(socket.remoteAddress)) socket.destroy();
+  });
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
   server.on('upgrade', (req, socket, head) => {
