@@ -1,5 +1,5 @@
 #!/bin/sh
-# 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | launcher | vault-gate | live | smoke | worker-smoke | migrate).
+# 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | voice | launcher | vault-gate | live | smoke | worker-smoke | migrate).
 # launcher 는 docker.sock 을 쥐고 컴퓨터 컨테이너 수명을 맡는다.
 set -eu
 role="${1:-api}"
@@ -7,6 +7,7 @@ case "$role" in
   api) exec node /app/server/apps/api/dist/main.js ;;
   worker) exec node /app/server/apps/worker/dist/main.js ;;
   launcher) exec node /app/server/apps/launcher/dist/main.js ;;
+  voice) exec node /app/server/apps/worker/dist/voice/main.js ;;
   vault-gate) exec node /app/server/apps/vault-gate/dist/main.js ;;
   live) exec node /app/server/apps/live/dist/main.js ;;
   smoke) shift; exec node /app/server/apps/launcher/dist/smoke.js "$@" ;;

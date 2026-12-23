@@ -35,7 +35,9 @@
         { "if": { "properties": { "type": { "const": "SecretForm" } } }, "then": { "$ref": "#/$defs/SecretForm" } },
         { "if": { "properties": { "type": { "const": "Takeover" } } }, "then": { "$ref": "#/$defs/Takeover" } },
         { "if": { "properties": { "type": { "const": "PeerActions" } } }, "then": { "$ref": "#/$defs/PeerActions" } },
-        { "if": { "properties": { "type": { "const": "PendingActions" } } }, "then": { "$ref": "#/$defs/PendingActions" } }
+        { "if": { "properties": { "type": { "const": "PendingActions" } } }, "then": { "$ref": "#/$defs/PendingActions" } },
+        { "if": { "properties": { "type": { "const": "PhoneActions" } } }, "then": { "$ref": "#/$defs/PhoneActions" } },
+        { "if": { "properties": { "type": { "const": "PhoneQuestion" } } }, "then": { "$ref": "#/$defs/PhoneQuestion" } }
       ]
     },
     "leafCommon": {
@@ -132,6 +134,24 @@
     "PendingActions": {
       "description": "연결·일정 추가 확인 카드의 버튼 묶음. Column 처럼 그린다. 모르는 옛 앱은 fallback 글을 보인다.",
       "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "unevaluatedProperties": false
+    },
+    "PhoneActions": {
+      "description": "연습 전화 허락 카드의 버튼 묶음. Column 처럼 그린다. 받는 화면이 없는 옛 앱이 걸지 않게 fallback 글을 보인다.",
+      "allOf": [{ "$ref": "#/$defs/containerCommon" }],
+      "unevaluatedProperties": false
+    },
+    "PhoneQuestion": {
+      "description": "연습 전화의 주인 질문 답 칸. 앱이 네이티브로 그린다. 값은 모두 카드 state 를 가리키는 식이다.",
+      "allOf": [{ "$ref": "#/$defs/leafCommon" }],
+      "required": ["phoneCallId", "questionId", "question", "status"],
+      "properties": {
+        "phoneCallId": { "type": "string" },
+        "questionId": { "type": "string" },
+        "question": { "type": "string" },
+        "status": { "type": "string" },
+        "doneText": { "type": "string" }
+      },
       "unevaluatedProperties": false
     },
     "Row": {

@@ -4,13 +4,19 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
 import { Subscriber, subscriberConnection, type PeerDeps } from '@pickle/events';
-import { loadConnectSettings, type ConnectSettings, type MediaRelay } from '@pickle/protocol';
+import { loadCallSettings, loadConnectSettings, type CallSettings, type ConnectSettings, type MediaRelay } from '@pickle/protocol';
 import type { Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
+import type { RoomService, VoiceGateway } from '@pickle/voice';
 import type { Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerActionRoutes } from './routes/actions.js';
+import { registerCallRoutes } from './routes/calls.js';
+import { registerDevCallRoutes } from './routes/devCalls.js';
+import { registerDevPhoneRoutes } from './routes/devPhone.js';
+import { registerPhoneCallRoutes } from './routes/phoneCalls.js';
+import { registerPhoneTalkRoutes } from './routes/phoneTalk.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerExploreRoutes } from './routes/explore.js';
 import { registerMemoryRoutes } from './routes/memories.js';
@@ -89,6 +95,14 @@ export interface AppDeps {
   /** `connect`·`schedule` 큐 생산자. 없으면 버린다. */
   connectQueue?: Pick<Queues['connect'], 'add'>;
   scheduleQueue?: Pick<Queues['schedule'], 'add'>;
+  /** 통화 설정(명세 07). 기본은 env. */
+  calls?: CallSettings;
+  /** 방·게이트웨이. 없으면 통화를 만들 수 없다. */
+  rooms?: RoomService;
+  voiceGateway?: VoiceGateway;
+  /** `voice`·`phone` 큐 생산자. 없으면 버린다. */
+  voiceQueue?: Pick<Queues['voice'], 'add'>;
+  phoneQueue?: Pick<Queues['phone'], 'add'>;
 }
 
 export interface AppContext {
@@ -110,6 +124,11 @@ export interface AppContext {
   canRead: (userId: string) => boolean;
   connectQueue: Pick<Queues['connect'], 'add'>;
   scheduleQueue: Pick<Queues['schedule'], 'add'>;
+  calls: CallSettings;
+  rooms: RoomService | null;
+  voiceGateway: VoiceGateway | null;
+  voiceQueue: Pick<Queues['voice'], 'add'>;
+  phoneQueue: Pick<Queues['phone'], 'add'>;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -135,6 +154,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     canRead: deps.canRead ?? (() => true),
     connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
     scheduleQueue: deps.scheduleQueue ?? { add: async () => undefined as never },
+    calls: deps.calls ?? loadCallSettings(process.env),
+    rooms: deps.rooms ?? null,
+    voiceGateway: deps.voiceGateway ?? null,
+    voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },
+    phoneQueue: deps.phoneQueue ?? { add: async () => undefined as never },
   } as AppContext;
   ctx.peer = {
     db: ctx.db,
@@ -170,6 +194,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerMemoryRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
   registerExploreRoutes(app, ctx);
+  registerCallRoutes(app, ctx);
+  registerDevCallRoutes(app, ctx);
+  registerPhoneCallRoutes(app, ctx);
+  registerPhoneTalkRoutes(app, ctx);
+  registerDevPhoneRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => registerWsRoutes(scope, ctx));
   return app;

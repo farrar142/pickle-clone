@@ -1,7 +1,8 @@
+import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -58,7 +59,11 @@ export type ServerEvent =
   | Envelope<'connection.updated', { connectionId: string }>
   | Envelope<'connection.failed', { provider: string; reason: string }>
   | Envelope<'schedule.updated', { scheduleId: string }>
-  | Envelope<'memory.updated', Record<string, never>>;
+  | Envelope<'memory.updated', Record<string, never>>
+  // 통화·연습 전화가 바뀌었다(명세 07 §13). 전화의 말은 싣지 않고 앱이 API 로 읽는다.
+  | Envelope<'call.changed', { callId: string; status: CallStatus; endReason: CallEndReason | null }>
+  | Envelope<'phone.changed', { phoneCallId: string; status: PhoneCallStatus }>
+  | Envelope<'phone.line', { phoneCallId: string; seq: number }>;
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }

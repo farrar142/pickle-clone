@@ -2,7 +2,7 @@ import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createPeerTasks, createRedis, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
-import { loadConnectSettings } from '@pickle/protocol';
+import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { HttpLauncher, NekoLiveStream } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
@@ -16,6 +16,7 @@ import { sweepLoginStates } from './loginState.js';
 import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
+import { callFeatures } from './voice/features.js';
 import { recoverSetups } from './setup.js';
 import { shutdown } from './shutdown.js';
 import { createTurnRunner } from './turn.js';
@@ -58,10 +59,12 @@ const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQue
 // 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const push = createPush(handle.db);
-// 여섯째 조각(연결·예약)은 설정이 켜진 배포에만 올린다.
+// 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
-const features: Features | undefined = connect.enabled
-  ? { list: FEATURES, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
+const calls = loadCallSettings(process.env);
+const featureList = [...(connect.enabled ? FEATURES : []), ...(calls.enabled ? callFeatures({ settings: calls, queues }) : [])];
+const features: Features | undefined = featureList.length > 0
+  ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
   : undefined;
 const workers = startWorkers({
   db: handle.db,

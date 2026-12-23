@@ -99,6 +99,13 @@
       "when": 1798022977376,
       "tag": "0013_far_big_bertha",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798027932641,
+      "tag": "0014_easy_hannibal_king",
+      "breakpoints": true
     }
   ]
 }

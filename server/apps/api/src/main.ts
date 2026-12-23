@@ -31,7 +31,7 @@ const vault = secrets && logs && store ? { secrets, logs, loginStates: new NodeL
 const connect = loadConnectSettings(process.env);
 const routing = providerRouting(loadModelProviders().providers);
 const canRead = (userId: string) => readerProviders(routing, userId, connect.personalDataProviders).length > 0;
-const app = buildApp({ connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+const app = buildApp({ connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, voiceQueue: queues.voice, phoneQueue: queues.phone, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await app.listen({ host, port });
 
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
