@@ -5,6 +5,7 @@ import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, type A
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_TITLE, createSchedule, insertCard, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
+import type { CalendarAddPayload } from '../connect/addEvent.js';
 import { ConnectionClosed } from '../connect/google.js';
 import type { CalendarEvent, MailSummary } from '../connect/mail.js';
 import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
@@ -197,8 +198,8 @@ export async function decisionLines(deps: FeatureDeps, userId: string): Promise<
     .orderBy(pendingActions.createdAt);
   out.push(
     ...actions.map((a) => {
-      const title = (a.payload as { title?: unknown }).title;
-      return typeof title === 'string' && title ? `일정 넣기: ${outsideLine(title, 60)}` : '일정 넣기 확인';
+      const title = (a.payload as Partial<CalendarAddPayload>).event?.title;
+      return title ? `일정 넣기: ${outsideLine(title, 60)}` : '일정 넣기 확인';
     }),
   );
   const questions = await deps.db

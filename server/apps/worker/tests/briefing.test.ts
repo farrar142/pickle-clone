@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, connectFlows, connections, messages, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys } from '@pickle/db';
 import { removeSchedule, updateSchedule } from '@pickle/events';
 import { loadConnectSettings, type BriefingCardState, type NoticePushData } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
@@ -123,6 +123,7 @@ describe('준비와 보내기', () => {
     await sweep();
     const [task] = await e.t.db.insert(tasks).values({ userId, title: 't', goal: 'g' } as never).returning();
     await e.t.db.insert(permissionRequests).values({ userId, taskId: task!.id, kind: 'permission', title: '장보기 결제', status: 'open', callId: 'c', emoji: 'x', rows: [], options: [], holdUntil: clock } as never);
+    await e.t.db.insert(pendingActions).values({ userId, kind: 'calendar_add', payload: { event: { title: '워크숍', start: '2026-12-30', end: '2026-12-30', place: null } } });
     const { run } = await queuedRun(userId);
     pushes.length = 0;
     scripted.seen.length = 0;
@@ -144,7 +145,7 @@ describe('준비와 보내기', () => {
     expect(section(card!, /요약/)!.join()).not.toContain('evil.example.com');
     expect(section(card!, /밤사이/)).toEqual(['김하늘 · 다음 주 회의 시간', '택배 알림 · 택배가 내일 도착해요']);
     expect(section(card!, /일정/)![0]).toMatch(/^\d\d:00 치과 · 행복치과$/);
-    expect(section(card!, /결정/)).toEqual(['확인: 장보기 결제']);
+    expect(section(card!, /결정/)).toEqual(['확인: 장보기 결제', '일정 넣기: 워크숍']);
     expect(pushes).toEqual([{ userId, type: 'briefing', title: READY_PUSH_TITLE }]);
     expect(await runOf(run.id)).toMatchObject({ status: 'succeeded', summary: null });
   });
