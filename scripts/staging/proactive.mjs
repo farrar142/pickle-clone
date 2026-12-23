@@ -45,7 +45,9 @@ async function partialAndCut(c, o) {
   await disconnect(c, '?memories=delete');
   check((await revoked(origin, o.signal, o.account)) === afterFirst + 1, '첫 읽기 중에 끊었는데 회수하지 않았다');
   const { memories } = await c.call('GET', '/v1/memories');
-  check(memories.length === 0, `끊은 뒤 기억 ${memories.length}개`);
+  // 첫 연결의 읽기가 끊기보다 빨랐으면 그 기억(주인 없음)도 함께 지워져야 한다. 네이버 기억은 이 확인의 것이 아니다.
+  const left = memories.filter((m) => m.source !== 'naver').length;
+  check(left === 0, `끊은 뒤 기억 ${left}개`);
 }
 
 /** 메일 속 지시는 아무것도 만들지 않는다. 그 뒤 토큰이 끊기면 「다시 연결」로 되살린다. */

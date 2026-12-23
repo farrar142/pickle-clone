@@ -2,12 +2,13 @@
 import { createHash } from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, connectFlows, connections, events, memories, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, events, facts, memories, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { ConnectionClosed, openGoogleAccess } from '../src/connect/google.js';
 import { linkFeature } from '../src/connect/link.js';
+import { mergeMemories } from '../src/connect/memory.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -181,6 +182,46 @@ describe('끊기', () => {
     expect(await e.t.db.select().from(memories).where(eq(memories.userId, c.userId))).toEqual([]);
     const said = await e.t.db.select().from(messages).where(eq(messages.userId, c.userId));
     expect(JSON.stringify(said.map((m) => m.body))).toContain('타사 앱');
+  });
+
+  /** 첫 읽기가 남기는 것과 같은 길로 기억을 만든다. */
+  const read = (c: { userId: string; id: string }, source: 'gmail' | 'calendar' | 'naver', text: string) =>
+    e.t.db.transaction((tx) => mergeMemories(tx, { userId: c.userId, connectionId: c.id, source, candidates: [{ kind: 'interest', text, expiresAt: null }], shown: [], now: clock }));
+  const cut = async (c: { userId: string; id: string }, deleteMemories: boolean) => {
+    await e.t.db.update(connections).set({ status: 'disconnecting' }).where(eq(connections.id, c.id));
+    await run(c, deleteMemories);
+  };
+  const left = async (userId: string) => (await e.t.db.select({ text: memories.text }).from(memories).where(eq(memories.userId, userId))).map((m) => m.text).sort();
+
+  it('앞 연결에서 생긴 기억도, 다시 연결해 지우며 끊으면 지운다. 다른 제공자의 것과 「사실」은 남는다', async () => {
+    const first = await connected('orphan@example.com');
+    const { userId } = first;
+    await read(first, 'gmail', '아침에 운동한다');
+    await read(first, 'calendar', '금요일마다 회의가 있다');
+    await read(first, 'naver', '네이버에서 안 것');
+    await e.t.db.update(memories).set({ connectionId: null }).where(and(eq(memories.userId, userId), eq(memories.source, 'naver')));
+    await e.t.db.insert(facts).values({ userId, text: '땅콩 알레르기', category: 'other', minLevel: 'friend' } as typeof facts.$inferInsert);
+    await cut(first, false);
+    await complete(userId, await consent(userId, 'orphan@example.com'));
+    await cut({ userId, id: (await rows(userId))[0]!.id }, true);
+    expect(await left(userId)).toEqual(['네이버에서 안 것']);
+    expect(await e.t.db.select().from(facts).where(eq(facts.userId, userId))).toHaveLength(1);
+  });
+
+  it('같은 제공자의 다른 연결이 남으면 주인 없는 기억과 그 연결의 기억은 두고, 마지막을 지우며 끊을 때 지운다', async () => {
+    const first = await connected('left@example.com');
+    const { userId } = first;
+    await read(first, 'gmail', '앞 계정에서 안 것');
+    await cut(first, false);
+    await complete(userId, await consent(userId, 'left1@example.com'));
+    await complete(userId, await consent(userId, 'left2@example.com'));
+    const [a, b] = (await rows(userId)).map((r) => ({ userId, id: r.id }));
+    await read(a!, 'gmail', '첫째 계정에서 안 것');
+    await read(b!, 'gmail', '둘째 계정에서 안 것');
+    await cut(a!, true);
+    expect(await left(userId)).toEqual(['둘째 계정에서 안 것', '앞 계정에서 안 것']);
+    await cut(b!, true);
+    expect(await left(userId)).toEqual([]);
   });
 
   it('1분 넘게 남은 「끊는중」은 정리가 다시 넣는다', async () => {
