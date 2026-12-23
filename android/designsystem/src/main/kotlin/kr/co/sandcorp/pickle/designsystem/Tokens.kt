@@ -49,6 +49,28 @@ data class PickleSizes(
     val progressStroke: Dp = 2.dp,
     /** 말풍선·카드 최대 폭(화면 폭 대비가 아니라 절대값). */
     val bubbleMaxWidth: Dp = 320.dp,
+    /** 모든 버튼의 최소 높이. */
+    val button: Dp = 48.dp,
+    /** 목록 한 줄의 최소 높이. */
+    val row: Dp = 56.dp,
+    val header: Dp = 56.dp,
+    val tabHeader: Dp = 68.dp,
+    /** 구역 시작선. */
+    val rule: Dp = 2.dp,
+    /** 지금 고른 곳의 초록 막대. */
+    val markBar: Dp = 3.dp,
+    val markWidth: Dp = 32.dp,
+    /** 바깥에서 온 글의 세로줄. */
+    val quoteBar: Dp = 3.dp,
+    val buttonBorder: Dp = 1.5.dp,
+    /** 답해야 하는 카드의 테두리. */
+    val askBorder: Dp = 2.dp,
+    val progress: Dp = 40.dp,
+    val progressWidth: Dp = 4.dp,
+    val progressSmallWidth: Dp = 3.dp,
+    val callButton: Dp = 64.dp,
+    val callButtonWidth: Dp = 96.dp,
+    val pickleLg: Dp = 144.dp,
 )
 
 /** 높이(그림자). 기본은 평평하게, 떠야 하는 것만 올린다. */
@@ -72,17 +94,22 @@ data class PickleAlpha(
 /** Material Shapes 밖의 모양. */
 @Immutable
 data class PickleShapes(
-    val bubbleMine: Shape = RoundedCornerShape(topStart = 20.dp, topEnd = 6.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
-    val bubbleAgent: Shape = RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
-    val card: Shape = RoundedCornerShape(16.dp),
+    val bubbleMine: Shape = RoundedCornerShape(topStart = 18.dp, topEnd = 4.dp, bottomEnd = 18.dp, bottomStart = 18.dp),
+    val bubbleAgent: Shape = RoundedCornerShape(topStart = 4.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 18.dp),
+    val card: Shape = RoundedCornerShape(12.dp),
+    val button: Shape = RoundedCornerShape(10.dp),
+    val field: Shape = RoundedCornerShape(10.dp),
+    val badge: Shape = RoundedCornerShape(8.dp),
+    val dialog: Shape = RoundedCornerShape(16.dp),
     val sheet: Shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     val pill: Shape = CircleShape,
 )
 
 internal val PickleMaterialShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
+    // 입력 칸·메뉴·아래 알림이 extraSmall, 확인 창이 extraLarge 를 쓴다.
+    extraSmall = RoundedCornerShape(10.dp),
     small = RoundedCornerShape(8.dp),
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(16.dp),
 )

@@ -45,6 +45,11 @@ import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.PickleProfile
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
+import kr.co.sandcorp.pickle.designsystem.BottomTab
+import kr.co.sandcorp.pickle.designsystem.BottomTabs
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.PickleHeader
+import kr.co.sandcorp.pickle.designsystem.TabHeader
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -177,68 +182,21 @@ fun ChatHomeScreen(
 
 @Composable
 private fun TabBar(selected: MainTab, onSelect: (MainTab) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .navigationBarsPadding()
-            .height(PickleTheme.sizes.tabBarHeight),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (t in MainTab.entries) {
-            val on = t == selected
-            val label = stringResource(t.label)
-            Column(
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = PickleTheme.sizes.touchTarget)
-                    .clickable(role = Role.Tab) { onSelect(t) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    painterResource(if (on) t.icon.filled else t.icon.outlined),
-                    contentDescription = null,
-                    modifier = Modifier.size(PickleTheme.sizes.icon),
-                    tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val density = LocalDensity.current
-                val maxScale = PickleTheme.sizes.tabLabelMaxFontScale
-                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, maxScale))) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
+    val tabs = MainTab.entries.map { BottomTab(stringResource(it.label), it.icon) }
+    BottomTabs(tabs, selected.ordinal, { onSelect(MainTab.entries[it]) })
 }
 
 @Composable
 internal fun EmptyState(title: Int, text: Int) {
     Column(Modifier.fillMaxSize()) {
         TabTitle(title)
-        Box(Modifier.weight(1f).fillMaxWidth()) { EmptyState(text) }
-    }
-}
-
-@Composable
-private fun EmptyState(text: Int) {
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
-        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        EmptyView(stringResource(text), Modifier.weight(1f))
     }
 }
 
 @Composable
 internal fun TabTitle(title: Int) {
-    Text(
-        stringResource(title),
-        style = MaterialTheme.typography.titleLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-    )
+    TabHeader(stringResource(title))
 }
 
 @Composable
@@ -259,7 +217,7 @@ private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
             }
         }
         Box(Modifier.weight(1f)) {
-            if (sub == 0) ArtifactList(archive, actions) else EmptyState(R.string.archive_empty_media)
+            if (sub == 0) ArtifactList(archive, actions) else EmptyView(stringResource(R.string.archive_empty_media))
         }
     }
 }
@@ -305,22 +263,12 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
     }
 }
 
-/** 상단: 가운데 아바타·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
+/** 상단: 피클 그림·이름·상태 줄. 메뉴·초대는 첫 조각에 기능이 없어 두지 않는다. */
 @Composable
 private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
     val line = state.status ?: if (state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline)) null else stringResource(R.string.chat_offline)
-    val name = pickleName ?: stringResource(R.string.app_name)
-    Box(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm, vertical = PickleTheme.spacing.sm)) {
-        val open = if (onProfile != null) Modifier.clickable(role = Role.Button, onClick = onProfile) else Modifier
-        Column(Modifier.align(Alignment.Center).then(open), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(PickleTheme.sizes.avatar).background(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill), Alignment.Center) {
-                Text(name.take(1), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            if (line != null) Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-    }
+    PickleHeader(pickleName ?: stringResource(R.string.app_name), status = line, onClick = onProfile)
 }
 
 @Composable

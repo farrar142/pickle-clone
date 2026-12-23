@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ds_back">뒤로</string>
+    <string name="ds_close">닫기</string>
+    <string name="ds_retry">다시 시도</string>
+    <string name="ds_on">켜짐</string>
+    <string name="ds_off">꺼짐</string>
+</resources>

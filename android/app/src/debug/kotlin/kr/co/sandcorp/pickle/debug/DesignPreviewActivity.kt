@@ -19,9 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +29,9 @@ import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import kr.co.sandcorp.pickle.R
 import androidx.compose.ui.unit.Dp
+import kr.co.sandcorp.pickle.designsystem.BottomTab
+import kr.co.sandcorp.pickle.designsystem.BottomTabs
+import kr.co.sandcorp.pickle.designsystem.PickleHeader
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.TaskStage
@@ -62,13 +62,13 @@ private enum class Tab(val label: String, val icon: PickleIcons.Tab) {
     Explore("둘러보기", PickleIcons.Tab.Explore),
     Contacts("연락처", PickleIcons.Tab.Contacts),
     Archive("보관함", PickleIcons.Tab.Archive),
-    My("내 피클", PickleIcons.Tab.My),
+    My("나의 피클", PickleIcons.Tab.My),
 }
 
 @Composable
 fun DesignPreview(taskCard: UiBundle?) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Header()
+        PickleHeader("콩이", status = "웹 둘러보는 중")
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
@@ -95,26 +95,6 @@ fun DesignPreview(taskCard: UiBundle?) {
         }
         InputBar()
         TabBar()
-    }
-}
-
-@Composable
-private fun Header() {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-    ) {
-        IconImage(PickleIcons.Menu, MaterialTheme.colorScheme.onSurface)
-        Box(
-            Modifier.size(PickleTheme.sizes.avatar).background(MaterialTheme.colorScheme.primaryContainer, PickleTheme.shapes.pill),
-            contentAlignment = Alignment.Center,
-        ) { Text("콩", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer) }
-        Column(Modifier.weight(1f)) {
-            Text("콩이", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text("웹 둘러보는 중", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-        }
-        Text("초대", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -190,24 +170,7 @@ private fun InputBar() {
 
 @Composable
 private fun TabBar() {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = PickleTheme.elevation.flat) {
-        Tab.entries.forEach { tab ->
-            val selected = tab == Tab.Chat
-            NavigationBarItem(
-                selected = selected,
-                onClick = {},
-                icon = { Icon(painterResource(if (selected) tab.icon.filled else tab.icon.outlined), null, Modifier.size(PickleTheme.sizes.icon)) },
-                label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            )
-        }
-    }
+    BottomTabs(Tab.entries.map { BottomTab(it.label, it.icon) }, selected = 0, onSelect = {})
 }
 
 @Composable

@@ -14,6 +14,7 @@ private val LocalSizes = staticCompositionLocalOf { PickleSizes() }
 private val LocalElevation = staticCompositionLocalOf { PickleElevation() }
 private val LocalAlpha = staticCompositionLocalOf { PickleAlpha() }
 private val LocalShapes = staticCompositionLocalOf { PickleShapes() }
+private val LocalType = staticCompositionLocalOf { PickleType() }
 
 /**
  * 앱 전체 테마. 색은 기기 배경화면 색(dynamic color)을 따르지 않고 피클 클론 고유 색을 쓴다.
@@ -28,6 +29,7 @@ fun PickleTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable
         LocalElevation provides PickleElevation(),
         LocalShapes provides PickleShapes(),
         LocalAlpha provides PickleAlpha(),
+        LocalType provides PickleType(),
     ) {
         val colors = if (darkTheme) DarkColors else LightColors
         MaterialTheme(
@@ -55,4 +57,6 @@ object PickleTheme {
         @Composable @ReadOnlyComposable get() = LocalAlpha.current
     val shapes: PickleShapes
         @Composable @ReadOnlyComposable get() = LocalShapes.current
+    val type: PickleType
+        @Composable @ReadOnlyComposable get() = LocalType.current
 }

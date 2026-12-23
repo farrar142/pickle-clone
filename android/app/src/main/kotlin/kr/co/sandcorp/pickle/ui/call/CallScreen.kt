@@ -46,6 +46,7 @@ import kr.co.sandcorp.pickle.call.CallNotice
 import kr.co.sandcorp.pickle.call.CallPhase
 import kr.co.sandcorp.pickle.call.CallUi
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.PickleDisc
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 
@@ -84,12 +85,7 @@ internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMu
                 TextButton(onClick = onCollapse) { Text(stringResource(R.string.call_collapse)) }
             }
             Spacer(Modifier.weight(1f))
-            Box(
-                Modifier.size(PickleTheme.sizes.avatarLg * 2).background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill),
-                Alignment.Center,
-            ) {
-                Icon(painterResource(R.drawable.ic_notification), contentDescription = null, Modifier.size(PickleTheme.sizes.avatarLg), tint = MaterialTheme.colorScheme.onPrimary)
-            }
+            PickleDisc(PickleTheme.sizes.pickleLg)
             Text(
                 ui.pickleName,
                 modifier = Modifier.padding(top = PickleTheme.spacing.xxl),
