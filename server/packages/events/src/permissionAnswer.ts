@@ -3,6 +3,8 @@ import type { Redis } from 'ioredis';
 import { cards, permissionRequests, type DbExecutor } from '@pickle/db';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
+import { closeTakeoverTx } from './takeover.js';
+import { LIVE_KILL_CHANNEL } from '@pickle/protocol';
 import { applyVaultAnswerTx } from './vaultAnswer.js';
 
 export const ANSWERED_LABEL = '답을 받았어요';
@@ -39,6 +41,13 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
     const { userId, requestId, taskId, optionId, answerText, at } = a;
     return applyVaultAnswerTx(tx, { userId, requestId, taskId, optionId, answerText, at, answeredBy: 'chat', status: 'closed', doneText: null, result: a.passwordUnknown ? 'forgot' : a.declined ? 'dismissed' : null }, write);
   }
+  // 직접 조작은 답이 아니다(넷째 조각 명세 §6·§8): 그만두거나 바꾸는 말만 요청을 `cancelled` 로 닫는다.
+  if (request?.kind === 'takeover') {
+    if (!a.superseded && !a.declined) throw new Error('직접 조작 요청은 채팅 답·허락 버튼으로 확정하지 않는다');
+    const closed = await closeTakeoverTx(tx, { userId: a.userId, requestId: a.requestId, result: 'cancelled', answeredBy: 'chat' });
+    const written = await write();
+    return [...(written ? [written] : []), ...(closed?.envs ?? [])];
+  }
   await tx
     .update(permissionRequests)
     .set({ status: 'answered', optionId: a.optionId, answerText: a.answerText, answeredBy: a.answeredBy, answeredAt: a.at })
@@ -67,4 +76,6 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
 export async function announcePermissionAnswer(redis: Redis, o: { userId: string; taskId: string; requestId: string; envs: Envelope[] }): Promise<void> {
   for (const env of o.envs) await publishEnvelope(redis, o.userId, env);
   await redis.publish(permissionChannel(o.taskId), o.requestId);
+  // 직접 조작을 말로 닫았으면 live 의 세션이 끊겨야 한다. 다른 종류의 id 는 live 가 모른다.
+  await redis.publish(LIVE_KILL_CHANNEL, o.requestId);
 }
