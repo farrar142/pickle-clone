@@ -24,6 +24,8 @@ import {
   TURN_FAILED_TEXT,
   TURN_NO_RESPONSE_TEXT,
   isSettingToolName,
+  isPeerToolName,
+  peerToolSet,
   isSmallTalk,
   cardToolSet,
   isCardToolName,
@@ -34,10 +36,13 @@ import {
   type HistoryItem,
   type ModelRouter,
 } from '@pickle/agent';
-import { VAULT_CARD_REF, isPeerCardRef } from '@pickle/protocol';
+import { PERMISSION_CARD_REF, TAKEOVER_CARD_REF, TASK_CARD_REF, VAULT_CARD_REF, isPeerCardRef } from '@pickle/protocol';
 import type { VaultCardState } from '@pickle/vault';
-import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PermissionCardState, type TaskCardState } from '@pickle/events';
+import { clearPending, createTaskCard, markPending, patchCard, postMessage, publishStatus, STATUS_TTL_SECONDS, waitNonePending, type PeerDeps, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import type { ChatDeps } from './chat.js';
+import { confirmedAppointments } from './appointments.js';
+import { peerRecords } from './peerHistory.js';
+import { peerState, runPeerTools } from './peerTurn.js';
 import { approveAtOnce, runCardCalls, type CardTurn } from './chatAnswer.js';
 import { doneWork, promptState } from './promptState.js';
 import { runningTasks } from './interrupt.js';
@@ -47,6 +52,9 @@ import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
 import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from './texts.js';
+
+/** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
+const RECORDED_CARDS = new Set([TASK_CARD_REF, PERMISSION_CARD_REF, VAULT_CARD_REF, TAKEOVER_CARD_REF].map((ref) => ref.split('@')[0]!));
 
 /** 모델 입력에 넣는 최근 말풍선 수. */
 export const HISTORY_LIMIT = 30;
@@ -89,6 +97,8 @@ export interface TurnOptions {
   now?: () => Date;
   /** 비밀 보관이 연결돼 있다: 비밀 목록을 프롬프트에 넣고 접근 도구를 보인다. */
   vault?: boolean;
+  /** 피클끼리 대화의 용건 서비스. 없으면 `talk_to_contact`·`cancel_errand` 를 주지 않는다. */
+  peer?: PeerDeps;
 }
 
 
@@ -182,6 +192,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
+        /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
+        const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:'));
+        /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
+        let peerFallback = '';
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
         const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}) } : {}), ...settingToolSet() };
@@ -194,11 +208,16 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         for (let n = 1; ; n += 1) {
           const lateAnswers = await buttonAnswersAfter(deps, userId, m.seq);
           const movable = hasTargets && (state.open.length > 0 || running.length > 0);
+          const peer = await peerState(db, userId);
+          const appointments = await confirmedAppointments(db, userId, opts.now?.() ?? new Date());
+          // 연락처가 없는 사람에게는 보이지 않는다.
+          const known = peer.contacts.length > 0;
+          const peerTools = peerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known });
           const step = await runAgentStep({
             router,
-            system: buildSystemPrompt({ userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
+            system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
-            tools: movable ? { ...baseTools, ...cardToolSet() } : baseTools,
+            tools: { ...baseTools, ...peerTools, ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             urgent: true,
@@ -211,9 +230,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             cancelled ||= cardOutcome.cancelled;
             await markAlso(db, messageId, saidIds);
           }
-          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: pendingText }, settingCalls);
-          settingsRun ||= settingCalls.length > 0;
-          const results = [...cardOutcome.results, ...settingResults];
+          const places = appointments.flatMap((a) => a.place ?? []);
+          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: pendingText, places }, settingCalls);
+          const peerCalls = step.calls.filter((c) => isPeerToolName(c.name) && c.name in peerTools);
+          const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: pendingText, before: (before?.body as { text?: string } | undefined)?.text ?? '', peer: opts.peer }, peerCalls);
+          settingsRun ||= settingCalls.length > 0 || peerResults.some((r) => r.noticed);
+          peerFallback = peerResults.findLast((r) => r.fallback)?.fallback ?? peerFallback;
+          const results = [...cardOutcome.results, ...settingResults, ...peerResults];
           // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
           if (!released) {
             released = true;
@@ -224,11 +247,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
-          const spoken = cardOutcome.moved || cardOutcome.refused || settingResults.some((r) => r.noticed) ? '' : step.text;
+          const spoken = cardOutcome.moved || cardOutcome.refused || [...settingResults, ...peerResults].some((r) => r.noticed) ? '' : step.text;
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { provider, messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { provider, messages: [...modelMessages, ...responses], calls, ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -237,12 +260,12 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           said = spoken || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if (cardCalls.length === 0 && settingResults.every((r) => r.answersAll)) break;
+          if (cardCalls.length === 0 && peerResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId);
           running = idle();
         }
-        text = said;
+        text = said || peerFallback;
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).
@@ -299,12 +322,14 @@ export async function answeringView(db: Db, m: MessageRow): Promise<{ rows: Mess
  */
 export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof messages.$inferSelect>): Promise<HistoryItem[]> {
   const cardIds = rows.filter((r) => r.kind === 'card').map((r) => (r.body as { cardId?: unknown }).cardId).filter((id): id is string => typeof id === 'string');
-  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef }).from(cards).where(inArray(cards.id, cardIds)) : [];
+  const cardRows = cardIds.length > 0 ? await deps.db.select({ id: cards.id, state: cards.state, requestId: cards.requestId, bundleRef: cards.bundleRef, peerErrandId: cards.peerErrandId }).from(cards).where(inArray(cards.id, cardIds)) : [];
   const cardById = new Map(cardRows.map((c) => [c.id, c]));
   const requestIds = cardRows.map((c) => c.requestId).filter((id): id is string => id !== null);
   const requestRows = requestIds.length > 0 ? await deps.db.select({ id: permissionRequests.id, options: permissionRequests.options, optionId: permissionRequests.optionId, answeredAt: permissionRequests.answeredAt }).from(permissionRequests).where(inArray(permissionRequests.id, requestIds)) : [];
   const optionLabels = new Map(requestRows.map((q) => [q.id, optionLabelOf(q)]));
   const answeredAt = new Map(requestRows.map((q) => [q.id, q.answeredAt]));
+  const userId = rows[0]?.userId;
+  const records = userId ? await peerRecords(deps.db, userId, [...new Set(cardRows.flatMap((c) => c.peerErrandId ?? []))]) : new Map<string, string>();
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
@@ -318,8 +343,13 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
       out.push({ role: 'pickle', text: `${body.text}\n${opts.join('\n')}` });
     } else if (r.kind === 'card') {
       const card = cardById.get(String(body.cardId));
-      // 피클끼리 대화 카드는 상대의 말이 들어 있어 여기 싣지 않는다(명세 05 §6).
-      if (card && isPeerCardRef(card.bundleRef)) continue;
+      // 피클끼리 대화 카드는 상대의 말이 들어 있어 상태 한 줄만 싣는다(명세 05 §7). 모르는 묶음의 카드는 버린다.
+      if (card && isPeerCardRef(card.bundleRef)) {
+        const line = records.get(card.peerErrandId ?? '');
+        if (line && !out.some((h) => h.text === line)) out.push({ role: 'pickle', text: line });
+        continue;
+      }
+      if (card && !RECORDED_CARDS.has(card.bundleRef.split('@')[0]!)) continue;
       if (card?.bundleRef === VAULT_CARD_REF) out.push({ role: 'pickle', text: vaultRecordText(card.state as VaultCardState) });
       else if (card) out.push({ role: 'pickle', text: card.requestId ? permissionRecordText(card.state as PermissionCardState, optionLabels.get(card.requestId), answeredAt.get(card.requestId)) : taskRecordText(card.state as TaskCardState) });
     } else if (r.kind === 'file' && typeof body.name === 'string') {

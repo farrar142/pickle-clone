@@ -72,6 +72,11 @@ export function formatStartsAt(at: Date): string {
 /** 상대의 질문·부탁 줄에 있으면 거절하는 낱말(명세 §7). */
 export const asksForSecret = (text: string): boolean => /비밀번호|인증\s*번호|계좌|카드\s*번호/.test(text);
 
+export const FACT_TEXT_MAX = 200;
+
+/** 사실로 저장하지 않는 글(명세 05 §6): 카드 번호가 있거나 비밀번호·인증번호를 말한다. */
+export const isSecretFact = (text: string): boolean => /비밀번호|인증\s*번호/.test(text) || maskCardNumbers(text) !== text;
+
 /** 13~19자리(공백·`-` 허용)이고 Luhn 이 맞는 번호를 가린다. */
 export function maskCardNumbers(text: string): string {
   return text.replace(/\d(?:[ -]?\d){12,18}/g, (m) => (luhn(m.replace(/[ -]/g, '')) ? '[가림]' : m));
@@ -174,6 +179,10 @@ export interface FactDto {
   text: string;
   category: FactCategory;
   minLevel: ContactLevel;
+}
+
+export interface FactsResponse {
+  facts: FactDto[];
 }
 
 export interface NeverItemDto {

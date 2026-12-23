@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { appointmentLines, namesRecipient, parseRememberInput, peerLines, peerToolSet } from '../src/peer.js';
+
+describe('받는 사람 자리', () => {
+  it.each(['민수한테 토요일 되는지 물어봐', '민수에게 전해줘', '민수님께 여쭤봐', '민수씨 시간 되나', '민수랑 밥 먹을 날 잡아', '지민이한테 물어봐', '민수', '민수?'])('%s', (text) => {
+    expect(namesRecipient(text, text.startsWith('지민') ? '지민' : '민수')).toBe(true);
+  });
+
+  it.each(['민수가 토요일 된대', '민수네 집 근처 맛집', '김민수한테 물어봐', '어제 민수 봤어'])('%s 는 아니다', (text) => {
+    expect(namesRecipient(text, '민수')).toBe(false);
+  });
+
+  it('별명의 정규식 글자는 글자 그대로다', () => {
+    expect(namesRecipient('a(1)한테 물어봐', 'a(1)')).toBe(true);
+    expect(namesRecipient('a1한테 물어봐', 'a(1)')).toBe(false);
+  });
+});
+
+describe('도구와 프롬프트', () => {
+  it('줄 것만 준다', () => {
+    expect(Object.keys(peerToolSet({ talk: false, cancel: false, remember: true }))).toEqual(['remember_fact']);
+    expect(Object.keys(peerToolSet({ talk: false, cancel: false, remember: false }))).toEqual([]);
+  });
+
+  it('모르는 분류는 「그 밖」', () => {
+    expect(parseRememberInput({ text: '화요일마다 투석', category: 'medical' })).toEqual({ ok: true, text: '화요일마다 투석', category: 'other' });
+  });
+
+  it('같은 별명은 뒤 4자를 붙인다', () => {
+    const text = peerLines({ contacts: [{ id: 'x-1111', alias: '민수' }, { id: 'x-2222', alias: '민수' }, { id: 'x-3333', alias: '지은' }], errands: [], awaitingMe: [] }).join('\n');
+    expect(text).toContain('「민수」 (뒤 4자 1111)');
+    expect(text).toContain('「민수」 (뒤 4자 2222)');
+    expect(text).not.toContain('뒤 4자 3333');
+  });
+
+  it('약속은 시각·장소를, 취소한 것은 장소 없이 낸다', () => {
+    const at = new Date('2026-12-26T10:00:00Z');
+    const lines = appointmentLines([
+      { startsAt: at, alias: '민수', place: '강남역 11번 출구', cancelled: false },
+      { startsAt: at, alias: '지은', place: '홍대', cancelled: true },
+    ]);
+    expect(lines).toContain('- 2026년 12월 26일 (토) 19:00 · 상대 「민수」 · 장소 「강남역 11번 출구」');
+    expect(lines).toContain('- 취소됨: 2026년 12월 26일 (토) 19:00 · 상대 「지은」 (이 약속은 쓰지 않는다)');
+    expect(appointmentLines([])).toEqual([]);
+  });
+});
