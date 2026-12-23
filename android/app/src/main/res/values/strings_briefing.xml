@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="briefing_channel">아침 브리핑</string>
+    <string name="briefing_ready">아침 브리핑이 준비됐어요</string>
+    <string name="briefing_external">바깥에서 온 내용</string>
+</resources>
