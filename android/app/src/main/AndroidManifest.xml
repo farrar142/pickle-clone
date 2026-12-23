@@ -35,6 +35,11 @@
                     android:scheme="${serverScheme}"
                     android:host="${serverHost}"
                     android:path="/app/ticket" />
+                <!-- 연결 동의가 끝나면 돌아오는 주소(명세 06 §4). -->
+                <data
+                    android:scheme="${serverScheme}"
+                    android:host="${serverHost}"
+                    android:path="/app/connect" />
                 <!-- 연락처 추가 링크·QR(명세 05 §10). -->
                 <data
                     android:scheme="${serverScheme}"

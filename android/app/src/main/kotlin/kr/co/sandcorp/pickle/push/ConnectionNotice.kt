@@ -1,7 +1,15 @@
 package kr.co.sandcorp.pickle.push
 
 import android.content.Context
+import kr.co.sandcorp.pickle.R
 
-/** `type=connection` 알림. #470 가 채운다. 그때까지 띄우지 않는다. */
+private const val CONNECTION_ID = 6
+
+/** `type=connection` 알림(다시 연결). */
 @Suppress("UNUSED_PARAMETER")
-internal fun connectionNotice(context: Context, data: Map<String, String>): Notice? = null
+internal fun connectionNotice(context: Context, data: Map<String, String>): Notice? {
+    if (data["type"] != "connection") return null
+    val id = data["connectionId"]?.takeIf { it.isNotBlank() } ?: return null
+    val title = data["title"]?.takeIf { it.isNotBlank() } ?: return null
+    return Notice(id, CONNECTION_ID, "connection", R.string.connect_channel, title)
+}

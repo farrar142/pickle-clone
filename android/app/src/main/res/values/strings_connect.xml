@@ -1,4 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="connections_empty">연결한 서비스가 없어요</string>
+    <string name="connect_title">연결</string>
+    <string name="connect_add">연결 추가</string>
+    <string name="connect_google">구글</string>
+    <string name="connect_naver">네이버</string>
+    <string name="connect_consent_title">%1$s 연결</string>
+    <string name="connect_channel">연결</string>
+
+    <string name="connect_read_title">읽는 범위</string>
+    <string name="connect_read_inbox">받은 메일: 최근 90일 400통까지의 보낸이·제목·미리보기. 스팸·휴지통·프로모션·소셜은 빼요.</string>
+    <string name="connect_read_sent">보낸 메일: 최근 90일 100통까지의 본문 앞 500자</string>
+    <string name="connect_read_calendar">기본 캘린더: 앞뒤 90일 500건까지의 제목·시각·장소</string>
+    <string name="connect_read_asked">메일·일정에 대해 물으면 그때 찾아 본문을 읽어요.</string>
+    <string name="connect_memory_title">기억</string>
+    <string name="connect_memory_kept">남는 것: 자주 주고받는 사람, 관심사, 일과, 다가오는 일, 일·학교, 자주 가는 곳</string>
+    <string name="connect_memory_not_kept">남지 않는 것: 메일 원문과 인용, 건강·돈·신념, 비밀번호·인증번호·카드·계좌 번호, 주소·전화번호</string>
+    <string name="connect_memory_after">연결을 끊어도 기억은 남아요.</string>
+    <string name="connect_memory_delete">지우는 곳: 나의 피클 → 피클이 아는 것. 연결을 끊을 때 함께 지울 수도 있어요.</string>
+    <string name="connect_model_title">메일·일정을 보는 모델</string>
+    <string name="connect_model">도구가 없는 읽는 모델만 원문을 봐요. 서비스 운영자의 컴퓨터에서 도는 모델이고, 운영자 계정은 Anthropic 의 Claude(학습에 쓰지 않음)를 써요.</string>
+    <string name="connect_does_title">하는 일</string>
+    <string name="connect_does">메일·일정 읽기, 승인한 일정 추가</string>
+    <string name="connect_does_not">하지 않는 일: 메일 보내기·지우기, 일정 바꾸기·지우기</string>
+    <string name="connect_agree">동의하고 연결</string>
+
+    <string name="connect_access_off">접근이 꺼져 있어요</string>
+    <string name="connect_access_on">접근 켜기</string>
+    <string name="connect_status_connected">연결됨</string>
+    <string name="connect_status_reconnect">다시 연결 필요</string>
+    <string name="connect_status_disconnecting">끊는 중</string>
+    <string name="connect_reading">읽는 중 %1$d/%2$d</string>
+    <string name="connect_read_stopped">읽기가 멈췄어요</string>
+    <string name="connect_stop_reading">그만 읽기</string>
+    <string name="connect_mail">메일</string>
+    <string name="connect_calendar">캘린더</string>
+    <string name="connect_not_granted">%1$s 허용하지 않음</string>
+    <string name="connect_again">다시 연결</string>
+    <string name="connect_disconnect">연결 끊기</string>
+    <string name="connect_disconnect_confirm">%1$s 연결을 끊을까요?</string>
+    <string name="connect_delete_memories">기억도 지우기</string>
+
+    <string name="connect_failed_network">서버에 닿지 않았어요. 다시 해 주세요.</string>
+    <string name="connect_failed">연결을 마치지 못했어요. 처음부터 다시 해 주세요.</string>
+    <string name="connect_failed_denied">연결을 취소했어요.</string>
+    <string name="connect_failed_expired">연결 시간이 지났어요. 다시 해 주세요.</string>
+    <string name="connect_failed_no_scope">메일과 일정을 둘 다 허용하지 않아 연결하지 않았어요.</string>
+    <string name="connect_failed_in_use">이 계정은 다른 사용자에게 연결돼 있어요.</string>
+    <string name="connect_failed_wrong_account">처음 연결한 계정을 골라 주세요.</string>
+    <string name="connect_change_failed">바꾸지 못했어요. 다시 해 주세요.</string>
+    <string name="connect_dismiss_failed">닫지 못했어요.</string>
+
+    <string name="vault_log_connection">연결한 서비스</string>
 </resources>

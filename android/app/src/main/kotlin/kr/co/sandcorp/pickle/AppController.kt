@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.protocol.AuthLink
 import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.ChatEvent
+import kr.co.sandcorp.pickle.protocol.ConnectFlow
 import kr.co.sandcorp.pickle.protocol.ContactLink
 import kr.co.sandcorp.pickle.protocol.JoinLink
 import kr.co.sandcorp.pickle.protocol.Device
@@ -111,7 +112,7 @@ class AppController(
     val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
 
     /** 연결·예약·기억·둘러보기 화면이 쓰는 서버. */
-    val proactive = ProactiveServer(api, sessions, chat.proactive)
+    val proactive = ProactiveServer(api, sessions, chat.proactive, ConnectFlow(api, sessions, store, serverBaseUrl, newVerifier))
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen
@@ -242,6 +243,7 @@ class AppController(
         setPendingContact(null)
         sessions.signOut()
         store.setPendingVerifier(null)
+        proactive.connect.clear()
         pickleName = null
         _screen.value = next
     }
@@ -259,6 +261,7 @@ class AppController(
 
     /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
     suspend fun onLink(url: String?) {
+        if (proactive.connect.onLink(url)) return
         ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
         JoinLink.parse(url, serverBaseUrl)?.let { return onJoinLink(it) }
         when (val link = AuthLink.parse(url, serverBaseUrl)) {

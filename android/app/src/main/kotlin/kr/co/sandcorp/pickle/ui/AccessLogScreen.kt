@@ -249,7 +249,7 @@ private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -
                 if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, memoText(entry.context, entry.origin))
                 if (item != null) {
                     Field(R.string.vault_log_item, itemName(item))
-                } else if (entry.recordId != null && entry.category != AccessCategory.STATE) {
+                } else if (entry.recordId != null && entry.category != AccessCategory.STATE && entry.category != AccessCategory.CONNECTION) {
                     Field(R.string.vault_log_item, stringResource(R.string.vault_log_deleted_item))
                 }
                 Field(
@@ -293,6 +293,7 @@ private fun what(entry: AccessEntry): String = when (entry.category) {
         },
     )
     AccessCategory.SECRET -> stringResource(R.string.vault_log_used_secret)
+    AccessCategory.CONNECTION -> stringResource(R.string.vault_log_connection)
     AccessCategory.SETTING -> when (entry.type) {
         SETTING_TURNED_OFF -> stringResource(R.string.vault_log_turned_off)
         SETTING_PERIOD -> stringResource(R.string.vault_log_period_changed, entry.field.toInt())
