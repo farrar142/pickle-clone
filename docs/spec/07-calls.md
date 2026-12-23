@@ -566,8 +566,8 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 |---|---|
 | `WS /v1/stt?lang=ko` | 보냄: PCM16LE mono 16kHz(binary), 한 말의 끝 `{"type":"end"}`. 받음: `{"type":"partial","text"}`, `end` 마다 `{"type":"final","text"}` 하나. 연결은 이어 쓴다 |
 | `POST /v1/tts` `{text, voice}` | PCM16LE mono 24kHz 흐름(chunked) |
-| `GET /v1/health` | `{"loaded": true}` |
-| `POST /v1/load` | 202 |
+| `GET /v1/health` | `{"loaded": true}`(인식이 올라와 있음) |
+| `POST /v1/load` `{"tts": false}` | 202. 인식은 늘 올리고 `tts` 가 참이면 합성도 올린다. 올리지 않은 합성에 `/v1/tts` 가 오면 그때 올린다 |
 
 ## 15. 저장·보관·로그
 

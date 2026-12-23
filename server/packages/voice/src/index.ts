@@ -34,7 +34,8 @@ export interface TextToSpeech {
 /** 음성 게이트웨이의 상태·올리기. api 가 통화를 만들 때 쓴다. */
 export interface VoiceGateway {
   health(): Promise<{ loaded: boolean }>;
-  load(): Promise<void>;
+  /** 인식은 늘 올린다. `tts` 는 mac 목소리로 시작하는 통화만 참이다(갈아탈 때는 첫 합성 요청이 올린다). */
+  load(opts: { tts: boolean }): Promise<void>;
 }
 
 /** 방 안의 이름. 방 이름은 통화 id 다. */
