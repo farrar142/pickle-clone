@@ -1,6 +1,7 @@
-import type { wrapLanguageModel } from 'ai';
+import type { wrapLanguageModel, LanguageModelMiddleware } from 'ai';
 import { bridgeProvider } from './bridge.js';
 import { geminiProvider } from './gemini.js';
+import { localProvider } from './ollama.js';
 import type { ModelCallLimits } from './modelCall.js';
 import type { ModelRole } from './router.js';
 
@@ -18,6 +19,20 @@ export interface ModelProvider {
   model(role: ModelRole): Parameters<typeof wrapLanguageModel>[0]['model'];
   /** 첫 응답이 늦은 공급자만 둔다. 비우면 `MODEL_CALL_LIMITS`. */
   limits?: Partial<Record<ModelRole, ModelCallLimits>>;
+  /** 무응답 한도·재시도 바깥에 두는 감싸개(동시 처리 줄). */
+  around?(role: ModelRole): LanguageModelMiddleware;
+  /** 응답이 느린 공급자만 둔다. */
+  patience?: Patience;
+  /** 이 오류가 하루 한도라면 풀리는 시각(ms). 아니면 null. */
+  exhaustedUntil?(error: unknown, now: number): number | null;
+  /** 다른 공급자의 하루 한도 넘침을 받는다. */
+  takesOverflow?: boolean;
+}
+
+/** 부르는 쪽이 기다려 주는 시간: 대화 차례 전체와 작업의 모델 한 단계. */
+export interface Patience {
+  turnMs: number;
+  stallMs: number;
 }
 
 /** 환경 변수에서 공급자를 만든다. 설정이 비면 null(꺼짐). */
@@ -27,6 +42,7 @@ export type ProviderFactory = (env: NodeJS.ProcessEnv, deps: { fetch?: typeof gl
 const PROVIDERS: Readonly<Record<string, ProviderFactory>> = {
   bridge: bridgeProvider,
   gemini: (env, deps) => geminiProvider(env, deps),
+  local: (env, deps) => localProvider(env, deps),
 };
 
 export interface LoadedProviders {

@@ -845,6 +845,12 @@ GEMINI_API_KEY=
 GEMINI_MODEL_MAIN=
 GEMINI_MODEL_LIGHT=
 GEMINI_USER_IDS=
+LOCAL_MODEL_URL=
+LOCAL_MODEL_MAIN=
+LOCAL_MODEL_LIGHT=
+LOCAL_MODEL_USER_IDS=
+LOCAL_MODEL_NUM_CTX=
+LOCAL_MODEL_CONCURRENCY=
 ```
 
 - 대장 몫: 스테이징에 가게 서비스·env 추가, 컴퓨터 컨테이너가 가게에 닿는 길(공인 주소 또는 호스트 규칙 예외), `docs/staging.md` 의 `<SHOP_HOST>` 값.

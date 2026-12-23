@@ -1,9 +1,9 @@
 import { createAnthropic } from '@ai-sdk/anthropic';
-import { wrapLanguageModel, type LanguageModel } from 'ai';
+import { wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware } from 'ai';
 import { LlmNotConfiguredError, type LlmConfig } from './config.js';
 import { createFederationSession, federatedFetch } from './federation.js';
 import { modelCallMiddleware, recordingFetch, type ModelCallLimits } from './modelCall.js';
-import { DEFAULT_PROVIDER, type ModelProvider } from './providers.js';
+import { DEFAULT_PROVIDER, type ModelProvider, type Patience } from './providers.js';
 
 export type ModelRole = 'main' | 'light';
 
@@ -14,6 +14,8 @@ export interface ModelRouter {
   providerFor?(userId: string): string;
   /** 그 공급자만 쓰는 라우터. 꺼진 공급자면 모델을 쓸 때 `LlmNotConfiguredError`(다른 공급자로 새지 않는다). */
   use?(provider: string, userId?: string): ModelRouter;
+  /** 느린 공급자(또는 그리로 넘칠 수 있는 공급자)일 때만 있다. */
+  patience?: Patience;
 }
 
 /**
@@ -28,7 +30,7 @@ export function pickRouter(router: ModelRouter, userId: string, provider?: strin
 export interface RouterDeps {
   /** 시험에서 네트워크 대신 끼운다. */
   fetch?: typeof globalThis.fetch;
-  /** 액세스 토큰 만료 계산 시각(시험에서 당긴다). */
+  /** 액세스 토큰 만료·한도 해제 계산 시각(시험에서 당긴다). */
   now?: () => number;
   /** 모델 호출의 무응답 한도·시도 횟수(시험에서 줄인다). */
   limits?: Partial<Record<ModelRole, ModelCallLimits>>;
@@ -40,20 +42,55 @@ export interface RouterDeps {
 
 export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): ModelRouter {
   const providers = deps.providers ?? [];
-  const wrap = (model: Parameters<typeof wrapLanguageModel>[0]['model'], role: ModelRole, own?: ModelCallLimits): LanguageModel => {
+  const wrap = (model: Parameters<typeof wrapLanguageModel>[0]['model'], role: ModelRole, own?: ModelCallLimits, around?: LanguageModelMiddleware) => {
     const limits = deps.limits?.[role] ?? own;
-    return wrapLanguageModel({ model, middleware: modelCallMiddleware({ role, ...(limits ? { limits } : {}), ...(deps.log ? { log: deps.log } : {}) }) });
+    const calls = modelCallMiddleware({ role, ...(limits ? { limits } : {}), ...(deps.log ? { log: deps.log } : {}) });
+    return wrapLanguageModel({ model, middleware: around ? [around, calls] : calls });
   };
   const anthropic = anthropicModels(config, deps);
-  const only = (name: string, userId?: string): ModelRouter => ({
-    model: (role) => {
-      if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role);
-      const p = providers.find((x) => x.name === name);
-      if (!p) throw new LlmNotConfiguredError(`공급자 ${name} 가 꺼져 있다`);
-      if (p.onlyServed && (userId === undefined || !p.serves(userId))) throw new LlmNotConfiguredError(`공급자 ${name} 는 이 사용자를 맡지 않는다`);
-      return wrap(p.model(role), role, p.limits?.[role]);
-    },
-  });
+  const from = (p: ModelProvider, role: ModelRole) => wrap(p.model(role), role, p.limits?.[role], p.around?.(role));
+  const spare = providers.find((p) => p.takesOverflow);
+  const now = deps.now ?? Date.now;
+  /** 하루 한도를 넘은 모델과 풀리는 시각. */
+  const exhausted = new Map<string, number>();
+  /** [p] 의 하루 한도 429 만 [spare] 로 넘긴다. 다른 실패는 그대로 던진다. */
+  const overflowing = (p: ModelProvider, to: ModelProvider, role: ModelRole): LanguageModel => {
+    const own = from(p, role);
+    const other = from(to, role);
+    const key = `${p.name}:${own.modelId}`;
+    return wrapLanguageModel({
+      model: own,
+      middleware: {
+        specificationVersion: 'v4',
+        wrapGenerate: async ({ doGenerate, params }) => {
+          if ((exhausted.get(key) ?? 0) > now()) return other.doGenerate(params);
+          try {
+            return await doGenerate();
+          } catch (e) {
+            const until = p.exhaustedUntil!(e, now());
+            if (until === null) throw e;
+            exhausted.set(key, until);
+            (deps.log ?? console.log)(JSON.stringify({ level: 'info', event: 'model_overflow', role, from: p.name, to: to.name, until: new Date(until).toISOString() }));
+            return other.doGenerate(params);
+          }
+        },
+      },
+    });
+  };
+  const only = (name: string, userId?: string): ModelRouter => {
+    const p = providers.find((x) => x.name === name);
+    const to = p?.exhaustedUntil && spare !== p ? spare : undefined;
+    const patience = p?.patience ?? to?.patience;
+    return {
+      model: (role) => {
+        if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role);
+        if (!p) throw new LlmNotConfiguredError(`공급자 ${name} 가 꺼져 있다`);
+        if (p.onlyServed && (userId === undefined || !p.serves(userId))) throw new LlmNotConfiguredError(`공급자 ${name} 는 이 사용자를 맡지 않는다`);
+        return to ? overflowing(p, to, role) : from(p, role);
+      },
+      ...(patience ? { patience } : {}),
+    };
+  };
   return {
     ...only(DEFAULT_PROVIDER),
     providerFor: (userId) => providers.find((p) => p.serves(userId))?.name ?? DEFAULT_PROVIDER,
