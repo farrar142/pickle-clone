@@ -17,6 +17,18 @@ export interface WireSchedule {
 export interface WireScheduleRun {
   id: string;
   status: string;
+  /** 예정된 때. 시작하지 못한 실행(건너뜀·놓침)은 이것만 있다. */
+  scheduledAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+}
+
+/** `GET /v1/schedules`. */
+export interface SchedulesResponse {
+  schedules: WireSchedule[];
+}
+
+/** `GET /v1/schedules/{id}/runs`. 새것부터. */
+export interface ScheduleRunsResponse {
+  runs: WireScheduleRun[];
 }
