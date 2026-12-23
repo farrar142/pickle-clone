@@ -1,0 +1,98 @@
+import type { Page } from 'playwright-core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { BrowserSession } from '../src/browser.js';
+import { findChromium, launchChromium, type RunningChromium } from './chromium.js';
+import { html, startFakeWeb, type Route } from './fakeWeb.js';
+
+const exe = findChromium();
+
+const route: Route = (req, res, u) => {
+  if (u.pathname === '/frame') return html(res, `<input aria-label="안쪽"> `);
+  if (u.pathname === '/popup') return html(res, `<input aria-label="팝업">`);
+  if (u.pathname === '/next') return html(res, `<p>다음 화면 ${u.searchParams.get('code')} 확인</p>`);
+  if (u.pathname === '/card') return html(res, `<input aria-label="카드 번호" autocomplete="cc-number"><input aria-label="CVC" autocomplete="cc-csc" maxlength="3"><input type="password" aria-label="비밀번호" value="keep-password">`);
+  return html(
+    res,
+    `<input aria-label="이미" value="model-typed-before"><input aria-label="이름"><textarea aria-label="메모"></textarea><div contenteditable aria-label="글" style="height:20px"></div>
+     <form action="/next"><input aria-label="확인 글자" name="code"><button>제출</button></form>
+     <iframe src="https://other.example/frame" title="인증"></iframe>
+     <a href="/popup" target="_blank">팝업 열기</a>`,
+  );
+};
+
+describe.skipIf(!exe)('직접 조작 — 실제 Chromium', () => {
+  let chrome: RunningChromium;
+  let web: Awaited<ReturnType<typeof startFakeWeb>>;
+  let session: BrowserSession;
+
+  beforeAll(async () => {
+    web = await startFakeWeb(route);
+    chrome = await launchChromium(exe!, web.args);
+    session = await BrowserSession.connect(chrome.cdpUrl, { guard: {}, actionTimeoutMs: 3000 });
+  });
+  afterAll(async () => {
+    await session?.close();
+    await chrome?.stop();
+    await web?.stop();
+  });
+
+  const page = () => (session as unknown as { page: Page }).page;
+
+  it('조작하며 친 값은 이후의 읽기에 남지 않고 화면 사진이 막히며 앞의 창만 남는다', async () => {
+    await session.open('https://shop.example/');
+    const hosts: string[] = [];
+    const run = await session.takeover.start({ onHost: (h) => hosts.push(h) });
+    expect(session.takeover.frontHost()).toBe('shop.example');
+
+    const user = page();
+    const typed = { name: 'typed-name-value', memo: 'typed-memo-value', editable: 'typed-editable-value', frame: 'typed-frame-value', popup: 'typed-popup-value', code: 'typed-captcha-code' };
+    await user.getByLabel('이름').pressSequentially(typed.name);
+    await user.getByLabel('메모').pressSequentially(typed.memo);
+    await user.getByLabel('글', { exact: true }).pressSequentially(typed.editable);
+    await user.frameLocator('iframe').getByLabel('안쪽').pressSequentially(typed.frame);
+
+    const opened = user.context().waitForEvent('page');
+    await user.getByText('팝업 열기').click();
+    const popup = await opened;
+    await popup.getByLabel('팝업').pressSequentially(typed.popup);
+    await popup.close();
+
+    // 제출하고 넘어간 값.
+    await user.getByLabel('확인 글자').pressSequentially(typed.code);
+    await user.getByText('제출').click();
+    await user.waitForURL(/\/next/);
+    await run.finish();
+
+    // 도구 결과는 `tools.ts` 가 `vault.redact` 를 거쳐 낸다.
+    const read = await session.read();
+    const shown = await session.vault.redact(`${read.url} ${read.snapshot}`);
+    expect(shown).toContain('다음 화면');
+    expect(shown).not.toContain(typed.code);
+    for (const value of Object.values(typed)) expect(await session.vault.redact(`x ${value} y`)).toBe('x •••• y');
+    expect(await session.vault.redact('model-typed-before')).toBe('model-typed-before');
+    // 앞 토막은 가리지 않는다.
+    expect(await session.vault.redact('typed-na')).toBe('typed-na');
+    await expect(session.screenshot()).rejects.toThrow('화면 사진을 찍지 않는다');
+    expect(page().context().pages()).toHaveLength(1);
+    expect(hosts).toEqual([]);
+  });
+
+  it('넘기기 전에 카드 번호·CVC 칸을 비우고 비밀번호 칸은 둔다. 화면이 옮겨 가면 출처를 알린다', async () => {
+    await session.open('https://pay.example/card');
+    const { snapshot } = await session.read();
+    const ref = (label: string) => new RegExp(`textbox "${label}"[^\\n]*?\\[ref=(\\w+)\\]`).exec(snapshot)![1]!;
+    for (const [label, field, value] of [['카드 번호', 'card_number', '4111111111111111'], ['CVC', 'card_cvc', '123']] as const) {
+      const held = await session.vault.hold({ refs: [ref(label)], field, allowPlain: false, sites: null });
+      await held.fill(value);
+      await held.dispose();
+    }
+    const hosts: string[] = [];
+    const run = await session.takeover.start({ onHost: (h) => hosts.push(h) });
+    expect(await page().getByLabel('카드 번호').inputValue()).toBe('');
+    expect(await page().getByLabel('CVC').inputValue()).toBe('');
+    expect(await page().getByLabel('비밀번호').inputValue()).toBe('keep-password');
+    await session.open('https://next.example/next');
+    await run.finish();
+    expect(hosts).toEqual(['next.example']);
+  });
+});

@@ -6,6 +6,8 @@ export * from './browser.js';
 export * from './tools.js';
 export * from './launcher.js';
 export * from './liveStream.js';
+export * from './neko.js';
+export * from './takeover.js';
 export * from './vault.js';
 export * from './site.js';
 export * from './redact.js';

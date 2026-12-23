@@ -8,6 +8,16 @@ import { html, redirect, startFakeWeb, type Route } from './fakeWeb.js';
 
 const exe = findChromium();
 
+/** 세 종류의 worker 가 함께 쓰는 script: 받은 주소로 WebSocket 을 열어 본다. */
+const WS_WORKER = `
+const open = (url) => new Promise((r) => {
+  try { const s = new WebSocket(url); s.onopen = () => r('ok'); s.onclose = () => r('blocked'); } catch { r('blocked'); }
+});
+const serve = (port) => (port.onmessage = async (e) => (e.source ?? port).postMessage(await open(e.data)));
+if ('onconnect' in self) onconnect = (e) => serve(e.ports[0]);
+else serve(self);
+`;
+
 describe.skipIf(!exe)('요청 감시와 로그인 상태 — 실제 Chromium', () => {
   let chrome: RunningChromium;
   let web: Awaited<ReturnType<typeof startFakeWeb>>;
@@ -29,6 +39,11 @@ describe.skipIf(!exe)('요청 감시와 로그인 상태 — 실제 Chromium', (
       res.setHeader('content-type', 'text/javascript');
       return res.end(`onmessage = (e) => fetch(e.data, { mode: 'no-cors' }).then(() => postMessage('ok'), () => postMessage('blocked'))`);
     }
+    if (u.pathname === '/ws.js') {
+      res.setHeader('content-type', 'text/javascript');
+      return res.end(WS_WORKER);
+    }
+    if (u.pathname === '/opened') return html(res, `<script>const s = new WebSocket(${JSON.stringify(u.searchParams.get('to'))}); s.onopen = () => (document.title = 'ok'); s.onclose = () => (document.title = 'blocked')</script>`);
     return html(res, `<a href="${u.searchParams.get('to') ?? '/cookie'}">이동</a>`);
   };
 
@@ -78,6 +93,39 @@ describe.skipIf(!exe)('요청 감시와 로그인 상태 — 실제 Chromium', (
     }, api);
     expect(results).toEqual(['blocked', 'blocked', 'blocked', 'blocked', 'blocked']);
     expect(reached).toEqual([]);
+  });
+
+  it('Web·Shared·Service Worker 와 새 창의 WebSocket 은 loopback 에 닿지 못한다', async () => {
+    await session.open('https://evil.example/');
+    const popup = context().waitForEvent('page');
+    const results = await page().evaluate(async (api: string) => {
+      const ask = (port: MessagePort | Worker | ServiceWorker, on: MessagePort | Worker | ServiceWorkerContainer, url: string) =>
+        new Promise((r) => {
+          on.onmessage = (e: MessageEvent) => r(e.data);
+          port.postMessage(url);
+        });
+      const dedicated = new Worker('/ws.js');
+      const nested = new Worker(URL.createObjectURL(new Blob([`const w = new Worker('${location.origin}/ws.js'); w.onmessage = (e) => postMessage(e.data); onmessage = (e) => w.postMessage(e.data);`])));
+      const shared = new SharedWorker('/ws.js');
+      await navigator.serviceWorker.register('/ws.js');
+      const service = (await navigator.serviceWorker.ready).active!;
+      navigator.serviceWorker.startMessages();
+      const out = [
+        await ask(dedicated, dedicated, `ws://${api}/dedicated`),
+        await ask(nested, nested, `ws://${api}/nested`),
+        await ask(shared.port, shared.port, `ws://${api}/shared`),
+        await ask(service, navigator.serviceWorker, `ws://${api}/service`),
+      ];
+      window.open(`/opened?to=ws://${api}/window`);
+      return out;
+    }, api);
+    expect(results).toEqual(['blocked', 'blocked', 'blocked', 'blocked']);
+    const opened = await popup;
+    await opened.waitForFunction(() => document.title === 'blocked');
+    expect(reached).toEqual([]);
+    await opened.close();
+    await context().pages()[0]!.bringToFront();
+    inner().page = context().pages()[0]!;
   });
 
   it('새 탭의 307 POST 와 browser_open 도 막힌다', async () => {

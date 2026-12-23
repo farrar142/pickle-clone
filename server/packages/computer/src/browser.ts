@@ -1,6 +1,7 @@
 import { chromium, type Browser, type BrowserContext, type ElementHandle, type Frame, type Page, type Request } from 'playwright-core';
 import { BrowserToolError, PageStalledError } from './errors.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
+import { BrowserTakeover, type TakeoverScreen } from './takeover.js';
 import { BrowserVault, locateRef, resolveRef } from './vaultBrowser.js';
 import { TIMED_OUT, within } from './within.js';
 
@@ -107,6 +108,8 @@ export class BrowserSession {
   private readonly gaveUp = new WeakMap<Frame, string>();
   /** 비밀 보관 확장(명세 §5·§6·§9). */
   readonly vault: BrowserVault;
+  /** 화면을 사용자에게 넘기기(04 §7). */
+  readonly takeover: TakeoverScreen;
 
   private constructor(
     private readonly browser: Browser,
@@ -131,7 +134,19 @@ export class BrowserSession {
         }
       },
     });
-    for (const p of context.pages()) this.vault.track(p);
+    this.takeover = new BrowserTakeover({ context, page: () => this.page, vault: this.vault, askTimeoutMs: opts.askTimeoutMs });
+    // 앞의 창이 닫히면(팝업 인증 창) 남은 창으로 돌아간다.
+    const followClose = (p: Page): void => {
+      p.on('close', () => {
+        if (this.page !== p) return;
+        const left = context.pages().filter((x) => !x.isClosed()).at(-1);
+        if (left) this.page = left;
+      });
+    };
+    for (const p of context.pages()) {
+      this.vault.track(p);
+      followClose(p);
+    }
     this.onEmptyFrame = o.onEmptyFrame;
     context.on('request', (r) => {
       // 같은 주소를 다시 여는 중이면 앞의 응답은 이 프레임의 것이 아니다.
@@ -166,6 +181,7 @@ export class BrowserSession {
       if (this.ownTabs) return;
       const before = this.page;
       this.page = p;
+      followClose(p);
       // 새 탭의 지난 길에는 연 탭의 것이 붙는다. 연 탭을 모르면 직전에 보던 탭으로 본다.
       void p.opener().then(
         (opener) => this.vault.track(p, opener ?? before),
