@@ -2,7 +2,7 @@
 // 읽는 모델의 답은 바깥 내용 말풍선(`body.external`)으로 사용자에게만 간다.
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { connections, memories, messages, tasks, users } from '@pickle/db';
-import { LOOK_UP, lookUpToolSet, jsonReply, material, nowLine, readerProviders, runReader, type AgentCall, type ModelRouter } from '@pickle/agent';
+import { LOOK_UP, lookUpToolSet, material, nowLine, readerProviders, runReader, type AgentCall } from '@pickle/agent';
 import { postMessage } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
@@ -145,7 +145,7 @@ async function priorAnswers(deps: FeatureDeps, userId: string): Promise<string[]
   return rows.reverse().map((r) => material((r.body as { text: string }).text));
 }
 
-async function readerPrompt(deps: FeatureDeps, userId: string, asked: string, found: string[], timeZone: string): Promise<string> {
+async function readerPrompt(deps: FeatureDeps, userId: string, asked: string, found: string[]): Promise<string> {
   const known = await deps.db
     .select({ text: memories.text })
     .from(memories)
@@ -190,7 +190,7 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
       userId: o.userId,
       allowed: deps.connect.personalDataProviders,
       system: `${READER_SYSTEM}\n\n${nowLine(deps.now())}${timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${timeZone} 기준이다.`}`,
-      prompt: await readerPrompt(deps, o.userId, o.asked, found, timeZone),
+      prompt: await readerPrompt(deps, o.userId, o.asked, found),
       priority: 'urgent',
     });
     await say({ text: stripLinks(text).slice(0, ANSWER_LIMIT), external: true });
