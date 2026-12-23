@@ -169,21 +169,6 @@ class ChatEngineTest {
     }
 
     @Test
-    fun 연락처와_용건의_바뀜을_흘린다() = wait {
-        history = """{"messages":[],"lastEventId":5}"""
-        val got = java.util.concurrent.LinkedBlockingQueue<PeerSignal>()
-        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { engine.peer.collect { got.put(it) } }
-        engine.start()
-        val c = transport.next()
-        c.hello(5)
-        c.say("""{"id":6,"type":"contacts.changed","ts":"t","payload":{}}""")
-        c.say("""{"id":7,"type":"peer.changed","ts":"t","payload":{"errandId":"e1"}}""")
-        assertEquals(PeerSignal.Contacts, got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
-        assertEquals(PeerSignal.Errand("e1"), got.poll(5, java.util.concurrent.TimeUnit.SECONDS))
-        job.cancel()
-    }
-
-    @Test
     fun 이미_처리한_번호의_이벤트는_버린다() = wait {
         history = """{"messages":[],"lastEventId":5}"""
         engine.start()
