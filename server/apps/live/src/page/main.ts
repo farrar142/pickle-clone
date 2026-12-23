@@ -1,0 +1,149 @@
+// 화면 페이지: live 와 WebSocket, 컨테이너 영상은 WebRTC(중계로만). 앱과는 `window.pickleLive`·`PickleLiveNative`.
+import type { LiveScreenState, PickleLiveNative, PickleLivePage } from '@pickle/protocol';
+import { InputController } from './input.js';
+import { KEY, NAMED_KEYS } from './keys.js';
+import { View } from './view.js';
+import type { PageMessage, ServerMessage } from './wire.js';
+
+declare global {
+  interface Window {
+    pickleLive: PickleLivePage;
+    /** `host`: 처음과 바뀔 때. 빈 글은 알 수 없는 화면. */
+    PickleLiveNative?: PickleLiveNative & { host?(host: string): void };
+  }
+}
+
+/** 이만큼 새 프레임이 없으면 멈춘 것으로 알린다. */
+const STALL_MS = 3000;
+const PING_MS = 10_000;
+/** 조합 중이 아닐 때 이보다 길면 textarea 를 비운다. */
+const TEXT_KEEP = 200;
+
+const video = document.querySelector('video')!;
+const textarea = document.querySelector('textarea')!;
+
+// 토큰은 한 번만 쓴다: 읽고 주소에서 지운다.
+const token = location.hash.slice(1);
+history.replaceState(null, '', location.pathname);
+
+const socket = new WebSocket(`${location.protocol === 'http:' ? 'ws' : 'wss'}://${location.host}${location.pathname}ws`);
+const send = (m: PageMessage): void => {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(m));
+};
+
+const view = new View();
+const draw = (): void => {
+  video.style.transform = `translate(${view.offset.x}px, ${view.offset.y}px) scale(${view.zoom})`;
+};
+const measure = (): void => {
+  view.screen = { width: window.innerWidth, height: window.innerHeight };
+  view.video = { width: video.videoWidth, height: video.videoHeight };
+  view.pan(0, 0);
+  draw();
+};
+addEventListener('resize', measure);
+video.addEventListener('resize', measure);
+
+const input = new InputController(view, send, {
+  viewChanged: draw,
+  keyboard: (open) => (open ? textarea.focus() : textarea.blur()),
+});
+window.pickleLive = input;
+
+let shown: LiveScreenState | null = null;
+let host: string | null = null;
+let ended = false;
+const state = (s: LiveScreenState): void => {
+  if (ended || s === shown) return;
+  shown = s;
+  window.PickleLiveNative?.state(s);
+};
+
+let stall: ReturnType<typeof setTimeout> | undefined;
+const frame = (): void => {
+  clearTimeout(stall);
+  state('ready');
+  stall = setTimeout(() => state('stalled'), STALL_MS);
+  video.requestVideoFrameCallback(frame);
+};
+video.requestVideoFrameCallback(frame);
+
+let peer: RTCPeerConnection | null = null;
+/** 서버의 말은 온 순서로 처리한다(offer 를 다 건 뒤에 candidate). */
+let chain: Promise<void> = Promise.resolve();
+
+async function receive(m: ServerMessage): Promise<void> {
+  if (m.t === 'ready') {
+    peer = new RTCPeerConnection({ iceServers: m.ice, iceTransportPolicy: 'relay' });
+    peer.onicecandidate = (e) => e.candidate && send({ t: 'candidate', candidate: e.candidate.toJSON() as { candidate: string } });
+    peer.ontrack = (e) => {
+      // 소리는 받지 않는다.
+      if (e.track.kind !== 'video') return;
+      video.srcObject = new MediaStream([e.track]);
+      void video.play().catch(() => {});
+    };
+    peer.onconnectionstatechange = () => peer?.connectionState === 'failed' && state('stalled');
+    window.PickleLiveNative?.deadline(Math.floor(m.remainingMs / 1000), m.capped);
+  } else if (m.t === 'offer' && peer) {
+    await peer.setRemoteDescription({ type: 'offer', sdp: m.sdp });
+    const answer = await peer.createAnswer();
+    await peer.setLocalDescription(answer);
+    send({ t: 'answer', sdp: answer.sdp! });
+  } else if (m.t === 'candidate' && peer) {
+    await peer.addIceCandidate(m.candidate);
+  } else if (m.t === 'host') {
+    // 처음과 바뀔 때만 알린다. 빈 글은 「알 수 없는 화면」.
+    if (m.host !== host) window.PickleLiveNative?.host?.((host = m.host));
+  } else if (m.t === 'deadline') {
+    window.PickleLiveNative?.deadline(Math.floor(m.remainingMs / 1000), m.capped);
+  } else if (m.t === 'closed') {
+    state(m.reason);
+    end();
+  }
+}
+
+function end(): void {
+  ended = true;
+  clearTimeout(stall);
+  input.stop();
+  peer?.close();
+  peer = null;
+  video.srcObject = null;
+}
+
+const ping = setInterval(() => send({ t: 'ping' }), PING_MS);
+socket.onopen = () => send({ t: 'auth', token });
+socket.onmessage = (e) => {
+  chain = chain.then(() => receive(JSON.parse(String(e.data)) as ServerMessage)).catch(() => state('stalled'));
+};
+socket.onclose = () => {
+  clearInterval(ping);
+  void chain.then(() => {
+    state('stalled');
+    end();
+  });
+};
+
+// ── textarea: IME 를 받는다 ──
+const clearText = (): void => {
+  textarea.value = '';
+  input.resetText();
+};
+textarea.addEventListener('input', () => {
+  input.text(textarea.value);
+});
+textarea.addEventListener('compositionend', () => {
+  if (textarea.value.length > TEXT_KEEP) clearText();
+});
+textarea.addEventListener('beforeinput', (e) => {
+  // 빈 textarea 의 지우기는 `input` 이 나지 않는다.
+  if (textarea.value === '' && e.inputType === 'deleteContentBackward') input.key(KEY.backspace);
+});
+textarea.addEventListener('keydown', (e) => {
+  const k = NAMED_KEYS[e.key];
+  if (k === undefined || e.isComposing) return;
+  e.preventDefault();
+  input.key(k);
+  // 커서가 옮겨 가거나 줄이 끝났으니 앞의 글은 더 견주지 않는다.
+  clearText();
+});

@@ -182,6 +182,40 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
   });
 });
 
+describe('가짜 모델 서버 — 가짜 캡차', () => {
+  const tools = [{ name: 'end_declined' }, { name: 'browser_open' }, { name: 'request_takeover' }];
+  const captcha = `사람 확인 — ${ctx.shopUrl}/captcha\n- checkbox "사람이에요" [ref=e1]`;
+  const solved = `사람 확인 — ${ctx.shopUrl}/captcha\n- button "주문하기" [ref=e2]`;
+  const after = (...calls: Array<[string, string]>) =>
+    reply(
+      {
+        tools,
+        messages: [
+          { role: 'user', content: '가짜 캡차 열어' },
+          ...calls.flatMap(([name, result], n) => [
+            { role: 'assistant', content: [{ type: 'tool_use', id: `t${n}`, name, input: {} }] },
+            { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${n}`, content: result }] },
+          ]),
+        ],
+      },
+      ctx,
+    )[0];
+  const opened: Array<[string, string]> = [['browser_open', '열었다'], ['browser_read', captcha]];
+
+  it('열고, 한 번 읽고, 화면을 넘긴다', () => {
+    expect(reply(said('가짜 캡차 열어'), ctx)[0]).toMatchObject({ name: 'browser_open', input: { url: `${ctx.shopUrl}/captcha` } });
+    expect(after(['browser_open', '열었다'])).toMatchObject({ name: 'browser_read' });
+    expect(after(...opened)).toMatchObject({ name: 'request_takeover' });
+  });
+
+  it('done 이면 다시 읽어 주문하고, 그만두거나 시간이 넘으면 주문하지 않는다', () => {
+    expect(after(...opened, ['request_takeover', 'done'])).toMatchObject({ name: 'browser_read' });
+    expect(after(...opened, ['request_takeover', 'done'], ['browser_read', solved])).toMatchObject({ name: 'browser_click', input: { ref: 'e2' } });
+    expect(after(...opened, ['request_takeover', 'dismissed'])).toEqual({ type: 'tool_use', name: 'end_declined', input: {} });
+    expect(after(...opened, ['request_takeover', 'timeout'])).toMatchObject({ name: 'end_declined', input: { unable: true } });
+  });
+});
+
 describe('가짜 모델 서버 — HTTP', () => {
   let llm: Awaited<ReturnType<typeof startDevLlm>>;
   beforeAll(async () => {

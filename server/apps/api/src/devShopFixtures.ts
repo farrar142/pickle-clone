@@ -40,3 +40,6 @@ export function totpCode(secret: string, epochMs: number): string {
   const offset = mac[mac.length - 1]! & 0x0f;
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
+
+/** 가짜 캡차의 글 넣는 칸에 넣을 글. */
+export const DEV_SHOP_CAPTCHA_WORD = '피클';

@@ -125,6 +125,8 @@ jobs:
         env:
           PICKLE_VERSION_CODE: ${{ github.run_number }}
           PICKLE_STAGING_URL: ${{ secrets.STAGING_SERVER_URL }}
+          PICKLE_LIVE_URL: ${{ secrets.LIVE_URL }}
+          PICKLE_STAGING_LIVE_URL: ${{ secrets.STAGING_LIVE_URL }}
           PICKLE_KEYSTORE_FILE: ${{ steps.secrets.outputs.signed == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
           PICKLE_KEYSTORE_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           PICKLE_KEY_ALIAS: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}

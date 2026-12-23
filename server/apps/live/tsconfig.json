@@ -1,0 +1,6 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "types": ["node"] },
+  "include": ["src", "tests", "vitest.config.ts"],
+  "exclude": ["src/page/main.ts"]
+}

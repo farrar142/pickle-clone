@@ -322,7 +322,7 @@ stateDiagram-v2
 - 붙여넣기: 클립보드를 앱이 읽어 사용자가 누른 때만 같은 길로 보낸다(500자까지, 초당 50자로 나눠 보낸다). 컨테이너의 클립보드는 앱으로 오지 않는다.
 - 「다 했어요」를 보내지 못하면 「보내지 못했어요」+「다시」(02 §10).
 - 남은 시간: live 가 받은 `remainingMs`·`capped` 를 페이지가 앱에 넘기고 앱은 거기서부터 센다(폰 시계에 기대지 않는다). 보통은 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」 꼴이고 5분 아래면 강조한다.
-- 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 와 `PickleLiveNative.deadline(remainingSec, capped)` 다. live 주소는 앱 빌드 설정 `LIVE_URL`.
+- 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 와 `PickleLiveNative.deadline(remainingSec, capped)`, `PickleLiveNative.host(host)`(앞 문서의 호스트, 빈 문자열은 알 수 없는 화면) 다. live 주소는 앱 빌드 설정 `LIVE_URL`.
 - 다시 연결: 3초 동안 새 프레임이 없으면 「연결하는 중」, 10초면 새 `url` 을 받아 다시 연다(2·4·8초 간격). `not_pending`·`browser_gone` 이면 그만둔다. 렌더러가 죽으면 WebView 를 새로 만든다. 화면을 떠나면 60초 뒤 끊는다.
 - 문구: 「화면을 여는 중」, 「연결하는 중」, 「끝난 요청이에요」, 「브라우저가 닫혔어요」, 「다른 기기에서 열었어요」, 「화면을 열지 못했어요」+「다시」.
 
@@ -359,11 +359,11 @@ stateDiagram-v2
 
 | 층 | 무엇을 |
 |---|---|
-| live | 조작만 마감을 늘림(heartbeat·커서 이동·다시 붙기는 아님), 묶어 보내기와 마감 직전 바로 보내기(가짜 시계), 허용 밖 말·키가 neko 로 안 감, SDP 의 DataChannel 제거, `lease` 가 끊기면 세션 끊김, 둘째 세션이 첫째를 끊음, 로그에 조작 내용 없음(가짜 neko·api·Redis) |
+| live | 조작만 마감을 늘림(heartbeat·커서 이동·다시 붙기는 아님), 묶어 보내기와 마감 직전 바로 보내기(가짜 시계), 허용 밖 말·키가 neko 로 안 감, SDP 의 DataChannel 제거, 화면 페이지의 좌표 변환과 글 차이 → 키 변환(한글 조합), `lease` 가 끊기면 세션 끊김, 둘째 세션이 첫째를 끊음, 로그에 조작 내용 없음(가짜 neko·api·Redis) |
 | api | 남의 요청 404, 토큰 한 번·만료·닫힌 뒤 거절, 넘겨받기와 만료의 경쟁, 늘리기(마지막 조작 기준·`capAt`·만료 뒤 거절·옛 세션 거절), `done` 두 번·두 기기, 로그아웃 뒤 끊김, 허락·vault API 가 `takeover` 거절 |
 | worker | 가짜 LLM·가짜 컴퓨터: done·dismissed·timeout·취소·바꾸기·SIGTERM·죽은 뒤 정리, 마감이 늘면 안 내려감, 만료 닫기가 늘리기에 지면 다시 기다림, 남은 나이가 모자라면 거절, 비키지 않음, 새 일이 기다림, 자리 상한, 승인 취급 안 함, 조작 동안 읽기·사진 0건, 입력값 가리기, 카드 칸 비우기 |
 | `packages/computer` | 진짜 Chromium: 달라진 입력값·비밀번호 값(프레임 포함)이 `browser_read` 에 안 나옴, 가드가 새 창과 loopback WebSocket 을 막음 |
-| 앱 JVM | `takeover-card@1` 렌더, 손짓 → 호출 변환, 글 차이 → 키 변환(한글 조합), 재연결 상태 |
+| 앱 JVM | `takeover-card@1` 렌더, 손짓 → 호출 변환, 재연결 상태 |
 | e2e(가짜 LLM) | 한 길: 가짜 캡차 → 카드 → live 세션 → 조작 말로 확인란 누르기·한글 넣기 → `done` → 주문 끝. 만료 길: `TAKEOVER_HOLD_SECONDS` 를 1초로 당겨 컨테이너가 지워지고 「못 함」 |
 | 컴퓨터 smoke(CI) | 새 이미지를 launcher 제한으로 띄워 CDP·`/fs`, neko 켜기·끄기, 기본 비밀번호 401 |
 | 손·에뮬레이터 리뷰 | 영상·손짓·한글 입력·재연결·중계 TCP. 스테이징의 가짜 캡차 |
