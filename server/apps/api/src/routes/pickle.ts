@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { users } from '@pickle/db';
+import { pickles, users } from '@pickle/db';
 import { changeAutonomyTx, publishEnvelope } from '@pickle/events';
-import { isAutonomyLevel } from '@pickle/protocol';
+import { isAutonomyLevel, selectableVoices, type PickleVoices } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -20,5 +20,25 @@ export function registerPickleRoutes(app: FastifyInstance, ctx: AppContext): voi
     const env = await changeAutonomyTx(db, userId, level);
     if (env) await publishEnvelope(redis, userId, env);
     return { autonomy: level };
+  });
+
+  /** 통화 목소리(명세 07 §10). */
+  app.get('/v1/pickle/voice', { preHandler: requireAuth(ctx) }, async (req): Promise<PickleVoices> => {
+    const voices = selectableVoices(ctx.calls);
+    if (!voices.length) return { voices, voice: null };
+    const [p] = await db.select({ voice: pickles.voice }).from(pickles).where(eq(pickles.userId, req.auth!.userId)).limit(1);
+    // 저장한 것이 목록에 없으면 기본(첫 번째) 목소리로 말한다.
+    return { voices, voice: voices.some((v) => v.id === p?.voice) ? p!.voice : voices[0]!.id };
+  });
+
+  app.put('/v1/pickle/voice', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    const voices = selectableVoices(ctx.calls);
+    if (!voices.length) return sendError(reply, new ApiError(404, 'not_found', '목소리를 고를 수 없어요.'));
+    const voice = (req.body as { voice?: unknown } | null)?.voice;
+    const picked = voices.find((v) => v.id === voice);
+    if (!picked) return sendError(reply, new ApiError(400, 'invalid_request', '목소리를 확인해 주세요.'));
+    const saved = await db.update(pickles).set({ voice: picked.id }).where(eq(pickles.userId, req.auth!.userId)).returning({ id: pickles.id });
+    if (!saved.length) return sendError(reply, new ApiError(409, 'onboarding_required', '가입을 먼저 마쳐 주세요.'));
+    return { voice: picked.id };
   });
 }
