@@ -186,7 +186,9 @@ def test_sessions_over_the_limit_get_429():
             assert refused.value.status == 429
             assert (await g.say("네", session="call-2")).status == 429
             # 같은 통화의 합성은 자리를 더 쓰지 않는다.
-            assert (await g.say("네", session="call-1")).status == 200
+            same = await g.say("네", session="call-1")
+            assert same.status == 200
+            await same.read()  # 본문을 다 받기 전에는 합성도 call-1 자리를 쥐고 있다.
         async with g.listen("call-2") as ws:
             assert await ws.receive_json() == {"type": "ready"}
 
