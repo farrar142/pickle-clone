@@ -21,6 +21,10 @@ for service in voice api; do
   expect_fail "services:\n  $service:\n    environment:\n      ANTHROPIC_BASE_URL: \"\"\n" "스테이징: $service 의 ANTHROPIC_BASE_URL"
 done
 expect_fail 'services:\n  api:\n    environment:\n      ANTHROPIC_BASE_URL: other\n' '운영: api 의 ANTHROPIC_BASE_URL'
+# 연결 설정도 서비스끼리 같아야 한다.
+for name in CONNECTIONS_ENABLED GOOGLE_CLIENT_ID; do
+  expect_fail "services:\n  voice:\n    environment:\n      $name: \"\"\n" "스테이징: voice 의 $name"
+done
 # 어느 서비스든 .env 의 자격을 받으면 잡는다.
 expect_fail 'services:\n  live:\n    environment:\n      LEAK: ${ANTHROPIC_API_KEY}\n' '스테이징: live 에 .env 의 ANTHROPIC_API_KEY'
 echo "✓ 어긋난 값과 새는 자격을 잡는다"

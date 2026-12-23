@@ -5,15 +5,13 @@
 import { and, desc, eq, gt, isNull, max, sql } from 'drizzle-orm';
 import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
+import { payLabels, paysFor } from '@pickle/protocol';
 
 export interface PurchaseApproval {
   id: string;
   title: string;
   lines: string[];
 }
-
-const PAYS = /결제|주문|구매|예약|신청/;
-const CART = /장바구니|담기/;
 
 const AMOUNT = /(?:₩\s?(\d[\d,]*))|(?:(\d[\d,]*)\s?(?:원|KRW))/g;
 const amountsOf = (texts: string[]): number[] => texts.flatMap((t) => [...t.matchAll(AMOUNT)].map((m) => Number((m[1] ?? m[2]!).replaceAll(',', ''))));
@@ -25,7 +23,7 @@ export function covered(approval: PurchaseApproval, asked: string[]): boolean {
   return want.length > 0 && want.every((n) => had.includes(n)) && Math.max(...want) === Math.max(...had);
 }
 
-export const paysFor = (texts: string[]): boolean => texts.some((t) => PAYS.test(t) && !CART.test(t));
+export { paysFor, payLabels };
 
 /** 이 작업에서 마지막으로 답한 허락·구매 확인이 승인이면 그 내용. 그 뒤의 거절이나 바꾸는 말([after])이 있으면 없다. */
 export async function purchaseApproval(db: Db, taskId: string, after?: Date | null): Promise<PurchaseApproval | null> {
@@ -127,9 +125,6 @@ const savedCardsIn = (asked: string[]): string[] => [...asked.join(' ').matchAll
 
 /** 허락 카드가 저장한 카드로 낸다고 적었는가. */
 export const namesSavedCard = (asked: string[]): boolean => savedCardsIn(asked).length > 0;
-
-/** 결제를 가리키는지 볼 글: 제목과 하지 않는 쪽이 아닌 선택지. */
-export const payLabels = (input: { title: string; options: Array<{ label: string; declines?: boolean }> }): string[] => [input.title, ...input.options.filter((o) => !o.declines).map((o) => o.label)];
 
 /** 「저장한 카드 끝 1111」이라고 적었는데 그런 카드가 없으면 모델에 줄 글. */
 export async function missingCardText(db: Db, userId: string, asked: string[]): Promise<string | null> {

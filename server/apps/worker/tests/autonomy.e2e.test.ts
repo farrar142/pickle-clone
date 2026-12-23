@@ -121,7 +121,7 @@ describe.skipIf(!exe)('채팅 답·예외·수준 변경 e2e', () => {
     };
     const bubbles = async () =>
       (await e.t.db.select().from(messages).where(eq(messages.userId, userId)).orderBy(messages.seq)).filter((m) => m.role === 'pickle' && m.kind === 'text').map((m) => (m.body as { text: string }).text);
-    const cards = () => events.got.filter((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1').length;
+    const cards = () => events.got.filter((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2').length;
 
     /** 주문을 시켜 작업을 돌린다. `asked` 는 허락 카드가 뜨면 true, 카드 없이 끝나면 false 다. */
     const order = async () => {

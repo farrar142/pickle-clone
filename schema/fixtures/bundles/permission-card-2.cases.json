@@ -1,0 +1,352 @@
+{
+  "description": "permission-card-2.bundle.json 을 상태로 푼 결과. 앱 해석기도 같은 트리를 내야 한다.",
+  "bundle": "permission-card-2.bundle.json",
+  "cases": [
+    {
+      "name": "열림 — 금액 줄",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "emoji": "🛒",
+        "title": "「가람마트」 주문",
+        "rows": [
+          {
+            "label": "상품",
+            "value": "우유 2개"
+          },
+          {
+            "label": "금액",
+            "value": "12,400원",
+            "kind": "amount"
+          }
+        ],
+        "options": [
+          {
+            "id": "o1",
+            "label": "주문하기",
+            "myAnswer": "내 답: 주문하기",
+            "unconfirmedText": "주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요."
+          },
+          {
+            "id": "o2",
+            "label": "주문하지 않기",
+            "myAnswer": "내 답: 주문하지 않기"
+          }
+        ],
+        "status": "open",
+        "answerText": null,
+        "answeredBy": null
+      },
+      "now": "2026-12-24T04:00:00Z",
+      "expect": {
+        "type": "Column",
+        "spacing": 8,
+        "children": [
+          {
+            "type": "Card",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Icon",
+                    "emoji": "🛒"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "「가람마트」 주문",
+                    "style": "title"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "spacing": 4,
+                "children": [
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "상품",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "우유 2개"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "금액",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "12,400원",
+                        "style": "amount"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "spacing": 6,
+            "children": [
+              {
+                "type": "Column",
+                "spacing": 6,
+                "children": [
+                  {
+                    "type": "Button",
+                    "style": "primary",
+                    "text": "주문하기",
+                    "onTap": {
+                      "action": "answerPermission",
+                      "requestId": "11111111-1111-4111-8111-111111111111",
+                      "optionId": "o1"
+                    }
+                  },
+                  {
+                    "type": "Button",
+                    "style": "secondary",
+                    "text": "주문하지 않기",
+                    "onTap": {
+                      "action": "answerPermission",
+                      "requestId": "11111111-1111-4111-8111-111111111111",
+                      "optionId": "o2"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "글로 바꿔 답함",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "emoji": "🛒",
+        "title": "「가람마트」 주문",
+        "rows": [
+          {
+            "label": "상품",
+            "value": "우유 2개"
+          },
+          {
+            "label": "금액",
+            "value": "12,400원",
+            "kind": "amount"
+          }
+        ],
+        "options": [
+          {
+            "id": "o1",
+            "label": "주문하기",
+            "myAnswer": "내 답: 주문하기",
+            "unconfirmedText": "주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요."
+          },
+          {
+            "id": "o2",
+            "label": "주문하지 않기",
+            "myAnswer": "내 답: 주문하지 않기"
+          }
+        ],
+        "status": "answered",
+        "answerText": "하나만 주문해 주세요",
+        "answeredBy": "chat",
+        "superseded": true,
+        "resultText": "이대로는 주문하지 않았어요",
+        "result": "no",
+        "resultNote": "내 답: 하나만 주문해 주세요",
+        "myAnswer": "내 답: 하나만 주문해 주세요"
+      },
+      "now": "2026-12-24T04:00:00Z",
+      "expect": {
+        "type": "Column",
+        "spacing": 8,
+        "children": [
+          {
+            "type": "Card",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Icon",
+                    "emoji": "🛒"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "「가람마트」 주문",
+                    "style": "title"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "spacing": 4,
+                "children": [
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "상품",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "우유 2개"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "금액",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "12,400원"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "Text",
+                "text": "이대로는 주문하지 않았어요",
+                "style": "resultNo"
+              },
+              {
+                "type": "Text",
+                "text": "내 답: 하나만 주문해 주세요",
+                "style": "caption"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "결과 글 없이 답함(서버를 바꾸는 사이)",
+      "state": {
+        "requestId": "11111111-1111-4111-8111-111111111111",
+        "emoji": "🛒",
+        "title": "「가람마트」 주문",
+        "rows": [
+          {
+            "label": "상품",
+            "value": "우유 2개"
+          },
+          {
+            "label": "금액",
+            "value": "12,400원",
+            "kind": "amount"
+          }
+        ],
+        "options": [
+          {
+            "id": "o1",
+            "label": "주문하기",
+            "myAnswer": "내 답: 주문하기",
+            "unconfirmedText": "주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요."
+          },
+          {
+            "id": "o2",
+            "label": "주문하지 않기",
+            "myAnswer": "내 답: 주문하지 않기"
+          }
+        ],
+        "status": "answered",
+        "answerText": "주문하기",
+        "answeredBy": "button"
+      },
+      "now": "2026-12-24T04:00:00Z",
+      "expect": {
+        "type": "Column",
+        "spacing": 8,
+        "children": [
+          {
+            "type": "Card",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Icon",
+                    "emoji": "🛒"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "「가람마트」 주문",
+                    "style": "title"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "spacing": 4,
+                "children": [
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "상품",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "우유 2개"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Row",
+                    "spacing": 8,
+                    "children": [
+                      {
+                        "type": "Text",
+                        "text": "금액",
+                        "style": "caption"
+                      },
+                      {
+                        "type": "Text",
+                        "text": "12,400원"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "Text",
+                "text": "✔ 주문하기"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -76,7 +76,7 @@ describe('부탁 작업', () => {
     const done: TaskDonePush[] = [];
     const c = await collectEvents(e, responderId);
     const running = runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer, permission: { maxHolding: 100, slots: 101 }, push: { ...noopPush, sendPermissionRequest: async (p) => void asked.push(p), sendTaskDone: async (p) => void done.push(p) } }, taskId);
-    await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+    await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
 
     const first = scripted.seen[0]!;
     expect(first.json).toContain('상품: 비밀스러운 귤');
