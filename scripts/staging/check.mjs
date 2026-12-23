@@ -2,6 +2,7 @@
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
 import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
+import { voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';
 import { connections } from './connect.mjs';
 import { takeover } from './takeover.mjs';
@@ -380,8 +381,8 @@ async function item(name, work) {
   const started = Date.now();
   const spent = () => `${((Date.now() - started) / 1000).toFixed(1)}초`;
   try {
-    await work();
-    console.log(`됨    ${name} (${spent()})`);
+    const out = await work();
+    console.log(out?.skip ? `건너뜀 ${name} (${out.skip})` : `됨    ${name} (${spent()})${out?.note ? ` — ${out.note}` : ''}`);
   } catch (e) {
     failed = true;
     console.log(`안 됨 ${name} (${spent()}) — ${mask(signal.aborted ? `시간 한도: ${e.message}` : e.message)}`);
@@ -389,7 +390,7 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', ...(LIVE ? ['takeover'] : [])];
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'call', ...(LIVE ? ['takeover'] : [])];
 if (invites.length < users.length) {
   const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
   const need = fresh.filter(Boolean).length;
@@ -419,6 +420,7 @@ await Promise.all(
         item('5. 로그인 — 문자 인증', () => login('sms')),
         item('8. 피클끼리 대화: 약속·사실·차단·부탁 작업', peers),
         item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
+        item('10. 통화: say·소리 파일', async () => voiceCall({ client: await client('call'), signal })),
         ...(LIVE ? [live()] : []),
       ],
 );
