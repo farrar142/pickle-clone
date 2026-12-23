@@ -58,17 +58,17 @@ internal fun BubbleExtras(item: ChatItem) {
         }
     }
     if (removed) {
-        Text(stringResource(R.string.schedules_removed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(if (item.isBriefing) R.string.schedules_stopped_briefing else R.string.schedules_removed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     if (!checked) return
     TextButton(onClick = { confirming = true }) { Text(stringResource(if (item.isBriefing) R.string.schedules_remove_briefing else R.string.schedules_remove)) }
-    if (failed) Text(stringResource(R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+    if (failed) Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_failed else R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.schedules_delete_confirm)) },
-            text = { Text(stringResource(R.string.schedules_delete_warning)) },
+            title = { Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_confirm else R.string.schedules_delete_confirm)) },
+            text = { Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_warning else R.string.schedules_delete_warning)) },
             confirmButton = {
                 TextButton(onClick = {
                     confirming = false
@@ -78,7 +78,7 @@ internal fun BubbleExtras(item: ChatItem) {
                         // 다른 데서 이미 지운 것(404)도 지운 것이다.
                         if (r is ApiResult.Ok || (r is ApiResult.Failure && r.status == 404)) removed = true else failed = true
                     }
-                }) { Text(stringResource(R.string.schedules_delete), color = MaterialTheme.colorScheme.error) }
+                }) { Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing else R.string.schedules_delete), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
         )

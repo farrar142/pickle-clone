@@ -202,13 +202,16 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
             onDismissRequest = { confirming = false },
             title = { Text(stringResource(R.string.connect_disconnect_confirm, connection.accountEmail)) },
             text = {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = deleteMemories, role = Role.Checkbox) { deleteMemories = it },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-                ) {
-                    Checkbox(checked = deleteMemories, onCheckedChange = null)
-                    Text(stringResource(R.string.connect_delete_memories))
+                Column {
+                    Text(stringResource(R.string.connect_disconnect_chat_stays))
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = deleteMemories, role = Role.Checkbox) { deleteMemories = it },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+                    ) {
+                        Checkbox(checked = deleteMemories, onCheckedChange = null)
+                        Text(stringResource(R.string.connect_delete_memories))
+                    }
                 }
             },
             confirmButton = {

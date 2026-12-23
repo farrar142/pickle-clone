@@ -91,7 +91,7 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
   return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...(lines.length > 0 ? ['- 지금 있는 예약:', ...lines] : [])];
 }
 
-/** 만들고 「지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
+/** 만들고 「예약 지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
   const rule = input.rule;
   const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, input.kind), eq(schedules.instruction, input.instruction), eq(schedules.state, 'on'), isNull(schedules.deletedAt)));

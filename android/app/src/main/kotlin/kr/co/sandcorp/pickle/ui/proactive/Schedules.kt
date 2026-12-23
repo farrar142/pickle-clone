@@ -140,7 +140,7 @@ private fun ScheduleList(list: List<Schedule>, onOpen: (String) -> Unit) {
                         .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
                 ) {
                     Text(s.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Note(listOfNotNull(cycleText(s.rule), untilText(s.nextAt)).joinToString(" · "))
+                    Note(listOfNotNull(cycleText(s.rule), sentTodayText(s), untilText(s.nextAt)).joinToString(" · "))
                     if (s.madeBy == "pickle") Note(stringResource(R.string.schedules_by_pickle))
                 }
             }
@@ -186,7 +186,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
             if (s.instruction.isNotBlank() && s.instruction != s.title) {
                 Text(s.instruction, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
-            Note(listOfNotNull(cycleText(s.rule), untilText(s.nextAt)).joinToString(" · "))
+            Note(listOfNotNull(cycleText(s.rule), sentTodayText(s), untilText(s.nextAt)).joinToString(" · "))
             if (s.madeBy == "pickle") Note(stringResource(R.string.schedules_by_pickle))
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
@@ -373,6 +373,9 @@ private fun cycleText(rule: ScheduleRule): String = when (rule.every) {
     "monthly" -> stringResource(R.string.schedules_cycle_monthly, rule.day ?: 1, rule.time)
     else -> stringResource(R.string.schedules_cycle_daily, rule.time)
 }
+
+@Composable
+private fun sentTodayText(s: Schedule): String? = if (s.sentToday) stringResource(R.string.schedules_sent_today) else null
 
 @Composable
 private fun untilText(nextAt: String?): String? {

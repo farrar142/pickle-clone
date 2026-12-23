@@ -132,6 +132,17 @@ async function nextAtFor(tx: DbExecutor, o: { kind: ScheduleKind; userId: string
   return nextAt;
 }
 
+/** 오늘(그 사람의 날짜) 브리핑을 이미 보냈는가. 지운 예약의 것도 친다. */
+export async function briefingSentToday(db: DbExecutor, o: { userId: string; timeZone: string; now: Date }): Promise<boolean> {
+  const sent = await db
+    .select({ slot: scheduleRuns.slot, deliverAt: scheduleRuns.deliverAt })
+    .from(scheduleRuns)
+    .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
+    .where(and(eq(schedules.userId, o.userId), eq(schedules.kind, 'briefing'), gt(scheduleRuns.slot, new Date(o.now.getTime() - 3 * DAY)), or(eq(scheduleRuns.status, 'succeeded'), carded(db))));
+  const day = (at: Date) => wallTime(at, o.timeZone).toISOString().slice(0, 10);
+  return sent.some((r) => day(r.deliverAt ?? instantOf(r.slot, o.timeZone)) === day(o.now));
+}
+
 /** 브리핑의 때가 바뀌면 아직 보내지 않은 회차를 버린다(새 때에 다시 만든다). */
 async function dropUnsentTx(tx: DbExecutor, runIds: string[], now: Date): Promise<void> {
   if (runIds.length === 0) return;

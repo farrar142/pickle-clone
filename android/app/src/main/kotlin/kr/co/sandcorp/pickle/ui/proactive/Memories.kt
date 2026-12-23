@@ -48,11 +48,17 @@ internal const val MEMORIES_READY = true
 
 /** 「피클이 아는 것」: 「내가 알려 준 것」([facts])과 「메일·일정에서 알게 된 것」. 서버 기능이 꺼져 있으면 [facts] 만 있다. */
 @Composable
-internal fun KnownByPickle(facts: @Composable () -> Unit) {
+internal fun KnownByPickle(factsEmpty: suspend () -> Boolean, facts: @Composable () -> Unit) {
     if (!LocalProactive.current.ready.memories) return facts()
     val server = LocalProactive.current.server
     val on = serverFeatureOn()
-    var sub by rememberSaveable { mutableStateOf(0) }
+    // 고르기 전에는 null: 「내가 알려 준 것」이 비고 알게 된 것이 있으면 그 탭으로 연다.
+    var sub by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(server, on) {
+        if (!on || server == null || sub != null || !factsEmpty()) return@LaunchedEffect
+        val r = server.sessions.authorized { server.api.memories(it) }
+        if (sub == null && r is ApiResult.Ok && r.value.isNotEmpty()) sub = 1
+    }
     if (on) SecureScreen()
     Column(Modifier.fillMaxSize()) {
         if (on) {
@@ -62,7 +68,7 @@ internal fun KnownByPickle(facts: @Composable () -> Unit) {
                         stringResource(label),
                         modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Tab) { sub = i }.padding(vertical = PickleTheme.spacing.md),
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (sub == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if ((sub ?: 0) == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

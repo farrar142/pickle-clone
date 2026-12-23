@@ -37,6 +37,8 @@ data class Schedule(
     val nextAt: String? = null,
     val state: String,
     val version: Int,
+    /** 브리핑만: 오늘 것은 이미 보냈다. */
+    val sentToday: Boolean = false,
 )
 
 @Serializable

@@ -41,14 +41,14 @@ class MemoriesScreenTest {
     @After
     fun down() = fake.shutdown()
 
-    private fun show() {
+    private fun show(factsEmpty: Boolean = false) {
         val api = PickleApi(fake.baseUrl)
         val sessions = SessionManager(api, InMemorySessionStore().apply { save(StoredSession("a", "r", "u1")) })
         val server = ProactiveServer(api, sessions, events)
         rule.setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalProactive provides ProactiveUi(ProactiveReady(memories = true), server)) {
-                    KnownByPickle { Text("사실 목록") }
+                    KnownByPickle({ factsEmpty }) { Text("사실 목록") }
                 }
             }
         }
@@ -131,6 +131,14 @@ class MemoriesScreenTest {
         list(row.replace("\"confirmed\"", "\"date\":\"2026-12-24\",\"confirmed\""))
         openLearned()
         awaitText("지메일 · 2026.12.24")
+    }
+
+    @Test
+    fun 알려_준_것이_없으면_알게_된_것이_먼저_열린다() {
+        fake.on("GET", "/v1/schedules", """{"schedules":[]}""")
+        list(row)
+        show(factsEmpty = true)
+        awaitText("달리기를 좋아함")
     }
 
     @Test

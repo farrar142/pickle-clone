@@ -49,6 +49,19 @@ export function parseCandidates(reply: Record<string, unknown>, now: Date): Cand
   return out;
 }
 
+const AUTOMATED_ADDRESS = /(no[-_.]?reply|do[-_.]?not[-_.]?reply|notification|notify|alert|newsletter|mailer-daemon)[^@]*@/i;
+const AUTOMATED_NAME = /(알림|안내|뉴스레터|고객센터)["']?\s*$/;
+
+/** 사람이 아니라 알림을 보내는 곳. */
+export const isAutomatedSender = (address: string, name: string): boolean => AUTOMATED_ADDRESS.test(address) || AUTOMATED_NAME.test(name);
+
+/**
+ * 알림 발신자는 사람으로 기억하지 않고, 받기만 한 사람은 「주고받음」이라 하지 않는다.
+ * 읽는 모델의 글에서 보낸이 이름으로 가려낸다.
+ */
+export const dropOneSided = (candidates: Candidate[], senders: { automated: string[]; receivedOnly: string[] }): Candidate[] =>
+  candidates.filter((c) => c.kind !== 'person' || !(senders.automated.some((n) => c.text.includes(n)) || (c.text.includes('주고받') && senders.receivedOnly.some((n) => c.text.includes(n)))));
+
 export const textHash = (text: string): string => createHash('sha256').update(text.replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex');
 
 export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];

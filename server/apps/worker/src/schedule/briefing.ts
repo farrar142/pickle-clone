@@ -26,6 +26,7 @@ export const BRIEFING_SYSTEM = [
   '사용자에게 중요한 것부터 3~5줄로, 한 줄에 하나씩 한국어 존댓말로 적는다. 다른 말은 덧붙이지 않는다.',
   '자료에 있는 것만 말한다. 링크·웹 주소·인증번호를 쓰지 않는다.',
   '웹에서 확인해야 하는 부탁은 하지 않는다.',
+  '줄 끝에 그 줄이 다룬 메일의 번호를 [1] 이나 [1,3] 처럼 붙인다.',
 ].join('\n');
 
 const MAIL_SCAN = 100;
@@ -45,6 +46,8 @@ interface Summary {
   /** 요약에 든 메일의 연결. 하나라도 끊겼으면 요약을 버린다. */
   connections: string[];
   lines: string[];
+  /** 요약의 줄이 다룬 메일(`연결:메일 id`). 「밤사이 메일」에 되풀이하지 않는다. */
+  mails?: string[];
 }
 
 interface Reading<T> {
@@ -111,18 +114,26 @@ async function overnightSince(deps: FeatureDeps, scheduleId: string, until: Date
   return new Date(Math.max(last.at.getTime(), until.getTime() - 2 * DAY));
 }
 
+const mailKey = (m: BriefingMail) => `${m.connectionId}:${m.id}`;
 const senderOf = (from: string) => from.replace(/\s*<[^<>]*>\s*$/, '').replace(/^"|"$/g, '') || from;
 const mailLine = (m: BriefingMail) => `${outsideLine(senderOf(m.from), 40)} · ${outsideLine(m.subject || '(제목 없음)', 80)}`;
 
-/** 읽는 모델의 답을 줄로. 목록 표시를 걷고 가린다. */
-export const summaryLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((l) => outsideLine(l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/\*\*/g, ''), 120))
-    .filter(Boolean)
-    .slice(0, SUMMARY_LINES);
+const MAIL_REF = /\s*\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]/g;
 
-async function summarize(deps: FeatureDeps, userId: string, instruction: string, mails: BriefingMail[], abortSignal: AbortSignal): Promise<string[]> {
+/** 읽는 모델의 답을 줄로. 목록 표시와 메일 번호를 걷고 가린다. [refs] 는 남긴 줄의 번호. */
+export function summaryLines(text: string): { lines: string[]; refs: number[] } {
+  const kept = text
+    .split('\n')
+    .map((l) => ({
+      line: outsideLine(l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').replace(/\*\*/g, '').replace(MAIL_REF, ''), 120),
+      refs: [...l.matchAll(MAIL_REF)].flatMap((m) => m[1]!.split(',').map(Number)),
+    }))
+    .filter((l) => l.line)
+    .slice(0, SUMMARY_LINES);
+  return { lines: kept.map((l) => l.line), refs: kept.flatMap((l) => l.refs) };
+}
+
+async function summarize(deps: FeatureDeps, userId: string, instruction: string, mails: BriefingMail[], abortSignal: AbortSignal): Promise<{ lines: string[]; mails: string[] }> {
   const known = await deps.db.select({ text: memories.text }).from(memories).where(and(eq(memories.userId, userId), isNull(memories.deletedAt))).orderBy(desc(memories.lastSeenAt)).limit(40);
   const items = mails.slice(0, SUMMARY_MAILS).map((m, n) => `${n + 1}.\n${material(`보낸이: ${outsideLine(m.from, 120)}\n제목: ${outsideLine(m.subject, 200)}\n${maskOutside(m.snippet).slice(0, 200)}`)}`);
   const { text } = await runReader({
@@ -138,7 +149,9 @@ async function summarize(deps: FeatureDeps, userId: string, instruction: string,
     priority: 'normal',
     abortSignal,
   });
-  return summaryLines(text);
+  const { lines, refs } = summaryLines(text);
+  const sent = mails.slice(0, SUMMARY_MAILS);
+  return { lines, mails: [...new Set(refs.flatMap((n) => (sent[n - 1] ? [mailKey(sent[n - 1]!)] : [])))] };
 }
 
 /** 준비: 메일 요약을 `schedule_runs.summary` 에 두고 「보낼 때 대기」. 못 해도 보내는 것은 그대로다. */
@@ -155,8 +168,8 @@ async function prepare(deps: FeatureDeps, runId: string): Promise<void> {
       if (!got.locked && got.items.length > 0) {
         // 보낼 때가 지난 요약은 버리므로 그때까지만 기다린다.
         const left = Math.max(1_000, until.getTime() - deps.now().getTime());
-        const lines = await summarize(deps, schedule.userId, schedule.instruction, newestFirst(got.items), AbortSignal.timeout(left));
-        if (lines.length > 0) summary = { connections: [...new Set(got.items.map((m) => m.connectionId))], lines };
+        const made = await summarize(deps, schedule.userId, schedule.instruction, newestFirst(got.items), AbortSignal.timeout(left));
+        if (made.lines.length > 0) summary = { connections: [...new Set(got.items.map((m) => m.connectionId))], ...made };
       }
     }
   } catch (e) {
@@ -186,6 +199,12 @@ async function todayEvents(deps: FeatureDeps, userId: string, at: Date, timeZone
 
 const eventLine = (ev: BriefingEvent, timeZone: string) => `${ev.allDay ? '종일' : clock(ev.start, timeZone)} ${outsideLine(ev.title || '(제목 없음)', 80)}${ev.place ? ` · ${outsideLine(ev.place, 40)}` : ''}`;
 
+/** 일정 카드의 벽시계 시작(`YYYY-MM-DD[THH:MM]`)을 「 · 12월 25일 15:00」으로. */
+const whenOf = (start: string | undefined): string => {
+  const [, month, day, time] = /^\d{4}-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?/.exec(start ?? '') ?? [];
+  return month ? ` · ${Number(month)}월 ${Number(day)}일${time ? ` ${time}` : ''}` : '';
+};
+
 /** 답을 기다리는 것: 허락·확인 카드, 일정 추가 카드, 용건의 물음과 확인. */
 export async function decisionLines(deps: FeatureDeps, userId: string): Promise<string[]> {
   const now = deps.now();
@@ -199,8 +218,8 @@ export async function decisionLines(deps: FeatureDeps, userId: string): Promise<
     .orderBy(pendingActions.createdAt);
   out.push(
     ...actions.map((a) => {
-      const title = (a.payload as Partial<CalendarAddPayload>).event?.title;
-      return title ? `일정 넣기: ${outsideLine(title, 60)}` : '일정 넣기 확인';
+      const event = (a.payload as Partial<CalendarAddPayload>).event;
+      return event?.title ? `일정 넣기: ${outsideLine(event.title, 60)}${whenOf(event.start)}` : '일정 넣기 확인';
     }),
   );
   const questions = await deps.db
@@ -261,9 +280,13 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
     const sections: BriefingCardState['sections'] = [];
     if (!locked) {
       const summary = include.mail !== false && live.summary ? (JSON.parse(live.summary) as Summary) : null;
-      if (summary && summary.connections.every((id) => mailOk.has(id))) sections.push({ title: '메일 요약', lines: summary.lines });
+      const shown = summary && summary.connections.every((id) => mailOk.has(id)) ? summary : null;
+      if (shown) sections.push({ title: '메일 요약', lines: shown.lines });
       const got = newestFirst((mails?.items ?? []).filter((m) => mailOk.has(m.connectionId)));
-      if (got.length > 0) sections.push({ title: `밤사이 메일 ${got.length}통${got.length >= MAIL_SCAN ? ' 이상' : ''}`, lines: got.slice(0, MAIL_SHOWN).map(mailLine) });
+      const summarized = new Set(shown?.mails);
+      const rest = got.filter((m) => !summarized.has(mailKey(m)));
+      const head = rest.length < got.length ? '그 밖의 메일' : '밤사이 메일';
+      if (rest.length > 0) sections.push({ title: `${head} ${rest.length}통${got.length >= MAIL_SCAN ? ' 이상' : ''}`, lines: rest.slice(0, MAIL_SHOWN).map(mailLine) });
       const today = (events?.items ?? []).filter((ev) => calendarOk.has(ev.connectionId)).sort((a, b) => a.start.getTime() - b.start.getTime());
       if (today.length > 0) sections.push({ title: '오늘 일정', lines: today.slice(0, EVENT_SHOWN).map((ev) => eventLine(ev, timeZone)) });
     }
@@ -286,7 +309,7 @@ async function enabledText(deps: FeatureDeps, userId: string, time: string): Pro
   return `아침 브리핑을 켰어요. 매일 ${time} 에 ${read ? `${read}과 ` : ''}결정할 일을 정리해 보내 드려요.`;
 }
 
-/** 켜고 「브리핑 지우기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
+/** 켜고 「매일 브리핑 그만 받기」가 붙는 말풍선을 낸다. 이미 있으면 false. */
 async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickle', time: string): Promise<boolean> {
   const { schedule, created } = await createSchedule(deps.db, deps.redis, { userId, kind: 'briefing', madeBy, title: BRIEFING_TITLE, rule: { every: 'daily', time } }, deps.now());
   if (created) await postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text: await enabledText(deps, userId, time), scheduleId: schedule.id, scheduleKind: 'briefing' }, clientId: `schedule:${schedule.id}` });
