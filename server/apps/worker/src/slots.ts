@@ -19,7 +19,16 @@ export interface SlotKeeper {
   settled(): Promise<void>;
 }
 
-export function slotKeeper(o: { db: Db; redis: Redis; queue: Queue<ComputerJob>; slots: number }): SlotKeeper {
+export const SLOT_QUEUED_LABEL = '컴퓨터 자리가 나면 시작해요';
+
+export function slotKeeper(o: {
+  db: Db;
+  redis: Redis;
+  queue: Queue<ComputerJob>;
+  slots: number;
+  /** 칸이 다 찼고 비킬 것도 없어 줄에 그대로 남는 job 들. */
+  onFull?: (waiting: ComputerJob[]) => Promise<void>;
+}): SlotKeeper {
   const active = new Set<ComputerJob>();
   /** 비키라고 한 작업. 그 job 이 칸을 놓기 전에는 더 비키게 하지 않는다. */
   let yielding: string | null = null;
@@ -38,7 +47,8 @@ export function slotKeeper(o: { db: Db; redis: Redis; queue: Queue<ComputerJob>;
       .where(and(eq(permissionRequests.status, 'open'), isNull(permissionRequests.containerReleasedAt), gt(permissionRequests.holdUntil, now), ne(permissionRequests.kind, 'takeover'), sql`coalesce(${permissionRequests.vault}->>'form', '') <> 'code'`))
       .orderBy(asc(permissionRequests.createdAt));
     const held = open.filter((h) => running.some((j) => j.taskId === h.taskId));
-    if (held.length === 0) return;
+    const stay = async (): Promise<void> => o.onFull?.(waiting.map((j) => j.data));
+    if (held.length === 0) return stay();
     for (const { data } of waiting) {
       // 할 일이 없는 재개 job 때문에는 비키지 않는다.
       if (data.kind === 'resume' && !(await isResumable(o.db, data.taskId, data.requestId!))) continue;
@@ -54,6 +64,7 @@ export function slotKeeper(o: { db: Db; redis: Redis; queue: Queue<ComputerJob>;
       await o.redis.publish(permissionChannel(victim.taskId), victim.requestId);
       return;
     }
+    await stay();
   };
 
   const check = (): void => {

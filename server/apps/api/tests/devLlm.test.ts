@@ -194,7 +194,7 @@ describe('가짜 모델 서버 — 가짜 캡차', () => {
         messages: [
           { role: 'user', content: '가짜 캡차 열어' },
           ...calls.flatMap(([name, result], n) => [
-            { role: 'assistant', content: [{ type: 'tool_use', id: `t${n}`, name, input: {} }] },
+            { role: 'assistant', content: [{ type: 'tool_use', id: `t${n}`, name, input: name === 'end_declined' ? { unable: true } : {} }] },
             { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${n}`, content: result }] },
           ]),
         ],
@@ -214,6 +214,12 @@ describe('가짜 모델 서버 — 가짜 캡차', () => {
     expect(after(...opened, ['request_takeover', TAKEOVER_DONE_TEXT], ['browser_read', solved])).toMatchObject({ name: 'browser_click', input: { ref: 'e2' } });
     expect(after(...opened, ['request_takeover', TAKEOVER_DISMISSED_TEXT])).toEqual({ type: 'tool_use', name: 'end_declined', input: {} });
     expect(after(...opened, ['request_takeover', TAKEOVER_TIMEOUT_TEXT])).toMatchObject({ name: 'end_declined', input: { unable: true } });
+  });
+
+  it('시간 넘김과 덜 푼 「다 했어요」를 가려 말한다', () => {
+    const last = (...calls: Array<[string, string]>) => after(...opened, ...calls, ['end_declined', '알렸다']);
+    expect(last(['request_takeover', TAKEOVER_TIMEOUT_TEXT])).toMatchObject({ text: '시간 안에 직접 하지 않아 주문하지 않았어요.' });
+    expect(last(['request_takeover', TAKEOVER_DONE_TEXT], ['browser_read', captcha])).toMatchObject({ text: '캡차가 아직 풀리지 않아 주문하지 않았어요.' });
   });
 });
 

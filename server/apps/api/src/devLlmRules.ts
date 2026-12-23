@@ -3,7 +3,7 @@
  * 알아듣는 말은 `docs/dev-llm.md` 의 표다. 피클 서버가 모델에 보내는 글 꼴이 바뀌면 여기도 맞춘다.
  */
 
-import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT } from '@pickle/agent';
+import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
 
 export interface LlmRequest {
@@ -401,7 +401,11 @@ const click = (page: Page, name: string): Block[] | null => {
 };
 /** 막혀서 멈춘 까닭. 마지막으로 값을 넣지 못했으면 그 값의 일이고, 아니면 화면이다. */
 function blockedText(t: Task): string {
+  const handed = t.calls.findLast((x) => x.name === 'request_takeover')?.result;
+  if (handed === TAKEOVER_TIMEOUT_TEXT) return '시간 안에 직접 하지 않아 주문하지 않았어요.';
+  if (handed === TAKEOVER_DONE_TEXT && screen(t).page?.url.pathname === '/captcha') return '캡차가 아직 풀리지 않아 주문하지 않았어요.';
   const fill = t.live.findLast((x) => x.name === 'vault_fill');
+  if (!fill && handed && handed !== TAKEOVER_DONE_TEXT && handed !== TAKEOVER_DISMISSED_TEXT) return '화면을 넘겨 마치지 못해 주문하지 않았어요.';
   if (!fill || fill.result === '넣었다') return '화면에서 필요한 것을 찾지 못해 여기서 멈췄어요.';
   const field = String(fill.input.field);
   if (field.startsWith('card_')) return '카드를 넣지 못해 결제를 멈췄어요.';
@@ -653,7 +657,7 @@ function captcha(t: Task): Block[] {
   const asked = resultOf(t, 'request_takeover');
   if (asked?.result === TAKEOVER_DISMISSED_TEXT) return t.calls.some((x) => x.name === 'end_declined') ? [text('직접 하기를 그만두셔서 주문하지 않았어요.')] : declined('직접 하기를 그만두셔서 주문하지 않았어요.');
   if (asked?.result === TAKEOVER_DONE_CLOSING_TEXT) return [text('화면이 닫혀 이어서 할 수 없어요. 주문 내역을 확인해 주세요.')];
-  if (asked && asked.result !== TAKEOVER_DONE_TEXT) return [use('end_declined', { unable: true }), text('화면을 넘겨 마치지 못해 주문하지 않았어요.')];
+  if (asked && asked.result !== TAKEOVER_DONE_TEXT) return [use('end_declined', { unable: true }), text(blockedText(t))];
   if (t.live.length === 0) return open(`${t.c.shopUrl}/captcha`);
   const { page, since } = screen(t);
   if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'request_takeover')) return read;

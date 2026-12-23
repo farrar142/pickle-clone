@@ -21,6 +21,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.interpreter.ResolvedNode
 import kr.co.sandcorp.pickle.interpreter.Value
 import kr.co.sandcorp.pickle.live.TakeoverAnswer
+import kr.co.sandcorp.pickle.protocol.LiveCountdown
 import kr.co.sandcorp.pickle.ui.LocalCardArmed
 
 internal const val TAKEOVER_NODE = "Takeover"
@@ -31,6 +32,10 @@ data class TakeoverCardActions(
     val onOpen: (requestId: String, host: String) -> Unit = { _, _ -> },
     val onAnswer: (requestId: String, done: Boolean) -> Unit = { _, _ -> },
     val answers: Map<String, TakeoverAnswer> = emptyMap(),
+    /** 이 앱이 열어 본 화면의 마감(요청별). 넘겨받은 카드에는 서버의 `holdUntil` 이 없다. */
+    val countdowns: Map<String, LiveCountdown> = emptyMap(),
+    /** [LiveCountdown.endsAtMs] 의 시계. */
+    val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 )
 
 /** `takeover-card@1`(넷째 조각 명세 §8). 서버는 호스트·이유·상태만 정하고 단추와 경고는 여기 고정돼 있다. */
@@ -62,6 +67,7 @@ internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCard
             val holdUntil = text("holdUntil")
             if (holdUntil == null) {
                 Text(stringResource(R.string.takeover_driving), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                actions.countdowns[requestId]?.let { TimeLeft(((it.endsAtMs - actions.clock()) / 1000).coerceAtLeast(0), it.capped) }
             } else {
                 secondsBetween(now, holdUntil)?.let { TimeLeft(it, capped = false) }
             }

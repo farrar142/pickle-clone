@@ -178,20 +178,36 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
 }
 
 /**
- * 이 화면에서 처음 말을 보낼 때 알림 권한을 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다.
+ * 이 기기에서 처음 말을 보낼 때 알림 권한을 묻는다(Android 13+). 거절해도 앱은 그대로 쓴다.
  * 서버가 작업을 만들기를 기다리면 바로 홈으로 나간 사용자는 첫 허락 알림을 못 받는다(#190).
+ * 답하지 않고 나가 권한 창이 걷혔으면 돌아올 때 한 번 더 묻는다(#406). 거절한 사람에게는 다시 묻지 않는다.
  * 화면이 열리는 것만으로는 묻지 않는다(#128).
  */
 @Composable
 internal fun askingNotificationOnFirstSend(send: (String) -> Unit): (String) -> Unit {
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
     val context = androidx.compose.ui.platform.LocalContext.current
-    var asked by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val prefs = androidx.compose.runtime.remember(context) { context.getSharedPreferences("notification_ask", android.content.Context.MODE_PRIVATE) }
+    /** 지금까지 [asked]번 물었고 답이 없으면 묻는다. */
+    fun askAfter(asked: Int) {
+        if (android.os.Build.VERSION.SDK_INT < 33 || prefs.getInt("count", 0) != asked) return
+        val permission = android.Manifest.permission.POST_NOTIFICATIONS
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        // 참이면 사용자가 거절을 눌렀다.
+        val activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull() ?: return
+        if (activity.shouldShowRequestPermissionRationale(permission)) return
+        prefs.edit().putInt("count", asked + 1).apply()
+        launcher.launch(permission)
+    }
+    // 권한 창이 닫힐 때의 RESUME 은 빼고, 나갔다 돌아온 것만 본다.
+    val returned = androidx.compose.runtime.remember { booleanArrayOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { returned[0] = true }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (returned[0]) askAfter(1)
+        returned[0] = false
+    }
     return { text ->
-        if (!asked && android.os.Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        asked = true
+        askAfter(0)
         send(text)
     }
 }
