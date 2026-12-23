@@ -103,7 +103,7 @@ class ProactiveShellTest {
         shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         AppForeground.reset()
         val manager = shadowOf(context.getSystemService(NotificationManager::class.java))
-        val data = mapOf("type" to "briefing", "title" to "아침 브리핑이 준비됐어요")
+        val data = mapOf("type" to "unknown", "title" to "아침 브리핑이 준비됐어요")
         assertFalse(PushNotifier(context).handle(data))
         val notice = Notice("briefing", 10, "briefing", R.string.app_name, "아침 브리핑이 준비됐어요")
         assertTrue(PushNotifier(context, notices = listOf({ _, _ -> notice })).handle(data))
