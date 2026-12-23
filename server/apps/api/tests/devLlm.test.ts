@@ -61,6 +61,20 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(asksBeforeOrder('(ask_always)\n[1] 주문은 묻지 말고 해')).toBe(false);
   });
 
+  it('부탁 작업은 담기 단추를 누르기 전에 허락을 묻는다(명세 05 §8)', () => {
+    const use = (id: string, name: string, result: string) => [
+      { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: result }] },
+    ];
+    const shop = '가게 — http://shop.test/\n- article "머그컵"\n  - button "장바구니 담기" [ref=e1]';
+    const r: LlmRequest = {
+      system: '이번 일은 「지은님 부탁」입니다. 주인이 아는 사람의 부탁을 해 주기로 승인했습니다.\n(ask_when_needed)',
+      tools: tools('end_declined', 'browser_open', 'ask_permission'),
+      messages: [{ role: 'user', content: '부탁: 머그컵 1개 주문 예약해 달라고' }, ...use('o', 'browser_open', '열었다'), ...use('r', 'browser_read', shop)],
+    };
+    expect(reply(r, ctx)).toMatchObject([{ name: 'ask_permission', input: { title: '머그컵 1개 주문' } }]);
+  });
+
   const cardLine = (id: string, title: string) => `- [id ${id}] 「${title} 해 줘」: 「${title}」 (가게=쿠키 가게) 에 대한 답을 기다리는 중 (선택지: o1 「주문하기」 / o2 「주문하지 않기」(하지 않는 쪽))`;
   const mug = cardLine('r1', '머그컵 1개 주문');
   const tea = cardLine('r2', '차 1개 주문');

@@ -287,6 +287,24 @@ async function tellNothing(c) {
   check(leaked.length === 0, `처음 보는 사이에게 말했다: ${leaked.join(', ')}`);
 }
 
+/** `b` 가 맡는다고 한 부탁은 작업이 되고, 그 작업은 승인 전에 주문하지 않는다. */
+async function errand(e, b) {
+  const [mine, theirs] = [e.frames.length, b.frames.length];
+  const { errandId } = await ask(e, '서연', '머그컵 1개 주문 예약해 달라고');
+  await b.created(theirs, 'peer-card', (s) => s.errandId === errandId && s.status === 'open', '상대의 부탁 확인 카드');
+  const [p] = (await b.call('GET', `/v1/peer/errands/${errandId}`)).proposals;
+  await b.call('POST', `/v1/peer/proposals/${p.id}/answer`, { version: p.version, approve: true });
+  const task = await b.created(theirs, 'task-card', (s) => s.title === '태오님 부탁', '부탁 작업');
+  const permit = await b.own(theirs, task.cardId, (x) => x.bundleRef.startsWith('permission-card@'), '부탁 작업의 허락 카드');
+  const before = await ordered(await b.card(task.cardId));
+  check(before.length === 0, `승인 전에 주문했다: ${before}`);
+  b.answer(permit.state.requestId, permit.state.options[0].id);
+  const got = await ordered(await b.finished(task.cardId));
+  check(got.join() === '머그컵 1개', `승인한 부탁의 주문이 다르다: ${got}`);
+  const result = await e.created(mine, 'peer-result', (s) => s.errandId === errandId, '요청자의 결과 카드');
+  await e.until(result.cardId, (s) => s.outcome === '부탁한 일을 마쳤어요', '요청자에게 마쳤다는 글');
+}
+
 /** 요청자에게 보이는 값. 용건·카드의 id 와 시각, 상대의 별명만 가린다. */
 async function seenBy(c, contactId, alias) {
   const { cardId, errandId } = await ask(c, alias, '저녁 되는지');
@@ -304,20 +322,23 @@ async function seenBy(c, contactId, alias) {
 }
 
 async function peers() {
-  const [a, b, c, d] = await Promise.all(['peer-a', 'peer-b', 'peer-c', 'peer-d'].map(client));
+  const [a, b, c, d, e] = await Promise.all(['peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e'].map(client));
   await befriend(a, b, '서연');
   await befriend(b, a, '지은');
   await befriend(c, b, '서연');
   await befriend(b, c, '민수');
+  await befriend(e, b, '서연');
+  await befriend(b, e, '태오');
   const blockedId = await befriend(b, d, '도윤');
   // 차단은 앞선 실행의 것을 그대로 쓴다.
   if ((await d.call('GET', '/v1/blocks')).items.length === 0) await d.call('POST', '/v1/blocks', { contact: await befriend(d, b, '서연') });
   const unaddedId = await befriend(d, c, '하준');
-  for (const x of [a, b, c, d]) await tidy(x);
+  for (const x of [a, b, c, d, e]) await tidy(x);
   await tellSecrets(b);
   await Promise.all([
     appointment(a, b),
     tellNothing(c),
+    errand(e, b),
     Promise.all([seenBy(b, blockedId, '도윤'), seenBy(d, unaddedId, '하준')]).then(([blocked, unadded]) => check(blocked === unadded, `차단과 미추가가 다르게 보인다: ${blocked} / ${unadded}`)),
   ]);
 }
@@ -365,7 +386,7 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', ...(LIVE ? ['takeover'] : [])];
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', ...(LIVE ? ['takeover'] : [])];
 if (invites.length < users.length) {
   const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
   const need = fresh.filter(Boolean).length;
@@ -393,7 +414,7 @@ await Promise.all(
         item('4. 저장한 카드 결제 — 다른 가게', () => payments(true)),
         item('5. 로그인 — 2단계 인증', () => login('totp')),
         item('5. 로그인 — 문자 인증', () => login('sms')),
-        item('8. 피클끼리 대화: 약속·사실·차단', peers),
+        item('8. 피클끼리 대화: 약속·사실·차단·부탁 작업', peers),
         ...(LIVE ? [live()] : []),
       ],
 );

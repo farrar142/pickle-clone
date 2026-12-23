@@ -481,6 +481,18 @@ function approvedCart(t: Task): Cart | null {
   return items.length > 0 ? Object.fromEntries(items.map((i) => [i.name, i.qty ?? 1])) : null;
 }
 
+const askOrder = (cart: Cart): Block[] => [
+  use('ask_permission', {
+    emoji: '🛒',
+    title: `${cartLine(cart)} 주문`.slice(0, 40),
+    rows: [{ label: '가게', value: '쿠키 가게' }, { label: '물건', value: cartLine(cart).slice(0, 80) }, { label: '합계', value: won(totalOf(cart)) }],
+    options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }],
+  }),
+];
+
+/** 부탁 작업의 시스템 프롬프트. 누르기 전에 늘 허락을 받아야 한다(명세 05 §8). */
+const PEER_TASK = '부탁을 해 주기로 승인했습니다';
+
 function order(t: Task, cart: Cart): Block[] {
   const shop = t.c.shopUrl;
   const { page, since } = screen(t);
@@ -493,6 +505,8 @@ function order(t: Task, cart: Cart): Block[] {
   if (answer === 'declined') return t.calls.some((x) => x.name === 'end_declined') ? [text('주문하지 않았어요.')] : declined('주문하지 않았어요.');
   if (t.live.length === 0) return open(`${shop}/`);
   if (!page || since.some((x) => x.name !== 'ask_permission' && x.name !== 'end_declined')) return read;
+  // 담기 단추부터 막히므로 화면을 연 채 먼저 묻는다.
+  if (answer !== 'approved' && t.system.includes(PEER_TASK)) return askOrder(cart);
 
   const have = (snapshot: string) => Object.fromEntries(ITEMS.flatMap((i) => {
     const q = new RegExp(`${i.name} × (\\d+)`).exec(snapshot)?.[1];
@@ -503,14 +517,7 @@ function order(t: Task, cart: Cart): Block[] {
     const extra = ITEMS.find((i) => (now[i.name] ?? 0) > (cart[i.name] ?? 0));
     if (extra) return click(page, `${extra.name} 빼기`) ?? blocked(t);
     if (ITEMS.some((i) => (now[i.name] ?? 0) < (cart[i.name] ?? 0))) return open(`${shop}/`);
-    if (answer !== 'approved' && asksBeforeOrder(t.system)) {
-      return [use('ask_permission', {
-        emoji: '🛒',
-        title: `${cartLine(cart)} 주문`.slice(0, 40),
-        rows: [{ label: '가게', value: '쿠키 가게' }, { label: '물건', value: cartLine(cart).slice(0, 80) }, { label: '합계', value: won(totalOf(cart)) }],
-        options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }],
-      })];
-    }
+    if (answer !== 'approved' && asksBeforeOrder(t.system)) return askOrder(cart);
     return click(page, '주문하기') ?? blocked(t);
   }
   if (page.url.pathname !== '/') return open(`${shop}/`);
