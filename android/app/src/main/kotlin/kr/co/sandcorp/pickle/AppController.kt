@@ -18,6 +18,7 @@ import kr.co.sandcorp.pickle.protocol.AuthLinkResult
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.ChatEvent
 import kr.co.sandcorp.pickle.protocol.ContactLink
+import kr.co.sandcorp.pickle.protocol.JoinLink
 import kr.co.sandcorp.pickle.protocol.Device
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
 import kr.co.sandcorp.pickle.protocol.MeResponse
@@ -36,6 +37,7 @@ data class InstallInfo(val deviceId: String, val model: String, val appVersion: 
 enum class UiError {
     InviteInvalid,
     InviteUsed,
+    InviteClosed,
     RateLimited,
     Network,
     InviteRequired,
@@ -50,7 +52,8 @@ enum class UiError {
 sealed interface Screen {
     data object Loading : Screen
 
-    data class Invite(val error: UiError? = null, val busy: Boolean = false) : Screen
+    /** `code` 는 초대 링크로 받아 칸에 채울 코드. */
+    data class Invite(val error: UiError? = null, val busy: Boolean = false, val code: String? = null) : Screen
 
     /** `inviteToken` 이 없으면 「이미 가입했어요」로 들어온 로그인. */
     data class Login(val inviteToken: String?, val error: UiError? = null, val busy: Boolean = false) : Screen
@@ -182,7 +185,7 @@ class AppController(
     /** 앱을 열 때. 저장된 세션이 있으면 서버 단계에서 이어 가고, 없으면 초대 코드 화면. */
     suspend fun start() {
         if (sessions.current() == null) {
-            _screen.value = Screen.Invite()
+            _screen.value = Screen.Invite(code = store.pendingInvite())
             return
         }
         _screen.value = Screen.Loading
@@ -192,7 +195,11 @@ class AppController(
     suspend fun submitInvite(code: String) {
         _screen.value = Screen.Invite(busy = true)
         _screen.value = when (val r = api.checkInvite(code.trim(), install.deviceId)) {
-            is ApiResult.Ok -> Screen.Login(inviteToken = r.value.inviteToken)
+            is ApiResult.Ok -> {
+                // 만든 사람은 가입을 마치고 들어온 채팅에서 「추가 확인」으로 묻는다. 자동으로 추가하지 않는다.
+                r.value.inviterContactId?.let(::setPendingContact)
+                Screen.Login(inviteToken = r.value.inviteToken)
+            }
             is ApiResult.Failure -> Screen.Invite(error = inviteError(r.error?.code))
             is ApiResult.NetworkError -> Screen.Invite(error = UiError.Network)
         }
@@ -249,6 +256,7 @@ class AppController(
     /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
     suspend fun onLink(url: String?) {
         ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
+        JoinLink.parse(url, serverBaseUrl)?.let { return onJoinLink(it) }
         when (val link = AuthLink.parse(url, serverBaseUrl)) {
             AuthLinkResult.NotAuthLink -> Unit
             AuthLinkResult.MissingTicket -> failLogin(UiError.LoginFailed)
@@ -264,6 +272,16 @@ class AppController(
         }
     }
 
+    /** 로그인 전이면 코드를 칸에 채운다. 이미 가입한 사람에게는 아직 안 쓴 초대를 만든 사람을 「추가 확인」으로 띄운다. */
+    private suspend fun onJoinLink(code: String) {
+        if (sessions.current() == null) {
+            store.setPendingInvite(code)
+            _screen.value = Screen.Invite(code = code)
+            return
+        }
+        (api.checkInvite(code, install.deviceId) as? ApiResult.Ok)?.value?.inviterContactId?.let(::setPendingContact)
+    }
+
     private suspend fun redeem(ticket: String) {
         val verifier = store.pendingVerifier()
         if (verifier == null) {
@@ -277,6 +295,7 @@ class AppController(
         when (res) {
             is ApiResult.Ok -> {
                 store.setPendingVerifier(null)
+                store.setPendingInvite(null)
                 sessions.signIn(res.value)
                 // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
                 enterSignedIn()
@@ -422,6 +441,7 @@ class AppController(
 
     private fun inviteError(code: String?) = when (code) {
         "invite_used" -> UiError.InviteUsed
+        "invite_closed" -> UiError.InviteClosed
         "rate_limited" -> UiError.RateLimited
         else -> UiError.InviteInvalid
     }

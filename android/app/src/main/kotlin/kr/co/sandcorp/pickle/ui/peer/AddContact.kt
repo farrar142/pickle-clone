@@ -56,7 +56,7 @@ private val BARE_ID = Regex("[A-Za-z0-9]{1,32}")
 
 /** 「추가」: 내 ID·QR·링크와 상대 ID 넣기. */
 @Composable
-internal fun AddContact(ui: ContactsUi, onFound: (String) -> Unit) {
+internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val mine = rememberLoad<String>(Unit) { ui.service.myId() }
@@ -113,6 +113,7 @@ internal fun AddContact(ui: ContactsUi, onFound: (String) -> Unit) {
         )
         Button(onClick = { submit() }, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.confirm)) }
         error?.let { ErrorText(stringResource(it)) }
+        OutlinedButton(onClick = onInvite, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.invite_link_create)) }
         if (id != null) TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.contact_rotate)) }
     }
     if (confirming) {
@@ -193,7 +194,7 @@ private fun copy(context: Context, id: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("pickle id", id))
 }
 
-private fun share(context: Context, link: String) {
+internal fun share(context: Context, link: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
     context.startActivity(Intent.createChooser(send, null))
 }

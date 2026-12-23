@@ -31,6 +31,7 @@ import kr.co.sandcorp.pickle.ui.TabTitle
 
 private const val ADD = "add"
 private const val INBOX = "inbox"
+private const val INVITE = "invite"
 private const val CONFIRM = "confirm:"
 private const val DETAIL = "detail:"
 private const val ERRAND = "errand:"
@@ -60,7 +61,8 @@ internal fun ContactsTab(title: Int) {
             onInbox = screens.inbox?.let { { push(INBOX) } },
             onContact = { push(DETAIL + it) },
         )
-        page == ADD -> SubPage(stringResource(R.string.contact_add), pop) { AddContact(ui) { push(CONFIRM + it) } }
+        page == ADD -> SubPage(stringResource(R.string.contact_add), pop) { AddContact(ui, onInvite = { push(INVITE) }) { push(CONFIRM + it) } }
+        page == INVITE -> SubPage(stringResource(R.string.invite_link_title), pop) { InviteLinksPage(ui) }
         page.startsWith(CONFIRM) -> SubPage(stringResource(R.string.contact_confirm), pop) {
             ConfirmContact(ui, page.removePrefix(CONFIRM)) { stack = ArrayList() }
         }

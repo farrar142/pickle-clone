@@ -40,6 +40,11 @@
                     android:scheme="${serverScheme}"
                     android:host="${serverHost}"
                     android:pathPrefix="/add/" />
+                <!-- 초대 링크(명세 05 §12). -->
+                <data
+                    android:scheme="${serverScheme}"
+                    android:host="${serverHost}"
+                    android:pathPrefix="/join/" />
             </intent-filter>
         </activity>
         <!-- QR 스캐너 모듈을 설치할 때 함께 받는다 -->

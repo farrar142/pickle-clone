@@ -128,6 +128,17 @@ class AppControllerTest {
     }
 
     @Test
+    fun 초대_링크는_코드를_채우고_가입_뒤_추가_확인할_사람을_갖고_있는다() = runBlocking {
+        c.onLink("${fake.baseUrl}/join/ABCDEFGHJKLM")
+        assertEquals(Screen.Invite(code = "ABCDEFGHJKLM"), c.screen.value)
+        assertEquals("ABCDEFGHJKLM", h.store.pendingInvite())
+        fake.on("POST", "/v1/invites/check", """{"inviteToken":"tok-1","inviterContactId":"ZZ23456789"}""")
+        c.submitInvite("ABCDEFGHJKLM")
+        assertEquals(Screen.Login(inviteToken = "tok-1"), c.screen.value)
+        assertEquals("ZZ23456789", c.pendingContact.value)
+    }
+
+    @Test
     fun 추가_링크는_띄울_때까지_남는다() = runBlocking {
         c.onLink("${fake.baseUrl}/add/AB12")
         assertEquals("AB12", c.pendingContact.value)

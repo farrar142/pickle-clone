@@ -17,7 +17,7 @@ data class Device(val id: String, val model: String, val appVersion: String)
 data class InviteCheckRequest(val code: String)
 
 @Serializable
-data class InviteCheckResponse(val inviteToken: String)
+data class InviteCheckResponse(val inviteToken: String, val inviterContactId: String? = null)
 
 @Serializable
 data class RedeemRequest(val ticket: String, val appVerifier: String, val device: Device)
