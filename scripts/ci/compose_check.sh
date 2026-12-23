@@ -40,6 +40,9 @@ fi
 # 가짜 Google 도 운영에 올리지 않는다.
 ! grep -qiE 'dev-?google|DEV_GOOGLE' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 Google 이 있다" >&2; exit 1; }
 
+# 가짜 IMAP 도, 평문 접속을 켜는 키도 운영에 올리지 않는다.
+! grep -qiE 'dev-?imap|DEV_IMAP' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 IMAP 이 있다" >&2; exit 1; }
+
 # 평문 http 사이트 허용은 스테이징 env 에만 둔다.
 ! grep -q 'VAULT_ALLOW_HTTP_HOSTS' docker-compose.prod.yml || { echo "✗ 운영 compose 에 VAULT_ALLOW_HTTP_HOSTS 가 있다" >&2; exit 1; }
 

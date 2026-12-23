@@ -46,6 +46,7 @@ node /app/server/apps/api/dist/devIdpMain.js
 node /app/server/apps/api/dist/devShopMain.js   # 가짜 가게
 node /app/server/apps/api/dist/devLlmMain.js    # 가짜 모델(docs/dev-llm.md)
 node /app/server/apps/api/dist/devGoogleMain.js  # 가짜 Google(DEV_GOOGLE_ALLOW=1). 스테이징 compose 에 들어 있고 55404 로 연다
+node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1). 스테이징 compose 에 들어 있다. 계정은 server/apps/api/src/devImap.ts
 ```
 
 ## 직접 조작

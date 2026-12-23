@@ -19,12 +19,17 @@ export const GOOGLE_MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned';
 export const GOOGLE_SCOPES = ['openid', 'email', GOOGLE_MAIL_SCOPE, GOOGLE_CALENDAR_SCOPE] as const;
 
+const NAVER_IMAP_DEFAULT_HOST = 'imap.naver.com';
+/** 네이버 연결 정보 기록의 `sites`. 앱이 `bind` 를 서명할 때도 이 값이다. */
+export const NAVER_SITE = 'naver.com';
+
 export interface ConnectSettings {
   /** `CONNECTIONS_ENABLED=1` 이고 비밀 보관(`VAULT_GATE_URL`)이 있다. 꺼져 있으면 아무 서비스도 연결할 수 없다. */
   enabled: boolean;
   /** `GOOGLE_CLIENT_ID` 가 없으면 null. */
   google: GoogleSettings | null;
-  naverImap: { host: string; port: number };
+  /** `plain` 은 가짜 IMAP 전용: `DEV_IMAP_ALLOW=1` 이고 네이버 주소가 아닐 때만 TLS 없이 붙는다. */
+  naverImap: { host: string; port: number; plain: boolean };
   /** 읽는 모델이 될 수 있는 공급자(명세 06 §7). */
   personalDataProviders: string[];
 }
@@ -34,6 +39,7 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
   const enabled = get('CONNECTIONS_ENABLED') === '1' && get('VAULT_GATE_URL') !== '';
   const clientId = get('GOOGLE_CLIENT_ID');
   const port = Number(get('NAVER_IMAP_PORT', '993'));
+  const host = get('NAVER_IMAP_HOST', NAVER_IMAP_DEFAULT_HOST);
   return {
     enabled,
     google: clientId
@@ -48,15 +54,19 @@ export function loadConnectSettings(env: Record<string, string | undefined>): Co
           redirectUri: `${get('PUBLIC_BASE_URL').replace(/\/+$/, '')}/connect/google/callback`,
         }
       : null,
-    naverImap: { host: get('NAVER_IMAP_HOST', 'imap.naver.com'), port: Number.isInteger(port) && port > 0 ? port : 993 },
+    naverImap: {
+      host,
+      port: Number.isInteger(port) && port > 0 ? port : 993,
+      plain: get('DEV_IMAP_ALLOW') === '1' && host !== NAVER_IMAP_DEFAULT_HOST,
+    },
     personalDataProviders: get('PERSONAL_DATA_PROVIDERS', 'local').split(',').map((s) => s.trim()).filter(Boolean),
   };
 }
 
-/** 지금 연결할 수 있는 서비스. 연결하는 길이 생긴 서비스만 넣는다(네이버는 IMAP 연결이 들어올 때). */
+/** 지금 연결할 수 있는 서비스. */
 export function availableProviders(s: ConnectSettings): ConnectProvider[] {
   if (!s.enabled) return [];
-  return s.google ? ['google'] : [];
+  return s.google ? ['google', 'naver'] : ['naver'];
 }
 
 export type ConnectionStatus = 'connected' | 'reconnect' | 'disconnecting';
@@ -132,9 +142,39 @@ export interface GoogleCompleteRequest {
   appVerifier: string;
 }
 
+/**
+ * `POST /v1/connections/naver` → 202. 결과는 `connection.updated`·`connection.failed`.
+ * `record` 는 애플리케이션 비밀번호를 봉한 `vault_secret` 기록(이름 `CONN_{8자}`, sites `[NAVER_SITE]`),
+ * `bind` 는 `(userId, [record.id], [NAVER_SITE], false)` 의 항목 서명이다.
+ */
+export interface NaverConnectRequest {
+  /** 네이버 아이디나 `…@naver.com`. */
+  email: string;
+  record: object;
+  bind: string;
+  /** 「다시 연결」이면 연결 id 나 그 연결 카드의 actionId. */
+  connectionId?: string;
+  actionId?: string;
+}
+
+/** 네이버 연결 흐름 행(`connect_flows`)의 표시(`app_challenge`)와 담는 것(`code`). 동의 화면이 없어 api 가 worker 에 넘기는 데만 쓴다. */
+export const NAVER_FLOW = 'naver';
+export interface NaverFlowPayload {
+  email: string;
+  record: object;
+  bind: string;
+}
+
+/** 입력한 아이디나 주소를 `…@naver.com` 으로. 네이버 주소가 아니면 null. */
+export function naverEmail(input: string): string | null {
+  const [id, domain = 'naver.com', ...rest] = input.trim().toLowerCase().split('@');
+  return rest.length === 0 && domain === 'naver.com' && /^[a-z0-9][a-z0-9._-]{0,49}$/.test(id!) ? `${id}@${domain}` : null;
+}
+
 export interface ConnectionPatchRequest {
   mailOn?: boolean;
   calendarOn?: boolean;
 }
 
-export type ConnectionFailedReason = 'no_scope' | 'in_use' | 'wrong_account' | 'access_off' | 'failed';
+/** `auth` 는 네이버 로그인 실패(2단계 인증·IMAP 사용·비밀번호 확인). */
+export type ConnectionFailedReason = 'no_scope' | 'in_use' | 'wrong_account' | 'access_off' | 'auth' | 'failed';

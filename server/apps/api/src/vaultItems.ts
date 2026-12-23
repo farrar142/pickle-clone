@@ -22,7 +22,7 @@ const RECORD_ID = /^[A-Za-z0-9_-]{8,128}$/;
 /** 저장 값 12,000바이트를 봉한 `ct` 의 b64 보다 넉넉히. */
 const MAX_CT = 24_000;
 
-function parseRecord(raw: unknown, owner: VaultOwner, kind: VaultRecord['kind']): VaultRecord {
+export function parseRecord(raw: unknown, owner: VaultOwner, kind: VaultRecord['kind']): VaultRecord {
   if (!isObject(raw) || !onlyKeys(raw, RECORD_KEYS)) throw badRequest();
   const { v, id, user_id, key_id, custody, nonce, ct, provider } = raw;
   if (v !== 1 || custody !== 'enclave' || provider !== 'vault' || raw.kind !== kind) throw badRequest();
