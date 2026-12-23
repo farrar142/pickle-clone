@@ -164,6 +164,9 @@ importers:
       '@pickle/voice':
         specifier: workspace:*
         version: link:../../packages/voice
+      ai:
+        specifier: ^7.1.16
+        version: 7.1.16(zod@4.6.7)
       bullmq:
         specifier: ^5.58.0
         version: 5.81.6
@@ -198,9 +201,6 @@ importers:
       '@types/ws':
         specifier: ^8.18.2
         version: 8.18.2
-      ai:
-        specifier: ^7.1.16
-        version: 7.1.16(zod@4.6.7)
       minio:
         specifier: ^8.0.7
         version: 8.0.7
