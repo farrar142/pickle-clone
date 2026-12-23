@@ -18,6 +18,11 @@ interface SessionStore {
 
     fun setPendingVerifier(verifier: String?)
 
+    /** 로그인 전에 누른 초대 링크의 코드. 가입을 마칠 때까지 갖고 있는다. */
+    fun pendingInvite(): String? = null
+
+    fun setPendingInvite(code: String?) {}
+
     /** 설치마다 한 번 만들어 계속 쓰는 기기 id(uuid). */
     fun deviceId(): String
 
@@ -106,6 +111,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setPendingVerifier(verifier: String?) {
         pending = verifier
+    }
+
+    private var invite: String? = null
+
+    override fun pendingInvite(): String? = invite
+
+    override fun setPendingInvite(code: String?) {
+        invite = code
     }
 
     override fun deviceId() = deviceId

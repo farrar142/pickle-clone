@@ -10,13 +10,19 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.BlockedPerson
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.protocol.Contact
 import kr.co.sandcorp.pickle.protocol.ContactLookup
 import kr.co.sandcorp.pickle.protocol.Contacts
 import kr.co.sandcorp.pickle.protocol.ContactsService
+import kr.co.sandcorp.pickle.protocol.CreatedInviteLink
+import kr.co.sandcorp.pickle.protocol.InviteLink
+import kr.co.sandcorp.pickle.protocol.InviteLinks
 import kr.co.sandcorp.pickle.protocol.ErrandProposal
 import kr.co.sandcorp.pickle.protocol.ErrandSummary
 import kr.co.sandcorp.pickle.protocol.Fact
@@ -42,6 +48,9 @@ private class FakeContacts(var list: List<Contact> = emptyList(), val missing: B
 
     override suspend fun myId() = read("ABCD234567")
     override suspend fun rotateId() = read("WXYZ234567")
+    override suspend fun createInviteLink() = ApiResult.Ok(CreatedInviteLink("i1", "https://pickle.example.test/join/AAAABBBBCCCC", "2026-12-30T00:00:00Z")).also { calls += "invite" }
+    override suspend fun inviteLinks() = read(InviteLinks(listOf(InviteLink("i1", "active", "2026-12-30T00:00:00Z")), 4))
+    override suspend fun revokeInviteLink(id: String) = done("revoke $id")
     override suspend fun lookup(contactId: String) = lookupResult
     override suspend fun contacts() = read(Contacts(list))
     override suspend fun add(contactId: String) = done("add $contactId")
@@ -69,10 +78,10 @@ class ContactsScreenTest {
 
     private val pending = MutableStateFlow<String?>(null)
 
-    private fun show(service: ContactsService) {
+    private fun show(service: ContactsService, chat: ChatState = ChatState()) {
         val ui = ContactsUi(service, "https://pickle.example.test", pendingContact = pending, onContactLinkShown = { pending.value = null })
         rule.setContent {
-            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}) } }
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", chat, {}, { _, _ -> }, {}) } }
         }
     }
 
@@ -105,6 +114,28 @@ class ContactsScreenTest {
             rule.onNodeWithText(empty).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
         }
+    }
+
+    @Test
+    fun 초대_링크를_만들고_취소한다() {
+        val service = FakeContacts()
+        show(service)
+        tap("연락처")
+        tap("추가")
+        rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
+        rule.onNodeWithText("남은 초대 4").assertExists()
+        tap("초대 링크 만들기")
+        tap("취소")
+        assertEquals(listOf("invite", "revoke i1"), service.calls)
+    }
+
+    @Test
+    fun 연락처에_없는_사람의_답에는_초대_링크_버튼이_붙는다() {
+        val service = FakeContacts()
+        val body = JsonObject(mapOf("text" to JsonPrimitive("연락처에 없는 분이에요"), "invite" to JsonPrimitive(true)))
+        show(service, ChatState(items = listOf(ChatItem("m:1", "1", null, "pickle", "text", body, 1))))
+        tap("초대 링크 만들기")
+        assertEquals(listOf("invite"), service.calls)
     }
 
     @Test

@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,6 +36,7 @@ internal fun errorText(error: UiError): String = stringResource(
     when (error) {
         UiError.InviteInvalid -> R.string.error_invite_invalid
         UiError.InviteUsed -> R.string.error_invite_used
+        UiError.InviteClosed -> R.string.error_invite_closed
         UiError.RateLimited -> R.string.error_rate_limited
         UiError.Network -> R.string.error_network
         UiError.InviteRequired -> R.string.error_invite_required
@@ -55,8 +57,9 @@ internal fun ErrorLine(error: UiError?) {
 }
 
 @Composable
-fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit) {
+fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit, linkCode: String? = null) {
     var code by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(linkCode) { if (linkCode != null) code = linkCode }
     // 오류는 코드를 고치면 지운다(서버가 새 오류를 주면 다시 보인다).
     var shownError by remember(error) { mutableStateOf(error) }
     val submit = { if (!busy && code.isNotBlank()) onSubmit(code) }
