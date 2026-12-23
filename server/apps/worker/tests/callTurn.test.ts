@@ -9,7 +9,7 @@ import { postMessage } from '@pickle/events';
 import { runTask } from '../src/task.js';
 import { UserLock } from '../src/userLock.js';
 import { CALL_ALLOWED_TOOLS } from '../src/voice/tools.js';
-import { BUSY_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/voice/turn.js';
+import { BUSY_TEXT, BYE_TEXT, createCallTurn, GIVE_UP_TEXT, REFUSED_TEXT, STARTED_TEXT, STOPPED_TEXT, type CallTurnDeps, type CallTurnInput } from '../src/voice/turn.js';
 import { deferred, FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -170,6 +170,16 @@ describe('사용자 잠금', () => {
     expect(await collect(turnWith(m.router, clock())(input(u, '여보세요', u.bubble('여보세요'))))).toBe(`${BUSY_TEXT}\n\n${GIVE_UP_TEXT}`);
     expect(m.seen).toHaveLength(0);
     await lock.release();
+  });
+});
+
+describe('끊기', () => {
+  it('끊자고 하면 답한 뒤에 끊으라고 알린다', async () => {
+    const u = await caller();
+    const m = streaming(() => toolReply([{ id: 'h', name: 'hang_up', input: {} }]));
+    let hung = 0;
+    expect(await collect(turnWith(m.router)(input(u, '끊어', u.bubble('끊어'), { hangUp: () => (hung += 1) })))).toBe(BYE_TEXT);
+    expect(hung).toBe(1);
   });
 });
 

@@ -8,6 +8,8 @@ export const eventChannel = (userId: string): string => `pickle:events:${userId}
 export const permissionChannel = (taskId: string): string => `pickle:permission:${taskId}`;
 /** 같은 사용자의 다른 job 이 컴퓨터를 기다린다. 메시지는 보내는 job 의 작업 id 다. */
 export const preemptChannel = (userId: string): string => `pickle:preempt:${userId}`;
+/** 시험(`/__dev/calls/{id}/say`)의 글이 api 에서 음성 에이전트로 가는 채널. */
+export const callSayChannel = (callId: string): string => `pickle:call-say:${callId}`;
 const statusKey = (userId: string): string => `pickle:status:${userId}`;
 /** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
 /** worker 가 차례 도중 갱신한다. 죽으면 이 시간 뒤에 사라진다. */
