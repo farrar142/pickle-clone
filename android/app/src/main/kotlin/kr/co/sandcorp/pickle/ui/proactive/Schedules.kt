@@ -286,7 +286,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
             }
         }
         if (every == "monthly") Field(R.string.schedules_day, day, side) { day = it }
-        Field(R.string.schedules_time, time, side) { time = it }
+        Field(R.string.schedules_time, time, side, hint = R.string.schedules_time_hint) { time = it }
         if (briefing) {
             Include(R.string.schedules_include_mail, mail) { mail = it }
             Include(R.string.schedules_include_calendar, calendar) { calendar = it }
@@ -317,8 +317,16 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
 }
 
 @Composable
-private fun Field(label: Int, value: String, modifier: Modifier, onChange: (String) -> Unit) {
-    OutlinedTextField(value, onChange, modifier = modifier, singleLine = true, label = { Text(stringResource(label)) })
+private fun Field(label: Int, value: String, modifier: Modifier, hint: Int? = null, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value,
+        onChange,
+        modifier = modifier,
+        singleLine = true,
+        label = { Text(stringResource(label)) },
+        // 꼴 안내는 칸이 비었을 때만 보인다.
+        placeholder = hint?.let { { Text(stringResource(it)) } },
+    )
 }
 
 @Composable

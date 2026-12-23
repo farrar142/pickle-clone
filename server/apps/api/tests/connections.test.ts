@@ -65,6 +65,14 @@ describe('start·callback·complete', () => {
     expect((await post(s, '/v1/connections/google/complete', { ticket, appVerifier })).statusCode).toBe(404);
   });
 
+  it('Android 브라우저는 intent 로 바로 앱에 보내고, 열지 못하면 「앱에서 열기」 페이지로 남는다', async () => {
+    const { state } = await started(await newUser());
+    const res = await h.app.inject({ method: 'GET', url: `/connect/google/callback?${new URLSearchParams({ state, code: 'c' })}`, headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
+    const [, ticket, fallback] = /^intent:\/\/pickle\.test\/app\/connect\?t=([^#]+)#Intent;scheme=https;package=kr\.co\.sandcorp\.pickle;S\.browser_fallback_url=([^;]+);end$/.exec(res.headers.location as string)!;
+    expect(res.statusCode).toBe(302);
+    expect(decodeURIComponent(fallback!)).toBe(`https://pickle.test/app/connect?t=${ticket}`);
+  });
+
   it('거절하면 흐름을 버리고, 시간이 지난 state 는 받지 않는다', async () => {
     const s = await newUser();
     const denied = await started(s);
@@ -107,7 +115,7 @@ describe('연결 바꾸기·끊기', () => {
     const patch = (who: Session, payload: object) => h.app.inject({ method: 'PATCH', url: `/v1/connections/${id}`, headers: bearer(who), payload });
     expect((await patch(await newUser(), { mailOn: false })).statusCode).toBe(404);
     expect((await patch(s, { calendarOn: true })).statusCode).toBe(409);
-    expect((await patch(s, { mailOn: false })).json()).toMatchObject({ mailOn: false, sync: { status: 'cancelled' } });
+    expect((await patch(s, { mailOn: false })).json()).toMatchObject({ mailOn: false, granted: { mail: true, calendar: false }, sync: { status: 'cancelled' } });
     expect((await patch(s, { mailOn: true })).json()).toMatchObject({ sync: { status: 'queued' } });
   });
 

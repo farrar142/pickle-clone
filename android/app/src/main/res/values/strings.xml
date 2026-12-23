@@ -200,7 +200,7 @@
     <string name="vault_error_network">연결을 확인해 주세요</string>
     <string name="vault_error_invalid">입력한 값을 확인해 주세요</string>
     <string name="vault_apps_title">%1$s에 연결된 앱 및 서비스</string>
-    <string name="vault_apps_empty">연결된 앱이 없어요</string>
+    <string name="vault_apps_empty">저장한 로그인이 없어요</string>
     <string name="vault_totp">2단계 인증 키(선택)</string>
     <string name="vault_totp_saved">2단계 인증 키 저장됨</string>
     <string name="vault_update">저장</string>

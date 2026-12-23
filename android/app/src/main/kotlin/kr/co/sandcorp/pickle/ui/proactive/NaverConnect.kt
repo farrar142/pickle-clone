@@ -11,12 +11,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
@@ -26,6 +30,7 @@ import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
+import kr.co.sandcorp.pickle.protocol.NaverAttempt
 import kr.co.sandcorp.pickle.ui.SecureField
 import kr.co.sandcorp.pickle.ui.SecureScreen
 import kr.co.sandcorp.pickle.vault.KeyState
@@ -50,15 +55,25 @@ private val SECTIONS = listOf(
     R.string.connect_memory_title to listOf(R.string.connect_memory_kept, R.string.connect_memory_not_kept, R.string.connect_memory_after, R.string.connect_memory_delete),
     R.string.connect_model_title to listOf(R.string.connect_model),
     R.string.connect_does_title to listOf(R.string.connect_does_naver, R.string.connect_does_not_naver),
-    R.string.connect_naver_steps_title to listOf(R.string.connect_naver_step_2fa, R.string.connect_naver_step_password, R.string.connect_naver_step_imap),
+)
+
+// 네이버 도움말(회원정보 8584·19238, 메일 21344)에서 확인한 자리.
+private const val NAVER_SECURITY_URL = "https://nid.naver.com/user2/help/myInfoV2?lang=ko_KR"
+private const val NAVER_MAIL_URL = "https://mail.naver.com/"
+
+/** 준비할 것과, 그 차례 아래에 두는 네이버 화면. */
+private val STEPS = listOf(
+    R.string.connect_naver_step_2fa to null,
+    R.string.connect_naver_step_password to (R.string.connect_naver_open_security to NAVER_SECURITY_URL),
+    R.string.connect_naver_step_imap to (R.string.connect_naver_open_mail to NAVER_MAIL_URL),
 )
 
 /**
  * 네이버의 「연결 전 안내」와 입력(명세 06 §4·§10). 비밀번호는 암호화 기록으로만 나간다.
- * 보냈으면 [onSent]. 로그인에 실패하면 [ConnectOverlay] 가 알린다.
+ * 로그인이 확인되면 [onConnected]. 실패하면 화면에 남아 까닭을 보인다.
  */
 @Composable
-internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> Unit) {
+internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: () -> Unit) {
     val server = LocalProactive.current.server ?: return
     SecureScreen()
     val scope = rememberCoroutineScope()
@@ -68,6 +83,19 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> U
     var busy by remember { mutableStateOf(false) }
     var accessOff by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    val attempt by server.connect.naver.collectAsState()
+    val waiting = attempt == NaverAttempt.Waiting
+    val scroll = rememberScrollState()
+    val links = LocalUriHandler.current
+
+    DisposableEffect(server) { onDispose { server.connect.leaveNaver() } }
+    LaunchedEffect(attempt) {
+        when (val result = attempt) {
+            NaverAttempt.Done -> onConnected()
+            is NaverAttempt.Failed -> error = problemText(result.problem)
+            else -> Unit
+        }
+    }
 
     fun failed(e: VaultError) {
         if (e == VaultError.NoKey) vault.openSetup() else error = if (e == VaultError.Network) R.string.connect_failed_network else R.string.connect_failed
@@ -88,7 +116,6 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> U
         val result = server.connect.connectNaver(request, account, record, sealed.bind)
         if (result == null) {
             password = ""
-            onSent()
             return
         }
         when (result.code) {
@@ -102,9 +129,11 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> U
     }
 
     fun run(action: suspend () -> Unit) {
-        if (busy) return
+        if (busy || waiting) return
         busy = true
         error = null
+        // 앞선 실패를 지워야 같은 실패가 다시 와도 보인다.
+        server.connect.leaveNaver()
         scope.launch {
             action()
             busy = false
@@ -112,16 +141,26 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> U
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = PickleTheme.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
         Text(stringResource(R.string.connect_naver_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.connect_naver_to_input))
+        }
         for ((title, lines) in SECTIONS) {
             Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
             for (line in lines) Text(stringResource(line), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        SecureField(address, { address = it }, stringResource(R.string.connect_naver_address), keyboardType = KeyboardType.Email, enabled = !busy)
-        SecureField(password, { password = it }, stringResource(R.string.connect_naver_password), secret = true, enabled = !busy)
+        Text(stringResource(R.string.connect_naver_steps_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        for ((line, link) in STEPS) {
+            Text(stringResource(line), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            link?.let { (label, url) ->
+                TextButton(onClick = { runCatching { links.openUri(url) } }) { Text(stringResource(label)) }
+            }
+        }
+        SecureField(address, { address = it }, stringResource(R.string.connect_naver_address), keyboardType = KeyboardType.Email, enabled = !busy && !waiting)
+        SecureField(password, { password = it }, stringResource(R.string.connect_naver_password), secret = true, enabled = !busy && !waiting)
         error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         if (accessOff) {
             Text(stringResource(R.string.connect_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -134,8 +173,8 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onSent: () -> U
         val account = naverAddress(address)
         Button(
             onClick = { account?.let { run { send(it) } } },
-            enabled = !busy && account != null && password.isNotBlank(),
+            enabled = !busy && !waiting && account != null && password.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.connect_agree)) }
+        ) { Text(stringResource(if (waiting) R.string.connect_naver_checking else R.string.connect_agree)) }
     }
 }

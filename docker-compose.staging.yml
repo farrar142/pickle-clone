@@ -26,6 +26,8 @@ services:
         condition: service_started
       coturn:
         condition: service_started
+      dev-google:
+        condition: service_started
 
   worker:
     environment:
@@ -49,6 +51,10 @@ services:
       live:
         condition: service_started
       coturn:
+        condition: service_started
+      dev-google:
+        condition: service_started
+      dev-imap:
         condition: service_started
 
   # 가짜 Google(명세 06 §15). 운영 compose 에는 없다.

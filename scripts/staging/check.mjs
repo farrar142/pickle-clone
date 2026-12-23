@@ -1,7 +1,9 @@
 // 스테이징의 주문·결제를 API 로 한꺼번에 확인한다(#342). 가짜 모델·가짜 가게·가짜 IdP 앞에서만 돈다. 사용법은 docs/staging.md.
 //   pnpm build && STAGING_URL=… STAGING_SHOP_URL=… STAGING_LIVE_URL=… STAGING_INVITES=… node scripts/staging/check.mjs
 import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../../server/apps/api/dist/devShopFixtures.js';
+import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
 import { createClient, needsInvite } from './client.mjs';
+import { connections } from './connect.mjs';
 import { takeover } from './takeover.mjs';
 
 const env = process.env;
@@ -33,6 +35,7 @@ const secrets = new Map([
   ['카드 번호(띄어 씀)', DEV_SHOP_CARD.number.replace(/(\d{4})(?=\d)/g, '$1 ')],
   ['비밀번호', DEV_SHOP_PASSWORD],
   ['2단계 키', DEV_SHOP_TOTP_SECRET],
+  ['앱 비밀번호', DEV_IMAP_ACCOUNT.password],
 ]);
 
 const check = (ok, message) => {
@@ -386,7 +389,7 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', ...(LIVE ? ['takeover'] : [])];
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', ...(LIVE ? ['takeover'] : [])];
 if (invites.length < users.length) {
   const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
   const need = fresh.filter(Boolean).length;
@@ -415,6 +418,7 @@ await Promise.all(
         item('5. 로그인 — 2단계 인증', () => login('totp')),
         item('5. 로그인 — 문자 인증', () => login('sms')),
         item('8. 피클끼리 대화: 약속·사실·차단·부탁 작업', peers),
+        item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
         ...(LIVE ? [live()] : []),
       ],
 );

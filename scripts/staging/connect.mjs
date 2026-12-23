@@ -1,0 +1,69 @@
+// 구글·네이버 연결(명세 06 §4). 가짜 Google·가짜 IMAP 앞에서만 돈다. 가짜 IMAP 계정은 한 사용자만 쓸 수 있어 끝에 끊는다.
+import { createHash, randomBytes } from 'node:crypto';
+import { DEV_IMAP_ACCOUNT } from '../../server/apps/api/dist/devImap.js';
+
+const list = async (c) => (await c.call('GET', '/v1/connections')).connections;
+
+/** `from` 뒤의 사건으로 연결이 끝날 때까지: 이어졌으면 null, 아니면 실패 까닭. */
+async function settled(c, from, provider) {
+  let at = from;
+  for (;;) {
+    const { frame, next } = await c.next(at, (f, i) => (f.type === 'connection.updated' || (f.type === 'connection.failed' && f.payload.provider === provider)) && { frame: f, next: i + 1 }, `${provider} 연결`);
+    if (frame.type === 'connection.failed') return frame.payload.reason;
+    if ((await list(c)).some((x) => x.provider === provider && x.status === 'connected')) return null;
+    at = next;
+  }
+}
+
+async function disconnect(c) {
+  for (const { id } of await list(c)) {
+    let at = c.frames.length;
+    await c.call('DELETE', `/v1/connections/${id}`);
+    while ((await list(c)).some((x) => x.id === id)) at = await c.next(at, (f, i) => f.type === 'connection.updated' && f.payload.connectionId === id && i + 1, '연결 끊기');
+  }
+}
+
+/** 리다이렉트 하나를 따라간 주소. */
+async function redirected(url, signal, what) {
+  const res = await fetch(url, { redirect: 'manual', signal }).catch((e) => {
+    throw new Error(`${what}에 닿지 않는다: ${e.cause?.code ?? e.message}`);
+  });
+  const location = res.headers.get('location');
+  if (!location) throw new Error(`${what}: ${res.status}`);
+  return new URL(location, url);
+}
+
+/** 폰이 하듯 동의 화면에서 메일·일정을 허용하고 돌아온다. */
+async function google(c, { api, signal, account }) {
+  const appVerifier = randomBytes(32).toString('base64url');
+  const appChallenge = createHash('sha256').update(appVerifier).digest('base64url');
+  const consent = new URL((await c.call('POST', '/v1/connections/google/start', { appChallenge })).url);
+  const approve = new URL(`/o/oauth2/approve${consent.search}`, consent);
+  for (const [k, v] of [['account', account], ['grant', 'mail'], ['grant', 'calendar'], ['decision', 'allow']]) approve.searchParams.append(k, v);
+  const callback = await redirected(approve, signal, '가짜 Google');
+  // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
+  const back = await redirected(`${api}${callback.pathname}${callback.search}`, signal, '구글 콜백');
+  const ticket = back.searchParams.get('t');
+  if (!ticket) throw new Error(`구글 콜백: ${back.searchParams.get('error')}`);
+  const from = c.frames.length;
+  await c.call('POST', '/v1/connections/google/complete', { ticket, appVerifier });
+  const reason = await settled(c, from, 'google');
+  if (reason) throw new Error(`구글 연결 실패: ${reason}`);
+}
+
+async function naver(c) {
+  const from = c.frames.length;
+  await c.vault.connectNaver(DEV_IMAP_ACCOUNT.email, DEV_IMAP_ACCOUNT.password);
+  const reason = await settled(c, from, 'naver');
+  // `in_use` 는 로그인까지 된 뒤에 난다: 가짜 IMAP 에 닿았다.
+  if (reason && reason !== 'in_use') throw new Error(`네이버 연결 실패: ${reason}`);
+}
+
+export async function connections({ client: c, api, signal, account }) {
+  await c.vault.open();
+  await disconnect(c);
+  const done = await Promise.allSettled([google(c, { api, signal, account }), naver(c)]);
+  await disconnect(c);
+  const failed = done.filter((r) => r.status === 'rejected');
+  if (failed.length) throw new Error(failed.map((r) => r.reason.message).join(' / '));
+}
