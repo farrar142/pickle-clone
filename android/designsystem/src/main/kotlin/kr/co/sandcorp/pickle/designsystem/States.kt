@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -29,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -131,7 +136,10 @@ fun BottomDock(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
     }
 }
 
-/** 입력 칸. [error] 가 있으면 테두리가 빨갛고 칸 아래 빨간 글. [help] 는 평소의 안내 글. */
+/**
+ * 입력 칸: 이름은 칸 위. [error] 가 있으면 테두리가 빨갛고 칸 아래 빨간 글, [help] 는 평소의 안내 글.
+ * 오류 글을 다른 자리([ErrorBox])에 둘 때는 [isError] 만 켠다. 칸의 접근성 이름은 [label] 이다.
+ */
 @Composable
 fun PickleField(
     value: String,
@@ -142,25 +150,39 @@ fun PickleField(
     help: String? = null,
     enabled: Boolean = true,
     singleLine: Boolean = true,
+    isError: Boolean = error != null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val under = error ?: help
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        label = { Text(label) },
-        isError = error != null,
-        supportingText = under?.let { { Text(it) } },
-        singleLine = singleLine,
-        shape = PickleTheme.shapes.field,
-        textStyle = MaterialTheme.typography.bodyLarge,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = PickleTheme.colors.surfaceRaised,
-            unfocusedContainerColor = PickleTheme.colors.surfaceRaised,
-            errorContainerColor = PickleTheme.colors.surfaceRaised,
-        ),
-    )
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
+        // 이름은 칸의 접근성 이름으로 한 번만 읽는다.
+        Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = label
+                if (error != null) error(error)
+            },
+            enabled = enabled,
+            isError = isError,
+            singleLine = singleLine,
+            shape = PickleTheme.shapes.field,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = PickleTheme.colors.surfaceRaised,
+                unfocusedContainerColor = PickleTheme.colors.surfaceRaised,
+                errorContainerColor = PickleTheme.colors.surfaceRaised,
+                errorTextColor = MaterialTheme.colorScheme.error,
+            ),
+        )
+        if (under != null) {
+            Text(under, color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 /**
