@@ -835,6 +835,11 @@ PERMISSION_CLASSIFY_TIMEOUT_SECONDS=10
 DEV_SHOP_ALLOW=
 DEV_SHOP_HOST=127.0.0.1
 DEV_SHOP_PORT=8091
+
+# 모델 다리(임시, docs/operations.md)
+MODEL_BRIDGE_URL=
+MODEL_BRIDGE_TOKEN=
+MODEL_BRIDGE_USER_IDS=
 ```
 
 - 대장 몫: 스테이징에 가게 서비스·env 추가, 컴퓨터 컨테이너가 가게에 닿는 길(공인 주소 또는 호스트 규칙 예외), `docs/staging.md` 의 `<SHOP_HOST>` 값.

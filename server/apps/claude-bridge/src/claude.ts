@@ -1,0 +1,180 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { TOOL_PREFIX, type BridgeRequest } from './request.js';
+
+export interface ClaudeOptions {
+  /** 공식 `claude` 실행 파일. */
+  bin: string;
+  /** 설정이 없는 빈 작업 폴더. */
+  cwd: string;
+  /** 비우면 요청마다 빈 HOME 을 만들고 지운다 — `claude` 가 남기는 것이 쌓이지 않는다. */
+  home?: string | undefined;
+  oauthToken?: string | undefined;
+  path?: string | undefined;
+}
+
+export class UpstreamError extends Error {
+  constructor(
+    readonly status: number,
+    readonly errorType: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const ERROR_TYPES: Record<number, string> = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 413: 'request_too_large', 429: 'rate_limit_error', 529: 'overloaded_error' };
+
+/** 오류 글에는 요청 내용이 섞일 수 있어 상태만 옮긴다. */
+const upstream = (status: number): UpstreamError => {
+  const s = ERROR_TYPES[status] ? status : 500;
+  return new UpstreamError(s, ERROR_TYPES[s] ?? 'api_error', s === 429 ? '사용량 한도에 걸렸다' : '모델 호출이 실패했다');
+};
+
+/**
+ * 명령·파일·설정이 끼어들 길을 모두 닫는 환경. 부모의 환경은 물려주지 않는다.
+ * `DISABLE_ATTACHMENTS` 가 없으면 말 속의 `@경로` 가 그 파일을 읽어 붙인다.
+ */
+function childEnv(o: ClaudeOptions, r: BridgeRequest, home: string): NodeJS.ProcessEnv {
+  return {
+    PATH: o.path,
+    HOME: home,
+    ...(o.oauthToken ? { CLAUDE_CODE_OAUTH_TOKEN: o.oauthToken } : {}),
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(r.maxTokens),
+    CLAUDE_CODE_MAX_RETRIES: '0',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    DISABLE_AUTOUPDATER: '1',
+    CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
+    CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    CLAUDE_CODE_DISABLE_THINKING: '1',
+    ...(r.thinkingDisabled ? { CLAUDE_CODE_EXTRA_BODY: '{"thinking":{"type":"disabled"}}' } : {}),
+    DISABLE_COMPACT: '1',
+    ENABLE_TOOL_SEARCH: 'false',
+    MCP_CONNECTION_NONBLOCKING: 'false',
+  };
+}
+
+export const claudeArgs = (r: BridgeRequest, mcpUrl: string | null): string[] => [
+  '-p',
+  '--model', r.model,
+  '--input-format', 'stream-json',
+  '--output-format', 'stream-json',
+  '--verbose',
+  '--include-partial-messages',
+  '--tools', '',
+  '--strict-mcp-config',
+  ...(mcpUrl ? ['--mcp-config', JSON.stringify({ mcpServers: { pickle: { type: 'http', url: mcpUrl } } }), '--allowedTools', 'mcp__pickle'] : []),
+  '--setting-sources', '',
+  '--disable-slash-commands',
+  '--no-session-persistence',
+  '--permission-mode', 'dontAsk',
+  ...(r.effort ? ['--effort', r.effort] : []),
+];
+
+type Json = Record<string, any>;
+
+/**
+ * `claude` 를 한 번 띄워 모델 응답 하나의 스트림 이벤트를 넘긴다. `message_stop` 에서 끝내고 프로세스를 죽인다
+ * (도구를 부른 응답이어도 그 뒤는 돌지 않는다). 이어 갈 상태는 없다 — 다음 요청이 대화 전체를 다시 싣는다.
+ */
+export function runClaude(o: ClaudeOptions, r: BridgeRequest, mcpUrl: string | null, signal: AbortSignal, onEvent: (event: Json) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const home = o.home ?? mkdtempSync(join(tmpdir(), 'claude-home-'));
+    const child = spawn(o.bin, claudeArgs(r, mcpUrl), { cwd: o.cwd, env: childEnv(o, r, home), stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+    let done = false;
+    let limited = false;
+    let started = false;
+    let sent = 0;
+    /** 블록 번호 → 밖으로 내는 번호(생각 블록은 뺀다). */
+    const indexes = new Map<number, number>();
+
+    const kill = () => {
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // 이미 끝났다.
+      }
+    };
+    const finish = (error?: unknown) => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort', onAbort);
+      kill();
+      if (error) reject(error);
+      else resolve();
+    };
+    const onAbort = () => finish(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    const write = (m: Json) => child.stdin.write(`${JSON.stringify(m)}\n`);
+    /** 지난 대화를 차례로 넣는다. 사용자 말은 받았다는 답을 기다려야 순서가 지켜진다. */
+    const feed = () => {
+      while (sent < r.history.length) {
+        const m = r.history[sent++]!;
+        const last = sent === r.history.length;
+        write({ type: m.role, message: { role: m.role, content: m.content }, parent_tool_use_id: null, session_id: '', ...(m.role === 'user' && !last ? { shouldQuery: false } : {}) });
+        if (m.role === 'user' && !last) return;
+      }
+      child.stdin.end();
+    };
+
+    const forward = (e: Json) => {
+      if (e.type === 'ping') return;
+      if (e.type === 'message_start') started = true;
+      if (e.type === 'content_block_start') {
+        const block = e.content_block as Json;
+        if (block.type === 'thinking' || block.type === 'redacted_thinking') return;
+        indexes.set(e.index, indexes.size);
+        if (block.type === 'tool_use') {
+          const { caller: _, ...rest } = block;
+          return onEvent({ ...e, index: indexes.get(e.index), content_block: { ...rest, name: String(block.name).replace(TOOL_PREFIX, '') } });
+        }
+      }
+      if (e.type === 'content_block_start' || e.type === 'content_block_delta' || e.type === 'content_block_stop') {
+        if (indexes.has(e.index)) onEvent({ ...e, index: indexes.get(e.index) });
+        return;
+      }
+      onEvent(e);
+      if (e.type === 'message_stop') finish();
+    };
+
+    const read = (line: string) => {
+      if (done) return;
+      const m = JSON.parse(line) as Json;
+      if (m.type === 'system' && m.subtype === 'init') {
+        // 호출자의 도구 말고 다른 것이 보이면(기본 도구가 안 꺼졌거나 MCP 가 안 붙었으면) 부르기 전에 멈춘다.
+        const seen = (m.tools as string[]).slice().sort().join();
+        if (seen !== r.tools.map((t) => `${TOOL_PREFIX}${t.name}`).sort().join()) finish(new UpstreamError(500, 'api_error', '도구 구성이 요청과 다르다'));
+      } else if (m.type === 'stream_event') forward(m.event as Json);
+      else if (m.type === 'rate_limit_event') limited ||= m.rate_limit_info?.status === 'rejected';
+      else if (m.type === 'result') {
+        if (m.is_error) finish(upstream(limited ? 429 : Number(m.api_error_status) || 500));
+        else if (m.num_turns === 0 && sent < r.history.length) feed();
+        else if (!started) finish(upstream(500));
+      }
+    };
+
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      try {
+        read(line);
+      } catch {
+        finish(upstream(500));
+      }
+    });
+    child.stdin.on('error', () => {});
+    child.on('error', () => finish(upstream(500)));
+    // 출력이 다 읽힌 뒤에 온다.
+    child.on('close', () => {
+      if (!o.home) rmSync(home, { recursive: true, force: true });
+      finish(upstream(limited ? 429 : 500));
+    });
+
+    write({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', systemPrompt: [r.system || 'You are a helpful assistant.'] } });
+    feed();
+  });
+}
