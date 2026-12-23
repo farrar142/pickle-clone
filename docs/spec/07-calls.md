@@ -118,17 +118,17 @@ sequenceDiagram
 
 ### 지연 어림
 
-「내 말이 끝난 때」부터 「첫 소리」까지. 망과 음성 모델 값은 재지 않은 어림이고, 모델의 첫 문장만 잰 값이다.
+「내 말이 끝난 때」부터 「첫 소리」까지. 망은 재지 않은 어림이고, 음성 모델과 모델의 첫 문장은 잰 값이다. 음성 모델은 mac(M4 Pro 24GB, 다른 빌드가 도는 중)에서 인식과 합성을 따로, 22자 한 문장으로 쟀다.
 
 | 단계 | mac 모델 | 모델 다리 |
 |---|---|---|
 | 폰 → 서버 → mac 으로 소리 | 20~80ms | 20~80ms |
 | 말 끝 기다림(침묵) | 600ms | 600ms |
-| 인식 마무리 | 300ms 이하 목표 | 300ms 이하 목표 |
+| 인식(잰 값, 다 듣고 나서) | 0.4초 | 0.4초 |
 | 모델 첫 문장(잰 값) | 0.15초(쉬다 처음이면 7.5초) | haiku 1.1~1.3초, sonnet 1.2~1.8초 |
-| 합성 첫 조각 | 500ms 이하 목표 | 500ms 이하 목표 |
+| 합성 첫 소리(잰 값) | 0.12~0.18초 | 0.12~0.18초 |
 | 서버 → 폰 재생 | 80~150ms | 80~150ms |
-| 합 | 약 1.7초 | 약 2.7~3.4초 |
+| 합 | 약 1.5초 | 약 2.3~3.2초 |
 
 **목표(중앙값): mac 모델 2.0초, 모델 다리 3.0초 이내.** 1.2초가 지나도 첫 문장이 없으면 미리 만들어 둔 짧은 말(「음,」, 「잠깐만요」)을 튼다. 시험은 이 시간을 단언하지 않고, 스테이징에서 단계별 시간을 로그로 모아 본다.
 
@@ -136,21 +136,24 @@ sequenceDiagram
 
 - 채팅 차례는 답을 다 만든 뒤 말풍선 하나로 낸다. 통화 차례는 모델 출력을 흘려받아 문장 단위로 합성에 넘긴다. 모델 다리는 SSE 를 이미 낸다. 로컬 모델 호출에는 흘려받기를 더한다.
 - 통화 차례는 BullMQ `chat` 큐를 거치지 않고 음성 에이전트 안에서 바로 돈다. 이력·프롬프트·작업 넘기기·카드는 `apps/worker` 에 있으므로 음성 에이전트를 같은 앱의 다른 시작 명령으로 둔다(`api`·`worker`·`launcher` 처럼). 옮겨 적지 않는다.
-- 흘려받기는 지금의 줄 세우기·한도 처리(`wrapGenerate`)를 건너뛰지 않게 `wrapStream` 에도 똑같이 건다. 다리의 동시 처리 수는 통화 몫으로 하나 늘린다(`BRIDGE_MAX_CONCURRENT`). 그래도 429 면 그 차례는 사과말이다.
+- 흘려받기는 지금의 줄 세우기·한도 처리(`wrapGenerate`)를 건너뛰지 않게 `wrapStream` 에도 똑같이 건다. 다리의 동시 처리 수는 하나 늘린다(`docker-compose.prod.yml` 의 `BRIDGE_MAX_CONCURRENT`). 통화 전용 자리는 아니다. 그래도 429 면 그 차례는 사과말이다.
 - 로컬 모델의 「급한 것·보통·뒤」 줄은 프로세스마다 따로다. 음성 에이전트의 「급한 것」은 worker 가 이미 보낸 요청을 앞지르지 못한다. 컴퓨터 작업이 도는 동안 mac 모델 통화는 목표를 넘을 수 있다.
 
 ### 말하기와 듣기
 
 | 일 | 정한 것 |
 |---|---|
-| 말 끝 알아채기 | [Silero VAD](https://docs.livekit.io/agents/logic/turns/vad.md) + 침묵 0.6초. 첫 소리가 나기 전 1.5초 안에 다시 말하면 앞말에 이어 붙여 한 말로 본다 |
+| 말 끝 알아채기 | [Silero VAD](https://docs.livekit.io/agents/logic/turns/vad.md) + 침묵 0.6초. 첫 소리가 나기 전 1.5초 안에 다시 말하면 앞말에 이어 붙여 한 말로 본다. 인식은 말이 끝난 뒤 한 번에 한다 |
 | 문장 중간의 뜸 | 스테이징에서 말을 자르는 일이 잦으면 LiveKit 의 [끝 알아채기 모델](https://docs.livekit.io/agents/logic/turns/turn-detector.md)(한국어 지원, 자체 호스팅은 CPU 에서 도는 `v1-mini`, [LiveKit 모델 라이선스](https://huggingface.co/livekit/turn-detector/blob/main/LICENSE)로 Agents 와 함께만)을 더한다 |
 | 끼어들기 | 0.5초 넘는 말소리면 재생을 멈추고 만들던 답을 버린다(이미 실행한 도구는 되돌리지 않는다). 받아 적은 글이 비면 [이어서 말한다](https://docs.livekit.io/agents/logic/turns.md). 저장하는 피클 말은 들려준 데까지다 |
 | 메아리 | 앱의 [에코 제거](https://docs.livekit.io/reference/client-sdk-android/livekit-android-sdk/io.livekit.android.room.track/-local-audio-track-options/index.html)(기본값 켬)에 더해, 받아 적은 글이 지금 말하는 문장과 거의 같으면 버린다. 처음에는 귀 쪽 스피커, 「스피커」로 바꾼다 |
 | 침묵 | 20초 아무 말 없으면 「듣고 있어요」 한 번. 그 뒤 40초 더 없으면 끊는다 |
 | 못 알아들음 | 말소리는 있었는데 글이 비기를 두 번 이어 하면 「잘 안 들려요. 다시 말해 주시겠어요?」. 뜻이 안 통하는 글이면 모델이 되묻는다 |
+| 숫자 | 전화번호·숫자는 인식과 합성이 모두 약하다. 합성 앞에서 숫자를 한글로 푼다(「010」→「공일공」). 알아들은 번호·시각·금액·인원은 되물어 확인한 뒤에 쓴다 |
 | 음소거 | 마이크 트랙을 끊는다. 침묵 시간을 세지 않는다 |
 | 긴 통화 | 29분에 알리고 30분에 끊는다 |
+
+합성 앞의 숫자 풀기와 되묻기는 대행 전화에도 같다.
 
 ## 5. 상태 기계
 
@@ -162,7 +165,7 @@ sequenceDiagram
 stateDiagram-v2
   [*] --> 연결중: POST /v1/calls
   연결중 --> 듣는중: 양쪽이 방에 들어옴
-  연결중 --> 끝: 10초 안에 못 들어옴(not_joined)
+  연결중 --> 끝: 40초 안에 준비 못 함
   연결중 --> 끝: 종료
   듣는중 --> 생각중: 말 끝
   생각중 --> 말하는중: 첫 문장 소리
@@ -185,13 +188,15 @@ stateDiagram-v2
 | 일반 전화가 옴(오디오 포커스 잃음) | 앱 | `phone` |
 | 앱이 죽음 | 에이전트가 참가자 끊김을 보고 15초 기다림 | `lost` |
 | 네트워크가 바뀜 | SDK 가 다시 잇는다. 15초를 넘으면 | `lost` |
-| 앱이나 에이전트가 방에 안 들어옴 | api 의 청소 일. `starting` 이 30초를 넘으면 | `not_joined` |
+| 앱이나 에이전트가 방에 안 들어옴 | 에이전트가 40초에 닫는다. 에이전트도 없으면 api 의 청소 일이 60초 넘은 `kind=user` 의 `starting` 을 닫는다. 대행 전화의 30초 응답 대기는 청소가 아니라 그 전화의 시한이다 | `not_joined` |
 | 음성 에이전트가 죽음 | api 의 청소 일(10초마다, `POST /v1/calls` 에서도)이 `heartbeat_at` 이 30초 넘게 멈춘 `active` 통화를 닫고 방을 지운다. 그 통화의 대행 전화는 「연결 실패」 | `agent_lost` |
 | 배포로 에이전트를 내림 | 종료 신호를 받으면 「잠시 뒤에 다시 걸어 주세요」를 틀고 닫는다. 대행 전화는 「연결 실패」 | `restart` |
 | mac 이 꺼져 있음(시작) | api 의 상태 확인 | 통화를 만들지 않고 `voice_unavailable` |
 | mac 이 꺼짐(통화 중) | 인식·합성 연결 실패 | 미리 만들어 둔 「지금은 말소리를 처리할 수 없어요. 채팅으로 이어 갈게요」를 틀고 `voice_unavailable` |
 | 모델이 멈춤 | 20초 안에 첫 문장 없음 | 그 차례만 버리고 미리 만들어 둔 사과말. 두 번 이어지면 `model_stall` |
 | 다리가 한도·오류 | 모델 호출 | 그 차례만 사과말. 다른 공급자로 넘기지 않는다 |
+
+`calls` 를 닫는 모든 길은 그 통화의 `phone_calls` 도 닫는다(받기 전이면 「연결 실패」, 통화 중이면 `cut`). 청소 일은 줄 서 있는데 `phone` 큐 작업이 없는 전화를 다시 넣는다.
 
 통화가 끝나면 앱 화면은 채팅으로 돌아가고, `end_reason` 이 `user` 가 아니면 까닭 한 줄을 띄운다. 앱이 홈 화면으로 나가면 포그라운드 알림을 두고 통화를 잇는다.
 
@@ -216,7 +221,8 @@ stateDiagram-v2
   주인대기 --> 통화종료: 60초 지남(다시 걸기로 함)
   통화중 --> 통화종료: 용건 끝·상대가 끊음·5분·주인이 끊기
   통화중 --> 연결실패: 연결 끊김·mac 꺼짐
-  주인대기 --> 연결실패: 연결 끊김
+  주인대기 --> 연결실패: 연결 끊김·mac 꺼짐
+  주인대기 --> 통화종료: 상대가 끊음·5분·주인이 끊기
 ```
 
 화면의 결과 낱말은 통화 종료·응답 없음·거절됨·연결 실패 넷이다. 통화 종료에는 속 결과(`done`·`not_done`·`needs_owner`·`cut`)를 따로 둔다.
@@ -230,7 +236,7 @@ stateDiagram-v2
 | 통화 길이 | 30분 |
 | 주인 답 기다림 | 60초 |
 
-통화 자리가 없으면 통화는 `calls_busy`(앱 문구 「지금 다른 통화가 있어요」)이고, 대행 전화는 줄에 선다. 자리를 잡는 일은 advisory lock 을 건 트랜잭션에서 세고 만드는 것이다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). 줄 선 대행 전화는 `phone` 큐의 지연 작업이 자리가 날 때까지 다시 시도한다. 통화 중에 맡긴 전화는 자리를 통화가 쥐고 있으므로 「통화를 마치면 걸게요」라고 말한다. 음성 게이트웨이도 자기 상한(`VOICE_MAX_SESSIONS`)을 따로 지켜, 스테이징과 운영이 같은 mac 을 써도 넘치지 않는다.
+통화 자리가 없으면 통화는 `calls_busy`(앱 문구 「지금 다른 통화가 있어요」)이고, 대행 전화는 줄에 선다. 자리를 잡는 일은 advisory lock 을 건 트랜잭션에서 세고 만드는 것이다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). 줄 선 대행 전화는 `phone` 큐의 지연 작업이 자리가 날 때까지 다시 시도한다. 통화 중에 맡긴 전화는 빈 자리가 없으면(동시 1이면 늘) 「통화를 마치면 걸게요」라고 말한다. 음성 게이트웨이도 자기 상한(`VOICE_MAX_SESSIONS`)을 따로 지켜, 스테이징과 운영이 같은 mac 을 써도 넘치지 않는다.
 
 mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. 음성 모델의 메모리를 재기 전에는 1 이고, 재고 나서 `CALLS_MAX_CONCURRENT` 를 올린다.
 
@@ -243,9 +249,9 @@ mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. 음성 모델�
 ### 채팅 잠금과 차례
 
 - 통화 차례는 말 하나를 처리하는 동안에만 채팅과 같은 사용자 잠금(`pickle:chat-lock:{userId}`)을 잡는다. 통화 내내 잡지 않는다.
-- 잠금은 모델 호출·도구 실행·저장 동안만 잡고 소리를 트는 동안에는 놓는다. `UserLock.run` 은 잠겨 있으면 바로 `LockBusy` 를 던지므로 통화 쪽이 0.5초마다 다시 시도한다. 2초가 지나면 「잠깐만요, 채팅 답을 마저 하고 있어요」를 말하고, 20초가 지나면 받아 적은 글만 남기고 「잠시 뒤에 다시 말해 주세요」로 끝낸다.
+- 잠금은 모델 출력이 끝나고 도구를 실행해 저장할 때까지 잡는다. 흘려받는 동안 소리는 이미 나가며, 남은 재생은 잠금 밖이다. 끊긴 답의 들려준 데까지는 재생이 멈춘 뒤 잠금 없이 고친다. `UserLock.run` 은 잠겨 있으면 바로 `LockBusy` 를 던지므로 통화 쪽이 0.5초마다 다시 시도한다. 2초가 지나면 「잠깐만요, 채팅 답을 마저 하고 있어요」를 말하고, 20초가 지나면 받아 적은 글만 남기고 「잠시 뒤에 다시 말해 주세요」로 끝낸다.
 - 통화 중 친 채팅은 지금처럼 채팅 차례가 글로 답한다. 소리로 읽지 않는다. 다음 통화 차례는 이력에서 본다.
-- 통화 말풍선의 `clientId` 는 사용자 말이 `call:{callId}:{n}`, 피클 답이 `call:{callId}:{n}:reply` 다. 채팅 차례가 「답할 말」을 고르는 조회에서 `call:` 을 모두 뺀다: 「더 나중 사용자 말이 있으면 건너뜀」, `answeringView` 의 답 안 한 말(`pending`), 직전 사용자 말, 승인 규칙의 「카드 뒤에 한 말」(`saidSinceOtherWork`), `peer/cards.ts` 의 `isNotPushedAway`. 빼지 않으면 친 말의 답이 사라지거나, 통화의 말이 친 말에 합쳐져 친 「응」이 거절된다. 이력에는 그대로 둔다.
+- 통화 말풍선의 `clientId` 는 사용자 말이 `call:{callId}:{n}`, 피클 답이 `call:{callId}:{n}:reply` 다. 채팅 차례가 「답할 말」을 고르는 조회에서 `call:` 을 모두 뺀다: 「더 나중 사용자 말이 있으면 건너뜀」, `answeringView` 의 답 안 한 말(`pending`), 직전 사용자 말, `peer/cards.ts` 의 `isNotPushedAway`. 빼지 않으면 친 말의 답이 사라지거나, 통화의 말이 친 말에 합쳐져 친 「응」이 거절된다. 이력에는 그대로 둔다. 카드를 알렸는지 세는 `repliedSince` 는 `…:reply` 도 답으로 센다. 통화 차례 자신의 답할 말은 지금 말 하나뿐이고 `quote` 근거는 빈 글이다(답 못 받은 친 말을 합치지 않는다).
 
 ### 통화 중 온 것
 
@@ -260,7 +266,7 @@ mac 24GB 는 Ollama 와 에뮬레이터 리뷰가 나눠 쓴다. 음성 모델�
 
 | 통화에서 | 도구 |
 |---|---|
-| 된다 | 컴퓨터 작업 시작, 대행 전화(늘 카드), 이 통화에서 시작한 작업 그만두기(`stop_call_task`), 통화 끊기 |
+| 된다 | 컴퓨터 작업 시작, 대행 전화(늘 카드), 이 통화에서 맡긴 작업·걸기 전 전화 거두기(`stop_call_task`), 통화 끊기 |
 | 안 된다 | `approve_card`·`change_work`·`cancel_work`·`set_permission_rule`·`set_autonomy_level`·`remember_fact`·`talk_to_contact`·`cancel_errand`, `quote` 를 검사하는 캘린더 추가, 답이 큐로 나중에 오는 읽기 도구(`look_up`), 정해 둔 일을 바꾸는 도구, 그 밖의 모두 |
 
 안 되는 부탁에는 「그건 채팅에 적거나 카드를 눌러 주세요」라고 답한다.
@@ -295,7 +301,7 @@ sequenceDiagram
   participant V as 음성 에이전트
   participant O as 상대(시험 화면)
   U->>C: 전화해 줘
-  C->>S: phone_call(상대, 용건, 확정해도 되는 조건, 알려 줄 것, quote)
+  C->>S: phone_call(상대, 용건, 확정해도 되는 조건, 알려 줄 것, then, quote)
   S-->>U: phone-call-card@1 (필요할 때)
   U->>S: 「걸기」
   S->>V: 대행 전화
@@ -308,7 +314,7 @@ sequenceDiagram
 `phone_call` 은 대화 차례와 컴퓨터 작업만 가진다. 정해 둔 일의 실행, 둘러보기, 다른 피클과의 대화(`peerErrandId` 가 있는 작업)에는 주지 않는다.
 
 - 대화 차례: `phone_calls` 행을 만들고 「걸어 볼게요」로 끝난다. 결과는 따로 온다.
-- 컴퓨터 작업: 전화를 맡기고 **기다리지 않고 끝낸다.** 컴퓨터는 둘뿐이고 카드는 24시간까지 열려 있다. 통화 뒤에 이어 할 일이 있으면 맡길 때 `then` 에 적는다. 결과가 `done` 이면 서버가 새 작업을 만들어 `then` 과 정해진 꼴의 결과만 넘긴다. 상대가 한 말의 원문이나 요약은 작업 모델에 주지 않는다. `then` 은 상대가 말하기 전에 쓴 글이라 섞이지 않는다. 새 작업은 원래 작업의 `from_call_id` 를 잇고, `then` 은 카드에도 보인다(`then` 이 있으면 늘 카드).
+- 컴퓨터 작업: 전화를 맡기고 **기다리지 않고 끝낸다.** 컴퓨터는 둘뿐이고 카드는 24시간까지 열려 있다. 통화 뒤에 이어 할 일이 있으면 맡길 때 `then` 에 적는다. 결과가 `outcome=done` 이고 `agreed=yes` 일 때만 서버가 새 작업을 만들어 `then` 과 정해진 꼴의 결과만 넘긴다. 새 작업은 원래 작업의 `messageId` 와 모델 공급자를 잇고, 전화 하나에 하나뿐이다(`phone_calls.followup_task_id`). 그 밖에는(취소·만료 포함) 「이어서 하려던 일은 하지 않았어요」를 말풍선에 넣는다. 상대가 한 말의 원문이나 요약은 작업 모델에 주지 않는다. `then` 은 상대가 말하기 전에 쓴 글이라 섞이지 않는다. 새 작업은 원래 작업의 `from_call_id` 를 잇고, `then` 은 카드에도 보인다(`then` 이 있으면 늘 카드).
 
 정해진 꼴: 조건 `terms` 는 `{date?: YYYY-MM-DD, time?: HH:MM, people?: 정수, name?: 20자}`, 결과는 `{outcome: done|not_done|needs_owner|cut, agreed: yes|no|unclear, date?, time?, price?: 원 정수}`. 자유 글 칸은 없다.
 
@@ -348,7 +354,8 @@ sequenceDiagram
 
 - 카드에 있는 조건 그대로면 확정한다.
 - 다른 시각·인원, 선결제·보증금, 카드 번호, 주소·연락처처럼 카드에 없는 것은 확정하지 않고 주인에게 묻는다. 결제 정보는 주인이 답해도 전화로 말하지 않는다.
-- 끝낼 때 `agreed` 는 서버가 카드 조건과 견줘, 조건 밖 값이 있으면 `unclear` 로 낮추고 「확인이 필요해요」로 알린다.
+- 끝낼 때 `agreed` 는 서버가 다시 정한다. `terms` 의 모든 칸이 결과에 있고 값이 같을 때만 `yes` 다. 빠지거나 다르면 `unclear` 로 낮추고 「확인이 필요해요」로 알린다.
+- 조건이 없는 전화에서는 아무것도 확정하지 않는다. 용건에 적힌 말도 확정 근거가 아니며, `agreed` 는 늘 `unclear` 다.
 
 ### 첫마디와 주인에게 묻기
 
@@ -368,7 +375,7 @@ sequenceDiagram
 
 `GET /__dev/phone`. 브라우저 한 화면이다.
 
-- `PHONE_LINE=stub` 이고 `PHONE_STUB_ALLOW=1` 일 때만 경로가 생긴다. 서버 이미지는 스테이징에서도 `NODE_ENV=production` 이라 그 값으로는 가를 수 없다. `docker-compose.prod.yml` 의 `environment` 가 `PHONE_LINE=off`, `PHONE_STUB_ALLOW=""`, `DEV_VOICE_ALLOW=""` 로 덮어 `.env` 에 잘못 적어도 켜지지 않게 하고, 켜는 값은 `docker-compose.staging.yml` 에만 둔다. `compose_check.sh` 가 지킨다.
+- `PHONE_LINE=stub` 이고 `PHONE_STUB_ALLOW=1` 일 때만 경로가 생긴다. 서버 이미지는 스테이징에서도 `NODE_ENV=production` 이라 그 값으로는 가를 수 없다. `PHONE_LINE`·`PHONE_STUB_ALLOW`·`DEV_VOICE_ALLOW` 는 api·worker·음성 에이전트 세 서비스 모두의 `environment` 에 `off`·빈 값으로 적는다(api·worker 는 `docker-compose.prod.yml`, 음성 에이전트는 `docker-compose.voice.yml`). 그래서 `.env` 에 잘못 적어도 켜지지 않는다. 켜는 값은 `docker-compose.staging.yml` 에만 세 서비스 몫을 두고, 스테이징은 prod·live·voice·staging 순으로 겹친다. `compose_check.sh` 가 지킨다.
 - `PHONE_STUB_TOKEN` 을 입력칸에 넣어야 들어가고 쿠키로 유지한다(주소에 싣지 않는다). 틀린 입력은 속도 제한을 건다. 스테이징에는 시험 계정의 전화만 있다.
 - 걸려 온 전화가 뜨면 **받기 · 거절 · 무응답 · 연결 실패** 중 고른다. 받으면 그 방에만 들어가는 토큰을 받아 마이크로 말하거나, **대본**을 고른다: 바로 승낙 / 다른 시각을 제안 / 선결제를 요구 / 카드에 없는 것을 물음 / 중간에 끊음. 대본은 정해 둔 문장을 글 그대로 넣는다(마이크·인식 없이 돈다).
 
@@ -394,12 +401,29 @@ sequenceDiagram
 | 것 | 고른 것 | 다른 후보 | 확인한 것 |
 |---|---|---|---|
 | 실시간 전송 | LiveKit 자체 호스팅 | — | 공식 이미지에 arm64 가 있다([Docker Hub](https://hub.docker.com/r/livekit/livekit-server/tags)) |
-| 음성 인식 | sherpa-onnx [한국어 streaming zipformer](https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16) | whisper 계열(흘려받기가 기본이 아니다) | 모델 카드에 Apache 2.0 |
-| 음성 합성 | [MeloTTS-Korean](https://huggingface.co/myshell-ai/MeloTTS-Korean) | [Supertonic](https://github.com/supertone-oss-archive/supertonic) | MeloTTS 는 MIT. Supertonic 은 만든 회사가 저장소를 보관 처리하고 개발·지원을 끝냈다고 [적어 두었고](https://github.com/supertone-inc/supertonic/blob/main/README.md), 가중치는 OpenRAIL 이라 쓰임 제한이 있다 |
+| 음성 인식 | [whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo)(mlx-whisper) | [streaming zipformer-ko](https://huggingface.co/k2-fsa/sherpa-onnx-streaming-zipformer-korean-2024-06-16)(Apache 2.0), SenseVoice(sherpa-onnx) | 0.4초, 2.9GB, 첫 로드 17초, 셋 중 가장 정확. MIT |
+| 음성 합성 | [Qwen3-TTS 0.6B CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice) 8bit(mlx-audio) | [Supertonic 3](https://github.com/supertone-oss-archive/supertonic) | 첫 소리 0.12~0.18초(흘려받기), 문장 완성 1.1~1.4초, 3.4GB, 첫 로드 13초. Apache 2.0 |
 
-확인하지 못한 것: 두 모델의 mac 속도·메모리·한국어 품질(재는 중), arm64 에서 Node 판 Agents 와 Silero VAD 가 도는지, LiveKit Android SDK 의 최소 Android 판.
+- zipformer-ko 는 0.02초·0.36GB 로 말하는 도중의 글을 내지만 앞머리를 놓치고 전화번호를 틀려 최종 글자로 쓰지 않는다. 말 끝 판단을 돕는 용도로는 뒤에 더할 수 있다.
+- SenseVoice 는 0.05초·0.9GB 지만 전화번호가 깨지고 [라이선스](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)에 상업 이용이 명시되어 있지 않다.
+- Supertonic 3 는 0.53GB, 0.36~0.54초에 문장을 완성해 메모리가 모자랄 때의 대안이다. 흘려받기가 없고, 만든 회사가 [개발·지원을 끝냈고](https://github.com/supertone-inc/supertonic/blob/main/README.md), OpenRAIL-M 이라 기계가 만든 소리임을 알려야 한다.
+- MeloTTS 는 설치를 우회해야 하고 저장소가 멈춰 쓰지 않는다.
 
-**목소리.** 앱에는 아직 목소리 설정이 없다. 합성 어댑터의 `voices()` 가 둘 이상을 낼 때만 「나의 피클」의 피클 프로필에 「목소리」 줄을 둔다. MeloTTS 한국어는 화자가 하나라 처음에는 줄이 없다.
+### mac 메모리
+
+인식과 합성을 함께 올리면 6.3GB 안팎이다(함께 올려 재지는 않았다). 잴 때 mac 의 여유 메모리는 14~27%, 스왑은 거의 찼고, Ollama 모델(6.6GB)과 에뮬레이터 리뷰가 같은 기계를 쓴다.
+
+| 안 | 첫 통화 | 메모리 |
+|---|---|---|
+| 늘 올려 둔다 | 바로 | 6.3GB 를 계속 쥔다 |
+| 통화가 없으면 내린다(마지막 통화 10분 뒤) | 올리는 데 십수 초~30초 | 쓸 때만 |
+| 가벼운 짝(zipformer-ko + Supertonic, 약 0.9GB)을 늘 올려 둔다 | 바로 | 작다. 번호·앞머리를 자주 틀린다 |
+
+**통화가 없으면 내린다.** 통화를 만들 때 게이트웨이에 올리기를 시키고 앱은 「준비 중」을 보인다. 40초 안에 못 올리면 `voice_unavailable` 이다.
+
+**확인하지 않은 것:** 두 모델을 함께 올린 메모리와 속도, 실제 사람 목소리·소음·전화 음질에서의 정확도, 합성 소리의 자연스러움, arm64 에서 Node 판 Agents 와 Silero VAD 가 도는지, LiveKit Android SDK 의 최소 Android 판.
+
+**목소리.** 앱에는 아직 목소리 설정이 없다. 합성 어댑터의 `voices()` 는 한국어로 들을 만한 목소리만 내고, 둘 이상일 때만 「나의 피클」의 피클 프로필에 「목소리」 줄을 둔다. Qwen3-TTS 는 목소리 9개 가운데 한국어 원어민이 `Sohee` 하나라 처음에는 줄이 없다.
 
 ## 11. 망과 포트
 
@@ -426,7 +450,7 @@ sequenceDiagram
 | 추가 대화 | 05 의 목록에 전화 줄(상대·결과·시각) | 「아직 대화가 없어요」 |
 | 전화 기록 | 주고받은 말(통화 중이면 실시간), 이름 바꾸기·넣어두기·삭제, 통화 중 「끊기」 | |
 
-- 아래 탭을 바꾸면 통화가 끝난다. 「접기」, 채팅, 홈 화면으로 나가기는 유지다. 통화 중에는 대행 전화가 자리를 못 잡으므로 진행 중인 전화 기록을 보려다 끊기는 일은 없다.
+- 아래 탭을 바꾸면 통화가 끝난다. 「접기」, 채팅, 홈 화면으로 나가기는 유지다. 동시 통화가 1인 동안은 통화 중에 대행 전화가 자리를 못 잡으므로 진행 중인 전화 기록을 보려다 끊기는 일은 없다.
 - 권한: `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, 서비스 종류 `microphone`([문서](https://developer.android.com/develop/background-work/services/fgs/service-types)). 배경에서 시작한 포그라운드 서비스는 [마이크를 못 쓰므로](https://developer.android.com/about/versions/11/privacy/foreground-services) 통화 화면이 앞에 있을 때 시작한다. 권한을 거절하면 「마이크를 허용해야 통화할 수 있어요」.
 - 오디오 포커스와 기기 전환은 LiveKit SDK 의 [AudioSwitchHandler](https://docs.livekit.io/reference/client-sdk-android/livekit-android-sdk/io.livekit.android.audio/-audio-switch-handler/index.html)를 쓴다.
 
@@ -439,7 +463,8 @@ sequenceDiagram
 | `POST /v1/calls/{id}/end` | 끝내기(여러 번 불러도 같다) |
 | `GET /v1/phone-calls`, `GET /v1/phone-calls/{id}` | 목록, 말 |
 | `PATCH`·`DELETE /v1/phone-calls/{id}` | 이름·넣어두기, 삭제(통화 중이면 409) |
-| `POST /v1/phone-calls/{id}/end` | 주인이 끊기 |
+| `POST /v1/phone-calls/{id}/end` | 주인이 끊기·걸기 전 취소 |
+| `POST /v1/phone-calls/{id}/answer` | 주인 질문에 답하기 |
 | `POST /__dev/calls/{id}/say` | 시험: 받아 적은 글 넣기(`DEV_VOICE_ALLOW=1`, 로그인한 본인 통화) |
 | `/__dev/phone` 아래 | 시험용 받는 화면 |
 
@@ -455,7 +480,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `phone_questions` | `id`, `phone_call_id`, `question`, `answer`, `status`, 시각들 |
 | `tasks` | `from_call_id` 칸 |
 
-`phone_calls` 에는 `then` 칸도 둔다. `pending_actions` 의 종류 검사에 `phone_call` 을 더하는 마이그레이션이 필요하다.
+`phone_calls` 에는 `then`, `from_call_id`, `followup_task_id` 칸도 둔다. `pending_actions` 의 종류 검사에 `phone_call` 을 더하는 마이그레이션이 필요하다.
 
 ## 14. 어댑터
 
@@ -466,7 +491,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `RealtimeTransport` | `createRoom`, `token`, `deleteRoom`, `join → 소리 들어옴/내보내기/참가자 사건` | LiveKit | 프로세스 안 되돌림 |
 | `PhoneLine` | `dial(phoneCall) → answered/no_answer/declined/failed`, `hangup`, `sendDtmf`(미구현) | 없음 | `stub`(받는 화면·대본) |
 
-음성 게이트웨이의 api: `WS /v1/stt`, `POST /v1/tts`, `GET /v1/health`(모델이 올라와 있는지까지), 모두 토큰. 자리가 없으면 429.
+음성 게이트웨이의 api: `WS /v1/stt`, `POST /v1/tts`, `GET /v1/health`(모델이 올라와 있는지까지), `POST /v1/load`, 모두 토큰. 자리가 없으면 429.
 
 ## 15. 저장·보관·로그
 
@@ -548,7 +573,7 @@ flowchart LR
 
 | 덩어리 | 내용 | 주로 만지는 곳 |
 |---|---|---|
-| S | arm64 에서 LiveKit·Agents(Node)·VAD 가 도는지, mac 음성 모델 속도·메모리 | 버리는 코드 |
+| S | arm64 에서 LiveKit·Agents(Node)·VAD 가 도는지, mac 에서 두 음성 모델을 함께 올린 메모리·속도 | 버리는 코드 |
 | 0 | 프로토콜, DB, env, 어댑터 인터페이스와 스텁, `quotableText`·이력 표시·`call:` 제외·`body.text` 를 읽는 곳 | `packages/*`, `apps/worker` 의 `turn.ts`·`interrupt.ts`·`siteRow.ts`·`peer/cards.ts` |
 | 1 | 음성 게이트웨이 | `voice-gateway/`(새 폴더) |
 | 2 | 통화 API, 음성 에이전트, 상태 기계, 청소 | `apps/api`, `apps/worker/src/voice` |
@@ -573,6 +598,7 @@ flowchart LR
 | 5 | 운영의 전화 대행 | ① 뺀다 ② 「연습 전화」 표시를 달고 켠다(받는 사람이 사용자 자신인 화면이 따로 필요) | ① |
 | 6 | 대행 통화 중 주인의 「끊기」 | ① 둔다(피클은 보기만이다) ② 보기만 | ① 잘못 흘러가는 전화를 멈출 길 |
 | 7 | 통화에서 시작한 작업의 자율 수준 | ① 최고 수준은 한 단계 낮춘다 ② 채팅과 같다 | ① |
+| 8 | mac 의 음성 모델 | ① 정확한 짝, 통화가 없으면 내린다(첫 통화가 십수 초 늦다) ② 정확한 짝을 늘 올려 둔다 ③ 가벼운 짝을 늘 올려 둔다 | ① 메모리가 이미 빠듯하다 |
 
 ### 정한 것
 
@@ -585,9 +611,10 @@ flowchart LR
 | 동시 통화 | 1(재고 올린다) |
 | coturn | 함께 쓰지 않는다. 새 포트 둘 |
 | ARS 숫자 | 범위 밖 |
-| 컴퓨터 작업의 전화 | 맡기고 끝낸다. 이어 할 일은 정해진 결과로 새 작업 |
+| 컴퓨터 작업의 전화 | 맡기고 끝낸다. 약속이 조건대로 됐을 때만 새 작업 |
 | 통화에서 메일·일정 읽기·캘린더 추가 | 뒤로. 채팅에서 한다 |
-| 기본값(§19 1~7) | 각 ① |
+| 음성 모델 | 인식 whisper large-v3-turbo, 합성 Qwen3-TTS 0.6B |
+| 기본값(§19 1~8) | 각 ① |
 
 ## 20. 범위 밖
 
