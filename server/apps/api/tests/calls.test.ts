@@ -78,14 +78,16 @@ describe('통화 API', () => {
     expect(await lines()).toEqual([]);
 
     const callId = (await me.call('POST', '/v1/calls')).json().callId as string;
+    // 연결을 기다린 시간은 길이에 들지 않는다.
+    h.clock.now += 8_000;
     await activateCall({ db: h.t.db, redis: h.redis }, callId, h.clock.now);
-    h.clock.now += 70_000;
+    h.clock.now += 13_000;
     await me.call('POST', `/v1/calls/${callId}/end`);
     await me.call('POST', `/v1/calls/${callId}/end`);
     const [line, ...rest] = await lines();
     expect(rest).toEqual([]);
     expect(line!.role).toBe('pickle');
-    expect(line!.body).toEqual({ voice: { callId }, callSeconds: 70 });
+    expect(line!.body).toEqual({ voice: { callId }, callSeconds: 13 });
   });
 
   it('동시에 둘이 걸면 하나만 잡는다', async () => {

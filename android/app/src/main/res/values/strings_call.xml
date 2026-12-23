@@ -26,4 +26,6 @@
     <string name="call_start">통화</string>
     <string name="call_group">통화 · %1$d분</string>
     <string name="call_open_settings">설정 열기</string>
+    <string name="call_group_seconds">통화 · %1$d초</string>
+    <string name="call_group_open">통화</string>
 </resources>

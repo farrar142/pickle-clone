@@ -164,7 +164,7 @@ class ChatCallTest {
                 item("3", "pickle", "네", "c9", "2026-12-23T10:02:10.000Z"),
             ),
         )
-        rule.onNodeWithText("통화 · 3분").assertExists()
+        rule.onNodeWithText("통화").assertExists()
     }
 
     private fun marker(callId: String, seconds: Int) = ChatItem(
@@ -175,8 +175,16 @@ class ChatCallTest {
 
     @Test
     fun 말_없이_끝난_통화도_한_줄이_남는다() {
-        show(enabled = false, items = listOf(marker("c9", 42)))
+        show(enabled = false, items = listOf(marker("c9", 13)))
+        rule.onNodeWithText("통화 · 13초").assertExists()
+    }
+
+    @Test
+    fun 일_분부터는_분으로_적는다() {
+        show(enabled = false, items = listOf(marker("c9", 60), marker("c8", 59), marker("c7", 0)))
         rule.onNodeWithText("통화 · 1분").assertExists()
+        rule.onNodeWithText("통화 · 59초").assertExists()
+        rule.onNodeWithText("통화 · 1초").assertExists()
     }
 
     @Test
