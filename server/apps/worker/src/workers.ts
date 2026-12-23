@@ -1,7 +1,7 @@
 import { DelayedError, Queue, QueueEvents, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { and, eq, isNull, ne } from 'drizzle-orm';
-import { cards, peerErrands, permissionRequests, type Db } from '@pickle/db';
+import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/db';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
@@ -14,7 +14,8 @@ import { resumeTask, runTask } from './task.js';
 import { isResumable, isYielded, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
-import { SLOT_QUEUED_LABEL, slotKeeper } from './slots.js';
+import { scheduleSeat, SLOT_QUEUED_LABEL, slotKeeper } from './slots.js';
+import { followRun, missIfLate, scheduledTaskIds } from './schedule/taskRun.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { reclaimStalledTask } from './recovery.js';
@@ -176,7 +177,8 @@ export function startWorkers(o: WorkersOptions): Workers {
       if (data.kind !== 'resume') await tellWaiting(data, (await behindTakeover(data)) ? TAKEOVER_QUEUED_LABEL : SLOT_QUEUED_LABEL);
     }
   };
-  const keeper = slotKeeper({ db: o.db, redis: o.redis, queue, slots, onFull });
+  const seat = scheduleSeat(o.redis, prefix);
+  const keeper = slotKeeper({ db: o.db, redis: o.redis, queue, slots, seat, onFull });
   // 칸이 다 차면 새 job 은 뽑히지 않는다: 줄에 선 것을 큐 이벤트로 안다.
   const events = new QueueEvents(QUEUE_COMPUTER, { connection: eventsRedis, prefix });
   events.on('waiting', () => keeper.check());
@@ -188,8 +190,11 @@ export function startWorkers(o: WorkersOptions): Workers {
   const busyCount = new Map<string, number>();
   /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */
   const othersPending = async ({ userId, taskId }: ComputerJob): Promise<boolean> => {
-    for (const { data } of await queue.getJobs(['active', 'waiting', 'delayed'], 0, -1, true)) {
-      if (data.userId !== userId || data.taskId === taskId) continue;
+    const jobs = await queue.getJobs(['active', 'waiting', 'delayed'], 0, -1, true);
+    // 예약 작업은 자리를 기다릴 수 있다: 사용자의 재개가 그 뒤에 서지 않는다.
+    const scheduled = await scheduledTaskIds(o.db, jobs.map((j) => j.data.taskId));
+    for (const { data } of jobs) {
+      if (data.userId !== userId || data.taskId === taskId || scheduled.has(data.taskId)) continue;
       if (data.kind !== 'resume') return true;
       if ((await isResumable(o.db, data.taskId, data.requestId!)) && !(await isYielded(o.db, data.requestId!))) return true;
     }
@@ -204,7 +209,6 @@ export function startWorkers(o: WorkersOptions): Workers {
     QUEUE_COMPUTER,
     counted(async (job: Job<Waiting>, token?: string) => {
       const { taskId, requestId } = job.data;
-      const leave = keeper.enter(job.data);
       const postpone = async (): Promise<never> => {
         const n = busyCount.get(job.data.taskId) ?? 0;
         busyCount.set(job.data.taskId, n + 1);
@@ -215,7 +219,23 @@ export function startWorkers(o: WorkersOptions): Workers {
       // 돌리던 worker 가 죽어 돌아온 job.
       const stalled = job.stalledCounter > 0;
       const since = job.data.slotBusySince;
-      const slot = { waiting: since !== undefined, giveUp: since !== undefined && Date.now() - since >= slotWaitMs };
+      // 예약에서 온 job: 자리 하나를 잡아야 돌고, 칸 대기는 15분이 아니라 「놓침」 기준이다.
+      const scheduled = (await scheduledTaskIds(o.db, [taskId])).has(taskId);
+      const slot = { waiting: since !== undefined, giveUp: !scheduled && since !== undefined && Date.now() - since >= slotWaitMs };
+      let release: (() => Promise<void>) | null = null;
+      if (scheduled) {
+        if (job.data.kind === 'resume') {
+          if (!stalled && !(await isResumable(o.db, taskId, requestId!))) return;
+        } else if (o.features && (await missIfLate(o.features.deps, taskId))) return;
+        const [t] = await o.db.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
+        if (!t || t.status === 'succeeded' || t.status === 'failed') return;
+        release = await seat.take(taskId);
+        if (!release) {
+          if (job.data.kind !== 'resume') await tellWaiting(job.data, SLOT_QUEUED_LABEL).catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
+          await postpone();
+        }
+      }
+      const leave = keeper.enter(job.data);
       let slotBusy = false;
       try {
         // 이미 이어 갔거나 끝난 재개는 락을 다투지 않고 끝낸다.
@@ -242,13 +262,16 @@ export function startWorkers(o: WorkersOptions): Workers {
       } catch (e) {
         if (!(e instanceof LockBusy)) throw e;
         // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
-        if (!yielded) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
+        // 예약 job 은 남의 대기를 내리지 않고 뒤로 물러난다.
+        if (!yielded && !scheduled) await o.redis.publish(preemptChannel(job.data.userId), taskId).catch((pe) => console.error('[worker] 비켜 달라는 신호 실패', { taskId }, pe));
         if (job.data.kind !== 'resume') {
           await (async () => ((await behindTakeover(job.data)) ? tellWaiting(job.data, TAKEOVER_QUEUED_LABEL) : tellWaiting(job.data, null, TAKEOVER_QUEUED_LABEL)))().catch((te) => console.error('[worker] 대기 안내 실패', { taskId }, te));
         }
         await postpone();
       } finally {
         leave();
+        await release?.();
+        if (scheduled && o.features) await followRun(o.features.deps, taskId).catch((e) => console.error('[worker] 예약 실행 맞추기 실패', { taskId }, e));
       }
     }),
     { connection: o.redis.duplicate(), prefix, concurrency: slots, ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
