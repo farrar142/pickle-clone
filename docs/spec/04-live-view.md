@@ -12,6 +12,7 @@
 6. 10분 안에 넘겨받지 않으면 브라우저를 닫고, 피클은 거기까지의 결과를 말한다. 다시 하려면 처음부터 부탁한다.
 7. 연결이 끊기거나 앱을 나갔다 와도 시간이 남아 있으면 같은 화면에 다시 붙는다.
 8. 직접 조작하는 동안 피클은 화면과 입력을 보지 않는다.
+9. 넘겨받은 뒤에는 누르고 글을 넣는 동안 시간이 늘어난다. 마지막 조작부터 10분이 지나면 닫히고, 컴퓨터를 더 켜 둘 수 없는 때가 가까우면 남은 시간이 그것을 보여 준다.
 
 ## 2. 흐름
 
@@ -44,6 +45,9 @@ sequenceDiagram
   R-->>P: 영상
   P->>L: 누르기·글
   L->>C: 거른 조작
+  L->>A: 조작이 있었다(묶어서)
+  A->>A: hold_until 늘림
+  A->>W: Redis permission:{taskId}
   P->>A: 「다 했어요」
   A->>A: 답 확정
   A->>L: live:kill
@@ -104,7 +108,7 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 - 이미지는 headful 을 다이제스트로 고정해 그 위에 얹은 것을 CI 가 amd64·arm64 로 만든다. 얹는 것은 neko 설정(파일 전송·채팅·클립보드 끄기)과 Chromium 정책이다: `DeveloperToolsAvailability=2`, `IncognitoModeAvailability=1`, `PasswordManagerEnabled=false`, 주소·카드 자동완성 끄기, `AllowFileSelectionDialogs=false`, `URLBlocklist`(`file://*`, `chrome://*`, `view-source:*`).
 - launcher 가 env 를 넘긴다: `CHROMIUM_FLAGS`(지금 기본 flags + `--no-sandbox`, `--kiosk`), `WIDTH`·`HEIGHT`·`NEKO_DESKTOP_SCREEN`(1280x720), `NEKO_WEBRTC_UDPMUX=8081`, `NEKO_WEBRTC_IP_RETRIEVAL_URL`(닿지 않는 loopback 주소), 컨테이너마다 새로 만든 neko 비밀번호 셋(`NEKO_ADMIN_PASSWORD` 는 admin 것과 같은 값). `ENABLE_WEBRTC` 는 주지 않는다. neko 비밀번호는 launcher 가 만들고 endpoint 응답에 더해 worker 에게만 준다.
 - launcher HTTP 에 `POST /computers/{taskId}/live`(live 컨테이너를 그 작업 네트워크에 붙이고 CPU 를 `TAKEOVER_CPUS` 로 올림)·`DELETE …/live`(떼고 되돌림)를 더한다. `DockerEngine` 에 CPU 갱신이 새로 필요하다. 컨테이너를 지울 때도 뗀다.
-- 컨테이너 최대 나이(launcher, 기본 3600초)에 남은 시간이 20분보다 적으면 넘기기를 거절한다.
+- 컨테이너 최대 나이(launcher, 기본 3600초)가 넘기기의 상한이다. launcher 는 endpoint 응답에 `expiresAt`(만든 때 + 최대 나이)을 더하고, worker 는 요청에 `capAt = expiresAt − 60초`(로그인 상태 저장·삭제할 여유)를 적는다. `capAt` 까지 `TAKEOVER_HOLD_SECONDS` + `TAKEOVER_DRIVE_SECONDS`(기본 20분)가 남지 않았으면 넘기기를 거절한다(늦게 넘겨받아도 조작 10분이 있다).
 - 게스트의 `/process`·CDP·8080 은 지금처럼 호스트에 열지 않는다.
 
 ### live 서비스(`server/apps/live`)
@@ -123,7 +127,7 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 - 폰은 중계로만 붙는다(`iceTransportPolicy: relay`). 컨테이너의 영상 포트를 밖에 열지 않는다.
 - coturn 은 컨테이너가 도는 호스트의 네트워크에 둔다(§3). `no-tcp-relay`, 관리 CLI 끔, `denied-peer-ip` 로 IPv4·IPv6 전부와 작업 네트워크의 게이트웨이(`.1`) 주소, `allowed-peer-ip` 는 작업 네트워크 풀만, `total-quota`·`user-quota`·`bps-capacity`. 피어 제한은 실험에서 걸지 않았다.
 - coturn 은 피어 포트를 가리지 못하므로 호스트 방화벽에서 coturn 의 송신을 작업 풀의 UDP 8081 로만 연다.
-- 자격은 시한부(`use-auth-secret`, 이름 `만료:userId.requestId`, 5분)이고 api 가 세션을 열 때마다 새로 만든다.
+- 자격은 시한부(`use-auth-secret`, 이름 `만료:userId.requestId`, 만료는 `capAt`)이고 api 가 세션을 열 때마다 새로 만든다. 조작으로 마감이 늘어나는 동안 중계가 끊기지 않게 `capAt` 까지다.
 - 인터넷에 여는 것은 UDP·TCP 3478 뿐이고 relay 포트 범위는 열지 않는다. UDP 가 막힌 망은 TCP 3478 로 붙는다. 443/TLS 는 범위 밖.
 
 ### Redis 키·채널
@@ -131,7 +135,7 @@ amd64 12코어, Ubuntu(AppArmor), Docker 29. 컨테이너에는 launcher 의 제
 | 이름 | 쓰는 쪽 → 읽는 쪽 | 내용 |
 |---|---|---|
 | `takeover:{requestId}`(채널) | api → 대기 중인 worker job | `prepare` |
-| `live:conn:{requestId}` | worker → api | `state`(preparing·ready·error), `error`, 컨테이너 주소, neko 비밀번호. TTL 은 `hold_until` 까지, 끝나면 삭제 |
+| `live:conn:{requestId}` | worker → api | `state`(preparing·ready·error), `error`, 컨테이너 주소, neko 비밀번호. TTL 은 `capAt` 까지, 끝나면 삭제 |
 | `live:token:{해시}` | api → api | 일회용 토큰, TTL 60초 |
 | `live:lease:{requestId}` | worker → live | 대기 job 이 3초마다 갱신, TTL 10초 |
 | `live:host:{requestId}` | worker → live | 앞에 보이는 문서의 호스트(키 + 알림) |
@@ -163,9 +167,21 @@ live 설정이 없으면 도구를 빼고 지금 문장을 그대로 쓴다. 제
 
 ## 6. 상태와 대기
 
-`permission_requests` 에 `kind='takeover'`, `takeover` jsonb(`host`, `reason`, `openedAt`, `session`, `result`)를 더하고 02 의 대기(`awaitAnswer`)를 쓴다. 작업 상태는 `awaiting_permission`, 단계 줄은 「직접 하기를 기다리는 중」. 대기 동안 5분 무단계 시계는 돌지 않는다.
+`permission_requests` 에 `kind='takeover'`, `takeover` jsonb(`host`, `reason`, `openedAt`, `capAt`, `session`, `result`)를 더하고 02 의 대기(`awaitAnswer`)를 쓴다. 작업 상태는 `awaiting_permission`, 단계 줄은 「직접 하기를 기다리는 중」. 대기 동안 5분 무단계 시계는 돌지 않는다.
 
-- 마감은 `hold_until` 하나다. 처음은 +10분, 넘겨받으면 api 가 `now()+TAKEOVER_DRIVE_SECONDS` 로 바꾸고 `permission:{taskId}` 로 알린다. `awaitAnswer` 는 알림마다 행의 `hold_until` 을 다시 읽어 타이머를 다시 건다. 기존의 만료 컨테이너 정리(`releaseExpiredHolds`)와 쥔 수 세기가 이 열을 그대로 본다.
+- 마감은 `hold_until` 하나다. 처음은 카드부터 +10분(`TAKEOVER_HOLD_SECONDS`). 넘겨받으면 `min(now() + TAKEOVER_DRIVE_SECONDS, capAt)`, 그 뒤에는 조작이 있을 때마다 마지막 조작 + 10분까지 늘어난다(`capAt` 을 넘지 않는다). 줄어들지 않는다. 바꿀 때마다 `permission:{taskId}` 로 알리고 `awaitAnswer` 는 행의 `hold_until` 을 다시 읽어 타이머를 다시 건다. 기존의 만료 컨테이너 정리(`releaseExpiredHolds`)와 쥔 수 세기가 이 열을 그대로 본다.
+
+### 마감 늘리기
+
+- 조작은 live 가 거르고 neko 로 보낸 앱의 입력만이다: `buttondown`·`buttonup`·`scroll`·`keydown`·`keyup`, 단추를 누른 채의 `move`(끌기). 붙여넣기는 `keydown` 으로 센다. 누르지 않은 커서 이동, heartbeat, 다시 붙기, 화면만 보는 것, 끊길 때 live 가 대신 떼는 것은 치지 않는다.
+- live 는 누를 때마다 알리지 않는다. 첫 조작에서 창(api 가 준 `reportEveryMs`, `min(30초, TAKEOVER_DRIVE_SECONDS/10)`)을 열고, 창이 끝날 때 `POST /internal/live/activity { requestId, session, idleMs }`(`idleMs` 는 마지막 조작 뒤 지난 시간) 한 번을 보낸다. 남은 시간이 창의 두 배보다 적을 때 조작이 오면 기다리지 않고 바로 보낸다(동시에 하나만, 창의 1/6 보다 잦지 않게). `capped` 면 더 늘 것이 없으므로 보내지 않는다. 세션을 닫거나 새 세션으로 바꾸기 전에 남은 창을 먼저 보낸다. 전송 실패·5xx 는 마지막 조작 시각을 지닌 채 2초 간격으로 다시 보낸다. 세션을 끊는 것은 0행 답뿐이다.
+- api 는 DB 시계로 한 문장에 늘린다: `UPDATE … SET hold_until = greatest(hold_until, least(now() - idleMs + drive, capAt)) WHERE status='open' AND openedAt IS NOT NULL AND hold_until > now() AND session = $session`. 답은 `{ remainingMs, capped }` 이고 0행이면 live 가 세션을 끊는다.
+- 만료와의 경쟁: worker 는 타이머가 울리면 `UPDATE … SET status='answered', result='timeout' WHERE status='open' AND hold_until <= now()` 를 이겨야 닫는다. 0행이면 `hold_until` 을 다시 읽어 타이머를 건다. 타이머의 길이는 worker 시계가 아니라 DB 에서 읽은 `hold_until - now()` 이고 500ms 보다 짧게 걸지 않는다. `hold_until`·`capAt` 비교와 첫 값도 DB 시계로 쓴다. 두 조건이 같은 DB 시계에서 겹치지 않으므로 늘리기가 먼저면 안 닫히고, 닫기가 먼저면 늘지 않는다. `permission:{taskId}` 알림이 유실돼도 같다.
+- 아직 안 나간 묶음: 전송이 되는 한 조작 중에는 남은 시간이 9분보다 적어지지 않으므로 끊기지 않는다. 약 10분 쉰 뒤 마지막 몇 초에 누른 것은 바로 보내되, 닫기가 먼저 확정되면 만료다. 기다려 주는 유예는 두지 않는다. live 가 죽어 묶음을 잃으면 마감이 창 하나만큼(30초) 이르다.
+- 대기 중 구독·DB 오류: 지금 `awaitAnswer` 의 내림 길을 타지 않는다(재개가 없다). 30초 읽기로 계속 기다리고, 계속할 수 없으면 SIGTERM 길(`lost`)로 닫는다.
+- `done` 때 `capAt` 까지 5분이 안 남았으면 같은 화면에서 이어 가지 않는다. 컴퓨터 도구 없이 마지막 답을 만들고, 주문·결제가 이미 됐을 수 있으니 내역을 확인하라고 전한다.
+- 상한: `hold_until = capAt` 이 되면 더 늘지 않는다(`capped`). 그때의 만료도 `timeout` 이고 카드 글은 「컴퓨터를 더 켜 둘 수 없어 닫았어요」다.
+
 - 요청 행은 `status='open'` → `answered` 하나로 끝나고 결과는 `takeover.result`(`done`·`dismissed`·`timeout`·`cancelled`·`lost`)다. `answered_by` 는 `app`·`chat`, 서버가 닫으면 비운다.
 - 넘기기는 재개 job 이 없다. 컨테이너가 내려가면 끝이다. `isResumable`·`stuckAnswers`·`resumeTask` 는 이 종류를 뺀다.
 - 허락 답과 섞지 않는다. `done` 은 `permitted`·`mustAsk` 를 승인으로 바꾸지 않고, 도구 결과 이름은 `request_takeover` 다. `applyPermissionAnswerTx`·`task.ts` 의 답 처리에 이 종류의 분기를 두고, 허락 버튼·`approve_card` 는 거절한다.
@@ -175,6 +191,7 @@ live 설정이 없으면 도구를 빼고 지금 문장을 그대로 쓴다. 제
 stateDiagram-v2
   [*] --> 기다림: 카드(hold_until = +10분)
   기다림 --> 조작중: api 가 토큰 교환에서 확정(hold_until = +10분)
+  조작중 --> 조작중: 조작(마지막 조작 + 10분, 상한 capAt)
   조작중 --> 조작중: 다시 붙기·다른 기기
   기다림 --> done: 다 했어요
   기다림 --> dismissed: 그만두기
@@ -192,7 +209,7 @@ stateDiagram-v2
 
 | 경우 | 동작 |
 |---|---|
-| 처음 넘겨받기 | `status='open' AND openedAt IS NULL AND hold_until > now()` 를 이겨야 세션을 연다. 지면 `not_pending`. 페이지를 받는 중에 10분이 지난 것은 넘겨받지 못한 것이다 |
+| 처음 넘겨받기 | `status='open' AND openedAt IS NULL AND hold_until > now()` 를 이겨야 세션을 연다. 지면 `not_pending`. 페이지를 받는 중에 처음 10분이 지난 것은 넘겨받지 못한 것이다 |
 | 다시 붙기 | `status='open' AND openedAt IS NOT NULL AND hold_until > now()` 면 `session` 번호만 올리고 마감은 그대로 둔다 |
 | 시간 넘김 | 행 확정 → `live:kill` → 로그인 상태 저장 → 컨테이너 삭제 → 같은 job 이 `timeout` 결과로 마지막 답을 만든다. 이때 컴퓨터 도구는 오류를 돌려주고 새 컨테이너를 열지 않는다(`openSession` 금지). 작업 카드는 「못 함」, 요청 카드는 `expired` |
 | 쥘 자리 | 쥔 대기 전체(컴퓨터 칸 − 1)에 든다. 차 있으면 허락·입력 대기를 비키게 하고 들어간다. 인증번호 대기나 다른 넘기기가 쥐고 있으면 거절 글. 넘기기가 쥔 동안 온 인증번호 대기도 거절 |
@@ -210,7 +227,7 @@ stateDiagram-v2
 | `done` 때 컨테이너가 죽어 있음, 영상 끄기 실패 | 컨테이너 삭제, `lost` 로 보고 시간 넘김처럼 마지막 답 |
 | 영상 켜기 실패 | `status='error'`. 요청은 남고 `prepare` 를 다시 부를 수 있다 |
 | 허락 대기·비밀 카드 | 한 작업에 열린 요청은 하나다. 같은 응답의 다른 도구 호출은 실행하지 않고 「넘기는 중이라 하지 않았다」를 돌려준다 |
-| 동시 2대 | 넘기기 1대가 쥐면 다른 1칸에서 남의 일이 돈다. 같은 칸을 기다리는 일은 최대 20분 밀린다 |
+| 동시 2대 | 넘기기 1대가 쥐면 다른 1칸에서 남의 일이 돈다. 넘기기가 쥔 동안(조작을 이어 가면 `capAt` 까지, 길면 1시간 가까이) 허락·입력 대기는 컨테이너를 내린 채 시작하고 인증번호 대기는 거절된다. 같은 사용자의 새 일은 락 재시도로 그동안 기다리며 시간 초과로 실패하지 않는다 |
 
 ## 7. 보안
 
@@ -262,7 +279,8 @@ stateDiagram-v2
 
 - 모두 로그인 필요, 본인 요청만. `live-view` 는 분당 30건.
 - live 의 공개 면: `GET /s/`, 정적 파일, `WS /s/ws`.
-- live → api 내부: `POST /internal/live/sessions { token }`(공유 비밀 `LIVE_INTERNAL_TOKEN`, 공개 도메인에서는 거절) → 넘겨받기 확정 후 `{ requestId, neko 접속 정보, ice, holdUntil }`.
+- live → api 내부: `POST /internal/live/sessions { token }`(공유 비밀 `LIVE_INTERNAL_TOKEN`, 공개 도메인에서는 거절) → 넘겨받기 확정 후 `{ requestId, session, neko 접속 정보, ice, remainingMs, capped, reportEveryMs }`.
+- `POST /internal/live/activity { requestId, session, idleMs }`(같은 비밀) → `{ remainingMs, capped }`(§6).
 - 마이그레이션 0010: `permission_requests.kind` 검사에 `takeover`, `takeover` jsonb. `takeover` 는 `kind='takeover'` 일 때만 있다. `tasks.error_code` 에 `takeover_lost`.
 - 허락 버튼·채팅 답·`vault` API 는 `kind='takeover'` 를 받지 않는다.
 - `events.v1` 의 새 말 종류는 없다(`card.created`·`card.patch`). `ui-bundle.v1` 에 노드 `Takeover` 와 번들 `takeover-card@1` 을 더한다.
@@ -271,7 +289,7 @@ stateDiagram-v2
 { "requestId": "…", "host": "shop.example", "reason": "캡차가 나왔어요", "status": "open", "holdUntil": "…", "doneText": null }
 ```
 
-`status` 는 `open` → `done`·`closed`·`expired`. 열림이면 「직접 하기」「다 했어요」「그만두기」와 남은 시간. 모르는 앱 판은 `fallback` 「앱을 업데이트해 주세요」. 푸시는 03 의 입력 대기와 같이 `type=permission_request`, `input=1` 이다.
+`status` 는 `open` → `done`·`closed`·`expired`. 열림이면 「직접 하기」「다 했어요」「그만두기」. 넘겨받기 전에는 `holdUntil` 로 남은 시간을 보이고, 넘겨받으면 카드를 한 번 고쳐 `holdUntil` 을 비우고 「조작 중」을 보인다(늘릴 때마다 카드를 쓰지 않는다). 모르는 앱 판은 `fallback` 「앱을 업데이트해 주세요」. 푸시는 03 의 입력 대기와 같이 `type=permission_request`, `input=1` 이다.
 
 ## 9. 앱
 
@@ -294,7 +312,8 @@ stateDiagram-v2
 - 한글: 페이지의 `textarea` 가 IME 를 받고, 직전 값과 달라진 부분만 Backspace 와 새 글자(유니코드 keysym)로 보낸다. 조합 중인 글자도 이렇게 바뀐다.
 - 붙여넣기: 클립보드를 앱이 읽어 사용자가 누른 때만 같은 길로 보낸다(500자까지, 초당 50자로 나눠 보낸다). 컨테이너의 클립보드는 앱으로 오지 않는다.
 - 「다 했어요」를 보내지 못하면 「보내지 못했어요」+「다시」(02 §10).
-- 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 하나다. live 주소는 앱 빌드 설정 `LIVE_URL`.
+- 남은 시간: live 가 받은 `remainingMs`·`capped` 를 페이지가 앱에 넘기고 앱은 거기서부터 센다(폰 시계에 기대지 않는다). 보통은 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」 꼴이고 5분 아래면 강조한다.
+- 페이지 → 앱 알림은 `PickleLiveNative.state('ready'|'stalled'|'closed'|'replaced')` 와 `PickleLiveNative.deadline(remainingSec, capped)` 다. live 주소는 앱 빌드 설정 `LIVE_URL`.
 - 다시 연결: 3초 동안 새 프레임이 없으면 「연결하는 중」, 10초면 새 `url` 을 받아 다시 연다(2·4·8초 간격). `not_pending`·`browser_gone` 이면 그만둔다. 렌더러가 죽으면 WebView 를 새로 만든다. 화면을 떠나면 60초 뒤 끊는다.
 - 문구: 「화면을 여는 중」, 「연결하는 중」, 「끝난 요청이에요」, 「브라우저가 닫혔어요」, 「다른 기기에서 열었어요」, 「화면을 열지 못했어요」+「다시」.
 
@@ -315,13 +334,14 @@ stateDiagram-v2
 
 | 대상 | 키 |
 |---|---|
-| api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600), `TAKEOVER_DRIVE_SECONDS`(600) |
+| api | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_TURN_URLS`, `LIVE_TURN_SECRET`, `TAKEOVER_HOLD_SECONDS`(600, 넘겨받기까지), `TAKEOVER_DRIVE_SECONDS`(600, 마지막 조작부터) |
 | worker | `LIVE_PUBLIC_URL`, `TAKEOVER_HOLD_SECONDS`, `TAKEOVER_MAX_PER_TASK`(3) |
 | live | `LIVE_PUBLIC_URL`, `LIVE_INTERNAL_TOKEN`, `LIVE_API_URL`, `LIVE_REDIS_URL` |
 | coturn | `LIVE_TURN_SECRET`, 3478 의 공개 주소 매핑, relay 주소·포트 범위, 허용 피어 풀 |
 | launcher | `COMPUTER_IMAGE`, `TAKEOVER_CPUS`(2), live 컨테이너 이름 |
 
 - relay 주소는 컨테이너에서 닿는 호스트 주소다. 그 주소에 공개 주소 매핑이 걸려 후보가 바뀌지 않아야 한다.
+- 넘기기의 상한은 launcher 의 컨테이너 최대 나이(기본 3600초)다. 스테이징은 `TAKEOVER_*` 를 당기고, 상한 시험은 api·worker 층에서 `capAt` 을 직접 넣어 본다.
 - `LIVE_PUBLIC_URL` 이 없으면 도구·화면이 꺼진 채 지금처럼 돈다. 이미지 교체는 그와 따로 되고 되돌릴 수 있다.
 - `compose.yaml`·`docker-compose.prod.yml`·`computer-smoke` 워크플로·`deploy.sh` 의 서비스 목록을 함께 고친다. `scripts/ci/compose_check.sh` 는 셋을 고친다: `chromium-headless@sha256` 확인, `ports` 는 api 하나라는 검사(live 를 더함), `.env.example` 키 목록에 이 절의 키. 호스트 네트워크의 coturn 은 `ports` 검사에 잡히지 않으므로 서비스 설정(명령줄의 피어 제한)을 따로 검사한다.
 - 운영 기계는 arm64 4코어에 동시 2대다. 영상 1대(CPU 2)와 일 1대(CPU 1)가 함께 돌 수 있다. arm64 의 VP8 인코딩 속도는 재지 못했으므로 첫 티켓에서 재고, 1280x720 이 12fps 에 못 미치면 1024x576 으로 낮춘다.
@@ -330,9 +350,9 @@ stateDiagram-v2
 
 | 층 | 무엇을 |
 |---|---|
-| live | 허용 밖 말·키가 neko 로 안 감, SDP 의 DataChannel 제거, `lease` 가 끊기면 세션 끊김, 둘째 세션이 첫째를 끊음, 로그에 조작 내용 없음(가짜 neko·api·Redis) |
-| api | 남의 요청 404, 토큰 한 번·만료·닫힌 뒤 거절, 넘겨받기와 만료의 경쟁, `done` 두 번·두 기기, 로그아웃 뒤 끊김, 허락·vault API 가 `takeover` 거절 |
-| worker | 가짜 LLM·가짜 컴퓨터: done·dismissed·timeout·취소·바꾸기·SIGTERM·죽은 뒤 정리, 마감 갱신 뒤 안 내려감, 비키지 않음, 새 일이 기다림, 자리 상한, 승인 취급 안 함, 조작 동안 읽기·사진 0건, 입력값 가리기, 카드 칸 비우기 |
+| live | 조작만 마감을 늘림(heartbeat·커서 이동·다시 붙기는 아님), 묶어 보내기와 마감 직전 바로 보내기(가짜 시계), 허용 밖 말·키가 neko 로 안 감, SDP 의 DataChannel 제거, `lease` 가 끊기면 세션 끊김, 둘째 세션이 첫째를 끊음, 로그에 조작 내용 없음(가짜 neko·api·Redis) |
+| api | 남의 요청 404, 토큰 한 번·만료·닫힌 뒤 거절, 넘겨받기와 만료의 경쟁, 늘리기(마지막 조작 기준·`capAt`·만료 뒤 거절·옛 세션 거절), `done` 두 번·두 기기, 로그아웃 뒤 끊김, 허락·vault API 가 `takeover` 거절 |
+| worker | 가짜 LLM·가짜 컴퓨터: done·dismissed·timeout·취소·바꾸기·SIGTERM·죽은 뒤 정리, 마감이 늘면 안 내려감, 만료 닫기가 늘리기에 지면 다시 기다림, 남은 나이가 모자라면 거절, 비키지 않음, 새 일이 기다림, 자리 상한, 승인 취급 안 함, 조작 동안 읽기·사진 0건, 입력값 가리기, 카드 칸 비우기 |
 | `packages/computer` | 진짜 Chromium: 달라진 입력값·비밀번호 값(프레임 포함)이 `browser_read` 에 안 나옴, 가드가 새 창과 loopback WebSocket 을 막음 |
 | 앱 JVM | `takeover-card@1` 렌더, 손짓 → 호출 변환, 글 차이 → 키 변환(한글 조합), 재연결 상태 |
 | e2e(가짜 LLM) | 한 길: 가짜 캡차 → 카드 → live 세션 → 조작 말로 확인란 누르기·한글 넣기 → `done` → 주문 끝. 만료 길: `TAKEOVER_HOLD_SECONDS` 를 1초로 당겨 컨테이너가 지워지고 「못 함」 |
@@ -362,18 +382,28 @@ stateDiagram-v2
 | 배포 | compose, coturn, CI 검사 | — |
 | 가짜 캡차·e2e | 마지막에 합친다 | — |
 
-## 14. 열린 질문(기본값으로 진행)
+## 14. 정한 것
 
-| 물음 | 기본값 |
+대표가 정한 것:
+
+1. 피클이 막혔을 때만(사람만 할 수 있는 단계) 브라우저를 넘긴다.
+2. 화면은 처음부터 영상(WebRTC)이다.
+3. 넘겨받을 때까지 작업 컴퓨터를 10분 붙든다. 넘으면 내리고 다시 하려면 처음부터다. 시간은 설정값이다.
+4. 최대한 똑같고 빠르게. 바깥 서비스와 임시 방식은 갈아 끼울 수 있는 어댑터로 둔다.
+5. 넘겨받은 뒤의 시간은 10분이고 사용자가 조작하면 마지막 조작부터 10분으로 늘어난다.
+6. 붙든 동안 같은 사용자의 새 컴퓨터 일은 기다린다.
+
+기본값으로 확정한 것:
+
+| 자리 | 값 |
 |---|---|
-| 10분은 넘겨받기까지다. 넘겨받은 뒤의 시간은 | 넘겨받은 때부터 10분(`TAKEOVER_DRIVE_SECONDS`), 연장 없음 |
-| 붙든 동안 같은 사용자의 새 컴퓨터 일이 오면 | 결정 3 대로 새 일이 기다린다. 02 의 「새 일 우선」을 따르면 넘겨받기 전에는 넘기기를 닫는다 |
-| 모든 작업을 headful·kiosk 로 바꾸는 값(쉴 때 메모리 +120MB 안팎, 이미지 +0.65GB) | 바꾼다 |
+| 늘리기의 상한 | 컨테이너 최대 나이(`capAt`) |
+| 모든 작업을 headful·kiosk 로(쉴 때 메모리 +120MB 안팎, 이미지 +0.65GB) | 바꾼다 |
 | 화면 크기 | 1280x720 가로. 폰에 맞춘 세로는 사이트가 모바일 화면이 되고 CPU 1 에서 8.5fps 였다 |
-| 넘기기 전에 카드 번호·CVC 칸을 비울지 | 비운다. 비밀번호 칸은 둔다 |
+| 넘기기 전 카드 번호·CVC 칸 | 비운다. 비밀번호 칸은 둔다 |
 | 「그만두기」 뒤 다시 넘기기, 작업당 횟수 | 다시 넘기지 않음, 3번 |
 | 사용자가 조작 중 연 새 창 | 조작 중에는 두고, 끝날 때 앞에 있는 창 하나만 남긴다 |
-| 「다 했어요」를 누르기 전에 캡차가 풀리면 스스로 이어 갈지 | 이어 가지 않는다 |
+| 「다 했어요」 전에 캡차가 풀림 | 스스로 이어 가지 않는다 |
 | 영상 CPU | 넘기는 동안 2 |
 | TCP 도 막힌 망 | 지원하지 않는다(443/TLS 중계는 뒤에) |
 
