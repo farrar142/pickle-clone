@@ -94,7 +94,7 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
     await linkFeature.connectJobs!.complete!(deps, { kind: 'complete', userId, flowState: state });
     await drain();
     expect((await e.t.db.select().from(connections).where(eq(connections.userId, userId)))[0]).toMatchObject({ status: 'connected', mailOn: true, calendarOn: true });
-    expect((await bubbles()).some((t) => t.startsWith('메일을 읽었어요.'))).toBe(true);
+    expect((await bubbles()).some((t) => t.startsWith('메일과 일정을 읽었어요.'))).toBe(true);
   });
 
   it('메일 묻기: 제목을 답하고, 답장을 말하면 답장 확인을 잡는다', async () => {
