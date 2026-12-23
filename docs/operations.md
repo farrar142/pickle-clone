@@ -116,6 +116,31 @@ flowchart LR
   sudo deploy/live-firewall.sh remove
   ```
 
+## 메일·일정 연결
+
+### 켜기 전
+
+1. 구글 클라우드 프로젝트를 만들고 Gmail API·Calendar API 를 켠다.
+2. OAuth 동의 화면: External, scope 는 `openid email` · `gmail.readonly` · `calendar.events.owned`. 게시에는 개인정보 처리방침이 필요하다. 게시 상태가 Testing 이면 등록한 시험 사용자만 연결되고 연결이 7일마다 끊긴다. In production(검증 안 함)으로 게시한다.
+3. OAuth 클라이언트(웹 애플리케이션). 승인된 리디렉션 URI 는 `{PUBLIC_BASE_URL}/connect/google/callback` 하나. HTTPS 여야 하고 IP 주소는 안 된다.
+4. DB 볼륨 암호화를 확인한다. 개인정보 처리방침이 저장 암호화를 말한다.
+5. `.env`: `CONNECTIONS_ENABLED=1`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PERSONAL_DATA_PROVIDERS=bridge,local`. api 와 worker 가 함께 쓴다.
+
+Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 계정을 시험 사용자에 등록한다.
+
+### env
+
+| 키 | 값 |
+|---|---|
+| `CONNECTIONS_ENABLED` | `1` 이면 연결·예약 기능을 켠다. 기본 꺼짐. 비밀 보관(`VAULT_GATE_URL`)이 있어야 켜진다 |
+| `GOOGLE_CLIENT_ID` | OAuth 클라이언트. 비우면 구글 연결이 없다 |
+| `GOOGLE_CLIENT_SECRET` | OAuth 클라이언트 비밀 |
+| `GOOGLE_AUTH_URL` · `GOOGLE_TOKEN_URL` · `GOOGLE_REVOKE_URL` · `GMAIL_API_URL` · `CALENDAR_API_URL` | 비우면 구글의 주소. 시험·스테이징은 가짜 구글 |
+| `NAVER_IMAP_HOST` | 비우면 `imap.naver.com` |
+| `NAVER_IMAP_PORT` | 비우면 993 |
+| `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
+| `DEV_CLOCK_ALLOW` | `1` 이면 api 에 시험용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
+
 ## 통화
 
 `.env` 에 `LIVEKIT_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.voice.yml` 을 겹쳐 livekit·voice(`<sha>-voice` 이미지)를 띄운다. 통화는 `CALLS_ENABLED=1` 과 아래 값이 다 있어야 켜진다.

@@ -136,7 +136,8 @@ async function enqueueRun(deps: FeatureDeps, r: { id: string; kind: ScheduleKind
     const kind = r.kind === 'briefing' ? 'briefing' : r.kind === 'check_reply' ? 'check_reply' : 'reminder';
     await deps.queues.schedule.add(kind, { kind, runId: r.id, userId: r.userId }, { jobId: `run-${r.id}` });
   }
-  if (r.deliverAt) {
+  // 보낼 때가 이미 됐으면 지연 job 을 두지 않는다: 준비와 겹치면 요약 없이 나간다. 준비가 끝나며 보낸다.
+  if (r.deliverAt && !(prepare && r.deliverAt <= deps.now())) {
     await deps.queues.schedule.add('briefing_deliver', { kind: 'briefing_deliver', runId: r.id, userId: r.userId }, { jobId: `deliver-${r.id}`, delay: Math.max(0, r.deliverAt.getTime() - deps.now().getTime()) });
   }
 }
