@@ -2,7 +2,7 @@
 import type { LivePointerMode, PickleLivePage } from '@pickle/protocol';
 import { KEY, keysymFor } from './keys.js';
 import { textDiff } from './text.js';
-import type { Point, View } from './view.js';
+import type { Point, Size, View } from './view.js';
 import type { InputMessage } from './wire.js';
 
 /** 휠 한 칸에 해당하는 영상 px. */
@@ -24,6 +24,21 @@ export class InputController implements PickleLivePage {
 
   setMode(mode: LivePointerMode): void {
     this.mode = mode === 'trackpad' ? 'trackpad' : 'direct';
+    this.keepCursorInView();
+    this.ui.viewChanged();
+  }
+
+  /** 그릴 커서의 화면 자리. 트랙패드 모드가 아니면 없다. */
+  cursorOnScreen(): Point | null {
+    if (this.mode !== 'trackpad' || !this.view.scale) return null;
+    return this.view.toScreen(this.cursor ?? this.view.middle());
+  }
+
+  /** 화면 크기가 바뀌었다(돌리기·키보드). */
+  resize(screen: Size, video: Size): void {
+    this.view.resize(screen, video);
+    if (this.mode === 'trackpad' && this.cursor) this.view.follow(this.cursor);
+    this.ui.viewChanged();
   }
 
   tap(x: number, y: number): void {
@@ -71,12 +86,13 @@ export class InputController implements PickleLivePage {
   moveCursor(dx: number, dy: number): void {
     const scale = this.view.scale;
     if (!scale) return;
-    const from = this.cursor ?? this.middle();
+    const from = this.cursor ?? this.view.middle();
     this.moveTo(this.view.clampToVideo({ x: from.x + dx / scale, y: from.y + dy / scale }));
   }
 
   zoom(factor: number, x: number, y: number): void {
     this.view.zoomAt(factor, x, y);
+    if (this.mode === 'trackpad' && this.cursor) this.view.follow(this.cursor);
     this.ui.viewChanged();
   }
 
@@ -87,6 +103,7 @@ export class InputController implements PickleLivePage {
 
   center(): void {
     this.view.reset();
+    this.keepCursorInView();
     this.ui.viewChanged();
   }
 
@@ -128,14 +145,15 @@ export class InputController implements PickleLivePage {
     this.drag = null;
   }
 
-  private middle(): Point {
-    return { x: this.view.video.width / 2, y: this.view.video.height / 2 };
+  /** 보이는 곳을 옮긴 뒤 커서가 밖에 있으면 가운데로 데려온다(보던 곳을 두고). 다음 조작 때 컨테이너도 따라온다. */
+  private keepCursorInView(): void {
+    if (this.mode === 'trackpad' && this.cursor && !this.view.isVisible(this.cursor)) this.cursor = this.view.middle();
   }
 
   /** 직접 모드는 그 점으로, 트랙패드 모드는 커서 자리로. 누를 곳이 없으면 거짓. */
   private aim(x: number, y: number): boolean {
     if (!this.view.scale) return false;
-    const p = this.mode === 'trackpad' ? (this.cursor ?? this.middle()) : this.view.toVideo(x, y);
+    const p = this.mode === 'trackpad' ? (this.cursor ?? this.view.middle()) : this.view.toVideo(x, y);
     if (!p) return false;
     this.moveTo(p);
     return true;
@@ -144,5 +162,8 @@ export class InputController implements PickleLivePage {
   private moveTo(p: Point): void {
     this.cursor = p;
     this.send({ t: 'move', x: Math.round(p.x), y: Math.round(p.y) });
+    if (this.mode !== 'trackpad') return;
+    this.view.follow(p);
+    this.ui.viewChanged();
   }
 }

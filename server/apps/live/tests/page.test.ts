@@ -54,6 +54,83 @@ describe('좌표', () => {
   });
 });
 
+describe('보이는 곳', () => {
+  const video = { width: 1280, height: 720 };
+  const portrait = { width: 400, height: 800 };
+  const landscape = { width: 800, height: 360 };
+
+  function at(screen: { width: number; height: number }) {
+    const t = make();
+    t.input.resize(screen, video);
+    return t;
+  }
+
+  it('세로는 1.8배로 가운데, 가로는 폭에 꽉 차게 열고 「가운데로」가 돌려놓는다', () => {
+    const { view, input } = at(portrait);
+    expect(view.zoom).toBe(1.8);
+    expect(view.toVideo(200, 400)).toEqual({ x: 640, y: 360 });
+    input.zoom(0.1, 200, 400);
+    expect([view.zoom, view.toScreen({ x: 0, y: 0 }).x, view.toScreen({ x: 1280, y: 0 }).x]).toEqual([1, 0, 400]);
+    input.center();
+    expect(view.zoom).toBe(1.8);
+
+    input.resize(landscape, video);
+    expect(view.scale * video.width).toBeCloseTo(800);
+    expect(view.toVideo(400, 180)!.y).toBeCloseTo(360);
+  });
+
+  it('확대한 채 옮기면 영상의 네 모서리에 닿고 빈 곳은 생기지 않는다', () => {
+    const { view, input } = at(portrait);
+    input.pan(9999, 9999);
+    expect(view.toVideo(0, view.toScreen({ x: 0, y: 0 }).y)!.x).toBeCloseTo(0);
+    expect(view.toScreen({ x: 0, y: 0 }).x).toBeCloseTo(0);
+    input.pan(-9999, -9999);
+    expect(view.toScreen({ x: 1280, y: 720 }).x).toBeCloseTo(400);
+  });
+
+  it('누른 자리와 끈 자리는 확대를 거쳐 영상 좌표가 된다', () => {
+    const { view, input, sent } = at(portrait);
+    input.pan(-9999, 0);
+    const from = view.toScreen({ x: 1200, y: 100 });
+    const to = view.toScreen({ x: 1100, y: 100 });
+    input.dragStart(from.x, from.y);
+    input.dragMove(to.x, to.y);
+    input.dragEnd();
+    expect(sent.filter((m) => m.t === 'move')).toEqual([{ t: 'move', x: 1200, y: 100 }, { t: 'move', x: 1100, y: 100 }]);
+  });
+
+  it('키보드로 높이가 줄어도 배율과 보던 가운데가 남고 누른 자리가 맞는다', () => {
+    const { view, input } = at(portrait);
+    input.pan(-100, 0);
+    const scale = view.scale;
+    const middle = view.middle();
+    input.resize({ width: 400, height: 200 }, video);
+    expect(view.scale).toBeCloseTo(scale);
+    expect(view.middle().x).toBeCloseTo(middle.x);
+    expect(view.middle().y).toBeCloseTo(middle.y);
+    const s = view.toScreen({ x: 700, y: 300 });
+    expect(view.toVideo(s.x, s.y)!.x).toBeCloseTo(700);
+  });
+
+  it('트랙패드 커서는 트랙패드 모드에서만 있고, 화면 밖으로 가지 않게 보이는 곳이 따라간다', () => {
+    const { view, input } = at(portrait);
+    expect(input.cursorOnScreen()).toBeNull();
+    input.setMode('trackpad');
+    expect(input.cursorOnScreen()).toEqual({ x: 200, y: 400 });
+    input.moveCursor(100, 0);
+    expect(input.cursorOnScreen()!.x).toBeCloseTo(300);
+    input.moveCursor(100, 0);
+    expect(input.cursorOnScreen()!.x).toBeCloseTo(352);
+    input.moveCursor(9999, 0);
+    expect(input.cursorOnScreen()!.x).toBeGreaterThan(399);
+    expect(view.toScreen({ x: 1280, y: 0 }).x).toBeCloseTo(400);
+    input.center();
+    expect(input.cursorOnScreen()).toEqual({ x: 200, y: 400 });
+    input.setMode('direct');
+    expect(input.cursorOnScreen()).toBeNull();
+  });
+});
+
 describe('글', () => {
   it('직전 값과 달라진 부분만 지우고 넣는다(한글 조합)', () => {
     expect(textDiff('안녕ㅎ', '안녕하')).toEqual({ erase: 1, insert: ['하'] });

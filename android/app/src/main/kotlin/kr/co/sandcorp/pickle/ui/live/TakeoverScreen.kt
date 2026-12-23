@@ -5,6 +5,7 @@ import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -193,14 +195,14 @@ internal fun TakeoverScreen(
 @Composable
 private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAnswer?, now: () -> Long, onBack: () -> Unit, onAnswer: (Boolean) -> Unit) {
     val sending = answer != null && !answer.failed
+    // 끝난 요청에는 답할 것이 없다. 다른 기기에서 연 것과 열지 못한 것은 아직 열려 있다.
+    val answerable = !sending && state.phase != LivePhase.NotPending && state.phase != LivePhase.BrowserGone
     Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) {
             Icon(painterResource(PickleIcons.ArrowBack), contentDescription = stringResource(R.string.takeover_back), modifier = Modifier.size(PickleTheme.sizes.icon))
         }
         Column(Modifier.weight(1f)) {
-            // 호스트는 줄이지 않는다: 잘리면 어느 사이트인지 속을 수 있다.
-            val host = state.host ?: open.cardHost
-            Text(host.ifEmpty { stringResource(R.string.takeover_unknown_host) }, style = MaterialTheme.typography.titleSmall)
+            HostName((state.host ?: open.cardHost).ifEmpty { stringResource(R.string.takeover_unknown_host) })
             state.countdown?.let { countdown ->
                 var tick by remember { mutableLongStateOf(now()) }
                 LaunchedEffect(countdown) {
@@ -214,7 +216,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
                 TimeLeft(((countdown.endsAtMs - latest) / 1000).coerceAtLeast(0), countdown.capped)
             }
         }
-        Button(onClick = { onAnswer(true) }, enabled = !sending) { Text(stringResource(R.string.takeover_done)) }
+        Button(onClick = { onAnswer(true) }, enabled = answerable) { Text(stringResource(R.string.takeover_done)) }
         var menu by remember { mutableStateOf(false) }
         Box {
             IconButton(onClick = { menu = true }) {
@@ -223,7 +225,7 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.takeover_dismiss)) },
-                    enabled = !sending,
+                    enabled = answerable,
                     onClick = {
                         menu = false
                         onAnswer(false)
@@ -232,6 +234,20 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
             }
         }
     }
+}
+
+/** 한 줄. 넘치면 앞을 줄여 끝(등록 도메인 쪽)을 남기고, 누르면 전체를 보인다. */
+@Composable
+private fun HostName(host: String) {
+    var full by remember(host) { mutableStateOf(false) }
+    Text(
+        host,
+        Modifier.clickable { full = !full },
+        overflow = TextOverflow.StartEllipsis,
+        softWrap = full,
+        maxLines = if (full) Int.MAX_VALUE else 1,
+        style = MaterialTheme.typography.titleSmall,
+    )
 }
 
 /** 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」. 5분 아래면 강조. */

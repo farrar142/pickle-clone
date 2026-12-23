@@ -160,6 +160,7 @@ class TakeoverTest {
             assertFalse(allowContentAccess)
             assertFalse(domStorageEnabled)
         }
+        assertEquals(1, shadowOf(web).webChromeClient.defaultVideoPoster!!.width)
         assertEquals("https://live.example.test/s/#t", shadowOf(web).lastLoadedUrl)
 
         val engine = t.open.value!!.engine
@@ -175,9 +176,22 @@ class TakeoverTest {
         rule.onNodeWithText("가운데로").performClick()
         rule.runOnIdle { assertEquals("window.pickleLive&&window.pickleLive.center()", shadowOf(web).lastEvaluatedJavascript) }
 
+        rule.onNodeWithText("다 했어요").assertIsEnabled()
         rule.runOnIdle { engine.pageState(1, "replaced") }
         rule.onNodeWithText("다른 기기에서 열었어요").assertExists()
         assertEquals(LivePhase.Replaced, engine.state.value.phase)
+        rule.onNodeWithText("다 했어요").assertIsEnabled()
+    }
+
+    @Test
+    fun 끝난_요청_화면에서는_다_했어요가_꺼진다() {
+        fake.on("POST", "/v1/requests/$requestId/live-view/prepare", "{}", status = 202)
+        fake.on("GET", "/v1/requests/$requestId/live-view", """{"status":"not_pending","error":null,"url":null}""")
+        val t = takeovers()
+        rule.setContent { PickleTheme { TakeoverHost(t, now = { 0 }) } }
+        rule.runOnIdle { t.show(requestId, "shop.example") }
+        rule.waitUntil(5_000) { t.open.value?.engine?.state?.value?.phase == LivePhase.NotPending }
+        rule.onNodeWithText("다 했어요").assertIsNotEnabled()
     }
 
     @Test
