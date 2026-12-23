@@ -125,6 +125,10 @@ private fun PhoneScreen(
             if (ui.phase == PhonePhase.Connecting) {
                 Text(stringResource(R.string.call_connecting), Modifier.padding(top = PickleTheme.spacing.sm), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
             }
+            // 대본이 말하는 줄을 내가 한 말로 읽지 않게 무엇을 골랐는지 통화 내내 보인다.
+            ui.script?.let {
+                Text(stringResource(R.string.phone_script_chosen, stringResource(scriptText(it))), Modifier.padding(top = PickleTheme.spacing.sm), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+            }
             ui.error?.let {
                 Text(
                     stringResource(if (it == PhoneError.Request) R.string.phone_request_failed else R.string.phone_mic_denied),

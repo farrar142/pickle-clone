@@ -162,6 +162,8 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     await own(db, userId, id);
     const callId = await answerRing(ctx, userId, id, 'declined');
     await closeCall({ db, redis, rooms }, callId, 'user', now());
+    // 결과는 worker 가 낸다. 넣지 못해도 worker 의 정리가 낸다.
+    await ctx.phoneQueue.add('call', { phoneCallId: id, userId }, { jobId: `phone-declined-${id}` }).catch((e) => _req.log.error({ error: (e as Error).name }, '거절한 전화의 결과를 줄 세우지 못함'));
     return reply.status(204).send();
   });
 }

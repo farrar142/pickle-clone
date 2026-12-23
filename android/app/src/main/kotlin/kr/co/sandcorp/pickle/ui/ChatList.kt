@@ -1,6 +1,5 @@
 package kr.co.sandcorp.pickle.ui
 
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +43,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kr.co.sandcorp.pickle.R
@@ -65,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 
 const val OLDER_LOADING_TAG = "older-loading"
 private const val START_KEY = "start"
+private const val PHONE_SEEN_AFTER_MILLIS = 3_000L
 
 /** 답해야 닫히는 카드(허락·입력 카드)가 아직 열려 있다. */
 internal fun ChatItem.isOpenCard(state: ChatState): Boolean = cardId?.let { state.isOpen(it) } == true
@@ -161,9 +164,12 @@ internal fun ChatList(
         val notifier = PushNotifier(context)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             launch { snapshotFlow { if (positioned) seenTaskCards(shown, listState.layoutInfo) else emptySet() }.collect(notifier::cancelSeen) }
-            // 결과 말풍선을 본 연습 전화의 알림도 거둔다.
+            // 결과 말풍선을 본 연습 전화의 알림도 거둔다. 홈으로 나가는 사이에 그려진 것은 본 것이 아니라 잠시 떠 있어야 센다.
             snapshotFlow { if (positioned) visibleItems(shown, listState.layoutInfo).mapNotNull { (it.body["fromCall"] as? JsonPrimitive)?.content } else emptyList() }
-                .collect { ids -> ids.forEach(notifier::seenPhone) }
+                .collectLatest { ids ->
+                    delay(PHONE_SEEN_AFTER_MILLIS)
+                    ids.forEach(notifier::seenPhone)
+                }
         }
     }
 
