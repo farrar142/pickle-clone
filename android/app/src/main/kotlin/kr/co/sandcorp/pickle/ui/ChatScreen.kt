@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import kr.co.sandcorp.pickle.ui.peer.ContactsTab
+import kr.co.sandcorp.pickle.ui.peer.PeerCardActions
+import kr.co.sandcorp.pickle.ui.peer.LocalContacts
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
 import kr.co.sandcorp.pickle.designsystem.Text
@@ -107,6 +109,14 @@ fun ChatHomeScreen(
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
         if (chatRequests > 0) tab = MainTab.Chat
         if (chatRequests > 0 && focusCardId != null) archiveActions.onCloseViewer()
+    }
+    // 추가 링크로 들어오면 연락처 탭이 「추가 확인」을 띄운다.
+    val pendingContact = LocalContacts.current?.pendingContact?.collectAsState()?.value
+    androidx.compose.runtime.LaunchedEffect(pendingContact) {
+        if (pendingContact != null) {
+            tab = MainTab.Contacts
+            archiveActions.onCloseViewer()
+        }
     }
     // 시작 탭이 아니면 뒤로 가기는 채팅 탭으로(앱을 닫지 않는다).
     BackHandler(enabled = tab != MainTab.Chat && viewer == null) { tab = MainTab.Chat }
@@ -398,7 +408,7 @@ private fun InputBar(text: String, onText: (String) -> Unit, onSend: (String) ->
 }
 
 @Composable
-fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: kr.co.sandcorp.pickle.live.Takeovers, onSignOut: () -> Unit) {
+fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEngine, archive: ArchiveEngine, bundles: kr.co.sandcorp.pickle.protocol.BundleStore, chatRequests: Int = 0, loadDevices: suspend () -> List<kr.co.sandcorp.pickle.protocol.LoggedInDevice>?, focusCardId: String? = null, onCardFocused: () -> Unit = {}, notifications: NotificationSetting = NotificationSetting(), permission: PermissionUi = PermissionUi(), vault: Vault? = null, takeovers: kr.co.sandcorp.pickle.live.Takeovers, peer: PeerCardActions = PeerCardActions(), onSignOut: () -> Unit) {
     val state by chat.state.collectAsState()
     val list by archive.state.collectAsState()
     val viewer by archive.viewer.collectAsState()
@@ -407,7 +417,7 @@ fun ChatScreen(pickleName: String?, chat: kr.co.sandcorp.pickle.protocol.ChatEng
     // 화면에서 뒤로 나와도 카드가 남은 시간을 보인다.
     val countdowns = openTakeover?.let { open -> open.engine.state.collectAsState().value.countdown?.let { mapOf(open.requestId to it) } }.orEmpty()
     val takeoverActions = TakeoverCardActions(takeovers.canOpen, takeovers::show, takeovers::answer, takeoverAnswers, countdowns)
-    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
+    ChatHomeScreen(pickleName, state, onSend = askingNotificationOnFirstSend(chat::send), onChoose = chat::choose, onSignOut = onSignOut, onRetry = chat::retry, archive = list, viewer = viewer, archiveActions = rememberArchiveActions(archive), cards = rememberCardsUi(state, bundles).copy(onAnswerPermission = chat::answerPermission, vault = vault, takeover = takeoverActions, peer = peer), chatRequests = chatRequests, loadDevices = loadDevices, focusCardId = focusCardId, onCardFocused = onCardFocused, notifications = notifications, permission = permission, onLoadOlder = chat::loadOlder)
 }
 
 private fun hasOpenInputCard(state: ChatState): Boolean = state.items.any { it.isInputCard && it.isOpenCard(state) }

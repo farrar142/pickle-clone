@@ -1,6 +1,7 @@
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines } from './autonomy.js';
 import { NOW_GUIDE } from './now.js';
+import { appointmentLines, peerLines, type PromptAppointment, type PromptPeer } from './ownerPeer.js';
 import { SETTING_GUIDE } from './settings.js';
 import { TAKEOVER_GUIDES } from './takeover.js';
 import { HUMAN_STEP_GUIDE, VAULT_GUIDES, VAULT_TURN_GUIDES, vaultSecretLine, type VaultSecret } from './vault.js';
@@ -36,6 +37,10 @@ export interface PromptContext {
   waiting?: Array<{ id?: string; task: string; title: string; rows?: Array<{ label: string; value: string }>; options: Array<{ id?: string; label: string; declines?: boolean }>; askedAt?: string; reminded?: boolean; input?: boolean }>;
   /** 사용자의 마지막 말 뒤에 버튼으로 답해, 그 말이 반영되지 않은 채 진행에 들어간 허락(대화 차례). */
   lateAnswers?: Array<{ title: string; rows: Array<{ label: string; value: string }>; answer: string }>;
+  /** 연락처·용건(대화 차례, 명세 05 §4). */
+  peer?: PromptPeer;
+  /** 확정한 약속의 시각·장소(대화 차례와 넘긴 작업, 명세 05 §6). */
+  appointments?: PromptAppointment[];
 }
 
 /**
@@ -89,6 +94,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 허락·확인을 어느 카드나 단계에서 받았는지 같은 절차는 묻지 않으면 말하지 않습니다.',
   );
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
+  if (ctx.peer) lines.push(...peerLines(ctx.peer));
+  lines.push(...appointmentLines(ctx.appointments ?? []));
   lines.push('', ...autonomyLines(ctx.autonomy, ctx.vault !== undefined));
   const takeover = ctx.takeover === true && ctx.computer === true && !ctx.settingTools;
   if (takeover) lines.push('', ...TAKEOVER_GUIDES.map((g) => `- ${g}`));

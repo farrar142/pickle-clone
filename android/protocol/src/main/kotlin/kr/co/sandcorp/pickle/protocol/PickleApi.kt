@@ -67,10 +67,11 @@ class PickleApi(
             WireJson.decodeFromString<MeResponse>(it)
         }
 
-    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean): ApiResult<NotificationSettings> =
+    /** null 인 칸은 그대로 둔다. */
+    suspend fun saveNotificationSettings(accessToken: String, taskDone: Boolean? = null, peer: Boolean? = null): ApiResult<NotificationSettings> =
         send(
             Request.Builder().url(url("v1/settings/notifications")).header("Authorization", "Bearer $accessToken")
-                .put(WireJson.encodeToString(NotificationSettings(taskDone)).toRequestBody(jsonType)).build(),
+                .put(WireJson.encodeToString(NotificationSettings(taskDone, peer)).toRequestBody(jsonType)).build(),
         ) { WireJson.decodeFromString<NotificationSettings>(it) }
 
     suspend fun agreeTerms(accessToken: String, version: String): ApiResult<StepResponse> =
@@ -153,7 +154,7 @@ class PickleApi(
         }
     }
 
-    private fun authorizedGet(path: String, accessToken: String): Request =
+    internal fun authorizedGet(path: String, accessToken: String): Request =
         Request.Builder().url(url(path)).header("Authorization", "Bearer $accessToken").get().build()
 
     private suspend fun sendBytes(request: Request): ApiResult<ByteArray> = withContext(Dispatchers.IO) {
@@ -172,7 +173,7 @@ class PickleApi(
 
     private fun url(path: String) = baseUrl.newBuilder().addPathSegments(path).build()
 
-    private fun post(path: String, json: String, token: String? = null, headers: Map<String, String> = emptyMap()): Request =
+    internal fun post(path: String, json: String, token: String? = null, headers: Map<String, String> = emptyMap()): Request =
         Request.Builder()
             .url(url(path))
             .apply {
@@ -182,7 +183,7 @@ class PickleApi(
             .post(json.toRequestBody(jsonType))
             .build()
 
-    private suspend fun <T> send(request: Request, parse: (String) -> T): ApiResult<T> = withContext(Dispatchers.IO) {
+    internal suspend fun <T> send(request: Request, parse: (String) -> T): ApiResult<T> = withContext(Dispatchers.IO) {
         try {
             http.newCall(request).execute().use { res ->
                 val body = res.body.string()

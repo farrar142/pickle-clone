@@ -166,6 +166,9 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     implementation(libs.androidx.browser)
+    // 연락처 QR: 찍기(Play 서비스)와 그리기.
+    implementation(libs.play.services.code.scanner)
+    implementation(libs.zxing.core)
     // FCM. google-services.json 이 없는 빌드에서는 FirebaseApp 이 안 만들어져 이 경로 전체가 꺼진 채로 돈다.
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)

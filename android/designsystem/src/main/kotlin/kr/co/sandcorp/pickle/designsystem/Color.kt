@@ -86,6 +86,10 @@ internal val DarkColors: ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF333532),
 )
 
+/** QR 은 테마와 무관하게 흰 바탕에 검은 점이어야 읽힌다. */
+val QrDark = Color(0xFF000000)
+val QrLight = Color(0xFFFFFFFF)
+
 /** Material 역할에 없는 의미 색. */
 @Immutable
 data class PickleSemanticColors(

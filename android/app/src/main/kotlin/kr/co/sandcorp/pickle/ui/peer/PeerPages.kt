@@ -1,0 +1,192 @@
+package kr.co.sandcorp.pickle.ui.peer
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.BlockedPerson
+import kr.co.sandcorp.pickle.protocol.Fact
+import kr.co.sandcorp.pickle.protocol.NeverItem
+
+private const val NEVER_MAX = 100
+
+/** 바꾸는 호출 하나. 되면 다시 읽고, 안 되면 [failed]. */
+private class Changes(private val run: (suspend () -> ApiResult<Unit>, () -> Unit) -> Unit, val failed: Boolean) {
+    operator fun invoke(call: suspend () -> ApiResult<Unit>, done: () -> Unit) = run(call, done)
+}
+
+@Composable
+private fun rememberChanges(reload: () -> Unit): Changes {
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    return Changes({ call, done ->
+        failed = false
+        scope.launch {
+            if (call() is ApiResult.Ok) {
+                done()
+                reload()
+            } else {
+                failed = true
+            }
+        }
+    }, failed)
+}
+
+/** 「말하지 않는 것」. */
+@Composable
+internal fun NeverPage(ui: ContactsUi) {
+    val loader = rememberLoad<List<NeverItem>>(Unit) { ui.service.neverItems() }
+    val change = rememberChanges(loader.reload)
+    var input by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        LoadContent(loader, R.string.list_failed) { items ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(input, { input = it.take(NEVER_MAX) }, singleLine = true, modifier = Modifier.weight(1f))
+                TextButton(onClick = { change({ ui.service.addNever(input.trim()) }) { input = "" } }, enabled = input.isNotBlank()) {
+                    Text(stringResource(R.string.contact_add))
+                }
+            }
+            if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
+            if (items.isEmpty()) {
+                Centered(stringResource(R.string.never_empty))
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(items, key = { it.id }) { item ->
+                        PeerRow(item.text) {
+                            TextButton(onClick = { change({ ui.service.deleteNever(item.id) }) {} }) { Text(stringResource(R.string.contact_delete)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 「차단한 사람」. */
+@Composable
+internal fun BlockedPage(ui: ContactsUi) {
+    val loader = rememberLoad<List<BlockedPerson>>(Unit) { ui.service.blocks() }
+    val change = rememberChanges(loader.reload)
+    Column(Modifier.fillMaxSize()) {
+        if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
+        LoadContent(loader, R.string.list_failed) { people ->
+            if (people.isEmpty()) return@LoadContent Centered(stringResource(R.string.blocked_empty))
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(people, key = { it.id }) { p ->
+                    PeerRow(p.name) {
+                        TextButton(onClick = { change({ ui.service.unblock(p.id) }) {} }) { Text(stringResource(R.string.blocked_unblock)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val CATEGORIES = listOf(
+    "general" to R.string.category_general,
+    "hobby" to R.string.category_hobby,
+    "schedule" to R.string.category_schedule,
+    "place" to R.string.category_place,
+    "health" to R.string.category_health,
+    "money" to R.string.category_money,
+    "relationship" to R.string.category_relationship,
+    "belief" to R.string.category_belief,
+    "other" to R.string.category_other,
+)
+
+/** 분류를 고를 때의 「누구까지」(명세 05 §6). */
+private fun categoryLevel(category: String) = when (category) {
+    "general", "hobby" -> "acquaintance"
+    "schedule", "place" -> "close"
+    else -> "all"
+}
+
+/** 「피클이 아는 것」. */
+@Composable
+internal fun FactsPage(ui: ContactsUi) {
+    val loader = rememberLoad<List<Fact>>(Unit) { ui.service.facts() }
+    val change = rememberChanges(loader.reload)
+    var editing by remember { mutableStateOf<Fact?>(null) }
+    Column(Modifier.fillMaxSize()) {
+        if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
+        LoadContent(loader, R.string.list_failed) { facts ->
+            if (facts.isEmpty()) return@LoadContent Centered(stringResource(R.string.facts_empty))
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(facts, key = { it.id }) { f ->
+                    val category = CATEGORIES.firstOrNull { it.first == f.category }?.second ?: R.string.category_other
+                    PeerRow(f.text, "${stringResource(category)} · ${stringResource(levelLabel(f.minLevel))}") {
+                        TextButton(onClick = { editing = f }) { Text(stringResource(R.string.fact_edit)) }
+                        TextButton(onClick = { change({ ui.service.deleteFact(f.id) }) {} }) { Text(stringResource(R.string.contact_delete)) }
+                    }
+                }
+            }
+        }
+    }
+    editing?.let { fact ->
+        FactDialog(fact, onDismiss = { editing = null }) { next ->
+            editing = null
+            change({ ui.service.updateFact(next.id, next.text, next.category, next.minLevel) }) {}
+        }
+    }
+}
+
+@Composable
+private fun FactDialog(fact: Fact, onDismiss: () -> Unit, onSave: (Fact) -> Unit) {
+    var draft by remember(fact) { mutableStateOf(fact) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(draft.text, { draft = draft.copy(text = it) }, modifier = Modifier.fillMaxWidth())
+                Chips(CATEGORIES, draft.category, enabled = { true }) { draft = draft.copy(category = it, minLevel = categoryLevel(it)) }
+                // 민감한 분류는 「전부 공유」 아래로 내리지 못한다.
+                val locked = categoryLevel(draft.category) == "all"
+                Chips(CONTACT_LEVELS, draft.minLevel, enabled = { !locked || it == "all" }) { draft = draft.copy(minLevel = it) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(draft.copy(text = draft.text.trim())) }, enabled = draft.text.isNotBlank()) {
+                Text(stringResource(R.string.vault_update))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun Chips(options: List<Pair<String, Int>>, selected: String, enabled: (String) -> Boolean, onSelect: (String) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(PickleTheme.spacing.sm),
+    ) {
+        for ((value, label) in options) {
+            FilterChip(selected = value == selected, onClick = { onSelect(value) }, enabled = enabled(value), label = { Text(stringResource(label)) })
+        }
+    }
+}

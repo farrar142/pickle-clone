@@ -6,8 +6,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -48,7 +51,7 @@ internal class LiveWebHolder(private val allowed: (String) -> Boolean) {
             engine.pageLost(page.generation)
             return View(context)
         }
-        return WebView(context).also {
+        return LiveWebView(context).also {
             configureLiveWebView(it, allowed, engine, page.generation, onGone = ::release)
             web = it
             it.loadUrl(page.url)
@@ -68,6 +71,19 @@ internal class LiveWebHolder(private val allowed: (String) -> Boolean) {
         }
         web = null
         engine = null
+    }
+}
+
+/** 여기서 친 글은 남의 사이트에 넣는 값이라 키보드가 배우지도 추천하지도 않게 한다. 입력 종류는 그대로다(비밀번호 형식이면 한글이 막힌다). */
+internal class LiveWebView(context: Context) : WebView(context) {
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        // 페이지의 값이 먼저 채워져야 덮이지 않는다.
+        val connection = super.onCreateInputConnection(outAttrs)
+        outAttrs.imeOptions = outAttrs.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        if (outAttrs.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {
+            outAttrs.inputType = outAttrs.inputType or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        return connection
     }
 }
 
