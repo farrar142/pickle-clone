@@ -2,6 +2,7 @@ import { Worker } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, tasks } from '@pickle/db';
+import { Subscriber } from '@pickle/events';
 import { QUEUE_COMPUTER } from '@pickle/queues';
 import { SLOT_QUEUED_LABEL } from '../src/slots.js';
 import { startWorkers, type WorkersOptions } from '../src/workers.js';
@@ -9,17 +10,20 @@ import { deferred, FakeComputer, scriptedRouter, seedTask, textReply } from './c
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
+let subscriber: Subscriber;
 beforeAll(async () => {
   e = await createEnv();
+  subscriber = new Subscriber(e.redis.duplicate());
 });
 afterAll(async () => {
+  await subscriber.close();
   await e.close();
 });
 
 const labelOf = async (taskId: string) => ((await e.t.db.select().from(cards).where(eq(cards.taskId, taskId)))[0]!.state as { currentLabel: string | null }).currentLabel;
 const row = async (taskId: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!;
 
-/** 시험마다 줄이 섞이지 않게 접두사를 새로 쓴다. `until` 은 컴퓨터·job 사건이 날 때마다 다시 본다. */
+/** 시험마다 줄이 섞이지 않게 접두사를 새로 쓴다. `until` 은 컴퓨터·job 사건(과 `untilQueuedLabel` 은 카드 사건)이 날 때마다 다시 본다. */
 function harness(name: string, options: Partial<WorkersOptions> = {}) {
   const computer = new FakeComputer();
   let waiters: Array<() => void> = [];
@@ -48,7 +52,13 @@ function harness(name: string, options: Partial<WorkersOptions> = {}) {
     await q.add('task', { taskId, userId }, { jobId: `task-${taskId}` });
     await q.close();
   };
-  return { computer, prefix, start, until, enqueue };
+  /** 대기 까닭은 큐 이벤트를 받은 뒤에 적혀 컴퓨터·job 사건이 더는 없을 수 있다: 사용자의 카드 사건에도 깨운다. */
+  const untilQueuedLabel = async (taskId: string, userId: string) => {
+    const off = await subscriber.subscribe(userId, wake);
+    await until(async () => (await labelOf(taskId)) === SLOT_QUEUED_LABEL);
+    await off();
+  };
+  return { computer, prefix, start, until, untilQueuedLabel, enqueue };
 }
 
 describe('컴퓨터 칸이 다 참', () => {
@@ -64,7 +74,7 @@ describe('컴퓨터 칸이 다 참', () => {
     await h.until(async () => (await row(second.taskId)).status === 'succeeded');
     expect(await row(first.taskId)).toMatchObject({ errorCode: null });
     expect((await row(first.taskId)).status).not.toBe('failed');
-    await h.until(async () => (await labelOf(first.taskId)) === SLOT_QUEUED_LABEL);
+    await h.untilQueuedLabel(first.taskId, a);
     h.computer.full.delete(first.taskId);
     await h.until(async () => (await row(first.taskId)).status === 'succeeded');
     await workers.close();
@@ -83,7 +93,7 @@ describe('컴퓨터 칸이 다 참', () => {
     const workers = h.start();
     await h.enqueue(first.taskId, a);
     await h.enqueue(second.taskId, b);
-    await h.until(async () => (await labelOf(second.taskId)) === SLOT_QUEUED_LABEL);
+    await h.untilQueuedLabel(second.taskId, b);
     expect(await row(second.taskId)).toMatchObject({ status: 'queued' });
     gate.resolve();
     await h.until(async () => (await row(second.taskId)).status === 'succeeded');

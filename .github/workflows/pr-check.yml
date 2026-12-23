@@ -97,6 +97,8 @@ jobs:
       MINIO_ROOT_PASSWORD: pickle-ci-only
       # 컴퓨터 도구 시험이 CDP 로 붙을 Chromium(러너에 미리 깔려 있다).
       CHROMIUM_PATH: google-chrome
+      # typecheck 가 전부 짓는다. 뒤 단계의 시험은 다시 짓지 않는다(scripts/build-deps.sh).
+      PICKLE_BUILT: "1"
     services:
       postgres:
         image: postgres:18-alpine
@@ -131,9 +133,13 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && exit 0; sleep 1; done
           docker logs minio; exit 1
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
+      - name: lint · typecheck
+        run: |
+          pnpm lint & lint=$!
+          pnpm typecheck
+          wait "$lint"
+      # 이미 지었으니 의존 순서가 필요 없다 — 가장 긴 worker 가 앞 패키지를 기다리지 않는다.
+      - run: pnpm -r --no-sort test
       # 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다.
       - name: 로그인 e2e
         run: deploy/vault-node/test.sh pnpm test:vault-e2e
