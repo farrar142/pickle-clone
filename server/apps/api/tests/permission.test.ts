@@ -47,6 +47,20 @@ const bubbles = (userId: string) => h.t.db.select().from(messages).where(and(eq(
 const patched = (c: TestWs, cardId: string) => c.frames.filter((f) => f.type === 'card.patch' && f.payload.cardId === cardId);
 
 describe('permission.answer', () => {
+  it('직접 조작 요청은 버튼으로도 채팅 승인으로도 확정하지 않고, 그만두는 말만 cancelled 로 닫는다', async () => {
+    const w = await waiting();
+    await h.t.db.update(permissionRequests).set({ kind: 'takeover', takeover: { host: 'shop.example', reason: '캡차', openedAt: null, capAt: new Date().toISOString(), session: 0, result: null } }).where(eq(permissionRequests.id, w.requestId));
+    const c = await connect(w.s);
+    c.send('permission.answer', { requestId: w.requestId, optionId: 'o1' });
+    expect((await c.waitForFrame('error')).payload).toEqual({ code: 'permission_not_found', requestId: w.requestId });
+    const answer = (o: { declined?: boolean }) =>
+      h.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId: w.s.user.id, requestId: w.requestId, taskId: w.taskId, optionId: null, answerText: '다 했어', answeredBy: 'chat', at: new Date(), ...o }, async () => null));
+    await expect(answer({})).rejects.toThrow('직접 조작');
+    await answer({ declined: true });
+    const [r] = await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, w.requestId));
+    expect(r).toMatchObject({ status: 'answered', answeredBy: 'chat', optionId: null, takeover: { result: 'cancelled' } });
+  });
+
   it('확정하고 내 말풍선·카드 패치를 남기고 기다리는 job 을 깨우며, 재접속하면 닫힌 카드가 재생된다', async () => {
     const w = await waiting();
     const sub = h.redis.duplicate();

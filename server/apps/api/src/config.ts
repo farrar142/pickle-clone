@@ -1,3 +1,5 @@
+import { TAKEOVER_DEFAULTS } from '@pickle/protocol';
+
 export interface Config {
   publicBaseUrl: string;
   authIssuer: string;
@@ -27,6 +29,18 @@ export interface Config {
   trustedProxies: string[];
   androidPackage: string;
   redisUrl: string;
+  /** 브라우저 직접 조작(넷째 조각). `null` 이면 꺼진다. */
+  live: LiveConfig | null;
+}
+
+export interface LiveConfig {
+  publicUrl: string;
+  /** live → api 내부 API 의 공유 비밀. */
+  internalToken: string;
+  turnUrls: string[];
+  turnSecret: string;
+  /** 넘겨받은 뒤 마지막 조작부터의 시간. */
+  driveSeconds: number;
 }
 
 // 릴리스 서명 키(pickle-release)의 공개 지문. 다른 지문은 ASSETLINKS_EXTRA_SHA256 으로 더한다.
@@ -47,6 +61,25 @@ function int(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) throw new Error(`환경 변수 ${key} 는 양의 정수여야 한다: ${raw}`);
   return n;
+}
+
+const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+
+function loadLive(env: NodeJS.ProcessEnv): LiveConfig | null {
+  if (!env.LIVE_PUBLIC_URL) return null;
+  const turnUrls = list(env.LIVE_TURN_URLS);
+  const missing = [!env.LIVE_INTERNAL_TOKEN && 'LIVE_INTERNAL_TOKEN', turnUrls.length === 0 && 'LIVE_TURN_URLS', !env.LIVE_TURN_SECRET && 'LIVE_TURN_SECRET'].filter(Boolean);
+  if (missing.length > 0) {
+    console.warn(`[api] 직접 조작을 끈다 — 빠진 키: ${missing.join(', ')}`);
+    return null;
+  }
+  return {
+    publicUrl: env.LIVE_PUBLIC_URL.replace(/\/+$/, ''),
+    internalToken: env.LIVE_INTERNAL_TOKEN!,
+    turnUrls,
+    turnSecret: env.LIVE_TURN_SECRET!,
+    driveSeconds: int(env, 'TAKEOVER_DRIVE_SECONDS', TAKEOVER_DEFAULTS.driveSeconds),
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -76,5 +109,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
     androidPackage: env.ANDROID_PACKAGE || 'kr.co.sandcorp.pickle',
     redisUrl: required(env, 'REDIS_URL'),
+    live: loadLive(env),
   };
 }
