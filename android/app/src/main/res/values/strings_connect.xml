@@ -56,10 +56,10 @@
     <string name="connect_does_naver">메일 읽기</string>
     <string name="connect_does_not_naver">하지 않는 일: 메일 보내기·지우기, 읽음 표시 바꾸기</string>
     <string name="connect_naver_warning">이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 한다</string>
-    <string name="connect_naver_steps_title">네이버에서 먼저 할 일</string>
-    <string name="connect_naver_step_2fa">내정보 → 보안설정에서 2단계 인증 켜기</string>
-    <string name="connect_naver_step_password">2단계 인증 관리에서 애플리케이션 비밀번호 만들기</string>
-    <string name="connect_naver_step_imap">메일 환경설정 → POP3/IMAP 설정에서 IMAP/SMTP 사용함</string>
+    <string name="connect_naver_steps_title">네이버 계정에 필요한 것</string>
+    <string name="connect_naver_step_2fa">2단계 인증</string>
+    <string name="connect_naver_step_password">애플리케이션 비밀번호(로그인 비밀번호와 달라요)</string>
+    <string name="connect_naver_step_imap">메일 설정의 IMAP 사용</string>
     <string name="connect_naver_address">네이버 메일 주소</string>
     <string name="connect_naver_password">애플리케이션 비밀번호</string>
     <string name="connect_failed_naver_login">네이버에 로그인하지 못했어요. 2단계 인증, IMAP 사용 설정, 애플리케이션 비밀번호를 확인해 주세요.</string>

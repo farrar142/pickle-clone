@@ -34,8 +34,7 @@ import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultRecord
 import kr.co.sandcorp.pickle.vault.VaultResult
 
-/** 서버의 네이버 연결(#471)이 병합되고 `POST /v1/connections/naver` 의 모양을 맞춰 본 뒤 켠다. */
-internal const val NAVER_CONNECT_READY = false
+internal const val NAVER_CONNECT_READY = true
 
 private const val NAVER_SITE = "naver.com"
 
