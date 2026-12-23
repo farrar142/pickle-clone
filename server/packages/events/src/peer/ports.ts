@@ -80,6 +80,9 @@ export interface PeerTasks {
   cancel(w: PeerWork, input: { userId: string; peerId: string }): Promise<void>;
 }
 
+/** 부탁 작업이 아직 이어지지 않은 자리. 이때 말하는 쪽에는 `request_owner_action` 을 주지 않는다. */
+export const NO_PEER_TASKS: PeerTasks = { create: async () => {}, cancel: async () => {} };
+
 export interface PeerDeps {
   db: Db;
   redis: Redis;

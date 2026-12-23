@@ -405,3 +405,25 @@ export async function requeueErrand(deps: PeerDeps, errandId: string): Promise<b
     return true;
   });
 }
+
+/** 모델을 부를 수 없는 동안(상대별 하루 한도) 차례를 미룬다. 상태와 차례는 그대로다. */
+export async function deferTurn(deps: PeerDeps, errandId: string, until: Date): Promise<void> {
+  await runPeer(deps, async (w) => {
+    const e = await lock(w.tx, errandId);
+    if (!e || !speakable(e)) return;
+    await update(w.tx, e.id, { retryAt: until });
+    // 요청자의 카드가 「답을 기다리는 중」이 된다.
+    w.changed({ errandId: e.id, userIds: [e.requesterId], kind: 'message' });
+  });
+}
+
+/** 24시간 무답 알림은 용건마다 한 번이다. 이번에 표시했으면 true. */
+export async function markReminded(deps: PeerDeps, errandId: string): Promise<boolean> {
+  return runPeer(deps, async (w) => {
+    const e = await lock(w.tx, errandId);
+    if (!e || e.state === 'closed' || e.remindedAt) return false;
+    await update(w.tx, e.id, { remindedAt: w.now });
+    w.changed({ errandId: e.id, userIds: [e.requesterId], kind: 'message' });
+    return true;
+  });
+}
