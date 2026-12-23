@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.ui.call.PhoneRecordLink
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -36,6 +37,7 @@ internal fun BubbleExtras(item: ChatItem) {
     if (item.external) {
         Text(stringResource(R.string.external_content), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    PhoneRecordLink(item)
     val id = item.scheduleId ?: return
     val ui = LocalProactive.current
     val server = ui.server?.takeIf { ui.ready.schedules } ?: return

@@ -24,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.protocol.PeerTalk
+import kr.co.sandcorp.pickle.ui.call.LocalOpenPhoneRecord
+import kr.co.sandcorp.pickle.ui.call.PhoneRecordScreen
 
 /**
  * 채팅 화면을 감싸 피클끼리 대화를 잇는다: 연락처 탭이 여는 화면([LocalPeerTalkScreens]), 카드의 단추, 카드에서 연 용건 화면.
@@ -32,9 +34,13 @@ import kr.co.sandcorp.pickle.protocol.PeerTalk
 @Composable
 fun PeerTalkHost(talk: PeerTalk, chatRequests: Int = 0, content: @Composable (PeerCardActions) -> Unit) {
     var openErrand by rememberSaveable { mutableStateOf<String?>(null) }
+    var openPhone by rememberSaveable { mutableStateOf<String?>(null) }
     var seenRequests by rememberSaveable { mutableStateOf(chatRequests) }
     LaunchedEffect(chatRequests) {
-        if (chatRequests > seenRequests) openErrand = null
+        if (chatRequests > seenRequests) {
+            openErrand = null
+            openPhone = null
+        }
         seenRequests = chatRequests
     }
     val scope = rememberCoroutineScope()
@@ -68,21 +74,16 @@ fun PeerTalkHost(talk: PeerTalk, chatRequests: Int = 0, content: @Composable (Pe
         onOpen = { openErrand = it },
         answering = answering,
     )
-    CompositionLocalProvider(LocalPeerTalkScreens provides screens) {
+    CompositionLocalProvider(LocalPeerTalkScreens provides screens, LocalOpenPhoneRecord provides { openPhone = it }) {
         Box(Modifier.fillMaxSize()) {
             content(actions)
             openErrand?.let { id ->
                 BackHandler { openErrand = null }
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                        // 아래의 채팅이 눌리지 않게 먹는다.
-                        .pointerInput(Unit) { detectTapGestures { } }
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .navigationBarsPadding()
-                        .imePadding(),
-                ) { PeerErrandScreen(talk, id) { openErrand = null } }
+                OverChat { PeerErrandScreen(talk, id) { openErrand = null } }
+            }
+            openPhone?.let { id ->
+                BackHandler { openPhone = null }
+                OverChat { PhoneRecordScreen(id) { openPhone = null } }
             }
         }
     }
@@ -96,4 +97,19 @@ fun PeerTalkHost(talk: PeerTalk, chatRequests: Int = 0, content: @Composable (Pe
         failure = null
         error = null
     }
+}
+
+/** 채팅 위를 다 덮는 화면. */
+@Composable
+private fun OverChat(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            // 아래의 채팅이 눌리지 않게 먹는다.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .navigationBarsPadding()
+            .imePadding(),
+    ) { content() }
 }
