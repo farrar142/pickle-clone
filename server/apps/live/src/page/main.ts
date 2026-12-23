@@ -21,6 +21,7 @@ const TEXT_KEEP = 200;
 
 const video = document.querySelector('video')!;
 const textarea = document.querySelector('textarea')!;
+const cursor = document.querySelector<SVGElement>('#cursor')!;
 
 // 토큰은 한 번만 쓴다: 읽고 주소에서 지운다.
 const token = location.hash.slice(1);
@@ -34,21 +35,26 @@ const send = (m: PageMessage): void => {
 const view = new View();
 const draw = (): void => {
   video.style.transform = `translate(${view.offset.x}px, ${view.offset.y}px) scale(${view.zoom})`;
+  const at = input.cursorOnScreen();
+  cursor.style.display = at ? 'block' : 'none';
+  if (!at) return;
+  // 가장자리에서는 끝점을 두고 몸통을 안쪽으로 뒤집는다(밖으로 나가면 보이지 않는다).
+  const flipX = at.x > window.innerWidth - cursor.clientWidth ? -1 : 1;
+  const flipY = at.y > window.innerHeight - cursor.clientHeight ? -1 : 1;
+  cursor.style.transform = `translate(${at.x}px, ${at.y}px) scale(${flipX}, ${flipY})`;
 };
-const measure = (): void => {
-  view.screen = { width: window.innerWidth, height: window.innerHeight };
-  view.video = { width: video.videoWidth, height: video.videoHeight };
-  view.pan(0, 0);
-  draw();
-};
-addEventListener('resize', measure);
-video.addEventListener('resize', measure);
 
 const input = new InputController(view, send, {
   viewChanged: draw,
   keyboard: (open) => (open ? textarea.focus() : textarea.blur()),
 });
 window.pickleLive = input;
+
+const measure = (): void => {
+  input.resize({ width: window.innerWidth, height: window.innerHeight }, { width: video.videoWidth, height: video.videoHeight });
+};
+addEventListener('resize', measure);
+video.addEventListener('resize', measure);
 
 let shown: LiveScreenState | null = null;
 let host: string | null = null;

@@ -2,6 +2,7 @@ package kr.co.sandcorp.pickle.ui.live
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -105,6 +106,9 @@ internal fun configureLiveWebView(web: WebView, allowed: (String) -> Boolean, en
     web.addJavascriptInterface(LiveBridge(engine, generation), "PickleLiveNative")
     web.webViewClient = LiveWebClient(allowed, lost = { engine.pageLost(generation) }, gone = onGone)
     web.webChromeClient = object : WebChromeClient() {
+        // 첫 프레임 전의 video 에 WebView 가 그리는 회색 재생 그림을 비운다.
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
