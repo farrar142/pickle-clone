@@ -50,7 +50,7 @@ import kr.co.sandcorp.pickle.designsystem.Text
 fun CallHost(calls: CallController, now: () -> Long = android.os.SystemClock::elapsedRealtime) {
     val ui = calls.state.collectAsState().value ?: return
     when {
-        ui.phase == CallPhase.Ended -> CallEndedLine(ui.notice ?: CallNotice.Ended, calls::dismiss)
+        ui.phase == CallPhase.Ended -> CallEndedLine(stringResource(noticeText(ui.notice ?: CallNotice.Ended)), calls::dismiss)
         !ui.collapsed -> {
             BackHandler(onBack = calls::collapse)
             CallScreen(ui, now, onSpeaker = calls::toggleSpeaker, onMute = calls::toggleMute, onEnd = { calls.end() }, onCollapse = calls::collapse)
@@ -136,12 +136,12 @@ private fun CallButton(icon: Int, label: Int, on: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-private fun CallEndedLine(notice: CallNotice, onClose: () -> Unit) {
+internal fun CallEndedLine(line: String, onClose: () -> Unit) {
     Box(Modifier.fillMaxSize().statusBarsPadding().padding(PickleTheme.spacing.screenHorizontal), Alignment.TopCenter) {
         Surface(Modifier.fillMaxWidth(), shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = PickleTheme.elevation.floating) {
             Row(Modifier.padding(start = PickleTheme.spacing.cardPadding), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(noticeText(notice)),
+                    line,
                     modifier = Modifier.weight(1f).padding(vertical = PickleTheme.spacing.md),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.inverseOnSurface,

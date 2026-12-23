@@ -16,6 +16,9 @@ import kr.co.sandcorp.pickle.Screen
 import kr.co.sandcorp.pickle.ui.call.CallEntry
 import kr.co.sandcorp.pickle.ui.call.CallHost
 import kr.co.sandcorp.pickle.ui.call.LocalCall
+import kr.co.sandcorp.pickle.ui.call.PhoneHost
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kr.co.sandcorp.pickle.ui.live.TakeoverHost
 import kr.co.sandcorp.pickle.ui.peer.PeerTalkHost
 import kr.co.sandcorp.pickle.ui.peer.ContactsUi
@@ -62,6 +65,10 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
             TakeoverHost(controller.takeovers)
             ConnectOverlay(vault)
             if (calls != null) CallHost(calls.calls)
+            calls?.phone?.let { phone ->
+                val online = remember(controller) { controller.chat.state.map { it.helloCount }.distinctUntilChanged() }.collectAsState(0).value
+                PhoneHost(phone, online)
+            }
         } }
     }
 }
