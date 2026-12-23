@@ -835,6 +835,12 @@ PERMISSION_CLASSIFY_TIMEOUT_SECONDS=10
 DEV_SHOP_ALLOW=
 DEV_SHOP_HOST=127.0.0.1
 DEV_SHOP_PORT=8091
+
+# Gemini 공급자(#353). 키와 사용자 목록이 모두 있어야 켜진다.
+GEMINI_API_KEY=
+GEMINI_MODEL_MAIN=
+GEMINI_MODEL_LIGHT=
+GEMINI_USER_IDS=
 ```
 
 - 대장 몫: 스테이징에 가게 서비스·env 추가, 컴퓨터 컨테이너가 가게에 닿는 길(공인 주소 또는 호스트 규칙 예외), `docs/staging.md` 의 `<SHOP_HOST>` 값.
