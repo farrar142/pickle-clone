@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, permissionRequests, taskSteps, tasks, users, type Db } from '@pickle/db';
-import { buildSystemPrompt, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
+import { buildSystemPrompt, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
@@ -27,6 +27,8 @@ import { noopPush, oneLine, type PushSender } from './push.js';
 
 /** 대화 차례가 작업에 넘긴 것(`tasks.handoff`). */
 export interface Handoff {
+  /** 대화 차례가 쓴 모델 공급자. 작업은 끝까지 이것만 쓴다. 비면 기본(Anthropic). */
+  provider?: string;
   /** 모델 이력: 사용자 말 … 방금 모델이 도구를 부른 메시지까지. */
   messages: ModelMessage[];
   /** 아직 실행하지 않은 도구 호출. */
@@ -179,6 +181,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   if (!card) throw new Error(`작업 카드가 없다: ${taskId}`);
   const userId = task.userId;
   const handoff = task.handoff as Handoff | null;
+  const { router } = pickRouter(deps.router, userId, handoff?.provider ?? DEFAULT_PROVIDER);
   const saved = task.resume as ResumeState | null;
   const [request] = resumeRequestId ? await db.select().from(permissionRequests).where(eq(permissionRequests.id, resumeRequestId)).limit(1) : [];
   // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
@@ -190,7 +193,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   /** 완료 화면에서 읽은 번호. 허락 대기 뒤에 이어 가도 남게 카드에 둔다. */
   const receipts: string[] = [...((card.state as TaskCardState).receipts ?? [])];
 
-  const retitle = (done?: string) => retitleOps({ db, router: deps.router, redact }, task, done);
+  const retitle = (done?: string) => retitleOps({ db, router, redact }, task, done);
   /** 끝나기 전의 작업 줄 제목 연산. */
   const whileOpen = async (ops: Awaited<ReturnType<typeof retitle>>) => (ops.length > 0 && (await hasClosedCard(db, taskId)) ? [] : ops);
   /** 끝날 때: 그동안 미룬 제목까지 맞춘다. */
@@ -264,7 +267,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       try {
         const history: ModelMessage[] = [...messages, { role: 'user', content: STOP_NOTICE }];
         for (let n = 0; n < 2 && !text; n += 1) {
-          const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router: deps.router, system, messages: history, tools: declineToolSet(), abortSignal: signal, now: now() }));
+          const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router, system, messages: history, tools: declineToolSet(), abortSignal: signal, now: now() }));
           text = step.text;
           if (step.calls.length === 0) break;
           declined ||= step.calls.some((c) => c.name === END_DECLINED);
@@ -687,7 +690,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       session ??= await openSession();
-      const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router: deps.router, system, messages, tools, abortSignal: signal, now: now() }));
+      const step = await withStall(stallMs, 'model', (signal) => runAgentStep({ router, system, messages, tools, abortSignal: signal, now: now() }));
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {

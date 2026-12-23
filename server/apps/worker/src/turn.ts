@@ -15,6 +15,7 @@ import {
   logFailure,
   ModelTimeoutError,
   NOT_CONFIGURED_TEXT,
+  pickRouter,
   runAgentStep,
   suggestTaskTitle,
   titleSource,
@@ -111,7 +112,7 @@ export function createTurnRunner(router: ModelRouter, opts: TurnOptions = {}) {
   };
 }
 
-function createTurn(router: ModelRouter, opts: TurnOptions) {
+function createTurn(shared: ModelRouter, opts: TurnOptions) {
   return async (deps: ChatDeps, userId: string, messageId: string): Promise<void> => {
     const { db, redis } = deps;
     const [m] = await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.userId, userId))).limit(1);
@@ -134,6 +135,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
       .limit(1);
     if (latest && latest.id !== messageId) return;
 
+    const { router, provider } = pickRouter(shared, userId);
     let text: string;
     let system = false;
     let current: string | null = THINKING;
@@ -222,7 +224,7 @@ function createTurn(router: ModelRouter, opts: TurnOptions) {
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { provider, messages: [...modelMessages, ...responses], calls, ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
