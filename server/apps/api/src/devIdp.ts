@@ -41,6 +41,10 @@ interface Grant {
 }
 
 const PRESETS = ['dev-user-1', 'dev-user-2', 'dev-user-3'];
+// 폰에서 누르는 화면이라 입력칸·버튼·링크를 48px 이상으로 둔다. 16px 미만 입력칸은 모바일 브라우저가 확대한다.
+const STYLE =
+  '<style>body{font:18px sans-serif;margin:24px}input,button,p a{box-sizing:border-box;font:inherit;min-height:48px;padding:0 16px}' +
+  'input,button{width:100%;margin-bottom:12px}p a{display:flex;align-items:center}</style>';
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
@@ -64,21 +68,25 @@ export async function startDevIdp(o: DevIdpOptions) {
 
     if (req.method === 'GET' && url.pathname === '/.well-known/jwks.json') return json(res, 200, { keys: [jwk] });
 
-    // 공급자 선택 뒤 로그인. `sub` 를 주면 바로 그 사용자로, 아니면 고르는 페이지를 보여 준다.
+    // 공급자 선택 뒤 로그인. `sub`(또는 `dev_sub`)를 주면 바로 그 사용자로, 아니면 고르는 페이지를 보여 준다.
     const login = /^\/login\/(google|kakao)$/.exec(url.pathname);
     if (req.method === 'GET' && login) {
       const next = url.searchParams.get('next') ?? '';
       if (!next.startsWith('/authorize?')) return json(res, 400, { error: 'invalid_next' });
       const withSub = (sub: string) => `${next}&dev_sub=${encodeURIComponent(sub)}`;
-      const sub = url.searchParams.get('sub');
+      const sub = url.searchParams.get('sub') || url.searchParams.get('dev_sub');
       if (sub) {
         res.statusCode = 302;
         res.setHeader('location', withSub(sub)).end();
         return;
       }
       const links = PRESETS.map((s) => `<p><a href="${esc(withSub(s))}">${esc(s)}</a></p>`).join('');
+      const form =
+        `<form method="get" action="/login/${login[1]}"><input type="hidden" name="next" value="${esc(next)}">` +
+        '<input name="sub" aria-label="이름" placeholder="이름" required autocapitalize="off" autocomplete="off" spellcheck="false">' +
+        '<button type="submit">로그인</button></form>';
       res.setHeader('content-type', 'text/html; charset=utf-8').end(
-        `<!doctype html><meta charset="utf-8"><title>dev idp</title><h1>${esc(login[1]!)}</h1>${links}`,
+        `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>dev idp</title>${STYLE}<h1>${esc(login[1]!)}</h1>${form}${links}`,
       );
       return;
     }
