@@ -3,13 +3,16 @@ import { and, desc, eq, gt, isNull, or } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { appendEvent, memories } from '@pickle/db';
 import { publishEnvelope, type Envelope } from '@pickle/events';
-import type { WireMemory } from '@pickle/protocol';
+import { UPCOMING_KEEP_MS, type WireMemory } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const notFound = new ApiError(404, 'not_found', '찾을 수 없어요.');
+
+const dateOf = (m: { kind: string; expiresAt: Date | null }): { date?: string } =>
+  m.kind === 'upcoming' && m.expiresAt ? { date: new Date(m.expiresAt.getTime() - UPCOMING_KEEP_MS).toISOString().slice(0, 10) } : {};
 
 export function registerMemoryRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, now } = ctx;
@@ -28,7 +31,7 @@ export function registerMemoryRoutes(app: FastifyInstance, ctx: AppContext): voi
       .from(memories)
       .where(and(live(req.auth!.userId), or(isNull(memories.expiresAt), gt(memories.expiresAt, new Date(now())))))
       .orderBy(desc(memories.observedAt), desc(memories.id));
-    return { memories: rows.map((m) => ({ id: m.id, kind: m.kind, text: m.text, source: m.source, observedAt: m.observedAt.toISOString(), confirmed: m.confirmedAt !== null })) };
+    return { memories: rows.map((m) => ({ id: m.id, kind: m.kind, text: m.text, source: m.source, observedAt: m.observedAt.toISOString(), confirmed: m.confirmedAt !== null, ...dateOf(m) })) };
   });
 
   app.post<{ Params: { id: string } }>('/v1/memories/:id/confirm', { preHandler: auth }, async (req, reply) => {

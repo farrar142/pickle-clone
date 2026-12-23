@@ -43,7 +43,7 @@ export interface PromptContext {
   /** 확정한 약속의 시각·장소(대화 차례와 넘긴 작업, 명세 05 §6). */
   appointments?: PromptAppointment[];
   /** 지금 할 수 있게 된 것(명세 06). 「아직 연결되어 있지 않으니」 목록에서 빠진다. */
-  connected?: { mail?: boolean; calendar?: boolean; reminder?: boolean };
+  connected?: { mail?: boolean; calendar?: boolean; reminder?: boolean; phone?: boolean };
   /** 연결·예약 기능이 더하는 줄. */
   guides?: string[];
   /** 통화 차례(명세 07 §6). 작업의 줄은 싣지 않는다. */
@@ -65,7 +65,7 @@ const CALL_GUIDES: readonly string[] = [
 /** 아직 할 수 없는 것. */
 function notConnected(ctx: PromptContext): string {
   const c = ctx.connected ?? {};
-  return [c.mail ? null : '메일', c.calendar ? null : '일정·캘린더', c.reminder ? null : '알림', '전화', ctx.vault ? null : '결제·예약'].filter(Boolean).join('·');
+  return [c.mail ? null : '메일', c.calendar ? null : '일정·캘린더', c.reminder ? null : '알림', c.phone ? null : '전화', ctx.vault ? null : '결제·예약'].filter(Boolean).join('·');
 }
 
 /**

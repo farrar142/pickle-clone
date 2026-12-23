@@ -38,7 +38,7 @@ private val SECTIONS = listOf(
     R.string.connect_read_title to listOf(R.string.connect_read_inbox, R.string.connect_read_sent, R.string.connect_read_calendar, R.string.connect_read_asked),
     R.string.connect_memory_title to listOf(R.string.connect_memory_kept, R.string.connect_memory_not_kept, R.string.connect_memory_after, R.string.connect_memory_delete),
     R.string.connect_model_title to listOf(R.string.connect_model),
-    R.string.connect_does_title to listOf(R.string.connect_does, R.string.connect_does_not),
+    R.string.connect_does_title to listOf(R.string.connect_does, R.string.connect_does_briefing, R.string.connect_does_not),
 )
 
 /**

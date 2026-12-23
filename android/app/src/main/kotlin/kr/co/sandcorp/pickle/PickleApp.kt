@@ -14,6 +14,14 @@ import kr.co.sandcorp.pickle.call.CallBackend
 import kr.co.sandcorp.pickle.call.CallController
 import kr.co.sandcorp.pickle.call.CallService
 import kr.co.sandcorp.pickle.call.LiveKitCallTransport
+import kr.co.sandcorp.pickle.call.PhoneBackend
+import kr.co.sandcorp.pickle.call.PhoneCallController
+import kr.co.sandcorp.pickle.protocol.choosePhoneScript
+import kr.co.sandcorp.pickle.protocol.declinePhoneCall
+import kr.co.sandcorp.pickle.protocol.endPhoneCall
+import kr.co.sandcorp.pickle.protocol.phoneCall
+import kr.co.sandcorp.pickle.protocol.phoneCalls
+import kr.co.sandcorp.pickle.protocol.pickUpPhoneCall
 import kr.co.sandcorp.pickle.live.Takeovers
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.callAvailability
@@ -74,9 +82,37 @@ class PickleApp : Application() {
         }
         val controller = controller
         val calls = CallController(scope, backend, { LiveKitCallTransport(this) }, CallService.foreground(this), controller.proactive.events, android.os.SystemClock::elapsedRealtime)
+        val phoneBackend = object : PhoneBackend {
+            override suspend fun list() = sessions.authorized { api.phoneCalls(it) }
+
+            override suspend fun get(id: String) = sessions.authorized { api.phoneCall(it, id) }
+
+            override suspend fun pickUp(id: String) = sessions.authorized { api.pickUpPhoneCall(it, id) }
+
+            override suspend fun decline(id: String) = sessions.authorized { api.declinePhoneCall(it, id) }
+
+            override suspend fun end(id: String) = sessions.authorized { api.endPhoneCall(it, id) }
+
+            override suspend fun script(id: String, script: String) = sessions.authorized { api.choosePhoneScript(it, id, script) }
+        }
+        val phone = PhoneCallController(
+            scope,
+            phoneBackend,
+            { LiveKitCallTransport(this, openMic = false) },
+            CallService.foreground(this),
+            controller.proactive.events,
+            getString(R.string.phone_channel),
+        )
         // 로그아웃하면 통화도 끝낸다.
-        scope.launch { controller.screen.collect { if (it is Screen.Login || it is Screen.Invite) calls.end() } }
-        CallEntry(calls) { (sessions.authorized { api.callAvailability(it) } as? ApiResult.Ok)?.value }
+        scope.launch {
+            controller.screen.collect {
+                if (it is Screen.Login || it is Screen.Invite) {
+                    calls.end()
+                    phone.reset()
+                }
+            }
+        }
+        CallEntry(calls, phone = phone) { (sessions.authorized { api.callAvailability(it) } as? ApiResult.Ok)?.value }
     }
 
     val controller: AppController by lazy {
