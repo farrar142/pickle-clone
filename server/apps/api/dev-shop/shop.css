@@ -49,3 +49,7 @@ form button { margin: var(--space-sm) var(--space-sm) 0 0; }
 .split input { min-width: 0; text-align: center; }
 .error { color: var(--error); }
 iframe { width: 100%; height: 480px; border: 0; }
+.check { display: flex; align-items: center; gap: var(--space-sm); min-height: var(--touch-target); }
+.check input { width: 24px; min-height: 24px; }
+.track { position: relative; margin: 0 0 var(--space-md); height: var(--touch-target); border-radius: 9999px; background: var(--surface-container); }
+.track button { position: absolute; left: 0; top: 0; margin: 0; width: 64px; touch-action: none; }

@@ -2,7 +2,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findChromium, launchChromium, type RunningChromium } from '../../../packages/computer/tests/chromium.js';
 import { devShopOptionsFromEnv, startDevShop } from '../src/devShop.js';
-import { DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../src/devShopFixtures.js';
+import { DEV_SHOP_CAPTCHA_WORD, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from '../src/devShopFixtures.js';
 
 describe('가짜 가게 — 환경 변수', () => {
   it('DEV_SHOP_ALLOW=1 없이는 이유를 말하고 거절한다', () => {
@@ -69,6 +69,14 @@ describe('가짜 가게 — 서버', () => {
     const body = new URLSearchParams({ n1: n1!, n2: n2!, n3: n3!, n4: n4!, exp: DEV_SHOP_CARD.expiry, cvc: DEV_SHOP_CARD.cvc, holder });
     await fetch(`${shop.url}/pay/frame`, { method: 'POST', body });
     expect([await count(holder), await count(`${DEV_SHOP_CARD.holder} run2`)]).toEqual([1, 0]);
+  });
+
+  it('가짜 캡차는 셋이 다 맞아야 풀렸다고 적는다', async () => {
+    const solve = (form: Record<string, string>) => fetch(`${shop.url}/captcha`, { method: 'POST', body: new URLSearchParams(form) }).then((r) => r.text());
+    const all = { human: 'on', slider: '100', word: DEV_SHOP_CAPTCHA_WORD };
+    for (const wrong of [{ human: '' }, { slider: '40' }, { word: '' }]) expect(await solve({ ...all, ...wrong })).not.toContain('주문하기');
+    expect(await solve(all)).toContain('주문하기');
+    expect(await hits()).toMatchObject({ '/captcha/fail': 3, '/captcha/ok': 1 });
   });
 
   it('주문 번호는 요청 때마다 새로 만든다', async () => {

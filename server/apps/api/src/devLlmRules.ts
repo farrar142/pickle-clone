@@ -178,7 +178,8 @@ export type Intent =
   | { kind: 'pay'; other: boolean }
   | { kind: 'secret'; label: string; once: boolean }
   | { kind: 'research' }
-  | { kind: 'document' };
+  | { kind: 'document' }
+  | { kind: 'captcha' };
 
 /** 일(작업)을 시작하는 말. 아니면 null. */
 export function intentOf(said: string): Intent | null {
@@ -190,6 +191,7 @@ export function intentOf(said: string): Intent | null {
     return { kind: 'login', account: email ?? (/문자/.test(s) ? 'sms@example.test' : /인증\s*앱|totp|2단계/i.test(s) ? 'totp@example.test' : 'shopper@example.test') };
   }
   if (/결제\s*해/.test(s)) return { kind: 'pay', other: /다른\s*가게/.test(s) };
+  if (/가짜\s*캡차\s*열어/.test(s)) return { kind: 'captcha' };
   if (/긴\s*문서/.test(s)) return { kind: 'document' };
   if (/조사\s*해/.test(s)) return { kind: 'research' };
   const items = itemsIn(s);
@@ -216,6 +218,8 @@ function titleOf(said: string): string {
       return '🔎 가게 정보 조사';
     case 'document':
       return '📄 긴 문서 정리';
+    case 'captcha':
+      return '🧩 가짜 캡차';
     default:
       return `📄 ${unmark(said).slice(0, 16) || '문서 정리'}`;
   }
@@ -306,7 +310,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
   const computer = tools.has('browser_open');
   const intent = intentOf(s);
   if (intent && computer) {
-    const path = intent.kind === 'login' ? '/login' : intent.kind === 'pay' ? '/checkout' : '/';
+    const path = intent.kind === 'login' ? '/login' : intent.kind === 'pay' ? '/checkout' : intent.kind === 'captcha' ? '/captcha' : '/';
     return [use('browser_open', { url: `${intent.kind === 'pay' && intent.other ? c.otherShopUrl : c.shopUrl}${path}` })];
   }
   if (FORGOT.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
@@ -643,6 +647,25 @@ function report(t: Task, long: boolean): Block[] {
   return [text(written.every((x) => !x.failed) ? `쿠키 가게를 정리해 ${path} 에 남겼어요.\n${lines}` : '문서를 쓰지 못했어요.')];
 }
 
+/** 가짜 캡차: 한 번 읽고 넘긴 뒤, 「다 했어요」면 같은 화면에서 이어 주문한다. */
+function captcha(t: Task): Block[] {
+  const asked = resultOf(t, 'request_takeover');
+  if (asked?.result.startsWith('dismissed')) return t.calls.some((x) => x.name === 'end_declined') ? [text('직접 하기를 그만두셔서 주문하지 않았어요.')] : declined('직접 하기를 그만두셔서 주문하지 않았어요.');
+  if (asked && !asked.result.startsWith('done')) return [use('end_declined', { unable: true }), text('화면을 넘겨 마치지 못해 주문하지 않았어요.')];
+  if (t.live.length === 0) return open(`${t.c.shopUrl}/captcha`);
+  const { page, since } = screen(t);
+  if (!page || since.some((x) => x.name === 'browser_click' || x.name === 'request_takeover')) return read;
+  if (page.url.pathname === '/done') {
+    const number = /P-[0-9A-F]{8}/.exec(page.snapshot)?.[0];
+    return [text(`주문했어요.${number ? ` 주문 번호는 ${number} 이에요.` : ''}`)];
+  }
+  const order = click(page, '주문하기');
+  if (order) return order;
+  if (asked) return blocked(t);
+  if (!t.r.tools?.some((x) => x.name === 'request_takeover')) return [use('end_declined', { unable: true }), text('지금은 화면을 넘길 수 없어요.')];
+  return [use('request_takeover', { reason: '캡차가 나왔어요' })];
+}
+
 function task(r: LlmRequest, c: RuleContext): Block[] {
   const t = taskOf(r, c);
   const stopped = t.all.findLastIndex((e) => e.kind === 'said' && e.text.startsWith('[그만둠]'));
@@ -673,6 +696,8 @@ function task(r: LlmRequest, c: RuleContext): Block[] {
       return report(t, false);
     case 'document':
       return report(t, true);
+    case 'captcha':
+      return captcha(t);
     default:
       return [text('알겠어요.')];
   }
