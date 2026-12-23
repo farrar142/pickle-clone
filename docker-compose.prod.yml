@@ -112,18 +112,10 @@ services:
     stop_grace_period: 60s
 
   # 정해 둔 계정의 모델 호출을 `claude -p` 로 처리하는 임시 다리(profile 을 켠 배포에만 뜬다).
-  # 구독 토큰(.env.claude-bridge)은 이 컨테이너만 받고, worker 와만 이어진다. 공용 이미지 위에 공식 claude 만 얹어 배포 기계에서 만든다.
+  # 구독 토큰(.env.claude-bridge)은 이 컨테이너만 받고, worker 와만 이어진다. 이미지는 release 가 앱 이미지와 같은 커밋으로 올린다.
   claude-bridge:
     profiles: [claude-bridge]
-    image: pickle-clone-claude-bridge
-    pull_policy: build
-    build:
-      dockerfile_inline: |
-        FROM ${APP_IMAGE:?APP_IMAGE 가 없다}
-        USER root
-        RUN apk add --no-cache libgcc libstdc++ && npm install -g --no-fund --no-audit @anthropic-ai/claude-code@2.1.347 && npm cache clean --force
-        USER node
-    command: ["claude-bridge"]
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}-bridge
     env_file:
       - path: .env.claude-bridge
         required: false

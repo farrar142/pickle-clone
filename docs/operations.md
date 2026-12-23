@@ -2,7 +2,7 @@
 
 ## 배포 흐름
 
-1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다.
+1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리 이미지(arm64)는 같은 패키지에 `<sha>-bridge` 태그로 나란히 올린다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
 3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → vault-gate·vault-node·api·worker·launcher 교체 → 헬스.
 
@@ -31,6 +31,8 @@
 | `MODEL_BRIDGE_USER_IDS` | `.env` | 구독 주인의 사용자 id(쉼표) |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `.env.claude-bridge` | `claude setup-token` 의 값 |
 
+- 배포는 `COMPOSE_PROFILES` 에 켠 때만 이 커밋의 `<sha>-bridge` 를 받는다. 배포 기계에서 짓지 않는다.
+- Claude Code 버전은 `server/apps/claude-bridge/Dockerfile` 의 `CLAUDE_CODE_VERSION` 이다.
 - 끄기: `MODEL_BRIDGE_USER_IDS` 를 비우고 다시 배포한다.
 - 구독 토큰으로는 그 구독 주인의 요청만 처리할 수 있다. 다른 사람의 id 를 넣지 않는다.
 - 다리가 실패하면 그 요청은 실패한다. 다른 공급자로 넘어가지 않는다.

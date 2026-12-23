@@ -270,11 +270,39 @@ jobs:
           fi
           docker buildx imagetools create -t "$IMAGE:$SHA" -t "$IMAGE:latest" -t "$IMAGE:$INPUTS" "${sources[@]}"
 
+  # 모델 다리 이미지(배포 대상 arm64). 앱 이미지와 나란히 짓고, 다리 코드·Claude Code 버전이 그대로면 층 캐시에서 나온다.
+  # 새 패키지를 만들지 않고 앱 이미지의 패키지에 `<sha>-bridge` 로 올려, 배포 기계가 같은 권한으로 받는다.
+  bridge-image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: server/apps/claude-bridge/Dockerfile
+          platforms: linux/arm64
+          push: true
+          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-bridge-arm64
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-bridge-arm64,mode=max,compression=zstd
+
   promote:
-    needs: [reuse, check, image]
+    needs: [reuse, check, image, bridge-image]
     # 검사·이미지 안에서 건너뛴 잡이 있어도 승격이 같이 건너뛰어지지 않게 결과를 직접 본다.
     if: >-
-      ${{ !cancelled() && needs.image.result == 'success' &&
+      ${{ !cancelled() && needs.image.result == 'success' && needs.bridge-image.result == 'success' &&
       (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.reuse.outputs.check == 'false')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
