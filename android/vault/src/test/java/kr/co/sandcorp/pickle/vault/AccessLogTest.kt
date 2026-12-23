@@ -202,6 +202,14 @@ class AccessLogTest {
         assertEquals(AccessUsage(0, 0, 0, false), access.usage(names(records), bodies(records), NOW, true))
     }
 
+    @Test
+    fun `CONN_ 기록은 연결한 서비스로 보이고 사용 횟수로 세지 않는다`() {
+        val used = record(NOW - 500, "use-1", """{"t":"use","name":"CONN_FAKE"}""")
+        val lines = access.entries(names(listOf(used)), bodies(listOf(used))).entries
+        assertEquals(listOf(AccessCategory.CONNECTION), lines.map { it.category })
+        assertEquals(AccessUsage(0, 0, 0, false), access.usage(names(listOf(used)), bodies(listOf(used)), NOW, true))
+    }
+
     private fun settingName(timeMs: Long, gen: Long, state: String, days: Int): String {
         val tail = "${(9_999_999_999_999L - timeMs).toString().padStart(13, '0')}.$gen.$state.$days.${B64u.encode(ByteArray(32))}"
         val mac = javax.crypto.Mac.getInstance("HmacSHA256")

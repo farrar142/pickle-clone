@@ -15,7 +15,7 @@ data class CurrentSetting(val setting: Setting, val lastMs: Long, val lastOnDays
 /** 사용 기록의 이름이 말하는 것. [name] 은 접두어를 뗀 이름, [kinds] 는 종류별 이벤트 수. */
 data class EventRecord(val name: String, val timeMs: Long, val kinds: Map<String, Int>, val bodyHash: String)
 
-enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, SETTING, OTHER }
+enum class AccessCategory { LOGIN, CODE, CARD, SECRET, STATE, SETTING, CONNECTION, OTHER }
 
 /** 설정이 바뀐 줄의 [AccessEntry.type]. [AccessEntry.field] 는 유지 기간(일). */
 const val SETTING_TURNED_ON = "setting_on"
@@ -233,7 +233,7 @@ class AccessLog(private val keys: AccountKeys) {
                     AccessCategory.LOGIN, AccessCategory.CODE -> login++
                     AccessCategory.CARD -> card++
                     AccessCategory.SECRET -> secret++
-                    AccessCategory.STATE, AccessCategory.SETTING, AccessCategory.OTHER -> {}
+                    AccessCategory.STATE, AccessCategory.SETTING, AccessCategory.CONNECTION, AccessCategory.OTHER -> {}
                 }
             }
         }
@@ -250,6 +250,8 @@ class AccessLog(private val keys: AccountKeys) {
 
     /** 저장한 값의 이름 접두어가 먼저고, 그다음 이벤트와 항목의 종류. */
     private fun categoryOf(type: String, name: String, kind: String, context: String): AccessCategory = when {
+        // 연결한 서비스의 기록(명세 06 §7). 만든 줄(`secret_store`)도 여기다.
+        name.startsWith("CONN_") -> AccessCategory.CONNECTION
         name.startsWith("LOGIN_") -> AccessCategory.LOGIN
         // 인증번호인지는 서버의 말로만 안다. 맡긴 값(`ONCE_`)에만 받는다.
         name.startsWith("ONCE_") && context.startsWith(CODE_MARK) -> AccessCategory.CODE

@@ -51,6 +51,12 @@ class SharedPrefsSessionStore(
         prefs.edit().apply { if (verifier == null) remove(VERIFIER) else write(VERIFIER, verifier) }.apply()
     }
 
+    override fun connectVerifier(): String? = read(CONNECT_VERIFIER)
+
+    override fun setConnectVerifier(verifier: String?) {
+        prefs.edit().apply { if (verifier == null) remove(CONNECT_VERIFIER) else write(CONNECT_VERIFIER, verifier) }.apply()
+    }
+
     override fun pendingContact(): String? = read(CONTACT)
 
     override fun setPendingContact(contactId: String?) {
@@ -95,6 +101,7 @@ class SharedPrefsSessionStore(
         private const val REFRESH = "refresh"
         private const val USER = "user"
         private const val VERIFIER = "verifier"
+        private const val CONNECT_VERIFIER = "connect_verifier"
         private const val DEVICE = "device"
         private const val READY = "ready_pickle"
         private const val ARCHIVE = "archive_cache"

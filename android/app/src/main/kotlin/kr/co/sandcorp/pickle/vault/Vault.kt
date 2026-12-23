@@ -234,6 +234,17 @@ class Vault(
         }
     }
 
+    /** 사용자가 접근을 꺼 두었는가(명세 06 §7). 키가 없거나 못 읽으면 false. */
+    suspend fun accessOff(): Boolean {
+        var off = false
+        withReadyKeys { keys, _, overview ->
+            val node = node(overview) ?: return@withReadyKeys VaultError.Failed
+            (currentSetting(keys, node) as? VaultResult.Ok)?.let { off = it.value?.on == false }
+            null
+        }
+        return off
+    }
+
     /** 접근을 켠다. 기간은 마지막으로 켰을 때의 것(끈 뒤에도), 기록이 없으면 30일. */
     suspend fun turnOn(): VaultError? = withReadyKeys { keys, userId, overview ->
         commands.withLock {

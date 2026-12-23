@@ -18,6 +18,11 @@ interface SessionStore {
 
     fun setPendingVerifier(verifier: String?)
 
+    /** 연결의 `app_verifier`(명세 06 §4). 로그인의 것과 따로 둔다. */
+    fun connectVerifier(): String? = null
+
+    fun setConnectVerifier(verifier: String?) {}
+
     /** 로그인 전에 누른 초대 링크의 코드. 가입을 마칠 때까지 갖고 있는다. */
     fun pendingInvite(): String? = null
 
@@ -55,6 +60,13 @@ interface SessionStore {
 class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-8000-000000000001") : SessionStore {
     private var session: StoredSession? = null
     private var pending: String? = null
+    private var connect: String? = null
+
+    override fun connectVerifier() = connect
+
+    override fun setConnectVerifier(verifier: String?) {
+        connect = verifier
+    }
 
     override fun load() = session
 
