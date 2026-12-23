@@ -233,10 +233,11 @@ class PhoneCallTest {
         rule.onNodeWithText("이미 끝난 전화예요").assertExists()
         rule.onNodeWithText("닫기").performClick()
         rule.runOnIdle {
-            calls[0] = PhoneCall("p1", "한식당", "completed")
-            phone.open("p1")
+            calls[0] = PhoneCall("p1", "한식당", "cancelled")
+            phone.open("p1", tapped = true)
         }
         rule.onNodeWithText("이미 끝난 전화예요").assertExists()
+        rule.runOnIdle { assertNull(phone.record.value) }
     }
 
     @Test

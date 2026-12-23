@@ -45,11 +45,12 @@ export function localDay(ms: number, timeZone: string): string {
 /**
  * `quote` 검사에서 사용자의 말로 치는 글. 둘러보기 「제안」을 눌러 보낸 말(`body.fromExplore`)은 모델이 지은 글이라 빈 글이다(명세 06 §4).
  * 통화에서 받아 적은 말(`body.voice`, 명세 07 §7)도 틀릴 수 있어 빈 글이다.
+ * 연습 전화의 결과 말풍선(`body.fromCall`, 명세 07 §8)은 상대의 말에서 나온 것이라 빈 글이다.
  * 새 `quote` 검사가 사용자 말풍선을 DB 에서 읽으면 이것을 거친다.
  */
 export function quotableText(body: unknown): string {
-  const b = body as { text?: unknown; fromExplore?: unknown } | null | undefined;
-  return b && !b.fromExplore && !isSpoken(b) && typeof b.text === 'string' ? b.text : '';
+  const b = body as { text?: unknown; fromExplore?: unknown; fromCall?: unknown } | null | undefined;
+  return b && !b.fromExplore && !b.fromCall && !isSpoken(b) && typeof b.text === 'string' ? b.text : '';
 }
 
 export const TRANSCRIPT_MARK = '[통화에서 받아 적은 말]';

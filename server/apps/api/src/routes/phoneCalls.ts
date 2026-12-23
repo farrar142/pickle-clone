@@ -1,14 +1,15 @@
 // 연습 전화 `/v1/phone-calls` 의 목록·말·이름·삭제·끊기·받기·거절(명세 07 §13, #518).
 // 모든 조회·갱신은 `user_id` 로 가려 남의 전화는 없는 것(404)이다.
-import { and, asc, desc, eq, gt, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
-import { closeCall, closePhoneAction, lockPhoneAction, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
-import { CALL_LIMITS, type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
+import { closeCall, closePhoneAction, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
+import { type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { answerRing } from '../phoneRing.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 100;
@@ -16,7 +17,6 @@ const TITLE_MAX = 40;
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
-const gone = () => new ApiError(409, 'phone_ended', '이미 끝난 전화예요');
 const inProgress = () => new ApiError(409, 'call_active', '통화 중에는 지울 수 없어요.');
 
 type Row = typeof phoneCalls.$inferSelect;
@@ -48,20 +48,6 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     const [row] = await (lock ? query.for('update') : query);
     if (!row) throw notFound();
     return row;
-  }
-
-  /** 거는 중이고 60초가 지나지 않은 전화를 [status] 로 옮긴다. 아니면 409. */
-  async function answerRing(userId: string, id: string, status: 'active' | 'declined'): Promise<string> {
-    const at = new Date(now());
-    await own(db, userId, id);
-    const [row] = await db
-      .update(phoneCalls)
-      .set({ status, ...(status === 'active' ? { answeredAt: at } : { endedAt: at }) })
-      .where(and(mine(userId, id), eq(phoneCalls.status, 'calling'), gt(phoneCalls.calledAt, new Date(at.getTime() - CALL_LIMITS.phoneRingMs))))
-      .returning({ callId: phoneCalls.callId });
-    if (!row?.callId) throw gone();
-    await changed(userId, id, status);
-    return row.callId;
   }
 
   type Handler = (req: FastifyRequest, reply: FastifyReply, userId: string, id: string) => Promise<unknown>;
@@ -124,13 +110,19 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
       if (phone.status === 'calling' || phone.status === 'active' || phone.status === 'waiting_owner') throw inProgress();
       // 카드의 행에도 용건과 조건이 남아 있다.
       const closed = action ? await closePhoneAction(tx, { userId, action, state: action.state === 'open' ? 'dismissed' : (action.state as 'done' | 'failed' | 'dismissed' | 'expired'), statusText: '지웠어요', now: at, wipe: true }) : null;
+      // 질문 카드에도 상대의 말에서 나온 글이 남아 있다.
+      const asked = await tx.select({ id: phoneQuestions.id }).from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
+      const blanked: Envelope[] = [];
+      for (const q of asked) {
+        blanked.push(...(await patchPhoneQuestionCard(tx, { userId, questionId: q.id, ops: [{ op: 'replace', path: '/question', value: '' }, { op: 'replace', path: '/status', value: 'expired' }, { op: 'replace', path: '/doneText', value: '지웠어요' }] })));
+      }
       await tx.delete(phoneLines).where(eq(phoneLines.phoneCallId, id));
       await tx.delete(phoneQuestions).where(eq(phoneQuestions.phoneCallId, id));
       await tx
         .update(phoneCalls)
         .set({ deletedAt: at, label: '', purpose: '', terms: {}, disclose: [], result: null, outcome: null, title: null, ...(phone.status === 'queued' || phone.status === 'awaiting_approval' ? { status: 'cancelled' as const, endedAt: at } : {}) })
         .where(eq(phoneCalls.id, id));
-      return closed?.envs ?? [];
+      return [...(closed?.envs ?? []), ...blanked];
     });
     for (const env of envs) await publishEnvelope(redis, userId, env);
     await changed(userId, id, 'cancelled');
@@ -159,13 +151,15 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
 
   route('POST', '/v1/phone-calls/:id/pick-up', async (_req, _reply, userId, id): Promise<CallJoinResponse> => {
     if (!on()) throw notFound();
-    const callId = await answerRing(userId, id, 'active');
+    await own(db, userId, id);
+    const callId = await answerRing(ctx, userId, id, 'active');
     return { callId, url: ctx.calls.livekit!.publicUrl, token: await rooms!.token(callId, userIdentity(userId)) };
   });
 
   route('POST', '/v1/phone-calls/:id/decline', async (_req, reply, userId, id) => {
     if (!on()) throw notFound();
-    const callId = await answerRing(userId, id, 'declined');
+    await own(db, userId, id);
+    const callId = await answerRing(ctx, userId, id, 'declined');
     await closeCall({ db, redis, rooms }, callId, 'user', now());
     return reply.status(204).send();
   });
