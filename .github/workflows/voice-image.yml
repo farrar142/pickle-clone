@@ -1,0 +1,36 @@
+# 음성 에이전트 이미지(server/Dockerfile 의 voice 단계)가 배포 대상 arm64 에서 지어지는지 PR 에서 본다. 올리지 않는다.
+name: voice-image
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - server/Dockerfile
+      - .github/workflows/voice-image.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-image-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: server/Dockerfile
+          target: voice
+          platforms: linux/arm64
+          load: true
+          tags: voice:pr
+      # 네이티브 모듈은 불러올 때 깨진다.
+      - run: docker run --rm -w /app/server/apps/worker --entrypoint node voice:pr --input-type=module -e "await import('@livekit/rtc-node'); await import('onnxruntime-node')"

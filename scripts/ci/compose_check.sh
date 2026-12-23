@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며(직접 조작을 켜면 api·live 둘),
+# 운영 compose 검사 — `docker compose config` 가 통과하고, 바깥에 여는 포트가 127.0.0.1 하나뿐이며(직접 조작을 켜면 api·live 둘,
+# 통화를 켜면 LiveKit 신호의 127.0.0.1 과 소리 포트 둘이 더해진다), 호스트 망은 coturn 뿐이고,
 # .env.example 의 키가 명세(01 §11 + 02 §13 + 04 §11 + 06 §14 + 07 §16) 목록과 같고 compose 가 쓰는 필수 키를 다 갖췄는지 본다.
 # 비밀 보관은 네트워크 분리·서비스별 비밀값·노드 이미지 고정을 본다(03 §14).
 #   bash scripts/ci/compose_check.sh
@@ -119,7 +120,8 @@ for (const [marker, allowed] of Object.entries(owners)) {
 ' "$cfg" "$(cat deploy/vault-node/image)" "$APP_IMAGE"
 grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개발 compose 의 vault-node 이미지가 deploy/vault-node/image 와 다르다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge' .github/workflows/release.yml || { echo "✗ release 가 다리 이미지를 올리지 않는다" >&2; exit 1; }
-grep -qF 'needs: [reuse, check, image, bridge-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리 이미지를 기다리지 않는다" >&2; exit 1; }
+grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-voice' .github/workflows/release.yml || { echo "✗ release 가 음성 에이전트 이미지를 올리지 않는다" >&2; exit 1; }
+grep -qF 'needs: [reuse, check, image, bridge-image, voice-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리·음성 이미지를 기다리지 않는다" >&2; exit 1; }
 # 4) 직접 조작(docker-compose.live.yml). coturn 은 호스트 네트워크라 포트 검사에 안 잡히므로 설정을 만들어 따로 본다.
 sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"
 live_cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml --project-directory "$tmp" --profile prefetch --profile setup --profile claude-bridge config --format json)"
@@ -170,14 +172,55 @@ const total = Number(val("total-quota")), user = Number(val("user-quota")), bps 
 if (!(total > 0 && user > 0 && user <= total && bps > 0 && Number(val("bps-capacity")) >= bps * total)) fail("coturn 쿼터: bps-capacity ≥ max-bps × total-quota 여야 한다");
 if (val("min-port") + ":" + val("max-port") !== process.argv[3]) fail("relay 포트 범위가 deploy/live-firewall.sh 와 다르다: " + process.argv[3]);
 ' "$live_cfg" "$tmp/turn.conf" "$relay"
+# 5) 통화(docker-compose.voice.yml). .env 에 개발용 값을 적어도 운영 겹침은 연습 전화만이고 개발용 길이 닫혀 있다.
+cp "$tmp/.env" "$tmp/.env.base"
+printf '%s\n' PHONE_LINE=stub PHONE_STUB_ALLOW=1 PHONE_STUB_TOKEN=marker-stub DEV_VOICE_ALLOW=1 LIVEKIT_API_KEY=marker-lk LIVEKIT_API_SECRET=marker-lk \
+  LIVE_REDIS_ADMIN_PASSWORD=adminpw LIVEKIT_URL= LIVEKIT_BIND_IP= LIVEKIT_BIND_PORT= LIVEKIT_UDP_PORT= LIVEKIT_TCP_PORT= LIVEKIT_NODE_IP= >>"$tmp/.env"
+voice_cfg() { docker compose -p pickle-clone -f docker-compose.prod.yml "$@" -f docker-compose.voice.yml --project-directory "$tmp" --profile prefetch --profile setup --profile claude-bridge config --format json; }
+plain_cfg="$(LIVE_PUBLIC_URL= voice_cfg)"
+both_cfg="$(voice_cfg -f docker-compose.live.yml)"
+node -e '
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+const [plain, both] = process.argv.slice(1, 3).map((v) => JSON.parse(v).services);
+for (const [s, extra, redis] of [[plain, [], "redis://redis:6379"], [both, ["live 127.0.0.1:8080/tcp"], "redis://default:adminpw@redis:6379"]]) {
+  const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n} ${p.host_ip ?? "*"}:${p.target}/${p.protocol}`)).sort();
+  const want = ["api 127.0.0.1:8080/tcp", "livekit *:7881/tcp", "livekit *:7882/udp", "livekit 127.0.0.1:7880/tcp", ...extra].sort();
+  if (ports.join() !== want.join()) fail("통화를 켠 운영의 공개 포트가 다르다: " + ports);
+  for (const p of s.livekit.ports) if (p.target !== 7880 && String(p.published) !== String(p.target)) fail("소리 포트는 안팎이 같아야 한다");
+  const host = Object.entries(s).filter(([, v]) => v.network_mode === "host").map(([n]) => n);
+  if (host.some((n) => n !== "coturn")) fail("호스트 망은 coturn 뿐이어야 한다: " + host);
+  for (const n of ["api", "worker", "voice"]) {
+    const e = s[n].environment;
+    if (e.PHONE_LINE !== "practice") fail(`운영 ${n} 의 PHONE_LINE 은 practice 여야 한다`);
+    for (const k of ["PHONE_STUB_ALLOW", "PHONE_STUB_TOKEN", "DEV_VOICE_ALLOW"]) if (e[k] !== "") fail(`운영 ${n} 의 ${k} 는 비어야 한다`);
+  }
+  for (const n of ["api", "voice"]) if (s[n].environment.LIVEKIT_API_SECRET !== "marker-lk") fail(n + " 에 LiveKit 키가 없다");
+  if (s.worker.environment.LIVEKIT_API_KEY === "marker-lk" || s.worker.environment.LIVEKIT_API_SECRET === "marker-lk") fail("worker 는 LiveKit 키를 받지 않는다");
+  for (const n of ["api", "worker"]) for (const d of ["livekit", "voice"]) if (!s[n].depends_on[d]) fail(`${n} 가 ${d} 에 걸려 있지 않다`);
+  if (s.voice.environment.REDIS_URL !== redis) fail("voice 의 REDIS_URL 이 다르다: " + s.voice.environment.REDIS_URL);
+  if (s.voice.image !== process.argv[3] + "-voice" || s.voice.build) fail("voice 는 release 가 올린 같은 커밋의 이미지를 받기만 한다");
+  if (s.voice.volumes || !("claude-bridge" in s.voice.networks)) fail("voice 는 볼륨 없이 모델 다리에 닿아야 한다");
+}
+' "$plain_cfg" "$both_cfg" "$APP_IMAGE"
+
 # 스테이징 겹침도 해석되고, 넘겨받기 시간은 api 와 worker 가 같다(env 에 없으면 겹침 파일의 기본값).
-grep -v '^TAKEOVER_' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
-staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
+grep -vE '^(TAKEOVER_|PHONE_|DEV_VOICE_|LIVEKIT_(API_|BIND_|UDP_|TCP_|NODE_))' "$tmp/.env.base" >"$tmp/.env"
+staging_cfg="$(LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml --project-directory "$tmp" config --format json)"
 node -e '
 const s = JSON.parse(process.argv[1]).services;
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 if (!s.worker.environment.LIVE_PUBLIC_URL) fail("스테이징 worker 에 LIVE_PUBLIC_URL 이 없다");
 for (const k of ["TAKEOVER_HOLD_SECONDS", "TAKEOVER_DRIVE_SECONDS"])
   if (!s.api.environment[k] || s.api.environment[k] !== s.worker.environment[k]) fail("스테이징 api 와 worker 의 " + k + " 가 다르다");
+for (const n of ["api", "worker", "voice"]) if (s[n].environment.PHONE_LINE !== "stub") fail(`스테이징 ${n} 의 PHONE_LINE 은 stub 이어야 한다`);
+for (const n of ["api", "voice"]) if (!s.livekit.environment.LIVEKIT_KEYS.endsWith(": " + s[n].environment.LIVEKIT_API_SECRET)) fail(`스테이징 ${n} 와 livekit 의 키가 다르다`);
+if (!s.livekit.environment.LIVEKIT_NODE_IP) fail("스테이징 livekit 에 광고할 주소가 없다");
+const audio = s.livekit.ports.filter((p) => p.target !== 7880);
+if (audio.length !== 2 || audio.some((p) => String(p.published) !== String(p.target) || String(p.target) !== s.livekit.environment[p.protocol === "udp" ? "LIVEKIT_UDP_PORT" : "LIVEKIT_TCP_PORT"])) fail("스테이징 소리 포트는 안팎과 설정이 같아야 한다");
+for (const n of ["api", "worker"]) for (const d of ["livekit", "voice"]) if (!s[n].depends_on[d]) fail(`스테이징 ${n} 가 ${d} 에 걸려 있지 않다`);
 ' "$staging_cfg"
+# voice 파일 없이 겹쳐도 해석된다(갱신 스크립트가 아직 voice 파일을 모를 때).
+LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
+# 스테이징에 새 필수 값을 두지 않는다.
+[ "$(grep -oE '\$\{[A-Z_]+:\?' docker-compose.staging.yml | grep -cvE 'APP_IMAGE|LIVE_')" = 0 ] || { echo "✗ 스테이징 compose 에 새 필수 값이 있다" >&2; exit 1; }
 echo "✓ compose 검사 통과"
