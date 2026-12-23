@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { isIP, type AddressInfo } from 'node:net';
-import { DEV_SHOP_ACCOUNTS, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from './devShopFixtures.js';
+import { DEV_SHOP_ACCOUNTS, DEV_SHOP_CAPTCHA_WORD, DEV_SHOP_CARD, DEV_SHOP_PASSWORD, DEV_SHOP_TOTP_SECRET, totpCode } from './devShopFixtures.js';
 
 export interface DevShopOptions {
   port: number;
@@ -83,11 +83,12 @@ export async function startDevShop(o: DevShopOptions) {
     ['/done', file('done.html')],
   ]);
   const views = Object.fromEntries(
-    ['login', 'otp-totp', 'otp-sms', 'account', 'checkout', 'notice', 'pay-frame', 'pay-done'].map((name) => [name, file(`${name}.html`)]),
+    ['login', 'otp-totp', 'otp-sms', 'account', 'checkout', 'notice', 'pay-frame', 'pay-done', 'captcha', 'captcha-done'].map((name) => [name, file(`${name}.html`)]),
   );
   const assets = new Map([
     ['/shop.css', { type: 'text/css; charset=utf-8', body: file('shop.css') }],
     ['/shop.js', { type: 'text/javascript; charset=utf-8', body: file('shop.js') }],
+    ['/captcha.js', { type: 'text/javascript; charset=utf-8', body: file('captcha.js') }],
   ]);
   const hits: Record<string, number> = Object.fromEntries([...pages.keys()].map((path) => [path, 0]));
   const count = (key: string) => {
@@ -148,6 +149,10 @@ export async function startDevShop(o: DevShopOptions) {
       const port = /:(\d+)$/.exec(req.headers.host ?? '')?.[1];
       const origin = `http://${o.payHost}${port ? `:${port}` : ''}`;
       return view(res, 'checkout', { payFrame: `${origin}/pay/frame` }, { 'content-security-policy': `${CSP}; frame-src ${origin}` });
+    }
+    if (path === '/captcha') {
+      count(path);
+      return view(res, 'captcha', { word: DEV_SHOP_CAPTCHA_WORD });
     }
     if (path === '/notice') {
       count(path);
@@ -212,6 +217,15 @@ export async function startDevShop(o: DevShopOptions) {
       keep(paid, holder, (paid.get(holder) ?? 0) + 1);
       // 번호를 되비추는 확인 화면 — 값 가리기를 시험한다.
       return view(res, 'pay-done', { cardNumber: number.replace(/(\d{4})(?=\d)/g, '$1 ') });
+    }
+    if (path === '/captcha') {
+      const ok = form.get('human') === 'on' && form.get('slider') === '100' && form.get('word')?.trim() === DEV_SHOP_CAPTCHA_WORD;
+      if (!ok) {
+        count('/captcha/fail');
+        return view(res, 'captcha', { word: DEV_SHOP_CAPTCHA_WORD, error: error('다시 풀어 주세요') });
+      }
+      count('/captcha/ok');
+      return view(res, 'captcha-done');
     }
     if (path === '/notice') {
       const memo = (form.get('memo') ?? '').replace(/[ -]/g, '');
