@@ -1,15 +1,16 @@
-import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { pcPairings, pcs, users } from '@pickle/db';
+import { pcCommands, pcPairings, pcs, tasks, users } from '@pickle/db';
 import { listPcs } from '@pickle/events';
 import {
   capMessage, isOlderVersion, isSignedCap, MAX_PC_NAME, MAX_PCS, pairMessage, PAIR_TTL_MS, pairPollMessage, parsePublicKey, UPLOAD_LIMIT, verifyByPc, verifyByPhone,
-  type PairConfirmRequest, type PairLookupResponse, type PairPollResponse, type PairStartResponse, type PcListResponse, type PcView, type SignedCap,
+  type PairConfirmRequest, type PairLookupResponse, type PcApproveRequest, type PcCommandListResponse, type PairPollResponse, type PairStartResponse, type PcListResponse, type PcView, type SignedCap,
 } from '@pickle/pc-protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { isPcUser } from '../config.js';
 import { ApiError, sendError } from '../http.js';
+import { approvePcCommand } from '../permission.js';
 import { RateLimiter } from '../rateLimit.js';
 import { UUID } from './pcSocket.js';
 
@@ -18,6 +19,8 @@ const DIGEST = /^[A-Za-z0-9_-]{43}$/;
 const VERSION = /^[0-9A-Za-z.+-]{1,40}$/;
 /** PC 시계와의 차이로 받아 주는 폭. */
 const POLL_SKEW_MS = 5 * 60 * 1000;
+/** 명령 기록 화면에 주는 최근 줄 수. */
+const COMMAND_LIMIT = 200;
 
 interface Approval {
   name: string;
@@ -192,6 +195,44 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (!row) throw notFound();
     return row;
   }
+
+  app.get('/v1/pcs/:id/commands', { preHandler: mine }, (req, reply) =>
+    run(reply, async (): Promise<PcCommandListResponse> => {
+      const row = await own(req.auth!.userId, (req.params as { id: string }).id);
+      const items = await db.select().from(pcCommands).where(eq(pcCommands.pcId, row.id)).orderBy(desc(pcCommands.createdAt), desc(pcCommands.seq)).limit(COMMAND_LIMIT);
+      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.detail, outcome: c.outcome as PcCommandListResponse['items'][number]['outcome'], exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
+    }),
+  );
+
+  app.post('/v1/pc/approvals/:requestId', { preHandler: mine }, (req, reply) =>
+    run(reply, async () => {
+      const { requestId } = req.params as { requestId: string };
+      const { nonce, signature } = (req.body ?? {}) as Partial<PcApproveRequest>;
+      if (!UUID.test(requestId) || typeof nonce !== 'string' || typeof signature !== 'string' || signature.length > 200) throw invalid();
+      const result = await approvePcCommand({ db, redis, now, ...(ctx.computerQueue ? { computerQueue: ctx.computerQueue } : {}) }, { userId: req.auth!.userId, requestId, nonce, signature });
+      if (result === 'permission_not_found') throw notFound();
+      if (result === 'permission_closed') throw new ApiError(409, 'permission_closed', '이미 끝났거나 시간이 지난 요청이에요.');
+      if (result === 'invalid_signature') throw new ApiError(403, 'invalid_signature', '이 폰으로는 승인할 수 없어요.');
+      return reply.status(204).send();
+    }),
+  );
+
+  // 도는 중 카드의 「멈추기」. 작업 job 이 보고 PC 에 멈춤을 보낸다.
+  app.post('/v1/pc/tasks/:taskId/stop', { preHandler: mine }, (req, reply) =>
+    run(reply, async () => {
+      const { taskId } = req.params as { taskId: string };
+      if (!UUID.test(taskId)) throw notFound();
+      const stopped = await db.transaction(async (tx) => {
+        const [task] = await tx.select({ status: tasks.status, interrupt: tasks.interrupt }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.userId, req.auth!.userId), eq(tasks.pcTask, true))).for('update');
+        if (!task) throw notFound();
+        if (!['queued', 'provisioning', 'running'].includes(task.status) || task.interrupt?.kind === 'sealed') return false;
+        await tx.update(tasks).set({ interrupt: { kind: 'cancel', texts: [...(task.interrupt?.texts ?? []), '멈추기'] } }).where(eq(tasks.id, taskId));
+        return true;
+      });
+      if (!stopped) throw new ApiError(409, 'task_not_running', '이미 끝난 일이에요.');
+      return reply.status(204).send();
+    }),
+  );
 
   app.patch('/v1/pcs/:id', { preHandler: mine }, (req, reply) =>
     run(reply, async () => {

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pcs } from '@pickle/db';
-import { WsPcDirectory } from '@pickle/events';
+import { eq } from 'drizzle-orm';
+import { cards, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
+import { createPermissionCardTx, createTaskCard, WsPcDirectory } from '@pickle/events';
 import { INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
 import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
@@ -63,6 +64,59 @@ describe('PC 등록과 접속', () => {
   }
 
   const send = (userId: string, pcId: string, c: PcCall) => directory.send(userId, pcId, c, { timeoutMs: 4000 });
+
+  /** worker 가 만드는 모양의 명령 승인 대기. */
+  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string) {
+    const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '파일 정리', status: 'awaiting_permission', pcTask: true, pcId }).returning({ id: tasks.id });
+    await createTaskCard(h.t.db, h.redis, { userId: u.userId, taskId: task!.id, state: { title: '파일 정리', status: 'awaiting_permission', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
+    const call = { taskId: task!.id, seq: 1, tool: 'pc_run' as const, input: { command: 'dir' } };
+    const ask = { nonce: 'fake-nonce', expiresAt: h.clock.now + 60_000, folder: 'C:\\Users\\fake\\피클', reasons: [] };
+    const options = [{ id: 'deny', label: '거절', declines: true }];
+    const [req] = await h.t.db
+      .insert(permissionRequests)
+      .values({ userId: u.userId, taskId: task!.id, callId: 'c1', kind: 'pc', emoji: '💻', title: '거실 PC 에서 실행할까요?', rows: [], options, holdUntil: new Date(h.clock.now + 60_000), pc: { type: 'approve', request: { pcId, ...call, ...ask } } })
+      .returning({ id: permissionRequests.id });
+    await h.t.db.transaction((tx) => createPermissionCardTx(tx, { userId: u.userId, taskId: task!.id, requestId: req!.id, state: { requestId: req!.id, emoji: '💻', title: '거실 PC 에서 실행할까요?', rows: [], options, status: 'open', answerText: null, answeredBy: null } }));
+    return { taskId: task!.id, requestId: req!.id, signature: u.phone.approve(pcId, call, ask).signature, nonce: ask.nonce };
+  }
+
+  it('명령은 등록한 폰의 서명으로만 승인된다', async () => {
+    // 등록 시작의 분당 제한을 다음 시험들과 나눠 쓰지 않는다.
+    h.clock.now += 61_000;
+    const u = await user();
+    const { pcId } = await register(u);
+    const w = await waitingApproval(u, pcId);
+    const approve = (s: Session, body: object) => inject(s, 'POST', `/v1/pc/approvals/${w.requestId}`, body);
+
+    const stranger = await user();
+    expect((await approve(stranger.s, { nonce: w.nonce, signature: w.signature })).statusCode).toBe(404);
+    expect((await approve(u.s, { nonce: w.nonce, signature: stranger.phone.approve(pcId, { taskId: w.taskId, seq: 1, tool: 'pc_run', input: { command: 'dir' } }, { nonce: w.nonce, expiresAt: h.clock.now + 60_000, folder: '', reasons: [] }).signature })).statusCode).toBe(403);
+    // 카드 선택지에 없는 「실행」을 일반 허락 답으로 넣을 수 없다.
+    expect((await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, w.requestId)))[0]!.status).toBe('open');
+
+    expect((await approve(u.s, { nonce: w.nonce, signature: w.signature })).statusCode).toBe(204);
+    expect((await approve(u.s, { nonce: w.nonce, signature: w.signature })).statusCode).toBe(204);
+    const [r] = await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, w.requestId));
+    expect(r).toMatchObject({ status: 'answered', optionId: 'run', answeredBy: 'button', pc: { signature: w.signature } });
+    const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
+    expect(card!.state).toMatchObject({ status: 'answered' });
+  });
+
+  it('도는 작업은 멈출 수 있고, 명령 기록은 주인만 본다', async () => {
+    h.clock.now += 61_000;
+    const u = await user();
+    const { pcId } = await register(u);
+    const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '빌드', status: 'running', pcTask: true, pcId }).returning({ id: tasks.id });
+    expect((await inject(u.s, 'POST', `/v1/pc/tasks/${task!.id}/stop`)).statusCode).toBe(204);
+    expect((await h.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.interrupt).toMatchObject({ kind: 'cancel' });
+    await h.t.db.update(tasks).set({ status: 'succeeded' }).where(eq(tasks.id, task!.id));
+    expect((await inject(u.s, 'POST', `/v1/pc/tasks/${task!.id}/stop`)).statusCode).toBe(409);
+
+    await h.t.db.insert(pcCommands).values({ userId: u.userId, pcId, taskId: task!.id, seq: 1, tool: 'pc_run', detail: 'dir', outcome: 'approved', exitCode: 0 });
+    expect((await inject(u.s, 'GET', `/v1/pcs/${pcId}/commands`)).json()).toMatchObject({ items: [{ tool: 'pc_run', detail: 'dir', outcome: 'approved', exitCode: 0 }] });
+    expect((await inject((await user()).s, 'GET', `/v1/pcs/${pcId}/commands`)).statusCode).toBe(404);
+    h.clock.now += 61_000;
+  });
 
   it('등록하면 목록에 보이고, 붙으면 켜짐 끊으면 꺼짐이다', async () => {
     const u = await user();

@@ -14,6 +14,7 @@
     "@pickle/computer": "workspace:*",
     "@pickle/db": "workspace:*",
     "@pickle/events": "workspace:*",
+    "@pickle/pc-protocol": "workspace:*",
     "@pickle/protocol": "workspace:*",
     "@pickle/queues": "workspace:*",
     "@pickle/storage": "workspace:*",

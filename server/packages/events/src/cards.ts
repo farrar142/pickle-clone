@@ -20,6 +20,8 @@ export interface TaskCardState {
   unable?: boolean;
   /** 완료 화면에서 읽은 주문·예약·신청 번호. */
   receipts?: string[];
+  /** PC 에서 명령이 도는 동안 그 PC(「멈추기」를 보인다). */
+  pc?: { name: string } | null;
 }
 
 /** 허락 카드 상태(`permission-card` 번들이 읽는 값). */

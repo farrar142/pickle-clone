@@ -1,0 +1,202 @@
+import { asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { cards, pcCommands, pcs, permissionRequests, pickles, tasks, type PcWaitData } from '@pickle/db';
+import { applyPermissionAnswerTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
+import { FakePc, FakePcDirectory, FakePhone } from '@pickle/pc-protocol/testing';
+import type { Execute } from '@pickle/pc-protocol';
+import { wakePcWaits, type PcDeps } from '../src/pc.js';
+import { resumeTask, runTask } from '../src/task.js';
+import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+let e: Env;
+const directory = new FakePcDirectory();
+const computer = new FakeComputer();
+let handler: (p: Prompt, n: number) => unknown = () => textReply('기본');
+const scripted = scriptedRouter((p, n) => handler(p, n));
+
+beforeAll(async () => {
+  e = await createEnv();
+});
+afterAll(async () => {
+  await e.close();
+});
+
+const USE = { id: 'u1', name: 'use_pc', input: {} };
+const LIST = { id: 'l1', name: 'pc_list', input: { path: '피클' } };
+const RUN = { id: 'r1', name: 'pc_run', input: { command: 'dir', explain: '목록 보기' } };
+
+const pc: PcDeps = { directory, userIds: ['*'], stopPollMs: 5 };
+const deps = () => ({ db: e.t.db, redis: e.redis, router: scripted.router, computer, pc });
+
+/** 모델이 `calls` 를 한 번에 하나씩 부르고, 다 부르면 끝낸다. */
+const script = (calls: Array<{ id: string; name: string; input: unknown }>) => {
+  handler = (p) => {
+    const next = calls.find((c) => !p.json.includes(`"${c.id}"`));
+    return next ? toolReply([next]) : textReply('끝냈어요');
+  };
+};
+
+async function newUser() {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(pickles).set({ autonomy: 'ask_when_needed' }).where(eq(pickles.userId, userId));
+  return userId;
+}
+
+type Added = Parameters<FakePcDirectory['add']>[2];
+
+/** 가짜 디렉터리에 넣고, 작업이 가리킬 `pcs` 행도 둔다. */
+async function add(userId: string, phone: FakePhone, options: Added = {}) {
+  const made = directory.add(userId, phone, options);
+  await e.t.db.insert(pcs).values({ id: made.pcId, userId, name: options.name ?? '거실', pcPublicKey: 'fake', phonePublicKey: phone.publicKey, cap: {}, version: '1.0.0' });
+  return made;
+}
+
+async function start(first = USE, prepare?: (userId: string, phone: FakePhone) => unknown) {
+  const userId = await newUser();
+  const phone = new FakePhone();
+  await prepare?.(userId, phone);
+  const { taskId } = await seedTask(e, userId, [first]);
+  await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, taskId));
+  return { userId, phone, taskId };
+}
+
+const taskRow = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+const lastRequest = async (taskId: string) => (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt))).at(-1)!;
+const commands = (taskId: string) => e.t.db.select().from(pcCommands).where(eq(pcCommands.taskId, taskId)).orderBy(asc(pcCommands.seq));
+const taskCard = async (taskId: string) => (await e.t.db.select().from(cards).where(eq(cards.taskId, taskId))).find((c) => !c.requestId)!.state as TaskCardState;
+
+/** api 가 하는 일: 답을 적는다. */
+async function answer(userId: string, taskId: string, optionId: string, declined = false) {
+  const r = await lastRequest(taskId);
+  await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId, optionId, answerText: optionId, answeredBy: 'button', declined, at: new Date() }, async () => null));
+  return r.id;
+}
+
+/** 카드의 「실행」: 폰 열쇠로 서명한다. */
+async function approve(userId: string, phone: FakePhone, taskId: string) {
+  const r = await lastRequest(taskId);
+  const data = r.pc as Extract<PcWaitData, { type: 'approve' }>;
+  const { pcId, seq, tool, input, nonce, expiresAt, folder, reasons } = data.request;
+  const signed = phone.approve(pcId, { taskId, seq, tool: tool as 'pc_run', input: input as never }, { nonce, expiresAt, folder, reasons: reasons as never });
+  await e.t.db.update(permissionRequests).set({ pc: { ...data, signature: signed.signature } }).where(eq(permissionRequests.id, r.id));
+  return answer(userId, taskId, 'run');
+}
+
+describe('PC 에서 하는 일', () => {
+  it('읽기는 바로 하고, 명령은 카드로 묻고, 서명해 누르면 실행한다', async () => {
+    script([USE, LIST, RUN]);
+    let pcId = '';
+    const { userId, phone, taskId } = await start(USE, async (u, p) => ({ pcId } = await add(u, p, { level: 'ask_when_needed' })));
+    await runTask(deps(), taskId);
+
+    expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission', pcId });
+    const request = await lastRequest(taskId);
+    expect(request).toMatchObject({ kind: 'pc', status: 'open', title: '거실 PC 에서 실행할까요?', options: [{ id: 'deny' }] });
+    expect(request.pc).toMatchObject({ type: 'approve', request: { pcId, tool: 'pc_run', input: { command: 'dir' } }, explain: '목록 보기' });
+    expect((await commands(taskId)).map((c) => [c.tool, c.outcome])).toEqual([['pc_list', 'ran']]);
+
+    const requestId = await approve(userId, phone, taskId);
+    await resumeTask(deps(), taskId, requestId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await commands(taskId)).map((c) => [c.tool, c.outcome, c.detail])).toEqual([['pc_list', 'ran', '피클'], ['pc_run', 'approved', 'dir']]);
+    expect(scripted.seen.at(-1)!.json).toContain('가짜 PC 에서 실행: dir');
+    expect((await taskCard(taskId)).pc ?? null).toBeNull();
+    expect(computer.opened).toHaveLength(0);
+
+    // 같은 재개 job 이 또 와도 아무 일도 없다.
+    await resumeTask(deps(), taskId, requestId);
+    expect(await commands(taskId)).toHaveLength(2);
+  });
+
+  it('거절하면 실행하지 않고 기록한다', async () => {
+    script([USE, RUN]);
+    const { userId, taskId } = await start(USE, (u, p) => add(u, p));
+    await runTask(deps(), taskId);
+    await resumeTask(deps(), taskId, await answer(userId, taskId, 'deny', true));
+    expect((await commands(taskId)).map((c) => [c.tool, c.outcome])).toEqual([['pc_run', 'rejected']]);
+    expect(scripted.seen.at(-1)!.json).not.toContain('가짜 PC 에서 실행');
+  });
+
+  it('켜진 PC 가 여럿이면 고르게 하고, 고른 PC 에서 한다', async () => {
+    script([USE, LIST]);
+    let second = '';
+    const { userId, taskId } = await start(USE, async (u, p) => {
+      await add(u, p, { name: '거실', level: 'ask_when_needed' });
+      ({ pcId: second } = await add(u, p, { name: '서재', level: 'ask_when_needed' }));
+    });
+    await runTask(deps(), taskId);
+    expect(await lastRequest(taskId)).toMatchObject({ title: '어느 PC 에서 할까요?', options: [{ label: '거실' }, { label: '서재' }, { label: '그만두기' }] });
+    await resumeTask(deps(), taskId, await answer(userId, taskId, 'pc2'));
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', pcId: second });
+    expect((await commands(taskId)).map((c) => c.pcId)).toEqual([second]);
+  });
+
+  it('꺼진 PC 는 켜지면 이어 간다', async () => {
+    script([USE, LIST]);
+    let pcId = '';
+    const { taskId, userId } = await start(USE, async (u, p) => ({ pcId } = await add(u, p, { online: false, level: 'ask_when_needed' })));
+    await runTask(deps(), taskId);
+    expect(await lastRequest(taskId)).toMatchObject({ pc: { type: 'offline', pcId }, options: [{ id: 'stop', label: '그만두기' }] });
+
+    const resumes: string[] = [];
+    const queue = { enqueueResume: async (_t: string, _u: string, requestId: string) => void resumes.push(requestId) };
+    await wakePcWaits({ db: e.t.db, redis: e.redis, queue }, userId);
+    expect(resumes).toEqual([]);
+
+    directory.setOnline(pcId, true);
+    await e.redis.set(pcOnlineKey(pcId), '1');
+    await wakePcWaits({ db: e.t.db, redis: e.redis, queue }, userId);
+    await e.redis.del(pcOnlineKey(pcId));
+    expect(resumes).toHaveLength(1);
+    await resumeTask(deps(), taskId, resumes[0]!);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await commands(taskId)).map((c) => c.outcome)).toEqual(['ran']);
+  });
+
+  it('하루 동안 안 켜지면 하지 못하고 끝난다', async () => {
+    script([USE, LIST]);
+    const { taskId, userId } = await start(USE, (u, p) => add(u, p, { online: false }));
+    await runTask(deps(), taskId);
+    const resumes: string[] = [];
+    const queue = { enqueueResume: async (_t: string, _u: string, requestId: string) => void resumes.push(requestId) };
+    await wakePcWaits({ db: e.t.db, redis: e.redis, queue, now: () => new Date(Date.now() + 25 * 3600_000) }, userId);
+    await resumeTask(deps(), taskId, resumes[0]!);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'failed', errorCode: 'pc_offline' });
+  });
+
+  it('도는 중에 멈추면 PC 의 명령을 끊고 그만둔다', async () => {
+    script([USE, RUN]);
+    let taskId = '';
+    let aborted = false;
+    const execute: Execute = async (_call, { signal }) => {
+      expect((await taskCard(taskId)).pc).toEqual({ name: '거실' });
+      const gone = new Promise<void>((r) => signal.addEventListener('abort', () => r()));
+      await e.t.db.update(tasks).set({ interrupt: { kind: 'cancel', texts: ['멈추기'] } }).where(eq(tasks.id, taskId));
+      await gone;
+      aborted = true;
+      return { ok: false, output: { text: '멈춤' } };
+    };
+    const w = await start(USE, (u, p) => add(u, p, { pc: new FakePc({ judge: () => ({ kind: 'run' }), execute }) }));
+    taskId = w.taskId;
+    await runTask(deps(), taskId);
+    expect(aborted).toBe(true);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await taskCard(taskId)).toMatchObject({ declined: true });
+  });
+
+  it('서버 작업에서 use_pc 를 부르면 pc-task 큐로 옮긴다', async () => {
+    script([USE, LIST]);
+    const userId = await newUser();
+    await add(userId, new FakePhone(), { level: 'ask_when_needed' });
+    const { taskId } = await seedTask(e, userId, [USE]);
+    const moved: string[] = [];
+    const pcQueue = { enqueue: async (id: string) => void moved.push(id) };
+    await runTask({ ...deps(), pcQueue: pcQueue as never }, taskId);
+    expect(moved).toEqual([taskId]);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'queued', pcTask: true });
+    await runTask(deps(), taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await commands(taskId)).map((c) => c.tool)).toEqual(['pc_list']);
+  });
+});

@@ -179,6 +179,12 @@ export const tasks = pgTable(
     /** 통화 중에 맡긴 작업이면 그 통화(명세 07 §7). */
     fromCallId: uuid('from_call_id').references((): AnyPgColumn => calls.id, { onDelete: 'set null' }),
     interrupt: jsonb('interrupt').$type<{ kind: 'cancel' | 'change'; texts: string[] } | { kind: 'sealed' }>(),
+    /** `pc-task` 큐에서 도는 작업(명세 08 §14). 서버 컴퓨터 칸을 쓰지 않는다. */
+    pcTask: boolean('pc_task').notNull().default(false),
+    /** 이 작업이 쓰기로 한 PC. 한 번 정하면 바꾸지 않는다(명세 08 §12). */
+    pcId: uuid('pc_id').references((): AnyPgColumn => pcs.id, { onDelete: 'set null' }),
+    /** PC 가 바깥 글을 읽었다고 답한 적이 있다. */
+    tainted: boolean('tainted').notNull().default(false),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
@@ -239,6 +245,20 @@ export interface TakeoverData {
 export const TAKEOVER_LOST_ERROR = 'takeover_lost';
 
 /** `ask_permission` 한 번. 허락 카드 하나와 짝이다. */
+/** `permission_requests.pc`: PC 를 기다리는 까닭. */
+export type PcWaitData =
+  | { type: 'pick'; choices: Array<{ optionId: string; pcId: string }> }
+  | { type: 'offline'; pcId: string }
+  | {
+      type: 'approve';
+      /** 앱의 고정 화면이 그리고 서명하는 값(`PcApprovalRequest`). 원문 그대로 두고, 답이 오면 가린 값으로 바꾼다. */
+      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number };
+      /** 「피클의 설명」. */
+      explain?: string;
+      /** 앱이 보낸 서명. */
+      signature?: string;
+    };
+
 export const permissionRequests = pgTable(
   'permission_requests',
   {
@@ -264,6 +284,8 @@ export const permissionRequests = pgTable(
     vault: jsonb('vault'),
     // 'takeover' 는 직접 조작 대기(넷째 조각 명세 §6).
     takeover: jsonb('takeover').$type<TakeoverData>(),
+    // 'pc' 는 PC 고르기·꺼짐·명령 승인 대기(명세 08 §12).
+    pc: jsonb('pc').$type<PcWaitData>(),
     // 물을 때의 자율 수준. 이 열이 생기기 전의 행은 비어 있다.
     autonomy: text('autonomy'),
     // 이 답(구매 승인)을 결제에 쓴 것으로 본 때. 비어 있으면 아직이다.
@@ -273,8 +295,9 @@ export const permissionRequests = pgTable(
   (t) => [
     check('permission_requests_status_check', sql`${t.status} IN ('open', 'answered')`),
     check('permission_requests_answered_by_check', sql`${t.answeredBy} IN ('button', 'chat', 'app', 'expired')`),
-    check('permission_requests_kind_check', sql`${t.kind} IN ('permission', 'vault', 'takeover')`),
+    check('permission_requests_kind_check', sql`${t.kind} IN ('permission', 'vault', 'takeover', 'pc')`),
     check('permission_requests_vault_pair', sql`(${t.kind} = 'vault') = (${t.vault} IS NOT NULL)`),
+    check('permission_requests_pc_pair', sql`(${t.kind} = 'pc') = (${t.pc} IS NOT NULL)`),
     check('permission_requests_takeover_pair', sql`(${t.kind} = 'takeover') = (${t.takeover} IS NOT NULL)`),
     uniqueIndex('permission_requests_open_task_key').on(t.taskId).where(sql`${t.status} = 'open'`),
     index('permission_requests_user_status_idx').on(t.userId, t.status),
@@ -869,3 +892,24 @@ export const pcPairings = pgTable('pc_pairings', {
   expiresAt: ts('expires_at').notNull(),
   createdAt: createdAt(),
 });
+
+/** 명령 기록(명세 08 §14). 원문은 가린 것만 남기고 30일 뒤 지운다. */
+export const pcCommands = pgTable(
+  'pc_commands',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    pcId: uuid('pc_id').notNull().references(() => pcs.id, { onDelete: 'cascade' }),
+    taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'set null' }),
+    seq: integer('seq').notNull(),
+    tool: text('tool').notNull(),
+    detail: text('detail').notNull(),
+    outcome: text('outcome').notNull(),
+    exitCode: integer('exit_code'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check('pc_commands_outcome_check', sql`${t.outcome} IN ('ran', 'approved', 'rejected', 'blocked', 'failed')`),
+    index('pc_commands_pc_idx').on(t.pcId, t.createdAt),
+  ],
+);
