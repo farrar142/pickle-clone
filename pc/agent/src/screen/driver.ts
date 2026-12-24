@@ -101,6 +101,8 @@ export type InputRefusal =
   | 'background'
   /** 잠금·UAC 화면이다. */
   | 'locked'
+  /** 넣는 도중에 사용자가 만졌다. */
+  | 'user'
   | 'disabled'
   | 'unsupported';
 
@@ -111,6 +113,7 @@ export class InputRefused extends Error {
         stale: '화면이 바뀌었어요. 다시 읽어 주세요.',
         background: '그 창을 앞으로 가져오지 못해 입력하지 않았어요.',
         locked: '화면이 잠겨 있어요.',
+        user: '사용자가 PC 를 만져 멈췄어요.',
         disabled: '꺼진 자리예요.',
         unsupported: '이 자리는 그렇게 다룰 수 없어요.',
       }[why],

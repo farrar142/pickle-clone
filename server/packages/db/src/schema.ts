@@ -275,6 +275,8 @@ export type PcWaitData =
   | { type: 'pick'; choices: Array<{ optionId: string; pcId: string }> }
   | { type: 'offline'; pcId: string }
   | { type: 'takeover'; pcId: string }
+  /** 화면을 다루다 멈췄다: 사용자가 만졌거나(`busy`) PC 가 잠겼다(`locked`). `typed` 는 멈추기 전에 적은 글자 수. */
+  | { type: 'busy' | 'locked'; pcId: string; typed?: number }
   | {
       type: 'approve';
       /** 앱의 고정 화면이 그리고 서명하는 값(`PcApprovalRequest`). 원문 그대로 두고, 답이 오면 가린 값으로 바꾼다. */

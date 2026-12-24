@@ -149,6 +149,8 @@ class TimeLimitError extends Error {}
 class TakeoverLostError extends Error {}
 /** 꺼진 PC 를 하루 동안 기다렸다. */
 class PcOfflineError extends Error {}
+const pcPausedText = ({ type, typed }: { type: 'busy' | 'locked'; typed?: number }): string =>
+  `${type === 'locked' ? 'PC 가 잠겨서' : '사용자가 PC 를 만져서'} 멈췄다.${typed === undefined ? '' : ` ${typed}자까지 적었다.`} 화면을 다시 읽은 뒤 남은 일만 이어 간다.`;
 const PC_REFUSED_TEXT = '사용자가 거절해 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
 const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
 /** PC 에 흔적이 남는 도구. */
@@ -529,6 +531,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (request && saved && request.kind === 'pc') {
       const data = request.pc!;
       const held = saved.pc!;
+      const paused = data.type === 'busy' || data.type === 'locked';
+      if (request.answeredBy === 'expired' && paused) throw new StoppedError();
       if (request.answeredBy === 'expired' && data.type !== 'approve' && data.type !== 'takeover') throw new PcOfflineError('꺼진 PC 를 하루 동안 기다렸다');
       const declinedByButton = request.answeredBy === 'button' && declinesOption(request.options, request.optionId);
       if (declinedByButton && data.type !== 'approve' && data.type !== 'takeover') throw new StoppedError();
@@ -544,6 +548,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const picked = data.choices.find((c) => c.optionId === request.optionId)?.pcId;
         if (picked) await db.update(tasks).set({ pcId: picked }).where(eq(tasks.id, taskId));
       }
+      // 멈춘 행동은 다시 하지 않는다. 모델이 지금 화면을 보고 정한다.
+      if (data.type === 'busy' || data.type === 'locked') pcResume.refused = pcPausedText(data);
       if (data.type === 'takeover') {
         if (declinedByButton) pcResume.refused = PC_TAKEOVER_DISMISSED_TEXT;
         else if (request.answeredBy === 'expired') pcResume.refused = PC_TAKEOVER_TIMEOUT_TEXT;
@@ -1049,7 +1055,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (!('error' in asked)) {
             await follow();
             await publishStatus(redis, userId, null);
-            void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: wait.title }).catch(() => {});
+            if (!wait.quiet) void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: wait.title }).catch(() => {});
             return;
           }
           // 그만두거나 바꾸라는 말이 먼저 왔다.

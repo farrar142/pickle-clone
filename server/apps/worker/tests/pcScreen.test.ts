@@ -68,7 +68,7 @@ async function start() {
   await e.t.db.insert(pcs).values({ id: pcId, userId, name: '거실', pcPublicKey: 'fake', phonePublicKey: phone.publicKey, cap: {}, version: '1.0.0', screen: true });
   const { taskId } = await seedTask(e, userId, [USE]);
   await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, taskId));
-  return { userId, phone, taskId, screen };
+  return { userId, phone, taskId, screen, service };
 }
 
 const lastRequest = async (taskId: string) => (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt))).at(-1)!;
@@ -164,5 +164,51 @@ describe('화면 도구', () => {
     const shot = (id: string) => ({ role: 'tool' as const, content: [{ type: 'tool-result' as const, toolCallId: id, toolName: 'screen_capture', output: { type: 'content' as const, value: [{ type: 'text' as const, text: id }] } }] });
     const kept = recentScreens([shot('a'), shot('b'), shot('c')]);
     expect(kept.map((m) => (m.content as Array<{ output: { type: string } }>)[0]!.output.type)).toEqual(['text', 'content', 'content']);
+  });
+});
+
+describe('만지면 멈추고, 잠기면 멈춘다(명세 10 §11)', () => {
+  /** 프로그램을 허락한 뒤 `before` 를 하고 잇는다: 다음 화면 요청이 글 적기다. */
+  async function typing(before: (screen: FakeScreen) => void) {
+    const s = await start();
+    script([USE, PICK, TYPE]);
+    await runTask(deps(), s.taskId);
+    const approved = await approve(s.userId, s.phone, s.taskId);
+    // 허락 카드의 화면 요청은 아직 대상이 없다: 잇는 첫 요청이 허락이고, 그 뒤에 멈춘다.
+    const emit = s.screen.windows.bind(s.screen);
+    let hooked = false;
+    s.screen.windows = async () => {
+      const windows = await emit();
+      if (!hooked) {
+        hooked = true;
+        before(s.screen);
+      }
+      return windows;
+    };
+    await resumeTask(deps(), s.taskId, approved);
+    return s;
+  }
+  const reply = async (userId: string, taskId: string, optionId: string | null, answeredBy: 'button' | 'app') => {
+    const r = await lastRequest(taskId);
+    await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId, optionId, answerText: '답', answeredBy, declined: optionId === 'stop', at: new Date() }, async () => null));
+    return r.id;
+  };
+
+  it('사용자가 만지는 중이면 내려놓고 기다렸다가, 손을 떼면 다시 적지 않고 잇는다', async () => {
+    const { userId, taskId, screen } = await typing((screen) => screen.emit({ type: 'userInput' }));
+    expect(await lastRequest(taskId)).toMatchObject({ title: 'PC 를 쓰고 계셔서 기다려요', status: 'open', pc: { type: 'busy' } });
+    await resumeTask(deps(), taskId, await reply(userId, taskId, null, 'app'));
+    expect((await taskRow(taskId)).status).toBe('succeeded');
+    expect(screen.done.filter(([what]) => what === 'type')).toEqual([]);
+    expect(scripted.seen.at(-1)!.json).toContain('화면을 다시 읽은 뒤');
+  });
+
+  it('잠기면 「이어서」·「그만두기」 카드로 묻고, 그만두면 끝낸다', async () => {
+    const { userId, taskId, screen } = await typing((screen) => screen.emit({ type: 'desktop', available: false }));
+    expect(await lastRequest(taskId)).toMatchObject({ title: 'PC 가 잠겨서 멈췄어요', pc: { type: 'locked' }, options: [{ id: 'resume' }, { id: 'stop' }] });
+    const calls = scripted.seen.length;
+    await resumeTask(deps(), taskId, await reply(userId, taskId, 'stop', 'button'));
+    expect(scripted.seen).toHaveLength(calls);
+    expect(screen.done.filter(([what]) => what === 'type')).toEqual([]);
   });
 });

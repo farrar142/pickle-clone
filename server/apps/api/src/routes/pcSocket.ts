@@ -5,6 +5,7 @@ import { pcs } from '@pickle/db';
 import { CLOSE, connectMessage, isOlderVersion, isSignedCap, verifyByPc, WS_PATH, type AgentFrame, type ServerFrame } from '@pickle/pc-protocol';
 import type { AppContext } from '../app.js';
 import { isPcUser } from '../config.js';
+import { screenSignal } from '../permission.js';
 import { ApiError, sendError } from '../http.js';
 
 /** 접속 증명을 기다리는 시간. */
@@ -76,7 +77,8 @@ export function registerPcSocket(app: FastifyInstance, ctx: AppContext): void {
         } else if (state === 'ready' && frame?.type === 'app_revoked') {
           void hub.revokeAnswer(pcId, String(frame.id), String(frame.appId), String(frame.signature)).catch(failed);
         } else if (state === 'ready' && (frame?.type === 'screen_idle' || frame?.type === 'screen_locked' || frame?.type === 'screen_stopped')) {
-          // 기다림(바쁨·잠김)은 아직 없다.
+          const taskId = String(frame.taskId);
+          if (UUID.test(taskId)) void screenSignal(ctx, { userId, pcId, taskId, type: frame.type }).catch(failed);
         } else {
           socket.close(1008, 'invalid message');
         }

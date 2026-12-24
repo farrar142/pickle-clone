@@ -88,6 +88,8 @@ export interface PcScreenHost {
   available(): Promise<boolean>;
   apps(): PcAppView[];
   revoke(appId: string): void;
+  /** 손을 뗐다·잠겼다·멈추기를 눌렀다. 듣기 시작하면 아직 기다리는 것부터 다시 알린다. */
+  subscribe?(listener: (type: 'screen_idle' | 'screen_locked' | 'screen_stopped', taskId: string) => void): () => void;
 }
 
 /** 접속 한 번. 끊기면 다시 붙는 것은 부르는 쪽이 한다(결과는 `runtime` 이 쥐고 있어 다시 온 요청에 답한다). */
@@ -109,6 +111,8 @@ export function connectPc(registration: Registration, runtime: PcRuntime, versio
     });
   });
   socket.addEventListener('error', () => {});
+  let unsubscribe: (() => void) | undefined;
+  socket.addEventListener('close', () => unsubscribe?.());
 
   const send = (frame: AgentFrame) => {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
@@ -125,7 +129,10 @@ export function connectPc(registration: Registration, runtime: PcRuntime, versio
     if (frame.type === 'challenge') send({ type: 'auth', pcId, version, signature: signByPc(privateKey, connectMessage(pcId, frame.nonce)) });
     else if (frame.type === 'ready') {
       if (frame.cap) runtime.acceptCap(frame.cap);
-      if (frame.screen && screen) void screen.available().then((available) => send({ type: 'screen_capability', available }), () => {});
+      if (frame.screen && screen) {
+        void screen.available().then((available) => send({ type: 'screen_capability', available }), () => {});
+        unsubscribe ??= screen.subscribe?.((type, taskId) => send({ type, taskId }));
+      }
       onReady();
     } else if (frame.type === 'cap') runtime.acceptCap(frame.cap);
     else if (frame.type === 'revoked') revoked = true;
