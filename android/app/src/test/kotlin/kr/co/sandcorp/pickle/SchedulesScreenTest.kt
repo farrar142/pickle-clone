@@ -106,6 +106,16 @@ class SchedulesScreenTest {
     }
 
     @Test
+    fun 일시정지한_예약은_상세에도_상태가_보인다() {
+        routes()
+        show { SchedulesScreen {} }
+        await("약 먹기")
+        rule.onNodeWithText("약 먹기").performClick()
+        await("다시 시작")
+        rule.onNodeWithText("일시정지됨", substring = true).assertExists()
+    }
+
+    @Test
     fun 시각만_고치면_규칙만_보낸다() {
         routes()
         show { SchedulesScreen {} }
@@ -133,11 +143,11 @@ class SchedulesScreenTest {
     fun 브리핑_말풍선은_매일_받기를_그만둔다() {
         routes()
         bubble("scheduleKind" to JsonPrimitive("briefing"))
-        await("매일 브리핑 그만 받기")
-        rule.onNodeWithText("매일 브리핑 그만 받기").performClick()
+        await("브리핑 그만 받기")
+        rule.onNodeWithText("브리핑 그만 받기").performClick()
         rule.onNodeWithText("아침 브리핑을 그만 받을까요?").assertExists()
         rule.onNodeWithText("그만 받기").performClick()
-        await("매일 브리핑을 그만 받아요")
+        await("브리핑을 그만 받아요")
     }
 
     @Test

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,6 +27,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.designsystem.FileName
+import kr.co.sandcorp.pickle.designsystem.isLargeText
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +44,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.ByteArrayInputStream
 import kr.co.sandcorp.pickle.R
@@ -141,6 +143,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
     }
     val name = artifact?.name ?: (viewer as? ViewerState.Failed)?.name
     val ready = viewer is ViewerState.Ready
+    val large = isLargeText()
     Column(
         Modifier
             .fillMaxSize()
@@ -152,18 +155,20 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SheetButton(PickleIcons.Close, stringResource(R.string.artifact_close), actions.onCloseViewer)
-            Text(
-                name.orEmpty(),
-                modifier = Modifier.weight(1f).padding(horizontal = PickleTheme.spacing.sm),
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 큰 글씨는 단추 사이가 좁아 이름을 머리 아래 줄에 온 폭으로 둔다.
+            if (large) {
+                Spacer(Modifier.weight(1f))
+            } else {
+                FileName(name.orEmpty(), MaterialTheme.typography.titleLarge, Modifier.weight(1f).padding(horizontal = PickleTheme.spacing.sm))
+            }
             // 내용을 받기 전(불러오는 중·실패)에는 저장·공유를 감춘다: 눌러도 아무 일이 없는 단추를 두지 않는다(S18).
             if (ready) {
                 SheetButton(PickleIcons.Download, stringResource(R.string.artifact_save)) { artifact?.let(actions.onSave) }
                 SheetButton(PickleIcons.Share, stringResource(R.string.artifact_share)) { artifact?.let(actions.onShare) }
             }
+        }
+        if (large) {
+            FileName(name.orEmpty(), MaterialTheme.typography.titleLarge, Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal).padding(bottom = PickleTheme.spacing.sm))
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxWidth()) {

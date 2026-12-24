@@ -369,7 +369,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
         },
         (kept) =>
           kept
-            ? { result: 'confirmed', status: 'done', doneText: '확인했어요', answerText: '이곳에 넣기' }
+            ? { result: 'confirmed', status: 'done', doneText: data.purchase ? '결제하고 이곳에 넣기로 했어요' : '이곳에 넣기로 했어요', answerText: '이곳에 넣기' }
             : // 거절이 아니다: 모델이 다시 부르면 새 카드 기록으로 다시 묻는다.
               { result: 'expired', status: 'expired', doneText: null, answerText: '카드가 바뀜' },
       );
@@ -403,7 +403,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
       userId,
       request.id,
       (tx) => saveItem(tx, owner, item, new Date(now())),
-      (itemId) => ({ result: 'saved', status: 'done', doneText: item.kind === 'card' ? '카드 저장됨' : '금고에 저장됨', answerText: '저장함', itemId }),
+      (itemId) => ({ result: 'saved', status: 'done', doneText: item.kind === 'card' ? '카드를 저장했어요' : '금고에 저장했어요', answerText: '저장함', itemId }),
     );
     return ended(out.open, out.written);
   });

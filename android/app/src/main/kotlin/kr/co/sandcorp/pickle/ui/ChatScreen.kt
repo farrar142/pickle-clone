@@ -44,6 +44,7 @@ import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.PickleProfile
 import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.containsCardNumber
+import kr.co.sandcorp.pickle.designsystem.isLargeText
 import kr.co.sandcorp.pickle.designsystem.BottomTab
 import kr.co.sandcorp.pickle.designsystem.BottomTabs
 import kr.co.sandcorp.pickle.designsystem.EmptyView
@@ -363,7 +364,8 @@ private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit
                 .heightIn(min = PickleTheme.sizes.inputBarHeight)
                 .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.pill)
                 .border(if (blocked) PickleTheme.sizes.askBorder else PickleTheme.sizes.divider, if (blocked) scheme.error else scheme.outline, PickleTheme.shapes.pill)
-                .padding(horizontal = PickleTheme.spacing.xl, vertical = PickleTheme.spacing.xs),
+                // 큰 글씨는 두 줄이 되어 테두리에 붙으므로 위아래를 넓힌다.
+                .padding(horizontal = PickleTheme.spacing.xl, vertical = if (isLargeText()) PickleTheme.spacing.md else PickleTheme.spacing.xs),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)

@@ -17,14 +17,18 @@ import kr.co.sandcorp.pickle.vault.CardInput
 import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
 import org.junit.Assert.assertArrayEquals
 import java.util.concurrent.CountDownLatch
+import kr.co.sandcorp.pickle.ui.rowDetail
 import kr.co.sandcorp.pickle.ui.ACCESS_DAYS_TAG
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import android.view.ViewGroup
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
 import kr.co.sandcorp.pickle.ui.LocalDeviceUnlock
 import kr.co.sandcorp.pickle.ui.DeviceUnlock
 import androidx.compose.runtime.LaunchedEffect
@@ -233,7 +237,7 @@ class VaultScreenTest {
         rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
         rule.onNodeWithText("새 키 만들기").performClick()
         rule.onNodeWithText("새 키를 만들까요?").assertExists()
-        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
+        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 연결한 구글·네이버도 다시 연결해야 해요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
         assertEquals(0, signedOut)
         rule.onAllNodes(hasText("새 키 만들기"))[1].performClick()
         rule.waitForIdle()
@@ -426,7 +430,7 @@ class VaultScreenTest {
         val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         click("결제하고 이곳에 넣기")
-        awaitText("확인했어요")
+        awaitText("결제하고 이곳에 넣기로 했어요")
         val bind = node.sent("POST", "/v1/vault/requests/req-1/complete").single().getValue("bind").jsonPrimitive.content
         val signed = "[\"pickle.vault.v1.card-site\",\"${FakeVault.USER}\",\"rec-fake-0001\",[\"shop.example\",\"pay.example\"]]"
         assertEquals(true, verifies(node.signPk!!, signed.toByteArray(), bind))
@@ -460,7 +464,9 @@ class VaultScreenTest {
         scrollTo(row)
         rule.onNodeWithText(row).performClick()
         awaitText("넣은 주소")
-        rule.onNodeWithText(memo).assertExists()
+        rule.onNodeWithText("가짜 작업").assertExists()
+        rule.onNodeWithText("거쳐 온 화면").assertExists()
+        rule.onNodeWithText("shop.example").assertExists()
         rule.onNodeWithText("넣은 주소").assertExists()
         rule.onNodeWithText("지금은 삭제했어요").assertExists()
     }
@@ -473,6 +479,13 @@ class VaultScreenTest {
         node.event(System.currentTimeMillis(), "secret_release", """{"t":"secret_release","name":"SECRET_FAKE","record_id":"gone","origin":"https://pay.example","context":"$memo"}""")
         openLog()
         scrollTo("가짜 작업 · shop.example를 거쳐 pay.example")
+    }
+
+    @Test
+    fun 메모의_작업_이름은_이모지와_주소를_빼고_길면_줄인다() {
+        assertEquals("우유 주문 · pay.example", rowDetail("「🛒 https://shop.example/a 에서 우유 주문」 작업에서 pay.example에 저장한 값을 넣음"))
+        assertEquals("가짜 상점 주문 · pay.example", rowDetail("「shop.example에서 가짜 상점 주문」 작업에서 pay.example에 저장한 값을 넣음"))
+        assertEquals("가나다라마바사아자차카타파하가나다라마바사아자차… · pay.example", rowDetail("「가나다라마바사아자차카타파하가나다라마바사아자차카타」 작업에서 pay.example에 저장한 값을 넣음"))
     }
 
     @Test
@@ -797,6 +810,19 @@ class VaultScreenTest {
         scrollTo("접근을 껐어요")
         scrollTo("유지 기간을 7일로 바꿨어요")
         scrollTo("접근을 켰어요 · 30일")
+        rule.onAllNodesWithText("접근을 켰어요 · 30일")[0].assertHasNoClickAction()
+    }
+
+    @Test
+    fun 유지_기간_슬라이더는_뒤로_가기_제스처에서_빼_달라고_알린다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        openLog()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(ACCESS_DAYS_TAG))
+        rule.waitForIdle()
+        val view = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        val excluded = view.systemGestureExclusionRects
+        assertEquals("$excluded", true, excluded.any { it.left <= 0 && it.right >= view.width && it.height() > 0 })
     }
 
     @Test

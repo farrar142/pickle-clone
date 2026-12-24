@@ -228,7 +228,7 @@ describe('입력 카드 답', () => {
     const body = loginBody(owner);
     const first = (await complete(owner.s, w.requestId, body)).json() as { itemId: string };
     expect(first).toEqual({ saved: true, request: 'answered', itemId: first.itemId });
-    expect(await stateOf(w.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장됨' });
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장했어요' });
     expect(await stateOf(w.taskCardId)).toMatchObject({ currentLabel: '답을 받았어요' });
     expect(await requestOf(w.requestId)).toMatchObject({ status: 'answered', answeredBy: 'app', vault: { result: 'saved', itemId: first.itemId } });
     expect((await complete(owner.s, w.requestId, body)).json()).toEqual(first);
@@ -380,13 +380,13 @@ describe('카드·비밀 정보·맡기기 카드의 답', () => {
     const card = cardBody(owner);
     const first = (await complete(owner.s, c.requestId, card)).json();
     expect(first).toMatchObject({ saved: true, request: 'answered' });
-    expect(await stateOf(c.cardId)).toMatchObject({ status: 'done', doneText: '카드 저장됨' });
+    expect(await stateOf(c.cardId)).toMatchObject({ status: 'done', doneText: '카드를 저장했어요' });
     expect((await complete(owner.s, c.requestId, card)).json()).toEqual(first);
 
     const x = await waiting(userId, 'secret', 'www.shop.example', { label: '가짜 비밀 값' });
     expect((await complete(owner.s, x.requestId, secretBody(owner, ['other.example']))).json().error.code).toBe('invalid_request');
     expect((await complete(owner.s, x.requestId, secretBody(owner))).json()).toMatchObject({ request: 'answered' });
-    expect(await stateOf(x.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장됨' });
+    expect(await stateOf(x.cardId)).toMatchObject({ status: 'done', doneText: '금고에 저장했어요' });
   });
 
   it('맡기기·인증번호는 표시만 남기고 8개까지다. 닫힌 카드는 아무것도 남기지 않는다', async () => {
@@ -437,7 +437,7 @@ describe('카드 넣는 곳 확인', () => {
     expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
     expect((await complete(owner.s, w.requestId, { bind })).json()).toEqual({ saved: true, request: 'answered' });
     expect(await sitesOf(card.itemId)).toEqual([expect.objectContaining({ chain, bind })]);
-    expect(await stateOf(w.cardId)).toMatchObject({ status: 'done', doneText: '확인했어요' });
+    expect(await stateOf(w.cardId)).toMatchObject({ status: 'done', doneText: '이곳에 넣기로 했어요' });
     expect(await requestOf(w.requestId)).toMatchObject({ vault: { result: 'confirmed' } });
     expect(resumesOf(w.requestId)).toHaveLength(1);
   });

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -278,8 +279,12 @@ private fun CardDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
     Form {
         Padded { Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
         item.card?.let {
-            ListRow(stringResource(R.string.vault_card_expiry), trailing = { Value(expiryText(vault, it.exp)) })
-            ListRow(stringResource(R.string.vault_card_holder), trailing = { Value(it.holder) })
+            val rows = listOf(stringResource(R.string.vault_card_expiry) to expiryText(vault, it.exp), stringResource(R.string.vault_card_holder) to it.holder)
+            Padded {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                LabelValues(rows)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
         }
         Padded {
             ItemError(actions.error)
