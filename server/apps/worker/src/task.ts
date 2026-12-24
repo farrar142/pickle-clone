@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, type PcTabsSupport, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, createPermissionCardTx, type PermissionCardState, type TaskCardState } from '@pickle/events';
@@ -151,7 +151,7 @@ class PcOfflineError extends Error {}
 const PC_REFUSED_TEXT = '사용자가 거절해 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
 const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
 /** PC 에 흔적이 남는 도구. */
-const PC_ACTION_TOOLS = ['pc_run', 'pc_delete', 'file_write'];
+const PC_ACTION_TOOLS = ['pc_run', 'pc_delete', 'file_write', 'browser_close_tabs'];
 const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
@@ -471,6 +471,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6).
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
     const feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId });
+    /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
+    let pcTabs: PcTabsSupport = 'none';
     const systemNow = async (): Promise<string> => {
       // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
       if (peer) {
@@ -480,10 +482,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const { pickleName, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: pcAllowed });
       await markTask(db, taskId, joinMarks(marks, feature.marks));
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
-      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: await pcTabsOf(db, deps.pc!, userId, taskId) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      if (pcMode) pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
-    const tools = pcMode
-      ? { ...pcToolSet(), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
+    const toolsNow = () => pcMode
+      ? { ...pcToolSet(pcTabs), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
       : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...(pcAllowed ? usePcToolSet() : {}), ...feature.tools };
     /** 내려놓았던 PC 호출. 답이 온 뒤 같은 순번으로 다시 한다. */
     let pcResume: { callId: string; seq: number; approval?: PcApproval; refused?: string; handedBack?: string } | null = null;
@@ -1064,7 +1067,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
       if (!computerGone && !lazy && !pcMode) session ??= await openSession();
       if (runId && now().getTime() - startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
-      const step = await askModel({ system, messages, tools });
+      const step = await askModel({ system, messages, tools: toolsNow() });
       messages.push(...step.responseMessages);
       truncated = step.truncated;
       if (step.calls.length === 0) {
