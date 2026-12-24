@@ -11,8 +11,7 @@ setTimeout(() => {
 
 try {
   const { env } = process;
-  // 셀프 서버의 `PUBLIC_BASE_URL` 은 자리값이라 TLS 프록시를 직접 부른다.
-  const baseUrl = env.SELF_LOGIN === '1' ? 'https://proxy:8443' : (env.PUBLIC_BASE_URL ?? '');
+  const baseUrl = env.PUBLIC_BASE_URL ?? '';
   const db = createDb(databaseUrlFromEnv(), { max: 2 });
   const redis = createRedis(env.REDIS_URL ?? '');
   redis.on('error', () => {});

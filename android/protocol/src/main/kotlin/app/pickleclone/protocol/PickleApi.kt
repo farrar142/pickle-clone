@@ -49,13 +49,9 @@ class PickleApi(
     suspend fun redeem(request: RedeemRequest): ApiResult<RedeemResponse> =
         send(post("v1/auth/ticket/redeem", WireJson.encodeToString(request))) { WireJson.decodeFromString<RedeemResponse>(it) }
 
-    /** 셀프 서버의 접속 코드 로그인(명세 08 §16). 응답은 티켓 교환과 같다. */
     /** 이 서버가 켠 로그인 방식. 이 경로가 없는 옛 서버는 404. */
     suspend fun authMethods(): ApiResult<AuthMethodsResponse> =
         send(Request.Builder().url(url("v1/auth/methods")).get().build()) { WireJson.decodeFromString<AuthMethodsResponse>(it) }
-
-    suspend fun selfLogin(code: String, device: Device): ApiResult<RedeemResponse> =
-        send(post("v1/auth/self", WireJson.encodeToString(SelfLoginRequest(code, device)))) { WireJson.decodeFromString<RedeemResponse>(it) }
 
     /** 자체 로그인(명세 09 §5). `path` 는 `signup/start`·`signup/verify`·`signup/complete`·`login`·`login/verify`. */
     suspend fun password(path: String, request: PasswordRequest, accessToken: String? = null): ApiResult<PasswordResponse> =

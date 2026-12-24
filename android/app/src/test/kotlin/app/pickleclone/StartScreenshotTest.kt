@@ -48,8 +48,6 @@ class StartScreenshotTest {
         "start-02-invite" to { InviteScreen(null, false, {}, {}, linkCode = "PKL-7Q2M") },
         "start-03-invite-error" to { InviteScreen(UiError.InviteInvalid, false, {}, {}, linkCode = "PKL-0000") },
         "start-04-login" to { LoginScreen(null, false, {}, {}) },
-        "start-04b-invite-code" to { InviteScreen(null, false, {}, {}, onUseCode = {}) },
-        "start-04c-access-code" to { AccessCodeScreen(null, false, {}, onBack = {}) },
         "email-01-login" to { EmailLoginScreen(null, false, listOf(LoginButton("google", "Google로 계속하기")), { _, _ -> }, {}, {}, {}, {}) },
         "email-02-address" to { EmailStep(EmailStep.Address) },
         "email-03-code" to { EmailStep(EmailStep.SignupCode("me@example.com", "f")) },

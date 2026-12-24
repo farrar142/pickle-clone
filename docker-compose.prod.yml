@@ -70,10 +70,6 @@ services:
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
-      # 접속 코드 로그인은 켜지 않는다(명세 08 §16).
-      SELF_LOGIN: ""
-      # LOGIN_METHODS 에 code 를 적어도 접속 코드가 없어 api 가 시작하지 않는다(명세 09 §3).
-      SELF_ACCESS_CODE: ""
     depends_on:
       db:
         condition: service_healthy

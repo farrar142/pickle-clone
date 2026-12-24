@@ -20,9 +20,6 @@ data class InviteCheckRequest(val code: String)
 data class InviteCheckResponse(val inviteToken: String, val inviterContactId: String? = null)
 
 @Serializable
-data class SelfLoginRequest(val code: String, val device: Device)
-
-@Serializable
 data class RedeemRequest(val ticket: String, val appVerifier: String, val device: Device)
 
 @Serializable

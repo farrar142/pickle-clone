@@ -41,7 +41,6 @@
     <string name="email_reset_title">비밀번호를 새로 정할게요</string>
     <string name="email_reset_sent">%1$s로 가입했다면 코드가 가요. 메일이 안 오면 스팸함을 확인해 주세요.</string>
     <string name="email_new_password">새 비밀번호</string>
-    <string name="invite_use_code">접속 코드로 들어가기</string>
     <string name="login_ways_failed">서버에서 로그인 방법을 읽지 못했어요</string>
     <string name="login_google">Google로 계속하기</string>
     <string name="login_kakao">카카오로 계속하기</string>
@@ -493,9 +492,6 @@
     <string name="invite_link_share_again">다시 공유</string>
     <string name="invite_link_failed">초대 링크를 만들지 못했어요</string>
     <string name="error_invite_closed">쓸 수 없는 초대예요</string>
-    <string name="error_code_invalid">접속 코드가 맞지 않아요</string>
-    <string name="access_code_title">접속 코드</string>
-    <string name="access_code_confirm">들어가기</string>
     <string name="contact_scan">QR 찍기</string>
     <string name="contact_scan_failed">QR 을 찍지 못했어요</string>
     <string name="contact_their_id">상대 ID</string>
