@@ -71,7 +71,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> Progress(Modifier.align(Alignment.Center))
-            is VaultResult.Failed -> LoadFailed(stringResource(errorMessage(s.error, R.string.vault_load_failed)), { items = null; attempt++ })
+            is VaultResult.Failed -> LoadFailed(stringResource(vaultMessage(s.error, R.string.vault_load_failed)), { items = null; attempt++ })
             is VaultResult.Ok -> {
                 val item = s.value.firstOrNull { it.id == editing }
                 if (item != null) {
@@ -94,18 +94,12 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                         }
                         item { ListRow(stringResource(R.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
                         item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
+                        item { AdminNote() }
                     }
                 }
             }
         }
     }
-}
-
-private fun errorMessage(error: VaultError, fallback: Int): Int = when (error) {
-    VaultError.Network -> R.string.vault_error_network
-    VaultError.Invalid -> R.string.vault_error_invalid
-    VaultError.NotApplied -> R.string.vault_not_applied
-    else -> fallback
 }
 
 @Composable
@@ -150,7 +144,7 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
                 enabled = !busy,
                 placeholder = if (item.hasTotp) stringResource(R.string.vault_totp_keep) else null,
             )
-            error?.takeIf { it != VaultError.NoKey }?.let { ErrorBox(stringResource(errorMessage(it, R.string.vault_save_failed))) }
+            error?.takeIf { it != VaultError.NoKey }?.let { ErrorBox(stringResource(vaultMessage(it, R.string.vault_save_failed))) }
             PickleButton(
                 stringResource(R.string.vault_update),
                 { run { vault.updateLogin(item, username, password, totp) } },

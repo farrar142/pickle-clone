@@ -1,11 +1,9 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -18,15 +16,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
-import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.ui.SubPage
 import kr.co.sandcorp.pickle.ui.call.CALL_READY
 import kr.co.sandcorp.pickle.ui.call.VoiceList
 import kr.co.sandcorp.pickle.ui.call.VoiceRow
 import kr.co.sandcorp.pickle.ui.call.rememberVoiceChoice
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleDisc
 
 /** 채팅 머리의 피클을 누르면 여는 프로필. */
 @Composable
@@ -51,15 +54,10 @@ internal fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: B
             SubPage(stringResource(R.string.voice_title), back) { VoiceList(voice) }
         } else {
             SubPage(pickleName, back) {
-                if (voice.offered) VoiceRow(voice.label) { voices = true }
-                if (featureOn) {
-                    Text(
-                        stringResource(R.string.schedules_title),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { schedules = true }
-                            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    PickleDisc(PickleTheme.sizes.pickleLg, Modifier.align(Alignment.CenterHorizontally).padding(vertical = PickleTheme.spacing.lg))
+                    if (voice.offered) VoiceRow(voice.label) { voices = true }
+                    if (featureOn) ListRow(stringResource(R.string.schedules_title), onClick = { schedules = true }, trailing = { Chevron() })
                 }
             }
         }

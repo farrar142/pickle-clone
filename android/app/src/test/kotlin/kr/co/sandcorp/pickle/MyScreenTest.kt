@@ -38,12 +38,13 @@ class MyScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val all = listOf(
-        "일일 사용량 한도", "한도 초기화 티켓", "연결된 앱 및 서비스", "개인 정보 보호 안내", "연결된 결제 수단",
-        "추가 비밀 정보", "정보 공개 범위 설정", "권한 설정", "계정 보호", "차단한 사람",
-        "알림 설정", "화면 및 디자인", "홈 화면 위젯", "언어", "고객 지원",
+    private val rows = listOf(
+        "연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보",
+        "권한 설정", "차단한 사람",
+        "계정 보호", "알림 설정", "개인 정보 보호 안내",
     )
-    private val working = listOf("개인 정보 보호 안내", "권한 설정", "계정 보호", "알림 설정")
+    private val working = listOf("권한 설정", "계정 보호", "알림 설정", "개인 정보 보호 안내")
+    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 정보 공개 범위 설정 · 화면 및 디자인 · 홈 화면 위젯 · 언어 · 고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()
@@ -54,9 +55,10 @@ class MyScreenTest {
     }
 
     @Test
-    fun 줄_15개가_명세_순서로_있고_맨_아래에_앱_판_번호() {
+    fun 구역과_줄이_명세_순서로_있고_맨_아래에_앱_판_번호() {
         open()
-        val tops = (all + BuildConfig.VERSION_NAME).map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.drop(5) + "준비 중" + upcoming + BuildConfig.VERSION_NAME
+        val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         assertEquals(tops.size, tops.distinct().size)
     }
@@ -64,14 +66,12 @@ class MyScreenTest {
     @Test
     fun 기능_줄만_눌리고_화살표가_있다() {
         open()
-        for (label in all) {
+        for (label in rows) {
             val row = rule.onNodeWithText(label)
             if (label in working) row.assertHasClickAction() else row.assertHasNoClickAction().assertIsNotEnabled()
         }
         rule.onAllNodesWithTag(MY_CHEVRON_TAG, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(working.size, it.size) }
-        // 흐린 줄은 눌러도 그대로 목록이다.
-        rule.onNodeWithText("언어").performScrollTo().performClick()
-        rule.onNodeWithText("고객 지원").assertExists()
+        rule.onNodeWithText(upcoming).assertHasNoClickAction()
     }
 
     @Test
@@ -79,10 +79,10 @@ class MyScreenTest {
         open()
         for (label in working) {
             rule.onNodeWithText(label).performScrollTo().performClick()
-            rule.onNodeWithText("일일 사용량 한도").assertDoesNotExist()
+            rule.onNodeWithText("준비 중").assertDoesNotExist()
             rule.onNodeWithText(label).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
-            rule.onNodeWithText("일일 사용량 한도").assertExists()
+            rule.onNodeWithText("준비 중").assertExists()
         }
     }
 
@@ -181,12 +181,18 @@ class MyScreenTest {
         rule.onNodeWithText("권한 설정").performScrollTo().performClick()
     }
 
+    private fun assertApplied() {
+        rule.onNodeWithText("적용했어요").assertExists()
+        rule.onNodeWithText("삐뺘에게 적용하기").assertDoesNotExist()
+    }
+
     @Test
     fun 권한_설정은_저장값에서_시작하고_칸을_고르면_문구가_바뀐다() {
         openPermission()
         rule.onNodeWithText("중간").assertIsSelected()
+        rule.onNodeWithText("사용 중").assertExists()
         rule.onNodeWithText("되돌리기 힘든 일만 허락 받기").assertExists()
-        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+        assertApplied()
         for ((step, name, description) in listOf(
             Triple("최소", "매번 허락 받기", "내가 부탁한 일만 하고"),
             Triple("최고", "필요할 때만 허락 받기", "스스로 판단하고"),
@@ -204,11 +210,11 @@ class MyScreenTest {
         rule.onNodeWithText("최고").performClick()
         applyOk = false
         rule.onNodeWithText("삐뺘에게 적용하기").performClick()
-        rule.onNodeWithText("적용하지 못했어요").assertExists()
+        rule.onNodeWithText("적용하지 못했어요. 「중간」 단계 그대로예요.").assertExists()
         applyOk = true
         rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled().performClick()
-        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
-        rule.onNodeWithText("적용하지 못했어요").assertDoesNotExist()
+        assertApplied()
+        rule.onNodeWithText("적용하지 못했어요", substring = true).assertDoesNotExist()
         assertEquals(listOf("ask_when_needed", "ask_when_needed"), applied)
     }
 
@@ -224,7 +230,7 @@ class MyScreenTest {
         rule.onNodeWithText("최고").assertIsSelected()
         rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled()
         changes.tryEmit("ask_when_needed")
-        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+        assertApplied()
     }
 
     @Test

@@ -1,7 +1,6 @@
 package kr.co.sandcorp.pickle.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,18 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,19 +27,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.BuildConfig
 import kr.co.sandcorp.pickle.R
-import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.ScreenHeader
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.SwitchRow
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.LoggedInDevice
@@ -94,25 +93,35 @@ class NotificationSetting(
     val savePeer: suspend (Boolean) -> Boolean = { true },
 )
 
-/** 줄 순서는 명세 §2. `page` 가 없는 줄은 아직 기능이 없다. */
-private val MY_ROWS: List<Pair<Int, MyPage?>> = listOf(
-    R.string.my_usage_limit to null,
-    R.string.my_limit_reset to null,
-    R.string.my_connected_apps to MyPage.ConnectedApps,
-    R.string.my_privacy to MyPage.Privacy,
-    R.string.my_payment to MyPage.Payments,
-    R.string.my_secrets to MyPage.Secrets,
-    R.string.my_visibility to null,
-    R.string.my_permission to MyPage.Permission,
-    R.string.my_account to MyPage.Account,
-    R.string.my_never to MyPage.Never,
-    R.string.my_facts to MyPage.Facts,
-    R.string.my_blocked to MyPage.Blocked,
-    R.string.my_notifications to MyPage.Notifications,
-    R.string.my_display to null,
-    R.string.my_widget to null,
-    R.string.my_language to null,
-    R.string.my_support to null,
+/** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
+private val MY_SECTIONS: List<Pair<Int, List<Pair<Int, MyPage>>>> = listOf(
+    R.string.my_section_connect to listOf(
+        R.string.my_connected_apps to MyPage.ConnectedApps,
+        R.string.my_payment to MyPage.Payments,
+        R.string.my_secrets to MyPage.Secrets,
+    ),
+    R.string.my_section_guard to listOf(
+        R.string.my_permission to MyPage.Permission,
+        R.string.my_facts to MyPage.Facts,
+        R.string.my_never to MyPage.Never,
+        R.string.my_blocked to MyPage.Blocked,
+    ),
+    R.string.my_section_account to listOf(
+        R.string.my_account to MyPage.Account,
+        R.string.my_notifications to MyPage.Notifications,
+        R.string.my_privacy to MyPage.Privacy,
+    ),
+)
+
+/** 아직 기능이 없는 것. 줄로 두지 않고 한 문단으로 적는다. */
+private val MY_UPCOMING = listOf(
+    R.string.my_usage_limit,
+    R.string.my_limit_reset,
+    R.string.my_visibility,
+    R.string.my_display,
+    R.string.my_widget,
+    R.string.my_language,
+    R.string.my_support,
 )
 
 const val MY_CHEVRON_TAG = "my-chevron"
@@ -185,11 +194,22 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
     Column(Modifier.fillMaxSize()) {
         TabTitle(R.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-            for ((label, row) in MY_ROWS) {
-                if (row in HIDDEN_UNTIL_READY && row !in peerPages) continue
-                val page = row?.takeIf { (hasVault || it !in VAULT_PAGES) && (it !in PEER_PAGES || it in peerPages) }
-                MyRow(stringResource(label), page?.let { { onOpen(it) } })
+            for ((section, rows) in MY_SECTIONS) {
+                SectionTitle(stringResource(section))
+                for ((label, row) in rows) {
+                    if (row in HIDDEN_UNTIL_READY && row !in peerPages) continue
+                    val open = (hasVault || row !in VAULT_PAGES) && (row !in PEER_PAGES || row in peerPages)
+                    MyRow(stringResource(label), if (open) ({ onOpen(row) }) else null)
+                }
             }
+            SectionTitle(stringResource(R.string.my_section_upcoming))
+            val upcoming = MY_UPCOMING.map { stringResource(it) }.joinToString(" · ")
+            Text(
+                upcoming,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+            )
             Text(
                 BuildConfig.VERSION_NAME,
                 style = MaterialTheme.typography.labelSmall,
@@ -200,30 +220,16 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
     }
 }
 
-/** 설정 줄 하나. `onClick` 이 없으면 흐리고 눌림(물결)·화살표가 없다. */
+/** 다음 화면으로 가는 줄. `onClick` 이 없으면(지금은 못 여는 것) 흐리고 화살표가 없다. */
 @Composable
 private fun MyRow(label: String, onClick: (() -> Unit)?) {
-    val base = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
-    val state = if (onClick != null) {
-        base.clickable(role = Role.Button, onClick = onClick)
-    } else {
-        base.alpha(PickleTheme.alpha.disabled).semantics(mergeDescendants = true) { disabled() }
-    }
-    Row(
-        state.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        if (onClick != null) {
-            Icon(
-                painterResource(PickleIcons.ChevronRight),
-                contentDescription = null,
-                modifier = Modifier.size(PickleTheme.sizes.iconMd).testTag(MY_CHEVRON_TAG),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    ListRow(
+        label,
+        modifier = if (onClick == null) Modifier.semantics(mergeDescendants = true) { disabled() } else Modifier,
+        onClick = onClick,
+        enabled = onClick != null,
+        trailing = onClick?.let { { Box(Modifier.testTag(MY_CHEVRON_TAG)) { Chevron() } } },
+    )
 }
 
 /** 앱에 넣어 둔 문서. 서버를 부르지 않아 오프라인에서도 열린다. */
@@ -243,7 +249,7 @@ private sealed interface DevicesState {
     data class Loaded(val items: List<LoggedInDevice>) : DevicesState
 }
 
-/** 로그인된 기기(읽기만)와 맨 아래 「이 기기 로그아웃」. */
+/** 로그인된 기기(읽기만)와 그 아래 「이 기기에서 로그아웃」. */
 @Composable
 private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignOut: () -> Unit) {
     var attempt by remember { mutableIntStateOf(0) }
@@ -253,46 +259,63 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
         state = DevicesState.Loading
         state = loadDevices()?.let { DevicesState.Loaded(it) } ?: DevicesState.Failed
     }
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (val s = state) {
-                DevicesState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                DevicesState.Failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.devices_error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
-                }
-                is DevicesState.Loaded -> LazyColumn(Modifier.fillMaxSize()) { items(s.items, key = { it.id }) { DeviceRow(it) } }
-            }
+    val current = (state as? DevicesState.Loaded)?.items?.firstOrNull { it.current }?.model
+    // 되돌릴 수 없는 동작이라 다른 줄과 떨어뜨린다. 목록을 못 받아도 로그아웃은 할 수 있다.
+    val signOut: @Composable () -> Unit = {
+        PickleButton(
+            if (current != null) stringResource(R.string.devices_sign_out_named, current) else stringResource(R.string.devices_sign_out),
+            { confirming = true },
+            Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg),
+            kind = ButtonKind.TextDanger,
+        )
+    }
+    when (val s = state) {
+        is DevicesState.Loaded -> LazyColumn(Modifier.fillMaxSize()) {
+            items(s.items, key = { it.id }) { DeviceRow(it) }
+            item { signOut() }
         }
-        TextButton(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm)) {
-            Text(stringResource(R.string.devices_sign_out), color = MaterialTheme.colorScheme.error)
+        else -> Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (s == DevicesState.Failed) {
+                    LoadFailed(stringResource(R.string.devices_error), { attempt++ })
+                } else {
+                    Progress(Modifier.align(Alignment.Center))
+                }
+            }
+            signOut()
         }
     }
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.devices_sign_out_confirm)) },
-            confirmButton = { TextButton(onClick = { confirming = false; onSignOut() }) { Text(stringResource(R.string.sign_out)) } },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        PickleConfirmDialog(
+            title = stringResource(R.string.devices_sign_out_confirm),
+            message = stringResource(R.string.devices_sign_out_message),
+            confirm = stringResource(R.string.sign_out),
+            onConfirm = { confirming = false; onSignOut() },
+            onDismiss = { confirming = false },
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
         )
     }
 }
 
 @Composable
 private fun DeviceRow(d: LoggedInDevice) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            Text(d.model ?: stringResource(R.string.devices_unknown), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            if (d.current) Text(stringResource(R.string.devices_current), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+        Column(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.row).padding(vertical = PickleTheme.spacing.sm)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                Text(d.model ?: stringResource(R.string.devices_unknown), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (d.current) Text(stringResource(R.string.devices_current), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            val details = listOfNotNull(
+                d.appVersion?.let { stringResource(R.string.devices_app_version, it) },
+                if (d.current) stringResource(R.string.devices_in_use)
+                else d.lastSeenAt?.let(::createdLabel)?.let { stringResource(R.string.devices_last_seen, it) },
+            )
+            if (details.isNotEmpty()) {
+                Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        val details = listOfNotNull(
-            d.appVersion?.let { stringResource(R.string.devices_app_version, it) },
-            if (d.current) stringResource(R.string.devices_in_use)
-            else d.lastSeenAt?.let(::createdLabel)?.let { stringResource(R.string.devices_last_seen, it) },
-        )
-        if (details.isNotEmpty()) {
-            Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -313,12 +336,9 @@ private fun NotificationPage(setting: NotificationSetting) {
     }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
-            SettingState.Loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            SettingState.Failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.notifications_error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
-            }
-            is SettingState.Loaded -> Column(Modifier.fillMaxWidth()) {
+            SettingState.Loading -> Progress(Modifier.align(Alignment.Center))
+            SettingState.Failed -> LoadFailed(stringResource(R.string.notifications_error), { attempt++ })
+            is SettingState.Loaded -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 NotificationSwitch(R.string.notifications_task_done, s.on, setting.save)
                 s.peer?.let { NotificationSwitch(R.string.notifications_peer, it, setting.savePeer) }
             }
@@ -333,54 +353,32 @@ private fun NotificationSwitch(label: Int, initial: Boolean, save: suspend (Bool
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = PickleTheme.sizes.touchTarget)
-            .toggleable(value = on, enabled = !saving, role = Role.Switch) { next ->
-                val before = on
-                on = next
-                saving = true
-                failed = false
-                scope.launch {
-                    if (!save(next)) {
-                        on = before
-                        failed = true
-                    }
-                    saving = false
+    SwitchRow(
+        stringResource(label),
+        checked = on,
+        onCheckedChange = { next ->
+            val before = on
+            on = next
+            saving = true
+            failed = false
+            scope.launch {
+                if (!save(next)) {
+                    on = before
+                    failed = true
                 }
+                saving = false
             }
-            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Switch(checked = on, onCheckedChange = null, enabled = !saving)
-    }
-    if (failed) {
-        Text(
-            stringResource(R.string.notifications_save_error),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-        )
-    }
+        },
+        enabled = !saving,
+    )
+    if (failed) ErrorBox(stringResource(R.string.notifications_save_error), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
 }
 
 /** 뒤로 가기와 제목이 있는 하위 화면. */
 @Composable
 internal fun SubPage(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
-    val back = stringResource(R.string.back)
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = back },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(PickleIcons.ArrowBack), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
-            }
-            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(vertical = PickleTheme.spacing.md))
-        }
+        ScreenHeader(title, onBack = onBack)
         content()
     }
 }

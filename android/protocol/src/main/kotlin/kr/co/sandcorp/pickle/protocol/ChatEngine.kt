@@ -71,7 +71,7 @@ data class ChatState(
     val answering: Set<String> = emptySet(),
     /** 버튼 답이 닿았는지 모르는 허락 요청 id. 버튼은 다시 열려 있고, 누르기 전에는 다시 보내지 않는다. */
     val answerFailed: Set<String> = emptySet(),
-    /** [answering] 요청에서 누른 선택지 id. */
+    /** [answering]·[answerUnconfirmed] 요청에서 누른 선택지 id. */
     val pressed: Map<String, String> = emptyMap(),
     /** [answering] 가운데 서버가 받았다고 알린 요청 id. 확정을 기다린다. */
     val answerReceived: Set<String> = emptySet(),
@@ -323,7 +323,7 @@ class ChatEngine(
                 }
                 is Msg.Answer -> if (m.requestId !in _state.value.answering) answer(m.requestId, m.optionId)
                 is Msg.ConfirmTimeout -> if (m.requestId in _state.value.answerReceived) {
-                    update { it.copy(answering = it.answering - m.requestId, pressed = it.pressed - m.requestId, answerReceived = it.answerReceived - m.requestId, answerUnconfirmed = it.answerUnconfirmed + m.requestId) }
+                    update { it.copy(answering = it.answering - m.requestId, answerReceived = it.answerReceived - m.requestId, answerUnconfirmed = it.answerUnconfirmed + m.requestId) }
                 }
                 is Msg.AnswerTimeout -> if (m.gen == gen && m.requestId in awaitingReply) {
                     // 살아 있는 듯한 죽은 연결: 버려서 쌓인 답이 뒤늦게 나가지 않게 하고, 다시 붙어 서버 상태를 받는다.
@@ -513,7 +513,7 @@ class ChatEngine(
         update {
             it.copy(
                 answering = it.answering intersect it.answerReceived,
-                pressed = it.pressed.filterKeys { id -> id in it.answerReceived },
+                pressed = it.pressed.filterKeys { id -> id in it.answerReceived || id in it.answerUnconfirmed },
                 answerFailed = it.answerFailed + (it.answering - it.answerReceived),
             )
         }

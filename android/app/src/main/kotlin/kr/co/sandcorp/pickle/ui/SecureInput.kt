@@ -131,6 +131,7 @@ fun SecureField(
                     focusedContainerColor = PickleTheme.colors.surfaceRaised,
                     unfocusedContainerColor = PickleTheme.colors.surfaceRaised,
                     errorContainerColor = PickleTheme.colors.surfaceRaised,
+                    errorTextColor = MaterialTheme.colorScheme.error,
                 ),
             )
             if (error != null) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
