@@ -138,14 +138,6 @@ services:
       setup: { condition: service_completed_successfully }
     healthcheck: *ready
 
-  # 이메일 가입의 연습용 메일함(명세 09 §7). 메일은 밖으로 나가지 않고, 화면은 이 컴퓨터에서만 연다. SMTP 포트는 게시하지 않는다.
-  mailpit:
-    image: mirror.gcr.io/axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-    profiles: [mail]
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:8025:8025"
-
   # 서버 컴퓨터(피클이 쓰는 격리 브라우저). docker.sock 을 쥔다. 기본으로 켜는 것은 #764.
   launcher:
     build: *build
