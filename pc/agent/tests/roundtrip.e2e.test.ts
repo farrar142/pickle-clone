@@ -16,7 +16,9 @@ import { findChrome, launchChrome, type RunningChrome } from './chrome.js';
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const chrome = findChrome();
 
-const ps = (command: string): string => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { encoding: 'utf8' }).trim();
+// 러너의 PowerShell 7 모듈 경로를 물려받으면 압축 모듈이 깨진다. 실패는 바로 던진다.
+const ps = (command: string): string =>
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$env:PSModulePath = "$PSHOME\\Modules"; $ErrorActionPreference = 'Stop'; ${command}`], { encoding: 'utf8' }).trim();
 
 const body = async (req: IncomingMessage): Promise<string> => {
   let text = '';
