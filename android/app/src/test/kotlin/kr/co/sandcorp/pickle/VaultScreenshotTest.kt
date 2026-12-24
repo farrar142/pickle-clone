@@ -2,17 +2,21 @@ package kr.co.sandcorp.pickle
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -34,6 +38,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 
 /**
@@ -91,9 +96,12 @@ class VaultScreenshotTest {
         rule.onNodeWithText(text).apply { runCatching { performScrollTo() } }.performClick()
     }
 
-    private fun save(name: String) {
+    private fun save(name: String) = draw(name, rule.activity.window.decorView)
+
+    private fun saveDialog(name: String) = draw(name, ShadowDialog.getLatestDialog().window!!.decorView)
+
+    private fun draw(name: String, view: View) {
         rule.waitForIdle()
-        val view = rule.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
         val dir = System.getProperty("pickle.screenshotDir").orEmpty()
@@ -178,6 +186,8 @@ class VaultScreenshotTest {
     @Test
     fun 접근_기록() {
         secret()
+        // 손잡이가 가운데라야 남은 구간이 보인다.
+        runBlocking { assertNull(vault.setDays(7)) }
         node.event(System.currentTimeMillis(), "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone","context":"가짜 메모"}""")
         page("연결된 앱 및 서비스")
         await("접근 기록")
@@ -185,6 +195,29 @@ class VaultScreenshotTest {
         open("접근 기록")
         await("저장할 때 암호화해요")
         save("vault-log")
+    }
+
+    /** 어두운 화면·글씨 200%·폭 320dp 의 상세. 넘치면 겹치지 않고 밀린다. */
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    fun 접근_기록_상세_큰_글씨() {
+        secret()
+        val memo = "「가짜 주문」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
+        for (field in listOf("card_number", "card_cvc")) {
+            node.event(
+                System.currentTimeMillis(), "secret_release",
+                """{"t":"secret_release","kind":"vault_card","field":"$field","record_id":"gone","origin":"https://pay.example","context":"$memo"}""",
+            )
+        }
+        page("연결된 앱 및 서비스")
+        open("접근 기록")
+        await("저장할 때 암호화해요")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("카드를 넣었어요"))
+        rule.onNodeWithText("카드를 넣었어요").performClick()
+        await("넣은 주소")
+        saveDialog("vault-log-detail-large")
+        rule.onNodeWithText("닫기").performScrollTo().assertIsDisplayed()
+        saveDialog("vault-log-detail-large-end")
     }
 
     @Test

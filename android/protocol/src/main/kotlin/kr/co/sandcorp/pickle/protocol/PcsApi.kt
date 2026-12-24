@@ -40,6 +40,27 @@ data class PcView(
 @Serializable
 private data class PcListResponse(val items: List<PcView> = emptyList())
 
+/** 명령 기록 한 줄. [detail] 은 서버가 가린 명령·경로. */
+@Serializable
+data class PcCommand(
+    val taskId: String? = null,
+    val seq: Long,
+    val tool: String,
+    val detail: String,
+    val outcome: String,
+    val exitCode: Int? = null,
+    val createdAt: String,
+)
+
+@Serializable
+private data class PcCommandList(val items: List<PcCommand> = emptyList())
+
+@Serializable
+private data class PcApprove(val nonce: String, val signature: String)
+
+@Serializable
+private data class CardTask(val taskId: String)
+
 @Serializable
 data class PcPairFound(val pcId: String, val pcPublicKey: String, val pcMac: String, val userId: String)
 
@@ -65,6 +86,12 @@ interface PcsService {
     suspend fun rename(id: String, name: String): ApiResult<Unit>
     suspend fun setCap(id: String, cap: SignedPcCap): ApiResult<Unit>
     suspend fun delete(id: String): ApiResult<Unit>
+    suspend fun approve(requestId: String, nonce: String, signature: String): ApiResult<Unit>
+    suspend fun commands(id: String): ApiResult<List<PcCommand>>
+
+    /** 작업 카드의 작업 id. */
+    suspend fun taskOf(cardId: String): ApiResult<String>
+    suspend fun stop(taskId: String): ApiResult<Unit>
 }
 
 class PcsApi(
@@ -88,6 +115,15 @@ class PcsApi(
     override suspend fun setCap(id: String, cap: SignedPcCap) = patch(id, PcPatch(cap = cap))
 
     override suspend fun delete(id: String) = call("DELETE", "v1/pcs/$id", null) { }
+
+    override suspend fun approve(requestId: String, nonce: String, signature: String) =
+        call("POST", "v1/pc/approvals/$requestId", WireJson.encodeToString(PcApprove.serializer(), PcApprove(nonce, signature))) { }
+
+    override suspend fun commands(id: String) = call("GET", "v1/pcs/$id/commands", null) { decode(PcCommandList.serializer(), it).items }
+
+    override suspend fun taskOf(cardId: String) = call("GET", "v1/cards/$cardId", null) { decode(CardTask.serializer(), it).taskId }
+
+    override suspend fun stop(taskId: String) = call("POST", "v1/pc/tasks/$taskId/stop", "{}") { }
 
     // 서버는 값이 없는 칸을 「안 바꿈」으로 읽으므로 null 은 싣지 않는다.
     private suspend fun patch(id: String, body: PcPatch) =

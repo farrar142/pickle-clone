@@ -231,11 +231,13 @@ fun PickleConfirmDialog(
                 Text(title, Modifier.semantics { heading() }, style = PickleTheme.type.emphasis)
                 if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium)
                 content?.invoke(this)
-                // 안 들어가면 동작이 다음 줄 오른쪽으로 간다.
+                // 안 들어가면 동작이 다음 줄 오른쪽으로 간다. 닫기 하나면 오른쪽이다.
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     PickleButton(dismiss, onDismiss, kind = ButtonKind.Text)
-                    Spacer(Modifier.weight(1f))
-                    if (confirm != null) PickleButton(confirm, onConfirm, kind = if (danger) ButtonKind.TextDanger else ButtonKind.Text, enabled = confirmEnabled)
+                    if (confirm != null) {
+                        Spacer(Modifier.weight(1f))
+                        PickleButton(confirm, onConfirm, kind = if (danger) ButtonKind.TextDanger else ButtonKind.Text, enabled = confirmEnabled)
+                    }
                 }
             }
         }

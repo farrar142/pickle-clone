@@ -7,6 +7,8 @@ export const EXTENSION_WAIT_MS = 20_000;
 
 export interface PickleBrowser {
   session: BrowserSession;
+  /** 피클 창을 앞으로 올린다. */
+  raise(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -30,6 +32,9 @@ export async function connectPickleBrowser(
     const session = await BrowserSession.connect(relay.url, o.browser);
     return {
       session,
+      async raise() {
+        await bridge.link.request('raise', {});
+      },
       async close() {
         await session.close();
         await relay.close();

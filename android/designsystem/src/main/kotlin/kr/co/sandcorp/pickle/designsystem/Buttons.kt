@@ -85,9 +85,11 @@ fun DecisionButtons(
     enabled: Boolean = true,
     extra: String? = null,
     onExtra: () -> Unit = {},
+    /** 원문을 끝까지 보기 전처럼 주 버튼만 막을 때. */
+    approveEnabled: Boolean = true,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-        PickleButton(approve, onApprove, Modifier.fillMaxWidth(), enabled = enabled)
+        PickleButton(approve, onApprove, Modifier.fillMaxWidth(), enabled = enabled && approveEnabled)
         PickleButton(reject, onReject, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled)
         if (extra != null) PickleButton(extra, onExtra, Modifier.fillMaxWidth(), ButtonKind.Text, enabled)
     }
