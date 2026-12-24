@@ -50,6 +50,8 @@ export const users = pgTable('users', {
   timezone: text('timezone').notNull().default('Asia/Seoul'),
   briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
   createdAt: createdAt(),
+  /** 앱이 채팅을 마지막으로 띄운 때(명세 11 §11). */
+  chatSeenAt: ts('chat_seen_at'),
 });
 
 /** 없앤 접속 코드 로그인의 신원. 옛 DB 에 행이 남아 있다. */
@@ -675,6 +677,8 @@ export const connections = pgTable(
     status: text('status').$type<'connected' | 'reconnect' | 'disconnecting'>().notNull().default('connected'),
     cursors: jsonb('cursors'),
     nextSyncAt: ts('next_sync_at'),
+    /** 자동화의 메일·일정 확인 임대(명세 11 §5). 커서는 연결의 것이라 연결마다 하나다. */
+    watchLeaseUntil: ts('watch_lease_until'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -782,7 +786,9 @@ export const scheduleRuns = pgTable(
   'schedule_runs',
   {
     id: id(),
-    scheduleId: uuid('schedule_id').notNull().references(() => schedules.id, { onDelete: 'cascade' }),
+    /** 예약의 실행. 자동화의 실행(명세 11 §5)은 비어 있고 `automationId` 가 있다. */
+    scheduleId: uuid('schedule_id').references(() => schedules.id, { onDelete: 'cascade' }),
+    automationId: uuid('automation_id').references((): AnyPgColumn => automations.id, { onDelete: 'cascade' }),
     /** 회차. 한 회차는 한 번만 돈다. */
     slot: ts('slot').notNull(),
     status: text('status').$type<'queued' | 'running' | 'delivering' | 'waiting' | 'succeeded' | 'failed' | 'skipped' | 'missed' | 'cancelled' | 'expired'>().notNull().default('queued'),
@@ -795,8 +801,115 @@ export const scheduleRuns = pgTable(
   },
   (t) => [
     unique('schedule_runs_slot_key').on(t.scheduleId, t.slot),
+    index('schedule_runs_automation_idx').on(t.automationId).where(sql`${t.automationId} IS NOT NULL`),
+    check('schedule_runs_owner_check', sql`(${t.scheduleId} IS NULL) <> (${t.automationId} IS NULL)`),
     check('schedule_runs_status_check', sql`${t.status} IN ('queued', 'running', 'delivering', 'waiting', 'succeeded', 'failed', 'skipped', 'missed', 'cancelled', 'expired')`),
   ],
+);
+
+/** 자동화(명세 11): 시작 신호와 할 일 한 벌. */
+export const automations = pgTable(
+  'automations',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    title: text('title').notNull(),
+    /** 사용자 말에서만 만든 할 일 글(§4). */
+    instruction: text('instruction').notNull(),
+    /** `@pickle/protocol` 의 `AutomationTrigger`. */
+    trigger: jsonb('trigger').notNull(),
+    action: text('action').$type<'notify' | 'event_card' | 'task'>().notNull(),
+    /** `@pickle/protocol` 의 `AutomationOptions`. */
+    options: jsonb('options').notNull(),
+    state: text('state').$type<'on' | 'paused' | 'ended'>().notNull().default('on'),
+    pausedReason: text('paused_reason').$type<'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected'>(),
+    waiting: text('waiting').$type<'access' | 'reauth' | 'reading_off'>(),
+    version: integer('version').notNull().default(0),
+    /** 첫 확인이 성공한 때. 비어 있으면 「확인중」이다. */
+    baselineAt: ts('baseline_at'),
+    nextCheckAt: ts('next_check_at'),
+    leaseUntil: ts('lease_until'),
+    /** 지켜보기가 페이지를 보는 방법. */
+    method: text('method').$type<'fetch' | 'computer'>(),
+    /** 확인 쪽이 정하는 앞 값·해시·실패 수. */
+    watchState: jsonb('watch_state'),
+    /** 잇따른 작업 실행 실패. */
+    failures: integer('failures').notNull().default(0),
+    tainted: boolean('tainted').notNull().default(false),
+    outsideAt: bigint('outside_at', { mode: 'number' }),
+    /** 다시 로그인 카드의 작업. */
+    loginTaskId: uuid('login_task_id').references((): AnyPgColumn => tasks.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    deletedAt: ts('deleted_at'),
+  },
+  (t) => [
+    index('automations_user_idx').on(t.userId),
+    index('automations_due_idx').on(t.nextCheckAt).where(sql`${t.state} = 'on' AND ${t.deletedAt} IS NULL`),
+    check('automations_action_check', sql`${t.action} IN ('notify', 'event_card', 'task')`),
+    check('automations_state_check', sql`${t.state} IN ('on', 'paused', 'ended')`),
+  ],
+);
+
+/** 신호 하나(명세 11 §2). 같은 신호는 `(automation_id, dedupe_key)` 로 한 번만 남는다. */
+export const automationEvents = pgTable(
+  'automation_events',
+  {
+    id: id(),
+    automationId: uuid('automation_id').notNull().references(() => automations.id, { onDelete: 'cascade' }),
+    dedupeKey: text('dedupe_key').notNull(),
+    /** 같은 메일 대화처럼 하루 한 번으로 묶는 키. */
+    threadKey: text('thread_key'),
+    status: text('status').$type<'new' | 'delivered' | 'held' | 'skipped'>().notNull().default('new'),
+    /** 말풍선에 낼 가린 글. */
+    summary: text('summary'),
+    /** 일정 신호의 일정 시각. */
+    eventAt: ts('event_at'),
+    runId: uuid('run_id').unique().references((): AnyPgColumn => scheduleRuns.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('automation_events_dedupe_key').on(t.automationId, t.dedupeKey),
+    index('automation_events_new_idx').on(t.createdAt).where(sql`${t.status} = 'new'`),
+    check('automation_events_status_check', sql`${t.status} IN ('new', 'delivered', 'held', 'skipped')`),
+  ],
+);
+
+/** 조용한 시간에 미룬 폰 알림(명세 11 §11). */
+export const heldNotices = pgTable(
+  'held_notices',
+  {
+    id: id(),
+    userId: userRef('user_id'),
+    kind: text('kind').$type<'event' | 'run' | 'request'>().notNull(),
+    refId: uuid('ref_id').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('held_notices_ref_key').on(t.kind, t.refId), index('held_notices_user_idx').on(t.userId), check('held_notices_kind_check', sql`${t.kind} IN ('event', 'run', 'request')`)],
+);
+
+/** 하루 한도 셈(명세 11 §6). `automationId` 가 비면 사람 전체의 셈이다. */
+export const automationUsage = pgTable(
+  'automation_usage',
+  {
+    userId: userRef('user_id'),
+    automationId: uuid('automation_id').references(() => automations.id, { onDelete: 'cascade' }),
+    /** 사용자 시간대의 날짜. */
+    day: date('day').notNull(),
+    kind: text('kind').$type<'judge' | 'mail' | 'extract' | 'card' | 'notice' | 'computer'>().notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [unique('automation_usage_key').on(t.userId, t.automationId, t.day, t.kind).nullsNotDistinct(), check('automation_usage_kind_check', sql`${t.kind} IN ('judge', 'mail', 'extract', 'card', 'notice', 'computer')`)],
+);
+
+/** 자동으로 다시 로그인하지 않을 저장 항목(명세 11 §10). */
+export const loginBlocks = pgTable(
+  'login_blocks',
+  {
+    userId: userRef('user_id'),
+    itemId: uuid('item_id').notNull().references(() => vaultItems.id, { onDelete: 'cascade' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId] })],
 );
 
 export const exploreCards = pgTable(

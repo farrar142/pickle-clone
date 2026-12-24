@@ -5,6 +5,7 @@ import type { Db } from '@pickle/db';
 import type { ConnectSettings } from '@pickle/protocol';
 import type { ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
 import type { SecretVault } from '@pickle/vault';
+import type { Watcher } from './automation/contract.js';
 import { joinMarks, NO_MARKS, type Marks } from './marks.js';
 import type { PushSender } from './push.js';
 import type { SettingResult } from './settings.js';
@@ -18,7 +19,7 @@ export interface FeatureDeps {
   router: ModelRouter;
   push: PushSender;
   connect: ConnectSettings;
-  queues: Pick<Queues, 'connect' | 'read' | 'sync' | 'schedule' | 'computerQueue'>;
+  queues: Pick<Queues, 'connect' | 'read' | 'sync' | 'schedule' | 'automations' | 'computerQueue'>;
   vault?: SecretVault;
 }
 
@@ -79,6 +80,8 @@ export interface WorkerFeature {
   scheduleJobs?: { [K in ScheduleJob['kind']]?: (deps: FeatureDeps, job: ScheduleJob) => Promise<void> };
   /** 30초 정리(명세 06 §9). */
   sweep?(deps: FeatureDeps): Promise<void>;
+  /** 자동화의 확인(명세 11 §5). 종류마다 하나. */
+  watchers?: readonly Watcher[];
   /** 주 대화의 도구. null 이면 없다. */
   chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
   /** 작업의 도구. 부탁 작업에는 주지 않는다. */

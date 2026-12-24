@@ -18,6 +18,8 @@ export const QUEUE_READ = 'read';
 export const QUEUE_SYNC = 'sync';
 /** 브리핑·답장 확인·알림. 예약한 작업(task)은 `computer` 를 쓴다. job id 는 `run-{runId}`. */
 export const QUEUE_SCHEDULE = 'schedule';
+/** 자동화의 확인(명세 11 §5). 30초 훑기가 넣는다. */
+export const QUEUE_AUTOMATIONS = 'automations';
 /** 연습 전화 걸기·줄 서기(명세 07 §5). worker 가 받는다. */
 export const QUEUE_PHONE = 'phone';
 /** 방에 들어갈 통화를 음성 에이전트(`voice` 명령)에 알린다. job id 는 `call-{callId}`. */
@@ -81,6 +83,11 @@ export interface ScheduleJob {
   userId: string;
 }
 
+/** 확인할 것 하나. 메일·일정은 연결마다(커서가 연결의 것), 지켜보기는 자동화마다. */
+export type AutomationJob =
+  | { kind: 'connection'; userId: string; connectionId: string; trigger: 'mail' | 'calendar' }
+  | { kind: 'web'; userId: string; automationId: string };
+
 export interface PhoneJob {
   phoneCallId: string;
   userId: string;
@@ -114,6 +121,7 @@ export interface Queues extends PeerQueues {
   read: Queue<ReadJob>;
   sync: Queue<SyncJob>;
   schedule: Queue<ScheduleJob>;
+  automations: Queue<AutomationJob>;
   phone: Queue<PhoneJob>;
   voice: Queue<VoiceJob>;
   /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
@@ -203,6 +211,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const read = new Queue<ReadJob>(QUEUE_READ, once);
   const sync = new Queue<SyncJob>(QUEUE_SYNC, once);
   const schedule = new Queue<ScheduleJob>(QUEUE_SCHEDULE, once);
+  const automations = new Queue<AutomationJob>(QUEUE_AUTOMATIONS, once);
   const phone = new Queue<PhoneJob>(QUEUE_PHONE, once);
   const voice = new Queue<VoiceJob>(QUEUE_VOICE, once);
   const peerQueues = createPeerQueues(redis, opts);
@@ -211,6 +220,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     read,
     sync,
     schedule,
+    automations,
     phone,
     voice,
     peer: peerQueues.peer,
@@ -233,7 +243,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), phone.close(), voice.close(), peerQueues.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), automations.close(), phone.close(), voice.close(), peerQueues.close()]);
     },
   };
 }
