@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { authIdentities, invites, sessions, users } from '@pickle/db';
 import { loadConfig } from '../src/config.js';
 import { MailError, MemoryMailSender } from '../src/mail/sender.js';
-import { createHarness, newInvite, TEST_ENV, type Harness } from './helpers.js';
+import { appPair, createHarness, login, newInvite, TEST_ENV, type Harness } from './helpers.js';
 
 const sender = new MemoryMailSender();
 let h: Harness;
@@ -12,7 +12,7 @@ const printed: string[] = [];
 /** 시험마다 로그에 남으면 안 되는 값. */
 const secrets: string[] = [];
 
-const config = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,password', MAIL_PRESET: 'custom', MAIL_HOST: 'mail.test', MAIL_PORT: '25', MAIL_TLS: 'none', MAIL_FROM: 'pickle@pickle.test' });
+const config = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,password', MAIL_PRESET: 'custom', MAIL_HOST: 'mail.test', MAIL_PORT: '25', MAIL_TLS: 'none', MAIL_FROM: 'pickle@pickle.test', MAIL_DAILY_CAP: '100000' });
 
 beforeAll(async () => {
   for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void printed.push(args.map(String).join(' ')));
@@ -134,6 +134,19 @@ describe('가입', () => {
     expect((await start(email, d, invite.token)).body.error).toMatchObject({ code: 'rate_limited', retryAfterSeconds: 60 });
     for (let i = 0; i < 2; i++) expect((await start(newEmail(), d, invite.token)).status).toBe(200);
     expect((await start(newEmail(), d, invite.token)).body.error.code).toBe('invite_limit');
+  });
+});
+
+describe('외부 로그인과의 사이', () => {
+  it('subject 가 같은 이메일 계정으로 들어가지 않고, 새 외부 계정에 password 신원을 만들지 않는다', async () => {
+    const me = await signup();
+    const { verifier, challenge } = appPair();
+    const r = await login(h, { challenge, sub: me.email, inviteToken: (await newInvite(h)).token });
+    const redeemed = await h.app.inject({ method: 'POST', url: '/v1/auth/ticket/redeem', payload: { ticket: r.ticket, appVerifier: verifier, device: device() } });
+    const userId = redeemed.json().user.id as string;
+    expect(userId).not.toBe(me.userId);
+    const rows = await h.t.db.select({ provider: authIdentities.provider }).from(authIdentities).where(eq(authIdentities.userId, userId));
+    expect(rows).toEqual([{ provider: 'oidc' }]);
   });
 });
 
