@@ -23,21 +23,34 @@ const val SETTING_TURNED_OFF = "setting_off"
 const val SETTING_PERIOD = "setting_period"
 
 private const val SAME_TASK_GAP_MS = 5 * 60_000L
+private val CARD_FIELDS = setOf("card_number", "card_cvc")
 private val TASK_MEMO = Regex("^「(.*)」 작업에서 ")
 
 /** 로그인 상태 기록의 메모가 말하는 작업 제목. */
 val AccessEntry.task: String?
     get() = if (category == AccessCategory.STATE) TASK_MEMO.find(context)?.groupValues?.get(1) else null
 
+private val AccessEntry.isCardFill: Boolean
+    get() = verified && category == AccessCategory.CARD && field in CARD_FIELDS && recordId != null && origin.isNotEmpty() && context.isNotEmpty()
+
+private fun AccessEntry.sameFill(other: AccessEntry) =
+    other.isCardFill && recordId == other.recordId && origin == other.origin && context == other.context
+
 /**
- * 같은 작업의 로그인 상태 줄을 한 묶음으로 모은다. [entries] 는 최신부터이고 묶음은 가장 늦은 줄의 자리에 선다.
- * 기록에는 작업을 가를 값이 없어(메모의 제목은 다른 작업도 같을 수 있다), 바로 붙어 있고 제목이 같고 5분 안인 줄만
+ * 화면의 한 줄이 될 묶음으로 모은다. [entries] 는 최신부터이고 묶음은 가장 늦은 줄의 자리에 선다. 저장한 기록은 그대로다.
+ *
+ * 카드 번호와 CVC 를 넣은 기록은 작업 메모·카드·주소가 같고 5분 안이면 결제 한 번이다. 같은 칸을 또 넣었으면 다른 번이다.
+ * 확인하지 못한 기록과 주소가 다른 기록은 묶지 않는다.
+ *
+ * 로그인 상태 줄은 같은 작업의 것을 모은다. 기록에는 작업을 가를 값이 없어(메모의 제목은 다른 작업도 같을 수 있다), 바로 붙어 있고 제목이 같고 5분 안인 줄만
  * 묶는다. 작업은 상태를 끝날 때 남기므로, 남긴 뒤에 되살린 줄은 다음 작업의 것이다. 메모를 모르는 줄은 혼자다.
  */
-fun foldLoginStates(entries: List<AccessEntry>): List<List<AccessEntry>> {
+fun foldRows(entries: List<AccessEntry>): List<List<AccessEntry>> {
     val rows = mutableListOf<MutableList<AccessEntry>>()
     for (entry in entries) {
-        val row = rows.lastOrNull()?.takeIf {
+        val row = if (entry.isCardFill) rows.lastOrNull { entry.sameFill(it.first()) }?.takeIf {
+            it.none { other -> other.field == entry.field } && it.last().timeMs - entry.timeMs <= SAME_TASK_GAP_MS
+        } else rows.lastOrNull()?.takeIf {
             val later = it.last()
             entry.task != null && later.task == entry.task && later.timeMs - entry.timeMs <= SAME_TASK_GAP_MS &&
                 !(entry.type == STORE && later.type == RELEASE)
@@ -188,23 +201,25 @@ class AccessLog(private val keys: AccountKeys) {
                 events == null -> record.kinds.keys.filterNot { it.startsWith(UNUSED_PREFIX) || it in NOT_USES }.map { kind ->
                     AccessEntry(record.name, record.timeMs, categoryOf(kind, "", "", ""), kind, verified = false)
                 }
-                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) || it.text("t") in NOT_USES }.map { event ->
-                    val type = event.text("t")!!
-                    AccessEntry(
-                        record = record.name,
-                        timeMs = record.timeMs,
-                        category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty()),
-                        type = type,
-                        verified = true,
-                        field = event.text("field").orEmpty(),
-                        recordId = event.text("record_id"),
-                        origin = event.text("origin").orEmpty(),
-                        context = event.text("context").orEmpty().removePrefix(CODE_MARK),
-                    )
-                }
+                else -> events.filterNot { it.text("t")!!.startsWith(UNUSED_PREFIX) || it.text("t") in NOT_USES }.map { entryOf(record, it) }
             }
         }
         return AccessEntries(entries, opened.any { it.second == null })
+    }
+
+    private fun entryOf(record: EventRecord, event: JsonObject): AccessEntry {
+        val type = event.text("t")!!
+        return AccessEntry(
+            record = record.name,
+            timeMs = record.timeMs,
+            category = categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty()),
+            type = type,
+            verified = true,
+            field = event.text("field").orEmpty(),
+            recordId = event.text("record_id"),
+            origin = event.text("origin").orEmpty(),
+            context = event.text("context").orEmpty().removePrefix(CODE_MARK),
+        )
     }
 
     /**
@@ -215,7 +230,8 @@ class AccessLog(private val keys: AccountKeys) {
         val unused = mutableSetOf<String>()
         val opened = open(names, bodies, unused).filter { it.first.timeMs >= nowMs - 7 * DAY_MS }
         var login = 0
-        var card = 0
+        // 카드는 화면의 줄처럼 결제 한 번을 하나로 센다.
+        val cards = mutableListOf<AccessEntry>()
         var secret = 0
         var atLeast = !complete
         for ((record, events) in opened) {
@@ -231,13 +247,13 @@ class AccessLog(private val keys: AccountKeys) {
                 if (type != RELEASE && type != TOTP) continue
                 when (categoryOf(type, event.text("name").orEmpty(), event.text("kind").orEmpty(), event.text("context").orEmpty())) {
                     AccessCategory.LOGIN, AccessCategory.CODE -> login++
-                    AccessCategory.CARD -> card++
+                    AccessCategory.CARD -> cards += entryOf(record, event)
                     AccessCategory.SECRET -> secret++
                     AccessCategory.STATE, AccessCategory.SETTING, AccessCategory.CONNECTION, AccessCategory.OTHER -> {}
                 }
             }
         }
-        return AccessUsage(login, card, secret, atLeast)
+        return AccessUsage(login, foldRows(cards).size, secret, atLeast)
     }
 
     /** 최신부터. `no_<kind>` 가 가리키는 기록은 [unused] 에 담는다. */

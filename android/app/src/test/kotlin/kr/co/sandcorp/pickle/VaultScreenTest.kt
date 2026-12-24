@@ -460,7 +460,7 @@ class VaultScreenTest {
         )
         openLog()
         val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
-        val row = "가짜 작업 · shop.example를 거쳐 pay.example"
+        val row = "가짜 작업 · pay.example"
         scrollTo(row)
         rule.onNodeWithText(row).performClick()
         awaitText("넣은 주소")
@@ -478,7 +478,7 @@ class VaultScreenTest {
         val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
         node.event(System.currentTimeMillis(), "secret_release", """{"t":"secret_release","name":"SECRET_FAKE","record_id":"gone","origin":"https://pay.example","context":"$memo"}""")
         openLog()
-        scrollTo("가짜 작업 · shop.example를 거쳐 pay.example")
+        scrollTo("가짜 작업 · pay.example")
     }
 
     @Test
@@ -970,5 +970,56 @@ class VaultScreenTest {
         rule.onNodeWithText("가짜 메모").assertExists()
         rule.onNodeWithText("쓴 값 지우기").assertDoesNotExist()
         rule.onNodeWithText("one_time_discard").assertDoesNotExist()
+    }
+
+    @Test
+    fun 결제_한_번은_한_줄이고_상세에_넣은_값이_있다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        val now = System.currentTimeMillis()
+        val memo = "「가짜 주문」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
+        listOf("card_number", "card_cvc").forEachIndexed { i, field ->
+            node.event(
+                now + i, "secret_release",
+                """{"t":"secret_release","kind":"vault_card","field":"$field","record_id":"gone","origin":"https://pay.example","context":"$memo"}""",
+            )
+        }
+        openLog()
+        // 최근 7일의 카드는 한 번이다.
+        rule.onNodeWithText("1").assertExists()
+        scrollTo("가짜 주문 · pay.example")
+        rule.onAllNodesWithText("카드를 넣었어요").assertCountEquals(1)
+        rule.onNodeWithText("CVC를 넣었어요").assertDoesNotExist()
+        rule.onNodeWithText("카드를 넣었어요").performClick()
+        awaitText("넣은 값")
+        rule.onNodeWithText("카드 번호, CVC").assertExists()
+        rule.onNodeWithText("shop.example").assertExists()
+    }
+
+    @Test
+    fun 끝난_카드_넣는_곳_확인은_묻는_제목을_남기지_않는다() {
+        makeKey()
+        rule.setContent { Chat("card_site", ""","cardLast4":"1111","recordId":"rec-fake","chain":["pay.example"]""") }
+        awaitText("처음 넣는 곳이에요")
+        awaitText("넣지 않기")
+        rule.onNodeWithText("넣지 않기").performScrollTo().performClick()
+        awaitText("카드 넣는 곳 확인")
+        rule.onNodeWithText("처음 넣는 곳이에요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 끊긴_채_뜬_접근_카드는_다시_시도_뒤에_유지_기간을_읽는다() {
+        makeKey()
+        runBlocking {
+            assertNull(vault.turnOn())
+            assertNull(vault.setDays(17))
+            assertNull(vault.turnOff())
+        }
+        node.down = true
+        showCard("access")
+        awaitText("다시 시도")
+        node.down = false
+        rule.onNodeWithText("다시 시도").performScrollTo().performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("17일 동안", substring = true)).fetchSemanticsNodes().isNotEmpty() }
     }
 }

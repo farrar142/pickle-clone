@@ -156,7 +156,8 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         "code" -> stringResource(R.string.vault_code_title, site)
         "card" -> stringResource(R.string.vault_payment_title)
         "secret" -> node.text("label").orEmpty()
-        "card_site" -> stringResource(R.string.vault_card_site_title)
+        // 답했거나 닫힌 카드는 묻는 말을 남기지 않는다.
+        "card_site" -> stringResource(if (status == "open" && !actions.saved && !actions.dismissed) R.string.vault_card_site_title else R.string.vault_card_site_ended_title)
         else -> stringResource(R.string.vault_login_title, site)
     }
     val open = status == "open" && !actions.saved && !actions.dismissed && actions.error != VaultError.NotApplied
@@ -173,9 +174,6 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         else -> null
     }
     val done = status == "done" || (status == "open" && actions.saved)
-
-    var accessDays by remember(requestId) { mutableStateOf<Int?>(null) }
-    if (form == "access" && open) LaunchedEffect(requestId) { accessDays = vault.turnOnDays() }
 
     val close: @Composable () -> Unit = {
         IconButton(onClick = { actions.dismiss(requestId) }, enabled = ready) {
@@ -198,6 +196,9 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
                 }
                 when (form) {
                     "access" -> {
+                        // 일수는 금고에 닿은 여기서 읽는다. 밖에서 읽으면 끊긴 채 뜬 카드는 「다시 시도」 뒤에도 일수가 없다.
+                        var accessDays by remember(requestId) { mutableStateOf<Int?>(null) }
+                        LaunchedEffect(requestId) { accessDays = vault.turnOnDays() }
                         val appName = stringResource(R.string.app_name)
                         val note = accessDays?.let { stringResource(R.string.vault_access_note_days, appName, it) } ?: stringResource(R.string.vault_access_note, appName)
                         Text(note, style = MaterialTheme.typography.bodyMedium)
