@@ -76,7 +76,6 @@ function int(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
 
 const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-const OAUTH_KEYS = ['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_ID', 'PICKLE_AUTH_CLIENT_SECRET', 'PICKLE_AUTH_REDIRECT_URI'];
 /** `oidc` 가 없는 서버에는 브라우저 주소가 없을 수 있다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
 export const PLACEHOLDER_BASE_URL = 'https://self.invalid';
 
