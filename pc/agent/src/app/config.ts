@@ -6,10 +6,7 @@ import type { Registration } from '@pickle/pc-protocol/agent';
 
 const FILE = 'config.json';
 
-export interface Config extends Registration {
-  /** 자체 서명 인증서를 쓰는 서버의 지문. */
-  pin?: string;
-}
+export type Config = Registration;
 
 export function saveConfig(dir: string, config: Config): void {
   const path = join(dir, FILE);

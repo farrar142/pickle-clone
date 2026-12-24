@@ -20,7 +20,6 @@
     "@pickle/computer": "workspace:*",
     "@pickle/pc-protocol": "workspace:*",
     "iconv-lite": "^0.6.3",
-    "undici": "^7.30.5",
     "ws": "^8.18.0"
   },
   "devDependencies": {
