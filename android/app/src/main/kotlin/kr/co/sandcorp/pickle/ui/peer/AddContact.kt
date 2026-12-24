@@ -160,7 +160,7 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
     LoadContent(found, failedText, missing = R.string.contact_not_found) { person ->
         Column(Modifier.fillMaxSize()) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xl),
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xl),
                 verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
