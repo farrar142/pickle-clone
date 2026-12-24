@@ -2,8 +2,8 @@
 const LEVELS = ['ask_always', 'ask_irreversible', 'ask_when_needed'];
 const $ = (id) => document.getElementById(id);
 
-function show(status) {
-  $('state').textContent = !status ? 'PC 프로그램 연결 안 됨' : !status.online ? '서버 연결 안 됨' : status.running ? '일하는 중' : '켜짐';
+function show({ status, refused, userTabs, borrowed }) {
+  $('state').textContent = refused ? '다른 크롬 프로필에서 쓰는 중' : !status ? 'PC 프로그램 연결 안 됨' : !status.online ? '서버 연결 안 됨' : status.running ? '일하는 중' : '켜짐';
   $('main').hidden = !status;
   if (!status) return;
   $('name').textContent = status.pcName;
@@ -11,11 +11,17 @@ function show(status) {
   $('level').value = status.level;
   // 여기서는 낮추기만 한다.
   for (const option of $('level').options) option.disabled = LEVELS.indexOf(option.value) > LEVELS.indexOf(status.level);
-  $('stop').disabled = !status.running;
+  // 일 사이에도 내 탭에 붙어 있으면 멈출 수 있다.
+  $('stop').disabled = !status.running && !borrowed.length;
+  // 내 탭을 다루는 PC 프로그램만 알려 온다.
+  $('mine').hidden = !status.userTabs;
+  $('userTabs').checked = userTabs;
+  $('borrowed').replaceChildren(...borrowed.map((title) => Object.assign(document.createElement('li'), { textContent: title })));
 }
 
 const send = async (message = {}) => show(await chrome.runtime.sendMessage(message));
 
+$('userTabs').addEventListener('change', (e) => send({ userTabs: e.target.checked }));
 $('level').addEventListener('change', (e) => send({ command: 'lower', level: e.target.value }));
 $('stop').addEventListener('click', () => send({ command: 'stop' }));
 $('disconnect').addEventListener('click', () => {
@@ -25,6 +31,6 @@ $('disconnect').addEventListener('click', () => {
 });
 // PC 프로그램이 상태를 바꾸면 따라간다.
 chrome.runtime.onMessage.addListener((message) => {
-  if (message.status !== undefined) show(message.status);
+  if (message.view) show(message.view);
 });
 void send();

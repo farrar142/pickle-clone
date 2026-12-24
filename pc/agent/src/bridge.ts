@@ -16,6 +16,8 @@ export interface PopupStatus {
   /** 서버에 붙어 있다. */
   online: boolean;
   running: boolean;
+  /** 이 PC 프로그램이 내 탭을 다룬다. 팝업은 이때만 「내 탭 다루기」를 보인다. */
+  userTabs?: boolean;
 }
 
 /** 확장 팝업에서 누른 것. */
@@ -44,9 +46,13 @@ export interface Bridge {
   close(): Promise<void>;
 }
 
-/** named pipe(윈도우 밖에서는 unix 소켓) 서버. 첫 줄이 토큰이 아니면 끊는다. 한 번에 host 하나만 듣는다. */
+/** named pipe(윈도우 밖에서는 unix 소켓) 서버. 첫 줄이 토큰이 아니면 끊는다. 한 번에 host 하나만 듣고, 다른 크롬 프로필은 먼저 붙은 쪽이 있으면 받지 않는다. */
 export async function startBridge(config: BridgeConfig): Promise<Bridge> {
   let socket: Socket | null = null;
+  /** 지금 듣는 확장의 프로필. 옛 확장은 알리지 않는다. */
+  let holder: string | undefined;
+  /** 받지 않은 프로필의 연결. 끊으면 곧바로 다시 붙으려 하므로 열어 둔 채 듣지 않는다. */
+  const refused = new Set<Socket>();
   let seq = 0;
   let hello: { userAgent: string } | null = null;
   const waiting = new Set<(h: { userAgent: string }) => void>();
@@ -59,6 +65,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
   const drop = (reason: string): void => {
     socket = null;
     hello = null;
+    holder = undefined;
     for (const p of pending.values()) {
       clearTimeout(p.timer);
       p.reject(new Error(reason));
@@ -104,6 +111,23 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     return true;
   };
 
+  /** 첫 말로 이 연결을 들을지 정한다. 같은 프로필(과 프로필을 모르는 옛 확장)은 새 연결이 앞선 것을 대신한다. */
+  const admit = (s: Socket, line: string): boolean => {
+    const { profile } = JSON.parse(line) as { profile?: string };
+    if (socket && holder && profile && profile !== holder) {
+      refused.add(s);
+      s.write(`${JSON.stringify({ id: 0, op: 'refused' })}\n`);
+      return false;
+    }
+    if (socket) {
+      socket.destroy();
+      drop('확장이 다시 붙었다');
+    }
+    socket = s;
+    holder = profile;
+    return true;
+  };
+
   const server = createServer((s) => {
     sockets.add(s);
     s.setEncoding('utf8');
@@ -114,17 +138,16 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     let held = false;
     const read = (): void => {
       held = false;
+      // 밀려난 연결에 남은 줄이 자리를 다시 가져가지 않게 한다.
+      if (s.destroyed) return;
       for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) {
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + 1);
         if (!trusted) {
           if (line !== config.token) return void s.destroy();
           trusted = true;
-          if (socket) {
-            socket.destroy();
-            drop('확장이 다시 붙었다');
-          }
-          socket = s;
+        } else if (refused.has(s) || (socket !== s && !admit(s, line))) {
+          continue;
         } else if (receive(line)) {
           held = true;
           return void setImmediate(read);
@@ -140,7 +163,11 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     s.on('error', () => {});
     s.on('close', () => {
       sockets.delete(s);
-      if (socket === s) drop('확장 연결이 끊겼다');
+      refused.delete(s);
+      if (socket !== s) return;
+      drop('확장 연결이 끊겼다');
+      // 자리가 비었다. 받지 않았던 쪽은 다시 붙는다.
+      for (const other of refused) other.destroy();
     });
   });
   await new Promise<void>((resolve, reject) => {
