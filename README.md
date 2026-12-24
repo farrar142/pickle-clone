@@ -240,6 +240,28 @@ ASSETLINKS_EXTRA_SHA256=<서명 키의 SHA256 지문>
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다) | `./start.sh compose down -v` |
 
+#### 포크의 main 에 push 하면 자동으로 띄우기
+
+`main` 에 push 하면 [deploy](.github/workflows/deploy.yml) 워크플로가 서버에 ssh 로 들어가 그 커밋을 받고 `./start.sh` 를 돌린다. 실패하면 워크플로가 빨갛게 끝나고 전에 띄웠던 커밋으로 되돌린다. 아래 값을 넣지 않으면 아무것도 하지 않는다.
+
+| 순서 | 할 일 |
+|---|---|
+| 1 | 위 1~6번으로 서버에 포크를 clone 해 한 번 띄운다 |
+| 2 | 배포에만 쓸 ssh 열쇠를 만든다: `ssh-keygen -t ed25519 -N '' -f deploy_key`. `deploy_key.pub` 을 서버 계정의 `~/.ssh/authorized_keys` 에 더한다 |
+| 3 | 포크의 Settings → Secrets and variables → Actions 에 아래 값을 넣는다 |
+| 4 | 포크의 Actions 탭에서 워크플로를 켠다 |
+| 5 | `main` 에 push 하고 Actions 의 deploy 결과를 본다 |
+
+| 이름 | 종류 | 값 |
+|---|---|---|
+| `DEPLOY_HOST` | Secret | 서버 주소 |
+| `DEPLOY_USER` | Secret | `docker` 를 쓸 수 있는 서버 계정 |
+| `DEPLOY_SSH_KEY` | Secret | `deploy_key` 파일의 내용 |
+| `DEPLOY_KNOWN_HOSTS` | Secret | 내 컴퓨터에서 `ssh-keyscan <서버 주소>` 의 출력. 서버의 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` 지문과 같은지 확인한다 |
+| `DEPLOY_DIR` | Variable | 서버의 저장소 폴더. 비우면 `pickle-clone`(계정의 홈 아래) |
+
+서버에서 직접 고친 파일은 push 한 내용과 겹치면 배포가 실패한다.
+
 `.env` 와 `.env.*` 에는 비밀값이 있다. 커밋하지 않고, 서버를 옮길 때는 데이터 볼륨과 함께 옮긴다. 잃으면 저장된 비밀번호와 파일을 읽지 못한다.
 
 ### 연습용 모델

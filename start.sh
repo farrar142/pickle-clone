@@ -132,6 +132,9 @@ owner="$(users)"
 
 compose up -d --wait
 
+# 자동 배포(deploy/fork-deploy.sh)의 로그에는 초대 코드와 주소를 남기지 않는다.
+[ -z "${PICKLE_UNATTENDED:-}" ] || exit 0
+
 echo
 echo "  서버 주소   https://api.$domain"
 [ -n "$(get .env ANDROID_PACKAGE)" ] || echo "  내 앱을 쓰면 .env 에 ANDROID_PACKAGE 와 ASSETLINKS_EXTRA_SHA256 을 적는다(docs/own-app.md)."

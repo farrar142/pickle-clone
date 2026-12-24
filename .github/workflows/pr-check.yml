@@ -74,6 +74,7 @@ jobs:
       - run: bash scripts/ci/checked_test.sh
       - run: bash deploy/deploy_test.sh
       - run: bash deploy/live_firewall_test.sh
+      - run: bash deploy/fork_deploy_test.sh
       - run: bash deploy/check_pc_test.sh
       - run: bash scripts/ci/compose_check.sh
       - run: bash scripts/ci/model_env_check_test.sh
