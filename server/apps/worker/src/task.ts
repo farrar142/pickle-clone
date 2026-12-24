@@ -20,7 +20,7 @@ import { loadTaskTools, type Features } from './feature.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
 import { answeredCardOf, askPermission, awaitAnswer, openWait, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
-import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT, ASK_FIRST_TEXT } from './purchase.js';
+import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, previousPayment, PREVIOUS_LABEL, spendApproval, spendOnPress, pressesPayButton, LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT, ASK_FIRST_TEXT } from './purchase.js';
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
@@ -698,7 +698,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         reminded.add(approval.id);
         return { error: alreadyApprovedText(approval) };
       }
-      const value = await redactDeep(parsed.value, redact);
+      const before = !peer && paysFor(payLabels(parsed.value)) ? await previousPayment(db, taskId, asked, parsed.previous) : null;
+      if (before && 'error' in before) return before;
+      const rows = parsed.value.rows.filter((r) => r.label !== PREVIOUS_LABEL);
+      const value = await redactDeep({ ...parsed.value, rows: before ? [before.row, ...rows] : rows }, redact);
       const sited = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl, input: value });
       // 누구의 부탁인지는 서버가 첫 줄에 적는다. 모델이 바꾸지 못한다.
       const input = peer ? { ...sited, rows: [{ label: '부탁', value: task.title ?? '부탁' }, ...sited.rows.filter((r) => r.label.trim() !== '부탁')] } : sited;

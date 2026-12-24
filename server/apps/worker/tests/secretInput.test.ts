@@ -457,13 +457,32 @@ describe('한 구매에 허락은 한 번', () => {
     ['무엇인지 모르는 것을 누른 뒤', [click('b1', 'e77')], undefined, 0],
     ['주문 번호가 새로 뜬 뒤', [click('b1', 'e3')], '주문 번호 P-1', 0],
   ])('%s의 두 번째 구매는 허락을 다시 받고, 다시 떠도 앞 승인은 살아나지 않는다', async (_, first, receipt, filled) => {
-    const second = [payAsk('p2'), { ...PAY, id: 'v2' }];
+    const second = [{ ...payAsk('p2'), input: { ...(payAsk('p2').input as object), previous: 'another' } }, { ...PAY, id: 'v2' }];
     const { taskId } = await approvedThen([...first, ...second], receipt);
     expect(await kinds(taskId)).toEqual(['permission', 'permission']);
 
     await press(taskId, 'o2');
     expect(scripted.seen.at(-1)!.json).toContain(NEEDS_PERMISSION_TEXT);
     expect(releases()).toHaveLength(filled);
+  });
+
+  const rowsOf = async (taskId: string) => (await requestsOf(taskId)).at(-1)!.rows as Array<{ label: string; value: string }>;
+  const after = (more: object) => ({ ...payAsk('p2'), input: { ...(payAsk('p2').input as object), ...more } });
+
+  it('누른 결제와 같은 것을 까닭 없이 다시 물으면 카드를 띄우지 않는다', async () => {
+    const { taskId } = await approvedThen([click('b1', 'e9'), payAsk('p2')]);
+    expect(await kinds(taskId)).toEqual(['permission']);
+    expect(scripted.seen.at(-1)!.json).toContain('결제 단추를 이미 한 번 눌렀다');
+  });
+
+  it('실패해서 다시 묻는 카드에는 앞의 결제가 실패했다는 줄과 까닭이 함께 보인다', async () => {
+    const { taskId } = await approvedThen([click('b1', 'e9'), after({ previous: 'failed', failure: '카드 정보가 맞지 않아요' })]);
+    expect(await rowsOf(taskId)).toContainEqual({ label: '앞의 결제', value: '앞의 결제가 실패했어요: 카드 정보가 맞지 않아요' });
+  });
+
+  it('누른 적이 없으면 실패했다고 적지 않는다', async () => {
+    const { taskId } = await approvedThen([after({ previous: 'failed', failure: '카드 정보가 맞지 않아요', rows: [{ label: '합계', value: '2,000원' }, { label: '앞의 결제', value: '앞의 결제가 실패했어요' }] })]);
+    expect((await rowsOf(taskId)).map((r) => r.label)).not.toContain('앞의 결제');
   });
 
   it('결제를 누르기 전에 다시 넣는 것은 같은 결제다', async () => {

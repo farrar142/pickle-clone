@@ -6,6 +6,7 @@
 import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
 import { DEV_ORDER_ITEM_LABEL } from './devShopFixtures.js';
+import { scheduleAnswer } from './devLlmSchedule.js';
 import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
 
@@ -295,7 +296,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
     const last = results.at(-1);
     // 용건을 열었으면 서버의 고정 문구(「…님 피클에게 물어볼게요.」)가 답이다.
-    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text('알겠어요.')];
+    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? '알겠어요.')];
   }
   const s = unmark(said);
   const targets = tools.has('cancel_work') ? targetsIn(system) : [];
@@ -410,8 +411,15 @@ const click = (page: Page, name: string): Block[] | null => {
   const ref = refOf(page.snapshot, 'button', name);
   return ref ? [use('browser_click', { ref })] : null;
 };
+/** 연습용 가게가 카드를 거절한 화면의 글. */
+const CARD_WRONG = '카드 정보가 맞지 않아요';
+const PAID_UNKNOWN = '결제가 됐는지 알 수 없어 다시 결제하지 않았어요. 주문 내역에서 확인해 주세요.';
+const paidOnce = (x: Call | undefined) => x?.name === 'ask_permission' && x.result.includes('이미 한 번 눌렀다');
+
 /** 막혀서 멈춘 까닭. 마지막으로 값을 넣지 못했으면 그 값의 일이고, 아니면 화면이다. */
 function blockedText(t: Task): string {
+  if (screen(t).page?.snapshot.includes(CARD_WRONG)) return `결제에 실패했어요. 가게가 「${CARD_WRONG}」라고 했어요. 저장한 카드를 확인해 주세요.`;
+  if (paidOnce(t.calls.findLast((x) => x.name === 'ask_permission'))) return PAID_UNKNOWN;
   const handed = t.calls.findLast((x) => x.name === 'request_takeover')?.result;
   if (handed === TAKEOVER_TIMEOUT_TEXT) return '시간 안에 직접 하지 않아 주문하지 않았어요.';
   if (handed === TAKEOVER_DONE_TEXT && screen(t).page?.url.pathname === '/captcha') return '캡차가 아직 풀리지 않아 주문하지 않았어요.';
@@ -622,21 +630,28 @@ function pay(t: Task, other: boolean): Block[] {
   const lastFill = fills.at(-1);
   const after = since.at(-1);
   const purchase = { title: '쿠키 세트 결제', lines: ['쿠키 세트 12,000원'] };
+  const askPay = (more: Record<string, unknown> = {}) => [use('ask_permission', {
+    emoji: '💳',
+    title: '쿠키 세트 결제',
+    rows: [{ label: DEV_ORDER_ITEM_LABEL, value: '쿠키 세트 1개' }, { label: '금액', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
+    options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
+    ...more,
+  })];
+  if (paidOnce(after)) return [use('end_declined', { unable: true }), text(PAID_UNKNOWN)];
+  // 가게가 거절했다: 실패를 적은 카드로 한 번 더 묻고, 또 거절되면 멈춘다. 다시 허락받은 뒤에는 구매를 싣지 않고 넣는다.
+  const wrong = page.snapshot.includes(CARD_WRONG);
+  const retrying = wrong && since.some((x) => x.name === 'ask_permission');
+  if (wrong && !retrying) return t.calls.some((x) => x.name === 'ask_permission' && x.input.previous === 'failed') ? blocked(t) : askPay({ previous: 'failed', failure: CARD_WRONG });
   const number = (withPurchase: boolean) => [use('vault_fill', { refs, item, field: 'card_number', ...(withPurchase ? { purchase } : {}) })];
   if (after?.name === 'request_access') return /^on|켜져 있/.test(after.result) ? number(!since.some((x) => /^확인했다/.test(x.result))) : [text('접근이 꺼져 있어 결제하지 않았어요.')];
-  if (!lastFill) return number(true);
+  if (!lastFill) return number(!retrying);
   // 접근이 꺼져 있어 허락 카드를 띄우지 않았다: 접근 카드부터 띄우고, 켜지면 다시 묻는다.
   if (after?.name === 'ask_permission' && /request_access 를 먼저/.test(after.result)) return [use('request_access')];
   if (after?.name === 'ask_permission') return number(false);
   if (/^확인했다/.test(lastFill.result)) return number(false);
   if (/접근이 꺼져/.test(lastFill.result)) return [use('request_access')];
   if (/구매 허락은 받지 않았다|구매 허락은 따로/.test(lastFill.result)) {
-    return [use('ask_permission', {
-      emoji: '💳',
-      title: '쿠키 세트 결제',
-      rows: [{ label: DEV_ORDER_ITEM_LABEL, value: '쿠키 세트 1개' }, { label: '금액', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
-      options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
-    })];
+    return askPay();
   }
   if (lastFill.result !== '넣었다') return blocked(t);
   if (!fills.some((x) => x.input.field === 'card_cvc')) return [use('vault_fill', { refs: [cvc], item, field: 'card_cvc' })];
