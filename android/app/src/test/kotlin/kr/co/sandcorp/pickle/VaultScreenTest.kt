@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -77,6 +78,9 @@ class VaultScreenTest {
     private fun makeKey() = runBlocking { assertNull(vault.createKey()) }
 
     private fun awaitText(text: String) = rule.waitUntilExactlyOneExists(hasText(text), 5_000)
+
+    /** 입력 칸의 이름은 접근성 이름이다. */
+    private fun awaitField(label: String) = rule.waitUntilExactlyOneExists(hasContentDescription(label), 5_000)
 
     private fun secured() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 
@@ -316,17 +320,22 @@ class VaultScreenTest {
         openApps()
         awaitText("shop.example")
         rule.onNodeWithText("shop.example").performClick()
-        awaitText("2단계 인증 키 저장됨")
+        awaitField("2단계 인증 키")
         rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
         rule.onNodeWithText("shop.example 연결을 끊을까요?").assertExists()
-        rule.onNode(hasText("fake-user") and hasAnyAncestor(isDialog())).assertExists()
+        rule.onNode(hasText("fake-user", substring = true) and hasAnyAncestor(isDialog())).assertExists()
         assertEquals(0, server.requests.count { it.method == "DELETE" })
         rule.onAllNodes(hasText("연결 끊기"))[1].performClick()
         awaitText("저장한 로그인이 없어요")
         assertEquals(1, server.requests.count { it.method == "DELETE" })
     }
 
-    private fun click(text: String) = rule.onNodeWithText(text).performScrollTo().performClick()
+    private fun click(text: String) {
+        val node = rule.onNodeWithText(text)
+        // 아래 고정 버튼은 스크롤 밖에 있다.
+        runCatching { node.performScrollTo() }
+        node.performClick()
+    }
 
     @Test
     fun 인증번호_카드는_맡기고_id_만_답한다() {
@@ -390,7 +399,7 @@ class VaultScreenTest {
         type("유효기간", "1230")
         type("CVC", "000")
         type("카드 명의자", "FAKE HOLDER")
-        click("저장")
+        click("금고에 저장")
         awaitText("카드를 저장했어요")
         val body = node.sent("POST", "/v1/vault/requests/req-1/complete").single()
         assertEquals("""{"last4":"1111","exp":"12/30","holder":"FAKE HOLDER"}""", body.getValue("card").toString())
@@ -420,7 +429,7 @@ class VaultScreenTest {
     fun 거쳐_온_화면이_없으면_바로_온_주소라고_말한다() {
         makeKey()
         rule.setContent { Chat("card_site", cardSite.replace(""""shop.example",""", "")) }
-        awaitText("주소가 맞는지 확인해 주세요. 확인하면 이 카드는 다른 화면을 거치지 않고 위 주소에 올 때는 다시 묻지 않고 넣어요.")
+        awaitText("다음부터 다른 화면을 거치지 않고 위 주소에 올 때는 이 카드를 묻지 않고 넣어요.")
     }
 
     @Test
@@ -467,7 +476,7 @@ class VaultScreenTest {
         openPage("연결된 결제 수단", unlock = true)
         awaitText("카드 추가")
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         typeCard("12/99")
         click("저장")
         awaitText("이미 저장한 카드예요")
@@ -544,7 +553,7 @@ class VaultScreenTest {
         rule.onNodeWithText("연결된 결제 수단이 없어요").assertExists()
         assertEquals(true, secured())
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         type("카드 번호", "4111111111111111")
         type("유효기간", "12/30")
         type("CVC", "000")
@@ -592,7 +601,7 @@ class VaultScreenTest {
         awaitText("카드 정보 입력")
         click("카드 정보 입력")
         typeCard("01/20")
-        click("저장")
+        click("금고에 저장")
         awaitText("만료된 카드예요")
         assertEquals(0, saves())
     }
@@ -603,7 +612,7 @@ class VaultScreenTest {
         openPage("연결된 결제 수단", unlock = true)
         awaitText("카드 추가")
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         click("저장")
         for (message in listOf("카드 번호를 넣어 주세요", "유효기간을 넣어 주세요", "CVC를 넣어 주세요", "카드 명의자를 넣어 주세요")) awaitText(message)
         typeCard("01/20")
@@ -627,7 +636,7 @@ class VaultScreenTest {
         openPage("추가 비밀 정보", unlock = true)
         awaitText("비밀 정보 추가")
         click("비밀 정보 추가")
-        awaitText("어떤 값")
+        awaitField("어떤 값")
     }
 
     @Test
@@ -702,7 +711,7 @@ class VaultScreenTest {
         rule.onAllNodesWithText("1 이상").assertCountEquals(2)
         rule.onNodeWithText("0 이상").assertExists()
         assertEquals(true, secured())
-        scrollTo("확인하지 못한 기록이 있어요")
+        rule.onNodeWithText("확인하지 못한 기록이 있어요", substring = true).assertExists()
         rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("가짜 메모")
         rule.onNodeWithText("가짜 메모").performClick()
@@ -720,7 +729,7 @@ class VaultScreenTest {
         rule.onNodeWithText("닫기").performClick()
         scrollTo("로그인 상태를 불러왔어요")
         scrollTo("이 기록을 확인하지 못했어요")
-        rule.onNodeWithText("어제").assertExists()
+        scrollTo("어제")
     }
 
     @Test
@@ -736,12 +745,14 @@ class VaultScreenTest {
 
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
         click("카드·연결 접근 끄기")
-        awaitText("카드·연결 접근이 꺼져 있어요")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("카드·연결 접근 끄기").fetchSemanticsNodes().isEmpty() }
+        scrollTo("카드·연결 접근이 꺼져 있어요")
         assertEquals("off", node.types.last())
         // 끈 뒤의 맡기기는 접근이 꺼졌다고 답해 접근 카드가 먼저 뜬다.
         runBlocking { assertEquals(VaultError.AccessOff, vault.handOver("req-1", "shop.example", "000000")) }
 
         click("카드·연결 접근 켜기")
+        rule.waitUntil(5_000) { node.types.last() == "set" }
         awaitText("카드·연결 접근 끄기")
         assertEquals("set", node.types.last())
         assertEquals(7, lastSetDays())

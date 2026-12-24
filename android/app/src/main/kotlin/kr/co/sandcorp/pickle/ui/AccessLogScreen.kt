@@ -40,6 +40,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
@@ -85,6 +86,8 @@ private fun AccessLogBody(vault: Vault) {
     var report by remember { mutableStateOf<VaultResult<AccessReport>?>(null) }
     var opened by remember { mutableStateOf<AccessEntry?>(null) }
     LaunchedEffect(revision, attempt) { report = vault.accessReport() }
+    // 설정은 목록 끝에 있어 줄이 늘면 화면 밖으로 밀린다. 끄고 켜는 일은 목록보다 오래 산다.
+    val scope = rememberCoroutineScope()
 
     when (val s = report) {
         null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
@@ -102,7 +105,7 @@ private fun AccessLogBody(vault: Vault) {
                         if (row.size == 1) EntryRow(row.first()) { opened = row.first() } else TaskStates(row) { opened = it }
                     }
                 }
-                item { AccessSettings(vault, log) { attempt++ } }
+                item(key = "settings") { AccessSettings(vault, log, scope) { attempt++ } }
             }
             opened?.let { entry -> Detail(entry, log.items) { opened = null } }
         }
@@ -147,12 +150,11 @@ private fun Summary(log: AccessReport) {
 
 /** 「설정」: 접근 유지 기간과 끄기·켜기. */
 @Composable
-private fun AccessSettings(vault: Vault, log: AccessReport, onChanged: () -> Unit) {
+private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScope, onChanged: () -> Unit) {
     val setting = log.setting?.takeIf { it.on }
     var days by remember(log) { mutableFloatStateOf((setting?.days ?: 1).toFloat()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<VaultError?>(null) }
-    val scope = rememberCoroutineScope()
 
     fun run(action: suspend () -> VaultError?) {
         if (busy) return
