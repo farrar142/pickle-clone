@@ -39,7 +39,7 @@ export class AgentState {
     get: (taskId) => this.task(taskId),
     add: (taskId, marks: TaskMarks) => {
       const old = this.task(taskId);
-      this.write('tasks', taskId, { ...old, tainted: old.tainted || marks.tainted, pcRead: old.pcRead || marks.pcRead, ...(marks.released ? { released: marks.released } : {}) });
+      this.write('tasks', taskId, { ...old, tainted: old.tainted || marks.tainted, pcRead: old.pcRead || marks.pcRead, ...(marks.tabRead ? { tabRead: true } : {}), ...(marks.glanced ? { glanced: true } : {}), ...(marks.released ? { released: marks.released } : {}) });
     },
   };
 

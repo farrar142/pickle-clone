@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { APPROVAL_TTL_MS, type PcCall } from '../src/index.js';
-import { PcRuntime, type Journal, type JournalEntry, type Release } from '../src/runtime.js';
+import { APPROVAL_TTL_MS, type Judge, type PcCall } from '../src/index.js';
+import { PcRuntime, type Execute, type Journal, type JournalEntry, type Release } from '../src/runtime.js';
 import { FakePcDirectory, FakePhone, fakeJudge, reviewExecute } from '../src/testing.js';
 
 const PC = randomUUID();
@@ -267,6 +267,65 @@ describe('바깥 글은 한 번만 묻는다', () => {
     const bare = await runtime.handle(read('a', undefined, 2));
     expect(bare).toMatchObject({ status: 'ask' });
     expect(bare.status === 'ask' && bare.ask.outside).toBeUndefined();
+  });
+});
+
+describe('내 탭', () => {
+  const targets = [{ tab: 3, title: '받은 편지함', url: 'https://mail.example.com/inbox' }];
+  const close = call({ tool: 'browser_close_tabs', input: { tabs: [{ tab: 3 }] } });
+  const runtimeWith = (judge: Judge, execute: Execute = async () => ({ ok: true, output: { text: '' } })) => {
+    const phone = new FakePhone('시험', () => 1_000_000);
+    const runtime = new PcRuntime({ pcId: PC, userId: USER, phonePublicKey: phone.publicKey, judge, execute, now: () => 1_000_000 });
+    return { phone, runtime };
+  };
+
+  it('카드의 대상까지 서명해야 실행한다', async () => {
+    const { phone, runtime } = runtimeWith(() => ({ kind: 'ask', reasons: ['close_tabs'], folder: '', targets }));
+    const r = await runtime.handle(close);
+    if (r.status !== 'ask') throw new Error(r.status);
+    expect(r.ask.targets).toEqual(targets);
+    // 옛 앱은 대상 없이, 뚫린 서버는 다른 제목으로 서명받는다.
+    for (const shown of [undefined, [{ ...targets[0]!, title: '광고' }]]) {
+      expect(await runtime.handle({ ...close, approval: phone.approve(PC, close, { ...r.ask, targets: shown! }) })).toMatchObject({ code: 'bad_signature' });
+    }
+    expect(await runtime.handle({ ...close, approval: phone.approve(PC, close, r.ask) })).toMatchObject({ status: 'done' });
+  });
+
+  it('제목·주소만 본 일은 그 일에서 묻고, 다음 일은 번호 0 이면 묻지 않는다', async () => {
+    const seen: boolean[] = [];
+    const { runtime } = runtimeWith(
+      ({ tainted, released }) => (seen.push(tainted && !released), { kind: 'run' }),
+      async () => ({ ok: true, output: { text: '' }, tainted: true, read: false }),
+    );
+    const list = (taskId: string, seq: number, outside?: number) => call({ taskId, seq, tool: 'browser_tabs', input: {}, tainted: seq > 1 || taskId !== 't1', ...(outside === undefined ? {} : { outside }) });
+    expect(await runtime.handle(list('t1', 1))).toMatchObject({ tainted: true, read: false });
+    await runtime.handle(list('t1', 2, 0));
+    await runtime.handle(list('t2', 3, 0));
+    expect(seen).toEqual([false, true, false]);
+  });
+
+  it('PC 가 새로 읽은 것이 있으면 번호 0 도 묻는다', async () => {
+    const seen: boolean[] = [];
+    const { runtime } = runtimeWith(
+      ({ tainted, released }) => (seen.push(tainted && !released), { kind: 'run' }),
+      async () => ({ ok: true, output: { text: '' }, tainted: true, tabRead: true }),
+    );
+    await runtime.handle(call({ tool: 'browser_read', input: {} }));
+    await runtime.handle(call({ taskId: 't2', tool: 'browser_read', input: {}, tainted: true, outside: 0 }));
+    expect(seen).toEqual([false, true]);
+  });
+
+  it('「내 탭 읽음」은 그 일의 다음 판정에만 넘긴다', async () => {
+    const seen: (boolean | undefined)[] = [];
+    const { runtime } = runtimeWith(
+      ({ tabRead }) => (seen.push(tabRead), { kind: 'run' }),
+      async () => ({ ok: true, output: { text: '' }, tainted: true, tabRead: true }),
+    );
+    const first = await runtime.handle(call({ tool: 'browser_read', input: {} }));
+    expect(first.pcRead).toBeUndefined();
+    await runtime.handle(call({ seq: 2, tool: 'browser_read', input: {} }));
+    await runtime.handle(call({ taskId: 't2', tool: 'browser_read', input: {} }));
+    expect(seen).toEqual([false, true, false]);
   });
 });
 

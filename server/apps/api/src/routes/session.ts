@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authTickets, devices, sessions, users } from '@pickle/db';
+import { publishSessionCut } from '@pickle/events';
+import type { LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
@@ -27,7 +29,7 @@ export function deviceOf(raw: unknown): DeviceInfo | null {
 }
 
 /** 확인이 끝난 사용자에게 이 기기의 새 세션을 만들어 로그인 응답을 돌려준다. */
-export async function issueSession(ctx: AppContext, userId: string, device: DeviceInfo) {
+export async function issueSession(ctx: AppContext, userId: string, device: DeviceInfo, method: LoginMethod) {
   const { db, config, now } = ctx;
   const { id: deviceId, model, appVersion } = device;
   const at = new Date(now());
@@ -42,19 +44,22 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
       await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
     }
     // 같은 기기의 옛 세션(앞사람 것 포함)은 새 로그인으로 대체한다.
-    const replaced = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt))).returning({ userId: sessions.userId });
+    const replaced = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt))).returning({ id: sessions.id, userId: sessions.userId });
     const sessionId = randomUUID();
     const refresh = refreshToken(config, sessionId, 0);
     await tx.insert(sessions).values({
       id: sessionId,
       userId,
       deviceId,
+      method,
       refreshHash: sha256Hex(refresh),
       expiresAt: new Date(now() + config.refreshTokenTtlSeconds * 1000),
     });
-    return { sessionId, refresh, replaced: [...new Set(replaced.map((r) => r.userId))] };
+    return { sessionId, refresh, replaced };
   });
-  await cutLive(db, ctx.redis, result.replaced);
+  await cutLive(db, ctx.redis, [...new Set(result.replaced.map((r) => r.userId))]);
+  // 같은 사람의 다시 로그인은 닫지 않는다: 앱이 새 토큰을 저장하기 전에 닫히면 옛 갱신 토큰이 거절돼 로그아웃된다.
+  await publishSessionCut(ctx.redis, result.replaced.filter((r) => r.userId !== userId).map((r) => r.id));
   await markFreshLogin(ctx.redis, result.sessionId);
   const [user] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   return {
@@ -88,7 +93,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       .returning({ userId: authTickets.userId });
     if (!used) return sendError(reply, invalidTicket());
 
-    return issueSession(ctx, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) });
+    // 티켓은 외부 OIDC 콜백만 만든다.
+    return issueSession(ctx, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) }, 'oidc');
   });
 
   app.post('/v1/auth/refresh', async (req, reply) => {
@@ -103,6 +109,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     // 1) 현재 토큰이면 회전한다. 같은 토큰으로 동시에 와도 조건부 UPDATE 라 한 쪽만 이긴다.
     const [cur] = await db.select().from(sessions).where(alive).limit(1);
     if (!cur) return bad();
+    // 끈 방식의 세션은 갱신하지 않는다(갱신할 때마다 만료가 늘어난다). 방식을 적기 전의 세션은 그대로 둔다.
+    if (cur.method && !config.loginMethods.includes(cur.method)) return bad();
     if (cur.refreshHash === hash) {
       const next = refreshToken(config, sid, cur.refreshGen + 1);
       const [won] = await db
@@ -136,6 +144,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       }
       // 유예가 지난 뒤 직전 토큰이 또 왔다: 토큰이 새어 나갔을 수 있어 세션을 닫는다.
       await db.update(sessions).set({ revokedAt: at }).where(eq(sessions.id, sid));
+      await publishSessionCut(ctx.redis, [sid]);
       await cutLive(db, ctx.redis, [s.userId]);
     }
     return bad();
@@ -148,6 +157,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       const [s] = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.id, sessionId), eq(sessions.userId, userId))).returning({ deviceId: sessions.deviceId });
       if (s?.deviceId) await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId)));
     });
+    await publishSessionCut(ctx.redis, [sessionId]);
     await cutLive(db, ctx.redis, [userId]);
     return reply.status(204).send();
   });

@@ -149,6 +149,87 @@
       },
       "message": "pickle.pc.v1.approve\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",5,\"browser_screenshot\",\"RBNvo1WzZ4oRRq0W9-hknpT7T8If536DEMBg9hyq_4o\",\"C:\\\\Users\\\\fake\\\\피클\",\"fake-nonce-5\",1798070400004]",
       "signature": "MEYCIQC1JPJoQgUxlNcbAFCK9zS-M0c3b4VeSCONIdClJZRxZgIhAKU6oQbS6fcNQo4Hjhao9kje1VWMh7GATfZLDtBy25jN"
+    },
+    {
+      "name": "탭 닫기",
+      "input": {
+        "tabs": [
+          {
+            "tab": 3,
+            "title": "받은 편지함",
+            "url": "https://mail.example.com/inbox"
+          },
+          {
+            "tab": 12
+          }
+        ]
+      },
+      "canonicalInput": "{\"tabs\":[{\"tab\":3,\"title\":\"받은 편지함\",\"url\":\"https://mail.example.com/inbox\"},{\"tab\":12}]}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 7,
+        "tool": "browser_close_tabs",
+        "inputHash": "jp4TZI0HZPm8xkxoRBZVgctOh3vTt-Gq7T_NbPYsbC0",
+        "folder": "",
+        "nonce": "fake-nonce-tabs",
+        "expiresAt": 1798070400000,
+        "targets": [
+          {
+            "tab": 3,
+            "title": "받은 편지함 - \"피클\" 시험",
+            "url": "https://mail.example.com/inbox"
+          },
+          {
+            "tab": 12,
+            "title": "새 탭\n둘째 줄 🥒",
+            "url": ""
+          }
+        ]
+      },
+      "message": "pickle.pc.v1.approve-tabs\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",7,\"browser_close_tabs\",\"jp4TZI0HZPm8xkxoRBZVgctOh3vTt-Gq7T_NbPYsbC0\",\"\",\"fake-nonce-tabs\",1798070400000,[[3,\"받은 편지함 - \\\"피클\\\" 시험\",\"https://mail.example.com/inbox\"],[12,\"새 탭\\n둘째 줄 🥒\",\"\"]],null]",
+      "signature": "MEUCIDg3EWQASq9MK9WH9wt6tV_xyIASkxo6SdccvT2lKCpnAiEA3NDAcKJralmrt-gQrORTnSJ_ZUT2907RXtUNKnuekkc"
+    },
+    {
+      "name": "탭 닫기, 바깥 글을 푼다",
+      "input": {
+        "tabs": [
+          {
+            "tab": 3,
+            "title": "받은 편지함",
+            "url": "https://mail.example.com/inbox"
+          },
+          {
+            "tab": 12
+          }
+        ]
+      },
+      "canonicalInput": "{\"tabs\":[{\"tab\":3,\"title\":\"받은 편지함\",\"url\":\"https://mail.example.com/inbox\"},{\"tab\":12}]}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 7,
+        "tool": "browser_close_tabs",
+        "inputHash": "jp4TZI0HZPm8xkxoRBZVgctOh3vTt-Gq7T_NbPYsbC0",
+        "folder": "",
+        "nonce": "fake-nonce-tabs",
+        "expiresAt": 1798070400000,
+        "targets": [
+          {
+            "tab": 3,
+            "title": "받은 편지함 - \"피클\" 시험",
+            "url": "https://mail.example.com/inbox"
+          },
+          {
+            "tab": 12,
+            "title": "새 탭\n둘째 줄 🥒",
+            "url": ""
+          }
+        ],
+        "outside": 100
+      },
+      "message": "pickle.pc.v1.approve-tabs\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",7,\"browser_close_tabs\",\"jp4TZI0HZPm8xkxoRBZVgctOh3vTt-Gq7T_NbPYsbC0\",\"\",\"fake-nonce-tabs\",1798070400000,[[3,\"받은 편지함 - \\\"피클\\\" 시험\",\"https://mail.example.com/inbox\"],[12,\"새 탭\\n둘째 줄 🥒\",\"\"]],100]",
+      "signature": "MEQCIFlUlYxieCAixnZt2Y2o1H6khyAf_XfK7IMrtJKUSaecAiB8OUo1WfxvZjBKI6MXyerFaHMAsHGSbq7e6K8hBCqjtA"
     }
   ],
   "levels": [

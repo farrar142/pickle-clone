@@ -19,7 +19,7 @@
 
 ## 할 수 있는 일
 
-「셀프 서버」는 아래 [설치](#설치)대로 내 컴퓨터에 띄운 서버다. 코드에 있어도 셀프 서버에는 켜는 구성이 없는 기능이 있다.
+「셀프 서버」는 아래 [설치](#설치)대로 내 컴퓨터에 띄운 가벼운 서버다. 여기서 「안 됨」인 기능은 [운영과 같은 구성](docs/full-server.md)에 있다.
 
 | 일 | 셀프 서버에서 | 비고 |
 |---|---|---|
@@ -135,6 +135,31 @@ sequenceDiagram
 | 폰 | 안드로이드 8 이상 폰이나 에뮬레이터 |
 | 모델 | 아래 넷 중 하나 |
 
+### 두 가지 구성
+
+| | 셀프 서버 | [운영과 같은 구성](docs/full-server.md) |
+|---|---|---|
+| 파일 | `compose.self.yaml` | `docker-compose.prod.yml` + `live` + `voice` |
+| 기능 | 대화, 내 PC, 작업 컴퓨터, 내 Claude 구독 모델 | 비밀번호 보관소, 예약, 메일·일정, 푸시, 직접 조작, 통화까지 |
+| 준비 | 명령 하나 | 비밀값 파일, 기능에 따라 도메인과 바깥 계정 |
+| 확인 | CI 가 띄워 본다 | 학생 컴퓨터에서는 아직 확인하지 못했다 |
+
+아래 1~6번은 셀프 서버다.
+
+### 준비할 키와 계정
+
+셀프 서버는 **키 없이** 연습용 모델이나 로컬 모델로 된다. 발급 순서는 [키와 계정 만들기](docs/keys.md).
+
+| 이름 | 무엇에 | 비용 | 쓰는 구성 |
+|---|---|---|---|
+| [Anthropic API 키](docs/keys.md#anthropic-api-키) | 모델 | 유료 | 둘 다 |
+| [로컬 모델(Ollama)](docs/keys.md#로컬-모델ollama) | 모델 | 무료 | 둘 다 |
+| [내 Claude 구독](docs/keys.md#내-claude-구독) | 모델(`claude -p` 를 Anthropic Messages API 꼴로 감싼 다리) | 구독료 | 둘 다 |
+| [Gemini API 키](docs/keys.md#gemini-api-키) | 모델 | 무료 한도 있음 | 운영과 같은 구성 |
+| [Google Cloud OAuth](docs/keys.md#google-cloud구글-메일일정-연결) | 구글 메일·일정 | API 기본 한도 무료 | 운영과 같은 구성 |
+| [Firebase](docs/keys.md#firebase푸시-알림) | 푸시 알림 | 무료 | 운영과 같은 구성 |
+| [네이버 애플리케이션 비밀번호](docs/keys.md#네이버-메일애플리케이션-비밀번호) | 네이버 메일 | 무료 | 운영과 같은 구성 |
+
 ### 1. 받기
 
 Docker Desktop 을 켠 뒤 터미널(윈도우는 PowerShell)에서:
@@ -163,6 +188,7 @@ DEV_LLM_ALLOW=1
 LOCAL_MODEL_URL=http://ollama-host:11434
 LOCAL_MODEL_MAIN=<모델 이름>
 LOCAL_MODEL_LIGHT=<모델 이름>
+ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
 ```
 
 **Anthropic API 키**(유료). 요금은 키의 주인에게 나온다.

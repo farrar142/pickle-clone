@@ -4,6 +4,8 @@ export const PC_TOOLS = [
   'browser_open', 'browser_click', 'browser_type', 'browser_read', 'browser_screenshot',
   /** 「직접 하기」: 피클 창을 앞으로 올리고 다음 호출까지 주소를 묻지 않는다. 모델에는 `request_takeover` 로 보인다. */
   'browser_takeover',
+  /** 사용자가 열어 둔 탭(§6 「내 탭」): 목록, 대상으로 삼기, 앞으로 가져오기, 닫기. */
+  'browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs',
 ] as const;
 export type PcToolName = (typeof PC_TOOLS)[number];
 export const isPcTool = (name: unknown): name is PcToolName => (PC_TOOLS as readonly unknown[]).includes(name);
@@ -21,16 +23,26 @@ export const PC_LIMITS = {
   maxTimeoutSeconds: 600,
   /** `pc_read` 가 읽는 파일, `pc_send_file` 이 보내는 파일. */
   fileBytes: 10 * 1024 * 1024,
+  /** 내 탭 목록과 한 번에 닫는 수. */
+  tabList: 200,
+  tabClose: 100,
+  /** 목록·카드에 싣는 제목과 주소(출처와 경로)의 글자 수. */
+  tabTitle: 80,
+  tabUrl: 200,
 } as const;
 
 interface Field {
-  type: 'string' | 'integer' | 'boolean';
+  /** `tabs` 는 `PcTabInput` 의 목록이다. `min`·`max` 는 개수. */
+  type: 'string' | 'integer' | 'boolean' | 'tabs';
   required?: boolean;
   /** 글은 글자 수, 수는 값의 상한. */
   max?: number;
   min?: number;
   oneOf?: readonly string[];
 }
+
+/** 탭 번호는 PC 프로그램이 매긴 값이다(크롬의 `tabId` 가 아니다). */
+const TAB: Field = { type: 'integer', required: true, min: 1 };
 
 const PATH: Field = { type: 'string', required: true, min: 1, max: 4096 };
 
@@ -55,9 +67,37 @@ export const PC_TOOL_FIELDS: Record<PcToolName, Record<string, Field>> = {
   browser_read: { scope: { type: 'string', max: 64 } },
   browser_screenshot: {},
   browser_takeover: {},
+  browser_tabs: { query: { type: 'string', max: 200 } },
+  browser_use_tab: { tab: TAB },
+  browser_show_tab: { tab: TAB },
+  browser_close_tabs: { tabs: { type: 'tabs', required: true, min: 1, max: PC_LIMITS.tabClose } },
 };
 
-export type PcInput = Record<string, string | number | boolean>;
+/** 닫을 탭 하나. PC 는 `tab` 만 믿고, 카드에는 자기가 본 제목·주소를 싣는다. */
+export type PcTabInput = { tab: number; title?: string; url?: string };
+
+export type PcInput = Record<string, string | number | boolean | PcTabInput[]>;
+
+/** 모델이 옮겨 적은 제목·주소. 목록이 준 것보다 넉넉히 받는다. */
+const TAB_TEXT: Record<string, number> = { title: 400, url: 800 };
+
+function checkTabs(v: unknown, f: Field): string | null {
+  if (!Array.isArray(v)) return 'tabs 는 목록이어야 한다';
+  if (v.length < (f.min ?? 0) || v.length > (f.max ?? Infinity)) return `tabs 는 ${f.min}개에서 ${f.max}개까지다`;
+  const seen = new Set<number>();
+  for (const item of v as unknown[]) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return 'tabs 의 항목은 객체여야 한다';
+    const { tab, ...rest } = item as Record<string, unknown>;
+    if (!Number.isSafeInteger(tab) || (tab as number) < 1) return 'tabs 의 tab 은 1 이상의 정수여야 한다';
+    if (seen.has(tab as number)) return `tabs 에 같은 탭이 두 번 있다: ${tab}`;
+    seen.add(tab as number);
+    for (const [key, text] of Object.entries(rest)) {
+      if (!Object.hasOwn(TAB_TEXT, key)) return `tabs 의 모르는 칸: ${key}`;
+      if (typeof text !== 'string' || !text.isWellFormed() || text.length > TAB_TEXT[key]!) return `tabs 의 ${key} 가 틀렸다`;
+    }
+  }
+  return null;
+}
 
 /** 잘못된 입력은 실행하지 않고 까닭을 돌려준다. 맞으면 null. */
 export function checkPcInput(tool: PcToolName, input: unknown): string | null {
@@ -71,7 +111,10 @@ export function checkPcInput(tool: PcToolName, input: unknown): string | null {
       if (f.required) return `빠진 칸: ${key}`;
       continue;
     }
-    if (f.type === 'integer') {
+    if (f.type === 'tabs') {
+      const wrong = checkTabs(v, f);
+      if (wrong) return wrong;
+    } else if (f.type === 'integer') {
       if (!Number.isSafeInteger(v)) return `${key} 는 정수여야 한다`;
       if ((v as number) < (f.min ?? -Infinity) || (v as number) > (f.max ?? Infinity)) return `${key} 가 범위를 벗어났다`;
     } else if (typeof v !== f.type) {

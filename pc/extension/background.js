@@ -10,6 +10,25 @@ let port = null;
 const mine = new Set();
 const ready = chrome.storage.session.get('tabs').then(({ tabs }) => (tabs ?? []).forEach((t) => mine.add(t)));
 const remember = () => chrome.storage.session.set({ tabs: [...mine] });
+/** 빌린 내 탭(명세 08 §6): 사용자가 연 탭에 일하는 동안만 붙는다. 옮기거나 묶거나 그 화면에 무엇도 넣지 않는다. */
+const borrowed = new Set();
+/** 사용자가 「지금 멈추기」·「취소」로 뗀 일. 그 일에서는 다시 붙지 않는다. */
+const left = new Set();
+let task;
+const userReady = Promise.all([chrome.storage.session.get(['borrowed', 'left', 'task']), chrome.storage.local.get(['userTabs', 'profile'])]).then(async ([session, local]) => {
+  (session.borrowed ?? []).forEach((t) => borrowed.add(t));
+  (session.left ?? []).forEach((t) => left.add(t));
+  task = session.task;
+  userTabs = local.userTabs !== false;
+  profile = local.profile ?? crypto.randomUUID();
+  if (!local.profile) await chrome.storage.local.set({ profile });
+});
+/** 「내 탭 다루기」. 이 크롬에서만 켜고 끈다. */
+let userTabs = true;
+let profile;
+/** PC 프로그램이 다른 프로필의 확장과 일하고 있다. */
+let refused = false;
+const rememberBorrowed = () => chrome.storage.session.set({ borrowed: [...borrowed], left: [...left], task });
 /** 피클 탭을 여는 창. 사용자의 창에 열면 뒤에 가려져 입력과 화면 찍기가 멈춘다. */
 let ownWindow;
 const windowReady = chrome.storage.session.get('window').then((s) => (ownWindow = s.window));
@@ -22,7 +41,21 @@ async function attach(tabId, openerTabId) {
     if (!/already attached/i.test(e.message)) throw e;
   });
   const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, 'Target.getTargetInfo');
-  post({ type: 'tab', tabId, openerTabId, targetInfo });
+  post({ type: 'tab', tabId, openerTabId, targetInfo, ...(borrowed.has(tabId) ? { borrowed: true } : {}) });
+}
+
+/** 빌린 탭을 모두 뗀다. 사용자가 뗀 것이면 그 일에서는 다시 붙지 않는다. */
+async function release(reason) {
+  if (!borrowed.size) return;
+  const tabs = [...borrowed];
+  borrowed.clear();
+  if (reason === 'canceled_by_user' && task !== undefined) left.add(task);
+  await rememberBorrowed();
+  for (const tabId of tabs) {
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    post({ type: 'detached', tabId, reason: reason ?? 'released' });
+  }
+  showPopup();
 }
 
 /** 다른 확장이 꽂은 프레임을 떼는 스크립트. 사용자의 다른 탭에는 넣지 않는다. */
@@ -46,7 +79,7 @@ async function adopt(tabId, openerTabId) {
 }
 
 const owned = (tabId) => {
-  if (!mine.has(tabId)) throw new Error('피클 탭이 아니다');
+  if (!mine.has(tabId) && !borrowed.has(tabId)) throw new Error('피클 탭이 아니다');
   return { tabId };
 };
 
@@ -102,8 +135,38 @@ const ops = {
   },
   async status({ value }) {
     status = value;
-    // 열린 팝업이 없으면 받는 쪽이 없다.
-    void chrome.runtime.sendMessage({ status }).catch(() => {});
+    showPopup();
+    return {};
+  },
+  /** 다른 프로필의 확장이 먼저 붙어 있다. 이 연결은 그대로 두고 쓰지 않는다. */
+  async refused() {
+    refused = true;
+    showPopup();
+    return {};
+  },
+  async borrow({ tabId, task: by }) {
+    await userReady;
+    if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
+    if (left.has(by)) throw new Error('PC 에서 멈췄어요');
+    if (mine.has(tabId)) throw new Error('피클 탭이다');
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.incognito || !/^https?:/.test(tab.url ?? '')) throw new Error('다룰 수 없는 화면이에요');
+    task = by;
+    if (borrowed.has(tabId)) return {};
+    borrowed.add(tabId);
+    await rememberBorrowed();
+    try {
+      await attach(tabId);
+    } catch (e) {
+      borrowed.delete(tabId);
+      await rememberBorrowed();
+      throw e;
+    }
+    showPopup();
+    return {};
+  },
+  async release() {
+    await release();
     return {};
   },
   async createTab() {
@@ -121,7 +184,8 @@ const ops = {
     return { tabId: tab.id };
   },
   async closeTab({ tabId }) {
-    owned(tabId);
+    // 빌린 탭은 중계의 말로 닫지 않는다.
+    if (!mine.has(tabId)) throw new Error('피클 탭이 아니다');
     await chrome.tabs.remove(tabId);
     return {};
   },
@@ -135,7 +199,8 @@ const ops = {
   },
   async send({ tabId, sessionId, method, params }) {
     const target = { ...owned(tabId), ...(sessionId ? { sessionId } : {}) };
-    if (NEEDS_SCREEN.test(method)) await surface(tabId);
+    // 빌린 탭은 창을 되살리거나 올리지 않는다.
+    if (mine.has(tabId) && NEEDS_SCREEN.test(method)) await surface(tabId);
     return (await chrome.debugger.sendCommand(target, method, params)) ?? {};
   },
   // 「피클 지우기」.
@@ -164,7 +229,7 @@ async function receive(message) {
 }
 
 async function connect() {
-  await ready;
+  await Promise.all([ready, userReady]);
   if (port) return;
   const started = Date.now();
   port = chrome.runtime.connectNative(HOST);
@@ -174,6 +239,8 @@ async function connect() {
     port = null;
     parts = '';
     status = null;
+    refused = false;
+    void release();
     // 붙어 있던 host 가 끝났으면 바로 새 host 를 띄워 PC 프로그램을 기다리게 한다. 바로 끝나면(등록 없음) 알람에 맡긴다.
     if (Date.now() - started > 2000) void connect();
     holding = false;
@@ -185,15 +252,24 @@ async function connect() {
     chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
   });
   chrome.alarms.clear('reconnect');
-  post({ type: 'hello', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent });
+  post({ type: 'hello', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent, profile });
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
-  if (mine.has(source.tabId)) post({ type: 'event', tabId: source.tabId, sessionId: source.sessionId, method, params });
+  if (mine.has(source.tabId) || borrowed.has(source.tabId)) post({ type: 'event', tabId: source.tabId, sessionId: source.sessionId, method, params });
 });
 
 // 다른 확장의 프레임이 뜨면 크롬이 target_closed 로 떼어 낸다. 탭이 남아 있으면 그 프레임을 떼고 다시 붙는다.
 chrome.debugger.onDetach.addListener(async ({ tabId }, reason) => {
+  // 빌린 탭은 다시 붙지 않고, 다른 확장의 프레임을 떼지도 않는다.
+  if (borrowed.has(tabId)) {
+    // 「취소」는 다른 빌린 탭도 함께 뗀다.
+    if (reason === 'canceled_by_user') return release(reason);
+    borrowed.delete(tabId);
+    await rememberBorrowed();
+    showPopup();
+    return post({ type: 'detached', tabId, reason });
+  }
   if (!mine.has(tabId)) return;
   // 사용자가 알림 띠에서 「취소」했다. 다시 붙지 않는다.
   if (reason === 'canceled_by_user') {
@@ -222,6 +298,11 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url }) => 
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  if (borrowed.delete(tabId)) {
+    void rememberBorrowed();
+    showPopup();
+    return post({ type: 'detached', tabId, reason: 'target_closed' });
+  }
   if (!mine.delete(tabId)) return;
   void remember();
   post({ type: 'detached', tabId, reason: 'target_closed' });
@@ -239,11 +320,30 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
   }
 });
 
+/** 팝업이 보이는 것: PC 프로그램의 상태와 이 크롬의 것(붙어 있는 내 탭, 스위치). */
+async function popupState() {
+  const tabs = await Promise.all([...borrowed].map((t) => chrome.tabs.get(t).catch(() => null)));
+  return { status, refused, userTabs, borrowed: tabs.filter(Boolean).map((t) => t.title || t.url) };
+}
+
+/** 열린 팝업이 없으면 받는 쪽이 없다. */
+const showPopup = () => void popupState().then((view) => chrome.runtime.sendMessage({ view })).catch(() => {});
+
 /** 확장 팝업. */
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
-  if (message.command) post({ type: 'command', command: message.command, level: message.level });
-  reply(status);
+  void (async () => {
+    await userReady;
+    if (typeof message.userTabs === 'boolean') {
+      userTabs = message.userTabs;
+      await chrome.storage.local.set({ userTabs });
+      if (!userTabs) await release();
+    }
+    if (message.command === 'stop') await release('canceled_by_user');
+    if (message.command) post({ type: 'command', command: message.command, level: message.level });
+    reply(await popupState());
+  })();
+  return true;
 });
 
 chrome.alarms.onAlarm.addListener(connect);

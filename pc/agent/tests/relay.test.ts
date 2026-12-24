@@ -69,6 +69,49 @@ describe('CDP 중계', () => {
     return { ...s, sessionId };
   };
 
+  describe('빌린 내 탭', () => {
+    const info = { targetId: 'T7', type: 'page', title: '', url: 'https://a.example.test/' };
+    const borrowed = async () => {
+      const s = await setup();
+      s.ext.emit({ type: 'tab', tabId: 7, targetInfo: info, borrowed: true });
+      await s.c.send('Target.setAutoAttach', { autoAttach: true, flatten: true });
+      const sessionId = s.c.events.find((e) => e.method === 'Target.attachedToTarget')!.params.sessionId as string;
+      return { ...s, sessionId };
+    };
+    const methods = (sent: Array<{ args: Record<string, unknown> }>) => sent.map((x) => x.args.method).filter(Boolean);
+
+    it('문서 요청을 늘 멈춰 보지 않고, 화면을 바꾸는 명령은 크롬에 넘기지 않고 된 것으로 답한다', async () => {
+      const { ext, c, sessionId } = await borrowed();
+      for (const method of ['Emulation.setEmulatedMedia', 'Page.setInterceptFileChooserDialog', 'Network.setCacheDisabled', 'Page.setFontFamilies', 'Page.bringToFront']) {
+        expect(await c.send(method, {}, sessionId)).toEqual({});
+      }
+      await c.send('Page.enable', {}, sessionId);
+      expect(methods(ext.sent)).toEqual(['Page.enable']);
+    });
+
+    it('사용자가 띄운 확인 창은 알리지 않고, 입력 중에 뜬 것은 알린다', async () => {
+      const { ext, c, sessionId } = await borrowed();
+      const dialog = () => ext.emit({ type: 'event', tabId: 7, method: 'Page.javascriptDialogOpening', params: {} });
+      const seen = () => c.events.filter((e) => e.method === 'Page.javascriptDialogOpening').length;
+      dialog();
+      await c.send('Page.enable', {}, sessionId);
+      expect(seen()).toBe(0);
+      const request = ext.link.request;
+      ext.link.request = async (op, args) => {
+        if (args.method === 'Input.dispatchMouseEvent') dialog();
+        return request(op, args);
+      };
+      await c.send('Input.dispatchMouseEvent', {}, sessionId);
+      expect(seen()).toBe(1);
+    });
+
+    it('중계의 말로 닫지 않고, 돌려주면 확장에 떼라고 한다', async () => {
+      const { ext } = await borrowed();
+      await relay!.release();
+      expect(ext.sent.map((x) => x.op)).toEqual(['release']);
+    });
+  });
+
   it('127.0.0.1 에만 열고, 토큰이 없거나 틀리거나 Origin 이 있으면 받지 않는다', async () => {
     relay = await startRelay(fakeExtension().link, { userAgent: '' });
     const url = new URL(relay.url);

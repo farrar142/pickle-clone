@@ -13,7 +13,8 @@ export interface TargetInfo {
 }
 
 export type ExtensionEvent =
-  | { type: 'tab'; tabId: number; openerTabId?: number; targetInfo: TargetInfo }
+  /** `borrowed`: 사용자가 연 탭을 빌렸다. */
+  | { type: 'tab'; tabId: number; openerTabId?: number; targetInfo: TargetInfo; borrowed?: boolean }
   | { type: 'detached'; tabId: number; reason: string }
   /** 크롬이 떼어 냈고 확장이 다시 붙는 중 / 다시 붙었다. */
   | { type: 'reattaching'; tabId: number }
@@ -25,7 +26,7 @@ export type ExtensionEvent =
   | { type: 'gone' };
 
 export interface ExtensionLink {
-  request(op: 'createTab' | 'closeTab' | 'send' | 'resume' | 'status' | 'raise' | 'holdAll' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
+  request(op: 'createTab' | 'closeTab' | 'borrow' | 'release' | 'send' | 'resume' | 'status' | 'raise' | 'holdAll' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
   onEvent(listener: (e: ExtensionEvent) => void): void;
 }
 
@@ -51,6 +52,12 @@ const SETUP_METHODS = new Set(
   'DOM.enable Emulation.setDefaultBackgroundColorOverride Emulation.setDeviceMetricsOverride Emulation.setEmulatedMedia Emulation.setFocusEmulationEnabled Emulation.setScrollbarsHidden Log.enable Network.enable Network.setCacheDisabled Page.addScriptToEvaluateOnNewDocument Page.createIsolatedWorld Page.enable Page.setFontFamilies Page.setInterceptFileChooserDialog Page.setLifecycleEventsEnabled Runtime.addBinding Runtime.enable Target.setAutoAttach'.split(' '),
 );
 
+/**
+ * 빌린 탭에는 크롬에 넘기지 않고 된 것으로 답하는 명령(명세 08 §6 「망가뜨리지 않는 것」): 화면 크기·모양, 파일 고르기 가로채기,
+ * 캐시 끄기, 글꼴, 앞으로 올리기. 거절하면 Playwright 가 그 탭에 붙지 못한다.
+ */
+const NOT_ON_BORROWED = /^(Emulation\.|Page\.setInterceptFileChooserDialog$|Page\.setFontFamilies$|Page\.bringToFront$|Network\.setCacheDisabled$)/;
+
 /** 열 수 있는 주소. `file:`·`chrome:`·확장 화면은 거절한다. */
 const openable = (url: unknown): boolean => typeof url === 'string' && /^(https?:|about:blank$)/i.test(url);
 
@@ -65,6 +72,10 @@ interface Tab {
   /** 문서 요청을 멈춰 보게 만든 뒤에 풀린다. */
   ready: Promise<unknown>;
   announced?: boolean;
+  /** 빌린 내 탭: 문서 요청을 늘 멈춰 보지 않고, 화면을 비우거나 닫지 않는다. */
+  borrowed?: boolean;
+  /** 지금 도는 입력 명령의 수. 그동안 뜬 페이지의 창만 Playwright 에 알린다. */
+  acting: number;
   /** 다시 붙는 동안 새 명령은 여기서 기다린다. */
   restored?: { done: Promise<void>; resolve(): void };
 }
@@ -84,6 +95,10 @@ const CONTEXT_ID = 'pickle-context';
 export interface Relay {
   /** `connectOverCDP` 에 넘기는 주소. 경로의 토큰이 열쇠다. */
   url: string;
+  /** 사용자가 연 탭을 빌려 붙는다. 그 탭의 targetId 를 돌려준다. `task` 는 사용자가 멈춘 일을 가르는 데 쓴다. */
+  borrow(tabId: number, task: string): Promise<string>;
+  /** 빌린 탭을 모두 뗀다. */
+  release(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -143,7 +158,7 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
 
   const inspect = (tab: Tab, sessionId: string | undefined, params: Record<string, unknown>): void => {
     const { type, frameId, response } = params as { type?: string; frameId?: string; response?: { url: string; remoteIPAddress?: string; remotePort?: number } };
-    if (!o.arrived || type !== 'Document' || !response) return;
+    if (tab.borrowed || !o.arrived || type !== 'Document' || !response) return;
     const frame = frameId !== tab.info.targetId;
     if (o.arrived({ url: response.url, address: response.remoteIPAddress, port: response.remotePort, frame })) return;
     void link.request('send', { tabId: tab.tabId, sessionId, method: 'Page.navigate', params: { url: 'about:blank', ...(frame ? { frameId } : {}) } }).catch(() => {});
@@ -182,11 +197,11 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
   link.onEvent((e) => {
     if (e.type === 'tab') {
       if (tabs.has(e.tabId)) return;
-      const tab: Tab = { tabId: e.tabId, sessionId: `pickle-tab-${++seq}`, info: e.targetInfo, setup: [], ready: Promise.resolve(), openerId: e.openerTabId === undefined ? undefined : tabs.get(e.openerTabId)?.info.targetId };
+      const tab: Tab = { tabId: e.tabId, sessionId: `pickle-tab-${++seq}`, info: e.targetInfo, setup: [], acting: 0, borrowed: e.borrowed, ready: Promise.resolve(), openerId: e.openerTabId === undefined ? undefined : tabs.get(e.openerTabId)?.info.targetId };
       tabs.set(e.tabId, tab);
       sessions.set(tab.sessionId, { kind: 'tab', tab });
       // 멈춰 보지 못하는 탭은 쓰지 않는다.
-      tab.ready = guard(e.tabId).then(
+      tab.ready = (tab.borrowed ? Promise.resolve() : guard(e.tabId)).then(
         () => autoAttach && tabs.get(e.tabId) === tab && announce(tab),
         () => link.request('closeTab', { tabId: e.tabId }).catch(() => {}),
       );
@@ -213,12 +228,15 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
       const tab = tabs.get(e.tabId);
       if (!tab) return;
       if (e.method === 'Fetch.requestPaused') return void paused(tab.tabId, e.sessionId, e.params);
+      // 사용자가 띄운 확인·입력 창은 알리지 않는다. 알리면 Playwright 가 닫는다.
+      if (tab.borrowed && e.method === 'Page.javascriptDialogOpening' && !tab.acting) return;
       if (e.method === 'Network.responseReceived') inspect(tab, e.sessionId, e.params);
       const forward = () => send({ sessionId: e.sessionId ?? tab.sessionId, method: e.method, params: e.params });
       const child = e.params.sessionId;
       if (e.method === 'Target.detachedFromTarget' && typeof child === 'string') sessions.delete(child);
       if (e.method !== 'Target.attachedToTarget' || typeof child !== 'string') return forward();
       sessions.set(child, { kind: 'tab', tab, child });
+      if (tab.borrowed) return forward();
       // 다른 프로세스의 프레임은 Playwright 가 풀어 주기 전에(멈춰 있는 동안) 켠다. worker 에는 `Fetch` 가 없다.
       void guard(tab.tabId, child).catch(() => {}).then(forward);
     }
@@ -298,8 +316,16 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
     if (!TAB_METHODS.has(c.method)) throw new Rejected(`거절한 명령: ${c.method}`);
     if (c.method === 'Page.navigate' && !openable(p.url)) throw new Rejected('http·https 주소만 열 수 있다');
     await tab.restored?.done;
+    if (tab.borrowed && NOT_ON_BORROWED.test(c.method)) return {};
     if (!child && SETUP_METHODS.has(c.method)) tab.setup.push({ method: c.method, params: p });
-    return link.request('send', { tabId: tab.tabId, sessionId: child, method: c.method, params: p });
+    const request = () => link.request('send', { tabId: tab.tabId, sessionId: child, method: c.method, params: p });
+    if (!c.method.startsWith('Input.')) return request();
+    tab.acting++;
+    try {
+      return await request();
+    } finally {
+      tab.acting--;
+    }
   };
 
   const handle = async (c: Command): Promise<void> => {
@@ -337,9 +363,23 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
   // 확장이 앞서 쓰던 탭을 알려 온다. 새 창 막기는 요청을 멈춰 볼 때만.
   await link.request('resume', { hold: !!o.gate });
 
+  const release = async () => {
+    if ([...tabs.values()].some((t) => t.borrowed)) await link.request('release', {});
+  };
+
   return {
+    async borrow(tabId, task) {
+      await link.request('borrow', { tabId, task });
+      const tab = tabs.get(tabId);
+      if (!tab) throw new Error('그 탭에 붙지 못했다');
+      await tab.ready;
+      return tab.info.targetId;
+    },
+    release,
     url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/${token}`,
     async close() {
+      // 중계가 닫히면 내 탭에 붙어 있지 않는다. 확장과 끊겼으면 확장이 스스로 뗀다.
+      await release().catch(() => {});
       for (const ws of server.clients) ws.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
