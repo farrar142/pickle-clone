@@ -1,8 +1,11 @@
 // `pc_run` 의 분류(명세 08 §8). 구문 나무는 진짜 PowerShell 이 만들고(윈도우는 5.1, 그 밖은 `pwsh`), 디스크는 가짜다.
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AskReason } from '@pickle/pc-protocol';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { analyzeCommand, classify, parseCommands, rewrite, windowsPowerShell, type Lookup, type ParsedCommand, type PolicyPlaces } from '../src/index.js';
+import { analyzeCommand, classify, parseCommands, rewrite, runCommand, windowsPowerShell, type Lookup, type ParsedCommand, type PolicyPlaces } from '../src/index.js';
 
 const HOME = 'C:\\Users\\me';
 const PICKLE = `${HOME}\\피클`;
@@ -271,4 +274,15 @@ suite('pc_run 분류', () => {
     expect(of('git status')).toMatchObject({ unknownOutput: true, showsFiles: true });
   });
 
+});
+
+suite('멈춘 뒤 실행', () => {
+  it('멈춘 신호로는 아무것도 돌지 않는다', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pickle-stop-'));
+    const signal = AbortSignal.abort();
+    const ran = await runCommand('Set-Content -Path ran.txt -Value x', { exe, cwd: dir, timeoutMs: 60_000, signal, locked: false, modules: [] });
+    expect(ran.code).toBeNull();
+    expect(existsSync(join(dir, 'ran.txt'))).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
+  });
 });

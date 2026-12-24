@@ -1,7 +1,7 @@
 // §8 판정 표. 표를 가르는 함수는 순수하고, 파일 시스템 사실·명령·주소는 밖에서 끼워 넣는다.
 import { win32 } from 'node:path';
 import { PC_LIMITS, type AskReason, type Judge, type JudgeQuery, type PcToolName, type Verdict } from '@pickle/pc-protocol';
-import { isExecutablePath, protectedPath, type PolicyPlaces } from './rules.js';
+import { isExecutablePath, makesHwp, protectedPath, type PolicyPlaces } from './rules.js';
 import { blocked, expandPath, type Blocked } from './winPath.js';
 
 /** 경로 하나의 파일 시스템 사실. */
@@ -81,7 +81,7 @@ export function judgeFile(query: JudgeQuery, { path, facts }: FileTarget, places
 
   if (query.tool === 'pc_delete') reasons.push('delete', ...(query.tainted ? (['tainted'] as const) : []));
   else if (query.tool === 'pc_write') {
-    if (isExecutablePath(path, places.pickle) || isExecutablePath(facts.real, places.pickle)) reasons.push('executable');
+    if (isExecutablePath(path, places.pickle) || isExecutablePath(facts.real, places.pickle) || makesHwp(path)) reasons.push('executable');
     if (!inPickle) {
       if (facts.kind !== 'missing' || query.input.append === true) reasons.push('overwrite');
       else if (query.tainted) reasons.push('tainted');

@@ -1,6 +1,6 @@
 import { PC_LEVELS, type JudgeQuery, type PcInput, type PcToolName } from '@pickle/pc-protocol';
 import { describe, expect, it } from 'vitest';
-import { createJudge, expandPath, isExecutablePath, type JudgeDeps, type PathFacts } from '../src/index.js';
+import { createJudge, expandPath, isExecutablePath, makesHwp, type JudgeDeps, type PathFacts } from '../src/index.js';
 
 const places = { home: 'C:\\Users\\fake', pickle: 'C:\\Users\\fake\\피클', program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' };
 const HOME = places.home;
@@ -184,8 +184,13 @@ describe('실행·설정 파일', () => {
   ])('%s', (path) => expect(isExecutablePath(path, p)).toBe(true));
 
   it('열면 돌거나 설정이 바뀌는 꼴', () => {
-    const kinds = 'wsb ppkg msu appcontent-ms rdp vsix ws xnk shb psc2 ps2 msh ade adp accde bas crt cer xls doc ppt diagcfg iqy one ovpn vsto';
+    const kinds = 'sldm vsd vsdm vssm vstm mpp mht hml wsb ppkg msu appcontent-ms rdp vsix ws xnk shb psc2 ps2 msh ade adp accde bas crt cer xls doc ppt diagcfg iqy one ovpn vsto';
     expect(kinds.split(' ').filter((e) => !isExecutablePath(`${HOME}\\Desktop\\a.${e}`, p))).toEqual([]);
+  });
+
+  it('글로 적어 만드는 `.hwp` 만 묻는다', () => {
+    expect([makesHwp(`${p}\\a.hwp`), makesHwp(`${p}\\a.HWP.`, `${p}\\a.txt`), makesHwp(`${p}\\b.hwp`, `${p}\\a.hwp`), makesHwp(`${p}\\a.txt`)]).toEqual([true, true, false, false]);
+    expect(['html', 'svg', 'hwp'].filter((e) => isExecutablePath(`${p}\\a.${e}`, p))).toEqual([]);
   });
 
   it.each(['a.ps1.', 'a.exe . .', 'a.BAT ', 'a.exe::$DATA', 'a.txt:run.ps1', '.git.\\config', 'WindowsPowerShell \\a.txt'])('표기 차이: %s', (n) => expect(isExecutablePath(`${p}\\${n}`, p)).toBe(true));

@@ -1,11 +1,11 @@
 // `pc_run` 의 실행(명세 08 §10·§13). 허락은 `PcRuntime` 이 끝낸 뒤에 여기로 온다.
-import { readFile, stat } from 'node:fs/promises';
 import { PC_LIMITS } from '@pickle/pc-protocol';
 import type { Execute } from '@pickle/pc-protocol/agent';
 import { maskOutput } from '../files/mask.js';
 import type { AgentState } from '../state/agentState.js';
 import { MODULES, rewrite } from './classify.js';
 import { analyzeCommand, type CommandDeps } from './judge.js';
+import { content, movedFiles, record, watchFolder } from './record.js';
 import { runCommand, windowsPowerShell, type Ran } from './powershell.js';
 
 /** 모델에 가는 출력의 앞뒤 글자 수를 합친 것. */
@@ -21,10 +21,6 @@ export interface RunExecutorDeps extends CommandDeps {
 
 export function createRunExecutor(deps: RunExecutorDeps): Execute {
   const run = deps.run ?? runCommand;
-
-  /** 큰 파일은 내용 해시 없이 경로만 본다. */
-  const content = async (path: string): Promise<Buffer> =>
-    (await stat(path).then((s) => s.size <= PC_LIMITS.fileBytes, () => false)) ? readFile(path).catch(() => Buffer.alloc(0)) : Buffer.alloc(0);
 
   return async (call, { signal, tainted }) => {
     const command = String(call.input.command);
@@ -44,6 +40,14 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
     const outside = found.unknownOutput || (await fromOutside(found.reads));
     // 복사·옮기기의 원본은 일을 오염시키지 않지만, 새 이름에는 기록이 따라간다.
     const carried = await fromOutside(found.carries);
+    // 바깥 글을 이번에 읽었으면 그 일이 쓴 파일도 기록한다(§10).
+    const written = tainted || outside || carried ? [...found.creates] : [];
+    for (const move of found.moves) written.push(...(await movedFiles(deps.state, move, tainted || outside)));
+    // 도는 중에 프로그램이 죽어도 남게 경로를 먼저 적고, 끝난 뒤 내용을 더한다.
+    for (const path of written) deps.state.recordTainted(path, Buffer.alloc(0));
+    const compare = found.unknownOutput ? await watchFolder(deps.state, found.folder) : null;
+    // 가르는 동안 멈췄으면 띄우지 않는다.
+    if (signal.aborted) return fail('멈췄어요.');
 
     const timeout = Number(call.input.timeout ?? PC_LIMITS.defaultTimeoutSeconds);
     const ran = await run(direct ? rewrite(command, found.rewrites, deps.systemRoot) : command, {
@@ -54,8 +58,8 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
       locked: direct,
       modules: MODULES,
     });
-    // 바깥 글을 이번에 읽었으면 그 일이 쓴 파일도 기록한다(§10).
-    if (tainted || outside || carried) for (const path of found.creates) deps.state.recordTainted(path, await content(path));
+    await record(deps.state, written);
+    await compare?.();
 
     return {
       ok: ran.code === 0,
