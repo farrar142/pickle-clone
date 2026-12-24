@@ -1,0 +1,59 @@
+# 윈도우에서만 볼 수 있는 것: 실제 크롬 창(최소화·가려짐), 레지스트리의 native host, named pipe.
+name: pc-windows
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'pc/**'
+      - 'server/packages/computer/**'
+      - 'server/packages/pc-protocol/**'
+      - '.github/workflows/pc-windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pc-windows-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      PICKLE_BUILT: "1"
+      PC_E2E: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@pickle/pc-agent..."
+      - run: pnpm --filter "@pickle/pc-agent..." build
+      # 러너의 정식 크롬: `--load-extension` 을 받지 않아 디버깅 pipe 의 `Extensions.loadUnpacked` 로 올린다.
+      - name: 정식 Chrome
+        run: pnpm --filter @pickle/pc-agent exec vitest run
+        env:
+          PC_E2E_OUT: ${{ runner.temp }}/pc-e2e/chrome
+      - name: Chrome for Testing
+        if: success() || failure()
+        shell: bash
+        run: |
+          pnpm --filter @pickle/computer exec playwright-core install chromium
+          CHROME_FOR_TESTING="$(find "$(cygpath "$LOCALAPPDATA")/ms-playwright" -name chrome.exe -path '*chromium-*' | head -1)"
+          export CHROME_FOR_TESTING
+          pnpm --filter @pickle/pc-agent exec vitest run tests/extension.e2e.test.ts
+        env:
+          PC_E2E_OUT: ${{ runner.temp }}/pc-e2e/chrome-for-testing
+      - if: always()
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: pc-e2e
+          path: ${{ runner.temp }}/pc-e2e
+          if-no-files-found: ignore
+          retention-days: 14

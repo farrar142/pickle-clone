@@ -1,0 +1,274 @@
+// 확장(chrome.debugger) 위에 브라우저 CDP 끝점을 흉내 낸다. Playwright 의 connectOverCDP 가 여기에 붙는다.
+// chrome.debugger 에는 브라우저 대상이 없어 Target·Browser 몇 가지는 여기서 답하고, 탭 명령은 허용 목록만 넘긴다.
+import { randomBytes } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer, type WebSocket } from 'ws';
+
+export interface TargetInfo {
+  targetId: string;
+  type: string;
+  title: string;
+  url: string;
+}
+
+export type ExtensionEvent =
+  | { type: 'tab'; tabId: number; openerTabId?: number; targetInfo: TargetInfo }
+  | { type: 'detached'; tabId: number; reason: string }
+  /** 크롬이 떼어 냈고 확장이 다시 붙는 중 / 다시 붙었다. */
+  | { type: 'reattaching'; tabId: number }
+  | { type: 'reattached'; tabId: number }
+  | { type: 'event'; tabId: number; sessionId?: string; method: string; params: Record<string, unknown> }
+  | { type: 'log'; text: string }
+  | { type: 'gone' };
+
+export interface ExtensionLink {
+  request(op: 'createTab' | 'closeTab' | 'send', args: Record<string, unknown>): Promise<unknown>;
+  onEvent(listener: (e: ExtensionEvent) => void): void;
+}
+
+/**
+ * 탭에 보낼 수 있는 CDP 명령. 여기 없으면 거절한다: 쿠키·저장소·권한(`Network.getCookies`, `Page.getCookies`,
+ * `Storage.*`, `Browser.grantPermissions` …), 파일 올리기(`DOM.setFileInputFiles`), 다른 대상을 다루는 `Target.*`.
+ */
+const TAB_METHODS = new Set(
+  [
+    'Accessibility.getFullAXTree',
+    'DOM.describeNode DOM.enable DOM.focus DOM.getBoxModel DOM.getContentQuads DOM.getDocument DOM.getFrameOwner DOM.resolveNode DOM.scrollIntoViewIfNeeded',
+    'Emulation.clearDeviceMetricsOverride Emulation.setDefaultBackgroundColorOverride Emulation.setDeviceMetricsOverride Emulation.setEmulatedMedia Emulation.setFocusEmulationEnabled Emulation.setScrollbarsHidden',
+    'Input.dispatchDragEvent Input.dispatchKeyEvent Input.dispatchMouseEvent Input.dispatchTouchEvent Input.insertText',
+    'Log.enable Network.enable Network.setCacheDisabled',
+    'Page.addScriptToEvaluateOnNewDocument Page.bringToFront Page.captureScreenshot Page.createIsolatedWorld Page.enable Page.getFrameTree Page.getLayoutMetrics Page.getNavigationHistory Page.handleJavaScriptDialog Page.navigate Page.navigateToHistoryEntry Page.reload Page.removeScriptToEvaluateOnNewDocument Page.setFontFamilies Page.setInterceptFileChooserDialog Page.setLifecycleEventsEnabled Page.stopLoading',
+    'Runtime.addBinding Runtime.callFunctionOn Runtime.enable Runtime.evaluate Runtime.getProperties Runtime.releaseObject Runtime.releaseObjectGroup Runtime.removeBinding Runtime.runIfWaitingForDebugger',
+    'Target.setAutoAttach',
+  ].flatMap((line) => line.split(' ')),
+);
+
+/** 다시 붙은 디버거에 그대로 되풀이해 상태를 되살리는 명령. */
+const SETUP_METHODS = new Set(
+  'DOM.enable Emulation.setDefaultBackgroundColorOverride Emulation.setDeviceMetricsOverride Emulation.setEmulatedMedia Emulation.setFocusEmulationEnabled Emulation.setScrollbarsHidden Log.enable Network.enable Network.setCacheDisabled Page.addScriptToEvaluateOnNewDocument Page.createIsolatedWorld Page.enable Page.setFontFamilies Page.setInterceptFileChooserDialog Page.setLifecycleEventsEnabled Runtime.addBinding Runtime.enable Target.setAutoAttach'.split(' '),
+);
+
+/** 열 수 있는 주소. `file:`·`chrome:`·확장 화면은 거절한다. */
+const openable = (url: unknown): boolean => typeof url === 'string' && /^(https?:|about:blank$)/i.test(url);
+
+class Rejected extends Error {}
+
+interface Tab {
+  tabId: number;
+  sessionId: string;
+  info: TargetInfo;
+  openerId?: string;
+  setup: Array<{ method: string; params: Record<string, unknown> }>;
+  /** 다시 붙는 동안 새 명령은 여기서 기다린다. */
+  restored?: { done: Promise<void>; resolve(): void };
+}
+
+interface Command {
+  id: number;
+  sessionId?: string;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+/** 탭 하나의 CDP 세션이 가리키는 곳. `child` 는 다른 출처 프레임·worker 의 세션이다. */
+type Route = { kind: 'browser' } | { kind: 'tab'; tab: Tab; child?: string };
+
+const CONTEXT_ID = 'pickle-context';
+
+export interface Relay {
+  /** `connectOverCDP` 에 넘기는 주소. 경로의 토큰이 열쇠다. */
+  url: string;
+  close(): Promise<void>;
+}
+
+export interface RelayOptions {
+  userAgent: string;
+  /** 거절한 명령 이름(값은 싣지 않는다). */
+  onRejected?: (method: string) => void;
+  /** 확장이 탭에서 떨어졌다. 사용자가 알림 띠에서 「취소」하면 `canceled_by_user`. */
+  onDetached?: (reason: string) => void;
+}
+
+export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<Relay> {
+  const token = randomBytes(32).toString('base64url');
+  const tabs = new Map<number, Tab>();
+  const sessions = new Map<string, Route>();
+  let client: WebSocket | null = null;
+  let autoAttach = false;
+  let seq = 0;
+
+  const send = (message: object): void => client?.send(JSON.stringify(message));
+
+  const targetInfo = (tab: Tab): object => ({ ...tab.info, type: 'page', attached: true, canAccessOpener: false, browserContextId: CONTEXT_ID, ...(tab.openerId ? { openerId: tab.openerId } : {}) });
+
+  const announce = (tab: Tab): void => send({ method: 'Target.attachedToTarget', params: { sessionId: tab.sessionId, targetInfo: targetInfo(tab), waitingForDebugger: false } });
+
+  const forget = (tabId: number): void => {
+    const tab = tabs.get(tabId);
+    if (!tab) return;
+    tabs.delete(tabId);
+    tab.restored?.resolve();
+    for (const [id, route] of sessions) if (route.kind === 'tab' && route.tab === tab) sessions.delete(id);
+    send({ method: 'Target.detachedFromTarget', params: { sessionId: tab.sessionId, targetId: tab.info.targetId } });
+  };
+
+  const restore = async (tab: Tab): Promise<void> => {
+    // 다른 프로세스의 프레임 세션과 실행 문맥은 떨어질 때 사라졌다.
+    for (const [id, route] of sessions) {
+      if (route.kind !== 'tab' || route.tab !== tab || !route.child) continue;
+      sessions.delete(id);
+      send({ sessionId: tab.sessionId, method: 'Target.detachedFromTarget', params: { sessionId: id } });
+    }
+    send({ sessionId: tab.sessionId, method: 'Runtime.executionContextsCleared', params: {} });
+    for (const { method, params } of tab.setup) await link.request('send', { tabId: tab.tabId, method, params }).catch(() => {});
+    tab.restored?.resolve();
+    tab.restored = undefined;
+  };
+
+  link.onEvent((e) => {
+    if (e.type === 'tab') {
+      if (tabs.has(e.tabId)) return;
+      const tab: Tab = { tabId: e.tabId, sessionId: `pickle-tab-${++seq}`, info: e.targetInfo, setup: [], openerId: e.openerTabId === undefined ? undefined : tabs.get(e.openerTabId)?.info.targetId };
+      tabs.set(e.tabId, tab);
+      sessions.set(tab.sessionId, { kind: 'tab', tab });
+      if (autoAttach) announce(tab);
+    } else if (e.type === 'detached') {
+      forget(e.tabId);
+      o.onDetached?.(e.reason);
+    } else if (e.type === 'log') {
+      console.error(e.text);
+    } else if (e.type === 'reattaching') {
+      const tab = tabs.get(e.tabId);
+      if (!tab || tab.restored) return;
+      let resolve!: () => void;
+      tab.restored = { done: new Promise<void>((r) => (resolve = r)), resolve };
+      o.onDetached?.('reattaching');
+    } else if (e.type === 'reattached') {
+      const tab = tabs.get(e.tabId);
+      if (tab) void restore(tab);
+    } else if (e.type === 'gone') {
+      for (const tabId of [...tabs.keys()]) forget(tabId);
+    } else if (e.type === 'event') {
+      const tab = tabs.get(e.tabId);
+      if (!tab) return;
+      const child = e.params.sessionId;
+      if (e.method === 'Target.attachedToTarget' && typeof child === 'string') sessions.set(child, { kind: 'tab', tab, child });
+      if (e.method === 'Target.detachedFromTarget' && typeof child === 'string') sessions.delete(child);
+      send({ sessionId: e.sessionId ?? tab.sessionId, method: e.method, params: e.params });
+    }
+  });
+
+  const tabOf = (targetId: unknown): Tab => {
+    const tab = [...tabs.values()].find((t) => t.info.targetId === targetId);
+    if (!tab) throw new Rejected('피클 탭이 아니다');
+    return tab;
+  };
+
+  const closeTarget = async (targetId: unknown): Promise<object> => {
+    await link.request('closeTab', { tabId: tabOf(targetId).tabId });
+    return { success: true };
+  };
+
+  const browserCommand = async (c: Command): Promise<object> => {
+    const p = c.params ?? {};
+    switch (c.method) {
+      case 'Browser.getVersion':
+        return { protocolVersion: '1.3', product: /(?:Headless)?Chrome\/[\d.]+/.exec(o.userAgent)?.[0] ?? 'Chrome/0', userAgent: o.userAgent, revision: '', jsVersion: '' };
+      // 내려받는 곳은 바꾸지 않는다.
+      case 'Browser.setDownloadBehavior':
+        return {};
+      case 'Target.setAutoAttach':
+        if (!c.sessionId && !autoAttach) {
+          autoAttach = true;
+          for (const tab of tabs.values()) announce(tab);
+        }
+        return {};
+      case 'Target.getTargetInfo':
+        if (p.targetId !== undefined) return { targetInfo: targetInfo(tabOf(p.targetId)) };
+        return { targetInfo: { targetId: 'pickle-browser', type: 'browser', title: '', url: '', attached: true, canAccessOpener: false } };
+      case 'Target.createTarget': {
+        if (!openable(p.url)) throw new Rejected('http·https 주소만 열 수 있다');
+        const { tabId } = (await link.request('createTab', {})) as { tabId: number };
+        const tab = tabs.get(tabId);
+        if (!tab) throw new Error('연 탭에 붙지 못했다');
+        if (p.url !== 'about:blank') await link.request('send', { tabId, method: 'Page.navigate', params: { url: p.url } });
+        return { targetId: tab.info.targetId };
+      }
+      case 'Target.closeTarget':
+        return closeTarget(p.targetId);
+      case 'Target.attachToBrowserTarget': {
+        const sessionId = `pickle-browser-${++seq}`;
+        sessions.set(sessionId, { kind: 'browser' });
+        return { sessionId };
+      }
+      case 'Target.attachToTarget': {
+        const tab = tabOf(p.targetId);
+        // 같은 탭의 둘째 세션. 이벤트는 첫 세션에만 간다.
+        const sessionId = `pickle-alias-${++seq}`;
+        sessions.set(sessionId, { kind: 'tab', tab });
+        return { sessionId };
+      }
+      case 'Target.detachFromTarget':
+        sessions.delete(String(p.sessionId));
+        return {};
+      default:
+        throw new Rejected(`거절한 명령: ${c.method}`);
+    }
+  };
+
+  const tabCommand = async (c: Command, route: Extract<Route, { kind: 'tab' }>): Promise<unknown> => {
+    const { tab, child } = route;
+    const p = c.params ?? {};
+    if (c.method === 'Target.getTargetInfo' && !child && (p.targetId === undefined || p.targetId === tab.info.targetId)) return { targetInfo: targetInfo(tab) };
+    if (c.method === 'Target.closeTarget') return closeTarget(p.targetId);
+    if (c.method === 'Target.detachFromTarget' && sessions.has(String(p.sessionId)) && c.sessionId !== p.sessionId && String(p.sessionId).startsWith('pickle-alias-')) {
+      sessions.delete(String(p.sessionId));
+      return {};
+    }
+    if (!TAB_METHODS.has(c.method)) throw new Rejected(`거절한 명령: ${c.method}`);
+    if (c.method === 'Page.navigate' && !openable(p.url)) throw new Rejected('http·https 주소만 열 수 있다');
+    await tab.restored?.done;
+    if (!child && SETUP_METHODS.has(c.method)) tab.setup.push({ method: c.method, params: p });
+    return link.request('send', { tabId: tab.tabId, sessionId: child, method: c.method, params: p });
+  };
+
+  const handle = async (c: Command): Promise<void> => {
+    try {
+      const route = c.sessionId ? sessions.get(c.sessionId) : ({ kind: 'browser' } as const);
+      // 떨어진 프레임의 세션으로 늦게 온 명령은 거절 목록에 넣지 않는다.
+      if (!route) throw new Error('없는 세션');
+      const result = route.kind === 'browser' ? await browserCommand(c) : await tabCommand(c, route);
+      send({ id: c.id, sessionId: c.sessionId, result });
+    } catch (e) {
+      if (e instanceof Rejected) o.onRejected?.(c.method);
+      send({ id: c.id, sessionId: c.sessionId, error: { code: -32000, message: (e as Error).message } });
+    }
+  };
+
+  const server = new WebSocketServer({
+    host: '127.0.0.1',
+    port: 0,
+    maxPayload: 16 * 1024 * 1024,
+    // 브라우저 안의 웹페이지는 Origin 을 늘 붙인다. 토큰이 있어도 받지 않는다.
+    verifyClient: ({ req }, done) => done(req.url === `/${token}` && req.headers.origin === undefined, 403),
+  });
+  server.on('connection', (ws) => {
+    if (client) return ws.close(1013);
+    client = ws;
+    ws.on('message', (data) => void handle(JSON.parse(String(data)) as Command));
+    ws.on('close', () => {
+      client = null;
+      autoAttach = false;
+      for (const [id, route] of sessions) if (route.kind === 'browser' || id.startsWith('pickle-alias-')) sessions.delete(id);
+    });
+  });
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+
+  return {
+    url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/${token}`,
+    async close() {
+      for (const ws of server.clients) ws.terminate();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}

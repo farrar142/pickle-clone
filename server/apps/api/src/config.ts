@@ -35,6 +35,10 @@ export interface Config {
   live: LiveConfig | null;
   /** 셀프 서버의 접속 코드 로그인(명세 08 §16). `null` 이면 꺼지고 OAuth 로그인을 쓴다. */
   selfLogin: { accessCode: string } | null;
+  /** 내 PC(명세 08 §17)를 쓰는 사용자 id. `*` 는 모두, 비면 꺼짐(PC API 는 404). */
+  pcUserIds: string[];
+  /** 이보다 낮은 PC 프로그램은 받지 않는다. 비면 다 받는다. */
+  pcMinAgentVersion: string;
 }
 
 export interface LiveConfig {
@@ -106,6 +110,8 @@ function loadLive(env: NodeJS.ProcessEnv): LiveConfig | null {
   };
 }
 
+export const isPcUser = (config: Config, userId: string): boolean => config.pcUserIds.includes('*') || config.pcUserIds.includes(userId);
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const extra = (env.ASSETLINKS_EXTRA_SHA256 ?? '')
     .split(',')
@@ -139,5 +145,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
+    pcUserIds: list(env.PC_USER_IDS),
+    pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
   };
 }
