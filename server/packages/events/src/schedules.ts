@@ -175,7 +175,6 @@ export interface NewSchedule {
   expiresAt?: Date;
   /** 만든 쪽의 표시(명세 08 §10). */
   tainted?: boolean;
-  pcRead?: boolean;
   outsideAt?: number | SQL<number> | null;
 }
 
@@ -212,7 +211,6 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
         rule,
         anchorDay: rule.every === 'monthly' ? rule.day : null,
         tainted: input.tainted ?? false,
-        pcRead: input.pcRead ?? false,
         outsideAt: input.tainted ? (input.outsideAt ?? nextOutsideSql) : null,
         nextAt,
         target: input.key ? { ...input.target, key: input.key } : (input.target ?? null),
@@ -261,7 +259,6 @@ export interface SchedulePatch {
   instruction?: string;
   /** 고친 쪽의 표시. 켜기만 한다(명세 08 §10). */
   tainted?: boolean;
-  pcRead?: boolean;
   outsideAt?: number | SQL<number> | null;
 }
 
@@ -284,7 +281,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
   const saved = await db.transaction(async (tx) => {
     const { row, timezone } = await lockMine(tx, patch.userId, patch.id);
     if (patch.version !== undefined && patch.version !== row.version) throw new ScheduleError('version');
-    const set: Omit<Partial<typeof schedules.$inferInsert>, 'outsideAt'> & { outsideAt?: SQL } = { version: row.version + 1, ...(patch.tainted ? { tainted: true, outsideAt: sql`greatest(${schedules.outsideAt}, (${patch.outsideAt ?? nextOutsideSql})::bigint)` } : {}), ...(patch.pcRead ? { pcRead: true } : {}) };
+    const set: Omit<Partial<typeof schedules.$inferInsert>, 'outsideAt'> & { outsideAt?: SQL } = { version: row.version + 1, ...(patch.tainted ? { tainted: true, outsideAt: sql`greatest(${schedules.outsideAt}, (${patch.outsideAt ?? nextOutsideSql})::bigint)` } : {}) };
     let rule = parseScheduleRule(row.rule)!;
     if (patch.rule !== undefined) {
       const next = parseScheduleRule(patch.rule);

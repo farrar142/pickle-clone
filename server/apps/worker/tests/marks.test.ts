@@ -4,7 +4,7 @@ import { messages, scheduleRuns, schedules, tasks, users } from '@pickle/db';
 import { postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Features } from '../src/feature.js';
-import { historyMarks } from '../src/marks.js';
+import { historyMarks, markTask } from '../src/marks.js';
 import { createRunTaskTx } from '../src/schedule/taskRun.js';
 import { scheduleToolsFeature } from '../src/schedule/tools.js';
 import { runTask } from '../src/task.js';
@@ -55,27 +55,35 @@ describe('표시 넘김', () => {
     const userId = await newUser();
     await browsed(userId);
     const asked = await say(userId, '고마워, 그거 설명해 줘');
-    expect(await replyTo(userId, asked.id)).toMatchObject({ tainted: true, pcRead: false });
+    expect(await replyTo(userId, asked.id)).toMatchObject({ tainted: true });
 
     const work = await say(userId, '정리한 파일을 만들어 줘', [{ id: `w${n}`, name: 'file_write', input: { path: 'a.txt', content: '정리' } }]);
     const [t] = await e.t.db.select().from(tasks).where(eq(tasks.messageId, work.id));
-    expect(t).toMatchObject({ status: 'queued', tainted: true, pcRead: false });
+    expect(t).toMatchObject({ status: 'queued', tainted: true });
   });
 
   it('표시 있는 말이 없으면 켜지 않는다', async () => {
     const userId = await newUser();
     const asked = await say(userId, '안녕하세요 반가워요');
-    expect(await replyTo(userId, asked.id)).toMatchObject({ tainted: false, pcRead: false });
+    expect(await replyTo(userId, asked.id)).toMatchObject({ tainted: false });
   });
 
-  it('메일·일정을 옮긴 말은 오염이고, 말풍선에 남긴 「PC 파일 읽음」도 넘어간다', async () => {
-    const row = { kind: 'text', clientId: 'x', tainted: false, pcRead: false, outsideAt: null, createdAt: new Date(5_000) };
-    expect(await historyMarks(e.t.db, [{ ...row, body: { text: '요약', external: true } }, { ...row, body: { text: '목록' }, pcRead: true }])).toEqual({ tainted: true, pcRead: true, outsideAt: 5_000 });
+  it('PC 를 읽은 일의 말이 이력에 있어도 새로 넘긴 일에는 「PC 파일 읽음」을 켜지 않는다', async () => {
+    const userId = await newUser();
+    await markTask(e.t.db, await browsed(userId), { tainted: false, outsideAt: null, pcRead: true });
+    const work = await say(userId, '정리한 파일을 만들어 줘', [{ id: `w${n}`, name: 'file_write', input: { path: 'a.txt', content: '정리' } }]);
+    const [t] = await e.t.db.select().from(tasks).where(eq(tasks.messageId, work.id));
+    expect(t).toMatchObject({ status: 'queued', tainted: true, pcRead: false });
+  });
+
+  it('메일·일정을 옮긴 말은 오염이다', async () => {
+    const row = { kind: 'text', clientId: 'x', tainted: false, outsideAt: null, createdAt: new Date(5_000) };
+    expect(await historyMarks(e.t.db, [{ ...row, body: { text: '요약', external: true } }])).toEqual({ tainted: true, outsideAt: 5_000 });
   });
 
   it('물려받는 번호는 가장 새것을 그대로 옮긴다', async () => {
-    const row = { kind: 'text', clientId: 'x', tainted: true, pcRead: false, body: {}, createdAt: new Date(9_000) };
-    expect(await historyMarks(e.t.db, [{ ...row, outsideAt: 7 }, { ...row, outsideAt: 3 }])).toEqual({ tainted: true, pcRead: false, outsideAt: 7 });
+    const row = { kind: 'text', clientId: 'x', tainted: true, body: {}, createdAt: new Date(9_000) };
+    expect(await historyMarks(e.t.db, [{ ...row, outsideAt: 7 }, { ...row, outsideAt: 3 }])).toEqual({ tainted: true, outsideAt: 7 });
   });
 
   it('표시가 켜진 대화에서 만든 예약과 그 예약의 작업이 물려받는다', async () => {
@@ -83,7 +91,7 @@ describe('표시 넘김', () => {
     await browsed(userId);
     await say(userId, '매일 9시에 상영 시간표 찾아 줘', [{ id: `s${n}`, name: 'create_schedule', input: { quotes: ['상영 시간표 찾아 줘'], rule: { every: 'daily', time: '09:00' } } }]);
     const [s] = await e.t.db.select().from(schedules).where(eq(schedules.userId, userId)).orderBy(asc(schedules.createdAt));
-    expect(s).toMatchObject({ tainted: true, pcRead: false });
+    expect(s).toMatchObject({ tainted: true });
     const taskId = await e.t.db.transaction(async (tx) => {
       const [run] = await tx.insert(scheduleRuns).values({ scheduleId: s!.id, slot: now, status: 'queued' }).returning();
       return createRunTaskTx(tx, features.deps, { userId, runId: run!.id, title: s!.title, instruction: s!.instruction, marks: s! });

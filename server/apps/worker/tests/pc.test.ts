@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, messages, pcCommands, pcs, permissionRequests, pickles, tasks, type PcWaitData } from '@pickle/db';
+import { cards, messages, pcCommands, pcs, permissionRequests, permissionRules, pickles, tasks, type PcWaitData } from '@pickle/db';
 import { applyPermissionAnswerTx, createPermissionCardTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
-import { createJudge } from '@pickle/pc-agent';
+import { createAddressJudge, createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { Execute } from '@pickle/pc-protocol/agent';
 import { markTask } from '../src/marks.js';
@@ -55,6 +55,7 @@ const judge = createJudge({
   places: { home: 'C:\\Users\\fake', pickle: PICKLE, program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' },
   lookup: async (path) => ({ kind: 'facts', facts: { real: path, kind: 'missing', links: 1 } }),
   commands: async () => ({ kind: 'classified', folder: PICKLE, reasons: ['unclassified'] }),
+  addresses: createAddressJudge({ sites: { has: () => false }, resolve: async () => ['203.0.113.10'] }),
 });
 
 /** `fakeExecute` 에 PC 파일 읽기의 표시를 더한 것. */
@@ -462,7 +463,7 @@ describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
     const [final] = await e.t.db.select().from(messages).where(eq(messages.clientId, `task-final:${taskId}`));
-    expect(final).toMatchObject({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
+    expect(final).toMatchObject({ tainted: true, outsideAt: expect.any(Number) });
   });
 
   it('PC 파일을 먼저 읽고 연결의 글을 읽어도 둘 다 켜진다', async () => {
@@ -470,8 +471,42 @@ describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
     const { taskId } = await start(USE, (u, p) => add(u, p, { level: 'ask_when_needed' }));
     await runTask(deps(), taskId);
     expect(await marks(taskId)).toEqual({ tainted: false, pcRead: true, outsideAt: null });
-    await markTask(e.t.db, taskId, { tainted: true, pcRead: false, outsideAt: 1 });
+    await markTask(e.t.db, taskId, { tainted: true, outsideAt: 1 });
     expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
+  });
+
+  const SITE = { id: 'o1', name: 'browser_open', input: { url: 'https://example.com/a' } };
+  const NEW_SITE = { type: 'approve', request: { tool: 'browser_open', reasons: ['new_site'] } };
+  /** 바깥 글을 읽은 PC 일. */
+  async function outsideTask(userId: string, calls: Array<{ id: string; name: string; input: unknown }>) {
+    script(calls);
+    const { taskId } = await seedTask(e, userId, [USE]);
+    await e.t.db.update(tasks).set({ pcTask: true, tainted: true, outsideAt: 1 }).where(eq(tasks.id, taskId));
+    await runTask(deps(), taskId);
+    return taskId;
+  }
+
+  it('앞선 일이 PC 를 읽었어도 새 일이 사이트를 열 때는 묻지 않는다', async () => {
+    const userId = await newUser();
+    const ran: string[] = [];
+    await add(userId, new FakePhone(), { level: 'ask_when_needed', pc: new FakePc({ judge, execute: (call, context) => (ran.push(call.tool), execute(call, context)) }) });
+    const first = await outsideTask(userId, [USE, LIST]);
+    expect(await marks(first)).toMatchObject({ pcRead: true });
+    await e.t.db.insert(permissionRules).values({ userId, no: 1, text: '옛 예외', pcRead: true });
+
+    const next = await outsideTask(userId, [USE, SITE]);
+    expect(await taskRow(next)).toMatchObject({ status: 'succeeded', pcRead: false });
+    expect(ran).toEqual(['pc_list', 'browser_open']);
+  });
+
+  it('그 일에서 PC 를 읽었으면 묻고, 승인 뒤 이어 간 일에도 표시가 남는다', async () => {
+    const userId = await newUser();
+    const phone = new FakePhone();
+    await add(userId, phone, { level: 'ask_when_needed' });
+    const taskId = await outsideTask(userId, [USE, LIST, RUN, SITE]);
+    await resumeTask(deps(), taskId, await approve(userId, phone, taskId));
+    expect(await marks(taskId)).toMatchObject({ pcRead: true });
+    expect((await lastRequest(taskId)).pc).toMatchObject(NEW_SITE);
   });
 });
 

@@ -51,7 +51,7 @@ const RECORD_AGE_MS = 24 * 60 * 60_000;
 export /** 줄과 표시는 같은 질의 결과에서 낸다. 따로 고르면 실린 줄의 표시가 빠진다. */
 async function permissionRecords(db: Db, userId: string, excludeTaskId?: string): Promise<{ lines: string[]; marks: Marks }> {
   const rows = await db
-    .select({ request: permissionRequests, task: tasks.title, status: tasks.status, card: cards.state, tainted: tasks.tainted, pcRead: tasks.pcRead, outsideAt: tasks.outsideAt })
+    .select({ request: permissionRequests, task: tasks.title, status: tasks.status, card: cards.state, tainted: tasks.tainted, outsideAt: tasks.outsideAt })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
@@ -186,13 +186,13 @@ export async function promptMarks(db: Db, userId: string, records?: { marks: Mar
   const done = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, userId), gt(tasks.queuedAt, since))).orderBy(desc(tasks.queuedAt)).limit(DONE_LIMIT);
   const shown = records ?? (await permissionRecords(db, userId));
   const fromTasks = await db
-    .select({ tainted: tasks.tainted, pcRead: tasks.pcRead, outsideAt: tasks.outsideAt })
+    .select({ tainted: tasks.tainted, outsideAt: tasks.outsideAt })
     .from(tasks)
-    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), or(eq(tasks.tainted, true), eq(tasks.pcRead, true)), or(inArray(tasks.id, done), inArray(tasks.status, [...ACTIVE_STATUSES]))));
+    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), eq(tasks.tainted, true), or(inArray(tasks.id, done), inArray(tasks.status, [...ACTIVE_STATUSES]))));
   const fromRules = await db
-    .select({ tainted: permissionRules.tainted, pcRead: permissionRules.pcRead, outsideAt: permissionRules.outsideAt })
+    .select({ tainted: permissionRules.tainted, outsideAt: permissionRules.outsideAt })
     .from(permissionRules)
-    .where(and(eq(permissionRules.userId, userId), or(eq(permissionRules.tainted, true), eq(permissionRules.pcRead, true))));
+    .where(and(eq(permissionRules.userId, userId), eq(permissionRules.tainted, true)));
   return [...fromTasks, ...fromRules].reduce(joinMarks, shown.marks);
 }
 
