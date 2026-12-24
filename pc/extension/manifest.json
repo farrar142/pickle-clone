@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "피클",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "incognito": "not_allowed",
   "description": "피클이 연 탭을 내 PC 프로그램에 잇는다",
   "minimum_chrome_version": "125",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1fa5IXY4qWW5z6ppOD9u4ei05BR45lCIm1JbsMKClwglkGtIcW3Od57mTK+XviSz7ckIrNvo/XJ6QN9sJCCo5txJl/tmiBr+jmleKtd/XwAy82Vs02x3Faa7SnmmY5Rf2TodOtAiGwaGlL5U2c4DbMNgnU1xd9wLlMv8jpY6hyU1LIh20Qg5JungPHTA2U+d8M7Ghr4Yl3eeDb8l88GeSpxpCViV+0mFdmDfMRMV5gm79ISJ9UssPuCm5QJvoJ0e9rpvzlbBUueaZlcWaRTAtZDoRPS8nBZxpKaE1DbGhFFhxOb9UmUnemcgE4BwKyaTyBQww02ifHiChKJImzWB7QIDAQAB",
   "permissions": ["debugger", "tabs", "tabGroups", "webNavigation", "nativeMessaging", "declarativeNetRequestWithHostAccess", "storage", "alarms", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*"],
-  "action": { "default_popup": "popup.html" },
+  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_popup": "popup.html", "default_icon": { "16": "icons/16.png", "48": "icons/48.png" } },
   "background": { "service_worker": "background.js", "type": "module" }
 }
