@@ -66,9 +66,12 @@ describe('용건 API', () => {
     await say({ kind: 'propose', startsAt: '2026-12-26T19:00', place: '강남역' });
     const [p] = (await get(sa, `/v1/peer/errands/${id}`)).json().proposals;
     const answer = (s: Session, version: number) => post(s, `/v1/peer/proposals/${p.id}/answer`, { version, approve: true });
+    const notifies = async (s: Session) => (await get(s, `/v1/peer/errands/${id}`)).json().stopNotifies;
+    expect([await notifies(sa), await notifies(sb)]).toEqual([false, true]);
     expect((await answer(sa, p.version + 1)).statusCode).toBe(409);
     expect((await answer(sa, p.version)).statusCode).toBe(204);
     expect((await answer(sb, p.version)).statusCode).toBe(204);
+    expect(await notifies(sa)).toBeUndefined();
     expect((await get(sb, `/v1/peer/errands/${id}`)).json().proposals[0]).toMatchObject({ status: 'agreed', cancellable: true, myAnswer: 'approve' });
     expect((await post(sb, `/v1/peer/proposals/${p.id}/cancel`)).statusCode).toBe(204);
     expect((await h.t.db.select().from(peerProposals).where(eq(peerProposals.id, p.id)))[0]!.status).toBe('cancelled');
@@ -79,6 +82,15 @@ describe('용건 API', () => {
     await x.say({ kind: 'request_owner_action', rows: [{ label: '할 일', value: '식당 예약' }] });
     expect((await get(x.sa, `/v1/peer/errands/${x.id}`)).json().proposals).toEqual([]);
     expect((await get(x.sb, `/v1/peer/errands/${x.id}`)).json().proposals[0].rows).toEqual([{ label: '할 일', value: '식당 예약' }]);
+  });
+
+  it('요청자가 끝낼 때는 상대가 승인해 둔 약속이 있어야 알림이 간다', async () => {
+    const { sa, sb, id, say } = await setup();
+    await say({ kind: 'reply', text: '돼?' });
+    await say({ kind: 'propose', startsAt: '2026-12-26T19:00', place: '강남역' });
+    const [p] = (await get(sb, `/v1/peer/errands/${id}`)).json().proposals;
+    expect((await post(sb, `/v1/peer/proposals/${p.id}/answer`, { version: p.version, approve: true })).statusCode).toBe(204);
+    expect((await get(sa, `/v1/peer/errands/${id}`)).json().stopNotifies).toBe(true);
   });
 
   it('차단당한 쪽의 용건은 차단한 사람에게 없는 것이고, 요청자에게는 연결 대기다', async () => {

@@ -8,7 +8,7 @@
     <string name="peer_add">연락처에 추가</string>
     <string name="peer_block">차단</string>
     <string name="peer_block_title">%1$s님 피클을 차단할까요?</string>
-    <string name="peer_block_message">말을 더 받지 않고 기다리던 말은 지워져요. 「차단한 사람」에서 풀 수 있어요.</string>
+    <string name="peer_block_message">말을 더 받지 않고 기다리던 말은 지워져요. 「차단한 사람」에서 풀어도 연락처에는 다시 추가해야 해요.</string>
 
     <string name="peer_of">%1$s님 피클</string>
     <string name="peer_mine">내 피클</string>
@@ -25,6 +25,8 @@
     <string name="peer_stop">이야기 끝내기</string>
     <string name="peer_stop_title">%1$s님과의 이야기를 끝낼까요?</string>
     <string name="peer_stop_message">%1$s님 쪽에는 이야기를 마친 것으로 보여요. 다시 이을 수 없어요.</string>
+    <string name="peer_stop_message_quiet">알림은 가지 않고, %1$s님 쪽에는 이야기를 마친 것으로 보여요. 다시 이을 수 없어요.</string>
+    <string name="peer_stop_message_alerted">%1$s님에게 이야기가 끝났다는 알림이 가요. 다시 이을 수 없어요.</string>
     <string name="peer_approve_appointment">확정</string>
     <string name="peer_approve_action">해 주세요</string>
     <string name="peer_reject">안 할래요</string>
@@ -46,6 +48,7 @@
     <string name="peer_cancel_title_at">%1$s %2$s님 약속을 취소할까요?</string>
     <string name="peer_keep">그대로 두기</string>
     <string name="peer_check">확인해 주세요</string>
+    <string name="peer_needs_answer">내 답이 필요해요</string>
     <string name="peer_outside">바깥에서 온 내용</string>
     <string name="peer_quoted">“%1$s”</string>
     <string name="peer_arrow">→</string>
