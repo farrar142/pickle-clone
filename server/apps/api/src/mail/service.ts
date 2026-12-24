@@ -34,8 +34,8 @@ return 1
 `;
 
 /**
- * 서버 전체의 메일 상태와 하루 상한. 상태는 모든 주소에 같게 드러나므로,
- * 받는 주소 하나의 거절은 상태를 바꾸지 않는다(명세 09 §7).
+ * 서버 전체의 메일 상태와 하루 상한. 상태는 모든 주소에 같게 드러나며 연결 검사로만 바뀐다.
+ * 보내기 실패는 로그에만 남긴다(명세 09 §7).
  *
  * 쓰는 법: 답하기 전에 `reserve`(없는 주소의 요청도), 답을 보낸 뒤에 `deliver`.
  */
@@ -60,7 +60,7 @@ export class MailService {
     try {
       await this.options.sender.check();
     } catch (e) {
-      this.fail(toMailError(e), {});
+      this.fail(toMailError(e));
     }
   }
 
@@ -81,20 +81,22 @@ export class MailService {
     return ok;
   }
 
-  /** 던지지 않는다. 다시 보내기는 사용자가 누른다(코드를 대기열에 남기지 않는다). */
+  /** 던지지 않고 상태도 바꾸지 않는다. 다시 보내기는 사용자가 누른다(코드를 대기열에 남기지 않는다). */
   async deliver(mail: Mail, meta: MailMeta): Promise<void> {
     try {
       await this.options.sender.send(mail);
       this.log({ event: 'mail', ...meta, stage: 'accepted' });
     } catch (e) {
-      const error = toMailError(e);
-      if (error.stage === 'recipient') this.log({ event: 'mail', ...meta, stage: error.stage, code: error.responseCode });
-      else this.fail(error, meta);
+      this.report(toMailError(e), meta);
     }
   }
 
-  private fail(error: MailError, meta: Partial<MailMeta>): void {
+  private report(error: MailError, meta: Partial<MailMeta>): void {
     this.log({ event: 'mail', ...meta, stage: error.stage, code: error.responseCode, hint: MAIL_FIX_KEYS[error.stage] });
+  }
+
+  private fail(error: MailError): void {
+    this.report(error, {});
     this.broken = true;
     this.recheckLater();
   }
