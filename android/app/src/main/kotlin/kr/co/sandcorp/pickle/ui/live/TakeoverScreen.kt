@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,10 +26,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,8 +59,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -214,13 +216,13 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
     val live = state.phase == LivePhase.Live
     val over = state.phase == LivePhase.NotPending || state.phase == LivePhase.BrowserGone || state.phase == LivePhase.Replaced
     Row(
-        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(horizontal = PickleTheme.spacing.xs),
+        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(PickleTheme.spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
             Icon(painterResource(PickleIcons.ArrowBack), contentDescription = stringResource(R.string.takeover_back), modifier = Modifier.size(PickleTheme.sizes.icon))
         }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = PickleTheme.spacing.sm)) {
             HostName((state.host ?: open.cardHost).ifEmpty { stringResource(R.string.takeover_unknown_host) })
             state.countdown?.takeIf { live }?.let { countdown ->
                 var tick by remember { mutableLongStateOf(now()) }
@@ -257,28 +259,41 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
     }
 }
 
-/** 한 줄. 넘치면 앞을 줄여 끝(등록 도메인 쪽)을 남기고, 누르면 전체를 보인다. */
+/** 두 줄까지. 넘치면 앞을 줄여 끝(등록 도메인 쪽)을 남기고, 누르면 전체를 보인다. */
 @Composable
 private fun HostName(host: String) {
     var full by remember(host) { mutableStateOf(false) }
-    Text(
-        if (full) breakable(host) else host,
-        Modifier.clickable { full = !full },
-        overflow = TextOverflow.StartEllipsis,
-        softWrap = full,
-        maxLines = if (full) Int.MAX_VALUE else 1,
-        style = MaterialTheme.typography.titleSmall,
-    )
+    val style = MaterialTheme.typography.titleSmall
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth().clickable { full = !full }) {
+        fun lines(text: String) = measurer.measure(text, style, constraints = Constraints(maxWidth = constraints.maxWidth)).lineCount
+        // 한 줄에 들어가면 글을 그대로 둔다.
+        fun shown(text: String) = if (lines(text) == 1) text else breakable(text)
+        Text(shown(if (full) host else keepEnd(host) { lines(shown(it)) <= 2 }), style = style)
+    }
+}
+
+/** [fits] 할 때까지 앞에서 덜어 낸다. 끝은 늘 남는다. */
+internal fun keepEnd(host: String, fits: (String) -> Boolean): String {
+    if (fits(host)) return host
+    var low = 1
+    var high = host.length - 1
+    while (low < high) {
+        val drop = (low + high) / 2
+        if (fits("…" + host.substring(drop))) high = drop else low = drop + 1
+    }
+    // 「…」 바로 뒤의 점은 「….」로 보인다.
+    return "…" + host.substring(low).removePrefix(".")
 }
 
 /** 긴 주소가 숫자나 이름 중간이 아니라 `.`·`:` 앞에서 나뉘게 폭 없는 줄바꿈 자리를 둔다. */
 internal fun breakable(host: String): String = host.replace(Regex("[.:]"), "\u200B$0")
 
-internal const val SOON_SECONDS = 300L
+internal const val SOON_SECONDS = 60L
 
 internal fun clock(seconds: Long): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 
-/** 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」. 5분 아래면 강조. */
+/** 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」. 1분 아래면 강조. */
 @Composable
 private fun TimeLeft(seconds: Long, capped: Boolean) {
     val soon = seconds < SOON_SECONDS
@@ -381,7 +396,7 @@ private fun BarButton(label: Int, selected: Boolean, modifier: Modifier, onClick
     ) {
         Text(
             stringResource(label),
-            style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+            style = if (selected) PickleTheme.type.toolSelected else MaterialTheme.typography.labelLarge,
             textAlign = TextAlign.Center,
         )
     }

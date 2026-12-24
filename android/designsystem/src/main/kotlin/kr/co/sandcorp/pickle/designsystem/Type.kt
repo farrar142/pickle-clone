@@ -54,4 +54,6 @@ data class PickleType(
     val emphasis: TextStyle = style(20, 28, 700, LineBreak.Heading),
     /** 고른 탭의 이름. */
     val tabSelected: TextStyle = style(11, 14, 700),
+    /** 직접 하기 아래 줄에서 고른 도구. */
+    val toolSelected: TextStyle = style(15, 20, 800),
 )

@@ -44,6 +44,7 @@ import kr.co.sandcorp.pickle.ui.live.TakeoverCard
 import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
 import kr.co.sandcorp.pickle.ui.live.TakeoverHost
 import kr.co.sandcorp.pickle.ui.live.breakable
+import kr.co.sandcorp.pickle.ui.live.keepEnd
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -361,5 +362,13 @@ class TakeoverTest {
             if (child is ViewGroup) findWebView(child)?.let { return it }
         }
         return null
+    }
+
+    @Test
+    fun 긴_주소는_앞을_덜어_등록_도메인_쪽을_남긴다() {
+        assertEquals("shop.example", keepEnd("shop.example") { true })
+        assertEquals("…example.co.kr", keepEnd("login.bank.example.co.kr") { it.length <= 15 })
+        // 「…」 뒤에 점이 붙어 「….」로 보이지 않는다.
+        assertEquals("…co.kr", keepEnd("a.example.co.kr") { it.length <= 7 })
     }
 }
