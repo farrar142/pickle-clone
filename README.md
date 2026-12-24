@@ -34,7 +34,8 @@
 | 내 PC 등록과 명령 실행 | 됨 | 가짜 PC 로 확인했다. 윈도우 프로그램은 확인하지 않았다([내 PC](docs/pc-install.md)) |
 | 예약한 작업, 앱이 켜져 있을 때의 알림 | 됨 | 예약 시각을 당겨 확인했다 |
 | 아침 브리핑, 메일·일정, 앱이 꺼져 있을 때의 푸시 알림 | 확인 안 함 | 구글·Firebase 계정이 필요하다([키와 계정](docs/keys.md)). 코드에도 메일 보내기는 없다 |
-| 직접 조작, 통화, 전화 대행 | 확인 안 함 | [직접 조작](docs/operations.md#직접-조작), [통화](docs/operations.md#통화). 전화 대행은 **연습 전화**뿐이다 |
+| 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했다 |
+| 통화와 연습 전화 | 됨 | 인식·합성은 서버의 CPU 가 한다([음성 관문](voice-gateway/README.md)). 전화 대행은 **연습 전화**뿐이다 |
 
 아직 없는 것: 아이폰 앱, 진짜 전화 걸기, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 화면 및 디자인, 홈 화면 위젯, 언어 등).
 
@@ -139,7 +140,7 @@ flowchart LR
   proxy -->|"livekit.도메인"| livekit["livekit(통화)"]
 ```
 
-서버 구성은 운영과 같은 파일(`docker-compose.prod.yml`, 켰으면 `live`·`voice`)이고, 다른 것은 환경 파일의 값뿐이다.
+서버 구성은 운영과 같은 파일(`docker-compose.prod.yml` 과 `live`·`voice`)이고, 다른 것은 환경 파일의 값뿐이다.
 
 ### 준비물
 
@@ -149,7 +150,7 @@ flowchart LR
 | 모델 키 | 꼭 필요 | [키와 계정](docs/keys.md#모델). 연습만 하려면 [연습용 모델](#연습용-모델) |
 | 메일 발송 계정(SMTP) | 꼭 필요 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
 | 서버 | 꼭 필요 | 공인 IP 가 있는 리눅스 한 대. Docker(Compose 2.24 이상), Git, `openssl` |
-| 디스크·메모리 | | 서버 이미지와 작업 컴퓨터 이미지로 10GB 안팎. 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB |
+| 디스크·메모리 | | 서버·음성·작업 컴퓨터 이미지로 15GB 안팎. 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB, 통화는 1.5GB 안팎을 더 쓴다 |
 | 앱 빌드 | | JDK 17 이상, Android SDK |
 
 집 컴퓨터는 공유기에서 포트 열기가 되는 경우에만 서버로 쓸 수 있다. 통신사가 공인 IP 를 주지 않으면 안 되고, 집 IP 가 바뀌면 DNS 레코드를 다시 고치기 전까지 끊긴다.
@@ -178,8 +179,10 @@ cd pickle-clone
 | 포트 | 쓰는 곳 | 언제 |
 |---|---|---|
 | 80/tcp, 443/tcp | HTTPS 와 인증서 발급·갱신 | 늘 |
-| 3478/udp·tcp | 직접 조작 | 직접 조작을 켤 때 |
-| 7881/tcp, 7882/udp | 통화 | 통화를 켤 때 |
+| 3478/udp·tcp | 직접 조작 | 늘 |
+| 7881/tcp, 7882/udp | 통화 | 통화를 끄지 않으면(`CALLS_ENABLED=0` 으로 끈다) |
+
+릴레이 포트(61000-61099/udp)와 7880 은 열지 않는다.
 
 ### 4. 값 넣기
 
@@ -203,6 +206,8 @@ ANTHROPIC_API_KEY=<내 키>
 ./start.sh
 ```
 
+직접 조작과 통화의 주소·토큰·TURN 값은 도메인에서 만들고, 방화벽 규칙도 건다(재부팅하면 다시 건다). 3478 이 오는 주소가 서버가 밖으로 나갈 때 쓰는 주소와 다르면 `.env` 의 `LIVE_TURN_IP` 를 고친다.
+
 처음에는 이미지를 빌드하느라 오래 걸린다. 끝나면 서버 주소와 **초대 코드**를 보여 준다. 초대 코드를 아는 사람은 가입할 수 있고, 모델 요금은 서버 주인에게 나온다.
 
 ### 6. 확인
@@ -219,7 +224,7 @@ curl https://api.<도메인>/healthz                       # {"status":"ok"}
 
 ```sh
 cd android
-./gradlew assembleProdDebug -Ppickle.serverUrl=https://api.<도메인> -Ppickle.applicationId=<내 것.앱 이름>
+./gradlew assembleProdDebug -Ppickle.serverUrl=https://api.<도메인> -Ppickle.liveUrl=https://live.<도메인> -Ppickle.applicationId=<내 것.앱 이름>
 ```
 
 내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다(`docs/own-app.md`). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
