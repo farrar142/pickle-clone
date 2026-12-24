@@ -402,7 +402,7 @@ stateDiagram-v2
 - `peer-result@1`: 용건이 끝나면 요청자의 채팅 맨 아래에 하나. `peer-card` 뒤에 용건을 연 그 차례의 피클 말풍선만 있으면 만들지 않고 그 카드가 결과를 겸한다. 사용자의 새 말이나 다른 카드가 뒤에 있으면 만든다. 별명, 결과, 상대의 마지막 말(출처 붙임), 확정한 시각·장소·메모, 「자세히」(`openPeer`).
 - 카드 `state.status` 는 내가 답해야 할 때만 `open` 이다(앱의 「답할 카드」 표시).
 - 새 카드는 `peer-card@2`·`peer-result@2` 다. 바깥에서 온 글의 표시와 「내 답이 필요해요」는 [02 §5](02-autonomy.md) 「카드의 끝난 상태·금액·바깥 글」.
-- 새 `onTap` 동작 `answerPeer {proposalId, version, approve}`·`openPeer {errandId}`. 거절 뒤에는 「다른 말 전하기」(선택)를 네이티브 화면에서 쓴다. 버튼은 `PeerActions` 묶음에 담는다. 옛 앱은 이 묶음을 몰라 대체 글 「앱을 업데이트하면 답할 수 있어요」를 보인다.
+- 새 `onTap` 동작 `answerPeer {proposalId, version, approve}`·`openPeer {errandId}`. 거절은 네이티브 확인 창을 거치고, 약속의 창에만 「다른 말 전하기」(선택)가 있다. 부탁의 창은 누구에게 「하지 않기로 했어요」가 가는지 말한다. 버튼은 `PeerActions` 묶음에 담는다. 옛 앱은 이 묶음을 몰라 대체 글 「앱을 업데이트하면 답할 수 있어요」를 보인다.
 - 알림: 질문·확인(「{별명}님 일로 확인이 필요해요」), 요청한 용건의 결과와 24시간 무답(알림 설정 「피클 대화」, 기본 켬). 추가에는 알림이 없다. 「추가 대화」 새 카드도 알림 없이 연락처 탭의 수만 바뀐다.
 - QR 은 앱 안 스캐너와 기본 카메라(App Link) 둘 다로 읽힌다. 로그인 전에 누른 `/add/`·`/join/` 링크는 앱이 가입을 마칠 때까지 갖고 있다.
 - App Link: `AndroidManifest.xml` 의 `autoVerify` intent-filter 에 `/add/`·`/join/` `pathPrefix` 를 지금 `path` 와 다른 `<data>` 줄로 더한다.

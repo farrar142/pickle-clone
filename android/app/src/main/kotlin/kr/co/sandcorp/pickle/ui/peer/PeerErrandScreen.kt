@@ -109,13 +109,13 @@ internal fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Un
                 busy,
                 onAsk = { asking = true },
                 onApprove = { answer(it, true) },
-                onReject = { if (it.kind == "appointment") rejecting = it else answer(it, false) },
+                onReject = { rejecting = it },
                 onCancelAppointment = { cancelling = it },
             )
         }
     }
     rejecting?.let { p ->
-        RejectDialog(onDismiss = { rejecting = null }) { text ->
+        RejectDialog(errand?.contactName.takeIf { p.kind == "action" }, onDismiss = { rejecting = null }) { text ->
             rejecting = null
             answer(p, false, text)
         }

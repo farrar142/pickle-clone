@@ -167,8 +167,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             is BundleAction.AnswerPermission -> if (hold.armed) ui.onAnswerPermission(action.requestId, action.optionId)
             is BundleAction.AnswerPeer -> if (hold.armed) {
                 // 단추 글은 서버 고정이다: 약속은 「확정」, 부탁은 「해 주세요」.
-                val label = ((snapshot.state as? JsonObject)?.get("approveLabel") as? JsonPrimitive)?.content
-                ui.peer.onAnswer(action.proposalId, action.version, action.approve, label == "확정")
+                fun field(key: String) = ((snapshot.state as? JsonObject)?.get(key) as? JsonPrimitive)?.content
+                ui.peer.onAnswer(action.proposalId, action.version, action.approve, field("approveLabel") == "확정", field("title").orEmpty())
             }
             is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
             // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
