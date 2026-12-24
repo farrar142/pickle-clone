@@ -18,13 +18,15 @@ const PATTERNS = HOSTS.map((host) => `^https?://(?:[^/?#@]*@)?${host}\\.?(?::[0-
 
 export const isHomeShaped = (url) => PATTERNS.some((p) => new RegExp(p, 'i').test(url));
 
-/** `initiators` 의 화면이 지금 없는 탭(곧 생길 새 탭)에서 집 안 주소를 열면 막는다. 빈 목록이면 규칙을 지운다. */
-export async function holdPopups(initiators) {
+/**
+ * `initiators` 의 화면이 지금 없는 탭(곧 생길 새 탭)에서 집 안 주소(`all` 이면 모든 주소)를 열면 막는다. 빈 목록이면 규칙을 지운다.
+ */
+export async function holdPopups(initiators, all = false) {
   const excludedTabIds = (await chrome.tabs.query({})).map((t) => t.id);
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: PATTERNS.map((_, i) => i + 1),
     addRules: initiators.length
-      ? PATTERNS.map((regexFilter, i) => ({ id: i + 1, action: { type: 'block' }, condition: { regexFilter, resourceTypes: ['main_frame'], initiatorDomains: initiators, excludedTabIds } }))
+      ? (all ? ['^https?://'] : PATTERNS).map((regexFilter, i) => ({ id: i + 1, action: { type: 'block' }, condition: { regexFilter, resourceTypes: ['main_frame'], initiatorDomains: initiators, excludedTabIds } }))
       : [],
   });
 }

@@ -24,6 +24,18 @@ describe('주소 판정', () => {
   });
 });
 
+describe('새 사이트', () => {
+  const ask = (tainted: boolean, pcRead: boolean, url = 'https://example.com/a', taskId = 't') => judge({ taskId, tool: 'browser_open', input: { url }, level: 'ask_when_needed', tainted, pcRead } as JudgeQuery);
+
+  it('웹도 PC 파일도 읽은 일만 주소 전체를 보이며 묻는다', async () => {
+    expect(await ask(true, true)).toEqual({ kind: 'ask', reasons: ['new_site'], folder: 'https://example.com/a' });
+    expect(await ask(true, false)).toEqual({ kind: 'run' });
+    expect(await ask(false, true)).toEqual({ kind: 'run' });
+    expect(await ask(true, true, 'http://nas.local/b', '허락한 일')).toEqual({ kind: 'run' });
+    expect(await ask(true, true, 'http://localhost/')).toMatchObject({ reasons: ['local_address', 'new_site'] });
+  });
+});
+
 describe('답의 실제 접속 주소', () => {
   it('이름 풀이와 달리 집 안에 접속했으면 막는다. 프록시의 주소는 보지 않는다', () => {
     const held: string[] = [];

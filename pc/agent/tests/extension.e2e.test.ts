@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import type { PcLevel } from '@pickle/pc-protocol';
+import { createBrowserExecutor } from '../src/browserExecutor.js';
 import { newBridgeConfig, startBridge } from '../src/bridge.js';
 import { launchChrome as launchInstalled } from '../src/chromeLaunch.js';
 import { writeHostFiles } from '../src/nativeHost.js';
@@ -324,6 +325,43 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전�
     await expect.poll(() => done, { timeout: 5000 }).toEqual(['ask_irreversible', 'stop']);
     await evaluate('disconnect.click()');
     await expect.poll(() => done, { timeout: 5000 }).toEqual(['ask_irreversible', 'stop', 'stop', 'disconnect']);
+  });
+});
+
+describe.skipIf(!chrome || !process.env.PC_E2E)('새 사이트는 열기 전에 묻는다', { timeout: 30_000 }, () => {
+  let pickle: Awaited<ReturnType<typeof startPickle>>;
+  let site: Awaited<ReturnType<typeof startCountingSite>>;
+  const allowed = new Set<string>();
+  let executor: ReturnType<typeof createBrowserExecutor>;
+  let seq = 0;
+  const run = (tool: string, input: object = {}, approved?: string) =>
+    executor.execute({ seq: ++seq, taskId: 'task-3', tool, input } as never, { signal: new AbortController().signal, tainted: true, pcRead: true, ...(approved ? { approved } : {}) });
+
+  beforeAll(async () => {
+    site = await startCountingSite();
+    executor = createBrowserExecutor({
+      connect: async (relay) => (pickle = await startPickle(chrome!, { headless, gate: relay.gate, arrived: relay.arrived })),
+      home: { allowed: () => true },
+      sites: { has: (task, origin) => allowed.has(`${task} ${origin}`), allow: (task, origin) => void allowed.add(`${task} ${origin}`) },
+    });
+  }, 60_000);
+  afterAll(async () => {
+    await executor?.close();
+    await site?.stop();
+  });
+
+  it('승인 전에는 서버에 닿지 않고, 승인한 사이트만 열린다', async () => {
+    const url = `${site.origin}/`;
+    expect((await run('browser_open', { url })).held).toEqual({ folder: url, reasons: ['new_site'] });
+    expect(site.hits).toEqual([]);
+
+    expect((await run('browser_open', { url }, url)).ok).toBe(true);
+    const page = (await run('browser_read')).output.text!;
+    // 허락받은 사이트의 새 탭은 모두 막아 둔 첫 요청을 풀어 연다.
+    await run('browser_click', { ref: refOf(page, 'link', '된 새 탭') });
+    await expect.poll(async () => (await pickle.session.info()).url, { timeout: 5000 }).toBe(`${site.origin}/open-tab`);
+    // 다른 출처 프레임(`localhost`)은 허락받지 않았다.
+    expect(site.hits.filter((h) => h.includes(' other/'))).toEqual([]);
   });
 });
 

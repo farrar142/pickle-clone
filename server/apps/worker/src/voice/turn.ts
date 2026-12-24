@@ -1,5 +1,6 @@
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
 import type { ModelMessage } from 'ai';
+import { historyMarks } from '../marks.js';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
@@ -159,6 +160,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     const saved = rows.at(-2);
     const already = saved?.role === 'user' && !!saved.clientId?.startsWith(`call:${callId}:`) && maskCardNumbers((saved.body as { text?: string }).text ?? '') === text;
     let history: ModelMessage[] = toModelMessages(await historyOf({ db }, already ? rows.filter((r) => r !== saved) : rows));
+    const marks = await historyMarks(db, rows.filter((r) => r !== now && r.id !== NO_MESSAGE));
 
     // 다른 공급자로 넘기지 않는다(명세 07 §5).
     const { provider } = pickRouter(deps.router, userId);
@@ -166,7 +168,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]);
     const state = await promptState(db, userId);
     const appointments = await confirmedAppointments(db, userId, deps.now());
-    const feature = await loadChatTools(features, { userId, messageId: NO_MESSAGE, userText: '' });
+    const feature = await loadChatTools(features, { userId, messageId: NO_MESSAGE, userText: '', marks });
     const tools = allowedInCall({
       ...(computer && !isSmallTalk(text) ? { ...computerToolSet(), ...permissionToolSet(), ...(vault ? vaultTurnToolSet() : {}) } : {}),
       ...feature.tools,
@@ -223,6 +225,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
           leadIn: '',
           replaced: false,
           apartFrom: state.open.map((w) => w.requestId),
+          marks,
           messageSeq: m!.seq!,
           handoff: { provider, messages: [...history, ...step.responseMessages], calls: toTask, ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}) },
         });
@@ -230,7 +233,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       }
       const theirs = calls.filter((c) => feature.has(c.name));
       // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
-      const results = theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '' })).run(theirs) : [];
+      const results = theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : [];
       const spoke = results.filter((r) => r.noticed || r.endsTurn || r.ok);
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
       const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);

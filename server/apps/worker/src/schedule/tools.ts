@@ -4,6 +4,7 @@ import { messages, schedules, users } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
 import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, wallTime, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
+import { markColumns } from '../marks.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 // 대화의 예약 도구(#479, 명세 06 §4).
@@ -95,8 +96,11 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
   const rule = input.rule;
   const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, input.kind), eq(schedules.instruction, input.instruction), eq(schedules.state, 'on'), isNull(schedules.deletedAt)));
-  if (rows.some((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule))) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
-  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: input.instruction }, deps.now());
+  const same = rows.find((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule));
+  // 다시 시킨 쪽의 표시는 있던 예약에도 남긴다.
+  if (same && ctx.marks && (ctx.marks.tainted || ctx.marks.pcRead)) await deps.db.update(schedules).set(markColumns(ctx.marks)).where(eq(schedules.id, same.id));
+  if (same) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
+  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: input.instruction, ...ctx.marks }, deps.now());
   await postMessage(deps.db, deps.redis, {
     userId: ctx.userId,
     role: 'pickle',
@@ -173,7 +177,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
     }
     if (i.resume === true) patch.state = 'on';
     if (Object.keys(patch).length === 0) return fail('바꿀 것이 없다. quotes·rule·include·resume 가운데 하나를 준다.');
-    return done('예약을 고쳤어요.', await updateSchedule(deps.db, deps.redis, { ...mine, ...patch }, deps.now()), timeZone);
+    return done('예약을 고쳤어요.', await updateSchedule(deps.db, deps.redis, { ...mine, ...patch, ...ctx.marks }, deps.now()), timeZone);
   } catch (e) {
     if (e instanceof ScheduleError) return fail(ERRORS[e.code]);
     throw e;

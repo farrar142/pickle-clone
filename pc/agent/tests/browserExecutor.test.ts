@@ -59,8 +59,8 @@ function gated() {
     home: { resolve: async () => [] },
     sites: { has: (task, origin) => allowed.has(`${task} ${origin}`), allow: (task, origin) => void allowed.add(`${task} ${origin}`) },
   });
-  const run = (tool: string, input: object, approved?: string) =>
-    executor.execute({ taskId: 't', seq: 1, tool, input } as unknown as PcCall, { signal: new AbortController().signal, tainted: false, ...(approved ? { approved } : {}) });
+  const run = (tool: string, input: object, approved?: string, marks = { tainted: false, pcRead: false }) =>
+    executor.execute({ taskId: 't', seq: 1, tool, input } as unknown as PcCall, { signal: new AbortController().signal, ...marks, ...(approved ? { approved } : {}) });
   return { run, opened, gate: (url: string) => relay.gate!({ url, method: 'GET', tabId: 1 }), raised: () => raised };
 }
 
@@ -82,5 +82,25 @@ describe('집 안 주소', () => {
     expect(await h.gate('http://localhost/')).toBe(true);
     await h.run('browser_open', { url: 'https://example.com/' });
     expect(await h.gate('http://localhost/')).toBe(false);
+  });
+});
+
+describe('새 사이트', () => {
+  const BOTH = { tainted: true, pcRead: true };
+
+  it('둘 다 켜진 일은 누르거나 열다 나온 새 사이트를 묻고, 승인한 사이트는 다시 묻지 않는다', async () => {
+    const h = gated();
+    const held = { ok: false, held: { folder: 'https://example.com/', reasons: ['new_site'] } };
+    expect(await h.run('browser_open', { url: 'https://example.com/' }, undefined, BOTH)).toMatchObject(held);
+    expect(await h.run('browser_open', { url: 'https://example.com/' }, 'https://example.com/', BOTH)).toMatchObject({ ok: true });
+    expect(await h.gate('https://example.com/next')).toBe(true);
+    expect(await h.gate('https://other.example/')).toBe(false);
+    expect(h.opened).toEqual(['https://example.com/']);
+  });
+
+  it('하나만 켜진 일은 바로 연다', async () => {
+    const h = gated();
+    for (const marks of [{ tainted: true, pcRead: false }, { tainted: false, pcRead: true }]) expect(await h.run('browser_open', { url: 'https://example.com/' }, undefined, marks)).toMatchObject({ ok: true });
+    expect(h.opened).toHaveLength(2);
   });
 });

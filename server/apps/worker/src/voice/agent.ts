@@ -6,6 +6,8 @@ import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protoc
 import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
+import { recentMarks, type Marks } from '../marks.js';
+import { HISTORY_LIMIT } from '../turn.js';
 import { runPhoneSession } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
 import { FallbackTextToSpeech, sentenceKind, withVoice } from './tts.js';
@@ -158,8 +160,8 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     } else {
       void deps.phrases.prepare(tts, voice, Object.values(PHRASES));
       const open = stt.open('ko').then((s) => (session = s));
-      const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>) =>
-        (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}` })).message.id;
+      const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>, marks?: Marks) =>
+        (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, ...marks })).message.id;
       const talk = (conversation = new Conversation({
         clock,
         detect: deps.detector(),
@@ -170,7 +172,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         turn: (input) => deps.turn({ userId, callId, ...input }),
         // 긴 숫자는 저장하기 전에 가린다(명세 07 §9).
         saveUser: (n, text) => bubble(n, 'user', { text: maskCardNumbers(text), voice: { callId } }),
-        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } })),
+        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } }, await recentMarks(db, userId, HISTORY_LIMIT))),
         end: (reason, phrase) => finish(reason, phrase),
       }));
 

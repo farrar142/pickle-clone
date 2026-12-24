@@ -15,8 +15,8 @@ export interface PcExecution {
   held?: { folder: string; reasons: AskReason[] };
 }
 
-/** `tainted` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. */
-export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; approved?: string }) => Promise<PcExecution>;
+/** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. */
+export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; pcRead?: boolean; approved?: string }) => Promise<PcExecution>;
 
 /** 일마다의 표시(§10). 한번 켜지면 꺼지지 않는다. PC 프로그램은 디스크에 둔다. */
 export interface TaskMarks {
@@ -154,7 +154,7 @@ export class PcRuntime {
     this.journal.put(key, { fingerprint });
     let result: PcResult;
     try {
-      const done = await this.options.execute(call, { signal, tainted, ...(approved === undefined ? {} : { approved }) });
+      const done = await this.options.execute(call, { signal, tainted, pcRead, ...(approved === undefined ? {} : { approved }) });
       const marks = { tainted: tainted || !!done.tainted, pcRead: pcRead || !!done.pcRead };
       this.marks.add(taskId, marks);
       const carried = { tainted: marks.tainted, ...(marks.pcRead ? { pcRead: true } : {}) };

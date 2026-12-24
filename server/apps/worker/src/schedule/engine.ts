@@ -4,6 +4,7 @@ import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
 import { cancelRunsTx, leadOf, lockScheduleOwner, postMessage, publishEvent, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { firstNextAt, instantOf, isMissed, parseScheduleRule, planDue, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
+import { markColumns, type Marks } from '../marks.js';
 import { closeDroppedRuns, createRunTaskTx, openRunTask, sweepTaskRuns } from './taskRun.js';
 
 /** 지금 돌릴 수 있는 종류. 빠진 종류는 때가 돼도 잡지 않는다. 예약한 작업(`task`)은 `taskRun.ts` 가 작업으로 돌린다. */
@@ -24,8 +25,8 @@ export const NOTICE_TITLE = '예약한 작업을 확인해 주세요';
 export const REMINDER_TITLE = '예약한 알림이 있어요';
 
 /** 예약 일이 잘못됐음을 채팅 한 줄과 알림으로 알린다. `clientId` 가 같으면 한 번만 간다. */
-export async function notifySchedule(deps: FeatureDeps, o: { userId: string; scheduleId: string; clientId: string; text: string; pushTitle?: string }): Promise<void> {
-  const { created } = await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: o.clientId });
+export async function notifySchedule(deps: FeatureDeps, o: { userId: string; scheduleId: string; clientId: string; text: string; pushTitle?: string; marks: Marks }): Promise<void> {
+  const { created } = await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: o.clientId, ...markColumns(o.marks) });
   if (created) await deps.push.sendNotice?.(o.userId, { type: 'schedule', scheduleId: o.scheduleId, title: o.pushTitle ?? NOTICE_TITLE });
 }
 
@@ -53,7 +54,7 @@ const ruleOf = (s: ScheduleRow) => parseScheduleRule(s.rule)!;
 /** 놓친 실행을 닫는다. 놓친 한 번짜리는 채팅에 알린다. */
 async function missRun(deps: FeatureDeps, r: RunWithSchedule): Promise<void> {
   if (!(await finishRun(deps, r.run.id, 'missed'))) return;
-  if (ruleOf(r.schedule).every === 'once') await notifySchedule(deps, { userId: r.schedule.userId, scheduleId: r.schedule.id, clientId: `schedule-missed:${r.run.id}`, text: missedText(r.schedule.title) });
+  if (ruleOf(r.schedule).every === 'once') await notifySchedule(deps, { userId: r.schedule.userId, scheduleId: r.schedule.id, clientId: `schedule-missed:${r.run.id}`, text: missedText(r.schedule.title), marks: r.schedule });
 }
 
 /** 「줄섬」 → 「도는 중」. 이미 누가 잡았거나 취소·놓침이면 null. */
@@ -120,7 +121,7 @@ export async function finishRun(deps: FeatureDeps, runId: string, outcome: RunOu
   });
   if (!out) return false;
   await publishEvent(deps.db, deps.redis, out.s.userId, 'schedule.updated', { scheduleId: out.s.id });
-  if (out.paused) await notifySchedule(deps, { userId: out.s.userId, scheduleId: out.s.id, clientId: `schedule-failed:${runId}`, text: `잇따라 실패해 멈췄어요: 「${out.s.title}」` });
+  if (out.paused) await notifySchedule(deps, { userId: out.s.userId, scheduleId: out.s.id, clientId: `schedule-failed:${runId}`, text: `잇따라 실패해 멈췄어요: 「${out.s.title}」`, marks: out.s });
   return true;
 }
 
@@ -244,7 +245,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
       .set({ nextAt: state === 'ended' ? null : plan.nextAt, state, ...(dueNow ? { target: Object.keys(target).length > 0 ? target : null } : {}) })
       .where(eq(schedules.id, s.id));
     if (!run) return null;
-    const taskId = s.kind === 'task' && status === 'queued' ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction }) : null;
+    const taskId = s.kind === 'task' && status === 'queued' ? await createRunTaskTx(tx, deps, { userId: s.userId, runId: run.id, title: s.title, instruction: s.instruction, marks: s }) : null;
 
     if (status !== 'queued' && rule.every === 'once') tell = missedText(s.title);
     else if (busy) {
@@ -273,7 +274,7 @@ async function claimDue(deps: FeatureDeps): Promise<void> {
       if (!c) continue;
       if (c.taskId) await openRunTask(deps, { userId: d.userId, taskId: c.taskId, title: c.schedule.title });
       else if (c.run.status === 'queued') await enqueueRun(deps, { id: c.run.id, kind: c.schedule.kind, userId: d.userId, deliverAt: c.run.deliverAt });
-      if (c.tell) await notifySchedule(deps, { userId: d.userId, scheduleId: d.id, clientId: `schedule-missed:${c.run.id}`, text: c.tell });
+      if (c.tell) await notifySchedule(deps, { userId: d.userId, scheduleId: d.id, clientId: `schedule-missed:${c.run.id}`, text: c.tell, marks: c.schedule });
     } catch (e) {
       // 하나가 실패해도 나머지는 돈다. 못 넣은 실행은 아래 다시 넣기가 거둔다.
       console.error('[worker] 예약 잡기 실패', { scheduleId: d.id }, (e as Error).name);
@@ -361,7 +362,7 @@ async function runReminder(deps: FeatureDeps, runId: string): Promise<void> {
   if (!found) return;
   const { schedule } = found;
   try {
-    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: REMINDER_TITLE });
+    await notifySchedule(deps, { userId: schedule.userId, scheduleId: schedule.id, clientId: `schedule-run:${runId}`, text: schedule.instruction || schedule.title, pushTitle: REMINDER_TITLE, marks: schedule });
   } catch (e) {
     await finishRun(deps, runId, 'failed');
     throw e;

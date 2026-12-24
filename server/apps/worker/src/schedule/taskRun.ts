@@ -23,6 +23,7 @@ import { actionsDone } from '../interrupt.js';
 import { ACTIVE_STATUSES, transitionTask } from '../taskState.js';
 import { stoppedText } from '../texts.js';
 import { finishRun, notifySchedule, REQUEUE_AFTER_MS } from './engine.js';
+import { markColumns, type Marks } from '../marks.js';
 
 /** 허락·입력·직접 조작 대기는 이만큼 지나면 만료한다(명세 06 §5). */
 export const WAIT_EXPIRE_MS = 12 * 60 * 60_000;
@@ -39,11 +40,11 @@ export const LOOK_UP_LIMIT_TEXT = `look_up 은 실행 하나에 ${LOOK_UPS_PER_R
 export const runHeading = (title: string): string => `예약한 작업 「${title}」`;
 
 /** 실행 행과 같은 트랜잭션에서 작업을 만든다. 넘겨받는 이력은 `instruction` 한 마디뿐이다. */
-export async function createRunTaskTx(tx: DbExecutor, deps: FeatureDeps, o: { userId: string; runId: string; title: string; instruction: string }): Promise<string> {
+export async function createRunTaskTx(tx: DbExecutor, deps: FeatureDeps, o: { userId: string; runId: string; title: string; instruction: string; marks: Marks }): Promise<string> {
   const provider = deps.router?.providerFor?.(o.userId) ?? DEFAULT_PROVIDER;
   const [task] = await tx
     .insert(tasks)
-    .values({ userId: o.userId, title: o.title, status: 'queued', scheduleRunId: o.runId, handoff: { provider, messages: [{ role: 'user', content: o.instruction || o.title }], calls: [] } })
+    .values({ userId: o.userId, title: o.title, status: 'queued', scheduleRunId: o.runId, ...markColumns(o.marks), handoff: { provider, messages: [{ role: 'user', content: o.instruction || o.title }], calls: [] } })
     .returning({ id: tasks.id });
   await tx.update(scheduleRuns).set({ taskId: task!.id }).where(eq(scheduleRuns.id, o.runId));
   return task!.id;
@@ -165,7 +166,7 @@ export async function missIfLate(deps: FeatureDeps, taskId: string): Promise<boo
   }
   if (!(await finishRun(deps, r.run.id, 'missed'))) return true;
   if (parseScheduleRule(r.schedule.rule)!.every === 'once') {
-    await notifySchedule(deps, { userId: r.schedule.userId, scheduleId: r.schedule.id, clientId: `schedule-missed:${r.run.id}`, text: `제때 하지 못했어요: 「${r.schedule.title}」` });
+    await notifySchedule(deps, { userId: r.schedule.userId, scheduleId: r.schedule.id, clientId: `schedule-missed:${r.run.id}`, text: `제때 하지 못했어요: 「${r.schedule.title}」`, marks: r.schedule });
   }
   return true;
 }
