@@ -10,7 +10,7 @@
 4. 연결과 예약한 작업은 동시에 만들고 브리핑을 마지막에 붙인다.
 5. 바깥 서비스는 모두 갈아 끼울 수 있는 어댑터로 만든다.
 6. 연결할 때 메일과 캘린더를 넓게 읽어 사용자를 파악한다.
-7. 메일이나 캘린더를 연결하면 아침 8시(사용자 시간대)에 브리핑이 자동으로 켜진다. 연결이 없으면 켜지 않는다. 사용자가 끄거나 지웠으면 새 연결을 더해도 되살리지 않는다.
+7. 브리핑은 저절로 켜지 않는다. 메일이나 캘린더의 첫 연결이 끝나면 채팅에 제안 카드(`offer-card@1`)를 한 번 띄우고, 받으면 아침 8시(사용자 시간대) 브리핑을 만든다. 거절·끄기·지우기 뒤에는 새 연결을 더해도 다시 권하지 않는다.
 
 피클에서 확인한 동작:
 
@@ -192,7 +192,11 @@ sequenceDiagram
 
 | 언제 | 동작 |
 |---|---|
-| 메일 또는 캘린더 첫 연결이 성공 | `users.briefing_state` 가 비었으면 매일 08:00 로 만들고 `created` 로 적는다. 채팅에 알린다 |
+| 메일 또는 캘린더 첫 연결이 성공 | `users.briefing_state` 가 비었으면 `offered` 로 적고 제안 카드를 띄운다. 예약은 만들지 않는다 |
+| 카드의 「매일 8시에 받기」·「시각 바꾸기」 | 매일 그 시각으로 만들고 `created`. 카드에 다음 때를 적는다. 두 번·두 기기에서 눌러도 하나다. 시각 고르기를 모르는 옛 앱에는 채팅에서 시각을 묻는다 |
+| 카드의 「괜찮아요」 | 만들지 않고 다시 권하지 않는다. 채팅에서 부탁하면 켠다 |
+| 답하지 않음 | 브리핑을 만들지 않는다. 메일 따라잡기는 브리핑을 끈 사용자와 같다 |
+| 답하기 전에 채팅에서 켜거나 지움 | 카드를 닫는다 |
 | 사용자가 끄거나 지움 | `removed`. 다시 연결해도 만들지 않는다. 사용자가 켜 달라고 하면 만든다 |
 | 연결이 모두 없어짐 | 예약은 남고 실행하지 않는다. 다시 연결하면 이어진다 |
 | 시각·담을 것 바꾸기 | 채팅이나 예약 화면에서. 주기는 매일이나 매주(요일 하나). 담을 것은 「메일·일정·결정할 일」 켜고 끄기와 덧붙이는 부탁 한 줄(200자, `quote` 검사) |
@@ -484,7 +488,7 @@ stateDiagram-v2
 | 화면 | 내용 | 빈 상태 |
 |---|---|---|
 | 나의 피클 → 연결된 앱 및 서비스 | 위에 「연결」(구글·네이버: 계정 주소, 메일·캘린더 켜고 끄기, 상태, 읽는 중 N/M, 그만 읽기, 연결 끊기), 아래에 지금의 저장한 로그인 목록. 「연결 추가」 | 「연결한 서비스가 없어요」 |
-| 연결 전 안내 | 읽는 범위(§4 「첫 읽기」), 기억으로 남는 것과 남지 않는 것, 연결을 끊어도 기억은 남는다는 것, 지우는 곳, 어느 모델이 보는지, 하는 일(읽기·승인받은 일정 추가, 켠 적 없으면 켜지는 8시 아침 브리핑)과 하지 않는 일. 「동의하고 연결」 단추로만 넘어간다. 뒤로 가기는 동의가 아니다 | — |
+| 연결 전 안내 | 읽는 범위(§4 「첫 읽기」), 기억으로 남는 것과 남지 않는 것, 연결을 끊어도 기억은 남는다는 것, 지우는 곳, 어느 모델이 보는지, 하는 일(읽기·승인받은 일정 추가, 연결 뒤 채팅에서 묻는 아침 브리핑)과 하지 않는 일. 「동의하고 연결」 단추로만 넘어간다. 뒤로 가기는 동의가 아니다 | — |
 | 나의 피클 → 피클이 아는 것 | 「내가 알려 준 것」(지금의 사실) / 「메일·일정에서 알게 된 것」: 출처, 날짜(다가오는 일은 그 일의 날짜), 「맞아요」(누르면 「확인했어요」), 지우기(확인 창), 모두 지우기. 「내가 알려 준 것」이 비고 알게 된 것이 있으면 그 탭으로 연다 | 「아직 없어요」 |
 | 피클 프로필 → 예약한 작업 | 일회성 / 반복성 / 일시 중지됨. 줄: 할 일·주기·다음 실행까지. 피클이 만든 것은 표시. 자세히: 일시정지·다시 시작·수정·삭제(확인 창)·기록(최근 실행의 때와 결과) | 「예약한 작업이 없어요」 |
 | 둘러보기 탭 | §4 「둘러보기」 | 「당겨서 새로 고침」 |
@@ -492,7 +496,8 @@ stateDiagram-v2
 - 연결 끊기 확인 창: 채팅에 이미 온 글은 남는다는 말, 「기억도 지우기」(기본 꺼짐).
 - 「예약한 작업」의 브리핑은 오늘 것을 이미 보냈으면 「오늘은 보냈어요」를 함께 보인다.
 - 알림 발신자(noreply 류, 「…알림」)는 사람으로 기억하지 않고, 보낸 적 없는 사람은 「주고받음」으로 적지 않는다.
-- 채팅 카드: `connect-card@1`, `calendar-add-card@1`, `briefing-card@1`.
+- 채팅 카드: `connect-card@1`, `calendar-add-card@1`, `briefing-card@1`, `offer-card@1`.
+- `offer-card@1` 은 모델 없이 만들고 메일·일정의 글을 싣지 않는다. 단추는 옛 앱도 누를 수 있게 `answerPermission` 이고(WS `permission.answer`, `optionId` 는 `daily`·`time`·`decline`), 새 앱은 `/v1/actions` 로 답한다.
 - 지금 내는 판은 `@2` 다(#609, [02 §5](02-autonomy.md) 「카드의 끝난 상태·금액·바깥 글」).
 - 알림: 브리핑(`type=briefing`), 예약(`type=schedule`), 다시 연결(`type=connection`). 지금 앱은 `taskId`·`cardId` 가 없는 작업 끝 알림을 버리므로 종류를 따로 둔다. 본문은 고정 문구이고 누르면 채팅이 열린다. 채널은 「아침 브리핑」「예약한 작업」.
 - 예약에서 온 작업의 끝과 `reminder`·`check_reply` 는 `type=schedule` 로 알린다. 작업 끝 알림을 꺼도 온다.
@@ -511,7 +516,7 @@ stateDiagram-v2
 | `POST /v1/connections/naver` | 주소, `record`, `bind` |
 | `PATCH /v1/connections/{id}` · `DELETE` | 메일·캘린더 켜고 끄기, 끊기(`?memories=delete`) |
 | `POST /v1/connections/{id}/sync/cancel` | 그만 읽기 |
-| `POST /v1/actions/{id}/approve` · `/dismiss` | 카드 답. `version` 이 다르면 409 |
+| `POST /v1/actions/{id}/approve` · `/dismiss` | 카드 답. `version` 이 다르면 409. 제안 카드의 approve 는 `time`(`HH:MM`)을 더 받는다 |
 | `GET /v1/memories` · `POST /{id}/confirm` · `DELETE /{id}` · `DELETE` | 기억 |
 | `GET /v1/schedules` · `PATCH /{id}` · `DELETE /{id}` · `GET /{id}/runs` | 예약 |
 | `GET /v1/explore` · `POST /v1/explore/refresh` · `POST /{id}/start` · `DELETE /v1/explore/{id}` · `POST /{id}/restore` | 둘러보기 |
@@ -523,12 +528,12 @@ stateDiagram-v2
 
 | 표 | 열 |
 |---|---|
-| `users` 더함 | `timezone`, `briefing_state`(`created`·`removed`) |
+| `users` 더함 | `timezone`, `briefing_state`(`offered`·`created`·`removed`) |
 | `connect_flows` | `state`, `user_id`, `session_id`, `connection_id`(다시 연결일 때), `code_verifier`, `app_challenge`, `code`, `ticket`, `expires_at` |
 | `connections` | `user_id`, `provider`(`google`·`naver`), `account_email`, `account_key`(유일), `mail_on`, `calendar_on`, `granted`, `key_record`, `bind`, `status`, `cursors`, `next_sync_at` |
 | `sync_jobs` | `connection_id`, `kind`, `status`, `pending_ids`, `total`, `done`, `failures` |
 | `memories` | `user_id`, `kind`, `text`, `text_hash`, `source`, `connection_id`(끊으면 비움), `observed_at`, `last_seen_at`, `expires_at`, `confirmed_at`, `deleted_at`(지우면 `text` 를 비움) |
-| `pending_actions` | `user_id`, `kind`(`connect`·`calendar_add`), `payload`, `state`(`open`→`approved`→`done`·`failed`, `open`→`dismissed`·`expired`, `failed`→`approved`), `version`, `task_id`, `expires_at` |
+| `pending_actions` | `user_id`, `kind`(`connect`·`calendar_add`·`automation_offer`, 마지막은 마이그레이션 0031), `payload`, `state`(`open`→`approved`→`done`·`failed`, `open`→`dismissed`·`expired`, `failed`→`approved`), `version`, `task_id`, `expires_at` |
 | `schedules` | `user_id`, `kind`(`task`·`briefing`·`check_reply`·`reminder`), `made_by`(`user`·`pickle`), `title`, `instruction`, `rule`, `anchor_day`, `next_at`, `state`, `version`, `target`, `expires_at`, `failures`, `deleted_at` |
 | `schedule_runs` | `schedule_id`, `slot`(유일 짝), `status`, `task_id`, `summary`, `deliver_at`, `heartbeat_at`, `started_at`, `finished_at` |
 | `explore_cards` | `user_id`, `group`, `title`, `body`, `message`, `created_on`, `dismissed_at`, `text_key` |
@@ -548,6 +553,7 @@ stateDiagram-v2
 | `CalendarSource` (목록·추가) | 구글 캘린더 | 폰 캘린더 |
 | `OAuthProvider` (주소·교환·갱신·회수) | 구글 | — |
 | `Clock` | 시스템 시계, 시험은 고정 | — |
+| `AutomationOffer` (대상·카드 글·닫힘·받기) | 아침 브리핑(`events/src/offers.ts`) | 다른 자동화 |
 
 주소는 env 로 받는다(`GOOGLE_AUTH_URL`·`GOOGLE_TOKEN_URL`·`GOOGLE_REVOKE_URL`·`GMAIL_API_URL`·`CALENDAR_API_URL`·`NAVER_IMAP_HOST`·`NAVER_IMAP_PORT`). `GOOGLE_CLIENT_ID` 가 없으면 구글 연결이, `VAULT_GATE_URL` 이 없으면 연결 전체가 꺼진다.
 
@@ -685,7 +691,7 @@ flowchart LR
 | 연결 정보 자리 | 비밀 보관(§7) |
 | 캘린더 scope | `calendar.events.owned` 하나, 기본 캘린더만 |
 | 따라잡기 주기 | 하루 한 번. 물을 때는 그때 찾는다 |
-| 브리핑이 예약 10개에 드나 | 안 든다. 10개를 채운 사용자가 연결해도 켜진다 |
+| 브리핑이 예약 10개에 드나 | 안 든다. 10개를 채운 사용자도 제안을 받아 켤 수 있다 |
 | 스스로 만드는 예약 | 답장 확인과 알림 둘뿐이고 도는 데 모델이 없다 |
 | 예약 실행의 허락 만료 | 12시간 또는 다음 실행. 직접 맡긴 작업은 그대로 |
 | 사용량 한도 | 만들지 않는다. 실행·호출 상한만 |

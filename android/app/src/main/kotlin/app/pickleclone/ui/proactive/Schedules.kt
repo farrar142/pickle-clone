@@ -278,7 +278,6 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
     }
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
     // 어느 칸이 틀렸는지는 다른 칸을 맞는 값으로 두고 같은 검사로 가린다. 빈 칸에는 꼴 안내만 보인다.
-    val timeError = time.isNotBlank() && draftRule("daily", time, "", 1, "", null) == null
     val dateError = date.isNotBlank() && draftRule("once", "00:00", date, 1, "", null) == null
     val dayError = day.isNotBlank() && draftRule("monthly", "00:00", "", 1, day, null) == null
 
@@ -326,7 +325,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
             if (every == "monthly") {
                 Field(R.string.schedules_day, day, side, R.string.schedules_day_hint, R.string.schedules_day_error.takeIf { dayError }) { day = it }
             }
-            Field(R.string.schedules_time, time, side, R.string.schedules_time_hint, R.string.schedules_time_error.takeIf { timeError }) { time = it }
+            TimeField(time, side) { time = it }
             if (briefing) {
                 Column {
                     SwitchRow(stringResource(R.string.schedules_include_mail), mail, { mail = it })
@@ -341,6 +340,13 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
             PickleButton(stringResource(R.string.schedules_save), save, Modifier.fillMaxWidth(), enabled = valid && !busy)
         }
     }
+}
+
+/** 예약의 시각 칸(`HH:MM`). 권한 브리핑의 「시각 바꾸기」도 이것으로 고른다. */
+@Composable
+internal fun TimeField(value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    val wrong = value.isNotBlank() && draftRule("daily", value, "", 1, "", null) == null
+    Field(R.string.schedules_time, value, modifier, R.string.schedules_time_hint, R.string.schedules_time_error.takeIf { wrong }, onChange)
 }
 
 @Composable

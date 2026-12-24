@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "name": "offer-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.text }}"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "resultOk",
+        "visible": "state.statusText != null && state.status == 'done'"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null && state.status != 'done'"
+      },
+      {
+        "type": "Column",
+        "spacing": 8,
+        "visible": "state.status == 'open'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "매일 8시에 받기",
+            "onTap": {
+              "action": "answerPermission",
+              "requestId": "{{ state.actionId }}",
+              "optionId": "daily"
+            },
+            "style": "primary"
+          },
+          {
+            "type": "Button",
+            "text": "시각 바꾸기",
+            "onTap": {
+              "action": "answerPermission",
+              "requestId": "{{ state.actionId }}",
+              "optionId": "time"
+            },
+            "style": "secondary"
+          },
+          {
+            "type": "Button",
+            "text": "괜찮아요",
+            "onTap": {
+              "action": "answerPermission",
+              "requestId": "{{ state.actionId }}",
+              "optionId": "decline"
+            },
+            "style": "secondary"
+          }
+        ]
+      }
+    ]
+  }
+}

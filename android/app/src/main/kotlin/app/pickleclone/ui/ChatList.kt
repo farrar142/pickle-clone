@@ -86,9 +86,9 @@ private fun ChatState.isOpen(cardId: String): Boolean {
 /** 입력칸이 있는 카드. */
 internal val ChatItem.isInputCard: Boolean get() = bundleRef?.startsWith("vault-card@") == true
 
-/** 내가 답해야 하는 카드. 연결 제안은 급하지 않아 넣지 않는다. */
+/** 내가 답해야 하는 카드. 연결 제안과 자동화 제안은 급하지 않아 넣지 않는다. */
 internal fun ChatItem.isDecisionCard(state: ChatState): Boolean =
-    isOpenCard(state) && bundleRef?.startsWith("connect-card@") != true && !isAnswered(state) &&
+    isOpenCard(state) && bundleRef?.startsWith("connect-card@") != true && bundleRef?.startsWith("offer-card@") != true && !isAnswered(state) &&
         (cardId?.let { state.cards[it] }?.state as? JsonObject)?.let(::waitsForPc) != true
 
 /** 꺼진 PC 가 켜지기를 기다리는 카드: 답할 것이 아니라 기다리는 중이다(명세 08 §15). 고를 것은 「그만두기」 하나다. */

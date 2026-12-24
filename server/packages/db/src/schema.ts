@@ -48,7 +48,7 @@ export const users = pgTable('users', {
   shareVersion: integer('share_version').notNull().default(0),
   /** 앱이 `X-Time-Zone` 으로 알려 주는 시간대(명세 06 §11). */
   timezone: text('timezone').notNull().default('Asia/Seoul'),
-  briefingState: text('briefing_state').$type<'created' | 'removed'>(),
+  briefingState: text('briefing_state').$type<'offered' | 'created' | 'removed'>(),
   createdAt: createdAt(),
 });
 
@@ -726,7 +726,7 @@ export const pendingActions = pgTable(
   {
     id: id(),
     userId: userRef('user_id'),
-    kind: text('kind').$type<'connect' | 'calendar_add' | 'phone_call'>().notNull(),
+    kind: text('kind').$type<'connect' | 'calendar_add' | 'phone_call' | 'automation_offer'>().notNull(),
     payload: jsonb('payload').notNull(),
     state: text('state').$type<'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired'>().notNull().default('open'),
     version: integer('version').notNull().default(0),
@@ -736,7 +736,7 @@ export const pendingActions = pgTable(
   },
   (t) => [
     index('pending_actions_user_idx').on(t.userId, t.state),
-    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'phone_call')`),
+    check('pending_actions_kind_check', sql`${t.kind} IN ('connect', 'calendar_add', 'phone_call', 'automation_offer')`),
     check('pending_actions_state_check', sql`${t.state} IN ('open', 'approved', 'done', 'failed', 'dismissed', 'expired')`),
   ],
 );

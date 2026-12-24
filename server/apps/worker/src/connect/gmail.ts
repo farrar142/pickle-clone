@@ -14,14 +14,24 @@ export class GoogleApiError extends Error {
   }
 }
 
+/** 구글 API 실패는 종류와 상태 코드만 남긴다. 404 는 지워진 메일·지난 이력이라 정상 흐름이다. */
+export function apiFailed(api: 'gmail' | 'calendar', status: number): void {
+  if (status !== 404) console.warn('[worker] 구글 API 실패', { api, status });
+}
+
 async function get<T>(url: URL, accessToken: string): Promise<T> {
+  const api = url.pathname.includes('calendar') ? 'calendar' : 'gmail';
   let res: Response;
   try {
     res = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` }, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch {
+    apiFailed(api, 0);
     throw new GoogleApiError(0);
   }
-  if (!res.ok) throw new GoogleApiError(res.status);
+  if (!res.ok) {
+    apiFailed(api, res.status);
+    throw new GoogleApiError(res.status);
+  }
   return (await res.json()) as T;
 }
 

@@ -1,5 +1,12 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -264,3 +271,40 @@ fun InitialAvatar(name: String, modifier: Modifier = Modifier) {
         Text(name.take(1), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleSmall)
     }
 }
+
+/** 아래에서 올라오는 목록 시트. 고를 줄([ListRow])을 [content] 에 둔다. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PickleSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = PickleTheme.shapes.sheet,
+        containerColor = PickleTheme.colors.surfaceRaised,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = PickleTheme.spacing.lg)) {
+            Text(title, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).semantics { heading() }, style = PickleTheme.type.emphasis)
+            content()
+        }
+    }
+}
+
+/** 단추 자리에 붙는 메뉴. 모서리·색은 앱 토큰이다. */
+@Composable
+fun PickleMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = PickleTheme.shapes.card, containerColor = PickleTheme.colors.surfaceRaised, content = content)
+}
+
+/** [PickleMenu] 의 한 줄. [danger] 는 되돌릴 수 없는 일. */
+@Composable
+fun PickleMenuItem(text: String, onClick: () -> Unit, enabled: Boolean = true, danger: Boolean = false) {
+    DropdownMenuItem(
+        text = { Text(text, style = MaterialTheme.typography.bodyLarge, color = if (!enabled) PickleTheme.colors.textOff else if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget),
+        contentPadding = PaddingValues(horizontal = PickleTheme.spacing.lg),
+    )
+}
+

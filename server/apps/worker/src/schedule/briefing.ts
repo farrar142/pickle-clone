@@ -1,9 +1,9 @@
 // 아침 브리핑(schedule.briefing·briefing_deliver)(#483, 명세 06 §4). 준비 job 은 읽는 모델의 메일 요약만 만들고,
 // 모델 없는 부분은 보내는 때에 만든다. 메일·일정 글은 job 데이터·알림·로그에 남기지 않는다.
-import { and, desc, eq, exists, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, lte, ne, or } from 'drizzle-orm';
 import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, type AgentCall } from '@pickle/agent';
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, scheduleRuns, schedules, users } from '@pickle/db';
-import { BRIEFING_TITLE, createSchedule, insertCard, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
+import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
 import { ConnectionClosed } from '../connect/google.js';
@@ -14,7 +14,6 @@ import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 import { deliverableRun, finishRun, heartbeatRun, readyRun, startRun } from './engine.js';
 
-export const DEFAULT_TIME = '08:00';
 export const READY_PUSH_TITLE = '아침 브리핑이 준비됐어요';
 export const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';
 export const UNREAD_NOTE = '메일·일정 일부는 읽지 못했어요';
@@ -318,15 +317,6 @@ async function turnOn(deps: FeatureDeps, userId: string, madeBy: 'user' | 'pickl
 
 const readable = and(eq(connections.status, 'connected'), or(eq(connections.mailOn, true), eq(connections.calendarOn, true)));
 
-/** 첫 연결이 성공한 사람에게 켠다. 끄거나 지운 사람(`removed`)은 고르지 않는다. */
-async function autoEnable(deps: FeatureDeps): Promise<void> {
-  const rows = await deps.db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(isNull(users.briefingState), exists(deps.db.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, users.id), readable)))));
-  for (const u of rows) await turnOn(deps, u.id, 'pickle', DEFAULT_TIME).catch((e) => console.error('[worker] 브리핑 켜기 실패', { userId: u.id, error: (e as Error).name }));
-}
-
 /** 브리핑이 켜진 사람의 따라잡기는 새벽이 아니라 준비 때 돈다(명세 06 §4). 준비가 하루 넘게 남은 날(매주)은 새벽에 돈다. */
 async function alignCatchUp(deps: FeatureDeps): Promise<void> {
   const rows = await deps.db
@@ -347,7 +337,8 @@ async function deliverOverdue(deps: FeatureDeps): Promise<void> {
 }
 
 async function sweep(deps: FeatureDeps): Promise<void> {
-  await autoEnable(deps);
+  await closeSettledOffers(deps.db, deps.redis);
+  await makeOffers(deps.db, deps.redis, briefingOffer);
   await alignCatchUp(deps);
   await deliverOverdue(deps);
 }
@@ -357,7 +348,7 @@ async function runTurnOn(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCal
   const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '아침 브리핑은 켜지 못했어요. 다시 말해 주세요.' });
   const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
   if (!quote || !ctx.userText.includes(quote)) return fail(QUOTE_MISMATCH_TEXT);
-  const rule = parseScheduleRule({ every: 'daily', time: i.time || DEFAULT_TIME });
+  const rule = parseScheduleRule({ every: 'daily', time: i.time || BRIEFING_DEFAULT_TIME });
   if (!rule) return fail('time 은 HH:MM 이다.');
   if (!(await turnOn(deps, ctx.userId, 'user', rule.time))) return { call, ok: true, text: '아침 브리핑이 이미 있다.', fallback: '아침 브리핑은 이미 있어요.' };
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true })}\n${NOTICE_SENT_TEXT}` };

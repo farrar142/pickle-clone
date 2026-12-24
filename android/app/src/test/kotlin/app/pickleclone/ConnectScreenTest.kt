@@ -8,6 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -188,13 +190,15 @@ class ConnectScreenTest {
     }
 
     @Test
-    fun 네이버를_켜면_연결_추가에서_고른다() {
-        server.on("GET", "/v1/connections", """{"available":["google","naver"],"connections":[]}""")
+    fun 네이버를_켜면_연결_추가_시트에서_읽는_것과_연결_상태를_보고_고른다() {
+        server.on("GET", "/v1/connections", """{"available":["google","naver"],"connections":[{"id":"c1","provider":"google","accountEmail":"a@example.test","mailOn":true,"calendarOn":true,"status":"connected"}]}""")
         var opened: String? = null
         show { ConnectSection(vault, naverReady = true) { opened = it } }
         awaitText("연결 추가")
         rule.onNodeWithText("연결 추가").performClick()
-        rule.onNodeWithText("네이버").performClick()
+        rule.onNodeWithText("지메일·캘린더를 읽어요").assertExists()
+        rule.onNodeWithText("연결됨").assertExists()
+        rule.onNodeWithText("네이버 메일").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals("connect:naver:", opened)
     }
 }

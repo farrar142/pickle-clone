@@ -24,8 +24,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.pickleclone.designsystem.PickleMenu
+import app.pickleclone.designsystem.PickleMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -244,14 +244,15 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
                 IconButton(onClick = { menu = true }) {
                     Icon(painterResource(PickleIcons.MoreVert), contentDescription = stringResource(R.string.takeover_more), modifier = Modifier.size(PickleTheme.sizes.icon))
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.takeover_dismiss), color = MaterialTheme.colorScheme.error) },
-                        enabled = answerable,
-                        onClick = {
+                PickleMenu(menu, { menu = false }) {
+                    PickleMenuItem(
+                        stringResource(R.string.takeover_dismiss),
+                        {
                             menu = false
                             onAnswer(false)
                         },
+                        enabled = answerable,
+                        danger = true,
                     )
                 }
             }
