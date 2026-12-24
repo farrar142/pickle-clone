@@ -6,5 +6,8 @@ export * from './homeAddress.js';
 export * from './homeGate.js';
 export * from './nativeHost.js';
 export * from './pickleBrowser.js';
+export * from './policy/judge.js';
+export * from './policy/rules.js';
+export * from './policy/winPath.js';
 export * from './popup.js';
 export * from './relay.js';
