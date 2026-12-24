@@ -1,0 +1,221 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.CodeBlock
+import kr.co.sandcorp.pickle.designsystem.DecisionButtons
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.QuoteBlock
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.StatusCard
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.designsystem.revealText
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.ApprovalStatement
+import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.canonicalJson
+import java.time.Instant
+
+/** 카드 상태의 `pc`: 폰이 서명할 값 그대로(명세 08 §8). */
+internal data class PcRequest(val statement: ApprovalStatement, val input: JsonObject, val reasons: List<String>, val explain: String?)
+
+/** 서명할 수 있는 꼴이 아니면 null. */
+internal fun pcRequest(raw: JsonElement?): PcRequest? {
+    val o = raw as? JsonObject ?: return null
+    fun string(key: String) = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    fun long(key: String) = (o[key] as? JsonPrimitive)?.content?.toLongOrNull()
+    val input = o["input"] as? JsonObject ?: return null
+    val statement = ApprovalStatement(
+        pcId = string("pcId") ?: return null,
+        taskId = string("taskId") ?: return null,
+        seq = long("seq") ?: return null,
+        tool = string("tool") ?: return null,
+        inputHash = "",
+        folder = string("folder") ?: return null,
+        nonce = string("nonce") ?: return null,
+        expiresAt = long("expiresAt") ?: return null,
+    )
+    val reasons = (o["reasons"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+    val explain = (o["explain"] as? JsonPrimitive ?: input["explain"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return PcRequest(statement, input, reasons, explain?.takeIf { it.isNotBlank() })
+}
+
+private val FIELD_ORDER = listOf("command", "path", "url", "ref", "text", "content", "submit", "append", "cwd", "timeout")
+
+/** 화면에 보일 입력 칸: 서명하는 입력의 모든 키(설명은 갈라 보인다). 모르는 키도 뺄 수 없다. */
+internal fun pcInputFields(input: JsonObject): List<Pair<String, String>> =
+    input.keys.filter { it != "explain" }
+        .sortedWith(compareBy<String> { FIELD_ORDER.indexOf(it).let { i -> if (i < 0) FIELD_ORDER.size else i } }.thenBy { it })
+        .map { key ->
+            val value = input.getValue(key)
+            val text = (value as? JsonPrimitive)?.takeIf { it.isString && value !is JsonNull }?.content
+            key to (text ?: runCatching { canonicalJson(value) }.getOrDefault(value.toString()))
+        }
+
+private fun fieldName(key: String): Int? = when (key) {
+    "command" -> R.string.pc_field_command
+    "path" -> R.string.pc_field_path
+    "url" -> R.string.pc_field_url
+    "ref" -> R.string.pc_field_ref
+    "text" -> R.string.pc_field_text
+    "content" -> R.string.pc_field_content
+    "submit" -> R.string.pc_field_submit
+    "append" -> R.string.pc_field_append
+    "cwd" -> R.string.pc_field_cwd
+    "timeout" -> R.string.pc_field_timeout
+    else -> null
+}
+
+private fun reasonName(reason: String): Int = when (reason) {
+    "level" -> R.string.pc_reason_level
+    "delete" -> R.string.pc_reason_delete
+    "overwrite" -> R.string.pc_reason_overwrite
+    "install" -> R.string.pc_reason_install
+    "settings" -> R.string.pc_reason_settings
+    "admin" -> R.string.pc_reason_admin
+    "tainted" -> R.string.pc_reason_tainted
+    "unclassified" -> R.string.pc_reason_unclassified
+    "executable" -> R.string.pc_reason_executable
+    "new_site" -> R.string.pc_reason_new_site
+    "local_address" -> R.string.pc_reason_local_address
+    else -> R.string.pc_reason_other
+}
+
+private fun titleFor(tool: String?): Int = when (tool) {
+    "pc_run" -> R.string.pc_card_run
+    "pc_write" -> R.string.pc_card_write
+    "pc_delete" -> R.string.pc_card_delete
+    "browser_open" -> R.string.pc_card_open
+    else -> R.string.pc_card_other
+}
+
+/**
+ * 내 PC 에서 할 일의 허락 카드. 앱이 고정으로 그리고, PC 이름과 승인 가능 여부는 이 폰의 기록에서만 정한다.
+ * 「실행」은 원문을 끝까지 본 뒤에만 켜지고, 말로는 승인되지 않는다.
+ */
+@Composable
+internal fun PcCommandCard(
+    card: JsonObject,
+    requestId: String?,
+    chat: ChatState,
+    now: String,
+    armed: () -> Boolean,
+    modifier: Modifier,
+    onDeny: () -> Unit,
+) {
+    val ui = LocalPcs.current
+    val request = remember(card["pc"]) { pcRequest(card["pc"]) }
+    val record = request?.let { ui?.links?.approver(it.statement.pcId) }
+    val open = card.text("status") == "open"
+    val pending = open && requestId != null && chat.awaitsAnswer(card)
+    val unconfirmed = open && requestId != null && requestId in chat.answerUnconfirmed
+    val sent = requestId?.let { ui?.approvals?.get(it) }
+    val waiting = pending || sent == PcApproval.Sent
+    val expired = request != null && runCatching { request.statement.expiresAt <= Instant.parse(now).toEpochMilli() }.getOrDefault(false)
+    val state = when {
+        !open -> CardState.Done
+        waiting -> CardState.Waiting
+        else -> CardState.Ask
+    }
+    val fields = remember(request) {
+        request?.let { r -> pcInputFields(r.input) + listOfNotNull(r.statement.folder.takeIf { it.isNotEmpty() }?.let { "folder" to it }) }.orEmpty()
+    }
+    val seen = remember(request) { mutableStateMapOf<String, Boolean>() }
+
+    StatusCard(state, modifier, if (state == CardState.Ask) stringResource(R.string.card_band_permission) else null) {
+        val name = record?.name?.let { "$it " }.orEmpty()
+        Text(stringResource(titleFor(request?.statement?.tool), name), style = MaterialTheme.typography.titleMedium)
+        if (request != null && request.reasons.isNotEmpty()) {
+            val reasons = request.reasons.map { stringResource(reasonName(it)) }.distinct()
+            Text(reasons.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        for ((key, value) in fields) {
+            Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
+                val label = if (key == "folder") stringResource(R.string.pc_field_folder) else fieldName(key)?.let { stringResource(it) } ?: revealText(key).text
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                CodeBlock(value, onSeenEnd = { seen[key] = true })
+            }
+        }
+        request?.explain?.let { explain ->
+            QuoteBlock(stringResource(R.string.pc_explain)) { Text(revealText(explain).text, style = MaterialTheme.typography.bodyMedium) }
+        }
+        if (!open) {
+            val kind = if (card.text("result") == "no") ResultKind.Declined else ResultKind.Answered
+            (card.text("resultText") ?: card.text("answerText"))?.let { ResultLine(kind, it) }
+            card.text("resultNote")?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            return@StatusCard
+        }
+        if (waiting || unconfirmed) {
+            ResultLine(
+                if (unconfirmed) ResultKind.Failed else ResultKind.Waiting,
+                stringResource(
+                    when {
+                        unconfirmed -> R.string.permission_answer_unconfirmed
+                        sent == PcApproval.Sent || requestId in chat.answerReceived -> R.string.permission_answer_waiting
+                        else -> R.string.permission_answer_sending
+                    },
+                ),
+            )
+            return@StatusCard
+        }
+        if (requestId == null) return@StatusCard
+        val error = when {
+            request == null -> R.string.pc_card_update
+            record == null -> R.string.pc_unknown
+            expired -> R.string.pc_card_expired
+            else -> (sent as? PcApproval.Failed)?.message
+        }
+        error?.let { ErrorBox(stringResource(it)) }
+        if (requestId in chat.answerFailed) ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_failed))
+        val seenAll = fields.all { seen[it.first] == true }
+        val idle = armed() && sent != PcApproval.Sending && requestId !in chat.answering
+        val deny = { if (armed()) onDeny() }
+        if (ui == null || request == null || record == null || expired) {
+            PickleButton(stringResource(R.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
+        } else {
+            if (!seenAll) Text(stringResource(R.string.pc_card_read_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DecisionButtons(
+                approve = stringResource(R.string.pc_card_approve),
+                onApprove = { if (armed()) ui.approve(requestId, request) },
+                reject = stringResource(R.string.pc_card_deny),
+                onReject = deny,
+                enabled = idle,
+                approveEnabled = seenAll,
+            )
+        }
+    }
+}
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+internal sealed interface PcApproval {
+    data object Sending : PcApproval
+    data object Sent : PcApproval
+    data class Failed(val message: Int) : PcApproval
+}
+
+internal fun <T> approvalAfter(result: ApiResult<T>): PcApproval = when {
+    result is ApiResult.Ok -> PcApproval.Sent
+    result is ApiResult.Failure && result.status == 409 -> PcApproval.Failed(R.string.pc_card_closed)
+    result is ApiResult.Failure && result.status == 403 -> PcApproval.Failed(R.string.pc_unknown)
+    else -> PcApproval.Failed(R.string.permission_answer_failed)
+}
