@@ -155,6 +155,13 @@
       "when": 1798088603781,
       "tag": "0021_pc_command_end",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798091312768,
+      "tag": "0022_nifty_madame_web",
+      "breakpoints": true
     }
   ]
 }

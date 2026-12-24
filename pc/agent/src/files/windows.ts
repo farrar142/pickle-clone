@@ -70,5 +70,6 @@ export function createWindowsRuntime({ places, stateDir, addresses, browser, onR
     },
     journal: state.journal,
     marks: state.marks,
+    release: state.release,
   });
 }

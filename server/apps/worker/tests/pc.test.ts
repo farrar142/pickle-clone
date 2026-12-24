@@ -55,7 +55,7 @@ const judge = createJudge({
 });
 
 /** `fakeExecute` 에 PC 파일 읽기의 표시를 더한 것. */
-const execute: Execute = async (call, context) => ({ ...(await fakeExecute(call, context)), ...(call.tool === 'pc_list' ? { pcRead: true } : {}) });
+const execute: Execute = async (call, context) => ({ ...(await fakeExecute(call, context)), ...(call.tool === 'pc_list' ? { pcRead: true } : {}), ...(String(call.input.path).includes('web') ? { tainted: true } : {}) });
 
 type Added = Parameters<FakePcDirectory['add']>[2];
 
@@ -92,12 +92,40 @@ async function approve(userId: string, phone: FakePhone, taskId: string) {
   const r = await lastRequest(taskId);
   const data = r.pc as Extract<PcWaitData, { type: 'approve' }>;
   const { pcId, seq, tool, input, nonce, expiresAt, folder, reasons } = data.request;
-  const signed = phone.approve(pcId, { taskId, seq, tool: tool as 'pc_run', input: input as never }, { nonce, expiresAt, folder, reasons: reasons as never });
+  const { outside } = data.request;
+  const signed = phone.approve(pcId, { taskId, seq, tool: tool as 'pc_run', input: input as never }, { nonce, expiresAt, folder, reasons: reasons as never, ...(outside !== undefined ? { outside } : {}) });
   await e.t.db.update(permissionRequests).set({ pc: { ...data, signature: signed.signature } }).where(eq(permissionRequests.id, r.id));
   return answer(userId, taskId, 'run');
 }
 
 describe('PC 에서 하는 일', () => {
+  it('바깥 글은 한 번 묻고, 다음 일은 새로 읽은 것이 있을 때만 다시 묻는다', async () => {
+    const read = (file: string) => ({ id: `read-${file}`, name: 'pc_read', input: { path: `C:\\Users\\fake\\Downloads\\${file}` } });
+    const userId = await newUser();
+    const phone = new FakePhone();
+    await add(userId, phone, { level: 'ask_when_needed' });
+    /** 바깥 글을 `outsideAt` 까지 실은 채 시작해 파일 하나를 읽는 일. */
+    const task = async (file: string, outsideAt: number) => {
+      script([USE, read(file)]);
+      const { taskId } = await seedTask(e, userId, [USE]);
+      await e.t.db.update(tasks).set({ pcTask: true, tainted: true, outsideAt }).where(eq(tasks.id, taskId));
+      await runTask(deps(), taskId);
+      return taskId;
+    };
+
+    const first = await task('a.txt', 100);
+    expect((await lastRequest(first)).pc).toMatchObject({ type: 'approve', request: { reasons: ['tainted'], outside: 100 } });
+    await resumeTask(deps(), first, await approve(userId, phone, first));
+    expect(await taskRow(first)).toMatchObject({ status: 'succeeded', outsideAt: 100 });
+
+    expect(await taskRow(await task('b.txt', 100))).toMatchObject({ status: 'succeeded' });
+    // PC 가 새로 읽은 바깥 글은 일의 번호를 올린다.
+    const web = await task('web.txt', 100);
+    expect((await taskRow(web)).outsideAt).toBeGreaterThan(100);
+
+    expect(await taskRow(await task('c.txt', 100))).toMatchObject({ status: 'awaiting_permission' });
+  });
+
   it('읽기는 바로 하고, 명령은 카드로 묻고, 서명해 누르면 실행한다', async () => {
     script([USE, LIST, RUN]);
     let pcId = '';
@@ -293,7 +321,7 @@ describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
   const OPEN = { id: 'b1', name: 'browser_open', input: { url: 'https://example.com' } };
   const marks = async (taskId: string) => {
     const t = await taskRow(taskId);
-    return { tainted: t.tainted, pcRead: t.pcRead };
+    return { tainted: t.tainted, pcRead: t.pcRead, outsideAt: t.outsideAt };
   };
 
   it('서버에서 웹을 읽고 PC 로 옮겨 파일을 읽으면 둘 다 켜지고, 승인 대기 뒤 재개해도 남는다', async () => {
@@ -306,24 +334,24 @@ describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
     const d = { ...deps(), pcQueue: { enqueue: async (id: string) => void enqueued.push(id), resume: async () => {} } as never };
     await runTask(d, taskId);
     expect(enqueued).toEqual([taskId]);
-    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: false });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: false, outsideAt: expect.any(Number) });
 
     await runTask(d, taskId);
     expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission' });
-    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
     await resumeTask(d, taskId, await approve(userId, phone, taskId));
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
-    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
     const [final] = await e.t.db.select().from(messages).where(eq(messages.clientId, `task-final:${taskId}`));
-    expect(final).toMatchObject({ tainted: true, pcRead: true });
+    expect(final).toMatchObject({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
   });
 
   it('PC 파일을 먼저 읽고 연결의 글을 읽어도 둘 다 켜진다', async () => {
     script([USE, LIST]);
     const { taskId } = await start(USE, (u, p) => add(u, p, { level: 'ask_when_needed' }));
     await runTask(deps(), taskId);
-    expect(await marks(taskId)).toEqual({ tainted: false, pcRead: true });
-    await markTask(e.t.db, taskId, { tainted: true, pcRead: false });
-    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true });
+    expect(await marks(taskId)).toEqual({ tainted: false, pcRead: true, outsideAt: null });
+    await markTask(e.t.db, taskId, { tainted: true, pcRead: false, outsideAt: 1 });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
   });
 });

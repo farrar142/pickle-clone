@@ -52,18 +52,18 @@ describe('적어 둔 글의 표시', () => {
   it('표시가 켜진 차례에 저장한 예외에 표시가 남는다', async () => {
     const userId = await newUser();
     const { taskId } = await seedTask(e, userId);
-    await markTask(e.t.db, taskId, { tainted: true, pcRead: false });
+    await markTask(e.t.db, taskId, { tainted: true, pcRead: false, outsideAt: 1 });
     const call = { id: `r${++n}`, name: 'set_permission_rule', input: { op: 'add', quote: '앞으로 이 가게는 묻지 마', lasting: '앞으로', text: '이 가게는 묻지 마' } };
     await reply(userId, '앞으로 이 가게는 묻지 마', [call]);
-    expect(await e.t.db.select().from(permissionRules).where(eq(permissionRules.userId, userId))).toMatchObject([{ tainted: true, pcRead: false }]);
+    expect(await e.t.db.select().from(permissionRules).where(eq(permissionRules.userId, userId))).toMatchObject([{ tainted: true, pcRead: false, outsideAt: 1 }]);
   });
 
   it('기록을 낸 작업의 표시가 프롬프트 표시가 되고 보관함 파일이 이어받는다', async () => {
     const userId = await newUser();
     const { taskId } = await seedTask(e, userId);
-    expect((await promptState(e.t.db, userId)).marks).toEqual({ tainted: false, pcRead: false });
-    await markTask(e.t.db, taskId, { tainted: true, pcRead: true });
-    expect((await promptState(e.t.db, userId)).marks).toEqual({ tainted: true, pcRead: true });
+    expect((await promptState(e.t.db, userId)).marks).toEqual({ tainted: false, pcRead: false, outsideAt: null });
+    await markTask(e.t.db, taskId, { tainted: true, pcRead: true, outsideAt: 1 });
+    expect((await promptState(e.t.db, userId)).marks).toEqual({ tainted: true, pcRead: true, outsideAt: 1 });
     await recordArtifact(e.t.db, e.redis, { userId, taskId, name: 'a.md', mime: 'text/markdown', size: 1, objectKey: 'k' });
     expect(await e.t.db.select().from(artifacts).where(eq(artifacts.userId, userId))).toMatchObject([{ tainted: true, pcRead: true }]);
   });
@@ -96,10 +96,10 @@ describe('적어 둔 글의 표시', () => {
       await e.t.db.insert(permissionRequests).values({ userId, taskId, callId: `p${++n}`, emoji: '🔒', title: '허락', rows: [], options: [], status: 'answered', answerText: '좋아', answeredBy: 'chat', answeredAt: new Date(Date.now() - ago), holdUntil: new Date() });
       return taskId;
     };
-    await markTask(e.t.db, await answered(6 * hour), { tainted: true, pcRead: true });
+    await markTask(e.t.db, await answered(6 * hour), { tainted: true, pcRead: true, outsideAt: 1 });
     for (let i = 4; i > 0; i--) await answered(i * hour);
     const current = await answered(hour / 2);
-    expect((await promptState(e.t.db, userId, current)).marks).toEqual({ tainted: true, pcRead: true });
+    expect((await promptState(e.t.db, userId, current)).marks).toEqual({ tainted: true, pcRead: true, outsideAt: 1 });
   });
 
   it('동기화가 글을 바꾼 기억은 새 id 의 확인 전 행이다', async () => {

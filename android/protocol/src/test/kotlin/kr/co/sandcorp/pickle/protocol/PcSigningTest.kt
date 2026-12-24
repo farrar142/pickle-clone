@@ -64,6 +64,13 @@ class PcSigningTest {
     }
 
     @Test
+    fun 바깥_글을_푸는_서명은_번호까지_담아_다른_글이다() {
+        val statement = ApprovalStatement("pc-1", "task-1", 3, "pc_run", "hash", "folder", "nonce", 9)
+        assertEquals("pickle.pc.v1.approve\n[\"pc-1\",\"task-1\",3,\"pc_run\",\"hash\",\"folder\",\"nonce\",9]", approvalMessage(statement))
+        assertEquals("pickle.pc.v1.approve-release\n[\"pc-1\",\"task-1\",3,\"pc_run\",\"hash\",\"folder\",\"nonce\",9,100]", approvalMessage(statement.copy(outside = 100)))
+    }
+
+    @Test
     fun 상한_벡터() {
         val o = v.getValue("cap").jsonObject
         val cap = Json.decodeFromJsonElement(PcCap.serializer(), o.getValue("cap"))

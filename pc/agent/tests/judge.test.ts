@@ -85,6 +85,12 @@ describe('판정 표(§8)', () => {
   it('카드의 까닭과 폴더', async () => {
     expect(await judge(query('pc_write', write(`${HOME}\\Downloads\\a.txt`)))).toEqual({ kind: 'ask', reasons: ['overwrite'], folder: `${HOME}\\Downloads` });
     expect(await judge(query('pc_write', write('new.ps1'), { tainted: true }))).toEqual({ kind: 'ask', reasons: ['executable'], folder: places.pickle });
+    // 폰이 푼 뒤에는 바깥 글 때문에 묻지 않는다. 실행 파일·삭제는 그대로 묻는다.
+    const released = { tainted: true, released: true };
+    expect(await judge(query('pc_write', write('new.ps1'), released))).toEqual({ kind: 'ask', reasons: ['executable'], folder: places.pickle });
+    expect(await judge(query('pc_delete', { path: 'note.txt' }, released))).toEqual({ kind: 'ask', reasons: ['delete'], folder: places.pickle });
+    expect(await judge(query('pc_read', { path: '~\\Downloads\\a.txt' }, released))).toEqual({ kind: 'run' });
+    expect(await judge(query('pc_info', {}, released))).toEqual({ kind: 'run' });
     expect(await judge(query('pc_delete', { path: 'note.txt' }, { tainted: true }))).toEqual({ kind: 'ask', reasons: ['delete', 'tainted'], folder: places.pickle });
     expect(await judge(query('pc_read', { path: '~\\Downloads\\a.txt' }, { tainted: true }))).toEqual({ kind: 'ask', reasons: ['tainted'], folder: `${HOME}\\Downloads` });
   });

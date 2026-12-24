@@ -136,6 +136,7 @@
     <string name="pc_card_other">%1$s에서 할까요?</string>
     <string name="pc_card_approve">실행</string>
     <string name="pc_card_deny">하지 않기</string>
+    <string name="pc_card_release">「실행」하면 이 일에서는 바깥 글 때문에 다시 묻지 않아요</string>
     <string name="pc_card_read_all">끝까지 내려야 실행할 수 있어요</string>
     <string name="pc_card_update">앱을 업데이트해 주세요</string>
     <string name="pc_card_expired">승인할 수 있는 시간이 지났어요</string>

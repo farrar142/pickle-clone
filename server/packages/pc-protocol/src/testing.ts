@@ -14,7 +14,8 @@ export const FAKE_FOLDER = 'C:\\Users\\fake\\피클';
  * 판정 코드(`pc/agent`)를 끼우기 전의 거친 대역: 웹은 바로, 읽기는 「매번」과 오염 뒤에만, 나머지는 늘 묻는다.
  * 판정 표를 시험할 때는 실제 판정을 `judge` 로 넘긴다.
  */
-export const fakeJudge: Judge = ({ tool, level, tainted }) => {
+export const fakeJudge: Judge = ({ tool, level, tainted: outside, released }) => {
+  const tainted = outside && !released;
   if (tool.startsWith('browser_')) return { kind: 'run' };
   const reads = ['pc_list', 'pc_read', 'pc_search', 'pc_info', 'pc_send_file'].includes(tool);
   if (reads && level !== 'ask_always' && !tainted) return { kind: 'run' };
@@ -65,8 +66,8 @@ export class FakePhone {
   /** 카드의 「실행」. */
   approve(pcId: string, call: Pick<PcCall, 'taskId' | 'seq' | 'tool' | 'input'>, ask: PcAsk): PcApproval {
     const { taskId, seq, tool, input } = call;
-    const { nonce, expiresAt, folder } = ask;
-    return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), folder, nonce, expiresAt })) };
+    const { nonce, expiresAt, folder, outside } = ask;
+    return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), folder, nonce, expiresAt, ...(outside === undefined ? {} : { outside }) })) };
   }
 }
 

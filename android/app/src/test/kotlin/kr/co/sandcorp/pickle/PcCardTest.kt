@@ -111,10 +111,10 @@ class PcCardTest {
         rule.waitForIdle()
     }
 
-    private fun card(input: String, pcId: String = "pc-1", tool: String = "pc_run", more: String = "") = show(
+    private fun card(input: String, pcId: String = "pc-1", tool: String = "pc_run", more: String = "", reasons: String = "\"install\",\"tainted\",\"새 까닭\"", pcMore: String = "") = show(
         "permission-card@2",
         """{"requestId":"req-1","status":"open","title":"서버가 준 제목","rows":[],"options":[{"id":"deny","label":"거절"}],
-            "pc":{"pcId":"$pcId","taskId":"task-1","seq":3,"tool":"$tool","input":$input,"folder":"C:\\Users\\fake\\피클","reasons":["install","tainted","새 까닭"],"nonce":"fake-nonce","expiresAt":$LATER}$more}""",
+            "pc":{"pcId":"$pcId","taskId":"task-1","seq":3,"tool":"$tool","input":$input,"folder":"C:\\Users\\fake\\피클","reasons":[$reasons],"nonce":"fake-nonce","expiresAt":$LATER$pcMore}$more}""",
         "permission-card",
     )
 
@@ -169,6 +169,26 @@ class PcCardTest {
     @Test
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 어두운_큰_글씨_좁은_화면() = walk("-large-dark")
+
+    @Test
+    fun 바깥_글_때문에_묻는_카드는_풀린다는_한_줄을_보이고_번호까지_서명한다() {
+        card("""{"command":"dir"}""", pcMore = ""","outside":100""")
+        rule.onNodeWithText("「실행」하면 이 일에서는 바깥 글 때문에 다시 묻지 않아요").assertExists()
+        save("pccard-07-release")
+        approveButton().performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.approved.size == 1 }
+        assertTrue(server.approved.single().startsWith("pickle.pc.v1.approve-release\n"))
+        assertTrue(server.approved.single().endsWith(",100]"))
+    }
+
+    @Test
+    fun 까닭에_바깥_글이_없으면_번호가_와도_풀지_않는다() {
+        card("""{"command":"dir"}""", reasons = "\"install\"", pcMore = ""","outside":100""")
+        rule.onNodeWithText("이 일에서는", substring = true).assertDoesNotExist()
+        approveButton().performScrollTo().performClick()
+        rule.waitUntil(5_000) { server.approved.size == 1 }
+        assertTrue(server.approved.single().startsWith("pickle.pc.v1.approve\n"))
+    }
 
     @Test
     fun 방향을_바꾸는_글자와_모르는_칸을_보이고_서명한다() {

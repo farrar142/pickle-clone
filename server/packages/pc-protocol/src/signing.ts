@@ -31,9 +31,14 @@ export interface ApprovalStatement {
   /** PC 가 준 난수와 그 만료(epoch ms, PC 의 시계). 앱은 고치지 않고 서명한다. */
   nonce: string;
   expiresAt: number;
+  /** 있으면 「실행」이 이 일의 바깥 글을 이 번호까지 푼다(명세 08 §10). */
+  outside?: number;
 }
 
-export const approvalMessage = (s: ApprovalStatement): string => message('approve', [s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt]);
+export const approvalMessage = (s: ApprovalStatement): string => {
+  const fields = [s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt];
+  return s.outside === undefined ? message('approve', fields) : message('approve-release', [...fields, s.outside]);
+};
 
 /** 상한: 폰이 서명해 PC 에 준 자율 수준. */
 export interface Cap {

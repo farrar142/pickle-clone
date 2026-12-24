@@ -109,9 +109,16 @@ data class ApprovalStatement(
     val folder: String,
     val nonce: String,
     val expiresAt: Long,
+    /** 있으면 「실행」이 이 일의 바깥 글을 이 번호까지 푼다(명세 08 §10). */
+    val outside: Long? = null,
 )
 
-fun approvalMessage(s: ApprovalStatement): String = message("approve", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt)
+fun approvalMessage(s: ApprovalStatement): String =
+    if (s.outside == null) {
+        message("approve", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt)
+    } else {
+        message("approve-release", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt, s.outside)
+    }
 
 fun capMessage(c: PcCap): String = message("cap", c.pcId, c.userId, c.level, c.serial, c.issuedAt)
 
