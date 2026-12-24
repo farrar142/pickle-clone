@@ -121,3 +121,7 @@ docker compose -f compose.self.yaml --profile "*" down -v   # 자료·접속 코
 ```
 
 지운 뒤 다시 띄우면 코드와 지문이 새로 생긴다. 앱에서 로그아웃하고 「서버 바꾸기」로 다시 붙인다.
+
+## 내 PC 잇기
+
+[내 PC 에서 일 시키기](pc-install.md)
