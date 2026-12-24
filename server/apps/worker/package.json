@@ -1,5 +1,6 @@
 {
   "name": "@pickle/worker",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

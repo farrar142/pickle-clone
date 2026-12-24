@@ -14,7 +14,7 @@ export interface CodeSpec {
   iss?: string;
 }
 
-/** Sandcorp-Auth 대신 쓰는 가짜 인가 서버(JWKS·토큰 엔드포인트). 포트는 운영체제가 정한다. */
+/** 외부 OIDC 대신 쓰는 가짜 인가 서버(JWKS·토큰 엔드포인트). 포트는 운영체제가 정한다. */
 export async function startFakeIdp(clientId = 'client-1', clientSecret = 'secret-1') {
   const { publicKey, privateKey } = await generateKeyPair('EdDSA', { extractable: true });
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'EdDSA', use: 'sig' };

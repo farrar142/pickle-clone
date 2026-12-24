@@ -1,5 +1,6 @@
 {
   "name": "@pickle/claude-bridge",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {

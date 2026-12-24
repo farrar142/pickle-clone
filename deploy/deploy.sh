@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Jenkinsfile(sandcorpDeploy)이 배포 에이전트에서 부른다.
+# Jenkinsfile(deployFromBranch)이 배포 에이전트에서 부른다.
 # 입력: APP_IMAGE(올릴 이미지:커밋 SHA), PICKLE_DEPLOY_DIR(환경 파일 .env 가 있는 폴더, Jenkins 설정).
 # 전역 DEPLOY_DIR 은 다른 서비스 것이라 읽지 않는다.
 # compose 파일은 저장소의 docker-compose.prod.yml, 프로젝트 폴더는 PICKLE_DEPLOY_DIR 이다.

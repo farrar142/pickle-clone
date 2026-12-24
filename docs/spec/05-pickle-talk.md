@@ -463,7 +463,7 @@ stateDiagram-v2
 
 이 절을 빼도 나머지는 돈다. 빼면 「초대 링크 만들기」는 `/add/{contactId}` 링크 공유가 된다. 마이그레이션은 0012 로 따로 둔다.
 
-- 링크 `https://pickle.sandcorp.co.kr/join/{초대 코드}`. 코드는 지금의 한 번 쓰는 초대 코드 그대로다.
+- 링크 `https://pickle.example.com/join/{초대 코드}`. 코드는 지금의 한 번 쓰는 초대 코드 그대로다.
 - `invites` 에 `inviter_user_id`, `expires_at`(7일), `revoked_at`. 취소는 행을 지우지 않고 `revoked_at` 을 적는다.
 - `consumeInvite` 의 조건부 UPDATE 와 `lookupInvite`·`/auth/start` 확인이 모두 만료·취소를 본다.
 - 사용자마다 만들 수 있는 초대는 5개. 안 쓰고 취소·만료한 것은 돌려받고, 쓴 것은 돌려받지 않는다. 초대 링크로 가입한 계정은 30일 동안 만들지 못한다.

@@ -10,7 +10,7 @@
 | 가짜 가게(비밀 흐름) | `http://<SHOP_SITE_HOST>:8091/login` · `/checkout` · `/notice` |
 | 가짜 결제 대행 프레임 | `http://<SHOP_PAY_HOST>:8091/pay/frame` (`/checkout` 이 연다) |
 | 다른 가게(같은 결제 프레임) | `http://<SHOP_OTHER_HOST>:8091/checkout` |
-| APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`kr.co.sandcorp.pickle.staging`, 앱 이름 「피클 스테이징」) |
+| APK | 릴리스의 `pickle-staging-0.1.<판>.apk` (`<운영 applicationId>.staging`, 앱 이름 「피클 스테이징」) |
 | APK 서버 주소 | 빌드 때 `PICKLE_STAGING_URL`(CI 는 Secret `STAGING_SERVER_URL`). 평문은 그 호스트만 허용 |
 
 ## env
@@ -34,7 +34,7 @@
 | api | `PICKLE_AUTH_ISSUER` | `http://<STAGING_HOST>:55401` (`DEV_IDP_ISSUER` 와 같게) |
 | api·worker | `AI_IDENTITY_TOKEN_URL` | Anthropic 신원 토큰 발급 주소. 스테이징 `PICKLE_AUTH_ISSUER` 는 가짜 IdP 라서 machine client 요청이 400 이 난다 — 진짜 발급자의 `/token` 주소를 넣는다(비우면 `PICKLE_AUTH_ISSUER/token`) |
 | api | `PICKLE_AUTH_REDIRECT_URI` | `http://<STAGING_HOST>:55400/auth/callback` |
-| api | `ANDROID_PACKAGE` | `kr.co.sandcorp.pickle.staging` |
+| api | `ANDROID_PACKAGE` | `<운영 applicationId>.staging` |
 | api·worker | `VAULT_GATE_URL` | `http://vault-gate:8090` (없으면 비밀 보관이 꺼진다) |
 | api·worker | `VAULT_ALLOW_HTTP_HOSTS` | `<SHOP_HOST>,<SHOP_SITE_HOST>,<SHOP_PAY_HOST>,<SHOP_OTHER_HOST>` (스테이징만. 라벨 둘 이상의 이름. `http` 인 가짜 가게에 넣으려면 결제 프레임과 그 상위 문서의 호스트가 모두 있어야 한다) |
 | 비밀 보관 | `.env.minio` · `.env.vault-node` · `.env.vault-gate` · `.env.vault-api` · `.env.vault-worker` | 이름은 `docs/operations.md` 「비밀 보관」 |
@@ -107,7 +107,7 @@ livekit·음성 에이전트는 「직접 조작」의 겹침에 있다. livekit
 
 ```sh
 adb install -r pickle-staging-0.1.<판>.apk
-adb shell am start -n kr.co.sandcorp.pickle.staging/kr.co.sandcorp.pickle.MainActivity
+adb shell am start -n <운영 applicationId>.staging/app.pickleclone.MainActivity
 ```
 
 | 로그인 | 방법 |

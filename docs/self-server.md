@@ -76,7 +76,7 @@ docker compose -f compose.self.yaml logs setup
 
 ## 4. 폰에 앱 깔기
 
-폰의 브라우저로 [최신 앱 릴리스](https://github.com/farrar142/pickle-clone/releases/latest)를 열고, `pickle-self-….apk` 를 받아 설치한다. 「출처를 알 수 없는 앱」을 묻으면 그 브라우저에 허용한다.
+폰의 브라우저로 [릴리스](https://github.com/farrar142/pickle-clone/releases)를 열고, 이름이 `Android 0.1.숫자`(태그 `android-숫자`)인 것 가운데 숫자가 가장 큰 것에서 `pickle-self-….apk` 를 받아 설치한다(`PC 숫자` 릴리스는 윈도우 PC 프로그램이다). 「출처를 알 수 없는 앱」을 묻으면 그 브라우저에 허용한다.
 
 ## 5. 붙기
 
@@ -85,7 +85,6 @@ docker compose -f compose.self.yaml logs setup
 3. 윈도우 방화벽이 허용 여부를 물으면 허용한다.
 4. 「피클 셀프」를 열고 주소를 넣은 뒤 「연결」.
 5. 앱의 지문이 `logs setup` 의 지문과 **같은지** 본다. 같으면 「같아요」. 다르면 누르지 않고 주소를 다시 확인한다.
-6. 접속 코드를 넣고 「들어가기」. 약관, 이름, 피클 이름을 차례로 정하면 채팅이다.
 
 ### 서버에 닿지 않을 때
 
@@ -97,6 +96,10 @@ docker compose -f compose.self.yaml logs setup
 
 집 밖에서 붙으려면 터널이나 도메인이 따로 필요하다. 접속 코드 하나로 지키는 서버라서 인터넷에 그대로 열지 않는다.
 
+## 6. 로그인
+
+`logs setup` 의 접속 코드를 넣고 「들어가기」. 약관, 이름과 생년월일, 피클 이름을 차례로 정하면 채팅이다.
+
 ## 쓰면서
 
 - 푸시 알림은 오지 않는다. 허락 카드와 결과는 앱을 열면 보인다.
@@ -104,7 +107,7 @@ docker compose -f compose.self.yaml logs setup
 - 설정(`.env`)을 바꾸면 `docker compose -f compose.self.yaml up -d` 를 다시 한다.
 - 새 판: `git pull` 뒤 3번의 첫 명령.
 
-### 서버 컴퓨터(선택)
+### 작업 컴퓨터(선택)
 
 피클이 서버 안의 격리된 브라우저를 쓰는 기능이다. `.env` 에 아래를 더한다(연습용을 함께 쓰면 `COMPOSE_PROFILES=stub,computer`). 켜는 컨테이너가 Docker 를 조종할 수 있게 되므로 필요할 때만 켠다. 이 구성에서는 아직 확인하지 않은 기능이다.
 
@@ -112,6 +115,14 @@ docker compose -f compose.self.yaml logs setup
 COMPOSE_PROFILES=computer
 LAUNCHER_URL=http://launcher:8090
 ```
+
+컴퓨터 이미지(약 4GB)는 일을 시작할 때 받지 않으므로 먼저 받아 둔 뒤 3번의 첫 명령을 다시 한다.
+
+```sh
+docker pull ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036
+```
+
+연습용 모델로는 문서를 만드는 데까지 가지 못한다. API 키나 로컬 모델을 쓴다.
 
 ## 끄기와 지우기
 
