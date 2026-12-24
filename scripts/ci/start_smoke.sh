@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 작업 컴퓨터의 비밀번호 채우기, 송신 차단,
-# 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
+# 자율 수준·내 PC(가짜)·예약·알림(start_features.mjs), 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
 # START_MEDIA=1 이면 직접 조작·통화·연습 전화까지 본다(Node 로 server 를 pnpm build 하고 Chromium 을 받아 둔 기계, sudo).
 # 이 컴퓨터의 방화벽을 바꾸고 폴더에 환경 파일을 만든다(빈 검사 기계용). 인증서는 공인 기관이 아니라 프록시 안의 것이다.
 #   bash scripts/ci/start_smoke.sh
@@ -92,8 +92,12 @@ grep -q '^됨' <<<"$keys" || { echo "keys-check 가 됨을 내지 않았다" >&2
 if [ "${START_BRIDGE:-}" != 1 ]; then
   [ -z "$(compose exec -T worker printenv MODEL_BRIDGE_URL </dev/null || true)" ] || { echo "다리를 켜지 않았는데 다리 주소가 있다" >&2; exit 1; }
   app start_vault.mjs http://api:8080 "$session"
+  app start_features.mjs http://api:8080 "$session"
   # 컴퓨터를 둘 띄워 사설·메타데이터·호스트 주소로 못 나가고 공인 인터넷은 되는지 본다.
+  # 떠 있는 worker 는 작업에 딸리지 않은 컴퓨터를 1분마다 지우므로, 스모크가 띄운 것이 지워지지 않게 그동안 멈춘다.
+  compose stop worker
   compose run --rm --no-deps -T worker smoke --egress </dev/null
+  compose up -d --no-deps --no-recreate --wait worker
 fi
 
 if [ "${START_MEDIA:-}" = 1 ]; then

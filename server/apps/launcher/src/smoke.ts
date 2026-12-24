@@ -4,6 +4,7 @@
  * 화면 크기 1280x720, neko 를 켜고 끄기, 기본 비밀번호 401 도 본다.
  * `LAUNCHER_LIVE_CONTAINER`(launcher 와 같은 값)가 있으면 live 붙이기·떼기를 그 컨테이너로 본다.
  * `--egress` 면 사설·메타데이터·호스트 주소로 못 나가는지도 본다(송신 차단 규칙이 들어간 호스트에서만 통과한다).
+ * 떠 있는 worker 는 작업 없는 컴퓨터를 고아로 지우므로 worker 를 멈추고 돌린다.
  * 환경: LAUNCHER_URL(필수), SMOKE_CANARY(launcher 프로세스에 심어 둔 비밀 값; 컨테이너 환경에 없어야 한다).
  */
 import { execFile } from 'node:child_process';
