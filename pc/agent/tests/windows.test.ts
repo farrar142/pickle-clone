@@ -137,6 +137,34 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 pc_run', { timeout: 
   }, 60_000);
   afterAll(dir.remove);
 
+  // 「똠 한글」. CP949 의 「똠」은 KS X 1001 밖이다.
+  const ENCODINGS = {
+    'utf8.txt': Buffer.from('똠 한글', 'utf8'),
+    'utf8bom.txt': Buffer.from('\uFEFF똠 한글', 'utf8'),
+    'cp949.txt': Buffer.from([0x8c, 0x63, 0x20, 0xc7, 0xd1, 0xb1, 0xdb]),
+    'utf16.txt': Buffer.from('\uFEFF똠 한글', 'utf16le'),
+  };
+
+  it('네 인코딩의 한글: 파일 도구는 다 읽고, PowerShell 5.1 은 BOM 이 없으면 시스템 코드 페이지로 읽는다', async () => {
+    const folder = join(places.pickle, 'enc');
+    await mkdir(folder, { recursive: true });
+    for (const [name, content] of Object.entries(ENCODINGS)) await writeFile(join(folder, name), content);
+    const tool = async (t: PcToolName, input: PcInput) => text(await runtime.handle({ ...call(''), tool: t, input }));
+    const seen: Record<string, string> = {};
+    for (const name of Object.keys(ENCODINGS)) {
+      expect(await tool('pc_read', { path: join(folder, name) }), name).toBe('똠 한글');
+      seen[`Get-Content ${name}`] = text(await run(`Get-Content ${name}`, { cwd: folder })).trim();
+      seen[`Select-String ${name}`] = text(await run(`Select-String -Path ${name} -Pattern .`, { cwd: folder })).trim();
+    }
+    const found = await tool('pc_search', { path: folder, text: '똠 한글' });
+    for (const name of Object.keys(ENCODINGS)) expect(found).toContain(`${name}:1: 똠 한글`);
+    await tool('pc_write', { path: join(folder, '표.csv'), content: '이름,점수\n' });
+    seen['Get-Content 표.csv'] = text(await run('Get-Content 표.csv', { cwd: folder })).trim();
+    console.log(seen);
+    expect(seen).toMatchObject({ 'Get-Content utf8bom.txt': '똠 한글', 'Get-Content utf16.txt': '똠 한글', 'Get-Content 표.csv': '이름,점수' });
+    expect(seen['Get-Content utf8.txt']).not.toBe('똠 한글');
+  });
+
   it('분류표의 명령이 잠근 설정에서 모두 돈다', async () => {
     const command = [
       'gci -Force | Sort-Object Name | Select-Object -First 3 Name',

@@ -58,6 +58,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
     browser: (sites) => {
       pages = createBrowserExecutor({
         sites,
+        onCanceled: () => runtime.cancelAll(),
         connect: (relay) => connectPickleBrowser(bridge, { relay, ...(chrome ? { launch: () => void launchChrome(chrome) } : {}) }),
       });
       return pages.execute;

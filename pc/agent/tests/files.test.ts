@@ -47,6 +47,27 @@ describe('파일 도구', () => {
     expect(await h.run('pc_read', { path: 'bin.dat' })).toMatchObject({ ok: false });
   });
 
+  it('CP949 는 KS X 1001 밖의 글자도 읽고 찾는다', async () => {
+    // 「똠갂 한글」
+    put('ansi.txt', Buffer.from([0x8c, 0x63, 0x81, 0x41, 0x20, 0xc7, 0xd1, 0xb1, 0xdb]));
+    expect((await h.run('pc_read', { path: 'ansi.txt' })).output.text).toBe('똠갂 한글');
+    expect((await h.run('pc_search', { path: '.', text: '똠' })).output.text).toContain('ansi.txt:1: 똠갂 한글');
+    put('broken.txt', Buffer.from([0xc7, 0xd1, 0xff, 0x20]));
+    expect(await h.run('pc_read', { path: 'broken.txt' })).toMatchObject({ ok: false });
+  });
+
+  it('한글이 든 CSV 를 처음부터 쓸 때만 BOM 을 붙인다', async () => {
+    const bytes = (name: string) => readFile(join(h.root, name), 'utf8');
+    await h.run('pc_write', { path: '표.csv', content: '이름,점수\n', append: true });
+    await h.run('pc_write', { path: '표.csv', content: '가,1\n', append: true });
+    expect(await bytes('표.csv')).toBe('\uFEFF이름,점수\n가,1\n');
+    await h.run('pc_write', { path: '표.csv', content: '\uFEFF이름\n' });
+    expect(await bytes('표.csv')).toBe('\uFEFF이름\n');
+    await h.run('pc_write', { path: 'en.csv', content: 'a,b\n' });
+    await h.run('pc_write', { path: '글.txt', content: '글' });
+    expect([await bytes('en.csv'), await bytes('글.txt')]).toEqual(['a,b\n', '글']);
+  });
+
   it('10MB 를 넘는 파일은 읽지도 보내지도 않는다', async () => {
     put('big.txt', Buffer.alloc(10 * 1024 * 1024 + 1, 'a'));
     for (const tool of ['pc_read', 'pc_send_file'] as const) expect((await h.run(tool, { path: 'big.txt' })).output.text).toContain('10MB');
