@@ -13,19 +13,19 @@ const check = (ok, why) => {
 };
 
 const from = c.say('가게 정보 조사해 줘');
-const first = await c.next(
-  from,
-  (f) => (f.type === 'card.created' && f.payload.bundleRef.startsWith('task-card@')) || (f.type === 'message.created' && f.payload.message.role === 'pickle') ? f : null,
-  '조사 부탁의 답',
-);
-
 if (mode === 'off') {
+  // 컴퓨터가 켜져 있으면 작업 카드가 먼저 온다. 작업 카드의 말풍선은 글이 없다.
+  const first = await c.next(
+    from,
+    (f) => (f.type === 'card.created' && f.payload.bundleRef.startsWith('task-card@')) || (f.type === 'message.created' && f.payload.message.role === 'pickle' && f.payload.message.body.text) ? f : null,
+    '조사 부탁의 답',
+  );
   const said = first.payload.message?.body.text ?? '';
   check(said.includes('할 수 없어요'), `컴퓨터를 끈 서버의 답: ${said || '작업 카드'}`);
   console.log('컴퓨터 끔: 못 한다고 답함');
 } else {
-  check(first.type === 'card.created', `작업이 생기지 않았다: ${first.payload.message?.body.text}`);
-  const state = await c.finished(first.payload.cardId);
+  const task = await c.created(from, 'task-card', () => true, '조사 작업');
+  const state = await c.finished(task.cardId);
   check(state.status === 'succeeded', `작업 ${state.status}`);
   const report = (await c.call('GET', '/v1/artifacts')).items.find((a) => a.name === 'shop-report.md');
   check(report, '결과 문서가 없다');
