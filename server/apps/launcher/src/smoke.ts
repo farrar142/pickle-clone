@@ -4,12 +4,11 @@
  * 화면 크기 1280x720, neko 를 켜고 끄기, 기본 비밀번호 401 도 본다.
  * `LAUNCHER_LIVE_CONTAINER`(launcher 와 같은 값)가 있으면 live 붙이기·떼기를 그 컨테이너로 본다.
  * `--egress` 면 사설·메타데이터·호스트 주소로 못 나가는지도 본다(송신 차단 규칙이 들어간 호스트에서만 통과한다).
+ * 떠 있는 worker 는 작업 없는 컴퓨터를 고아로 지우므로 worker 를 멈추고 돌린다.
  * 환경: LAUNCHER_URL(필수), SMOKE_CANARY(launcher 프로세스에 심어 둔 비밀 값; 컨테이너 환경에 없어야 한다).
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile as readProc } from 'node:fs/promises';
-import { hostname, networkInterfaces } from 'node:os';
 import { promisify } from 'node:util';
 import { BrowserSession, HttpLauncher, KernelFs, waitForComputer, writeTaskFile, type ComputerEndpoint } from '@pickle/computer';
 
@@ -212,27 +211,7 @@ async function main(): Promise<void> {
   made.splice(made.indexOf(taskA), 1);
   const c = await launcher.create(taskC, userX);
   made.push(taskC);
-  await waitForComputer(c).catch(async (e) => {
-    // 컴퓨터는 곧 지워지므로 왜 안 떴는지 여기서 남긴다. /fs API 가 답하면 컴퓨터 안의 문제고, 안 답하면 길의 문제다.
-    // 안에서도 9222 가 답하지 않으면 크롬, 안에서는 답하면 네트워크다.
-    const script = [
-      'echo "안에서 9222: $(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:9222/json/version)"',
-      'cat /sys/class/net/eth0/address',
-      'cat /proc/net/arp',
-      'grep -E "MemAvailable|SwapFree" /proc/meminfo',
-      'cat /proc/loadavg /sys/fs/cgroup/memory.events',
-      'supervisorctl status',
-      "find /home /tmp /workspace -maxdepth 4 -name 'Singleton*' -exec ls -l {} + 2>/dev/null",
-      "find /var/log -type f -name '*chrom*' | head -n 3 | xargs -r tail -n 40",
-    ].join('; ');
-    const inside = await fsOf(c).exec('sh', ['-c', script]).then((r) => r.stdout, (err: Error) => `/fs API 도 답하지 않는다: ${err.message}`);
-    const arp = await readProc('/proc/net/arp', 'utf8').catch((err: Error) => err.message);
-    // 부르는 쪽이 새 대역에 붙어 있는지: 인터페이스와 경로.
-    const route = await readProc('/proc/net/route', 'utf8').catch((err: Error) => err.message);
-    const addresses = Object.entries(networkInterfaces()).map(([name, list]) => `${name} ${list?.map((i) => i.cidr).join(' ')}`).join('\n');
-    console.error(`새 컴퓨터 ${c.host} (지운 컴퓨터 ${a.host}), ${new Date().toISOString()}\n안:\n${inside}\n부르는 쪽 ${hostname()}:\n${addresses}\n${route}\n${arp}`);
-    throw e;
-  });
+  await waitForComputer(c);
   console.log(`지운 컴퓨터 ${a.host}, 새 컴퓨터 ${c.host}`);
   // 새 컴퓨터가 지운 컴퓨터의 IP 를 다시 받으면 남아 있던 keep-alive 연결로 나가 ECONNRESET 이 된다. 끊긴 연결은 버려지므로 다시 묻는다.
   check('같은 사용자의 새 컴퓨터에 파일이 남아 있다(사용자 볼륨)', await until(async () => (await readFile(c, w.abs).catch(() => null)) === `# 스모크 ${tag}\n`));
