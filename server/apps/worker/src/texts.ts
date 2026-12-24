@@ -17,7 +17,7 @@ export const confirmText = (choiceId: string): string | null => {
   const tail = ' 바꾸고 싶으실 때는 언제든 말씀만 해주세요.';
   switch (choiceId) {
     case 'ask_always':
-      return `좋아요! 앞으로 부탁하신 일만 하고, 모든 작업은 시작하기 전에 꼭 먼저 여쭤볼게요.${tail}`;
+      return `좋아요! 앞으로 부탁하신 일만 하고, 사이트를 바꾸거나 무언가 보내기 전에 먼저 여쭤볼게요.${tail}`;
     case 'ask_irreversible':
       return `좋아요! 앞으로 웹 조사나 문서 정리 같은 일은 제가 알아서 하고, 되돌리기 힘든 일은 꼭 먼저 여쭤볼게요.${tail}`;
     case 'ask_when_needed':

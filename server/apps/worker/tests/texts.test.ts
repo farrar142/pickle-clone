@@ -6,6 +6,11 @@ import { CHOICE_PROMPT, confirmText, introTexts, RECORD_STEP_LIMIT, taskRecordTe
 const NOT_IN_FIRST_SLICE = /메일|일정|캘린더|메시지|문자/;
 
 describe('온보딩 고정 문구', () => {
+  it('「매번 허락 받기」 확인은 실제로 묻는 때를 말한다 — 모든 작업 앞에서 묻지는 않는다', () => {
+    expect(confirmText('ask_always')).toContain('사이트를 바꾸거나 무언가 보내기 전에 먼저 여쭤볼게요');
+    expect(confirmText('ask_always')).not.toContain('모든 작업');
+  });
+
   it('자기소개·3택·확인 말풍선은 첫 조각에 있는 일(웹 조사·문서 정리)만 말한다', () => {
     const all = [...introTexts('지은'), CHOICE_PROMPT, ...AUTONOMY_OPTIONS.flatMap((o) => [o.title, o.description, confirmText(o.id) ?? ''])];
     for (const t of all) expect(t).not.toMatch(NOT_IN_FIRST_SLICE);

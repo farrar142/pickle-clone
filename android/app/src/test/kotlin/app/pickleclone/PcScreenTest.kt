@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import androidx.compose.ui.test.assertIsEnabled
+import com.google.mlkit.common.MlKitException
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
@@ -236,6 +238,28 @@ class PcScreenTest {
         type("PC 이름", "거실")
         rule.onAllNodes(hasText("PC 추가"))[1].performClick()
         await("켜짐")
+    }
+
+    @Test
+    fun 피클_PC_가_아닌_QR_은_그렇다고_말하고_다시_찍을_수_있다() {
+        scanner = QrScanner { "ABCDEFGH23456789" }
+        show()
+        openPcs()
+        tap("PC 추가")
+        tap("QR 찍기")
+        await("피클 PC 의 QR 이 아니에요. 다시 찍거나 코드를 넣어 주세요")
+        rule.onNodeWithText("코드는 16자예요").assertDoesNotExist()
+        rule.onNodeWithText("QR 찍기").assertIsEnabled()
+    }
+
+    @Test
+    fun 스캐너를_못_쓰면_까닭과_함께_코드를_넣게_한다() {
+        scanner = QrScanner { throw MlKitException("x", MlKitException.CODE_SCANNER_GOOGLE_PLAY_SERVICES_VERSION_TOO_OLD) }
+        show()
+        openPcs()
+        tap("PC 추가")
+        tap("QR 찍기")
+        await("Google Play 서비스를 업데이트해야 해요. 코드를 넣어 주세요")
     }
 
     @Test

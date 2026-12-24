@@ -69,6 +69,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
     var input by rememberSaveable { mutableStateOf("") }
     var confirming by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    var blocked by remember { mutableStateOf<Int?>(null) }
     val submit = { input.trim().takeIf { it.isNotEmpty() }?.let(onFound) ?: Unit }
     val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
     val wide = side.fillMaxWidth()
@@ -98,12 +99,13 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
             {
                 scope.launch {
                     error = null
+                    blocked = null
                     val read = try {
                         ui.scanner.scan() ?: return@launch
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
-                        error = R.string.contact_scan_failed
+                    } catch (e: Exception) {
+                        blocked = scanBlockedReason(e)
                         return@launch
                     }
                     val found = ContactLink.parse(read, ui.serverBaseUrl) ?: read.takeIf(BARE_ID::matches)
@@ -126,6 +128,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
         )
         PickleButton(stringResource(R.string.confirm), { submit() }, wide, enabled = input.isNotBlank())
         error?.let { ErrorBox(stringResource(it), side) }
+        blocked?.let { ErrorBox(stringResource(R.string.contact_scan_unavailable, stringResource(it)), side) }
         PickleButton(stringResource(R.string.invite_link_create), onInvite, wide, ButtonKind.Outline)
         if (id != null) PickleButton(stringResource(R.string.contact_rotate), { confirming = true }, kind = ButtonKind.Text)
     }
