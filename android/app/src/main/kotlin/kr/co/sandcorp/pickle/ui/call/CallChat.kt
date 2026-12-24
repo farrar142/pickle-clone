@@ -1,86 +1,62 @@
 package kr.co.sandcorp.pickle.ui.call
 
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.call.CallPhase
-import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ChatItem
 
-/** 접은 통화: 채팅 위쪽의 작은 카드. 누르면 통화 화면으로 돌아간다. */
+/** 접은 통화: 채팅 위쪽의 띠. 이름 자리를 누르면 통화 화면으로 돌아간다. */
 @Composable
 internal fun CollapsedCallCard() {
     val entry = LocalCall.current ?: return
     val ui = entry.calls.state.collectAsState().value ?: return
     if (!ui.collapsed || ui.phase == CallPhase.Ended) return
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = entry.calls::expand,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal),
-        shape = PickleTheme.shapes.card,
-        color = scheme.primaryContainer,
-        contentColor = scheme.onPrimaryContainer,
-    ) {
-        Row(Modifier.padding(start = PickleTheme.spacing.cardPadding, end = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(vertical = PickleTheme.spacing.sm)) {
+    Surface(Modifier.fillMaxWidth(), color = PickleTheme.colors.tonal, contentColor = scheme.onSurface) {
+        Column {
+            Column(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = entry.calls::expand)
+                    .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+            ) {
                 Text(ui.pickleName, style = MaterialTheme.typography.titleSmall)
                 Text(
                     when (ui.phase) {
                         CallPhase.Connecting -> stringResource(R.string.call_connecting)
                         CallPhase.Reconnecting -> stringResource(R.string.call_reconnecting)
-                        else -> elapsed(ui.activeSince, entry.now)
+                        else -> stringResource(R.string.call_ongoing_time, elapsed(ui.activeSince, entry.now))
                     },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
                 )
             }
-            CardButton(if (ui.muted) R.drawable.ic_mic_off else PickleIcons.Mic, R.string.call_mute, ui.muted, entry.calls::toggleMute)
-            CardButton(R.drawable.ic_call_end, R.string.call_end, false, { entry.calls.end() }, danger = true)
+            CallBar(
+                ui.speaker,
+                entry.calls::toggleSpeaker,
+                ui.muted,
+                entry.calls::toggleMute,
+                { entry.calls.end() },
+                Modifier.padding(start = PickleTheme.spacing.screenHorizontal, end = PickleTheme.spacing.screenHorizontal, bottom = PickleTheme.spacing.sm),
+            )
+            HorizontalDivider(color = scheme.outlineVariant)
         }
-    }
-}
-
-@Composable
-private fun CardButton(icon: Int, label: Int, on: Boolean, onClick: () -> Unit, danger: Boolean = false) {
-    val scheme = MaterialTheme.colorScheme
-    val text = stringResource(label)
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).semantics {
-            contentDescription = text
-            selected = on
-        },
-        colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (on) scheme.primary else scheme.primaryContainer,
-            contentColor = if (danger) scheme.error else if (on) scheme.onPrimary else scheme.onPrimaryContainer,
-        ),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, Modifier.size(PickleTheme.sizes.icon))
     }
 }
 

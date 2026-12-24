@@ -1,15 +1,9 @@
 package kr.co.sandcorp.pickle.ui.call
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,7 +18,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleField
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.QuoteBlock
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.StatusCard
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.interpreter.ResolvedNode
 import kr.co.sandcorp.pickle.interpreter.Value
@@ -53,28 +54,20 @@ internal fun openPhoneQuestions(cards: Collection<CardSnapshot>): List<PhoneQues
 internal fun PhoneQuestionCard(card: ProactiveCard) {
     val root = remember(card.bundle, card.state, card.now) { resolveBundle(card.bundle, card.state, card.now) } ?: return
     val node = root.children?.firstOrNull { it.type == "PhoneQuestion" }
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = PickleTheme.shapes.card,
-        color = PickleTheme.colors.bubbleAgent,
-        contentColor = PickleTheme.colors.onBubbleAgent,
-        tonalElevation = PickleTheme.elevation.flat,
-    ) {
-        Column(Modifier.padding(PickleTheme.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) {
-            root.children?.firstOrNull { it.type == "Text" }?.string("text")?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-            if (node != null) {
-                PhoneQuestionForm(
-                    PhoneQuestion(
-                        node.string("phoneCallId").orEmpty(),
-                        node.string("questionId").orEmpty(),
-                        node.string("question").orEmpty(),
-                        node.string("status").orEmpty(),
-                        node.string("doneText"),
-                    ),
-                    card.armed,
-                )
-            }
-        }
+    val title = root.children?.firstOrNull { it.type == "Text" }?.string("text")
+    val question = node?.let {
+        PhoneQuestion(
+            it.string("phoneCallId").orEmpty(),
+            it.string("questionId").orEmpty(),
+            it.string("question").orEmpty(),
+            it.string("status").orEmpty(),
+            it.string("doneText"),
+        )
+    }
+    val open = question?.status == "open"
+    StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(R.string.phone_owner_asked) else null) {
+        title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+        if (question != null) PhoneQuestionForm(question, card.armed)
     }
 }
 
@@ -89,27 +82,28 @@ internal fun PhoneQuestionForm(q: PhoneQuestion, armed: () -> Boolean = { true }
     var sent by rememberSaveable(q.questionId) { mutableStateOf(false) }
     var busy by remember(q.questionId) { mutableStateOf(false) }
     var failed by remember(q.questionId) { mutableStateOf<Int?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-        if (q.question.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, PickleTheme.shapes.card).padding(PickleTheme.spacing.md)) {
-                Text(stringResource(R.string.phone_their_words), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(q.question, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+        if (q.question.isNotEmpty() && q.status == "open") {
+            QuoteBlock(stringResource(R.string.phone_their_words)) {
+                Text(q.question, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         if (q.status != "open") {
-            q.doneText?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            q.doneText?.let { ResultLine(if (q.status == "answered") ResultKind.Answered else ResultKind.Waiting, it) }
             return@Column
         }
-        OutlinedTextField(
+        PickleField(
             value = text,
             onValueChange = { text = it.take(ANSWER_MAX) },
-            modifier = Modifier.fillMaxWidth(),
+            label = stringResource(R.string.phone_answer_label),
             enabled = !sent,
-            label = { Text(stringResource(R.string.phone_answer_label)) },
+            singleLine = false,
+            error = failed?.let { stringResource(it) },
         )
-        Button(
+        PickleButton(
+            stringResource(R.string.phone_answer_send),
             onClick = {
-                if (server == null || busy || !armed()) return@Button
+                if (server == null || busy || !armed()) return@PickleButton
                 busy = true
                 failed = null
                 scope.launch {
@@ -122,9 +116,8 @@ internal fun PhoneQuestionForm(q: PhoneQuestion, armed: () -> Boolean = { true }
                     busy = false
                 }
             },
-            modifier = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget),
+            modifier = Modifier.fillMaxWidth(),
             enabled = !busy && !sent && text.isNotBlank(),
-        ) { Text(stringResource(R.string.phone_answer_send)) }
-        failed?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        )
     }
 }

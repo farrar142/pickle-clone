@@ -3,10 +3,9 @@ package kr.co.sandcorp.pickle
 import org.robolectric.Shadows.shadowOf
 import androidx.test.core.app.ApplicationProvider
 import android.app.Application
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import kotlinx.coroutines.CompletableDeferred
@@ -137,11 +136,11 @@ class CallTest {
     fun 스피커와_음소거를_켜고_끄고_종료하면_닫힌다() {
         calls.start("삐뺘")
         show()
-        rule.onNodeWithContentDescription("스피커").assertIsNotSelected().performClick()
-        rule.onNodeWithContentDescription("스피커").assertIsSelected()
-        rule.onNodeWithContentDescription("음소거").performClick()
+        rule.onNodeWithText("스피커").assertIsOff().performClick()
+        rule.onNodeWithText("스피커").assertIsOn()
+        rule.onNodeWithText("음소거").performClick()
         rule.runOnIdle { assertTrue(transport.onSpeaker && transport.isMuted) }
-        rule.onNodeWithContentDescription("종료").performClick()
+        rule.onNodeWithText("끊기").performClick()
         rule.onNodeWithText("삐뺘").assertDoesNotExist()
         rule.runOnIdle {
             assertTrue(transport.closed)
