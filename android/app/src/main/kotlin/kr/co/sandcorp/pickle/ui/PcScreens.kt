@@ -1,0 +1,296 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.AddButton
+import kr.co.sandcorp.pickle.designsystem.BottomDock
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleField
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.PcAdd
+import kr.co.sandcorp.pickle.protocol.PcItem
+import kr.co.sandcorp.pickle.protocol.PcLinks
+
+/** 「내 PC」 화면과 상한 확인이 쓰는 것. */
+class PcUi(
+    val links: PcLinks,
+    /** PC 가 붙거나 떨어졌다(`pc.status`). */
+    val changes: Flow<Unit> = emptyFlow(),
+    /** 지금 자율 수준. 못 받으면 null. */
+    val level: suspend () -> String? = { null },
+    val levelChanges: Flow<String> = emptyFlow(),
+)
+
+val LocalPcs = staticCompositionLocalOf<PcUi?> { null }
+
+internal const val PC_NEW = "new"
+
+private const val MAX_PC_NAME = 20
+
+private fun levelName(level: String): Int = when (level) {
+    "ask_irreversible" -> R.string.permission_irreversible
+    "ask_when_needed" -> R.string.permission_needed
+    else -> R.string.permission_always
+}
+
+/** 목록·추가·상세. [open] 은 [PC_NEW] 이거나 연 PC 의 id. */
+@Composable
+internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
+    var items by remember { mutableStateOf<List<PcItem>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ui) { ui.changes.collect { attempt++ } }
+    LaunchedEffect(ui, attempt, open) {
+        val r = ui.links.list()
+        if (r is ApiResult.Ok) items = r.value
+        failed = r !is ApiResult.Ok
+    }
+    val list = items
+    when {
+        list == null -> Box(Modifier.fillMaxSize()) {
+            if (failed) LoadFailed(stringResource(R.string.pc_load_failed), { failed = false; attempt++ })
+            else Progress(Modifier.align(Alignment.Center))
+        }
+        open == PC_NEW -> AddPc(ui, list.map { it.name }) { onOpen(null) }
+        open != null -> {
+            val item = list.firstOrNull { it.view.id == open }
+            // 방금 추가했거나 끊은 것은 다시 읽기 전의 목록에 없을 수 있다.
+            if (item != null) PcDetail(ui, item, list, { attempt++ }) { onOpen(null) }
+        }
+        list.isEmpty() -> Column(Modifier.fillMaxSize()) {
+            EmptyView(stringResource(R.string.pc_empty), Modifier.weight(1f))
+            AddButton(stringResource(R.string.pc_add), { onOpen(PC_NEW) })
+        }
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(list, key = { it.view.id }) { pc ->
+                ListRow(pc.name, detail = connectionText(pc), onClick = { onOpen(pc.view.id) }, trailing = { Chevron() })
+            }
+            item { AddButton(stringResource(R.string.pc_add), { onOpen(PC_NEW) }) }
+        }
+    }
+}
+
+@Composable
+private fun connectionText(pc: PcItem): String {
+    if (pc.view.online) return stringResource(R.string.pc_online)
+    val off = stringResource(R.string.pc_offline)
+    val seen = pc.view.lastSeenAt?.let(::createdLabel) ?: return off
+    return "$off · " + stringResource(R.string.devices_last_seen, seen)
+}
+
+private fun validName(name: String) = name.isNotEmpty() && name.codePointCount(0, name.length) <= MAX_PC_NAME && name.none { it.isISOControl() }
+
+@Composable
+private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var codeError by remember { mutableStateOf<Int?>(null) }
+    var nameError by remember { mutableStateOf<Int?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val notVerified = stringResource(R.string.pc_not_verified)
+    val addFailed = stringResource(R.string.pc_add_failed)
+
+    fun add() {
+        val trimmed = name.trim()
+        codeError = null
+        error = null
+        nameError = when {
+            !validName(trimmed) -> R.string.pc_name_invalid
+            trimmed in taken -> R.string.pc_name_taken
+            else -> null
+        }
+        if (nameError != null) return
+        busy = true
+        scope.launch {
+            when (val r = ui.links.add(code, trimmed)) {
+                is PcAdd.Added -> onAdded()
+                PcAdd.BadCode -> codeError = R.string.pc_code_invalid
+                PcAdd.NotVerified -> error = notVerified
+                is PcAdd.Refused -> error = r.error?.message?.takeIf { it.isNotBlank() } ?: addFailed
+                PcAdd.Offline -> error = addFailed
+            }
+            busy = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+        ) {
+            PickleField(
+                code, { code = it; codeError = null }, stringResource(R.string.pc_code),
+                error = codeError?.let { stringResource(it) }, enabled = !busy,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+            )
+            PickleField(name, { name = it; nameError = null }, stringResource(R.string.pc_name), error = nameError?.let { stringResource(it) }, enabled = !busy)
+            Text(stringResource(R.string.pc_model_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            error?.let { ErrorBox(it) }
+        }
+        BottomDock {
+            PickleButton(stringResource(R.string.pc_add), ::add, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank() && name.isNotBlank())
+        }
+    }
+}
+
+@Composable
+private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit, onGone: () -> Unit) {
+    var name by rememberSaveable(pc.view.id) { mutableStateOf(pc.name) }
+    var busy by remember { mutableStateOf(false) }
+    var nameError by remember { mutableStateOf<Int?>(null) }
+    var error by remember { mutableStateOf<Int?>(null) }
+    var confirming by remember { mutableStateOf(false) }
+    var level by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ui) { level = ui.level() }
+    LaunchedEffect(ui) { ui.levelChanges.collect { level = it } }
+    val scope = rememberCoroutineScope()
+    val record = pc.record
+
+    fun run(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            action()
+            busy = false
+        }
+    }
+
+    fun rename() {
+        val trimmed = name.trim()
+        nameError = when {
+            !validName(trimmed) -> R.string.pc_name_invalid
+            all.any { it.view.id != pc.view.id && it.name == trimmed } -> R.string.pc_name_taken
+            else -> null
+        }
+        if (nameError != null) return
+        run { if (ui.links.rename(pc.view.id, trimmed) is ApiResult.Ok) reload() else error = R.string.pc_save_failed }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+        if (pc.view.outdated) Box(side) { ErrorBox(stringResource(R.string.pc_outdated)) }
+        if (record == null) Box(side) { ErrorBox(stringResource(R.string.pc_unknown)) }
+        SectionTitle(stringResource(R.string.pc_name))
+        Column(side, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            PickleField(
+                name, { name = it; nameError = null }, stringResource(R.string.pc_name),
+                error = nameError?.let { stringResource(it) }, enabled = !busy, showLabel = false,
+            )
+            PickleButton(stringResource(R.string.pc_rename), ::rename, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy && name.trim() != pc.name)
+        }
+        SectionTitle(stringResource(R.string.pc_status))
+        ListRow(connectionText(pc))
+        if (record != null) {
+            ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)))
+            val target = level
+            if (target != null && ui.links.isRaise(record, target)) {
+                ListRow(stringResource(R.string.pc_level_mine), detail = stringResource(levelName(target)))
+                Box(side) {
+                    PickleButton(
+                        stringResource(R.string.pc_apply_level),
+                        { run { if (ui.links.raise(listOf(pc), target)) reload() else error = R.string.pc_save_failed } },
+                        Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
+                }
+            }
+        }
+        error?.let { Box(side) { ErrorBox(stringResource(it)) } }
+        Box(side) {
+            PickleButton(stringResource(R.string.pc_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
+        }
+    }
+    if (confirming) {
+        PickleConfirmDialog(
+            title = stringResource(R.string.pc_disconnect_title, pc.name),
+            confirm = stringResource(R.string.pc_disconnect),
+            onConfirm = {
+                confirming = false
+                run { if (ui.links.delete(pc.view.id) is ApiResult.Ok) onGone() else error = R.string.pc_disconnect_failed }
+            },
+            onDismiss = { confirming = false },
+            message = stringResource(R.string.pc_disconnect_message),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
+        )
+    }
+}
+
+/**
+ * 앱을 열 때와 수준이 바뀔 때 PC 의 상한을 맞춘다(명세 08 §8): 낮추기·다시 서명은 조용히, 올리기는 물어본다.
+ */
+@Composable
+internal fun PcCapHost(ui: PcUi) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var ask by remember { mutableStateOf<Pair<List<PcItem>, String>?>(null) }
+    val scope = rememberCoroutineScope()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
+    LaunchedEffect(ui) { ui.levelChanges.collect { attempt++ } }
+    LaunchedEffect(ui, attempt) {
+        if (!ui.links.hasRecords) return@LaunchedEffect
+        val level = ui.level() ?: return@LaunchedEffect
+        val raise = ui.links.sync(level)
+        ask = if (raise.isEmpty()) null else raise to level
+    }
+    val (pcs, level) = ask ?: return
+    PickleConfirmDialog(
+        title = stringResource(R.string.pc_apply_title, pcs.joinToString(", ") { it.name }),
+        confirm = stringResource(R.string.pc_apply_level),
+        onConfirm = {
+            ask = null
+            // 못 보내면 다음에 앱을 열 때 다시 묻는다.
+            scope.launch { ui.links.raise(pcs, level) }
+        },
+        onDismiss = {
+            ask = null
+            ui.links.decline(pcs, level)
+        },
+        message = stringResource(R.string.pc_apply_message, stringResource(levelName(level))),
+        dismiss = stringResource(R.string.cancel),
+    )
+}

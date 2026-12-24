@@ -75,6 +75,7 @@ private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     Never(R.string.my_never),
     Facts(R.string.my_facts),
     Blocked(R.string.my_blocked),
+    Pcs(R.string.my_pcs),
 }
 
 /** 금고가 있어야 열리는 화면. */
@@ -84,7 +85,7 @@ private val VAULT_PAGES = setOf(MyPage.ConnectedApps, MyPage.Payments, MyPage.Se
 private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
-private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts)
+private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs)
 
 /** 알림 설정 화면이 쓰는 서버 읽기·쓰기. `load` 는 못 받으면 null, `save` 는 저장됐으면 true. */
 class NotificationSetting(
@@ -101,6 +102,7 @@ private val MY_SECTIONS: List<Pair<Int, List<Pair<Int, MyPage>>>> = listOf(
         R.string.my_connected_apps to MyPage.ConnectedApps,
         R.string.my_payment to MyPage.Payments,
         R.string.my_secrets to MyPage.Secrets,
+        R.string.my_pcs to MyPage.Pcs,
     ),
     R.string.my_section_guard to listOf(
         R.string.my_permission to MyPage.Permission,
@@ -142,6 +144,8 @@ fun MyTab(
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
     val contacts = LocalContacts.current
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
+    val pcs = LocalPcs.current
+    var pcsServed by remember { mutableStateOf(false) }
     val back = { if (editing != null) editing = null else page = page?.parent }
     BackHandler(enabled = page != null) { back() }
     when (val p = page) {
@@ -158,10 +162,22 @@ fun MyTab(
                     }
                 }
             }
-            MyList(vaultOn, peerPages) { page = it }
+            if (pcs != null) {
+                LaunchedEffect(pcs) {
+                    // 기능이 꺼진 사용자에게는 404 라 줄이 없다. 못 닿았으면 알던 대로 둔다.
+                    when (pcs.links.list()) {
+                        is ApiResult.Ok -> pcsServed = true
+                        is ApiResult.Failure -> pcsServed = false
+                        is ApiResult.NetworkError -> Unit
+                    }
+                }
+            }
+            MyList(vaultOn, if (pcsServed) peerPages + MyPage.Pcs else peerPages) { page = it }
         }
         else -> SubPage(
             when {
+                p == MyPage.Pcs && editing == PC_NEW -> stringResource(R.string.pc_add)
+                p == MyPage.Pcs && editing != null -> stringResource(R.string.pc_settings)
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(R.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(R.string.vault_secret_add)
@@ -186,6 +202,7 @@ fun MyTab(
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
                 MyPage.Blocked -> if (contacts != null) BlockedPage(contacts)
+                MyPage.Pcs -> if (pcs != null) PcPages(pcs, editing) { editing = it }
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit
             }
