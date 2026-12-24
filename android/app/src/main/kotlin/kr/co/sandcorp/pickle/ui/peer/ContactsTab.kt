@@ -105,7 +105,7 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
                         onClick = onInbox,
                         leading = { Icon(painterResource(PickleIcons.Tab.Chat.outlined), null, Modifier.size(PickleTheme.sizes.icon)) },
                         trailing = {
-                            Text("$unseen", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            if (unseen > 0) Text("$unseen", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             Chevron()
                         },
                     )
