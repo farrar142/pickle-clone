@@ -107,10 +107,12 @@ export async function parseCommands(commands: readonly string[], o: Pick<RunOpti
 
 export const parseCommand = async (command: string, o: Pick<RunOptions, 'exe' | 'env'>): Promise<ParsedCommand> => (await parseCommands([command], o))[0]!;
 
+// 진행 표시는 첫 줄에서 끈다. 새 프로필의 첫 cmdlet(New-Object 도)이 모듈을 준비하며 진행 표시를 내면,
+// PowerShell 은 그때부터 stderr 를 CLIXML 로 적어 오류 글까지 XML·옛 코드 페이지가 된다.
 const SYSTEM_AUTOLOAD = `
+$ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $OutputEncoding = [Console]::OutputEncoding
-$ProgressPreference = 'SilentlyContinue'
 $env:PSModulePath = "$PSHOME\\Modules"
 `;
 
