@@ -91,6 +91,16 @@ export type AgentFrame =
   /** `INLINE_RESULT_LIMIT` 를 넘는 결과는 이 프레임 대신 `uploadId` 로 올린다(올린 것이 곧 답이다). */
   | { type: 'response'; id: string; result: PcResult };
 
+/** 받은 값이 답의 꼴인가(서버가 PC 를 그대로 믿지 않는다). */
+export function isPcResult(v: unknown): v is PcResult {
+  const r = v as { status?: unknown; tainted?: unknown; ok?: unknown; output?: { text?: unknown }; ask?: Partial<PcAsk>; code?: unknown; reason?: unknown } | null;
+  if (!r || typeof r.tainted !== 'boolean') return false;
+  if (r.status === 'done') return typeof r.ok === 'boolean' && typeof r.output?.text === 'string';
+  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons);
+  if (r.status === 'blocked' || r.status === 'rejected') return typeof r.code === 'string' && typeof r.reason === 'string';
+  return r.status === 'unknown';
+}
+
 /** `request` 프레임의 `PcCall` 칸만. */
 export function toCall(frame: PcCall): PcCall {
   const { id, taskId, seq, tool, input, level, tainted, approval } = frame;

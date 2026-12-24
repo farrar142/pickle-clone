@@ -1,0 +1,187 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pcs } from '@pickle/db';
+import { WsPcDirectory } from '@pickle/events';
+import { INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
+import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
+import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
+
+const call = (over: Partial<PcCall> = {}): PcCall => ({ id: randomUUID(), taskId: randomUUID(), seq: 1, tool: 'pc_list', input: { path: '피클' }, level: 'ask_when_needed', tainted: false, ...over });
+
+describe('PC_USER_IDS 가 빈 api', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await createHarness();
+  });
+  afterAll(() => h.close());
+
+  it('PC 경로는 모두 404 다', async () => {
+    const s = await newSession(h);
+    for (const [method, url] of [['GET', '/v1/pcs'], ['POST', '/v1/pc/pair'], ['POST', '/v1/pcs/pair/lookup'], ['GET', `/v1/pc/ws?pc=${randomUUID()}`]] as const) {
+      expect((await h.app.inject({ method, url, headers: bearer(s), ...(method === 'POST' ? { payload: {} } : {}) })).statusCode, url).toBe(404);
+    }
+  });
+});
+
+describe('PC 등록과 접속', () => {
+  let h: Harness;
+  let base: string;
+  let directory: WsPcDirectory;
+  const allowed: string[] = ['nobody'];
+
+  beforeAll(async () => {
+    h = await createHarness({ pcUserIds: allowed }, { pcTimings: { graceMs: 1500, heartbeatMs: 5000 } });
+    base = await h.app.listen({ port: 0, host: '127.0.0.1' });
+    directory = new WsPcDirectory(h.t.db, h.redis);
+  });
+  afterAll(async () => {
+    directory.close();
+    await h.close();
+  });
+
+  async function user() {
+    const s = await newSession(h);
+    allowed.push(s.user.id);
+    return { s, userId: s.user.id, phone: new FakePhone('시험 사용자', () => h.clock.now) };
+  }
+
+  const inject = (s: Session, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) =>
+    h.app.inject({ method, url, headers: bearer(s), ...(payload ? { payload } : {}) });
+
+  const listed = async (s: Session) => ((await inject(s, 'GET', '/v1/pcs')).json() as PcListResponse).items;
+
+  const newPc = () => new FakePc({ now: () => h.clock.now });
+
+  async function register(u: Awaited<ReturnType<typeof user>>, name = '거실', pc = newPc()) {
+    const pairing = await pc.startPairing(base);
+    expect(await pairing.poll()).toBeNull();
+    const found = (await inject(u.s, 'POST', '/v1/pcs/pair/lookup', { codeHash: pairCodeHash(pairing.code) })).json() as PairLookupResponse;
+    const res = await inject(u.s, 'POST', '/v1/pcs/pair/confirm', u.phone.confirm(pairing.code, found, name, 'ask_when_needed'));
+    expect(res.statusCode, res.body).toBe(204);
+    pc.register((await pairing.poll())!);
+    return { pc, pcId: pairing.pcId };
+  }
+
+  const send = (userId: string, pcId: string, c: PcCall) => directory.send(userId, pcId, c, { timeoutMs: 4000 });
+
+  it('등록하면 목록에 보이고, 붙으면 켜짐 끊으면 꺼짐이다', async () => {
+    const u = await user();
+    const { pc, pcId } = await register(u);
+    expect(await listed(u.s)).toMatchObject([{ id: pcId, name: '거실', online: false, cap: { level: 'ask_when_needed', serial: 1 } }]);
+    await pc.connect();
+    expect(await listed(u.s)).toMatchObject([{ id: pcId, online: true }]);
+    expect(await directory.list(u.userId)).toMatchObject([{ id: pcId, online: true }]);
+    await pc.disconnect();
+    await expect.poll(async () => (await listed(u.s))[0]!.online).toBe(false);
+    expect((await listed(u.s))[0]!.lastSeenAt).not.toBeNull();
+  });
+
+  it('서버가 시키고 PC 가 답한다: 물음·서명·실행, 큰 답은 올린다', async () => {
+    const u = await user();
+    const big = 'x'.repeat(INLINE_RESULT_LIMIT);
+    const { pc, pcId } = await register(u, '거실', new FakePc({ now: () => h.clock.now, execute: async (c) => ({ ok: true, output: { text: c.tool === 'pc_read' ? big : '했어요' } }) }));
+    await pc.connect();
+    expect(await send(u.userId, pcId, call({ tool: 'pc_read', input: { path: '피클' } }))).toMatchObject({ status: 'done', output: { text: big } });
+
+    const run = call({ tool: 'pc_run', input: { command: 'dir', explain: '목록' }, seq: 2 });
+    const asked = await send(u.userId, pcId, run);
+    if (asked.status !== 'ask') throw new Error(asked.status);
+    const approved = { ...run, id: randomUUID(), approval: u.phone.approve(pcId, run, asked.ask) };
+    expect(await send(u.userId, pcId, approved)).toMatchObject({ status: 'done', output: { text: '했어요' } });
+    await pc.disconnect();
+  });
+
+  it('남의 PC 와 꺼진 PC 는 offline 이다', async () => {
+    const u = await user();
+    const other = await user();
+    const { pc, pcId } = await register(u);
+    expect(await send(u.userId, pcId, call())).toEqual({ status: 'offline' });
+    await pc.connect();
+    expect(await send(other.userId, pcId, call())).toEqual({ status: 'offline' });
+    await pc.disconnect();
+  });
+
+  it('도중에 끊겨도 다시 붙으면 답이 오고, 두 번 실행하지 않는다. 안 붙으면 offline', async () => {
+    const u = await user();
+    let runs = 0;
+    let started!: () => void;
+    let finish!: () => void;
+    const running = () => new Promise<void>((r) => (started = r));
+    const pc = new FakePc({
+      now: () => h.clock.now,
+      execute: async () => {
+        runs++;
+        started();
+        await new Promise<void>((r) => (finish = r));
+        return { ok: true, output: { text: '끝' } };
+      },
+    });
+    const { pcId } = await register(u, '서재', pc);
+    await pc.connect();
+
+    let began = running();
+    const first = send(u.userId, pcId, call());
+    await began;
+    await pc.disconnect();
+    finish();
+    await pc.connect();
+    expect(await first).toMatchObject({ status: 'done', output: { text: '끝' } });
+    expect(runs).toBe(1);
+
+    began = running();
+    const second = send(u.userId, pcId, call({ seq: 2 }));
+    await began;
+    await pc.disconnect();
+    expect(await second).toEqual({ status: 'offline' });
+    finish();
+  });
+
+  it('이름을 바꾸고 상한을 낮춘다. 옛 상한과 남의 서명은 받지 않는다', async () => {
+    const u = await user();
+    const { pc, pcId } = await register(u);
+    await pc.connect();
+    const cap = u.phone.cap(pcId, u.userId, 'ask_always');
+    expect((await inject(u.s, 'PATCH', `/v1/pcs/${pcId}`, { name: '작업실', cap })).statusCode).toBe(204);
+    expect(await listed(u.s)).toMatchObject([{ name: '작업실', cap: { level: 'ask_always', serial: 2 } }]);
+    await expect.poll(() => pc.runtime!.cap?.serial).toBe(2);
+    expect((await inject(u.s, 'PATCH', `/v1/pcs/${pcId}`, { cap })).json()).toMatchObject({ error: { code: 'stale_cap' } });
+    const forged = new FakePhone().cap(pcId, u.userId, 'ask_when_needed');
+    expect((await inject(u.s, 'PATCH', `/v1/pcs/${pcId}`, { cap: forged })).statusCode).toBe(400);
+    await pc.disconnect();
+  });
+
+  it('앱에서 끊으면 PC 가 알고, 다시 붙지 못하며, 목록에서 빠진다', async () => {
+    const u = await user();
+    const { pc, pcId } = await register(u);
+    const link = await pc.connect();
+    expect((await inject(u.s, 'DELETE', `/v1/pcs/${pcId}`)).statusCode).toBe(204);
+    expect(await link.closed).toMatchObject({ revoked: true });
+    await expect(pc.connect()).rejects.toThrow();
+    expect(await listed(u.s)).toEqual([]);
+    expect(await send(u.userId, pcId, call())).toEqual({ status: 'offline' });
+  });
+
+  it('이름은 겹치지 않고 다섯 대까지다. 남의 PC 는 건드리지 못한다', async () => {
+    const u = await user();
+    const first = await register(u, '1');
+    const pc = newPc();
+    const pairing = await pc.startPairing(base);
+    const found = (await inject(u.s, 'POST', '/v1/pcs/pair/lookup', { codeHash: pairCodeHash(pairing.code) })).json() as PairLookupResponse;
+    expect((await inject(u.s, 'POST', '/v1/pcs/pair/confirm', u.phone.confirm(pairing.code, found, '1'))).json()).toMatchObject({ error: { code: 'name_taken' } });
+    const other = await user();
+    expect((await inject(other.s, 'DELETE', `/v1/pcs/${first.pcId}`)).statusCode).toBe(404);
+
+    const spare = { userId: u.userId, pcPublicKey: 'fake', phonePublicKey: 'fake', cap: {}, version: '1.0.0' };
+    await h.t.db.insert(pcs).values(Array.from({ length: MAX_PCS - 1 }, (_, i) => ({ ...spare, id: randomUUID(), name: `남는 ${i}` })));
+    const sixth = await newPc().startPairing(base);
+    const sixthFound = (await inject(u.s, 'POST', '/v1/pcs/pair/lookup', { codeHash: pairCodeHash(sixth.code) })).json() as PairLookupResponse;
+    expect((await inject(u.s, 'POST', '/v1/pcs/pair/confirm', u.phone.confirm(sixth.code, sixthFound, '6'))).json()).toMatchObject({ error: { code: 'pc_limit' } });
+  });
+
+  it('코드 확인은 계정마다 10분에 다섯 번이다', async () => {
+    const u = await user();
+    const lookup = () => inject(u.s, 'POST', '/v1/pcs/pair/lookup', { codeHash: pairCodeHash('ABCDEFGHJKMNPQRS') });
+    for (let i = 0; i < 5; i++) expect((await lookup()).statusCode).toBe(404);
+    expect((await lookup()).statusCode).toBe(429);
+  });
+});
