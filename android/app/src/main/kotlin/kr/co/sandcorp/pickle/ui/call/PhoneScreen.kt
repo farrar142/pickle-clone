@@ -6,24 +6,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,9 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kr.co.sandcorp.pickle.R
@@ -44,9 +44,19 @@ import kr.co.sandcorp.pickle.call.PhoneNotice
 import kr.co.sandcorp.pickle.call.PhonePhase
 import kr.co.sandcorp.pickle.call.PhoneScript
 import kr.co.sandcorp.pickle.call.PhoneUi
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.CallControls
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleDisc
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.StatusCard
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.push.PushNotifier
+import kr.co.sandcorp.pickle.ui.CenteredState
 
 /** 연습 전화가 오면 앱 위에 받는 화면을 띄운다. 앞에 올 때와 다시 이어졌을 때([online]) 거는 중인 전화를 묻는다. */
 @Composable
@@ -64,17 +74,27 @@ fun PhoneHost(phone: PhoneCallController, online: Int = 0, questions: List<Phone
         }
     }
     if (ui.phase == PhonePhase.Ended) {
-        CallEndedLine(
-            stringResource(
-                when (ui.notice) {
-                    PhoneNotice.Gone -> R.string.phone_gone
-                    PhoneNotice.Failed -> R.string.call_failed
-                    else -> R.string.call_ended
-                },
-            ),
-            phone::dismiss,
-        )
+        BackHandler(onBack = phone::dismiss)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            CenteredState(
+                stringResource(
+                    when (ui.notice) {
+                        PhoneNotice.Gone -> R.string.phone_gone
+                        PhoneNotice.Failed -> R.string.call_failed
+                        else -> R.string.call_ended
+                    },
+                ),
+                Modifier.statusBarsPadding().navigationBarsPadding(),
+                action = stringResource(R.string.call_close),
+                onAction = phone::dismiss,
+            )
+        }
         return
+    }
+    // 설정에서 마이크를 켜고 돌아오면 「직접 말하기」를 다시 켠다.
+    LifecycleResumeEffect(ui.error) {
+        if (ui.error == PhoneError.MicBlocked && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) phone.micAllowed()
+        onPauseOrDispose {}
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) phone.talk() else phone.micDenied(context.micBlocked())
@@ -109,77 +129,92 @@ private fun PhoneScreen(
     onSettings: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val wide = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
     Surface(Modifier.fillMaxSize(), color = scheme.background) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = PickleTheme.spacing.screenHorizontal),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                stringResource(R.string.phone_title, ui.label),
-                modifier = Modifier.padding(top = PickleTheme.spacing.xxxl),
-                style = MaterialTheme.typography.headlineSmall,
-                color = scheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            if (ui.phase == PhonePhase.Connecting) {
-                Text(stringResource(R.string.call_connecting), Modifier.padding(top = PickleTheme.spacing.sm), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
-            }
-            // 대본이 말하는 줄을 내가 한 말로 읽지 않게 무엇을 골랐는지 통화 내내 보인다.
-            ui.script?.let {
-                Text(stringResource(R.string.phone_script_chosen, stringResource(scriptText(it))), Modifier.padding(top = PickleTheme.spacing.sm), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
-            }
-            ui.error?.let {
-                Text(
-                    stringResource(if (it == PhoneError.Request) R.string.phone_request_failed else R.string.phone_mic_denied),
-                    Modifier.padding(top = PickleTheme.spacing.md),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.error,
-                )
-                if (it == PhoneError.MicBlocked) TextButton(onSettings) { Text(stringResource(R.string.call_open_settings)) }
-            }
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            val title = stringResource(R.string.phone_title, ui.label)
             if (ui.phase == PhonePhase.Ringing) {
-                Spacer(Modifier.weight(1f))
-                Row(Modifier.fillMaxWidth().padding(bottom = PickleTheme.spacing.xxxl), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-                    Button(
-                        onDecline,
-                        Modifier.weight(1f).heightIn(min = PickleTheme.sizes.touchTarget),
-                        enabled = !ui.busy,
-                        colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
-                    ) { Text(stringResource(R.string.phone_decline)) }
-                    Button(onPickUp, Modifier.weight(1f).heightIn(min = PickleTheme.sizes.touchTarget), enabled = !ui.busy) { Text(stringResource(R.string.phone_pick_up)) }
-                }
-            } else {
-                Column(
-                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = PickleTheme.spacing.xxl),
-                    verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-                ) {
-                    val active = ui.phase == PhonePhase.Active
-                    if (question != null) {
-                        Text(stringResource(R.string.phone_owner_asked), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
-                        PhoneQuestionForm(question)
-                    }
-                    ui.line?.let {
-                        Text(if (it.speaker == "pickle") stringResource(R.string.peer_mine) else ui.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                        Text(it.text, Modifier.padding(bottom = PickleTheme.spacing.md), style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
-                    }
-                    if (!ui.talking) {
-                        val chosen = ui.script
-                        for (script in if (chosen == null) PhoneScript.entries else listOf(chosen)) {
-                            OutlinedButton({ onScript(script) }, wide, enabled = active && !ui.busy && chosen == null) { Text(stringResource(scriptText(script))) }
-                        }
-                    }
-                    Button(onTalk, wide, enabled = active) {
-                        Text(stringResource(if (!ui.talking) R.string.phone_talk else if (ui.muted) R.string.phone_unmute else R.string.call_mute))
-                    }
-                }
-                TextButton(onSpeaker) { Text(stringResource(if (ui.speaker) R.string.phone_earpiece else R.string.call_speaker)) }
-                Button(
-                    onHangUp,
-                    wide.padding(bottom = PickleTheme.spacing.xl),
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
-                ) { Text(stringResource(R.string.phone_hang_up)) }
+                Ringing(title, ui, onPickUp, onDecline)
+                return@Column
             }
+            Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
+                if (ui.phase == PhonePhase.Connecting) Caption(stringResource(R.string.call_connecting))
+                // 대본이 말하는 줄을 내가 한 말로 읽지 않게 무엇을 골랐는지 통화 내내 보인다.
+                ui.script?.let { Caption(stringResource(R.string.phone_script_chosen, stringResource(scriptText(it)))) }
+            }
+            HorizontalDivider(color = scheme.outlineVariant)
+            val active = ui.phase == PhonePhase.Active
+            val scripts = !ui.talking && ui.script == null
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+            ) {
+                val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+                ui.line?.let {
+                    Column(side) {
+                        Caption(if (it.speaker == "pickle") stringResource(R.string.peer_mine) else ui.label)
+                        Text(it.text, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurface)
+                    }
+                }
+                if (question != null) {
+                    Box(side) { StatusCard(CardState.Ask, band = stringResource(R.string.phone_owner_asked)) { PhoneQuestionForm(question) } }
+                }
+                if (scripts) {
+                    SectionTitle(stringResource(R.string.phone_scripts))
+                    if (ui.error == PhoneError.Request) ErrorBox(stringResource(R.string.phone_request_failed), side)
+                    for (script in PhoneScript.entries) {
+                        PickleButton(stringResource(scriptText(script)), { onScript(script) }, side, ButtonKind.Outline, enabled = active && !ui.busy)
+                    }
+                }
+            }
+            HorizontalDivider(color = scheme.outlineVariant)
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            ) {
+                when (ui.error) {
+                    PhoneError.Request -> if (!scripts) ErrorBox(stringResource(R.string.phone_request_failed))
+                    PhoneError.MicDenied, PhoneError.MicBlocked -> ErrorBox(stringResource(R.string.phone_mic_denied))
+                    null -> Unit
+                }
+                val blocked = ui.error == PhoneError.MicBlocked
+                if (blocked) PickleButton(stringResource(R.string.call_open_settings), onSettings, Modifier.align(Alignment.CenterHorizontally), ButtonKind.Text)
+                if (!ui.talking) {
+                    PickleButton(stringResource(R.string.phone_talk), onTalk, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = active && !blocked, icon = PickleIcons.Mic)
+                }
+                CallControls(
+                    listOfNotNull(speakerToggle(ui.speaker, onSpeaker), if (ui.talking) muteToggle(ui.muted, onTalk) else null),
+                    stringResource(R.string.phone_hang_up),
+                    R.drawable.ic_call_end,
+                    onHangUp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Caption(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** 걸려 온 화면: 가운데 피클, 아래에 거절·받기. */
+@Composable
+private fun ColumnScope.Ringing(title: String, ui: PhoneUi, onPickUp: () -> Unit, onDecline: () -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.xxl),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xl, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PickleDisc(PickleTheme.sizes.avatarLg)
+        Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        if (ui.error == PhoneError.Request) ErrorBox(stringResource(R.string.phone_request_failed))
+        Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            PickleButton(stringResource(R.string.phone_decline), onDecline, Modifier.weight(1f), ButtonKind.Outline, enabled = !ui.busy)
+            PickleButton(stringResource(R.string.phone_pick_up), onPickUp, Modifier.weight(1f), enabled = !ui.busy)
         }
     }
 }

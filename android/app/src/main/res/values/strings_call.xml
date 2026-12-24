@@ -5,10 +5,12 @@
     <string name="call_collapse">접기</string>
     <string name="call_speaker">스피커</string>
     <string name="call_mute">음소거</string>
-    <string name="call_end">종료</string>
+    <string name="call_end">끊기</string>
+    <string name="call_muted_state">켜짐 · 내 말이 안 들려요</string>
     <string name="call_close">닫기</string>
     <string name="call_channel">통화</string>
     <string name="call_ongoing">통화 중</string>
+    <string name="call_ongoing_time">통화 중 · %1$s</string>
     <string name="call_ended">통화가 끝났어요</string>
     <string name="call_ended_phone">전화가 와서 통화를 끝냈어요</string>
     <string name="call_ended_silence">말씀이 없어 통화를 끝냈어요</string>

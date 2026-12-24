@@ -2,21 +2,27 @@ package kr.co.sandcorp.pickle.ui.live
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import java.time.Instant
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.StatusCard
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.interpreter.ResolvedNode
 import kr.co.sandcorp.pickle.interpreter.Value
@@ -38,62 +44,83 @@ data class TakeoverCardActions(
     val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
 )
 
-/** `takeover-card@1`(넷째 조각 명세 §8). 서버는 호스트·이유·상태만 정하고 단추와 경고는 여기 고정돼 있다. */
+/**
+ * `takeover-card@1`(넷째 조각 명세 §8). 서버는 호스트·이유·상태만 정하고 단추와 경고는 여기 고정돼 있다.
+ * `holdUntil` 이 비면 넘겨받은(화면을 연 적이 있는) 요청이다. 서버가 들고 있어 앱을 다시 켜도 같다.
+ */
 @Composable
 internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCardActions) {
     fun text(key: String) = (node.props[key] as? Value.Str)?.v?.takeIf { it.isNotEmpty() }
     val requestId = text("requestId")
     val status = text("status")
     val armed = LocalCardArmed.current
-    Surface(
-        Modifier.fillMaxWidth(),
-        shape = PickleTheme.shapes.card,
-        color = PickleTheme.colors.bubbleAgent,
-        contentColor = PickleTheme.colors.onBubbleAgent,
-        tonalElevation = PickleTheme.elevation.flat,
-    ) {
-        Column(Modifier.padding(PickleTheme.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-            if (requestId == null || status == null) {
-                Text(stringResource(R.string.vault_update_app), style = MaterialTheme.typography.bodyMedium)
-                return@Column
-            }
-            val host = text("host").orEmpty()
-            Text(host.ifEmpty { stringResource(R.string.takeover_unknown_host) }, style = MaterialTheme.typography.titleMedium)
-            text("reason")?.let { Text(stringResource(R.string.takeover_reason, it), style = MaterialTheme.typography.bodyMedium) }
-            if (status != "open") {
-                text("doneText")?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                return@Column
-            }
-            val holdUntil = text("holdUntil")
-            if (holdUntil == null) {
-                Text(stringResource(R.string.takeover_driving), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                actions.countdowns[requestId]?.let { TimeLeft(((it.endsAtMs - actions.clock()) / 1000).coerceAtLeast(0), it.capped) }
-            } else {
-                secondsBetween(now, holdUntil)?.let { TimeLeft(it, capped = false) }
-            }
-            Text(stringResource(R.string.takeover_warning), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            val answer = actions.answers[requestId]
-            val idle = answer == null || answer.failed
-            Button(
-                onClick = { if (armed()) actions.onOpen(requestId, host) },
-                enabled = actions.canOpen && idle && armed(),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.takeover_open)) }
-            Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                OutlinedButton(onClick = { if (armed()) actions.onAnswer(requestId, true) }, enabled = idle && armed(), modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.takeover_done))
-                }
-                OutlinedButton(onClick = { if (armed()) actions.onAnswer(requestId, false) }, enabled = idle && armed(), modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.takeover_dismiss))
-                }
-            }
-            if (answer?.failed == true) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.takeover_send_failed), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { actions.onAnswer(requestId, answer.done) }) { Text(stringResource(R.string.takeover_retry)) }
-                }
-            }
+    if (requestId == null || status == null) {
+        StatusCard(CardState.Waiting) { Text(stringResource(R.string.vault_update_app), style = MaterialTheme.typography.bodyMedium) }
+        return
+    }
+    val open = status == "open"
+    StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(R.string.takeover_band) else null) {
+        val host = text("host").orEmpty()
+        Column {
+            Text(host.ifEmpty { stringResource(R.string.takeover_unknown_host) }, style = MaterialTheme.typography.titleLarge)
+            text("reason")?.let { Text(stringResource(R.string.takeover_reason, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+        if (!open) {
+            text("doneText")?.let { ResultLine(if (status == "done") ResultKind.Answered else ResultKind.Declined, it) }
+            return@StatusCard
+        }
+        val holdUntil = text("holdUntil")
+        val opened = holdUntil == null
+        if (holdUntil == null) {
+            actions.countdowns[requestId]?.let { TimeRow(((it.endsAtMs - actions.clock()) / 1000).coerceAtLeast(0), it.capped) }
+        } else {
+            secondsBetween(now, holdUntil)?.let { TimeRow(it, capped = false) }
+        }
+        ErrorBox(stringResource(R.string.takeover_warning))
+        val answer = actions.answers[requestId]
+        val idle = answer == null || answer.failed
+        Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            val wide = Modifier.fillMaxWidth()
+            if (opened) PickleButton(stringResource(R.string.takeover_done), { if (armed()) actions.onAnswer(requestId, true) }, wide, enabled = idle && armed())
+            PickleButton(
+                stringResource(if (opened) R.string.takeover_continue else R.string.takeover_open),
+                { if (armed()) actions.onOpen(requestId, host) },
+                wide,
+                if (opened) ButtonKind.Outline else ButtonKind.Primary,
+                enabled = actions.canOpen && idle && armed(),
+            )
+            PickleButton(stringResource(R.string.takeover_dismiss), { if (armed()) actions.onAnswer(requestId, false) }, wide, ButtonKind.TextDanger, enabled = idle && armed())
+        }
+        if (answer?.failed == true) SendFailed(answer.done) { actions.onAnswer(requestId, answer.done) }
+    }
+}
+
+/** 「남은 시간」 한 줄. 상한에 걸리면 이름이 「최대」. 5분 아래면 강조. */
+@Composable
+private fun TimeRow(seconds: Long, capped: Boolean) {
+    val color = if (seconds < SOON_SECONDS) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (capped) R.string.takeover_capped_label else R.string.takeover_time_label),
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(clock(seconds), style = MaterialTheme.typography.titleLarge, color = color)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** 답을 보내지 못했다: 무엇이 안 갔는지와 「다시 시도」. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SendFailed(done: Boolean, modifier: Modifier = Modifier, onRetry: () -> Unit) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+        ErrorBox(stringResource(R.string.takeover_send_failed, stringResource(if (done) R.string.takeover_done else R.string.takeover_dismiss)))
+        PickleButton(stringResource(R.string.takeover_retry), onRetry, kind = ButtonKind.Text)
     }
 }
 

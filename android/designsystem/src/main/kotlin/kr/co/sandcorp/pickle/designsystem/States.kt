@@ -153,11 +153,13 @@ fun PickleField(
     isError: Boolean = error != null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** 위에 [SectionTitle] 이 있어 이름이 겹치면 false. 접근성 이름은 남는다. */
+    showLabel: Boolean = true,
 ) {
     val under = error ?: help
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         // 이름은 칸의 접근성 이름으로 한 번만 읽는다.
-        Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        if (showLabel) Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
@@ -194,7 +196,8 @@ fun PickleField(
 @Composable
 fun PickleConfirmDialog(
     title: String,
-    confirm: String,
+    /** null 이면 알리기만 하는 창이라 닫기 하나다. */
+    confirm: String?,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     message: String? = null,
@@ -216,7 +219,7 @@ fun PickleConfirmDialog(
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     PickleButton(dismiss, onDismiss, kind = ButtonKind.Text)
                     Spacer(Modifier.weight(1f))
-                    PickleButton(confirm, onConfirm, kind = if (danger) ButtonKind.TextDanger else ButtonKind.Text, enabled = confirmEnabled)
+                    if (confirm != null) PickleButton(confirm, onConfirm, kind = if (danger) ButtonKind.TextDanger else ButtonKind.Text, enabled = confirmEnabled)
                 }
             }
         }
