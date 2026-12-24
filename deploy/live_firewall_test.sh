@@ -48,6 +48,10 @@ once="$(sort "$RULES")"
 ok '되풀이' fw apply
 ok '되풀이해도 같다' [ "$(sort "$RULES")" = "$once" ]
 ok '작업 풀 출발만 다룬다' [ "$(grep -cE '^-A (INPUT|DOCKER-USER) -s 10\.240\.0\.0/22 -j PICKLE-' "$RULES")" = 2 ]
+ok 'fetcher 대역에도 걸린다' [ "$(grep -cE '^-A (INPUT|DOCKER-USER) -s 10\.241\.0\.0/22 -j PICKLE-FETCH-' "$RULES")" = 2 ]
+ok 'fetcher 는 사설 대역에 못 간다' grep -qxF -- '-A PICKLE-FETCH-FWD -d 192.168.0.0/16 -j DROP' "$RULES"
+ok 'fetcher 는 서버에 못 간다' grep -qxF -- '-A PICKLE-FETCH-IN -j DROP' "$RULES"
+ok 'fetcher 와 worker 는 같은 망 안에서 통한다' [ "$(grep -cE '^-A PICKLE-FETCH-FWD -s (10\.241\.[0-3]\.0/24) -d \1 -j RETURN$' "$RULES")" = 4 ]
 ok 'OUTPUT 은 relay 포트에서 나가는 것만' grep -qxF -- '-A OUTPUT -p udp --sport 61000:61099 -j PICKLE-OUT' "$RULES"
 ok '호스트로는 영상 → relay 만' grep -qxF -- '-A PICKLE-IN -p udp --sport 8081 -d 192.0.2.5 --dport 61000:61099 -j ACCEPT' "$RULES"
 ok 'br_netfilter 를 올리는 physdev 매치를 쓰지 않는다' not grep -q physdev "$RULES"
@@ -75,6 +79,16 @@ ok '호스트로는 아무것도 열지 않는다' not grep -qE '^-A PICKLE-IN .
 ok 'relay 줄이 없다' not grep -q PICKLE-OUT "$RULES"
 ok '되돌리기' eg remove
 ok '남는 것이 없다' not grep -q PICKLE "$RULES"
+
+# fetcher 를 더해도 작업 컴퓨터의 차단(체인 셋과 거기로 가는 줄)은 앞과 글자까지 같다. 기대값은 fetcher 가 생기기 전 스크립트의 출력이다.
+computer_rules() { grep -E -- 'PICKLE-(FWD|IN|OUT)( |$)' "$RULES" | sort | sha256sum | cut -c1-16; }
+computer() { env COMPUTER_NETWORK_SUBNET_POOL=10.240.0.0/22 LIVE_FW_ALLOW=198.51.100.9 PICKLE_FW_MODE="$1" bash "$here/live-firewall.sh" apply >"$tmp/out" 2>&1; }
+echo "$others" >"$RULES"
+ok '직접 조작 걸기' computer live
+ok '직접 조작: 컴퓨터 규칙이 그대로' [ "$(computer_rules)" = 91586ac8c5b64893 ]
+echo "$others" >"$RULES"
+ok '송신 차단 걸기' computer egress
+ok '송신 차단: 컴퓨터 규칙이 그대로' [ "$(computer_rules)" = d487a47b08fcca44 ]
 
 echo "live-firewall.sh 시험: 통과 $pass, 실패 $fail"
 [ "$fail" = 0 ]

@@ -145,6 +145,12 @@ importers:
 
   server/apps/claude-bridge: {}
 
+  server/apps/fetcher:
+    dependencies:
+      '@pickle/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+
   server/apps/launcher:
     dependencies:
       '@pickle/computer':

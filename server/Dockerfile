@@ -1,4 +1,4 @@
-# api·worker·launcher·vault-gate·live 공용 이미지(마지막 단계). 빌드 컨텍스트는 저장소 뿌리: docker build -f server/Dockerfile .
+# api·worker·launcher·vault-gate·live·fetcher 공용 이미지(마지막 단계). 빌드 컨텍스트는 저장소 뿌리: docker build -f server/Dockerfile .
 # 음성 에이전트(`voice`)만 따로 짓는다: docker build -f server/Dockerfile --target voice .
 FROM mirror.gcr.io/library/node:22-alpine AS build
 WORKDIR /app
