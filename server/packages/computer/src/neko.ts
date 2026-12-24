@@ -1,5 +1,6 @@
 // 컨테이너의 neko 를 켜고 끄는 `LiveStream`(04 §3·§7·§10).
 import type { LiveConnection } from '@pickle/protocol';
+import { computerFetch } from './computerFetch.js';
 import { KernelFs, type ComputerFs } from './fs.js';
 import type { ComputerEndpoint, NekoCredentials } from './launcher.js';
 import type { LiveStream } from './liveStream.js';
@@ -22,7 +23,7 @@ export class NekoLiveStream implements LiveStream {
   private readonly fs: (ep: ComputerEndpoint) => Pick<ComputerFs, 'exec'>;
 
   constructor(private readonly o: NekoLiveStreamOptions = {}) {
-    this.doFetch = o.fetch ?? globalThis.fetch;
+    this.doFetch = o.fetch ?? computerFetch;
     this.fs = o.fs ?? ((ep) => new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }));
   }
 

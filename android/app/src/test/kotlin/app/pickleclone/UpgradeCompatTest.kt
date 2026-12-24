@@ -53,12 +53,10 @@ class UpgradeCompatTest {
         put("pickle_outbox", "entries" to """[{"clientId":"c","text":"t"}]""")
         put("pickle_pcs", "pc1" to """{"name":"n","pcPublicKey":"p","phonePublicKey":"q","userId":"u","level":"ask","serial":1,"issuedAt":2}""")
         put("pickle_vault_ui", "userId" to "u")
-        put("pickle_server", "url" to "https://example.test", "pin" to "f")
 
         assertEquals("u", SharedPrefsSessionStore(context, plain).load()?.userId)
         assertEquals("c", SharedPrefsOutboxStore(context, plain).load().single().clientId)
         assertEquals("n", SharedPrefsPcStore(context).get("pc1")?.name)
         assertEquals("u", SharedPrefsPendingKeyStore(context).pending?.userId)
-        assertEquals(true, SelfServer.saved(context))
     }
 }

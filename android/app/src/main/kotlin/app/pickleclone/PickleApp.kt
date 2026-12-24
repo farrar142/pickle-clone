@@ -36,7 +36,6 @@ import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcsApi
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
-import app.pickleclone.push.KeepAliveService
 import app.pickleclone.push.PushNotifier
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.PcUi
@@ -54,12 +53,6 @@ import app.pickleclone.vault.nodeVerifier
 
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
 class PickleApp : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        // 클라이언트(lazy)를 만들기 전에 저장한 주소와 지문을 넣는다. 저장 전이면 빈 지문이라 아무 데도 붙지 않는다.
-        if (BuildConfig.SELF_SERVER) SelfServer.load(this)
-    }
-
     private val store by lazy { SharedPrefsSessionStore(this) }
     private val api by lazy { PickleApi(ServerConfig.BASE_URL) }
     private val sessions by lazy { SessionManager(api, store) }
@@ -161,17 +154,6 @@ class PickleApp : Application() {
             takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { app.pickleclone.push.Fcm.token(this) },
             chat = chat,
-        ).also { controller ->
-            if (!BuildConfig.SELF_SERVER || app.pickleclone.push.Fcm.enabled(this)) return@also
-            scope.launch {
-                controller.screen.collect {
-                    when (it) {
-                        is Screen.Chat -> KeepAliveService.start(this@PickleApp)
-                        is Screen.Login, is Screen.Invite -> KeepAliveService.stop(this@PickleApp)
-                        else -> Unit
-                    }
-                }
-            }
-        }
+        )
     }
 }

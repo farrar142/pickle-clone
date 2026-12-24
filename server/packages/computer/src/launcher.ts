@@ -1,3 +1,4 @@
+import { computerFetch } from './computerFetch.js';
 import { TASK_ID_PATTERN } from './paths.js';
 
 /** 작업 컴퓨터에 닿는 곳(launcher 가 알려 준다). 같은 작업 네트워크 안의 주소다. */
@@ -151,7 +152,7 @@ export interface WaitReadyOptions {
  * 짧은 간격으로 다시 두드린다(제한 시간까지).
  */
 export async function waitForComputer(ep: ComputerEndpoint, o: WaitReadyOptions = {}): Promise<void> {
-  const doFetch = o.fetch ?? globalThis.fetch;
+  const doFetch = o.fetch ?? computerFetch;
   const deadline = Date.now() + (o.timeoutMs ?? 60_000);
   const interval = o.intervalMs ?? 250;
   const targets = [`http://${ep.host}:${ep.cdpPort}/json/version`, `http://${ep.host}:${ep.apiPort}/fs/list_files?path=%2F`];
