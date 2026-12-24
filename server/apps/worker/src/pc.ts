@@ -1,15 +1,16 @@
 import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 /** 내 PC 에서 하는 도구(명세 08 §7·§12): PC 고르기, 꺼짐 기다림, 명령 승인, 명령 기록, 파일 보관. */
 import { randomUUID } from 'node:crypto';
-import { and, asc, count, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gte, lt, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
+import { isPcOnlyToolName, opensWebAddress, PC_OPEN_URL_TEXT, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { nextOutside, artifacts, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
+import { nextOutside, artifacts, messages, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
 import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
 import { markTask } from './marks.js';
+import type { Handoff } from './task.js';
 import type { PcStop } from './texts.js';
 
 import { isTerminal, type TaskStatus } from './taskState.js';
@@ -470,6 +471,22 @@ async function declinedBefore(db: Db, taskId: string, tool: string, ask: { folde
 /** 제목 목록만 본 것은 그 일만 켠다: 탭과 창(명세 10 §8). */
 const TAB_TOOLS: ReadonlySet<PcToolName> = new Set(['browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs', 'screen_windows', 'screen_use']);
 
+/** 사용자가 이 일을 시키며 그 명령을 글자 그대로 적었는가(빈칸의 수는 보지 않는다). */
+async function userWrote(ctx: PcContext, command: string): Promise<boolean> {
+  const squeeze = (text: string): string => text.replace(/\s+/g, ' ').trim();
+  const [task] = await ctx.db.select({ handoff: tasks.handoff, messageId: tasks.messageId, queuedAt: tasks.queuedAt }).from(tasks).where(eq(tasks.id, ctx.taskId));
+  const asked = (task!.handoff as Handoff | null)?.messages.findLast((m) => m.role === 'user')?.content;
+  const rows = await ctx.db
+    .select({ body: messages.body })
+    .from(messages)
+    .where(and(eq(messages.userId, ctx.userId), eq(messages.role, 'user'), or(gte(messages.createdAt, task!.queuedAt), task!.messageId ? eq(messages.id, task!.messageId) : undefined)));
+  const said = [
+    ...(typeof asked === 'string' ? [asked] : (asked ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : []))),
+    ...rows.map((r) => String((r.body as { text?: unknown }).text ?? '')),
+  ];
+  return said.some((text) => squeeze(text).includes(squeeze(command)));
+}
+
 /** PC 도구 하나. `seq` 는 PC 가 같은 일을 두 번 하지 않게 하는 순번이라 다시 보낼 때도 같은 값이다. */
 export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, answer: PcAnswer = {}): Promise<PcRan> {
   if (call.name === USE_PC) return choose(ctx, call);
@@ -480,6 +497,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   const { tool, input } = request;
   const [task] = await ctx.db.select({ pcId: tasks.pcId, tainted: tasks.tainted, pcRead: tasks.pcRead, outsideAt: tasks.outsideAt }).from(tasks).where(eq(tasks.id, ctx.taskId));
   if (!task?.pcId) return failed(tool, input, 'PC 를 먼저 정해야 한다. use_pc 를 부른다.');
+  if (tool === 'pc_run' && opensWebAddress(String(input.command)) && !(await userWrote(ctx, String(input.command)))) return failed(tool, input, PC_OPEN_URL_TEXT);
   const pc = (await ctx.pc.directory.list(ctx.userId)).find((p) => p.id === task.pcId);
   if (!pc) return failed(tool, input, '이 작업의 PC 는 연결이 끊겼다. 더 시도하지 않고 사용자에게 알린다.');
   const offline = (): PcRan => (ctx.scheduled ? { outcome: { ok: false, label: 'PC 가 꺼져 있어요', text: OFFLINE_SKIP_TEXT }, skipped: true } : { wait: offlineWait(ctx, pc) });

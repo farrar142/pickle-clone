@@ -27,7 +27,7 @@ foreach ($name in 'app', 'extension') {
   $old = Join-Path $dir $name
   if (Test-Path -LiteralPath $old) { [IO.Directory]::Delete($old, $true) }
 }
-foreach ($name in 'node.exe', 'app', 'extension', 'uninstall.ps1', 'arrange.ps1') {
+foreach ($name in 'node.exe', 'app', 'extension', 'uninstall.ps1', 'arrange.ps1', 'login-env.ps1') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $dir -Recurse -Force
 }
 # 크롬에 끌어다 놓을 폴더. 이 폴더 창에는 이것 하나만 보인다. 옛 설치의 `extension` 도 위에서 새 판이 됐다.
@@ -64,6 +64,8 @@ function Add-Shortcut($name, $target, $arguments) {
 Add-Shortcut '피클 PC 등록' $node "`"$main`" register"
 Add-Shortcut '피클 지우기' (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'uninstall.ps1')`""
 
+# 여기부터 띄우는 것은 로그인 때와 같은 환경을 물려받는다.
+. (Join-Path $dir 'login-env.ps1')
 Start-Process -FilePath $conhost -ArgumentList $agent -WorkingDirectory $dir
 
 if (-not $NoOpen) {
