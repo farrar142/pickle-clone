@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeOutput } from '../src/command/execute.js';
 
-const XML = '<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">';
+const XML = '<Objs Version="1.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">';
 
 describe('PowerShell 이 CLIXML 로 적은 stderr', () => {
   it('오류 글만 남기고 진행 표시는 버린다', () => {
