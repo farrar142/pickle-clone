@@ -73,6 +73,12 @@ function int(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
   return n;
 }
 
+/** `apksigner` 가 찍는 콜론 없는 지문도 assetlinks 의 `AA:BB:…` 꼴로 바꾼다. */
+const fingerprint = (raw: string): string => {
+  const hex = raw.toUpperCase();
+  return /^[0-9A-F]{64}$/.test(hex) ? hex.match(/../g)!.join(':') : hex;
+};
+
 const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
 /** `oidc` 가 없는 서버에는 브라우저 주소가 없을 수 있다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
@@ -109,10 +115,7 @@ function loadLive(env: NodeJS.ProcessEnv): LiveConfig | null {
 export const isPcUser = (config: Config, userId: string): boolean => config.pcUserIds.includes('*') || config.pcUserIds.includes(userId);
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const extra = (env.ASSETLINKS_EXTRA_SHA256 ?? '')
-    .split(',')
-    .map((s) => s.trim().toUpperCase())
-    .filter(Boolean);
+  const extra = list(env.ASSETLINKS_EXTRA_SHA256).map(fingerprint);
   const loginMethods = loadLoginMethods(env);
   const hasOidc = loginMethods.includes('oidc');
   const publicBaseUrl = (hasOidc ? required(env, 'PUBLIC_BASE_URL') : env.PUBLIC_BASE_URL || PLACEHOLDER_BASE_URL).replace(/\/+$/, '');

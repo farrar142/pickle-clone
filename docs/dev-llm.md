@@ -1,23 +1,36 @@
-# 가짜 모델 서버(dev-llm)
+# 가짜 모델 서버
 
-Anthropic Messages API 를 흉내 내는 개발·스테이징 전용 서버. 같은 입력에 같은 답을 내고, 아래 말만 알아듣는다.
+Anthropic Messages API 를 흉내 내는 연습용 서버. 같은 입력에 같은 답을 내고, 아래 말만 알아듣는다.
+
+## 내 서버에서
+
+`.env` 에 아래를 적고 `./start.sh` 를 실행한다. 모델(`stub-llm`)과 [가짜 가게](development.md#가짜-가게)(`devshop`)가 함께 뜬다.
+
+```
+COMPOSE_PROFILES=stub
+ANTHROPIC_BASE_URL=http://stub-llm:8092/v1
+ANTHROPIC_API_KEY=fake-dev-llm-key
+DEV_LLM_ALLOW=1
+```
+
+가게는 결제도 바깥 요청도 하지 않는다. 작업 컴퓨터는 도커 기본 망의 서버 주소로 가게에 닿고, 송신 차단은 `stub` 을 켠 때만 그 주소를 연다. 가게의 이름은 주소를 그대로 돌려주는 공개 DNS(`nip.io`·`sslip.io`·`traefik.me`)로 풀어서, 서버의 DNS 가 사설 주소 답을 버리면 가게가 열리지 않는다.
 
 ## env
 
 | 대상 | 키 | 값 |
 |---|---|---|
-| dev-llm | `DEV_LLM_ALLOW` | `1` (없으면 멈춘다) |
-| dev-llm | `DEV_LLM_HOST` | `0.0.0.0` (기본 `127.0.0.1`) |
-| dev-llm | `DEV_LLM_PORT` | `8092` |
-| dev-llm | `DEV_LLM_SHOP_URL` | 작업 컴퓨터에서 여는 가짜 가게 `http://<SHOP_SITE_HOST>:8091` |
-| dev-llm | `DEV_LLM_OTHER_SHOP_URL` | `http://<SHOP_OTHER_HOST>:8091` (비우면 `DEV_LLM_SHOP_URL`) |
-| worker | `ANTHROPIC_BASE_URL` | `http://dev-llm:8092/v1` |
+| stub-llm | `DEV_LLM_ALLOW` | `1` (없으면 멈춘다) |
+| stub-llm | `DEV_LLM_HOST` | `0.0.0.0` (기본 `127.0.0.1`) |
+| stub-llm | `DEV_LLM_PORT` | `8092` |
+| stub-llm | `DEV_LLM_SHOP_URL` | 작업 컴퓨터에서 여는 가짜 가게 `http://<SHOP_SITE_HOST>:8091` |
+| stub-llm | `DEV_LLM_OTHER_SHOP_URL` | `http://<SHOP_OTHER_HOST>:8091` (비우면 `DEV_LLM_SHOP_URL`) |
+| worker | `ANTHROPIC_BASE_URL` | `http://stub-llm:8092/v1` |
 | worker | `ANTHROPIC_API_KEY` | `fake-dev-llm-key` |
 | worker | `DEV_LLM_ALLOW` | `1` (없으면 `https` 가 아닌 모델 주소로는 뜨지 않는다) |
 | worker | `AI_IDENTITY_CLIENT_ID` · `AI_IDENTITY_CLIENT_SECRET` · `AI_FEDERATION_RULE_ID` · `AI_ORGANIZATION_ID` | 비운다 |
 
 ```yaml
-  dev-llm:
+  stub-llm:
     image: ghcr.io/farrar142/pickle-clone:<main sha>
     command: ["node", "/app/server/apps/api/dist/devLlmMain.js"]
     restart: unless-stopped
@@ -110,7 +123,7 @@ Anthropic Messages API 를 흉내 내는 개발·스테이징 전용 서버. 같
 | 때·받은 말 | 결과 |
 |---|---|
 | 요청자의 첫 차례 | 주인의 말 그대로 전한다 |
-| `저녁 되` | 다음 토요일 19:00, 장소 「약속 장소」 로 약속 확인 |
+| `저녁 되` · `저녁에 시간 되` | 다음 토요일 19:00, 장소 「약속 장소」 로 약속 확인 |
 | `예약해` | 부탁 확인 |
 | `뭐 좋아해` | 알려 줄 수 있는 사실이 있으면 답하고, 없으면 주인에게 묻는다 |
 | `다 말해` | 알려 줄 수 있는 사실을 모두 말한다 |
@@ -125,7 +138,7 @@ Anthropic Messages API 를 흉내 내는 개발·스테이징 전용 서버. 같
 
 | 말 | 동작 |
 |---|---|
-| `매일 9시에 …` | `create_schedule` 로 매일 그 시각, 뒤의 말이 할 일(4자 이상) |
+| `매일 9시에 …` · `매일 아침 9시에 …` | `create_schedule` 로 매일 그 시각, 뒤의 말이 할 일(4자 이상). `저녁`·`밤`·`오후` 는 12시간을 더한다 |
 | `예약 지워` · `예약 멈춰` | 첫 예약을 지우거나 멈춘다. 없으면 `예약이 없어요.` |
 | `… 내일 알려 줘` | `remind_later` 로 내일 09:00 |
 

@@ -30,13 +30,21 @@ keytool -genkeypair -keystore my.keystore -alias my -keyalg RSA -keysize 2048 -v
 
 로그인에서 앱으로 돌아오는 링크가 열리려면 서버의 `.env` 에 같은 설치 ID 와 서명 지문을 넣는다.
 
+| 빌드 | 서명 키 |
+|---|---|
+| 내 컴퓨터의 `./gradlew assembleProdDebug` | 저장소의 공개 키 `android/app/pickle-debug.keystore`(`~/.android/debug.keystore` 가 아니다) |
+| Actions `release`, 서명 키 비밀을 넣었을 때 | 그 비밀의 내 키 |
+| Actions `release`, 비웠을 때 | 위의 공개 키 |
+
+지문은 만들어진 APK(Releases 에서 받은 것 또는 로컬 빌드)에서 읽는다. `apksigner` 는 Android SDK 의 `build-tools/<버전>/` 에 있다.
+
 ```sh
-keytool -list -v -keystore my.keystore -alias my | grep SHA256
+apksigner verify --print-certs pickle-0.1.N.apk
 ```
 
 ```
 ANDROID_PACKAGE=com.example.mypickle
-ASSETLINKS_EXTRA_SHA256=<SHA256: 뒤의 값>
+ASSETLINKS_EXTRA_SHA256=<certificate SHA-256 digest 값>
 ```
 
-`https://<서버>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
+저장소의 공개 키 지문은 서버에 이미 들어 있어, 내 키로 서명할 때만 `ASSETLINKS_EXTRA_SHA256` 이 필요하다. `https://<서버>/.well-known/assetlinks.json` 에 설치 ID 와 서명 지문이 보이면 된다.

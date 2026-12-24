@@ -299,7 +299,7 @@
     <string name="permission_step_middle">중간</string>
     <string name="permission_step_high">최고</string>
     <string name="permission_always">매번 허락 받기</string>
-    <string name="permission_always_description">내가 부탁한 일만 하고, 모든 작업 전에 먼저 허락을 받아요.</string>
+    <string name="permission_always_description">내가 부탁한 일만 하고, 사이트를 바꾸거나 무언가 보내기 전에 먼저 허락을 받아요.</string>
     <string name="permission_irreversible">되돌리기 힘든 일만 허락 받기</string>
     <string name="permission_irreversible_description">메일을 살펴보는 것 정도는 알아서 하고, 전화 걸기, 결제 같은 실행 작업은 먼저 허락을 받고 해요.</string>
     <string name="permission_needed">필요할 때만 허락 받기</string>

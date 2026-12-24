@@ -121,7 +121,7 @@ cd android
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-- debug 빌드에는 런처 아이콘이 둘 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 debug 전용 화면이다.
+- debug 빌드에는 런처 아이콘이 셋 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 화면, 「디자인 미리보기」는 [디자인 시스템](design/system.md)의 부품을 보여 주는 화면이다. 뒤의 둘은 debug 전용이다.
 - 서명이 다른 APK(직접 빌드한 것과 릴리스에서 받은 것)는 덮어 깔 수 없다. 지우고 다시 깐다.
 - `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.
 - README 의 화면 그림(`docs/design/screenshots/app-*.png`)은 화면 시험이 그린 것이다. `./gradlew :app:testProdDebugUnitTest --tests '*ScreenshotTest' -Ppickle.screenshotDir=<폴더>` 로 다시 만든다(`chat-basic-light`, `card-permission-open`, `permit-level`).

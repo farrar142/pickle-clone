@@ -293,6 +293,9 @@ describe('로그인 중개', () => {
       const { TEST_ENV } = await import('./helpers.js');
       const cfg = loadConfig({ ...TEST_ENV, ASSETLINKS_EXTRA_SHA256: 'aa:bb, cc:dd' });
       expect(cfg.assetlinksFingerprints.slice(2)).toEqual(['AA:BB', 'CC:DD']);
+      // `apksigner verify --print-certs` 가 찍는 콜론 없는 지문
+      const bare = loadConfig({ ...TEST_ENV, ASSETLINKS_EXTRA_SHA256: 'ab'.repeat(32) });
+      expect(bare.assetlinksFingerprints.at(-1)).toBe(Array(32).fill('AB').join(':'));
     });
   });
 });

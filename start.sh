@@ -120,6 +120,14 @@ export COMPOSE_PROFILES="${profiles#,}"
 # 운영(deploy/deploy.sh)과 같은 파일을 겹친다.
 files=(-f docker-compose.prod.yml -f docker-compose.live.yml)
 [ -z "$calls" ] || files+=(-f docker-compose.voice.yml)
+# 연습용 모델이면 가짜 가게를 함께 띄운다(docs/dev-llm.md). 작업 컴퓨터가 닿는 주소는 도커 기본 망의 이 서버 주소다.
+if [[ ",$COMPOSE_PROFILES," == *,stub,* ]]; then
+  STUB_SHOP_IP="$(get .env STUB_SHOP_IP)"
+  [ -n "$STUB_SHOP_IP" ] || STUB_SHOP_IP="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+  [ -n "$STUB_SHOP_IP" ] || die "가짜 가게의 주소를 알아내지 못했다. .env 에 STUB_SHOP_IP=<도커 기본 망의 이 서버 주소> 를 적는다."
+  export STUB_SHOP_IP STUB_SHOP_DASH="${STUB_SHOP_IP//./-}"
+  files+=(-f docker-compose.stub.yml)
+fi
 # 자동 검사가 더하는 겹침 파일(scripts/ci).
 for f in ${PICKLE_COMPOSE_EXTRA:-}; do files+=(-f "$f"); done
 compose() { docker compose -p "${PICKLE_PROJECT:-pickle-clone}" "${files[@]}" --project-directory . "$@"; }

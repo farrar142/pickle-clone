@@ -1,0 +1,36 @@
+# 연습용 모델(profile stub)의 가짜 가게. start.sh 가 stub 을 켠 서버에만 겹친다. 운영은 이 파일을 쓰지 않는다.
+# 작업 컴퓨터는 STUB_SHOP_IP(도커 기본 망의 이 서버 주소)로 가게에 닿고, 송신 차단에서 그 주소 하나만 연다.
+# 가게의 이름 셋은 등록 도메인이 서로 달라야 해서(docs/staging.md) 주소를 그대로 돌려주는 공개 DNS 셋을 쓴다. 값은 start.sh 가 정한다.
+x-shop-hosts: &shop_hosts
+  VAULT_ALLOW_HTTP_HOSTS: shop.${STUB_SHOP_DASH:-}.nip.io,pay.${STUB_SHOP_DASH:-}.sslip.io,other.${STUB_SHOP_DASH:-}.traefik.me
+
+services:
+  devshop:
+    profiles: [stub]
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["node", "/app/server/apps/api/dist/devShopMain.js"]
+    environment:
+      DEV_SHOP_ALLOW: "1"
+      DEV_SHOP_HOST: 0.0.0.0
+      DEV_SHOP_SITE_HOST: shop.${STUB_SHOP_DASH:-}.nip.io
+      DEV_SHOP_PAY_HOST: pay.${STUB_SHOP_DASH:-}.sslip.io
+      DEV_SHOP_OTHER_HOST: other.${STUB_SHOP_DASH:-}.traefik.me
+    ports:
+      - "${STUB_SHOP_IP:?STUB_SHOP_IP 가 없다}:8091:8091"
+    mem_limit: 128m
+    restart: unless-stopped
+
+  stub-llm:
+    environment:
+      DEV_LLM_SHOP_URL: http://shop.${STUB_SHOP_DASH:-}.nip.io:8091
+      DEV_LLM_OTHER_SHOP_URL: http://other.${STUB_SHOP_DASH:-}.traefik.me:8091
+
+  api:
+    environment: *shop_hosts
+
+  worker:
+    environment: *shop_hosts
+
+  egress-guard:
+    environment:
+      LIVE_FW_ALLOW: ${STUB_SHOP_IP:?STUB_SHOP_IP 가 없다}
