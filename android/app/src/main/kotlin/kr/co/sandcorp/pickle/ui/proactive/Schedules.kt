@@ -54,7 +54,6 @@ import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleField
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
-import kr.co.sandcorp.pickle.designsystem.R as DesignR
 import kr.co.sandcorp.pickle.designsystem.ResultKind
 import kr.co.sandcorp.pickle.designsystem.ResultLine
 import kr.co.sandcorp.pickle.designsystem.ScreenHeader
@@ -372,7 +371,7 @@ private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifi
             Arrangement.Center,
             Alignment.CenterVertically,
         ) {
-            if (check && selected) Icon(painterResource(DesignR.drawable.ic_task_succeeded), null, Modifier.padding(end = PickleTheme.spacing.xs).size(PickleTheme.sizes.iconSm))
+            if (check && selected) Icon(painterResource(R.drawable.ic_check), null, Modifier.padding(end = PickleTheme.spacing.xs).size(PickleTheme.sizes.iconSm))
             Text(label, style = MaterialTheme.typography.labelLarge)
         }
     }

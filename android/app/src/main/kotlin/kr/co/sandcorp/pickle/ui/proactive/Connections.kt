@@ -58,7 +58,8 @@ internal const val CONNECTIONS_READY = true
 /** 「연결된 앱 및 서비스」의 `editing` 값이 이것으로 시작하면 연결의 하위 화면이다. */
 internal const val CONNECT_PAGE = "connect:"
 
-private fun consentPage(provider: String, connectionId: String? = null) = "$CONNECT_PAGE$provider:${connectionId.orEmpty()}"
+private fun consentPage(provider: String, connectionId: String? = null, account: String? = null) =
+    "$CONNECT_PAGE$provider:${connectionId.orEmpty()}" + account?.let { ":$it" }.orEmpty()
 
 /**
  * 「연결된 앱 및 서비스」 위쪽의 「연결」(#470). [onOpen] 에 [CONNECT_PAGE] 로 시작하는 값을 주면 [ConnectPage] 가 열린다.
@@ -107,7 +108,7 @@ internal fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_RE
         }
         if (shown.connections.isEmpty()) Text(stringResource(R.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (connection in shown.connections) {
-            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id)) }) { attempt++ }
+            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
         val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
         if (addable.isNotEmpty()) AddConnection(addable) { onOpen(consentPage(it)) }
@@ -143,7 +144,8 @@ internal fun connectPageTitle(page: String): String = stringResource(R.string.co
 @Composable
 internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) {
     val provider = pageProvider(page)
-    val request = ConnectRequest(provider, page.removePrefix(CONNECT_PAGE).substringAfter(':', "").ifEmpty { null })
+    val parts = page.removePrefix(CONNECT_PAGE).split(':', limit = 3)
+    val request = ConnectRequest(provider, parts.getOrNull(1)?.ifEmpty { null }, account = parts.getOrNull(2)?.ifEmpty { null })
     if (provider == ConnectRequest.NAVER) NaverConnect(vault, request) { onOpen(null) } else ConnectConsent(vault, request) { onOpen(null) }
 }
 

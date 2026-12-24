@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -78,6 +79,8 @@ class VaultScreenTest {
 
     private fun awaitText(text: String) = rule.waitUntilExactlyOneExists(hasText(text), 5_000)
 
+    private fun awaitField(label: String) = rule.waitUntilExactlyOneExists(hasContentDescription(label), 5_000)
+
     private fun secured() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 
     @Composable
@@ -101,7 +104,7 @@ class VaultScreenTest {
 
     private fun showCard(form: String) = rule.setContent { Chat(form) }
 
-    private fun type(label: String, value: String) = rule.onNodeWithText(label).performTextInput(value)
+    private fun type(label: String, value: String) = rule.onNodeWithContentDescription(label).performTextInput(value)
 
     @Test
     fun 로그인_카드는_저장하면_금고에_저장됨이_되고_캡처를_막는다() {
@@ -115,7 +118,7 @@ class VaultScreenTest {
         type("비밀번호", "fake-password-000")
         rule.onNodeWithText("금고에 저장").performScrollTo().performClick()
         awaitText("금고에 저장됨")
-        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
         assertEquals(1, server.count("/v1/vault/requests/req-1/complete"))
     }
 
@@ -316,10 +319,10 @@ class VaultScreenTest {
         openApps()
         awaitText("shop.example")
         rule.onNodeWithText("shop.example").performClick()
-        awaitText("2단계 인증 키 저장됨")
+        awaitText("저장됨 · 바꾸려면 입력")
         rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
         rule.onNodeWithText("shop.example 연결을 끊을까요?").assertExists()
-        rule.onNode(hasText("fake-user") and hasAnyAncestor(isDialog())).assertExists()
+        rule.onNode(hasText("fake-user 의 저장한", substring = true) and hasAnyAncestor(isDialog())).assertExists()
         assertEquals(0, server.requests.count { it.method == "DELETE" })
         rule.onAllNodes(hasText("연결 끊기"))[1].performClick()
         awaitText("저장한 로그인이 없어요")
@@ -467,7 +470,7 @@ class VaultScreenTest {
         openPage("연결된 결제 수단", unlock = true)
         awaitText("카드 추가")
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         typeCard("12/99")
         click("저장")
         awaitText("이미 저장한 카드예요")
@@ -485,7 +488,7 @@ class VaultScreenTest {
         click("금고에 저장")
         awaitText("먼저 닫힌 카드라 누른 것은 반영하지 않았어요")
         rule.onNodeWithText("금고에 저장됨").assertDoesNotExist()
-        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
     }
 
     @Test
@@ -544,7 +547,7 @@ class VaultScreenTest {
         rule.onNodeWithText("연결된 결제 수단이 없어요").assertExists()
         assertEquals(true, secured())
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         type("카드 번호", "4111111111111111")
         type("유효기간", "12/30")
         type("CVC", "000")
@@ -603,7 +606,7 @@ class VaultScreenTest {
         openPage("연결된 결제 수단", unlock = true)
         awaitText("카드 추가")
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         click("저장")
         for (message in listOf("카드 번호를 넣어 주세요", "유효기간을 넣어 주세요", "CVC를 넣어 주세요", "카드 명의자를 넣어 주세요")) awaitText(message)
         typeCard("01/20")
@@ -627,7 +630,7 @@ class VaultScreenTest {
         openPage("추가 비밀 정보", unlock = true)
         awaitText("비밀 정보 추가")
         click("비밀 정보 추가")
-        awaitText("어떤 값")
+        awaitField("어떤 값")
     }
 
     @Test
@@ -826,7 +829,7 @@ class VaultScreenTest {
         // 저장한 로그인을 눌러도 바꾸는 칸은 없다.
         click("shop.example")
         awaitText("새 키 만들기")
-        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
         rule.onNodeWithContentDescription("뒤로").performClick()
         awaitText("접근 기록")
         click("접근 기록")

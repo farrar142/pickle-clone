@@ -1,19 +1,16 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,11 +23,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.designsystem.TopTabs
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.Memory
 import kr.co.sandcorp.pickle.protocol.ProactiveServer
@@ -39,10 +47,6 @@ import kr.co.sandcorp.pickle.protocol.deleteAllMemories
 import kr.co.sandcorp.pickle.protocol.deleteMemory
 import kr.co.sandcorp.pickle.protocol.memories
 import kr.co.sandcorp.pickle.ui.SecureScreen
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 internal const val MEMORIES_READY = true
 
@@ -62,16 +66,7 @@ internal fun KnownByPickle(factsEmpty: suspend () -> Boolean, facts: @Composable
     if (on) SecureScreen()
     Column(Modifier.fillMaxSize()) {
         if (on) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxl)) {
-                listOf(R.string.memories_told, R.string.memories_learned).forEachIndexed { i, label ->
-                    Text(
-                        stringResource(label),
-                        modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Tab) { sub = i }.padding(vertical = PickleTheme.spacing.md),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if ((sub ?: 0) == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            TopTabs(listOf(stringResource(R.string.memories_told), stringResource(R.string.memories_learned)), sub ?: 0, { sub = it })
         }
         Box(Modifier.weight(1f)) { if (on && sub == 1 && server != null) LearnedMemories(server) else facts() }
     }
@@ -109,45 +104,35 @@ private fun LearnedMemories(server: ProactiveServer) {
     val list = loaded
     when {
         list == null -> if (loadFailed) {
-            Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                Note(stringResource(R.string.memories_load_failed))
-                TextButton(onClick = { version++ }) { Text(stringResource(R.string.memories_retry)) }
-            }
+            LoadFailed(stringResource(R.string.memories_load_failed), { version++ })
+        } else {
+            Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
         }
-        list.isEmpty() -> ProactiveEmpty(R.string.memories_empty)
-        else -> Column(Modifier.fillMaxSize()) {
-            if (saveFailed) {
-                Text(
-                    stringResource(R.string.memories_save_failed),
-                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                items(list, key = { it.id }) { memory ->
-                    MemoryRow(memory, !busy, onConfirm = { act { server.api.confirmMemory(it, memory.id) } }) {
-                        act { server.api.deleteMemory(it, memory.id) }
-                    }
+        list.isEmpty() -> EmptyView(stringResource(R.string.memories_empty))
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            if (saveFailed) item { ErrorBox(stringResource(R.string.memories_save_failed), Modifier.padding(PickleTheme.spacing.screenHorizontal)) }
+            items(list, key = { it.id }) { memory ->
+                MemoryRow(memory, !busy, onConfirm = { act { server.api.confirmMemory(it, memory.id) } }) {
+                    act { server.api.deleteMemory(it, memory.id) }
                 }
             }
-            TextButton(onClick = { deletingAll = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.memories_delete_all), color = MaterialTheme.colorScheme.error)
+            item {
+                PickleButton(stringResource(R.string.memories_delete_all), { deletingAll = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
             }
         }
     }
-    if (deletingAll) {
-        AlertDialog(
-            onDismissRequest = { deletingAll = false },
-            title = { Text(stringResource(R.string.memories_delete_all_confirm)) },
-            text = { Text(stringResource(R.string.memories_delete_all_warning)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deletingAll = false
-                    act { server.api.deleteAllMemories(it) }
-                }) { Text(stringResource(R.string.memories_delete_all), color = MaterialTheme.colorScheme.error) }
+    if (deletingAll && !list.isNullOrEmpty()) {
+        PickleConfirmDialog(
+            title = stringResource(R.string.memories_delete_all_confirm, list.size),
+            confirm = stringResource(R.string.memories_delete_all),
+            onConfirm = {
+                deletingAll = false
+                act { server.api.deleteAllMemories(it) }
             },
-            dismissButton = { TextButton(onClick = { deletingAll = false }) { Text(stringResource(R.string.cancel)) } },
+            onDismiss = { deletingAll = false },
+            message = stringResource(R.string.memories_delete_all_warning),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
         )
     }
 }
@@ -156,27 +141,32 @@ private fun LearnedMemories(server: ProactiveServer) {
 private fun MemoryRow(memory: Memory, enabled: Boolean, onConfirm: () -> Unit, onDelete: () -> Unit) {
     var confirming by rememberSaveable(memory.id) { mutableStateOf(false) }
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.memories_delete_confirm)) },
-            text = { Text(stringResource(R.string.memories_delete_all_warning)) },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; onDelete() }) { Text(stringResource(R.string.memories_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        PickleConfirmDialog(
+            title = stringResource(R.string.memories_delete_confirm),
+            confirm = stringResource(R.string.memories_delete),
+            onConfirm = { confirming = false; onDelete() },
+            onDismiss = { confirming = false },
+            message = stringResource(R.string.memories_delete_all_warning),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
         )
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
-        Text(memory.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { Note("${sourceName(memory.source)} · ${memory.date?.let { eventDay(it) } ?: day(memory.observedAt)}") }
-            if (memory.confirmed) {
-                Note(stringResource(R.string.memories_confirmed))
-            } else {
-                TextButton(onClick = onConfirm, enabled = enabled) { Text(stringResource(R.string.memories_confirm)) }
-            }
-            TextButton(onClick = { confirming = true }, enabled = enabled) { Text(stringResource(R.string.memories_delete), color = MaterialTheme.colorScheme.error) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+        Column(Modifier.padding(top = PickleTheme.spacing.md)) {
+            Text(memory.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            val meta = "${sourceName(memory.source)} · ${memory.date?.let { eventDay(it) } ?: day(memory.observedAt)}"
+            Text(
+                if (memory.confirmed) "$meta · ${stringResource(R.string.memories_confirmed)}" else meta,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        Row(Modifier.fillMaxWidth()) {
+            if (!memory.confirmed) PickleButton(stringResource(R.string.memories_confirm), onConfirm, kind = ButtonKind.Text, enabled = enabled)
+            Spacer(Modifier.weight(1f))
+            PickleButton(stringResource(R.string.memories_delete), { confirming = true }, kind = ButtonKind.TextDanger, enabled = enabled)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
@@ -198,9 +188,4 @@ private fun day(at: String): String {
 private fun eventDay(date: String): String {
     val pattern = stringResource(R.string.memories_date_pattern)
     return runCatching { DateTimeFormatter.ofPattern(pattern).format(LocalDate.parse(date)) }.getOrDefault("")
-}
-
-@Composable
-private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
