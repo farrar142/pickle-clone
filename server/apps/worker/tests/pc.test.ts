@@ -359,6 +359,37 @@ describe('PC 에서 하는 일', () => {
   });
 });
 
+describe('웹 주소를 여는 명령', () => {
+  const URL_RUN = { id: 'r2', name: 'pc_run', input: { command: 'Start-Process "https://ko.wikipedia.org"', explain: '위키백과 열기' } };
+  const OPEN = { id: 'o1', name: 'browser_open', input: { url: 'https://ko.wikipedia.org' } };
+
+  it('승인 카드 없이 browser_open 으로 열라고 돌려주고, 모델은 그것으로 잇는다', async () => {
+    const ran: string[] = [];
+    const opens = createJudge({
+      places: { home: 'C:\\Users\\fake', pickle: PICKLE, program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' },
+      lookup: async (path) => ({ kind: 'facts', facts: { real: path, kind: 'missing', links: 1 } }),
+      addresses: async () => ({ kind: 'run' }),
+    });
+    const fake = new FakePc({ judge: opens, execute: async (call) => (ran.push(call.tool), { ok: true, output: { text: '열었다' } }) });
+    const h = await start(USE, (userId, phone) => add(userId, phone, { pc: fake }));
+    script([URL_RUN, OPEN]);
+    await runTask(deps(), h.taskId);
+    expect((await taskRow(h.taskId)).status).toBe('succeeded');
+    expect(ran).toEqual(['browser_open']);
+    expect(await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, h.taskId))).toEqual([]);
+    expect(await commands(h.taskId)).toEqual([]);
+    expect(scripted.seen.at(-1)!.json).toContain('browser_open 으로 여세요');
+  });
+
+  it('사용자가 그 명령을 글자 그대로 적었으면 승인을 받는다', async () => {
+    const h = await start(USE, (userId, phone) => add(userId, phone));
+    await e.t.db.insert(messages).values({ userId: h.userId, role: 'user', kind: 'text', body: { text: `PC 에서 이 명령 실행해: ${URL_RUN.input.command}` } });
+    script([URL_RUN]);
+    await runTask(deps(), h.taskId);
+    expect((await lastRequest(h.taskId)).pc).toMatchObject({ type: 'approve', request: { tool: 'pc_run' } });
+  });
+});
+
 describe('PC 의 피클 탭', () => {
   const OPEN = { id: 'o1', name: 'browser_open', input: { url: 'http://localhost/' } };
   const HAND = { id: 'h1', name: 'request_takeover', input: { reason: '사람인지 확인을 눌러 주세요' } };

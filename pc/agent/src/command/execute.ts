@@ -94,6 +94,24 @@ function report(ran: Ran, timeout: number): string {
   return [text, ...notes].filter(Boolean).join('\n');
 }
 
+const ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
+
+/**
+ * PowerShell 5.1 은 `-EncodedCommand` 로 돌면 `-OutputFormat Text` 여도 stderr 의 오류를 CLIXML 로 적는다.
+ * 오류·경고의 글만 남기고 진행 표시 같은 객체는 버린다.
+ */
+export function plainStreams(text: string): string {
+  if (!text.includes('#< CLIXML')) return text;
+  return text
+    .replace(/#< CLIXML\r?\n/g, '')
+    .replace(/<Objs Version="[\d.]+" xmlns="http:\/\/schemas\.microsoft\.com\/powershell\/2004\/04">.*?<\/Objs>/g, (xml) =>
+      Array.from(xml.matchAll(/<S S="[^"]*">([^<]*)<\/S>/g), (m) => m[1]!)
+        .join('')
+        .replace(/&(lt|gt|amp|quot|apos);/g, (_, name: string) => ENTITIES[name]!)
+        .replace(/_x([0-9A-Fa-f]{4})_/g, (_, code: string) => String.fromCharCode(parseInt(code, 16))),
+    );
+}
+
 /** UTF-8. 콘솔의 코드 페이지를 따르지 않는 프로그램의 줄은 CP949 로 읽는다. */
 export function decodeOutput(output: Buffer): string {
   const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -110,5 +128,5 @@ export function decodeOutput(output: Buffer): string {
     if (end < 0) break;
     start = end + 1;
   }
-  return lines.join('\n');
+  return plainStreams(lines.join('\n'));
 }

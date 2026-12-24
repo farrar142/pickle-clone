@@ -1,11 +1,16 @@
 // 윈도우에서만 볼 수 있는 것: 정션·심볼릭 링크·하드 링크·장치 이름·짧은 이름·받음 표시·드라이브 종류(명세 08 §9·§18).
+import { mkdtempSync, rmSync } from 'node:fs';
 import { link, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PcCall, PcInput, PcToolName } from '@pickle/pc-protocol';
 import type { PcRuntime } from '@pickle/pc-protocol/agent';
 import { FakePhone } from '@pickle/pc-protocol/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AgentState, createLookup, createRunExecutor, createWindowsRuntime, loadPlaces, parseCommand, powershell, windowsDrives, windowsInfo, windowsPowerShell, type PolicyPlaces } from '../src/index.js';
+import { MODULES } from '../src/command/classify.js';
+import { decodeOutput } from '../src/command/execute.js';
+import { runCommand } from '../src/command/powershell.js';
 import { tempDir } from './disk.js';
 
 describe.skipIf(process.platform !== 'win32')('윈도우의 경로', { timeout: 30_000 }, () => {
@@ -144,6 +149,20 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 pc_run', { timeout: 
     'cp949.txt': Buffer.from([0x8c, 0x63, 0x20, 0xc7, 0xd1, 0xb1, 0xdb]),
     'utf16.txt': Buffer.from('\uFEFF똠 한글', 'utf16le'),
   };
+
+  it('새 프로필의 첫 실행에도 진행 표시가 출력에 섞이지 않고 오류 글은 남는다', async () => {
+    const profile = mkdtempSync(join(tmpdir(), 'pickle-profile-'));
+    for (const [at, locked] of [false, true].entries()) {
+      const env = { ...process.env, USERPROFILE: profile, LOCALAPPDATA: profile, APPDATA: profile, PSModuleAnalysisCachePath: join(profile, `cache-${at}`) };
+      const ran = await runCommand('Get-Date -Year 2001; Write-Error "시험 오류 글"', { exe: windowsPowerShell(process.env.SystemRoot!), env, timeoutMs: 60_000, locked, modules: MODULES });
+      const output = decodeOutput(ran.output);
+      expect(output).toContain('2001');
+      expect(output).toContain('시험 오류 글');
+      expect(output).not.toContain('CLIXML');
+      expect(output).not.toContain('<Objs');
+    }
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  });
 
   it('확인한 승인이 없으면 승인 자리가 채워져 와도 허락받은 명령으로 돌지 않는다', async () => {
     const keep = join(places.pickle, 'keep.txt');

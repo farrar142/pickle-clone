@@ -51,7 +51,7 @@ foreach ($name in 'app', 'extension', '크롬에 넣을 것', 'bridge', 'state')
   $path = Join-Path $dir $name
   if (Test-Path -LiteralPath $path) { [IO.Directory]::Delete($path, $true) }
 }
-foreach ($name in 'node.exe', 'config.json', 'config.json.tmp', 'agent.log', 'lowered-level', 'server', 'extension-connected', 'extension-seen', 'arrange.ps1', 'uninstall-request', 'uninstall.ps1') {
+foreach ($name in 'node.exe', 'config.json', 'config.json.tmp', 'agent.log', 'lowered-level', 'server', 'extension-connected', 'extension-seen', 'arrange.ps1', 'login-env.ps1', 'uninstall-request', 'uninstall.ps1') {
   $path = Join-Path $dir $name
   if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
 }

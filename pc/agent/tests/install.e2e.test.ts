@@ -1,7 +1,7 @@
 // 윈도우 러너에서만: 설치 파일로 깔기 → 창 없이 시작 → 덮어 깔기 → 제거. 이 사용자의 레지스트리·시작 메뉴를 실제로 쓴다.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +38,7 @@ describe.skipIf(process.platform !== 'win32' || !process.env.PC_E2E)('설치와 
     vi.waitFor(
       () => {
         expect(query(APP_KEY)).toBeNull();
-        expect(readdirSync(program)).toEqual(['내 메모.txt']);
+        expect(existsSync(program) ? readdirSync(program).filter((name) => name !== '내 메모.txt') : []).toEqual([]);
       },
       { timeout: 60_000, interval: 500 },
     );
@@ -50,6 +50,26 @@ describe.skipIf(process.platform !== 'win32' || !process.env.PC_E2E)('설치와 
   afterAll(() => {
     for (const path of [built, mine, stray]) rmSync(path, { recursive: true, force: true });
   });
+
+  it('설치한 창의 PATH 를 PC 프로그램이 물려받지 않는다', async () => {
+    // 개발 도구 셸처럼 PATH 앞에 확장자 없는 `notepad` 가 있는 폴더를 둔다.
+    const tools = join(built, 'shell-tools');
+    mkdirSync(tools);
+    writeFileSync(join(tools, 'notepad'), '#!/bin/sh\n');
+    const before = process.env.PATH;
+    process.env.PATH = `${tools};${before}`;
+    try {
+      expect(setup()).toBe(0);
+    } finally {
+      process.env.PATH = before;
+    }
+    const log = () => readFileSync(join(program, 'agent.log'), 'utf8');
+    await vi.waitFor(() => expect(log()).toContain('PATH '), { timeout: 30_000, interval: 200 });
+    expect(log().toLowerCase()).not.toContain('shell-tools');
+    expect(log().toLowerCase()).toContain('system32');
+    expect(script(join(program, 'uninstall.ps1'), '-Quiet')).toBe(0);
+    await gone();
+  }, 180_000);
 
   it('옛 설치 위에 깔고 다시 덮어도 등록이 남고, 「앱 제거」로 만든 것만 사라진다', async () => {
     // 옛 zip 설치: 같은 `install.ps1` 을 바로 돌린 것.

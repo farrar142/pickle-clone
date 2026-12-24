@@ -30,7 +30,7 @@ Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 Source: "{#Payload}\*"; DestDir: "{tmp}\payload"; Flags: recursesubdirs createallsubdirs deleteafterinstall
 
 [Run]
-Filename: "{app}\node.exe"; Parameters: """{app}\app\main.js"" guide"; WorkingDir: "{app}"; Description: "확장 넣고 등록하기"; Flags: postinstall nowait skipifsilent
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\login-env.ps1"" -Guide"; WorkingDir: "{app}"; Description: "확장 넣고 등록하기"; Flags: postinstall nowait skipifsilent runhidden
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"" -Quiet -FromSetup"; Flags: runhidden; RunOnceId: "pickle"
