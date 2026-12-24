@@ -10,6 +10,8 @@ export const permissionChannel = (taskId: string): string => `pickle:permission:
 export const preemptChannel = (userId: string): string => `pickle:preempt:${userId}`;
 /** 시험(`/__dev/calls/{id}/say`)의 글이 api 에서 음성 에이전트로 가는 채널. */
 export const callSayChannel = (callId: string): string => `pickle:call-say:${callId}`;
+/** 세션 하나가 폐기됐음을 그 세션의 열린 연결에 알리는 채널(명세 09 §5). */
+export const sessionCutChannel = (sessionId: string): string => `pickle:session-cut:${sessionId}`;
 const statusKey = (userId: string): string => `pickle:status:${userId}`;
 /** 상태 줄이 어떤 이유로 안 지워져도 이 시간 뒤엔 사라진다. */
 /** worker 가 차례 도중 갱신한다. 죽으면 이 시간 뒤에 사라진다. */
@@ -61,4 +63,9 @@ export async function publishStatus(redis: Redis, userId: string, text: string |
 
 export async function currentStatus(redis: Redis, userId: string): Promise<string | null> {
   return redis.get(statusKey(userId));
+}
+
+/** 폐기한 세션의 열린 WebSocket 을 바로 닫게 한다. 폐기를 DB 에 적은 뒤에 부른다. */
+export async function publishSessionCut(redis: Redis, sessionIds: string[]): Promise<void> {
+  for (const id of sessionIds) await redis.publish(sessionCutChannel(id), '{}');
 }

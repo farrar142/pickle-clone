@@ -183,6 +183,13 @@
       "when": 1798099148452,
       "tag": "0025_external_identity_provider",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798101132903,
+      "tag": "0026_session_method",
+      "breakpoints": true
     }
   ]
 }

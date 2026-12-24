@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
-import { events, messages, users } from '@pickle/db';
+import { events, messages, sessions, users } from '@pickle/db';
 import { changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope } from '@pickle/events';
 import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -76,15 +76,25 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
     // 만료 시각에 4401 로 닫는다.
     const delay = Math.min(Math.max(expiresAtMs - now(), 0), MAX_TIMER_MS);
     const expiry = setTimeout(() => closeSocket(CLOSE_TOKEN_EXPIRED, 'token_expired'), delay);
+    let uncut: (() => Promise<void>) | null = null;
     socket.on('close', () => {
       closed = true;
       clearTimeout(expiry);
       void unsubscribe?.();
+      void uncut?.();
     });
     socket.on('error', () => socket.terminate());
 
     // 재접속 순서: 구독 먼저 → hello → DB 재생 → 쌓인 실시간 → 이후 실시간.
     void (async () => {
+      // 세션이 폐기되면 만료를 기다리지 않고 닫는다. 앱은 갱신을 시도하고, 거절되면 로그아웃한다.
+      const cut = () => closeSocket(CLOSE_TOKEN_EXPIRED, 'session_revoked');
+      const offCut = await subscriber.subscribeSessionCut(req.auth!.sessionId, cut);
+      if (closed) return void offCut();
+      uncut = offCut;
+      // 인증과 구독 사이에 폐기됐으면 알림을 놓쳤다.
+      const [alive] = await db.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, req.auth!.sessionId), isNull(sessions.revokedAt))).limit(1);
+      if (!alive) return cut();
       const off = await subscriber.subscribe(userId, (env) => {
         if (!live) early.push(env);
         else void enqueue(() => deliver(env));
