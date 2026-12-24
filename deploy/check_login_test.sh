@@ -11,7 +11,7 @@ case "$*" in
   *openid-configuration*) echo '{"issuer":"https://idp.test","authorization_endpoint":"https://idp.test/authorize","token_endpoint":"https://idp.test/token","jwks_uri":"https://idp.test/jwks","token_endpoint_auth_methods_supported":["client_secret_post"]}' ;;
   */jwks) echo "{\"keys\":[${NO_KEYS:-{\"kty\":\"OKP\"\}}]}" ;;
   */token) if grep -q 'client_secret=s3cret-value"'; then echo '{"error":"invalid_grant"}'; else echo '{"error":"invalid_client"}'; fi ;;
-  *auth/start*provider=google*) printf 'https://idp.test/login/google?next=x' ;;
+  *auth/start?provider=google\&app_challenge=*) printf 'https://idp.test/login/google?next=x' ;;
   *auth/start*) ;;
   *https://idp.test/authorize*redirect_uri=https%3A%2F%2Fapp.test*) printf '302 https://app.test/auth/callback?code=x' ;;
   *https://idp.test/authorize*) printf '400 ' ;;

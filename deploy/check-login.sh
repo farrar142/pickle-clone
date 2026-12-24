@@ -158,7 +158,7 @@ for name in $names; do
       opens "$target" || bad "버튼 $id 의 발급자 주소가 답하지 않는다"
     fi
     [ -n "$api" ] || continue
-    to="$(curl -sS --max-time 7 -o /dev/null -w '%{redirect_url}' "${api%/}/auth/start?provider=$id&challenge=$(printf 'a%.0s' {1..43})" 2>/dev/null)"
+    to="$(curl -sS --max-time 7 -o /dev/null -w '%{redirect_url}' "${api%/}/auth/start?provider=$id&app_challenge=$(printf 'a%.0s' {1..43})" 2>/dev/null)"
     want="${entry%%'{authorize_path}'*}"
     case "$to" in
       "" | */app/ticket\?*) bad "버튼 $id 가 발급자로 넘어가지 않는다" ;;
