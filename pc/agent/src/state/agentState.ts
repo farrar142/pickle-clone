@@ -1,7 +1,7 @@
 // PC 가 디스크에 남기는 것: 실행 기록(7일), 일마다의 표시와 오염 기록(90일). 명세 08 §10·§13·§14.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join, win32 } from 'node:path';
 import type { AskReason } from '@pickle/pc-protocol';
 import type { Journal, MarkStore, TaskMarks } from '@pickle/pc-protocol/agent';
 
@@ -17,6 +17,17 @@ type Shelf = keyof typeof TTL;
 
 const name = (key: string): string => `${createHash('sha256').update(key, 'utf8').digest('hex')}.json`;
 const NO_MARKS = { tainted: false, pcRead: false, sent: 0, sites: [] as string[], homeSites: [] as string[] };
+
+/** 시각을 알 수 없으면 바뀐 것으로 본다. */
+function changedSince(path: string, since: number): boolean {
+  if (since === 0) return true;
+  try {
+    const s = statSync(path);
+    return Math.max(s.mtimeMs, s.ctimeMs, s.birthtimeMs) >= since;
+  } catch {
+    return true;
+  }
+}
 
 export class AgentState {
   readonly journal: Journal = {
@@ -74,7 +85,31 @@ export class AgentState {
   }
 
   isTainted(path: string, content: Buffer): boolean {
-    return this.taintKeys(path, content).some((key) => this.read('tainted', key) === true);
+    return this.taintKeys(path, content).some((key) => this.read('tainted', key) === true) || this.inTaintedTree(path);
+  }
+
+  /**
+   * 파일마다 적을 수 없을 때: 폴더 아래에서 `since` 뒤에 바뀐 파일을 모두 기록된 것으로 본다(0 이면 모두).
+   * 돌려주는 함수로 거둔다.
+   */
+  recordTaintedTree(folder: string, since: number): () => void {
+    const key = `tree:${folder.toLowerCase()}`;
+    const list = (): number[] => this.read<number[]>('tainted', key) ?? [];
+    this.write('tainted', key, [...list(), since]);
+    return () => {
+      const rest = list();
+      const at = rest.indexOf(since);
+      if (at >= 0) rest.splice(at, 1);
+      this.write('tainted', key, rest);
+    };
+  }
+
+  private inTaintedTree(path: string): boolean {
+    for (let dir = win32.dirname(path), last = path; dir !== last; last = dir, dir = win32.dirname(dir)) {
+      const since = this.read<number[]>('tainted', `tree:${dir.toLowerCase()}`);
+      if (since?.length && changedSince(path, Math.min(...since))) return true;
+    }
+    return false;
   }
 
   /** 일마다 보관함으로 보낸 파일 수. `limit` 에 닿았으면 false. */

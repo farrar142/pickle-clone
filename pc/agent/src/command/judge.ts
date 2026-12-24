@@ -2,7 +2,7 @@
 import { win32 } from 'node:path';
 import type { AskReason, JudgeQuery } from '@pickle/pc-protocol';
 import type { CommandJudge, Lookup, PathFacts } from '../policy/judge.js';
-import { isExecutablePath, protectedPath, SECRET_FOLDERS, type PolicyPlaces } from '../policy/rules.js';
+import { isExecutablePath, makesHwp, protectedPath, SECRET_FOLDERS, type PolicyPlaces } from '../policy/rules.js';
 import { badSegment, expandPath, isInside, type Blocked } from '../policy/winPath.js';
 import { classify, type Classification, type PathUse } from './classify.js';
 import type { ParsedCommand } from './tree.js';
@@ -27,6 +27,8 @@ export interface Analysis extends Classification {
   creates: string[];
   /** 복사·옮기기·이름 바꾸기의 원본. 내용은 나오지 않고 새 이름으로 옮겨 간다. */
   carries: string[];
+  /** 통째로 옮기거나 복사하는 폴더. */
+  moves: { from: string; to: string }[];
 }
 
 interface Resolved {
@@ -65,12 +67,14 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
   const reads: string[] = [];
   const creates: string[] = [];
   const carries: string[] = [];
+  const moves: Analysis['moves'] = [];
 
-  async function create(path: string, base?: string): Promise<void> {
+  /** `source` 는 복사·옮기기·이름 바꾸기의 원본. */
+  async function create(path: string, base?: string, source?: string): Promise<void> {
     const target = await resolve(path, base);
     if (!target) return unknown();
     if (target.facts.kind !== 'missing') unknown('overwrite');
-    if (executable(target)) unknown('executable');
+    if (executable(target) || makesHwp(target.path, source)) unknown('executable');
     creates.push(target.facts.real);
   }
 
@@ -82,6 +86,18 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
       return null;
     }
     return found;
+  }
+
+  /** 옮길 원본. 폴더는 묻고, 안에 든 것의 기록을 따라가게 돌려준다. */
+  async function source(path: string): Promise<Resolved | null> {
+    const found = await resolve(path);
+    if (found?.facts.kind === 'dir') {
+      unknown();
+      return found;
+    }
+    const from = await file(path);
+    if (from) carries.push(from.facts.real);
+    return from;
   }
 
   async function check(use: PathUse): Promise<void> {
@@ -101,21 +117,23 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
         return create(use.path);
       case 'copy':
       case 'move': {
-        const from = await file(use.from);
+        const from = await source(use.from);
         if (!from) return;
-        carries.push(from.facts.real);
         const to = await resolve(use.to);
         if (!to) return unknown();
         // 폴더로 보내면 그 안에 같은 이름이 생긴다.
-        if (to.facts.kind === 'dir') return create(win32.join(to.facts.real, win32.basename(from.facts.real)));
-        return create(use.to);
+        const inside = to.facts.kind === 'dir';
+        const target = inside ? win32.join(to.facts.real, win32.basename(from.facts.real)) : use.to;
+        if (from.facts.kind === 'dir') return void moves.push({ from: from.facts.real, to: inside ? target : to.facts.real });
+        return create(target, undefined, from.facts.real);
       }
       case 'rename': {
-        const from = await file(use.from);
+        const from = await source(use.from);
         if (!from) return;
-        carries.push(from.facts.real);
         if (badSegment(use.newName) || use.newName === '.') return unknown();
-        return create(use.newName, win32.dirname(from.facts.real));
+        const beside = win32.dirname(from.facts.real);
+        if (from.facts.kind === 'dir') return void moves.push({ from: from.facts.real, to: win32.join(beside, use.newName) });
+        return create(use.newName, beside, from.facts.real);
       }
       case 'open': {
         const found = await resolve(use.path);
@@ -143,7 +161,7 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
     for (const literal of parsed.literals.flatMap((l) => [l, ...l.split(/[\s'"`;|()]+/)])) if (/^~|[\\/]/.test(literal)) await resolveLiteral(literal);
     const result = classify(parsed);
     for (const use of result.paths) await check(use);
-    return { ...result, kind: 'classified', folder, reads, creates, carries, reasons: [...new Set([...reasons, ...result.reasons])] };
+    return { ...result, kind: 'classified', folder, reads, creates, carries, moves, reasons: [...new Set([...reasons, ...result.reasons])] };
   } catch (e) {
     if (e instanceof Stop) return e.block;
     throw e;

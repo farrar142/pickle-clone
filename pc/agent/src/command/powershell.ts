@@ -49,6 +49,8 @@ export interface Ran {
 }
 
 function run(script: string, commands: readonly string[], o: RunOptions): Promise<Ran> {
+  // 멈춘 뒤에는 띄우지 않는다. 띄우고 나서 끝내면 그 사이에 명령이 돌 수 있다.
+  if (o.signal?.aborted) return Promise.resolve({ code: null, stdout: Buffer.alloc(0), output: Buffer.alloc(0), truncated: false, timedOut: false });
   return new Promise((resolve, reject) => {
     const child = spawn(o.exe, args(script), { cwd: o.cwd, env: commandEnv(o.env ?? process.env), windowsHide: true, detached: process.platform !== 'win32' });
     const output: Buffer[] = [];
@@ -71,7 +73,6 @@ function run(script: string, commands: readonly string[], o: RunOptions): Promis
       stop();
     }, o.timeoutMs);
     o.signal?.addEventListener('abort', stop, { once: true });
-    if (o.signal?.aborted) stop();
 
     let drain: NodeJS.Timeout | undefined;
     let settled = false;

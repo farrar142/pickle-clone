@@ -43,6 +43,7 @@ const EXECUTABLE_EXTENSIONS = new Set(
     // 매크로가 들 수 있는 문서·데이터베이스·조회
     'doc dot docm dotm xls xlt xla xlm xll xlam xlsm xlsb xltm ppt pot pps ppa pptm potm ppam ppsm pub one onepkg iqy rqy dqy oqy slk',
     'accda accdb accde accdr accdt ade adp mad maf mag mam maq mar mas mat mau mav maw mda mdb mde mdt mdw mdz',
+    'sldm vsd vss vst vsdm vssm vstm mpp mpt mht mhtml hml',
   ]
     .join(' ')
     .split(' '),
@@ -69,3 +70,11 @@ export function isExecutablePath(path: string, pickle: string): boolean {
     (folders.includes('start menu') && folders.includes('startup'))
   );
 }
+
+const isHwp = (path: string): boolean => /\.hwp[. ]*$/i.test(path);
+
+/**
+ * `.hwp` 는 늘 쓰는 문서라 옮기기·복사·이름 바꾸기는 묻지 않는다. 글로 적어 만들거나 다른 꼴을 `.hwp` 로 바꾸면
+ * 문서가 아니라 스크립트가 든 글(HWPML)일 수 있어 실행 파일로 친다.
+ */
+export const makesHwp = (path: string, source?: string): boolean => isHwp(path) && !(source && isHwp(source));
