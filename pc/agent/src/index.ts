@@ -30,3 +30,6 @@ export * from './screen/powershell.js';
 export * from './policy/screen.js';
 export * from './screen/forbidden.js';
 export * from './screen/grants.js';
+export * from './policy/screenAct.js';
+export * from './screen/act.js';
+export * from './screen/typed.js';

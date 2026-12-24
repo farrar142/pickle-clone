@@ -337,6 +337,9 @@ function Read-Tree($id) {
         elseif ($node.GetCachedPropertyValue($ae::IsValuePatternAvailableProperty) -and $node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$current)) { $item.value = [string]$current.Current.Value }
         elseif (($item.type -eq 'Document' -or $item.type -eq 'Edit') -and $node.GetCachedPropertyValue($ae::IsTextPatternAvailableProperty) -and $node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$current)) { $item.value = [string]$current.DocumentRange.GetText(20000) }
         if ($item.value -and $item.value.Length -gt 20000) { $item.value = $item.value.Substring(0, 20000) }
+        if (-not $c.IsPassword -and ($item.type -eq 'Edit' -or $item.type -eq 'Document' -or $item.type -eq 'ComboBox') -and $node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$current)) {
+          foreach ($range in $current.GetSelection()) { if ($range.GetText(1)) { $item.selectedText = $true } }
+        }
         if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$current) -and $current.Current.IsSelected) { $item.selected = $true }
         $refs[$ref] = @{ node = $node; type = $item.type; name = $item.name; runtime = ($node.GetRuntimeId() -join '.') }
         [void]$list.Add($item)

@@ -53,6 +53,8 @@ export interface ScreenElement {
   selected?: boolean;
   focused?: boolean;
   defaultButton?: boolean;
+  /** 글 칸에 고른 글이 있다. */
+  selectedText?: boolean;
 }
 
 /** 창 하나의 그림. 긴 변은 `SHOT_EDGE` 까지 줄인다. */

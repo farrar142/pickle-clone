@@ -19,7 +19,7 @@ $many = New-Object Windows.Forms.TextBox
 $many.Multiline = $true; $many.AcceptsReturn = $true; $many.SetBounds(240, 20, 140, 120)
 $button.Add_Click({ $button.Text = 'PickleClicked' })
 $form.Controls.AddRange(@($plain, $secret, $button, $many))
-$form.Add_Shown({ [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
+$form.Add_Shown({ $many.Text = 'picked'; $many.SelectAll(); [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
 [void]$form.ShowDialog()
 `;
 
@@ -77,6 +77,8 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     expect(elements).toContainEqual(expect.objectContaining({ type: 'Edit', value: '한글' }));
     expect(elements.filter((e) => e.password)).toHaveLength(1);
     expect(JSON.stringify(elements)).not.toContain('PickleSecret9');
+    expect(elements.find((e) => e.value === 'picked')?.selectedText).toBe(true);
+    expect(elements.find((e) => e.value === '한글')?.selectedText).toBeUndefined();
   });
 
   it('그림에서 비밀번호 칸은 검다', async () => {
