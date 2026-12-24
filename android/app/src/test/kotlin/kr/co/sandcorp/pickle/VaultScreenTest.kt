@@ -1,6 +1,9 @@
 package kr.co.sandcorp.pickle
 
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.platform.ViewRootForTest
@@ -37,7 +40,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -449,10 +456,11 @@ class VaultScreenTest {
         )
         openLog()
         val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
-        scrollTo(memo)
-        rule.onNodeWithText(memo).performClick()
+        val row = "가짜 작업 · shop.example를 거쳐 pay.example"
+        scrollTo(row)
+        rule.onNodeWithText(row).performClick()
         awaitText("넣은 주소")
-        rule.onAllNodesWithText(memo).assertCountEquals(2)
+        rule.onNodeWithText(memo).assertExists()
         rule.onNodeWithText("넣은 주소").assertExists()
         rule.onNodeWithText("지금은 삭제했어요").assertExists()
     }
@@ -464,7 +472,7 @@ class VaultScreenTest {
         val memo = "「가짜 작업」 작업에서 shop.example를 거쳐 pay.example에 저장한 값을 넣음"
         node.event(System.currentTimeMillis(), "secret_release", """{"t":"secret_release","name":"SECRET_FAKE","record_id":"gone","origin":"https://pay.example","context":"$memo"}""")
         openLog()
-        scrollTo(memo)
+        scrollTo("가짜 작업 · shop.example를 거쳐 pay.example")
     }
 
     @Test
@@ -505,6 +513,8 @@ class VaultScreenTest {
         awaitText("넣지 않기")
         click("넣지 않기")
         awaitText("넣지 않았어요")
+        for (kept in listOf("가짜 주문", "합계 1,000원", "끝 1111", "pay.example", "shop.example")) rule.onNodeWithText(kept).assertExists()
+        rule.onNodeWithText("결제하고 이곳에 넣기").assertDoesNotExist()
         assertEquals("closed", node.sent("POST", "/v1/vault/requests/req-1/dismiss").single().getValue("reason").jsonPrimitive.content)
     }
 
@@ -560,8 +570,8 @@ class VaultScreenTest {
         type("CVC", "000")
         type("카드 명의자", "FAKE HOLDER")
         click("저장")
-        awaitText("카드 추가")
-        assertEquals(1, server.requests.count { it.method == "POST" && it.path == "/v1/vault/items" })
+        // "카드 추가" 는 입력 화면 제목에도 있어, 저장 요청이 갔는지를 직접 기다린다.
+        rule.waitUntil(5_000) { saves() == 1 }
     }
 
     @Test
@@ -605,6 +615,32 @@ class VaultScreenTest {
         click("금고에 저장")
         awaitText("만료된 카드예요")
         assertEquals(0, saves())
+    }
+
+    @Test
+    fun 카드_번호_칸은_나눠_보이면서_중간에서_지우고_넣어도_숫자만_바뀐다() {
+        makeKey()
+        openPage("연결된 결제 수단", unlock = true)
+        awaitText("카드 추가")
+        click("카드 추가")
+        awaitField("카드 번호")
+        val number = rule.onNodeWithContentDescription("카드 번호")
+        fun shown() = number.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        number.performTextInput("4111111111111111")
+        assertEquals("4111 1111 1111 1111", shown())
+        // 커서 자리는 나눔표를 뺀 값 기준이다. 다섯 번째 숫자 뒤에서 9 를 넣고 지운다.
+        number.performTextInputSelection(TextRange(5))
+        number.performTextInput("9")
+        assertEquals("4111 1911 1111 1111 1", shown())
+        // 둘째 묶음 맨 앞(나눔표 바로 뒤)에서 지우면 그 앞 숫자가 지워진다.
+        number.performTextClearance()
+        number.performTextInput("123456789")
+        number.performTextInputSelection(TextRange(4))
+        number.performKeyInput { pressKey(Key.Backspace) }
+        assertEquals("1235 6789", shown())
+        number.performTextClearance()
+        number.performTextInput("123456789")
+        assertEquals("1234 5678 9", shown())
     }
 
     @Test
@@ -777,6 +813,7 @@ class VaultScreenTest {
         scrollTo("이 기록을 확인하지 못했어요")
         scrollTo("로그인 상태 2건")
         rule.onNodeWithText("로그인 상태를 불러왔어요").assertDoesNotExist()
+        rule.onNodeWithText("가짜 작업", substring = true).assertDoesNotExist()
         click("로그인 상태 2건")
         rule.onAllNodesWithText("로그인 상태를 불러왔어요").assertCountEquals(2)
     }

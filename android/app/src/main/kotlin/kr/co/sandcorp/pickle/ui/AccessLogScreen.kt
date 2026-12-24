@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,14 +8,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -149,6 +153,7 @@ private fun Summary(log: AccessReport) {
 }
 
 /** 「설정」: 접근 유지 기간과 끄기·켜기. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScope, onChanged: () -> Unit) {
     val setting = log.setting?.takeIf { it.on }
@@ -180,6 +185,7 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                 Text(stringResource(R.string.vault_access_period), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
                 Text(stringResource(R.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
             }
+            val thumb = PickleTheme.sizes.iconMd
             Slider(
                 value = days,
                 onValueChange = { days = it.roundToInt().toFloat() },
@@ -190,6 +196,17 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                 valueRange = 1f..30f,
                 enabled = !busy,
                 modifier = Modifier.testTag(ACCESS_DAYS_TAG),
+                // 가는 선과 둥근 손잡이.
+                thumb = { Box(Modifier.size(thumb).background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)) },
+                track = { state ->
+                    SliderDefaults.Track(
+                        state,
+                        Modifier.height(PickleTheme.sizes.progressWidth),
+                        enabled = !busy,
+                        drawStopIndicator = null,
+                        thumbTrackGapSize = PickleTheme.spacing.none,
+                    )
+                },
             )
             Row(Modifier.fillMaxWidth()) {
                 Note(stringResource(R.string.vault_access_period_days, 1))
@@ -208,7 +225,7 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     ListRow(
         what(entry),
-        detail = if (entry.verified) memo else stringResource(R.string.vault_log_row_unverified),
+        detail = if (entry.verified) memo?.let(::rowDetail) else stringResource(R.string.vault_log_row_unverified),
         onClick = onClick,
         leading = if (entry.verified) {
             null
@@ -229,7 +246,6 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         ListRow(
             stringResource(R.string.vault_log_states, row.size),
-            detail = "「${row.first().task.orEmpty()}」 작업",
             onClick = { expanded = !expanded },
             trailing = {
                 Note(zoned(row.first().timeMs).format(TIME))
@@ -339,6 +355,14 @@ internal fun memoText(context: String, origin: String): String {
     val filled = runCatching { URI(origin).host }.getOrNull()?.takeIf { it != top } ?: return context
     return context.substring(0, match.range.first) + "」 작업에서 ${top}를 거쳐 ${filled}에 저장한 값을 넣음"
 }
+
+/** 목록 줄의 「목적 · 주소」. 값을 넣거나 로그인 상태를 다룬 메모가 아니면 그대로다. 전체 문장은 상세에 있다. */
+internal fun rowDetail(memo: String): String {
+    val (task, address) = TASK_MEMO.matchEntire(memo)?.destructured ?: return memo
+    return "$task · $address"
+}
+
+private val TASK_MEMO = Regex("「(.+)」 작업에서 (.+?)(?:에 저장한 값을 넣음| 로그인 상태를 (?:되살림|남김))")
 
 private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣음$")
 

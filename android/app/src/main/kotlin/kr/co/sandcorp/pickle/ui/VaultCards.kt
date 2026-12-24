@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -61,6 +64,7 @@ private val FORMS = setOf("login", "access", "code", "card", "secret", "card_sit
 private const val PURCHASE_TITLE_MAX = 40
 private const val PURCHASE_LINE_MAX = 60
 private const val PURCHASE_LINES = 5
+private const val STACKED_FONT_SCALE = 1.3f
 
 /** 「넣는 곳」 확인에 필요한 것. 호스트는 서버가 지금 화면에서 정한 그대로다. */
 private class CardSite(val cardLast4: String, val recordId: String, val chain: List<String>, val purchaseTitle: String?, val purchaseLines: List<String>)
@@ -181,8 +185,9 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
     CardFrame(open, close) {
         Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         if (form == "secret" && site.isNotEmpty()) Muted(site)
+        // 닫힌 뒤에도 무엇을 어디에 넣으려던 것인지는 남는다.
+        if (cardSite != null) CardSiteRows(cardSite)
         ended?.let { ResultLine(if (done) ResultKind.Succeeded else ResultKind.Declined, it) }
-        if (cardSite != null && open) CardSiteRows(cardSite)
         if (open) {
             KeyGate(vault, subject) {
                 if (actions.error == VaultError.AccessOff) {
@@ -304,23 +309,52 @@ private fun SecretValueForm(vault: Vault, actions: CardActions, requestId: Strin
 /** 「피클이 적은 내용」은 주소 줄보다 위의 떨어진 칸, 「넣는 곳」과 「거쳐 온 화면」은 단추 바로 위다. */
 @Composable
 private fun CardSiteRows(site: CardSite) {
-    FieldRow(stringResource(R.string.vault_card_row), stringResource(R.string.vault_card_tail, site.cardLast4))
+    LabelValues(listOf(stringResource(R.string.vault_card_row) to stringResource(R.string.vault_card_tail, site.cardLast4)))
     if (site.purchaseTitle != null || site.purchaseLines.isNotEmpty()) {
         QuoteBlock(stringResource(R.string.vault_model_said)) {
             site.purchaseTitle?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             for (line in site.purchaseLines) Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     // 호스트는 자르지 않는다. 끝을 감추면 다른 곳으로 읽힌다.
-    FieldRow(stringResource(R.string.vault_fill_at), site.chain.last())
-    if (site.chain.size > 1) FieldRow(stringResource(R.string.vault_came_through), site.chain.dropLast(1).joinToString("\n"))
+    LabelValues(
+        buildList {
+            add(stringResource(R.string.vault_fill_at) to site.chain.last())
+            if (site.chain.size > 1) add(stringResource(R.string.vault_came_through) to site.chain.dropLast(1).joinToString("\n"))
+        },
+    )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
+/** 라벨·값 한 줄. 값의 왼쪽 끝을 맞추고, 글씨를 크게 키우면 라벨 아래에 값을 둔다. */
 @Composable
-private fun FieldRow(label: String, value: String) {
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge)
+private fun LabelValues(rows: List<Pair<String, String>>) {
+    val stacked = LocalDensity.current.fontScale > STACKED_FONT_SCALE
+    val columnGap = PickleTheme.spacing.lg
+    val rowGap = PickleTheme.spacing.sm
+    Layout(
+        content = {
+            for ((label, value) in rows) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleMedium)
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val labels = measurables.filterIndexed { i, _ -> i % 2 == 0 }.map { it.measure(loose) }
+        val labelWidth = if (stacked) 0 else labels.maxOf { it.width } + columnGap.roundToPx()
+        val values = measurables.filterIndexed { i, _ -> i % 2 == 1 }.map { it.measure(loose.copy(maxWidth = (constraints.maxWidth - labelWidth).coerceAtLeast(0))) }
+        val heights = labels.indices.map { if (stacked) labels[it].height + values[it].height else maxOf(labels[it].height, values[it].height) }
+        layout(constraints.maxWidth, heights.sum() + rowGap.roundToPx() * (rows.size - 1)) {
+            var y = 0
+            for (i in labels.indices) {
+                labels[i].placeRelative(0, y)
+                values[i].placeRelative(labelWidth, if (stacked) y + labels[i].height else y)
+                y += heights[i] + rowGap.roundToPx()
+            }
+        }
     }
 }
 
