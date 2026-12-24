@@ -48,6 +48,8 @@ jobs:
       server: ${{ needs.reuse.outputs.server != 'false' }}
       app: ${{ needs.reuse.outputs.app != 'false' }}
     uses: ./.github/workflows/pr-check.yml
+    secrets:
+      PUBLIC_DENY_WORDS: ${{ secrets.PUBLIC_DENY_WORDS }}
     permissions:
       contents: read
 

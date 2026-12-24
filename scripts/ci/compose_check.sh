@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17 의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7 의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -19,8 +19,10 @@ fourth_keys="$(awk '/^## 11[.] /{f=1;next} f&&/^## /{exit} f&&/^\|/' docs/spec/0
 sixth_keys="$(awk '/^## 14[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/06-proactive.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 seventh_keys="$(awk '/^## 16[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/07-calls.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 eighth_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/08-my-pc.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
-[ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" | sort -u)"
+# 아홉째 조각의 메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
+ninth_keys="$(grep -oE '\bMAIL_[A-Z_]+' docs/spec/09-login.md | sort -u)"
+[ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -229,13 +231,15 @@ LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.y
 # 스테이징에 새 필수 값을 두지 않는다.
 [ "$(grep -oE '\$\{[A-Z_]+:\?' docker-compose.staging.yml | grep -cvE 'APP_IMAGE|LIVE_')" = 0 ] || { echo "✗ 스테이징 compose 에 새 필수 값이 있다" >&2; exit 1; }
 # 6) 셀프 로그인(compose.self.yaml). .env 에 SELF_LOGIN=1 을 적어도 운영·스테이징에서는 꺼져 있다.
-printf '%s\n' SELF_LOGIN=1 SELF_ACCESS_CODE=marker-self-access-code >>"$tmp/.env"
+printf '%s\n' SELF_LOGIN=1 LOGIN_METHODS=code SELF_ACCESS_CODE=marker-self-access-code >>"$tmp/.env"
 for overlay in "" "-f docker-compose.staging.yml"; do
   # shellcheck disable=SC2086
   LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml $overlay --project-directory "$tmp" config --format json \
     | node -e '
 const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
 if (c.services.api.environment.SELF_LOGIN !== "") { console.error("✗ 운영·스테이징에서 SELF_LOGIN 이 켜질 수 있다"); process.exit(1); }
+// 접속 코드가 비면 LOGIN_METHODS 에 code 를 적어도 api 가 시작하지 않는다(명세 09 §3).
+if (c.services.api.environment.SELF_ACCESS_CODE !== "") { console.error("✗ 운영·스테이징에서 LOGIN_METHODS 의 code 가 켜질 수 있다"); process.exit(1); }
 '
 done
 ! grep -q 'SELF_LOGIN: "1"' docker-compose*.yml || { echo "✗ 셀프 로그인을 켜는 것은 compose.self.yaml 뿐이어야 한다" >&2; exit 1; }

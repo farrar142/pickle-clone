@@ -1,6 +1,6 @@
 /**
  * Anthropic workload identity federation.
- * 발급자(Sandcorp-Auth)의 짧은 JWT 를 Anthropic 액세스 토큰으로 바꿔 `Authorization: Bearer` 로 쓴다.
+ * 발급자(외부 OIDC)의 짧은 JWT 를 Anthropic 액세스 토큰으로 바꿔 `Authorization: Bearer` 로 쓴다.
  * 교환마다 새 JWT 를 받는다(`jti` 는 한 번만 쓸 수 있다). 액세스 토큰은 만료 전까지 프로세스 안에 둔다.
  * 비밀·JWT·액세스 토큰은 오류 메시지에 싣지 않는다.
  */
