@@ -1,8 +1,6 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +16,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.ui.call.PhoneRecordLink
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -62,25 +63,29 @@ internal fun BubbleExtras(item: ChatItem) {
         return
     }
     if (!checked) return
-    TextButton(onClick = { confirming = true }) { Text(stringResource(if (item.isBriefing) R.string.schedules_remove_briefing else R.string.schedules_remove)) }
+    PickleButton(
+        stringResource(if (item.isBriefing) R.string.schedules_remove_briefing else R.string.schedules_remove),
+        onClick = { confirming = true },
+        kind = if (item.isBriefing) ButtonKind.Text else ButtonKind.TextDanger,
+    )
     if (failed) Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_failed else R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_confirm else R.string.schedules_delete_confirm)) },
-            text = { Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_warning else R.string.schedules_delete_warning)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    failed = false
-                    scope.launch {
-                        val r = server.sessions.authorized { server.api.deleteSchedule(it, id) }
-                        // 다른 데서 이미 지운 것(404)도 지운 것이다.
-                        if (r is ApiResult.Ok || (r is ApiResult.Failure && r.status == 404)) removed = true else failed = true
-                    }
-                }) { Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing else R.string.schedules_delete), color = MaterialTheme.colorScheme.error) }
+        PickleConfirmDialog(
+            title = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_confirm else R.string.schedules_delete_confirm),
+            message = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_warning else R.string.schedules_delete_warning),
+            confirm = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing else R.string.schedules_delete),
+            dismiss = stringResource(R.string.cancel),
+            danger = !item.isBriefing,
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                failed = false
+                scope.launch {
+                    val r = server.sessions.authorized { server.api.deleteSchedule(it, id) }
+                    // 다른 데서 이미 지운 것(404)도 지운 것이다.
+                    if (r is ApiResult.Ok || (r is ApiResult.Failure && r.status == 404)) removed = true else failed = true
+                }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }

@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +43,8 @@ internal fun InviteLinkButton(
     ui: ContactsUi,
     modifier: Modifier = Modifier,
     links: Loader<InviteLinks> = rememberLoad(Unit) { ui.service.inviteLinks() },
+    /** 말풍선 아래에서는 글자 버튼이다. */
+    asLink: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -54,27 +58,30 @@ internal fun InviteLinkButton(
         else -> null
     }
     Column(modifier) {
-        Button(
-            onClick = {
-                busy = true
-                failed = null
-                scope.launch {
-                    when (val r = ui.service.createInviteLink()) {
-                        is ApiResult.Ok -> {
-                            created = r.value
-                            share(context, r.value.url)
-                            links.reload()
-                        }
-                        // 한도·30일 제한은 서버의 문구를 그대로 보인다.
-                        is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 403 || r.status == 409 } ?: fallback
-                        is ApiResult.NetworkError -> failed = fallback
+        val create: () -> Unit = {
+            busy = true
+            failed = null
+            scope.launch {
+                when (val r = ui.service.createInviteLink()) {
+                    is ApiResult.Ok -> {
+                        created = r.value
+                        share(context, r.value.url)
+                        links.reload()
                     }
-                    busy = false
+                    // 한도·30일 제한은 서버의 문구를 그대로 보인다.
+                    is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 403 || r.status == 409 } ?: fallback
+                    is ApiResult.NetworkError -> failed = fallback
                 }
-            },
-            enabled = !busy && blocked == null && links.state !is Load.Loading,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.invite_link_create)) }
+                busy = false
+            }
+        }
+        val canCreate = !busy && blocked == null && links.state !is Load.Loading
+        val label = stringResource(R.string.invite_link_create)
+        if (asLink) {
+            PickleButton(label, create, kind = ButtonKind.Text, enabled = canCreate)
+        } else {
+            Button(onClick = create, enabled = canCreate, modifier = Modifier.fillMaxWidth()) { Text(label) }
+        }
         blocked?.let { Note(stringResource(it)) }
         failed?.let { ErrorText(it) }
         // 취소한 링크는 다시 내놓지 않는다.

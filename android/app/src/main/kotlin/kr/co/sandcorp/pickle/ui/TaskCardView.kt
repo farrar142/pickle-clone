@@ -1,0 +1,73 @@
+package kr.co.sandcorp.pickle.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.StatusCard
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.interpreter.ResolvedNode
+import kr.co.sandcorp.pickle.interpreter.Value
+import kr.co.sandcorp.pickle.interpreter.stringify
+
+internal const val TASK_CARD = "task-card"
+
+/** 작업 카드 번들의 글: 제목, 머리띠에 둘 상태, 아래 설명. */
+internal data class TaskCardText(val title: String, val status: String, val captions: List<String>)
+
+/** 글과 줄로만 된 카드를 읽는다. 다른 것이 섞였으면 null(번들 그대로 그린다). */
+internal fun taskCardText(root: ResolvedNode): TaskCardText? {
+    if (root.type != "Card") return null
+    var title: String? = null
+    val status = mutableListOf<String>()
+    val captions = mutableListOf<String>()
+    for (child in root.children.orEmpty()) {
+        when (child.type) {
+            "Row" -> {
+                val parts = child.children.orEmpty()
+                if (parts.any { it.type != "Text" }) return null
+                status += parts.joinToString(" ") { it.string("text") }
+            }
+            "Text" -> when (child.string("style")) {
+                "title" -> title = child.string("text")
+                "caption" -> captions += child.string("text")
+                else -> status += child.string("text")
+            }
+            else -> return null
+        }
+    }
+    return TaskCardText(title ?: return null, status.joinToString(" "), captions)
+}
+
+private fun ResolvedNode.string(key: String): String = props[key]?.takeIf { it !is Value.Null }?.let(::stringify).orEmpty()
+
+private fun JsonElement?.string(key: String): String? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.content
+
+private fun taskState(state: JsonElement): CardState {
+    val unable = state.string("unable") == "true"
+    return when (state.string("status")) {
+        "running" -> CardState.Running
+        "failed" -> CardState.Failed
+        "awaiting_permission" -> CardState.Waiting
+        "queued", "provisioning" -> CardState.Waiting
+        else -> if (unable) CardState.Failed else CardState.Done
+    }
+}
+
+/** 결정 카드가 떠 있으면([decisionOpen]) 기다리는 작업은 한 줄로 줄어든다. */
+@Composable
+internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen: Boolean) {
+    val card = taskState(state)
+    if (decisionOpen && card == CardState.Waiting) {
+        Text("${task.title} · ${task.status}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    StatusCard(card, band = task.status.ifEmpty { null }) {
+        Text(task.title, style = MaterialTheme.typography.titleMedium)
+        for (caption in task.captions) {
+            Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
