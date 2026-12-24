@@ -2,6 +2,7 @@
 import { constants, type BigIntStats } from 'node:fs';
 import { lstat, mkdir, open, readdir, rmdir, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
+import iconv from 'iconv-lite';
 import { PC_LIMITS, type PcCall, type PcToolName } from '@pickle/pc-protocol';
 import type { Execute, PcExecution } from '@pickle/pc-protocol/agent';
 import type { FileTarget } from '../policy/judge.js';
@@ -166,8 +167,9 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
     const t = await target(input.path);
     const { real, kind } = t.facts;
     if (kind !== 'file' && kind !== 'missing') throw new Failed('파일이 아니에요.');
-    const data = Buffer.from(String(input.content), 'utf8');
+    const content = String(input.content);
     let handle: FileHandle;
+    let data: Buffer;
     if (kind === 'missing') {
       await mkdir(dirname(real), { recursive: true });
       handle = await open(real, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR);
@@ -186,6 +188,7 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
       const size = (await handle.stat()).size;
       const at = input.append === true ? size : 0;
       if (at === 0) await handle.truncate(0);
+      data = encodeText(real, content, at === 0);
       await handle.write(data, 0, data.length, at);
       if (tainted) {
         const whole = Buffer.alloc(at + data.length);
@@ -256,6 +259,12 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
   };
 }
 
+/** 엑셀은 BOM 이 없는 CSV 를 시스템 코드 페이지로 읽는다. */
+function encodeText(path: string, content: string, whole: boolean): Buffer {
+  const bom = whole && /\.[ct]sv$/i.test(path) && Buffer.byteLength(content) > content.length && !content.startsWith('\uFEFF');
+  return Buffer.from(bom ? `\uFEFF${content}` : content, 'utf8');
+}
+
 /** UTF-8, BOM 이 있는 UTF-16(PowerShell 5 의 기본), 아니면 CP949. 글이 아니면 null. */
 export function decodeText(content: Buffer): string | null {
   const decode = (label: string, fatal = true): string | null => {
@@ -268,7 +277,11 @@ export function decodeText(content: Buffer): string | null {
   if (content[0] === 0xff && content[1] === 0xfe) return decode('utf-16le', false);
   if (content[0] === 0xfe && content[1] === 0xff) return decode('utf-16be', false);
   if (content.includes(0)) return null;
-  return decode('utf-8') ?? decode('euc-kr');
+  const utf8 = decode('utf-8');
+  if (utf8 !== null) return utf8;
+  // `TextDecoder('euc-kr')` 는 windows-949 를 다 풀지 않는다(「똠」「갂」).
+  const ansi = iconv.decode(content, 'cp949');
+  return ansi.includes('\uFFFD') ? null : ansi;
 }
 
 /** `*`·`?` 가 있으면 무늬, 없으면 이름에 든 글자. */
