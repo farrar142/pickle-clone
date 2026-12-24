@@ -24,6 +24,25 @@ internal fun twoDeclinedErrands(): Pair<List<ChatItem>, Map<String, CardSnapshot
         "peer-result" to result("e1", asks[0].second),
         "peer-result" to result("e2", null),
     )
+    return chatOf(states)
+}
+
+/** 큰 글씨에서 잘리기 쉬운 셋: 앞 용건 카드, 받은 쪽의 끝난 카드, 약속 카드. */
+internal fun longEndedErrands(): Pair<List<ChatItem>, Map<String, CardSnapshot>> {
+    fun state(errand: String, line: String, external: Boolean, rows: String, status: String, kind: String) =
+        """{"errandId":"$errand","title":"민수","firstLine":"$line","firstExternal":$external,"statusText":"$status","outcome":"$status","resultKind":"$kind","status":"closed","peerText":null,"peerSource":null,"rows":[$rows],"proposalId":null,"version":0,"approveLabel":"확정","rejectLabel":"안 할래요"}"""
+    val mine = state("e1", LONG_ASK, false, "", "하지 않기로 했어요", "no")
+    val theirs = state("e2", LONG_THEIR_ASK, true, "", "하지 않기로 했어요", "no")
+    val time = """{"label":"시각","value":"2030년 12월 26일 (목) 오후 7:00"}"""
+    val place = """{"label":"장소","value":"강남역 11번 출구 앞 분식집 2층 창가 자리"}"""
+    val date = state("e3", "목요일 저녁에 밥 먹자고 해 줘", false, "$time,$place", "약속이 잡혔어요", "ok")
+    return chatOf(listOf("peer-card" to mine, "peer-result" to mine, "peer-card" to theirs, "peer-card" to date))
+}
+
+internal const val LONG_ASK = "민수한테 예약해 줄 수 있는지 물어봐 줘"
+internal const val LONG_THEIR_ASK = "토요일 행사 사진을 모아서 보내 줄 수 있어?"
+
+private fun chatOf(states: List<Pair<String, String>>): Pair<List<ChatItem>, Map<String, CardSnapshot>> {
     val items = states.mapIndexed { i, (bundle, _) ->
         ChatItem("m:$i", "$i", null, "pickle", "card", Json.parseToJsonElement("""{"cardId":"c$i","bundleRef":"$bundle@1"}""").jsonObject, i + 1L)
     }

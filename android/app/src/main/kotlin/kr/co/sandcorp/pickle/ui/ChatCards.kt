@@ -229,14 +229,17 @@ private fun ChatState.peerCard(bundle: String, errandId: String): Value? = items
     card?.takeIf { (it["errandId"] as? JsonPrimitive)?.content == errandId }?.toValue()
 }
 
-/** 무엇에 대한 용건인지 한 줄: 내가 부탁한 말, 받은 쪽은 바깥에서 온 말. */
+/** 큰 글씨에서도 어느 부탁인지 읽히는 줄 수. 전체는 용건 화면에 있다. */
+private const val TOPIC_LINES = 3
+
+/** 무엇에 대한 용건인지: 내가 부탁한 말, 받은 쪽은 바깥에서 온 말. */
 @Composable
 private fun PeerTopic(card: Value?) {
     val line = card.field("firstLine")
     if (line.isEmpty()) return
     val external = (card as? Value.Obj)?.fields?.get("firstExternal") == Value.Bool(true)
     QuoteBlock(stringResource(if (external) R.string.peer_outside else R.string.peer_my_request)) {
-        Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = TOPIC_LINES, overflow = TextOverflow.Ellipsis)
     }
 }
 
