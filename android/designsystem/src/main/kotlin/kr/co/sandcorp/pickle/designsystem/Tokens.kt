@@ -68,8 +68,6 @@ data class PickleSizes(
     val progress: Dp = 40.dp,
     val progressWidth: Dp = 4.dp,
     val progressSmallWidth: Dp = 3.dp,
-    val callButton: Dp = 64.dp,
-    val callButtonWidth: Dp = 96.dp,
     val pickleLg: Dp = 144.dp,
     /** 시작 화면·열쇠 화면의 피클 그림. */
     val pickleIntro: Dp = 64.dp,

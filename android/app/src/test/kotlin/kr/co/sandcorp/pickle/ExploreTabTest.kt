@@ -81,7 +81,7 @@ class ExploreTabTest {
         server.on("POST", "/v1/explore/c1/restore", "", 204)
         show()
         await("장보기")
-        rule.onAllNodesWithContentDescription("지우기")[0].performClick()
+        rule.onAllNodesWithContentDescription("삭제")[0].performClick()
         rule.onNodeWithText("장보기").assertDoesNotExist()
         rule.onNodeWithText("되돌리기").performClick()
         rule.onNodeWithText("장보기").assertExists()
@@ -95,7 +95,7 @@ class ExploreTabTest {
         show()
         await("장보기")
         rule.mainClock.autoAdvance = false
-        rule.onAllNodesWithContentDescription("지우기")[0].performClick()
+        rule.onAllNodesWithContentDescription("삭제")[0].performClick()
         rule.mainClock.advanceTimeBy(4_000)
         rule.onNodeWithText("되돌리기").assertExists()
         rule.mainClock.advanceTimeBy(1_500)
@@ -111,6 +111,16 @@ class ExploreTabTest {
         rule.onRoot().performTouchInput { swipeDown(startY = top + height / 3f, endY = bottom) }
         await("장보기")
         assertEquals(1, server.count("/v1/explore/refresh"))
+    }
+
+    @Test
+    fun 불러오지_못하면_다시_시도한다() {
+        server.on("GET", "/v1/explore", "{}", 500)
+        show()
+        await("불러오지 못했어요")
+        server.on("GET", "/v1/explore", two)
+        rule.onNodeWithText("다시 시도").performClick()
+        await("장보기")
     }
 
     @Test

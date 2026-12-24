@@ -205,7 +205,7 @@ class VaultScreenTest {
         vault.openSetup()
         rule.setContent { PickleTheme { KeySetupScreen(vault) {} } }
         awaitText("암호화 키 만들기")
-        rule.onNodeWithText("로그인 정보를 암호화로 보호하세요").assertExists()
+        rule.onNodeWithText("로그인 정보를\n암호화해서 저장해요").assertExists()
         rule.onNodeWithText("지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.").assertExists()
         assertEquals(true, secured())
         rule.onNodeWithText("암호화 키 만들기").performClick()
@@ -218,7 +218,7 @@ class VaultScreenTest {
         node.keyStore.keys.clear()
         var signedOut = 0
         rule.setContent { PickleTheme { KeySetupScreen(vault) { signedOut++ } } }
-        awaitText("이 휴대폰의 암호화 키가 달라요")
+        awaitText("이 휴대폰의 암호화 키가\n달라요")
         rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
         rule.onNodeWithText("새 키 만들기").performClick()
         rule.onNodeWithText("새 키를 만들까요?").assertExists()
@@ -262,14 +262,14 @@ class VaultScreenTest {
         oldPhoneMakesKey(blocks)
         blocks.entries.replaceAll { _, _ -> AccountKeys.newMasterKey() }
         openOnNewPhone(blocks)
-        awaitText("이 휴대폰의 암호화 키가 달라요")
+        awaitText("이 휴대폰의 암호화 키가\n달라요")
     }
 
     @Test
     fun 찾을_사본이_없으면_키가_달라요() {
         makeKey()
         openOnNewPhone(FakeBlockStore())
-        awaitText("이 휴대폰의 암호화 키가 달라요")
+        awaitText("이 휴대폰의 암호화 키가\n달라요")
     }
 
     private fun awaitRow(row: String) = rule.waitUntilExactlyOneExists(hasText(row) and isEnabled(), 5_000)
@@ -504,7 +504,7 @@ class VaultScreenTest {
         rule.setContent { Chat("future", onSend = { sent += it }) }
         rule.onNodeWithContentDescription("메시지를 입력하세요").performTextInput("번호는 4111-1111-1111-1111 이야")
         rule.onNodeWithContentDescription("보내기").performClick()
-        rule.onNodeWithText("카드 번호는 결제 수단 카드에 넣어 주세요.").assertExists()
+        rule.onNodeWithText("카드 번호는 채팅에 적지 말고 「나의 피클 › 연결된 결제 수단」에서 넣어 주세요.").assertExists()
         rule.onNodeWithText("번호는 4111-1111-1111-1111 이야").assertExists()
         assertEquals(emptyList<String>(), sent)
     }
@@ -656,7 +656,7 @@ class VaultScreenTest {
     @Test
     fun 결제_수단에서_키를_만들면_카드에_맞는_제목이다() {
         openPage("연결된 결제 수단", unlock = true)
-        awaitText("카드 정보를 암호화로 보호하세요")
+        awaitText("카드 정보를\n암호화해서 저장해요")
     }
 
     @Test

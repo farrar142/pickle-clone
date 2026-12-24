@@ -9,6 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -472,5 +475,14 @@ class ChatScreenTest {
         state = state.copy(answerReceived = setOf("r1"))
         rule.onNodeWithText("반영을 기다리는 중").assertExists()
         rule.onNodeWithText("보내지 못했어요", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun 카드_번호가_든_글은_칸이_오류가_되고_보내기가_꺼진다() {
+        show(ChatState(loaded = true, connection = ConnectionState.Online))
+        rule.onNodeWithContentDescription("메시지를 입력하세요").performTextInput("4111 1111 1111 1111")
+        rule.onNodeWithContentDescription("보내기").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("메시지를 입력하세요").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        rule.onNodeWithText("카드 번호는 채팅에 적지 말고", substring = true).assertExists()
     }
 }
