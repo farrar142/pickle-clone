@@ -60,7 +60,10 @@ internal fun ConnectOverlay(vault: Vault?) {
             onDismissRequest = flow::problemShown,
             shape = PickleTheme.shapes.dialog,
             containerColor = PickleTheme.colors.surfaceRaised,
-            title = { Text(stringResource(R.string.connect_problem_title), style = PickleTheme.type.emphasis) },
+            title = {
+                val title = flow.account?.let { account -> stringResource(R.string.connect_problem_account_title, account) } ?: stringResource(R.string.connect_problem_title)
+                Text(title, style = PickleTheme.type.emphasis)
+            },
             text = { Text(stringResource(problemText(it)), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { PickleButton(stringResource(R.string.close), flow::problemShown, kind = ButtonKind.Text) },
         )

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 
 /** 열려는 연결. [connectionId] 는 「다시 연결」, [actionId] 는 채팅의 연결 카드에서 온 것. */
-data class ConnectRequest(val provider: String = GOOGLE, val connectionId: String? = null, val actionId: String? = null) {
+data class ConnectRequest(val provider: String = GOOGLE, val connectionId: String? = null, val actionId: String? = null, val account: String? = null) {
     companion object {
         const val GOOGLE = "google"
         const val NAVER = "naver"
@@ -49,6 +49,10 @@ class ConnectFlow(
     private val _problem = MutableStateFlow<ConnectProblem?>(null)
     val problem: StateFlow<ConnectProblem?> = _problem
 
+    /** 마지막으로 시작한 연결의 계정. 실패 창 제목에 쓴다. 새 구글 연결은 앱이 알 수 없어 null. */
+    var account: String? = null
+        private set
+
     private val _naver = MutableStateFlow<NaverAttempt?>(null)
 
     /** 입력 화면이 열려 있는 동안의 확인. 화면을 떠났으면 null 이고 실패는 [problem] 으로 알린다. */
@@ -78,11 +82,13 @@ class ConnectFlow(
         problemShown()
         leaveNaver()
         awaiting = null
+        account = null
         store.setConnectVerifier(null)
     }
 
     /** 「동의하고 연결」. 동의 주소를 받아 온다. */
     suspend fun start(request: ConnectRequest): ConnectStart {
+        account = request.account
         val verifier = newVerifier()
         store.setConnectVerifier(verifier)
         return when (val r = sessions.authorized { api.startGoogleConnect(it, AppVerifier.challenge(verifier), request.connectionId, request.actionId) }) {
@@ -134,6 +140,7 @@ class ConnectFlow(
     suspend fun connectNaver(request: ConnectRequest, address: String, record: JsonObject, bind: String): ConnectStart.Failed? {
         // 결과 이벤트가 응답보다 먼저 올 수 있다.
         awaiting = ConnectRequest.NAVER
+        account = address
         _naver.value = NaverAttempt.Waiting
         val failed = when (val r = sessions.authorized { api.connectNaver(it, address, record, bind, request.connectionId, request.actionId) }) {
             is ApiResult.Ok -> null
