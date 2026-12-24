@@ -87,12 +87,17 @@ it('vault API 는 직접 조작 요청을 받지 않는다', async () => {
 });
 
 describe('보관소가 없는 배포', () => {
+  // DB 복제와 앱 만들기는 시험 한도(5초)가 아니라 준비 한도에 둔다. 느린 러너에서 시간 초과가 났다.
+  let bare: Awaited<ReturnType<typeof createHarness>>;
+  beforeAll(async () => {
+    bare = await createHarness();
+  });
+  afterAll(() => bare.close());
+
   it('404 vault_unavailable', async () => {
-    const bare = await createHarness();
     const s = await newSession(bare);
     const res = await bare.app.inject({ method: 'GET', url: '/v1/vault', headers: bearer(s) });
     expect([res.statusCode, res.json().error.code]).toEqual([404, 'vault_unavailable']);
-    await bare.close();
   });
 });
 
