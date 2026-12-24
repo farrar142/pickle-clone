@@ -160,7 +160,7 @@ class PeerTalkScreenTest {
         val case = caseIndex("peer-card", approveLabel = "확정", status = "open")
         val state = caseState("peer-card", case)
         showCard("peer-card", case)
-        click("안 할래요")
+        click("이 시간은 안 돼요")
         assertTrue(talk.calls.isEmpty())
         rule.onNodeWithContentDescription("다른 말 전하기 (선택)").performTextInput("일요일은 어때")
         rule.onNodeWithText("이 시간은 안 된다고 할까요?").assertExists()
@@ -257,6 +257,19 @@ class PeerTalkScreenTest {
     fun 올해_약속은_연도를_빼고_날짜가_바뀌면_통째로_견준다() {
         assertEquals("12월 26일 (목) 19:00", parseStartsAt("2030년 12월 26일 (목) 19:00")!!.full(2030))
         assertEquals("12월 26일 (목) 19:00" to "12월 27일 (금) 19:00", changed("2030년 12월 26일 (목) 19:00", "2030년 12월 27일 (금) 19:00", 2030).let { it.from to it.to })
+    }
+
+    @Test
+    fun 답할_질문_카드의_머리띠_글은_한_번만_보인다() {
+        showCard("peer-card", 1)
+        assertEquals(1, rule.onAllNodesWithText("내 답이 필요해요").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun 약속_확인_카드는_확인_머리띠를_두른다() {
+        showCard("peer-card", 2)
+        assertEquals(1, rule.onAllNodesWithText("확인해 주세요").fetchSemanticsNodes().size)
+        rule.onNodeWithText("이 시간은 안 돼요").assertExists()
     }
 
     private fun showInbox() {

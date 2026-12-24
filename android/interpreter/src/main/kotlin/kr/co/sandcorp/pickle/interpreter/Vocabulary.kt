@@ -168,7 +168,8 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
         }
         "Text" -> {
             val text = node.str("text")
-            when (node.str("style")) {
+            // 머리띠로 옮긴 글은 빈 줄을 남기지 않는다.
+            if (text.isNotEmpty() || frame == null) when (node.str("style")) {
                 "title" -> Text(text, modifier, style = if (frame != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
                 "amount" -> Text(text, modifier, style = PickleTheme.type.amount, textAlign = TextAlign.End)
                 "resultAnswered" -> ResultLine(ResultKind.Answered, text, modifier)
@@ -246,7 +247,12 @@ private fun BundleButton(node: ResolvedNode, onAction: (BundleAction) -> Unit, m
         node.str("text"),
         { action?.let(onAction) },
         modifier.fillMaxWidth(),
-        if (node.str("style") == "secondary") ButtonKind.Outline else ButtonKind.Primary,
+        when {
+            node.str("style") != "secondary" -> ButtonKind.Primary
+            // 용건 화면으로 가는 「자세히」는 글자 링크다. 번들은 그대로라 옛 앱은 테두리 버튼으로 그린다.
+            action is BundleAction.OpenPeer -> ButtonKind.Text
+            else -> ButtonKind.Outline
+        },
         enabled = action != null && !LocalBlocked.current(action),
     )
 }
