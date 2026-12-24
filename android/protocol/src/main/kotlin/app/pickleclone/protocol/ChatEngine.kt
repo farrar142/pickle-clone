@@ -155,6 +155,10 @@ class ChatEngine(
     /** 연결·예약·기억의 변경 알림. 화면마다 자기 `type` 만 골라 듣는다. */
     val proactive: SharedFlow<ServerEvent.Proactive> = _proactive.asSharedFlow()
 
+    /** 소켓으로 온 알림 데이터(FCM 없는 서버). */
+    private val _pushes = MutableSharedFlow<Map<String, String>>(extraBufferCapacity = 16)
+    val pushes: SharedFlow<Map<String, String>> = _pushes.asSharedFlow()
+
     private sealed interface Msg {
         data class Text(val gen: Int, val text: String) : Msg
 
@@ -576,6 +580,7 @@ class ChatEngine(
             is ServerEvent.PcStatus -> _pcsChanged.tryEmit(Unit)
             is ServerEvent.PeerChanged -> _peerChanged.tryEmit(ev.errandId)
             is ServerEvent.Proactive -> _proactive.tryEmit(ev)
+            is ServerEvent.Push -> _pushes.tryEmit(ev.data)
             is ServerEvent.Unknown -> Unit
         }
     }

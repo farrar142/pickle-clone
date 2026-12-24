@@ -59,7 +59,7 @@ if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[wor
 const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQueue }) : NO_PEER_TASKS;
 // 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
-const push = createPush(handle.db);
+const push = createPush(handle.db, process.env, redis);
 const pcDirectory = config.pcUserIds.length > 0 ? new WsPcDirectory(handle.db, redis) : undefined;
 const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.

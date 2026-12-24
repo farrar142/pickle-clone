@@ -86,6 +86,8 @@ services:
       - { path: .env, required: false }
     environment:
       <<: [*server, *model]
+      # Firebase 없이 빌드한 앱은 켜져 있는 동안 WebSocket 으로 알림을 받는다.
+      PUSH_OVER_SOCKET: "1"
       LAUNCHER_URL: http://launcher:8090
     # 같은 컴퓨터에서 도는 Ollama 의 주소.
     extra_hosts: ["ollama-host:host-gateway"]
