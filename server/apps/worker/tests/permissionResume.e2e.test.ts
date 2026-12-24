@@ -107,7 +107,7 @@ describe.skipIf(!exe)('허락 대기 재개 e2e', () => {
     const events = await collectEvents(e, userId);
     const patched = (cardId: string, status: string) =>
       events.until(() => events.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === cardId && JSON.stringify(g.payload).includes(`"${status}"`)));
-    const asked = () => events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+    const asked = () => events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
     const enqueue = async (firstCall: { id: string; url: string }) => {
       const t = await seedTask(e, userId, [{ id: firstCall.id, name: 'browser_open', input: { url: firstCall.url } }]);
       await e.queues.computerQueue.enqueue(t.taskId, userId);

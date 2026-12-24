@@ -2,7 +2,7 @@
 import { and, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, contacts, peerErrands, peerProposals, permissionRequests, tasks, type Db, type DbExecutor } from '@pickle/db';
-import { PEER_CARD_REF, PEER_RESULT_CARD_REF, TASK_CARD_REF, type PeerRow } from '@pickle/protocol';
+import { TASK_CARD_REF, type PeerRow } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from '../bus.js';
 import { insertCard, patchCardTx, type TaskCardState } from '../cards.js';
 import { postMessageTx } from '../messages.js';
@@ -67,7 +67,7 @@ async function stopTx(tx: DbExecutor, userId: string, taskId: string, now: Date)
   // 잠금 순서는 답을 확정하는 쪽과 같다(요청 → 카드 → 작업).
   const [open] = await tx.select({ id: permissionRequests.id }).from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))).for('update');
   const envs: Envelope[] = [];
-  if (open) envs.push(...(await applyPermissionAnswerTx(tx, { userId, requestId: open.id, taskId, optionId: null, answerText: PEER_TASK_NOT_DONE_TEXT, answeredBy: 'chat', declined: true, at: now }, async () => null)));
+  if (open) envs.push(...(await applyPermissionAnswerTx(tx, { userId, requestId: open.id, taskId, optionId: null, answerText: PEER_TASK_NOT_DONE_TEXT, answeredBy: 'chat', declined: true, system: true, at: now }, async () => null)));
   const [card] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId))).for('update');
   const [task] = await tx.select({ status: tasks.status, title: tasks.title, interrupt: tasks.interrupt }).from(tasks).where(eq(tasks.id, taskId)).for('no key update');
   const answered = open ? { taskId, requestId: open.id } : undefined;
@@ -143,8 +143,8 @@ export async function reportPeerTask(deps: { db: Db; redis: Redis }, taskId: str
       .from(cards)
       .where(and(eq(cards.peerErrandId, found.errandId), eq(cards.userId, found.requesterId)))
       .for('update');
-    const result = rows.find((c) => c.bundleRef === PEER_RESULT_CARD_REF);
-    const card = result ?? rows.find((c) => c.bundleRef === PEER_CARD_REF);
+    const result = rows.find((c) => c.bundleRef.startsWith('peer-result@'));
+    const card = result ?? rows.find((c) => c.bundleRef.startsWith('peer-card@'));
     const key = result ? 'outcome' : 'statusText';
     if (!card || (card.state as Record<string, unknown>)[key] === outcome) return null;
     return (await patchCardTx(tx, { userId: found.requesterId, cardId: card.id, ops: [{ op: 'add', path: `/${key}`, value: outcome }] })).env;

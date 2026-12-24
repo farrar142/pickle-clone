@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "name": "peer-card",
+  "version": 2,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.firstLine }}",
+        "visible": "state.firstExternal != true"
+      },
+      {
+        "type": "Column",
+        "style": "quote",
+        "visible": "state.firstExternal == true",
+        "children": [
+          {
+            "type": "Text",
+            "text": "바깥에서 온 내용",
+            "style": "caption"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.firstLine }}"
+          }
+        ]
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption"
+      },
+      {
+        "type": "Column",
+        "style": "quote",
+        "visible": "state.peerText != null",
+        "children": [
+          {
+            "type": "Text",
+            "text": "{{ state.peerSource }}",
+            "style": "caption"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.peerText }}"
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "forEach": "state.rows",
+        "as": "row",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Text",
+                "text": "{{ row.label }}",
+                "style": "caption"
+              },
+              {
+                "type": "Text",
+                "text": "{{ row.value }}"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "PeerActions",
+        "visible": "state.status == 'open'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "{{ state.approveLabel }}",
+            "onTap": {
+              "action": "answerPeer",
+              "proposalId": "{{ state.proposalId }}",
+              "version": "{{ state.version }}",
+              "approve": true
+            },
+            "style": "primary",
+            "visible": "state.proposalId != null"
+          },
+          {
+            "type": "Button",
+            "text": "{{ state.rejectLabel }}",
+            "onTap": {
+              "action": "answerPeer",
+              "proposalId": "{{ state.proposalId }}",
+              "version": "{{ state.version }}",
+              "approve": false
+            },
+            "style": "secondary",
+            "visible": "state.proposalId != null"
+          },
+          {
+            "type": "Button",
+            "text": "답하기",
+            "onTap": {
+              "action": "openPeer",
+              "errandId": "{{ state.errandId }}"
+            },
+            "style": "primary",
+            "visible": "state.proposalId == null"
+          },
+          {
+            "type": "Button",
+            "text": "자세히",
+            "onTap": {
+              "action": "openPeer",
+              "errandId": "{{ state.errandId }}"
+            },
+            "style": "secondary",
+            "visible": "state.proposalId != null"
+          }
+        ],
+        "fallback": {
+          "type": "Text",
+          "text": "앱을 업데이트하면 답할 수 있어요",
+          "style": "caption"
+        }
+      },
+      {
+        "type": "PeerActions",
+        "visible": "state.status != 'open'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "자세히",
+            "onTap": {
+              "action": "openPeer",
+              "errandId": "{{ state.errandId }}"
+            },
+            "style": "secondary"
+          }
+        ]
+      }
+    ]
+  }
+}

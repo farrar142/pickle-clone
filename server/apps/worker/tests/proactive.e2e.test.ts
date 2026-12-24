@@ -107,7 +107,7 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
 
   it('일정 카드 승인', async () => {
     await say('일정에 치과 넣어 줘');
-    expect(await cardOf<CalendarAddCardState>('calendar-add-card@1')).toBeDefined();
+    expect(await cardOf<CalendarAddCardState>('calendar-add-card@2')).toBeDefined();
     const [action] = await e.t.db.select().from(pendingActions).where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'calendar_add')));
     // api 의 승인이 하는 일.
     await e.t.db.update(pendingActions).set({ state: 'approved', version: action!.version + 1, payload: { ...(action!.payload as object), approvedAt: new Date().toISOString() } }).where(eq(pendingActions.id, action!.id));
@@ -128,7 +128,7 @@ describe('능동형 핵심 흐름', { timeout: 30_000 }, () => {
   it('당긴 브리핑은 요약까지 담아 한 번 나간다', async () => {
     await say('아침 브리핑 켜 줘');
     await due((await scheduleOf('briefing')).id);
-    const card = await cardOf<BriefingCardState>('briefing-card@1');
+    const card = await cardOf<BriefingCardState>('briefing-card@2');
     expect(card?.sections.map((s) => s.title)).toContain('메일 요약');
   });
 });
