@@ -94,7 +94,12 @@ if [ "${START_BRIDGE:-}" != 1 ]; then
   app start_vault.mjs http://api:8080 "$session"
   app start_features.mjs http://api:8080 "$session"
   # 컴퓨터를 둘 띄워 사설·메타데이터·호스트 주소로 못 나가고 공인 인터넷은 되는지 본다.
-  compose run --rm --no-deps -T worker smoke --egress </dev/null
+  compose run --rm --no-deps -T worker smoke --egress </dev/null || {
+    # 컴퓨터가 안 뜬 때의 송신 차단 기록과 러너의 메모리·부하.
+    compose logs --timestamps --tail=40 egress-guard launcher >&2 || true
+    { free -m; uptime; sudo dmesg -T | grep -iE 'oom|out of memory' | tail -n 20; docker stats --no-stream; } >&2 || true
+    exit 1
+  }
 fi
 
 if [ "${START_MEDIA:-}" = 1 ]; then

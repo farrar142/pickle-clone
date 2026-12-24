@@ -8,6 +8,7 @@
  */
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFile as readProc } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { BrowserSession, HttpLauncher, KernelFs, waitForComputer, writeTaskFile, type ComputerEndpoint } from '@pickle/computer';
 
@@ -212,9 +213,20 @@ async function main(): Promise<void> {
   made.push(taskC);
   await waitForComputer(c).catch(async (e) => {
     // 컴퓨터는 곧 지워지므로 왜 안 떴는지 여기서 남긴다. /fs API 가 답하면 컴퓨터 안의 문제고, 안 답하면 길의 문제다.
-    const script = "supervisorctl status; ls -l /home/kernel/user-data/Singleton* 2>&1; find /var/log -type f -name '*chrom*' | head -n 3 | xargs -r tail -n 40";
+    // 안에서도 9222 가 답하지 않으면 크롬, 안에서는 답하면 네트워크다.
+    const script = [
+      'echo "안에서 9222: $(curl -s -m 5 -o /dev/null -w "%{http_code}" http://127.0.0.1:9222/json/version)"',
+      'cat /sys/class/net/eth0/address',
+      'cat /proc/net/arp',
+      'grep -E "MemAvailable|SwapFree" /proc/meminfo',
+      'cat /proc/loadavg /sys/fs/cgroup/memory.events',
+      'supervisorctl status',
+      "find /home /tmp /workspace -maxdepth 4 -name 'Singleton*' -exec ls -l {} + 2>/dev/null",
+      "find /var/log -type f -name '*chrom*' | head -n 3 | xargs -r tail -n 40",
+    ].join('; ');
     const inside = await fsOf(c).exec('sh', ['-c', script]).then((r) => r.stdout, (err: Error) => `/fs API 도 답하지 않는다: ${err.message}`);
-    console.error(`새 컴퓨터 ${c.host} (지운 컴퓨터 ${a.host}):\n${inside}`);
+    const arp = await readProc('/proc/net/arp', 'utf8').catch((err: Error) => err.message);
+    console.error(`새 컴퓨터 ${c.host} (지운 컴퓨터 ${a.host}), ${new Date().toISOString()}\n안:\n${inside}\n부르는 쪽 ARP:\n${arp}`);
     throw e;
   });
   console.log(`지운 컴퓨터 ${a.host}, 새 컴퓨터 ${c.host}`);
