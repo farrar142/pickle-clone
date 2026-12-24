@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui.call
 
+import kr.co.sandcorp.pickle.ui.peer.SeenRecords
 import kr.co.sandcorp.pickle.push.PushNotifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
@@ -216,7 +217,10 @@ internal fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val ended = call?.status in ENDED
     LaunchedEffect(id, ended, lifecycle) {
-        if (ended) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { PushNotifier(context).seenPhone(id) }
+        if (ended) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            SeenRecords.add(context, listOf(id))
+            PushNotifier(context).seenPhone(id)
+        }
     }
     SubPage(call?.name.orEmpty(), onBack) {
         if (detail == null || call == null) {

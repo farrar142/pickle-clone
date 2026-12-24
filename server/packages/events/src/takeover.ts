@@ -152,7 +152,8 @@ export async function readTakeover(db: DbExecutor, requestId: string): Promise<T
 }
 
 const CLOSED_CARD: Record<TakeoverResult, { status: TakeoverCardState['status']; doneText: string }> = {
-  done: { status: 'done', doneText: '직접 했어요' },
+  // 누른 사실만 적는다. 풀렸는지는 이어지는 작업이 확인해 작업 카드에 말한다.
+  done: { status: 'done', doneText: '「다 했어요」를 눌렀어요' },
   dismissed: { status: 'closed', doneText: '그만뒀어요' },
   timeout: { status: 'expired', doneText: '시간이 지나 닫았어요' },
   cancelled: { status: 'closed', doneText: '취소했어요' },

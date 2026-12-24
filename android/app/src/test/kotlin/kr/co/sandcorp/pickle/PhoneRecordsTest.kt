@@ -16,6 +16,7 @@ import kr.co.sandcorp.pickle.call.PhoneBackend
 import androidx.compose.runtime.collectAsState
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -77,6 +78,8 @@ class PhoneRecordsTest {
     private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
     private val proactive = ProactiveServer(harness.api, harness.sessions, events)
 
+    private var requests = emptyList<PeerInboxItem>()
+
     private val talk = object : PeerTalk {
         override val changes = MutableSharedFlow<String?>()
 
@@ -90,7 +93,7 @@ class PhoneRecordsTest {
 
         override suspend fun answerQuestion(id: String, text: String?) = ApiResult.Ok(Unit)
 
-        override suspend fun inbox() = ApiResult.Ok(emptyList<PeerInboxItem>())
+        override suspend fun inbox() = ApiResult.Ok(requests)
 
         override suspend fun addFromInbox(errandId: String) = ApiResult.Ok(Unit)
 
@@ -314,7 +317,9 @@ class PhoneRecordsTest {
     }
 
     @Test
-    fun 연락처의_추가_대화_건수는_들어가면_보이는_전화_줄을_센다() {
+    fun 연락처의_추가_대화_건수는_아직_안_본_요청과_전화_기록만_센다() {
+        requests = listOf(PeerInboxItem("e1", "지수", "안녕"))
+        server.on("GET", "/v1/phone-calls/p1", """{"phoneCall":${call("completed")},"lines":[]}""")
         server.on(
             "GET",
             "/v1/phone-calls",
@@ -328,8 +333,17 @@ class PhoneRecordsTest {
                 }
             }
         }
+        await("2")
+        rule.onNodeWithText("새 요청·전화 기록").performClick()
+        await("한식당")
+        rule.onNodeWithText("한식당").performClick()
+        await("주고받은 말이 없어요")
+        // 기록 → 목록 → 연락처.
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        await("한식당")
+        rule.onNodeWithContentDescription("뒤로").performClick()
         await("새 요청·전화 기록")
-        await("1")
+        await("0")
     }
 
     @Test
