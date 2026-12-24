@@ -19,7 +19,7 @@ $many = New-Object Windows.Forms.TextBox
 $many.Multiline = $true; $many.AcceptsReturn = $true; $many.SetBounds(240, 20, 140, 120)
 $button.Add_Click({ $button.Text = 'PickleClicked' })
 $form.Controls.AddRange(@($plain, $secret, $button, $many))
-$form.Add_Shown({ $many.Text = 'picked'; $many.SelectAll(); [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
+$form.Add_Shown({ $many.Text = 'picked'; $many.SelectAll(); $plain.Select(0, 0); [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
 [void]$form.ShowDialog()
 `;
 
