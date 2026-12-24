@@ -4,7 +4,7 @@ import type { PcInput, PcToolName } from './tools.js';
 
 /** `GET /v1/pc/ws?pc={pcId}` 의 글 프레임(JSON). 서버가 받는 프레임은 64KB 를 넘지 않는다. */
 export const WS_PATH = '/v1/pc/ws';
-/** 이보다 큰 결과는 WebSocket 대신 `POST /v1/pc/uploads/{uploadId}` 로 올린다(UTF-8 JSON 바이트). */
+/** 이보다 큰 결과(`PcResult` 의 UTF-8 JSON)는 WebSocket 대신 `POST /v1/pc/uploads/{uploadId}`(`application/octet-stream`)로 올린다. */
 export const INLINE_RESULT_LIMIT = 32 * 1024;
 export const UPLOAD_LIMIT = 16 * 1024 * 1024;
 /** 연결이 끊긴 요청을 다시 붙기를 기다리는 시간. 넘으면 `offline` 이다. */
@@ -88,9 +88,8 @@ export type ServerFrame =
 
 export type AgentFrame =
   | { type: 'auth'; pcId: string; signature: string; version: string }
-  | { type: 'response'; id: string; result: PcResult }
-  /** 결과를 그 요청의 `uploadId` 로 올렸다. */
-  | { type: 'uploaded'; id: string };
+  /** `INLINE_RESULT_LIMIT` 를 넘는 결과는 이 프레임 대신 `uploadId` 로 올린다(올린 것이 곧 답이다). */
+  | { type: 'response'; id: string; result: PcResult };
 
 /** `request` 프레임의 `PcCall` 칸만. */
 export function toCall(frame: PcCall): PcCall {
