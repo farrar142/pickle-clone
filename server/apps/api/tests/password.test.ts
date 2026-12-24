@@ -1,0 +1,225 @@
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { authIdentities, invites, sessions, users } from '@pickle/db';
+import { loadConfig } from '../src/config.js';
+import { MailError, MemoryMailSender } from '../src/mail/sender.js';
+import { createHarness, newInvite, TEST_ENV, type Harness } from './helpers.js';
+
+const sender = new MemoryMailSender();
+let h: Harness;
+const printed: string[] = [];
+/** 시험마다 로그에 남으면 안 되는 값. */
+const secrets: string[] = [];
+
+const config = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,password', MAIL_PRESET: 'custom', MAIL_HOST: 'mail.test', MAIL_PORT: '25', MAIL_TLS: 'none', MAIL_FROM: 'pickle@pickle.test' });
+
+beforeAll(async () => {
+  for (const level of ['log', 'warn', 'error'] as const) vi.spyOn(console, level).mockImplementation((...args) => void printed.push(args.map(String).join(' ')));
+  h = await createHarness({ loginMethods: config.loginMethods, password: config.password }, { mailSender: sender });
+});
+afterAll(async () => {
+  await h.close();
+  vi.restoreAllMocks();
+});
+
+/** Redis 는 시험 파일과 실행 사이에 남는다: 주소·IP 를 새로 만든다. */
+const newEmail = () => `u${randomBytes(6).toString('hex')}@example.com`;
+const newIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
+const device = () => ({ id: randomUUID(), model: 'Pixel', appVersion: '1.0' });
+type Device = ReturnType<typeof device>;
+const PASSWORD = 'correct-horse-battery';
+
+const post = async (path: string, payload: object, ip = newIp()) => {
+  const res = await h.app.inject({ method: 'POST', url: `/v1/auth/password/${path}`, payload, remoteAddress: ip });
+  return { status: res.statusCode, body: res.json() as Record<string, any> };
+};
+/** 다음 메일을 사건으로 기다린다. */
+const mailTo = async (to: string) => {
+  await new Promise((r) => setImmediate(r));
+  const mail = sender.sent.filter((m) => m.to === to).at(-1);
+  if (!mail) throw new Error('메일이 없다');
+  return mail;
+};
+const codeTo = async (to: string) => {
+  const code = /확인 코드: (\d{4}) (\d{4})/.exec((await mailTo(to)).text)!.slice(1).join('');
+  secrets.push(code);
+  return code;
+};
+const wrong = (code: string) => (code === '00000000' ? '11111111' : '00000000');
+const later = () => (h.clock.now += 61_000);
+
+const start = async (email: string, d: Device, inviteToken?: string) => post('signup/start', { email, device: d, inviteToken: inviteToken ?? (await newInvite(h)).token });
+
+/** 초대 → 코드 → 비밀번호까지. */
+async function signup(email = newEmail(), d = device()) {
+  const { body } = await start(email, d);
+  const verified = await post('signup/verify', { flowId: body.flowId, code: await codeTo(email), device: d });
+  const done = await post('signup/complete', { signupToken: verified.body.signupToken, password: PASSWORD, device: d });
+  expect(done.status).toBe(200);
+  secrets.push(email, PASSWORD, done.body.trustToken, ...done.body.recoveryCodes);
+  later();
+  return { email, d, trustToken: done.body.trustToken as string, recovery: done.body.recoveryCodes as string[], userId: done.body.user.id as string };
+}
+
+describe('가입', () => {
+  it('세션·믿는 기기 토큰·복구 코드 10개를 주고 초대를 쓴다. 가입 토큰은 한 번만 쓴다', async () => {
+    const email = newEmail();
+    const d = device();
+    const invite = await newInvite(h);
+    const { body } = await start(email, d, invite.token);
+    const verified = await post('signup/verify', { flowId: body.flowId, code: await codeTo(email), device: d });
+    const complete = () => post('signup/complete', { signupToken: verified.body.signupToken, password: PASSWORD, device: d });
+    const done = await complete();
+    expect(done.body).toMatchObject({ accessToken: expect.any(String), refreshToken: expect.any(String), user: { onboardingStep: 'terms' } });
+    expect(new Set(done.body.recoveryCodes).size).toBe(10);
+    const [used] = await h.t.db.select().from(invites).where(eq(invites.id, invite.id));
+    expect(used!.usedBy).toBe(done.body.user.id);
+    const [session] = await h.t.db.select({ method: sessions.method }).from(sessions).where(eq(sessions.userId, done.body.user.id));
+    expect(session!.method).toBe('password');
+    expect((await complete()).body.error.code).toBe('signup_expired');
+  });
+
+  it('초대가 없으면 시작하지 않고, 약한 비밀번호는 다시 낼 수 있다', async () => {
+    const d = device();
+    const email = newEmail();
+    expect((await post('signup/start', { email, device: d })).body.error.code).toBe('invite_required');
+    const { body } = await start(email, d);
+    const verified = await post('signup/verify', { flowId: body.flowId, code: await codeTo(email), device: d });
+    const complete = (password: string) => post('signup/complete', { signupToken: verified.body.signupToken, password, device: d });
+    for (const bad of ['short', '1234567890', email]) expect((await complete(bad)).body.error.code).toBe('password_invalid');
+    expect((await complete(PASSWORD)).status).toBe(200);
+  });
+
+  it('있는 주소도 같은 답을 주고 「이미 계정이 있어요」 메일만 보낸다. 초대는 남는다', async () => {
+    const { email } = await signup();
+    const d = device();
+    const invite = await newInvite(h);
+    const again = await start(email, d, invite.token);
+    expect(again.status).toBe(200);
+    expect(Object.keys(again.body)).toEqual(['flowId']);
+    expect((await mailTo(email)).subject).toBe('이미 계정이 있어요');
+    const [row] = await h.t.db.select().from(invites).where(eq(invites.id, invite.id));
+    expect(row!.usedBy).toBeNull();
+    expect((await post('signup/verify', { flowId: again.body.flowId, code: '12345678', device: d })).body.error.code).toBe('code_invalid');
+  });
+
+  it('코드는 다섯 번까지고, 다른 기기·만료·새 코드 뒤에는 죽는다', async () => {
+    const email = newEmail();
+    const d = device();
+    const invite = await newInvite(h);
+    const verify = (flowId: string, code: string, on: Device = d) => post('signup/verify', { flowId, code, device: on });
+    const first = (await start(email, d, invite.token)).body.flowId;
+    const code = await codeTo(email);
+    expect((await verify(first, code, device())).status).toBe(400);
+    for (let i = 0; i < 5; i++) await verify(first, wrong(code));
+    expect((await verify(first, code)).body.error.code).toBe('code_invalid');
+
+    later();
+    const second = (await start(email, d, invite.token)).body.flowId;
+    const secondCode = await codeTo(email);
+    later();
+    const third = (await start(email, d, invite.token)).body.flowId;
+    expect((await verify(second, secondCode)).status).toBe(400);
+    const thirdCode = await codeTo(email);
+    h.clock.now += 10 * 60_000 + 1;
+    expect((await verify(third, thirdCode)).status).toBe(400);
+  });
+
+  it('보내기는 60초에 한 번, 초대 하나로 주소 셋까지', async () => {
+    const email = newEmail();
+    const d = device();
+    const invite = await newInvite(h);
+    await start(email, d, invite.token);
+    expect((await start(email, d, invite.token)).body.error).toMatchObject({ code: 'rate_limited', retryAfterSeconds: 60 });
+    for (let i = 0; i < 2; i++) expect((await start(newEmail(), d, invite.token)).status).toBe(200);
+    expect((await start(newEmail(), d, invite.token)).body.error.code).toBe('invite_limit');
+  });
+});
+
+describe('로그인', () => {
+  const login = (email: string, d: Device, extra: object = {}, ip?: string) => post('login', { email, password: PASSWORD, device: d, ...extra }, ip);
+
+  it('믿는 기기는 바로 세션, 토큰 없는 기기는 메일 코드를 거쳐 알림 메일이 간다', async () => {
+    const me = await signup();
+    expect((await login(me.email.toUpperCase(), me.d, { trustToken: me.trustToken })).body.accessToken).toEqual(expect.any(String));
+    // 기기 id 만으로는 믿지 않는다.
+    const asked = await login(me.email, me.d);
+    expect(asked.body).toMatchObject({ status: 'device_code_required', mail: true });
+    const code = await codeTo(me.email);
+    expect((await post('login/verify', { flowId: asked.body.flowId, code: wrong(code), device: me.d })).status).toBe(400);
+    const done = await post('login/verify', { flowId: asked.body.flowId, code, device: me.d });
+    expect(done.body).toMatchObject({ user: { id: me.userId }, trustToken: expect.any(String) });
+    expect((await mailTo(me.email)).subject).toBe('새 기기에서 로그인했어요');
+    expect((await post('login/verify', { flowId: asked.body.flowId, code, device: me.d })).status).toBe(400);
+  });
+
+  it('없는 주소와 틀린 비밀번호의 답이 같다', async () => {
+    const { email, d } = await signup();
+    const bad = await post('login', { email, password: 'wrong-password-1', device: d });
+    const none = await post('login', { email: newEmail(), password: 'wrong-password-1', device: d });
+    expect(none).toEqual(bad);
+    expect(bad.status).toBe(401);
+  });
+
+  it('복구 코드는 메일 코드 대신 한 번만 쓴다', async () => {
+    const me = await signup();
+    const use = async (recoveryCode: string) => {
+      const d = device();
+      later();
+      const { body } = await login(me.email, d);
+      return post('login/verify', { flowId: body.flowId, recoveryCode, device: d });
+    };
+    expect((await use(me.recovery[0]!.toLowerCase())).status).toBe(200);
+    expect((await use(me.recovery[0]!)).body.error.code).toBe('code_invalid');
+  });
+
+  it('틀린 비밀번호를 열 번 넣으면 429. 믿는 기기의 주인은 잠기지 않는다', async () => {
+    const me = await signup();
+    const ip = newIp();
+    for (let i = 0; i < 10; i++) await post('login', { email: me.email, password: 'wrong-password-1', device: device() }, ip);
+    expect((await login(me.email, device(), {}, ip)).status).toBe(429);
+    expect((await login(me.email, me.d, { trustToken: me.trustToken }, ip)).status).toBe(200);
+  });
+
+  it('메일이 고장 나면 로그인은 있는 주소에 flowId 와 mail: false 를, 가입 시작은 503 을 준다', async () => {
+    const me = await signup();
+    sender.failure = new MailError('connect');
+    try {
+      const d = device();
+      // 첫 로그인의 보내기가 실패하면서 상태가 고장이 된다.
+      await login(me.email, d);
+      await new Promise((r) => setImmediate(r));
+      later();
+      const asked = await login(me.email, d);
+      expect(asked.body).toMatchObject({ status: 'device_code_required', mail: false });
+      expect((await post('login/verify', { flowId: asked.body.flowId, recoveryCode: me.recovery[1], device: d })).status).toBe(200);
+      expect((await start(newEmail(), device())).body.error.code).toBe('mail_unavailable');
+    } finally {
+      sender.failure = null;
+    }
+  });
+});
+
+describe('로그와 설정', () => {
+  it('DB 오류를 포함해 주소·코드·비밀번호·토큰이 로그에 남지 않는다', async () => {
+    const email = newEmail();
+    secrets.push(email);
+    const [u] = await h.t.db.insert(users).values({}).returning({ id: users.id });
+    await h.t.db.insert(authIdentities).values({ userId: u!.id, provider: 'password', subject: email });
+    const broken = vi.spyOn(h.t.db, 'select').mockImplementationOnce(() => {
+      throw new Error(`query failed: ${email} ${PASSWORD}`);
+    });
+    expect((await post('login', { email, password: PASSWORD, device: device() })).body.error.code).toBe('server_error');
+    broken.mockRestore();
+    expect(printed.some((line) => line.includes('login_error'))).toBe(true);
+    const all = printed.join('\n');
+    expect(secrets.filter((s) => all.includes(s))).toEqual([]);
+  });
+
+  it('password 를 켜면 MAIL_PRESET 이 필수고, 방식 설명에 초대 여부가 나온다', async () => {
+    expect(() => loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'password' })).toThrow('MAIL_PRESET');
+    const methods = (await h.app.inject('/v1/auth/methods')).json();
+    expect(methods.methods[1]).toEqual({ type: 'password', signup: true, inviteRequired: true });
+  });
+});

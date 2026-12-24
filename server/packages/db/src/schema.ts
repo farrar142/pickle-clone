@@ -941,3 +941,53 @@ export const pcCommands = pgTable(
     index('pc_commands_pc_idx').on(t.pcId, t.createdAt),
   ],
 );
+
+/** 자체 로그인의 비밀번호(명세 09 §5). 주소는 `auth_identities`(provider='password')에 있다. */
+export const passwordCredentials = pgTable('password_credentials', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  passwordHash: text('password_hash').notNull(),
+  createdAt: createdAt(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+});
+
+/** 메일 확인 코드의 흐름 하나. 코드는 서버 비밀값의 HMAC 으로만 둔다. 만료분은 새로 만들 때 지운다. */
+export const authCodes = pgTable(
+  'auth_codes',
+  {
+    flowId: uuid('flow_id').primaryKey().defaultRandom(),
+    purpose: text('purpose').$type<'signup' | 'add' | 'device' | 'reset'>().notNull(),
+    email: text('email').notNull(),
+    deviceId: uuid('device_id').notNull(),
+    codeHmac: text('code_hmac').notNull(),
+    inviteId: uuid('invite_id').references(() => invites.id),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    attempts: integer('attempts').notNull().default(0),
+    expiresAt: ts('expires_at').notNull(),
+    usedAt: ts('used_at'),
+  },
+  (t) => [index('auth_codes_email_idx').on(t.email, t.purpose), index('auth_codes_user_idx').on(t.userId)],
+);
+
+export const recoveryCodes = pgTable(
+  'recovery_codes',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    /** null 이면 만료가 없다. 서버 주인이 낸 코드만 만료가 있다. */
+    expiresAt: ts('expires_at'),
+    usedAt: ts('used_at'),
+  },
+  (t) => [index('recovery_codes_user_idx').on(t.userId)],
+);
+
+export const trustedDevices = pgTable(
+  'trusted_devices',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    deviceId: uuid('device_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    lastUsedAt: ts('last_used_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.deviceId] })],
+);
