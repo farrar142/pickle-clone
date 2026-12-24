@@ -3,8 +3,6 @@ package kr.co.sandcorp.pickle.ui.proactive
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -14,12 +12,9 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
-import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.OverlayScreen
-import kr.co.sandcorp.pickle.designsystem.PickleButton
-import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.ScreenHeader
-import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ConnectProblem
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.ui.SecureScreen
@@ -53,17 +48,8 @@ internal fun ConnectOverlay(vault: Vault?) {
         }
     }
     problem?.let {
-        AlertDialog(
-            onDismissRequest = flow::problemShown,
-            shape = PickleTheme.shapes.dialog,
-            containerColor = PickleTheme.colors.surfaceRaised,
-            title = {
-                val title = flow.account?.let { account -> stringResource(R.string.connect_problem_account_title, account) } ?: stringResource(R.string.connect_problem_title)
-                Text(title, style = PickleTheme.type.emphasis)
-            },
-            text = { Text(stringResource(problemText(it)), style = MaterialTheme.typography.bodyMedium) },
-            confirmButton = { PickleButton(stringResource(R.string.close), flow::problemShown, kind = ButtonKind.Text) },
-        )
+        val title = flow.account?.let { account -> stringResource(R.string.connect_problem_account_title, account) } ?: stringResource(R.string.connect_problem_title)
+        PickleConfirmDialog(title, confirm = null, onConfirm = {}, onDismiss = flow::problemShown, message = stringResource(problemText(it)))
     }
 }
 

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +55,7 @@ import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.ListRow
 import kr.co.sandcorp.pickle.designsystem.LoadFailed
 import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Progress
@@ -70,7 +70,7 @@ import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultItemView
 import kr.co.sandcorp.pickle.vault.VaultResult
-import kr.co.sandcorp.pickle.vault.foldLoginStates
+import kr.co.sandcorp.pickle.vault.foldRows
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
 internal const val ACCESS_LOG = "log"
@@ -90,7 +90,7 @@ private fun AccessLogBody(vault: Vault) {
     val revision by vault.revision.collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var report by remember { mutableStateOf<VaultResult<AccessReport>?>(null) }
-    var opened by remember { mutableStateOf<AccessEntry?>(null) }
+    var opened by remember { mutableStateOf<List<AccessEntry>?>(null) }
     LaunchedEffect(revision, attempt) { report = vault.accessReport() }
     // 설정은 목록 끝에 있어 줄이 늘면 화면 밖으로 밀린다. 끄고 켜는 일은 목록보다 오래 산다.
     val scope = rememberCoroutineScope()
@@ -101,19 +101,23 @@ private fun AccessLogBody(vault: Vault) {
         is VaultResult.Ok -> {
             val log = s.value
             val today = LocalDate.now()
-            val days = log.entries.sortedByDescending { it.timeMs }.groupBy { zoned(it.timeMs).toLocalDate() }
+            val days = foldRows(log.entries.sortedByDescending { it.timeMs }).groupBy { zoned(it.first().timeMs).toLocalDate() }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (log.incomplete || log.unverified) item { Warning(log) }
                 item { Summary(log) }
-                for ((date, entries) in days) {
+                for ((date, rows) in days) {
                     item { SectionTitle(dayLabel(date, today)) }
-                    items(foldLoginStates(entries)) { row ->
-                        if (row.size == 1) EntryRow(row.first()) { opened = row.first() } else TaskStates(row) { opened = it }
+                    items(rows) { row ->
+                        if (row.size > 1 && row.first().category == AccessCategory.STATE) {
+                            TaskStates(row) { opened = listOf(it) }
+                        } else {
+                            EntryRow(row) { opened = row }
+                        }
                     }
                 }
                 item(key = "settings") { AccessSettings(vault, log, scope) { attempt++ } }
             }
-            opened?.let { entry -> Detail(entry, log.items) { opened = null } }
+            opened?.let { row -> Detail(row, log.items) { opened = null } }
         }
     }
 }
@@ -207,6 +211,8 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                     SliderDefaults.Track(
                         state,
                         Modifier.height(PickleTheme.sizes.progressWidth),
+                        // 남은 구간은 선의 색이다. 기본값은 이 테마에서 겨자색이다.
+                        colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.outlineVariant),
                         enabled = !busy,
                         drawStopIndicator = null,
                         thumbTrackGapSize = PickleTheme.spacing.none,
@@ -226,10 +232,11 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
 }
 
 @Composable
-private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
+private fun EntryRow(row: List<AccessEntry>, onClick: () -> Unit) {
+    val entry = row.first()
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     ListRow(
-        what(entry),
+        what(row),
         detail = if (entry.verified) memo?.let(::rowDetail) else stringResource(R.string.vault_log_row_unverified),
         // 설정을 바꾼 줄은 상세에 더 볼 것이 없다.
         onClick = onClick.takeIf { entry.category != AccessCategory.SETTING },
@@ -265,14 +272,19 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
         )
         if (expanded) {
             Column(Modifier.padding(start = PickleTheme.spacing.lg)) {
-                for (entry in row) EntryRow(entry) { onOpen(entry) }
+                for (entry in row) EntryRow(listOf(entry)) { onOpen(entry) }
             }
         }
     }
 }
 
 @Composable
-private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -> Unit) {
+private fun Detail(row: List<AccessEntry>, items: List<VaultItemView>, onClose: () -> Unit) {
+    val entry = row.first()
+    // 묶은 결제는 무엇을 넣었는지 따로 적는다. 카드 번호가 먼저다.
+    val number = stringResource(R.string.vault_card_number)
+    val cvc = stringResource(R.string.vault_card_cvc)
+    val filled = row.takeIf { it.size > 1 }?.sortedByDescending { it.field == "card_number" }?.joinToString { if (it.field == "card_number") number else cvc }
     val item = entry.recordId?.let { id -> items.firstOrNull { it.record.id == id || it.totpRecord?.id == id } }
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     val task = memo?.let(::taskMemo)
@@ -280,6 +292,7 @@ private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -
     val rows = buildList {
         if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin) to hostOf(entry.origin))
         task?.via?.let { add(R.string.vault_came_through to it) }
+        filled?.let { add(R.string.vault_log_values to it) }
         add(R.string.vault_log_time to zoned(entry.timeMs).format(DETAIL_TIME))
         if (memo != null) add(R.string.vault_log_memo to (task?.name ?: memo))
         if (item != null) {
@@ -289,13 +302,8 @@ private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -
         }
         add(R.string.vault_log_check to checked)
     }.map { (label, value) -> stringResource(label) to value }
-    AlertDialog(
-        onDismissRequest = onClose,
-        containerColor = PickleTheme.colors.surfaceRaised,
-        title = { Text(what(entry)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) { LabelValues(rows) } },
-        confirmButton = { PickleButton(stringResource(R.string.close), onClose, kind = ButtonKind.Text) },
-    )
+    // 큰 글씨·좁은 화면에서도 겹치지 않고 밀어서 다 읽는 공통 창이다.
+    PickleConfirmDialog(what(row), confirm = null, onConfirm = {}, onDismiss = onClose) { LabelValues(rows) }
 }
 
 @Composable
@@ -303,7 +311,10 @@ private fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-/** 줄은 값을 넣은 일을 말한다. 로그인이 됐는지는 기록이 모른다. */
+/** 줄은 값을 넣은 일을 말한다. 로그인이 됐는지는 기록이 모른다. 여러 건인 줄은 카드 번호와 CVC 를 넣은 결제 한 번이다. */
+@Composable
+private fun what(row: List<AccessEntry>): String = if (row.size > 1) stringResource(R.string.vault_log_used_card) else what(row.first())
+
 @Composable
 private fun what(entry: AccessEntry): String = when (entry.category) {
     AccessCategory.LOGIN -> stringResource(R.string.vault_log_used_password)
@@ -363,10 +374,10 @@ internal fun taskMemo(memo: String): TaskMemo? {
     return TaskMemo(shortTask(task), address.substringBefore(VIA, "").ifEmpty { null }, address.substringAfter(VIA))
 }
 
-/** 목록 줄의 「목적 · 주소」. 다른 꼴의 메모는 그대로다. */
+/** 목록 줄의 「목적 · 주소」. 거쳐 온 곳은 상세에 있다. 다른 꼴의 메모는 그대로다. */
 internal fun rowDetail(memo: String): String {
     val task = taskMemo(memo) ?: return memo
-    return "${task.name} · ${task.via?.let { "$it$VIA" }.orEmpty()}${task.address}"
+    return "${task.name} · ${task.address}"
 }
 
 /** 작업 제목은 부탁한 말이라 이모지와 주소가 섞인다. 둘을 빼고 길면 줄인다. */

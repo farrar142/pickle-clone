@@ -255,7 +255,7 @@ class AccessLogTest {
         )
         assertEquals(
             listOf(listOf(entries[0], entries[1]), listOf(entries[2]), listOf(entries[3]), listOf(entries[4]), listOf(entries[5]), listOf(entries[6])),
-            foldLoginStates(entries),
+            foldRows(entries),
         )
     }
 
@@ -271,7 +271,28 @@ class AccessLogTest {
         )
         assertEquals(
             listOf(listOf(entries[0]), listOf(entries[1]), listOf(entries[2]), listOf(entries[3], entries[4])),
-            foldLoginStates(entries),
+            foldRows(entries),
+        )
+    }
+
+    @Test
+    fun `카드 번호와 CVC 는 같은 작업·카드·주소의 한 번만 묶는다`() {
+        fun fill(time: Long, field: String, origin: String = "https://pay.example", context: String = "가짜 결제", verified: Boolean = true) =
+            AccessEntry("$time", time, AccessCategory.CARD, "secret_release", verified, field, "fake-card", origin, context)
+        val entries = listOf(
+            fill(9 * minute, "card_cvc"),
+            fill(9 * minute - 1, "card_number"),
+            fill(9 * minute - 2, "card_cvc"), // 같은 칸을 또 넣었으니 앞선 다른 번이다.
+            fill(9 * minute - 3, "card_number"),
+            fill(8 * minute, "card_cvc", origin = "https://other.example"),
+            fill(8 * minute - 1, "card_number"),
+            fill(7 * minute, "card_cvc", context = "다른 가짜 결제"),
+            fill(7 * minute - 1, "card_number", verified = false),
+            fill(1 * minute, "card_number"),
+        )
+        assertEquals(
+            listOf(listOf(0, 1), listOf(2, 3), listOf(4), listOf(5), listOf(6), listOf(7), listOf(8)),
+            foldRows(entries).map { row -> row.map(entries::indexOf) },
         )
     }
 }

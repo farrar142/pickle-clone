@@ -295,6 +295,7 @@
     <string name="vault_handed">비밀번호를 맡겼어요</string>
     <string name="vault_hand_over_note">이번 작업에서 이 주소에 넣는 데만 쓰고, 넣으면 바로 지워요. 늦어도 하루 안에 지워져요.</string>
     <string name="vault_card_site_title">처음 넣는 곳이에요</string>
+    <string name="vault_card_site_ended_title">카드 넣는 곳 확인</string>
     <string name="vault_card_row">카드</string>
     <string name="vault_card_tail">끝 %1$s</string>
     <string name="vault_fill_at">넣는 곳</string>
@@ -355,6 +356,7 @@
     <string name="vault_log_unfold">펼치기</string>
     <string name="vault_log_fold">접기</string>
     <string name="vault_log_memo">메모</string>
+    <string name="vault_log_values">넣은 값</string>
     <string name="vault_log_today">오늘</string>
     <string name="vault_log_yesterday">어제</string>
     <string name="vault_log_origin">주소</string>
