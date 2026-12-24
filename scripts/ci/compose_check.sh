@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17 의 키 목록
+# 1) .env.example 키 == 첫 조각 명세 §11 + 둘째 조각 명세 §13·넷째 조각 명세 §11·여섯째 조각 명세 §14·일곱째 조각 명세 §16·여덟째 조각 명세 §17·아홉째 조각 명세 §5·§7 의 키 목록
 keys_in() { # keys_in <명세> <제목 정규식> <몇 번째 ``` 에서 멈추나>
   awk -v head="$2" -v end="$3" '$0 ~ head {f=1} f&&/^```$/{n++; if(n==end) exit} f&&/^[A-Z][A-Z0-9_]*=/{sub(/=.*/,""); print}' "$1"
 }
@@ -19,8 +19,10 @@ fourth_keys="$(awk '/^## 11[.] /{f=1;next} f&&/^## /{exit} f&&/^\|/' docs/spec/0
 sixth_keys="$(awk '/^## 14[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/06-proactive.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 seventh_keys="$(awk '/^## 16[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/07-calls.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 eighth_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/08-my-pc.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
-[ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" | sort -u)"
+# 아홉째 조각의 메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
+ninth_keys="$(grep -oE '\bMAIL_[A-Z_]+' docs/spec/09-login.md | sort -u)"
+[ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
