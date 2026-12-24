@@ -207,7 +207,8 @@ async function main(): Promise<void> {
   made.push(taskC);
   await waitForComputer(c);
   console.log(`지운 컴퓨터 ${a.host}, 새 컴퓨터 ${c.host}`);
-  check('같은 사용자의 새 컴퓨터에 파일이 남아 있다(사용자 볼륨)', (await readFile(c, w.abs)) === `# 스모크 ${tag}\n`);
+  // 새 컴퓨터가 지운 컴퓨터의 IP 를 다시 받으면 남아 있던 keep-alive 연결로 나가 ECONNRESET 이 된다. 끊긴 연결은 버려지므로 다시 묻는다.
+  check('같은 사용자의 새 컴퓨터에 파일이 남아 있다(사용자 볼륨)', await until(async () => (await readFile(c, w.abs).catch(() => null)) === `# 스모크 ${tag}\n`));
 }
 
 try {
