@@ -51,7 +51,7 @@ describe('번들 풀기 fixtures', () => {
 });
 
 describe('허락 카드·작업 카드@2 fixtures', () => {
-  for (const file of ['permission-card.cases.json', 'task-card-2.cases.json', 'task-card-3.cases.json', 'task-card-4.cases.json', 'vault-card.cases.json', 'takeover-card.cases.json']) {
+  for (const file of ['permission-card.cases.json', 'permission-card-2.cases.json', 'task-card-2.cases.json', 'task-card-3.cases.json', 'task-card-4.cases.json', 'vault-card.cases.json', 'takeover-card.cases.json']) {
     const doc = fixture<{ bundle: string; cases: { name: string; bundle?: Bundle; state: never; now: string; expect: ResolvedNode | null }[] }>(`bundles/${file}`);
     const base = fixture<Bundle>(`bundles/${doc.bundle}`);
     it.each(doc.cases)(`${doc.bundle}: $name`, (c) => {

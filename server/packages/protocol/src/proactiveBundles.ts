@@ -188,6 +188,258 @@ export const BRIEFING_CARD_BUNDLE: Bundle = {
   }
 } as Bundle;
 
-export const CONNECT_CARD_REF = 'connect-card@1';
-export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@1';
-export const BRIEFING_CARD_REF = 'briefing-card@1';
+/** #609: 끝난 상태·금액·바깥 글을 구분한다. */
+export const CALENDAR_ADD_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "calendar-add-card",
+  "version": 2,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Column",
+        "style": "quote",
+        "visible": "state.source != null",
+        "children": [
+          {
+            "type": "Text",
+            "text": "{{ state.source }}",
+            "style": "caption"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.quote }}",
+            "visible": "state.quote != null"
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "forEach": "state.rows",
+        "as": "row",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Text",
+                "text": "{{ row.label }}",
+                "style": "caption"
+              },
+              {
+                "type": "Text",
+                "text": "{{ row.value }}"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null && state.status != 'done' && state.status != 'dismissed' && state.status != 'expired' && state.status != 'failed'"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "resultOk",
+        "visible": "state.statusText != null && state.status == 'done'"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "resultNo",
+        "visible": "state.statusText != null && (state.status == 'dismissed' || state.status == 'expired')"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "resultFail",
+        "visible": "state.statusText != null && state.status == 'failed'"
+      },
+      {
+        "type": "PendingActions",
+        "visible": "state.status == 'open' || state.status == 'failed'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "{{ state.approveLabel }}",
+            "onTap": {
+              "action": "approveAction",
+              "actionId": "{{ state.actionId }}",
+              "version": "{{ state.version }}"
+            },
+            "style": "primary"
+          },
+          {
+            "type": "Button",
+            "text": "넣지 않기",
+            "onTap": {
+              "action": "dismissAction",
+              "actionId": "{{ state.actionId }}",
+              "version": "{{ state.version }}"
+            },
+            "style": "secondary"
+          }
+        ],
+        "fallback": {
+          "type": "Text",
+          "text": "앱을 업데이트하면 넣을 수 있어요",
+          "style": "caption"
+        }
+      }
+    ]
+  }
+} as Bundle;
+
+/** #609: 끝난 상태·금액·바깥 글을 구분한다. */
+export const CONNECT_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "connect-card",
+  "version": 2,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.body }}"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.scopeText }}",
+        "style": "caption",
+        "visible": "state.scopeText != null"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null"
+      },
+      {
+        "type": "PendingActions",
+        "visible": "state.status == 'open'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "{{ state.buttonLabel }}",
+            "onTap": {
+              "action": "openConnect",
+              "actionId": "{{ state.actionId }}",
+              "provider": "{{ state.provider }}"
+            },
+            "style": "primary",
+            "visible": "state.provider != null"
+          },
+          {
+            "type": "Button",
+            "text": "나중에",
+            "onTap": {
+              "action": "dismissAction",
+              "actionId": "{{ state.actionId }}",
+              "version": "{{ state.version }}"
+            },
+            "style": "secondary"
+          }
+        ],
+        "fallback": {
+          "type": "Text",
+          "text": "앱을 업데이트하면 연결할 수 있어요",
+          "style": "caption"
+        }
+      }
+    ]
+  }
+} as Bundle;
+
+/** #609: 끝난 상태·금액·바깥 글을 구분한다. */
+export const BRIEFING_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "briefing-card",
+  "version": 2,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.title }}",
+        "style": "title"
+      },
+      {
+        "type": "Column",
+        "forEach": "state.sections",
+        "as": "section",
+        "spacing": 4,
+        "children": [
+          {
+            "type": "Text",
+            "text": "{{ section.title }}",
+            "style": "caption"
+          },
+          {
+            "type": "Column",
+            "visible": "section.external != true",
+            "children": [
+              {
+                "type": "Column",
+                "forEach": "section.lines",
+                "as": "line",
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "{{ line }}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "style": "quote",
+            "visible": "section.external == true",
+            "children": [
+              {
+                "type": "Text",
+                "text": "바깥에서 온 내용",
+                "style": "caption"
+              },
+              {
+                "type": "Column",
+                "forEach": "section.lines",
+                "as": "line",
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "{{ line }}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.note }}",
+        "style": "caption",
+        "visible": "state.note != null"
+      }
+    ]
+  }
+} as Bundle;
+
+export const CONNECT_CARD_REF = 'connect-card@2';
+export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@2';
+export const BRIEFING_CARD_REF = 'briefing-card@2';

@@ -142,7 +142,7 @@ export async function createDevice(stack: Stack) {
 
     /** 허락 카드의 첫 버튼(지금 하려는 행동)을 누른다. */
     async pressPermission(from: number): Promise<void> {
-      const f = await frame(from, (f) => f.type === 'card.created' && f.payload.bundleRef === 'permission-card@1');
+      const f = await frame(from, (f) => f.type === 'card.created' && f.payload.bundleRef === 'permission-card@2');
       const { requestId, options } = f.payload.state as { requestId: string; options: Array<{ id: string }> };
       ws.send(JSON.stringify({ type: 'permission.answer', payload: { requestId, optionId: options[0]!.id } }));
     },

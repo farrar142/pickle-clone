@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +31,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -50,7 +55,7 @@ fun Progress(modifier: Modifier = Modifier, small: Boolean = false) {
 /** 화면 전체의 상태. */
 enum class ScreenStateKind { Failed, Done, Waiting }
 
-/** 화면 전체가 실패·끝남·기다림일 때. [action] 은 주 버튼 하나(「닫기」「다시 시도」). */
+/** 화면 전체가 실패·끝남·기다림일 때. 가운데 글, [action] 은 가운데 외곽선 버튼 하나(「닫기」「다시 시도」). */
 @Composable
 fun ScreenState(
     kind: ScreenStateKind,
@@ -61,14 +66,10 @@ fun ScreenState(
     onAction: () -> Unit = {},
 ) {
     Centered(modifier) {
-        when (kind) {
-            ScreenStateKind.Waiting -> Progress()
-            ScreenStateKind.Done -> Icon(painterResource(R.drawable.ic_task_succeeded), null, Modifier.size(PickleTheme.sizes.iconLg), tint = PickleTheme.colors.success)
-            ScreenStateKind.Failed -> Icon(painterResource(R.drawable.ic_task_failed), null, Modifier.size(PickleTheme.sizes.iconLg), tint = MaterialTheme.colorScheme.error)
-        }
-        Text(title, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
-        if (detail != null) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
-        if (action != null) PickleButton(action, onAction, Modifier.fillMaxWidth())
+        if (kind == ScreenStateKind.Waiting) Progress()
+        Text(title, Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        if (detail != null) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
+        if (action != null) PickleButton(action, onAction, Modifier.widthIn(min = PickleTheme.sizes.stateButtonWidth), ButtonKind.Outline)
     }
 }
 
@@ -117,7 +118,28 @@ fun ErrorBox(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** 입력 칸. [error] 가 있으면 테두리가 빨갛고 칸 아래 빨간 글. [help] 는 평소의 안내 글. */
+/** 화면 아래에 고정하는 주 동작 자리: 위 선 + 세로 버튼. 본문 스크롤 밖에 둔다. */
+@Composable
+fun BottomDock(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            Modifier.fillMaxWidth().padding(
+                start = PickleTheme.spacing.screenHorizontal,
+                end = PickleTheme.spacing.screenHorizontal,
+                top = PickleTheme.spacing.md,
+                bottom = PickleTheme.spacing.xs,
+            ),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            content = content,
+        )
+    }
+}
+
+/**
+ * 입력 칸: 이름은 칸 위. [error] 가 있으면 테두리가 빨갛고 칸 아래 빨간 글, [help] 는 평소의 안내 글.
+ * 오류 글을 다른 자리([ErrorBox])에 둘 때는 [isError] 만 켠다. 칸의 접근성 이름은 [label] 이다.
+ */
 @Composable
 fun PickleField(
     value: String,
@@ -129,29 +151,39 @@ fun PickleField(
     help: String? = null,
     enabled: Boolean = true,
     singleLine: Boolean = true,
+    isError: Boolean = error != null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val under = error ?: help
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        enabled = enabled,
-        label = label?.let { { Text(it) } },
-        isError = error != null,
-        supportingText = under?.let { { Text(it) } },
-        singleLine = singleLine,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-        shape = PickleTheme.shapes.field,
-        textStyle = MaterialTheme.typography.bodyLarge,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = PickleTheme.colors.surfaceRaised,
-            unfocusedContainerColor = PickleTheme.colors.surfaceRaised,
-            errorContainerColor = PickleTheme.colors.surfaceRaised,
-        ),
-    )
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
+        // 이름은 칸의 접근성 이름으로 한 번만 읽는다.
+        if (label != null) Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().semantics {
+                if (label != null) contentDescription = label
+                if (error != null) error(error)
+            },
+            enabled = enabled,
+            isError = isError,
+            singleLine = singleLine,
+            shape = PickleTheme.shapes.field,
+            textStyle = MaterialTheme.typography.bodyLarge,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = PickleTheme.colors.surfaceRaised,
+                unfocusedContainerColor = PickleTheme.colors.surfaceRaised,
+                errorContainerColor = PickleTheme.colors.surfaceRaised,
+                errorTextColor = MaterialTheme.colorScheme.error,
+            ),
+        )
+        if (under != null) {
+            Text(under, color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 /**

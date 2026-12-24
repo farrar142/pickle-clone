@@ -42,7 +42,6 @@ describe('/v1/actions', () => {
     expect(await shown(id)).toMatchObject({ status: 'approved', version: 1 });
 
     await h.t.db.update(pendingActions).set({ state: 'failed', version: 2 }).where(eq(pendingActions.id, id));
-    expect((await answer(s, id, 'dismiss', 2)).statusCode).toBe(409);
     expect((await answer(s, id, 'approve', 2)).statusCode).toBe(204);
     expect(jobs).toHaveLength(2);
   });
@@ -53,6 +52,12 @@ describe('/v1/actions', () => {
     jobs.length = 0;
     expect((await answer(s, closed, 'dismiss', 0)).statusCode).toBe(204);
     expect((await answer(s, closed, 'approve', 1)).statusCode).toBe(409);
+    expect(await shown(closed)).toMatchObject({ status: 'dismissed', statusText: '일정에 넣지 않았어요' });
+
+    const failed = await action(s);
+    await h.t.db.update(pendingActions).set({ state: 'failed' }).where(eq(pendingActions.id, failed));
+    expect((await answer(s, failed, 'dismiss', 0)).statusCode).toBe(204);
+    expect(await shown(failed)).toMatchObject({ status: 'dismissed', statusText: '일정에 넣지 않았어요' });
 
     const late = await action(s);
     h.clock.now += 60_000;
@@ -65,6 +70,7 @@ describe('/v1/actions', () => {
     expect((await answer(s, connect, 'approve', 0)).statusCode).toBe(404);
     expect((await answer(s, connect, 'dismiss', 0)).statusCode).toBe(204);
     expect((await row(connect)).state).toBe('dismissed');
+    expect(await shown(connect)).toMatchObject({ statusText: '닫았어요' });
     expect(jobs).toEqual([]);
   });
 });

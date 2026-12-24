@@ -228,7 +228,7 @@ describe('로그인 상태', () => {
     const workers = startWorkers({ db: e.t.db, redis: e.redis, prefix: e.prefix, router: asking.router, computer, vault, loginStates: store, loginStateSaveMs: 20, busyRetryMs: 20, permission: { maxHolding: 100 } });
     try {
       await e.queues.computerQueue.enqueue(a.taskId, a.userId);
-      await events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+      await events.until(() => events.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
       const b = await seedTask(e, a.userId, [open('https://other.example/')]);
       await e.queues.computerQueue.enqueue(b.taskId, a.userId);
       await events.until(() => events.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === b.cardId && JSON.stringify(g.payload).includes('"succeeded"')));

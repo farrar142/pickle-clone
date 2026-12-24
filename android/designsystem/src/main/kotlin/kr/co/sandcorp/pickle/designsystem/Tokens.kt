@@ -71,6 +71,11 @@ data class PickleSizes(
     val callButton: Dp = 64.dp,
     val callButtonWidth: Dp = 96.dp,
     val pickleLg: Dp = 144.dp,
+    /** 시작 화면·열쇠 화면의 피클 그림. */
+    val pickleIntro: Dp = 64.dp,
+    val pickleKey: Dp = 96.dp,
+    /** 화면 전체 상태의 가운데 버튼 최소 폭. */
+    val stateButtonWidth: Dp = 128.dp,
 )
 
 /** 높이(그림자). 기본은 평평하게, 떠야 하는 것만 올린다. */
