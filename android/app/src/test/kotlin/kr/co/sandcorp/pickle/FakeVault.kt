@@ -119,6 +119,8 @@ class FakeVault(private val fake: FakeServer) {
 
     /** 목록 읽기를 거절한다. */
     @Volatile var listBroken = false
+    /** 금고 목록을 못 받는다(네트워크가 끊긴 동안). */
+    @Volatile var down = false
     /** 입력 카드의 답에 서버가 말하는 `request`. */
     @Volatile var answered = "answered"
 
@@ -182,6 +184,7 @@ class FakeVault(private val fake: FakeServer) {
         val method = request.method
         val body by lazy { request.body.clone().readUtf8() }
         return when {
+            method == "GET" && path == "/v1/vault" && down -> json("{}", 500)
             method == "GET" && path == "/v1/vault" -> {
                 val key = signPk?.let { """{"keyId":"${keyId()}","signPk":"$it","logPk":"$logPk","createdAt":"t"}""" }
                 json("""{"key":${key ?: "null"},"access":{"until":null},"items":$items,"nodes":[${nodeInfo()}]}""")
