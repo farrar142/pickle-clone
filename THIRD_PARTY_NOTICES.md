@@ -13,7 +13,7 @@
 | Archify 가 만든 그림의 틀과 스크립트 | `docs/diagrams/*.html` | Apache 2.0 | Copyright (c) 2026 tt-a1i (Archify), Copyright (c) 2025 Cocoon AI |
 | JetBrains Mono 글꼴 | `docs/diagrams/*.html` 안 | SIL OFL 1.1 (파일 안에 전문) | Copyright 2020 The JetBrains Mono Project Authors |
 | Excalifont 글꼴 | `docs/diagrams/*.html` 안 | SIL OFL 1.1 | Copyright 2024 Excalidraw |
-| 통화 확인용 소리 `call.wav` | `scripts/staging` | **MIT 대상이 아니다** | Microsoft Edge TTS 로 만든 합성음. 다시 쓸 권리를 보장하지 않는다 |
+| 통화 확인용 소리 `call.wav` | `scripts/staging` | MIT | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) 로 만든 합성음(만드는 법 `make_call_wav.py`). 모델 라이선스는 만든 소리의 권리를 주장하지 않는다 |
 
 ## 릴리스에 묶여 나가는 것
 
@@ -36,6 +36,17 @@
 ### 컨테이너 이미지
 
 따로 받는 이미지(PostgreSQL, Redis, MinIO, Caddy, LiveKit, coturn)는 각 프로젝트의 라이선스를 따른다. 이 저장소가 굽는 두 이미지의 바탕은 [onkernel/kernel-images](https://github.com/onkernel/kernel-images)(Apache 2.0, 안에 neko·Chromium·리눅스 패키지가 각자의 라이선스로 들어 있다)와 [pickle-com/credential-enclave](https://github.com/pickle-com/credential-enclave)(Apache 2.0)다.
+
+### 음성 관문 컨테이너(`voice-gateway/Dockerfile`)
+
+이미지는 올려 두지 않고 쓰는 사람이 짓는다. 지을 때 받아 이미지에 담는 모델:
+
+| 모델 | 라이선스 |
+|---|---|
+| [whisper small](https://huggingface.co/Systran/faster-whisper-small)(OpenAI, Systran 이 변환) — 바꿔 지으면 [large-v3-turbo](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2) | MIT |
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3)(Supertone) | [BigScience OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). 용도 제한이 있고, 만든 소리가 기계가 만든 것임을 알려야 한다. 만든 소리의 권리는 주장하지 않는다 |
+
+faster-whisper·CTranslate2·ONNX Runtime·Supertonic 코드는 MIT, 그 밖의 파이썬 꾸러미는 각자의 라이선스를 따른다.
 
 ## MIT 고지
 

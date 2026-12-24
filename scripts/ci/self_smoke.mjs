@@ -1,9 +1,9 @@
 // self_smoke.sh 의 앱 노릇 — 접속 코드 로그인 → 온보딩 → 채팅 한 번. 의존성 없음(Node 22+).
-//   node scripts/ci/self_smoke.mjs <주소> <접속 코드>
+//   node scripts/ci/self_smoke.mjs <주소> <접속 코드> [답에 있어야 하는 말]
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const [base, code] = process.argv.slice(2);
+const [base, code, expect] = process.argv.slice(2);
 const fail = (why) => {
   console.error(`실패: ${why}`);
   process.exit(1);
@@ -57,6 +57,7 @@ ws.onmessage = async ({ data }) => {
   if (message.role === 'user' && message.body.text === '안녕') mine ??= message.id;
   else if (mine && message.role === 'pickle') {
     console.log(`채팅: ${message.body.text ?? message.kind}`);
+    if (expect && !String(message.body.text).includes(expect)) fail(`답에 「${expect}」가 없다`);
     process.exit(0);
   }
 };

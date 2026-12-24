@@ -1,8 +1,48 @@
 # 음성 게이트웨이
 
-mac(Apple silicon)에서 음성 인식(whisper large-v3-turbo)과 합성(Qwen3-TTS 0.6B)만 한다. 명세: [`docs/spec/07-calls.md`](../docs/spec/07-calls.md).
+음성 인식과 합성만 한다. 두 가지로 띄운다. 명세: [`docs/spec/07-calls.md`](../docs/spec/07-calls.md).
 
-## 설치
+| | 인식 | 합성 |
+|---|---|---|
+| [컨테이너](#컨테이너윈도우리눅스) — 윈도우·리눅스, CPU | whisper small(faster-whisper) | Supertonic 3 |
+| [mac](#설치macapple-silicon) — Apple silicon | whisper large-v3-turbo | Qwen3-TTS 0.6B |
+
+## 컨테이너(윈도우·리눅스)
+
+저장소 뿌리에서 짓는다. 모델(약 0.9GB)은 지을 때 받아 이미지에 담고, 띄운 뒤에는 바깥에 묻지 않는다.
+
+```sh
+docker build -f voice-gateway/Dockerfile -t pickle-voice-cpu .
+docker run -d --name pickle-voice -e VOICE_API_TOKEN=<긴 무작위 값> -p 127.0.0.1:11437:11437 pickle-voice-cpu
+```
+
+| env | 뜻 |
+|---|---|
+| `VOICE_API_TOKEN` | 필수 |
+| `VOICE_CPU_THREADS` | 인식·합성에 쓸 스레드(기본 4) |
+| `VOICE_MAX_SESSIONS` | 동시 통화(기본 1) |
+| `VOICE_IDLE_UNLOAD_SECONDS` | 모델을 내리기까지(기본 600) |
+
+더 정확한 인식 모델은 `--build-arg VOICE_STT_REPO=deepdml/faster-whisper-large-v3-turbo-ct2 --build-arg VOICE_STT_REVISION=4df90f75321148c3a29a9e2351b7ddf8f5b115a8` 로 짓는다. 말 하나에 6초 가까이 걸려 통화에는 느리다.
+
+### 걸린 시간
+
+i7-8700(2018년 데스크톱 6코어), 컨테이너에 CPU 4개, 다른 일이 돌던 기계에서 쟀다. 입력은 위 합성기로 만든 소리라 사람 목소리의 정확도는 재지 않았다.
+
+| 것 | 시간 |
+|---|---|
+| 모델 올리기 | 인식 1.1초, 합성 1.7초 |
+| 인식(1~4.5초짜리 말) | 1.4~1.8초. large-v3-turbo 는 5.7초 안팎 |
+| 합성(1.3~3.6초짜리 소리) | 0.5~0.9초. 문장마다 내보낸다 |
+| 메모리(둘 다 올린 뒤) | 0.9GB |
+
+말이 아닌 소리(무음·소음·박수·타자·기침)는 모두 버렸다. 백색 소음을 섞은 외마디 「응」은 빈 글이 됐다. 다시 잴 때:
+
+```sh
+docker run --rm --cpus 4 --entrypoint python pickle-voice-cpu measure_nonspeech.py
+```
+
+## 설치(mac, Apple silicon)
 
 [uv](https://docs.astral.sh/uv/)가 있어야 한다. 이 폴더에서 돌린다.
 
@@ -20,7 +60,7 @@ mkdir -p "$HOME/.config/pickle-voice"
 
 `VOICE_HOST` 는 서버만 닿는 사설 주소다. `0.0.0.0` 은 쓰지 않는다.
 
-## 띄우기
+## 띄우기(mac)
 
 ```sh
 ./run.sh
@@ -92,7 +132,7 @@ python3 -m venv .venv-test
 .venv-test/bin/pytest tests
 ```
 
-실제 모델로 재기(mac, 1분 안). 말이 아닌 소리가 빈 글이 아니거나 말이 빈 글이면 실패한다.
+실제 모델로 재기(mac, 1분 안. 컨테이너는 [걸린 시간](#걸린-시간)). 말이 아닌 소리가 빈 글이 아니거나 말이 빈 글이면 실패한다.
 
 ```sh
 VOICE_STT_MODEL="$HOME/.local/share/pickle-voice/stt" .venv/bin/python measure_nonspeech.py

@@ -22,14 +22,14 @@
 ANTHROPIC_API_KEY=sk-ant-fake-0000
 ```
 
-셀프 서버에서는 `ANTHROPIC_BASE_URL=https://api.anthropic.com/v1` 도 함께 넣는다. 조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 셀프 서버에서 쓰지 않는다.
+조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 셀프 서버에서 쓰지 않는다.
 
 ### 내 Claude 구독
 
 API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-bridge` 가 `claude -p` 를 **Anthropic Messages API 꼴**의 주소(`POST /v1/messages`)로 감싼다. OpenAI 호환 주소는 아니다.
 
 1. [Claude Code](https://code.claude.com/docs/en/setup) 를 깔고 `claude setup-token` 으로 자기 계정에 로그인한다.
-2. 나온 값을 `.env.claude-bridge` 의 `CLAUDE_CODE_OAUTH_TOKEN` 에 넣고 [다리를 켠다](full-server.md#내-claude-구독으로-답하기).
+2. 셀프 서버는 `.env` 에 `COMPOSE_PROFILES=claude-bridge` 와 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣는다([모델 다리](model-bridge.md)). 운영과 같은 구성은 `.env.claude-bridge` 에 넣고 [다리를 켠다](full-server.md#내-claude-구독으로-답하기).
 
 내 구독을 나만 쓰는 용도다. 여럿이 나눠 쓰는 서버에 쓰지 않는다. 약관이 이 쓰임을 허용하는지는 확인하지 못했다([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 
@@ -41,7 +41,6 @@ API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-brid
 LOCAL_MODEL_URL=http://ollama-host:11434
 LOCAL_MODEL_MAIN=<모델 이름>
 LOCAL_MODEL_LIGHT=<모델 이름>
-ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
 ```
 
 ### Gemini API 키

@@ -1,7 +1,6 @@
 import { and, eq, lt, notInArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
-import { SELF_PROVIDER } from './selfAuth.js';
+import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users, SELF_PROVIDER } from '@pickle/db';
 import { PASSWORD_PROVIDER } from '../password/routes.js';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
