@@ -36,6 +36,7 @@ import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcsApi
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
+import app.pickleclone.push.KeepAliveService
 import app.pickleclone.push.PushNotifier
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.PcUi
@@ -149,6 +150,7 @@ class PickleApp : Application() {
         val chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = app.pickleclone.protocol.StoreChatCache(store))
         val notifier = PushNotifier(this)
         scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
+        scope.launch { chat.pushes.collect { notifier.handle(it) } }
         AppController(
             api = api,
             sessions = sessions,
@@ -159,6 +161,17 @@ class PickleApp : Application() {
             takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { app.pickleclone.push.Fcm.token(this) },
             chat = chat,
-        )
+        ).also { controller ->
+            if (!BuildConfig.SELF_SERVER || app.pickleclone.push.Fcm.enabled(this)) return@also
+            scope.launch {
+                controller.screen.collect {
+                    when (it) {
+                        is Screen.Chat -> KeepAliveService.start(this@PickleApp)
+                        is Screen.Login, is Screen.Invite -> KeepAliveService.stop(this@PickleApp)
+                        else -> Unit
+                    }
+                }
+            }
+        }
     }
 }
