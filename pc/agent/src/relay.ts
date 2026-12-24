@@ -208,6 +208,7 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
       if (tab) void restore(tab);
     } else if (e.type === 'gone') {
       for (const tabId of [...tabs.keys()]) forget(tabId);
+      o.onDetached?.('gone');
     } else if (e.type === 'event') {
       const tab = tabs.get(e.tabId);
       if (!tab) return;

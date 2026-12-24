@@ -64,6 +64,8 @@ export function createBrowserExecutor(o: {
   };
   const arrived = homeArrival(guard);
   const onDetached = (reason: string): void => {
+    // 확장과 끊겼다. 다음 도구가 새로 붙어야 꺼진 크롬을 띄운다.
+    if (reason === 'gone') return void close().catch(() => {});
     if (reason !== 'canceled_by_user') return;
     stopRunning?.();
     o.onCanceled?.();
