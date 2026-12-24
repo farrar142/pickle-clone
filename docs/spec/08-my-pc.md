@@ -184,14 +184,14 @@ sequenceDiagram
 
 이어 쓸 수 있다. Playwright 의 [공식 확장](https://github.com/microsoft/playwright/tree/main/packages/extension)이 같은 길이다: 확장이 `chrome.debugger`·`chrome.tabs` 위에 CDP 를 흉내 내고, Playwright 는 `connectOverCDP` 로 붙는다. PC 프로그램은 자기 프로세스 안에 `127.0.0.1` 임의 포트 중계를 열어 `BrowserSession` 을 붙인다. 중계는 경로에 넣은 난수 토큰이 없거나 `Origin` 헤더가 있으면 거절한다.
 
-`chrome.debugger` 는 [일부 CDP 영역만](https://developer.chrome.com/docs/extensions/reference/api/debugger) 주고 브라우저 대상이 없다. `Browser.getVersion`·`Target.setAutoAttach`·`Target.getTargetInfo`·`Target.createTarget`·`Target.closeTarget` 은 확장이 흉내 낸다. `browser.ts` 의 새 탭 확인(`newCDPSession`)이 부르는 `Target.attachToBrowserTarget`·`Target.attachToTarget` 은 **피클 탭에 한해** 흉내 내고, `connectOverCDP` 가 보내는 `Browser.setDownloadBehavior` 는 빈 성공으로 답한다(내려받기 위치는 바뀌지 않는다). 다른 출처 프레임은 `Target.setAutoAttach` 를 프레임마다 다시 부른다(Chrome 125 이상).
+`chrome.debugger` 는 [일부 CDP 영역만](https://developer.chrome.com/docs/extensions/reference/api/debugger) 주고 브라우저 대상이 없다. `Browser.getVersion`·`Target.setAutoAttach`·`Target.getTargetInfo`·`Target.createTarget`·`Target.closeTarget` 은 PC 프로그램의 중계가 흉내 낸다(확장은 자기가 연 탭인지만 본다). `browser.ts` 의 새 탭 확인(`newCDPSession`)이 부르는 `Target.attachToBrowserTarget`·`Target.attachToTarget` 은 **피클 탭에 한해** 흉내 내고, `connectOverCDP` 가 보내는 `Browser.setDownloadBehavior` 는 빈 성공으로 답한다(내려받기 위치는 바뀌지 않는다). 다른 출처 프레임은 `Target.setAutoAttach` 를 프레임마다 다시 부른다(Chrome 125 이상).
 
 | 도구·기능 | PC 에서 | 안 되면·대안 |
 |---|---|---|
 | `browser_open` | 됨. `http`·`https` 만. 집 안 주소와, 두 표시가 켜진 일의 새 사이트는 묻는다 | `file:`·`chrome:`·확장 화면·웹 스토어는 거절. 파일은 파일 도구로 |
-| `browser_read`(접근성 트리, ref) | 됨 | 프레임 재귀 붙기가 빠지면 안쪽이 빈다. 첫 티켓에서 확인 |
-| `browser_click`·`browser_type` | 됨 | 창이 최소화됐을 때 동작은 미확인. 안 되면 피클 창만 되살린다 |
-| `browser_screenshot` | 됨 | 뒤에 가려진 탭에서 멈추는지 미확인. 멈추면 그 탭을 앞으로 올린다 |
+| `browser_read`(접근성 트리, ref) | 됨 | 다른 출처 프레임 안도 읽고 누르고 적는다 |
+| `browser_click`·`browser_type` | 됨 | 최소화한 창에서는 시간 초과가 난다. 확장이 피클 창을 되살린 뒤 입력한다 |
+| `browser_screenshot` | 됨 | 뒤에 가려진 탭은 느려지거나 멈춘다. 확장이 피클 창 안에서 그 탭을 올린 뒤 찍는다. 다른 창이 피클 창을 덮은 것은 상관없다 |
 | `file_write` | 브라우저와 무관. 「피클」 폴더에 쓴다 | |
 | 내려받기 | `Browser.setDownloadBehavior` 가 실제로는 먹지 않는다 | 크롬의 다운로드 폴더에 받아진다. 그 파일은 「인터넷에서 받음」 표시가 있어 읽으면 오염 |
 | 금고 입력(`BrowserVault`) | 하지 않는다 | §11 |
@@ -200,7 +200,7 @@ sequenceDiagram
 
 ### 피클이 연 탭만
 
-- 확장은 `chrome.tabs.create` 로 만든 탭과, 그 탭이 연 탭(`openerTabId`)에만 붙는다. 탭 묶음 「피클」에 넣는다. 사용자가 묶음에 끌어다 넣은 탭은 붙지 않는다.
+- 확장은 `chrome.tabs.create` 로 만든 탭과, 그 탭이 링크·`window.open` 으로 연 탭(`webNavigation.onCreatedNavigationTarget`. `tabs.onCreated` 의 `openerTabId` 는 쓰지 않는다)에만 붙는다. 탭은 사용자의 창이 아닌 피클 창에 열고, 탭 묶음 「피클」에 넣는다. 사용자가 묶음에 끌어다 넣은 탭은 붙지 않는다.
 - 중계가 받는 CDP 명령은 허용 목록이다. 쿠키·저장소·권한을 읽거나 바꾸는 명령(`Network.getCookies`, `Network.getAllCookies`, `Storage.*`, `Browser.grantPermissions`, 피클 탭이 아닌 대상의 `Target.attachToTarget` 등)은 거절한다.
 - 서버는 CDP 를 보내지 못한다. 서버가 보내는 것은 `browser_*` 도구 호출뿐이다.
 
@@ -226,8 +226,9 @@ sequenceDiagram
 | 설치 | `chrome://extensions` → 개발자 모드 → 압축해제된 폴더를 끌어다 놓기. 폴더는 설치 위치에 고정한다(옮기면 확장이 깨진다) |
 | `--load-extension` | 정식 크롬은 137부터 [받지 않는다](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY/m/S0ET5wPjCAAJ). 설치를 자동으로 할 길이 없다 |
 | 원격 디버깅 포트 | 136부터 기본 프로필에서는 [무시된다](https://developer.chrome.com/blog/remote-debugging-port). 확장이 필요한 까닭 |
-| 첫 티켓의 확인 | 가려진·최소화한 탭의 화면 찍기와 입력, 비밀번호 관리자가 페이지에 자기 확장 프레임을 넣었을 때 `chrome.debugger` 가 붙는지 |
-| 확장 ID | `manifest.json` 의 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 에 공개 열쇠를 넣어 고정한다. native host 의 `allowed_origins` 가 이 ID 다. 문서는 개발자 대시보드에서 열쇠를 얻는 길을 안내한다. 직접 만든 열쇠 쌍으로도 되는지는 첫 티켓에서 확인 |
+| 다른 확장의 프레임 | 비밀번호 관리자처럼 다른 확장이 페이지에 자기 프레임을 넣으면 크롬이 디버거를 떼고 명령을 모두 거절한다. 확장이 **피클 탭에서만** 그 프레임을 떼고 다시 붙는다. 피클 탭에서는 그 확장의 페이지 안 화면이 보이지 않고, 떼이는 순간의 명령 하나는 실패할 수 있다 |
+| 압축해제 확장 확인 | 윈도우 러너의 정식 크롬은 디버깅 pipe 의 `Extensions.loadUnpacked`, 시험용 크롬은 `--load-extension` 으로 올렸다. 끌어다 놓기와 도구 동작은 같다고 보지만, 개발자 모드 경고와 알림 띠의 「취소」는 러너에서 확인할 수 없다 |
+| 확장 ID | `manifest.json` 의 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 에 공개 열쇠를 넣어 고정한다. native host 의 `allowed_origins` 가 이 ID 다. 직접 만든 열쇠 쌍의 공개 열쇠로 된다 |
 | 디버깅 알림 띠 | 붙어 있는 동안 모든 창에 띠가 뜬다([문서](https://developer.chrome.com/docs/extensions/reference/api/debugger)). 사용자가 「취소」를 누르면 「PC 에서 멈췄어요」로 일을 멈춘다. 띠를 숨기지 않는다 |
 | 개발자 모드 | 끄면 압축해제 확장이 꺼질 수 있고, 시작할 때 경고 창이 뜨는지는 크롬 버전에 따라 다를 수 있다(미확인). 안내에 「끄지 마세요」 |
 | 크롬이 꺼진 때 | PC 프로그램이 크롬을 연다(확장을 넣은 프로필). 20초 안에 확장이 붙지 않으면 「크롬과 피클 확장을 확인해 주세요」. 파일·명령 일은 크롬 없이 된다 |
@@ -547,7 +548,7 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 | 판정 | Linux CI | `pc/agent` 의 판정은 「파일 시스템 사실」과 「구문 나무」를 입력으로 받는 순수 함수. §8 의 표를 그대로 시험. 이름 풀이 결과도 입력으로 받아 §6 의 묻는 주소, 「피클」 폴더 실행 파일(이름 바꾸기·압축 풀기 포함)을 수준 셋 모두에서 시험 |
 | 서버 흐름 | Linux CI | `FakePc`: 같은 프로토콜과 **실제 판정 코드**를 쓰고 실행만 가짜. 고르기, 카드, 서명, 꺼짐·재접속, 중복, 오염 |
 | 서명 | Linux CI + 앱 단위 시험 | 같은 고정 벡터를 앱(Kotlin)과 PC(TS)가 검증. 틀린 해시·만료·되풀이·다른 PC |
-| 확장 중계 | Linux CI | Chromium 에 확장을 넣고(`--load-extension`) 브라우저 도구 한 바퀴. 넘겨짚기·클릭으로 집 안 주소에 닿으면 요청이 나가기 전에 물음, 두 표시가 켜진 일의 새 사이트 물음 |
+| 확장 중계 | 윈도우 CI(`pc/` 를 건드린 PR) | 정식 크롬과 시험용 크롬에 확장을 넣고 브라우저 도구 한 바퀴. 넘겨짚기·클릭으로 집 안 주소에 닿으면 요청이 나가기 전에 물음, 두 표시가 켜진 일의 새 사이트 물음 |
 | 셀프 서버 | Linux CI(`compose.self.yaml`·API 가 바뀐 PR 만) | 띄우기 → 접속 코드 → 세션. `self` 앱의 지문 고정은 단위 시험(다른 지문이면 거절) |
 | 윈도우 | GitHub Actions `windows-latest` | 실제 `powershell.exe` 로 구문 나무·분류(우회 모음), 정션·하드 링크·장치 이름·짧은 이름, named pipe, `HKCU` 등록, 설치→시작→지우기, Chrome for Testing + native messaging, 피클이 안 연 탭에 못 붙는 것, 지운 뒤 남는 것이 없는지 |
 
