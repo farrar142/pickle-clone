@@ -5,7 +5,7 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, events, pcCommands, pcs, permissionRequests, tasks, taskSteps, type PcWaitData, calls, scheduleRuns, schedules } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
-import { AppGrants, createJudge, FakeScreen, ScreenService, TypedMemory, type ScreenElement } from '@pickle/pc-agent';
+import { AppGrants, createJudge, FakeScreen, ScreenService, ScreenSettings, TypedMemory, type ScreenElement } from '@pickle/pc-agent';
 import type { AskReason, PcInput, PcToolName, ScreenCard } from '@pickle/pc-protocol';
 import { FakePc, FakePcDirectory, FakePhone } from '@pickle/pc-protocol/testing';
 import { recentScreens } from '../src/history.js';
@@ -61,7 +61,7 @@ async function start() {
     elements: [element('line', { type: 'Text', name: PRIVATE[1]!, pressable: false }), element('box', { type: 'Edit', name: '메시지', pressable: false, value: '' }), element('send', { name: '보내기' })],
   }]);
   const places = { pickle: 'C:\\Users\\a\\피클' } as never;
-  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), places, lookup: {} as never });
+  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), settings: new ScreenSettings(dir), places, lookup: {} as never });
   const fake = new FakePc({ judge: createJudge({ places, lookup: {} as never, screen: (query) => service.judge(query) }), execute: service.execute });
   const phone = new FakePhone();
   const { pcId } = directory.add(userId, phone, { pc: fake, screen: true, level: 'ask_when_needed' });

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PcLevel } from '@pickle/pc-protocol';
 import type { ExtensionEvent, ExtensionLink } from './relay.js';
+import type { PopupScreen } from './screen/settings.js';
 
 /** 확장 팝업에 보이는 것. */
 export interface PopupStatus {
@@ -20,10 +21,12 @@ export interface PopupStatus {
   userTabs?: boolean;
   /** PC 프로그램의 판. 확장이 다르면 스스로 다시 불러온다. */
   version?: string;
+  /** 화면 다루기를 받은 PC 에만 있다. */
+  screen?: PopupScreen;
 }
 
 /** 확장 팝업에서 누른 것. */
-export type PopupCommand = { command: 'stop' } | { command: 'disconnect' } | { command: 'lower'; level: PcLevel } | { command: 'userTabs'; value: boolean };
+export type PopupCommand = { command: 'stop' } | { command: 'disconnect' } | { command: 'lower'; level: PcLevel } | { command: 'userTabs'; value: boolean } | { command: 'screen'; value: boolean } | { command: 'screenClear' };
 
 /** native host 가 읽는 것. 파일로만 건넨다(명령줄·환경 변수에 싣지 않는다). */
 export interface BridgeConfig {

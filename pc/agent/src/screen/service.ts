@@ -11,6 +11,7 @@ import { holdAct, performAct, type HeldAct } from './act.js';
 import { CaptureRefused, InputRefused, type ScreenDriver, type ScreenInput, type ScreenPoint, type ScreenReader, type ScreenShot, type ScreenWindow } from './driver.js';
 import type { AppGrants } from './grants.js';
 import { captureWindow, readWindow, renderTree } from './read.js';
+import type { PopupScreen, ScreenSettings } from './settings.js';
 import type { TypedMemory } from './typed.js';
 
 /** 화면의 주인 작업을 놓아 주는 시간. */
@@ -20,6 +21,7 @@ export interface ScreenServiceOptions {
   screen: ScreenReader & ScreenInput & Partial<Pick<ScreenDriver, 'watch'>>;
   grants: AppGrants;
   typed: TypedMemory;
+  settings: ScreenSettings;
   places: PolicyPlaces;
   lookup: Lookup;
   now?: () => number;
@@ -55,6 +57,7 @@ export type ScreenSignal = 'screen_idle' | 'screen_locked' | 'screen_stopped';
 
 const paused = (why: 'user' | 'locked', typed?: number): Ran => ({ ok: false, output: { text: '' }, paused: { why, ...(typed === undefined ? {} : { typed }) } });
 
+const OFF = 'PC 에서 화면 다루기를 껐어요. PC 의 확장 팝업에서만 다시 켤 수 있어요.';
 const NO_TARGET = 'screen_use 로 다룰 창을 먼저 골라 주세요.';
 const GONE = '그 창이 없거나 허락이 달라졌어요. screen_windows 로 다시 확인해 주세요.';
 
@@ -100,6 +103,9 @@ export class ScreenService {
   private readonly stopped = new Set<string>();
   /** 판정 때 멈춰 있던 요청. 판정 없이 지나갔으니 실행 때 조용해졌어도 하지 않는다. */
   private readonly deferred = new Map<string, 'user' | 'locked'>();
+  /** 서버가 이 사용자에게 화면 다루기를 준다고 했다. 팝업에 보일지만 정한다. */
+  private offered = false;
+  private changed: () => void = () => {};
   private readonly listeners = new Set<(signal: ScreenSignal, taskId: string) => void>();
 
   constructor(private readonly o: ScreenServiceOptions) {
@@ -126,7 +132,7 @@ export class ScreenService {
     if (this.quiet) clearTimeout(this.quiet);
     this.quiet = setTimeout(() => {
       if (this.locked) return;
-      for (const taskId of this.waiting.keys()) this.signal('screen_idle', taskId);
+      for (const taskId of this.waiting.keys()) if (!this.stopped.has(taskId)) this.signal('screen_idle', taskId);
     }, QUIET_MS);
     this.quiet.unref?.();
   }
@@ -144,6 +150,49 @@ export class ScreenService {
     this.signal('screen_stopped', taskId);
   }
 
+  private get on(): boolean {
+    return this.o.settings.read().on;
+  }
+
+  /** 팝업에 보일 것. 화면 다루기를 받은 적이 없는 PC 에는 없다. */
+  popup(): PopupScreen | undefined {
+    const { on, recent } = this.o.settings.read();
+    const grants = this.o.grants.list().length;
+    if (!this.offered && on && !grants && !recent.length) return undefined;
+    return { on, grants, recent: recent.map(({ name, at }) => ({ name, at })) };
+  }
+
+  /** 확장 팝업만 부른다. 끄면 화면 요청을 모두 막는다. */
+  setOn(on: boolean): void {
+    this.o.settings.setOn(on);
+    if (!on) {
+      this.stop();
+      this.drop();
+    }
+    this.changed();
+  }
+
+  /** 확장 팝업의 「허락 모두 지우기」. */
+  clearGrants(): void {
+    this.o.grants.clear();
+    this.drop();
+    this.changed();
+  }
+
+  onChange(listener: () => void): void {
+    this.changed = listener;
+  }
+
+  /** 고른 창과 기다리던 동작을 버린다. */
+  private drop(): void {
+    this.owner = null;
+    this.targets.clear();
+    this.shots.clear();
+    this.asked.clear();
+    this.deferred.clear();
+    this.o.screen.banner(null);
+  }
+
   /** 지금 멈춰야 하는 까닭. 읽기는 사용자가 쓰는 중에도 한다. */
   private halt(tool: string): 'user' | 'locked' | null {
     if (this.locked) return 'locked';
@@ -152,9 +201,18 @@ export class ScreenService {
 
   /** 서버의 「다루는 프로그램」이 부른다. */
   readonly host: PcScreenHost = {
-    available: () => this.o.screen.windows().then(() => true, () => false),
-    apps: () => this.o.grants.list(),
-    revoke: (id) => this.o.grants.revoke(id),
+    // 서버가 화면 다루기를 준 사용자에게만 부른다.
+    available: () => {
+      this.offered = true;
+      this.changed();
+      return this.o.screen.windows().then(() => true, () => false);
+    },
+    // 꺼 두면 다루는 프로그램이 없다. 허락은 남아 다시 켜면 보인다.
+    apps: () => (this.on ? this.o.grants.list() : []),
+    revoke: (id) => {
+      this.o.grants.revoke(id);
+      this.changed();
+    },
     subscribe: (listener) => {
       this.listeners.add(listener);
       for (const [taskId, signal] of this.waiting) if (signal) listener(signal, taskId);
@@ -173,6 +231,7 @@ export class ScreenService {
 
   async judge(query: JudgeQuery): Promise<Verdict> {
     const { taskId, tool } = query;
+    if (!this.on) return blocked('screen_forbidden', OFF);
     if (this.stopped.has(taskId)) return blocked('screen_forbidden', 'PC 에서 멈췄어요. 더 다루지 않아요.');
     // 멈출 때는 카드를 열지 않는다. 실행이 `paused` 로 답한다.
     const halted = this.halt(tool);
@@ -244,7 +303,7 @@ export class ScreenService {
     const why = this.deferred.get(key) ?? this.halt(call.tool);
     this.deferred.delete(key);
     try {
-      ran = why ? paused(why) : await this.run(call, approvedScreen);
+      ran = !this.on ? fail(OFF) : why ? paused(why) : await this.run(call, approvedScreen);
     } catch (error) {
       if (!(error instanceof InputRefused || error instanceof CaptureRefused)) throw error;
       ran = error instanceof InputRefused && (error.why === 'user' || error.why === 'locked') ? paused(error.why) : fail(error.message);
@@ -255,7 +314,12 @@ export class ScreenService {
     }
     const { read, glanced, ...done } = ran;
     // 서버의 명령 기록은 프로그램 이름만 남긴다(§12).
-    const program = call.tool === 'screen_windows' ? undefined : this.targets.get(call.taskId)?.program;
+    const used = call.tool === 'screen_windows' ? undefined : this.targets.get(call.taskId);
+    const program = used?.program;
+    if (used && ran.ok) {
+      this.o.settings.note({ appId: used.appId, name: used.program, at: this.now() });
+      this.changed();
+    }
     if (program) done.output = { ...done.output, program };
     // 창의 글은 바깥 글이고 PC 에서 읽은 것이다(§8). 창 제목 목록은 탭 제목처럼 그 일만 켠다.
     return { ...done, ...(read ? { tainted: true, pcRead: true } : glanced ? { tainted: true, read: false } : {}) };
@@ -293,7 +357,8 @@ export class ScreenService {
     const waiting = this.asked.get(key);
     this.asked.delete(key);
     if (!waiting) return fail('화면이 바뀌었어요. 다시 읽어 주세요.');
-    const performed = await performAct(this.o.screen, waiting.held);
+    const performed = await performAct(this.o.screen, waiting.held, () => this.on);
+    if (performed.kind === 'off' || !this.on) return fail(OFF);
     // 물을 때와 다르면 하지 않고 지금 화면으로 다시 묻는다.
     if (performed.kind === 'changed') {
       const again = await this.hold(key, target, act, waiting.reasons);

@@ -8,7 +8,19 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 compose=(docker compose -p pickle-clone)
 
 rc=0
+# api 와 worker 가 같은 사용자를 켰는지. 값은 견주기만 하고 찍지 않는다.
+ids_of() {
+  timeout 5 "${compose[@]}" exec -T "$1" sh -c "printf '%s' \"\$$2\"" 2>/dev/null | tr ',' '\n' | tr -d ' \t\r' | sed '/^$/d' | sort -u
+}
+for name in PC_USER_IDS PC_SCREEN_USER_IDS; do
+  if api="$(ids_of api "$name")" && worker="$(ids_of worker "$name")" && [ "$api" = "$worker" ]; then
+    echo "✓ $name 가 api 와 worker 에 같다"
+  else
+    echo "✗ $name 가 api 와 worker 에 같다"
+    rc=1
+  fi
+done
 # compose 의 오류 글에는 경로·값이 섞일 수 있어 버린다. 항목별 결과는 표준 출력에 나온다.
-timeout 55 "${compose[@]}" exec -T api node /app/server/apps/api/dist/checkPcMain.js 2>/dev/null || rc=$?
+timeout 35 "${compose[@]}" exec -T api node /app/server/apps/api/dist/checkPcMain.js 2>/dev/null || rc=$?
 [ "$rc" = 0 ] || echo "✗ 내 PC 확인 실패(api 가 떠 있는지 본다)" >&2
 exit "$rc"

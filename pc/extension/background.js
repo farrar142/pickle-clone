@@ -446,7 +446,9 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       post({ type: 'command', command: 'userTabs', value: userTabs });
     }
     if (message.command === 'stop') await release('canceled_by_user');
-    if (message.command) post({ type: 'command', command: message.command, level: message.level });
+    // 화면 다루기는 도구 모음의 팝업에서만 바꾼다. 탭으로 연 팝업 문서는 자동 조작이 닿을 수 있다.
+    const screenCommand = String(message.command).startsWith('screen');
+    if (message.command && !(screenCommand && sender.tab)) post({ type: 'command', command: message.command, level: message.level, value: message.value });
     reply(await popupState());
   })();
   return true;

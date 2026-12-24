@@ -29,6 +29,7 @@ interface Helper {
   ready: Promise<void>;
   waiting: Map<number, (line: Line) => void>;
   watching: boolean;
+  bannered: boolean;
 }
 
 export class PowerShellScreen implements ScreenReader, ScreenInput {
@@ -88,8 +89,12 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     await this.act({ op: 'scroll', window, ...at, amount });
   }
 
+  /** 지금 띠에 보일 프로그램. 도우미가 다시 뜨면 다시 띄운다. */
+  private shown: string | null = null;
+
   /** 띠는 못 띄워도 일은 이어 간다. 도우미를 띄우려고 부르지는 않는다. */
   banner(program: string | null): void {
+    this.shown = program;
     if (this.helper) void this.call({ op: 'banner', program }).catch(() => {});
   }
 
@@ -127,7 +132,7 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
         else resolve();
       };
     });
-    const helper = { child, ready, waiting, watching: false };
+    const helper = { child, ready, waiting, watching: false, bannered: false };
     const gone = (): void => {
       started(new Error(`화면 도우미를 띄우지 못했어요. ${trouble}`.trim()));
       for (const answer of waiting.values()) answer({ error: 'exited' });
@@ -167,6 +172,10 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     if (!helper.watching && this.listeners.size > 0 && request.op !== 'windows') {
       helper.watching = true;
       helper.child.stdin!.write(`${JSON.stringify({ op: 'watch', id: 0 })}\n`);
+    }
+    if (!helper.bannered) {
+      helper.bannered = true;
+      if (this.shown !== null && request.op !== 'banner') helper.child.stdin!.write(`${JSON.stringify({ op: 'banner', program: this.shown, id: 0 })}\n`);
     }
     const id = ++this.next;
     const line = await new Promise<Line>((resolve) => {

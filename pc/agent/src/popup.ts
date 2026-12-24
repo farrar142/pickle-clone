@@ -15,6 +15,7 @@ export function bindPopup(
     now?: () => number;
     /** 창을 다루는 중이면 그 작업도 멈춘다. */
     stopScreen?: () => void;
+    screen?: { setOn(on: boolean): void; clearGrants(): void };
   },
 ): () => void {
   const update = (): void => bridge.setStatus({ ...o.status(), level: effectiveLevel({ cap: runtime.cap, fixed: runtime.fixed, server: 'ask_when_needed', now: (o.now ?? Date.now)() }) });
@@ -30,7 +31,8 @@ export function bindPopup(
       // 낮추기만 된다. 올리는 것은 폰의 서명뿐이다.
       runtime.fixed = lowestLevel(runtime.fixed ?? c.level, c.level);
       o.saveFixed(runtime.fixed);
-    }
+    } else if (c.command === 'screen') o.screen?.setOn(c.value === true);
+    else if (c.command === 'screenClear') o.screen?.clearGrants();
     update();
   });
   update();
