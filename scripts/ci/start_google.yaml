@@ -1,4 +1,4 @@
-# start_smoke.sh 의 연습용 모델 경우만 겹친다. 진짜 Google 대신 가짜 Google 로 연결하고, 브리핑 시각을 당길 수 있게 한다.
+# start_smoke.sh 의 연습용 모델 경우만 겹친다. 진짜 Google 대신 가짜 Google 로 연결한다. 브리핑 시각을 당기는 DEV_CLOCK_ALLOW 는 start_vault.yaml 에 있다.
 x-fake-google: &fake_google
   GOOGLE_CLIENT_ID: dev-google-client
   GOOGLE_CLIENT_SECRET: dev-google-secret
@@ -17,8 +17,6 @@ services:
       DEV_GOOGLE_HOST: 0.0.0.0
       DEV_GOOGLE_PORT: "8094"
   api:
-    environment:
-      <<: *fake_google
-      DEV_CLOCK_ALLOW: "1"
+    environment: *fake_google
   worker:
     environment: *fake_google

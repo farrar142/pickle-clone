@@ -1,3 +1,10 @@
+import { SCREEN_EFFECTS, SCREEN_KEYS, SCREEN_LIMITS, SCREEN_TYPE_MODES } from './screen.js';
+
+/** 화면 도구(명세 10 §6). `screen_capture`·`screen_click` 은 그림을 보는 모델에게만 준다. */
+export const SCREEN_TOOLS = ['screen_windows', 'screen_use', 'screen_read', 'screen_press', 'screen_type', 'screen_key', 'screen_capture', 'screen_click', 'screen_scroll'] as const;
+export type ScreenToolName = (typeof SCREEN_TOOLS)[number];
+export const isScreenTool = (name: unknown): name is ScreenToolName => (SCREEN_TOOLS as readonly unknown[]).includes(name);
+
 /** PC 에 시키는 도구(명세 08 §7). `file_write` 는 worker 가 `pc_write` 로 바꿔 보낸다. */
 export const PC_TOOLS = [
   'pc_list', 'pc_read', 'pc_search', 'pc_info', 'pc_write', 'pc_delete', 'pc_send_file', 'pc_run',
@@ -6,6 +13,7 @@ export const PC_TOOLS = [
   'browser_takeover',
   /** 사용자가 열어 둔 탭(§6 「내 탭」): 목록, 대상으로 삼기, 앞으로 가져오기, 닫기. */
   'browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs',
+  ...SCREEN_TOOLS,
 ] as const;
 export type PcToolName = (typeof PC_TOOLS)[number];
 export const isPcTool = (name: unknown): name is PcToolName => (PC_TOOLS as readonly unknown[]).includes(name);
@@ -46,6 +54,12 @@ const TAB: Field = { type: 'integer', required: true, min: 1 };
 
 const PATH: Field = { type: 'string', required: true, min: 1, max: 4096 };
 
+/** 마지막 `screen_read` 가 매긴 요소, `screen_capture` 가 매긴 그림. */
+const REF: Field = { type: 'string', required: true, min: 1, max: 64 };
+const EFFECT: Field = { type: 'string', required: true, oneOf: SCREEN_EFFECTS };
+/** 그림 좌표. */
+const POINT: Field = { type: 'integer', min: 0, max: 16_384 };
+
 /** 도구마다 받는 칸. 여기에 없는 칸이 든 입력은 거절한다: 카드에 안 보이는 칸에 서명하지 않는다. */
 export const PC_TOOL_FIELDS: Record<PcToolName, Record<string, Field>> = {
   pc_list: { path: PATH },
@@ -71,6 +85,16 @@ export const PC_TOOL_FIELDS: Record<PcToolName, Record<string, Field>> = {
   browser_use_tab: { tab: TAB },
   browser_show_tab: { tab: TAB },
   browser_close_tabs: { tabs: { type: 'tabs', required: true, min: 1, max: PC_LIMITS.tabClose } },
+  screen_windows: {},
+  screen_use: { window: { type: 'integer', required: true, min: 1 } },
+  screen_read: {},
+  screen_press: { ref: REF, effect: EFFECT },
+  screen_type: { ref: REF, text: { type: 'string', required: true, max: SCREEN_LIMITS.typeChars }, mode: { type: 'string', required: true, oneOf: SCREEN_TYPE_MODES }, effect: EFFECT },
+  screen_key: { key: { type: 'string', required: true, oneOf: SCREEN_KEYS }, effect: EFFECT },
+  screen_capture: {},
+  screen_click: { capture: REF, x: { ...POINT, required: true }, y: { ...POINT, required: true }, count: { type: 'integer', min: 1, max: 2 }, effect: EFFECT },
+  /** `ref` 이거나 `capture`·`x`·`y`. `amount` 는 아래가 양수. */
+  screen_scroll: { ref: { ...REF, required: false }, capture: { ...REF, required: false }, x: POINT, y: POINT, amount: { type: 'integer', required: true, min: -SCREEN_LIMITS.scroll, max: SCREEN_LIMITS.scroll } },
 };
 
 /** 닫을 탭 하나. PC 는 `tab` 만 믿고, 카드에는 자기가 본 제목·주소를 싣는다. */
@@ -124,6 +148,10 @@ export function checkPcInput(tool: PcToolName, input: unknown): string | null {
       if (v.length < (f.min ?? 0) || v.length > (f.max ?? Infinity)) return `${key} 의 길이가 범위를 벗어났다`;
       if (f.oneOf && !f.oneOf.includes(v)) return `${key} 는 ${f.oneOf.join('·')} 가운데 하나다`;
     }
+  }
+  if (tool === 'screen_scroll') {
+    const point = [o.capture, o.x, o.y].filter((v) => v !== undefined).length;
+    if (o.ref === undefined ? point !== 3 : point !== 0) return 'ref 하나이거나 capture·x·y 셋이다';
   }
   if (tool === 'pc_write' && Buffer.byteLength(o.content as string, 'utf8') > PC_LIMITS.writeBytes) return `content 가 너무 크다(최대 ${PC_LIMITS.writeBytes}바이트)`;
   return null;

@@ -64,3 +64,24 @@ describe('벡터', () => {
     for (const c of v.levels) expect(p.effectiveLevel(c), c.name).toBe(c.expected);
   });
 });
+
+describe('화면 벡터', () => {
+  const { screen } = v;
+  it.each<[string, (s: never) => string, Array<{ statement: never; message: string; signature: string }>]>([
+    ['프로그램 허락', p.appGrantMessage, screen.appGrants],
+    ['보내기 전', p.screenActMessage, screen.acts],
+  ])('%s: 서명 글과 서명', (_, build, cases) => {
+    for (const c of cases) {
+      expect(build(c.statement)).toBe(c.message);
+      expect(p.verifyByPhone(v.keys.phonePublicSpki, c.message, c.signature)).toBe(true);
+    }
+  });
+
+  it('신원의 appId, 입력 해시, 거두기의 PC 서명', () => {
+    for (const g of screen.appGrants) expect(p.appId(g.statement.card.app)).toBe(g.appId);
+    for (const a of screen.acts) expect(p.inputHash(a.input)).toBe(a.statement.inputHash);
+    const { revoke } = screen;
+    expect(p.appRevokeMessage(revoke.pcId, revoke.appId, revoke.nonce)).toBe(revoke.message);
+    expect(p.signByPc(pc, revoke.message)).toBe(revoke.signature);
+  });
+});

@@ -1,6 +1,6 @@
 // §8 판정 표. 표를 가르는 함수는 순수하고, 파일 시스템 사실·명령·주소는 밖에서 끼워 넣는다.
 import { win32 } from 'node:path';
-import { PC_LIMITS, type AskReason, type Judge, type JudgeQuery, type PcToolName, type Verdict } from '@pickle/pc-protocol';
+import { isScreenTool, PC_LIMITS, type AskReason, type Judge, type JudgeQuery, type PcToolName, type Verdict } from '@pickle/pc-protocol';
 import { isHome } from './addresses.js';
 import { isExecutablePath, makesHwp, protectedPath, type PolicyPlaces } from './rules.js';
 import { tabTarget, type TabApprovals, type TabFacts, type UserTabs } from './tabs.js';
@@ -173,6 +173,8 @@ const unavailable = (): Verdict => blocked('bad_input', '이 PC 프로그램은 
 export function createJudge({ places, lookup, commands, addresses, tabs }: JudgeDeps): Judge {
   return async (query) => {
     const { tool, input } = query;
+    // 화면 도구의 판정은 아직 없다. 아래의 「바로」로 흘러가지 않게 먼저 막는다.
+    if (isScreenTool(tool)) return unavailable();
     if (isFileTool(tool)) {
       const found = await resolveTarget(String(input.path), places, lookup);
       return found.kind === 'block' ? found : judgeFile(query, found, places);

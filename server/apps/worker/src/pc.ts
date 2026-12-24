@@ -7,7 +7,7 @@ import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy,
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { nextOutside, artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
-import { checkPcInput, isPcTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion } from '@pickle/pc-protocol';
+import { checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
 import { markTask } from './marks.js';
 import type { PcStop } from './texts.js';
@@ -133,7 +133,8 @@ function toPcRequest(call: AgentCall): { tool: PcToolName; input: PcInput } | { 
   // 까닭은 카드에만 쓰고 PC 에는 보내지 않는다.
   if (call.name === REQUEST_TAKEOVER) return { tool: 'browser_takeover', input: {} };
   const tool = call.name === 'file_write' ? 'pc_write' : call.name;
-  if (!isPcTool(tool) || tool === 'browser_takeover') return { error: `알 수 없는 도구: ${call.name}` };
+  // 화면 도구는 아직 모델에게 주지 않는다(명세 10 §14 의 7).
+  if (!isPcTool(tool) || isScreenTool(tool) || tool === 'browser_takeover') return { error: `알 수 없는 도구: ${call.name}` };
   const input = Object.fromEntries(Object.entries((call.input ?? {}) as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null));
   const wrong = checkPcInput(tool, input);
   return wrong ? { error: wrong } : { tool, input: input as PcInput };
@@ -457,6 +458,10 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     case 'unknown':
       await history.settle('unknown');
       return failed(tool, input, UNKNOWN_TEXT);
+    // 화면 도구만 멈춰서 답한다(명세 10 §11). 기다렸다 잇는 것은 아직 없다.
+    case 'paused':
+      await history.settle('stopped');
+      return failed(tool, input, reply.why === 'locked' ? 'PC 가 잠겨서 멈췄다.' : '사용자가 PC 를 만져 멈췄다.');
     case 'done': {
       const { ok, output } = reply;
       if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };

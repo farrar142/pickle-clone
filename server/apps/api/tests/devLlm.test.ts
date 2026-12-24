@@ -59,6 +59,21 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(block).toMatchObject({ type: 'text', text: '지금은 컴퓨터를 쓰는 일을 할 수 없어요.' });
   });
 
+  it('앞서 시킨 PC 명령은 다음 말로 넘어가지 않는다', () => {
+    const asked = { role: 'user', content: 'PC 에서 `echo hi` 실행해' };
+    const chat = (...messages: LlmRequest['messages']) => reply({ system: '', tools: [...CHAT, ...tools('use_pc')], messages }, ctx)[0];
+    expect(chat(asked)).toMatchObject({ name: 'use_pc' });
+    expect(chat(asked, { role: 'assistant', content: 'PC 의 답: hi' }, { role: 'user', content: '매번 허락받아' })).toMatchObject({ name: 'set_autonomy_level' });
+  });
+
+  it('PC 작업은 연 말의 명령을 쓰고, 뒤에 연 다른 작업은 PC 로 가지 않는다', () => {
+    const task = (...messages: LlmRequest['messages']) => reply({ system: '', tools: tools('end_declined', 'browser_open', 'use_pc', 'pc_run'), messages }, ctx)[0];
+    const asked = { role: 'user', content: 'PC 에서 `echo hi` 실행해' };
+    const moved = [{ role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'use_pc', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: 'ok' }] }];
+    expect(task(asked, ...moved)).toMatchObject({ name: 'pc_run', input: { command: 'echo hi' } });
+    expect(task(asked, { role: 'assistant', content: 'PC 의 답: hi' }, { role: 'user', content: '가짜 캡차 열어' })).toMatchObject({ name: 'browser_open' });
+  });
+
   it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
     expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
     expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);
