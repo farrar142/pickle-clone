@@ -194,6 +194,7 @@ internal fun ChatList(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val shown by rememberUpdatedState(state)
+    ReportChatSeen(shown.items.lastOrNull { !it.pending }?.key)
     LaunchedEffect(listState, lifecycle) {
         val notifier = PushNotifier(context)
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
