@@ -167,11 +167,25 @@ $dpiAware = [PickleSurvey]::PerMonitorDpi()
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
 $providers = '됨'
-# PowerShell 에서 바로 등록하면 실패한다. 컴파일한 코드에서 등록해야 창 안의 단추·글 칸이 보인다.
+# 등록하는 코드는 호출 스택을 훑는데, PowerShell 이 만든 호출이 섞여 있으면 실패한다. 컴파일한 코드의 새 스레드에서 등록해야 창 안의 단추·글 칸이 보인다.
 try {
   $references = foreach ($type in @([System.Windows.Automation.AutomationElement], [System.Windows.Automation.ControlType], [UIAutomationClientsideProviders.UIAutomationClientSideProviders])) { $type.Assembly.Location }
-  Add-Type -ReferencedAssemblies $references -TypeDefinition 'public static class PickleProviders { public static void Register() { System.Windows.Automation.ClientSettings.RegisterClientSideProviders(UIAutomationClientsideProviders.UIAutomationClientSideProviders.ClientSideProviderDescriptionTable); } }'
-  [PickleProviders]::Register()
+  Add-Type -ReferencedAssemblies $references -TypeDefinition @'
+public static class PickleProviders {
+  public static string Register() {
+    string failed = null;
+    var thread = new System.Threading.Thread(() => {
+      try { System.Windows.Automation.ClientSettings.RegisterClientSideProviders(UIAutomationClientsideProviders.UIAutomationClientSideProviders.ClientSideProviderDescriptionTable); }
+      catch (System.Exception e) { failed = e.GetType().Name + " " + (e.TargetSite == null ? "" : e.TargetSite.Name); }
+    });
+    thread.Start();
+    thread.Join();
+    return failed;
+  }
+}
+'@
+  $failed = [PickleProviders]::Register()
+  if ($failed) { $providers = '실패 ' + $failed }
 } catch { $providers = '실패 ' + $_.Exception.GetBaseException().GetType().Name }
 
 # PowerShell 7 창에서 부르면 모듈 경로가 섞여 서명 확인 명령을 못 올린다.
