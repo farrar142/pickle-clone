@@ -1,10 +1,11 @@
 // 예약 엔진·알림(schedule.reminder)·정리(#477). 때 계산은 `@pickle/protocol` 의 `scheduleRule`, 만들고 고치는 것은 `@pickle/events` 의 `schedules` 다.
-import { and, asc, count, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
-import { cards, connections, scheduleRuns, schedules, users } from '@pickle/db';
-import { cancelRunsTx, leadOf, lockScheduleOwner, postMessage, publishEvent, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
+import { and, asc, count, desc, eq, exists, inArray, isNotNull, isNull, lt, lte, ne, notExists, notInArray, sql } from 'drizzle-orm';
+import { automations, cards, connections, scheduleRuns, schedules, users, type DbExecutor } from '@pickle/db';
+import { cancelAutomationRunsTx, cancelRunsTx, leadOf, lockScheduleOwner, postMessage, publishEvent, runsOfDay, SCHEDULE_LIMITS, UNFINISHED_RUNS, type ScheduleRow, type ScheduleRunRow, type ScheduleRunStatus } from '@pickle/events';
 import { firstNextAt, instantOf, isMissed, parseScheduleRule, planDue, wallTime, type ScheduleKind } from '@pickle/protocol';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { markColumns, type Marks } from '../marks.js';
+import { automationMarks } from '../automation/dispatch.js';
 import { closeDroppedRuns, createRunTaskTx, openRunTask, sweepTaskRuns } from './taskRun.js';
 
 /** 지금 돌릴 수 있는 종류. 빠진 종류는 때가 돼도 잡지 않는다. 예약한 작업(`task`)은 `taskRun.ts` 가 작업으로 돌린다. */
@@ -108,8 +109,9 @@ export async function finishRun(deps: FeatureDeps, runId: string, outcome: RunOu
       .update(scheduleRuns)
       .set({ status: outcome, finishedAt: now, summary: null })
       .where(and(eq(scheduleRuns.id, runId), inArray(scheduleRuns.status, UNFINISHED_RUNS)))
-      .returning({ scheduleId: scheduleRuns.scheduleId });
+      .returning({ scheduleId: scheduleRuns.scheduleId, automationId: scheduleRuns.automationId });
     if (!run) return null;
+    if (run.automationId) return { automation: await countAutomationFailure(tx, run.automationId, outcome, now) };
     const failures = outcome === 'failed' ? sql`${schedules.failures} + 1` : outcome === 'succeeded' ? 0 : schedules.failures;
     const [s] = await tx.update(schedules).set({ failures }).where(eq(schedules.id, run.scheduleId!)).returning();
     const paused = outcome === 'failed' && s!.failures >= FAILURES_MAX && s!.state === 'on' && !s!.deletedAt;
@@ -120,9 +122,27 @@ export async function finishRun(deps: FeatureDeps, runId: string, outcome: RunOu
     return { s: s!, paused };
   });
   if (!out) return false;
+  if (out.automation) {
+    const { a, paused } = out.automation;
+    await publishEvent(deps.db, deps.redis, a.userId, 'schedule.updated', { scheduleId: a.id });
+    if (paused) await notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId: `schedule-failed:${runId}`, text: `잇따라 실패해 멈췄어요: 「${a.title}」`, marks: automationMarks(a) });
+    return true;
+  }
   await publishEvent(deps.db, deps.redis, out.s.userId, 'schedule.updated', { scheduleId: out.s.id });
   if (out.paused) await notifySchedule(deps, { userId: out.s.userId, scheduleId: out.s.id, clientId: `schedule-failed:${runId}`, text: `잇따라 실패해 멈췄어요: 「${out.s.title}」`, marks: out.s });
   return true;
+}
+
+/** 자동화 실행의 결과를 자동화에 센다. 다섯 번 잇따라 실패하면 멈춘다. */
+async function countAutomationFailure(tx: DbExecutor, automationId: string, outcome: RunOutcome, now: Date) {
+  const failures = outcome === 'failed' ? sql`${automations.failures} + 1` : outcome === 'succeeded' ? 0 : automations.failures;
+  const [a] = await tx.update(automations).set({ failures }).where(eq(automations.id, automationId)).returning();
+  const paused = outcome === 'failed' && a!.failures >= FAILURES_MAX && a!.state === 'on' && !a!.deletedAt;
+  if (paused) {
+    await tx.update(automations).set({ state: 'paused', pausedReason: 'failures', nextCheckAt: null, version: a!.version + 1 }).where(eq(automations.id, automationId));
+    await cancelAutomationRunsTx(tx, automationId, now, { running: false });
+  }
+  return { a: a!, paused };
 }
 
 /** 할 일을 다 한 예약(답장이 온 확인 등)을 끝낸다. */
@@ -199,15 +219,7 @@ async function claim(deps: FeatureDeps, id: string, userId: string): Promise<Cla
         const [c] = await tx.select({ id: connections.id }).from(connections).where(and(eq(connections.userId, s.userId), ne(connections.status, 'disconnecting'))).limit(1);
         if (!c) status = 'skipped';
       }
-      if (status === 'queued') {
-        const day = new Date(Math.floor(plan.slot.getTime() / DAY) * DAY);
-        const [today] = await tx
-          .select({ n: count() })
-          .from(scheduleRuns)
-          .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
-          .where(and(eq(schedules.userId, s.userId), gte(scheduleRuns.slot, day), lt(scheduleRuns.slot, new Date(day.getTime() + DAY)), notInArray(scheduleRuns.status, ['skipped', 'missed', 'cancelled'])));
-        if (today!.n >= DAILY_RUN_MAX) status = 'skipped';
-      }
+      if (status === 'queued' && (await runsOfDay(tx, s.userId, plan.slot)) >= DAILY_RUN_MAX) status = 'skipped';
     }
 
     // 버린 회차(멈췄다 켬·시간대 바뀜)가 같은 자리를 잡고 있으면 새로 만든다.
@@ -323,6 +335,12 @@ const heartbeatQueued = async (deps: FeatureDeps, runId: string): Promise<void> 
   await deps.db.update(scheduleRuns).set({ heartbeatAt: deps.now() }).where(and(eq(scheduleRuns.id, runId), eq(scheduleRuns.status, 'queued')));
 };
 
+/** 작업을 잃은 자동화 실행(작업 행이 지워짐)을 닫는다. */
+async function recoverAutomationRuns(deps: FeatureDeps): Promise<void> {
+  const rows = await deps.db.select({ id: scheduleRuns.id }).from(scheduleRuns).where(and(isNotNull(scheduleRuns.automationId), isNull(scheduleRuns.taskId), inArray(scheduleRuns.status, UNFINISHED_RUNS)));
+  for (const r of rows) await finishRun(deps, r.id, 'failed');
+}
+
 /** 수명이 끝난 예약을 끝내고, 30일 지난 실행과 90일 지난 지운 예약을 치운다. 브리핑 카드가 가리키는 행은 남긴다. */
 async function retire(deps: FeatureDeps): Promise<void> {
   const now = deps.now();
@@ -349,6 +367,7 @@ async function retire(deps: FeatureDeps): Promise<void> {
 export async function sweepSchedules(deps: FeatureDeps): Promise<void> {
   await retire(deps);
   await recoverRuns(deps);
+  await recoverAutomationRuns(deps);
   // 잡기 전에 작업의 상태를 맞춘다: 「대기」가 낡았으면 답을 받은 실행을 만료시킨다.
   await sweepTaskRuns(deps);
   await claimDue(deps);

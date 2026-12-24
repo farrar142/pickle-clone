@@ -8,6 +8,7 @@ import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from './artifacts.js';
 import type { Features } from './feature.js';
+import { automationFeature } from './automation/feature.js';
 import { FEATURES } from './features.js';
 import { unavailableComputer } from './computer.js';
 import { LauncherComputer, launcherWorkspace } from './launcherComputer.js';
@@ -67,7 +68,9 @@ const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds, sc
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
 const calls = loadCallSettings(process.env);
-const featureList = [...(connect.enabled ? FEATURES : []), ...(calls.enabled ? callFeatures({ settings: calls, queues }) : [])];
+// 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
+const automations = connect.enabled ? [automationFeature({ enabled: process.env.AUTOMATIONS_ENABLED === '1', watchers: FEATURES.flatMap((f) => f.watchers ?? []) })] : [];
+const featureList = [...(connect.enabled ? FEATURES : []), ...automations, ...(calls.enabled ? callFeatures({ settings: calls, queues }) : [])];
 const features: Features | undefined = featureList.length > 0
   ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
   : undefined;

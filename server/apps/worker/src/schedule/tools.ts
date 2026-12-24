@@ -65,7 +65,7 @@ const ERRORS: Record<ScheduleErrorCode, string> = {
   revived: '사용자가 지웠거나 멈춘 것과 같아 만들지 않았다. 사용자가 다시 해 달라고 말했으면 create_schedule 로 사용자의 말을 옮겨 만든다.',
 };
 
-async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Promise<string[]> {
+export async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Promise<string[]> {
   const [mine] = await deps.db.select({ seq: messages.seq }).from(messages).where(and(eq(messages.id, ctx.messageId), eq(messages.userId, ctx.userId)));
   if (!mine) return [];
   const rows = await deps.db

@@ -3,7 +3,7 @@ import type { ToolSet } from 'ai';
 import type { AgentCall, ModelRouter } from '@pickle/agent';
 import type { Db } from '@pickle/db';
 import type { ConnectSettings } from '@pickle/protocol';
-import type { ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
+import type { AutomationJob, ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
 import type { SecretVault } from '@pickle/vault';
 import type { Watcher } from './automation/contract.js';
 import { joinMarks, NO_MARKS, type Marks } from './marks.js';
@@ -82,6 +82,7 @@ export interface WorkerFeature {
   sweep?(deps: FeatureDeps): Promise<void>;
   /** 자동화의 확인(명세 11 §5). 종류마다 하나. */
   watchers?: readonly Watcher[];
+  automationJob?(deps: FeatureDeps, job: AutomationJob): Promise<void>;
   /** 주 대화의 도구. null 이면 없다. */
   chatTools?(deps: FeatureDeps, ctx: ChatToolContext): Promise<ChatTools | null>;
   /** 작업의 도구. 부탁 작업에는 주지 않는다. */
@@ -151,6 +152,10 @@ export async function runScheduleJob(f: Features, job: ScheduleJob): Promise<voi
   const handle = f.list.map((m) => m.scheduleJobs?.[job.kind]).find(Boolean);
   if (handle) return handle(f.deps, job);
   console.warn('[worker] 처리할 곳이 없는 예약 job', { kind: job.kind });
+}
+
+export async function runAutomationJob(f: Features, job: AutomationJob): Promise<void> {
+  await f.list.find((m) => m.automationJob)?.automationJob!(f.deps, job);
 }
 
 /** 한 모듈의 정리가 실패해도 나머지는 돈다. */

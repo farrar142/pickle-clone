@@ -1,0 +1,87 @@
+import { tool, type ToolSet } from 'ai';
+import { obj } from './tools.js';
+
+export const CREATE_AUTOMATION = 'create_automation';
+export const UPDATE_AUTOMATION = 'update_automation';
+export const DELETE_AUTOMATION = 'delete_automation';
+
+/** 지금 만들 수 있는 신호 종류. 확인하는 쪽이 없는 종류는 주지 않는다. */
+export type AutomationKind = 'cycle' | 'mail' | 'calendar' | 'web';
+
+const quotes = {
+  type: 'array',
+  items: { type: 'string' },
+  description: '할 일과 조건. 최근 사용자 말에서 그대로 옮긴 조각 1~3개(조각마다 4자 이상, 합쳐 200자 이하). 새로 쓰지 않는다',
+};
+const quote = { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' };
+const id = { type: 'string', description: '시스템 프롬프트의 「[자동화 id]」' };
+
+const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
+  cycle: {
+    every: { type: 'string', enum: ['weekdays', 'hours'], description: 'cycle: 평일(월~금)마다, 또는 몇 시간마다' },
+    time: { type: 'string', description: 'cycle weekdays: HH:MM (24시간). 사용자가 말하지 않았으면 만들지 말고 묻는다' },
+    hours: { type: 'integer', description: 'cycle hours: 2~12' },
+  },
+  mail: {
+    from: { type: 'array', items: { type: 'string' }, description: 'mail: 보낸이·제목에서 찾을 낱말(quotes 안의 글, 2자 이상)' },
+    about: { type: 'string', description: 'mail·web: 뜻 조건(quotes 안의 글)' },
+  },
+  calendar: {
+    when: { type: 'string', enum: ['before', 'changed'], description: 'calendar: 일정 전, 또는 새로 잡히거나 바뀌면' },
+    minutes: { type: 'integer', description: 'calendar before: 몇 분 전(5~10080)' },
+    words: { type: 'array', items: { type: 'string' }, description: 'calendar: 일정 제목에서 찾을 낱말(quotes 안의 글). 모든 일정이면 빈 배열' },
+  },
+  web: {
+    url: { type: 'string', description: 'web: 사용자가 직접 적은 https 주소 전체. 없으면 만들지 말고 묻는다' },
+    watch: { type: 'string', enum: ['price', 'stock', 'text', 'items'], description: 'web: 값·재고·글·새 글' },
+    below: { type: 'number', description: 'web price: 이 값 아래로 내려가면' },
+    about: { type: 'string', description: 'mail·web: 뜻 조건(quotes 안의 글)' },
+  },
+};
+
+export function automationToolSet(o: { kinds: readonly AutomationKind[]; existing: boolean }): ToolSet {
+  const actions = ['notify', 'task', ...(o.kinds.includes('mail') ? ['event_card'] : [])];
+  return {
+    [CREATE_AUTOMATION]: tool({
+      description: '새 메일·일정·웹 페이지가 바뀌거나, 평일마다·몇 시간마다 일을 시작해 달라는 부탁을 만든다. 매일·매주·매달·한 번은 create_schedule 이다. 지금 하지 않는다.',
+      inputSchema: obj(
+        {
+          quotes,
+          trigger: { type: 'object', properties: { type: { type: 'string', enum: [...o.kinds] }, ...Object.assign({}, ...o.kinds.map((k) => TRIGGER_FIELDS[k])) }, required: ['type'] },
+          action: { type: 'string', enum: actions, description: `알리기만 하면 notify, 무언가 해 달라면 task${o.kinds.includes('mail') ? ', 메일을 일정에 넣어 달라면 event_card' : ''}` },
+          options: {
+            type: 'object',
+            properties: {
+              repeat: { type: 'string', enum: ['once', 'every'], description: '한 번 알리고 끝이면 once' },
+              ringAtNight: { type: 'boolean', description: '사용자가 밤에도 알려 달라고 말했을 때만' },
+            },
+          },
+        },
+        ['quotes', 'trigger', 'action'],
+      ),
+    }),
+    ...(o.existing
+      ? {
+          [UPDATE_AUTOMATION]: tool({
+            description: '사용자가 말한 대로 자동화를 멈추거나, 다시 켜거나, 할 일·시각·간격·기준 값을 고친다.',
+            inputSchema: obj(
+              {
+                id,
+                quote,
+                state: { type: 'string', enum: ['on', 'paused'] },
+                quotes,
+                time: { type: 'string', description: '평일 주기의 새 시각 HH:MM' },
+                hours: { type: 'integer', description: '몇 시간마다의 새 간격(2~12)' },
+                below: { type: 'number', description: '값 지켜보기의 새 기준' },
+              },
+              ['id', 'quote'],
+            ),
+          }),
+          [DELETE_AUTOMATION]: tool({ description: '사용자가 지워 달라고(그만해 달라고) 한 자동화를 지운다.', inputSchema: obj({ id, quote }, ['id', 'quote']) }),
+        }
+      : {}),
+  };
+}
+
+export const AUTOMATION_GUIDE =
+  '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다.';
