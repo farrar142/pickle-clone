@@ -71,6 +71,12 @@ export function isExecutablePath(path: string, pickle: string): boolean {
   );
 }
 
+/** 이름이 실행 파일 확장자로 끝나는가(화면의 자리 이름). */
+export const hasExecutableExtension = (name: string): boolean => {
+  const clean = name.trim().toLowerCase().replace(/[. ]+$/, '');
+  return clean.includes('.') && EXECUTABLE_EXTENSIONS.has(clean.slice(clean.lastIndexOf('.') + 1));
+};
+
 const isHwp = (path: string): boolean => /\.hwp[. ]*$/i.test(path);
 
 /**
