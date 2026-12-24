@@ -15,7 +15,7 @@ export interface FlowParams {
 }
 
 /**
- * Sandcorp-Auth 에는 공급자를 지정하는 인자가 없어 로그인 경로(/login/{provider})로 고른다.
+ * 외부 OIDC 에는 공급자를 지정하는 인자가 없어 로그인 경로(/login/{provider})로 고른다.
  * `next` 는 같은 출처의 경로(/authorize?…)만 담는다 — 절대 주소·`//` 는 만들지 않는다.
  */
 export function buildLoginUrl(config: Config, provider: Provider, flow: FlowParams): string {

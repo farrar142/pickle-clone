@@ -10,6 +10,9 @@ on:
       scripts: { type: boolean, default: true }
       server: { type: boolean, default: true }
       app: { type: boolean, default: true }
+    secrets:
+      # 저장소에 적을 수 없는 낱말 목록(scripts/ci/check_public.sh). 없으면 그 갈래만 건너뛴다.
+      PUBLIC_DENY_WORDS: { required: false }
 
 permissions:
   contents: read
@@ -37,6 +40,8 @@ jobs:
           fetch-depth: 0 # base…head 를 보려면 이력이 있어야 한다
       # 공개 저장소라 문서만 바뀐 PR 도 본다(호스트·IP·토큰·역할 이름·내부 경로).
       - name: 공개 저장소 검사
+        env:
+          PUBLIC_DENY_WORDS: ${{ secrets.PUBLIC_DENY_WORDS }}
         run: bash scripts/ci/check_public.sh
       - name: 이미지 다이제스트 검사
         run: bash scripts/ci/check_digests.sh
