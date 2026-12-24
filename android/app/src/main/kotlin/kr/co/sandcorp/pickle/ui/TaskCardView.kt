@@ -59,11 +59,13 @@ private fun taskState(state: JsonElement): CardState {
 /**
  * 결정 카드가 떠 있으면([decisionOpen]) 기다리는 작업은 한 줄로 줄어든다.
  * 답한 허락 카드가 아래에 있으면([answeredBelow]) 그 카드가 일을 말하므로 상태 한 줄만 남긴다 — 제목이 두 번 보이면 일이 둘로 읽힌다. 실패는 남긴다.
+ * 끝난 금고 카드가 아래에 있을 때([vaultBelow])도 같다. 「비밀번호를 모르겠어요」처럼 못 한 일도 그 카드가 까닭을 말하므로 줄이고, 오류로 실패한 것만 남긴다.
  */
 @Composable
-internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen: Boolean, answeredBelow: Boolean = false) {
+internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen: Boolean, answeredBelow: Boolean = false, vaultBelow: Boolean = false) {
     val card = taskState(state)
-    if (answeredBelow && card != CardState.Failed && task.status.isNotEmpty()) {
+    val said = (answeredBelow && card != CardState.Failed) || (vaultBelow && state.string("status") != "failed")
+    if (said && task.status.isNotEmpty()) {
         Text(task.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }

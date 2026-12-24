@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.designsystem.FileName
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.ui.res.painterResource
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
@@ -26,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.interpreter.Bundle
@@ -139,7 +139,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         val task = taskCardText(node)
         if (task != null) {
             val decision = state.items.any { it.isDecisionCard(state) }
-            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title))
+            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title), state.vaultEndedBelow(item))
             return
         }
     }
@@ -179,6 +179,14 @@ private fun ChatState.answeredBelow(taskItem: ChatItem, taskTitle: String): Bool
         val card = item.cardId?.let { cards[it] }?.state as? JsonObject ?: return@any false
         val title = (card["title"] as? JsonPrimitive)?.content ?: return@any false
         (card["status"] as? JsonPrimitive)?.content == "answered" && (taskTitle == title || taskTitle.endsWith(" $title"))
+    }
+
+/** 이 작업 카드가 띄운 금고 카드가 아래에서 끝났다. 금고 카드 제목은 작업 제목이 아니라서 작업 카드 id 로 잇는다. */
+private fun ChatState.vaultEndedBelow(taskItem: ChatItem): Boolean =
+    items.dropWhile { it.key != taskItem.key }.any { item ->
+        val card = item.cardId?.let { cards[it] }?.state as? JsonObject ?: return@any false
+        val owner = (card["taskCardId"] as? JsonPrimitive)?.content ?: return@any false
+        owner == taskItem.cardId && (card["status"] as? JsonPrimitive)?.content != "open"
     }
 
 /** 허락 카드. 답을 보낸 뒤 확정될 때까지는 버튼 대신 「내 답」과 진행을 보인다. */
@@ -243,7 +251,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     ) {
         FileBadge(mime)
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FileName(name, MaterialTheme.typography.titleSmall)
             Text("$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).

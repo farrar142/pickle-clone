@@ -117,6 +117,19 @@ class ChatCardsTest {
     }
 
     @Test
+    fun 끝난_금고_카드가_아래에_있으면_못_한_작업도_상태_한_줄만_남는다() {
+        val vault = ChatItem("m:m10", "m10", null, "pickle", "card", obj("""{"cardId":"v1","bundleRef":"vault-card@1"}"""), 4)
+        taskBundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/task-card-4.bundle.json").readText())!!
+        show(
+            listOf(cardItem(), vault),
+            snap("""{"title":"🛒 가짜 로그인","status":"succeeded","declined":true,"unable":true,"finishedAt":"2026-12-21T04:00:20.000Z","steps":[]}""") +
+                ("v1" to CardSnapshot(Json.parseToJsonElement("""{"status":"closed","taskCardId":"c1"}"""), 1)),
+        )
+        rule.onNodeWithText("하지 못했어요", substring = true).assertExists()
+        rule.onNodeWithText("가짜 로그인", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun 직접_하기만_기다리면_배지가_직접_해_달라고_한다() {
         val takeover = ChatItem("m:m11", "m11", null, "pickle", "card", obj("""{"cardId":"t1","bundleRef":"takeover-card@1"}"""), 4)
         show(listOf(takeover), mapOf("t1" to CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)))

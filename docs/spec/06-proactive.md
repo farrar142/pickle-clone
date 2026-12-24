@@ -497,7 +497,7 @@ stateDiagram-v2
 - 알림: 브리핑(`type=briefing`), 예약(`type=schedule`), 다시 연결(`type=connection`). 지금 앱은 `taskId`·`cardId` 가 없는 작업 끝 알림을 버리므로 종류를 따로 둔다. 본문은 고정 문구이고 누르면 채팅이 열린다. 채널은 「아침 브리핑」「예약한 작업」.
 - 예약에서 온 작업의 끝과 `reminder`·`check_reply` 는 `type=schedule` 로 알린다. 작업 끝 알림을 꺼도 온다.
 - App Link 에 `/app/connect` 를 더한다. 열리지 않으면 로그인 때처럼 「앱에서 열기」 화면을 낸다.
-- 「자동으로 만든 것」을 알리는 말풍선에는 「예약 지우기」(아침 브리핑은 「매일 브리핑 그만 받기」, `body.scheduleKind`) 단추가 있다. 누르면 그 예약을 지운다(확인 창).
+- 「자동으로 만든 것」을 알리는 말풍선에는 「예약 지우기」(아침 브리핑은 「브리핑 그만 받기」, `body.scheduleKind`) 단추가 있다. 누르면 그 예약을 지운다(확인 창).
 
 ## 11. API · 이벤트 · DB
 

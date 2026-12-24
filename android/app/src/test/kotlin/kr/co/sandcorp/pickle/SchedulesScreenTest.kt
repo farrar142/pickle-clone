@@ -133,11 +133,11 @@ class SchedulesScreenTest {
     fun 브리핑_말풍선은_매일_받기를_그만둔다() {
         routes()
         bubble("scheduleKind" to JsonPrimitive("briefing"))
-        await("매일 브리핑 그만 받기")
-        rule.onNodeWithText("매일 브리핑 그만 받기").performClick()
+        await("브리핑 그만 받기")
+        rule.onNodeWithText("브리핑 그만 받기").performClick()
         rule.onNodeWithText("아침 브리핑을 그만 받을까요?").assertExists()
         rule.onNodeWithText("그만 받기").performClick()
-        await("매일 브리핑을 그만 받아요")
+        await("브리핑을 그만 받아요")
     }
 
     @Test

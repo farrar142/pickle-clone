@@ -68,7 +68,6 @@ import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultItemView
 import kr.co.sandcorp.pickle.vault.VaultResult
 import kr.co.sandcorp.pickle.vault.foldLoginStates
-import kr.co.sandcorp.pickle.vault.task
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
 internal const val ACCESS_LOG = "log"
@@ -131,6 +130,7 @@ private fun Summary(log: AccessReport) {
     Column {
         Column(
             Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
             Text(stringResource(R.string.vault_log_protected), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Note(stringResource(R.string.vault_admin_can_see))
@@ -226,7 +226,8 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
     ListRow(
         what(entry),
         detail = if (entry.verified) memo?.let(::rowDetail) else stringResource(R.string.vault_log_row_unverified),
-        onClick = onClick,
+        // 설정을 바꾼 줄은 상세에 더 볼 것이 없다.
+        onClick = onClick.takeIf { entry.category != AccessCategory.SETTING },
         leading = if (entry.verified) {
             null
         } else {
@@ -234,7 +235,7 @@ private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
         },
         trailing = {
             Note(zoned(entry.timeMs).format(TIME))
-            Chevron()
+            if (entry.category != AccessCategory.SETTING) Chevron()
         },
     )
 }
@@ -268,35 +269,28 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
 @Composable
 private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -> Unit) {
     val item = entry.recordId?.let { id -> items.firstOrNull { it.record.id == id || it.totpRecord?.id == id } }
+    val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
+    val task = memo?.let(::taskMemo)
+    val checked = stringResource(if (entry.verified) R.string.vault_log_verified else R.string.vault_log_row_unverified)
+    val rows = buildList {
+        if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin) to hostOf(entry.origin))
+        task?.via?.let { add(R.string.vault_came_through to it) }
+        add(R.string.vault_log_time to zoned(entry.timeMs).format(DETAIL_TIME))
+        if (memo != null) add(R.string.vault_log_memo to (task?.name ?: memo))
+        if (item != null) {
+            add(R.string.vault_log_item to itemName(item))
+        } else if (entry.recordId != null && entry.category != AccessCategory.STATE && entry.category != AccessCategory.CONNECTION) {
+            add(R.string.vault_log_item to stringResource(R.string.vault_log_deleted_item))
+        }
+        add(R.string.vault_log_check to checked)
+    }.map { (label, value) -> stringResource(label) to value }
     AlertDialog(
         onDismissRequest = onClose,
+        containerColor = PickleTheme.colors.surfaceRaised,
         title = { Text(what(entry)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, hostOf(entry.origin))
-                Field(R.string.vault_log_time, zoned(entry.timeMs).format(DETAIL_TIME))
-                if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, memoText(entry.context, entry.origin))
-                if (item != null) {
-                    Field(R.string.vault_log_item, itemName(item))
-                } else if (entry.recordId != null && entry.category != AccessCategory.STATE && entry.category != AccessCategory.CONNECTION) {
-                    Field(R.string.vault_log_item, stringResource(R.string.vault_log_deleted_item))
-                }
-                Field(
-                    R.string.vault_log_check,
-                    stringResource(if (entry.verified) R.string.vault_log_verified else R.string.vault_log_row_unverified),
-                )
-            }
-        },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) { LabelValues(rows) } },
         confirmButton = { PickleButton(stringResource(R.string.close), onClose, kind = ButtonKind.Text) },
     )
-}
-
-@Composable
-private fun Field(label: Int, value: String) {
-    Column {
-        Note(stringResource(label))
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-    }
 }
 
 @Composable
@@ -356,13 +350,34 @@ internal fun memoText(context: String, origin: String): String {
     return context.substring(0, match.range.first) + "」 작업에서 ${top}를 거쳐 ${filled}에 저장한 값을 넣음"
 }
 
-/** 목록 줄의 「목적 · 주소」. 값을 넣거나 로그인 상태를 다룬 메모가 아니면 그대로다. 전체 문장은 상세에 있다. */
-internal fun rowDetail(memo: String): String {
-    val (task, address) = TASK_MEMO.matchEntire(memo)?.destructured ?: return memo
-    return "$task · $address"
+/** 값을 넣거나 로그인 상태를 다룬 메모에서 읽은 작업 이름, 거쳐 온 곳, 주소. */
+internal class TaskMemo(val name: String, val via: String?, val address: String)
+
+internal fun taskMemo(memo: String): TaskMemo? {
+    val (task, address) = TASK_MEMO.matchEntire(memo)?.destructured ?: return null
+    return TaskMemo(shortTask(task), address.substringBefore(VIA, "").ifEmpty { null }, address.substringAfter(VIA))
 }
 
+/** 목록 줄의 「목적 · 주소」. 다른 꼴의 메모는 그대로다. */
+internal fun rowDetail(memo: String): String {
+    val task = taskMemo(memo) ?: return memo
+    return "${task.name} · ${task.via?.let { "$it$VIA" }.orEmpty()}${task.address}"
+}
+
+/** 작업 제목은 부탁한 말이라 이모지와 주소가 섞인다. 둘을 빼고 길면 줄인다. */
+private fun shortTask(title: String): String {
+    val plain = title.replace(ADDRESS, " ").replace(SYMBOLS, "").replace(SPACES, " ").trim()
+    val name = plain.ifEmpty { title }
+    val length = name.codePointCount(0, name.length)
+    return if (length <= TASK_MAX) name else name.substring(0, name.offsetByCodePoints(0, TASK_MAX)).trimEnd() + "…"
+}
+
+private const val TASK_MAX = 24
+private const val VIA = "를 거쳐 "
 private val TASK_MEMO = Regex("「(.+)」 작업에서 (.+?)(?:에 저장한 값을 넣음| 로그인 상태를 (?:되살림|남김))")
+private val ADDRESS = Regex("(https?://[^\\s가-힣]+|(?<![A-Za-z0-9.-])([A-Za-z0-9-]+\\.)+[A-Za-z]{2,}(/[^\\s가-힣]*)?)(\\s?(에서|으로|에|로|의)(?=\\s|$))?")
+private val SYMBOLS = Regex("[\\p{So}\\p{Sk}\\x{FE0F}\\x{200D}]")
+private val SPACES = Regex("\\s+")
 
 private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣음$")
 
