@@ -44,8 +44,8 @@ $menu = Join-Path ([Environment]::GetFolderPath('Programs')) '피클'
 New-Item -ItemType Directory -Force -Path $menu | Out-Null
 $shell = New-Object -ComObject WScript.Shell
 function Add-Shortcut($name, $target, $arguments) {
-  # WScript.Shell 은 시스템 코드 페이지에 없는 이름으로는 저장하지 못한다.
-  $temporary = Join-Path $menu 'pickle-new.lnk'
+  # WScript.Shell 은 시스템 코드 페이지에 없는 글자가 든 경로에는 저장하지 못한다. 메뉴 폴더 밖에 만들어 옮긴다.
+  $temporary = Join-Path $env:TEMP 'pickle-new.lnk'
   $link = $shell.CreateShortcut($temporary)
   $link.TargetPath = $target
   $link.Arguments = $arguments

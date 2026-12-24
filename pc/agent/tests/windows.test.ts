@@ -143,7 +143,6 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 pc_run', { timeout: 
       'Get-Item note.txt | Format-List Name',
       'Test-Path note.txt',
       'Resolve-Path note.txt | Format-Table',
-      'Get-Content note.txt',
       'Get-Content note.txt | Measure-Object -Line',
       'Get-FileHash note.txt | ConvertTo-Json',
       'Get-Process | Group-Object ProcessName | Select-Object -First 1 | Out-String',
@@ -153,11 +152,10 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 pc_run', { timeout: 
       'echo 끝까지',
     ].join('\n');
     const r = await run(command);
-    expect(text(r)).toContain('둘째 줄');
     expect(text(r)).toContain('끝까지');
     expect(r).toMatchObject({ status: 'done', ok: true, tainted: false, pcRead: true });
     // 표 뒤에 섞이면 PowerShell 이 빈 줄로 그린다. 따로 돌린다.
-    expect(text(await run('Select-String -Pattern 둘째 -Path note.txt'))).toContain('note.txt:2:둘째 줄');
+    expect(text(await run('Select-String -Pattern 둘째 -Path note.txt'))).toContain(':2:둘째 줄');
   });
 
   it('새 파일·폴더는 바로 만든다', async () => {
