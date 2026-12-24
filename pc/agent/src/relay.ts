@@ -25,7 +25,7 @@ export type ExtensionEvent =
   | { type: 'gone' };
 
 export interface ExtensionLink {
-  request(op: 'createTab' | 'closeTab' | 'send' | 'resume' | 'status' | 'raise', args: Record<string, unknown>): Promise<unknown>;
+  request(op: 'createTab' | 'closeTab' | 'send' | 'resume' | 'status' | 'raise' | 'holdAll', args: Record<string, unknown>): Promise<unknown>;
   onEvent(listener: (e: ExtensionEvent) => void): void;
 }
 
@@ -93,7 +93,7 @@ export interface RelayOptions {
   onRejected?: (method: string) => void;
   /**
    * 문서 요청(주 화면·프레임, 리다이렉트마다)을 보내기 직전. false 나 오류면 보내지 않는다.
-   * 새 탭·팝업의 첫 요청은 붙기 전에 나간다: 집 안 꼴의 주소만 확장이 막아 두고 여기에 묻는다(이름을 풀어야 아는 것은 지나간다).
+   * 새 탭·팝업의 첫 요청은 붙기 전에 나간다: 집 안 꼴의 주소만(`holdAll` 이면 모두) 확장이 막아 두고 여기에 묻는다(이름을 풀어야 아는 것은 지나간다).
    */
   gate?: (request: { url: string; method: string; tabId: number; frame?: boolean }) => boolean | Promise<boolean>;
   /** 문서의 답이 온 뒤. false 면 그 화면(프레임)을 비운다. */
