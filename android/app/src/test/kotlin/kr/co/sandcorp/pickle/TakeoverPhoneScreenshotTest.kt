@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -165,6 +167,9 @@ class TakeoverPhoneScreenshotTest {
             engine.deadline(1, 179, false)
         }
         save("takeover-full")
+        rule.onNodeWithText("트랙패드").performClick()
+        rule.runOnIdle { engine.host(1, "secure-login.account-verify.shop.garammart.example.co.kr") }
+        save("takeover-full-trackpad-long-host")
         rule.runOnIdle { engine.pageState(1, "replaced") }
         save("takeover-replaced")
     }

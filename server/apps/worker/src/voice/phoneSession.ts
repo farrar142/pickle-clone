@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { ASK_OWNER, buildPhoneContext, END_CALL, hitsNever, logFailure, phoneTalkToolSet, pickRouter, streamAgentStep } from '@pickle/agent';
 import { contacts, facts, neverItems, phoneCalls, phoneLines, phoneQuestions, pickles, users } from '@pickle/db';
-import { activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type OutboundGuard, type Subscriber } from '@pickle/events';
+import { expirePhoneQuestions, activateCall, closeCall, insertPhoneQuestionCard, phoneScriptKey, publishEnvelope, publishEvent, type OutboundGuard, type Subscriber } from '@pickle/events';
 import {
   asksForSecret,
   CALL_LIMITS,
@@ -229,17 +229,22 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
     });
     if (!envs) return;
     gate = new Promise((resolve) => (openGate = resolve));
-    waiting = { id, question, cancel: after(CALL_LIMITS.ownerAnswerMs, () => void giveUp(id).catch(crashed)) };
+    waiting = { id, question, cancel: after(CALL_LIMITS.ownerAnswerMs, () => void giveUp().catch(crashed)) };
     for (const env of envs) await publishEnvelope(redis, userId, env);
     await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId, status: 'waiting_owner' });
     // 알림은 worker 가 보낸다.
     await deps.queues.phone.add('call', { phoneCallId, userId }, { jobId: `phone-ask-${id}` });
   }
 
-  /** 60초 안에 답이 없다. 카드는 열어 둔다(늦은 답은 「다시 걸까요?」가 된다). */
-  async function giveUp(questionId: string): Promise<void> {
-    const rows = await db.update(phoneQuestions).set({ status: 'expired' }).where(and(eq(phoneQuestions.id, questionId), eq(phoneQuestions.status, 'open'))).returning({ id: phoneQuestions.id });
-    if (!rows.length) return poke();
+  async function expireQuestions(): Promise<number> {
+    const { expired, envs } = await db.transaction((tx) => expirePhoneQuestions(tx, { userId, phoneCallId }));
+    for (const env of envs) await publishEnvelope(redis, userId, env);
+    return expired;
+  }
+
+  /** 60초 안에 답이 없다. 카드는 닫는다. */
+  async function giveUp(): Promise<void> {
+    if (!(await expireQuestions())) return poke();
     waiting = null;
     await speak(LATER_TEXT);
     await finalize({ kind: 'result', result: { outcome: 'needs_owner', agreed: 'unclear' } });
@@ -341,7 +346,7 @@ export async function runPhoneSession(deps: PhoneSessionDeps, call: { userId: st
         .where(and(eq(phoneCalls.id, phoneCallId), inArray(phoneCalls.status, [...OPEN_STATUSES])))
         .returning({ status: phoneCalls.status });
       if (row) {
-        await db.update(phoneQuestions).set({ status: 'expired' }).where(and(eq(phoneQuestions.phoneCallId, phoneCallId), eq(phoneQuestions.status, 'open')));
+        await expireQuestions();
         await publishEvent(db, redis, userId, 'phone.changed', { phoneCallId, status: row.status });
       }
       await closeCall({ db, redis }, callId, failed ? 'voice_unavailable' : 'user', deps.now().getTime());

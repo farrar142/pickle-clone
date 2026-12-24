@@ -1,8 +1,8 @@
 // 연습 전화 API 와 허락 카드(명세 07 §8·§13).
 import { eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { calls, cards, pendingActions, phoneCalls, phoneLines } from '@pickle/db';
-import { insertCard } from '@pickle/events';
+import { calls, cards, pendingActions, phoneCalls, phoneLines, phoneQuestions } from '@pickle/db';
+import { insertCard, insertPhoneQuestionCard } from '@pickle/events';
 import { loadCallSettings, PHONE_CALL_CARD_REF, type PhoneCallStatus } from '@pickle/protocol';
 import { LoopbackTransport, StubVoiceGateway } from '@pickle/voice/testing';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -68,6 +68,20 @@ describe('연습 전화 API', () => {
 
     const late = await phone(me.id, 'calling', { calledAt: new Date(h.clock.now - 60_000) });
     expect((await me.call('POST', `/v1/phone-calls/${late.id}/pick-up`)).statusCode).toBe(409);
+  });
+
+  it('질문이 열린 채 끊으면 질문 카드도 닫힌다', async () => {
+    const me = await user();
+    const p = await phone(me.id, 'calling');
+    await me.call('POST', `/v1/phone-calls/${p.id}/pick-up`);
+    await h.t.db.update(phoneCalls).set({ status: 'waiting_owner' }).where(eq(phoneCalls.id, p.id));
+    const [q] = await h.t.db.insert(phoneQuestions).values({ phoneCallId: p.id, question: '예약금을 달래요' }).returning();
+    await h.t.db.transaction((tx) => insertPhoneQuestionCard(tx, { userId: me.id, phoneCallId: p.id, questionId: q!.id, question: q!.question }));
+
+    expect((await me.call('POST', `/v1/phone-calls/${p.id}/end`)).statusCode).toBe(204);
+    expect((await h.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.id, q!.id)))[0]!.status).toBe('expired');
+    const [shown] = await h.t.db.select().from(cards).where(eq(cards.userId, me.id));
+    expect(shown!.state).toMatchObject({ status: 'expired', doneText: '답하기 전에 전화가 끝났어요' });
   });
 
   it('거절하면 거절됨이고 통화를 닫는다', async () => {
