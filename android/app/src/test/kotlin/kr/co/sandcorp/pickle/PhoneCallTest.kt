@@ -10,6 +10,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -179,7 +182,7 @@ class PhoneCallTest {
         rule.onNodeWithText("바로 승낙").performClick()
         rule.onNodeWithText("선결제를 요구").assertDoesNotExist()
         rule.onNodeWithText("대본 · 바로 승낙").assertExists()
-        rule.onNodeWithText("바로 승낙").assertIsNotEnabled()
+        rule.onNodeWithText("바로 승낙").assertDoesNotExist()
         changed("completed")
         rule.onNodeWithText("연습 전화 · 내가 한식당 역할").assertDoesNotExist()
         rule.runOnIdle {
@@ -193,7 +196,7 @@ class PhoneCallTest {
     fun 받는_화면에도_주인_질문이_뜬다() {
         questions = listOf(PhoneQuestion("p1", "q1", "창가 자리로 드릴까요?"))
         pickedUp()
-        rule.onNodeWithText("피클이 나(주인)에게 묻는 것").assertExists()
+        rule.onNodeWithText("피클이 나에게 묻는 것").assertExists()
         rule.onNodeWithText("창가 자리로 드릴까요?").assertExists()
         rule.onNodeWithText("보내기").assertExists()
     }
@@ -202,11 +205,12 @@ class PhoneCallTest {
     fun 직접_말하기는_권한이_있으면_마이크를_켜고_끊기로_끝낸다() {
         shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         pickedUp()
-        rule.onNodeWithText("직접 말하기").performScrollTo().performClick()
+        rule.onNodeWithText("직접 말하기").performClick()
         rule.onNodeWithText("바로 승낙").assertDoesNotExist()
         rule.runOnIdle { assertEquals(false, transport.muted) }
-        rule.onNodeWithText("음소거").performScrollTo().performClick()
-        rule.onNodeWithText("음소거 해제").assertExists()
+        rule.onNodeWithText("음소거").assertIsOff().performClick()
+        rule.onNodeWithText("음소거").assertIsOn()
+        rule.onNodeWithText("켜짐 · 내 말이 안 들려요", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("끊기").performClick()
         rule.onNodeWithText("끊기").assertDoesNotExist()
         rule.runOnIdle {
@@ -230,9 +234,12 @@ class PhoneCallTest {
         rule.onNodeWithText("마이크를 허용해야 직접 말할 수 있어요").assertExists()
         rule.onNodeWithText("설정 열기").performClick()
         rule.runOnIdle { assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, shadowOf(rule.activity).nextStartedActivity.action) }
+        rule.onNodeWithText("직접 말하기").assertIsNotEnabled()
         // 설정에서 켜고 돌아오면 다시 말할 수 있다.
         shadowOf(context).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
-        rule.onNodeWithText("직접 말하기").performScrollTo().performClick()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.onNodeWithText("직접 말하기").performClick()
         rule.onNodeWithText("설정 열기").assertDoesNotExist()
         rule.runOnIdle { assertEquals(false, transport.muted) }
     }
