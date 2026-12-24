@@ -3,6 +3,9 @@
     <string name="memories_told">내가 알려 준 것</string>
     <string name="memories_learned">메일·일정에서 알게 된 것</string>
     <string name="memories_empty">아직 없어요</string>
+    <string name="rules_marked">확인할 허락 예외</string>
+    <string name="rules_delete_confirm">이 예외를 삭제할까요?</string>
+    <string name="rules_delete_warning">삭제한 예외는 되돌릴 수 없어요.</string>
     <string name="memories_confirm">맞아요</string>
     <string name="memories_confirmed">확인했어요</string>
     <string name="memories_delete">삭제</string>

@@ -23,6 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import kr.co.sandcorp.pickle.protocol.MarkedRule
+import kr.co.sandcorp.pickle.protocol.confirmRule
+import kr.co.sandcorp.pickle.protocol.deleteRule
+import kr.co.sandcorp.pickle.protocol.markedRules
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -68,7 +75,12 @@ internal fun KnownByPickle(factsEmpty: suspend () -> Boolean, facts: @Composable
         if (on) {
             TopTabs(listOf(stringResource(R.string.memories_told), stringResource(R.string.memories_learned)), sub ?: 0, { sub = it })
         }
-        Box(Modifier.weight(1f)) { if (on && sub == 1 && server != null) LearnedMemories(server) else facts() }
+        if (on && sub == 1 && server != null) {
+            Box(Modifier.weight(1f)) { LearnedMemories(server) }
+        } else {
+            if (server != null) MarkedRules(server, Modifier.weight(1f, fill = false))
+            Box(Modifier.weight(1f)) { facts() }
+        }
     }
 }
 
@@ -139,34 +151,108 @@ private fun LearnedMemories(server: ProactiveServer) {
 
 @Composable
 private fun MemoryRow(memory: Memory, enabled: Boolean, onConfirm: () -> Unit, onDelete: () -> Unit) {
-    var confirming by rememberSaveable(memory.id) { mutableStateOf(false) }
+    val meta = "${sourceName(memory.source)} · ${memory.date?.let { eventDay(it) } ?: day(memory.observedAt)}"
+    ConfirmRow(
+        id = memory.id,
+        text = memory.text,
+        meta = if (memory.confirmed) "$meta · ${stringResource(R.string.memories_confirmed)}" else meta,
+        confirmable = !memory.confirmed,
+        enabled = enabled,
+        deleteTitle = stringResource(R.string.memories_delete_confirm),
+        deleteWarning = stringResource(R.string.memories_delete_all_warning),
+        onConfirm = onConfirm,
+        onDelete = onDelete,
+    )
+}
+
+/** 글 전체를 보이고 「맞아요」와 삭제를 두는 줄. 글을 자르지 않는다. */
+@Composable
+private fun ConfirmRow(
+    id: String,
+    text: String,
+    meta: String?,
+    confirmable: Boolean,
+    enabled: Boolean,
+    deleteTitle: String,
+    deleteWarning: String,
+    onConfirm: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var confirming by rememberSaveable(id) { mutableStateOf(false) }
     if (confirming) {
         PickleConfirmDialog(
-            title = stringResource(R.string.memories_delete_confirm),
+            title = deleteTitle,
             confirm = stringResource(R.string.memories_delete),
             onConfirm = { confirming = false; onDelete() },
             onDismiss = { confirming = false },
-            message = stringResource(R.string.memories_delete_all_warning),
+            message = deleteWarning,
             dismiss = stringResource(R.string.cancel),
             danger = true,
         )
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
         Column(Modifier.padding(top = PickleTheme.spacing.md)) {
-            Text(memory.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            val meta = "${sourceName(memory.source)} · ${memory.date?.let { eventDay(it) } ?: day(memory.observedAt)}"
-            Text(
-                if (memory.confirmed) "$meta · ${stringResource(R.string.memories_confirmed)}" else meta,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            if (meta != null) Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.fillMaxWidth()) {
-            if (!memory.confirmed) PickleButton(stringResource(R.string.memories_confirm), onConfirm, kind = ButtonKind.Text, enabled = enabled)
+            if (confirmable) PickleButton(stringResource(R.string.memories_confirm), onConfirm, kind = ButtonKind.Text, enabled = enabled)
             Spacer(Modifier.weight(1f))
             PickleButton(stringResource(R.string.memories_delete), { confirming = true }, kind = ButtonKind.TextDanger, enabled = enabled)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** 확인할 허락 예외. 표시 있는 것이 없으면(옛 서버 포함) 아무것도 그리지 않는다. */
+@Composable
+private fun MarkedRules(server: ProactiveServer, modifier: Modifier) {
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    var rules by remember { mutableStateOf<List<MarkedRule>>(emptyList()) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(server, version) {
+        (server.sessions.authorized { server.api.markedRules(it) } as? ApiResult.Ok)?.let { rules = it.value }
+    }
+
+    fun act(call: suspend (String) -> ApiResult<Unit>) {
+        if (busy) return
+        busy = true
+        saveFailed = false
+        scope.launch {
+            saveFailed = server.sessions.authorized(call) !is ApiResult.Ok
+            busy = false
+            version++
+        }
+    }
+
+    if (rules.isEmpty()) return
+    SecureScreen()
+    Column(modifier.verticalScroll(rememberScrollState())) {
+        Text(
+            stringResource(R.string.rules_marked),
+            modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (saveFailed) ErrorBox(stringResource(R.string.memories_save_failed), Modifier.padding(PickleTheme.spacing.screenHorizontal))
+        rules.forEach { rule ->
+            key(rule.id) {
+                ConfirmRow(
+                    id = rule.id,
+                    text = rule.text,
+                    meta = null,
+                    confirmable = rule.confirmable,
+                    enabled = !busy,
+                    deleteTitle = stringResource(R.string.rules_delete_confirm),
+                    deleteWarning = stringResource(R.string.rules_delete_warning),
+                    onConfirm = { act { server.api.confirmRule(it, rule.id) } },
+                    onDelete = { act { server.api.deleteRule(it, rule.id) } },
+                )
+            }
+        }
     }
 }
 

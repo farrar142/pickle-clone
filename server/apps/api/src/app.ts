@@ -20,6 +20,7 @@ import { registerPhoneTalkRoutes } from './routes/phoneTalk.js';
 import { registerConnectionRoutes } from './routes/connections.js';
 import { registerExploreRoutes } from './routes/explore.js';
 import { registerMemoryRoutes } from './routes/memories.js';
+import { registerRuleRoutes } from './routes/rules.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerContactRoutes } from './routes/contacts.js';
@@ -208,6 +209,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerConnectionRoutes(app, ctx);
   registerActionRoutes(app, ctx);
   registerMemoryRoutes(app, ctx);
+  registerRuleRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
   registerExploreRoutes(app, ctx);
   registerCallRoutes(app, ctx);

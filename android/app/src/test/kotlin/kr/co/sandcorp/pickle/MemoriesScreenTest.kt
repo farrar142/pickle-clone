@@ -150,4 +150,21 @@ class MemoriesScreenTest {
         events.tryEmit(ServerEvent.Proactive(1, "memory.updated", kotlinx.serialization.json.JsonObject(emptyMap())))
         awaitText("달리기를 좋아함")
     }
+
+    @Test
+    fun 표시_있는_예외는_글_전체를_보이고_확인하거나_지운다() {
+        fake.on("GET", "/v1/schedules", """{"schedules":[]}""")
+        fake.on("GET", "/v1/rules", """{"rules":[{"id":"r1","text":"이 가게는 묻지 마","confirmable":true},{"id":"r2","text":"안 보이는 글자","confirmable":false}]}""")
+        fake.on("POST", "/v1/rules/r1/confirm", "", 204)
+        show()
+        awaitText("이 가게는 묻지 마")
+        rule.onNodeWithText("확인할 허락 예외").assertExists()
+        rule.onNodeWithText("사실 목록").assertExists()
+        assertEquals(1, rule.onAllNodesWithText("맞아요").fetchSemanticsNodes().size)
+
+        fake.on("GET", "/v1/rules", """{"rules":[]}""")
+        rule.onNodeWithText("맞아요").performClick()
+        await { rule.onAllNodesWithText("확인할 허락 예외").fetchSemanticsNodes().isEmpty() }
+        assertEquals("/v1/rules/r1/confirm", requests("POST").single().path)
+    }
 }
