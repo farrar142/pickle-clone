@@ -79,9 +79,15 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     const child = spawn(this.o.exe, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(BOOT, 'utf16le').toString('base64')], {
       env: commandEnv(this.o.env ?? process.env),
       windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
+      stdio: ['pipe', 'pipe', 'pipe'],
     });
     const waiting = new Map<number, (line: Line) => void>();
+    // 뜨기 전의 오류(컴파일 실패 따위)만 까닭으로 남긴다. 뜬 뒤의 것은 창의 글이 섞일 수 있어 버린다.
+    let trouble = '';
+    let up = false;
+    child.stderr!.on('data', (chunk: Buffer) => {
+      if (!up && trouble.length < 4000) trouble += chunk.toString('utf8');
+    });
     let started: (error?: Error) => void = () => {};
     const ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => started(new Error('화면 도우미가 뜨지 않아요.')), START_TIMEOUT_MS);
@@ -93,13 +99,13 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     });
     const helper = { child, ready, waiting };
     const gone = (): void => {
-      started(new Error('화면 도우미를 띄우지 못했어요.'));
+      started(new Error(`화면 도우미를 띄우지 못했어요. ${trouble}`.trim()));
       for (const answer of waiting.values()) answer({ error: 'exited' });
       waiting.clear();
       if (this.helper === helper) this.helper = null;
     };
     child.on('error', gone);
-    child.on('exit', gone);
+    child.on('close', gone);
     child.stdin!.on('error', () => {});
     createInterface({ input: child.stdout! }).on('line', (text) => {
       let line: Line;
@@ -108,7 +114,10 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
       } catch {
         return;
       }
-      if (line.ready) started();
+      if (line.ready) {
+        up = true;
+        started();
+      }
       else waiting.get(line.id!)?.(line);
     });
     child.stdin!.write(`${Buffer.from(HELPER_SCRIPT, 'utf8').toString('base64')}\n`);
