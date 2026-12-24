@@ -36,7 +36,7 @@ const waiting = async () => {
   await h.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, s.user.id));
   const [task] = await h.t.db.insert(tasks).values({ userId: s.user.id, title: '🛒 귤 주문', status: 'awaiting_permission' }).returning({ id: tasks.id });
   const taskCard = await createTaskCard(h.t.db, h.redis, { userId: s.user.id, taskId: task!.id, state: { title: '🛒 귤 주문', status: 'awaiting_permission', currentLabel: '허락을 기다리는 중', startedAt: null, finishedAt: null, steps: [] } });
-  const [req] = await h.t.db.insert(permissionRequests).values({ userId: s.user.id, taskId: task!.id, callId: 'call-1', emoji: '🛒', title: '주문할까요?', rows: [], options: OPTIONS, holdUntil: new Date() }).returning({ id: permissionRequests.id });
+  const [req] = await h.t.db.insert(permissionRequests).values({ userId: s.user.id, taskId: task!.id, callId: 'call-1', emoji: '🛒', title: '주문할까요?', rows: [{ label: '상품', value: '귤 1개' }], options: OPTIONS, holdUntil: new Date() }).returning({ id: permissionRequests.id });
   const { card } = await h.t.db.transaction((tx) =>
     createPermissionCardTx(tx, { userId: s.user.id, taskId: task!.id, requestId: req!.id, state: { requestId: req!.id, emoji: '🛒', title: '주문할까요?', rows: [], options: OPTIONS, status: 'open', answerText: null, answeredBy: null } }),
   );
@@ -74,7 +74,7 @@ describe('permission.answer', () => {
     expect(await stateOf(w.cardId)).toMatchObject({ status: 'answered', answerText: '주문하기', answeredBy: 'button' });
     expect(await stateOf(w.taskCardId)).toMatchObject({ currentLabel: '답을 받았어요' });
     const [bubble] = await bubbles(w.s.user.id);
-    expect(bubble).toMatchObject({ clientId: `perm:${w.requestId}`, body: { text: '주문하기', permission: { requestId: w.requestId, optionId: 'o1' } } });
+    expect(bubble).toMatchObject({ clientId: `perm:${w.requestId}`, body: { text: '주문하기 · 귤 1개', permission: { requestId: w.requestId, optionId: 'o1' } } });
     expect(h.chatJobs.filter((j) => j.userId === w.s.user.id)).toHaveLength(0);
 
     const again = await connect(w.s);

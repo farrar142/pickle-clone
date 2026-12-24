@@ -16,6 +16,14 @@ import androidx.compose.ui.text.style.TextOverflow
 
 private const val WORD_JOINER = '⁠'
 
+private const val LONG_HOST_CHARS = 15
+private val HOST = Regex("[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}")
+
+/** 한 줄에 안 들어갈 만한 긴 주소는 낱말 가운데 대신 점 뒤에서 끊기게 한다(폭 없는 공백). 짧은 주소는 통째로 다음 줄에 간다. */
+private fun String.breakLongHosts(): String =
+    if (length < LONG_HOST_CHARS) this
+    else HOST.replace(this) { if (it.value.length < LONG_HOST_CHARS) it.value else it.value.replace(".", ".\u200B") }
+
 /**
  * 어절 안에서는 줄을 바꾸지 않는다(CSS 의 `word-break: keep-all`).
  * 안드로이드는 한글을 음절마다 끊을 수 있어(`LineBreak.Heading` 의 구절 끊기는 일본어 로캘용이라 한국어에는 듣지 않는다)
@@ -25,11 +33,12 @@ private const val WORD_JOINER = '⁠'
  */
 fun String.keepWords(): String {
     if (length < 2) return this
-    val out = StringBuilder(length * 2)
-    for (i in indices) {
-        val c = this[i]
+    val text = breakLongHosts()
+    val out = StringBuilder(text.length * 2)
+    for (i in text.indices) {
+        val c = text[i]
         out.append(c)
-        val n = getOrNull(i + 1) ?: break
+        val n = text.getOrNull(i + 1) ?: break
         // 글자·숫자 사이에만 끼운다 — 이모지·변형 선택자·문장부호 사이는 건드리지 않는다.
         if (c.isLetterOrDigit() && n.isLetterOrDigit()) out.append(WORD_JOINER)
     }

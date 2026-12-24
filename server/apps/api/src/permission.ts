@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import { cards, permissionRequests, tasks, type Db } from '@pickle/db';
 import type { ComputerQueue } from './app.js';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
+import { answerBubbleText } from '@pickle/protocol';
 
 export { ANSWERED_LABEL } from '@pickle/events';
 
@@ -33,7 +34,7 @@ export async function answerPermission(deps: { db: Db; redis: Redis; now: () => 
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return { result: 'permission_closed' };
     const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId, answerText: option.label, answeredBy: 'button', declined: declinesOption(r.options, optionId), at: new Date(deps.now()) }, async () =>
-      (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: option.label, permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
+      (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: answerBubbleText({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: r.options as Array<{ id: string; label: string; declines?: boolean }> }, option.label), permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
     );
     return { result: 'ok', taskId: r.taskId, envs };
   });

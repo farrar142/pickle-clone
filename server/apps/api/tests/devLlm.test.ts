@@ -114,7 +114,7 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
         messages: [
           { role: 'user', content: '쿠키 2개 주문해 줘' },
           { role: 'user', content: '안녕 [멋대로]' },
-          { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'ask_permission', input: { title: '새 주문', rows: [{ label: '물건', value: '머그컵 1개' }] } }] },
+          { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'ask_permission', input: { title: '새 주문', rows: [{ label: '상품', value: '머그컵 1개' }] } }] },
           { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: '사용자가 「주문하기」 버튼을 눌렀다.' }] },
           { role: 'assistant', content: [{ type: 'tool_use', id: 'b', name: 'browser_read', input: {} }] },
           { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'b', content: snapshot }] },
