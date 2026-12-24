@@ -8,6 +8,8 @@ if [ -n "${SELF_ENV_FILE:-}" ]; then
   # 공통 파일 뒤에 그 역할만 읽는 파일이 올 수 있다(띄어쓰기로 나눈다).
   for file in $SELF_ENV_FILE; do . "$file"; done
   set +a
+  # 다리 주소는 다리(프로필 claude-bridge)가 떠 있을 때만. 셸에 구독 토큰만 있으면 고른 모델을 그대로 쓴다.
+  [ -z "${MODEL_BRIDGE_URL:-}" ] || getent hosts claude-bridge >/dev/null || unset MODEL_BRIDGE_URL
 fi
 # compose 는 안 적은 값도 빈 문자열로 넘긴다. Anthropic SDK 는 빈 주소를 만나면 불러오는 순간 죽는다.
 [ -n "${ANTHROPIC_BASE_URL:-}" ] || unset ANTHROPIC_BASE_URL
