@@ -59,7 +59,7 @@ fun PeerTalkHost(
     }
     val scope = rememberCoroutineScope()
     var answering by remember { mutableStateOf(emptySet<String>()) }
-    var rejecting by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var rejecting by remember { mutableStateOf<Rejecting?>(null) }
     var failure by remember { mutableStateOf<Failure?>(null) }
 
     fun answer(proposalId: String, version: Int, approve: Boolean, text: String? = null) {
@@ -86,9 +86,9 @@ fun PeerTalkHost(
         )
     }
     val actions = PeerCardActions(
-        onAnswer = { proposalId, version, approve, appointment ->
-            // 약속을 안 할 때만 덧붙일 말을 묻는다.
-            if (!approve && appointment) rejecting = proposalId to version else answer(proposalId, version, approve)
+        onAnswer = { proposalId, version, approve, appointment, name ->
+            // 거절은 상대에게 가므로 확인 창을 거친다.
+            if (!approve) rejecting = Rejecting(proposalId, version, name.takeUnless { appointment }) else answer(proposalId, version, true)
         },
         onOpen = { openErrand = it },
         answering = answering,
@@ -106,14 +106,17 @@ fun PeerTalkHost(
             }
         }
     }
-    rejecting?.let { (proposalId, version) ->
-        RejectDialog(onDismiss = { rejecting = null }) { text ->
+    rejecting?.let { (proposalId, version, actionFor) ->
+        RejectDialog(actionFor, onDismiss = { rejecting = null }) { text ->
             rejecting = null
             answer(proposalId, version, false, text)
         }
     }
     FailureDialog(failure) { failure = null }
 }
+
+/** 확인 창이 떠 있는 거절. `actionFor` 는 부탁한 사람의 이름이고 약속이면 null. */
+private data class Rejecting(val proposalId: String, val version: Int, val actionFor: String?)
 
 /** 채팅 위를 다 덮는 화면. */
 @Composable

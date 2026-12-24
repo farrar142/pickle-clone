@@ -237,6 +237,45 @@ class PeerTalkScreenTest {
         assertEquals(listOf("question q1 국수", "question q1 null"), talk.calls)
     }
 
+    @Test
+    fun 채팅_카드의_부탁_거절은_누구에게_가는지_보이고_나서_보낸다() {
+        val state = caseState("peer-card", 5)
+        showCard("peer-card", 5)
+        click("안 할래요")
+        rule.onNodeWithText("이 부탁은 안 한다고 할까요?").assertExists()
+        rule.onNodeWithText("민수님께 「하지 않기로 했어요」가 가고 이야기가 끝나요. 되돌릴 수 없어요.").assertExists()
+        rule.onNodeWithContentDescription("다른 말 전하기 (선택)").assertDoesNotExist()
+        click("돌아가기")
+        assertTrue(talk.calls.isEmpty())
+        click("안 할래요")
+        click("거절 보내기")
+        assertEquals(listOf("proposal ${state["proposalId"]!!.jsonPrimitive.content} v${state["version"]!!.jsonPrimitive.content} false null"), talk.calls)
+    }
+
+    @Test
+    fun 용건_화면의_부탁_거절도_확인_창을_거친다() {
+        talk.errand = waiting(PeerProposal("p1", 1, "action", listOf(PeerRow("할 일", "예약")), null, "open"))
+        showCard("peer-result", 0)
+        click("자세히")
+        rule.onNodeWithText("안 할래요").performScrollTo().performClick()
+        rule.onNodeWithText("민수님께 「하지 않기로 했어요」가 가고 이야기가 끝나요. 되돌릴 수 없어요.").assertExists()
+        assertTrue(talk.calls.isEmpty())
+        click("거절 보내기")
+        assertEquals(listOf("proposal p1 v1 false null"), talk.calls)
+    }
+
+    @Test
+    fun 받은_쪽_용건_화면의_약속_거절도_확인_창을_거친다() {
+        talk.errand = waiting(appointment(1, "19:00"))
+        showCard("peer-result", 0)
+        click("자세히")
+        rule.onNodeWithText("이 시간은 안 돼요").performScrollTo().performClick()
+        rule.onNodeWithText("이 시간은 안 된다고 할까요?").assertExists()
+        assertTrue(talk.calls.isEmpty())
+        click("거절 보내기")
+        assertEquals(listOf("proposal p1 v1 false null"), talk.calls)
+    }
+
     private fun appointment(version: Int, time: String, status: String = "open") =
         PeerProposal("p$version", version, "appointment", listOf(PeerRow("시각", "2030년 12월 26일 (목) $time")), null, status)
 
