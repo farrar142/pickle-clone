@@ -324,6 +324,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const path = intent.kind === 'login' ? '/login' : intent.kind === 'pay' ? '/checkout' : intent.kind === 'captcha' ? '/captcha' : '/';
     return [use('browser_open', { url: `${intent.kind === 'pay' && intent.other ? c.otherShopUrl : c.shopUrl}${path}` })];
   }
+  if (intent) return [text('지금은 컴퓨터를 쓰는 일을 할 수 없어요.')];
   if (FORGOT.test(s)) return [text('비밀번호를 알게 되면 다시 로그인해 달라고 해 주세요.')];
   return [text(`「${s.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`)];
 }

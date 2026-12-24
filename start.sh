@@ -54,7 +54,8 @@ put .env MINIO_ROOT_PASSWORD "$(random 24)"
 put .env SESSION_JWT_SECRET "$(random)"
 put .env PUBLIC_BASE_URL "https://api.$domain"
 put .env LOGIN_METHODS password
-put .env LAUNCHER_URL http://launcher:8090
+# 작업 컴퓨터(브라우저 일·결과 문서). .env 에 COMPUTER_ENABLED=0 이면 컴퓨터를 띄우지 않고 이미지도 받지 않는다.
+put .env COMPUTER_ENABLED 1
 put .env PC_USER_IDS '*'
 # Firebase 가 없으면 앱이 켜져 있는 동안 WebSocket 으로 알림을 보낸다.
 [ -n "$(get .env FCM_SERVICE_ACCOUNT_JSON)" ] || put .env PUSH_OVER_SOCKET 1
@@ -137,7 +138,7 @@ docker build -f server/Dockerfile -t "$image" .
 [[ ",$COMPOSE_PROFILES," != *,voice-cpu,* ]] || compose build voice-cpu
 egress="$(get .env EGRESS_IMAGE | grep . || echo pickle-egress)"
 docker build -t "$egress" deploy/egress
-compose --profile prefetch pull computer-image
+[ "$(get .env COMPUTER_ENABLED)" = 0 ] || compose --profile prefetch pull computer-image
 
 # TURN 중계가 듣는 주소: 이 컴퓨터(Docker Desktop 이면 그 안의 리눅스 VM)가 밖으로 나갈 때 쓰는 주소다.
 # 공인 IP 의 3478 이 이 주소로 온다. 다르면 .env 의 LIVE_TURN_IP 를 고친다.

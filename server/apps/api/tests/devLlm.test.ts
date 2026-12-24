@@ -54,6 +54,11 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(call('2번 예외 지워')).toMatchObject({ input: { op: 'remove', no: 2 } });
   });
 
+  it('컴퓨터 도구가 없으면 일을 맡겨도 못 한다고 답한다', () => {
+    const [block] = reply({ system: '', tools: tools('set_autonomy_level'), messages: [{ role: 'user', content: '가게 정보 조사해 줘' }] }, ctx);
+    expect(block).toMatchObject({ type: 'text', text: '지금은 컴퓨터를 쓰는 일을 할 수 없어요.' });
+  });
+
   it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
     expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
     expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);
