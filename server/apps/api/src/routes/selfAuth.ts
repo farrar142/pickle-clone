@@ -15,7 +15,7 @@ const ATTEMPTS_PER_MINUTE = 5;
 
 const digest = (s: string) => createHash('sha256').update(s).digest();
 
-/** 접속 코드 → 세션(명세 08 §16). `SELF_LOGIN=1` 인 서버에만 등록된다. */
+/** 접속 코드 → 세션(명세 08 §16). `code` 방식을 켠 서버에만 등록된다. */
 export function registerSelfAuthRoutes(app: FastifyInstance, ctx: AppContext, accessCode: string): void {
   const { db, now } = ctx;
   const limiter = new RateLimiter(ATTEMPTS_PER_MINUTE, 60_000, now);
