@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devIdpOptionsFromEnv, startDevIdp } from '../src/devIdp.js';
 import { createIdpClient } from '../src/idp.js';
-import { appPair, createHarness, type Harness } from './helpers.js';
+import { appPair, createHarness, oidcAt, type Harness } from './helpers.js';
 
 describe('개발용 가짜 IdP', () => {
   let h: Harness;
@@ -17,7 +17,7 @@ describe('개발용 가짜 IdP', () => {
 
   it('api 의 로그인 중개가 끝까지 돈다: /auth/start → /login → /authorize → /auth/callback → 티켓', async () => {
     const { buildApp } = await import('../src/app.js');
-    const app = buildApp({ db: h.t.db, config: { ...h.config, authIssuer: dev.url }, redis: h.redis, now: () => h.clock.now, setupQueue: { enqueue: async () => {} } });
+    const app = buildApp({ db: h.t.db, config: { ...h.config, oidc: oidcAt(dev.url) }, redis: h.redis, now: () => h.clock.now, setupQueue: { enqueue: async () => {} } });
     await app.ready();
     try {
       const { challenge } = appPair();
@@ -63,7 +63,7 @@ describe('개발용 가짜 IdP', () => {
   });
 
   it('토큰 교환은 id_token 의 서명·nonce 를 api 의 검증 그대로 통과한다', async () => {
-    const client = createIdpClient({ ...h.config, authIssuer: dev.url });
+    const client = createIdpClient(oidcAt(dev.url)[0]!);
     const verifier = 'v'.repeat(43);
     const { createHash } = await import('node:crypto');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
