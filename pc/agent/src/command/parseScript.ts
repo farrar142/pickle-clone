@@ -12,18 +12,15 @@ $PSModuleAutoLoadingPreference = 'None'
 ${modules.map((m) => `Microsoft.PowerShell.Core\\Import-Module -Name "$PSHOME\\Modules\\${m}" -ErrorAction SilentlyContinue`).join('\n')}
 `;
 
-/** 표준 입력의 base64(UTF-8) 명령을 읽는다. */
-export const READ_COMMAND = `$text = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()))`;
+/** 표준 입력의 base64(UTF-8) 한 줄이 명령 하나다. */
+const decode = (base64: string): string => `[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(${base64}))`;
+export const READ_COMMAND = `$text = ${decode('[Console]::In.ReadToEnd().Trim()')}`;
 
 export const PARSE_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $PSModuleAutoLoadingPreference = 'None'
 Microsoft.PowerShell.Core\\Import-Module -Name "$PSHOME\\Modules\\Microsoft.PowerShell.Utility"
-${READ_COMMAND}
-$tokens = $null
-$errors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
 
 function Name-Of($node) { $node.GetType().Name }
 function Other($node) { @{ t = 'other'; type = (Name-Of $node) } }
@@ -72,6 +69,11 @@ function Element-Of($e) {
   }
 }
 
+# 줄마다 명령 하나를 갈라 JSON 한 줄로 답한다.
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseInput(${decode('$line')}, [ref]$tokens, [ref]$errors)
 $statements = @()
 if ($null -ne $ast.ParamBlock -or $null -ne $ast.BeginBlock -or $null -ne $ast.ProcessBlock -or $null -ne $ast.DynamicParamBlock -or $null -ne $ast.ScriptRequirements -or $ast.UsingStatements.Count -gt 0) {
   $statements += @{ t = 'other'; type = 'block' }
@@ -94,5 +96,6 @@ if (@($tokens | Where-Object { $_.Text -eq '--%' }).Count -gt 0) { $statements +
 $literals = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true) | ForEach-Object { [string]$_.Value })
 
 $result = @{ errors = @($errors).Count; statements = @($statements); literals = @($literals) }
-[Console]::Out.Write((Microsoft.PowerShell.Utility\\ConvertTo-Json -InputObject $result -Depth 30 -Compress))
+[Console]::Out.WriteLine((Microsoft.PowerShell.Utility\\ConvertTo-Json -InputObject $result -Depth 30 -Compress))
+}
 `;

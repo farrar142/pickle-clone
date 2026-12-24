@@ -1,8 +1,12 @@
 // 윈도우에서의 `pc_info` 와 「인터넷에서 받음」 표시, 그리고 판정·실행의 조립.
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
+import { win32 } from 'node:path';
 import { PcRuntime, type PcRuntimeOptions } from '@pickle/pc-protocol/agent';
-import { createJudge, resolveTarget, type AddressJudge, type CommandJudge } from '../policy/judge.js';
+import { createRunExecutor } from '../command/execute.js';
+import { createCommandJudge } from '../command/judge.js';
+import { parseCommand, windowsPowerShell } from '../command/powershell.js';
+import { createJudge, resolveTarget, type AddressJudge } from '../policy/judge.js';
 import { protectedPath, type PolicyPlaces } from '../policy/rules.js';
 import { AgentState } from '../state/agentState.js';
 import { createFileExecutor } from './execute.js';
@@ -25,25 +29,29 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
   places: PolicyPlaces;
   /** 실행 기록·오염 기록을 두는 폴더. PC 프로그램 폴더 안이어야 파일 도구가 닿지 않는다. */
   stateDir: string;
-  commands?: CommandJudge;
+  systemRoot?: string;
   addresses?: AddressJudge;
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsRuntime({ places, stateDir, commands, addresses, ...options }: WindowsAgentOptions): PcRuntime {
+export function createWindowsRuntime({ places, stateDir, addresses, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
+  const exe = windowsPowerShell(systemRoot);
+  const commands = { places, lookup, systemRoot, parse: (command: string) => parseCommand(command, { exe }) };
+  const files = createFileExecutor({
+    resolve: (input) => resolveTarget(input, places, lookup),
+    isProtected: (path) => protectedPath(path, places) !== null,
+    downloaded,
+    info: windowsInfo,
+    state,
+    ...(options.now ? { now: options.now } : {}),
+  });
+  const shell = createRunExecutor({ ...commands, state, downloaded, exe });
   return new PcRuntime({
     ...options,
-    judge: createJudge({ places, lookup, ...(commands ? { commands } : {}), ...(addresses ? { addresses } : {}) }),
-    execute: createFileExecutor({
-      resolve: (input) => resolveTarget(input, places, lookup),
-      isProtected: (path) => protectedPath(path, places) !== null,
-      downloaded,
-      info: windowsInfo,
-      state,
-      ...(options.now ? { now: options.now } : {}),
-    }),
+    judge: createJudge({ places, lookup, commands: createCommandJudge(commands), ...(addresses ? { addresses } : {}) }),
+    execute: (call, context) => (call.tool === 'pc_run' ? shell : files)(call, context),
     journal: state.journal,
     marks: state.marks,
   });

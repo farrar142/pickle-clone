@@ -11,3 +11,8 @@ export * from './files/lookup.js';
 export * from './files/mask.js';
 export * from './files/windows.js';
 export * from './state/agentState.js';
+export * from './command/classify.js';
+export * from './command/judge.js';
+export * from './command/execute.js';
+export * from './command/powershell.js';
+export * from './command/tree.js';

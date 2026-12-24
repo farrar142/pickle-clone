@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { PcCall, PcInput, PcToolName } from '@pickle/pc-protocol';
 import type { PcRuntime } from '@pickle/pc-protocol/agent';
 import { FakePhone } from '@pickle/pc-protocol/testing';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createWindowsRuntime, loadPlaces, powershell, windowsInfo, type PolicyPlaces } from '../src/index.js';
 import { tempDir } from './disk.js';
 
@@ -105,4 +105,103 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 경로', { timeout: 
     expect(await windowsInfo('disks')).toContain('C:\\');
     expect(await windowsInfo('system')).toContain('CPU');
   }, 30_000);
+});
+
+describe.skipIf(process.platform !== 'win32')('윈도우의 pc_run', { timeout: 30_000 }, () => {
+  const dir = tempDir();
+  const phone = new FakePhone();
+  let places: PolicyPlaces;
+  let runtime: PcRuntime;
+  let seq = 0;
+
+  const call = (command: string, extra: PcInput = {}): PcCall => ({ id: `r${++seq}`, taskId: `run${seq}`, seq, tool: 'pc_run', input: { command, explain: '시험', ...extra }, level: 'ask_when_needed', tainted: false });
+  const run = (command: string, extra?: PcInput) => runtime.handle(call(command, extra));
+  /** 물음이면 폰이 승인한 뒤의 답. */
+  async function approved(command: string, extra?: PcInput) {
+    const request = call(command, extra);
+    const first = await runtime.handle(request);
+    if (first.status !== 'ask') throw new Error(`묻지 않았다: ${first.status}`);
+    return runtime.handle({ ...request, approval: phone.approve('pc', request, first.ask) });
+  }
+  const text = (r: Awaited<ReturnType<typeof run>>) => (r.status === 'done' ? r.output.text : r.status);
+  const processes = (marker: string) => powershell(`@(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${marker}*' -and $_.ProcessId -ne $PID }).Count`);
+
+  beforeAll(async () => {
+    const home = join(dir.path, 'home');
+    await mkdir(home, { recursive: true });
+    places = await loadPlaces({ home, localAppData: join(home, 'AppData', 'Local') });
+    await writeFile(join(places.pickle, 'note.txt'), '안녕\n둘째 줄\n');
+    runtime = createWindowsRuntime({ places, stateDir: join(places.program, 'state'), pcId: 'pc', userId: 'u', phonePublicKey: phone.publicKey });
+    runtime.acceptCap(phone.cap('pc', 'u', 'ask_when_needed'));
+    await run('pwd');
+  }, 60_000);
+  afterAll(dir.remove);
+
+  it('분류표의 명령이 잠근 설정에서 모두 돈다', async () => {
+    const command = [
+      'gci -Force | Sort-Object Name | Select-Object -First 3 Name',
+      'Get-Item note.txt | Format-List Name',
+      'Test-Path note.txt',
+      'Resolve-Path note.txt | Format-Table',
+      'Get-Content note.txt | Measure-Object -Line',
+      'Select-String -Pattern 둘째 -Path note.txt',
+      'Get-FileHash note.txt | ConvertTo-Json',
+      'Get-Process | Group-Object ProcessName | Select-Object -First 1 | Out-String',
+      'Get-Service | Select-Object -First 1 Name',
+      'Get-Date -Format yyyy',
+      'Get-Location',
+      'echo 끝까지',
+    ].join('\n');
+    const r = await run(command);
+    expect(text(r)).toContain('둘째 줄');
+    expect(text(r)).toContain('끝까지');
+    expect(r).toMatchObject({ status: 'done', ok: true, tainted: false, pcRead: true });
+  });
+
+  it('새 파일·폴더는 바로 만든다', async () => {
+    for (const command of ["'안녕' > made.txt", 'mkdir 새폴더', 'Copy-Item made.txt 새폴더', 'ren 새폴더\\made.txt other.txt', "'x' | Set-Content 새폴더\\set.txt", 'gci | Out-File list.txt']) {
+      expect(await run(command), command).toMatchObject({ status: 'done', ok: true });
+    }
+    expect(await readFile(join(places.pickle, '새폴더', 'other.txt'), 'utf16le')).toContain('안녕');
+  });
+
+  it('지우기는 승인 뒤에만, 승인한 명령의 결과는 바깥 글', async () => {
+    await writeFile(join(places.pickle, 'bye.txt'), 'x');
+    expect(await approved('Remove-Item bye.txt; cmd /c echo 지웠다')).toMatchObject({ status: 'done', ok: true, tainted: true, pcRead: true });
+    await expect(readFile(join(places.pickle, 'bye.txt'))).rejects.toThrow();
+  });
+
+  it('승인한 명령은 시스템 모듈을 올려 쓴다', async () => {
+    const r = await approved('Compress-Archive note.txt a.zip; Expand-Archive a.zip out; gc out\\note.txt -Encoding utf8');
+    expect(text(r)).toContain('둘째 줄');
+  });
+
+  it('PC 프로그램의 값은 물려주지 않고, 실패한 코드는 알린다', async () => {
+    process.env.PICKLE_FAKE_TOKEN = 'fake-token-value';
+    try {
+      const r = await approved('cmd /c set; cmd /c exit 3');
+      expect(text(r)).not.toContain('fake-token-value');
+      expect(r).toMatchObject({ status: 'done', ok: false });
+      expect(text(r)).toContain('끝난 코드 3');
+    } finally {
+      delete process.env.PICKLE_FAKE_TOKEN;
+    }
+  });
+
+  it('시간이 지나면 프로세스 나무를 끝낸다', async () => {
+    const r = await approved('powershell -NoProfile -Command "Start-Sleep 600 # pickle-timeout"', { timeout: 3 });
+    expect(text(r)).toContain('3초가 지나 끝냈어요');
+    await vi.waitFor(async () => expect(await processes('pickle-timeout')).toBe('0'), { timeout: 15_000, interval: 500 });
+  });
+
+  it('멈추면 프로세스 나무를 끝낸다', async () => {
+    const request = call('powershell -NoProfile -Command "Start-Sleep 600 # pickle-stop"');
+    const first = await runtime.handle(request);
+    if (first.status !== 'ask') throw new Error(first.status);
+    const running = runtime.handle({ ...request, approval: phone.approve('pc', request, first.ask) });
+    await vi.waitFor(async () => expect(await processes('pickle-stop')).not.toBe('0'), { timeout: 15_000, interval: 500 });
+    runtime.cancel(request.id);
+    expect(await running).toMatchObject({ status: 'rejected', code: 'stopped' });
+    await vi.waitFor(async () => expect(await processes('pickle-stop')).toBe('0'), { timeout: 15_000, interval: 500 });
+  });
 });

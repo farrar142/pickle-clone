@@ -48,7 +48,7 @@ export interface Ran {
   timedOut: boolean;
 }
 
-function run(script: string, command: string, o: RunOptions): Promise<Ran> {
+function run(script: string, commands: readonly string[], o: RunOptions): Promise<Ran> {
   return new Promise((resolve, reject) => {
     const child = spawn(o.exe, args(script), { cwd: o.cwd, env: commandEnv(o.env ?? process.env), windowsHide: true, detached: process.platform !== 'win32' });
     const output: Buffer[] = [];
@@ -92,15 +92,19 @@ function run(script: string, command: string, o: RunOptions): Promise<Ran> {
     child.on('exit', (code) => (drain = setTimeout(done, DRAIN_MS, code)));
     child.on('close', done);
     child.stdin.on('error', () => {});
-    child.stdin.end(Buffer.from(command, 'utf8').toString('base64'));
+    child.stdin.end(commands.map((c) => `${Buffer.from(c, 'utf8').toString('base64')}\n`).join(''));
   });
 }
 
-export async function parseCommand(command: string, o: Pick<RunOptions, 'exe' | 'env'>): Promise<ParsedCommand> {
-  const ran = await run(PARSE_SCRIPT, command, { ...o, timeoutMs: PARSE_TIMEOUT_MS });
-  if (ran.code !== 0) throw new Error('명령을 가르지 못했어요.');
-  return JSON.parse(ran.stdout.toString('utf8')) as ParsedCommand;
+/** 프로세스 하나로 여러 명령을 가른다. */
+export async function parseCommands(commands: readonly string[], o: Pick<RunOptions, 'exe' | 'env'> & { timeoutMs?: number }): Promise<ParsedCommand[]> {
+  const ran = await run(PARSE_SCRIPT, commands, { timeoutMs: PARSE_TIMEOUT_MS, ...o });
+  const lines = ran.stdout.toString('utf8').split('\n').filter((l) => l.trim());
+  if (ran.code !== 0 || lines.length !== commands.length) throw new Error('명령을 가르지 못했어요.');
+  return lines.map((l) => JSON.parse(l) as ParsedCommand);
 }
+
+export const parseCommand = async (command: string, o: Pick<RunOptions, 'exe' | 'env'>): Promise<ParsedCommand> => (await parseCommands([command], o))[0]!;
 
 const SYSTEM_AUTOLOAD = `
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
@@ -125,5 +129,5 @@ exit 0
  * 승인한 명령은 시스템 폴더의 모듈을 그때 올릴 수 있다.
  */
 export function runCommand(command: string, o: RunOptions & { locked: boolean; modules: readonly string[] }): Promise<Ran> {
-  return run((o.locked ? lockedSettings(o.modules) : SYSTEM_AUTOLOAD) + INVOKE, command, o);
+  return run((o.locked ? lockedSettings(o.modules) : SYSTEM_AUTOLOAD) + INVOKE, [command], o);
 }

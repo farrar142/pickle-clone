@@ -128,12 +128,14 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
   try {
     if (cwd !== undefined) {
       const found = await resolve(cwd, places.pickle);
-      if (!found || found.facts.kind !== 'dir') unknown();
+      // 폴더 이름의 와일드카드 글자는 상대 경로를 다르게 풀게 한다.
+      if (!found || found.facts.kind !== 'dir' || /[*?[\]`]/.test(found.facts.real)) unknown();
       if (found) folder = found.facts.real;
     }
     const parsed = await parse(command);
     // 분류하지 못하는 명령이라도 글자 그대로 적힌 비밀 경로는 막는다.
-    for (const literal of parsed.literals) if (/^~|[\\/]/.test(literal)) await resolveLiteral(literal);
+    // 글 속에 적힌 경로(`iex "gc C:\…"`)는 낱말로도 본다.
+    for (const literal of parsed.literals.flatMap((l) => [l, ...l.split(/[\s'"`;|()]+/)])) if (/^~|[\\/]/.test(literal)) await resolveLiteral(literal);
     const result = classify(parsed);
     for (const use of result.paths) await check(use);
     return { ...result, kind: 'classified', folder, reads, creates, reasons: [...new Set([...reasons, ...result.reasons])] };
