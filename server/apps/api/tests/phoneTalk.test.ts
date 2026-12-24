@@ -69,7 +69,7 @@ describe('연습 전화의 대본과 주인 답', () => {
     expect((await me.post(`/v1/phone-calls/${p.id}/answer`, { questionId, text: '필요 없어요' })).statusCode).toBe(204);
     const again = (await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id))).find((r) => r.id !== p.id);
     expect(again).toMatchObject({ status: 'awaiting_approval', purpose: '묻기', terms: { people: 2 }, disclose: ['필요 없어요'] });
-    expect((await states(me.id)).find((c) => c.ref === 'phone-call-card@1')).toMatchObject({ state: { title: '연습 전화', body: RECALL_BODY, approveLabel: '연습 전화 걸기', status: 'open' } });
+    expect((await states(me.id)).find((c) => c.ref === 'phone-call-card@2')).toMatchObject({ state: { title: '연습 전화를 걸까요?', body: RECALL_BODY, approveLabel: '연습 전화 걸기', status: 'open' } });
 
     expect((await me.remove(`/v1/phone-calls/${p.id}`)).statusCode).toBe(204);
     expect((await states(me.id)).find((c) => c.ref === 'phone-question-card@1')!.state).toMatchObject({ question: '' });

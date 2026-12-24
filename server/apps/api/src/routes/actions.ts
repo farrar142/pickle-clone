@@ -13,6 +13,7 @@ import { ApiError, sendError } from '../http.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const STATUS_TEXT = { approved: '넣는 중이에요', dismissed: '닫았어요', expired: '시간이 지나 닫았어요' } as const;
+const PHONE_NOT_CALLED_TEXT = '걸지 않았어요';
 
 /** 일정 카드를 닫은 것은 넣지 않기를 고른 것이다. */
 const NOT_ADDED_TEXT = '일정에 넣지 않았어요';
@@ -35,7 +36,7 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       const { phoneCallId } = a.payload as PhoneCallPayload;
       const close = async (state: 'done' | 'failed' | 'dismissed' | 'expired', statusText: string) => ({ ...(await closePhoneAction(tx, { userId, action: a, state, statusText, now })), phoneCallId, state, queued: false });
       if (a.expiresAt && a.expiresAt <= now) return close('expired', STATUS_TEXT.expired);
-      if (!approve) return close('dismissed', STATUS_TEXT.dismissed);
+      if (!approve) return close('dismissed', PHONE_NOT_CALLED_TEXT);
       const [phone] = await tx.select({ status: phoneCalls.status }).from(phoneCalls).where(and(eq(phoneCalls.id, phoneCallId), eq(phoneCalls.userId, userId))).for('update');
       // 통화를 끝내며 취소한 전화의 카드가 아직 열려 있을 수 있다.
       if (phone?.status !== 'awaiting_approval') return close('dismissed', STATUS_TEXT.dismissed);

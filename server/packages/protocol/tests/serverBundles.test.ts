@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bundleEtag, findBundle, PERMISSION_CARD_BUNDLE, PERMISSION_CARD_REF, SERVER_BUNDLES, TASK_CARD_BUNDLE, TASK_CARD_REF, TASK_CARD_V2_BUNDLE, TASK_CARD_V3_BUNDLE, TASK_CARD_V4_BUNDLE, validateBundle, VAULT_CARD_BUNDLE, TAKEOVER_CARD_BUNDLE, PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, CONNECT_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, BRIEFING_CARD_BUNDLE, PHONE_CALL_CARD_BUNDLE, PHONE_QUESTION_CARD_BUNDLE, PERMISSION_CARD_V2_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, BRIEFING_CARD_V2_BUNDLE } from '../src/index.js';
+import { bundleEtag, findBundle, PERMISSION_CARD_BUNDLE, PERMISSION_CARD_REF, SERVER_BUNDLES, TASK_CARD_BUNDLE, TASK_CARD_REF, TASK_CARD_V2_BUNDLE, TASK_CARD_V3_BUNDLE, TASK_CARD_V4_BUNDLE, validateBundle, VAULT_CARD_BUNDLE, TAKEOVER_CARD_BUNDLE, PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, CONNECT_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, BRIEFING_CARD_BUNDLE, PHONE_CALL_CARD_BUNDLE, PHONE_QUESTION_CARD_BUNDLE, PHONE_CALL_CARD_V2_BUNDLE, PERMISSION_CARD_V2_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, BRIEFING_CARD_V2_BUNDLE } from '../src/index.js';
 import { fixture } from './fixtures.js';
 
 describe('서버 번들 원본', () => {
@@ -18,6 +18,7 @@ describe('서버 번들 원본', () => {
     ['briefing-card@1', BRIEFING_CARD_BUNDLE, 'briefing-card.bundle.json'],
     ['phone-call-card@1', PHONE_CALL_CARD_BUNDLE, 'phone-call-card.bundle.json'],
     ['phone-question-card@1', PHONE_QUESTION_CARD_BUNDLE, 'phone-question-card.bundle.json'],
+    ['phone-call-card@2', PHONE_CALL_CARD_V2_BUNDLE, 'phone-call-card-2.bundle.json'],
     ['permission-card@2', PERMISSION_CARD_V2_BUNDLE, 'permission-card-2.bundle.json'],
     ['peer-card@2', PEER_CARD_V2_BUNDLE, 'peer-card-2.bundle.json'],
     ['peer-result@2', PEER_RESULT_V2_BUNDLE, 'peer-result-2.bundle.json'],
@@ -33,6 +34,7 @@ describe('서버 번들 원본', () => {
   it('새 카드가 가리키는 판과, 버전 없는 이름이 주는 판', () => {
     expect(TASK_CARD_REF).toBe('task-card@4');
     expect(PERMISSION_CARD_REF).toBe('permission-card@2');
+    expect(findBundle('phone-call-card')).toBe(PHONE_CALL_CARD_V2_BUNDLE);
     expect(findBundle('permission-card')).toBe(PERMISSION_CARD_V2_BUNDLE);
     expect(findBundle('task-card')).toBe(TASK_CARD_V4_BUNDLE);
     expect(findBundle('task-card@1')).toBe(TASK_CARD_BUNDLE);
