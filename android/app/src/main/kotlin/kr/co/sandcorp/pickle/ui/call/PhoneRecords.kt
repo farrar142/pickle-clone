@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle.ui.call
 
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.push.PushNotifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
@@ -85,7 +87,7 @@ val LocalOpenPhoneRecord = compositionLocalOf<((String) -> Unit)?> { null }
 internal fun PhoneRecordLink(item: ChatItem) {
     val id = (item.body["fromCall"] as? JsonPrimitive)?.contentOrNull ?: return
     val open = LocalOpenPhoneRecord.current ?: return
-    TextButton(onClick = { open(id) }) { Text(stringResource(R.string.phone_record_open)) }
+    PickleButton(stringResource(R.string.phone_record_open), onClick = { open(id) }, kind = ButtonKind.Text)
 }
 
 /** [calls] 가 null 이면 아직 못 읽었다. */

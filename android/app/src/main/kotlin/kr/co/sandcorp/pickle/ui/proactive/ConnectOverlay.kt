@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBars
@@ -8,7 +9,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,11 +18,14 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.ScreenHeader
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ConnectProblem
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.ui.SecureScreen
-import kr.co.sandcorp.pickle.ui.SubPage
 import kr.co.sandcorp.pickle.vault.Vault
 
 /** 채팅 카드에서 연 「연결 전 안내」와, App Link·연결 결과의 실패 알림(#470). */
@@ -46,7 +49,8 @@ internal fun ConnectOverlay(vault: Vault?) {
         SecureScreen()
         BackHandler(onBack = flow::close)
         Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), color = MaterialTheme.colorScheme.background) {
-            SubPage(stringResource(R.string.connect_consent_title, stringResource(providerName(open.provider))), flow::close) {
+            Column(Modifier.fillMaxSize()) {
+                ScreenHeader(stringResource(R.string.connect_consent_title, stringResource(providerName(open.provider))), onBack = flow::close)
                 if (open.provider == ConnectRequest.NAVER) NaverConnect(vault, open, flow::close) else ConnectConsent(vault, open, flow::close)
             }
         }
@@ -54,8 +58,11 @@ internal fun ConnectOverlay(vault: Vault?) {
     problem?.let {
         AlertDialog(
             onDismissRequest = flow::problemShown,
-            text = { Text(stringResource(problemText(it))) },
-            confirmButton = { TextButton(onClick = flow::problemShown) { Text(stringResource(R.string.close)) } },
+            shape = PickleTheme.shapes.dialog,
+            containerColor = PickleTheme.colors.surfaceRaised,
+            title = { Text(stringResource(R.string.connect_problem_title), style = PickleTheme.type.emphasis) },
+            text = { Text(stringResource(problemText(it)), style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = { PickleButton(stringResource(R.string.close), flow::problemShown, kind = ButtonKind.Text) },
         )
     }
 }

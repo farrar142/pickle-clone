@@ -1,10 +1,8 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,9 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -35,15 +34,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextDecoration
+import java.util.UUID
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.ScreenHeader
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.TabHeader
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.Explore
@@ -54,10 +61,6 @@ import kr.co.sandcorp.pickle.protocol.explore
 import kr.co.sandcorp.pickle.protocol.refreshExplore
 import kr.co.sandcorp.pickle.protocol.restoreExplore
 import kr.co.sandcorp.pickle.protocol.startExplore
-import kr.co.sandcorp.pickle.ui.EmptyState
-import kr.co.sandcorp.pickle.ui.SubPage
-import kr.co.sandcorp.pickle.ui.TabTitle
-import java.util.UUID
 
 internal const val EXPLORE_READY = true
 
@@ -92,8 +95,8 @@ internal fun ExploreTab(title: Int, pickleName: String, onOpenChat: () -> Unit) 
     val server = LocalProactive.current.server
     if (server == null) {
         Column(Modifier.fillMaxSize()) {
-            TabTitle(title)
-            ProactiveEmpty(R.string.explore_empty, Modifier.weight(1f).fillMaxWidth())
+            TabHeader(stringResource(title))
+            EmptyView(stringResource(R.string.explore_none), Modifier.weight(1f), hint = stringResource(R.string.explore_empty))
         }
         return
     }
@@ -111,6 +114,7 @@ internal fun ExploreTab(title: Int, pickleName: String, onOpenChat: () -> Unit) 
     val clientIds = remember { mutableMapOf<String, String>() }
     val loadFailed = stringResource(R.string.explore_load_failed)
     val actionFailed = stringResource(R.string.explore_failed)
+    val startFailed = stringResource(R.string.explore_start_failed)
 
     fun apply(load: ExploreLoad) {
         off = load.off
@@ -134,7 +138,10 @@ internal fun ExploreTab(title: Int, pickleName: String, onOpenChat: () -> Unit) 
     }
 
     if (off) {
-        EmptyState(title, R.string.empty_explore)
+        Column(Modifier.fillMaxSize()) {
+            TabHeader(stringResource(title))
+            EmptyView(stringResource(R.string.empty_explore), Modifier.weight(1f))
+        }
         return
     }
 
@@ -184,7 +191,7 @@ internal fun ExploreTab(title: Int, pickleName: String, onOpenChat: () -> Unit) 
                     openId = null
                     onOpenChat()
                 } else {
-                    error = (result as? ApiResult.Failure)?.error?.message?.ifBlank { null } ?: actionFailed
+                    error = (result as? ApiResult.Failure)?.error?.message?.ifBlank { null } ?: startFailed
                 }
             }
         }
@@ -192,7 +199,12 @@ internal fun ExploreTab(title: Int, pickleName: String, onOpenChat: () -> Unit) 
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabTitle(title)
+        TabHeader(stringResource(title))
+        val failed = error
+        if (explore == null && failed != null) {
+            LoadFailed(failed, { error = null; scope.launch { apply(server.load()) } }, Modifier.weight(1f))
+            return@Column
+        }
         PullToRefreshBox(
             isRefreshing = refreshing || explore?.pending == true,
             onRefresh = {
@@ -205,75 +217,74 @@ internal fun ExploreTab(title: Int, pickleName: String, onOpenChat: () -> Unit) 
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
-                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-            ) {
-                error?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PickleTheme.spacing.lg)) {
+                failed?.let { item { ErrorBox(it, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) } }
                 // 당기려면 비어 있어도 목록이 있어야 한다.
-                if (cards.isEmpty() && explore != null) item { ProactiveEmpty(R.string.explore_empty, Modifier.fillParentMaxSize()) }
+                if (cards.isEmpty() && explore != null) {
+                    item { EmptyView(stringResource(R.string.explore_none), Modifier.fillParentMaxSize(), hint = stringResource(R.string.explore_empty)) }
+                }
                 val (suggested, fixed) = cards.partition { it.group == "suggestion" }
                 if (fixed.isNotEmpty()) {
-                    item { GroupTitle(stringResource(if (fixed.first().group == "popular") R.string.explore_popular else R.string.explore_starter)) }
+                    item { SectionTitle(stringResource(if (fixed.first().group == "popular") R.string.explore_popular else R.string.explore_starter)) }
                     items(fixed, key = { it.id }) { card -> ExploreRow(card, { error = null; openId = card.id }) { dismiss(card) } }
                 }
                 if (suggested.isNotEmpty()) {
-                    item { GroupTitle(stringResource(R.string.explore_suggestion, pickleName)) }
+                    item { SectionTitle(stringResource(R.string.explore_suggestion, pickleName)) }
                     items(suggested, key = { it.id }) { card -> ExploreRow(card, { error = null; openId = card.id }) { dismiss(card) } }
                 }
             }
         }
         undo?.let { (id, dismissal) ->
-            Row(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.inverseSurface).padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+                shape = PickleTheme.shapes.field,
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             ) {
-                Text(stringResource(R.string.explore_removed), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.inverseOnSurface)
-                TextButton(onClick = { restore(id, dismissal) }) { Text(stringResource(R.string.explore_undo), color = MaterialTheme.colorScheme.inversePrimary) }
+                Row(Modifier.padding(start = PickleTheme.spacing.lg), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.explore_removed), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.inverseOnSurface)
+                    TextButton(onClick = { restore(id, dismissal) }) {
+                        Text(
+                            stringResource(R.string.explore_undo),
+                            color = MaterialTheme.colorScheme.inversePrimary,
+                            style = MaterialTheme.typography.labelLarge.copy(textDecoration = TextDecoration.Underline),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun GroupTitle(text: String) {
-    Text(
-        text,
-        modifier = Modifier.padding(top = PickleTheme.spacing.md),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurface,
-    )
-}
-
-@Composable
 private fun ExploreRow(card: ExploreCard, onOpen: () -> Unit, onDismiss: () -> Unit) {
-    val delete = stringResource(R.string.explore_delete)
-    Surface(Modifier.fillMaxWidth(), shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.clickable(role = Role.Button, onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(PickleTheme.spacing.cardPadding), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) {
-                Text(card.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                Text(card.body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.md)) {
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClick = onOpen), Arrangement.spacedBy(PickleTheme.spacing.cardGap)) {
+                Text(card.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(card.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PickleButton(stringResource(R.string.explore_give), onOpen, Modifier.padding(top = PickleTheme.spacing.sm), ButtonKind.Outline)
             }
-            Box(
-                Modifier.size(PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onDismiss).semantics { contentDescription = delete },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(PickleIcons.Delete), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.iconMd), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            IconButton(onClick = onDismiss) {
+                Icon(painterResource(PickleIcons.Close), stringResource(R.string.explore_delete), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
 @Composable
 private fun ExploreDetail(card: ExploreCard, starting: Boolean, error: String?, onBack: () -> Unit, onStart: () -> Unit) {
-    SubPage(card.title, onBack) {
-        Column(Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                Text(card.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            }
-            error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-            Button(onClick = onStart, enabled = !starting, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.explore_start)) }
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize()) {
+        ScreenHeader(card.title, onBack = onBack)
+        ScrollLine(scroll)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(PickleTheme.spacing.screenHorizontal)) {
+            Text(card.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+        Dock {
+            error?.let { ErrorBox(it) }
+            PickleButton(stringResource(R.string.explore_start), onStart, Modifier.fillMaxWidth(), enabled = !starting)
         }
     }
 }

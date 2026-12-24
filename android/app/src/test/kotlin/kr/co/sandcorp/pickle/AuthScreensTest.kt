@@ -85,7 +85,7 @@ class AuthScreensTest {
         rule.onNodeWithText("이미 가입했어요").performClick()
         runBlocking { h.controller.onLink("${fake.baseUrl}/app/ticket?error=invite_required") }
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("가입하려면 초대 코드가 필요해요."), 5000)
-        rule.onNodeWithText("초대 코드를 입력해 주세요").assertExists()
+        rule.onNodeWithText("초대 코드를\n입력해 주세요").assertExists()
     }
 
     @Test
