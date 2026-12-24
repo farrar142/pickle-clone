@@ -91,6 +91,8 @@ fun SecureField(
     enabled: Boolean = true,
     error: String? = null,
     placeholder: String? = null,
+    /** 보이는 모양만 바꾼다([secret] 이면 가리기가 먼저다). */
+    shownAs: VisualTransformation = VisualTransformation.None,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value)) }
     val shown = if (field.text == value) field else TextFieldValue(value, TextRange(value.length))
@@ -126,7 +128,7 @@ fun SecureField(
                 shape = PickleTheme.shapes.field,
                 textStyle = MaterialTheme.typography.bodyLarge,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = keyboardType),
-                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+                visualTransformation = if (secret) PasswordVisualTransformation() else shownAs,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = PickleTheme.colors.surfaceRaised,
                     unfocusedContainerColor = PickleTheme.colors.surfaceRaised,
