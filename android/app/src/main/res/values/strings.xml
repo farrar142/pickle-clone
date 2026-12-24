@@ -236,7 +236,8 @@
     <string name="close">닫기</string>
     <string name="vault_code_title">%1$s 인증번호</string>
     <string name="vault_code">인증번호</string>
-    <string name="vault_confirmed">확인했어요</string>
+    <string name="vault_confirmed">이곳에 넣기로 했어요</string>
+    <string name="vault_confirmed_purchase">결제하고 이곳에 넣기로 했어요</string>
     <string name="vault_code_sent">보냈어요</string>
     <string name="vault_payment_title">결제 수단</string>
     <string name="vault_card_enter">카드 정보 입력</string>
