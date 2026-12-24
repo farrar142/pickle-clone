@@ -837,3 +837,35 @@ export const phoneQuestions = pgTable(
   },
   (t) => [index('phone_questions_call_idx').on(t.phoneCallId), check('phone_questions_status_check', sql`${t.status} IN ('open', 'answered', 'expired')`)],
 );
+
+/** 사용자의 윈도우 PC(명세 08 §5·§14). 끊으면 `revokedAt` 만 남긴다: 다음 접속에 끊겼다고 알리려고. */
+export const pcs = pgTable(
+  'pcs',
+  {
+    id: id(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    pcPublicKey: text('pc_public_key').notNull(),
+    phonePublicKey: text('phone_public_key').notNull(),
+    /** 폰이 서명한 상한(`SignedCap`). 서버는 전하기만 한다. */
+    cap: jsonb('cap').notNull(),
+    version: text('version').notNull(),
+    lastSeenAt: ts('last_seen_at'),
+    revokedAt: ts('revoked_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('pcs_user_name_key').on(t.userId, t.name).where(sql`revoked_at IS NULL`), index('pcs_user_idx').on(t.userId)],
+);
+
+/** 등록 대기. `id` 가 앞으로의 PC id 다. 코드 자체는 서버에 오지 않는다. */
+export const pcPairings = pgTable('pc_pairings', {
+  id: id(),
+  codeHash: text('code_hash').notNull().unique(),
+  pcPublicKey: text('pc_public_key').notNull(),
+  pcMac: text('pc_mac').notNull(),
+  version: text('version').notNull(),
+  /** 앱이 승인하면 PC 가 가져갈 것. */
+  approval: jsonb('approval'),
+  expiresAt: ts('expires_at').notNull(),
+  createdAt: createdAt(),
+});

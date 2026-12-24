@@ -33,6 +33,9 @@ import { registerLiveRoutes } from './routes/live.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
 import { registerPickleRoutes } from './routes/pickle.js';
+import { PcHub, type PcTimings } from './pcHub.js';
+import { registerPcRoutes } from './routes/pcs.js';
+import { registerPcSocket } from './routes/pcSocket.js';
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerInviteRoutes } from './routes/invites.js';
 import { registerInviteLinkRoutes } from './routes/inviteLinks.js';
@@ -103,6 +106,8 @@ export interface AppDeps {
   /** `voice`·`phone` 큐 생산자. 없으면 버린다. */
   voiceQueue?: Pick<Queues['voice'], 'add'>;
   phoneQueue?: Pick<Queues['phone'], 'add'>;
+  /** PC 연결의 시간값. 시험에서 당긴다. */
+  pcTimings?: Partial<PcTimings>;
 }
 
 export interface AppContext {
@@ -129,6 +134,8 @@ export interface AppContext {
   voiceGateway: VoiceGateway | null;
   voiceQueue: Pick<Queues['voice'], 'add'>;
   phoneQueue: Pick<Queues['phone'], 'add'>;
+  /** `PC_USER_IDS` 가 비면 null. */
+  pcHub: PcHub | null;
 }
 
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -168,7 +175,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     tasks: deps.peer?.tasks ?? { create: async () => {}, cancel: async () => {} },
     changed: deps.peer?.changed,
   };
+  ctx.pcHub = deps.config.pcUserIds.length > 0 ? new PcHub(ctx.db, ctx.redis, ctx.now, deps.pcTimings) : null;
+  app.addHook('onReady', async () => {
+    await ctx.pcHub?.ready;
+  });
   app.addHook('onClose', async () => {
+    await ctx.pcHub?.close();
     await subscriber.close();
   });
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
@@ -199,7 +211,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPhoneCallRoutes(app, ctx);
   registerPhoneTalkRoutes(app, ctx);
   registerDevPhoneRoutes(app, ctx);
+  registerPcRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
-  void app.register(async (scope) => registerWsRoutes(scope, ctx));
+  void app.register(async (scope) => {
+    registerWsRoutes(scope, ctx);
+    registerPcSocket(scope, ctx);
+  });
   return app;
 }

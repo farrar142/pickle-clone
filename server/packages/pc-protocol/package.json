@@ -8,12 +8,21 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./agent": {
+      "types": "./dist/agent.d.ts",
+      "default": "./dist/agent.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "sh ../../../scripts/build-deps.sh && vitest run"
+    "test": "sh ../../../scripts/build-deps.sh && vitest run",
+    "fake-pc": "node dist/fakePcMain.js"
   },
   "devDependencies": {
     "@pickle/protocol": "workspace:*"

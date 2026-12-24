@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@pickle/db": "workspace:*",
+    "@pickle/pc-protocol": "workspace:*",
     "@pickle/protocol": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^5.6.1"

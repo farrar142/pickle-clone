@@ -60,6 +60,9 @@ importers:
       '@pickle/events':
         specifier: workspace:*
         version: link:../../packages/events
+      '@pickle/pc-protocol':
+        specifier: workspace:*
+        version: link:../../packages/pc-protocol
       '@pickle/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -275,6 +278,9 @@ importers:
       '@pickle/db':
         specifier: workspace:*
         version: link:../db
+      '@pickle/pc-protocol':
+        specifier: workspace:*
+        version: link:../pc-protocol
       '@pickle/protocol':
         specifier: workspace:*
         version: link:../protocol
