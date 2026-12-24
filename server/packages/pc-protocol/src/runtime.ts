@@ -175,6 +175,11 @@ export class PcRuntime {
       if (checked.release) this.grant(taskId, checked.release);
       // 다시 가른 까닭이 아니라 카드에 보인 까닭만 승인받았다.
       approved = { approved: folder, approvedFor: issued!.reasons };
+    } else if (call.approval) {
+      // 함께 뜬 다른 카드가 먼저 풀어 판정이 「바로」가 됐어도, 이 카드의 「실행」은 이 일을 푼다. 실행은 「바로」 그대로다.
+      const issued = this.issued.get(call.approval.nonce);
+      const checked = issued && this.verify(call, key, hash, fingerprint, issued.folder);
+      if (checked && !('code' in checked) && checked.release) this.grant(taskId, checked.release);
     }
     const stopped: PcResult = { status: 'rejected', code: 'stopped', reason: '멈췄어요.', ...marked };
     if (signal.aborted) return stopped;

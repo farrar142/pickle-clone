@@ -173,7 +173,7 @@ class PcCardTest {
     @Test
     fun 바깥_글_때문에_묻는_카드는_풀린다는_한_줄을_보이고_번호까지_서명한다() {
         card("""{"command":"dir"}""", pcMore = ""","outside":100""")
-        rule.onNodeWithText("「실행」하면 이 일에서는 바깥 글 때문에 다시 묻지 않아요").assertExists()
+        rule.onNodeWithText("「실행」하면 지금까지 읽은 바깥 글과 이 일에서 더 읽는 글로는 다시 묻지 않아요").assertExists()
         save("pccard-07-release")
         approveButton().performScrollTo().performClick()
         rule.waitUntil(5_000) { server.approved.size == 1 }
@@ -184,7 +184,7 @@ class PcCardTest {
     @Test
     fun 까닭에_바깥_글이_없으면_번호가_와도_풀지_않는다() {
         card("""{"command":"dir"}""", reasons = "\"install\"", pcMore = ""","outside":100""")
-        rule.onNodeWithText("이 일에서는", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("다시 묻지 않아요", substring = true).assertDoesNotExist()
         approveButton().performScrollTo().performClick()
         rule.waitUntil(5_000) { server.approved.size == 1 }
         assertTrue(server.approved.single().startsWith("pickle.pc.v1.approve\n"))

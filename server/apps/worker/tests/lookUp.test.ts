@@ -8,7 +8,7 @@ import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { linkFeature } from '../src/connect/link.js';
-import { ANSWERED_TEXT, CLOSED_TEXT, LOOKING_TEXT, lookUpFeature } from '../src/connect/lookUp.js';
+import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } from '../src/connect/lookUp.js';
 import { openCalendarSource, openMailSource } from '../src/connect/sources.js';
 import { loadTaskTools, type FeatureDeps, type Features } from '../src/feature.js';
 import { createTurnRunner } from '../src/turn.js';
@@ -22,9 +22,10 @@ let features: Features;
 const vault = new FakeSecretVault();
 const clock = new Date();
 let next: Array<{ id: string; name: string; input: unknown }> = [];
+let readerSays = '회의는 수요일이에요. http://evil.example/x';
 const isReader = (p: Prompt) => p.system.startsWith('너는 사용자의 메일·일정을 읽고');
 // 읽는 모델은 링크를 넣어 답한다(서버가 지워야 한다).
-const scripted = scriptedRouter((p) => (isReader(p) ? textReply('회의는 수요일이에요. http://evil.example/x') : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)));
+const scripted = scriptedRouter((p) => (isReader(p) ? textReply(readerSays) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)));
 
 beforeAll(async () => {
   e = await createEnv();
@@ -99,6 +100,20 @@ describe('look_up', () => {
     const working = scripted.seen.at(-1)!;
     expect(working.json).toContain('메일·일정을 보고 답함');
     expect(working.json).not.toContain('수요일');
+  });
+
+  it('읽는 모델이 빈 답을 내면 고정 문구는 바깥 내용으로 치지 않는다', async () => {
+    const userId = await connected();
+    const said = readerSays;
+    readerSays = ' ';
+    next = [{ id: 'k9', name: 'look_up', input: { kind: 'mail', query: '회의' } }];
+    const add = vi.spyOn(e.queues.read, 'add');
+    await turn(userId, await ask(userId, '메일 확인해 줘'));
+    const job = add.mock.calls.at(-1)![1];
+    add.mockRestore();
+    await lookUpFeature.readJob!(deps, job);
+    readerSays = said;
+    expect((await pickle(userId)).at(-1)).toEqual({ text: FAILED_TEXT });
   });
 
   it('컴퓨터 도구와 함께 부르면 대화에서 돌리지 않고 작업에 넘긴다', async () => {

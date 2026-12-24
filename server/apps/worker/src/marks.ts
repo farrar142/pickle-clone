@@ -1,13 +1,13 @@
 // 명세 08 §10 의 두 표시(오염, 「PC 파일 읽음」). 켜기만 하고 끄지 않는다.
 import { and, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
-import { cards, messages, tasks, type Db, type DbExecutor } from '@pickle/db';
+import { cards, messages, nextOutside, nextOutsideSql, tasks, type Db, type DbExecutor } from '@pickle/db';
 
 export interface Marks {
   tainted: boolean;
   pcRead: boolean;
   /**
-   * 실린 바깥 글 가운데 가장 새것을 읽은 때(ms). 폰이 어디까지 풀었는지 이 값으로 센다.
+   * 실린 바깥 글 가운데 가장 새것의 번호(읽은 때 ms, 뒤로 가지 않는다). 폰이 어디까지 풀었는지 이 값으로 센다.
    * 물려받을 때는 그대로 옮긴다: 새로 찍으면 푼 글을 새 글로 보고 다시 묻는다.
    */
   outsideAt: number | null;
@@ -16,22 +16,22 @@ export interface Marks {
 export const NO_MARKS: Marks = { tainted: false, pcRead: false, outsideAt: null };
 
 /** 지금 바깥 글을 새로 읽었다. */
-export const readNow = (): Marks => ({ tainted: true, pcRead: false, outsideAt: Date.now() });
+export const readNow = async (db: DbExecutor): Promise<Marks> => ({ tainted: true, pcRead: false, outsideAt: await nextOutside(db) });
 
 const newest = (a: number | null, b: number | null): number | null => (a === null ? b : b === null ? a : Math.max(a, b));
 
 export const joinMarks = (a: Marks, b: Marks): Marks => ({ tainted: a.tainted || b.tainted, pcRead: a.pcRead || b.pcRead, outsideAt: newest(a.outsideAt, b.outsideAt) });
 
 /** 새 행에 넣을 값. 켜진 것만 담고, 번호를 모르는 바깥 글은 새것으로 친다(더 묻는 쪽). */
-export const markColumns = (m: Marks): { tainted?: true; pcRead?: true; outsideAt?: number } => ({
-  ...(m.tainted ? { tainted: true, outsideAt: m.outsideAt ?? Date.now() } : {}),
+export const markColumns = (m: Marks): { tainted?: true; pcRead?: true; outsideAt?: number | SQL<number> } => ({
+  ...(m.tainted ? { tainted: true, outsideAt: m.outsideAt ?? nextOutsideSql } : {}),
   ...(m.pcRead ? { pcRead: true } : {}),
 });
 
 /** 있는 행에 더할 값: 켜진 표시를 끄지 않고 번호를 뒤로 돌리지 않는다. */
 export const markUpdate = (column: AnyPgColumn, m: Marks): { tainted?: true; pcRead?: true; outsideAt?: SQL } => {
   const { outsideAt, ...marks } = markColumns(m);
-  return { ...marks, ...(outsideAt === undefined ? {} : { outsideAt: sql`greatest(${column}, ${outsideAt}::bigint)` }) };
+  return { ...marks, ...(outsideAt === undefined ? {} : { outsideAt: sql`greatest(${column}, (${outsideAt})::bigint)` }) };
 };
 
 /** 서버 컴퓨터·연결의 도구 가운데 바깥에서 온 글을 읽는 것(서버 컴퓨터에는 파일을 다시 읽는 도구가 없다). PC 도구의 표시는 PC 가 알려 준다. */

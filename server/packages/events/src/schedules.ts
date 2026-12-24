@@ -1,7 +1,7 @@
 // 예약을 만들고 고치고 지우는 곳(명세 06 §5). api(`/v1/schedules`)와 worker(대화의 예약 도구·브리핑·답장 확인)가 함께 쓴다.
-import { and, count, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from 'drizzle-orm';
+import { and, count, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql, type SQL } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { cards, scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
+import { nextOutsideSql, cards, scheduleRuns, schedules, users, type Db, type DbExecutor } from '@pickle/db';
 import {
   briefingLeadMs,
   firstNextAt,
@@ -176,7 +176,7 @@ export interface NewSchedule {
   /** 만든 쪽의 표시(명세 08 §10). */
   tainted?: boolean;
   pcRead?: boolean;
-  outsideAt?: number | null;
+  outsideAt?: number | SQL<number> | null;
 }
 
 /** 예약을 만든다. 브리핑은 하나뿐이라 이미 있으면 그것을 돌려준다(`created: false`). 한도·꼴은 `ScheduleError`. */
@@ -213,7 +213,7 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
         anchorDay: rule.every === 'monthly' ? rule.day : null,
         tainted: input.tainted ?? false,
         pcRead: input.pcRead ?? false,
-        outsideAt: input.tainted ? (input.outsideAt ?? now.getTime()) : null,
+        outsideAt: input.tainted ? (input.outsideAt ?? nextOutsideSql) : null,
         nextAt,
         target: input.key ? { ...input.target, key: input.key } : (input.target ?? null),
         expiresAt: life && input.expiresAt ? new Date(Math.min(life.getTime(), input.expiresAt.getTime())) : (input.expiresAt ?? life),
@@ -262,7 +262,7 @@ export interface SchedulePatch {
   /** 고친 쪽의 표시. 켜기만 한다(명세 08 §10). */
   tainted?: boolean;
   pcRead?: boolean;
-  outsideAt?: number | null;
+  outsideAt?: number | SQL<number> | null;
 }
 
 async function lockMine(tx: DbExecutor, userId: string, id: string): Promise<{ row: ScheduleRow; timezone: string }> {
@@ -284,7 +284,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
   const saved = await db.transaction(async (tx) => {
     const { row, timezone } = await lockMine(tx, patch.userId, patch.id);
     if (patch.version !== undefined && patch.version !== row.version) throw new ScheduleError('version');
-    const set: Partial<typeof schedules.$inferInsert> = { version: row.version + 1, ...(patch.tainted ? { tainted: true, outsideAt: Math.max(row.outsideAt ?? 0, patch.outsideAt ?? now.getTime()) } : {}), ...(patch.pcRead ? { pcRead: true } : {}) };
+    const set: Omit<Partial<typeof schedules.$inferInsert>, 'outsideAt'> & { outsideAt?: SQL } = { version: row.version + 1, ...(patch.tainted ? { tainted: true, outsideAt: sql`greatest(${schedules.outsideAt}, (${patch.outsideAt ?? nextOutsideSql})::bigint)` } : {}), ...(patch.pcRead ? { pcRead: true } : {}) };
     let rule = parseScheduleRule(row.rule)!;
     if (patch.rule !== undefined) {
       const next = parseScheduleRule(patch.rule);

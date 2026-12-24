@@ -198,6 +198,30 @@ describe('바깥 글은 한 번만 묻는다', () => {
     expect(await other.start().handle(read('b', 10))).toMatchObject({ status: 'ask' });
   });
 
+  it('함께 뜬 두 카드는 둘째 「실행」도 그 일을 푼다', async () => {
+    const { phone, start } = phonePc();
+    const runtime = start();
+    const ask = async (c: PcCall) => {
+      const r = await runtime.handle(c);
+      if (r.status !== 'ask') throw new Error(r.status);
+      return { ...c, approval: phone.approve(PC, c, r.ask) };
+    };
+    const a = await ask(read('a', 10));
+    const b = await ask(read('b', 10));
+    await runtime.handle(a);
+    expect(await runtime.handle(b)).toMatchObject({ status: 'done' });
+    expect(await runtime.handle({ ...read('b', 10, 2), input: { path: 'web.html' } })).toMatchObject({ status: 'done', read: true });
+    expect(await runtime.handle(read('b', 12, 3))).toMatchObject({ status: 'done' });
+  });
+
+  it('맞지 않는 승인이 실린 바로 도는 부름은 허락받은 것으로 치지 않는다', async () => {
+    const seen: unknown[] = [];
+    const runtime = new PcRuntime({ pcId: PC, userId: USER, phonePublicKey: new FakePhone().publicKey, judge: () => ({ kind: 'run' }), now: () => 1_000_000, execute: async (_c, context) => (seen.push(context.approved), { ok: true, output: { text: '' } }) });
+    runtime.acceptCap(new FakePhone().cap(PC, USER, 'ask_when_needed'));
+    await runtime.handle({ ...read('a', undefined), approval: { nonce: 'x', signature: 'junk' } });
+    expect(seen.filter(Boolean)).toEqual([]);
+  });
+
   it('옛 앱의 서명은 명령만 승인하고 아무것도 풀지 않는다', async () => {
     const { phone, start } = phonePc();
     const runtime = start();

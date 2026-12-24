@@ -5,7 +5,7 @@ import type { PcCall, PcInput, PcToolName } from '@pickle/pc-protocol';
 import type { PcRuntime } from '@pickle/pc-protocol/agent';
 import { FakePhone } from '@pickle/pc-protocol/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createWindowsRuntime, loadPlaces, powershell, windowsInfo, type PolicyPlaces } from '../src/index.js';
+import { AgentState, createLookup, createRunExecutor, createWindowsRuntime, loadPlaces, parseCommand, powershell, windowsDrives, windowsInfo, windowsPowerShell, type PolicyPlaces } from '../src/index.js';
 import { tempDir } from './disk.js';
 
 describe.skipIf(process.platform !== 'win32')('윈도우의 경로', { timeout: 30_000 }, () => {
@@ -144,6 +144,17 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 pc_run', { timeout: 
     'cp949.txt': Buffer.from([0x8c, 0x63, 0x20, 0xc7, 0xd1, 0xb1, 0xdb]),
     'utf16.txt': Buffer.from('\uFEFF똠 한글', 'utf16le'),
   };
+
+  it('확인한 승인이 없으면 승인 자리가 채워져 와도 허락받은 명령으로 돌지 않는다', async () => {
+    const keep = join(places.pickle, 'keep.txt');
+    await writeFile(keep, 'x');
+    const systemRoot = process.env.SystemRoot!;
+    const exe = windowsPowerShell(systemRoot);
+    const execute = createRunExecutor({ places, lookup: createLookup(windowsDrives()), systemRoot, parse: (c) => parseCommand(c, { exe }), state: new AgentState(join(places.program, 'other')), downloaded: async () => false, exe });
+    const request = { ...call('Remove-Item keep.txt'), approval: { nonce: 'x', signature: 'junk' } };
+    expect(await execute(request, { signal: new AbortController().signal, tainted: false })).toMatchObject({ ok: false });
+    expect(await readFile(keep, 'utf8')).toBe('x');
+  });
 
   it('네 인코딩의 한글: 파일 도구는 다 읽고, PowerShell 5.1 은 BOM 이 없으면 시스템 코드 페이지로 읽는다', async () => {
     const folder = join(places.pickle, 'enc');

@@ -203,6 +203,18 @@ describe('PC 등록과 접속', () => {
     await pc.disconnect();
     expect(await second).toEqual({ status: 'offline', sent: true });
     finish();
+
+    // 끊긴 사이에 멈춘 부름은 새로 읽은 것으로 세지 않는다.
+    await pc.connect();
+    began = running();
+    const stopped = call({ seq: 3 });
+    const third = send(u.userId, pcId, stopped);
+    await began;
+    await pc.disconnect();
+    await expect.poll(async () => (await listed(u.s))[0]!.online).toBe(false);
+    await directory.cancel(u.userId, pcId, stopped.id);
+    expect(await third).toMatchObject({ status: 'rejected', code: 'stopped', read: false });
+    finish();
   });
 
   it('이름을 바꾸고 상한을 낮춘다. 옛 상한과 남의 서명은 받지 않는다', async () => {

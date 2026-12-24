@@ -65,13 +65,13 @@ export async function movedFiles(state: AgentState, { from, to }: { from: string
 /**
  * 분류하지 못한 명령은 무엇을 쓸지 모른다: 작업 폴더를 앞뒤로 견준다. 도는 동안은 폴더째 적어 두어
  * 프로그램이 죽어도 남고, 끝난 뒤 새·바뀐 파일만 남긴다. 견줄 수 없으면 폴더째 적은 것이 남는다.
- * 돌려주는 함수는 명령이 끝난 뒤에 부른다.
+ * `compare` 는 명령이 끝난 뒤에, `cancel` 은 띄우지 않았을 때 부른다.
  */
-export async function watchFolder(state: AgentState, folder: string): Promise<() => Promise<void>> {
+export async function watchFolder(state: AgentState, folder: string): Promise<{ compare(): Promise<void>; cancel(): void }> {
   // 파일 시각은 시계보다 조금 거칠다.
   const release = state.recordTaintedTree(folder, Date.now() - 2000);
   const before = await listFiles(folder, SNAPSHOT_ENTRIES);
-  return async () => {
+  const compare = async (): Promise<void> => {
     const after = before && (await listFiles(folder, SNAPSHOT_ENTRIES));
     if (!before || !after) return;
     const changed = [...after].filter(([path, shape]) => before.get(path) !== shape).map(([path]) => path);
@@ -79,4 +79,5 @@ export async function watchFolder(state: AgentState, folder: string): Promise<()
     await record(state, changed);
     release();
   };
+  return { compare, cancel: release };
 }

@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { appendEvent, messages, type Db, type DbExecutor } from '@pickle/db';
+import { nextOutsideSql, appendEvent, messages, type Db, type DbExecutor } from '@pickle/db';
 import type { WireMessage } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 
@@ -28,7 +28,7 @@ export interface NewMessage {
   tainted?: boolean;
   pcRead?: boolean;
   /** 실린 바깥 글을 읽은 때(ms, 명세 08 §10). 없으면 지금. */
-  outsideAt?: number | null;
+  outsideAt?: number | SQL<number> | null;
 }
 
 export interface PostedMessage {
@@ -50,7 +50,7 @@ export async function postMessageTx(tx: DbExecutor, m: NewMessage): Promise<Stag
   return tx.transaction(async (t) => {
     const [row] = await t
       .insert(messages)
-      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body, tainted: m.tainted ?? false, pcRead: m.pcRead ?? false, outsideAt: m.tainted ? (m.outsideAt ?? Date.now()) : null })
+      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body, tainted: m.tainted ?? false, pcRead: m.pcRead ?? false, outsideAt: m.tainted || (m.body as { external?: unknown }).external ? (m.outsideAt ?? nextOutsideSql) : null })
       .onConflictDoNothing({ target: [messages.userId, messages.clientId] })
       .returning();
     if (!row) {

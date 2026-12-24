@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { artifacts, memories, messages, permissionRequests, permissionRules, taskSteps, tasks, users } from '@pickle/db';
+import { artifacts, memories, messages, permissionRequests, permissionRules, taskSteps, tasks, users, nextOutside } from '@pickle/db';
 import { postMessage, recordArtifact } from '@pickle/events';
 import { stepLabel } from '@pickle/computer';
 import { loadConnectSettings } from '@pickle/protocol';
@@ -41,6 +41,25 @@ async function reply(userId: string, text: string, calls: typeof next = []) {
   await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id);
   return (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, `turn:${message.id}`))))[0]!;
 }
+
+describe('바깥 글 번호', () => {
+  it('시계가 뒤로 가도 앞 번호보다 크다', async () => {
+    const ahead = Date.now() + 3_600_000;
+    await e.t.db.execute(sql`select setval('outside_seq', ${ahead}::bigint)`);
+    const first = await nextOutside(e.t.db);
+    expect(first).toBeGreaterThan(ahead);
+    expect(await nextOutside(e.t.db)).toBeGreaterThan(first);
+  });
+
+  it('글이 바뀐 기억은 바뀐 때의 번호를 받는다', async () => {
+    const userId = await newUser();
+    const [old] = await e.t.db.insert(memories).values({ userId, kind: 'work', text: '옛 글', textHash: 'x', source: 'gmail', observedAt: new Date(now.getTime() - 3_600_000) }).returning();
+    const released = await nextOutside(e.t.db);
+    await e.t.db.transaction((tx) => mergeMemories(tx, { userId, candidates: [{ kind: 'work', text: '새 글', expiresAt: null, same: 1 }], shown: [old!.id], connectionId: null as never, source: 'gmail', now }));
+    const made = (await e.t.db.select().from(memories).where(and(eq(memories.userId, userId), eq(memories.text, '새 글'))))[0]!;
+    expect(made.outsideAt).toBeGreaterThan(released);
+  });
+});
 
 describe('적어 둔 글의 표시', () => {
   it('표시 있는 예외는 이력이 없어도 프롬프트에 실으면 답에 켠다', async () => {
@@ -83,7 +102,7 @@ describe('적어 둔 글의 표시', () => {
     ['한 화면 길이를 넘는 기억은 오염이다', '가'.repeat(61), true],
   ])('확인한 기억: %s', async (_, text, tainted) => {
     const userId = await newUser();
-    await e.t.db.insert(memories).values({ userId, kind: 'fact', text, textHash: `h${++n}`, source: 'mail', confirmedAt: now });
+    await e.t.db.insert(memories).values({ userId, kind: 'work', text, textHash: `h${++n}`, source: 'mail', confirmedAt: now });
     expect(await reply(userId, '안녕하세요 반가워요')).toMatchObject({ tainted, pcRead: false });
   });
 
@@ -104,7 +123,7 @@ describe('적어 둔 글의 표시', () => {
 
   it('동기화가 글을 바꾼 기억은 새 id 의 확인 전 행이다', async () => {
     const userId = await newUser();
-    const [a] = await e.t.db.insert(memories).values({ userId, kind: 'fact', text: '클라이밍을 좋아함', textHash: 'old', source: 'gmail', confirmedAt: now }).returning();
+    const [a] = await e.t.db.insert(memories).values({ userId, kind: 'work', text: '클라이밍을 좋아함', textHash: 'old', source: 'gmail', confirmedAt: now }).returning();
     await e.t.db.transaction((tx) => mergeMemories(tx, { userId, connectionId: null as never, source: 'gmail', candidates: [{ kind: 'interest', text: '바뀐 새 글', expiresAt: null, same: 1 }], shown: [a!.id], now }));
     const rows = await e.t.db.select().from(memories).where(eq(memories.userId, userId));
     expect(rows).toMatchObject([{ text: '바뀐 새 글', confirmedAt: null }]);

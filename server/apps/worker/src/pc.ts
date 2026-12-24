@@ -5,7 +5,7 @@ import { and, count, eq, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
+import { nextOutside, artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
 import { checkPcInput, isPcTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
@@ -349,7 +349,8 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   const level = await levelOf(ctx);
   const timeoutMs = ((typeof input.timeout === 'number' ? input.timeout : PC_LIMITS.defaultTimeoutSeconds) + 60) * 1000;
   // 전화에서 온 일은 바깥 글을 풀지 않는다: 번호를 싣지 않으면 PC 가 늘 묻는다.
-  const outside = ctx.fromCall || !task.tainted ? null : task.outsideAt;
+  // 서버가 바깥 글이 없다고 아는 일에도 새 번호를 싣는다: PC 만 아는 표시를 첫 카드로 풀고, 그 표시는 이 번호로 남긴다.
+  const outside = ctx.fromCall ? null : task.tainted ? task.outsideAt : await nextOutside(ctx.db);
   const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(outside !== null ? { outside } : {}), ...(approval ? { approval } : {}) });
   let approval = answer.approval;
   const history = await openPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input });
@@ -376,7 +377,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   await markTask(ctx.db, ctx.taskId, {
     tainted: read || (reply.tainted && !task.tainted),
     pcRead: !!reply.pcRead && !task.pcRead,
-    outsideAt: read || !task.tainted ? Date.now() : null,
+    outsideAt: read ? await nextOutside(ctx.db) : task.tainted ? null : (outside ?? (await nextOutside(ctx.db))),
   });
   switch (reply.status) {
     case 'ask': {
