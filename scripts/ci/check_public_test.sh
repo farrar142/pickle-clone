@@ -94,6 +94,7 @@ grep -q 'docs/diagrams/a.html:1' "$tmp/out" || {
   FAILS=$((FAILS + 1))
 }
 
+if [ "$FAILS" != 0 ]; then
   echo "$FAILS 개 실패"
   exit 1
 fi
