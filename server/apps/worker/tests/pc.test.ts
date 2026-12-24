@@ -55,7 +55,7 @@ const judge = createJudge({
   places: { home: 'C:\\Users\\fake', pickle: PICKLE, program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' },
   lookup: async (path) => ({ kind: 'facts', facts: { real: path, kind: 'missing', links: 1 } }),
   commands: async () => ({ kind: 'classified', folder: PICKLE, reasons: ['unclassified'] }),
-  addresses: createAddressJudge({ sites: { has: () => false }, resolve: async () => ['93.184.216.34'] }),
+  addresses: createAddressJudge({ sites: { has: () => false }, resolve: async () => ['203.0.113.10'] }),
 });
 
 /** `fakeExecute` 에 PC 파일 읽기의 표시를 더한 것. */
