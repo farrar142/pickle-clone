@@ -14,6 +14,8 @@ export interface PathFacts {
   kind: 'file' | 'dir' | 'other' | 'missing';
   /** 하드 링크 수. 파일이 아니면 1. */
   links: number;
+  /** 파일 id(`dev:ino`). 연 핸들의 것과 비교한다. */
+  id?: string;
 }
 
 /** `expandPath` 를 지난 경로의 사실. 네트워크 드라이브거나 링크가 밖(네트워크·장치)을 가리키면 막는다. */
@@ -48,6 +50,18 @@ export interface FileTarget {
   /** `expandPath` 의 결과. */
   path: string;
   facts: PathFacts;
+}
+
+/** 입력한 경로를 §9 의 순서로 본다. 판정과 실행이 같은 것을 쓴다. */
+export async function resolveTarget(input: string, places: PolicyPlaces, lookup: Lookup): Promise<({ kind: 'target' } & FileTarget) | Blocked> {
+  const expanded = expandPath(input, places);
+  if (expanded.kind === 'block') return expanded;
+  // 막는 곳은 디스크에 닿기 전에 거른다.
+  const stop = protectedPath(expanded.path, places);
+  if (stop) return stop;
+  const found = await lookup(expanded.path);
+  if (found.kind === 'block') return found;
+  return protectedPath(found.facts.real, places) ?? { kind: 'target', path: expanded.path, facts: found.facts };
 }
 
 const ask = (reasons: AskReason[], folder: string): Verdict => (reasons.length ? { kind: 'ask', reasons: [...new Set(reasons)], folder } : { kind: 'run' });
@@ -101,14 +115,8 @@ export function createJudge({ places, lookup, commands, addresses }: JudgeDeps):
   return async (query) => {
     const { tool, input } = query;
     if (isFileTool(tool)) {
-      const expanded = expandPath(String(input.path), places);
-      if (expanded.kind === 'block') return expanded;
-      // 막는 곳은 디스크에 닿기 전에 거른다.
-      const stop = protectedPath(expanded.path, places);
-      if (stop) return stop;
-      const found = await lookup(expanded.path);
-      if (found.kind === 'block') return found;
-      return judgeFile(query, { path: expanded.path, facts: found.facts }, places);
+      const found = await resolveTarget(String(input.path), places, lookup);
+      return found.kind === 'block' ? found : judgeFile(query, found, places);
     }
     if (tool === 'pc_info') return ask(outsideRead(query), places.pickle);
     if (tool === 'pc_run') {
