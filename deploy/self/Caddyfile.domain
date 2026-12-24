@@ -1,0 +1,15 @@
+# SELF_ADDRESS=domain 의 TLS 끝. 80 은 인증서 확인과 https 로 넘기기에 쓴다.
+{
+	admin off
+	{$SELF_CADDY_GLOBAL}
+}
+
+{$SELF_DOMAIN} {
+	# 내부 API 는 밖에 열지 않는다.
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy api:8080
+	}
+}

@@ -1,0 +1,2 @@
+# SELF_ADDRESS 의 기본값: 자체 서명 인증서로 `SELF_PORT` 하나를 열고 접속 코드로 로그인한다. 바꾸는 것이 없다.
+services: {}

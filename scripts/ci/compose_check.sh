@@ -277,4 +277,11 @@ const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
 const fake = Object.entries(s).filter(([n, v]) => /^dev-(google|imap)$/.test(n) || v.environment?.DEV_IMAP_ALLOW || v.environment?.DEV_GOOGLE_ALLOW || v.environment?.DEV_CLOCK_ALLOW).map(([n]) => n);
 if (fake.length) { console.error("✗ 기본값에 가짜 서비스·개발용 문이 켜져 있다: " + fake); process.exit(1); }
 '
+# 도메인 구성은 80·443 만 열고 접속 코드 로그인을 끈다.
+SELF_ADDRESS=domain SELF_DOMAIN=pickle.test docker compose -f compose.self.yaml --env-file /dev/null config --format json | node -e '
+const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
+const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n}:${p.target}`));
+if (ports.join() !== "proxy:80,proxy:443") { console.error("✗ 도메인 구성이 여는 포트가 다르다: " + ports); process.exit(1); }
+if (s.api.environment.LOGIN_METHODS !== "password") { console.error("✗ 도메인 구성에서 접속 코드 로그인이 열려 있다"); process.exit(1); }
+'
 echo "✓ compose 검사 통과"

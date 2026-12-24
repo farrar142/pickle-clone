@@ -1,0 +1,24 @@
+# `.env` 의 SELF_ADDRESS=domain — 내 도메인으로 인터넷에 여는 서버(docs/full-server.md). 인증서는 Caddy 가 받는다.
+# 접속 코드 로그인은 끄고 메일 가입만 연다(MAIL_* 가 없으면 api 가 뜨지 않는다).
+services:
+  proxy:
+    environment:
+      SELF_DOMAIN: ${SELF_DOMAIN:?.env 에 SELF_DOMAIN 을 적는다}
+      # CI 가 `local_certs` 를 넣는다(공인 인증서를 받지 않고 자체 발급).
+      SELF_CADDY_GLOBAL: ${SELF_CADDY_GLOBAL:-}
+    volumes: !override
+      - ./deploy/self/Caddyfile.domain:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    ports: !override
+      - "80:80"
+      - "443:443"
+  api:
+    environment:
+      LOGIN_METHODS: password
+      PUBLIC_BASE_URL: https://${SELF_DOMAIN:-}
+  worker:
+    environment:
+      PUBLIC_BASE_URL: https://${SELF_DOMAIN:-}
+
+volumes:
+  caddy:

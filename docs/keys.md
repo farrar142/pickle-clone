@@ -1,6 +1,6 @@
 # 키와 계정 만들기
 
-모델 열쇠는 `pickle-clone` 폴더의 `.env` 에, 나머지는 [운영과 같은 구성](full-server.md)의 배포 폴더 `.env` 에 넣는다.
+열쇠는 `pickle-clone` 폴더의 `.env` 에 넣는다.
 
 ## 새 나가지 않게
 
@@ -29,7 +29,7 @@ ANTHROPIC_API_KEY=sk-ant-fake-0000
 API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-bridge` 가 `claude -p` 를 **Anthropic Messages API 꼴**의 주소(`POST /v1/messages`)로 감싼다. OpenAI 호환 주소는 아니다.
 
 1. [Claude Code](https://code.claude.com/docs/en/setup) 를 깔고 `claude setup-token` 으로 자기 계정에 로그인한다.
-2. 셀프 서버는 `.env` 에 `COMPOSE_PROFILES=claude-bridge` 와 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣는다([모델 다리](model-bridge.md)). 운영과 같은 구성은 `.env.claude-bridge` 에 넣고 [다리를 켠다](full-server.md#내-claude-구독으로-답하기).
+2. 셀프 서버는 `.env` 에 `COMPOSE_PROFILES=claude-bridge` 와 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣는다([모델 다리](model-bridge.md)).
 
 내 구독을 나만 쓰는 용도다. 여럿이 나눠 쓰는 서버에 쓰지 않는다. 약관이 이 쓰임을 허용하는지는 확인하지 못했다([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 
@@ -77,9 +77,7 @@ Gmail·Calendar API 의 [기본 한도](https://developers.google.com/workspace/
 2. 애플리케이션 비밀번호를 만든다.
 3. 네이버 메일 설정에서 IMAP 사용을 켠다.
 
-## 운영과 같은 구성에서 쓰는 것
-
-`compose.self.yaml` 에 넣으면 켜지지 않는다. [운영과 같은 구성](full-server.md)에서 쓴다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
+## 그 밖
 
 ### Firebase(푸시 알림)
 
@@ -96,4 +94,4 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 
 ### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
 
-바깥에서 발급받는 것이 아니다. [환경 파일 만들기](full-server.md#2-환경-파일-만들기)의 명령이 만든다.
+바깥에서 발급받는 것이 아니다. 셀프 서버의 `setup` 이 만든다.

@@ -9,5 +9,11 @@
 
 https://:8443 {
 	tls /self/cert.pem /self/key.pem
-	reverse_proxy api:8080
+	# 내부 API 는 밖에 열지 않는다.
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy api:8080
+	}
 }

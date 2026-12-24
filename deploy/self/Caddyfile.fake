@@ -12,6 +12,10 @@ https://:8443 {
 	handle /o/oauth2/* {
 		reverse_proxy dev-google:8094
 	}
+	# 내부 API 는 밖에 열지 않는다.
+	handle /internal/* {
+		respond 404
+	}
 	handle {
 		reverse_proxy api:8080
 	}

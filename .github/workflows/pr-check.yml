@@ -211,18 +211,20 @@ jobs:
   self:
     needs: plan
     if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.self == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # 0: 연습용 모델. 1: 모델 다리(가짜 `claude`)를 거친다. computer: 작업 컴퓨터와 송신 차단까지. vault: 비밀번호 보관. connect: 가짜 메일·일정 연결과 예약.
+        # 0: 연습용 모델. 1: 모델 다리(가짜 `claude`)를 거친다. computer: 작업 컴퓨터와 송신 차단까지. vault: 비밀번호 보관. connect: 가짜 메일·일정 연결과 예약. domain: 내 도메인 구성. arm: arm64 에서 빌드.
         include:
           - { bridge: '0', computer: 'off' }
           - { bridge: '1', computer: 'off' }
           - { bridge: '0', computer: 'on' }
           - { bridge: '0', computer: 'on', vault: '1' }
           - { bridge: '0', computer: 'off', connect: '1' }
+          - { bridge: '0', computer: 'off', script: 'self_domain' }
+          - { bridge: '1', computer: 'on', runner: 'ubuntu-24.04-arm' }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -230,7 +232,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: bash scripts/ci/self_smoke.sh
+      - run: bash scripts/ci/${{ matrix.script || 'self_smoke' }}.sh
         env:
           SELF_BRIDGE: ${{ matrix.bridge }}
           SELF_COMPUTER: ${{ matrix.computer }}
