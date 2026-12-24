@@ -235,7 +235,7 @@ class VaultScreenTest {
         rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
         rule.onNodeWithText("새 키 만들기").performClick()
         rule.onNodeWithText("새 키를 만들까요?").assertExists()
-        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
+        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 연결한 구글·네이버도 다시 연결해야 해요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
         assertEquals(0, signedOut)
         rule.onAllNodes(hasText("새 키 만들기"))[1].performClick()
         rule.waitForIdle()
