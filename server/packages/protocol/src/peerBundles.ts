@@ -454,6 +454,9 @@ export interface PeerCardState {
 export interface PeerResultCardState {
   errandId: string;
   title: string;
+  /** 무엇에 대한 결과인지: 용건 카드의 `firstLine`·`firstExternal`. */
+  firstLine?: string;
+  firstExternal?: boolean;
   outcome: string;
   resultKind?: PeerResultKind;
   peerText: string | null;

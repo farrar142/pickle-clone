@@ -80,5 +80,5 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
 
 export function peerResultStateOf(v: PeerCardView): PeerResultCardState {
   const card = peerCardStateOf(v);
-  return { errandId: v.errandId, title: v.name, outcome: card.statusText, ...(card.resultKind ? { resultKind: card.resultKind } : {}), peerText: v.peerText, peerSource: source(v), rows: card.rows };
+  return { errandId: v.errandId, title: v.name, firstLine: card.firstLine, firstExternal: card.firstExternal, outcome: card.statusText, ...(card.resultKind ? { resultKind: card.resultKind } : {}), peerText: v.peerText, peerSource: source(v), rows: card.rows };
 }

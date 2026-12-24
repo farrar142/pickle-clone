@@ -100,7 +100,7 @@ describe('대화 차례', () => {
     await answerProposal(deps, b, p.id, { version: p.version, approve: true });
     await sync();
     expect(await card(id, b)).toMatchObject({ status: 'closed', statusText: '약속이 잡혔어요' });
-    expect(await result(id, a)).toMatchObject({ title: '민수', outcome: '약속이 잡혔어요', rows: open1.rows });
+    expect(await result(id, a)).toMatchObject({ title: '민수', outcome: '약속이 잡혔어요', rows: open1.rows, firstLine: (await card(id, a))!.firstLine, firstExternal: false });
     expect(await result(id, b)).toBeUndefined();
     expect(pushedTo(a)).toEqual(['민수님 일로 확인이 필요해요', '민수 / 약속이 잡혔어요']);
 
