@@ -38,12 +38,13 @@ class MyScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val all = listOf(
-        "일일 사용량 한도", "한도 초기화 티켓", "연결된 앱 및 서비스", "개인 정보 보호 안내", "연결된 결제 수단",
-        "추가 비밀 정보", "정보 공개 범위 설정", "권한 설정", "계정 보호", "차단한 사람",
-        "알림 설정", "화면 및 디자인", "홈 화면 위젯", "언어", "고객 지원",
+    private val rows = listOf(
+        "연결된 앱 및 서비스", "연결된 결제 수단", "추가 비밀 정보",
+        "권한 설정", "차단한 사람",
+        "계정 보호", "알림 설정", "개인 정보 보호 안내",
     )
-    private val working = listOf("개인 정보 보호 안내", "권한 설정", "계정 보호", "알림 설정")
+    private val working = listOf("권한 설정", "계정 보호", "알림 설정", "개인 정보 보호 안내")
+    private val upcoming = "일일 사용량 한도 · 한도 초기화 티켓 · 정보 공개 범위 설정 · 화면 및 디자인 · 홈 화면 위젯 · 언어 · 고객 지원"
 
     private var signedOut = 0
     private val sent = mutableListOf<String>()
@@ -54,9 +55,10 @@ class MyScreenTest {
     }
 
     @Test
-    fun 줄_15개가_명세_순서로_있고_맨_아래에_앱_판_번호() {
+    fun 구역과_줄이_명세_순서로_있고_맨_아래에_앱_판_번호() {
         open()
-        val tops = (all + BuildConfig.VERSION_NAME).map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        val order = listOf("연결") + rows.take(3) + "피클이 지키는 것" + rows.subList(3, 5) + "계정" + rows.drop(5) + "준비 중" + upcoming + BuildConfig.VERSION_NAME
+        val tops = order.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
         assertEquals(tops.size, tops.distinct().size)
     }
@@ -64,14 +66,12 @@ class MyScreenTest {
     @Test
     fun 기능_줄만_눌리고_화살표가_있다() {
         open()
-        for (label in all) {
+        for (label in rows) {
             val row = rule.onNodeWithText(label)
             if (label in working) row.assertHasClickAction() else row.assertHasNoClickAction().assertIsNotEnabled()
         }
         rule.onAllNodesWithTag(MY_CHEVRON_TAG, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(working.size, it.size) }
-        // 흐린 줄은 눌러도 그대로 목록이다.
-        rule.onNodeWithText("언어").performScrollTo().performClick()
-        rule.onNodeWithText("고객 지원").assertExists()
+        rule.onNodeWithText(upcoming).assertHasNoClickAction()
     }
 
     @Test
@@ -79,10 +79,10 @@ class MyScreenTest {
         open()
         for (label in working) {
             rule.onNodeWithText(label).performScrollTo().performClick()
-            rule.onNodeWithText("일일 사용량 한도").assertDoesNotExist()
+            rule.onNodeWithText("준비 중").assertDoesNotExist()
             rule.onNodeWithText(label).assertExists()
             rule.onNodeWithContentDescription("뒤로").performClick()
-            rule.onNodeWithText("일일 사용량 한도").assertExists()
+            rule.onNodeWithText("준비 중").assertExists()
         }
     }
 

@@ -673,7 +673,7 @@ class VaultScreenTest {
         openApps()
         awaitText("접근 기록")
         click("접근 기록")
-        awaitText("암호화로 보호 중이에요")
+        awaitText("저장할 때 암호화해요")
     }
 
     private fun scrollTo(text: String) = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
@@ -702,7 +702,7 @@ class VaultScreenTest {
         rule.onAllNodesWithText("1 이상").assertCountEquals(2)
         rule.onNodeWithText("0 이상").assertExists()
         assertEquals(true, secured())
-        scrollTo("확인하지 못한 기록이 있어요")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("확인하지 못한 기록이 있어요", substring = true))
         rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("가짜 메모")
         rule.onNodeWithText("가짜 메모").performClick()
@@ -720,7 +720,7 @@ class VaultScreenTest {
         rule.onNodeWithText("닫기").performClick()
         scrollTo("로그인 상태를 불러왔어요")
         scrollTo("이 기록을 확인하지 못했어요")
-        rule.onNodeWithText("어제").assertExists()
+        scrollTo("어제")
     }
 
     @Test
@@ -736,12 +736,12 @@ class VaultScreenTest {
 
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
         click("카드·연결 접근 끄기")
-        awaitText("접근이 꺼져 있어요")
+        awaitText("카드·연결 접근이 꺼져 있어요")
         assertEquals("off", node.types.last())
         // 끈 뒤의 맡기기는 접근이 꺼졌다고 답해 접근 카드가 먼저 뜬다.
         runBlocking { assertEquals(VaultError.AccessOff, vault.handOver("req-1", "shop.example", "000000")) }
 
-        click("접근 켜기")
+        click("카드·연결 접근 켜기")
         awaitText("카드·연결 접근 끄기")
         assertEquals("set", node.types.last())
         assertEquals(7, lastSetDays())
