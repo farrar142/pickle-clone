@@ -212,7 +212,8 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (e) {
-  check('스모크 진행', false, e instanceof Error ? e.message : String(e));
+  // fetch 의 까닭은 cause 에만 있다.
+  check('스모크 진행', false, e instanceof Error ? `${e.message} ${e.cause ?? ''}\n${e.stack}` : String(e));
 } finally {
   for (const t of made) await launcher.delete(t).catch((e: Error) => check(`정리 ${t}`, false, e.message));
   const after = await launcher.list().catch(() => null);
