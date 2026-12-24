@@ -52,6 +52,9 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 });
 
+/** 없앤 접속 코드 로그인의 신원. 옛 DB 에 행이 남아 있다. */
+export const SELF_PROVIDER = 'self';
+
 export const authIdentities = pgTable(
   'auth_identities',
   {
@@ -60,6 +63,8 @@ export const authIdentities = pgTable(
     provider: text('provider').notNull(),
     subject: text('subject').notNull(),
     email: text('email'),
+    /** 처음 로그인한 발급자의 issuer. 이 열이 생기기 전의 행은 다음 로그인에 채운다. */
+    issuer: text('issuer'),
   },
   (t) => [unique('auth_identities_provider_subject_key').on(t.provider, t.subject), index('auth_identities_user_idx').on(t.userId)],
 );
@@ -86,6 +91,8 @@ export const authFlows = pgTable('auth_flows', {
   state: text('state').primaryKey(),
   nonce: text('nonce').notNull(),
   codeVerifier: text('code_verifier').notNull(),
+  /** 흐름을 시작한 발급자 이름(`OIDC_PROVIDERS`). */
+  provider: text('provider'),
   appChallenge: text('app_challenge').notNull(),
   inviteId: uuid('invite_id').references(() => invites.id),
   expiresAt: ts('expires_at').notNull(),

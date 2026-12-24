@@ -1,3 +1,4 @@
+import { computerFetch } from './computerFetch.js';
 import { normalizeTaskPath, PathRejected, taskDir, type TaskPath } from './paths.js';
 
 /** 컴퓨터 컨테이너의 `/process` · `/fs` API 중 쓰는 것만. 시험에서 가짜를 끼운다. */
@@ -23,7 +24,7 @@ export class KernelFs implements ComputerFs {
 
   constructor(o: KernelFsOptions) {
     this.base = o.baseUrl.replace(/\/+$/, '');
-    this.doFetch = o.fetch ?? globalThis.fetch;
+    this.doFetch = o.fetch ?? computerFetch;
     this.timeoutMs = o.timeoutMs ?? 20_000;
   }
 

@@ -1,12 +1,11 @@
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 
 export interface Config {
   publicBaseUrl: string;
-  authIssuer: string;
-  authClientId: string;
-  authClientSecret: string;
-  authRedirectUri: string;
+  /** 외부 OIDC 발급자들. `oidc` 를 끄면 비어 있다. */
+  oidc: OidcProvider[];
   sessionJwtSecret: string;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
@@ -116,15 +115,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .filter(Boolean);
   const loginMethods = loadLoginMethods(env);
   const hasOidc = loginMethods.includes('oidc');
-  const oauth = (key: string) => (hasOidc ? required(env, key) : '');
+  const publicBaseUrl = (hasOidc ? required(env, 'PUBLIC_BASE_URL') : env.PUBLIC_BASE_URL || PLACEHOLDER_BASE_URL).replace(/\/+$/, '');
   return {
     loginMethods,
     password: loginMethods.includes('password') ? { inviteRequired: env.PASSWORD_SIGNUP_INVITE !== 'off', mail: loadMailConfig(env) } : null,
-    publicBaseUrl: (hasOidc ? required(env, 'PUBLIC_BASE_URL') : env.PUBLIC_BASE_URL || PLACEHOLDER_BASE_URL).replace(/\/+$/, ''),
-    authIssuer: oauth('PICKLE_AUTH_ISSUER').replace(/\/+$/, ''),
-    authClientId: oauth('PICKLE_AUTH_CLIENT_ID'),
-    authClientSecret: oauth('PICKLE_AUTH_CLIENT_SECRET'),
-    authRedirectUri: oauth('PICKLE_AUTH_REDIRECT_URI'),
+    publicBaseUrl,
+    oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),

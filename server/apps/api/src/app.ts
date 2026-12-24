@@ -81,8 +81,6 @@ export interface AppDeps {
   mailSender?: MailSender;
   /** 시험에서 시각을 당기려고 바꿀 수 있다. */
   now?: () => number;
-  /** 시험에서 가짜로 바꿀 수 있다. 기본은 외부 OIDC 를 부른다. */
-  idp?: IdpClient;
   setupQueue?: SetupQueue;
   chatQueue?: ChatQueue;
   computerQueue?: ComputerQueue;
@@ -121,7 +119,8 @@ export interface AppContext {
   redis: Redis;
   subscriber: Subscriber;
   now: () => number;
-  idp: IdpClient;
+  /** 발급자 이름 → 클라이언트. `oidc` 를 끄면 비어 있다. */
+  idps: Map<string, IdpClient>;
   /** `password` 를 끄면 null. */
   mail: MailService | null;
   setupQueue: SetupQueue;
@@ -156,8 +155,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     redis: deps.redis,
     subscriber,
     now: deps.now ?? Date.now,
-    // oidc 를 끈 서버에는 발급자 주소가 없다. 이 값을 쓰는 브라우저 로그인 길도 등록하지 않는다.
-    idp: deps.idp ?? (deps.config.loginMethods.includes('oidc') ? createIdpClient(deps.config) : null),
+    idps: new Map(deps.config.oidc.map((p) => [p.name, createIdpClient(p)])),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
     vault: deps.vault ?? null,

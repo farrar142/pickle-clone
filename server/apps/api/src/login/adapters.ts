@@ -1,11 +1,10 @@
-import { sql } from 'drizzle-orm';
+import { notInArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authIdentities, type Db } from '@pickle/db';
+import { authIdentities, SELF_PROVIDER, type Db } from '@pickle/db';
 import type { AuthMethodInfo, AuthMethodsResponse, LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import type { Config } from '../config.js';
-import { PROVIDERS } from '../idp.js';
-import { loginErrorHandler, registerPasswordRoutes } from '../password/routes.js';
+import { loginErrorHandler, PASSWORD_PROVIDER, registerPasswordRoutes } from '../password/routes.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 
 /** 로그인 방식 하나(명세 09 §3). 켠 방식만 만들어지므로 꺼진 방식의 라우트는 없다. */
@@ -14,11 +13,9 @@ export interface LoginAdapter {
   register(app: FastifyInstance, ctx: AppContext): void;
 }
 
-const BUTTON_LABELS: Record<(typeof PROVIDERS)[number], string> = { google: 'Google로 계속하기', kakao: '카카오로 계속하기' };
-
 const ADAPTERS: Record<LoginMethod, (config: Config) => LoginAdapter> = {
-  oidc: () => ({
-    info: { type: 'oidc', buttons: PROVIDERS.map((id) => ({ id, label: BUTTON_LABELS[id] })) },
+  oidc: (config) => ({
+    info: { type: 'oidc', buttons: config.oidc.flatMap((p) => p.buttons.map(({ id, label }) => ({ id, label }))) },
     register: registerAuthRoutes,
   }),
   password: (config) => ({
@@ -40,6 +37,22 @@ export async function countLockedOutUsers(db: Db, enabled: LoginMethod[]): Promi
     .groupBy(authIdentities.userId)
     .having(sql`NOT bool_or(${method} IN (${sql.join(enabled.map((m) => sql`${m}`), sql`, `)}))`);
   return rows.length;
+}
+
+/**
+ * 외부 신원이 있는데 설정한 `SUBJECT_KEY` 어느 것과도 맞지 않으면 시작하지 않는다(명세 09 §4). 그대로 뜨면 기존
+ * 사용자가 모두 처음 온 사람이 된다.
+ */
+export async function assertSubjectKeys(db: Db, config: Config): Promise<void> {
+  if (!config.loginMethods.includes('oidc')) return;
+  const rows = await db
+    .selectDistinct({ provider: authIdentities.provider })
+    .from(authIdentities)
+    .where(notInArray(authIdentities.provider, [SELF_PROVIDER, PASSWORD_PROVIDER]));
+  const keys = config.oidc.map((p) => p.subjectKey);
+  if (rows.length > 0 && !rows.some((r) => keys.includes(r.provider))) {
+    throw new Error('저장된 외부 로그인 신원과 맞는 OIDC_<N>_SUBJECT_KEY 가 없다 — 쓰던 값을 적는다');
+  }
 }
 
 export function registerLoginRoutes(app: FastifyInstance, ctx: AppContext): void {

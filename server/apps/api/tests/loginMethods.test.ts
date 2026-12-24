@@ -13,7 +13,7 @@ describe('LOGIN_METHODS', () => {
     const password = { ...BASE, LOGIN_METHODS: 'password', MAIL_PRESET: 'gmail', MAIL_USER: 'a@pickle.test', MAIL_PASSWORD: 'x' };
     expect(loadConfig({ ...TEST_ENV, ...password, LOGIN_METHODS: 'password, oidc' }).loginMethods).toEqual(['oidc', 'password']);
     const only = loadConfig(password);
-    expect([only.authIssuer, only.publicBaseUrl]).toEqual(['', PLACEHOLDER_BASE_URL]);
+    expect([only.oidc, only.publicBaseUrl]).toEqual([[], PLACEHOLDER_BASE_URL]);
     expect(loadConfig({ ...password, PUBLIC_BASE_URL: 'https://pickle.test/' }).publicBaseUrl).toBe('https://pickle.test');
   });
 
