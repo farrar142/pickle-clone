@@ -41,9 +41,6 @@ importers:
       iconv-lite:
         specifier: ^0.6.3
         version: 0.6.3
-      undici:
-        specifier: ^7.30.5
-        version: 7.30.5
       ws:
         specifier: ^8.18.0
         version: 8.23.4
@@ -2711,10 +2708,6 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@7.30.5:
-    resolution: {integrity: sha512-i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA==}
-    engines: {node: '>=20.18.1'}
-
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -4901,8 +4894,6 @@ snapshots:
   typescript@6.0.3: {}
 
   undici-types@8.9.0: {}
-
-  undici@7.30.5: {}
 
   uri-js@4.4.1:
     dependencies:

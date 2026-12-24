@@ -52,8 +52,9 @@ async function stats() {
  * @param {boolean} o.tcp TCP 중계만 남긴다
  * @param {boolean} o.fps 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다
  * @param {AbortSignal} o.signal
+ * @param {object} [o.pageOptions] live 화면을 여는 쪽의 Playwright 옵션(시험용 인증서)
  */
-export async function takeover({ client, shop, live, tcp, fps, signal }) {
+export async function takeover({ client, shop, live, tcp, fps, signal, pageOptions }) {
   const c = await client('takeover');
   const hits = async () => (await fetch(`${shop}/__hits`, { signal })).json();
   const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
@@ -85,7 +86,7 @@ export async function takeover({ client, shop, live, tcp, fps, signal }) {
     check(view.status === 'ready', `live-view 가 ${view.status}${view.error ? `(${view.error})` : ''}`);
     check(view.url.startsWith(`${live}/`), 'live-view 의 주소가 STAGING_LIVE_URL 아래가 아니다');
 
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, ...pageOptions });
     await page.addInitScript(spy, tcp);
     await page.goto(view.url).catch(() => {
       throw new Error('live 화면이 열리지 않는다');

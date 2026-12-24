@@ -7,7 +7,6 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { claimSingle, followConfig, onUninstallRequest, serve } from './app/agent.js';
 import { forgetConfig, loadConfig, loadLowered, saveConfig, saveLowered, type Config } from './app/config.js';
-import { pinServer } from './app/pin.js';
 import { register } from './app/register.js';
 import { newBridgeConfig, startBridge, type Bridge } from './bridge.js';
 import { createBrowserExecutor, type BrowserExecutor } from './browserExecutor.js';
@@ -43,7 +42,6 @@ const hostFiles = (config = newBridgeConfig()) => ({ config, ...writeHostFiles({
 
 /** 등록 하나로 일한다. 확장 팝업에 상태를 보이고 거기서 누른 것을 따른다. */
 async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal: AbortSignal): Promise<void> {
-  pinServer(config.pin);
   let online = false;
   let running = false;
   let update = (): void => {};

@@ -213,13 +213,13 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.start == 'true'
     runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
-    timeout-minutes: 15
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          # 연습용 모델(작업 컴퓨터·보관함·송신 차단까지)
-          - { bridge: '0' }
+          # 연습용 모델(작업 컴퓨터·보관함·송신 차단·직접 조작·통화까지)
+          - { bridge: '0', media: '1' }
           # 모델 값만 넣은 경우(구독 다리, 가짜 `claude`)
           - { bridge: '1' }
           - { bridge: '1', runner: ubuntu-24.04-arm }
@@ -227,9 +227,23 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+      # 직접 조작·통화를 보는 러너 쪽 클라이언트(scripts/ci/start_media.mjs).
+      - if: matrix.media == '1'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: matrix.media == '1'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: matrix.media == '1'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pnpm --filter @pickle/api exec playwright-core install --with-deps chromium
       - run: bash scripts/ci/start_smoke.sh
         env:
           START_BRIDGE: ${{ matrix.bridge }}
+          START_MEDIA: ${{ matrix.media }}
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:

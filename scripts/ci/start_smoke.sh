@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 작업 컴퓨터의 비밀번호 채우기, 송신 차단,
 # 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
+# START_MEDIA=1 이면 직접 조작·통화·연습 전화까지 본다(Node 로 server 를 pnpm build 하고 Chromium 을 받아 둔 기계, sudo).
 # 이 컴퓨터의 방화벽을 바꾸고 폴더에 환경 파일을 만든다(빈 검사 기계용). 인증서는 공인 기관이 아니라 프록시 안의 것이다.
 #   bash scripts/ci/start_smoke.sh
 set -euo pipefail
@@ -25,6 +26,8 @@ PROXY_HTTP_PORT=28480
 PROXY_HTTPS_PORT=$https
 API_BIND_PORT=28420
 ENV
+# 직접 조작·통화의 값은 start.sh 가 만든다. 러너의 브라우저가 여는 live 주소만 검사용 포트를 붙여 적는다.
+[ "${START_MEDIA:-}" != 1 ] || echo "LIVE_PUBLIC_URL=https://live.$domain:$https" >>.env
 expect=""
 # 메일을 받아 볼 메일함은 compose 의 profile mail 이다.
 profiles=mail
@@ -64,6 +67,10 @@ env_files() { cat .env.minio .env.vault-* .env.claude-bridge; grep -v '^MODEL_BR
 before="$(env_files | sha256sum)"
 ./start.sh
 [ "$before" = "$(env_files | sha256sum)" ] || { echo "다시 돌렸더니 환경 파일의 값이 바뀌었다" >&2; exit 1; }
+grep -qx "LIVEKIT_PUBLIC_URL=wss://livekit.$domain" .env || { echo "통화 주소가 만들어지지 않았다" >&2; exit 1; }
+# 송신 차단 지킴이가 직접 조작의 규칙까지 걸었다.
+fw="$(compose exec -T egress-guard bash /egress.sh status </dev/null)"
+grep -q PICKLE-OUT <<<"$fw" || { echo "직접 조작의 방화벽 규칙이 없다" >&2; exit 1; }
 app start_smoke.mjs chat http://api:8080 "$session" "$expect"
 
 # 프록시: 인증서, 열린 길과 막은 길.
@@ -73,6 +80,7 @@ status() { # status <하위 도메인> <경로>
     --resolve "$1.$domain:$https:127.0.0.1" "https://$1.$domain:$https$2"
 }
 [ "$(status api /healthz)" = 200 ] || { echo "프록시를 거친 api 가 답하지 않는다" >&2; exit 1; }
+[ "$(status live /healthz)" = 200 ] && [ "$(status livekit /)" = 200 ] || { echo "프록시를 거친 live·livekit 이 답하지 않는다" >&2; exit 1; }
 [ "$(status api /internal/x)" = 404 ] && [ "$(status livekit /twirp/x)" = 404 ] || { echo "막아야 할 길이 열려 있다" >&2; exit 1; }
 
 # 넣은 모델 값 확인(docs/keys.md). 값은 찍지 않는다.
@@ -86,5 +94,11 @@ if [ "${START_BRIDGE:-}" != 1 ]; then
   app start_vault.mjs http://api:8080 "$session"
   # 컴퓨터를 둘 띄워 사설·메타데이터·호스트 주소로 못 나가고 공인 인터넷은 되는지 본다.
   compose run --rm --no-deps -T worker smoke --egress </dev/null
+fi
+
+if [ "${START_MEDIA:-}" = 1 ]; then
+  turn_ip="$(sed -n 's/^LIVE_TURN_IP=//p' .env)"
+  echo "$turn_ip live.$domain" | sudo tee -a /etc/hosts >/dev/null
+  STAGING_LIVEKIT_URL=ws://127.0.0.1:7880 node scripts/ci/start_media.mjs http://127.0.0.1:28420 "$session" http://127.0.0.1:8091 "https://live.$domain:$https"
 fi
 echo "✓ 확인 통과"
