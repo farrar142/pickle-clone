@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -22,14 +23,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import java.net.URI
 import java.time.Instant
@@ -39,10 +40,19 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.AccessCategory
 import kr.co.sandcorp.pickle.vault.AccessEntry
@@ -50,21 +60,11 @@ import kr.co.sandcorp.pickle.vault.AccessReport
 import kr.co.sandcorp.pickle.vault.SETTING_PERIOD
 import kr.co.sandcorp.pickle.vault.SETTING_TURNED_OFF
 import kr.co.sandcorp.pickle.vault.Vault
-import kr.co.sandcorp.pickle.vault.foldLoginStates
-import kr.co.sandcorp.pickle.vault.task
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultItemView
 import kr.co.sandcorp.pickle.vault.VaultResult
-import androidx.compose.foundation.layout.PaddingValues
-import kr.co.sandcorp.pickle.designsystem.ButtonKind
-import kr.co.sandcorp.pickle.designsystem.Chevron
-import kr.co.sandcorp.pickle.designsystem.ErrorBox
-import kr.co.sandcorp.pickle.designsystem.ListRow
-import kr.co.sandcorp.pickle.designsystem.LoadFailed
-import kr.co.sandcorp.pickle.designsystem.PickleButton
-import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
-import kr.co.sandcorp.pickle.designsystem.Progress
-import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.vault.foldLoginStates
+import kr.co.sandcorp.pickle.vault.task
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
 internal const val ACCESS_LOG = "log"
@@ -75,7 +75,7 @@ const val ACCESS_DAYS_TAG = "access-days"
 internal fun AccessLogScreen(vault: Vault) {
     SecureScreen()
     Column(Modifier.fillMaxSize()) {
-        KeyGate(vault) { AccessLogBody(vault) }
+        KeyGate(vault, modifier = Modifier.padding(PickleTheme.spacing.screenHorizontal)) { AccessLogBody(vault) }
     }
 }
 
@@ -86,6 +86,8 @@ private fun AccessLogBody(vault: Vault) {
     var report by remember { mutableStateOf<VaultResult<AccessReport>?>(null) }
     var opened by remember { mutableStateOf<AccessEntry?>(null) }
     LaunchedEffect(revision, attempt) { report = vault.accessReport() }
+    // 설정은 목록 끝에 있어 줄이 늘면 화면 밖으로 밀린다. 끄고 켜는 일은 목록보다 오래 산다.
+    val scope = rememberCoroutineScope()
 
     when (val s = report) {
         null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
@@ -94,7 +96,7 @@ private fun AccessLogBody(vault: Vault) {
             val log = s.value
             val today = LocalDate.now()
             val days = log.entries.sortedByDescending { it.timeMs }.groupBy { zoned(it.timeMs).toLocalDate() }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PickleTheme.spacing.lg)) {
+            LazyColumn(Modifier.fillMaxSize()) {
                 if (log.incomplete || log.unverified) item { Warning(log) }
                 item { Summary(log) }
                 for ((date, entries) in days) {
@@ -103,21 +105,18 @@ private fun AccessLogBody(vault: Vault) {
                         if (row.size == 1) EntryRow(row.first()) { opened = row.first() } else TaskStates(row) { opened = it }
                     }
                 }
-                item { AccessSettings(vault, log) { attempt++ } }
+                item(key = "settings") { AccessSettings(vault, log, scope) { attempt++ } }
             }
             opened?.let { entry -> Detail(entry, log.items) { opened = null } }
         }
     }
 }
 
-/** 서버 기록을 다 믿을 수 없을 때. */
 @Composable
 private fun Warning(log: AccessReport) {
     val lines = listOfNotNull(
-        listOfNotNull(
-            stringResource(R.string.vault_log_incomplete).takeIf { log.incomplete },
-            stringResource(R.string.vault_log_unverified).takeIf { log.unverified },
-        ).joinToString(". ") + ".",
+        if (log.incomplete) stringResource(R.string.vault_log_incomplete) else null,
+        if (log.unverified) stringResource(R.string.vault_log_unverified) else null,
         stringResource(R.string.vault_log_check_card),
     )
     ErrorBox(lines.joinToString("\n"), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
@@ -126,18 +125,20 @@ private fun Warning(log: AccessReport) {
 @Composable
 private fun Summary(log: AccessReport) {
     Column {
-        Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        Column(
+            Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+        ) {
             Text(stringResource(R.string.vault_log_protected), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Note(stringResource(R.string.vault_admin_can_see))
         }
         SectionTitle(stringResource(R.string.vault_log_week))
-        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
             val usage = log.usage
             for ((label, count) in listOf(R.string.vault_log_login to usage.login, R.string.vault_log_card to usage.card, R.string.vault_log_secret to usage.secret)) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (usage.atLeast) stringResource(R.string.vault_log_at_least, count) else count.toString(),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Note(stringResource(label))
@@ -149,12 +150,11 @@ private fun Summary(log: AccessReport) {
 
 /** 「설정」: 접근 유지 기간과 끄기·켜기. */
 @Composable
-private fun AccessSettings(vault: Vault, log: AccessReport, onChanged: () -> Unit) {
+private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScope, onChanged: () -> Unit) {
     val setting = log.setting?.takeIf { it.on }
     var days by remember(log) { mutableFloatStateOf((setting?.days ?: 1).toFloat()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<VaultError?>(null) }
-    val scope = rememberCoroutineScope()
 
     fun run(action: suspend () -> VaultError?) {
         if (busy) return
@@ -167,54 +167,58 @@ private fun AccessSettings(vault: Vault, log: AccessReport, onChanged: () -> Uni
         }
     }
 
-    Column {
-        SectionTitle(stringResource(R.string.vault_log_settings))
-        Column(
-            Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
-            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-        ) {
-            if (setting == null) {
-                Text(stringResource(R.string.vault_log_access_off), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                PickleButton(stringResource(R.string.vault_log_access_on), { run { vault.turnOn() } }, Modifier.fillMaxWidth(), kind = ButtonKind.Outline, enabled = !busy)
-            } else {
-                Row(Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.vault_access_period), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Text(stringResource(R.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-                }
-                Slider(
-                    value = days,
-                    onValueChange = { days = it.roundToInt().toFloat() },
-                    onValueChangeFinished = {
-                        val chosen = days.roundToInt()
-                        if (chosen != setting.days) run { vault.setDays(chosen) }
-                    },
-                    valueRange = 1f..30f,
-                    enabled = !busy,
-                    modifier = Modifier.testTag(ACCESS_DAYS_TAG),
-                )
-                Row(Modifier.fillMaxWidth()) {
-                    Note(stringResource(R.string.vault_access_period_days, 1))
-                    Spacer(Modifier.weight(1f))
-                    Note(stringResource(R.string.vault_access_period_days, 30))
-                }
-                Note(stringResource(R.string.vault_log_days, stringResource(R.string.app_name), days.roundToInt()))
-                PickleButton(stringResource(R.string.vault_log_turn_off), { run { vault.turnOff() } }, Modifier.fillMaxWidth(), kind = ButtonKind.TextDanger, enabled = !busy)
+    SectionTitle(stringResource(R.string.vault_log_settings))
+    Column(
+        Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+    ) {
+        if (setting == null) {
+            Note(stringResource(R.string.vault_access_off))
+            PickleButton(stringResource(R.string.vault_access_on), { run { vault.turnOn() } }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
+        } else {
+            Row(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.vault_access_period), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
             }
-            error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
+            Slider(
+                value = days,
+                onValueChange = { days = it.roundToInt().toFloat() },
+                onValueChangeFinished = {
+                    val chosen = days.roundToInt()
+                    if (chosen != setting.days) run { vault.setDays(chosen) }
+                },
+                valueRange = 1f..30f,
+                enabled = !busy,
+                modifier = Modifier.testTag(ACCESS_DAYS_TAG),
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Note(stringResource(R.string.vault_access_period_days, 1))
+                Spacer(Modifier.weight(1f))
+                Note(stringResource(R.string.vault_access_period_days, 30))
+            }
+            Note(stringResource(R.string.vault_log_days, stringResource(R.string.app_name), days.roundToInt()))
+            PickleButton(stringResource(R.string.vault_log_turn_off), { run { vault.turnOff() } }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, !busy)
         }
+        error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
     }
 }
 
 @Composable
 private fun EntryRow(entry: AccessEntry, onClick: () -> Unit) {
+    val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     ListRow(
         what(entry),
-        detail = if (entry.context.isNotEmpty()) memoText(entry.context, entry.origin) else null,
+        detail = if (entry.verified) memo else stringResource(R.string.vault_log_row_unverified),
         onClick = onClick,
-        trailing = { Chevron() },
-        below = if (entry.verified) null else ({
-            Text(stringResource(R.string.vault_log_row_unverified), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }),
+        leading = if (entry.verified) {
+            null
+        } else {
+            { Icon(painterResource(kr.co.sandcorp.pickle.designsystem.R.drawable.ic_task_failed), null, Modifier.size(PickleTheme.sizes.iconMd), tint = MaterialTheme.colorScheme.error) }
+        },
+        trailing = {
+            Note(zoned(entry.timeMs).format(TIME))
+            Chevron()
+        },
     )
 }
 
@@ -228,10 +232,11 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
             detail = "「${row.first().task.orEmpty()}」 작업",
             onClick = { expanded = !expanded },
             trailing = {
+                Note(zoned(row.first().timeMs).format(TIME))
                 Icon(
                     painterResource(PickleIcons.ChevronRight),
                     contentDescription = stringResource(if (expanded) R.string.vault_log_fold else R.string.vault_log_unfold),
-                    modifier = Modifier.size(PickleTheme.sizes.icon).rotate(if (expanded) 90f else 0f),
+                    modifier = Modifier.size(PickleTheme.sizes.iconSm).rotate(if (expanded) 90f else 0f),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
@@ -247,29 +252,34 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
 @Composable
 private fun Detail(entry: AccessEntry, items: List<VaultItemView>, onClose: () -> Unit) {
     val item = entry.recordId?.let { id -> items.firstOrNull { it.record.id == id || it.totpRecord?.id == id } }
-    PickleConfirmDialog(
-        title = what(entry),
-        confirm = null,
-        onConfirm = {},
-        onDismiss = onClose,
-    ) {
-        if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, hostOf(entry.origin))
-        Field(R.string.vault_log_time, zoned(entry.timeMs).format(SECONDS))
-        if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, memoText(entry.context, entry.origin))
-        if (item != null) {
-            Field(R.string.vault_log_item, itemName(item))
-        } else if (entry.recordId != null && entry.category != AccessCategory.STATE && entry.category != AccessCategory.CONNECTION) {
-            Field(R.string.vault_log_item, stringResource(R.string.vault_log_deleted_item))
-        }
-        Field(R.string.vault_log_check, stringResource(if (entry.verified) R.string.vault_log_verified else R.string.vault_log_row_unverified))
-    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(what(entry)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                if (entry.origin.isNotEmpty()) Field(if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin, hostOf(entry.origin))
+                Field(R.string.vault_log_time, zoned(entry.timeMs).format(DETAIL_TIME))
+                if (entry.context.isNotEmpty()) Field(R.string.vault_log_memo, memoText(entry.context, entry.origin))
+                if (item != null) {
+                    Field(R.string.vault_log_item, itemName(item))
+                } else if (entry.recordId != null && entry.category != AccessCategory.STATE && entry.category != AccessCategory.CONNECTION) {
+                    Field(R.string.vault_log_item, stringResource(R.string.vault_log_deleted_item))
+                }
+                Field(
+                    R.string.vault_log_check,
+                    stringResource(if (entry.verified) R.string.vault_log_verified else R.string.vault_log_row_unverified),
+                )
+            }
+        },
+        confirmButton = { PickleButton(stringResource(R.string.close), onClose, kind = ButtonKind.Text) },
+    )
 }
 
 @Composable
 private fun Field(label: Int, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
-        Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, Modifier.weight(2.5f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+    Column {
+        Note(stringResource(label))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -335,6 +345,6 @@ private val OLD_MEMO = Regex("」 작업에서 ([^ ]+)에 저장한 값을 넣�
 private fun zoned(timeMs: Long): ZonedDateTime = Instant.ofEpochMilli(timeMs).atZone(ZoneId.systemDefault())
 
 private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.KOREA)
-private val SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.KOREA)
+private val DETAIL_TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREA)
 private val DATE = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREA)
 private val DATE_WITH_YEAR = DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREA)
