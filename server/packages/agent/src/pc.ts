@@ -19,10 +19,26 @@ export function usePcToolSet(): ToolSet {
 
 const PATH = { type: 'string', description: '전체 경로' };
 
-/** PC 로 옮긴 작업의 도구. */
-export function pcToolSet(): ToolSet {
+const TAB = { type: 'integer', description: 'browser_tabs 의 탭 번호' };
+
+/** 사용자가 크롬에 열어 둔 탭(명세 08 §6 「내 탭」). */
+function tabToolSet(): ToolSet {
+  return {
+    browser_tabs: tool({ description: '사용자가 크롬에 열어 둔 탭의 목록(번호·창·순서·제목·주소)을 본다. query 로 제목·주소를 좁힌다.', inputSchema: obj({ query: { type: 'string' } }, []) }),
+    browser_use_tab: tool({ description: '열어 둔 탭을 browser_read·browser_click·browser_type·browser_screenshot 의 대상으로 삼는다.', inputSchema: obj({ tab: TAB }, ['tab']) }),
+    browser_show_tab: tool({ description: '열어 둔 탭을 앞으로 가져온다. 사용자가 보여 달라고 했을 때만 부른다.', inputSchema: obj({ tab: TAB }, ['tab']) }),
+    browser_close_tabs: tool({
+      description: '열어 둔 탭을 닫는다(한 번에 100개까지). 탭마다 browser_tabs 에서 본 번호·제목·주소를 싣는다. 말만으로 어느 탭인지 가를 수 없으면 닫지 말고 사용자에게 묻는다.',
+      inputSchema: obj({ tabs: { type: 'array', items: { type: 'object', properties: { tab: TAB, title: { type: 'string' }, url: { type: 'string' } }, required: ['tab'], additionalProperties: false } } }, ['tabs']),
+    }),
+  };
+}
+
+/** PC 로 옮긴 작업의 도구. 탭 도구는 내 탭을 다룰 수 있는 PC 에만 싣는다. */
+export function pcToolSet(tabs: PcTabsSupport = 'none'): ToolSet {
   return {
     ...computerToolSet(),
+    ...(tabs === 'usable' ? tabToolSet() : {}),
     file_write: tool({
       description: '사용자 PC 에 파일을 쓴다. path 는 전체 경로. append 가 true 면 파일 끝에 이어 쓴다.',
       inputSchema: obj({ path: PATH, content: { type: 'string' }, append: { type: 'boolean' } }, ['path', 'content']),

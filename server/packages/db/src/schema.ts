@@ -52,6 +52,9 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 });
 
+/** 없앤 접속 코드 로그인의 신원. 옛 DB 에 행이 남아 있다. */
+export const SELF_PROVIDER = 'self';
+
 export const authIdentities = pgTable(
   'auth_identities',
   {
@@ -130,7 +133,7 @@ export const sessions = pgTable(
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
     /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
-    method: text('method').$type<'oidc' | 'password' | 'code'>(),
+    method: text('method').$type<'oidc' | 'password'>(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );

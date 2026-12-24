@@ -9,9 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,7 +26,6 @@ import app.pickleclone.signInView
 @Composable
 fun SignIn(screen: Screen, controller: AppController) {
     val ways by controller.loginWays.collectAsState()
-    var useCode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { controller.loadLoginWays() }
 
     val known = ways as? LoginWays.Known
@@ -53,26 +49,19 @@ fun SignIn(screen: Screen, controller: AppController) {
     val login = screen as? Screen.Login
     val error = invite?.error ?: login?.error
     val busy = invite?.busy == true || login?.busy == true
-    val submitCode: (String) -> Unit = { code -> controller.launch { signInWithCode(code) } }
 
-    when (signInView(ways, invite != null, useCode)) {
+    when (signInView(ways, invite != null)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 LoadFailed(stringResource(R.string.login_ways_failed), { controller.launch { loadLoginWays() } })
             }
         }
-        SignInView.CodeOnly -> AccessCodeScreen(error, busy, submitCode)
-        SignInView.Code -> AccessCodeScreen(error, busy, submitCode, onBack = {
-            useCode = false
-            controller.backToInvite()
-        })
         SignInView.Invite -> InviteScreen(
             error = error,
             busy = busy,
             onSubmit = { code -> controller.launch { submitInvite(code) } },
             onHaveAccount = controller::haveAccount,
             linkCode = invite?.code,
-            onUseCode = if (known?.code == true) ({ useCode = true }) else null,
         )
         SignInView.Login -> if (known?.password == true) EmailLoginScreen(
             error = login?.emailError?.let { emailErrorText(it) } ?: error?.let { errorText(it) },

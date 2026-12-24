@@ -6,6 +6,7 @@ import { createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { Execute } from '@pickle/pc-protocol/agent';
 import { markTask } from '../src/marks.js';
+import { pcToolSet } from '@pickle/agent';
 import { pcTabsSupport, wakePcWaits, type PcDeps } from '../src/pc.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
@@ -92,8 +93,8 @@ async function approve(userId: string, phone: FakePhone, taskId: string) {
   const r = await lastRequest(taskId);
   const data = r.pc as Extract<PcWaitData, { type: 'approve' }>;
   const { pcId, seq, tool, input, nonce, expiresAt, folder, reasons } = data.request;
-  const { outside } = data.request;
-  const signed = phone.approve(pcId, { taskId, seq, tool: tool as 'pc_run', input: input as never }, { nonce, expiresAt, folder, reasons: reasons as never, ...(outside !== undefined ? { outside } : {}) });
+  const { outside, targets } = data.request;
+  const signed = phone.approve(pcId, { taskId, seq, tool: tool as 'pc_run', input: input as never }, { nonce, expiresAt, folder, reasons: reasons as never, ...(outside !== undefined ? { outside } : {}), ...(targets ? { targets } : {}) });
   await e.t.db.update(permissionRequests).set({ pc: { ...data, signature: signed.signature } }).where(eq(permissionRequests.id, r.id));
   return answer(userId, taskId, 'run');
 }
@@ -192,10 +193,47 @@ describe('PC 에서 하는 일', () => {
     expect(directory.released).toContainEqual({ pcId, taskId });
   });
 
-  it('지원 버전이 정해지기 전에는 어느 PC 도 내 탭을 다루지 않고, 정해지면 낮은 PC 는 새로 받으라고 한다', () => {
-    expect(pcTabsSupport('99.0.0')).toBe('none');
-    expect(pcTabsSupport('1.0.0', '1.1.0')).toBe('outdated');
-    expect(pcTabsSupport('1.1.0', '1.1.0')).toBe('usable');
+  it('낮은 PC 에는 새로 받으라고 하고 탭 도구를 싣지 않는다', () => {
+    expect(pcTabsSupport('0.1.0')).toBe('outdated');
+    expect(pcTabsSupport('0.2.0')).toBe('usable');
+    expect(Object.keys(pcToolSet('outdated'))).not.toContain('browser_tabs');
+    expect(Object.keys(pcToolSet('usable'))).toEqual(expect.arrayContaining(['browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs']));
+  });
+
+  const TARGETS = [{ tab: 3, title: '받은 편지함', url: 'https://mail.example.com/inbox' }, { tab: 4, title: '뉴스', url: 'https://news.example.com/' }];
+  const CLOSE = { id: 'c1', name: 'browser_close_tabs', input: { tabs: TARGETS } };
+  const closer = () => new FakePc({
+    version: '0.2.0',
+    judge: async () => ({ kind: 'ask', reasons: ['close_tabs'], folder: '', targets: TARGETS }),
+    execute: async () => ({ ok: true, output: { text: '탭 1개를 닫았어요.', closed: 1 }, tainted: true, read: false }),
+  });
+
+  it('탭 닫기는 탭을 보이는 카드로 묻고, 닫은 수만 기록한다', async () => {
+    let offered: string[] = [];
+    const { taskId, userId, phone } = await start(USE, async (userId, phone) => {
+      await add(userId, phone, { pc: closer() });
+    });
+    script([USE, CLOSE]);
+    const route = handler;
+    handler = (p, n) => ((offered = p.tools), route(p, n));
+    await runTask(deps(), taskId);
+    expect(offered).toContain('browser_close_tabs');
+    expect((await lastRequest(taskId)).pc).toMatchObject({ type: 'approve', request: { tool: 'browser_close_tabs', targets: TARGETS } });
+    await resumeTask(deps(), taskId, await approve(userId, phone, taskId));
+    expect(await commands(taskId)).toMatchObject([{ tool: 'browser_close_tabs', detail: '탭 1개', outcome: 'approved' }]);
+  });
+
+  it('「하지 않기」한 닫기 목록은 그 일에서 다시 묻지 않는다', async () => {
+    const { taskId, userId } = await start(USE, async (userId, phone) => {
+      await add(userId, phone, { pc: closer() });
+    });
+    script([USE, CLOSE, { ...CLOSE, id: 'c2' }]);
+    await runTask(deps(), taskId);
+    const requestId = await answer(userId, taskId, 'deny', true);
+    await resumeTask(deps(), taskId, requestId);
+    expect((await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId))).length).toBe(1);
+    expect((await taskRow(taskId)).status).not.toBe('waiting_permission');
+    expect(await commands(taskId)).toMatchObject([{ outcome: 'rejected', detail: '탭 2개' }]);
   });
 
   it('거절하면 실행하지 않고 기록한다', async () => {

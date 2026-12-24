@@ -13,7 +13,6 @@ sealed interface LoginWays {
     data class Known(
         val buttons: List<LoginButton>,
         val password: Boolean,
-        val code: Boolean,
         val signup: Boolean = false,
         val inviteRequired: Boolean = false,
     ) : LoginWays
@@ -22,7 +21,6 @@ sealed interface LoginWays {
         fun of(response: AuthMethodsResponse) = Known(
             buttons = response.methods.filter { it.type == "oidc" }.flatMap { it.buttons },
             password = response.methods.any { it.type == "password" },
-            code = response.methods.any { it.type == "code" },
             signup = response.methods.any { it.type == "password" && it.signup },
             inviteRequired = response.methods.any { it.type == "password" && it.inviteRequired },
         )
@@ -30,18 +28,11 @@ sealed interface LoginWays {
 }
 
 /** 로그인 전에 보일 화면. */
-enum class SignInView { Failed, CodeOnly, Code, Invite, Login }
+enum class SignInView { Failed, Invite, Login }
 
-/**
- * `invite` 는 초대 코드 단계인가, `useCode` 는 「접속 코드로 들어가기」를 눌렀는가.
- */
-fun signInView(ways: LoginWays, invite: Boolean, useCode: Boolean): SignInView {
-    val known = ways as? LoginWays.Known
-    return when {
-        ways == LoginWays.Unreadable -> SignInView.Failed
-        known != null && known.code && !known.password && known.buttons.isEmpty() -> SignInView.CodeOnly
-        useCode && known?.code == true -> SignInView.Code
-        invite -> SignInView.Invite
-        else -> SignInView.Login
-    }
+/** `invite` 는 초대 코드 단계인가. */
+fun signInView(ways: LoginWays, invite: Boolean): SignInView = when {
+    ways == LoginWays.Unreadable -> SignInView.Failed
+    invite -> SignInView.Invite
+    else -> SignInView.Login
 }
