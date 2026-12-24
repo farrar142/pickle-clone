@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 셀프 서버 확인 — 명령 하나로 띄우고, TLS 프록시를 거쳐 접속 코드로 로그인해 채팅까지 한다(명세 08 §16).
-# 모델은 연습용(dev-llm)이다.
+# 모델은 연습용(dev-llm)이다. SELF_BRIDGE=1 이면 모델 다리(claude-bridge, 가짜 `claude`)를 거친다.
 #   bash scripts/ci/self_smoke.sh
 # SELF_PROJECT(compose 프로젝트 이름)·SELF_PORT 로 겹치지 않게 한다. 끝나면 자기 것만 내린다(KEEP=1 이면 남긴다).
 set -euo pipefail
@@ -10,18 +10,22 @@ project="${SELF_PROJECT:-pickle-self-smoke}"
 port="${SELF_PORT:-28443}"
 tmp="$(mktemp -d)"
 
-cat >"$tmp/env" <<EOF
-COMPOSE_PROFILES=stub
-ANTHROPIC_BASE_URL=http://dev-llm:8092/v1
-ANTHROPIC_API_KEY=fake-dev-llm-key
-DEV_LLM_ALLOW=1
-SELF_PORT=$port
-EOF
-compose() { docker compose -p "$project" --env-file "$tmp/env" -f compose.self.yaml "$@"; }
+files=(-f compose.self.yaml)
+expect=""
+if [ "${SELF_BRIDGE:-}" = 1 ]; then
+  files+=(-f scripts/ci/self_bridge.yaml)
+  expect="다리를 거친 답"
+  printf '%s\n' COMPOSE_PROFILES=claude-bridge CLAUDE_CODE_OAUTH_TOKEN=fake-oauth-token >"$tmp/env"
+else
+  printf '%s\n' COMPOSE_PROFILES=stub ANTHROPIC_BASE_URL=http://dev-llm:8092/v1 \
+    ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1 >"$tmp/env"
+fi
+echo "SELF_PORT=$port" >>"$tmp/env"
+compose() { docker compose -p "$project" --env-file "$tmp/env" "${files[@]}" "$@"; }
 
 cleanup() {
   status=$?
-  [ "$status" = 0 ] || compose logs --no-color --tail=40 api worker proxy setup || true
+  [ "$status" = 0 ] || compose logs --no-color --tail=40 || true
   [ "${KEEP:-}" = 1 ] || compose down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$tmp"
   exit "$status"
@@ -38,4 +42,4 @@ served="$(openssl s_client -connect "127.0.0.1:$port" -servername localhost </de
   | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | cut -c1-16)"
 [ "$served" = "$print" ] || { echo "지문이 다르다: 화면 $print, 프록시 $served" >&2; exit 1; }
 
-NODE_EXTRA_CA_CERTS="$tmp/cert.pem" node scripts/ci/self_smoke.mjs "https://localhost:$port" "$code"
+NODE_EXTRA_CA_CERTS="$tmp/cert.pem" node scripts/ci/self_smoke.mjs "https://localhost:$port" "$code" "$expect"
