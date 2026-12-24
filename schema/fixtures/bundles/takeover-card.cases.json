@@ -52,7 +52,7 @@
         "reason": "캡차가 나왔어요",
         "status": "done",
         "holdUntil": null,
-        "doneText": "직접 했어요"
+        "doneText": "「다 했어요」를 눌렀어요"
       },
       "now": "2026-12-23T04:00:00Z",
       "expect": {
@@ -62,7 +62,7 @@
         "reason": "캡차가 나왔어요",
         "status": "done",
         "holdUntil": null,
-        "doneText": "직접 했어요"
+        "doneText": "「다 했어요」를 눌렀어요"
       }
     },
     {

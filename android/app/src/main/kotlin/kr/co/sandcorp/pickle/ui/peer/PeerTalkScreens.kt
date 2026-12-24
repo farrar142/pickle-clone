@@ -2,6 +2,7 @@ package kr.co.sandcorp.pickle.ui.peer
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
+import kr.co.sandcorp.pickle.protocol.ApiResult
 
 /**
  * 연락처 탭에서 여는 대화 화면. 「앱 대화」(#426)가 채워 `LocalPeerTalkScreens` 로 넣는다.
@@ -12,6 +13,8 @@ class PeerTalkScreens(
     val inbox: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     /** 용건. */
     val errand: (@Composable (errandId: String, onBack: () -> Unit) -> Unit)? = null,
+    /** 추가 대화에 와 있는 용건 ID. */
+    val requests: (suspend () -> ApiResult<List<String>>)? = null,
 )
 
 val LocalPeerTalkScreens = staticCompositionLocalOf { PeerTalkScreens() }

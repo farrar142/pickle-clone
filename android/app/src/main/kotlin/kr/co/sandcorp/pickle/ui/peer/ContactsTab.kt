@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.ui.call.rememberPhoneList
@@ -88,8 +89,11 @@ internal fun ContactsTab(title: Int) {
 private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: (() -> Unit)?, onContact: (String) -> Unit) {
     val loader = rememberLoad<Contacts>(Unit) { ui.service.contacts() }
     if (loader.state is Load.Missing) return EmptyState(title, R.string.empty_contacts)
-    // 들어가면 보이는 줄: 다른 피클의 말과 넣어 두지 않은 전화.
-    val calls = rememberPhoneList()?.calls.orEmpty().count { !it.archived }
+    // 아직 안 본 것만: 받은 요청과 넣어 두지 않은 전화 기록.
+    val context = LocalContext.current
+    val requests = LocalPeerTalkScreens.current.requests?.let { load -> rememberLoad(Unit) { load() }.value }.orEmpty()
+    val calls = rememberPhoneList()?.calls.orEmpty().filter { !it.archived }.map { it.id }
+    val unseen = SeenRecords.unseen(context, requests + calls)
     Column(Modifier.fillMaxSize()) {
         TabTitle(title)
         LoadContent(loader, R.string.contacts_failed) { list ->
@@ -101,7 +105,7 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
                         onClick = onInbox,
                         leading = { Icon(painterResource(PickleIcons.Tab.Chat.outlined), null, Modifier.size(PickleTheme.sizes.icon)) },
                         trailing = {
-                            Text("${list.inboxCount + calls}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text("$unseen", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             Chevron()
                         },
                     )
