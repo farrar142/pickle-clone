@@ -570,8 +570,8 @@ class VaultScreenTest {
         type("CVC", "000")
         type("카드 명의자", "FAKE HOLDER")
         click("저장")
-        awaitText("카드 추가")
-        assertEquals(1, server.requests.count { it.method == "POST" && it.path == "/v1/vault/items" })
+        // "카드 추가" 는 입력 화면 제목에도 있어, 저장 요청이 갔는지를 직접 기다린다.
+        rule.waitUntil(5_000) { saves() == 1 }
     }
 
     @Test
