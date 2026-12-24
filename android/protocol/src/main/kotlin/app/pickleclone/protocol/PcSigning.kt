@@ -91,7 +91,7 @@ private fun quote(out: StringBuilder, s: String) {
     out.append('"')
 }
 
-private fun message(kind: String, vararg fields: Any?): String = "pickle.pc.v1.$kind\n" + canonicalJson(
+internal fun message(kind: String, vararg fields: Any?): String = "pickle.pc.v1.$kind\n" + canonicalJson(
     JsonArray(
         fields.map {
             when (it) {

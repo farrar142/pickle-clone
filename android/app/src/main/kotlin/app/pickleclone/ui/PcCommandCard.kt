@@ -2,6 +2,7 @@ package app.pickleclone.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -123,6 +124,11 @@ private fun reasonName(reason: String): Int = when (reason) {
     "local_address" -> R.string.pc_reason_local_address
     "use_tab" -> R.string.pc_reason_use_tab
     "close_tabs" -> R.string.pc_reason_close_tabs
+    "screen_app" -> R.string.pc_reason_screen_app
+    "send" -> R.string.pc_reason_send
+    "pay" -> R.string.pc_reason_pay
+    "link" -> R.string.pc_reason_link
+    "unnamed" -> R.string.pc_reason_unnamed
     else -> R.string.pc_reason_other
 }
 
@@ -167,46 +173,101 @@ internal fun PcCommandCard(
     modifier: Modifier,
     onDeny: () -> Unit,
 ) {
+    val screen = (card["pc"] as? JsonObject)?.get("screen") as? JsonObject
+    if (screen != null) {
+        PcScreenCard(card, requestId, chat, now, armed, modifier, onDeny)
+        return
+    }
     val ui = LocalPcs.current
     val request = remember(card["pc"]) { pcRequest(card["pc"]) }
-    val record = request?.let { ui?.links?.approver(it.statement.pcId) }
-    val open = card.text("status") == "open"
-    val pending = open && requestId != null && chat.awaitsAnswer(card)
-    val unconfirmed = open && requestId != null && requestId in chat.answerUnconfirmed
-    val sent = requestId?.let { ui?.approvals?.get(it) }
-    val waiting = pending || sent == PcApproval.Sent
-    val expired = request != null && runCatching { request.statement.expiresAt <= Instant.parse(now).toEpochMilli() }.getOrDefault(false)
-    val state = when {
-        !open -> CardState.Done
-        waiting -> CardState.Waiting
-        else -> CardState.Ask
-    }
     val fields = remember(request) {
         request?.let { r -> pcInputFields(r.input).filterNot { r.statement.targets != null && it.first in TAB_KEYS } + listOfNotNull(r.statement.folder.takeIf { it.isNotEmpty() }?.let { "folder" to it }) }.orEmpty()
     }
     val seen = remember(request) { mutableStateMapOf<String, Boolean>() }
 
-    StatusCard(state, modifier, if (state == CardState.Ask) stringResource(R.string.card_band_permission) else null) {
-        val name = record?.name?.let { "「$it」" } ?: "PC "
-        val title = request?.let { titleFor(it.statement) }
-        Text(stringResource(title ?: R.string.pc_card_other, name), style = MaterialTheme.typography.titleMedium)
+    PcAskCard(
+        card, requestId, chat, now, armed, modifier, onDeny,
+        pcId = request?.statement?.pcId,
+        expiresAt = request?.statement?.expiresAt,
+        title = request?.let { titleFor(it.statement) },
+        approve = R.string.pc_card_approve,
+        seenAll = fields.all { seen[it.first] == true },
+        notice = R.string.pc_card_release.takeIf { request?.statement?.outside != null },
+        onApprove = { id -> request?.let { ui?.approve(id, it) } },
+    ) { open ->
         // 「level」은 값 없이는 뜻이 없어 보이지 않는다(명세 08 §15 의 까닭 목록에도 없다).
-        val reasons = request?.reasons.orEmpty().filter { it != "level" }.map { stringResource(reasonName(it)) }.distinct()
-        if (reasons.isNotEmpty()) {
-            Text(reasons.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        PcReasons(request?.reasons.orEmpty())
         request?.statement?.targets?.let { PcTabList(it) }
         if (open && request?.statement?.tool == "browser_close_tabs") Text(stringResource(R.string.pc_card_close_lost), style = MaterialTheme.typography.bodyMedium)
         for ((key, value) in fields) {
-            Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
-                val label = if (key == "folder") stringResource(R.string.pc_field_folder) else fieldName(key)?.let { stringResource(it) } ?: revealText(key).text
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                CodeBlock(value, onSeenEnd = { seen[key] = true })
-            }
+            val label = if (key == "folder") stringResource(R.string.pc_field_folder) else fieldName(key)?.let { stringResource(it) } ?: revealText(key).text
+            PcValue(label) { CodeBlock(value, onSeenEnd = { seen[key] = true }) }
         }
         request?.explain?.let { explain ->
             QuoteBlock(stringResource(R.string.pc_explain)) { Text(revealText(explain).text, style = MaterialTheme.typography.bodyMedium) }
         }
+    }
+}
+
+@Composable
+internal fun PcReasons(reasons: List<String>) {
+    val names = reasons.filter { it != "level" }.map { stringResource(reasonName(it)) }.distinct()
+    if (names.isNotEmpty()) {
+        Text(names.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun PcValue(label: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        content()
+    }
+}
+
+/**
+ * 내 PC 허락 카드의 틀: 제목·본문 아래의 결과, 반영 대기, 거절 까닭, 버튼.
+ * [title] 이 null 이면 이 앱이 모르는 것이라 거절만 된다. [blocked] 가 있으면 그 까닭을 보이고 거절만 된다.
+ * [seenAll] 은 원문을 끝까지 봤는가, [ready] 는 보일 것이 다 왔는가.
+ */
+@Composable
+internal fun PcAskCard(
+    card: JsonObject,
+    requestId: String?,
+    chat: ChatState,
+    now: String,
+    armed: () -> Boolean,
+    modifier: Modifier,
+    onDeny: () -> Unit,
+    pcId: String?,
+    expiresAt: Long?,
+    title: Int?,
+    approve: Int,
+    seenAll: Boolean,
+    onApprove: (String) -> Unit,
+    notice: Int? = null,
+    blocked: Int? = null,
+    ready: Boolean = true,
+    body: @Composable ColumnScope.(open: Boolean) -> Unit,
+) {
+    val ui = LocalPcs.current
+    val record = pcId?.let { ui?.links?.approver(it) }
+    val open = card.text("status") == "open"
+    val pending = open && requestId != null && chat.awaitsAnswer(card)
+    val unconfirmed = open && requestId != null && requestId in chat.answerUnconfirmed
+    val sent = requestId?.let { ui?.approvals?.get(it) }
+    val waiting = pending || sent == PcApproval.Sent
+    val expired = expiresAt != null && runCatching { expiresAt <= Instant.parse(now).toEpochMilli() }.getOrDefault(false)
+    val state = when {
+        !open -> CardState.Done
+        waiting -> CardState.Waiting
+        else -> CardState.Ask
+    }
+
+    StatusCard(state, modifier, if (state == CardState.Ask) stringResource(R.string.card_band_permission) else null) {
+        val name = record?.name?.let { "「$it」" } ?: "PC "
+        Text(stringResource(title ?: R.string.pc_card_other, name), style = MaterialTheme.typography.titleMedium)
+        body(open)
         if (!open) {
             val kind = if (card.text("result") == "no") ResultKind.Declined else ResultKind.Answered
             (card.text("resultText") ?: card.text("answerText"))?.let { ResultLine(kind, it) }
@@ -231,25 +292,24 @@ internal fun PcCommandCard(
             title == null -> R.string.pc_card_update
             record == null -> R.string.pc_unknown
             expired -> R.string.pc_card_expired
-            else -> (sent as? PcApproval.Failed)?.message
+            else -> blocked ?: (sent as? PcApproval.Failed)?.message
         }
         error?.let { ErrorBox(stringResource(it)) }
         if (requestId in chat.answerFailed) ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_failed))
-        val seenAll = fields.all { seen[it.first] == true }
         val idle = armed() && sent != PcApproval.Sending && requestId !in chat.answering
         val deny = { if (armed()) onDeny() }
-        if (ui == null || request == null || title == null || record == null || expired) {
+        if (ui == null || title == null || record == null || expired || blocked != null) {
             PickleButton(stringResource(R.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
         } else {
-            if (request.statement.outside != null) Text(stringResource(R.string.pc_card_release), style = MaterialTheme.typography.bodyMedium)
+            notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
             if (!seenAll) Text(stringResource(R.string.pc_card_read_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DecisionButtons(
-                approve = stringResource(R.string.pc_card_approve),
-                onApprove = { if (armed()) ui.approve(requestId, request) },
+                approve = stringResource(approve),
+                onApprove = { if (armed()) onApprove(requestId) },
                 reject = stringResource(R.string.pc_card_deny),
                 onReject = deny,
                 enabled = idle,
-                approveEnabled = seenAll,
+                approveEnabled = seenAll && ready,
             )
         }
     }

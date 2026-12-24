@@ -2,6 +2,8 @@ package app.pickleclone.protocol
 
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 /**
  * 이 폰이 등록한 PC 하나. 명령 카드의 PC 이름과 승인 가능 여부는 서버가 준 글이 아니라 여기서 정한다(명세 08 §8).
@@ -62,6 +64,7 @@ class PcLinks(
 ) {
     // 상한 번호가 겹치지 않게 서명은 하나씩 한다.
     private val signing = Mutex()
+    private val random = SecureRandom()
 
     suspend fun list(): ApiResult<List<PcItem>> = when (val r = service.list()) {
         is ApiResult.Ok -> ApiResult.Ok(r.value.map { PcItem(it, record(it)) })
@@ -81,8 +84,42 @@ class PcLinks(
     /** 앱이 화면에 그린 [input] 을 그대로 해시해 서명한다. [statement] 의 inputHash 는 쓰지 않는다. */
     suspend fun approve(requestId: String, statement: ApprovalStatement, input: kotlinx.serialization.json.JsonElement): ApiResult<Unit> {
         val message = approvalMessage(statement.copy(inputHash = inputHash(input)))
+        return sendApproval(requestId, statement.nonce, message)
+    }
+
+    /** 화면 카드의 승인. [message] 는 화면에 그린 값으로 만든 [appGrantMessage]·[screenActMessage]. */
+    suspend fun approveScreen(requestId: String, nonce: String, message: String): ApiResult<Unit> = sendApproval(requestId, nonce, message)
+
+    private suspend fun sendApproval(requestId: String, nonce: String, message: String): ApiResult<Unit> {
         val signature = approvals.getOrPut("$requestId\n$message") { key.sign(message) }
-        return service.approve(requestId, statement.nonce, signature)
+        return service.approve(requestId, nonce, signature)
+    }
+
+    suspend fun apps(pcId: String): ApiResult<PcAppList> = service.apps(pcId)
+
+    /** 프로그램 하나를 끈다. 이 폰이 등록 때 받은 PC 열쇠로 답을 확인한 뒤에만 [PcRevoke.Revoked] 다. */
+    suspend fun revokeApp(item: PcItem, appId: String): PcRevoke {
+        val nonce = base64Url(ByteArray(16).also(random::nextBytes))
+        val reply = (service.revokeApp(item.view.id, appId, nonce) as? ApiResult.Ok)?.value ?: return PcRevoke.Failed
+        return when (reply.status) {
+            "pending" -> PcRevoke.Pending
+            "revoked" -> {
+                val pcKey = item.record?.pcPublicKey
+                val signature = reply.signature
+                if (pcKey != null && signature != null && verifiedByPc(pcKey, appRevokeMessage(item.view.id, appId, nonce), signature)) {
+                    PcRevoke.Revoked
+                } else {
+                    PcRevoke.Unverified
+                }
+            }
+            else -> PcRevoke.Failed
+        }
+    }
+
+    /** 카드의 창 그림. 못 받았거나 서명에 담긴 [sha256] 과 다르면 null. */
+    suspend fun preview(id: String, sha256: String): ByteArray? {
+        val bytes = (service.preview(id) as? ApiResult.Ok)?.value ?: return null
+        return bytes.takeIf { base64Url(MessageDigest.getInstance("SHA-256").digest(it)) == sha256 }
     }
 
     suspend fun commands(id: String) = service.commands(id)

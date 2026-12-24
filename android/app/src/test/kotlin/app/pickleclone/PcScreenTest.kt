@@ -19,16 +19,21 @@ import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiErrorBody
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.PcApp
+import app.pickleclone.protocol.PcAppList
 import app.pickleclone.protocol.PcCommand
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcPairConfirm
 import app.pickleclone.protocol.PcPairFound
+import app.pickleclone.protocol.PcRevokeReply
 import app.pickleclone.protocol.PcRecord
 import app.pickleclone.protocol.PcStore
 import app.pickleclone.protocol.PcView
 import app.pickleclone.protocol.PcsService
 import app.pickleclone.protocol.PhoneKey
 import app.pickleclone.protocol.SignedPcCap
+import app.pickleclone.protocol.appRevokeMessage
+import app.pickleclone.protocol.base64Url
 import app.pickleclone.protocol.pairCodeHash
 import app.pickleclone.protocol.pairMac
 import app.pickleclone.protocol.pairPcMacMessage
@@ -36,6 +41,8 @@ import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.LocalPcs
 import app.pickleclone.ui.PcCapHost
 import app.pickleclone.ui.PcUi
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
+import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +52,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import java.io.File
+import java.util.Base64
 
 private const val CODE = "FAKEPAXRCXDE2345"
 
@@ -84,6 +92,13 @@ class PcScreenTest {
         }
 
         override suspend fun approve(requestId: String, nonce: String, signature: String): ApiResult<Unit> = ApiResult.Ok(Unit)
+        /** null 이면 화면 조작을 모르는 서버(404)다. */
+        var apps: PcAppList? = null
+        var revoke: (appId: String, nonce: String) -> PcRevokeReply = { _, _ -> PcRevokeReply("pending") }
+
+        override suspend fun apps(id: String): ApiResult<PcAppList> = apps?.let { ApiResult.Ok(it) } ?: ApiResult.Failure(404, ApiErrorBody("not_found"))
+        override suspend fun revokeApp(id: String, appId: String, nonce: String): ApiResult<PcRevokeReply> = ApiResult.Ok(revoke(appId, nonce))
+
         override suspend fun commands(id: String): ApiResult<List<PcCommand>> = ApiResult.Ok(
             listOf(
                 PcCommand("t", 3, "pc_run", "npm run build -- --mode production\nrm -rf dist", "failed", 1, "2026-12-20T03:00:00Z"),
@@ -276,4 +291,85 @@ class PcScreenTest {
         rule.onNodeWithContentDescription("뒤로").performClick()
         await("연결한 PC")
     }
+
+    /** 가짜 PC 의 Ed25519 열쇠. SPKI DER 은 12바이트 머리와 32바이트 열쇠다. */
+    private val pcSeed = Ed25519PrivateKeyParameters(ByteArray(32) { 7 }, 0)
+    private val pcSpki = base64Url(Base64.getDecoder().decode("MCowBQYDK2VwAyEA") + pcSeed.generatePublicKey().encoded)
+
+    private fun pcSigns(text: String): String = Ed25519Signer().run {
+        init(true, pcSeed)
+        val bytes = text.toByteArray()
+        update(bytes, 0, bytes.size)
+        base64Url(generateSignature())
+    }
+
+    private val memo = PcApp("app-memo", "예시 메모", "Example Software", "C:\\Program Files\\Example Software\\Example Memo\\memo.exe")
+    private val note = PcApp("app-note", "예시 노트", "", "")
+
+    private fun openApps(apps: PcAppList) {
+        server.pcs += PcView("pc-1", "거실", pcSpki, online = apps.online, lastSeenAt = "2026-12-20T00:00:00Z")
+        store.put(PcRecord("pc-1", "거실", pcSpki, "PHONE", "user-1", "ask_always", 1, System.currentTimeMillis()))
+        server.apps = apps
+        show()
+        openPcs()
+        tap("거실")
+        await("다루는 프로그램")
+    }
+
+    private fun revokeFirst() = rule.onAllNodes(hasText("끄기"))[0].performScrollTo().performClick()
+
+    private fun walkApps(suffix: String) {
+        server.revoke = { appId, nonce -> PcRevokeReply("revoked", pcSigns(appRevokeMessage("pc-1", appId, nonce))) }
+        openApps(PcAppList(true, listOf(memo, note)))
+        rule.onNodeWithText("예시 메모").performScrollTo()
+        rule.onNodeWithText("게시자 없음").assertExists()
+        save("pc-09-apps$suffix")
+        revokeFirst()
+        await("껐어요")
+        rule.onNodeWithText("껐어요").performScrollTo()
+        save("pc-10-apps-revoked$suffix")
+        assertEquals(1, rule.onAllNodes(hasText("끄기")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun 다루는_프로그램을_보고_PC_가_서명해_답하면_껐다고_한다() = walkApps("")
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    fun 다루는_프로그램은_어두운_큰_글씨_좁은_화면에서도_다_읽힌다() = walkApps("-large-dark")
+
+    @Test
+    fun PC_가_꺼져_맡아_두면_다음에_끈다고_한다() {
+        openApps(PcAppList(true, listOf(memo)))
+        revokeFirst()
+        await("다음에 켜지면 꺼요")
+        rule.onNodeWithText("껐어요").assertDoesNotExist()
+    }
+
+    @Test
+    fun PC_의_서명이_맞지_않으면_껐다고_하지_않는다() {
+        server.revoke = { appId, _ -> PcRevokeReply("revoked", pcSigns(appRevokeMessage("pc-1", appId, "옛 난수"))) }
+        openApps(PcAppList(true, listOf(memo)))
+        revokeFirst()
+        await("PC 의 답을 확인하지 못했어요")
+        rule.onNodeWithText("껐어요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 꺼진_PC_는_목록_대신_한_줄을_보인다() {
+        openApps(PcAppList(false))
+        rule.onNodeWithText("PC 를 켜면 볼 수 있어요").assertExists()
+        save("pc-11-apps-offline")
+    }
+
+    @Test
+    fun 화면_조작을_모르는_서버에서는_구역이_없다() {
+        known("pc-1", "거실", true)
+        show()
+        openPcs()
+        tap("거실")
+        await("명령 기록")
+        rule.onNodeWithText("다루는 프로그램").assertDoesNotExist()
+    }
 }
+
