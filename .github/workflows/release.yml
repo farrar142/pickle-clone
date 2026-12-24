@@ -1,4 +1,5 @@
 # main push → 검사 ∥ 이미지 → production 승격. PR 에서 같은 내용이 통과했으면 검사는 건너뛴다. production 브랜치 머리 = 운영 버전.
+# 포크(원본이 아닌 저장소)는 APK 만 낸다(docs/self-server.md 「자기 앱 짓기」): 이미지·승격은 원본만 하고, 값이 하나도 없어도 떨어지지 않는다.
 # production 은 fast-forward 로만 앞으로 간다(scripts/ci/promote.sh). 배포는 production push 로만 돈다.
 name: release
 
@@ -67,6 +68,8 @@ jobs:
       - id: changed
         env:
           SHA: ${{ github.sha }}
+          # 포크에는 원본의 android-* 태그가 따라올 수 있어, 포크의 릴리스는 다른 이름을 쓴다.
+          TAG_PREFIX: ${{ github.repository == 'farrar142/pickle-clone' && 'android-' || 'app-' }}
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo "app=true" >>"$GITHUB_OUTPUT"
@@ -77,6 +80,7 @@ jobs:
 
   # 서명 Secrets 가 모두 있으면 릴리스 키로, 없으면 디버그 서명으로 GitHub Release 에 올린다.
   # google-services.json 은 Secret 이 있을 때만 쓰고, 없으면 FCM 없이 빌드한다.
+  # 포크는 self 를 늘 내고, 서버 주소(PICKLE_SERVER_URL)가 있으면 그 주소를 넣은 prod 도 낸다. 스테이징은 내지 않는다.
   apk:
     needs: app-plan
     if: needs.app-plan.outputs.app == 'true'
@@ -125,9 +129,12 @@ jobs:
       - name: APK 빌드
         working-directory: android
         env:
-          PICKLE_REQUIRE_IDENTITY: "true"
-          PICKLE_APPLICATION_ID: ${{ secrets.PICKLE_APPLICATION_ID }}
-          PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL }}
+          # 원본은 값이 비면 실패한다(중립 기본값의 다른 앱을 내지 않는다). 포크는 빈 값이면 기본값을 쓴다.
+          PICKLE_REQUIRE_IDENTITY: ${{ github.repository == 'farrar142/pickle-clone' }}
+          PICKLE_APPLICATION_ID: ${{ secrets.PICKLE_APPLICATION_ID || vars.PICKLE_APPLICATION_ID }}
+          PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL || vars.PICKLE_SERVER_URL }}
+          PICKLE_APP_NAME: ${{ vars.PICKLE_APP_NAME || secrets.PICKLE_APP_NAME }}
+          UPSTREAM: ${{ github.repository == 'farrar142/pickle-clone' }}
           PICKLE_VERSION_CODE: ${{ github.run_number }}
           PICKLE_STAGING_URL: ${{ secrets.STAGING_SERVER_URL }}
           PICKLE_LIVE_URL: ${{ secrets.LIVE_URL }}
@@ -136,9 +143,17 @@ jobs:
           PICKLE_KEYSTORE_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           PICKLE_KEY_ALIAS: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
           PICKLE_KEY_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
-        run: ./gradlew --no-daemon assembleProdRelease assembleStagingRelease assembleSelfRelease
+        run: |
+          tasks=(assembleSelfRelease)
+          if [ "$UPSTREAM" = true ]; then
+            tasks+=(assembleProdRelease assembleStagingRelease)
+          elif [ -n "$PICKLE_SERVER_URL" ]; then
+            tasks+=(assembleProdRelease)
+          fi
+          ./gradlew --no-daemon "${tasks[@]}"
       # 비밀에 오타가 있어도 다른 앱이 나가지 않게, 올리기 전에 마지막 릴리스의 APK 와 같은 앱인지 본다.
       - name: 직전 릴리스와 같은 앱인지
+        if: github.repository == 'farrar142/pickle-clone'
         env:
           GH_TOKEN: ${{ github.token }}
           PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL }}
@@ -155,25 +170,32 @@ jobs:
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           RUN: ${{ github.run_number }}
           SHA: ${{ github.sha }}
           SIGNED: ${{ steps.secrets.outputs.signed }}
+          TAG_PREFIX: ${{ github.repository == 'farrar142/pickle-clone' && 'android-' || 'app-' }}
         run: |
-          apk="pickle-0.1.$RUN.apk"
-          cp android/app/build/outputs/apk/prod/release/app-prod-release.apk "$apk"
-          staging="pickle-staging-0.1.$RUN.apk"
-          cp android/app/build/outputs/apk/staging/release/app-staging-release.apk "$staging"
-          self="pickle-self-0.1.$RUN.apk"
-          cp android/app/build/outputs/apk/self/release/app-self-release.apk "$self"
+          apks=()
+          add() { # flavor 파일이름
+            local built="android/app/build/outputs/apk/$1/release/app-$1-release.apk"
+            [ -f "$built" ] || return 0
+            cp "$built" "$2"
+            apks+=("$2")
+          }
+          add prod "pickle-0.1.$RUN.apk"
+          add staging "pickle-staging-0.1.$RUN.apk"
+          add self "pickle-self-0.1.$RUN.apk"
           if [ "$SIGNED" = true ]; then
             flags=(); note="릴리스 키로 서명한 APK."
           else
             flags=(--prerelease); note="고정 debug 키 서명 APK(릴리스 키 등록 전, 판끼리 업데이트 가능). 앱 화면은 아직 비어 있는 것이 정상이다."
           fi
-          gh release create "android-$RUN" "$apk" "$staging" "$self" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
+          gh release create "$TAG_PREFIX$RUN" "${apks[@]}" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
 
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:
+    if: github.repository == 'farrar142/pickle-clone'
     runs-on: ubuntu-latest # docker CLI 가 필요하다
     timeout-minutes: 10
     permissions:
@@ -297,6 +319,7 @@ jobs:
   # 모델 다리 이미지(배포 대상 arm64). 앱 이미지와 나란히 짓고, 다리 코드·Claude Code 버전이 그대로면 층 캐시에서 나온다.
   # 새 패키지를 만들지 않고 앱 이미지의 패키지에 `<sha>-bridge` 로 올려, 배포 기계가 같은 권한으로 받는다.
   bridge-image:
+    if: github.repository == 'farrar142/pickle-clone'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:
@@ -324,6 +347,7 @@ jobs:
 
   # 음성 에이전트 이미지(배포 대상 arm64). 네이티브 모듈이 glibc 를 요구해 server/Dockerfile 의 voice 단계를 `<sha>-voice` 로 올린다.
   voice-image:
+    if: github.repository == 'farrar142/pickle-clone'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     permissions:

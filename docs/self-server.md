@@ -124,6 +124,29 @@ docker pull ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c9
 
 연습용 모델로는 문서를 만드는 데까지 가지 못한다. API 키나 로컬 모델을 쓴다.
 
+## 자기 앱 짓기
+
+고친 앱을 자기 릴리스로 낸다. 저장소를 포크하고, 포크의 Actions 탭에서 워크플로를 켠 뒤 `release` → 「Run workflow」. 끝나면 포크의 Releases 에 `pickle-self-0.1.N.apk` 가 올라온다(태그 `app-N`). 값을 하나도 넣지 않아도 된다.
+
+자기 값은 포크의 Settings → Secrets and variables → Actions 에 넣는다.
+
+| 이름 | 종류 | 값 | 없으면 |
+|---|---|---|---|
+| `PICKLE_APP_NAME` | 변수 | 앱 이름 | `피클 셀프` |
+| `PICKLE_APPLICATION_ID` | 변수 | 설치 ID(예: `com.example.mypickle`). 「피클 셀프」는 뒤에 `.self` 가 붙는다 | `app.pickleclone.android` |
+| `ANDROID_KEYSTORE_BASE64` · `ANDROID_KEYSTORE_PASSWORD` · `ANDROID_KEY_ALIAS` · `ANDROID_KEY_PASSWORD` | 비밀 | 자기 서명 키 | 저장소의 공개 debug 키 |
+| `PICKLE_SERVER_URL` | 변수 | 자기 서버의 `https://` 주소. 넣으면 그 주소를 담은 `pickle-0.1.N.apk` 도 낸다 | `pickle-self` 만 낸다 |
+| `GOOGLE_SERVICES_JSON_BASE64` | 비밀 | 자기 [Firebase](keys.md#firebase푸시-알림) 의 `google-services.json`. `pickle-0.1.N.apk` 에만 쓰고, 패키지 이름이 `PICKLE_APPLICATION_ID` 와 같아야 한다 | 푸시 없이 낸다 |
+
+서명 키는 한 번 만들어 보관한다. 키나 설치 ID 를 바꾸면 깔린 앱을 덮어쓰지 못해 지우고 다시 깔아야 한다.
+
+```sh
+keytool -genkeypair -keystore my.keystore -alias my -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 my.keystore      # macOS 는 base64 -i my.keystore
+```
+
+`pickle-0.1.N.apk` 는 공인 인증서로 HTTPS 를 내는 서버에 붙는다. 접속 코드로 띄운 서버(위 1~6번)에는 `pickle-self` 를 쓴다.
+
 ## 끄기와 지우기
 
 ```sh
