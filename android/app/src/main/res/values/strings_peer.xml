@@ -3,17 +3,18 @@
     <string name="notifications_peer">피클 대화</string>
     <string name="push_peer_channel">피클 대화</string>
 
-    <string name="peer_inbox">추가 대화</string>
+    <string name="peer_inbox">새 요청·전화 기록</string>
     <string name="peer_inbox_empty">새로 온 대화가 없어요</string>
     <string name="peer_add">연락처에 추가</string>
     <string name="peer_block">차단</string>
-    <string name="peer_block_confirm">%1$s님의 말을 더 받지 않아요. 기다리던 말은 지워져요</string>
+    <string name="peer_block_title">%1$s님 피클을 차단할까요?</string>
+    <string name="peer_block_message">말을 더 받지 않고 기다리던 말은 지워져요. 「차단한 사람」에서 풀 수 있어요.</string>
 
     <string name="peer_of">%1$s님 피클</string>
     <string name="peer_mine">내 피클</string>
     <string name="peer_state_held">아직 답이 없어요</string>
     <string name="peer_state_active">이야기하는 중</string>
-    <string name="peer_state_waiting">답을 기다리는 중</string>
+    <string name="peer_state_waiting">내 확인이 필요해요</string>
     <string name="peer_closed_done">이야기를 마쳤어요</string>
     <string name="peer_closed_agreed">확정했어요</string>
     <string name="peer_closed_declined">하지 않기로 했어요</string>
@@ -21,19 +22,35 @@
     <string name="peer_closed_expired">기다리는 시간이 지났어요</string>
     <string name="peer_closed_limit">여기까지 이야기했어요</string>
     <string name="peer_closed_failed">답을 만들지 못했어요</string>
-    <string name="peer_stop">그만두기</string>
+    <string name="peer_stop">이야기 끝내기</string>
+    <string name="peer_stop_title">%1$s님과의 이야기를 끝낼까요?</string>
+    <string name="peer_stop_message">%1$s님 쪽에는 이야기를 마친 것으로 보여요. 다시 이을 수 없어요.</string>
     <string name="peer_approve_appointment">확정</string>
     <string name="peer_approve_action">해 주세요</string>
     <string name="peer_reject">안 할래요</string>
+    <string name="peer_reject_appointment">이 시간은 안 돼요</string>
+    <string name="peer_reject_title">이 시간은 안 된다고 할까요?</string>
+    <string name="peer_reject_message">내 피클이 거절을 받아 다른 시각을 말하거나 이야기를 마쳐요.</string>
+    <string name="peer_reject_send">거절 보내기</string>
+    <string name="peer_back">돌아가기</string>
     <string name="peer_reject_text">다른 말 전하기 (선택)</string>
     <string name="peer_waiting_other">상대 확인을 기다리는 중</string>
-    <string name="peer_proposal_agreed">확정</string>
+    <string name="peer_proposal_agreed">확정했어요</string>
     <string name="peer_proposal_rejected">약속이 잡히지 않았어요</string>
     <string name="peer_proposal_void">지난 제안</string>
     <string name="peer_proposal_cancelled">취소한 약속</string>
     <string name="peer_action_from">%1$s님과 나눈 말로 만든 내용</string>
     <string name="peer_cancel_appointment">약속 취소</string>
-    <string name="peer_cancel_appointment_confirm">상대에게도 취소로 알려요</string>
+    <string name="peer_cancel_appointment_confirm">상대에게 취소로 알려지며 되돌릴 수 없어요.</string>
+    <string name="peer_cancel_title">%1$s님 약속을 취소할까요?</string>
+    <string name="peer_cancel_title_at">%1$s %2$s님 약속을 취소할까요?</string>
+    <string name="peer_keep">그대로 두기</string>
+    <string name="peer_check">확인해 주세요</string>
+    <string name="peer_outside">바깥에서 온 내용</string>
+    <string name="peer_quoted">“%1$s”</string>
+    <string name="peer_arrow">→</string>
+    <string name="peer_time_changed">시각이 바뀌었어요: %1$s → %2$s. 다시 확인해 주세요.</string>
+    <string name="peer_failed_title">보내지 못했어요</string>
 
     <string name="peer_question_from">%1$s님 일로 피클이 묻는 것</string>
     <string name="peer_answer_hint">답은 %1$s님 쪽에 전해질 수 있어요</string>
@@ -42,9 +59,29 @@
     <string name="peer_skip">답하지 않기</string>
 
     <string name="peer_dismiss">취소</string>
-    <string name="peer_ok">확인</string>
     <string name="peer_not_found">찾을 수 없는 대화예요</string>
     <string name="peer_load_failed">불러오지 못했어요</string>
     <string name="peer_changed">내용이 바뀌었어요. 다시 확인해 주세요.</string>
-    <string name="peer_send_failed">보내지 못했어요. 다시 시도해 주세요.</string>
+    <string name="peer_send_failed">다시 시도해 주세요.</string>
+
+    <string name="contacts_add">연락처 추가</string>
+    <string name="contact_alerts">알림</string>
+    <string name="contact_pickle">피클</string>
+    <string name="contact_person">사람</string>
+    <string name="contact_rotate_title">새 ID를 받을까요?</string>
+    <string name="contact_unsaved_title">저장하지 않고 나갈까요?</string>
+    <string name="contact_delete_title">%1$s님을 삭제할까요?</string>
+    <string name="contact_block_title">%1$s님을 차단할까요?</string>
+    <string name="invite_link_new">방금 만든 링크</string>
+    <string name="invite_link_none">살아 있는 초대 링크가 없어요</string>
+    <string name="errand_agreed_at">확정 · %1$s</string>
+    <string name="level_stranger_detail">내 이름과 피클 이름</string>
+    <string name="level_acquaintance_detail">이름, 일반·취미</string>
+    <string name="level_close_detail">이름, 일반·취미, 일정·장소</string>
+    <string name="level_all_detail">위의 것과 건강·돈·관계·신념·그 밖</string>
+    <string name="fact_detail">%1$s · %2$s</string>
+    <string name="fact_edit_title">아는 것 고치기</string>
+    <string name="fact_level_question">누구에게까지 말해도 되나요</string>
+    <string name="fact_level_rule">건강·돈·관계·신념·그 밖은 「전부 공유」에만 말해요.</string>
+    <string name="fact_delete_title">이 아는 것을 삭제할까요?</string>
 </resources>

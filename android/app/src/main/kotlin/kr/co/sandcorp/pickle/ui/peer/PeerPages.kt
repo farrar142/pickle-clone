@@ -1,6 +1,9 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,12 +11,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,24 +21,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleField
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.BlockedPerson
 import kr.co.sandcorp.pickle.protocol.Fact
 import kr.co.sandcorp.pickle.protocol.NeverItem
-import androidx.compose.foundation.layout.Arrangement
-import kr.co.sandcorp.pickle.designsystem.ButtonKind
-import kr.co.sandcorp.pickle.designsystem.EmptyView
-import kr.co.sandcorp.pickle.designsystem.ErrorBox
-import kr.co.sandcorp.pickle.designsystem.ListRow
-import kr.co.sandcorp.pickle.designsystem.PickleButton
-import kr.co.sandcorp.pickle.designsystem.PickleField
 
 private const val NEVER_MAX = 100
 
@@ -145,17 +144,24 @@ internal fun FactsPage(ui: ContactsUi) {
     val loader = rememberLoad<List<Fact>>(Unit) { ui.service.facts() }
     val change = rememberChanges(loader.reload)
     var editing by remember { mutableStateOf<Fact?>(null) }
+    var deleting by remember { mutableStateOf<Fact?>(null) }
     Column(Modifier.fillMaxSize()) {
-        if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
+        if (change.failed) ErrorBox(stringResource(R.string.error_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
         LoadContent(loader, R.string.list_failed) { facts ->
-            if (facts.isEmpty()) return@LoadContent Centered(stringResource(R.string.facts_empty))
+            if (facts.isEmpty()) return@LoadContent EmptyView(stringResource(R.string.facts_empty))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(facts, key = { it.id }) { f ->
                     val category = CATEGORIES.firstOrNull { it.first == f.category }?.second ?: R.string.category_other
-                    PeerRow(f.text, "${stringResource(category)} · ${stringResource(levelLabel(f.minLevel))}") {
-                        TextButton(onClick = { editing = f }) { Text(stringResource(R.string.fact_edit)) }
-                        TextButton(onClick = { change({ ui.service.deleteFact(f.id) }) {} }) { Text(stringResource(R.string.contact_delete)) }
-                    }
+                    ListRow(
+                        f.text,
+                        detail = stringResource(R.string.fact_detail, stringResource(category), stringResource(levelLabel(f.minLevel))),
+                        below = {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                PickleButton(stringResource(R.string.fact_edit), { editing = f }, kind = ButtonKind.Text)
+                                PickleButton(stringResource(R.string.contact_delete), { deleting = f }, kind = ButtonKind.TextDanger)
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -166,40 +172,52 @@ internal fun FactsPage(ui: ContactsUi) {
             change({ ui.service.updateFact(next.id, next.text, next.category, next.minLevel) }) {}
         }
     }
+    deleting?.let { fact ->
+        PickleConfirmDialog(
+            title = stringResource(R.string.fact_delete_title),
+            message = fact.text,
+            confirm = stringResource(R.string.contact_delete),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
+            onDismiss = { deleting = null },
+            onConfirm = {
+                deleting = null
+                change({ ui.service.deleteFact(fact.id) }) {}
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FactDialog(fact: Fact, onDismiss: () -> Unit, onSave: (Fact) -> Unit) {
     var draft by remember(fact) { mutableStateOf(fact) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(draft.text, { draft = draft.copy(text = it) }, modifier = Modifier.fillMaxWidth())
-                Chips(CATEGORIES, draft.category, enabled = { true }) { draft = draft.copy(category = it, minLevel = categoryLevel(it)) }
-                // 민감한 분류는 「전부 공유」 아래로 내리지 못한다.
-                val locked = categoryLevel(draft.category) == "all"
-                Chips(CONTACT_LEVELS, draft.minLevel, enabled = { !locked || it == "all" }) { draft = draft.copy(minLevel = it) }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(draft.copy(text = draft.text.trim())) }, enabled = draft.text.isNotBlank()) {
-                Text(stringResource(R.string.vault_update))
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    )
-}
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun Chips(options: List<Pair<String, Int>>, selected: String, enabled: (String) -> Boolean, onSelect: (String) -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm),
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(PickleTheme.spacing.sm),
+    PickleConfirmDialog(
+        title = stringResource(R.string.fact_edit_title),
+        confirm = stringResource(R.string.vault_update),
+        dismiss = stringResource(R.string.cancel),
+        confirmEnabled = draft.text.isNotBlank(),
+        onDismiss = onDismiss,
+        onConfirm = { onSave(draft.copy(text = draft.text.trim())) },
     ) {
-        for ((value, label) in options) {
-            FilterChip(selected = value == selected, onClick = { onSelect(value) }, enabled = enabled(value), label = { Text(stringResource(label)) })
+        PickleField(draft.text, { draft = draft.copy(text = it) }, stringResource(R.string.fact_edit_title), singleLine = false, showLabel = false)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+            for ((value, label) in CATEGORIES) {
+                FilterChip(
+                    selected = value == draft.category,
+                    onClick = { draft = draft.copy(category = value, minLevel = categoryLevel(value)) },
+                    label = { Text(stringResource(label)) },
+                )
+            }
+        }
+        // 민감한 분류는 「전부 공유」 아래로 내리지 못한다.
+        val locked = categoryLevel(draft.category) == "all"
+        Text(stringResource(R.string.fact_level_question), style = MaterialTheme.typography.labelMedium)
+        Text(stringResource(R.string.fact_level_rule), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.selectableGroup()) {
+            for ((level, _) in CONTACT_LEVELS) {
+                LevelRow(level, draft.minLevel == level, enabled = !locked || level == "all") { draft = draft.copy(minLevel = level) }
+            }
         }
     }
 }

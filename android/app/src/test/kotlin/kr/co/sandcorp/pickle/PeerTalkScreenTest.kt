@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle
 
+import kr.co.sandcorp.pickle.ui.peer.parseStartsAt
+import kr.co.sandcorp.pickle.ui.peer.changed
 import android.app.NotificationManager
 import android.content.Context
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -46,7 +48,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /** 가짜 서버: 부른 것을 적고 정한 값을 준다. */
-private class FakePeerTalk : PeerTalk {
+internal class FakePeerTalk : PeerTalk {
     override val changes = MutableSharedFlow<String?>(extraBufferCapacity = 4)
     val calls = mutableListOf<String>()
     var errand = PeerErrand("e1", state = "active", contactName = "민수")
@@ -57,9 +59,13 @@ private class FakePeerTalk : PeerTalk {
 
     override suspend fun errand(id: String) = ApiResult.Ok(errand)
 
+    /** 답하는 동안 서버에서 바뀌는 모습. */
+    var changeOnAnswer: PeerErrand? = null
+
     override suspend fun cancelErrand(id: String) = record("cancel $id")
 
-    override suspend fun answerProposal(id: String, version: Int, approve: Boolean, text: String?) = record("proposal $id v$version $approve $text")
+    override suspend fun answerProposal(id: String, version: Int, approve: Boolean, text: String?) =
+        record("proposal $id v$version $approve $text").also { changeOnAnswer?.let { errand = it } }
 
     override suspend fun cancelProposal(id: String) = record("cancelProposal $id")
 
@@ -156,8 +162,9 @@ class PeerTalkScreenTest {
         showCard("peer-card", case)
         click("안 할래요")
         assertTrue(talk.calls.isEmpty())
-        rule.onNodeWithText("다른 말 전하기 (선택)").performTextInput("일요일은 어때")
-        rule.onAllNodesWithText("안 할래요")[1].performClick()
+        rule.onNodeWithContentDescription("다른 말 전하기 (선택)").performTextInput("일요일은 어때")
+        rule.onNodeWithText("이 시간은 안 된다고 할까요?").assertExists()
+        click("거절 보내기")
         rule.waitForIdle()
         assertEquals(listOf("proposal ${state["proposalId"]!!.jsonPrimitive.content} v${state["version"]!!.jsonPrimitive.content} false 일요일은 어때"), talk.calls)
     }
@@ -184,9 +191,10 @@ class PeerTalkScreenTest {
         click("자세히")
         rule.onNodeWithText("토요일 저녁 돼?").assertExists()
         rule.onNodeWithText("확정했어요").assertExists()
-        rule.onNodeWithText("그만두기").assertDoesNotExist()
+        rule.onNodeWithText("이야기 끝내기").assertDoesNotExist()
         rule.onNodeWithText("약속 취소").performScrollTo().performClick()
-        rule.onNodeWithText("상대에게도 취소로 알려요").assertExists()
+        rule.onNodeWithText("민수님 약속을 취소할까요?").assertExists()
+        rule.onNodeWithText("상대에게 취소로 알려지며 되돌릴 수 없어요.").assertExists()
         rule.onAllNodesWithText("약속 취소")[1].performClick()
         rule.waitForIdle()
         assertEquals(listOf("cancelProposal p1"), talk.calls)
@@ -200,14 +208,55 @@ class PeerTalkScreenTest {
         showCard("peer-result", 0)
         click("자세히")
         rule.onNodeWithText("좋아하는 음식은?").assertExists()
-        rule.onNodeWithText("뭐 좋아해?").assertExists()
+        rule.onNodeWithText("“뭐 좋아해?”").assertExists()
         rule.onNodeWithText("답은 민수님 쪽에 전해질 수 있어요", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("답하기").assertIsNotEnabled()
-        rule.onNodeWithText("답").performTextInput("국수")
-        rule.onNodeWithText("답하기").performScrollTo().performClick()
-        rule.onNodeWithText("답하지 않기").performScrollTo().performClick()
+        rule.onNodeWithContentDescription("답").performTextInput("국수")
+        click("답하기")
+        click("답하지 않기")
         rule.waitForIdle()
         assertEquals(listOf("question q1 국수", "question q1 null"), talk.calls)
+    }
+
+    private fun appointment(version: Int, time: String, status: String = "open") =
+        PeerProposal("p$version", version, "appointment", listOf(PeerRow("시각", "2030년 12월 26일 (목) $time")), null, status)
+
+    private fun waiting(vararg proposals: PeerProposal) =
+        PeerErrand("e1", state = "waiting_owner", contactName = "민수", messages = listOf(PeerMessage(false, "그때 어때요?")), proposals = proposals.toList())
+
+    @Test
+    fun 답하는_사이_시각이_바뀌면_앞뒤를_말하고_바뀐_자리를_짚는다() {
+        talk.errand = waiting(appointment(1, "19:00"))
+        talk.answer = ApiResult.Failure(409, null)
+        talk.changeOnAnswer = waiting(appointment(1, "19:00", "void"), appointment(2, "20:00"))
+        showCard("peer-result", 0)
+        click("자세히")
+        click("확정")
+        rule.onNodeWithText("보내지 못했어요").assertExists()
+        rule.onNodeWithText("시각이 바뀌었어요: 19:00 → 20:00. 다시 확인해 주세요.").assertExists()
+        click("닫기")
+        rule.onNodeWithText("2030년 12월 26일 (목) 19:00 → 20:00").assertExists()
+        rule.onNodeWithText("지난 제안").assertDoesNotExist()
+        rule.onNodeWithText("이 시간은 안 돼요").assertExists()
+    }
+
+    @Test
+    fun 이야기_끝내기는_확인을_거친다() {
+        talk.errand = waiting(appointment(1, "19:00"))
+        showCard("peer-result", 0)
+        click("자세히")
+        click("이야기 끝내기")
+        rule.onNodeWithText("민수님과의 이야기를 끝낼까요?").assertExists()
+        assertTrue(talk.calls.isEmpty())
+        rule.onAllNodesWithText("이야기 끝내기")[1].performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("cancel e1"), talk.calls)
+    }
+
+    @Test
+    fun 올해_약속은_연도를_빼고_날짜가_바뀌면_통째로_견준다() {
+        assertEquals("12월 26일 (목) 19:00", parseStartsAt("2030년 12월 26일 (목) 19:00")!!.full(2030))
+        assertEquals("12월 26일 (목) 19:00" to "12월 27일 (금) 19:00", changed("2030년 12월 26일 (목) 19:00", "2030년 12월 27일 (금) 19:00", 2030).let { it.from to it.to })
     }
 
     private fun showInbox() {
@@ -221,7 +270,7 @@ class PeerTalkScreenTest {
         talk.inbox = listOf(PeerInboxItem("e9", "지수", "안녕"))
         talk.changes.tryEmit(null)
         rule.waitForIdle()
-        rule.onNodeWithText("지수").assertExists()
+        rule.onNodeWithText("지수님 피클").assertExists()
     }
 
     @Test
@@ -230,7 +279,7 @@ class PeerTalkScreenTest {
         showInbox()
         click("연락처에 추가")
         click("차단")
-        rule.onNodeWithText("지수님의 말을 더 받지 않아요. 기다리던 말은 지워져요").assertExists()
+        rule.onNodeWithText("지수님 피클을 차단할까요?").assertExists()
         rule.onAllNodesWithText("차단")[1].performClick()
         rule.waitForIdle()
         assertEquals(listOf("add e9", "block e9"), talk.calls)

@@ -4,21 +4,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -29,12 +21,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -45,7 +35,19 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.Contact
 import kr.co.sandcorp.pickle.protocol.ErrandSummary
-import kr.co.sandcorp.pickle.ui.SubPage
+import androidx.compose.foundation.selection.selectableGroup
+import kr.co.sandcorp.pickle.protocol.ErrandProposal
+import kr.co.sandcorp.pickle.designsystem.AskBadge
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleField
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.SwitchRow
 
 private const val NOTE_MAX = 500
 private const val ALIAS_MAX = 20
@@ -62,15 +64,15 @@ private fun aliasProblem(alias: String, others: List<String>): Int? = when {
     else -> null
 }
 
-/** 연락처 상세: 별명·단계·당부 문구·알림 끄기·용건·삭제·차단. */
+/** 연락처 상세: 별명·단계·당부 문구·알림·용건·삭제·차단. */
 @Composable
 internal fun ContactDetail(ui: ContactsUi, id: String, onErrand: ((String) -> Unit)?, onBack: () -> Unit, onRemoved: () -> Unit) {
     val loader = rememberLoad(id) { ui.service.contacts() }
     val contact = loader.value?.contacts?.firstOrNull { it.id == id }
-    SubPage(contact?.alias.orEmpty(), onBack) {
+    PeerPage(contact?.alias.orEmpty(), onBack) {
         LoadContent(loader, R.string.contacts_failed) {
             if (contact == null) {
-                Centered(stringResource(R.string.contact_gone))
+                EmptyView(stringResource(R.string.contact_gone))
             } else {
                 val others = loader.value?.contacts.orEmpty().filter { it.id != id }.map { it.alias }
                 Detail(ui, contact, others, loader.reload, onErrand, onRemoved)
@@ -87,12 +89,14 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     var removing by rememberSaveable { mutableStateOf<Removal?>(null) }
     var failed by remember { mutableStateOf(false) }
     val errands = rememberLoad<List<ErrandSummary>>(contact.id) { ui.service.errands(contact.id) }
-    var hasAppointment by remember { mutableStateOf(false) }
+    // 확정한 용건의 약속: 시각을 보이고, 삭제·차단 전에 취소할 것을 알린다.
+    var appointments by remember { mutableStateOf(emptyMap<String, ErrandProposal>()) }
     LaunchedEffect(errands.value) {
-        hasAppointment = errands.value.orEmpty().filter { it.closedReason == "agreed" }.any { errand ->
+        appointments = errands.value.orEmpty().filter { it.closedReason == "agreed" }.mapNotNull { errand ->
             val r = ui.service.proposals(errand.id)
-            r is ApiResult.Ok && r.value.any { it.kind == "appointment" && it.cancellable }
-        }
+            val found = (r as? ApiResult.Ok)?.value.orEmpty().filter { it.kind == "appointment" }.maxByOrNull { it.version }
+            found?.let { errand.id to it }
+        }.toMap()
     }
     fun run(call: suspend () -> ApiResult<Unit>, done: () -> Unit = reload) {
         failed = false
@@ -148,10 +152,11 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
     }
     // 앱을 내려 두는 것도 떠나는 것이다.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { scope.launch { saveNow() } }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
-        if (failed) ErrorText(stringResource(R.string.error_save_failed))
+    val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
+        if (failed) ErrorBox(stringResource(R.string.error_save_failed), side)
         Field(
-            R.string.contact_alias,
+            stringResource(R.string.contact_alias),
             alias,
             {
                 alias = it.take(ALIAS_MAX)
@@ -161,88 +166,72 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             singleLine = true,
             onDone = { focus.clearFocus() },
         ) { scope.launch { saveNow() } }
-        Section(R.string.contact_level)
-        for ((level, label) in CONTACT_LEVELS) {
-            val on = contact.level == level
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
-                    .selectable(selected = on, role = Role.RadioButton) { if (!on) run({ ui.service.update(contact.id, level = level) }) }
-                    .padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = on, onClick = null)
-                Text(
-                    stringResource(label),
-                    modifier = Modifier.padding(start = PickleTheme.spacing.md),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
+        SectionTitle(stringResource(R.string.contact_level))
+        Column(Modifier.selectableGroup()) {
+            for ((level, _) in CONTACT_LEVELS) {
+                val on = contact.level == level
+                LevelRow(level, on) { if (!on) run({ ui.service.update(contact.id, level = level) }) }
             }
         }
-        Field(R.string.contact_note, note, { note = it.take(NOTE_MAX) }, error = noteError, singleLine = false) { scope.launch { saveNow() } }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
-                .toggleable(value = contact.muted, role = Role.Switch) { on -> run({ ui.service.update(contact.id, muted = on) }) }
-                .padding(horizontal = PickleTheme.spacing.screenHorizontal),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.contact_mute), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Switch(checked = contact.muted, onCheckedChange = null)
+        SectionTitle(stringResource(R.string.contact_note))
+        Field(stringResource(R.string.contact_note), note, { note = it.take(NOTE_MAX) }, error = noteError, singleLine = false, showLabel = false) {
+            scope.launch { saveNow() }
         }
-        Section(R.string.contact_errands)
+        // 저장하는 값은 「끄기」(muted)이고 보이는 스위치는 그 반대다.
+        SwitchRow(stringResource(R.string.contact_alerts), !contact.muted, { on -> run({ ui.service.update(contact.id, muted = !on) }) })
+        SectionTitle(stringResource(R.string.contact_errands))
         errands.value?.let { list ->
-            if (list.isEmpty()) Note(stringResource(R.string.contact_no_errands), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
-            for (e in list) PeerRow(e.firstLine, stringResource(errandLabel(e)), onClick = onErrand?.let { open -> { open(e.id) } })
+            if (list.isEmpty()) {
+                Text(stringResource(R.string.contact_no_errands), side.padding(vertical = PickleTheme.spacing.md), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            for (e in list) ErrandRow(e, appointments[e.id], onErrand?.let { open -> { open(e.id) } })
         }
         Row(Modifier.fillMaxWidth().padding(PickleTheme.spacing.sm)) {
             for (kind in Removal.entries) {
-                TextButton(onClick = { removing = kind }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(kind.label), color = MaterialTheme.colorScheme.error)
-                }
+                PickleButton(stringResource(kind.label), { removing = kind }, Modifier.weight(1f), ButtonKind.TextDanger)
             }
         }
     }
     pendingLeave?.let { proceed ->
-        AlertDialog(
-            onDismissRequest = { pendingLeave = null },
-            text = { blockedBy?.let { Text(stringResource(it)) } },
-            confirmButton = { TextButton(onClick = { pendingLeave = null }) { Text(stringResource(R.string.contact_keep_editing)) } },
-            dismissButton = {
-                TextButton(onClick = {
-                    pendingLeave = null
-                    proceed()
-                }) { Text(stringResource(R.string.contact_discard), color = MaterialTheme.colorScheme.error) }
+        PickleConfirmDialog(
+            title = stringResource(R.string.contact_unsaved_title),
+            message = blockedBy?.let { stringResource(it) },
+            confirm = stringResource(R.string.contact_discard),
+            dismiss = stringResource(R.string.contact_keep_editing),
+            danger = true,
+            onDismiss = { pendingLeave = null },
+            onConfirm = {
+                pendingLeave = null
+                proceed()
             },
         )
     }
     removing?.let { kind ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text(stringResource(kind.label)) },
-            text = {
-                Column {
-                    Text(stringResource(kind.warning, contact.alias))
-                    if (hasAppointment) Text(stringResource(R.string.contact_keeps_appointment))
-                }
+        val kept = errands.value.orEmpty().firstOrNull { appointments[it.id]?.cancellable == true }
+        val warning = stringResource(kind.warning, contact.alias)
+        val keeps = kept?.let { stringResource(R.string.contact_keeps_appointment, it.firstLine) }
+        PickleConfirmDialog(
+            title = stringResource(kind.title, contact.alias),
+            message = listOfNotNull(warning, keeps).joinToString("\n\n"),
+            confirm = stringResource(kind.label),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
+            onDismiss = { removing = null },
+            onConfirm = {
+                removing = null
+                run({ if (kind == Removal.Delete) ui.service.delete(contact.id) else ui.service.block(contact.id) }, onRemoved)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    removing = null
-                    run({ if (kind == Removal.Delete) ui.service.delete(contact.id) else ui.service.block(contact.id) }, onRemoved)
-                }) { Text(stringResource(kind.label), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
 
-private enum class Removal(val label: Int, val warning: Int) {
-    Delete(R.string.contact_delete, R.string.contact_delete_warning),
-    Block(R.string.contact_block, R.string.contact_block_warning),
+private enum class Removal(val label: Int, val title: Int, val warning: Int) {
+    Delete(R.string.contact_delete, R.string.contact_delete_title, R.string.contact_delete_warning),
+    Block(R.string.contact_block, R.string.contact_block_title, R.string.contact_block_warning),
 }
 
 private fun errandLabel(e: ErrandSummary): Int = when (e.state) {
-    "held", "waiting_owner" -> R.string.errand_waiting
+    "held" -> R.string.errand_waiting
     "active" -> R.string.errand_active
     else -> when (e.closedReason) {
         "agreed" -> if (e.appointmentCancelled) R.string.peer_proposal_cancelled else R.string.errand_agreed
@@ -254,39 +243,55 @@ private fun errandLabel(e: ErrandSummary): Int = when (e.state) {
 }
 
 @Composable
-private fun Section(title: Int) {
-    Text(
-        stringResource(title),
-        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun ErrandRow(e: ErrandSummary, appointment: ErrandProposal?, onClick: (() -> Unit)?) {
+    val mine = e.state == "waiting_owner"
+    val start = appointment?.takeIf { e.closedReason == "agreed" && !e.appointmentCancelled }?.let { startsAtOf(it.rows) }
+    ListRow(
+        e.firstLine,
+        detail = when {
+            mine -> null
+            start != null -> stringResource(R.string.errand_agreed_at, start.short())
+            else -> stringResource(errandLabel(e))
+        },
+        onClick = onClick,
+        trailing = onClick?.let { { Chevron() } },
+        below = if (mine) {
+            { AskBadge(stringResource(R.string.peer_state_waiting)) }
+        } else {
+            null
+        },
     )
 }
 
 /** 칸을 벗어나면 [onLeave] 하는 글 칸. 저장 버튼은 없다. */
 @Composable
 private fun Field(
-    label: Int,
+    label: String,
     value: String,
     onValue: (String) -> Unit,
     error: Int?,
     singleLine: Boolean,
+    showLabel: Boolean = true,
     onDone: (() -> Unit)? = null,
     onLeave: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    OutlinedTextField(
+    PickleField(
         value,
         onValue,
-        label = { Text(stringResource(label)) },
-        singleLine = singleLine,
-        isError = error != null,
-        supportingText = { Text(error?.let { stringResource(it) }.orEmpty()) },
-        keyboardOptions = KeyboardOptions(imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
-        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal).onFocusChanged {
+        label,
+        Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            .then(if (showLabel) Modifier else Modifier.padding(top = PickleTheme.spacing.sm))
+            .onFocusChanged {
             if (focused && !it.isFocused) onLeave()
             focused = it.isFocused
         },
+        error = error?.let { stringResource(it) },
+        // 오류가 없어도 한 줄을 두어 아래 항목이 밀리지 않는다.
+        help = "",
+        singleLine = singleLine,
+        showLabel = showLabel,
+        keyboardOptions = KeyboardOptions(imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
     )
 }

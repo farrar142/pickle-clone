@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import kr.co.sandcorp.pickle.designsystem.BottomDock
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -17,12 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +47,14 @@ import kr.co.sandcorp.pickle.designsystem.QrLight
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ContactLink
+import androidx.compose.ui.text.TextStyle
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.InitialAvatar
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleField
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 
 private val BARE_ID = Regex("[A-Za-z0-9]{1,32}")
 
@@ -65,27 +69,32 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
     var confirming by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     val submit = { input.trim().takeIf { it.isNotEmpty() }?.let(onFound) ?: Unit }
+    val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
+    val wide = side.fillMaxWidth()
     Column(
-        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.lg),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val id = rotated ?: mine.value
         if (id != null) {
             val link = ContactLink.of(ui.serverBaseUrl, id)
-            Note(stringResource(R.string.contact_my_id))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(id, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-                TextButton(onClick = { copy(context, id) }) { Text(stringResource(R.string.contact_copy)) }
+            Row(wide, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.contact_my_id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(id, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+                PickleButton(stringResource(R.string.contact_copy), { copy(context, id) }, kind = ButtonKind.Text)
             }
             QrImage(link, stringResource(R.string.contact_my_qr))
-            Button(onClick = { share(context, link) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.contact_share_link)) }
+            PickleButton(stringResource(R.string.contact_share_link), { share(context, link) }, wide)
         } else if (mine.state is Load.Failed || mine.state is Load.Missing) {
-            ErrorText(stringResource(R.string.contact_id_failed))
-            TextButton(onClick = mine.reload) { Text(stringResource(R.string.connect_retry)) }
+            ErrorBox(stringResource(R.string.contact_id_failed), side)
+            PickleButton(stringResource(R.string.connect_retry), mine.reload, kind = ButtonKind.Text)
         }
-        OutlinedButton(
-            onClick = {
+        PickleButton(
+            stringResource(R.string.contact_scan),
+            {
                 scope.launch {
                     error = null
                     val read = try {
@@ -100,38 +109,40 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
                     if (found != null) onFound(found) else error = R.string.contact_not_found
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.contact_scan)) }
-        OutlinedTextField(
-            value = input,
-            onValueChange = { input = it },
-            label = { Text(stringResource(R.string.contact_their_id)) },
-            singleLine = true,
+            wide,
+            ButtonKind.Outline,
+        )
+        SectionTitle(stringResource(R.string.contact_their_id))
+        PickleField(
+            input,
+            { input = it },
+            stringResource(R.string.contact_their_id),
+            side,
+            showLabel = false,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.fillMaxWidth(),
         )
-        Button(onClick = { submit() }, enabled = input.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.confirm)) }
-        error?.let { ErrorText(stringResource(it)) }
-        OutlinedButton(onClick = onInvite, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.invite_link_create)) }
-        if (id != null) TextButton(onClick = { confirming = true }) { Text(stringResource(R.string.contact_rotate)) }
+        PickleButton(stringResource(R.string.confirm), { submit() }, wide, enabled = input.isNotBlank())
+        error?.let { ErrorBox(stringResource(it), side) }
+        PickleButton(stringResource(R.string.invite_link_create), onInvite, wide, ButtonKind.Outline)
+        if (id != null) PickleButton(stringResource(R.string.contact_rotate), { confirming = true }, kind = ButtonKind.Text)
     }
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.contact_rotate)) },
-            text = { Text(stringResource(R.string.contact_rotate_warning)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    scope.launch {
-                        val r = ui.service.rotateId()
-                        if (r is ApiResult.Ok) rotated = r.value
-                        error = if (r is ApiResult.Ok) null else R.string.error_save_failed
-                    }
-                }) { Text(stringResource(R.string.confirm)) }
+        PickleConfirmDialog(
+            title = stringResource(R.string.contact_rotate_title),
+            message = stringResource(R.string.contact_rotate_warning),
+            confirm = stringResource(R.string.contact_rotate),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                scope.launch {
+                    val r = ui.service.rotateId()
+                    if (r is ApiResult.Ok) rotated = r.value
+                    error = if (r is ApiResult.Ok) null else R.string.error_save_failed
+                }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
 }
@@ -147,31 +158,45 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
     // 400 `self_contact`: 내 ID 를 넣었다.
     val failedText = if ((found.state as? Load.Failed)?.status == 400) R.string.contact_self else R.string.contact_lookup_failed
     LoadContent(found, failedText, missing = R.string.contact_not_found) { person ->
-        Column(
-            Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
-            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(person.pickleName, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(person.ownerName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            // 같은 별명이 이미 있으면 ID 끝 4자로 가른다(명세 §7).
-            if (contacts.value?.contacts.orEmpty().any { it.alias == person.pickleName || it.alias == person.ownerName }) {
-                Note(stringResource(R.string.contact_same_alias, contactId.filter(Char::isLetterOrDigit).takeLast(4).uppercase()))
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                InitialAvatar(person.ownerName)
+                Named(R.string.contact_pickle, person.pickleName, MaterialTheme.typography.titleLarge)
+                Named(R.string.contact_person, person.ownerName, MaterialTheme.typography.bodyLarge)
+                // 같은 별명이 이미 있으면 ID 끝 4자로 가른다(명세 §7).
+                if (contacts.value?.contacts.orEmpty().any { it.alias == person.pickleName || it.alias == person.ownerName }) {
+                    ErrorBox(stringResource(R.string.contact_same_alias, contactId.filter(Char::isLetterOrDigit).takeLast(4).uppercase()))
+                }
+                if (failed) ErrorBox(stringResource(R.string.contact_add_failed))
             }
-            Button(
-                onClick = {
-                    adding = true
-                    failed = false
-                    scope.launch {
-                        if (ui.service.add(contactId) is ApiResult.Ok) onAdded() else failed = true
-                        adding = false
-                    }
-                },
-                enabled = !adding,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.contact_add)) }
-            if (failed) ErrorText(stringResource(R.string.contact_add_failed))
+            BottomDock {
+                PickleButton(
+                  stringResource(R.string.contact_add),
+                  {
+                      adding = true
+                      failed = false
+                      scope.launch {
+                          if (ui.service.add(contactId) is ApiResult.Ok) onAdded() else failed = true
+                          adding = false
+                      }
+                  },
+                  Modifier.fillMaxWidth(),
+                  enabled = !adding,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun Named(label: Int, name: String, style: TextStyle) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(name, style = style, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 

@@ -59,8 +59,7 @@ fun PeerTalkHost(
     val scope = rememberCoroutineScope()
     var answering by remember { mutableStateOf(emptySet<String>()) }
     var rejecting by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var failure by remember { mutableStateOf<Int?>(null) }
+    var failure by remember { mutableStateOf<Failure?>(null) }
 
     fun answer(proposalId: String, version: Int, approve: Boolean, text: String? = null) {
         if (proposalId in answering) return
@@ -68,8 +67,7 @@ fun PeerTalkHost(
         scope.launch {
             val failed = talk.answerProposal(proposalId, version, approve, text).failure()
             answering = answering - proposalId
-            failure = failed?.res
-            error = failed?.server
+            failure = failed
         }
     }
 
@@ -106,10 +104,7 @@ fun PeerTalkHost(
             answer(proposalId, version, false, text)
         }
     }
-    FailureDialog(failure, error) {
-        failure = null
-        error = null
-    }
+    FailureDialog(failure) { failure = null }
 }
 
 /** 채팅 위를 다 덮는 화면. */
