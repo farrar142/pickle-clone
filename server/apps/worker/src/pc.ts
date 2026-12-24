@@ -385,7 +385,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
       const [asked] = await ctx.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, ctx.taskId), eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`));
       if (asked!.n >= PC_APPROVALS_PER_TASK) return failed(tool, input, `이 작업에서 더 승인을 받을 수 없다(${PC_APPROVALS_PER_TASK}번). 지금까지의 결과로 마무리한다.`);
       const { nonce, expiresAt, folder, reasons } = reply.ask;
-      return { wait: approvalWait(pc, { pcId: pc.id, taskId: ctx.taskId, seq, tool, input, folder, reasons, nonce, expiresAt, ...(reply.ask.outside !== undefined ? { outside: reply.ask.outside } : {}) }) };
+      return { wait: approvalWait(pc, { pcId: pc.id, taskId: ctx.taskId, seq, tool, input, folder, reasons, nonce, expiresAt, ...(reply.ask.targets ? { targets: reply.ask.targets } : {}), ...(reply.ask.outside !== undefined ? { outside: reply.ask.outside } : {}) }) };
     }
     case 'blocked':
       await history.settle('blocked');

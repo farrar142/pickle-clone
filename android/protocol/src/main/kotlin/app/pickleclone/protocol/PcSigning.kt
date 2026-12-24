@@ -91,8 +91,17 @@ private fun quote(out: StringBuilder, s: String) {
     out.append('"')
 }
 
-private fun message(kind: String, vararg fields: Any): String = "pickle.pc.v1.$kind\n" + canonicalJson(
-    JsonArray(fields.map { if (it is Number) JsonPrimitive(it) else JsonPrimitive(it as String) }),
+private fun message(kind: String, vararg fields: Any?): String = "pickle.pc.v1.$kind\n" + canonicalJson(
+    JsonArray(
+        fields.map {
+            when (it) {
+                null -> JsonNull
+                is JsonElement -> it
+                is Number -> JsonPrimitive(it)
+                else -> JsonPrimitive(it as String)
+            }
+        },
+    ),
 )
 
 private fun sha256(text: String): String = base64Url(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
@@ -111,10 +120,19 @@ data class ApprovalStatement(
     val expiresAt: Long,
     /** 있으면 「실행」이 이 일의 바깥 글을 이 번호까지 푼다(명세 08 §10). */
     val outside: Long? = null,
+    /** 내 탭 카드에 보이는 대상. 서명에 담는다(명세 08 §8). */
+    val targets: List<PcTab>? = null,
 )
 
+/** 카드의 탭 하나: PC 가 본 제목과 주소(출처와 경로). */
+data class PcTab(val tab: Long, val title: String, val url: String)
+
+private fun tabsJson(tabs: List<PcTab>) = JsonArray(tabs.map { JsonArray(listOf(JsonPrimitive(it.tab), JsonPrimitive(it.title), JsonPrimitive(it.url))) })
+
 fun approvalMessage(s: ApprovalStatement): String =
-    if (s.outside == null) {
+    if (s.targets != null) {
+        message("approve-tabs", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt, tabsJson(s.targets), s.outside)
+    } else if (s.outside == null) {
         message("approve", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt)
     } else {
         message("approve-release", s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt, s.outside)
