@@ -1,13 +1,15 @@
-import { and, eq, lt } from 'drizzle-orm';
+import { and, eq, lt, ne, notInArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
+import { SELF_PROVIDER } from './selfAuth.js';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { buildLoginUrl, PROVIDERS, randomToken, s256, type Provider } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { verifyInviteToken } from '../tokens.js';
 
-const IDENTITY_PROVIDER = 'sandcorp';
+/** 외부 OIDC 신원의 `auth_identities.provider`. */
+const IDENTITY_PROVIDER = 'oidc';
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // SHA-256 을 base64url 로(패딩 없이)
 
 const START_MAX_PER_WINDOW = 60;
@@ -99,10 +101,11 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   /** 아는 신원이면 그 사용자, 아니면 초대로 가입. 초대가 없거나 이미 쓰였으면 null. */
   async function resolveUser(subject: string, email: string | null, inviteId: string | null): Promise<string | null> {
     const find = async () => {
+      // 앞 판 API 가 옛 공급자 값으로만 만든 사용자도 같은 사람이다.
       const [row] = await db
         .select({ userId: authIdentities.userId })
         .from(authIdentities)
-        .where(and(eq(authIdentities.provider, IDENTITY_PROVIDER), eq(authIdentities.subject, subject)))
+        .where(and(ne(authIdentities.provider, SELF_PROVIDER), eq(authIdentities.subject, subject)))
         .limit(1);
       return row?.userId ?? null;
     };
@@ -112,7 +115,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     try {
       return await db.transaction(async (tx) => {
         const [user] = await tx.insert(users).values({ onboardingStep: 'terms' }).returning({ id: users.id });
-        await tx.insert(authIdentities).values({ userId: user!.id, provider: IDENTITY_PROVIDER, subject, email });
+        // 옛 공급자 행이 있는 DB 에서는 그 값으로도 남긴다: 배포 중이거나 되돌린 앞 판 API 가 이 사람을 찾는다.
+        const [legacy] = await tx
+          .select({ provider: authIdentities.provider })
+          .from(authIdentities)
+          .where(notInArray(authIdentities.provider, [SELF_PROVIDER, IDENTITY_PROVIDER]))
+          .limit(1);
+        const providers = legacy ? [IDENTITY_PROVIDER, legacy.provider] : [IDENTITY_PROVIDER];
+        await tx.insert(authIdentities).values(providers.map((provider) => ({ userId: user!.id, provider, subject, email })));
         if (!(await consumeInvite(tx, inviteId, user!.id, new Date(now())))) throw new SignupRejected();
         return user!.id;
       });

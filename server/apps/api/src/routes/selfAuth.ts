@@ -8,7 +8,7 @@ import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
 import { deviceOf, issueSession } from './session.js';
 
-const PROVIDER = 'self';
+export const SELF_PROVIDER = 'self';
 /** 셀프 서버의 계정은 하나다. */
 const SUBJECT = 'owner';
 const ATTEMPTS_PER_MINUTE = 5;
@@ -36,7 +36,7 @@ export function registerSelfAuthRoutes(app: FastifyInstance, ctx: AppContext, ac
       const [row] = await db
         .select({ userId: authIdentities.userId })
         .from(authIdentities)
-        .where(and(eq(authIdentities.provider, PROVIDER), eq(authIdentities.subject, SUBJECT)))
+        .where(and(eq(authIdentities.provider, SELF_PROVIDER), eq(authIdentities.subject, SUBJECT)))
         .limit(1);
       return row?.userId ?? null;
     };
@@ -45,7 +45,7 @@ export function registerSelfAuthRoutes(app: FastifyInstance, ctx: AppContext, ac
     try {
       return await db.transaction(async (tx) => {
         const [user] = await tx.insert(users).values({ onboardingStep: 'terms' }).returning({ id: users.id });
-        await tx.insert(authIdentities).values({ userId: user!.id, provider: PROVIDER, subject: SUBJECT, email: null });
+        await tx.insert(authIdentities).values({ userId: user!.id, provider: SELF_PROVIDER, subject: SUBJECT, email: null });
         return user!.id;
       });
     } catch (e) {

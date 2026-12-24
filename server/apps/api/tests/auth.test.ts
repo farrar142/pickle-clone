@@ -262,7 +262,7 @@ describe('로그인 중개', () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers['content-type']).toContain('text/html');
       expect(res.body).toContain('앱에서 열기');
-      expect(res.body).toContain(`intent://pickle.test/app/ticket?t=${r.ticket}#Intent;scheme=https;package=kr.co.sandcorp.pickle;end`);
+      expect(res.body).toContain(`intent://pickle.test/app/ticket?t=${r.ticket}#Intent;scheme=https;package=app.pickleclone.test;end`);
       const [t] = await h.t.db.select().from(authTickets).where(eq(authTickets.id, r.ticket!));
       expect(t!.usedAt).toBeNull();
     });
@@ -281,7 +281,7 @@ describe('로그인 중개', () => {
           relation: ['delegate_permission/common.handle_all_urls'],
           target: {
             namespace: 'android_app',
-            package_name: 'kr.co.sandcorp.pickle',
+            package_name: 'app.pickleclone.test',
             sha256_cert_fingerprints: [
               '90:69:6B:51:85:8F:DC:0D:7E:3C:E6:E0:C4:57:11:AD:B2:B5:DA:35:19:77:E9:98:73:7B:4D:20:0F:05:88:AB',
               '92:E2:23:C8:2F:8C:7D:0C:35:D9:63:77:7C:92:FD:BD:45:3E:94:E1:65:84:49:2D:E6:17:BF:E5:71:D9:75:EC',

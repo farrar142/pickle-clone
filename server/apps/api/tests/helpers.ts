@@ -15,6 +15,7 @@ export const TEST_ENV: NodeJS.ProcessEnv = {
   PICKLE_AUTH_CLIENT_ID: 'client-1',
   PICKLE_AUTH_CLIENT_SECRET: 'secret-1',
   PICKLE_AUTH_REDIRECT_URI: 'https://pickle.test/auth/callback',
+  ANDROID_PACKAGE: 'app.pickleclone.test',
   SESSION_JWT_SECRET: 'test-secret-test-secret-test-secret-32',
   INVITE_TOKEN_TTL_SECONDS: '600',
   INVITE_CHECK_MAX_ATTEMPTS: '3',
