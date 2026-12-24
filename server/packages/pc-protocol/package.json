@@ -1,5 +1,6 @@
 {
   "name": "@pickle/pc-protocol",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "dist/index.js",

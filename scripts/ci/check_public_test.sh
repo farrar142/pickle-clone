@@ -4,6 +4,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 script=scripts/ci/check_public.sh
+unset PUBLIC_DENY_WORDS
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/pickle-public.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 FAILS=0
@@ -93,6 +94,23 @@ grep -q 'docs/diagrams/a.html:1' "$tmp/out" || {
   echo 'FAIL 그림의 파일:줄이 없다'
   FAILS=$((FAILS + 1))
 }
+
+# 저장소 밖에서 받는 금지어: 대소문자 없이 내용·경로를 보고, 값은 다시 찍지 않는다. docs/ 도 본다.
+git -C "$repo" rm -q -r -f docs
+deny=$'Zzcorp,\n가나상사'
+expect '금지어가 없으면 통과' 0 env ROOT="$repo" PUBLIC_DENY_WORDS="$deny" bash "$script"
+printf 'kr.co.ZZCORP.app\n' >"$repo/bad.txt"
+git -C "$repo" add bad.txt
+expect '목록이 없으면 건너뜀' 0 env ROOT="$repo" bash "$script"
+expect '금지어는 막음' 1 env ROOT="$repo" PUBLIC_DENY_WORDS="$deny" bash "$script"
+grep -q 'bad.txt:1' "$tmp/out" || { echo 'FAIL 금지어의 파일:줄이 없다'; FAILS=$((FAILS + 1)); }
+grep -qi 'zzcorp' "$tmp/out" && { echo 'FAIL 금지어를 로그에 찍었다'; FAILS=$((FAILS + 1)); }
+git -C "$repo" rm -q -f bad.txt
+mkdir -p "$repo/가나상사"
+echo ok >"$repo/가나상사/a.txt"
+git -C "$repo" add .
+expect '경로의 금지어도 막음' 1 env ROOT="$repo" PUBLIC_DENY_WORDS="$deny" bash "$script"
+grep -q '가나상사' "$tmp/out" && { echo 'FAIL 경로의 금지어를 로그에 찍었다'; FAILS=$((FAILS + 1)); }
 
 if [ "$FAILS" != 0 ]; then
   echo "$FAILS 개 실패"

@@ -15,7 +15,7 @@ export async function markFreshLogin(redis: Redis, sessionId: string): Promise<v
 }
 
 /**
- * 앱은 Sandcorp-Auth 의 `id_token` 을 받지 않는다(서버 중개 로그인). 그래서 지금 구현은 「이 세션이 5분 안의 로그인으로
+ * 앱은 외부 OIDC 의 `id_token` 을 받지 않는다(서버 중개 로그인). 그래서 지금 구현은 「이 세션이 5분 안의 로그인으로
  * 만들어졌는가」를 본다. 앱은 평소 로그인을 다시 하고 새 세션으로 부른다.
  */
 export const sessionReauth = (redis: Redis): ReauthVerifier => ({

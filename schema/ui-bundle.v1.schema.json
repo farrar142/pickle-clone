@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://pickle.sandcorp.co.kr/schema/ui-bundle.v1.schema.json",
+  "$id": "https://pickle.example.com/schema/ui-bundle.v1.schema.json",
   "title": "서버 주도 UI 번들 v1",
   "type": "object",
   "required": ["schema", "name", "version", "root"],

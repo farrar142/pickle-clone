@@ -72,6 +72,8 @@ services:
       DEV_VOICE_ALLOW: ""
       # 접속 코드 로그인은 내 컴퓨터용(compose.self.yaml)이다. 운영·스테이징에서는 켜지지 않는다(명세 08 §16).
       SELF_LOGIN: ""
+      # LOGIN_METHODS 에 code 를 적어도 접속 코드가 없어 api 가 시작하지 않는다(명세 09 §3).
+      SELF_ACCESS_CODE: ""
     depends_on:
       db:
         condition: service_healthy

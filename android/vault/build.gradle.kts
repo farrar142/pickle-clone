@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.co.sandcorp.pickle.vault"
+    namespace = "app.pickleclone.vault"
     compileSdk = 36
 
     defaultConfig {

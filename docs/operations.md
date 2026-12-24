@@ -18,9 +18,9 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## 배포 확인
 
-개인 저장소라 커밋 상태 `sandcorp/deploy` 는 쓸 수 없다. 대신 둘을 본다.
+개인 저장소라 배포 커밋 상태는 쓸 수 없다. 대신 둘을 본다.
 
-- `https://pickle.sandcorp.co.kr/healthz` 가 200
+- `<서버 주소>/healthz` 가 200
 - `production` 브랜치 머리가 배포하려던 main 커밋과 같다: `git ls-remote origin refs/heads/production`
 
 ## 되돌리기

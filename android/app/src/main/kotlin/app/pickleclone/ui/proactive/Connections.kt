@@ -1,0 +1,284 @@
+package app.pickleclone.ui.proactive
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.launch
+import app.pickleclone.R
+import app.pickleclone.designsystem.AddButton
+import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.ErrorBox
+import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.PickleButton
+import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.ResultKind
+import app.pickleclone.designsystem.ResultLine
+import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.designsystem.SwitchRow
+import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ConnectRequest
+import app.pickleclone.protocol.Connection
+import app.pickleclone.protocol.Connections
+import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.cancelSync
+import app.pickleclone.protocol.connections
+import app.pickleclone.protocol.disconnect
+import app.pickleclone.protocol.switchConnection
+import app.pickleclone.vault.Vault
+import app.pickleclone.vault.VaultError
+
+internal const val CONNECTIONS_READY = true
+
+/** 「연결된 앱 및 서비스」의 `editing` 값이 이것으로 시작하면 연결의 하위 화면이다. */
+internal const val CONNECT_PAGE = "connect:"
+
+private fun consentPage(provider: String, connectionId: String? = null, account: String? = null) =
+    "$CONNECT_PAGE$provider:${connectionId.orEmpty()}" + account?.let { ":$it" }.orEmpty()
+
+/**
+ * 「연결된 앱 및 서비스」 위쪽의 「연결」(#470). [onOpen] 에 [CONNECT_PAGE] 로 시작하는 값을 주면 [ConnectPage] 가 열린다.
+ * 서버의 연결 기능이 꺼져 있으면 아무것도 그리지 않는다.
+ */
+@Composable
+internal fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_READY, onOpen: (String?) -> Unit) {
+    val server = LocalProactive.current.server ?: return
+    var attempt by remember { mutableIntStateOf(0) }
+    var data by remember { mutableStateOf<Connections?>(null) }
+    var accessOff by remember { mutableStateOf(false) }
+    LaunchedEffect(server) {
+        server.events.collect { if (it.type == "connection.updated" || it.type == "connection.failed") attempt++ }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { attempt++ }
+    LaunchedEffect(attempt) {
+        (server.sessions.authorized { server.api.connections(it) } as? ApiResult.Ok)?.let { data = it.value }
+        accessOff = data?.connections?.isNotEmpty() == true && vault.accessOff()
+    }
+    val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() } ?: return
+
+    val scope = rememberCoroutineScope()
+    var turningOn by remember { mutableStateOf(false) }
+    val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+
+    Column(Modifier.fillMaxWidth()) {
+        SectionTitle(stringResource(R.string.connect_title))
+        if (accessOff) {
+            Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                ErrorBox(stringResource(R.string.connect_access_off))
+                PickleButton(
+                    stringResource(R.string.connect_access_on),
+                    {
+                        turningOn = true
+                        scope.launch {
+                            if (vault.turnOn() == VaultError.NoKey) vault.openSetup()
+                            turningOn = false
+                            attempt++
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    ButtonKind.Outline,
+                    !turningOn,
+                )
+            }
+        }
+        if (shown.connections.isEmpty()) Text(stringResource(R.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        for (connection in shown.connections) {
+            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
+        }
+        val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
+        if (addable.isNotEmpty()) AddConnection(addable) { onOpen(consentPage(it)) }
+    }
+}
+
+/** 고를 서비스가 하나면 바로 열고, 둘이면 먼저 고른다. */
+@Composable
+private fun AddConnection(providers: List<String>, onPick: (String) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        AddButton(stringResource(R.string.connect_add), { providers.singleOrNull()?.let(onPick) ?: run { choosing = true } })
+        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+            for (provider in providers) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(providerName(provider))) },
+                    onClick = {
+                        choosing = false
+                        onPick(provider)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun pageProvider(page: String): String = page.removePrefix(CONNECT_PAGE).substringBefore(':')
+
+/** [ConnectPage] 의 머리 제목(「구글 연결」). */
+@Composable
+internal fun connectPageTitle(page: String): String = stringResource(R.string.connect_consent_title, stringResource(providerName(pageProvider(page))))
+
+@Composable
+internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) {
+    val provider = pageProvider(page)
+    val parts = page.removePrefix(CONNECT_PAGE).split(':', limit = 3)
+    val request = ConnectRequest(provider, parts.getOrNull(1)?.ifEmpty { null }, account = parts.getOrNull(2)?.ifEmpty { null })
+    if (provider == ConnectRequest.NAVER) NaverConnect(vault, request) { onOpen(null) } else ConnectConsent(vault, request) { onOpen(null) }
+}
+
+@Composable
+private fun ConnectionRow(server: ProactiveServer, connection: Connection, naverReady: Boolean, onReconnect: () -> Unit, onChanged: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    // 서버가 「허용하지 않음」을 알려 주지 않으면 켜 보고 안다.
+    var refused by remember(connection.id, connection.status) { mutableStateOf(emptySet<Int>()) }
+    val active = connection.status != "disconnecting"
+
+    fun run(onRefused: () -> Unit = {}, call: suspend (String) -> ApiResult<Unit>) {
+        if (busy) return
+        busy = true
+        failed = false
+        scope.launch {
+            val result = server.sessions.authorized(call)
+            if (result is ApiResult.Failure && result.error?.code == "not_granted") onRefused() else failed = result !is ApiResult.Ok
+            busy = false
+            onChanged()
+        }
+    }
+
+    val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xs)
+    val reconnect = connection.status == "reconnect"
+
+    Column(Modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm)) {
+        Text(connection.accountEmail, side, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        val status = when (connection.status) {
+            "reconnect" -> R.string.connect_status_reconnect
+            "disconnecting" -> R.string.connect_status_disconnecting
+            else -> R.string.connect_status_connected
+        }
+        val line = "${stringResource(providerName(connection.provider))} · ${stringResource(status)}"
+        if (reconnect) ResultLine(ResultKind.Failed, line, side) else Note(line, side)
+        if (!active) return@Column
+        connection.sync?.let { sync ->
+            // 읽을 것을 세기 전이거나 없으면(0/0) 보이지 않는다.
+            if (sync.total > 0 && (sync.status == "queued" || sync.status == "reading")) {
+                Note(stringResource(R.string.connect_reading, sync.done, sync.total), side)
+                PickleButton(
+                    stringResource(R.string.connect_stop_reading),
+                    { run { server.api.cancelSync(it, connection.id) } },
+                    Modifier.padding(horizontal = PickleTheme.spacing.xs),
+                    ButtonKind.Text,
+                    !busy,
+                )
+            } else if (sync.status == "stopped" && !reconnect) {
+                Note(stringResource(R.string.connect_read_stopped), side)
+            }
+        }
+        val naver = connection.provider == ConnectRequest.NAVER
+        // 네이버는 메일만 있다.
+        val sides = listOfNotNull(
+            Triple(R.string.connect_mail, connection.mailOn, connection.granted?.mail),
+            if (naver) null else Triple(R.string.connect_calendar, connection.calendarOn, connection.granted?.calendar),
+        )
+        val denied = sides.filter { (label, _, granted) -> granted == false || label in refused }.map { it.first }
+        val again = (reconnect || denied.isNotEmpty()) && (!naver || naverReady)
+        if (reconnect) {
+            val why = when {
+                R.string.connect_calendar in denied -> R.string.connect_reconnect_calendar
+                R.string.connect_mail in denied -> R.string.connect_reconnect_mail
+                else -> R.string.connect_reconnect_stopped
+            }
+            ErrorBox(stringResource(why), side)
+        }
+        if (again && reconnect) PickleButton(stringResource(R.string.connect_again), onReconnect, side)
+        for ((label, on, _) in sides) {
+            val name = stringResource(label)
+            val note = if (label in denied) stringResource(R.string.connect_not_granted, name) else null
+            if (reconnect) {
+                // 다시 연결하기 전에는 켜고 끌 수 없다.
+                ListRow(name, detail = note, enabled = false, trailing = {
+                    Note(stringResource(R.string.connect_halted))
+                    Switch(checked = false, onCheckedChange = null, enabled = false)
+                })
+            } else {
+                SwitchRow(
+                    name,
+                    on && note == null,
+                    { next ->
+                        run(onRefused = { refused = refused + label }) {
+                            if (label == R.string.connect_mail) server.api.switchConnection(it, connection.id, mailOn = next) else server.api.switchConnection(it, connection.id, calendarOn = next)
+                        }
+                    },
+                    detail = note,
+                    enabled = !busy && note == null,
+                )
+            }
+        }
+        if (failed) ErrorBox(stringResource(R.string.connect_change_failed), side)
+        if (again && !reconnect) PickleButton(stringResource(R.string.connect_again), onReconnect, side)
+        PickleButton(
+            stringResource(R.string.connect_disconnect),
+            { confirming = true },
+            Modifier.align(Alignment.CenterHorizontally),
+            ButtonKind.TextDanger,
+            !busy,
+        )
+    }
+
+    if (confirming) {
+        var deleteMemories by remember { mutableStateOf(false) }
+        PickleConfirmDialog(
+            title = stringResource(R.string.connect_disconnect_confirm, connection.accountEmail),
+            message = stringResource(R.string.connect_disconnect_chat_stays),
+            dismiss = stringResource(R.string.cancel),
+            confirm = stringResource(R.string.connect_disconnect),
+            danger = true,
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                val delete = deleteMemories
+                run { server.api.disconnect(it, connection.id, delete) }
+            },
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = deleteMemories, role = Role.Checkbox) { deleteMemories = it },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            ) {
+                Checkbox(checked = deleteMemories, onCheckedChange = null)
+                Text(stringResource(R.string.connect_delete_memories), style = MaterialTheme.typography.bodyLarge)
+            }
+            if (deleteMemories) ErrorBox(stringResource(R.string.connect_delete_memories_warning))
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
