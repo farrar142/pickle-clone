@@ -1,7 +1,7 @@
-@Library('sandcorp') _
+@Library('deploy-lib') _
 
 // production 배포. 이 잡은 production 브랜치 push 로만 돈다.
-// 이미지 확인·ROLLBACK_SHA 는 공용 라이브러리 sandcorpDeploy 가 맡고(개인 저장소라 커밋 상태 sandcorp/deploy 는 쓰지 못한다 —
+// 이미지 확인·ROLLBACK_SHA 는 공용 라이브러리 deployFromBranch 가 맡고(개인 저장소라 배포 커밋 상태는 쓰지 못한다 —
 // 배포 끝은 /healthz 와 production 커밋 비교로 본다, docs/operations.md),
 // 올리는 순서는 deploy/deploy.sh 에 있다. Jenkins 설정에서 받는 값:
 //   DEPLOY_AGENT       배포를 도는 에이전트 라벨
@@ -17,7 +17,7 @@ if (!env.PICKLE_DEPLOY_DIR?.trim()) {
   error('PICKLE_DEPLOY_DIR 없음')
 }
 
-sandcorpDeploy(
+deployFromBranch(
   name: 'Pickle',
   deployFrom: 'production',
   deployNode: env.DEPLOY_AGENT,
