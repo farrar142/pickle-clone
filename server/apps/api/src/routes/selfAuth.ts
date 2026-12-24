@@ -28,7 +28,7 @@ export function registerSelfAuthRoutes(app: FastifyInstance, ctx: AppContext, ac
     const device = deviceOf(b.device);
     if (typeof b.code !== 'string' || b.code.length > 100 || !device) return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
     if (!timingSafeEqual(digest(normalizeAccessCode(b.code)), expected)) return sendError(reply, new ApiError(401, 'code_invalid', '접속 코드를 확인해 주세요.'));
-    return issueSession(ctx, await owner(), device);
+    return issueSession(ctx, await owner(), device, 'code');
   });
 
   async function owner(): Promise<string> {

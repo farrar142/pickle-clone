@@ -160,7 +160,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     assetlinksFingerprints: [...new Set([RELEASE_SHA256, DEBUG_SHA256, ...extra])],
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
     // App Link(assetlinks·intent)가 가리키는 앱. 틀린 값으로 뜨면 로그인 복귀가 조용히 깨지므로 OAuth 배포에서는 꼭 받는다.
-    androidPackage: selfLogin ? env.ANDROID_PACKAGE || SELF_ANDROID_PACKAGE : required(env, 'ANDROID_PACKAGE'),
+    androidPackage: hasOidc ? required(env, 'ANDROID_PACKAGE') : env.ANDROID_PACKAGE || SELF_ANDROID_PACKAGE,
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
