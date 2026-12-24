@@ -87,6 +87,7 @@ import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.ConnectionState
 import kr.co.sandcorp.pickle.ui.live.TakeoverCardActions
+import kr.co.sandcorp.pickle.designsystem.TopTabs
 
 private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
     Chat(PickleIcons.Tab.Chat, R.string.tab_chat),
@@ -205,19 +206,8 @@ internal fun TabTitle(title: Int) {
 private fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
     var sub by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxl)) {
-            listOf(R.string.archive_artifacts, R.string.archive_media).forEachIndexed { i, label ->
-                Text(
-                    stringResource(label),
-                    modifier = Modifier
-                        .heightIn(min = PickleTheme.sizes.touchTarget)
-                        .clickable(role = Role.Tab) { sub = i }
-                        .padding(vertical = PickleTheme.spacing.md),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (sub == i) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        TabTitle(R.string.tab_archive)
+        TopTabs(listOf(stringResource(R.string.archive_artifacts), stringResource(R.string.archive_media)), sub, { sub = it })
         Box(Modifier.weight(1f)) {
             if (sub == 0) ArtifactList(archive, actions) else EmptyView(stringResource(R.string.archive_empty_media))
         }

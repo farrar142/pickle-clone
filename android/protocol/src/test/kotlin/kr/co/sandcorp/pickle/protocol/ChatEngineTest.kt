@@ -583,7 +583,9 @@ class ChatEngineTest {
         tapAndReceive("o1")
         confirmTimeouts.send(Unit)
         val s = until { "r1" in it.answerUnconfirmed }
-        assertTrue(s.answering.isEmpty() && s.pressed.isEmpty() && s.answerFailed.isEmpty())
+        assertTrue(s.answering.isEmpty() && s.answerFailed.isEmpty())
+        // 무엇을 눌렀는지는 남겨 「내 답」을 보인다.
+        assertEquals("o1", s.pressed["r1"])
     }
 
     @Test

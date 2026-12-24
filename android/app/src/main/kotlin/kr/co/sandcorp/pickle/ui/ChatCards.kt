@@ -49,7 +49,11 @@ import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.R
 import androidx.compose.ui.res.stringResource
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
@@ -104,7 +108,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val ref = item.bundleRef ?: return
     val bundle = ui.bundles[ref] ?: return
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
-    val requestId = ((snapshot.state as? kotlinx.serialization.json.JsonObject)?.get("requestId") as? JsonPrimitive)?.content
+    val requestId = ((snapshot.state as? JsonObject)?.get("requestId") as? JsonPrimitive)?.content
     val hold = rememberCardHold(ui.holdMillis)
     if (ui.vault != null && bundle.root?.type == SECRET_FORM) {
         val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
@@ -122,7 +126,9 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     }
     val proactive = proactiveCardFor(bundle.name)
     if (proactive != null) {
-        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
+        // 전화 카드는 말풍선 폭 그대로다.
+        val width = if (bundle.name.startsWith("phone-")) Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth) else Modifier
+        Box(width.then(hold.modifier)) {
             proactive(ProactiveCard(bundle, snapshot.state.toValue(), ui.now) { hold.armed })
         }
         return
@@ -136,47 +142,76 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             return
         }
     }
-    Column(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
-    BundleView(
-        bundle,
-        snapshot.state.toValue(),
-        ui.now,
-        onAction = { action ->
-            when (action) {
-                is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
-                // 단추가 흐려지기 전 한 프레임의 누름도 버린다.
-                is BundleAction.AnswerPermission -> if (hold.armed) ui.onAnswerPermission(action.requestId, action.optionId)
-                is BundleAction.AnswerPeer -> if (hold.armed) {
-                    // 단추 글은 서버 고정이다: 약속은 「확정」, 부탁은 「해 주세요」.
-                    val label = ((snapshot.state as? kotlinx.serialization.json.JsonObject)?.get("approveLabel") as? JsonPrimitive)?.content
-                    ui.peer.onAnswer(action.proposalId, action.version, action.approve, label == "확정")
-                }
-                is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
-                // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
-                is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction -> Unit
+    val value = snapshot.state.toValue()
+    val send: (BundleAction) -> Unit = { action ->
+        when (action) {
+            is BundleAction.OpenArtifact -> ui.onOpenArtifact(action.artifactId, null)
+            // 단추가 흐려지기 전 한 프레임의 누름도 버린다.
+            is BundleAction.AnswerPermission -> if (hold.armed) ui.onAnswerPermission(action.requestId, action.optionId)
+            is BundleAction.AnswerPeer -> if (hold.armed) {
+                // 단추 글은 서버 고정이다: 약속은 「확정」, 부탁은 「해 주세요」.
+                val label = ((snapshot.state as? JsonObject)?.get("approveLabel") as? JsonPrimitive)?.content
+                ui.peer.onAnswer(action.proposalId, action.version, action.approve, label == "확정")
             }
-        },
-        blocked = {
-            (it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed)) ||
-                (it is BundleAction.AnswerPeer && (!hold.armed || it.proposalId in ui.peer.answering))
-        },
-        pressed = { it is BundleAction.AnswerPermission && state.pressed[it.requestId] == it.optionId },
-    )
-    if (requestId != null && requestId in state.answering) {
-        Text(
-            stringResource(if (requestId in state.answerReceived) R.string.permission_answer_waiting else R.string.permission_answer_sending),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+            is BundleAction.OpenPeer -> ui.peer.onOpen(action.errandId)
+            // 여섯째 조각의 단추는 그 카드의 파일(`ui/proactive`)이 받는다.
+            is BundleAction.OpenConnect, is BundleAction.ApproveAction, is BundleAction.DismissAction -> Unit
+        }
     }
-    if (requestId != null && requestId in state.answerUnconfirmed) {
-        Text(stringResource(R.string.permission_answer_unconfirmed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    val blocked: (BundleAction) -> Boolean = {
+        (it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed)) ||
+            (it is BundleAction.AnswerPeer && (!hold.armed || it.proposalId in ui.peer.answering))
     }
-    if (requestId != null && requestId in state.answerFailed) {
-        Text(stringResource(R.string.permission_answer_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
+    if (bundle.name == PERMISSION_CARD) {
+        PermissionCard(bundle, snapshot.state, requestId, state, ui.now, hold.modifier, blocked, send)
+    } else {
+        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
+            BundleView(bundle, value, ui.now, onAction = send, blocked = blocked)
+        }
     }
 }
+
+/** 허락 카드. 답을 보낸 뒤 확정될 때까지는 버튼 대신 「내 답」과 진행을 보인다. */
+@Composable
+private fun PermissionCard(
+    bundle: Bundle,
+    raw: JsonElement,
+    requestId: String?,
+    chat: ChatState,
+    now: String,
+    modifier: Modifier,
+    blocked: (BundleAction) -> Boolean,
+    onAction: (BundleAction) -> Unit,
+) {
+    val json = raw as? JsonObject
+    val open = (json?.get("status") as? JsonPrimitive)?.content == "open"
+    val unconfirmed = open && requestId != null && requestId in chat.answerUnconfirmed
+    val pending = open && json != null && chat.awaitsAnswer(json)
+    val option = json?.let { chat.pressedOption(it) }
+    fun text(key: String) = (option?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val shown = if (pending && json != null) JsonObject(json + ("status" to JsonPrimitive(PENDING))) else raw
+    val value = remember(shown) { shown.toValue() }
+    BundleCardFrame(value.cardStatus(), R.string.card_band_permission, modifier) { frame ->
+        BundleView(bundle, value, now, onAction = onAction, blocked = blocked, frame = frame)
+        if (pending || unconfirmed) {
+            val answer = text("myAnswer") ?: text("label")?.let { stringResource(R.string.permission_my_answer, it) }
+            if (answer != null) Text(answer, style = MaterialTheme.typography.titleMedium)
+            if (unconfirmed) {
+                ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_unconfirmed))
+                text("unconfirmedText")?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            } else {
+                ResultLine(
+                    ResultKind.Waiting,
+                    stringResource(if (requestId in chat.answerReceived) R.string.permission_answer_waiting else R.string.permission_answer_sending),
+                )
+            }
+        } else if (open && requestId != null && requestId in chat.answerFailed) {
+            ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_failed))
+        }
+    }
+}
+
+private const val PERMISSION_CARD = "permission-card"
 
 /** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
 @Composable

@@ -9,7 +9,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,13 +21,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import kr.co.sandcorp.pickle.designsystem.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +39,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
@@ -52,11 +46,16 @@ import java.io.ByteArrayInputStream
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
-import kr.co.sandcorp.pickle.interpreter.FileBadge
 import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.protocol.Artifact
 import kr.co.sandcorp.pickle.protocol.ArchiveState
 import kr.co.sandcorp.pickle.protocol.ViewerState
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.Progress
 
 /** 보관함·md 시트가 화면 밖으로 알리는 일. 화면 시험에서는 기록만 하는 것을 끼운다. */
 class ArchiveActions(
@@ -75,14 +74,9 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
     LaunchedEffect(Unit) { actions.onRefresh() }
     Box(Modifier.fillMaxSize()) {
         when {
-            !state.loaded && state.error -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                Text(stringResource(R.string.artifact_list_error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = actions.onRefresh) { Text(stringResource(R.string.artifact_retry)) }
-            }
-            !state.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            state.items.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                Text(stringResource(R.string.archive_empty_artifacts), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            }
+            !state.loaded && state.error -> LoadFailed(stringResource(R.string.artifact_list_error), actions.onRefresh)
+            !state.loaded -> Progress(Modifier.align(Alignment.Center))
+            state.items.isEmpty() -> EmptyView(stringResource(R.string.archive_empty_artifacts))
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = PickleTheme.spacing.sm)) {
                 items(state.shown, key = { it.id }) { a -> ArtifactRow(a, actions) }
                 // 맨 끝에 닿으면 다음 쪽을 받는다.
@@ -92,41 +86,34 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
     }
 }
 
-/** 파일 카드 한 줄(MD, 크기). 탭하면 md 시트, 오른쪽 「더 보기」에서 저장·공유. */
+/** 문서 한 줄(MD, 크기). 탭하면 md 시트, 오른쪽 「더 보기」에서 저장·공유. */
 @Composable
 fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
     var menu by rememberSaveable(a.id) { mutableStateOf(false) }
-    val more = stringResource(R.string.artifact_more)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = PickleTheme.sizes.touchTarget)
-            .clickable(role = Role.Button) { actions.onOpen(a.id, a.name) }
-            .padding(start = PickleTheme.spacing.screenHorizontal, top = PickleTheme.spacing.sm, bottom = PickleTheme.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FileBadge(a.mime)
-        Column(Modifier.weight(1f)) {
-            Text(a.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(fileSubtitle(a), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Box {
-            Box(
-                Modifier
-                    .size(PickleTheme.sizes.touchTarget)
-                    .clickable(role = Role.Button) { menu = true }
-                    .semantics { contentDescription = more },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(painterResource(PickleIcons.MoreVert), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    ListRow(
+        a.name,
+        detail = fileSubtitle(a),
+        onClick = { actions.onOpen(a.id, a.name) },
+        leading = {
+            Icon(
+                painterResource(if (a.mime.startsWith("image/")) PickleIcons.FileImage else PickleIcons.File),
+                contentDescription = null,
+                modifier = Modifier.size(PickleTheme.sizes.icon),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        trailing = {
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(painterResource(PickleIcons.MoreVert), stringResource(R.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = PickleTheme.shapes.card, containerColor = PickleTheme.colors.surfaceRaised) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.artifact_save)) }, onClick = { menu = false; actions.onSave(a) })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.artifact_share)) }, onClick = { menu = false; actions.onShare(a) })
+                }
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.artifact_save)) }, onClick = { menu = false; actions.onSave(a) })
-                DropdownMenuItem(text = { Text(stringResource(R.string.artifact_share)) }, onClick = { menu = false; actions.onShare(a) })
-            }
-        }
-    }
+        },
+    )
 }
 
 /** 「MD · 1.2 KB」. 채팅 파일 카드도 같은 글을 쓴다. */
@@ -158,34 +145,38 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.sheet),
     ) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            SheetButton(PickleIcons.Close, stringResource(R.string.artifact_close), true, actions.onCloseViewer)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(horizontal = PickleTheme.spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SheetButton(PickleIcons.Close, stringResource(R.string.artifact_close), actions.onCloseViewer)
             Text(
                 name.orEmpty(),
                 modifier = Modifier.weight(1f).padding(horizontal = PickleTheme.spacing.sm),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             // 내용을 받기 전(불러오는 중·실패)에는 저장·공유를 감춘다: 눌러도 아무 일이 없는 단추를 두지 않는다(S18).
             if (ready) {
-                SheetButton(PickleIcons.Download, stringResource(R.string.artifact_save), true) { artifact?.let(actions.onSave) }
-                SheetButton(PickleIcons.Share, stringResource(R.string.artifact_share), true) { artifact?.let(actions.onShare) }
+                SheetButton(PickleIcons.Download, stringResource(R.string.artifact_save)) { artifact?.let(actions.onSave) }
+                SheetButton(PickleIcons.Share, stringResource(R.string.artifact_share)) { artifact?.let(actions.onShare) }
             }
         }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (viewer) {
-                is ViewerState.Loading -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Text(stringResource(R.string.artifact_loading), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                is ViewerState.Loading -> Column(
+                    Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
+                    Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.CenterVertically),
+                    Alignment.CenterHorizontally,
+                ) {
+                    Progress()
+                    Text(stringResource(R.string.artifact_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
-                is ViewerState.Failed -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-                    Text(
-                        stringResource(if (viewer.notFound) R.string.artifact_not_found else if (viewer.offline) R.string.artifact_offline else R.string.artifact_failed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (!viewer.notFound) TextButton(onClick = { actions.onOpen(viewer.artifactId, viewer.name) }) { Text(stringResource(R.string.artifact_retry)) }
+                is ViewerState.Failed -> {
+                    val message = stringResource(if (viewer.notFound) R.string.artifact_not_found else if (viewer.offline) R.string.artifact_offline else R.string.artifact_failed)
+                    LoadFailed(message, if (viewer.notFound) null else ({ actions.onOpen(viewer.artifactId, viewer.name) }))
                 }
                 is ViewerState.Ready -> IsolatedHtml(viewer.html, actions.onOpenLink)
             }
@@ -194,15 +185,9 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun SheetButton(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .size(PickleTheme.sizes.touchTarget)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SheetButton(icon: Int, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(painterResource(icon), label, Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
     }
 }
 
