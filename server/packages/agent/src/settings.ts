@@ -1,5 +1,5 @@
 import { tool, type ToolSet } from 'ai';
-import { AUTONOMY_LEVELS, AUTONOMY_OPTIONS, isAutonomyLevel, type AutonomyLevel } from '@pickle/protocol';
+import { AUTONOMY_LEVELS, AUTONOMY_OPTIONS, isAutonomyLevel, PERMISSION_RULE_TEXT_LIMIT, type AutonomyLevel } from '@pickle/protocol';
 import { obj } from './tools.js';
 
 export const SET_PERMISSION_RULE = 'set_permission_rule';
@@ -10,7 +10,7 @@ export const SET_AUTONOMY_LEVEL = 'set_autonomy_level';
 export const isSettingToolName = (name: string): boolean => name === SET_PERMISSION_RULE || name === SET_AUTONOMY_LEVEL;
 
 export const PERMISSION_RULE_LIMIT = 20;
-export const PERMISSION_RULE_TEXT_LIMIT = 200;
+export { PERMISSION_RULE_TEXT_LIMIT };
 
 /**
  * 대화 차례에만 주는 `set_*` 정의(둘째 조각 명세 §6). 웹 페이지가 맥락에 들어오는 작업에는 주지 않는다.

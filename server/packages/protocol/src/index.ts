@@ -14,6 +14,7 @@ export * from './connect.js';
 export * from './calls.js';
 export * from './callBundles.js';
 export * from './memories.js';
+export * from './rules.js';
 export * from './schedules.js';
 export * from './scheduleRule.js';
 export * from './explore.js';
