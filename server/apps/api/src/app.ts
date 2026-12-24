@@ -29,8 +29,7 @@ import { registerPeerRoutes } from './routes/peer.js';
 import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
-import { registerAuthRoutes } from './routes/auth.js';
-import { registerSelfAuthRoutes } from './routes/selfAuth.js';
+import { registerLoginRoutes } from './login/adapters.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
@@ -151,8 +150,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     redis: deps.redis,
     subscriber,
     now: deps.now ?? Date.now,
-    // 셀프 서버에는 발급자 주소가 없다. 이 값을 쓰는 브라우저 로그인 길도 등록하지 않는다.
-    idp: deps.idp ?? (deps.config.selfLogin ? null : createIdpClient(deps.config)),
+    // oidc 를 끈 서버에는 발급자 주소가 없다. 이 값을 쓰는 브라우저 로그인 길도 등록하지 않는다.
+    idp: deps.idp ?? (deps.config.loginMethods.includes('oidc') ? createIdpClient(deps.config) : null),
     setupQueue: deps.setupQueue ?? { enqueue: async () => {} },
     store: deps.store ?? null,
     vault: deps.vault ?? null,
@@ -189,9 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   void app.register(websocket, { options: { maxPayload: 64 * 1024 } });
   app.get('/healthz', async (req) => ((req.query as { deep?: string }).deep ? { status: 'ok', llm: checkLlmConfig() } : { status: 'ok' }));
   registerInviteRoutes(app, ctx);
-  // 셀프 서버에는 OAuth 설정이 없어 브라우저 로그인 길을 두지 않는다. 둘 가운데 하나만 선다.
-  if (deps.config.selfLogin) registerSelfAuthRoutes(app, ctx, deps.config.selfLogin.accessCode);
-  else registerAuthRoutes(app, ctx);
+  registerLoginRoutes(app, ctx);
   registerAppTicketRoutes(app, ctx);
   registerSessionRoutes(app, ctx);
   registerOnboardingRoutes(app, ctx);

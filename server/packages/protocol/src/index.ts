@@ -20,3 +20,4 @@ export * from './scheduleRule.js';
 export * from './explore.js';
 export * from './push.js';
 export * from './proactiveBundles.js';
+export * from './auth.js';
