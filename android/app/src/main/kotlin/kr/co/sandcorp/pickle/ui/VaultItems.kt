@@ -51,7 +51,7 @@ import kr.co.sandcorp.pickle.vault.VaultValues
 import kr.co.sandcorp.pickle.vault.siteOf
 
 /** 새로 넣는 화면을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
-private const val NEW_ITEM = "new"
+internal const val NEW_ITEM = "new"
 private const val MAX_SITES = 8
 
 /** 「연결된 결제 수단」. [editing] 은 연 항목의 id 나 [NEW_ITEM]. */

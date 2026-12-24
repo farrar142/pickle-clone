@@ -165,7 +165,7 @@ class VaultScreenTest {
             assertNull(vault.turnOff())
         }
         showCard("access")
-        awaitText("카드·연결 접근 켜기")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("8일 동안", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("카드·연결 접근 켜기").performScrollTo().performClick()
         awaitText("접근을 켰어요")
         assertEquals(8, lastSetDays())
@@ -477,6 +477,7 @@ class VaultScreenTest {
         awaitText("카드 추가")
         click("카드 추가")
         awaitField("카드 번호")
+        rule.onNodeWithText("카드 추가").assertExists()
         typeCard("12/99")
         click("저장")
         awaitText("이미 저장한 카드예요")

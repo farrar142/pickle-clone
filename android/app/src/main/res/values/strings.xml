@@ -165,6 +165,7 @@
     <string name="vault_access_on">카드·연결 접근 켜기</string>
     <string name="vault_input_needed">입력이 필요해요</string>
     <string name="vault_access_note">켜면 %1$s이 저장한 카드·로그인을 다시 쓸 수 있어요.</string>
+    <string name="vault_access_note_days">켜면 %1$s이 %2$d일 동안 저장한 카드·로그인을 다시 쓸 수 있어요.</string>
     <string name="vault_access_title">카드·연결 접근</string>
     <string name="vault_access_done">접근을 켰어요</string>
     <string name="vault_update_app">앱을 업데이트해 주세요</string>

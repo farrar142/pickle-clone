@@ -36,7 +36,7 @@ internal fun CollapsedCallCard() {
                 Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = entry.calls::expand)
                     .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
             ) {
-                Text(ui.pickleName, style = MaterialTheme.typography.titleSmall)
+                Text(ui.pickleName, style = MaterialTheme.typography.titleMedium)
                 Text(
                     when (ui.phase) {
                         CallPhase.Connecting -> stringResource(R.string.call_connecting)
@@ -82,7 +82,7 @@ internal fun CallHead(seconds: Long?) {
             else -> stringResource(R.string.call_group, (seconds + 59) / 60)
         },
         modifier = Modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm),
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
     )

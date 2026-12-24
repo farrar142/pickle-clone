@@ -161,6 +161,8 @@ fun MyTab(
         else -> SubPage(
             when {
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
+                p == MyPage.Payments && editing == NEW_ITEM -> stringResource(R.string.vault_card_add)
+                p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(R.string.vault_secret_add)
                 p == MyPage.ConnectedApps && editing?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(editing.orEmpty())
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)

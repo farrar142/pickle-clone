@@ -170,15 +170,16 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
     }
     val done = status == "done" || (status == "open" && actions.saved)
 
-    CardFrame(open) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, modifier = Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            if (open) {
-                IconButton(onClick = { actions.dismiss(requestId) }, enabled = ready) {
-                    Icon(painterResource(PickleIcons.Close), contentDescription = stringResource(R.string.close), modifier = Modifier.size(PickleTheme.sizes.iconMd))
-                }
-            }
+    var accessDays by remember(requestId) { mutableStateOf<Int?>(null) }
+    if (form == "access" && open) LaunchedEffect(requestId) { accessDays = vault.turnOnDays() }
+
+    val close: @Composable () -> Unit = {
+        IconButton(onClick = { actions.dismiss(requestId) }, enabled = ready) {
+            Icon(painterResource(PickleIcons.Close), contentDescription = stringResource(R.string.close), modifier = Modifier.size(PickleTheme.sizes.iconMd))
         }
+    }
+    CardFrame(open, close) {
+        Text(title, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
         if (form == "secret" && site.isNotEmpty()) Muted(site)
         ended?.let { ResultLine(if (done) ResultKind.Succeeded else ResultKind.Declined, it) }
         if (cardSite != null && open) CardSiteRows(cardSite)
@@ -190,7 +191,9 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
                 }
                 when (form) {
                     "access" -> {
-                        Text(stringResource(R.string.vault_access_note, stringResource(R.string.app_name)), style = MaterialTheme.typography.bodyMedium)
+                        val appName = stringResource(R.string.app_name)
+                        val note = accessDays?.let { stringResource(R.string.vault_access_note_days, appName, it) } ?: stringResource(R.string.vault_access_note, appName)
+                        Text(note, style = MaterialTheme.typography.bodyMedium)
                         PickleButton(stringResource(R.string.vault_access_on), { actions.save({ vault.approveAccess(requestId) }) }, Modifier.fillMaxWidth(), enabled = ready)
                         Muted(stringResource(R.string.vault_admin_can_see))
                     }
@@ -386,6 +389,6 @@ private fun KeyNotice(message: Int, action: Int, modifier: Modifier, onClick: ()
 
 /** 입력이 필요한 카드는 띠와 겨자색 테두리, 끝난 카드는 조용한 면. */
 @Composable
-private fun CardFrame(open: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(R.string.vault_input_needed) else null, content = content)
+private fun CardFrame(open: Boolean, close: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(R.string.vault_input_needed) else null, bandAction = close, content = content)
 }

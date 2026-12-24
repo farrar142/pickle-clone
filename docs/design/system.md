@@ -136,8 +136,8 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 구역 제목 | `SectionTitle(text)` | 2dp 선 |
 | 목록 줄 | `ListRow(title, detail, onClick, enabled, leading, trailing, below)` | 상자 없음. 다음 화면으로 가면 `trailing = { Chevron() }` |
 | 토글 줄 | `SwitchRow(title, checked, onCheckedChange, detail, enabled)` | 줄 전체가 누르는 자리 |
-| 카드 | `StatusCard(CardState.Ask, band) { … }` | `Ask`(겨자)·`Running`·`Waiting`·`Done`·`Failed` |
-| 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(아이콘 없음)·`Declined`·`Failed`·`Waiting` |
+| 카드 | `StatusCard(CardState.Ask, band, bandAction) { … }` | 닫기는 머리띠의 `bandAction`. `Ask`(겨자)·`Running`·`Waiting`·`Done`·`Failed` |
+| 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(채운 말풍선, 완료 표시·완료 색 아님)·`Declined`·`Failed`·`Waiting` |
 | 바깥 글 인용 | `QuoteBlock(source) { … }` | 세로줄 |
 | 진행 표시 | `Progress(small = false)` | |
 | 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting`. 아이콘 없이 가운데 글 + 외곽선 버튼 |

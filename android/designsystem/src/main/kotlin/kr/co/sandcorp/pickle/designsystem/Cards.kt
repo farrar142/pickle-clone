@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -33,7 +36,14 @@ enum class CardState { Ask, Running, Waiting, Done, Failed }
 
 /** 화면 폭 카드 + 상태 머리띠. [band] 는 상태를 말하는 글. */
 @Composable
-fun StatusCard(state: CardState, modifier: Modifier = Modifier, band: String? = null, content: @Composable ColumnScope.() -> Unit) {
+fun StatusCard(
+    state: CardState,
+    modifier: Modifier = Modifier,
+    band: String? = null,
+    /** 머리띠 오른쪽 끝의 단추(닫기). [band] 가 있을 때만 그린다. */
+    bandAction: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val t = PickleTheme.colors
     val shape = PickleTheme.shapes.card
@@ -57,12 +67,15 @@ fun StatusCard(state: CardState, modifier: Modifier = Modifier, band: String? = 
     ) {
         Column {
             if (band != null) {
-                Text(
-                    band,
-                    Modifier.fillMaxWidth().background(bandColor).padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.sm),
-                    color = onBand,
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                Row(Modifier.fillMaxWidth().background(bandColor), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        band,
+                        Modifier.weight(1f).padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.sm),
+                        color = onBand,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (bandAction != null) CompositionLocalProvider(LocalContentColor provides onBand, content = bandAction)
+                }
                 if (bandColor == Color.Transparent) HorizontalDivider(color = c.outlineVariant)
             }
             Column(
@@ -77,7 +90,7 @@ fun StatusCard(state: CardState, modifier: Modifier = Modifier, band: String? = 
 /** 답했거나 끝난 것의 결과. [Answered] 는 답만 한 상태라 완료 표시·완료 색을 쓰지 않는다. */
 enum class ResultKind(@DrawableRes internal val icon: Int?) {
     Succeeded(R.drawable.ic_task_succeeded),
-    Answered(null),
+    Answered(R.drawable.ic_tab_chat_filled),
     Declined(R.drawable.ic_close),
     Failed(R.drawable.ic_task_failed),
     Waiting(R.drawable.ic_task_queued),
@@ -88,6 +101,7 @@ fun ResultLine(kind: ResultKind, text: String, modifier: Modifier = Modifier) {
     val color = when (kind) {
         ResultKind.Succeeded -> PickleTheme.colors.success
         ResultKind.Failed -> MaterialTheme.colorScheme.error
+        ResultKind.Answered -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {

@@ -275,11 +275,24 @@ class Vault(
             when (val current = readSettings(keys, node)) {
                 is VaultResult.Failed -> current.error
                 is VaultResult.Ok -> change(keys, userId, node, current.value?.setting) { seen ->
-                    Command.Set(seen, seen?.takeIf { it.on }?.days ?: current.value?.lastOnDays ?: DEFAULT_DAYS)
+                    Command.Set(seen, daysToTurnOn(seen, current.value?.lastOnDays))
                 }
             }
         }
     }
+
+    /** 지금 [turnOn] 하면 유지되는 일수. 키가 없거나 못 읽으면 null. */
+    suspend fun turnOnDays(): Int? {
+        var days: Int? = null
+        withReadyKeys { keys, _, overview ->
+            val node = node(overview) ?: return@withReadyKeys VaultError.Failed
+            (readSettings(keys, node) as? VaultResult.Ok)?.let { days = daysToTurnOn(it.value?.setting, it.value?.lastOnDays) }
+            null
+        }
+        return days
+    }
+
+    private fun daysToTurnOn(seen: Setting?, lastOnDays: Int?): Int = seen?.takeIf { it.on }?.days ?: lastOnDays ?: DEFAULT_DAYS
 
     /** 「설정」의 접근 유지 기간. 꺼져 있으면 [turnOn] 이 먼저다. */
     suspend fun setDays(days: Int): VaultError? = changeSetting { Command.Set(it, days) }
