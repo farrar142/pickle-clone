@@ -29,6 +29,7 @@ jobs:
       scripts: ${{ github.event_name == 'pull_request' || inputs.scripts }}
       server: ${{ steps.changed.outputs.server || inputs.server }}
       app: ${{ steps.changed.outputs.app || inputs.app }}
+      self: ${{ steps.changed.outputs.self }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -199,9 +200,24 @@ jobs:
           retention-days: 30
           overwrite: true
 
+  # 셀프 서버: 빈 기계에서 명령 하나로 띄우고 접속 코드 로그인·채팅까지. 그 길의 파일을 바꾼 PR 에서만 돈다.
+  self:
+    needs: plan
+    if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.self == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: bash scripts/ci/self_smoke.sh
+
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:
-    needs: [plan, scripts, server, app]
+    needs: [plan, scripts, server, app, self]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -215,16 +231,19 @@ jobs:
           WANT_SCRIPTS: ${{ needs.plan.outputs.scripts }}
           WANT_SERVER: ${{ needs.plan.outputs.server }}
           WANT_APP: ${{ needs.plan.outputs.app }}
+          WANT_SELF: ${{ needs.plan.outputs.self }}
           SCRIPTS: ${{ needs.scripts.result }}
           SERVER: ${{ needs.server.result }}
           APP: ${{ needs.app.result }}
+          SELF: ${{ needs.self.result }}
         run: |
-          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER(want=$WANT_SERVER) app=$APP(want=$WANT_APP)"
+          echo "plan=$PLAN skip=$SKIP scripts=$SCRIPTS server=$SERVER(want=$WANT_SERVER) app=$APP(want=$WANT_APP) self=$SELF(want=$WANT_SELF)"
           [ "$PLAN" = success ] || exit 1
           [ "$SKIP" = true ] && exit 0
           [ "$WANT_SCRIPTS" != true ] || [ "$SCRIPTS" = success ] || exit 1
           [ "$WANT_SERVER" != true ] || [ "$SERVER" = success ] || exit 1
-          [ "$WANT_APP" != true ] || [ "$APP" = success ]
+          [ "$WANT_APP" != true ] || [ "$APP" = success ] || exit 1
+          [ "$WANT_SELF" != true ] || [ "$SELF" = success ]
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: github.event_name == 'pull_request'
         with:

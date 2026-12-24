@@ -35,21 +35,22 @@ import kr.co.sandcorp.pickle.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) {
+fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, onChangeServer: (() -> Unit)? = null) {
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
     when (val s = screen) {
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
         }
-        is Screen.Invite -> InviteScreen(
+        // `self` 빌드는 초대·OAuth 없이 접속 코드 하나다.
+        is Screen.Invite -> if (onChangeServer != null) SelfCodeScreen(s.error, false, { controller.launch { signInWithCode(it) } }, onChangeServer) else InviteScreen(
             error = s.error,
             busy = s.busy,
             onSubmit = { code -> controller.launch { submitInvite(code) } },
             onHaveAccount = controller::haveAccount,
             linkCode = s.code,
         )
-        is Screen.Login -> LoginScreen(
+        is Screen.Login -> if (onChangeServer != null) SelfCodeScreen(s.error, s.busy, { controller.launch { signInWithCode(it) } }, onChangeServer) else LoginScreen(
             error = s.error,
             busy = s.busy,
             onProvider = controller::chooseProvider,
@@ -61,7 +62,7 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         is Screen.Profile -> { BackHandler(onBack = onLeaveApp); ProfileScreen(s.error, s.busy) { name, birth -> controller.launch { saveProfile(name, birth) } } }
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
-        Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
+        Screen.Offline -> OfflineScreen(onChangeServer) { controller.launch { retryConnect() } }
         is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalPcs provides pcs) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             val phoneRecord = calls?.phone?.record?.collectAsState()?.value

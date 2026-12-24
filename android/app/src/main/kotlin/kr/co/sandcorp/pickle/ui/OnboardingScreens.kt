@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui
 
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -140,6 +141,7 @@ fun SettingScreen(pickleName: String, onSignOut: () -> Unit) {
 
 /** 세션은 있으나 서버에 닿지 못한 시작 화면. 연결이 돌아오면 저절로 넘어간다. */
 @Composable
-fun OfflineScreen(onRetry: () -> Unit) {
-    IntroFrame { LoadFailed(stringResource(R.string.offline_message), onRetry, Modifier.weight(1f)) }
+fun OfflineScreen(onChangeServer: (() -> Unit)? = null, onRetry: () -> Unit) {
+    val dock: (@Composable ColumnScope.() -> Unit)? = onChangeServer?.let { change -> { PickleButton(stringResource(R.string.self_change_server), change, Modifier.fillMaxWidth(), ButtonKind.Text) } }
+    IntroFrame(dock) { LoadFailed(stringResource(R.string.offline_message), onRetry, Modifier.weight(1f)) }
 }

@@ -228,4 +228,22 @@ for (const n of ["worker", "voice"]) {
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
 # 스테이징에 새 필수 값을 두지 않는다.
 [ "$(grep -oE '\$\{[A-Z_]+:\?' docker-compose.staging.yml | grep -cvE 'APP_IMAGE|LIVE_')" = 0 ] || { echo "✗ 스테이징 compose 에 새 필수 값이 있다" >&2; exit 1; }
+# 6) 셀프 로그인(compose.self.yaml). .env 에 SELF_LOGIN=1 을 적어도 운영·스테이징에서는 꺼져 있다.
+printf '%s\n' SELF_LOGIN=1 SELF_ACCESS_CODE=marker-self-access-code >>"$tmp/.env"
+for overlay in "" "-f docker-compose.staging.yml"; do
+  # shellcheck disable=SC2086
+  LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml $overlay --project-directory "$tmp" config --format json \
+    | node -e '
+const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
+if (c.services.api.environment.SELF_LOGIN !== "") { console.error("✗ 운영·스테이징에서 SELF_LOGIN 이 켜질 수 있다"); process.exit(1); }
+'
+done
+! grep -q 'SELF_LOGIN: "1"' docker-compose*.yml || { echo "✗ 셀프 로그인을 켜는 것은 compose.self.yaml 뿐이어야 한다" >&2; exit 1; }
+# 셀프 서버가 바깥에 여는 것은 TLS 프록시의 포트 하나다.
+grep -qF "COMPUTER_IMAGE:-$(cat computer-image/image)}" compose.self.yaml || { echo "✗ compose.self.yaml 의 컴퓨터 이미지가 computer-image/image 와 다르다" >&2; exit 1; }
+docker compose -f compose.self.yaml --project-directory . --env-file /dev/null --profile stub --profile computer config --format json | node -e '
+const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
+const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n}:${p.target}`));
+if (ports.join() !== "proxy:8443") { console.error("✗ 셀프 서버가 바깥에 여는 포트가 다르다: " + ports); process.exit(1); }
+'
 echo "✓ compose 검사 통과"

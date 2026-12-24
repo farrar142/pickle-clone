@@ -53,6 +53,12 @@ import kr.co.sandcorp.pickle.vault.nodeVerifier
 
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
 class PickleApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        // 클라이언트(lazy)를 만들기 전에 저장한 주소와 지문을 넣는다. 저장 전이면 빈 지문이라 아무 데도 붙지 않는다.
+        if (BuildConfig.SELF_SERVER) SelfServer.load(this)
+    }
+
     private val store by lazy { SharedPrefsSessionStore(this) }
     private val api by lazy { PickleApi(ServerConfig.BASE_URL) }
     private val sessions by lazy { SessionManager(api, store) }

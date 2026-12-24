@@ -91,20 +91,34 @@ export async function redisDump(stack: Stack): Promise<string[]> {
   return out;
 }
 
+/**
+ * 보관함의 모든 객체(지난 판 포함). worker 는 로그인 상태를 새로 저장하면 앞 암호문을 지우므로,
+ * 목록과 읽기 사이에 지워진 것이 있으면 처음부터 다시 읽는다 — 그사이 새로 생긴 객체를 빠뜨리지 않는다.
+ */
 export async function objectDump(): Promise<string[]> {
   const at = new URL(env.VAULT_MINIO_URL!);
   const client = new Client({ endPoint: at.hostname, port: Number(at.port), useSSL: false, accessKey: env.VAULT_ROOT_USER!, secretKey: env.VAULT_ROOT_PASSWORD! });
-  const out: string[] = [];
-  for (const { name: bucket } of await client.listBuckets()) {
-    for await (const found of client.listObjects(bucket, '', true, { IncludeVersion: true })) {
-      const { name, versionId, isDeleteMarker } = found as unknown as { name: string; versionId?: string; isDeleteMarker?: boolean };
-      if (isDeleteMarker) continue;
-      const chunks: Buffer[] = [];
-      for await (const chunk of await client.getObject(bucket, name, versionId ? { versionId } : {})) chunks.push(chunk as Buffer);
-      out.push(`${bucket}/${name}\n${Buffer.concat(chunks).toString('latin1')}`);
+  const read = async (): Promise<string[]> => {
+    const out: string[] = [];
+    for (const { name: bucket } of await client.listBuckets()) {
+      for await (const found of client.listObjects(bucket, '', true, { IncludeVersion: true })) {
+        const { name, versionId, isDeleteMarker } = found as unknown as { name: string; versionId?: string; isDeleteMarker?: boolean };
+        if (isDeleteMarker) continue;
+        const chunks: Buffer[] = [];
+        for await (const chunk of await client.getObject(bucket, name, versionId ? { versionId } : {})) chunks.push(chunk as Buffer);
+        out.push(`${bucket}/${name}\n${Buffer.concat(chunks).toString('latin1')}`);
+      }
+    }
+    return out;
+  };
+  for (let left = 4; ; left--) {
+    try {
+      return await read();
+    } catch (e) {
+      const { code } = e as { code?: string };
+      if (left === 0 || (code !== 'NoSuchKey' && code !== 'NoSuchVersion')) throw e;
     }
   }
-  return out;
 }
 
 /** 실패하면 프로세스 로그를 시험 값을 가려 남긴다. */

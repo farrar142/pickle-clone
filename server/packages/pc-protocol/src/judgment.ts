@@ -48,6 +48,8 @@ export interface JudgeQuery {
   level: PcLevel;
   /** 서버가 말한 오염과 PC 가 본 오염 가운데 하나라도 켜지면 true. */
   tainted: boolean;
+  /** 이 일이 PC 파일을 읽었다(§10). 새 사이트를 열 때의 물음에 쓴다. */
+  pcRead?: boolean;
 }
 
 export type Judge = (query: JudgeQuery) => Verdict | Promise<Verdict>;
