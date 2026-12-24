@@ -1,0 +1,55 @@
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
+import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { publishSessionCut } from '@pickle/events';
+import type { Redis } from 'ioredis';
+import { cutLive } from '../liveCut.js';
+
+/**
+ * 권한을 끊는 일과 새로 주는 일(로그인·비밀번호 확인 뒤의 쓰기·PC 등록)을 계정마다 한 줄로 세운다.
+ * 주는 쪽은 잠근 뒤에 근거(비밀번호·세션·흐름)가 아직 살아 있는지 다시 본다.
+ */
+export async function lockUser(tx: DbExecutor, userId: string): Promise<void> {
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
+}
+
+/**
+ * 세션·푸시 토큰·믿는 기기·진행 중 로그인을 끊는다(명세 09 §5). `keepSessionId` 는 남긴다(로그인한 채 바꾸기).
+ * 커밋한 뒤 `announceSignInCut` 을 부른다.
+ */
+export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepSessionId?: string): Promise<string[]> {
+  await lockUser(tx, userId);
+  const kept = keepSessionId ? (await tx.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, keepSessionId)).limit(1))[0]?.deviceId : null;
+  const revoked = await tx
+    .update(sessions)
+    .set({ revokedAt: at })
+    .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt), keepSessionId ? ne(sessions.id, keepSessionId) : undefined))
+    .returning({ id: sessions.id });
+  await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.userId, userId), kept ? ne(devices.id, kept) : undefined));
+  await tx.delete(trustedDevices).where(eq(trustedDevices.userId, userId));
+  const [identity] = await tx.select({ subject: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
+  await tx.delete(authCodes).where(identity ? or(eq(authCodes.userId, userId), eq(authCodes.email, identity.subject)) : eq(authCodes.userId, userId));
+  await tx.delete(authTickets).where(eq(authTickets.userId, userId));
+  return revoked.map((r) => r.id);
+}
+
+export async function announceSignInCut(db: Db, redis: Redis, userId: string, sessionIds: string[]): Promise<void> {
+  await publishSessionCut(redis, sessionIds);
+  await cutLive(db, redis, [userId]);
+}
+
+export async function setPasswordHash(tx: DbExecutor, userId: string, passwordHash: string, at: Date): Promise<void> {
+  await tx.update(passwordCredentials).set({ passwordHash, updatedAt: at }).where(eq(passwordCredentials.userId, userId));
+}
+
+/** 재설정 때 로그인 밖의 권한까지 끊는다: PC, 금고의 위임 기한, 도는 작업. 커밋한 뒤 `announceAccountCut` 을 부른다. */
+export async function cutGrants(tx: DbExecutor, userId: string, at: Date): Promise<string[]> {
+  const gone = await tx.update(pcs).set({ revokedAt: at }).where(and(eq(pcs.userId, userId), isNull(pcs.revokedAt))).returning({ id: pcs.id });
+  // 승인했지만 PC 가 아직 가져가지 않은 등록.
+  await tx.delete(pcPairings).where(sql`${pcPairings.approval}->>'userId' = ${userId}`);
+  await tx.update(vaultKeys).set({ accessUntil: at }).where(eq(vaultKeys.userId, userId));
+  await tx
+    .update(tasks)
+    .set({ interrupt: { kind: 'cancel', texts: [] } })
+    .where(and(eq(tasks.userId, userId), inArray(tasks.status, ['queued', 'provisioning', 'running', 'awaiting_permission']), sql`coalesce(${tasks.interrupt}->>'kind', '') <> 'sealed'`));
+  return gone.map((p) => p.id);
+}

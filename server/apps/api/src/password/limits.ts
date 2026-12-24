@@ -47,12 +47,21 @@ export class AuthLimits {
     if (wait !== null) throw tooMany(wait);
   }
 
+  /** 주소의 하루 시도. IP 마다 `max` 를 두고, 주소 전체에는 더 큰 상한을 둔다: 남의 시도가 주인을 바로 막지 않는다. */
+  async checkAddressDay(name: string, email: string, ip: string, max: number): Promise<void> {
+    await this.check(name, `${email} ${ip}`, max, DAY);
+    await this.check(`${name}-all`, email, max * 10, DAY);
+  }
+
   /** 확인 코드 메일 하나를 보낼 몫. 없으면 남은 초. */
   async sendWait(email: string, ip: string): Promise<number | null> {
     const byIp = await this.hit('send-ip', ip, 30, HOUR);
     if (byIp !== null) return byIp;
     const gap = (await this.redis.eval(GAP, 1, `pickle:auth:gap:${digest(email)}`, this.now(), SEND_GAP_MS)) as number;
     if (gap > 0) return Math.ceil(gap / 1000);
+    // 한 IP 가 한 주소의 하루 몫을 다 쓰지 못한다.
+    const byFrom = await this.hit('send-day-from', `${email} ${ip}`, 6, DAY);
+    if (byFrom !== null) return byFrom;
     return (await this.hit('send-hour', email, 5, HOUR)) ?? (await this.hit('send-day', email, 10, DAY));
   }
 
