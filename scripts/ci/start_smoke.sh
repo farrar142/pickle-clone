@@ -26,17 +26,21 @@ PROXY_HTTPS_PORT=$https
 API_BIND_PORT=28420
 ENV
 expect=""
+# 메일을 받아 볼 메일함은 compose 의 profile mail 이다.
+profiles=mail
 if [ "${START_BRIDGE:-}" = 1 ]; then
   expect="다리를 거친 답"
   echo CLAUDE_CODE_OAUTH_TOKEN=fake-oauth-token >.env.claude-bridge
 else
   # 셸에 구독 토큰이 있어도 다리를 켜지 않았으면 연습용 모델이 답해야 한다.
   export CLAUDE_CODE_OAUTH_TOKEN=fake-shell-token
-  printf '%s\n' COMPOSE_PROFILES=stub ANTHROPIC_BASE_URL=http://stub-llm:8092/v1 ANTHROPIC_API_KEY=fake-stub-key DEV_LLM_ALLOW=1 >>.env
+  profiles=mail,stub
+  printf '%s\n' ANTHROPIC_BASE_URL=http://stub-llm:8092/v1 ANTHROPIC_API_KEY=fake-stub-key DEV_LLM_ALLOW=1 >>.env
   PICKLE_CI_HOST="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
   export PICKLE_CI_HOST PICKLE_CI_SHOP="shop.${PICKLE_CI_HOST//./-}.nip.io"
   export PICKLE_COMPOSE_EXTRA="$PICKLE_COMPOSE_EXTRA scripts/ci/start_vault.yaml"
 fi
+echo "COMPOSE_PROFILES=$profiles" >>.env
 
 compose() { ./start.sh compose "$@"; }
 cleanup() {

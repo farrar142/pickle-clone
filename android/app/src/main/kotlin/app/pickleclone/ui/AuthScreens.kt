@@ -25,7 +25,7 @@ import app.pickleclone.designsystem.PickleDisc
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.UiError
-import app.pickleclone.protocol.Provider
+import app.pickleclone.protocol.LoginButton
 
 @Composable
 internal fun errorText(error: UiError): String = stringResource(
@@ -56,7 +56,7 @@ internal fun ErrorBoxLine(error: UiError?) {
 private fun UiError.isAboutCode() = this == UiError.InviteInvalid || this == UiError.InviteUsed || this == UiError.InviteClosed || this == UiError.InviteRequired
 
 @Composable
-fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit, linkCode: String? = null) {
+fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit, linkCode: String? = null, onUseCode: (() -> Unit)? = null, onChangeServer: (() -> Unit)? = null) {
     var code by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(linkCode) { if (linkCode != null) code = linkCode }
     // 오류는 코드를 고치면 지운다(서버가 새 오류를 주면 다시 보인다).
@@ -67,6 +67,8 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
         dock = {
             PickleButton(stringResource(R.string.invite_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
             PickleButton(stringResource(R.string.invite_have_account), onHaveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
+            if (onUseCode != null) PickleButton(stringResource(R.string.invite_use_code), onUseCode, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
+            if (onChangeServer != null) PickleButton(stringResource(R.string.self_change_server), onChangeServer, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
         },
     ) {
         PickleDisc(PickleTheme.sizes.pickleIntro)
@@ -88,13 +90,14 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
 }
 
 @Composable
-fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (Provider) -> Unit, onBack: () -> Unit) {
+fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, onBack: () -> Unit, buttons: List<LoginButton>? = null) {
     // 시스템 뒤로 가기도 화면의 「초대 코드 다시 입력」와 같다.
     BackHandler(onBack = onBack)
     IntroScreen(
         dock = {
-            PickleButton(stringResource(R.string.login_google), { onProvider(Provider.GOOGLE) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
-            PickleButton(stringResource(R.string.login_kakao), { onProvider(Provider.KAKAO) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
+            // 서버의 답이 없으면(옛 서버·읽는 중) 지금의 두 버튼.
+            val shown = buttons ?: listOf(LoginButton("google", stringResource(R.string.login_google)), LoginButton("kakao", stringResource(R.string.login_kakao)))
+            shown.forEach { b -> PickleButton(b.label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
             PickleButton(stringResource(R.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {

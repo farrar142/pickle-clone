@@ -45,6 +45,12 @@ class SharedPrefsSessionStore(
         prefs.edit().remove(ACCESS).remove(REFRESH).remove(USER).remove(READY).remove(ARCHIVE).remove(CHAT).apply()
     }
 
+    override fun trustToken(server: String): String? = read(TRUST + server)
+
+    override fun setTrustToken(server: String, token: String) {
+        prefs.edit().write(TRUST + server, token).apply()
+    }
+
     override fun pendingVerifier(): String? = read(VERIFIER)
 
     override fun setPendingVerifier(verifier: String?) {
@@ -100,6 +106,7 @@ class SharedPrefsSessionStore(
         private const val ACCESS = "access"
         private const val REFRESH = "refresh"
         private const val USER = "user"
+        private const val TRUST = "trust:"
         private const val VERIFIER = "verifier"
         private const val CONNECT_VERIFIER = "connect_verifier"
         private const val DEVICE = "device"

@@ -10,7 +10,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import app.pickleclone.protocol.AppVerifier
-import app.pickleclone.protocol.Provider
 import app.pickleclone.protocol.StoredSession
 
 class AppControllerTest {
@@ -77,11 +76,27 @@ class AppControllerTest {
     }
 
     @Test
+    fun 로그인_방법은_옛_서버면_원래_화면이고_못_읽으면_알린_뒤_한_번_읽은_답은_남긴다() = runBlocking {
+        c.loadLoginWays()
+        assertEquals(LoginWays.Default, c.loginWays.value)
+        fake.drop("GET", "/v1/auth/methods")
+        c.loadLoginWays()
+        assertEquals(LoginWays.Unreadable, c.loginWays.value)
+        fake.on("GET", "/v1/auth/methods", """{"methods":[{"type":"code"}]}""")
+        c.loadLoginWays()
+        val known = LoginWays.Known(emptyList(), password = false, code = true)
+        assertEquals(known, c.loginWays.value)
+        fake.on("GET", "/v1/auth/methods", "{}", 500)
+        c.loadLoginWays()
+        assertEquals(known, c.loginWays.value)
+    }
+
+    @Test
     fun 이미_가입했어요는_서버를_부르지_않고_코드_없이_로그인으로() = runBlocking {
         c.haveAccount()
         assertEquals(Screen.Login(inviteToken = null), c.screen.value)
         assertEquals(0, fake.requests.size)
-        c.chooseProvider(Provider.KAKAO)
+        c.chooseProvider("kakao")
         val url = openedUrl()
         assertTrue(url.contains("/auth/start?provider=kakao&app_challenge="))
         assertTrue(!url.contains("invite_token"))
@@ -91,7 +106,7 @@ class AppControllerTest {
     fun 공급자를_고르면_챌린지는_저장한_verifier_의_해시() = runBlocking {
         fake.on("POST", "/v1/invites/check", """{"inviteToken":"tok-1"}""")
         c.submitInvite("GOOD")
-        c.chooseProvider(Provider.GOOGLE)
+        c.chooseProvider("google")
         val url = openedUrl()
         assertEquals("fixed-verifier", h.store.pendingVerifier())
         assertTrue(url.contains("provider=google"))
@@ -104,7 +119,7 @@ class AppControllerTest {
         fake.on("POST", "/v1/auth/ticket/redeem", """{"accessToken":"a1","refreshToken":"r1","expiresIn":900,"user":{"id":"u1","name":null,"onboardingStep":"terms"}}""")
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"terms"}""")
         c.haveAccount()
-        c.chooseProvider(Provider.GOOGLE)
+        c.chooseProvider("google")
         c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
         assertEquals(Screen.Terms(), c.screen.value)
         assertEquals(StoredSession("a1", "r1", "u1"), h.store.load())
@@ -118,7 +133,7 @@ class AppControllerTest {
     @Test
     fun 티켓_없이_돌아오면_로그인_화면과_오류() = runBlocking {
         c.haveAccount()
-        c.chooseProvider(Provider.GOOGLE)
+        c.chooseProvider("google")
         c.onLink("${fake.baseUrl}/app/ticket")
         assertEquals(Screen.Login(null, UiError.LoginFailed), c.screen.value)
         assertEquals(0, fake.requests.size)
@@ -181,7 +196,7 @@ class AppControllerTest {
     fun 교환이_거부되면_다시_로그인_세션은_안_생김() = runBlocking {
         fake.on("POST", "/v1/auth/ticket/redeem", """{"error":{"code":"ticket_invalid"}}""", 400)
         c.haveAccount()
-        c.chooseProvider(Provider.GOOGLE)
+        c.chooseProvider("google")
         c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
         assertEquals(Screen.Login(null, UiError.LoginExpired), c.screen.value)
         assertNull(h.store.load())
@@ -217,7 +232,7 @@ class AppControllerTest {
         fake.on("POST", "/v1/auth/ticket/redeem", """{"accessToken":"a1","refreshToken":"r1","expiresIn":900,"user":{"id":"u1","name":"나","onboardingStep":"done"}}""")
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":{"name":"Pico","readyAt":"2026-12-21T00:00:00Z"},"onboardingStep":"done"}""")
         c.haveAccount()
-        c.chooseProvider(Provider.GOOGLE)
+        c.chooseProvider("google")
         c.onLink("${fake.baseUrl}/app/ticket?t=T-1")
         assertEquals(Screen.Chat("Pico"), c.screen.value)
     }

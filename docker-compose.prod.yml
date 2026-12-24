@@ -125,6 +125,15 @@ services:
     # 배포 때 SIGTERM 을 받으면 새 작업을 받지 않고 진행 중인 것을 마무리한다(§8).
     stop_grace_period: 60s
 
+  # 가입·로그인 코드를 받아 보는 연습용 메일함(profile mail 을 켠 배포에만 뜬다). 밖으로 보내지 않고, 화면은 이 컴퓨터의 8025 에만 연다.
+  mailpit:
+    profiles: [mail]
+    image: mirror.gcr.io/axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+    mem_limit: 128m
+
   # 정해 둔 계정의 모델 호출을 `claude -p` 로 처리하는 임시 다리(profile 을 켠 배포에만 뜬다).
   # 구독 토큰(.env.claude-bridge)은 이 컨테이너만 받고, worker 와만 이어진다. 이미지는 release 가 앱 이미지와 같은 커밋으로 올린다.
   claude-bridge:

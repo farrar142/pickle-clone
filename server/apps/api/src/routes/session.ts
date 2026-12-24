@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authTickets, devices, sessions, users } from '@pickle/db';
+import { authTickets, devices, sessions, users, type Db } from '@pickle/db';
 import { publishSessionCut } from '@pickle/events';
 import type { LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
@@ -9,6 +9,7 @@ import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { s256 } from '../idp.js';
 import { cutLive } from '../liveCut.js';
+import { lockUser } from '../password/cut.js';
 import { markFreshLogin } from '../reauth.js';
 import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '../session.js';
 
@@ -86,15 +87,21 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     const at = new Date(now());
     // 쓰지 않았고, 만료 전이고, appVerifier 의 해시가 맞을 때만 한 번 쓴다(조건부 UPDATE).
     // 틀린 verifier 는 티켓을 태우지 않는다 — 티켓만 가로챈 쪽이 정상 사용자의 티켓을 못 쓰게 만들 수 없다.
-    const [used] = await db
-      .update(authTickets)
-      .set({ usedAt: at })
-      .where(and(eq(authTickets.id, ticket), isNull(authTickets.usedAt), gt(authTickets.expiresAt, at), eq(authTickets.appChallenge, s256(verifier))))
-      .returning({ userId: authTickets.userId });
-    if (!used) return sendError(reply, invalidTicket());
-
-    // 티켓은 외부 OIDC 콜백만 만든다.
-    return issueSession(ctx, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) }, 'oidc');
+    // 계정의 권한을 끊는 일과 겹치면 끊긴 티켓으로 세션이 생기지 않게 사용자 행을 먼저 잠근다.
+    const session = await db.transaction(async (tx) => {
+      const [owner] = await tx.select({ userId: authTickets.userId }).from(authTickets).where(eq(authTickets.id, ticket)).limit(1);
+      if (!owner) return null;
+      await lockUser(tx, owner.userId);
+      const [used] = await tx
+        .update(authTickets)
+        .set({ usedAt: at })
+        .where(and(eq(authTickets.id, ticket), isNull(authTickets.usedAt), gt(authTickets.expiresAt, at), eq(authTickets.appChallenge, s256(verifier))))
+        .returning({ userId: authTickets.userId });
+      if (!used) return null;
+      // 티켓은 외부 OIDC 콜백만 만든다.
+      return issueSession({ ...ctx, db: tx as unknown as Db }, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) }, 'oidc');
+    });
+    return session ?? sendError(reply, invalidTicket());
   });
 
   app.post('/v1/auth/refresh', async (req, reply) => {
