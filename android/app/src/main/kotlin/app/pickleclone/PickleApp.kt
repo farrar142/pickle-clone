@@ -36,7 +36,9 @@ import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcsApi
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.SessionManager
+import app.pickleclone.push.KeepAliveService
 import app.pickleclone.push.PushNotifier
+import app.pickleclone.push.SelfFirebase
 import app.pickleclone.ui.peer.ContactsUi
 import app.pickleclone.ui.PcUi
 import app.pickleclone.storage.KeystorePhoneKey
@@ -153,6 +155,7 @@ class PickleApp : Application() {
         val chat = ChatEngine(api, sessions, OkHttpChatTransport(ServerConfig.BASE_URL.toHttpUrl()), CoroutineScope(SupervisorJob() + Dispatchers.Default), outboxStore = SharedPrefsOutboxStore(this), cache = app.pickleclone.protocol.StoreChatCache(store))
         val notifier = PushNotifier(this)
         scope.launch { chat.state.map { it.cards }.distinctUntilChanged().collect { notifier.cancelAnswered(it.values) } }
+        scope.launch { chat.pushes.collect { notifier.handle(it) } }
         AppController(
             api = api,
             sessions = sessions,
@@ -163,6 +166,27 @@ class PickleApp : Application() {
             takeovers = Takeovers(api, sessions, scope, ServerConfig.LIVE_URL, android.os.SystemClock::elapsedRealtime),
             pushToken = { app.pickleclone.push.Fcm.token(this) },
             chat = chat,
-        )
+        ).also { controller ->
+            if (!BuildConfig.SELF_SERVER) return@also
+            scope.launch {
+                controller.screen.collect {
+                    when (it) {
+                        // 서버에 Firebase 가 있으면 FCM 으로, 없으면 연결을 살려 둔다.
+                        is Screen.Chat -> {
+                            val config = sessions.authorized { token -> api.pushConfig(token, BuildConfig.APPLICATION_ID) }
+                            if (config is ApiResult.Ok) SelfFirebase.save(this@PickleApp, config.value.firebase)
+                            if (app.pickleclone.push.Fcm.enabled(this@PickleApp)) {
+                                KeepAliveService.stop(this@PickleApp)
+                                controller.syncPushToken()
+                            } else {
+                                KeepAliveService.start(this@PickleApp)
+                            }
+                        }
+                        is Screen.Login, is Screen.Invite -> KeepAliveService.stop(this@PickleApp)
+                        else -> Unit
+                    }
+                }
+            }
+        }
     }
 }

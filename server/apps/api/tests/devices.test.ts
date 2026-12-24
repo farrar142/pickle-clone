@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devices } from '@pickle/db';
+import { parseFirebaseClients } from '../src/firebaseApp.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 describe('POST /v1/devices/push-token', () => {
@@ -42,5 +43,26 @@ describe('POST /v1/devices/push-token', () => {
     await post(s, { fcmToken: 'bye' });
     expect((await h.app.inject({ method: 'POST', url: '/v1/auth/logout', headers: bearer(s) })).statusCode).toBe(204);
     expect(await tokenOf(s.deviceId)).toBeNull();
+  });
+});
+
+describe('GET /v1/push/config', () => {
+  const googleServices = JSON.stringify({
+    project_info: { project_id: 'proj', project_number: '123' },
+    client: [{ client_info: { mobilesdk_app_id: '1:123:android:abc', android_client_info: { package_name: 'app.example.self' } }, api_key: [{ current_key: 'key' }] }],
+  });
+
+  it('google-services.json 에서 그 패키지의 값을 주고, 없는 패키지는 null', async () => {
+    const h = await createHarness({ firebaseClients: parseFirebaseClients(Buffer.from(googleServices).toString('base64')) });
+    const s = await newSession(h);
+    const get = async (pkg: string) => (await h.app.inject({ method: 'GET', url: `/v1/push/config?package=${pkg}`, headers: bearer(s) })).json();
+    expect(await get('app.example.self')).toEqual({ firebase: { projectId: 'proj', appId: '1:123:android:abc', apiKey: 'key', senderId: '123' } });
+    expect(await get('app.example.other')).toEqual({ firebase: null });
+    await h.close();
+  });
+
+  it('비었거나 깨진 값은 빈 목록', () => {
+    expect(parseFirebaseClients(undefined)).toEqual([]);
+    expect(parseFirebaseClients('{깨짐')).toEqual([]);
   });
 });

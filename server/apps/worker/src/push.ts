@@ -2,6 +2,8 @@ import type { NoticePushData, PeerPushData } from '@pickle/protocol';
 import { createSign } from 'node:crypto';
 import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
+import { eventChannel } from '@pickle/events';
+import type { Redis } from 'ioredis';
 
 /** 작업 끝 푸시 하나(명세 §11). 앱이 이 데이터로 알림을 만들고, 누르면 `cardId` 가 있는 채팅으로 간다. */
 export interface TaskDonePush {
@@ -128,10 +130,40 @@ function causeOf(e: unknown): string {
   return c ? `${e.message}: ${c.code ?? c.message ?? String(c)}` : e.message;
 }
 
+/** 알림 종류마다의 데이터를 만든다. 어디로 보낼지는 [send] 가 정한다. */
+abstract class DataPush implements PushSender {
+  constructor(protected readonly db: Db) {}
+
+  protected abstract send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, opts?: PushOptions): Promise<void>;
+
+  async sendTaskDone(p: TaskDonePush): Promise<void> {
+    await this.send(p.userId, p.taskId, async () => {
+      // 설정은 보내는 때에 읽는다: 작업 중에 끈 것도 반영된다.
+      const [u] = await this.db.select({ on: users.notifyTaskDone }).from(users).where(eq(users.id, p.userId)).limit(1);
+      return u?.on ? dataOf(p) : null;
+    });
+  }
+
+  async sendPermissionRequest(p: PermissionPush): Promise<void> {
+    await this.send(p.userId, p.taskId, async () => permissionDataOf(p), p);
+  }
+
+  /** 설정·한도는 부르는 쪽이 본다. */
+  async sendPeer(p: PeerPush): Promise<void> {
+    await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>, p);
+  }
+
+  async sendNotice(userId: string, data: NoticePushData & { body?: string }, opts?: PushOptions): Promise<void> {
+    await this.send(userId, data.type, async () => ({ ...data }) as Record<string, string>, opts);
+  }
+}
+
 /** FCM HTTP v1 로 보낸다(서비스 계정 JWT → 액세스 토큰 → messages:send). 기기마다 한 번. */
-export class FcmPush implements PushSender {
+export class FcmPush extends DataPush {
   private token: { value: string; expiresAt: number } | null = null;
-  constructor(private readonly o: FcmOptions) {}
+  constructor(private readonly o: FcmOptions) {
+    super(o.db);
+  }
 
   /**
    * 연결 실패·시간 초과·429·5xx 는 다시 보낸다(#269). 응답만 잃고 다시 보내 두 번 닿아도 앱은 작업·요청 id 로 알림 하나를 덮어쓴다.
@@ -175,29 +207,8 @@ export class FcmPush implements PushSender {
     return j.access_token;
   }
 
-  async sendTaskDone(p: TaskDonePush): Promise<void> {
-    await this.send(p.userId, p.taskId, async () => {
-      // 설정은 보내는 때에 읽는다: 작업 중에 끈 것도 반영된다.
-      const [u] = await this.o.db.select({ on: users.notifyTaskDone }).from(users).where(eq(users.id, p.userId)).limit(1);
-      return u?.on ? dataOf(p) : null;
-    });
-  }
-
-  async sendPermissionRequest(p: PermissionPush): Promise<void> {
-    await this.send(p.userId, p.taskId, async () => permissionDataOf(p), p);
-  }
-
-  /** 설정·한도는 부르는 쪽이 본다. */
-  async sendPeer(p: PeerPush): Promise<void> {
-    await this.send(p.userId, p.errandId, async () => ({ ...peerDataOf(p) }) as Record<string, string>, p);
-  }
-
-  async sendNotice(userId: string, data: NoticePushData & { body?: string }, opts?: PushOptions): Promise<void> {
-    await this.send(userId, data.type, async () => ({ ...data }) as Record<string, string>, opts);
-  }
-
   /** 사용자의 토큰 있는 기기마다 보낸다. `dataFor` 가 null 이면 보내지 않는다. */
-  private async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs }: PushOptions = {}): Promise<void> {
+  protected async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>, { ttlMs }: PushOptions = {}): Promise<void> {
     // FCM HTTP v1 의 `ttl` 은 초 단위 글이다. 0 은 지금 닿지 않으면 버린다.
     const android = { priority: 'HIGH', ...(ttlMs === undefined ? {} : { ttl: `${Math.max(0, Math.floor(ttlMs / 1000))}s` }) };
     try {
@@ -231,12 +242,44 @@ export class FcmPush implements PushSender {
   }
 }
 
-/** env 에 서비스 계정이 없으면 아무것도 안 하는 발송기(로그 한 줄). */
-export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env): PushSender {
-  const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON);
-  if (!account) {
-    console.warn('[worker] FCM_SERVICE_ACCOUNT_JSON 이 없다 — 푸시를 보내지 않는다');
-    return noopPush;
+/** 앱이 붙어 있는 WebSocket 으로 보낸다. 붙어 있지 않으면 사라진다(카드와 결과는 앱을 열면 보인다). */
+export class SocketPush extends DataPush {
+  constructor(db: Db, private readonly redis: Redis) {
+    super(db);
   }
-  return new FcmPush({ db, account });
+
+  protected async send(userId: string, taskId: string, dataFor: () => Promise<Record<string, string> | null>): Promise<void> {
+    try {
+      const data = await dataFor();
+      if (!data) return;
+      await this.redis.publish(eventChannel(userId), JSON.stringify({ type: 'push', ts: new Date().toISOString(), payload: { data } }));
+    } catch (e) {
+      console.warn('[worker] 푸시 발송 오류', { taskId }, causeOf(e));
+    }
+  }
+}
+
+/** 둘 다 보낸다. 같은 알림이 두 번 닿아도 앱은 작업·요청 id 로 하나를 덮어쓴다. */
+function both(a: PushSender, b: PushSender): PushSender {
+  return {
+    sendTaskDone: async (p) => void (await Promise.all([a.sendTaskDone(p), b.sendTaskDone(p)])),
+    sendPermissionRequest: async (p) => void (await Promise.all([a.sendPermissionRequest(p), b.sendPermissionRequest(p)])),
+    sendPeer: async (p) => void (await Promise.all([a.sendPeer?.(p), b.sendPeer?.(p)])),
+    sendNotice: async (userId, data, opts) => void (await Promise.all([a.sendNotice?.(userId, data, opts), b.sendNotice?.(userId, data, opts)])),
+  };
+}
+
+/**
+ * 서비스 계정이 있으면 FCM, 없으면 WebSocket(`redis` 가 없으면 아무것도 안 함).
+ * `PUSH_OVER_SOCKET=1` 이면 FCM 이 있어도 함께 보낸다: Firebase 없이 빌드한 앱도 켜져 있는 동안은 알림을 받는다.
+ */
+export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env, redis?: Redis): PushSender {
+  const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON);
+  const socket = redis ? new SocketPush(db, redis) : null;
+  if (!account) {
+    console.warn(`[worker] FCM_SERVICE_ACCOUNT_JSON 이 없다 — ${socket ? '켜져 있는 앱에만 알린다' : '푸시를 보내지 않는다'}`);
+    return socket ?? noopPush;
+  }
+  const fcm = new FcmPush({ db, account });
+  return socket && env.PUSH_OVER_SOCKET === '1' ? both(fcm, socket) : fcm;
 }
