@@ -1,7 +1,7 @@
 # 로컬 개발용 Postgres·Redis·MinIO(+ profile computer: worker·launcher). 호스트 쪽 포트는 127.0.0.1 에만 열고 흔한 포트와 겹치지 않게 잡는다.
 # 프로젝트 이름·포트·DB 계정은 .env 의 DEV_*·DB_* 로 바꾼다(.env.example 참고). 값이 없으면 아래 기본값.
 #   docker compose up -d
-#   컴퓨터 작업: docker pull <COMPUTER_IMAGE> && docker compose --profile computer up -d --build  (README 「컴퓨터 작업(로컬)」)
+#   컴퓨터 작업: docker pull <COMPUTER_IMAGE> && docker compose --profile computer up -d --build  (docs/development.md 「컴퓨터 작업(로컬)」)
 #   비밀 보관: docker compose --profile vault run --rm -T vault-setup < deploy/vault-node/setup.sh && docker compose --profile vault up -d --build
 name: ${DEV_PROJECT_NAME:-pickle-dev}
 services:

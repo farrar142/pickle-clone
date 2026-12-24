@@ -1,5 +1,6 @@
 {
   "name": "@pickle/launcher",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "scripts": {
