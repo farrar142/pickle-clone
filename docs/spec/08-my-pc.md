@@ -296,7 +296,7 @@ sequenceDiagram
 | 설치 | `chrome://extensions` → 개발자 모드 → 압축해제된 폴더를 끌어다 놓기. 폴더는 설치 위치에 고정한다(옮기면 확장이 깨진다) |
 | `--load-extension` | 정식 크롬은 137부터 [받지 않는다](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY/m/S0ET5wPjCAAJ). 설치를 자동으로 할 길이 없다 |
 | 원격 디버깅 포트 | 136부터 기본 프로필에서는 [무시된다](https://developer.chrome.com/blog/remote-debugging-port). 확장이 필요한 까닭 |
-| 다른 확장의 프레임 | 비밀번호 관리자처럼 다른 확장이 페이지에 자기 프레임을 넣으면 크롬이 디버거를 떼고 명령을 모두 거절한다. 확장이 **피클 탭에서만** 그 프레임을 떼고 다시 붙는다(내 탭은 위 「내 탭」). 피클 탭에서는 그 확장의 페이지 안 화면이 보이지 않고, 떼이는 순간의 명령 하나는 실패할 수 있다 |
+| 다른 확장의 프레임 | 비밀번호 관리자처럼 다른 확장이 페이지에 자기 프레임을 넣으면 크롬이 디버거를 떼고 명령을 모두 거절한다. 크롬이 그렇게 떼거나 거절한 **피클 탭에서만** 확장이 그 프레임을 떼고 다시 붙는다(그 뒤 그 탭에서는 이동할 때마다 뗀다. 그 밖의 때에는 페이지에 아무것도 넣지 않는다)(내 탭은 위 「내 탭」). 피클 탭에서는 그 확장의 페이지 안 화면이 보이지 않고, 떼이는 순간의 명령 하나는 실패할 수 있다 |
 | 압축해제 확장 확인 | 윈도우 러너의 정식 크롬은 디버깅 pipe 의 `Extensions.loadUnpacked`, 시험용 크롬은 `--load-extension` 으로 올렸다. 끌어다 놓기와 도구 동작은 같다고 보지만, 개발자 모드 경고와 알림 띠의 「취소」는 러너에서 확인할 수 없다 |
 | 확장 ID | `manifest.json` 의 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 에 공개 열쇠를 넣어 고정한다. native host 의 `allowed_origins` 가 이 ID 다. 직접 만든 열쇠 쌍의 공개 열쇠로 된다 |
 | 디버깅 알림 띠 | 붙어 있는 동안 모든 창에 띠가 뜬다([문서](https://developer.chrome.com/docs/extensions/reference/api/debugger)). 사용자가 「취소」를 누르면 「PC 에서 멈췄어요」로 일을 멈춘다. 띠를 숨기지 않는다 |

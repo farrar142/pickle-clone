@@ -68,8 +68,13 @@ async function release(reason) {
   showPopup();
 }
 
+/** 다른 확장의 프레임 때문에 크롬이 디버거를 떼거나 거절한 피클 탭. 이 탭에서만 이동할 때도 뗀다. */
+const intruded = new Set();
 /** 다른 확장이 꽂은 프레임을 떼는 스크립트. 사용자의 다른 탭에는 넣지 않는다. */
-const strip = (target) => chrome.scripting.executeScript({ target, files: ['strip.js'], injectImmediately: true }).catch(() => {});
+function strip(target) {
+  intruded.add(target.tabId);
+  return chrome.scripting.executeScript({ target, files: ['strip.js'], injectImmediately: true }).catch(() => {});
+}
 
 async function group(tabId) {
   const tab = await chrome.tabs.get(tabId);
@@ -84,8 +89,11 @@ async function adopt(tabId, openerTabId) {
   await remember();
   // 팝업 창의 탭은 묶을 수 없다.
   await group(tabId).catch(() => {});
-  await strip({ tabId, allFrames: true });
-  await attach(tabId, openerTabId);
+  await attach(tabId, openerTabId).catch(async () => {
+    // 이미 꽂혀 있는 프레임이 있으면 붙지 못한다.
+    await strip({ tabId, allFrames: true });
+    await attach(tabId, openerTabId);
+  });
 }
 
 const owned = (tabId) => {
@@ -379,7 +387,7 @@ chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url }) => 
   await ready;
   if (!mine.has(tabId)) return;
   await watchInitiator(url);
-  await strip({ tabId, frameIds: [frameId] });
+  if (intruded.has(tabId)) await strip({ tabId, frameIds: [frameId] });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -388,6 +396,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     showPopup();
     return post({ type: 'detached', tabId, reason: 'target_closed' });
   }
+  intruded.delete(tabId);
   if (!mine.delete(tabId)) return;
   void remember();
   post({ type: 'detached', tabId, reason: 'target_closed' });
