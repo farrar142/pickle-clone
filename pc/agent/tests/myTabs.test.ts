@@ -57,6 +57,19 @@ function setup(extra: Partial<MyTabsOptions> = {}) {
 const use = (taskId = 't', tool = 'browser_read') => ({ taskId, seq: 2, tool, input: {} }) as unknown as PcCall;
 
 describe('일의 내 탭 대상', () => {
+  it('붙은 뒤에 옮겨 간 사이트와 내 탭이 연 탭의 사이트는 허락받은 것이 되지 않는다', async () => {
+    const h = setup();
+    await h.run('browser_use_tab', { tab: 1 });
+    const first = [...h.allowed];
+    h.info.set(1, { ...h.info.get(1)!, url: 'https://elsewhere.example.net/', frames: ['https://late.example.net/'] });
+    await h.mine.around(use(), 1, async () => {});
+    await h.mine.release();
+    await h.mine.around(use(), 1, async () => {});
+    h.mine.opened(102, 101);
+    await h.mine.around(use(), 2, async () => {});
+    expect(h.allowed).toEqual(first);
+  });
+
   it('붙으면 대상이 되고, 지금 화면과 프레임의 사이트는 그 일의 새 사이트가 아니다', async () => {
     const h = setup();
     const r = await h.run('browser_use_tab', { tab: 1 });

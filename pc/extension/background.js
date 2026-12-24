@@ -37,16 +37,25 @@ const post = (message) => port?.postMessage(message);
 /** PC 프로그램이 알려 준 상태. 받기 전에는 PC 프로그램에 닿지 않은 것이다(host 만 떠서 기다릴 수 있다). */
 let status = null;
 
-async function attach(tabId, openerTabId) {
+/** 떼기가 올 때마다 는다. 붙는 사이에 온 떼기를 안다. */
+let releases = 0;
+
+/** `still` 은 빌릴 때만 준다. 붙는 사이에 거짓이 되면 도로 뗀다. */
+async function attach(tabId, openerTabId, still) {
   await chrome.debugger.attach({ tabId }, '1.3').catch((e) => {
     if (!/already attached/i.test(e.message)) throw e;
   });
   const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, 'Target.getTargetInfo');
+  if (still && !still()) {
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    throw new Error('PC 에서 멈췄어요');
+  }
   post({ type: 'tab', tabId, openerTabId, targetInfo, ...(borrowed.has(tabId) ? { borrowed: true } : {}) });
 }
 
 /** 빌린 탭을 모두 뗀다. 사용자가 뗀 것이면 그 일에서는 다시 붙지 않는다. */
 async function release(reason) {
+  releases++;
   if (!borrowed.size) return;
   const tabs = [...borrowed];
   borrowed.clear();
@@ -148,6 +157,7 @@ const ops = {
   },
   async borrow({ tabId, task: by }) {
     await userReady;
+    const at = releases;
     if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
     if (left.has(by)) throw new Error('PC 에서 멈췄어요');
     if (mine.has(tabId)) throw new Error('피클 탭이다');
@@ -158,7 +168,7 @@ const ops = {
     borrowed.add(tabId);
     await rememberBorrowed();
     try {
-      await attach(tabId);
+      await attach(tabId, undefined, () => userTabs && at === releases && borrowed.has(tabId));
     } catch (e) {
       borrowed.delete(tabId);
       await rememberBorrowed();
@@ -300,6 +310,8 @@ async function receive(message) {
 
 async function connect() {
   await Promise.all([ready, userReady]);
+  // 앞 연결(확장이 다시 뜨기 전 포함)에서 빌린 것은 잇지 않는다.
+  if (!port) await release();
   if (port) return;
   const started = Date.now();
   port = chrome.runtime.connectNative(HOST);
@@ -310,6 +322,7 @@ async function connect() {
     parts = '';
     status = null;
     refused = false;
+    acting = false;
     void release();
     // 붙어 있던 host 가 끝났으면 바로 새 host 를 띄워 PC 프로그램을 기다리게 한다. 바로 끝나면(등록 없음) 알람에 맡긴다.
     if (Date.now() - started > 2000) void connect();
@@ -388,7 +401,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
     if (!acting) return;
     borrowed.add(tabId);
     await rememberBorrowed();
-    await attach(tabId, sourceTabId).then(showPopup, (e) => {
+    await attach(tabId, sourceTabId, () => borrowed.has(tabId)).then(showPopup, (e) => {
       borrowed.delete(tabId);
       post({ type: 'log', text: `popup: ${e.message}` });
     });
