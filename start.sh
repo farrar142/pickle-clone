@@ -72,10 +72,36 @@ put .env.vault-api VAULT_LOG_READ_ACCESS_KEY "picklereader$(random 4)"
 put .env.vault-api VAULT_LOG_READ_SECRET_KEY "$(random 24)"
 put .env.vault-worker VAULT_GATE_WORKER_TOKEN "$(get .env.vault-gate VAULT_GATE_WORKER_TOKEN)"
 
+# 직접 조작(docs/operations.md 「직접 조작」): 주소·토큰·TURN 값을 도메인에서 만든다. LIVE_TURN_IP 는 아래에서 알아낸다.
+put .env LIVE_PUBLIC_URL "https://live.$domain"
+put .env LIVE_INTERNAL_TOKEN "$(random)"
+put .env LIVE_TURN_URLS "turn:live.$domain:3478?transport=udp,turn:live.$domain:3478?transport=tcp"
+put .env LIVE_TURN_SECRET "$(random)"
+put .env LIVE_REDIS_PASSWORD "$(random 24)"
+put .env LIVE_REDIS_ADMIN_PASSWORD "$(random 24)"
+
+# 통화와 연습 전화(docs/operations.md 「통화」). CALLS_ENABLED=0 이면 켜지 않는다. 인식·합성은 이 컴퓨터의 CPU 가 한다.
+put .env CALLS_ENABLED 1
+calls=
+if [ "$(get .env CALLS_ENABLED)" = 1 ]; then
+  calls=1
+  put .env LIVEKIT_PUBLIC_URL "wss://livekit.$domain"
+  put .env LIVEKIT_API_KEY "pickle$(random 8)"
+  put .env LIVEKIT_API_SECRET "$(random)"
+  put .env VOICE_API_URL http://voice-cpu:11437
+  put .env VOICE_API_TOKEN "$(random)"
+fi
+
 image="$(get .env APP_IMAGE)"
 
 # 켤 profile: .env 의 것에 HTTPS 프록시와 송신 차단을 더한다.
 profiles="$(get .env COMPOSE_PROFILES),https,egress"
+
+# VOICE_API_URL 에 다른 음성 게이트웨이를 적었으면 CPU 음성은 띄우지 않는다.
+if [ -n "$calls" ] && [ "$(get .env VOICE_API_URL)" = http://voice-cpu:11437 ]; then
+  profiles="$profiles,voice-cpu"
+  put .env VOICE_TTS_PROVIDER mac
+fi
 
 # 내 Claude 구독: .env.claude-bridge 에 토큰을 넣으면 다리를 켠다(docs/model-bridge.md). 셸의 환경 변수는 보지 않는다.
 bridge=
@@ -90,15 +116,9 @@ elif [ "$(get .env MODEL_BRIDGE_URL)" = http://claude-bridge:8093 ]; then
 fi
 export COMPOSE_PROFILES="${profiles#,}"
 
-# 직접 조작·통화는 운영(deploy/deploy.sh)처럼 주소를 적었을 때만 겹친다.
-# 도메인에서 그 값(LIVE_*, LIVEKIT_*)을 만들고 방화벽을 거는 일은 이 줄 앞에 넣는다.
-files=(-f docker-compose.prod.yml)
-[ -z "$(get .env LIVE_PUBLIC_URL)" ] || files+=(-f docker-compose.live.yml)
-voice=
-if [ -n "$(get .env LIVEKIT_PUBLIC_URL)" ]; then
-  voice=1
-  files+=(-f docker-compose.voice.yml)
-fi
+# 운영(deploy/deploy.sh)과 같은 파일을 겹친다.
+files=(-f docker-compose.prod.yml -f docker-compose.live.yml)
+[ -z "$calls" ] || files+=(-f docker-compose.voice.yml)
 # 자동 검사가 더하는 겹침 파일(scripts/ci).
 for f in ${PICKLE_COMPOSE_EXTRA:-}; do files+=(-f "$f"); done
 compose() { docker compose -p "${PICKLE_PROJECT:-pickle-clone}" "${files[@]}" --project-directory . "$@"; }
@@ -113,9 +133,19 @@ fi
 echo "== 이미지를 빌드한다(처음에는 오래 걸린다)"
 docker build -f server/Dockerfile -t "$image" .
 [ -z "$bridge" ] || docker build -f server/apps/claude-bridge/Dockerfile -t "$image-bridge" .
-[ -z "$voice" ] || docker build -f server/Dockerfile --target voice -t "$image-voice" .
-docker build -t "$(get .env EGRESS_IMAGE | grep . || echo pickle-egress)" deploy/egress
+[ -z "$calls" ] || docker build -f server/Dockerfile --target voice -t "$image-voice" .
+[[ ",$COMPOSE_PROFILES," != *,voice-cpu,* ]] || compose build voice-cpu
+egress="$(get .env EGRESS_IMAGE | grep . || echo pickle-egress)"
+docker build -t "$egress" deploy/egress
 compose --profile prefetch pull computer-image
+
+# TURN 중계가 듣는 주소: 이 컴퓨터(Docker Desktop 이면 그 안의 리눅스 VM)가 밖으로 나갈 때 쓰는 주소다.
+# 공인 IP 의 3478 이 이 주소로 온다. 다르면 .env 의 LIVE_TURN_IP 를 고친다.
+if [ -z "$(get .env LIVE_TURN_IP)" ]; then
+  turn_ip="$(docker run --rm --network host --entrypoint ip "$egress" -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+  [ -n "$turn_ip" ] || die "서버 주소를 알아내지 못했다. .env 에 LIVE_TURN_IP=<서버의 주소> 를 적는다."
+  put .env LIVE_TURN_IP "$turn_ip"
+fi
 
 echo "== 띄운다"
 # 순서는 deploy/deploy.sh 와 같다.
