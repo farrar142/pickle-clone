@@ -108,7 +108,7 @@ OIDC_MAIN_CLIENT_SECRET=<콘솔에서 받은 값>
 OIDC_MAIN_BUTTONS=main:계속하기
 ```
 
-`bash deploy/check-login.sh <.env 경로>` 로 올리기 전에 확인한다.
+`bash deploy/check-login.sh <.env 경로>` 로 올리기 전에 확인한다. 발급자의 discovery·jwks·token·authorization·버튼 주소까지 묻는다. 주소나 비밀값이 틀려도 api 는 시작하고 로그인만 실패하므로 통과하지 않으면 올리지 않는다.
 
 ### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
 
