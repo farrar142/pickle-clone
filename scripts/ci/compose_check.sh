@@ -39,9 +39,6 @@ fi
 # 가짜 가게는 운영에 올리지 않는다.
 ! grep -qiE 'dev-?shop' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 가게가 있다" >&2; exit 1; }
 
-# 가짜 모델 서버도, 그것을 쓰게 하는 키도 운영에 올리지 않는다.
-! grep -qiE 'dev-?llm|DEV_LLM' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 모델 서버가 있다" >&2; exit 1; }
-
 # 가짜 Google 도 운영에 올리지 않는다.
 ! grep -qiE 'dev-?google|DEV_GOOGLE' docker-compose.prod.yml || { echo "✗ 운영 compose 에 가짜 Google 이 있다" >&2; exit 1; }
 
@@ -230,7 +227,7 @@ for (const n of ["worker", "voice"]) {
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
 # 스테이징에 새 필수 값을 두지 않는다.
 [ "$(grep -oE '\$\{[A-Z_]+:\?' docker-compose.staging.yml | grep -cvE 'APP_IMAGE|LIVE_')" = 0 ] || { echo "✗ 스테이징 compose 에 새 필수 값이 있다" >&2; exit 1; }
-# 6) 셀프 로그인(compose.self.yaml). .env 에 SELF_LOGIN=1 을 적어도 운영·스테이징에서는 꺼져 있다.
+# 6) 접속 코드 로그인. .env 에 적어도 운영·스테이징에서는 꺼져 있다.
 printf '%s\n' SELF_LOGIN=1 LOGIN_METHODS=code SELF_ACCESS_CODE=marker-self-access-code >>"$tmp/.env"
 for overlay in "" "-f docker-compose.staging.yml"; do
   # shellcheck disable=SC2086
@@ -242,17 +239,22 @@ if (c.services.api.environment.SELF_LOGIN !== "") { console.error("✗ 운영·�
 if (c.services.api.environment.SELF_ACCESS_CODE !== "") { console.error("✗ 운영·스테이징에서 LOGIN_METHODS 의 code 가 켜질 수 있다"); process.exit(1); }
 '
 done
-! grep -q 'SELF_LOGIN: "1"' docker-compose*.yml || { echo "✗ 셀프 로그인을 켜는 것은 deploy/self/override.yaml 뿐이어야 한다" >&2; exit 1; }
-# 셀프 서버는 운영 파일의 서비스 정의를 함께 쓴다. 운영에 늘어난 것이 빠지지 않았는지, 격리가 같은지 본다.
-bash scripts/ci/self_coverage.sh
-# 셀프 서버가 바깥에 여는 것은 TLS 프록시의 포트 하나다.
-CLAUDE_CODE_OAUTH_TOKEN=marker-oauth docker compose -f compose.self.yaml --env-file /dev/null --profile stub --profile computer --profile claude-bridge config --format json | node -e '
-const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
-const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n}:${p.target}`));
-if (ports.join() !== "proxy:8443") { console.error("✗ 셀프 서버가 바깥에 여는 포트가 다르다: " + ports); process.exit(1); }
-const bridged = Object.entries(s).filter(([, v]) => "claude-bridge" in (v.networks ?? {})).map(([n]) => n).sort();
-if (bridged.join() !== "claude-bridge,worker") { console.error("✗ 셀프 서버의 claude-bridge 망에는 다리와 worker 만: " + bridged); process.exit(1); }
-const withToken = Object.entries(s).filter(([, v]) => v.environment?.CLAUDE_CODE_OAUTH_TOKEN !== undefined && v.environment.CLAUDE_CODE_OAUTH_TOKEN !== "").map(([n]) => n);
-if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
-'
+# 7) 새로 띄우는 서버의 profile(https·egress·stub)은 켜지 않으면 없다. 켜면 밖에 더 여는 것은 프록시의 둘뿐이고, 가짜 모델은 stub 에만 있다.
+grep -v '^SELF_\|^LOGIN_METHODS=' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
+started() { docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml --project-directory "$tmp" "$@" config --format json; }
+node -e '
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+const [plain, all] = process.argv.slice(1).map((v) => JSON.parse(v).services);
+for (const n of ["proxy", "egress-guard", "stub-llm"]) if (plain[n]) fail(n + " 는 profile 을 켠 때만 뜬다");
+if (Object.values(plain).some((s) => s.environment?.DEV_LLM_ALLOW === "1")) fail("가짜 모델 문이 기본으로 열려 있다");
+const open = (s) => Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).filter((p) => p.host_ip !== "127.0.0.1").map((p) => `${n}:${p.target}`)).sort();
+const added = open(all).filter((p) => !open(plain).includes(p));
+if (added.join() !== "proxy:443,proxy:80") fail("profile 이 밖에 더 여는 포트가 다르다: " + added);
+const host = Object.entries(all).filter(([, v]) => v.network_mode === "host").map(([n]) => n).sort();
+if (host.join() !== "coturn,egress-guard") fail("호스트 망은 coturn 과 egress-guard 뿐이어야 한다: " + host);
+if (Object.keys(all.proxy.networks).sort().join() !== "default,live-edge") fail("프록시는 default 와 live-edge 에만 붙는다");
+' "$(started)" "$(started --profile https --profile egress --profile stub)"
+! grep -q 'MODEL_BRIDGE_URL.*CLAUDE_CODE_OAUTH_TOKEN' docker-compose*.yml || { echo "✗ 구독 토큰이 있다는 것만으로 다리 주소가 채워진다" >&2; exit 1; }
+# 막은 길(api 의 /internal, LiveKit 의 /twirp)이 프록시 설정에 있다.
+grep -q 'handle /internal/\*' deploy/proxy/Caddyfile && grep -q 'handle /twirp/\*' deploy/proxy/Caddyfile || { echo "✗ 프록시가 안쪽 길을 막지 않는다" >&2; exit 1; }
 echo "✓ compose 검사 통과"

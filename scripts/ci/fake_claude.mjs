@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 셀프 서버 확인(self_smoke.sh 의 SELF_BRIDGE=1)용 가짜 `claude`: 구독 없이 worker → 다리 → `claude` 길만 본다.
+// start_smoke.sh(START_BRIDGE=1)용 가짜 `claude`: 구독 없이 worker → 다리 → `claude` 길만 본다.
 // stream-json 규약으로 도구 없이 정해 둔 말 한 마디를 답한다.
 import { createInterface } from 'node:readline';
 

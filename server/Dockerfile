@@ -10,13 +10,6 @@ RUN pnpm install --frozen-lockfile \
  && pnpm install --frozen-lockfile --prod \
  && rm -rf node_modules/.pnpm/onnxruntime-node@*
 
-# 셀프 서버(compose.self.yaml)의 첫 준비 단계. 인증서를 만들 openssl 이 있다.
-FROM mirror.gcr.io/library/node:22-alpine AS self-setup
-RUN apk add --no-cache openssl
-WORKDIR /app
-COPY --from=build /app /app
-ENTRYPOINT ["sh", "/app/server/self-setup.sh"]
-
 # LiveKit·onnxruntime 의 네이티브 모듈은 glibc 에만 있다. 빌드 산출물은 그대로 쓰고 의존성만 worker 것을 다시 깐다.
 FROM mirror.gcr.io/library/node:22-bookworm-slim AS voice-deps
 WORKDIR /app

@@ -1,0 +1,9 @@
+# start_smoke.sh 만 겹친다: 메일을 받아 볼 메일함과, 모델 다리의 가짜 `claude`. 내 서버의 구성이 아니다.
+services:
+  mailpit:
+    image: mirror.gcr.io/axllent/mailpit@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+  claude-bridge:
+    environment:
+      BRIDGE_CLAUDE_BIN: /fake/fake_claude.mjs
+    volumes:
+      - ./scripts/ci/fake_claude.mjs:/fake/fake_claude.mjs:ro
