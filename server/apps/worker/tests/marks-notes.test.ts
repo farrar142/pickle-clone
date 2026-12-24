@@ -1,9 +1,10 @@
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { artifacts, memories, messages, permissionRules, taskSteps, users } from '@pickle/db';
+import { artifacts, memories, messages, permissionRequests, permissionRules, taskSteps, tasks, users } from '@pickle/db';
 import { postMessage, recordArtifact } from '@pickle/events';
 import { stepLabel } from '@pickle/computer';
 import { loadConnectSettings } from '@pickle/protocol';
+import { mergeMemories } from '../src/connect/memory.js';
 import { syncFeature } from '../src/connect/sync.js';
 import type { Features } from '../src/feature.js';
 import { markTask } from '../src/marks.js';
@@ -84,5 +85,29 @@ describe('적어 둔 글의 표시', () => {
     const userId = await newUser();
     await e.t.db.insert(memories).values({ userId, kind: 'fact', text, textHash: `h${++n}`, source: 'mail', confirmedAt: now });
     expect(await reply(userId, '안녕하세요 반가워요')).toMatchObject({ tainted, pcRead: false });
+  });
+
+  it('지금 작업을 빼고 고른 「최근 허락」의 작업 표시를 켠다', async () => {
+    const userId = await newUser();
+    const hour = 3_600_000;
+    const answered = async (ago: number) => {
+      const { taskId } = await seedTask(e, userId);
+      await e.t.db.update(tasks).set({ status: 'succeeded', queuedAt: new Date(Date.now() - 48 * hour) }).where(eq(tasks.id, taskId));
+      await e.t.db.insert(permissionRequests).values({ userId, taskId, callId: `p${++n}`, emoji: '🔒', title: '허락', rows: [], options: [], status: 'answered', answerText: '좋아', answeredBy: 'chat', answeredAt: new Date(Date.now() - ago), holdUntil: new Date() });
+      return taskId;
+    };
+    await markTask(e.t.db, await answered(6 * hour), { tainted: true, pcRead: true });
+    for (let i = 4; i > 0; i--) await answered(i * hour);
+    const current = await answered(hour / 2);
+    expect((await promptState(e.t.db, userId, current)).marks).toEqual({ tainted: true, pcRead: true });
+  });
+
+  it('동기화가 글을 바꾼 기억은 새 id 의 확인 전 행이다', async () => {
+    const userId = await newUser();
+    const [a] = await e.t.db.insert(memories).values({ userId, kind: 'fact', text: '클라이밍을 좋아함', textHash: 'old', source: 'gmail', confirmedAt: now }).returning();
+    await e.t.db.transaction((tx) => mergeMemories(tx, { userId, connectionId: null as never, source: 'gmail', candidates: [{ kind: 'interest', text: '바뀐 새 글', expiresAt: null, same: 1 }], shown: [a!.id], now }));
+    const rows = await e.t.db.select().from(memories).where(eq(memories.userId, userId));
+    expect(rows).toMatchObject([{ text: '바뀐 새 글', confirmedAt: null }]);
+    expect(rows[0]!.id).not.toBe(a!.id);
   });
 });

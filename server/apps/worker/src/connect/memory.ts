@@ -101,14 +101,15 @@ export async function mergeMemories(tx: Tx, o: MergeInput): Promise<void> {
     }
     const target = c.same ? byId.get(o.shown[c.same - 1] ?? '') : undefined;
     const values = { ...seen, kind: c.kind, text: c.text, textHash: hash, expiresAt: c.expiresAt };
-    if (target && !target.deletedAt) {
-      await tx.update(memories).set({ ...values, confirmedAt: null }).where(eq(memories.id, target.id));
-      byHash.delete(target.textHash);
-      byHash.set(hash, { ...target, ...values, confirmedAt: null });
-    } else {
-      const [made] = await tx.insert(memories).values({ userId: o.userId, ...values, observedAt: o.now }).returning();
-      byHash.set(hash, made!);
+    // 글이 바뀌면 새 행이다. 옛 글을 보고 누른 「맞아요」가 새 글을 확인하지 않는다.
+    const replaced = target && !target.deletedAt ? target : undefined;
+    if (replaced) {
+      await tx.delete(memories).where(eq(memories.id, replaced.id));
+      byHash.delete(replaced.textHash);
+      byId.delete(replaced.id);
     }
+    const [made] = await tx.insert(memories).values({ userId: o.userId, ...values, observedAt: replaced?.observedAt ?? o.now }).returning();
+    byHash.set(hash, made!);
   }
   const live = [...byHash.values()].filter((r) => !r.deletedAt);
   const excess = live.length - MEMORY_MAX;

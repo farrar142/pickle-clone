@@ -48,9 +48,10 @@ const RECORD_AGE_MS = 24 * 60 * 60_000;
  * 최근에 답을 받은 허락과 그 뒤에 한 일(명세 §6). 작업의 이력은 넘겨받은 때에서 멈춰 있어, 그 뒤에 다른 작업에서
  * 받은 허락과 결과는 여기로만 들어간다. [excludeTaskId] 의 것은 그 작업의 이력에 이미 있다.
  */
-export async function permissionRecords(db: Db, userId: string, excludeTaskId?: string): Promise<string[]> {
+export /** 줄과 표시는 같은 질의 결과에서 낸다. 따로 고르면 실린 줄의 표시가 빠진다. */
+async function permissionRecords(db: Db, userId: string, excludeTaskId?: string): Promise<{ lines: string[]; marks: Marks }> {
   const rows = await db
-    .select({ request: permissionRequests, task: tasks.title, status: tasks.status, card: cards.state })
+    .select({ request: permissionRequests, task: tasks.title, status: tasks.status, card: cards.state, tainted: tasks.tainted, pcRead: tasks.pcRead })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
     .leftJoin(cards, and(eq(cards.taskId, tasks.id), isNull(cards.requestId)))
@@ -66,14 +67,15 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
     )
     .orderBy(desc(permissionRequests.answeredAt))
     .limit(RECORD_LIMIT);
-  if (rows.length === 0) return [];
+  const marks = rows.reduce<Marks>(joinMarks, NO_MARKS);
+  if (rows.length === 0) return { lines: [], marks };
   const taskIds = rows.map((r) => r.request.taskId);
   const steps = await db.select().from(taskSteps).where(and(inArray(taskSteps.taskId, taskIds), ne(taskSteps.tool, 'ask_permission'))).orderBy(asc(taskSteps.seq));
   const finals = await db
     .select({ clientId: messages.clientId, body: messages.body })
     .from(messages)
     .where(and(eq(messages.userId, userId), inArray(messages.clientId, taskIds.map((id) => `task-final:${id}`))));
-  return rows.reverse().map(({ request, task, status, card }) =>
+  const lines = rows.reverse().map(({ request, task, status, card }) =>
     permissionOutcomeText({
       title: request.title,
       autonomy: request.autonomy,
@@ -89,6 +91,7 @@ export async function permissionRecords(db: Db, userId: string, excludeTaskId?: 
       result: (finals.find((f) => f.clientId === `task-final:${request.taskId}`)?.body as { text?: string } | undefined)?.text,
     }),
   );
+  return { lines, marks };
 }
 
 /** 한 일 목록에 싣는 작업의 수. */
@@ -178,24 +181,19 @@ async function repliedSince(db: Db, userId: string, requestIds: string[]): Promi
  * 시스템 프롬프트에 실리는 적어 둔 글의 표시(명세 08 §10): 예외, 그리고 「최근 허락」·「한 일」·대기·도는 작업 줄을 낸 작업.
  * 부탁 작업은 상태만 싣기에 뺀다.
  */
-export async function promptMarks(db: Db, userId: string): Promise<Marks> {
+export async function promptMarks(db: Db, userId: string, records?: { marks: Marks }): Promise<Marks> {
   const since = new Date(Date.now() - RECORD_AGE_MS);
   const done = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, userId), gt(tasks.queuedAt, since))).orderBy(desc(tasks.queuedAt)).limit(DONE_LIMIT);
-  const answered = db
-    .select({ id: permissionRequests.taskId })
-    .from(permissionRequests)
-    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'answered'), eq(permissionRequests.kind, 'permission'), gt(permissionRequests.answeredAt, since)))
-    .orderBy(desc(permissionRequests.answeredAt))
-    .limit(RECORD_LIMIT);
+  const shown = records ?? (await permissionRecords(db, userId));
   const fromTasks = await db
     .select({ tainted: tasks.tainted, pcRead: tasks.pcRead })
     .from(tasks)
-    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), or(eq(tasks.tainted, true), eq(tasks.pcRead, true)), or(inArray(tasks.id, done), inArray(tasks.id, answered), inArray(tasks.status, [...ACTIVE_STATUSES]))));
+    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), or(eq(tasks.tainted, true), eq(tasks.pcRead, true)), or(inArray(tasks.id, done), inArray(tasks.status, [...ACTIVE_STATUSES]))));
   const fromRules = await db
     .select({ tainted: permissionRules.tainted, pcRead: permissionRules.pcRead })
     .from(permissionRules)
     .where(and(eq(permissionRules.userId, userId), or(eq(permissionRules.tainted, true), eq(permissionRules.pcRead, true))));
-  return [...fromTasks, ...fromRules].reduce(joinMarks, NO_MARKS);
+  return [...fromTasks, ...fromRules].reduce(joinMarks, shown.marks);
 }
 
 /** 시스템 프롬프트에서 모델을 부를 때마다 DB 에서 다시 읽는 값(둘째 조각 명세 §6). */
@@ -203,14 +201,15 @@ export async function promptState(db: Db, userId: string, taskId?: string, o: { 
   const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
   const waiting = await openPermissions(db, userId);
   const reminded = await repliedSince(db, userId, waiting.map((w) => w.requestId));
+  const records = await permissionRecords(db, userId, taskId);
   return {
     pickleName: p?.name ?? '피클',
     autonomy: p?.autonomy,
     rules: await listRules(db, userId),
-    records: await permissionRecords(db, userId, taskId),
+    records: records.lines,
     // 내 PC 를 쓰는 사람에게는 주소의 경로·쿼리(페이지가 지은 글일 수 있다)를 싣지 않는다.
     addresses: o.originsOnly ? [...new Set((await visitedAddresses(db, userId)).map((a) => `${new URL(a).origin}/`))] : await visitedAddresses(db, userId),
-    marks: await promptMarks(db, userId),
+    marks: await promptMarks(db, userId, records),
     waiting: waiting.map((w) => ({ id: w.requestId, task: w.task, title: w.title, rows: w.rows, options: w.options, askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}) })),
     open: waiting,
   };
