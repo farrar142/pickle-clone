@@ -17,6 +17,7 @@ export function providerRouting(providers: readonly ModelProvider[]) {
   return {
     providerFor: (userId: string): string => providers.find((p) => p.serves(userId))?.name ?? DEFAULT_PROVIDER,
     has: (name: string): boolean => name === DEFAULT_PROVIDER || providers.some((p) => p.name === name),
+    seesImages: (name: string): boolean => name === DEFAULT_PROVIDER || providers.find((p) => p.name === name)?.images === true,
   };
 }
 
@@ -29,6 +30,8 @@ export interface ModelRouter {
   use?(provider: string, userId?: string, o?: UseOptions): ModelRouter;
   /** 그 이름의 공급자가 켜져 있다. */
   has?(provider: string): boolean;
+  /** 그 공급자의 모델이 도구 결과의 그림을 본다. 없으면 본다. */
+  seesImages?(provider: string): boolean;
   /** 느린 공급자(또는 그리로 넘칠 수 있는 공급자)일 때만 있다. */
   patience?: Patience;
 }

@@ -1,19 +1,27 @@
 import { randomBytes } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { WebSocket } from 'ws';
 import { pcs, type Db } from '@pickle/db';
 import { PC_ONLINE_CHANNEL, PC_REQUEST_CHANNEL, pcOnlineKey, pcReplyChannel, publishEnvelope, subscriberConnection, type PcRequest } from '@pickle/events';
-import { CLOSE, isPcResult, RECONNECT_GRACE_MS, type PcCall, type PcReply, type ServerFrame, type SignedCap } from '@pickle/pc-protocol';
+import { appRevokeMessage, CLOSE, isPcResult, RECONNECT_GRACE_MS, verifyByPc, type PcAppView, type PcCall, type PcReply, type ServerFrame, type SignedCap } from '@pickle/pc-protocol';
 
 export interface PcTimings {
   /** 끊긴 PC 가 다시 붙기를 기다리는 시간. */
   graceMs: number;
   /** ping 간격. 한 번 답이 없으면 끊는다. */
   heartbeatMs: number;
+  /** 프로그램 목록·거두기의 답을 기다리는 시간. */
+  askMs: number;
 }
 
-const TIMINGS: PcTimings = { graceMs: RECONNECT_GRACE_MS, heartbeatMs: 15_000 };
+const TIMINGS: PcTimings = { graceMs: RECONNECT_GRACE_MS, heartbeatMs: 15_000, askMs: 5000 };
+
+/** 카드의 창 그림은 메모리에만, 이 시간까지(명세 10 §9). */
+const PREVIEW_MS = 10 * 60_000;
+/** base64 글자 수 상한과 한 사용자가 쥐는 장수. */
+const PREVIEW_CHARS = 2_800_000;
+const PREVIEWS_PER_USER = 5;
 
 interface Connection {
   pcId: string;
@@ -41,12 +49,15 @@ export class PcHub {
   /** 끊긴 사이에 멈추라고 한 요청. 다시 붙으면 전한다. */
   private readonly cancelled = new Map<string, Set<string>>();
   private readonly writes = new Set<Promise<unknown>>();
+  private readonly previews = new Map<string, { userId: string; data: Buffer; expiresAt: number; expiry: NodeJS.Timeout }>();
+  /** 프로그램 목록·거두기의 답을 기다리는 쪽. */
+  private readonly asks = new Map<string, { pcId: string; done: (value: unknown) => void }>();
   private readonly sub: Redis;
   private readonly timings: PcTimings;
   private closed = false;
   readonly ready: Promise<unknown>;
 
-  constructor(private readonly db: Db, private readonly redis: Redis, private readonly now: () => number, timings: Partial<PcTimings> = {}) {
+  constructor(private readonly db: Db, private readonly redis: Redis, private readonly now: () => number, timings: Partial<PcTimings> = {}, private readonly screenUser: (userId: string) => boolean = () => false) {
     this.timings = { ...TIMINGS, ...timings };
     this.sub = subscriberConnection(redis);
     this.sub.on('message', (_channel: string, raw: string) => this.onRequest(JSON.parse(raw) as PcRequest));
@@ -66,10 +77,12 @@ export class PcHub {
     socket.on('pong', () => (connection.alive = true));
     socket.on('close', () => this.disconnect(connection));
     await this.markOnline(pc.id);
-    await this.db.update(pcs).set({ lastSeenAt: new Date(this.now()), version: pc.version }).where(eq(pcs.id, pc.id));
+    // 화면 능력은 접속마다 PC 가 다시 알린다.
+    const [row] = await this.db.update(pcs).set({ lastSeenAt: new Date(this.now()), version: pc.version, screen: false }).where(eq(pcs.id, pc.id)).returning({ pendingRevokes: pcs.pendingRevokes });
     // 그 사이에 더 새 연결이 왔거나 끊겼으면 아무것도 하지 않는다.
     if (this.connections.get(pc.id) !== connection) return;
-    this.sendFrame(socket, { type: 'ready', cap: pc.cap });
+    this.sendFrame(socket, { type: 'ready', cap: pc.cap, ...(this.screenUser(pc.userId) ? { screen: true } : {}) });
+    for (const [appId, nonce] of Object.entries(row?.pendingRevokes ?? {})) this.sendFrame(socket, { type: 'app_revoke', id: randomBytes(12).toString('base64url'), appId, nonce });
     for (const id of this.cancelled.get(pc.id) ?? []) this.sendFrame(socket, { type: 'cancel', id });
     this.cancelled.delete(pc.id);
     // 답을 못 받은 요청을 다시 보낸다. PC 는 같은 순번을 두 번 실행하지 않는다.
@@ -86,7 +99,7 @@ export class PcHub {
   response(pcId: string, callId: string, result: unknown): void {
     const p = this.pending.get(callId);
     if (p?.pcId !== pcId || !isPcResult(result)) return;
-    this.settle(callId, result);
+    this.settle(callId, this.keepPreview(p.userId, result));
   }
 
   /** HTTP 로 올린 큰 답. `uploadId` 는 한 번만 쓴다. */
@@ -100,10 +113,89 @@ export class PcHub {
         return false;
       }
       if (!isPcResult(result)) return false;
-      this.settle(callId, result);
+      this.settle(callId, this.keepPreview(p.userId, result));
       return true;
     }
     return false;
+  }
+
+  /** 그림은 여기서 떼어 낸다: Redis 와 worker 에 가지 않는다. */
+  private keepPreview(userId: string, result: PcReply): PcReply {
+    if (result.status !== 'ask' || result.ask.previewData === undefined) return result;
+    const { previewData, ...ask } = result.ask;
+    const id = ask.screen?.kind === 'screen-act' ? ask.screen.preview?.id : undefined;
+    if (id && previewData.length <= PREVIEW_CHARS) {
+      this.dropPreview(userId, id);
+      const mine = [...this.previews].filter(([, p]) => p.userId === userId);
+      for (const [key, p] of mine.slice(0, Math.max(0, mine.length - PREVIEWS_PER_USER + 1))) {
+        clearTimeout(p.expiry);
+        this.previews.delete(key);
+      }
+      const key = `${userId}:${id}`;
+      const expiry = setTimeout(() => this.previews.delete(key), PREVIEW_MS);
+      expiry.unref();
+      this.previews.set(key, { userId, data: Buffer.from(previewData, 'base64'), expiresAt: this.now() + PREVIEW_MS, expiry });
+    }
+    return { ...result, ask };
+  }
+
+  preview(userId: string, id: string): Buffer | null {
+    const p = this.previews.get(`${userId}:${id}`);
+    return p && p.expiresAt > this.now() ? p.data : null;
+  }
+
+  dropPreview(userId: string, id: string): void {
+    const key = `${userId}:${id}`;
+    clearTimeout(this.previews.get(key)?.expiry);
+    this.previews.delete(key);
+  }
+
+  async screenCapability(pcId: string, userId: string, available: boolean): Promise<void> {
+    if (this.screenUser(userId)) await this.db.update(pcs).set({ screen: available }).where(eq(pcs.id, pcId));
+  }
+
+  /** 다루는 프로그램. 붙어 있지 않거나 답이 없으면 null. */
+  async apps(userId: string, pcId: string): Promise<PcAppView[] | null> {
+    const apps = await this.ask(userId, pcId, (id) => ({ type: 'apps_list', id }));
+    return Array.isArray(apps) ? (apps as PcAppView[]) : null;
+  }
+
+  appsAnswer(pcId: string, id: string, apps: unknown): void {
+    const ask = this.asks.get(id);
+    if (ask?.pcId !== pcId || !Array.isArray(apps)) return;
+    ask.done(apps.map((a: Partial<PcAppView> | null) => ({ appId: String(a?.appId), name: String(a?.name), publisher: String(a?.publisher), location: String(a?.location) })));
+  }
+
+  /** 거두기는 PC 가 서명해 답할 때까지 남는다. 지금 답이 없으면 `null`(다음 접속에 다시 보낸다). */
+  async revokeApp(userId: string, pcId: string, appId: string, nonce: string): Promise<string | null> {
+    await this.db.update(pcs).set({ pendingRevokes: sql`${pcs.pendingRevokes} || jsonb_build_object(${appId}::text, ${nonce}::text)` }).where(eq(pcs.id, pcId));
+    const signature = await this.ask(userId, pcId, (id) => ({ type: 'app_revoke', id, appId, nonce }));
+    return typeof signature === 'string' ? signature : null;
+  }
+
+  async revokeAnswer(pcId: string, id: string, appId: string, signature: string): Promise<void> {
+    const [row] = await this.db.select({ key: pcs.pcPublicKey, pending: pcs.pendingRevokes }).from(pcs).where(eq(pcs.id, pcId));
+    const nonce = row && Object.hasOwn(row.pending, appId) ? row.pending[appId]! : null;
+    if (!row || nonce === null || !verifyByPc(row.key, appRevokeMessage(pcId, appId, nonce), signature)) return;
+    await this.db.update(pcs).set({ pendingRevokes: sql`${pcs.pendingRevokes} - ${appId}::text` }).where(eq(pcs.id, pcId));
+    const ask = this.asks.get(id);
+    if (ask?.pcId === pcId) ask.done(signature);
+  }
+
+  private ask(userId: string, pcId: string, frame: (id: string) => ServerFrame): Promise<unknown> {
+    const c = this.connections.get(pcId);
+    if (c?.userId !== userId) return Promise.resolve(null);
+    const id = randomBytes(12).toString('base64url');
+    return new Promise((resolve) => {
+      const done = (value: unknown) => {
+        clearTimeout(timer);
+        this.asks.delete(id);
+        resolve(value);
+      };
+      const timer = setTimeout(() => done(null), this.timings.askMs);
+      this.asks.set(id, { pcId, done });
+      this.sendFrame(c.socket, frame(id));
+    });
   }
 
   cap(pcId: string, cap: SignedCap): void {
@@ -133,6 +225,9 @@ export class PcHub {
       clearTimeout(p.grace);
     }
     this.pending.clear();
+    for (const p of this.previews.values()) clearTimeout(p.expiry);
+    this.previews.clear();
+    for (const ask of [...this.asks.values()]) ask.done(null);
     for (const c of this.connections.values()) {
       clearInterval(c.heartbeat);
       c.socket.terminate();

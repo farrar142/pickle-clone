@@ -75,6 +75,8 @@ export interface PcOutput {
   truncated?: boolean;
   /** `browser_close_tabs` 가 닫은 수. */
   closed?: number;
+  /** 화면 도구가 다룬 프로그램 이름. */
+  program?: string;
 }
 
 export const REJECT_CODES = ['bad_signature', 'expired', 'unknown_nonce', 'seq_mismatch', 'stopped'] as const;

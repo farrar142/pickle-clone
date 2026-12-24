@@ -30,6 +30,8 @@ export function registerPcSocket(app: FastifyInstance, ctx: AppContext): void {
       const pcId = (req.query as { pc: string }).pc;
       const nonce = randomBytes(24).toString('base64url');
       let state: 'challenged' | 'checking' | 'ready' = 'challenged';
+      let userId = '';
+      const failed = (e: unknown) => req.log.error({ err: e, pcId }, 'PC 프레임 처리 실패');
       const send = (frame: ServerFrame) => socket.send(JSON.stringify(frame));
       const timeout = setTimeout(() => socket.close(CLOSE.authTimeout, 'auth timeout'), AUTH_TIMEOUT_MS);
       socket.on('close', () => clearTimeout(timeout));
@@ -48,6 +50,7 @@ export function registerPcSocket(app: FastifyInstance, ctx: AppContext): void {
         if (socket.readyState !== socket.OPEN) return;
         clearTimeout(timeout);
         state = 'ready';
+        userId = pc.userId;
         await hub.connect({ id: pc.id, userId: pc.userId, version, cap: pc.cap }, socket);
       }
 
@@ -66,6 +69,14 @@ export function registerPcSocket(app: FastifyInstance, ctx: AppContext): void {
           });
         } else if (state === 'ready' && frame?.type === 'response') {
           hub.response(pcId, String(frame.id), frame.result);
+        } else if (state === 'ready' && frame?.type === 'screen_capability') {
+          void hub.screenCapability(pcId, userId, frame.available === true).catch(failed);
+        } else if (state === 'ready' && frame?.type === 'apps') {
+          hub.appsAnswer(pcId, String(frame.id), frame.apps);
+        } else if (state === 'ready' && frame?.type === 'app_revoked') {
+          void hub.revokeAnswer(pcId, String(frame.id), String(frame.appId), String(frame.signature)).catch(failed);
+        } else if (state === 'ready' && (frame?.type === 'screen_idle' || frame?.type === 'screen_locked' || frame?.type === 'screen_stopped')) {
+          // 기다림(바쁨·잠김)은 아직 없다.
         } else {
           socket.close(1008, 'invalid message');
         }

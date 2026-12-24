@@ -1,15 +1,15 @@
 import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
-import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { pcCommands, pcPairings, pcs, sessions, tasks, users } from '@pickle/db';
+import { pcCommands, pcPairings, pcs, permissionRequests, sessions, tasks, users } from '@pickle/db';
 import { listPcs } from '@pickle/events';
 import {
   capMessage, isOlderVersion, isSignedCap, MAX_PC_NAME, MAX_PCS, pairMessage, PAIR_TTL_MS, pairPollMessage, parsePublicKey, UPLOAD_LIMIT, verifyByPc, verifyByPhone,
-  type PairConfirmRequest, type PairLookupResponse, type PcApproveRequest, type PcCommandListResponse, type PairPollResponse, type PairStartResponse, type PcListResponse, type PcView, type SignedCap,
+  type PairConfirmRequest, type PairLookupResponse, type PcAppListResponse, type PcAppRevokeRequest, type PcAppRevokeResponse, type PcApproveRequest, type PcCommandListResponse, type PairPollResponse, type PairStartResponse, type PcListResponse, type PcView, type SignedCap,
 } from '@pickle/pc-protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
-import { isPcUser } from '../config.js';
+import { isPcScreenUser, isPcUser } from '../config.js';
 import { ApiError, sendError } from '../http.js';
 import { approvePcCommand } from '../permission.js';
 import { RateLimiter } from '../rateLimit.js';
@@ -73,6 +73,8 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     auth,
     async (req: FastifyRequest, reply: FastifyReply) => (isPcUser(config, req.auth!.userId) ? undefined : sendError(reply, notFound())),
   ];
+  // 화면 조작을 켜지 않은 사용자에게는 없는 경로다.
+  const screen = [...mine, async (req: FastifyRequest, reply: FastifyReply) => (isPcScreenUser(config, req.auth!.userId) ? undefined : sendError(reply, notFound()))];
   const limit = (limiter: RateLimiter, key: string) => {
     const wait = limiter.hit(key);
     if (wait !== null) throw tooMany(wait);
@@ -211,7 +213,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     run(reply, async (): Promise<PcCommandListResponse> => {
       const row = await own(req.auth!.userId, (req.params as { id: string }).id);
       const items = await db.select().from(pcCommands).where(eq(pcCommands.pcId, row.id)).orderBy(desc(pcCommands.createdAt), desc(pcCommands.seq)).limit(COMMAND_LIMIT);
-      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.detail, ...commandOutcome(c.outcome), exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
+      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.program ?? c.detail, ...commandOutcome(c.outcome), exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
     }),
   );
 
@@ -220,13 +222,49 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
       const { requestId } = req.params as { requestId: string };
       const { nonce, signature } = (req.body ?? {}) as Partial<PcApproveRequest>;
       if (!UUID.test(requestId) || typeof nonce !== 'string' || typeof signature !== 'string' || signature.length > 200) throw invalid();
-      const result = await approvePcCommand({ db, redis, now, ...(ctx.computerQueue ? { computerQueue: ctx.computerQueue } : {}) }, { userId: req.auth!.userId, requestId, nonce, signature });
+      const result = await approvePcCommand({ db, redis, now, pcHub: ctx.pcHub, ...(ctx.computerQueue ? { computerQueue: ctx.computerQueue } : {}) }, { userId: req.auth!.userId, requestId, nonce, signature });
       if (result === 'permission_not_found') throw notFound();
       if (result === 'permission_closed') throw new ApiError(409, 'permission_closed', '이미 끝났거나 시간이 지난 요청이에요.');
       if (result === 'invalid_signature') throw new ApiError(403, 'invalid_signature', '이 폰으로는 승인할 수 없어요.');
       return reply.status(204).send();
     }),
   );
+
+  app.get('/v1/pcs/:id/apps', { preHandler: screen }, (req, reply) =>
+    run(reply, async (): Promise<PcAppListResponse> => {
+      const { userId } = req.auth!;
+      const row = await own(userId, (req.params as { id: string }).id);
+      const items = await ctx.pcHub!.apps(userId, row.id);
+      return { online: items !== null, items: items ?? [] };
+    }),
+  );
+
+  app.delete('/v1/pcs/:id/apps/:appId', { preHandler: screen }, (req, reply) =>
+    run(reply, async (): Promise<PcAppRevokeResponse> => {
+      const { userId } = req.auth!;
+      const { id, appId } = req.params as { id: string; appId: string };
+      const { nonce } = (req.body ?? {}) as Partial<PcAppRevokeRequest>;
+      if (!DIGEST.test(appId) || typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) throw invalid();
+      const row = await own(userId, id);
+      const signature = await ctx.pcHub!.revokeApp(userId, row.id, appId, nonce);
+      return signature === null ? { status: 'pending' } : { status: 'revoked', signature };
+    }),
+  );
+
+  // 보내기 전 카드의 창 그림. 열린 카드의 것만 준다.
+  app.get('/v1/pc/previews/:id', { preHandler: screen }, async (req, reply) => {
+    const { userId } = req.auth!;
+    const { id } = req.params as { id: string };
+    const [open] = await db
+      .select({ id: permissionRequests.id })
+      .from(permissionRequests)
+      .where(and(eq(permissionRequests.userId, userId), ne(permissionRequests.status, 'answered'), sql`${permissionRequests.pc}->'request'->'screen'->'preview'->>'id' = ${id}`))
+      .limit(1);
+    if (!open) ctx.pcHub!.dropPreview(userId, id);
+    const data = open ? ctx.pcHub!.preview(userId, id) : null;
+    if (!data) return sendError(reply, notFound());
+    return reply.header('cache-control', 'no-store').type(data[0] === 0x89 ? 'image/png' : 'image/jpeg').send(data);
+  });
 
   // 도는 중 카드의 「멈추기」. 작업 job 이 보고 PC 에 멈춤을 보낸다.
   app.post('/v1/pc/tasks/:taskId/stop', { preHandler: mine }, (req, reply) =>

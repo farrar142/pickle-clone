@@ -17,6 +17,8 @@ export interface PcSummary {
   online: boolean;
   lastSeenAt: Date | null;
   version: string;
+  /** PC 프로그램이 화면을 다룰 수 있다고 알렸다(명세 10 §12). */
+  screen?: boolean;
 }
 
 /** `offline.sent`: 요청을 PC 에 보낸 뒤 답을 못 받고 끊겼다. */

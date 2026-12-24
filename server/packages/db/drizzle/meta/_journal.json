@@ -211,6 +211,13 @@
       "when": 1798110973153,
       "tag": "0029_drop_old_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798116656131,
+      "tag": "0030_thankful_triathlon",
+      "breakpoints": true
     }
   ]
 }

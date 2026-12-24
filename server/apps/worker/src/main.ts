@@ -63,7 +63,7 @@ const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQue
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const push = createPush(handle.db, process.env, redis);
 const pcDirectory = config.pcUserIds.length > 0 ? new WsPcDirectory(handle.db, redis) : undefined;
-const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds } : undefined;
+const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds, screenUserIds: config.pcScreenUserIds } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
 const calls = loadCallSettings(process.env);

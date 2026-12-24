@@ -1,8 +1,9 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { cards, pcs, permissionRequests, tasks, type Db } from '@pickle/db';
-import { approvalMessage, inputHash, verifyByPhone, type PcToolName } from '@pickle/pc-protocol';
+import { appGrantMessage, approvalMessage, inputHash, screenActMessage, verifyByPhone, type AskReason, type PcToolName, type ScreenCard } from '@pickle/pc-protocol';
 import type { ComputerQueue } from './app.js';
+import type { PcHub } from './pcHub.js';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, type Envelope } from '@pickle/events';
 import { answerBubbleText } from '@pickle/protocol';
 
@@ -14,7 +15,7 @@ export type AnswerResult = 'ok' | 'permission_not_found' | 'permission_closed' |
  * 버튼 답을 확정한다(둘째 조각 명세 §7): 요청·내 말풍선·허락 카드·작업 카드를 한 트랜잭션에 쓰고(PC 명령 카드는 말풍선 없이, 명세 08 §8), 커밋 뒤 기다리는 job 을 깨운다.
  * 같은 답의 재전송은 조용히 성공이고, 남의 요청과 없는 요청은 구별하지 않는다.
  */
-export async function answerPermission(deps: { db: Db; redis: Redis; now: () => number; computerQueue?: ComputerQueue }, o: { userId: string; requestId: string; optionId: string }): Promise<AnswerResult> {
+export async function answerPermission(deps: { db: Db; redis: Redis; now: () => number; computerQueue?: ComputerQueue; pcHub?: PcHub | null }, o: { userId: string; requestId: string; optionId: string }): Promise<AnswerResult> {
   const { db, redis } = deps;
   const { userId, requestId, optionId } = o;
   const out = await db.transaction(async (tx): Promise<{ result: AnswerResult; taskId?: string; envs?: Envelope[]; ignored?: Envelope }> => {
@@ -54,7 +55,7 @@ export type ApproveResult = 'ok' | 'permission_not_found' | 'permission_closed' 
 const RUN_LABEL = '실행';
 
 /** PC 명령 카드의 「실행」(명세 08 §10): 폰 서명을 요청에 싣고 작업을 잇는다. 채팅 말로는 여기 오지 않는다. */
-export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => number; computerQueue?: ComputerQueue }, o: { userId: string; requestId: string; nonce: string; signature: string }): Promise<ApproveResult> {
+export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => number; computerQueue?: ComputerQueue; pcHub?: PcHub | null }, o: { userId: string; requestId: string; nonce: string; signature: string }): Promise<ApproveResult> {
   const { db, redis } = deps;
   const { userId, requestId, nonce, signature } = o;
   const out = await db.transaction(async (tx): Promise<{ result: ApproveResult; taskId?: string; envs?: Envelope[] }> => {
@@ -68,12 +69,21 @@ export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => 
     const [pc] = await tx.select({ key: pcs.phonePublicKey }).from(pcs).where(and(eq(pcs.id, pcId), eq(pcs.userId, userId), isNull(pcs.revokedAt)));
     // PC 가 다시 확인한다. 여기서는 틀린 서명으로 카드가 닫히지 않게 한다.
     const statement = { pcId, taskId, seq, tool: tool as PcToolName, inputHash: inputHash(input), folder, nonce, expiresAt, ...(targets ? { targets } : {}) };
-    // 옛 앱은 바깥 글의 번호 없이 서명한다.
-    const signed = (release: { outside?: number }): boolean => !!pc && verifyByPhone(pc.key, approvalMessage({ ...statement, ...release }), signature);
-    if (!(outside !== undefined && signed({ outside })) && !signed({})) return { result: 'invalid_signature' };
+    const signs = (message: string): boolean => !!pc && verifyByPhone(pc.key, message, signature);
+    const card = data.request.screen as ScreenCard | undefined;
+    if (card) {
+      // 화면 카드는 카드에 보인 값을 서명한다(명세 10 §9).
+      const message = card.kind === 'app-grant' ? appGrantMessage({ pcId, card, nonce, expiresAt }) : screenActMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), reasons: data.request.reasons as AskReason[], card, nonce, expiresAt });
+      if (!signs(message)) return { result: 'invalid_signature' };
+    } else {
+      // 옛 앱은 바깥 글의 번호 없이 서명한다.
+      const signed = (release: { outside?: number }): boolean => signs(approvalMessage({ ...statement, ...release }));
+      if (!(outside !== undefined && signed({ outside })) && !signed({})) return { result: 'invalid_signature' };
+    }
     await tx.update(permissionRequests).set({ pc: { ...data, signature } }).where(eq(permissionRequests.id, requestId));
     // 명령마다 카드가 떠서 말풍선을 올리지 않는다. 고른 것은 카드에 남는다.
     const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId: 'run', answerText: RUN_LABEL, answeredBy: 'button', declined: false, at: new Date(deps.now()) }, async () => null);
+    if (card?.kind === 'screen-act' && card.preview) deps.pcHub?.dropPreview(userId, card.preview.id);
     return { result: 'ok', taskId: r.taskId, envs };
   });
   if (out.envs) {

@@ -39,6 +39,8 @@ export interface Config {
   password: { inviteRequired: boolean; mail: MailConfig } | null;
   /** 내 PC(명세 08 §17)를 쓰는 사용자 id. `*` 는 모두, 비면 꺼짐(PC API 는 404). */
   pcUserIds: string[];
+  /** 화면 조작(명세 10)을 켠 사용자. `pcUserIds` 안에서만. 비면 도구도 메뉴도 없다. */
+  pcScreenUserIds?: string[];
   /** 이보다 낮은 PC 프로그램은 받지 않는다. 비면 다 받는다. */
   pcMinAgentVersion: string;
 }
@@ -114,6 +116,9 @@ function loadLive(env: NodeJS.ProcessEnv): LiveConfig | null {
 
 export const isPcUser = (config: Config, userId: string): boolean => config.pcUserIds.includes('*') || config.pcUserIds.includes(userId);
 
+export const isPcScreenUser = (config: Config, userId: string): boolean =>
+  isPcUser(config, userId) && !!(config.pcScreenUserIds?.includes('*') || config.pcScreenUserIds?.includes(userId));
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const extra = list(env.ASSETLINKS_EXTRA_SHA256).map(fingerprint);
   const loginMethods = loadLoginMethods(env);
@@ -145,6 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
     pcUserIds: list(env.PC_USER_IDS),
+    pcScreenUserIds: list(env.PC_SCREEN_USER_IDS),
     pcMinAgentVersion: env.PC_MIN_AGENT_VERSION?.trim() ?? '',
   };
 }
