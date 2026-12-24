@@ -25,6 +25,9 @@ x-server: &server
   MINIO_ROOT_PASSWORD: pickle-self-storage
   PC_USER_IDS: "*"
   VAULT_GATE_URL: http://vault-gate:8090
+  # 구글·네이버 연결. 구글은 `.env` 에 OAuth 클라이언트를 넣어야 켜진다(docs/self-server.md).
+  CONNECTIONS_ENABLED: ${CONNECTIONS_ENABLED:-1}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://localhost:${SELF_PORT:-8443}}
   # `.env` 를 통째로 받아도 구독 토큰은 다리만 받는다.
   CLAUDE_CODE_OAUTH_TOKEN: ""
 

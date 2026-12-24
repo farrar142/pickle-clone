@@ -1,0 +1,42 @@
+# `.env` 의 SELF_GOOGLE=fake — 계정 없이 메일·일정 연결을 해 보는 가짜 Google·가짜 네이버 메일(개발용). 실제 메일은 읽지 않는다.
+x-fake: &fake
+  GOOGLE_CLIENT_ID: dev-google-client
+  GOOGLE_CLIENT_SECRET: dev-google-secret
+  # 동의 화면은 폰·브라우저가 여는 주소라 프록시를 거친다. 나머지는 서버끼리 부른다.
+  GOOGLE_AUTH_URL: ${PUBLIC_BASE_URL:-https://localhost:${SELF_PORT:-8443}}/o/oauth2/v2/auth
+  GOOGLE_TOKEN_URL: http://dev-google:8094/token
+  GOOGLE_REVOKE_URL: http://dev-google:8094/revoke
+  GMAIL_API_URL: http://dev-google:8094
+  CALENDAR_API_URL: http://dev-google:8094/calendar/v3
+  NAVER_IMAP_HOST: dev-imap
+  NAVER_IMAP_PORT: "8143"
+  DEV_IMAP_ALLOW: "1"
+
+services:
+  api:
+    environment: *fake
+  worker:
+    environment: *fake
+
+  proxy:
+    volumes: !override
+      - ./deploy/self/Caddyfile.fake:/etc/caddy/Caddyfile:ro
+      - self:/self:ro
+
+  dev-google:
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-self-app
+    restart: unless-stopped
+    command: ["node", "/app/server/apps/api/dist/devGoogleMain.js"]
+    environment:
+      DEV_GOOGLE_ALLOW: "1"
+      DEV_GOOGLE_HOST: 0.0.0.0
+
+  dev-imap:
+    build: { context: ., dockerfile: server/Dockerfile }
+    image: pickle-self-app
+    restart: unless-stopped
+    command: ["node", "/app/server/apps/api/dist/devImapMain.js"]
+    environment:
+      DEV_IMAP_ALLOW: "1"
+      DEV_IMAP_HOST: 0.0.0.0

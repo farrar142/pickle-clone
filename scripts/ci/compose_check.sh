@@ -271,4 +271,10 @@ const users = (volume) => Object.entries(s).filter(([n, v]) => n !== "setup" && 
 for (const [volume, service] of [["kms", "minio"], ["gate", "vault-gate"], ["api-secrets", "api"], ["worker-secrets", "worker"]])
   if (users(volume) !== service) { console.error(`✗ ${volume} 볼륨은 ${service} 만 붙인다: ${users(volume)}`); process.exit(1); }
 '
+# 가짜 Google·IMAP 과 개발용 문은 SELF_GOOGLE=fake 일 때만 있다.
+docker compose -f compose.self.yaml --env-file /dev/null config --format json | node -e '
+const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
+const fake = Object.entries(s).filter(([n, v]) => /^dev-(google|imap)$/.test(n) || v.environment?.DEV_IMAP_ALLOW || v.environment?.DEV_GOOGLE_ALLOW || v.environment?.DEV_CLOCK_ALLOW).map(([n]) => n);
+if (fake.length) { console.error("✗ 기본값에 가짜 서비스·개발용 문이 켜져 있다: " + fake); process.exit(1); }
+'
 echo "✓ compose 검사 통과"

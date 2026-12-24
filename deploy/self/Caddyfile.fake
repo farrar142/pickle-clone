@@ -1,0 +1,18 @@
+# SELF_GOOGLE=fake 일 때의 Caddyfile: 가짜 Google 의 동의 화면만 더 연다. 인증서는 setup 이 만든 것이고 앱은 그 지문만 믿는다.
+{
+	admin off
+	auto_https off
+	# 주소(IP)로 붙으면 SNI 가 없다.
+	default_sni localhost
+	fallback_sni localhost
+}
+
+https://:8443 {
+	tls /self/cert.pem /self/key.pem
+	handle /o/oauth2/* {
+		reverse_proxy dev-google:8094
+	}
+	handle {
+		reverse_proxy api:8080
+	}
+}

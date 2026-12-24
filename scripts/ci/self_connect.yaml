@@ -1,0 +1,5 @@
+# self_smoke.sh SELF_CONNECT=1 만 겹친다. 예약을 당겨 실행하는 시험용 길을 연다.
+services:
+  api:
+    environment:
+      DEV_CLOCK_ALLOW: "1"

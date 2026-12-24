@@ -53,13 +53,13 @@ GEMINI_API_KEY=AIza-fake-0000
 GEMINI_USER_IDS=*
 ```
 
-## 운영과 같은 구성에서 쓰는 것
+## 메일과 일정
 
-`compose.self.yaml` 에 넣으면 켜지지 않는다. [운영과 같은 구성](full-server.md)에서 쓴다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
+메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.** `.env` 에 적는 법은 [연결](self-server.md#구글네이버-메일과-일정).
 
 ### Google Cloud(구글 메일·일정 연결)
 
-비밀번호 보관소도 함께 필요하다. Gmail·Calendar API 의 [기본 한도](https://developers.google.com/workspace/gmail/api/reference/quota)는 무료다.
+Gmail·Calendar API 의 [기본 한도](https://developers.google.com/workspace/gmail/api/reference/quota)는 무료다.
 
 1. [Google Cloud 콘솔](https://console.cloud.google.com/)에서 프로젝트를 만든다. API 를 켤 때 결제를 물으면 결제 계정이 필요하다(필요 여부는 확인하지 못했다).
 2. [API 라이브러리](https://console.cloud.google.com/apis/library)에서 「Gmail API」와 「Google Calendar API」를 각각 「Enable」.
@@ -69,6 +69,18 @@ GEMINI_USER_IDS=*
 6. 「Clients」 → 「Create client」 → 「Web application」. 「Authorized redirect URIs」에 `<서버의 https 주소>/connect/google/callback` 을 넣는다. `http` 와 숫자 IP 주소는 `localhost` 만 된다([문서](https://support.google.com/cloud/answer/15549257)).
 7. 「Client secret」은 만들 때 한 번만 전부 보인다. `.env` 의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` 에 넣는다.
 
+### 네이버 메일(애플리케이션 비밀번호)
+
+서버에 넣는 값은 없다. 사용자가 앱의 연결 화면에서 메일 주소와 애플리케이션 비밀번호를 넣는다.
+
+1. [2단계 인증](https://help.naver.com/service/5640/contents/19238)을 켠다.
+2. 애플리케이션 비밀번호를 만든다.
+3. 네이버 메일 설정에서 IMAP 사용을 켠다.
+
+## 운영과 같은 구성에서 쓰는 것
+
+`compose.self.yaml` 에 넣으면 켜지지 않는다. [운영과 같은 구성](full-server.md)에서 쓴다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
+
 ### Firebase(푸시 알림)
 
 FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https://firebase.google.com/pricing)).
@@ -77,14 +89,6 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 2. 「Add app」 → Android. 패키지 이름을 넣고 「Register app」(나중에 바꿀 수 없다). `google-services.json` 을 받는다([문서](https://firebase.google.com/docs/android/setup)).
 3. 「Project settings」 → 「Service accounts」 → 「Generate new private key」([문서](https://firebase.google.com/docs/admin/setup)). 이 JSON 파일은 **비밀**이다. 서버는 그 내용을 `FCM_SERVICE_ACCOUNT_JSON` 으로 받는다.
 4. 앱 쪽 값(`google-services.json`)의 API 키는 [공개해도 되는 식별자](https://firebase.google.com/docs/projects/api-keys)다. 지금 앱은 이 파일을 빌드에 넣기 때문에 자기 Firebase 를 쓰려면 앱을 직접 빌드해야 한다.
-
-### 네이버 메일(애플리케이션 비밀번호)
-
-서버에 넣는 값은 없다. 사용자가 앱의 연결 화면에서 메일 주소와 애플리케이션 비밀번호를 넣는다(비밀번호 보관소 필요).
-
-1. [2단계 인증](https://help.naver.com/service/5640/contents/19238)을 켠다.
-2. 애플리케이션 비밀번호를 만든다.
-3. 네이버 메일 설정에서 IMAP 사용을 켠다.
 
 ### 메일 보내기(SMTP)와 외부 로그인(OIDC)
 

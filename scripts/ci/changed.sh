@@ -24,7 +24,7 @@ if [ -n "$files" ]; then
       compose.self.yaml | docker-compose.prod.yml | deploy/self/* | deploy/live-firewall.sh | server/apps/launcher/* | scripts/ci/self_smoke.* | server/Dockerfile | server/entrypoint.sh | server/self-setup.sh | \
         server/apps/api/src/app.ts | server/apps/api/src/config.ts | server/apps/api/src/routes/selfAuth.ts | server/apps/api/src/routes/session.ts | \
         server/apps/claude-bridge/* | server/packages/db/src/self* | scripts/ci/self_bridge.yaml | scripts/ci/fake_claude.mjs | \
-        server/apps/vault-gate/* | server/packages/vault/* | deploy/vault-node/* | scripts/ci/self_vault.* | scripts/staging/client.mjs) self=true ;;
+        server/apps/vault-gate/* | server/packages/vault/* | deploy/vault-node/* | scripts/ci/self_vault.* | scripts/ci/self_connect.* | scripts/staging/client.mjs | scripts/staging/connect.mjs | scripts/staging/proactive.mjs) self=true ;;
     esac
     case "$(lane_of "$file")" in
       server) server=true ;;

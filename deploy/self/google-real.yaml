@@ -1,0 +1,2 @@
+# SELF_GOOGLE 의 기본값: `.env` 의 GOOGLE_CLIENT_ID 로 실제 Google 에 붙는다. 바꾸는 것이 없다.
+services: {}

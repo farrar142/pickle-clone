@@ -74,7 +74,7 @@ async function instructionAndReconnect(c, o) {
 }
 
 /** 모델을 끈 브리핑, 접근을 끈 브리핑, 당긴 뒤 멈춘·지운 예약이 돌지 않는 것. */
-async function briefings(c, o) {
+export async function briefings(c, o) {
   await fresh(c);
   await google(c, o);
   // 처음 연결이면 정리가 먼저 켰을 수 있다. 새로 켜서 「밤사이」를 하루로 되돌린다.

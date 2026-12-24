@@ -132,6 +132,32 @@ docker compose -f compose.self.yaml logs setup
 - 채우기에는 [작업 컴퓨터](#작업-컴퓨터)가 있어야 한다.
 - 연습용이 아닌 진짜 비밀번호·카드 번호는 넣지 않는다.
 
+### 예약·브리핑·둘러보기
+
+대화에서 「매일 9시에 …」처럼 부탁하거나 「아침 브리핑 켜 줘」라고 한다. 연습용 모델은 「매일 9시에 …」 「아침 브리핑 켜 줘」를 알아듣는다.
+
+### 구글·네이버 메일과 일정
+
+메일은 읽기만, 일정은 읽기와 추가까지 한다. 메일을 보내지 않는다.
+
+계정 없이 해 보려면 `.env` 에 `SELF_GOOGLE=fake` 를 더한다. **가짜 Google 과 가짜 네이버 메일**이 뜨고, 동의 화면에 「가짜 Google」이라고 적혀 있다. 가짜 네이버 계정은 `pickle.dev@naver.com`, 앱 비밀번호는 `devimappassword` 다. 실제 메일은 읽지 않는다.
+
+자기 계정으로:
+
+- 네이버: 앱에서 네이버 메일 주소와 [앱 비밀번호](keys.md)를 넣는다. 따로 설정할 것은 없다.
+- 구글: [Google Cloud 에서 OAuth 클라이언트를 만들어](keys.md#google-cloud구글-메일일정-연결) `.env` 에 적는다. 되돌아올 주소는 `<서버 주소>/connect/google/callback` 이다.
+
+  ```sh
+  GOOGLE_CLIENT_ID=<값>
+  GOOGLE_CLIENT_SECRET=<값>
+  # 도메인을 붙였으면 그 주소. 안 적으면 https://localhost:8443
+  PUBLIC_BASE_URL=https://<도메인>
+  ```
+
+  Google 은 되돌아올 주소로 IP 를 받지 않는다. 폰에서 `localhost` 를 쓰려면 USB 로 잇고 `adb reverse tcp:8443 tcp:8443` 을 한다.
+
+실제 Google·네이버 계정으로는 확인하지 않았다.
+
 ## 끄기와 지우기
 
 ```sh
