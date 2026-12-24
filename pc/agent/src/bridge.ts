@@ -83,7 +83,8 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     if (status && hello) void request('status', { value: status }).catch(() => {});
   };
 
-  const receive = (line: string): void => {
+  /** 요청의 답을 넘겼으면 true. */
+  const receive = (line: string): boolean | void => {
     const m = JSON.parse(line) as { id?: number; result?: unknown; error?: string; type?: string; userAgent?: string };
     if (m.type === 'hello') {
       hello = { userAgent: m.userAgent ?? '' };
@@ -100,6 +101,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     clearTimeout(p.timer);
     if (m.error !== undefined) p.reject(new Error(m.error));
     else p.resolve(m.result);
+    return true;
   };
 
   const server = createServer((s) => {
@@ -107,8 +109,11 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     s.setEncoding('utf8');
     let buffer = '';
     let trusted = false;
-    s.on('data', (chunk: string) => {
-      buffer += chunk;
+    // 답은 Promise 를 거쳐 나가고 이벤트는 바로 나간다. 답 뒤에 온 것이 답을 앞지르지 않게, 답을 넘기면 이어받는 쪽이 다 돈 다음에 다음 줄을 본다.
+    // 앞지르면 Playwright 가 새 탭의 수명 이벤트를 놓쳐 누르기가 돌아오지 않는다.
+    let held = false;
+    const read = (): void => {
+      held = false;
       for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) {
         const line = buffer.slice(0, end);
         buffer = buffer.slice(end + 1);
@@ -120,10 +125,17 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
             drop('확장이 다시 붙었다');
           }
           socket = s;
-        } else receive(line);
+        } else if (receive(line)) {
+          held = true;
+          return void setImmediate(read);
+        }
       }
       // 토큰도 못 보낸 쪽이 메모리를 채우지 못하게 한다.
       if (!trusted && buffer.length > 1024) s.destroy();
+    };
+    s.on('data', (chunk: string) => {
+      buffer += chunk;
+      if (!held) read();
     });
     s.on('error', () => {});
     s.on('close', () => {

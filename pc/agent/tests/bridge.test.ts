@@ -40,6 +40,22 @@ describe('pipe', () => {
     expect(await dial(config.token)).toBe('open');
   });
 
+  it('답과 그 뒤의 이벤트가 한 덩어리로 와도 답을 이어받는 쪽이 이벤트보다 먼저 돈다', async () => {
+    const got: string[] = [];
+    let both!: () => void;
+    const done = new Promise<void>((r) => (both = r));
+    const note = (what: string): void => void (got.push(what) === 2 && both());
+    bridge.link.onEvent((e) => note(e.type));
+    const s = connect(config.pipe, () => s.write(`${config.token}\n{"type":"hello","userAgent":"x"}\n`));
+    await bridge.connected(1000);
+    s.once('data', () => s.write('{"id":1,"result":{}}\n{"type":"event","tabId":1,"method":"Page.lifecycleEvent","params":{}}\n'));
+    // 중계처럼 답을 한 번 더 이어받아 넘긴다.
+    void (async () => await bridge.link.request('send', {}))().then(() => note('답'));
+    await done;
+    expect(got).toEqual(['답', 'event']);
+    s.destroy();
+  });
+
   it('확장이 없으면 요청은 실패하고 기다림은 안내 글로 끝난다', async () => {
     await expect(bridge.link.request('send', {})).rejects.toThrow('붙어 있지 않다');
     await expect(bridge.connected(1)).rejects.toThrow('크롬과 피클 확장을 확인해 주세요');
