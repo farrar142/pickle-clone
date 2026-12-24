@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 셀프 서버 확인 — 명령 하나로 띄우고, TLS 프록시를 거쳐 접속 코드로 로그인해 채팅까지 한다(명세 08 §16).
-# 모델은 연습용(dev-llm)이다. SELF_COMPUTER=1 이면 작업 컴퓨터를 켜고 송신 차단까지 본다(이 컴퓨터의 방화벽을 바꾼다).
+# 모델은 연습용(dev-llm)이다. SELF_COMPUTER=on 이면 작업 컴퓨터를 켜고 문서 일 하나와 송신 차단까지 본다(이 컴퓨터의 방화벽을 바꾼다). 여기서는 기본이 off 다.
 # SELF_BRIDGE=1 이면 모델 다리(claude-bridge, 가짜 `claude`)를 거친다.
 #   bash scripts/ci/self_smoke.sh
 # SELF_PROJECT(compose 프로젝트 이름)·SELF_PORT 로 겹치지 않게 한다. 끝나면 자기 것만 내린다(KEEP=1 이면 남긴다).
@@ -11,6 +11,7 @@ project="${SELF_PROJECT:-pickle-self-smoke}"
 port="${SELF_PORT:-28443}"
 tmp="$(mktemp -d)"
 
+export SELF_COMPUTER="${SELF_COMPUTER:-off}"
 files=(-f compose.self.yaml)
 expect=""
 if [ "${SELF_BRIDGE:-}" = 1 ]; then
@@ -21,17 +22,13 @@ else
   printf '%s\n' COMPOSE_PROFILES=stub ANTHROPIC_BASE_URL=http://dev-llm:8092/v1 \
     ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1 >"$tmp/env"
 fi
-if [ "${SELF_COMPUTER:-}" = 1 ]; then
-  sed -i 's/^COMPOSE_PROFILES=.*/&,computer/' "$tmp/env"
-  echo "LAUNCHER_URL=http://launcher:8090" >>"$tmp/env"
-fi
 echo "SELF_PORT=$port" >>"$tmp/env"
 compose() { docker compose -p "$project" --env-file "$tmp/env" "${files[@]}" "$@"; }
 
 cleanup() {
   status=$?
   [ "$status" = 0 ] || compose logs --no-color --tail=40 || true
-  [ "${KEEP:-}" = 1 ] || [ "${SELF_COMPUTER:-}" != 1 ] || compose run --rm --no-deps egress-guard remove >/dev/null 2>&1 || true
+  [ "${KEEP:-}" = 1 ] || [ "$SELF_COMPUTER" != on ] || compose run --rm --no-deps egress-guard remove >/dev/null 2>&1 || true
   [ "${KEEP:-}" = 1 ] || compose down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$tmp"
   exit "$status"
@@ -48,9 +45,11 @@ served="$(openssl s_client -connect "127.0.0.1:$port" -servername localhost </de
   | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | cut -c1-16)"
 [ "$served" = "$print" ] || { echo "지문이 다르다: 화면 $print, 프록시 $served" >&2; exit 1; }
 
-NODE_EXTRA_CA_CERTS="$tmp/cert.pem" node scripts/ci/self_smoke.mjs "https://localhost:$port" "$code" "$expect"
+task=""
+[ "$SELF_COMPUTER" != on ] || task="가게 정보 조사해 줘"
+NODE_EXTRA_CA_CERTS="$tmp/cert.pem" node scripts/ci/self_smoke.mjs "https://localhost:$port" "$code" "$expect" "$task"
 
-if [ "${SELF_COMPUTER:-}" = 1 ]; then
+if [ "$SELF_COMPUTER" = on ]; then
   # 컴퓨터를 둘 띄워 사설·메타데이터·호스트 주소로 못 나가고 공인 인터넷은 되는지 본다.
-  compose run --rm --no-deps -e LAUNCHER_URL=http://launcher:8090 worker smoke --egress
+  compose run --rm --no-deps worker smoke --egress
 fi

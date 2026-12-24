@@ -86,8 +86,7 @@ services:
       - { path: .env, required: false }
     environment:
       <<: [*server, *model]
-      # 서버 컴퓨터(`computer` 프로필)를 켤 때만 채운다.
-      LAUNCHER_URL: ${LAUNCHER_URL:-}
+      LAUNCHER_URL: http://launcher:8090
     # 같은 컴퓨터에서 도는 Ollama 의 주소.
     extra_hosts: ["ollama-host:host-gateway"]
     volumes:
@@ -119,6 +118,8 @@ services:
     command: ["node", "/app/server/apps/api/dist/devLlmMain.js"]
     environment:
       DEV_LLM_ALLOW: "1"
+      # 「가게 정보 조사해 줘」가 작업 컴퓨터에서 여는 페이지. 문서 내용은 연습용이 지어낸다.
+      DEV_LLM_SHOP_URL: https://example.com
       DEV_LLM_HOST: 0.0.0.0
       DEV_LLM_PORT: "8092"
 
@@ -136,19 +137,25 @@ services:
       setup: { condition: service_completed_successfully }
     healthcheck: *ready
 
-  # 서버 컴퓨터(피클이 쓰는 격리 브라우저). docker.sock 을 쥔다. 기본으로 켜는 것은 #764.
+  # 서버 컴퓨터(피클이 쓰는 격리 브라우저). docker.sock 을 쥔다. 끄는 법은 computer-off.yaml.
   launcher:
     build: *build
-    profiles: [computer]
     # 송신 차단이 걸리지 않으면 작업 컴퓨터를 만드는 실행기를 띄우지 않는다.
     depends_on:
       egress-guard: { condition: service_healthy }
+      computer-image: { condition: service_completed_successfully }
+
+  # 컴퓨터 이미지를 `up` 때 받아 둔다(일을 시작할 때는 받지 않는다). 받고 바로 끝난다.
+  computer-image:
+    profiles: !reset []
+    entrypoint: ["true"]
+    network_mode: none
+    restart: "no"
 
   # 작업 컴퓨터가 집 안 네트워크·이 컴퓨터로 나가지 못하게 방화벽 규칙을 건다. 이것만 호스트 망에서 NET_ADMIN 으로 돈다.
   egress-guard:
     build: { context: deploy/self, dockerfile: egress.Dockerfile }
     image: pickle-self-egress
-    profiles: [computer]
     restart: unless-stopped
     init: true
     network_mode: host

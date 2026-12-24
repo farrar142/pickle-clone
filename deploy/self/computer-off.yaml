@@ -1,0 +1,11 @@
+# SELF_COMPUTER=off. 작업 컴퓨터 없이 대화만 한다(작은 컴퓨터).
+services:
+  worker:
+    environment:
+      LAUNCHER_URL: ""
+  launcher:
+    profiles: [computer-off]
+  egress-guard:
+    profiles: [computer-off]
+  computer-image:
+    profiles: [computer-off]

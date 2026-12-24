@@ -218,9 +218,9 @@ jobs:
       matrix:
         # 0: 연습용 모델. 1: 모델 다리(가짜 `claude`)를 거친다. computer: 작업 컴퓨터와 송신 차단까지.
         include:
-          - { bridge: '0', computer: '0' }
-          - { bridge: '1', computer: '0' }
-          - { bridge: '0', computer: '1' }
+          - { bridge: '0', computer: 'off' }
+          - { bridge: '1', computer: 'off' }
+          - { bridge: '0', computer: 'on' }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

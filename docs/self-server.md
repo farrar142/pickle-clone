@@ -16,7 +16,7 @@ flowchart LR
 | 것 | 내용 |
 |---|---|
 | 컴퓨터 | 윈도우 10/11(macOS·Linux 도 같은 명령). [Docker Desktop](https://docs.docker.com/get-docker/) 과 [Git](https://git-scm.com/downloads) |
-| 디스크 | 이미지 약 1.5GB, 여기에 빌드 중간 파일과 내 자료 |
+| 디스크 | 서버 이미지 약 1.5GB, [작업 컴퓨터](#작업-컴퓨터) 이미지 약 4GB, 여기에 빌드 중간 파일과 내 자료 |
 | 메모리 | 켜 둔 서버가 약 300MB(Docker Desktop 자체와 로컬 모델은 따로) |
 | 폰 | 안드로이드 8 이상 |
 
@@ -114,22 +114,14 @@ docker compose -f compose.self.yaml logs setup
 - 설정(`.env`)을 바꾸면 `docker compose -f compose.self.yaml up -d` 를 다시 한다.
 - 새 판: `git pull` 뒤 3번의 첫 명령.
 
-### 작업 컴퓨터(선택)
+### 작업 컴퓨터
 
-피클이 서버 안의 격리된 브라우저를 쓰는 기능이다. `.env` 에 아래를 더한다(연습용을 함께 쓰면 `COMPOSE_PROFILES=stub,computer`). 켜는 컨테이너가 Docker 를 조종할 수 있게 되므로 필요할 때만 켠다. 작업 컴퓨터가 집 안 네트워크와 이 컴퓨터로 나가지 못하게 `egress-guard` 가 방화벽 규칙을 건다(Docker Desktop 에서는 그 안의 리눅스 VM 에 건다). 규칙이 걸리지 않으면 작업 컴퓨터는 켜지지 않는다. 리눅스에서는 CI 가 확인하고, Docker Desktop 에서는 아직 확인하지 않았다.
+피클이 서버 안의 격리된 브라우저로 웹 일을 하고 결과 문서를 「보관함」에 남긴다. 기본으로 켜진다. 처음 `up` 때 컴퓨터 이미지(약 4GB)를 받는다.
 
-```
-COMPOSE_PROFILES=computer
-LAUNCHER_URL=http://launcher:8090
-```
-
-컴퓨터 이미지(약 4GB)는 일을 시작할 때 받지 않으므로 먼저 받아 둔 뒤 3번의 첫 명령을 다시 한다.
-
-```sh
-docker pull ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036
-```
-
-연습용 모델로는 문서를 만드는 데까지 가지 못한다. API 키나 로컬 모델을 쓴다.
+- 실행기 컨테이너는 Docker 를 조종할 수 있다.
+- 작업 컴퓨터가 집 안 네트워크와 이 컴퓨터로 나가지 못하게 `egress-guard` 가 방화벽 규칙을 건다(Docker Desktop 에서는 그 안의 리눅스 VM 에 건다). 규칙이 걸리지 않으면 작업 컴퓨터는 켜지지 않는다. 리눅스에서는 CI 가 확인하고, Docker Desktop 에서는 아직 확인하지 않았다.
+- 메모리나 디스크가 모자라거나 위의 `up` 이 `egress-guard` 에서 멈추면 `.env` 에 `SELF_COMPUTER=off` 를 더한다. 대화와 내 PC 는 그대로다.
+- 연습용 모델은 「가게 정보 조사해 줘」로 해 본다. 컴퓨터는 `example.com` 을 열고, 문서 내용은 연습용이 지어낸 것이다.
 
 ## 끄기와 지우기
 

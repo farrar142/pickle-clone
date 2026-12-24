@@ -6,6 +6,7 @@
 name: pickle-self
 
 include:
-  - path: [docker-compose.prod.yml, deploy/self/override.yaml]
+  # 작업 컴퓨터는 기본으로 켠다. `.env` 의 SELF_COMPUTER=off 로 끈다.
+  - path: [docker-compose.prod.yml, deploy/self/override.yaml, "deploy/self/computer-${SELF_COMPUTER:-on}.yaml"]
     project_directory: .
     env_file: deploy/self/defaults.env

@@ -1,15 +1,15 @@
 // self_smoke.sh 의 앱 노릇 — 접속 코드 로그인 → 온보딩 → 채팅 한 번. 의존성 없음(Node 22+).
-//   node scripts/ci/self_smoke.mjs <주소> <접속 코드> [답에 있어야 하는 말]
+//   node scripts/ci/self_smoke.mjs <주소> <접속 코드> [답에 있어야 하는 말] [작업 컴퓨터에 시킬 말]
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-const [base, code, expect] = process.argv.slice(2);
+const [base, code, expect, task] = process.argv.slice(2);
 const fail = (why) => {
   console.error(`실패: ${why}`);
   process.exit(1);
 };
 // 전체 한도. 그 안에서는 사건을 기다린다.
-setTimeout(() => fail('시간 초과'), 90_000).unref();
+setTimeout(() => fail('시간 초과'), task ? 240_000 : 90_000).unref();
 
 let token = '';
 async function call(path, body) {
@@ -38,6 +38,7 @@ const ws = new WebSocket(`${base.replace(/^https/, 'wss')}/v1/ws?after=0`, { hea
 const clientId = randomUUID();
 let sent = false;
 let mine = null;
+let asked = false;
 const send = () => {
   if (sent) return;
   sent = true;
@@ -52,12 +53,20 @@ ws.onmessage = async ({ data }) => {
   if (type === 'pickle.ready') send();
   if (type === 'hello' && (await call('/v1/me')).pickle?.readyAt) send();
   if (type === 'message.ack' && payload.clientId === clientId) mine = payload.messageId;
+  // 문서를 다 쓴 일만 「<파일>에 남겼어요」로 끝난다(docs/dev-llm.md).
+  if (asked && /shop-report\.md 에 남겼어요/.test(data)) {
+    console.log('작업 컴퓨터: 결과 문서');
+    process.exit(0);
+  }
   if (type !== 'message.created') return;
   const { message } = payload;
   if (message.role === 'user' && message.body.text === '안녕') mine ??= message.id;
   else if (mine && message.role === 'pickle') {
     console.log(`채팅: ${message.body.text ?? message.kind}`);
     if (expect && !String(message.body.text).includes(expect)) fail(`답에 「${expect}」가 없다`);
-    process.exit(0);
+    if (!task) process.exit(0);
+    if (asked) return;
+    asked = true;
+    ws.send(JSON.stringify({ type: 'message.send', payload: { clientId: randomUUID(), text: task } }));
   }
 };

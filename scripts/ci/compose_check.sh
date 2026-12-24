@@ -246,7 +246,7 @@ done
 # 셀프 서버는 운영 파일의 서비스 정의를 함께 쓴다. 운영에 늘어난 것이 빠지지 않았는지, 격리가 같은지 본다.
 bash scripts/ci/self_coverage.sh
 # 셀프 서버가 바깥에 여는 것은 TLS 프록시의 포트 하나다.
-CLAUDE_CODE_OAUTH_TOKEN=marker-oauth docker compose -f compose.self.yaml --env-file /dev/null --profile stub --profile computer --profile claude-bridge config --format json | node -e '
+CLAUDE_CODE_OAUTH_TOKEN=marker-oauth docker compose -f compose.self.yaml --env-file /dev/null --profile stub --profile claude-bridge config --format json | node -e '
 const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
 const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n}:${p.target}`));
 if (ports.join() !== "proxy:8443") { console.error("✗ 셀프 서버가 바깥에 여는 포트가 다르다: " + ports); process.exit(1); }
@@ -258,5 +258,10 @@ if (s["egress-guard"].cap_add.join() !== "NET_ADMIN,NET_RAW") { console.error("�
 if (!s.launcher.depends_on["egress-guard"]) { console.error("✗ 실행기는 송신 차단 뒤에 뜬다"); process.exit(1); }
 const withToken = Object.entries(s).filter(([, v]) => v.environment?.CLAUDE_CODE_OAUTH_TOKEN !== undefined && v.environment.CLAUDE_CODE_OAUTH_TOKEN !== "").map(([n]) => n);
 if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
+'
+SELF_COMPUTER=off docker compose -f compose.self.yaml --env-file /dev/null config --format json | node -e '
+const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
+const on = ["launcher", "egress-guard", "computer-image"].filter((n) => n in s);
+if (on.length || s.worker.environment.LAUNCHER_URL !== "") { console.error("✗ SELF_COMPUTER=off 인데 작업 컴퓨터가 남는다: " + on); process.exit(1); }
 '
 echo "✓ compose 검사 통과"

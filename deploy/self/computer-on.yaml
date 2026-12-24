@@ -1,0 +1,2 @@
+# SELF_COMPUTER=on(기본). 운영처럼 실행기가 뜨고 worker 가 쓴다.
+services: {}
