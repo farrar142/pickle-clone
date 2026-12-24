@@ -56,6 +56,44 @@ describe('파일 도구', () => {
     expect(await h.run('pc_read', { path: 'broken.txt' })).toMatchObject({ ok: false });
   });
 
+  const utf16 = (text: string) => Buffer.from(`\uFEFF${text}`, 'utf16le');
+  const cp949 = Buffer.from([0x8c, 0x63, 0x0d, 0x0a]); // 「똠\r\n」
+  it.each([
+    ['BOM 없는 UTF-8', Buffer.from('가\n'), Buffer.from('가\n한\n글')],
+    ['BOM 있는 UTF-8', Buffer.from('\uFEFF가\r\n'), Buffer.from('\uFEFF가\r\n한\r\n글')],
+    ['CP949', cp949, Buffer.concat([cp949, Buffer.from([0xc7, 0xd1, 0x0d, 0x0a, 0xb1, 0xdb])])],
+    ['UTF-16 LE', utf16('가\r\n'), utf16('가\r\n한\r\n글')],
+    ['UTF-16 BE', utf16('가\n').swap16(), utf16('가\n한\n글').swap16()],
+    ['빈 파일', Buffer.alloc(0), Buffer.from('한\r\n글')],
+  ])('덧붙이기는 있던 인코딩과 줄바꿈을 따른다: %s', async (_name, before, after) => {
+    const path = put('a.txt', before);
+    // 앞머리의 BOM 은 가운데에 들어가지 않는다.
+    const content = before.length ? '\uFEFF한\n글' : '한\r\n글';
+    expect(await h.run('pc_write', { path: 'a.txt', content, append: true })).toMatchObject({ ok: true });
+    expect(await readFile(path)).toEqual(after);
+  });
+
+  it.each([
+    ['CP949 에 없는 글자', cp949, '좋아요 😀', 'CP949'],
+    ['글이 아닌 파일', Buffer.from([1, 0, 2]), '글', '인코딩'],
+    ['홀수 바이트의 UTF-16', Buffer.from([0xff, 0xfe, 0x00]), '글', '인코딩'],
+    ['UTF-32', Buffer.from([0xff, 0xfe, 0, 0, 0x41, 0, 0, 0]), '글', '인코딩'],
+    ['10MB 를 넘는 파일', Buffer.alloc(10 * 1024 * 1024 + 1, 'a'), '글', '10MB'],
+  ])('덧붙일 수 없으면 파일을 건드리지 않는다: %s', async (_name, before, content, why) => {
+    const path = put('a.txt', before);
+    const r = await h.run('pc_write', { path: 'a.txt', content, append: true });
+    expect(r.ok).toBe(false);
+    expect(r.output.text).toContain(why);
+    expect((await readFile(path)).equals(before)).toBe(true);
+  });
+
+  it('덮어쓰기가 인코딩을 바꾸면 결과에 알린다', async () => {
+    const path = put('a.txt', cp949);
+    expect((await h.run('pc_write', { path: 'a.txt', content: '새 글' })).output.text).toContain('CP949 에서 UTF-8 로');
+    expect(await readFile(path, 'utf8')).toBe('새 글');
+    expect((await h.run('pc_write', { path: 'a.txt', content: '또' })).output.text).not.toContain('에서');
+  });
+
   it('한글이 든 CSV 를 처음부터 쓸 때만 BOM 을 붙인다', async () => {
     const bytes = (name: string) => readFile(join(h.root, name), 'utf8');
     await h.run('pc_write', { path: '표.csv', content: '이름,점수\n', append: true });

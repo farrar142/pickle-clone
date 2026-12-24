@@ -170,6 +170,7 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
     const content = String(input.content);
     let handle: FileHandle;
     let data: Buffer;
+    let changed = '';
     if (kind === 'missing') {
       await mkdir(dirname(real), { recursive: true });
       handle = await open(real, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR);
@@ -186,9 +187,21 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
     }
     try {
       const size = (await handle.stat()).size;
-      const at = input.append === true ? size : 0;
+      const append = input.append === true;
+      // 있던 글의 인코딩을 본다. 10MB 를 넘으면 읽지 않는다.
+      const readable = size > 0 && size <= PC_LIMITS.fileBytes;
+      const before = readable ? detectText(await handle.readFile()) : null;
+      if (append && size > 0) {
+        if (!readable) throw new Failed('파일이 10MB 를 넘어 덧붙이지 않았어요.');
+        if (!before) throw new Failed('파일의 인코딩을 알 수 없어 덧붙이지 않았어요.');
+        const added = encodeAs(matchNewlines(content.replace(/^\uFEFF/, ''), before.text), before.encoding);
+        if (!added) throw new Failed('CP949 로 적을 수 없는 글자(이모지 등)가 있어 덧붙이지 않았어요.');
+        data = added;
+      } else data = encodeText(real, content);
+      const at = append ? size : 0;
       if (at === 0) await handle.truncate(0);
-      data = encodeText(real, content, at === 0);
+      // 덮어쓰기는 UTF-8 로 쓴다. 있던 것과 달라지면 결과에 알린다.
+      if (!append && before) changed = encodingChange(before, data);
       await handle.write(data, 0, data.length, at);
       if (tainted) {
         const whole = Buffer.alloc(at + data.length);
@@ -198,7 +211,7 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
     } finally {
       await handle.close();
     }
-    return done(`${real} 에 ${data.length}바이트를 ${input.append === true ? '덧붙였어요' : '썼어요'}.`);
+    return done(`${real} 에 ${data.length}바이트를 ${input.append === true ? '덧붙였어요' : '썼어요'}.${changed}`);
   }
 
   async function remove(input: PcCall['input']): Promise<PcExecution> {
@@ -259,29 +272,70 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
   };
 }
 
-/** 엑셀은 BOM 이 없는 CSV 를 시스템 코드 페이지로 읽는다. */
-function encodeText(path: string, content: string, whole: boolean): Buffer {
-  const bom = whole && /\.[ct]sv$/i.test(path) && Buffer.byteLength(content) > content.length && !content.startsWith('\uFEFF');
-  return Buffer.from(bom ? `\uFEFF${content}` : content, 'utf8');
+type Encoding = 'utf-8' | 'utf-16le' | 'utf-16be' | 'cp949';
+
+export interface DetectedText {
+  encoding: Encoding;
+  bom: boolean;
+  /** BOM 을 뗀 글. */
+  text: string;
 }
 
 /** UTF-8, BOM 이 있는 UTF-16(PowerShell 5 의 기본), 아니면 CP949. 글이 아니면 null. */
-export function decodeText(content: Buffer): string | null {
-  const decode = (label: string, fatal = true): string | null => {
+export function detectText(content: Buffer): DetectedText | null {
+  const decode = (encoding: 'utf-8' | 'utf-16le' | 'utf-16be', fatal = true): string | null => {
     try {
-      return new TextDecoder(label, { fatal }).decode(content);
+      return new TextDecoder(encoding, { fatal }).decode(content);
     } catch {
       return null;
     }
   };
-  if (content[0] === 0xff && content[1] === 0xfe) return decode('utf-16le', false);
-  if (content[0] === 0xfe && content[1] === 0xff) return decode('utf-16be', false);
+  const starts = (...bytes: number[]): boolean => bytes.every((b, i) => content[i] === b);
+  // UTF-32 는 다루지 않는다.
+  if (starts(0xff, 0xfe, 0, 0) || starts(0, 0, 0xfe, 0xff)) return null;
+  const wide = starts(0xff, 0xfe) ? 'utf-16le' : starts(0xfe, 0xff) ? 'utf-16be' : null;
+  if (wide) {
+    const text = content.length % 2 ? null : decode(wide, false);
+    return text === null ? null : { encoding: wide, bom: true, text };
+  }
   if (content.includes(0)) return null;
   const utf8 = decode('utf-8');
-  if (utf8 !== null) return utf8;
+  if (utf8 !== null) return { encoding: 'utf-8', bom: starts(0xef, 0xbb, 0xbf), text: utf8 };
   // `TextDecoder('euc-kr')` 는 windows-949 를 다 풀지 않는다(「똠」「갂」).
   const ansi = iconv.decode(content, 'cp949');
-  return ansi.includes('\uFFFD') ? null : ansi;
+  return ansi.includes('\uFFFD') ? null : { encoding: 'cp949', bom: false, text: ansi };
+}
+
+export const decodeText = (content: Buffer): string | null => detectText(content)?.text ?? null;
+
+/** BOM 없이 적는다. 그 인코딩에 없는 글자가 있으면 null. */
+function encodeAs(text: string, encoding: Encoding): Buffer | null {
+  if (encoding === 'utf-8') return Buffer.from(text, 'utf8');
+  if (encoding === 'utf-16le') return Buffer.from(text, 'utf16le');
+  if (encoding === 'utf-16be') return Buffer.from(text, 'utf16le').swap16();
+  const data = iconv.encode(text, 'cp949');
+  // 없는 글자는 말없이 `?` 가 된다.
+  return iconv.decode(data, 'cp949') === text ? data : null;
+}
+
+/** 있던 글의 첫 줄바꿈을 따른다. */
+function matchNewlines(text: string, before: string): string {
+  const at = before.indexOf('\n');
+  return at < 0 ? text : text.replace(/\r?\n/g, before[at - 1] === '\r' ? '\r\n' : '\n');
+}
+
+/** 새 글은 엑셀이 BOM 없는 CSV 를 시스템 코드 페이지로 읽어 한글 CSV 에만 BOM 을 붙인다. */
+function encodeText(path: string, content: string): Buffer {
+  const bom = /\.[ct]sv$/i.test(path) && Buffer.byteLength(content) > content.length && !content.startsWith('\uFEFF');
+  return Buffer.from(bom ? `\uFEFF${content}` : content, 'utf8');
+}
+
+function encodingChange(before: DetectedText, after: Buffer): string {
+  const name = (encoding: Encoding, bom: boolean): string => `${encoding.toUpperCase()}${encoding === 'utf-8' && bom ? '(BOM)' : ''}`;
+  const from = name(before.encoding, before.bom);
+  const to = name('utf-8', after.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])));
+  // BOM 이 새로 붙는 것은 알리지 않는다.
+  return from === to || from === 'UTF-8' ? '' : ` 있던 인코딩이 ${from} 에서 ${to} 로 바뀌었어요.`;
 }
 
 /** `*`·`?` 가 있으면 무늬, 없으면 이름에 든 글자. */
