@@ -92,3 +92,18 @@ services:
       timeout: 5s
       retries: 6
       start_period: 5s
+
+  # mac 관문 대신 같은 컴퓨터의 CPU 로 인식·합성한다(voice-gateway/README.md). `voice-cpu` 프로필을 켠 때만 뜬다.
+  # api·음성 에이전트의 VOICE_API_URL=http://voice-cpu:11437, VOICE_TTS_PROVIDER=mac 과 함께 쓴다. 포트는 열지 않는다.
+  voice-cpu:
+    profiles: [voice-cpu]
+    build: { context: ., dockerfile: voice-gateway/Dockerfile }
+    image: pickle-voice-cpu
+    environment:
+      VOICE_API_TOKEN: ${VOICE_API_TOKEN:-}
+      VOICE_MAX_SESSIONS: ${VOICE_MAX_SESSIONS:-}
+      VOICE_CPU_THREADS: ${VOICE_CPU_THREADS:-}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    restart: unless-stopped

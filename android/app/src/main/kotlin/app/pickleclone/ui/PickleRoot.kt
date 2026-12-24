@@ -50,7 +50,7 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalPcs provides pcs) { Box {
+        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalPcs provides pcs, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             val phoneRecord = calls?.phone?.record?.collectAsState()?.value
             PeerTalkHost(controller.peerTalk, chatRequests, phoneRecord, { calls?.phone?.recordShown() }) { peer ->

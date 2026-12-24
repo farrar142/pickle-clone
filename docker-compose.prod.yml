@@ -1,6 +1,6 @@
 # 운영 compose. 값은 배포 폴더의 .env(키 이름은 .env.example)에서 받는다. DB·큐·저장소는 이 묶음의 것이다.
 # 비밀 보관(vault-*)의 비밀값은 서비스마다 다른 env 파일에서 받는다(docs/operations.md). 스테이징도 이 파일을 쓴다.
-# 바깥에 열리는 것은 api 의 127.0.0.1:${API_BIND_PORT} 하나뿐이다(겹침 파일 live·voice 가 더하는 것은 따로).
+# 바깥에 열리는 것은 api 의 127.0.0.1:${API_BIND_PORT} 하나뿐이다(겹침 파일 live·voice 와 https profile 이 더하는 것은 따로).
 name: pickle-clone
 
 # 노드가 쓰는 쪽과 api 가 읽는 쪽이 같은 기록 버킷을 봐야 한다.
@@ -70,7 +70,7 @@ services:
       PHONE_STUB_ALLOW: ""
       PHONE_STUB_TOKEN: ""
       DEV_VOICE_ALLOW: ""
-      # 접속 코드 로그인은 내 컴퓨터용(compose.self.yaml)이다. 운영·스테이징에서는 켜지지 않는다(명세 08 §16).
+      # 접속 코드 로그인은 켜지 않는다(명세 08 §16).
       SELF_LOGIN: ""
       # LOGIN_METHODS 에 code 를 적어도 접속 코드가 없어 api 가 시작하지 않는다(명세 09 §3).
       SELF_ACCESS_CODE: ""
@@ -220,6 +220,62 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # 아래 셋은 운영에서 뜨지 않는 profile 이다. 새로 내 서버를 띄우는 start.sh 가 켠다.
+
+  # HTTPS 를 끝낸다. PICKLE_DOMAIN 하나에서 api·live·livekit 하위 도메인을 만들고 인증서를 자동으로 받아 갱신한다.
+  # 이미 앞에 리버스 프록시가 있는 서버는 켜지 않는다.
+  proxy:
+    profiles: [https]
+    image: mirror.gcr.io/library/caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      PICKLE_DOMAIN: ${PICKLE_DOMAIN:-}
+      PICKLE_CADDY_GLOBAL: ${PICKLE_CADDY_GLOBAL:-}
+    volumes:
+      - ./deploy/proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    ports:
+      - "${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_HTTPS_PORT:-443}:443"
+    mem_limit: 128m
+    restart: unless-stopped
+
+  # 작업 컴퓨터가 집 안 네트워크·이 서버로 나가지 못하게 호스트 방화벽에 규칙(deploy/live-firewall.sh)을 걸고 지킨다.
+  # 방화벽을 손으로 거는 서버는 켜지 않는다. 이것만 호스트 망에서 NET_ADMIN 으로 돈다.
+  egress-guard:
+    profiles: [egress]
+    image: ${EGRESS_IMAGE:-pickle-egress}
+    network_mode: host
+    init: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    environment:
+      COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
+    volumes:
+      - ./deploy/live-firewall.sh:/fw.sh:ro
+      - ./deploy/egress/egress.sh:/egress.sh:ro
+    entrypoint: ["bash", "/egress.sh"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bash", "/egress.sh", "status"]
+      interval: 5s
+      timeout: 20s
+      retries: 20
+
+  # 연습용 가짜 모델(docs/dev-llm.md). 모델 열쇠 없이 화면과 흐름만 볼 때 켠다. 정해 둔 말만 알아듣는다.
+  stub-llm:
+    profiles: [stub]
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["node", "/app/server/apps/api/dist/devLlmMain.js"]
+    environment:
+      DEV_LLM_ALLOW: "1"
+      DEV_LLM_SHOP_URL: https://example.com
+      DEV_LLM_HOST: 0.0.0.0
+      DEV_LLM_PORT: "8092"
+    mem_limit: 256m
+    restart: unless-stopped
+
   # 배포 때 한 번 도는 기록 버킷·MinIO 계정 만들기(deploy/vault-node/setup.sh 를 표준 입력으로 받는다).
   vault-setup:
     profiles: [setup]
@@ -248,3 +304,4 @@ volumes:
   pgdata:
   redisdata:
   miniodata:
+  caddy:

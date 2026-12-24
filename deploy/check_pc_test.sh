@@ -29,6 +29,5 @@ run() {
 
 run '통과' 0 '' '^compose -p pickle-clone exec -T api node .*checkPcMain.js$'
 run '항목 실패·컨테이너 없음' 1 '' 'exec -T api'
-run '셀프 서버' 0 self 'compose.self.yaml exec -T api'
 [ "$fail" = 0 ] && echo 'check_pc_test: 통과'
 exit "$fail"

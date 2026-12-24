@@ -1,6 +1,6 @@
 # 개발과 시험
 
-서버(TypeScript, Fastify)와 Android 앱 모노레포. 써 보기만 하려면 [셀프 서버](self-server.md). 운영은 [operations.md](operations.md), 스테이징은 [staging.md](staging.md).
+서버(TypeScript, Fastify)와 Android 앱 모노레포. 내 도메인으로 띄우려면 [내 서비스로 만들기](../README.md#내-서비스로-만들기). 운영은 [operations.md](operations.md), 스테이징은 [staging.md](staging.md).
 
 명령은 따로 적지 않으면 저장소 맨 위 폴더에서 bash 로 실행한다.
 
@@ -103,7 +103,7 @@ pnpm test        # DB 통합 시험은 TEST_DATABASE_URL 필요(.env.example 에
 bash scripts/ci/check_public.sh      # 공개 저장소 검사
 bash scripts/ci/compose_check.sh     # 운영 compose·.env.example 검사
 bash deploy/deploy_test.sh           # 배포 스크립트 시험
-bash scripts/ci/self_smoke.sh        # 셀프 서버를 띄워 로그인·채팅까지 확인하고 내린다
+bash scripts/ci/start_smoke.sh       # start.sh 로 띄워 가입·채팅까지 확인하고 내린다(빈 검사 기계용 — 방화벽을 바꾼다)
 ```
 
 ## Android 앱
@@ -168,7 +168,7 @@ worker 의 env 와 알아듣는 말은 [dev-llm.md](dev-llm.md).
 |---|---|
 | 앱 | 기본 주소는 `android/app/build.gradle.kts` 에 있다(헬스 `/healthz`). 빌드 때 `./gradlew assembleProdDebug -Ppickle.serverUrl=http://127.0.0.1:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
 | 운영 | 프록시 → `127.0.0.1:18420`(`.env` 의 `API_BIND_PORT`) → 컨테이너 api 8080 |
-| `self` 앱(`compose.self.yaml`) | 첫 화면에서 넣는 주소, TLS 프록시 8443(`SELF_PORT`). 인증서 지문을 고정한다 |
+| `start.sh` 로 띄운 서버 | `https://api.<PICKLE_DOMAIN>` → 프록시 443 → 컨테이너 api 8080 |
 | 로컬 `pnpm start` | `127.0.0.1:8080`(`API_HOST`·`API_PORT`). 에뮬레이터에서는 `adb reverse tcp:8080 tcp:8080` |
 
 ## 구성
