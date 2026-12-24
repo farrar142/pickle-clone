@@ -26,10 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.PickleButton
@@ -37,7 +35,9 @@ import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.QuoteBlock
 import kr.co.sandcorp.pickle.designsystem.ResultKind
 import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.FileName
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.isLargeText
 
 /** 번들의 `onTap` 동작. */
 sealed interface BundleAction {
@@ -144,7 +144,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             if (frame?.ask == true && amount) Rule()
             val pair = frame != null && node.children?.firstOrNull()?.str("style") == "caption"
             // 큰 글씨에서는 이름을 값 위에 놓는다: 옆에 두면 값의 폭이 좁아 낱말 가운데에서 줄이 바뀐다.
-            if (pair && !amount && LocalDensity.current.fontScale >= STACK_FONT_SCALE) {
+            if (pair && !amount && isLargeText()) {
                 Column(modifier) { CompositionLocalProvider(LocalPair provides true) { Children(node, onAction) } }
             } else Row(
                 if (amount) modifier.fillMaxWidth() else modifier,
@@ -215,7 +215,7 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
             ) {
                 FileBadge(node.str("mime"))
                 Column(Modifier.weight(1f)) {
-                    Text(node.str("name"), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FileName(node.str("name"), MaterialTheme.typography.titleSmall)
                     val size = node.props["size"]
                     // 그리는 중의 식 오류가 앱을 죽이면 안 된다: 크기를 못 읽으면 비워 둔다.
                     val sizeText = if (size is Value.Num) runCatching { (callFunction("fmtBytes", listOf(size)) as Value.Str).v }.getOrDefault("") else node.str("size")
@@ -305,7 +305,6 @@ private fun RowScope.RowChildren(node: ResolvedNode, onAction: (BundleAction) ->
     }
 }
 
-private const val STACK_FONT_SCALE = 1.5f
 
 private fun Modifier.atMostHalf() = layout { measurable, constraints ->
     val max = if (constraints.hasBoundedWidth) (constraints.maxWidth / 2).coerceAtLeast(constraints.minWidth) else constraints.maxWidth

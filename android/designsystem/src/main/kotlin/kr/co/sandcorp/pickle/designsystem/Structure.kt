@@ -3,6 +3,7 @@ package kr.co.sandcorp.pickle.designsystem
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -34,8 +36,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -164,34 +170,61 @@ fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, mo
     }
 }
 
-/** 화면 안의 위 탭(갈래 2~3개). */
+/** 화면 안의 위 탭(갈래 2~3개). 큰 글씨에서 이름이 칸 한 줄에 안 들어가면 위아래로 놓는다. */
 @Composable
 fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, marked: Int? = null, mark: String = "") {
-    val line = MaterialTheme.colorScheme.primary
-    val bar = PickleTheme.sizes.markBar
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
-            labels.forEachIndexed { i, label ->
-                val on = i == selected
-                Column(
-                    Modifier.weight(1f).heightIn(min = PickleTheme.sizes.touchTarget)
-                        .selectable(on, role = Role.Tab) { onSelect(i) }
-                        .drawBehind { if (on) drawRect(line, Offset(0f, size.height - bar.toPx()), Size(size.width, bar.toPx())) }
-                        .padding(vertical = PickleTheme.spacing.md),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        label,
-                        color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    if (i == marked) Text(mark, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
+    val large = isLargeText()
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val tabWidth = with(LocalDensity.current) { ((maxWidth - PickleTheme.spacing.screenHorizontal * 2) / labels.size.coerceAtLeast(1)).toPx() }
+        val stacked = large && labels.any { measurer.measure(it, style).size.width > tabWidth }
+        Column(Modifier.fillMaxWidth()) {
+            val pad = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            if (stacked) {
+                Column(pad) {
+                    labels.forEachIndexed { i, label ->
+                        // 마지막 낱말만 홀로 다음 줄에 가지 않는다.
+                        Tab(label, label.glueLastWord(), i == selected, { onSelect(i) }, Modifier.fillMaxWidth(), mark.takeIf { i == marked })
+                    }
+                }
+            } else {
+                Row(pad) {
+                    labels.forEachIndexed { i, label ->
+                        Tab(label, label, i == selected, { onSelect(i) }, Modifier.weight(1f), mark.takeIf { i == marked })
+                    }
                 }
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+private fun String.glueLastWord(): String {
+    val at = lastIndexOf(' ')
+    return if (at < 0) this else substring(0, at) + '\u00A0' + substring(at + 1)
+}
+
+@Composable
+private fun Tab(label: String, shown: String, on: Boolean, onClick: () -> Unit, modifier: Modifier, mark: String?) {
+    val line = MaterialTheme.colorScheme.primary
+    val bar = PickleTheme.sizes.markBar
+    Column(
+        modifier.heightIn(min = PickleTheme.sizes.touchTarget)
+            .selectable(on, role = Role.Tab, onClick = onClick)
+            .drawBehind { if (on) drawRect(line, Offset(0f, size.height - bar.toPx()), Size(size.width, bar.toPx())) }
+            .padding(vertical = PickleTheme.spacing.md),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        MaterialText(
+            shown.keepWords(),
+            modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(label) },
+            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        if (mark != null) Text(mark, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
     }
 }
 

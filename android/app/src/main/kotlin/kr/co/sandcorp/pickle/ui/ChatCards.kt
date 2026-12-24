@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import kr.co.sandcorp.pickle.designsystem.FileName
 import kr.co.sandcorp.pickle.designsystem.Text
 import androidx.compose.ui.res.painterResource
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
@@ -26,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.interpreter.Bundle
@@ -243,7 +243,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     ) {
         FileBadge(mime)
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FileName(name, MaterialTheme.typography.titleSmall)
             Text("$kind · ${formatBytes(size)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // 누를 수 있는 줄은 오른쪽 chevron(디자인 시스템).
