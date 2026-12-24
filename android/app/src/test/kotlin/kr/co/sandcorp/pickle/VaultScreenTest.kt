@@ -738,9 +738,9 @@ class VaultScreenTest {
         rule.waitUntil(5_000) { node.commands.last().getValue("type").jsonPrimitive.content == "set" && node.settings.size == 2 }
 
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
-        click("카드·연결 접근 끄기")
-        // 설정은 긴 목록의 맨 아래라 바뀐 줄이 화면 밖일 수 있다.
-        rule.waitUntil(5_000) { runCatching { scrollTo("카드·연결 접근이 꺼져 있어요") }.isSuccess }
+        // 기간을 바꾼 기록이 늦게 들어오면 맨 아래 버튼이 밀린다. 좌표로 누르지 않는다.
+        rule.onNodeWithText("카드·연결 접근 끄기").performSemanticsAction(SemanticsActions.OnClick)
+        awaitText("카드·연결 접근이 꺼져 있어요")
         assertEquals("off", node.types.last())
         // 끈 뒤의 맡기기는 접근이 꺼졌다고 답해 접근 카드가 먼저 뜬다.
         runBlocking { assertEquals(VaultError.AccessOff, vault.handOver("req-1", "shop.example", "000000")) }
