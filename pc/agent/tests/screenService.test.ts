@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { PcAsk, PcCall, PcInput, PcResult, PcToolName } from '@pickle/pc-protocol';
 import { PcRuntime, type Journal } from '@pickle/pc-protocol/agent';
 import { FakePhone } from '@pickle/pc-protocol/testing';
@@ -128,6 +128,66 @@ describe('PC 의 화면 도구', () => {
     const { runtime, call, use, service } = pc();
     await use();
     service.host.revoke(service.host.apps()[0]!.appId);
+    expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'blocked' });
+  });
+});
+
+describe('만지면 멈추고, 잠기면 멈춘다', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  async function ready() {
+    const made = pc();
+    await made.use();
+    const signals: unknown[][] = [];
+    made.service.host.subscribe!((type, taskId) => signals.push([type, taskId]));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    return { ...made, signals };
+  }
+
+  it('만지는 동안의 누르기는 하지 않고, 3초 손을 떼면 알린다', async () => {
+    const { screen, runtime, call, signals } = await ready();
+    screen.emit({ type: 'userInput' });
+    expect(await runtime.handle(call('screen_press', send))).toMatchObject({ status: 'paused', why: 'user' });
+    // 읽기는 만지는 중에도 한다.
+    expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'done' });
+    expect(pressed(screen)).toEqual([]);
+    expect(signals).toEqual([]);
+    vi.advanceTimersByTime(3000);
+    expect(signals).toEqual([]);
+  });
+
+  it('멈춘 작업에만 손을 뗐다고 알리고, 다시 접속하면 다시 알린다', async () => {
+    const { screen, runtime, call, service, signals } = await ready();
+    screen.emit({ type: 'userInput' });
+    await runtime.handle(call('screen_press', send));
+    vi.advanceTimersByTime(2000);
+    screen.emit({ type: 'userInput' });
+    vi.advanceTimersByTime(2999);
+    expect(signals).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(signals).toEqual([['screen_idle', 't']]);
+    const again: unknown[] = [];
+    service.host.subscribe!((type) => again.push(type));
+    expect(again).toEqual(['screen_idle']);
+  });
+
+  it('잠기면 읽지도 않고, 잠겨 있는 동안은 손을 뗐다고 알리지 않는다', async () => {
+    const { screen, runtime, call, signals } = await ready();
+    screen.emit({ type: 'userInput' });
+    await runtime.handle(call('screen_press', send));
+    screen.emit({ type: 'desktop', available: false });
+    expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'paused', why: 'locked' });
+    vi.advanceTimersByTime(3000);
+    expect(signals).toEqual([['screen_locked', 't']]);
+    screen.emit({ type: 'desktop', available: true });
+    vi.advanceTimersByTime(3000);
+    expect(signals.at(-1)).toEqual(['screen_idle', 't']);
+  });
+
+  it('PC 에서 멈추면 알리고, 그 작업의 화면 요청을 받지 않는다', async () => {
+    const { runtime, call, service, signals } = await ready();
+    service.stop();
+    expect(signals).toEqual([['screen_stopped', 't']]);
     expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'blocked' });
   });
 });

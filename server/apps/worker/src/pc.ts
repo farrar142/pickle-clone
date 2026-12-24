@@ -70,6 +70,8 @@ export interface PcWait {
   waitingLabel: string;
   /** 승인 대기만 시간 한도 없이 둔다. 나머지는 이 시간이 지나면 만료한다. */
   holdSeconds: number;
+  /** 푸시를 보내지 않는다. */
+  quiet?: boolean;
 }
 
 /** 답이 온 뒤 같은 호출을 다시 할 때 붙이는 것. */
@@ -228,6 +230,23 @@ async function choose(ctx: PcContext, call: AgentCall): Promise<PcRan> {
   };
 }
 
+/** 화면을 다루다 멈춤(명세 10 §11). PC 는 기다리지 않고 답하고, 일은 여기서 내려놓는다. */
+function pausedWait(ctx: PcContext, pc: PcSummary, why: 'user' | 'locked', typed: number | undefined): PcWait {
+  const locked = why === 'locked';
+  const stop = { id: 'stop', label: '그만두기', declines: true };
+  return {
+    data: { type: locked ? 'locked' : 'busy', pcId: pc.id, ...(typed === undefined ? {} : { typed }) },
+    title: locked ? 'PC 가 잠겨서 멈췄어요' : 'PC 를 쓰고 계셔서 기다려요',
+    rows: [{ label: 'PC', value: pc.name }],
+    options: locked ? [{ id: 'resume', label: '이어서' }, stop] : [stop],
+    stepLabel: locked ? `「${pc.name}」이 잠겨서 멈췄어요` : `「${pc.name}」에서 손을 떼기를 기다려요`,
+    waitingLabel: locked ? 'PC 잠금이 풀리기를 기다리는 중' : 'PC 에서 손을 떼기를 기다리는 중',
+    holdSeconds: ctx.pc.offlineWaitSeconds ?? PC_OFFLINE_WAIT_SECONDS,
+    // 지금 PC 앞에 있는 사람에게는 푸시하지 않는다.
+    ...(locked ? {} : { quiet: true }),
+  };
+}
+
 const APPROVE_TITLES: Record<string, string> = {
   pc_run: '에서 실행할까요?',
   pc_write: '에 파일을 쓸까요?',
@@ -367,7 +386,7 @@ export async function wakePcWaits(deps: { db: Db; redis: Redis; queue: { enqueue
     const envs = await db.transaction(async (tx): Promise<Envelope[] | null> => {
       const [locked] = await tx.select({ status: permissionRequests.status }).from(permissionRequests).where(eq(permissionRequests.id, r.id)).for('update');
       if (locked?.status !== 'open') return null;
-      return applyPermissionAnswerTx(tx, { userId: r.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: on ? '다시 켜졌어요' : data.type === 'takeover' ? '시간 안에 하지 않았어요' : '하루 동안 꺼져 있었어요', answeredBy: on ? 'app' : 'expired', system: true, at: now() }, async () => null);
+      return applyPermissionAnswerTx(tx, { userId: r.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: on ? '다시 켜졌어요' : data.type === 'takeover' ? '시간 안에 하지 않았어요' : data.type === 'busy' || data.type === 'locked' ? '하루 동안 잇지 못했어요' : '하루 동안 꺼져 있었어요', answeredBy: on ? 'app' : 'expired', system: true, at: now() }, async () => null);
     });
     if (!envs) continue;
     await announcePermissionAnswer(redis, { userId: r.userId, taskId: r.taskId, requestId: r.id, envs });
@@ -521,10 +540,10 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     case 'unknown':
       await history.settle('unknown');
       return failed(tool, input, UNKNOWN_TEXT);
-    // 화면 도구만 멈춰서 답한다(명세 10 §11). 기다렸다 잇는 것은 아직 없다.
+    // 화면 도구만 멈춰서 답한다(명세 10 §11).
     case 'paused':
       await history.settle('stopped');
-      return failed(tool, input, reply.why === 'locked' ? 'PC 가 잠겨서 멈췄다.' : '사용자가 PC 를 만져 멈췄다.');
+      return { wait: pausedWait(ctx, pc, reply.why, reply.typed) };
     case 'done': {
       const { ok, output } = reply;
       if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };

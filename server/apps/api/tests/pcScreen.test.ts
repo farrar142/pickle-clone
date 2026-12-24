@@ -119,4 +119,42 @@ describe('화면 조작 API', () => {
     expect((await inject(u.s, 'GET', `/v1/pcs/${u.pcId}/commands`)).json()).toMatchObject({ items: [{ tool: 'screen_press', detail: '채팅' }] });
     await u.pc.disconnect();
   });
+
+  it('PC 의 손 뗌·멈추기 알림은 기다리는 카드를 잇고, 도는 일은 멈춘다', async () => {
+    h.clock.now += 61_000;
+    const signals: Array<(type: 'screen_idle' | 'screen_locked' | 'screen_stopped', taskId: string) => void> = [];
+    const u = await setup({ screen: { available: async () => true, apps: () => [], revoke: () => {}, subscribe: (listener) => (signals.push(listener), () => {}) } });
+    await u.pc.connect();
+    await expect.poll(() => signals.length).toBe(1);
+
+    const waiting = async (type: 'busy' | 'locked') => {
+      const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '답장', status: 'awaiting_permission', pcTask: true, pcId: u.pcId }).returning({ id: tasks.id });
+      await createTaskCard(h.t.db, h.redis, { userId: u.userId, taskId: task!.id, state: { title: '답장', status: 'awaiting_permission', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
+      const options = [{ id: 'stop', label: '그만두기', declines: true }];
+      const [req] = await h.t.db
+        .insert(permissionRequests)
+        .values({ userId: u.userId, taskId: task!.id, callId: 'c1', kind: 'pc', emoji: '💻', title: '기다려요', rows: [], options, holdUntil: new Date(h.clock.now + 60_000), pc: { type, pcId: u.pcId } })
+        .returning({ id: permissionRequests.id });
+      await h.t.db.transaction((tx) => createPermissionCardTx(tx, { userId: u.userId, taskId: task!.id, requestId: req!.id, state: { requestId: req!.id, emoji: '💻', title: '기다려요', rows: [], options, status: 'open', answerText: null, answeredBy: null } }));
+      return { taskId: task!.id, requestId: req!.id };
+    };
+    const answered = async (id: string) => (await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, id)))[0]!;
+
+    // 잠긴 대기는 손을 뗐다는 알림으로 잇지 않는다.
+    const locked = await waiting('locked');
+    const busy = await waiting('busy');
+    signals[0]!('screen_idle', locked.taskId);
+    signals[0]!('screen_idle', busy.taskId);
+    await expect.poll(async () => (await answered(busy.requestId)).status).toBe('answered');
+    expect((await answered(locked.requestId)).status).toBe('open');
+    await expect.poll(() => h.resumes).toContainEqual(busy);
+
+    signals[0]!('screen_stopped', locked.taskId);
+    await expect.poll(async () => await answered(locked.requestId)).toMatchObject({ status: 'answered', optionId: 'stop', answeredBy: 'button' });
+
+    const [running] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '답장', status: 'running', pcTask: true, pcId: u.pcId }).returning({ id: tasks.id });
+    signals[0]!('screen_stopped', running!.id);
+    await expect.poll(async () => (await h.t.db.select().from(tasks).where(eq(tasks.id, running!.id)))[0]!.interrupt).toMatchObject({ kind: 'cancel' });
+    await u.pc.disconnect();
+  });
 });

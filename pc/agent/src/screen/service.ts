@@ -8,7 +8,7 @@ import { checkInput, fileDialog, forbiddenKind, identityOf, judgeDialog, judgeWi
 import { actReasons, type ScreenAct } from '../policy/screenAct.js';
 import { blocked } from '../policy/winPath.js';
 import { holdAct, performAct, type HeldAct } from './act.js';
-import { CaptureRefused, InputRefused, type ScreenInput, type ScreenReader, type ScreenShot, type ScreenWindow } from './driver.js';
+import { CaptureRefused, InputRefused, type ScreenDriver, type ScreenInput, type ScreenReader, type ScreenShot, type ScreenWindow } from './driver.js';
 import type { AppGrants } from './grants.js';
 import { captureWindow, readWindow, renderTree } from './read.js';
 import type { TypedMemory } from './typed.js';
@@ -17,7 +17,7 @@ import type { TypedMemory } from './typed.js';
 const OWNER_MS = 24 * 60 * 60 * 1000;
 
 export interface ScreenServiceOptions {
-  screen: ScreenReader & ScreenInput;
+  screen: ScreenReader & ScreenInput & Partial<Pick<ScreenDriver, 'watch'>>;
   grants: AppGrants;
   typed: TypedMemory;
   places: PolicyPlaces;
@@ -37,11 +37,18 @@ interface Asked {
   preview?: string;
 }
 
-type Ran = Pick<PcExecution, 'ok' | 'output' | 'held'> & { read?: boolean; glanced?: boolean };
+type Ran = Pick<PcExecution, 'ok' | 'output' | 'held' | 'paused'> & { read?: boolean; glanced?: boolean };
 
 const fail = (text: string): Ran => ({ ok: false, output: { text } });
 const asVerdict = ({ held, reasons, preview }: Asked): Verdict => ({ kind: 'ask', reasons, folder: '', screen: held.card, ...(preview ? { preview } : {}) });
 const keyOf = ({ taskId, tool, input }: Pick<PcCall, 'taskId' | 'tool' | 'input'>): string => `${taskId}:${tool}:${canonicalJson(input)}`;
+
+/** 이만큼 입력이 없으면 손을 뗀 것이다(명세 10 §11). */
+const QUIET_MS = 3000;
+
+export type ScreenSignal = 'screen_idle' | 'screen_locked' | 'screen_stopped';
+
+const paused = (why: 'user' | 'locked', typed?: number): Ran => ({ ok: false, output: { text: '' }, paused: { why, ...(typed === undefined ? {} : { typed }) } });
 
 const NO_TARGET = 'screen_use 로 다룰 창을 먼저 골라 주세요.';
 const GONE = '그 창이 없거나 허락이 달라졌어요. screen_windows 로 다시 확인해 주세요.';
@@ -58,9 +65,60 @@ export class ScreenService {
   private readonly targets = new Map<string, Target>();
   private readonly asked = new Map<string, Asked>();
   private readonly now: () => number;
+  private inputAt = -Infinity;
+  private locked = false;
+  private quiet: ReturnType<typeof setTimeout> | null = null;
+  /** 멈춰서 답한 작업과, 서버에 알린 것. 다시 접속하면 다시 알린다. */
+  private readonly waiting = new Map<string, ScreenSignal | null>();
+  private readonly stopped = new Set<string>();
+  private readonly listeners = new Set<(signal: ScreenSignal, taskId: string) => void>();
 
   constructor(private readonly o: ScreenServiceOptions) {
     this.now = o.now ?? Date.now;
+    o.screen.watch?.((event) => {
+      if (event.type === 'userInput') return this.touched();
+      this.locked = !event.available;
+      if (this.locked) {
+        for (const held of this.asked.values()) held.held.touched();
+        for (const taskId of this.waiting.keys()) this.signal('screen_locked', taskId);
+      } else this.settle();
+    });
+  }
+
+  private touched(): void {
+    this.inputAt = this.now();
+    for (const held of this.asked.values()) held.held.touched();
+    this.settle();
+  }
+
+  /** 조용해지면 멈춰 있던 작업에 알린다. 잠겨 있으면 알리지 않는다. */
+  private settle(): void {
+    if (this.quiet) clearTimeout(this.quiet);
+    this.quiet = setTimeout(() => {
+      if (this.locked) return;
+      for (const taskId of this.waiting.keys()) this.signal('screen_idle', taskId);
+    }, QUIET_MS);
+    this.quiet.unref?.();
+  }
+
+  private signal(signal: ScreenSignal, taskId: string): void {
+    this.waiting.set(taskId, signal);
+    for (const listener of this.listeners) listener(signal, taskId);
+  }
+
+  /** PC 에서 「멈추기」. 그 작업의 화면 요청을 더 받지 않는다. */
+  stop(): void {
+    const taskId = this.owner?.taskId;
+    if (!taskId) return;
+    this.stopped.add(taskId);
+    this.signal('screen_stopped', taskId);
+  }
+
+  /** 지금 멈춰야 하는 까닭. 읽기는 사용자가 쓰는 중에도 한다. */
+  private halt(tool: string): 'user' | 'locked' | null {
+    if (this.locked) return 'locked';
+    const input = tool === 'screen_press' || tool === 'screen_type' || tool === 'screen_key';
+    return input && this.now() - this.inputAt < QUIET_MS ? 'user' : null;
   }
 
   /** 서버의 「다루는 프로그램」이 부른다. */
@@ -68,16 +126,26 @@ export class ScreenService {
     available: () => this.o.screen.windows().then(() => true, () => false),
     apps: () => this.o.grants.list(),
     revoke: (id) => this.o.grants.revoke(id),
+    subscribe: (listener) => {
+      this.listeners.add(listener);
+      for (const [taskId, signal] of this.waiting) if (signal) listener(signal, taskId);
+      return () => void this.listeners.delete(listener);
+    },
   };
 
   release(taskId: string): void {
     if (this.owner?.taskId === taskId) this.owner = null;
     this.targets.delete(taskId);
+    this.waiting.delete(taskId);
+    this.stopped.delete(taskId);
     for (const key of this.asked.keys()) if (key.startsWith(`${taskId}:`)) this.asked.delete(key);
   }
 
   async judge(query: JudgeQuery): Promise<Verdict> {
     const { taskId, tool } = query;
+    if (this.stopped.has(taskId)) return blocked('screen_forbidden', 'PC 에서 멈췄어요. 더 다루지 않아요.');
+    // 멈출 때는 카드를 열지 않는다. 실행이 `paused` 로 답한다.
+    if (this.halt(tool)) return { kind: 'run' };
     if (tool === 'screen_windows') return { kind: 'run' };
     if (this.owner && this.owner.taskId !== taskId && this.now() - this.owner.at < OWNER_MS) return blocked('screen_forbidden', '다른 작업이 화면을 쓰고 있어요.');
     if (tool === 'screen_use') {
@@ -100,7 +168,14 @@ export class ScreenService {
     const waiting = this.asked.get(key);
     if (query.approving && waiting) return asVerdict(waiting);
     this.asked.delete(key);
-    const elements = await this.o.screen.tree(window.id);
+    let elements;
+    try {
+      elements = await this.o.screen.tree(window.id);
+    } catch (error) {
+      // 방금 잠겼다. 실행이 `paused` 로 답한다.
+      if (error instanceof InputRefused) return { kind: 'run' };
+      throw error;
+    }
     if (act.do !== 'key') {
       const allowed = checkInput(act, window, elements);
       if (allowed.kind === 'takeover') return blocked('screen_forbidden', allowed.reason);
@@ -121,11 +196,17 @@ export class ScreenService {
 
   readonly execute: Execute = async (call, { approvedScreen }) => {
     let ran: Ran;
+    this.waiting.delete(call.taskId);
+    const why = this.halt(call.tool);
     try {
-      ran = await this.run(call, approvedScreen);
+      ran = why ? paused(why) : await this.run(call, approvedScreen);
     } catch (error) {
       if (!(error instanceof InputRefused || error instanceof CaptureRefused)) throw error;
-      ran = fail(error.message);
+      ran = error instanceof InputRefused && (error.why === 'user' || error.why === 'locked') ? paused(error.why) : fail(error.message);
+    }
+    if (ran.paused) {
+      this.waiting.set(call.taskId, null);
+      if (ran.paused.why === 'user') this.settle();
     }
     const { read, glanced, ...done } = ran;
     // 서버의 명령 기록은 프로그램 이름만 남긴다(§12).
@@ -179,6 +260,7 @@ export class ScreenService {
     if (act.do === 'type') {
       const { typed, stopped } = result as { typed: number; stopped?: string };
       this.o.typed.note(target.appId);
+      if (stopped === 'user' || stopped === 'locked') return paused(stopped, typed);
       ok = !stopped;
       done = stopped ? `${typed}자까지 적고 멈췄어요.` : '적었어요.';
     } else if (result === 'unknown') done = '눌렀지만 결과를 몰라요. 다시 누르지 말고 화면을 확인해 주세요.';

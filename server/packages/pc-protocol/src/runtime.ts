@@ -27,6 +27,8 @@ export interface PcExecution {
   pcRead?: boolean;
   /** 실행하다가 물어야 하는 것에 막혔다. 답은 `ask` 가 되고, 승인을 싣고 다시 오면 `approved` 로 `folder` 를 받는다. */
   held?: Held;
+  /** 사용자가 만졌거나 PC 가 잠겨 멈췄다(화면 도구). 답은 `paused` 다. */
+  paused?: { why: 'user' | 'locked'; typed?: number };
 }
 
 /** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. `approvedFor`·`approvedTargets` 는 `approved` 를 받을 때 보인 까닭과 탭. */
@@ -240,7 +242,9 @@ export class PcRuntime {
       // 푼 뒤에 새로 읽은 것은 다음 일에서 다시 묻는다.
       if (read) this.countRead();
       const carried = { tainted: marks.tainted, read, ...(marks.pcRead ? { pcRead: true } : {}) };
-      result = done.held ? { status: 'ask', ask: this.issue(key, fingerprint, done.held), ...carried } : { status: 'done', ok: done.ok, output: done.output, ...carried };
+      result = done.paused
+        ? { status: 'paused', ...done.paused, ...carried }
+        : done.held ? { status: 'ask', ask: this.issue(key, fingerprint, done.held), ...carried } : { status: 'done', ok: done.ok, output: done.output, ...carried };
     } catch (e) {
       result = { status: 'done', ok: false, output: { text: (e as Error).message }, ...marked };
     }

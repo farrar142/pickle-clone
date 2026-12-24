@@ -2,8 +2,10 @@
 // `$in` 은 띄우는 쪽이 만든 읽개다. 오류는 종류와 정해 둔 말만 낸다(창의 글이 섞이지 않게).
 export const HELPER_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
-$out = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object Text.UTF8Encoding $false))
-$out.AutoFlush = $true
+$writer = New-Object IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object Text.UTF8Encoding $false))
+$writer.AutoFlush = $true
+# 입력을 지켜보는 스레드도 같은 출력에 쓴다.
+$out = [IO.TextWriter]::Synchronized($writer)
 function Reply($value) { $out.WriteLine((ConvertTo-Json -InputObject $value -Compress -Depth 6)) }
 
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
@@ -69,6 +71,110 @@ public static class PickleScreen {
     var input = new INPUT { type = 1 };
     input.u.key = new KEYBDINPUT { vk = vk, scan = scan, flags = flags, extra = Mark };
     return input;
+  }
+
+  delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, uint thread);
+  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr SetTimer(IntPtr h, IntPtr id, uint ms, IntPtr proc);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG message, IntPtr h, uint min, uint max);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT point);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+  [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr w, l; public uint time; public POINT point; }
+  [StructLayout(LayoutKind.Sequential)] struct KEYHOOK { public uint vk, scan, flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEHOOK { public POINT point; public uint data, flags, time; public IntPtr extra; }
+
+  static TextWriter events;
+  static HookProc keyboard, mouse;
+  static long userAt = -1, toldAt = -1000, movedSince;
+  static double moved;
+  static POINT last;
+  static volatile int probes;
+  static readonly List<int> held = new List<int>();
+
+  public static long Now() { return Environment.TickCount & int.MaxValue; }
+  public static bool UserSince(long at) { return System.Threading.Interlocked.Read(ref userAt) >= at; }
+
+  static void User() {
+    long now = Now();
+    System.Threading.Interlocked.Exchange(ref userAt, now);
+    if (now - toldAt < 100) return;
+    toldAt = now;
+    events.WriteLine("{\"event\":\"input\"}");
+  }
+
+  static IntPtr Keyboard(int code, IntPtr w, IntPtr l) {
+    if (code >= 0) {
+      var key = (KEYHOOK)Marshal.PtrToStructure(l, typeof(KEYHOOK));
+      if (key.extra == Mark) { if (key.vk == 0xE8) probes++; }
+      else {
+        if ((key.flags & 0x80) != 0) held.Remove((int)key.vk); else if (!held.Contains((int)key.vk)) held.Add((int)key.vk);
+        User();
+      }
+    }
+    return CallNextHookEx(IntPtr.Zero, code, w, l);
+  }
+
+  static IntPtr Mouse(int code, IntPtr w, IntPtr l) {
+    if (code >= 0) {
+      var m = (MOUSEHOOK)Marshal.PtrToStructure(l, typeof(MOUSEHOOK));
+      int message = w.ToInt32();
+      if (m.extra != Mark) {
+        if (message == 0x200) {
+          // 1초에 모두 8px 넘게 움직이면 사용자다.
+          if (Now() - movedSince > 1000) { movedSince = Now(); moved = 0; }
+          double dx = m.point.x - last.x, dy = m.point.y - last.y;
+          moved += Math.Sqrt(dx * dx + dy * dy);
+          if (moved > 8) User();
+        } else User();
+      }
+      last = m.point;
+    }
+    return CallNextHookEx(IntPtr.Zero, code, w, l);
+  }
+
+  // 훅은 메시지를 도는 전용 스레드에 둔다. 0.5초마다 잠금·UAC 와 눌린 채인 키를 본다.
+  public static bool Watch(TextWriter writer) {
+    if (events != null) return true;
+    events = writer;
+    var installed = new System.Threading.ManualResetEvent(false);
+    bool ok = false;
+    var thread = new System.Threading.Thread(() => {
+      keyboard = Keyboard; mouse = Mouse;
+      GetCursorPos(out last);
+      var module = GetModuleHandle(null);
+      ok = SetWindowsHookEx(13, keyboard, module, 0) != IntPtr.Zero && SetWindowsHookEx(14, mouse, module, 0) != IntPtr.Zero;
+      SetTimer(IntPtr.Zero, IntPtr.Zero, 500, IntPtr.Zero);
+      installed.Set();
+      bool available = true;
+      MSG message;
+      while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) {
+        if (message.message != 0x113) continue;
+        bool now = Desktop();
+        if (now != available) {
+          available = now;
+          held.Clear();
+          events.WriteLine("{\"event\":\"desktop\",\"available\":" + (now ? "true" : "false") + "}");
+        }
+        held.RemoveAll(vk => (GetAsyncKeyState(vk) & 0x8000) == 0);
+        if (held.Count > 0) User();
+      }
+    });
+    thread.IsBackground = true;
+    thread.Start();
+    installed.WaitOne(5000);
+    return ok;
+  }
+
+  // 윈도우는 늦은 훅을 조용히 뺀다. 아무 일도 하지 않는 표식 키가 보이는지 확인한다.
+  public static bool Hooked() {
+    if (events == null) return true;
+    int before = probes;
+    SendInput(1, new[] { Key(0xE8, 0, 2) }, Marshal.SizeOf(typeof(INPUT)));
+    for (int i = 0; i < 50 && probes == before; i++) System.Threading.Thread.Sleep(10);
+    return probes != before;
   }
 
   public static bool Desktop() {
@@ -412,7 +518,9 @@ function Type-Ref($request) {
     $range.DocumentRange.Select()
   }
   $typed = 0
+  $since = [PickleScreen]::Now()
   while ($typed -lt $text.Length) {
+    if ([PickleScreen]::UserSince($since)) { return @{ typed = $typed; why = 'user' } }
     if (-not [PickleScreen]::Desktop()) { return @{ typed = $typed; why = 'locked' } }
     if (-not [PickleScreen]::InFront($request.window) -or -not (Focused $seen)) { return @{ typed = $typed; why = 'background' } }
     $length = [Math]::Min(50, $text.Length - $typed)
@@ -441,6 +549,11 @@ while ($null -ne ($line = $in.ReadLine())) {
       $result = @(foreach ($w in [PickleScreen]::Windows()) {
           @{ id = $w.id; processId = $w.processId; processStartedAt = $w.processStartedAt; title = $w.title; className = $w.className; integrity = $w.integrity; minimized = $w.minimized; elsewhere = $w.elsewhere; ownerId = $w.ownerId; program = (Program-Facts $w) }
         })
+    } elseif ($request.op -eq 'watch') {
+      $result = @{ ok = [PickleScreen]::Watch($out) }
+    } elseif ('tree', 'capture' -ccontains $request.op -and -not [PickleScreen]::Desktop()) {
+      # 잠긴 동안에는 읽지도 찍지도 않는다.
+      $result = @{ why = 'locked' }
     } elseif ($request.op -eq 'tree') {
       $result = Read-Tree $request.window
     } elseif ($request.op -eq 'capture') {
@@ -450,6 +563,7 @@ while ($null -ne ($line = $in.ReadLine())) {
       $result = if ([PickleScreen]::Front($request.window)) { @{} } else { @{ why = 'background' } }
     } elseif ('press', 'type', 'key' -ccontains $request.op) {
       if (-not [PickleScreen]::Desktop()) { $result = @{ why = 'locked' } }
+      elseif (-not [PickleScreen]::Hooked()) { $result = @{ why = 'unsupported' } }
       elseif ($request.op -eq 'press') { $result = Press-Ref $request }
       elseif ($request.op -eq 'type') { $result = Type-Ref $request }
       else { $result = Send-Key $request }

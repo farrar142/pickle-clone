@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { captureWindow, fileDialog, PowerShellScreen, readWindow, windowsPowerShell, type ScreenElement, type ScreenWindow } from '../src/index.js';
+import { captureWindow, fileDialog, PowerShellScreen, readWindow, windowsPowerShell, type ScreenElement, type ScreenEvent, type ScreenWindow } from '../src/index.js';
 
 const FORM = `
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -107,6 +107,20 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     await screen.tree(window.id);
     await expect(screen.press(window.id, 'e999')).rejects.toMatchObject({ why: 'stale' });
   });
+
+  it('남이 넣은 키는 사용자 입력이고, 도우미가 넣은 키는 아니다', async () => {
+    const events: ScreenEvent[] = [];
+    const stop = screen.watch((event) => events.push(event));
+    // 도우미의 답은 그 입력의 알림보다 뒤에 온다.
+    await screen.key(window.id, 'End');
+    expect(events).toEqual([]);
+    // Shift 를 눌렀다 뗀다.
+    const other = `Add-Type -Name K -Namespace P -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'; [P.K]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero); [P.K]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero)`;
+    const child = spawn(exe, ['-NoProfile', '-EncodedCommand', Buffer.from(other, 'utf16le').toString('base64')], { stdio: 'ignore' });
+    await expect.poll(() => events, { timeout: 20_000 }).toContainEqual({ type: 'userInput' });
+    child.kill();
+    stop();
+  }, 30_000);
 
   it.each([
     ['OpenFileDialog', 'open'],

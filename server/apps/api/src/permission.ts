@@ -92,3 +92,34 @@ export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => 
   }
   return out.result;
 }
+
+/**
+ * PC 가 알린 화면 상태(명세 10 §11). 손을 뗐거나 잠겼으면 「손을 떼기를 기다림」을 잇고(잠긴 것은 다음 화면 요청이 「잠김」 대기를 연다),
+ * 「멈추기」면 기다리던 일을 그만두게 한다. 같은 알림이 다시 와도 이미 닫힌 카드는 건드리지 않는다.
+ */
+export async function screenSignal(deps: { db: Db; redis: Redis; now: () => number; computerQueue?: ComputerQueue }, a: { userId: string; pcId: string; taskId: string; type: 'screen_idle' | 'screen_locked' | 'screen_stopped' }): Promise<void> {
+  const { db, redis } = deps;
+  const { userId, pcId, taskId, type } = a;
+  const out = await db.transaction(async (tx) => {
+    const [r] = await tx
+      .select({ id: permissionRequests.id, pc: permissionRequests.pc })
+      .from(permissionRequests)
+      .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'pc'), eq(permissionRequests.status, 'open')))
+      .for('update');
+    const [task] = await tx.select({ status: tasks.status, interrupt: tasks.interrupt }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.userId, userId), eq(tasks.pcId, pcId))).for('update');
+    if (!task) return null;
+    const wait = r?.pc?.type === 'busy' || r?.pc?.type === 'locked' ? r : null;
+    const stop = type === 'screen_stopped';
+    if (stop && !wait && ['queued', 'provisioning', 'running'].includes(task.status) && task.interrupt?.kind !== 'sealed') {
+      await tx.update(tasks).set({ interrupt: { kind: 'cancel', texts: [...(task.interrupt?.texts ?? []), '멈추기'] } }).where(eq(tasks.id, taskId));
+    }
+    if (!wait || (!stop && wait.pc!.type !== 'busy')) return null;
+    const answer = stop
+      ? { optionId: 'stop', answerText: '그만두기', answeredBy: 'button' as const, declined: true }
+      : { optionId: null, answerText: type === 'screen_idle' ? '손을 떼셨어요' : 'PC 가 잠겼어요', answeredBy: 'app' as const };
+    return { requestId: wait.id, envs: await applyPermissionAnswerTx(tx, { userId, requestId: wait.id, taskId, ...answer, at: new Date(deps.now()) }, async () => null) };
+  });
+  if (!out) return;
+  await announcePermissionAnswer(redis, { userId, taskId, requestId: out.requestId, envs: out.envs });
+  await deps.computerQueue?.enqueueResume(taskId, userId, out.requestId).catch((e) => console.error('[api] 재개 job 을 넣지 못했다', { taskId }, e));
+}
