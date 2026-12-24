@@ -220,6 +220,15 @@ cd android
 ./gradlew assembleProdDebug -Ppickle.serverUrl=https://api.<도메인> -Ppickle.applicationId=<내 것.앱 이름>
 ```
 
+내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다(`docs/own-app.md`). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
+
+```
+ANDROID_PACKAGE=<내 것.앱 이름>
+ASSETLINKS_EXTRA_SHA256=<서명 키의 SHA256 지문>
+```
+
+푸시 알림은 `FCM_SERVICE_ACCOUNT_JSON`([Firebase](docs/keys.md#firebase푸시-알림))이 비어 있으면 앱이 켜져 있는 동안에만 온다.
+
 ### 고치고 다시 띄우기
 
 코드나 `.env` 를 고친 뒤 `./start.sh` 를 다시 실행한다. 이미 만든 비밀값과 데이터는 덮어쓰지 않는다. `git pull` 로 새 판을 받은 뒤에도 같다.
