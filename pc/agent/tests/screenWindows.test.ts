@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { captureWindow, PowerShellScreen, readWindow, windowsPowerShell, type ScreenElement, type ScreenWindow } from '../src/index.js';
+import { captureWindow, fileDialog, PowerShellScreen, readWindow, windowsPowerShell, type ScreenElement, type ScreenWindow } from '../src/index.js';
 
 const FORM = `
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -82,5 +82,26 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     expect(shot.mediaType).toBe('image/png');
     expect(center(elements.find((e) => e.password)!)).toEqual([0, 0, 0]);
     expect(center(elements.find((e) => e.value === '한글')!)).toEqual([255, 255, 255]);
+  }, 30_000);
+
+  it.each([
+    ['OpenFileDialog', 'open'],
+    ['SaveFileDialog', 'save'],
+  ])('공용 대화상자(%s)를 알아본다', async (type, mode) => {
+    const title = `Pickle${type}`;
+    const script = `Add-Type -AssemblyName System.Windows.Forms; $d = New-Object Windows.Forms.${type}; $d.Title = '${title}'; [void]$d.ShowDialog()`;
+    const child = spawn(exe, ['-NoProfile', '-STA', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore' });
+    try {
+      let dialog: ScreenWindow | undefined;
+      let found: ReturnType<typeof fileDialog> = null;
+      // 창이 뜨고 칸이 생길 때까지 다시 읽는다. 읽기 한 번이 도우미의 왕복이다.
+      while (!found) {
+        dialog = (await screen.windows()).find((w) => w.title === title);
+        if (dialog) found = fileDialog(dialog, await screen.tree(dialog.id));
+      }
+      expect(found.mode).toBe(mode);
+    } finally {
+      child.kill();
+    }
   }, 30_000);
 });

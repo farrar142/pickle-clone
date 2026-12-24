@@ -47,6 +47,8 @@ export const BLOCK_CODES = ['secret_path', 'program_folder', 'network_path', 'ba
   'tabs_off',
   /** 없는 탭 번호거나 다룰 수 없는 화면. */
   'tab_unavailable',
+  /** 화면으로 다루지 않는 프로그램·창·자리. */
+  'screen_forbidden',
 ] as const;
 export type BlockCode = (typeof BLOCK_CODES)[number];
 

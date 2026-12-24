@@ -11,6 +11,8 @@ export interface ProgramFacts {
   processName: string;
   /** 파일이 스스로 적은 이름. */
   name: string;
+  /** 파일에 박힌 원래 파일 이름. 파일 이름을 바꿔도 남는다. */
+  originalName?: string;
   signature: 'valid' | 'none' | 'invalid';
   /** 서명자 이름 전체. */
   signer?: string;

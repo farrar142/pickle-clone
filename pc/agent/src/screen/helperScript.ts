@@ -199,7 +199,11 @@ function Program-Facts($window) {
   if ($facts.ContainsKey($key)) { return $facts[$key] }
   $file = [IO.Path]::GetFileNameWithoutExtension($window.path)
   $fact = @{ path = $window.path; processName = $file; name = $file; signature = 'none' }
-  try { $description = [Diagnostics.FileVersionInfo]::GetVersionInfo($window.path).FileDescription; if ($description) { $fact.name = $description } } catch { }
+  try {
+    $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($window.path)
+    if ($version.FileDescription) { $fact.name = $version.FileDescription }
+    if ($version.OriginalFilename) { $fact.originalName = $version.OriginalFilename }
+  } catch { }
   try {
     $signature = Get-AuthenticodeSignature -LiteralPath $window.path
     if ([string]$signature.Status -eq 'Valid') { $fact.signature = 'valid'; $fact.signer = $signature.SignerCertificate.Subject }
