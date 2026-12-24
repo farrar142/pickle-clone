@@ -617,6 +617,7 @@ DB 마이그레이션은 0014 부터(구현할 때 마지막 번호를 확인한
 | `PHONE_STUB_TOKEN` | 스테이징만 |
 | `DEV_VOICE_ALLOW` | 스테이징·시험만 |
 | `VOICE_TTS_PROVIDER` | `edge`(비었을 때)·`mac` |
+| `VOICE_CPU_THREADS` | CPU 음성 관문(`voice-cpu` 프로필)의 스레드 수(비면 4) |
 | `LIVEKIT_BIND_IP` | 신호 포트를 열 호스트 주소(비면 `127.0.0.1`) |
 | `LIVEKIT_BIND_PORT` | 신호 포트(비면 7880) |
 | `LIVEKIT_UDP_PORT` | 소리 포트(비면 7882) |
