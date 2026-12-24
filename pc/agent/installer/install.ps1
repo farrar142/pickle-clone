@@ -1,6 +1,8 @@
 # 피클 PC 프로그램 설치. 관리자 권한 없이 %LOCALAPPDATA%\Pickle 에 두고, 이 사용자에게만 알린다.
 param([switch]$NoRegister, [switch]$NoOpen)
 $ErrorActionPreference = 'Stop'
+# PowerShell 7 창에서 부르면 그쪽 모듈 경로를 물려받아 `Get-FileHash` 같은 것이 사라진다.
+$env:PSModulePath = "$PSHOME\Modules"
 $dir = Join-Path $env:LOCALAPPDATA 'Pickle'
 
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') -Encoding UTF8) {

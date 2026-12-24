@@ -1,6 +1,8 @@
 # 「피클 지우기」. 설치가 만든 것만 지운다. 「피클」 폴더는 건드리지 않는다.
 param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
+# PowerShell 7 창에서 부르면 그쪽 모듈 경로를 물려받아 `Get-FileHash` 같은 것이 사라진다.
+$env:PSModulePath = "$PSHOME\Modules"
 $dir = Join-Path $env:LOCALAPPDATA 'Pickle'
 if ($PSScriptRoot -ne $dir) { throw "설치 폴더에서만 돌아요: $dir" }
 if (-not $Quiet -and (Read-Host '피클 PC 프로그램을 지울까요? 「피클」 폴더의 파일은 남아요. (y/n)') -ne 'y') { return }

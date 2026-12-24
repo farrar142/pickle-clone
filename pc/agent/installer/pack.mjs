@@ -37,7 +37,7 @@ if (existsSync(license)) cpSync(license, join(out, 'node-LICENSE.txt'));
 cpSync(join(agent, 'installer/install.cmd'), join(out, 'install.cmd'));
 // Windows PowerShell 5.1 은 BOM 이 없으면 한글을 시스템 코드 페이지로 읽는다.
 for (const name of ['install.ps1', 'uninstall.ps1']) {
-  writeFileSync(join(out, name), `﻿${readFileSync(join(agent, 'installer', name), 'utf8')}`);
+  writeFileSync(join(out, name), `\ufeff${readFileSync(join(agent, 'installer', name), 'utf8')}`);
 }
 
 const files = readdirSync(out, { recursive: true, withFileTypes: true })
