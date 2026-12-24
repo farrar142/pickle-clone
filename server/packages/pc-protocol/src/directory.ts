@@ -17,4 +17,5 @@ export interface PcSummary {
   version: string;
 }
 
-export type PcReply = PcResult | { status: 'offline' } | { status: 'timeout' };
+/** `offline.sent`: 요청을 PC 에 보낸 뒤 답을 못 받고 끊겼다. */
+export type PcReply = PcResult | { status: 'offline'; sent?: boolean } | { status: 'timeout' };

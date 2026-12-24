@@ -4,10 +4,11 @@ import { and, count, eq, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type PcWaitData } from '@pickle/db';
+import { artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
 import { checkPcInput, isPcTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
+import type { PcStop } from './texts.js';
 
 export interface PcDeps {
   directory: PcDirectory;
@@ -115,10 +116,10 @@ export const isPcModeTool = (name: string): boolean => isPcOnlyToolName(name) ||
 
 const offlineWait = (ctx: PcContext, pc: PcSummary): PcWait => ({
   data: { type: 'offline', pcId: pc.id },
-  title: `${pc.name} PC 가 꺼져 있어요. 켜면 이어서 할게요`,
+  title: `「${pc.name}」 전원이 꺼져 있어요. 켜면 이어서 할게요`,
   rows: [{ label: 'PC', value: pc.name }],
   options: [{ id: 'stop', label: '그만두기', declines: true }],
-  stepLabel: `${pc.name} PC 가 켜지기를 기다려요`,
+  stepLabel: `「${pc.name}」 전원이 켜지기를 기다려요`,
   waitingLabel: 'PC 가 켜지기를 기다리는 중',
   holdSeconds: ctx.pc.offlineWaitSeconds ?? PC_OFFLINE_WAIT_SECONDS,
 });
@@ -127,7 +128,7 @@ const offlineWait = (ctx: PcContext, pc: PcSummary): PcWait => ({
 async function choose(ctx: PcContext, call: AgentCall): Promise<PcRan> {
   const [task] = await ctx.db.select({ pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, ctx.taskId));
   const list = await ctx.pc.directory.list(ctx.userId);
-  const settled = (pc: PcSummary): PcRan => ({ outcome: { ok: true, label: `${pc.name} PC 에서 할게요`, text: `이 작업은 「${pc.name}」 PC 에서 한다.${pc.online ? '' : ' 지금은 꺼져 있다.'}` } });
+  const settled = (pc: PcSummary): PcRan => ({ outcome: { ok: true, label: `「${pc.name}」에서 할게요`, text: `이 작업은 「${pc.name}」 PC 에서 한다.${pc.online ? '' : ' 지금은 꺼져 있다.'}` } });
   const fixed = list.find((p) => p.id === task?.pcId);
   if (fixed) return settled(fixed);
   if (list.length === 0) return { outcome: { ok: false, label: '연결한 PC 가 없어요', text: '연결한 PC 가 없다. 앱의 설정에서 PC 를 추가해 달라고 안내한다.' } };
@@ -155,7 +156,16 @@ async function choose(ctx: PcContext, call: AgentCall): Promise<PcRan> {
   };
 }
 
-const APPROVE_TITLES: Record<string, string> = { pc_run: '에서 실행할까요?', pc_write: '에 파일을 쓸까요?', pc_delete: '에서 지울까요?' };
+const APPROVE_TITLES: Record<string, string> = {
+  pc_run: '에서 실행할까요?',
+  pc_write: '에 파일을 쓸까요?',
+  pc_delete: '에서 지울까요?',
+  pc_list: '의 폴더 목록을 볼까요?',
+  pc_read: '의 파일을 읽을까요?',
+  pc_search: '에서 파일을 찾을까요?',
+  pc_info: '의 상태 정보를 볼까요?',
+  pc_send_file: '의 파일을 밖으로 꺼내 보관함에 보낼까요?',
+};
 const OPEN_TITLE = '에서 이 주소를 열까요?';
 
 function approvalWait(pc: PcSummary, request: Extract<PcWaitData, { type: 'approve' }>['request']): PcWait {
@@ -166,11 +176,11 @@ function approvalWait(pc: PcSummary, request: Extract<PcWaitData, { type: 'appro
   const what = request.tool === 'pc_run' ? { label: '명령', value: input.command! } : page ? { label: '주소', value: request.folder } : { label: '대상', value: input.path ?? request.tool };
   return {
     data: { type: 'approve', request, ...(explain ? { explain } : {}) },
-    title: `${pc.name} PC ${page ? OPEN_TITLE : (APPROVE_TITLES[request.tool] ?? '에서 해도 될까요?')}`,
+    title: `「${pc.name}」${page ? OPEN_TITLE : (APPROVE_TITLES[request.tool] ?? '에서 해도 될까요?')}`,
     // 옛 앱에는 고정 화면이 없어 거절만 할 수 있다.
     rows: [{ label: 'PC', value: pc.name }, what, { label: '실행하려면', value: '앱을 업데이트해 주세요' }],
-    options: [{ id: 'deny', label: '거절', declines: true }],
-    stepLabel: `${pc.name} PC 승인을 여쭤봤어요`,
+    options: [{ id: 'deny', label: '하지 않기', declines: true }],
+    stepLabel: `「${pc.name}」에서 해도 되는지 여쭤봤어요`,
     waitingLabel: '허락을 기다리는 중',
     // 승인 카드는 답이 올 때까지 남는다. 서명의 유효 시간은 PC 가 본다.
     holdSeconds: 10 * 60,
@@ -183,27 +193,65 @@ const hostOf = (url: string | undefined): string => (url && URL.canParse(url) ? 
 function takeoverWait(ctx: PcContext, pc: PcSummary, reason: string, site: string): PcWait {
   return {
     data: { type: 'takeover', pcId: pc.id },
-    title: `${pc.name} PC 에서 직접 해 주세요`,
+    title: `「${pc.name}」에서 직접 해 주세요`,
     rows: [...(site ? [{ label: '사이트', value: site }] : []), { label: '할 일', value: reason }],
     options: [
       { id: 'done', label: '다 했어요' },
       { id: 'stop', label: '그만두기', declines: true },
     ],
-    stepLabel: `${pc.name} PC 에서 직접 해 달라고 했어요`,
+    stepLabel: `「${pc.name}」에서 직접 해 달라고 했어요`,
     waitingLabel: '직접 하기를 기다리는 중',
     holdSeconds: ctx.pc.offlineWaitSeconds ?? PC_OFFLINE_WAIT_SECONDS,
   };
 }
 
-export async function recordPcCommand(db: Db, c: { userId: string; pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; outcome: 'ran' | 'approved' | 'rejected' | 'blocked' | 'failed'; exitCode?: number | undefined }): Promise<void> {
+type PcOutcome = 'ran' | 'approved' | 'rejected' | 'blocked' | 'failed' | 'stopped' | 'unknown';
+interface PcCommandRow {
+  userId: string;
+  pcId: string;
+  taskId: string;
+  seq: number;
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+/**
+ * PC 로 보내기 전에 「결과 모름」으로 적어 둔다: 답이 없이 끊겨도 기록에 남는다. 같은 (taskId, seq)는 한 줄이다.
+ * `discard` 는 PC 가 받지 않았거나 묻기만 한 때에 이번에 만든 줄을 지운다. 브라우저 단계는 적지 않는다.
+ */
+async function openPcCommand(db: Db, c: PcCommandRow) {
   const { input, ...rest } = c;
-  if (c.tool.startsWith('browser_')) return;
+  const same = and(eq(pcCommands.taskId, c.taskId), eq(pcCommands.seq, c.seq));
+  const skip = c.tool.startsWith('browser_');
   const detail = redactPc(String(input.command ?? input.path ?? input.kind ?? '')).slice(0, PC_LIMITS.commandChars);
-  await db.insert(pcCommands).values({ ...rest, detail, exitCode: c.exitCode ?? null });
+  const existing = skip ? [] : await db.select({ id: pcCommands.id }).from(pcCommands).where(same);
+  if (!skip && existing.length === 0) await db.insert(pcCommands).values({ ...rest, detail, outcome: 'unknown' });
+  return {
+    settle: async (outcome: PcOutcome, exitCode?: number) => {
+      if (!skip) await db.update(pcCommands).set({ outcome, exitCode: exitCode ?? null }).where(same);
+    },
+    discard: async () => {
+      if (!skip && existing.length === 0) await db.delete(pcCommands).where(same);
+    },
+  };
+}
+
+export async function recordPcCommand(db: Db, c: PcCommandRow & { outcome: PcOutcome }): Promise<void> {
+  await (await openPcCommand(db, c)).settle(c.outcome);
 }
 
 export async function sweepPcCommands(db: Db, now: Date): Promise<void> {
   await db.delete(pcCommands).where(lt(pcCommands.createdAt, new Date(now.getTime() - HISTORY_DAYS * 24 * 60 * 60_000)));
+}
+
+/** 그만둔 일이 PC 에서 어디까지 갔는지. PC 에 시킨 일이 아니면 undefined. */
+export async function pcStopOf(db: DbExecutor, taskId: string): Promise<PcStop | undefined> {
+  const [task] = await db.select({ pcTask: tasks.pcTask, pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, taskId));
+  if (!task?.pcTask && !task?.pcId) return undefined;
+  const rows = await db.select({ outcome: pcCommands.outcome }).from(pcCommands).where(eq(pcCommands.taskId, taskId));
+  if (rows.some((r) => r.outcome === 'stopped')) return 'stopped';
+  if (rows.some((r) => r.outcome === 'unknown')) return 'unknown';
+  return rows.some((r) => r.outcome === 'ran' || r.outcome === 'approved' || r.outcome === 'failed') ? 'ran' : 'none';
 }
 
 /** 「켜지기를 기다림」 카드를 PC 가 켜졌으면 잇고, 하루가 지났으면 만료한다. */
@@ -290,6 +338,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   const timeoutMs = ((typeof input.timeout === 'number' ? input.timeout : PC_LIMITS.defaultTimeoutSeconds) + 60) * 1000;
   const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(approval ? { approval } : {}) });
   let approval = answer.approval;
+  const history = await openPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input });
   // 승인이 필요한 명령은 PC 가 바로 묻고 돌아오므로, 도는 중 표시는 잠깐 떴다 사라진다.
   if (tool === 'pc_run') await ctx.running?.(pc);
   let reply = await send(ctx, pc.id, pcCall(approval), timeoutMs);
@@ -299,34 +348,39 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     reply = await send(ctx, pc.id, pcCall(), timeoutMs);
   }
   if (tool === 'pc_run') await ctx.running?.(null);
-  if (reply.status === 'offline') return offline();
+  if (reply.status === 'offline') {
+    if (!reply.sent) await history.discard();
+    else if (await ctx.stopRequested()) return failed(tool, input, '사용자가 멈췄다.');
+    return offline();
+  }
   if (reply.status === 'timeout') {
-    await recordPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input, outcome: 'failed' });
+    await history.settle('unknown');
     return failed(tool, input, UNKNOWN_TEXT);
   }
   // 한번 켜진 표시는 그 일에서 꺼지지 않는다.
   const marks = { ...(reply.tainted && !task.tainted ? { tainted: true } : {}), ...(reply.pcRead && !task.pcRead ? { pcRead: true } : {}) };
   if (Object.keys(marks).length > 0) await ctx.db.update(tasks).set(marks).where(eq(tasks.id, ctx.taskId));
-  const record = (outcome: 'ran' | 'approved' | 'blocked' | 'failed', exitCode?: number) => recordPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input, outcome, exitCode });
   switch (reply.status) {
     case 'ask': {
+      await history.discard();
       const [asked] = await ctx.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, ctx.taskId), eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`));
       if (asked!.n >= PC_APPROVALS_PER_TASK) return failed(tool, input, `이 작업에서 더 승인을 받을 수 없다(${PC_APPROVALS_PER_TASK}번). 지금까지의 결과로 마무리한다.`);
       const { nonce, expiresAt, folder, reasons } = reply.ask;
       return { wait: approvalWait(pc, { pcId: pc.id, taskId: ctx.taskId, seq, tool, input, folder, reasons, nonce, expiresAt }) };
     }
     case 'blocked':
-      await record('blocked');
+      await history.settle('blocked');
       return failed(tool, input, `PC 가 막았다: ${reply.reason}`);
     case 'rejected':
+      await history.settle(reply.code === 'stopped' ? 'stopped' : 'failed');
       return failed(tool, input, reply.code === 'stopped' ? '사용자가 멈췄다.' : `PC 가 실행하지 않았다: ${reply.reason}`);
     case 'unknown':
-      await record('failed');
+      await history.settle('unknown');
       return failed(tool, input, UNKNOWN_TEXT);
     case 'done': {
       const { ok, output } = reply;
       if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };
-      await record(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode);
+      await history.settle(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode);
       const kept = ok && output.file ? `\n${await keepFile(ctx, output.file)}` : '';
       return {
         outcome: {

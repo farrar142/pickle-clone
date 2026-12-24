@@ -108,5 +108,5 @@ export interface PcApproveRequest {
 
 /** `GET /v1/pcs/{id}/commands`: 최근 것부터. `detail` 은 가린 명령·경로·주소. */
 export interface PcCommandListResponse {
-  items: Array<{ taskId: string | null; seq: number; tool: string; detail: string; outcome: 'ran' | 'approved' | 'rejected' | 'blocked' | 'failed'; exitCode: number | null; createdAt: string }>;
+  items: Array<{ taskId: string | null; seq: number; tool: string; detail: string; outcome: 'ran' | 'approved' | 'rejected' | 'blocked' | 'failed'; end?: 'stopped' | 'unknown'; exitCode: number | null; createdAt: string }>;
 }

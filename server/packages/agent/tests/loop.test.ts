@@ -1,6 +1,6 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it } from 'vitest';
-import { buildSystemPrompt, cardTitle, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, keywordTitle, runAgentStep, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
+import { buildSystemPrompt, cardTitle, cleanTitle, computerToolSet, COMPUTER_TOOL_NAMES, fallbackTitle, keywordTitle, runAgentStep, shorten, suggestTaskTitle, titleSource, toolResultMessage, type ModelRouter } from '../src/index.js';
 
 const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
 const modelWith = (content: unknown[], finish: 'stop' | 'tool-calls', seen: unknown[] = []) =>
@@ -183,4 +183,15 @@ it('묻지 않은 합계·절차를 말하지 않게 하고, 앱 화면은 있�
     for (const name of ['나의 피클', '연결된 앱 및 서비스', '연결된 결제 수단', '추가 비밀 정보', '접근 기록', '카드·연결 접근 끄기', '2단계 인증 키(선택)', '연결 끊기', '처음 넣는 곳이에요']) expect(prompt).toContain(name);
     expect(prompt).not.toContain('확인 카드');
   }
+});
+
+describe('제목 다듬기', () => {
+  it('백틱은 빼고, 넘치면 낱말 사이에서 자르고 말줄임표를 붙인다', () => {
+    expect(cleanTitle('🖥️ PC 에서 `exit 3` 실행')).toBe('🖥️ PC 에서 exit 3 실행');
+    expect(shorten('PC 에서 exit 3 실행해', 15)).toBe('PC 에서 exit 3…');
+    const long = cleanTitle(`📄 ${'보고서 '.repeat(20)}`);
+    expect(long.endsWith('보고서…')).toBe(true);
+    expect([...long].length).toBeLessThanOrEqual(40);
+  });
+
 });

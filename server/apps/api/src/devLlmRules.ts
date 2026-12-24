@@ -3,7 +3,7 @@
  * 알아듣는 말은 `docs/dev-llm.md` 의 표다. 피클 서버가 모델에 보내는 글 꼴이 바뀌면 여기도 맞춘다.
  */
 
-import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
+import { shorten, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
 import { DEV_ORDER_ITEM_LABEL } from './devShopFixtures.js';
 import { featureReply } from './devLlmFeatures.js';
@@ -225,7 +225,7 @@ function titleOf(said: string): string {
     case 'captcha':
       return '🧩 가짜 캡차';
     default:
-      return `📄 ${unmark(said).slice(0, 16) || '문서 정리'}`;
+      return `📄 ${shorten(unmark(said).replace(/`/g, ''), 16) || '문서 정리'}`;
   }
 }
 

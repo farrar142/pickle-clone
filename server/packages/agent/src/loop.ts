@@ -287,6 +287,17 @@ export function cardTitle(emoji: string, title: string): string {
   return cleaned ? `${emoji} ${cleaned}` : '';
 }
 
+const TITLE_CHARS = 40;
+
+/** 넘치면 낱말 사이에서 자르고 말줄임표를 붙인다. 낱말 하나가 길면 글자 사이에서 자른다. */
+export function shorten(text: string, max: number): string {
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const head = chars.slice(0, max - 1).join('');
+  const word = chars[max - 1] === ' ' ? head : head.slice(0, head.lastIndexOf(' ') + 1);
+  return `${(word.trim().length >= max / 2 ? word : head).trimEnd()}…`;
+}
+
 /**
  * 모델이 준 제목을 한 줄로 다듬는다. 첫 줄이 「제목:」·빈 줄·마크다운 머리뿐이어도 다음 줄에서 찾는다
  * (첫 줄만 보면 빈 값이 되어 사용자 말을 자른 대체값이 카드에 남았다 — 리뷰 F4″).
@@ -298,9 +309,10 @@ export function cleanTitle(raw: string): string {
       .replace(/\*\*/g, '')
       .replace(/^\s*(?:작업\s*)?(?:카드\s*)?제목\s*[:：]\s*/, '')
       .replace(/\b[a-z]+(?:_[a-z0-9]+)+\b\s*/g, '')
-      .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '')
-      .slice(0, 40);
-    const t = dropStateTail(cleaned.replace(POINTER, '').replace(STEP_TAIL, '')).trim();
+      // 제목은 글자 그대로 보인다: 백틱은 뺀다(자르다 짝이 깨지지도 않는다).
+      .replace(/`/g, '')
+      .replace(/^["'“”‘’「」\s]+|["'“”‘’「」.\s]+$/g, '');
+    const t = shorten(dropStateTail(cleaned.replace(POINTER, '').replace(STEP_TAIL, '')).trim(), TITLE_CHARS);
     if (/[\p{L}\p{N}]/u.test(t)) return t;
   }
   return '';
@@ -332,7 +344,7 @@ export function keywordTitle(userText: string, calls: Array<{ name: string; inpu
   const words: string[] = [];
   let len = 0;
   for (const raw of sentence.split(' ')) {
-    const w = raw.replace(/[「」"'“”‘’,，.。]/g, '');
+    const w = raw.replace(/[「」"'“”‘’`,，.。]/g, '');
     if (!w) continue;
     const next = len + w.length + (words.length ? 1 : 0);
     if (next > 18) break;

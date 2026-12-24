@@ -51,6 +51,10 @@ function pcName(raw: unknown): string {
 }
 
 /** 등록 API(명세 08 §5·§14). `PC_USER_IDS` 가 비면 모두 404. */
+/** 멈춤·결과 모름은 `end` 로 말한다: 모르는 앱은 `failed` 로 보인다(성공으로 보이면 안 된다). */
+const commandOutcome = (outcome: string): Pick<PcCommandListResponse['items'][number], 'outcome' | 'end'> =>
+  outcome === 'stopped' || outcome === 'unknown' ? { outcome: 'failed', end: outcome } : { outcome: outcome as PcCommandListResponse['items'][number]['outcome'] };
+
 export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, config, now } = ctx;
   const startLimiter = new RateLimiter(10, 60_000, now);
@@ -200,7 +204,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
     run(reply, async (): Promise<PcCommandListResponse> => {
       const row = await own(req.auth!.userId, (req.params as { id: string }).id);
       const items = await db.select().from(pcCommands).where(eq(pcCommands.pcId, row.id)).orderBy(desc(pcCommands.createdAt), desc(pcCommands.seq)).limit(COMMAND_LIMIT);
-      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.detail, outcome: c.outcome as PcCommandListResponse['items'][number]['outcome'], exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
+      return { items: items.map((c) => ({ taskId: c.taskId, seq: c.seq, tool: c.tool, detail: c.detail, ...commandOutcome(c.outcome), exitCode: c.exitCode, createdAt: c.createdAt.toISOString() })) };
     }),
   );
 

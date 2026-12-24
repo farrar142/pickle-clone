@@ -1,0 +1,2 @@
+ALTER TABLE "pc_commands" DROP CONSTRAINT "pc_commands_outcome_check";--> statement-breakpoint
+ALTER TABLE "pc_commands" ADD CONSTRAINT "pc_commands_outcome_check" CHECK ("pc_commands"."outcome" IN ('ran', 'approved', 'rejected', 'blocked', 'failed', 'stopped', 'unknown'));

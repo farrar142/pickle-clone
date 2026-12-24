@@ -12,7 +12,8 @@ export const pcRules: FeatureRule = (r, said, _system, tools) => {
   if (ran) {
     const result = blocks.find((b) => b.type === 'tool_result' && b.tool_use_id === ran.id)?.content;
     const text = typeof result === 'string' ? result : ((result ?? []) as Array<{ text?: string }>).map((b) => b.text ?? '').join('\n');
-    return [{ type: 'text', text: `PC 의 답: ${text}` }];
+    // 거절 결과는 모델에게 하는 말이라 옮기지 않는다.
+    return [{ type: 'text', text: text.startsWith('사용자가 거절해') ? '말씀대로 실행하지 않았어요.' : `PC 의 답: ${text}` }];
   }
   if (!called('use_pc')) return [{ type: 'tool_use', name: 'use_pc', input: {} }];
   return tools.has('pc_run') ? [{ type: 'tool_use', name: 'pc_run', input: { command, explain: '부탁한 명령' } }] : null;

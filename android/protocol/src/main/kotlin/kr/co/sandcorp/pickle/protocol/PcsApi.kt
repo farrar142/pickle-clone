@@ -50,6 +50,8 @@ data class PcCommand(
     val outcome: String,
     val exitCode: Int? = null,
     val createdAt: String,
+    /** `failed` 의 갈래: `stopped`(멈춤)·`unknown`(결과 모름). */
+    val end: String? = null,
 )
 
 @Serializable

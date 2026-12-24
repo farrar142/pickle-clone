@@ -219,8 +219,17 @@ export function doneLineText(o: {
 /** 무엇이 됐는지 말해 주지 않는 단계 줄. */
 const VAGUE_ACTIONS = new Set(['페이지의 버튼을 눌렀어요', '입력칸에 입력했어요']);
 
-export const stoppedText = (title: string, all: readonly string[], unsure = false, unsent = false): string => {
+export type PcStop = 'stopped' | 'unknown' | 'ran' | 'none';
+const PC_STOP_TEXT: Record<PcStop, string> = {
+  stopped: 'PC 에서 돌던 명령도 멈췄어요. 이미 한 일은 되돌리지 않아요.',
+  unknown: 'PC 에 보낸 명령이 어디까지 됐는지는 확인하지 못했어요. 이미 한 일은 되돌리지 않아요.',
+  ran: 'PC 에서 이미 한 일은 되돌리지 않아요.',
+  none: 'PC 에서 실행한 것은 없어요.',
+};
+
+export const stoppedText = (title: string, all: readonly string[], unsure = false, unsent = false, pc?: PcStop): string => {
   const actions = all.filter((a) => !VAGUE_ACTIONS.has(a));
+  if (pc) return `「${title}」 일은 ${pc === 'none' && actions.length === 0 ? '그만뒀어요' : '여기서 멈췄어요'}. ${PC_STOP_TEXT[pc]}${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`;
   // 승인 전에 그만뒀으면 주문됐을 수도 있게 읽히지 않게 분명히 말한다.
   if (unsent && !unsure) return `「${title}」 일은 그만뒀어요. 주문하지 않았어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`;
   if (!unsure && all.length > 0 && actions.length === 0) return `「${title}」 일은 여기서 멈췄어요. 주문이 들어간 것은 확인되지 않았어요.`;

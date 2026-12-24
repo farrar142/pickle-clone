@@ -114,6 +114,8 @@ describe('PC 등록과 접속', () => {
 
     await h.t.db.insert(pcCommands).values({ userId: u.userId, pcId, taskId: task!.id, seq: 1, tool: 'pc_run', detail: 'dir', outcome: 'approved', exitCode: 0 });
     expect((await inject(u.s, 'GET', `/v1/pcs/${pcId}/commands`)).json()).toMatchObject({ items: [{ tool: 'pc_run', detail: 'dir', outcome: 'approved', exitCode: 0 }] });
+    await h.t.db.insert(pcCommands).values({ userId: u.userId, pcId, taskId: task!.id, seq: 2, tool: 'pc_run', detail: 'sleep 60', outcome: 'stopped' });
+    expect((await inject(u.s, 'GET', `/v1/pcs/${pcId}/commands`)).json().items).toContainEqual(expect.objectContaining({ detail: 'sleep 60', outcome: 'failed', end: 'stopped' }));
     expect((await inject((await user()).s, 'GET', `/v1/pcs/${pcId}/commands`)).statusCode).toBe(404);
     h.clock.now += 61_000;
   });
@@ -186,7 +188,7 @@ describe('PC 등록과 접속', () => {
     const second = send(u.userId, pcId, call({ seq: 2 }));
     await began;
     await pc.disconnect();
-    expect(await second).toEqual({ status: 'offline' });
+    expect(await second).toEqual({ status: 'offline', sent: true });
     finish();
   });
 

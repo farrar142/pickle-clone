@@ -24,7 +24,7 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
-import { isPcModeTool, isPcUser, recordPcCommand, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
+import { isPcModeTool, isPcUser, recordPcCommand, pcStopOf, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
@@ -365,7 +365,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         logFailure('task_stop_report_failed', { taskId }, e);
       }
     }
-    text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting), receipts));
+    text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting, false, await pcStopOf(db, taskId)), receipts));
     await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + text, taskCardId: card.id }, clientId: `task-final:${taskId}`, ...(await taskMarks(db, taskId)) });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
@@ -954,7 +954,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           let ranPc: PcRan | null = null;
           if (pcMode && !cut && !held && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
             attempting ||= isAction;
-            ranPc = await runPcTool({ db, redis, pc: deps.pc!, store: deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `${pc.name} PC 에서 실행하는 중` }] : [])]) }, call, callSeq, resumed?.approval ? { approval: resumed.approval } : {});
+            ranPc = await runPcTool({ db, redis, pc: deps.pc!, store: deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, callSeq, resumed?.approval ? { approval: resumed.approval } : {});
             if ('wait' in ranPc) {
               pcWait = { call, seq: callSeq, rest: pending.slice(index + 1), wait: ranPc.wait };
               attempting = false;

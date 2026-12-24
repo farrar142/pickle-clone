@@ -87,6 +87,7 @@ class PcScreenTest {
                 PcCommand("t", 3, "pc_run", "npm run build -- --mode production\nrm -rf dist", "failed", 1, "2026-12-20T03:00:00Z"),
                 PcCommand("t", 2, "pc_write", "C:\\Users\\fake\\피클\\메모.txt", "ran", null, "2026-12-20T02:00:00Z"),
                 PcCommand(null, 1, "pc_delete", "C:\\Users\\fake\\피클\\old.log", "rejected", null, "2026-12-20T01:00:00Z"),
+                PcCommand(null, 0, "pc_run", "sleep 60", "failed", null, "2026-12-20T00:00:00Z", end = "stopped"),
             ),
         )
 
@@ -182,10 +183,11 @@ class PcScreenTest {
         await("PC 에도 적용")
         save("pc-05-detail$suffix")
         await("종료 코드 1", substring = true)
-        rule.onNodeWithText("거절", substring = true).performScrollTo()
+        rule.onNodeWithText("하지 않기", substring = true).performScrollTo()
         save("pc-08-history$suffix")
+        rule.onNodeWithText("멈춤", substring = true).assertExists()
         tap("연결 끊기")
-        await("거실 PC 연결을 끊을까요?")
+        await("「거실」 연결을 끊을까요?")
         save("pc-06-disconnect$suffix")
     }
 
@@ -227,10 +229,23 @@ class PcScreenTest {
         known("pc-1", "거실", true)
         level = "ask_irreversible"
         show(capHost = true)
-        await("거실 PC 에도 적용할까요?")
+        await("「거실」에도 적용할까요?")
         save("pc-07-raise")
         assertEquals(0, server.caps.size)
         tap("PC 에도 적용")
         rule.waitUntil(5_000) { server.caps.singleOrNull()?.cap?.level == "ask_irreversible" }
+    }
+
+    @Test
+    fun 허락_수준_줄은_허락_화면으로_가고_뒤로_오면_그_PC_다() {
+        known("pc-1", "거실", online = true)
+        show()
+        openPcs()
+        tap("거실")
+        tap("허락 수준")
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("PC 설정")).fetchSemanticsNodes().isEmpty() }
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        await("PC 설정")
+        await("연결 끊기")
     }
 }
