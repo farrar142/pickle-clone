@@ -80,7 +80,20 @@ printf 'x %s%s\n' gh p_abcdefghijklmnopqrstuvwxyz0123 >"$repo/docs/a.md"
 git -C "$repo" add docs/a.md
 expect 'docs 도 토큰은 막음' 1 env ROOT="$repo" bash "$script"
 
-if [ "$FAILS" != 0 ]; then
+# 구성 그림 html: SVG path 의 d 값 안 숫자만 ip 규칙에서 빠지고, 다른 자리의 IP 는 막는다.
+git -C "$repo" rm -q -f docs/a.md
+mkdir -p "$repo/docs/diagrams"
+coords="1.23.82"".72"
+printf "<path d='M8 0c.58 %s 1.21z'/>\n" "$coords" >"$repo/docs/diagrams/a.html"
+git -C "$repo" add docs/diagrams/a.html
+expect '그림의 path 좌표는 통과' 0 env ROOT="$repo" bash "$script"
+printf "<path d='M8 0c.58 %s 1.21z'/> <p>%s</p>\n" "$coords" "$coords" >"$repo/docs/diagrams/a.html"
+expect '그림의 path 밖 IP 는 막음' 1 env ROOT="$repo" bash "$script"
+grep -q 'docs/diagrams/a.html:1' "$tmp/out" || {
+  echo 'FAIL 그림의 파일:줄이 없다'
+  FAILS=$((FAILS + 1))
+}
+
   echo "$FAILS 개 실패"
   exit 1
 fi

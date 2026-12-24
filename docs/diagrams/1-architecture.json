@@ -173,7 +173,7 @@
    "type": "security",
    "label": "실행기",
    "sublabel": "컨테이너 생성·삭제",
-   "detail": "Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기와 지우기만 부탁할 수 있다.",
+   "detail": "Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기·지우기처럼 정해 둔 몇 가지만 부탁할 수 있다.",
    "icon": "terminal",
    "size": [
     150,

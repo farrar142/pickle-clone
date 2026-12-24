@@ -7571,7 +7571,7 @@ worker · 작업자 — 큐에서 일을 꺼내 모델에게 다음 행동을 �
 model · 언어 모델 — 어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다.
 pg · PostgreSQL — 대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다.
 minio · MinIO — S3 호환 파일 저장소. 작업 결과 파일과 비밀번호 사용 기록을 둔다.
-launcher · 실행기 — Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기와 지우기만 부탁할 수 있다.
+launcher · 실행기 — Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기·지우기처럼 정해 둔 몇 가지만 부탁할 수 있다.
 computer · 작업 컴퓨터 — 작업 하나에 컨테이너 하나, 네트워크도 따로 쓴다. 끝나면 지운다.
 site · 웹사이트 — 피클이 사람 대신 여는 실제 웹페이지.
 vault · 비밀 보관소 — 비밀번호 암호문을 푸는 유일한 곳. 어느 사이트에 쓰는지 확인하고 기록을 남긴 뒤에만 내준다.
@@ -7802,7 +7802,7 @@ cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클
           <text data-detail="context" x="569" y="684" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">결과 파일 · 기록</text>
         </g>
 
-        <g id="node-launcher" data-node-id="launcher" data-node-detail="Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기와 지우기만 부탁할 수 있다." data-node-label="실행기" tabindex="0" role="button" aria-label="실행기 포커스, 컨테이너 생성·삭제, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="컨테이너 생성·삭제" data-node-context="아키텍처 구성요소" data-node-card="">
+        <g id="node-launcher" data-node-id="launcher" data-node-detail="Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기·지우기처럼 정해 둔 몇 가지만 부탁할 수 있다." data-node-label="실행기" tabindex="0" role="button" aria-label="실행기 포커스, 컨테이너 생성·삭제, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="컨테이너 생성·삭제" data-node-context="아키텍처 구성요소" data-node-card="">
           <title>실행기 · 컨테이너 생성·삭제 · 아키텍처 구성요소</title>
           <rect x="1040" y="500" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="1040" y="500" width="150" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
