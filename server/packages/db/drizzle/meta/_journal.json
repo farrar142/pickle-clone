@@ -225,6 +225,13 @@
       "when": 1798128654036,
       "tag": "0031_automation_offer",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798155620698,
+      "tag": "0032_automations",
+      "breakpoints": true
     }
   ]
 }

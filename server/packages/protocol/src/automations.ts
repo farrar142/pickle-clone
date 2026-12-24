@@ -1,0 +1,93 @@
+/** `/v1/automations` 의 타입과 저장 꼴(명세 11 §4·§6·§14). */
+export type AutomationTriggerType = 'cycle' | 'mail' | 'calendar' | 'web';
+
+/** 평일(월~금)의 정한 시각, 또는 몇 시간마다(2~12). 매일·매주·매달·한 번은 예약이다. */
+export type CycleTrigger = { type: 'cycle'; every: 'weekdays'; time: string } | { type: 'cycle'; every: 'hours'; hours: number };
+
+export interface MailTrigger {
+  type: 'mail';
+  /** 보낸이·제목에서 찾을 낱말. 하나라도 있으면 된다. */
+  from: string[];
+  /** 뜻 조건. 읽는 모델이 판정한다. */
+  about?: string;
+}
+
+export type CalendarTrigger = { type: 'calendar'; words: string[] } & ({ when: 'before'; minutes: number } | { when: 'changed' });
+
+export interface WebTrigger {
+  type: 'web';
+  url: string;
+  watch: 'price' | 'stock' | 'text' | 'items';
+  /** `price` 만: 이 값 아래로 내려가면. */
+  below?: number;
+  about?: string;
+}
+
+export type AutomationTrigger = CycleTrigger | MailTrigger | CalendarTrigger | WebTrigger;
+
+export type AutomationAction = 'notify' | 'event_card' | 'task';
+
+export interface AutomationOptions {
+  repeat: 'once' | 'every';
+  ringAtNight: boolean;
+}
+
+export type AutomationState = 'on' | 'paused' | 'ended';
+export type AutomationPausedReason = 'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected';
+/** 켜져 있지만 풀릴 때까지 확인하지 않는 까닭. */
+export type AutomationWaiting = 'access' | 'reauth' | 'reading_off';
+
+export interface WireAutomation {
+  id: string;
+  title: string;
+  triggerType: AutomationTriggerType;
+  /** 한 줄 조건(「평일 09:00」 「면접 메일」). */
+  condition: string;
+  action: AutomationAction;
+  instruction: string;
+  state: AutomationState;
+  pausedReason?: AutomationPausedReason;
+  waiting?: AutomationWaiting;
+  /** 첫 확인이 아직 끝나지 않았다. */
+  checking?: true;
+  nextCheckAt: string | null;
+  version: number;
+  ringAtNight: boolean;
+  /** 주기만. */
+  cycle?: { every: 'weekdays'; time: string } | { every: 'hours'; hours: number };
+  /** `price` 지켜보기만. */
+  below?: number;
+  /** 지켜보기만. */
+  url?: string;
+}
+
+/** `GET /v1/automations`. */
+export interface AutomationsResponse {
+  automations: WireAutomation[];
+}
+
+/** `PATCH /v1/automations/{id}`. 준 것만 바꾼다. */
+export interface AutomationPatch {
+  version: number;
+  state?: 'on' | 'paused';
+  instruction?: string;
+  ringAtNight?: boolean;
+  /** 주기의 시각·간격. 종류(`every`)는 바꿀 수 없다. */
+  cycle?: { time: string } | { hours: number };
+  below?: number;
+}
+
+export interface WireAutomationRun {
+  id: string;
+  /** 신호를 적은 때. */
+  at: string;
+  /** 작업 실행이 있으면 실행 상태, 없으면 신호 상태. */
+  status: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** `GET /v1/automations/{id}/runs`. 새것부터. */
+export interface AutomationRunsResponse {
+  runs: WireAutomationRun[];
+}
