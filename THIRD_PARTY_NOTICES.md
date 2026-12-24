@@ -37,6 +37,17 @@
 
 따로 받는 이미지(PostgreSQL, Redis, MinIO, Caddy, LiveKit, coturn)는 각 프로젝트의 라이선스를 따른다. 이 저장소가 굽는 두 이미지의 바탕은 [onkernel/kernel-images](https://github.com/onkernel/kernel-images)(Apache 2.0, 안에 neko·Chromium·리눅스 패키지가 각자의 라이선스로 들어 있다)와 [pickle-com/credential-enclave](https://github.com/pickle-com/credential-enclave)(Apache 2.0)다.
 
+### 음성 관문 컨테이너(`voice-gateway/Dockerfile`)
+
+이미지는 올려 두지 않고 쓰는 사람이 짓는다. 지을 때 받아 이미지에 담는 모델:
+
+| 모델 | 라이선스 |
+|---|---|
+| [whisper small](https://huggingface.co/Systran/faster-whisper-small)(OpenAI, Systran 이 변환) — 바꿔 지으면 [large-v3-turbo](https://huggingface.co/deepdml/faster-whisper-large-v3-turbo-ct2) | MIT |
+| [Supertonic 3](https://huggingface.co/Supertone/supertonic-3)(Supertone) | [BigScience OpenRAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE). 용도 제한이 있고, 만든 소리가 기계가 만든 것임을 알려야 한다. 만든 소리의 권리는 주장하지 않는다 |
+
+faster-whisper·CTranslate2·ONNX Runtime·Supertonic 코드는 MIT, 그 밖의 파이썬 꾸러미는 각자의 라이선스를 따른다.
+
 ## MIT 고지
 
 ### ws

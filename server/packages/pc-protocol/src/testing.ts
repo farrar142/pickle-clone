@@ -142,6 +142,8 @@ interface Entry {
 /** api 없이 worker 가 쓰는 `PcDirectory`. */
 export class FakePcDirectory implements PcDirectory {
   private readonly entries = new Map<string, Entry>();
+  /** `release` 를 받은 순서. */
+  readonly released: Array<{ pcId: string; taskId: string }> = [];
 
   add(userId: string, phone: FakePhone, { name = '거실', online = true, level = 'ask_always' as PcLevel, pc = new FakePc(), pcId = randomUUID() as string } = {}): { pc: FakePc; pcId: string } {
     pc.enroll(userId, phone, level, pcId);
@@ -172,5 +174,9 @@ export class FakePcDirectory implements PcDirectory {
   async cancel(userId: string, pcId: string, callId: string): Promise<void> {
     const e = this.entries.get(pcId);
     if (e?.userId === userId) e.pc.runtime!.cancel(callId);
+  }
+
+  async release(userId: string, pcId: string, taskId: string): Promise<void> {
+    if (this.entries.get(pcId)?.userId === userId) this.released.push({ pcId, taskId });
   }
 }

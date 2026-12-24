@@ -5,9 +5,23 @@ import sys
 from aiohttp import web
 
 from .app import create_app
-from .engines import QwenTts, WhisperStt
 from .models import Models
 from .speech import SpeechGate
+
+
+def engines(env):
+    """`VOICE_ENGINE`: `mlx`(Apple silicon, 비었을 때) 또는 `cpu`(컨테이너)."""
+    if env.get("VOICE_ENGINE") == "cpu":
+        from .engines_cpu import FasterWhisperStt, SupertonicTts
+
+        threads = int(env.get("VOICE_CPU_THREADS") or 4)
+        return FasterWhisperStt(env.get("VOICE_STT_MODEL") or "small", threads), SupertonicTts(env["VOICE_TTS_MODEL"], threads)
+    from .engines import QwenTts, WhisperStt
+
+    return (
+        WhisperStt(env.get("VOICE_STT_MODEL") or "mlx-community/whisper-large-v3-turbo"),
+        QwenTts(env.get("VOICE_TTS_MODEL") or "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"),
+    )
 
 
 def main() -> None:
@@ -18,11 +32,9 @@ def main() -> None:
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("pickle_voice").setLevel(logging.INFO)
 
+    stt, tts = engines(env)
     models = Models(
-        {
-            "stt": SpeechGate(WhisperStt(env.get("VOICE_STT_MODEL") or "mlx-community/whisper-large-v3-turbo")),
-            "tts": QwenTts(env.get("VOICE_TTS_MODEL") or "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-8bit"),
-        },
+        {"stt": SpeechGate(stt), "tts": tts},
         idle_seconds=float(env.get("VOICE_IDLE_UNLOAD_SECONDS") or 600),
     )
     web.run_app(
@@ -35,4 +47,5 @@ def main() -> None:
     )
 
 
-main()
+if __name__ == "__main__":
+    main()
