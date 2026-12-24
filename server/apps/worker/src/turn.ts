@@ -5,7 +5,7 @@ import {
   ASK_PERMISSION,
   buildSystemPrompt,
   permissionToolSet,
-  computerToolSet,
+  USE_PC, usePcToolSet, computerToolSet,
   keywordTitle,
   REQUEST_ACCESS,
   REQUEST_CARD,
@@ -97,6 +97,8 @@ export interface TurnOptions {
   deadlineMs?: number;
   /** 모델에 알리는 지금 시각. 시험에서 당긴다. */
   now?: () => Date;
+  /** 있고 참이면 `use_pc` 를 보인다(`PC_USER_IDS`). */
+  isPcUser?: (userId: string) => boolean;
   /** 비밀 보관이 연결돼 있다: 비밀 목록을 프롬프트에 넣고 접근 도구를 보인다. */
   vault?: boolean;
   /** 피클끼리 대화의 용건 서비스. 없으면 `talk_to_contact`·`cancel_errand` 를 주지 않는다. */
@@ -205,7 +207,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         let peerFallback = '';
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
-        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}) } : {}), ...settingToolSet() };
+        const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
@@ -242,7 +244,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places }, settingCalls);
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
-          const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
+          const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
           // 컴퓨터 도구와 함께 부른 것 가운데 작업 안에서 돌 것은 그대로 넘긴다.
           const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];
           const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c)));
@@ -512,7 +514,7 @@ export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['co
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).
   if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
-  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId }).returning({ id: tasks.id });
+  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC) }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   const card = await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });
   try {

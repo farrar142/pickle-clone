@@ -1,3 +1,5 @@
+import { eq } from 'drizzle-orm';
+import { tasks } from './schema.js';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import * as schema from './schema.js';
@@ -26,4 +28,10 @@ export function databaseUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string
   const host = env.DB_HOST || '127.0.0.1';
   const port = env.DB_PORT || '5432';
   return `postgres://${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD)}@${host}:${port}/${encodeURIComponent(DB_NAME)}`;
+}
+
+/** 그 작업이 내 PC 에서 도는가(`createQueues` 의 `isPc`). */
+export async function isPcTask(db: Db, taskId: string): Promise<boolean> {
+  const [t] = await db.select({ pc: tasks.pcTask }).from(tasks).where(eq(tasks.id, taskId));
+  return t?.pc === true;
 }

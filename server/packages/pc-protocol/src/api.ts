@@ -99,3 +99,14 @@ export interface PcApprovalRequest {
   nonce: string;
   expiresAt: number;
 }
+
+/** `POST /v1/pc/approvals/{requestId}`: 명령 카드의 「실행」. */
+export interface PcApproveRequest {
+  nonce: string;
+  signature: string;
+}
+
+/** `GET /v1/pcs/{id}/commands`: 최근 것부터. `detail` 은 가린 명령·경로·주소. */
+export interface PcCommandListResponse {
+  items: Array<{ taskId: string | null; seq: number; tool: string; detail: string; outcome: 'ran' | 'approved' | 'rejected' | 'blocked' | 'failed'; exitCode: number | null; createdAt: string }>;
+}

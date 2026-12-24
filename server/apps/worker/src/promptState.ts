@@ -35,7 +35,7 @@ export async function openPermissions(db: Db, userId: string): Promise<WaitingPe
     .leftJoin(messages, eq(messages.id, cards.messageId))
     .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open'), eq(tasks.status, 'awaiting_permission'), isNull(tasks.peerErrandId)))
     .orderBy(asc(permissionRequests.createdAt));
-  return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
+  return rows.map(({ kind, vault, ...r }) => ({ ...r, ...(kind === 'vault' || kind === 'pc' ? { input: true } : {}), ...(kind === 'takeover' ? { input: true, takeover: true } : {}), ...((vault as VaultRequestData | null)?.form === 'login' ? { login: true } : {}), task: r.task ?? '작업', options: r.options as OpenPermission['options'], rows: r.rows as OpenPermission['rows'] }));
 }
 
 /** 문맥에 싣는 최근 허락의 수와 기간. */
