@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
@@ -25,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
@@ -32,7 +31,9 @@ import app.pickleclone.R
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
+import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.ListRow
+import app.pickleclone.designsystem.PickleSheet
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleTheme
@@ -111,24 +112,38 @@ internal fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_RE
             ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
         val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
-        if (addable.isNotEmpty()) AddConnection(addable) { onOpen(consentPage(it)) }
+        if (addable.isNotEmpty()) AddConnection(addable, shown.connections) { onOpen(consentPage(it)) }
     }
 }
 
 /** 고를 서비스가 하나면 바로 열고, 둘이면 먼저 고른다. */
 @Composable
-private fun AddConnection(providers: List<String>, onPick: (String) -> Unit) {
+private fun AddConnection(providers: List<String>, connected: List<Connection>, onPick: (String) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
         AddButton(stringResource(R.string.connect_add), { providers.singleOrNull()?.let(onPick) ?: run { choosing = true } })
-        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+    }
+    if (choosing) {
+        PickleSheet(stringResource(R.string.connect_add), { choosing = false }) {
             for (provider in providers) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(providerName(provider))) },
+                val name = stringResource(if (provider == ConnectRequest.NAVER) R.string.connect_row_naver else providerName(provider))
+                val mine = connected.filter { it.provider == provider }
+                val status = when {
+                    mine.isEmpty() -> null
+                    mine.any { it.status == "reconnect" } -> R.string.connect_status_reconnect
+                    mine.all { it.status == "disconnecting" } -> R.string.connect_status_disconnecting
+                    else -> R.string.connect_status_connected
+                }
+                ListRow(
+                    name,
+                    detail = stringResource(if (provider == ConnectRequest.GOOGLE) R.string.connect_reads_google else R.string.connect_reads_naver),
                     onClick = {
                         choosing = false
                         onPick(provider)
                     },
+                    leading = { InitialAvatar(name, Modifier.clearAndSetSemantics {}) },
+                    // 큰 글씨에서도 이름이 좁아지지 않게 상태는 아래 줄에 둔다.
+                    below = status?.let { { Note(stringResource(it)) } },
                 )
             }
         }

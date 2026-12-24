@@ -68,3 +68,13 @@ export async function connections({ client: c, api, signal, account }) {
   const failed = done.filter((r) => r.status === 'rejected');
   if (failed.length) throw new Error(failed.map((r) => r.reason.message).join(' / '));
 }
+
+/** 브리핑을 켠 적 없는 사용자로 되돌려 연결하고, 채팅에 뜬 제안을 받아 켠다. */
+export async function acceptBriefing(c, o) {
+  await c.call('POST', '/__dev/briefing/forget');
+  const from = c.frames.length;
+  const origin = await google(c, o);
+  const offer = await c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('offer-card@') && f.payload.state, '브리핑 제안');
+  await c.call('POST', `/v1/actions/${offer.actionId}/approve`, { version: offer.version });
+  return origin;
+}

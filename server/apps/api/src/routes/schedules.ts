@@ -120,5 +120,10 @@ export function registerScheduleRoutes(app: FastifyInstance, ctx: AppContext): v
       await pullSchedule(db, userId, scheduleId(req), now());
       return reply.status(204).send();
     });
+    // 아침 브리핑을 켜거나 끈 적이 없는 사용자로 되돌린다. 확인 스크립트가 연결 뒤의 제안을 다시 받아 본다.
+    route('POST', '/__dev/briefing/forget', async (_req, reply, userId) => {
+      await db.update(users).set({ briefingState: null }).where(eq(users.id, userId));
+      return reply.status(204).send();
+    });
   }
 }

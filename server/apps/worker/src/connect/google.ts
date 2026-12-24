@@ -32,10 +32,20 @@ async function post(url: string, form: Record<string, string>): Promise<Response
   }
 }
 
-async function token(google: GoogleSettings, form: Record<string, string>): Promise<TokenAnswer> {
-  const res = await post(google.tokenUrl, { client_id: google.clientId, client_secret: google.clientSecret, ...form });
+/** 실패의 종류와 상태 코드만 남긴다(0 은 닿지 않음). 토큰·주소·응답 본문은 싣지 않는다. */
+const failed = (what: 'authorization_code' | 'refresh_token' | 'revoke', status: number, code?: unknown) =>
+  console.warn('[worker] 구글 토큰 요청 실패', { what, status, ...(typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? { code } : {}) });
+
+async function token(google: GoogleSettings, form: Record<string, string> & { grant_type: 'authorization_code' | 'refresh_token' }): Promise<TokenAnswer> {
+  const res = await post(google.tokenUrl, { client_id: google.clientId, client_secret: google.clientSecret, ...form }).catch((e: unknown) => {
+    failed(form.grant_type, 0);
+    throw e;
+  });
   const body = (await res.json().catch(() => ({}))) as { access_token?: unknown; refresh_token?: unknown; scope?: unknown; id_token?: unknown; error?: unknown };
-  if (!res.ok || typeof body.access_token !== 'string') throw new OAuthError(typeof body.error === 'string' ? body.error : String(res.status));
+  if (!res.ok || typeof body.access_token !== 'string') {
+    failed(form.grant_type, res.status, body.error);
+    throw new OAuthError(typeof body.error === 'string' ? body.error : String(res.status));
+  }
   return {
     accessToken: body.access_token,
     refreshToken: typeof body.refresh_token === 'string' ? body.refresh_token : null,
@@ -49,7 +59,16 @@ export const exchangeCode = (google: GoogleSettings, code: string, codeVerifier:
 
 /** 회수했으면 true. 실패는 던지지 않는다. */
 export async function revokeToken(google: GoogleSettings, value: string): Promise<boolean> {
-  return post(google.revokeUrl, { token: value }).then((r) => r.ok, () => false);
+  return post(google.revokeUrl, { token: value }).then(
+    (r) => {
+      if (!r.ok) failed('revoke', r.status);
+      return r.ok;
+    },
+    () => {
+      failed('revoke', 0);
+      return false;
+    },
+  );
 }
 
 /** 토큰 끝점에서 TLS 로 바로 받은 것이라 서명은 보지 않는다(OpenID Connect Core 의 ID 토큰 검증). */

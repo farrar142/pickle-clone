@@ -94,7 +94,7 @@ export interface ConnectionsResponse {
   connections: WireConnection[];
 }
 
-export type PendingActionKind = 'connect' | 'calendar_add' | 'phone_call';
+export type PendingActionKind = 'connect' | 'calendar_add' | 'phone_call' | 'automation_offer';
 export type PendingActionState = 'open' | 'approved' | 'done' | 'failed' | 'dismissed' | 'expired';
 
 /** `connect-card@1` 의 상태. */
@@ -122,6 +122,15 @@ export interface CalendarAddCardState {
   /** `source` 아래 묶어 보이는 바깥에서 온 글(일정 제목). */
   quote?: string | null;
   approveLabel: string;
+  status: PendingActionState;
+  statusText: string | null;
+}
+
+/** `offer-card@1` 의 상태. 끝난 카드에는 `requestId`(= `actionId`)가 더해진다. */
+export interface OfferCardState {
+  actionId: string;
+  version: number;
+  text: string;
   status: PendingActionState;
   statusText: string | null;
 }

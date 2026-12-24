@@ -18,6 +18,7 @@ internal fun proactiveCardFor(bundleName: String): (@Composable (ProactiveCard) 
     "connect-card" -> { card -> ConnectCard(card) }
     "calendar-add-card" -> { card -> CalendarAddCard(card) }
     "briefing-card" -> { card -> BriefingCard(card) }
+    "offer-card" -> { card -> OfferCard(card) }
     "phone-call-card" -> { card -> PhoneCallCard(card) }
     "phone-question-card" -> { card -> PhoneQuestionCard(card) }
     else -> null

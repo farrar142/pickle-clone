@@ -3,12 +3,15 @@ import { and, asc, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { events, messages, sessions, users } from '@pickle/db';
-import { changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope } from '@pickle/events';
+import { answerOffer, changeAutonomyTx, clearPending, currentStatus, markPending, postMessage, publishEnvelope, waitNonePending, type Envelope, type OfferChoice } from '@pickle/events';
 import { AUTONOMY_OPTIONS, isValidWireMessage, type AutonomyLevel, type ChoiceBody } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { answerPermission } from '../permission.js';
 import { sendUserMessage } from '../userMessage.js';
+
+/** `offer-card` 단추의 `optionId`. */
+const OFFER_OPTIONS: Record<string, OfferChoice | undefined> = { daily: { kind: 'accept' }, time: { kind: 'later' }, decline: { kind: 'decline' } };
 
 /** 액세스 토큰이 만료된 연결을 닫는 코드. 앱은 갱신한 뒤 마지막 이벤트 번호로 다시 붙는다. */
 export const CLOSE_TOKEN_EXPIRED = 4401;
@@ -157,6 +160,13 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       if (!UUID.test(requestId)) return reject('permission_not_found');
       // 판정을 기다리며 붙들기 전에 받았다고 알린다. 앱은 이 뒤로는 「보내지 못했어요」를 띄우지 않는다(둘째 조각 명세 §7).
       s.send(JSON.stringify({ type: 'permission.received', ts: new Date(now()).toISOString(), payload: { requestId } }));
+      // 권하는 카드(`offer-card`)의 단추도 이 말로 온다. 옛 앱이 아는 유일한 단추 동작이다.
+      const offered = OFFER_OPTIONS[optionId];
+      if (offered) {
+        const taken = await answerOffer(db, redis, { userId, actionId: requestId, choice: offered, now: new Date(now()) });
+        // 이미 닫힌 카드는 그 갱신이 앱의 기다림을 거둔다.
+        if (taken !== 'not_found') return;
+      }
       const held = `${requestId}:${randomUUID()}`;
       await markPending(redis, 'held', userId, held, ctx.config.judgeHoldMs * 2);
       let result;

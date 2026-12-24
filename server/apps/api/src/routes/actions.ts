@@ -4,7 +4,7 @@
 import { and, eq, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { calls, cards, pendingActions, phoneCalls } from '@pickle/db';
-import { closePhoneAction, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
+import { answerOffer, closePhoneAction, patchCardTx, phoneLimitReached, PHONE_LIMIT_TEXT, publishEnvelope, publishEvent, type PhoneCallPayload } from '@pickle/events';
 import type { PatchOp, PendingActionState } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -67,6 +67,16 @@ export function registerActionRoutes(app: FastifyInstance, ctx: AppContext): voi
       return answerPhone(req, reply, approve, id, version as number);
     }
     if (!ctx.connect.enabled) throw notFound();
+    if (kind?.kind === 'automation_offer') {
+      const time = (req.body as { time?: unknown }).time;
+      if (time !== undefined && typeof time !== 'string') throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+      const choice = approve ? ({ kind: 'accept', time } as const) : ({ kind: 'decline' } as const);
+      const result = await answerOffer(db, redis, { userId, actionId: id, choice, version: version as number, now: new Date(ctx.now()) });
+      if (result === 'not_found') throw notFound();
+      if (result === 'closed') throw closed();
+      if (result === 'invalid') throw new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+      return reply.status(204).send();
+    }
 
     const done = await db.transaction(async (tx) => {
       const [a] = await tx.select().from(pendingActions).where(and(eq(pendingActions.id, id), eq(pendingActions.userId, userId))).for('update');

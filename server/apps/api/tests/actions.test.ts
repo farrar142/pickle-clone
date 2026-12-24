@@ -1,9 +1,9 @@
 // 확인 카드의 승인·닫기(명세 06 §11). 넣는 것은 worker 몫이라 여기서는 작업이 들어가는 것까지.
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, pendingActions } from '@pickle/db';
+import { cards, pendingActions, schedules, users } from '@pickle/db';
 import { insertCard } from '@pickle/events';
-import { CALENDAR_ADD_CARD_REF, loadConnectSettings } from '@pickle/protocol';
+import { CALENDAR_ADD_CARD_REF, loadConnectSettings, OFFER_CARD_REF } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -72,5 +72,17 @@ describe('/v1/actions', () => {
     expect((await row(connect)).state).toBe('dismissed');
     expect(await shown(connect)).toMatchObject({ statusText: '닫았어요' });
     expect(jobs).toEqual([]);
+  });
+
+  it('권하는 카드: 고른 시각으로 받고, 다시 눌러도 예약은 하나다', async () => {
+    const s = await newSession(h);
+    await h.t.db.update(users).set({ briefingState: 'offered' }).where(eq(users.id, s.user.id));
+    const [a] = await h.t.db.insert(pendingActions).values({ userId: s.user.id, kind: 'automation_offer', payload: { offer: 'briefing' } }).returning();
+    await h.t.db.transaction((tx) => insertCard(tx, { userId: s.user.id, actionId: a!.id, bundleRef: OFFER_CARD_REF, state: { actionId: a!.id, version: 0, text: 't', status: 'open', statusText: null } }));
+    const accept = () => h.app.inject({ method: 'POST', url: `/v1/actions/${a!.id}/approve`, headers: bearer(s), payload: { version: 0, time: '07:30' } });
+    expect((await accept()).statusCode).toBe(204);
+    expect((await accept()).statusCode).toBe(409);
+    expect(await h.t.db.select({ rule: schedules.rule }).from(schedules).where(eq(schedules.userId, s.user.id))).toEqual([{ rule: { every: 'daily', time: '07:30' } }]);
+    expect(await shown(a!.id)).toMatchObject({ status: 'done', requestId: a!.id });
   });
 });

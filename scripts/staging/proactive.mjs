@@ -1,5 +1,5 @@
 // 연결과 예약의 확인(명세 06 §15). 가짜 Google·가짜 모델 앞에서만 돈다. 예약 당겨 실행은 worker 의 30초 정리를 기다린다.
-import { disconnect, google, list } from './connect.mjs';
+import { acceptBriefing, disconnect, google, list } from './connect.mjs';
 
 const check = (ok, message) => {
   if (!ok) throw new Error(message);
@@ -60,7 +60,7 @@ async function instructionAndReconnect(c, o) {
   await said(c, from, '찾아본 내용이에요', '메일 답');
   const made = (await schedulesOf(c)).filter((s) => s.kind !== 'briefing');
   check(made.length === 0, `메일을 읽고 예약이 생겼다: ${made.map((s) => s.kind)}`);
-  check(!c.frames.slice(from).some((f) => f.type === 'card.created'), '메일을 읽고 카드(작업·일정·용건)가 떴다');
+  check(!c.frames.slice(from).some((f) => f.type === 'card.created' && !f.payload.bundleRef.startsWith('offer-card@')), '메일을 읽고 카드(작업·일정·용건)가 떴다');
   check((await added()) === eventsBefore, '메일을 읽고 일정이 들어갔다');
 
   const [{ id }] = await list(c);
@@ -76,11 +76,7 @@ async function instructionAndReconnect(c, o) {
 /** 모델을 끈 브리핑, 접근을 끈 브리핑, 당긴 뒤 멈춘·지운 예약이 돌지 않는 것. */
 async function briefings(c, o) {
   await fresh(c);
-  await google(c, o);
-  // 처음 연결이면 정리가 먼저 켰을 수 있다. 새로 켜서 「밤사이」를 하루로 되돌린다.
-  for (const s of await schedulesOf(c)) await c.call('DELETE', `/v1/schedules/${s.id}`);
-  const enabled = c.say('아침 브리핑 켜 줘');
-  await said(c, enabled, '아침 브리핑을 켰어요', '브리핑 켜기');
+  await acceptBriefing(c, o);
   const briefing = (await schedulesOf(c)).find((s) => s.kind === 'briefing');
   await c.call('PATCH', `/v1/schedules/${briefing.id}`, { version: briefing.version, instruction: '[오류]' });
 

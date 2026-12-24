@@ -440,6 +440,72 @@ export const BRIEFING_CARD_V2_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+/** 피클이 권하는 자동화(명세 06 §4). 단추가 `answerPermission` 인 것은 이 카드를 모르는 앱도 보내는 동작이라서다. */
+export const OFFER_CARD_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "offer-card",
+  "version": 1,
+  "root": {
+    "type": "Card",
+    "children": [
+      {
+        "type": "Text",
+        "text": "{{ state.text }}"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "resultOk",
+        "visible": "state.statusText != null && state.status == 'done'"
+      },
+      {
+        "type": "Text",
+        "text": "{{ state.statusText }}",
+        "style": "caption",
+        "visible": "state.statusText != null && state.status != 'done'"
+      },
+      {
+        "type": "Column",
+        "spacing": 8,
+        "visible": "state.status == 'open'",
+        "children": [
+          {
+            "type": "Button",
+            "text": "매일 8시에 받기",
+            "onTap": {
+              "action": "answerPermission",
+              "requestId": "{{ state.actionId }}",
+              "optionId": "daily"
+            },
+            "style": "primary"
+          },
+          {
+            "type": "Button",
+            "text": "시각 바꾸기",
+            "onTap": {
+              "action": "answerPermission",
+              "requestId": "{{ state.actionId }}",
+              "optionId": "time"
+            },
+            "style": "secondary"
+          },
+          {
+            "type": "Button",
+            "text": "괜찮아요",
+            "onTap": {
+              "action": "answerPermission",
+              "requestId": "{{ state.actionId }}",
+              "optionId": "decline"
+            },
+            "style": "secondary"
+          }
+        ]
+      }
+    ]
+  }
+} as Bundle;
+
+export const OFFER_CARD_REF = 'offer-card@1';
 export const CONNECT_CARD_REF = 'connect-card@2';
 export const CALENDAR_ADD_CARD_REF = 'calendar-add-card@2';
 export const BRIEFING_CARD_REF = 'briefing-card@2';

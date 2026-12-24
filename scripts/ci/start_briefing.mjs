@@ -2,7 +2,7 @@
 // worker 의 30초 정리를 기다린다. api 컨테이너 안에서 돈다.
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
-import { disconnect, google } from '../staging/connect.mjs';
+import { acceptBriefing, disconnect } from '../staging/connect.mjs';
 
 const [api, session] = process.argv.slice(2);
 // 전체 한도. 그 안에서는 사건을 기다린다.
@@ -14,12 +14,9 @@ const check = (ok, why) => {
 const schedules = async () => (await c.call('GET', '/v1/schedules')).schedules;
 
 await c.vault.open();
-await google(c, { api, signal, account: 'ci@example.com' });
-console.log('가짜 Google: 연결');
-// 처음 연결이면 정리가 먼저 켰을 수 있다. 새로 켠다.
 for (const s of await schedules()) await c.call('DELETE', `/v1/schedules/${s.id}`);
-const asked = c.say('아침 브리핑 켜 줘');
-await c.next(asked, (f) => f.type === 'message.created' && f.payload.message.body.text?.includes('아침 브리핑을 켰어요'), '브리핑 켜기');
+await acceptBriefing(c, { api, signal, account: 'ci@example.com' });
+console.log('가짜 Google: 연결하고 브리핑 제안 받기');
 const { id } = (await schedules()).find((s) => s.kind === 'briefing');
 const from = c.frames.length;
 await c.call('POST', `/__dev/schedules/${id}/due`);

@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.pickleclone.designsystem.PickleMenu
+import app.pickleclone.designsystem.PickleMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import app.pickleclone.designsystem.FileName
@@ -110,9 +110,9 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
                 IconButton(onClick = { menu = true }) {
                     Icon(painterResource(PickleIcons.MoreVert), stringResource(R.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = PickleTheme.shapes.card, containerColor = PickleTheme.colors.surfaceRaised) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.artifact_save)) }, onClick = { menu = false; actions.onSave(a) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.artifact_share)) }, onClick = { menu = false; actions.onShare(a) })
+                PickleMenu(menu, { menu = false }) {
+                    PickleMenuItem(stringResource(R.string.artifact_save), { menu = false; actions.onSave(a) })
+                    PickleMenuItem(stringResource(R.string.artifact_share), { menu = false; actions.onShare(a) })
                 }
             }
         },
