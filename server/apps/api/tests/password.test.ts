@@ -1,10 +1,12 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, invites, sessions, users } from '@pickle/db';
+import { authIdentities, invites, pcs, sessions, tasks, users, vaultKeys } from '@pickle/db';
 import { loadConfig } from '../src/config.js';
 import { MailError, MemoryMailSender } from '../src/mail/sender.js';
-import { appPair, createHarness, login, newInvite, TEST_ENV, type Harness } from './helpers.js';
+import { runAccount } from '../src/password/account.js';
+import { lockUser, setPasswordHash } from '../src/password/cut.js';
+import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
 
 const sender = new MemoryMailSender();
 let h: Harness;
@@ -163,6 +165,159 @@ describe('외부 로그인과의 사이', () => {
   });
 });
 
+describe('재설정', () => {
+  const resetStart = (email: string, d: Device) => post('reset/start', { email, device: d });
+  const reset = (body: object, ip?: string) => post('reset/complete', body, ip);
+  const NEXT = 'brand-new-passphrase';
+  const refresh = async (refreshToken: string) => (await h.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken } })).statusCode;
+
+  it('메일 코드로 정하면 세션·믿는 기기·PC·금고 기한·도는 작업이 끊기고 이 기기만 들어온다', async () => {
+    const me = await signup();
+    const old = await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken });
+    later();
+    const [pc] = await h.t.db.insert(pcs).values({ userId: me.userId, name: 'pc', pcPublicKey: 'k', phonePublicKey: 'p', cap: {}, version: '1' }).returning({ id: pcs.id });
+    await h.t.db.insert(vaultKeys).values({ userId: me.userId, keyId: 'k', signPk: 's', logPk: 'l', accessUntil: new Date(h.clock.now + 3_600_000) });
+    const [task] = await h.t.db.insert(tasks).values({ userId: me.userId, status: 'running' }).returning({ id: tasks.id });
+
+    const d = device();
+    const { body } = await resetStart(me.email, d);
+    const code = await codeTo(me.email);
+    expect((await reset({ email: me.email, password: NEXT, flowId: body.flowId, code: wrong(code), device: d })).body.error.code).toBe('code_invalid');
+    const done = await reset({ email: me.email, password: NEXT, flowId: body.flowId, code, device: d });
+    secrets.push(NEXT, done.body.trustToken);
+    expect(done.status).toBe(200);
+    expect(done.body.user.id).toBe(me.userId);
+    expect(await refresh(old.body.refreshToken)).toBe(401);
+    expect(await refresh(done.body.refreshToken)).toBe(200);
+    expect((await h.t.db.select().from(pcs).where(eq(pcs.id, pc!.id)))[0]!.revokedAt).not.toBeNull();
+    expect((await h.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, me.userId)))[0]!.accessUntil!.getTime()).toBe(h.clock.now);
+    expect((await h.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.interrupt).toMatchObject({ kind: 'cancel' });
+    later();
+    expect((await post('login', { email: me.email, password: PASSWORD, device: me.d })).body.error.code).toBe('credentials_invalid');
+    expect((await post('login', { email: me.email, password: NEXT, device: me.d, trustToken: me.trustToken })).body.status).toBe('device_code_required');
+  });
+
+  it('없는 주소도 같은 답이고 메일은 없다', async () => {
+    const email = newEmail();
+    const d = device();
+    const res = await resetStart(email, d);
+    expect(res).toMatchObject({ status: 200, body: { flowId: expect.any(String) } });
+    await new Promise((r) => setImmediate(r));
+    expect(sender.sent.filter((m) => m.to === email)).toEqual([]);
+    expect((await reset({ email, password: NEXT, flowId: res.body.flowId, code: '12345678', device: d })).body.error.code).toBe('code_invalid');
+    expect((await reset({ email, password: NEXT, recoveryCode: 'ABCD-EFGH-JKMN', device: d })).body.error.code).toBe('code_invalid');
+  });
+
+  it('복구 코드는 메일 없이 한 번이고, 재설정하면 앞의 것이 모두 죽고 새 10개가 나온다', async () => {
+    const me = await signup();
+    const d = device();
+    const done = await reset({ email: me.email, password: NEXT, recoveryCode: me.recovery[0], device: d });
+    expect(done.status).toBe(200);
+    expect(done.body.recoveryCodes).toHaveLength(10);
+    secrets.push(...done.body.recoveryCodes);
+    for (const dead of [me.recovery[0], me.recovery[1]]) expect((await reset({ email: me.email, password: NEXT, recoveryCode: dead, device: d })).body.error.code).toBe('code_invalid');
+  });
+
+  it('틀린 복구 코드를 넣은 IP 만 막히고, account recover 의 코드는 그 한도를 건너뛴다', async () => {
+    const me = await signup();
+    const d = device();
+    const ip = newIp();
+    const wrongCode = { email: me.email, password: NEXT, recoveryCode: 'ABCD-EFGH-JKMN', device: d };
+    for (let i = 0; i < 10; i++) await reset(wrongCode, ip);
+    expect((await reset(wrongCode, ip)).status).toBe(429);
+    const owner = await reset({ email: me.email, password: NEXT, recoveryCode: me.recovery[0], device: d });
+    expect(owner.status).toBe(200);
+    secrets.push(...owner.body.recoveryCodes);
+    const lines: string[] = [];
+    const run = (...args: string[]) => runAccount(args, { db: h.t.db, redis: h.redis, now: () => h.clock.now, print: (l) => lines.push(l) });
+    expect(await run('recover', me.email.toUpperCase())).toBe(0);
+    secrets.push(lines[0]!);
+    h.clock.now += 16 * 60_000;
+    expect((await reset({ email: me.email, password: NEXT, recoveryCode: lines[0], device: d }, ip)).status).toBe(429);
+    lines.length = 0;
+    await run('recover', me.email);
+    expect((await reset({ email: me.email, password: NEXT, recoveryCode: lines[0], device: d }, ip)).status).toBe(200);
+  });
+
+  it('IP 하나는 하루에 재설정을 열다섯 번까지 시작한다', async () => {
+    const ip = newIp();
+    const d = device();
+    const ask = () => post('reset/start', { email: newEmail(), device: d }, ip);
+    for (let i = 0; i < 15; i++) expect((await ask()).status).toBe(200);
+    expect((await ask()).status).toBe(429);
+  });
+});
+
+describe('로그인한 계정', () => {
+  const call = async (token: string, method: 'GET' | 'POST', path: string, payload?: object) => {
+    const res = await h.app.inject({ method, url: `/v1/auth/password/${path}`, headers: bearer({ accessToken: token }), ...(payload ? { payload } : {}), remoteAddress: newIp() });
+    return { status: res.statusCode, body: res.json() as Body & { email: string | null; recoveryCodesLeft: number } };
+  };
+
+  it('외부 로그인 계정에 이메일 로그인을 더한다. 남의 주소는 「이미 계정이 있어요」 메일만 간다', async () => {
+    const owner = await signup();
+    const s = await newSession(h);
+    const d = { ...device(), id: s.deviceId };
+    expect((await call(s.accessToken, 'GET', 'status')).body).toEqual({ email: null, recoveryCodesLeft: 0 });
+    const taken = await call(s.accessToken, 'POST', 'add', { email: owner.email, device: d });
+    expect(taken.status).toBe(200);
+    expect((await mailTo(owner.email)).subject).toBe('이미 계정이 있어요');
+
+    const email = newEmail();
+    secrets.push(email);
+    const { body } = await call(s.accessToken, 'POST', 'add', { email, device: d });
+    const done = await call(s.accessToken, 'POST', 'add/verify', { flowId: body.flowId, code: await codeTo(email), password: PASSWORD, device: d });
+    expect(done.body.recoveryCodes).toHaveLength(10);
+    secrets.push(done.body.trustToken, ...done.body.recoveryCodes);
+    expect((await call(s.accessToken, 'GET', 'status')).body).toEqual({ email, recoveryCodesLeft: 10 });
+    expect((await call(s.accessToken, 'POST', 'add', { email: newEmail(), device: d })).body.error.code).toBe('already_added');
+    expect((await post('login', { email, password: PASSWORD, device: d, trustToken: done.body.trustToken })).body.accessToken).toBeTruthy();
+  });
+
+  it('오래된 로그인으로는 더하지 못한다', async () => {
+    const s = await newSession(h);
+    const keys = await h.redis.keys('pickle:fresh-login:*');
+    if (keys.length) await h.redis.del(...keys);
+    expect((await call(s.accessToken, 'POST', 'add', { email: newEmail(), device: device() })).body.error.code).toBe('reauth_required');
+  });
+
+  it('비밀번호를 바꾸면 이 세션만 남는다. 복구 코드는 다시 만들면 앞의 것이 죽는다', async () => {
+    const me = await signup();
+    const other = await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken });
+    const d = device();
+    const asked = await post('login', { email: me.email, password: PASSWORD, device: d });
+    const mine = await post('login/verify', { flowId: asked.body.flowId, code: await codeTo(me.email), device: d });
+    const NEXT = 'another-long-passphrase';
+    secrets.push(NEXT);
+    expect((await call(mine.body.accessToken, 'POST', 'change', { currentPassword: 'nope-nope-nope', password: NEXT })).body.error.code).toBe('password_invalid');
+    const done = await call(mine.body.accessToken, 'POST', 'change', { currentPassword: PASSWORD, password: NEXT });
+    expect(done.body.trustToken).toBeTruthy();
+    expect(done.body.recoveryCodes).toHaveLength(10);
+    secrets.push(...done.body.recoveryCodes);
+    const refresh = async (refreshToken: string) => (await h.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken } })).statusCode;
+    expect(await refresh(other.body.refreshToken)).toBe(401);
+    expect(await refresh(mine.body.refreshToken)).toBe(200);
+
+    const fresh = await call(mine.body.accessToken, 'POST', 'recovery-codes', { password: NEXT });
+    expect(fresh.body.recoveryCodes).toHaveLength(10);
+    later();
+    expect((await post('reset/complete', { email: me.email, password: PASSWORD, recoveryCode: me.recovery[0], device: d })).body.error.code).toBe('code_invalid');
+  });
+
+  it('account list·logout', async () => {
+    const me = await signup();
+    const s = await post('login', { email: me.email, password: PASSWORD, device: me.d, trustToken: me.trustToken });
+    const lines: string[] = [];
+    const run = (...args: string[]) => runAccount(args, { db: h.t.db, redis: h.redis, now: () => h.clock.now, print: (l) => lines.push(l) });
+    expect(await run('list')).toBe(0);
+    expect(lines.find((l) => l.startsWith(me.userId))).toContain(`${me.email}\tpassword`);
+    expect(await run('logout', me.userId)).toBe(0);
+    expect((await h.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken: s.body.refreshToken } })).statusCode).toBe(401);
+    expect((await post('reset/complete', { email: me.email, password: PASSWORD, recoveryCode: me.recovery[0], device: me.d })).body.error.code).toBe('code_invalid');
+    expect(await run('logout', 'nobody')).toBe(1);
+  });
+});
+
 describe('로그인', () => {
   const login = (email: string, d: Device, extra: object = {}, ip?: string) => post('login', { email, password: PASSWORD, device: d, ...extra }, ip);
 
@@ -178,6 +333,22 @@ describe('로그인', () => {
     expect(done.body).toMatchObject({ user: { id: me.userId }, trustToken: expect.any(String) });
     expect((await mailTo(me.email)).subject).toBe('새 기기에서 로그인했어요');
     expect((await post('login/verify', { flowId: asked.body.flowId, code, device: me.d })).status).toBe(400);
+  });
+
+  it('확인하는 사이에 비밀번호가 바뀌면 옛 비밀번호로는 세션이 생기지 않는다', async () => {
+    const me = await signup();
+    let pending!: ReturnType<typeof login>;
+    // 사용자 행을 잠근 채 로그인을 보내고, 그 요청이 잠금에서 기다리는 것을 본 뒤에 비밀번호를 바꾼다.
+    await h.t.db.transaction(async (tx) => {
+      await lockUser(tx, me.userId);
+      pending = login(me.email, me.d, { trustToken: me.trustToken });
+      await vi.waitFor(async () => {
+        const waiting = await h.t.db.execute(sql`select 1 from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%for no key update%'`);
+        expect(waiting.rows.length).toBeGreaterThan(0);
+      });
+      await setPasswordHash(tx, me.userId, 'changed', new Date(h.clock.now));
+    });
+    expect((await pending).body.error.code).toBe('credentials_invalid');
   });
 
   it('없는 주소와 틀린 비밀번호의 답이 같다', async () => {

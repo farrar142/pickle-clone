@@ -29,7 +29,7 @@
 | 작업 컴퓨터와 송신 차단 | 됨 | AI 가 브라우저를 여는 격리된 컨테이너. 사설망·서버 자신으로 나가지 못한다 |
 | 비밀번호 보관함(로그인·카드·비밀 정보) | 됨 | 가짜 가게의 로그인 칸을 채우는 데까지 |
 | 내 Claude 구독으로 답하기 | 확인 안 함 | 가짜 `claude` 로만 확인했다([모델 다리](docs/model-bridge.md)) |
-| 폰 앱으로 쓰기 | 안 됨 | 앱에 이메일 로그인이 아직 없다 |
+| 폰 앱으로 쓰기 | 확인 안 함 | 내 주소로 빌드한 앱에서 이메일로 가입·로그인한다 |
 | 어디까지 알아서 할지 정하기, 내 윈도우 PC | 확인 안 함 | [내 PC](docs/pc-install.md) |
 | 예약한 작업, 아침 브리핑, 메일·일정, 푸시 알림 | 확인 안 함 | 구글·Firebase 계정이 필요하다([키와 계정](docs/keys.md)). 코드에도 메일 보내기는 없다 |
 | 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했다 |
@@ -146,7 +146,7 @@ flowchart LR
 |---|---|---|
 | 도메인 | 꼭 필요 | DNS 레코드를 직접 넣을 수 있는 것 |
 | 모델 키 | 꼭 필요 | [키와 계정](docs/keys.md#모델). 연습만 하려면 [연습용 모델](#연습용-모델) |
-| 메일 발송 계정(SMTP) | 꼭 필요 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES |
+| 메일 발송 계정(SMTP) | 꼭 필요 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
 | 서버 | 꼭 필요 | 공인 IP 가 있는 리눅스 한 대. Docker(Compose 2.24 이상), Git, `openssl` |
 | 디스크·메모리 | | 서버·음성·작업 컴퓨터 이미지로 15GB 안팎. 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB, 통화는 1.5GB 안팎을 더 쓴다 |
 | 앱 빌드 | | JDK 17 이상, Android SDK |
@@ -218,12 +218,21 @@ curl https://api.<도메인>/healthz                       # {"status":"ok"}
 
 ### 7. 내 앱 빌드
 
-`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 앱에 이메일 로그인이 아직 없어서 빌드한 앱으로 이 서버에 로그인하지는 못한다.
+`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 이 서버에 폰 앱을 붙여 본 것은 아직 없다.
 
 ```sh
 cd android
 ./gradlew assembleProdDebug -Ppickle.serverUrl=https://api.<도메인> -Ppickle.liveUrl=https://live.<도메인> -Ppickle.applicationId=<내 것.앱 이름>
 ```
+
+내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다(`docs/own-app.md`). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
+
+```
+ANDROID_PACKAGE=<내 것.앱 이름>
+ASSETLINKS_EXTRA_SHA256=<서명 키의 SHA256 지문>
+```
+
+푸시 알림은 `FCM_SERVICE_ACCOUNT_JSON`([Firebase](docs/keys.md#firebase푸시-알림))이 비어 있으면 앱이 켜져 있는 동안에만 온다.
 
 ### 고치고 다시 띄우기
 

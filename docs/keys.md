@@ -101,7 +101,19 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 
 ### 메일 보내기(SMTP)
 
-가입 확인 메일을 보낸다. 필요한 값은 `MAIL_PRESET` 마다 다르고 [`.env.example`](../.env.example) 에 있다. 보내지는지는 `./start.sh compose run --rm api mail-test <받는 주소>` 로 본다.
+이메일 가입·로그인(`LOGIN_METHODS` 의 `password`)은 확인 코드를 메일로 보낸다. 메일 서비스에서 SMTP 자격을 받아 `.env` 에 적는다.
+
+1. 메일 서비스에 가입하고 보내는 도메인을 등록한다.
+2. 서비스가 안내하는 SPF·DKIM 레코드를 도메인의 DNS 에 더하고 확인을 받는다. 없으면 코드 메일이 스팸함에 가거나 거절된다.
+3. `MAIL_PRESET`(`resend`·`sendgrid`·`ses`·`gmail`·`naver`·`custom`), 비밀번호·API 키(`MAIL_PASSWORD`), 보내는 주소(`MAIL_FROM`)를 적는다. `gmail`·`naver`·`ses` 는 `MAIL_USER` 도, `ses` 는 `MAIL_REGION` 도 적는다.
+
+보내지는지는 `./start.sh compose run --rm api mail-test <받는 주소>` 로 본다. `MAIL_PRESET` 마다 필요한 값은 [`.env.example`](../.env.example) 에도 있다.
+
+시험할 때만 연습용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 밖으로 나가지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `start.sh` 로 도메인에 띄우는 서버는 `mailpit` 을 받지 않는다.
+
+### 외부 로그인(OIDC)
+
+코드가 읽는 이름은 `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
 
 ### 통화의 LiveKit·TURN·내부 토큰
 

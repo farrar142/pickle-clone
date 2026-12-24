@@ -28,6 +28,11 @@ interface SessionStore {
 
     fun setPendingInvite(code: String?) {}
 
+    /** 그 서버에서 「믿는 기기」로 받은 토큰(명세 09 §5). 로그아웃에도 남고, 다른 서버에는 주지 않는다. */
+    fun trustToken(server: String): String? = null
+
+    fun setTrustToken(server: String, token: String) {}
+
     /** 설치마다 한 번 만들어 계속 쓰는 기기 id(uuid). */
     fun deviceId(): String
 
@@ -66,6 +71,14 @@ class InMemorySessionStore(private val deviceId: String = "00000000-0000-4000-80
 
     override fun setConnectVerifier(verifier: String?) {
         connect = verifier
+    }
+
+    private val trust = mutableMapOf<String, String>()
+
+    override fun trustToken(server: String) = trust[server]
+
+    override fun setTrustToken(server: String, token: String) {
+        trust[server] = token
     }
 
     override fun load() = session

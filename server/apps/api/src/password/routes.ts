@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { authCodes, authIdentities, consumeInvite, invites, passwordCredentials, trustedDevices, usableInvite, users, type Db } from '@pickle/db';
+import { authCodes, authIdentities, consumeInvite, invites, passwordCredentials, trustedDevices, usableInvite, users, type Db, type DbExecutor } from '@pickle/db';
 import type { DeviceCodeRequired } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
@@ -8,24 +8,26 @@ import { isMailAddress, type Mail } from '../mail/sender.js';
 import type { MailMeta } from '../mail/service.js';
 import { deviceOf, issueSession, type DeviceInfo } from '../routes/session.js';
 import { verifyInviteToken } from '../tokens.js';
-import { AuthCodes, codeMail, equalText, existsMail, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow } from './codes.js';
+import { AuthCodes, codeMail, equalText, existsMail, newDeviceMail, newRecoveryCodes, sha256, trustDevice, useRecoveryCode, type CodeFlow, type CodePurpose } from './codes.js';
+import { registerAccountRoutes } from './accountRoutes.js';
+import { lockUser } from './cut.js';
 import { AuthLimits, DAY, MINUTE, tooMany } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
 
 export const PASSWORD_PROVIDER = 'password';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const invalidRequest = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
-const codeInvalid = () => new ApiError(400, 'code_invalid', '코드를 확인해 주세요.');
+export const invalidRequest = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
+export const codeInvalid = () => new ApiError(400, 'code_invalid', '코드를 확인해 주세요.');
 const badLogin = () => new ApiError(401, 'credentials_invalid', '이메일이나 비밀번호를 확인해 주세요.');
 const inviteRequired = () => new ApiError(403, 'invite_required', '초대 코드가 필요해요.');
-const mailUnavailable = () => new ApiError(503, 'mail_unavailable', '지금은 메일을 보낼 수 없어요. 잠시 뒤에 다시 하거나 서버 관리자에게 알려 주세요.');
+export const mailUnavailable = () => new ApiError(503, 'mail_unavailable', '지금은 메일을 보낼 수 없어요. 잠시 뒤에 다시 하거나 서버 관리자에게 알려 주세요.');
 const signupFailed = () => new ApiError(409, 'signup_failed', '가입할 수 없어요. 로그인해 주세요.');
 
-type Body = Record<string, unknown>;
-const bodyOf = (req: FastifyRequest): Body => (req.body ?? {}) as Body;
+export type Body = Record<string, unknown>;
+export const bodyOf = (req: FastifyRequest): Body => (req.body ?? {}) as Body;
 
-function text(body: Body, key: string, max: number): string {
+export function text(body: Body, key: string, max: number): string {
   const v = body[key];
   if (typeof v !== 'string' || v.length === 0 || v.length > max) throw invalidRequest();
   return v;
@@ -38,18 +40,18 @@ export function emailOf(body: Body): string {
   return email;
 }
 
-function deviceIn(body: Body): DeviceInfo {
+export function deviceIn(body: Body): DeviceInfo {
   const device = deviceOf(body.device);
   if (!device) throw invalidRequest();
   return device;
 }
 
-function flowIdOf(raw: string): string {
+export function flowIdOf(raw: string): string {
   if (!UUID_RE.test(raw)) throw codeInvalid();
   return raw;
 }
 
-function isUniqueViolation(e: unknown): boolean {
+export function isUniqueViolation(e: unknown): boolean {
   const err = e as { code?: string; cause?: { code?: string } };
   return (err.cause?.code ?? err.code) === '23505';
 }
@@ -62,21 +64,8 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
   const limits = new AuthLimits(redis, now);
   const codes = new AuthCodes(config.sessionJwtSecret, now);
 
-  /** 답을 보낸 뒤에 보낸다: 걸리는 시간이 주소에 따라 다르지 않게. */
-  const later = (m: Mail, meta: MailMeta) => setImmediate(() => void mail.deliver(m, meta));
-
-  const account = async (email: string) => {
-    const [row] = await db
-      .select({ userId: authIdentities.userId, passwordHash: passwordCredentials.passwordHash })
-      .from(authIdentities)
-      .innerJoin(passwordCredentials, eq(passwordCredentials.userId, authIdentities.userId))
-      .where(and(eq(authIdentities.provider, PASSWORD_PROVIDER), eq(authIdentities.subject, email)))
-      .limit(1);
-    return row ?? null;
-  };
-
-  /** 코드를 넣는 입구는 모두 IP 횟수를 센다. */
-  const codeEntry = (req: FastifyRequest) => limits.check('code-ip', req.ip, 60, 10 * MINUTE);
+  const parts = passwordParts(ctx, limits, codes);
+  const { later, account, codeEntry, attempt } = parts;
 
   app.post('/v1/auth/password/signup/start', async (req) => {
     const b = bodyOf(req);
@@ -107,20 +96,10 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const flowId = flowIdOf(text(b, 'flowId', 64));
     const code = text(b, 'code', 20);
     const device = deviceIn(b);
-    const flow = await attempt(flowId, 'signup', device.id);
+    const flow = await attempt(req, flowId, 'signup', device.id);
     if (!codes.matches(flow, code) || !(await codes.use(db, flowId))) throw codeInvalid();
     return { signupToken: codes.signupToken(flow) };
   });
-
-  /** 주소 하나에 하루 50번, 코드 하나에 5번. */
-  async function attempt(flowId: string, purpose: 'signup' | 'device', deviceId: string): Promise<CodeFlow> {
-    const found = await codes.find(db, flowId, purpose, deviceId);
-    if (!found) throw codeInvalid();
-    await limits.check('code-day', found.email, 50, DAY);
-    const flow = await codes.attempt(db, flowId, purpose, deviceId);
-    if (!flow) throw codeInvalid();
-    return flow;
-  }
 
   app.post('/v1/auth/password/signup/complete', async (req) => {
     await codeEntry(req);
@@ -174,15 +153,26 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
       await limits.check('login-day', email, 100, DAY);
     }
     if (!(await verifyPassword(found?.passwordHash ?? null, password))) throw badLogin();
-    const { userId } = found!;
+    const { userId, passwordHash } = found!;
+    // 확인하는 사이에 비밀번호가 바뀌었으면 옛 비밀번호의 로그인이다.
+    const unchanged = <T>(work: (tx: DbExecutor) => Promise<T>): Promise<T> =>
+      db.transaction(async (tx) => {
+        await lockUser(tx, userId);
+        const [cur] = await tx.select({ passwordHash: passwordCredentials.passwordHash }).from(passwordCredentials).where(eq(passwordCredentials.userId, userId)).limit(1);
+        if (cur?.passwordHash !== passwordHash) throw badLogin();
+        return work(tx);
+      });
     if (trusted) {
-      await db.update(trustedDevices).set({ lastUsedAt: new Date(now()) }).where(mine);
-      return issueSession(ctx, userId, device, 'password');
+      const session = await unchanged(async (tx) => {
+        const still = await tx.update(trustedDevices).set({ lastUsedAt: new Date(now()) }).where(mine).returning({ userId: trustedDevices.userId });
+        return still.length > 0 ? issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password') : null;
+      });
+      if (session) return session;
     }
     // 새 기기: 메일 코드. 보내지 못해도 흐름은 만든다(복구 코드).
     const wait = mail.healthy ? await limits.sendWait(email, req.ip) : null;
     const send = mail.healthy && wait === null && (await mail.reserve('device'));
-    const { flowId, code } = await codes.create(db, { purpose: 'device', email, deviceId: device.id, userId, send, replace: send });
+    const { flowId, code } = await unchanged((tx) => codes.create(tx, { purpose: 'device', email, deviceId: device.id, userId, send, replace: send }));
     if (send) later(codeMail(email, code), { purpose: 'device', flowId, userId });
     return { status: 'device_code_required', flowId, mail: send, ...(wait === null ? {} : { retryAfterSeconds: wait }) } satisfies DeviceCodeRequired;
   });
@@ -194,21 +184,56 @@ export function registerPasswordRoutes(app: FastifyInstance, ctx: AppContext): v
     const device = deviceIn(b);
     const byRecovery = b.recoveryCode !== undefined;
     const code = text(b, byRecovery ? 'recoveryCode' : 'code', 40);
-    const flow = await attempt(flowId, 'device', device.id);
+    const flow = await attempt(req, flowId, 'device', device.id);
     const userId = flow.userId!;
     const at = new Date(now());
-    if (byRecovery) await limits.check('recovery-day', flow.email, 10, DAY);
+    if (byRecovery) await limits.checkAddressDay('recovery-day', flow.email, req.ip, 10);
     else if (!codes.matches(flow, code)) throw codeInvalid();
-    const trustToken = await db.transaction(async (tx) => {
+    const done = await db.transaction(async (tx) => {
+      await lockUser(tx, userId);
       // 복구 코드가 틀리면 흐름은 남는다. 흐름을 진 쪽의 복구 코드는 쓰이지 않는다.
       if (!(await codes.use(tx, flowId))) throw codeInvalid();
       if (byRecovery && !(await useRecoveryCode(tx, userId, code, at))) throw codeInvalid();
-      return trustDevice(tx, userId, device.id, at);
+      const trustToken = await trustDevice(tx, userId, device.id, at);
+      return { ...(await issueSession({ ...ctx, db: tx as unknown as Db }, userId, device, 'password')), trustToken };
     });
-    const session = await issueSession(ctx, userId, device, 'password');
     if (await mail.reserve('notice')) later(newDeviceMail(flow.email), { purpose: 'notice', userId });
-    return { ...session, trustToken };
+    return done;
   });
+
+  registerAccountRoutes(app, ctx, parts, limits, codes);
+}
+
+export type PasswordParts = ReturnType<typeof passwordParts>;
+
+/** 가입·로그인과 계정 관리 라우트가 함께 쓰는 것. */
+function passwordParts(ctx: AppContext, limits: AuthLimits, codes: AuthCodes) {
+  const { db } = ctx;
+  const mail = ctx.mail!;
+  return {
+    /** 답을 보낸 뒤에 보낸다: 걸리는 시간이 주소에 따라 다르지 않게. */
+    later: (m: Mail, meta: MailMeta) => void setImmediate(() => void mail.deliver(m, meta)),
+    account: async (email: string) => {
+      const [row] = await db
+        .select({ userId: authIdentities.userId, passwordHash: passwordCredentials.passwordHash })
+        .from(authIdentities)
+        .innerJoin(passwordCredentials, eq(passwordCredentials.userId, authIdentities.userId))
+        .where(and(eq(authIdentities.provider, PASSWORD_PROVIDER), eq(authIdentities.subject, email)))
+        .limit(1);
+      return row ?? null;
+    },
+    /** 코드를 넣는 입구는 모두 IP 횟수를 센다. */
+    codeEntry: (req: FastifyRequest) => limits.check('code-ip', req.ip, 60, 10 * MINUTE),
+    /** 주소·IP 마다 하루 50번, 코드 하나에 5번. */
+    attempt: async (req: FastifyRequest, flowId: string, purpose: CodePurpose, deviceId: string): Promise<CodeFlow> => {
+      const found = await codes.find(db, flowId, purpose, deviceId);
+      if (!found) throw codeInvalid();
+      await limits.checkAddressDay('code-day', found.email, req.ip, 50);
+      const flow = await codes.attempt(db, flowId, purpose, deviceId);
+      if (!flow) throw codeInvalid();
+      return flow;
+    },
+  };
 }
 
 /** 로그인 라우트의 오류. DB 오류 객체에는 넣은 값이 실리므로 코드만 남기고, 답은 정해 둔 글이다. */

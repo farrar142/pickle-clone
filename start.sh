@@ -56,7 +56,8 @@ put .env PUBLIC_BASE_URL "https://api.$domain"
 put .env LOGIN_METHODS password
 put .env LAUNCHER_URL http://launcher:8090
 put .env PC_USER_IDS '*'
-put .env PUSH_OVER_SOCKET 1
+# Firebase 가 없으면 앱이 켜져 있는 동안 WebSocket 으로 알림을 보낸다.
+[ -n "$(get .env FCM_SERVICE_ACCOUNT_JSON)" ] || put .env PUSH_OVER_SOCKET 1
 put .env CONNECTIONS_ENABLED 1
 put .env VAULT_GATE_URL http://vault-gate:8090
 
@@ -163,6 +164,7 @@ compose up -d --wait
 
 echo
 echo "  서버 주소   https://api.$domain"
+[ -n "$(get .env ANDROID_PACKAGE)" ] || echo "  내 앱을 쓰면 .env 에 ANDROID_PACKAGE 와 ASSETLINKS_EXTRA_SHA256 을 적는다(docs/own-app.md)."
 if [ -z "$owner" ]; then
   echo "  초대 코드   $(compose run --rm -T --no-deps api invite </dev/null | tail -1)"
   echo "  앱에서 이 코드로 가입한다."
