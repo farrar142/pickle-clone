@@ -50,7 +50,7 @@ export function speak(r: LlmRequest, system: string, said: string[]): Block[] {
     if (facts.length > 0) return reply(facts.join(' / '));
     if (tools.has('ask_owner')) return [use('ask_owner', { question: '무엇을 좋아하는지 물어봤어요. 뭐라고 답할까요?' })];
   }
-  const startsAt = /저녁\s*(이\s*)?되/.test(heard) ? nextSaturday(r) : null;
+  const startsAt = /저녁(에)?\s*(시간\s*)?(이\s*)?되/.test(heard) ? nextSaturday(r) : null;
   if (startsAt && tools.has('propose')) return [use('propose', { startsAt, place: '약속 장소' })];
   if (/예약해/.test(heard) && tools.has('request_owner_action')) return [use('request_owner_action', { rows: [{ label: '부탁', value: heard.slice(0, 80) }] })];
   return reply(`「${heard.replace(/\?/g, '').slice(0, 60)}」라고 하셨네요.`);

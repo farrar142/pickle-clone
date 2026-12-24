@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 작업 컴퓨터의 비밀번호 채우기, 송신 차단,
+# 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 가짜 가게의 로그인 칸 채우기·주문·결제, 송신 차단,
 # 자율 수준·내 PC(가짜)·예약·알림(start_features.mjs), 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
 # START_MEDIA=1 이면 직접 조작·통화·연습 전화까지 본다(Node 로 server 를 pnpm build 하고 Chromium 을 받아 둔 기계, sudo).
 # 연습용 모델이면 결과 문서까지 가는 일(start_computer.mjs), 가짜 Google 연결과 아침 브리핑(start_briefing.mjs), 작업 컴퓨터를 끈 서버도 본다.
@@ -40,8 +40,8 @@ else
   export CLAUDE_CODE_OAUTH_TOKEN=fake-shell-token
   profiles=mail,stub
   printf '%s\n' ANTHROPIC_BASE_URL=http://stub-llm:8092/v1 ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1 >>.env
-  PICKLE_CI_HOST="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
-  export PICKLE_CI_HOST PICKLE_CI_SHOP="shop.${PICKLE_CI_HOST//./-}.nip.io"
+  # 가짜 가게는 start.sh 가 띄운다(docker-compose.stub.yml). 러너의 브라우저도 같은 주소로 연다.
+  shop="http://$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'):8091"
   export PICKLE_COMPOSE_EXTRA="$PICKLE_COMPOSE_EXTRA scripts/ci/start_vault.yaml scripts/ci/start_google.yaml"
 fi
 echo "COMPOSE_PROFILES=$profiles" >>.env
@@ -106,7 +106,7 @@ fi
 if [ "${START_MEDIA:-}" = 1 ]; then
   turn_ip="$(sed -n 's/^LIVE_TURN_IP=//p' .env)"
   echo "$turn_ip live.$domain" | sudo tee -a /etc/hosts >/dev/null
-  STAGING_LIVEKIT_URL=ws://127.0.0.1:7880 node scripts/ci/start_media.mjs http://127.0.0.1:28420 "$session" http://127.0.0.1:8091 "https://live.$domain:$https"
+  STAGING_LIVEKIT_URL=ws://127.0.0.1:7880 node scripts/ci/start_media.mjs http://127.0.0.1:28420 "$session" "$shop" "https://live.$domain:$https"
 fi
 if [ "${START_BRIDGE:-}" != 1 ]; then
   # 작업 컴퓨터를 끄고 다시 띄운다: start.sh 는 값을 되돌리지 않고, 컴퓨터가 필요한 부탁에는 못 한다고 답한다.

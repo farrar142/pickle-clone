@@ -45,7 +45,7 @@ async function reserve(text) {
   const at = c.say(text);
   return c.next(at, (f) => f.type === 'message.created' && f.payload.message.body.text?.startsWith('예약했어요:') && f.payload.message.body.scheduleId, `「${text}」 예약`);
 }
-const job = await reserve('매일 9시에 물 마시기 확인');
+const job = await reserve('매일 아침 9시에 오늘 날씨 알려 줘');
 const reminder = await reserve('약 챙기기 내일 알려 줘');
 from = c.frames.length;
 await Promise.all([job, reminder].map((id) => c.call('POST', `/__dev/schedules/${id}/due`)));

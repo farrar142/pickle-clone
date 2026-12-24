@@ -50,7 +50,7 @@ export const autonomyName = (level: AutonomyLevel): string => AUTONOMY_OPTIONS.f
 
 /** 수준을 바꾼 뒤 서버가 내는 알림 말풍선(명세 §6). */
 export const AUTONOMY_NOTICES: Record<AutonomyLevel, string> = {
-  ask_always: '이제부터 「매번 허락 받기」로 일할게요. 모든 작업 전에 먼저 여쭤볼게요.',
+  ask_always: '이제부터 「매번 허락 받기」로 일할게요. 사이트를 바꾸거나 무언가 보내기 전에 먼저 여쭤볼게요.',
   ask_irreversible: '이제부터 「되돌리기 힘든 일만 허락 받기」로 일할게요. 되돌리기 힘든 일은 먼저 여쭤볼게요.',
   ask_when_needed: '이제부터 「필요할 때만 허락 받기」로 일할게요. 허락이 필요하다고 생각할 때만 여쭤볼게요.',
 };

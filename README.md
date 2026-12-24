@@ -20,7 +20,7 @@
 
 ## 할 수 있는 일
 
-「내 서버에서」는 아래 [순서](#내-서비스로-만들기)로 띄운 서버에서 본 것이다. 「됨」은 자동 검사가 연습용 모델·가짜 `claude`·시험용 인증서로 띄워 확인한 것이고, 진짜 도메인과 폰 앱으로는 아직 확인하지 않았다.
+「내 서버에서」는 아래 [순서](#내-서비스로-만들기)로 띄운 서버에서 본 것이다. 「됨」은 자동 검사가 연습용 모델·가짜 `claude`·시험용 인증서로 띄워 확인한 것이다(폰 앱 줄은 에뮬레이터). 진짜 폰으로는 아직 확인하지 않았다.
 
 | 일 | 내 서버에서 | 비고 |
 |---|---|---|
@@ -29,13 +29,13 @@
 | 작업 컴퓨터와 송신 차단 | 됨 | AI 가 브라우저를 여는 격리된 컨테이너. 사설망·서버 자신으로 나가지 못한다 |
 | 비밀번호 보관함(로그인·카드·비밀 정보) | 됨 | 가짜 가게의 로그인 칸을 채우는 데까지 |
 | 내 Claude 구독으로 답하기 | 확인 안 함 | 가짜 `claude` 로만 확인했다([모델 다리](docs/model-bridge.md)) |
-| 폰 앱으로 쓰기 | 확인 안 함 | 내 주소로 빌드한 앱에서 이메일로 가입·로그인한다 |
+| 폰 앱으로 쓰기 | 됨 | 에뮬레이터에서 내 주소로 빌드한 앱으로 확인했다. 진짜 폰은 확인하지 않았다 |
 | 어디까지 알아서 할지 정하기 | 됨 | |
 | 내 PC 등록과 명령 실행 | 됨 | 가짜 PC 로 확인했다. 윈도우 프로그램은 확인하지 않았다([내 PC](docs/pc-install.md)) |
-| 예약한 작업, 앱이 켜져 있을 때의 알림 | 됨 | 예약 시각을 당겨 확인했다 |
+| 예약한 작업 | 됨 | 예약 시각을 당겨 확인했다 |
 | 아침 브리핑(메일 요약) | 됨 | 가짜 Google 로 연결하고 시각을 당겨 확인했다. 코드에 메일 보내기는 없다 |
 | 진짜 Google(내 OAuth 클라이언트)·네이버 메일 연결 | 확인 안 함 | 계정이 필요하다([키와 계정](docs/keys.md)) |
-| 앱이 꺼져 있을 때의 푸시 알림 | 확인 안 함 | Firebase 계정이 필요하다([키와 계정](docs/keys.md)) |
+| 앱이 뒤에 있거나 꺼져 있을 때의 푸시 알림 | 확인 안 함 | Firebase 계정이 필요하다([키와 계정](docs/keys.md)) |
 | 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했다 |
 | 통화와 연습 전화 | 됨 | 인식·합성은 서버의 CPU 가 한다([음성 관문](voice-gateway/README.md)). 전화 대행은 **연습 전화**뿐이다 |
 
@@ -222,21 +222,34 @@ curl https://api.<도메인>/healthz                       # {"status":"ok"}
 
 ### 7. 내 앱 빌드
 
-`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 이 서버에 폰 앱을 붙여 본 것은 아직 없다.
+`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 진짜 폰에 깔아 본 것은 아직 없다(에뮬레이터로 확인했다).
 
 ```sh
 cd android
 ./gradlew assembleProdDebug -Ppickle.serverUrl=https://api.<도메인> -Ppickle.liveUrl=https://live.<도메인> -Ppickle.applicationId=<내 것.앱 이름>
 ```
 
+`.env` 에 넣는 「서명 키의 SHA256」은 그 APK 를 서명한 키의 지문이다.
+
+| 빌드 | 서명 키 |
+|---|---|
+| 위 명령(로컬 빌드) | 저장소의 공개 키 `android/app/pickle-debug.keystore`(`~/.android/debug.keystore` 가 아니다) |
+| 포크의 GitHub Actions | 비밀 `ANDROID_KEYSTORE_BASE64` 등에 넣은 내 키. 비워 두면 위의 공개 키 |
+
+지문은 만들어진 APK 에서 읽는다. `apksigner` 는 Android SDK 의 `build-tools/<버전>/` 에 있고, 출력의 `certificate SHA-256 digest` 값을 그대로 적는다. 저장소의 공개 키 지문은 서버에 이미 들어 있어 `ASSETLINKS_EXTRA_SHA256` 은 내 키로 서명할 때만 필요하다.
+
+```sh
+apksigner verify --print-certs app/build/outputs/apk/prod/debug/app-prod-debug.apk
+```
+
 내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다([자기 앱 짓기](docs/own-app.md) — 포크의 GitHub Actions 로 릴리스 APK 를 내는 길도 여기 있다). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
 
 ```
 ANDROID_PACKAGE=<내 것.앱 이름>
-ASSETLINKS_EXTRA_SHA256=<서명 키의 SHA256 지문>
+ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 ```
 
-푸시 알림은 `FCM_SERVICE_ACCOUNT_JSON`([Firebase](docs/keys.md#firebase푸시-알림))이 비어 있으면 앱이 켜져 있는 동안에만 온다.
+앱을 보고 있는 동안에는 어느 탭이든 알림을 띄우지 않고 결과를 채팅에 보여 준다. 뒤에 있거나 꺼진 앱에 알림을 보내려면 `FCM_SERVICE_ACCOUNT_JSON`([Firebase](docs/keys.md#firebase푸시-알림))이 필요하다. 비어 있으면 홈 뒤의 앱은 안드로이드가 곧 멈춰 작업 끝·예약 알림이 오지 않는다. 홈으로 가는 순간 답을 기다리던 허락·입력 요청과 걸려 오는 중인 연습 전화만 알린다.
 
 ### 고치고 다시 띄우기
 
@@ -275,7 +288,7 @@ ASSETLINKS_EXTRA_SHA256=<서명 키의 SHA256 지문>
 
 ### 연습용 모델
 
-키 없이 [정해 둔 말](docs/dev-llm.md)만 알아듣는다. `.env` 에 `ANTHROPIC_API_KEY` 대신 넣는다.
+키 없이 [정해 둔 말](docs/dev-llm.md)만 알아듣는다. `.env` 에 `ANTHROPIC_API_KEY` 대신 넣는다. 로그인·주문·결제를 해 볼 [가짜 가게](docs/dev-llm.md#내-서버에서)가 함께 뜬다.
 
 ```
 COMPOSE_PROFILES=stub
@@ -312,7 +325,7 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 
 | 수준 | 묻는 때 |
 |---|---|
-| 매번 허락 받기 | 사이트를 바꾸거나 무언가 보내기 전마다 |
+| 매번 허락 받기 | 사이트를 바꾸거나 무언가 보내기 전마다. 조회·검색·읽기·문서 정리·예약은 묻지 않는다 |
 | 되돌리기 힘든 일만 허락 받기 | 주문·결제·전송·삭제 전 |
 | 필요할 때만 허락 받기 | 곤란해질 수 있다고 피클이 판단할 때 |
 
