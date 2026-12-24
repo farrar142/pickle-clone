@@ -30,9 +30,22 @@ const device = () => ({ id: randomUUID(), model: 'Pixel', appVersion: '1.0' });
 type Device = ReturnType<typeof device>;
 const PASSWORD = 'correct-horse-battery';
 
+/** 시험이 읽는 응답 칸. */
+type Body = {
+  accessToken: string;
+  refreshToken: string;
+  flowId: string;
+  signupToken: string;
+  trustToken: string;
+  status: string;
+  recoveryCodes: string[];
+  user: { id: string };
+  error: { code: string };
+};
+
 const post = async (path: string, payload: object, ip = newIp()) => {
   const res = await h.app.inject({ method: 'POST', url: `/v1/auth/password/${path}`, payload, remoteAddress: ip });
-  return { status: res.statusCode, body: res.json() as Record<string, any> };
+  return { status: res.statusCode, body: res.json() as Body };
 };
 /** 다음 메일을 사건으로 기다린다. */
 const mailTo = async (to: string) => {
