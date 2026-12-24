@@ -12,10 +12,10 @@ import { spawn } from 'node:child_process';
 import type { PcLevel } from '@pickle/pc-protocol';
 import { newBridgeConfig, startBridge } from '../src/bridge.js';
 import { launchChrome as launchInstalled } from '../src/chromeLaunch.js';
-import { registerWindowsHost, unregisterWindowsHost, writeHostFiles } from '../src/nativeHost.js';
+import { writeHostFiles } from '../src/nativeHost.js';
 import { bindPopup } from '../src/popup.js';
 import { fileURLToPath } from 'node:url';
-import { EXTENSION_DIR, OTHER_EXTENSION_DIR, startPickle } from './harness.js';
+import { EXTENSION_DIR, OTHER_EXTENSION_DIR, registerHost, startPickle } from './harness.js';
 import { startSite } from './site.js';
 
 const chrome = findChrome();
@@ -330,8 +330,7 @@ describe.skipIf(chrome?.mode !== 'flag' || !process.env.PC_E2E)('꺼진 크롬 �
     const profile = join(dir, 'profile');
     mkdirSync(join(profile, 'NativeMessagingHosts'), { recursive: true });
     copyFileSync(manifestPath, join(profile, 'NativeMessagingHosts', 'com.pickle.pc.json'));
-    const key = 'HKCU\\Software\\Google\\Chrome for Testing\\NativeMessagingHosts\\com.pickle.pc';
-    if (process.platform === 'win32') registerWindowsHost(manifestPath, key);
+    const unregister = registerHost(manifestPath);
     const child = launchInstalled(chrome!.exe, [
       `--user-data-dir=${profile}`,
       `--load-extension=${EXTENSION_DIR}`,
@@ -349,7 +348,7 @@ describe.skipIf(chrome?.mode !== 'flag' || !process.env.PC_E2E)('꺼진 크롬 �
       else process.kill(-child.pid!, 'SIGKILL');
       await exited;
       await bridge.close();
-      if (process.platform === 'win32') unregisterWindowsHost(key);
+      unregister();
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
