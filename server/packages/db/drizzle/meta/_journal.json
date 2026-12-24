@@ -127,6 +127,13 @@
       "when": 1798081122436,
       "tag": "0017_past_rawhide_kid",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798084021751,
+      "tag": "0018_clear_young_avengers",
+      "breakpoints": true
     }
   ]
 }

@@ -388,7 +388,7 @@ stateDiagram-v2
 
 `resultText` 가 없는 답한 카드는 `@2` 번들도 ✔·✕·↻ 줄로 그린다(서버를 바꾸는 사이). `answerText` 의 뜻은 그대로다.
 
-다른 카드: `connect-card` 의 `scopeText`(읽는 범위 한 줄), `calendar-add-card` 의 `quote`(출처가 있을 때 일정 제목), `briefing-card` 의 `sections[].external`, `peer-card` 의 `firstExternal`(받은 첫 말). 일정 카드는 `open`·`failed` 에서 「넣지 않기」를 고를 수 있고 고르면 「일정에 넣지 않았어요」다. 부탁 카드에서 내가 답할 질문은 「내 답이 필요해요」다.
+다른 카드: `connect-card` 의 `scopeText`(읽는 범위 한 줄), `calendar-add-card` 의 `quote`(출처가 있을 때 일정 제목), `briefing-card` 의 `sections[].external`, `peer-card` 의 `firstExternal`(받은 첫 말). 일정 카드는 `open`·`failed` 에서 「넣지 않기」를 고를 수 있고 고르면 「일정에 넣지 않았어요」다. 부탁 카드에서 내가 답할 질문은 「내 답이 필요해요」다. 채팅의 용건 카드는 답할 차례(`open`)에만 노란 테두리·머리띠(「확인해 주세요」·「내 답이 필요해요」)를 두르고 「자세히」는 글자 링크다. 기다림·끝남은 조용한 말풍선 그대로다.
 
 ## 6. 도구
 

@@ -24,3 +24,4 @@ export * from './gate.js';
 export * from './peer.js';
 export * from './ownerPeer.js';
 export * from './schedule.js';
+export * from './pc.js';

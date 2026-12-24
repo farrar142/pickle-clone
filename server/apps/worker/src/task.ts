@@ -3,10 +3,10 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
-import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, type TaskCardState } from '@pickle/events';
+import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, createPermissionCardTx, type PermissionCardState, type TaskCardState } from '@pickle/events';
 import { changeInstruction } from './chatAnswer.js';
 import { ResultFiles, saveResultFiles } from './artifacts.js';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
@@ -19,9 +19,12 @@ import { transitionTask } from './taskState.js';
 import { loadTaskTools, type Features } from './feature.js';
 import { cardTitleOps, hasClosedCard, retitleOps } from './retitle.js';
 import { shopOf, withSiteRow } from './siteRow.js';
-import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
+import { answeredCardOf, askPermission, awaitAnswer, openWait, DEFAULT_PERMISSION_LIMITS, isResumable, markReleased, optionLabelOf, requestCount, type Opened, type PermissionLimits, type ResumeState, type WaitInput } from './permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, purchaseApproval, spendApproval, spendOnPress, pressesPayButton, LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT, ASK_FIRST_TEXT } from './purchase.js';
 import { redactDeep } from './redact.js';
+import { openCardView } from '@pickle/protocol';
+import type { PcApproval } from '@pickle/pc-protocol';
+import { isPcModeTool, isPcUser, recordPcCommand, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
@@ -47,6 +50,8 @@ export interface Handoff {
   doneResults?: Array<{ call: AgentCall; ok: boolean; text: string }>;
   /** 대화 차례의 프롬프트에 넣은 확정한 약속(명세 05 §6). 작업은 부를 때마다 다시 읽는다. */
   appointments?: string[];
+  /** 서버 작업이 `use_pc` 로 내 PC 에 옮겨 갈 때까지의 상태. */
+  moved?: ResumeState['state'];
 }
 
 export interface TaskDeps {
@@ -85,6 +90,10 @@ export interface TaskDeps {
   resumeQueue?: ResumeQueue;
   /** 브라우저 직접 조작. 없으면 도구를 모델에 보이지 않는다. */
   live?: LiveDeps;
+  /** 내 PC 작업. 없거나 `PC_USER_IDS` 에 없으면 `use_pc` 를 주지 않는다. */
+  pc?: PcDeps;
+  /** 서버 작업을 `pc-task` 큐로 옮긴다. */
+  pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
 }
 
 type ToolResults = Parameters<typeof toolResultMessage>[0];
@@ -130,12 +139,18 @@ async function withStall<T>(ms: number, at: string | (() => string), fn: (signal
 }
 
 const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : 'error';
+  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : e instanceof PcOfflineError ? 'pc_offline' : 'error';
 class StepLimitError extends Error {}
 /** 예약한 작업이 대기를 뺀 시간 한도를 넘겼다. */
 class TimeLimitError extends Error {}
 /** 직접 조작을 기다리던 화면을 잃었고 이어 갈 수 없다(SIGTERM·컨테이너 죽음). */
 class TakeoverLostError extends Error {}
+/** 꺼진 PC 를 하루 동안 기다렸다. */
+class PcOfflineError extends Error {}
+const PC_REFUSED_TEXT = '사용자가 거절해 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
+const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
+/** PC 에 흔적이 남는 도구. */
+const PC_ACTION_TOOLS = ['pc_run', 'pc_delete', 'file_write'];
 const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
@@ -307,10 +322,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const askedHosts: Record<string, string> = { ...saved?.state.flags.askedHosts };
   /** 「이미 허락받았다」고 한 번 돌려보낸 승인. 다시 물으면 카드를 띄운다. */
   const reminded = new Set<string>();
-  // 부탁 작업에는 비밀 보관이 없다: 로그인·카드 입력은 주인이 직접 조작으로 한다.
-  const vault = peer ? undefined : deps.vault;
+  /** 내 PC 에서 하는 작업: 서버 컴퓨터를 열지 않는다. */
+  const pcMode = task.pcTask;
+  const pcAllowed = !peer && isPcUser(deps.pc, userId);
+  // 부탁 작업에는 비밀 보관이 없다: 로그인·카드 입력은 주인이 직접 조작으로 한다. PC 작업에도 없다.
+  const vault = peer || pcMode ? undefined : deps.vault;
   /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
-  const isAsk = (name: string): boolean => name === ASK_PERMISSION || name === REQUEST_TAKEOVER || (vault !== undefined && isVaultRequestName(name));
+  const isAsk = (name: string): boolean => name === ASK_PERMISSION || name === REQUEST_TAKEOVER || name === 'pc_wait' || (vault !== undefined && isVaultRequestName(name));
   /** 밖으로 나가는 글에서 푼 값을 가린다(명세 §6). */
   const redact = async (text: string): Promise<string> => (session?.vault ? session.vault.redact(text) : text);
   let messages: ModelMessage[] = [];
@@ -427,10 +445,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 첫 호출이 허락 요청 하나면 컨테이너를 열지 않고 묻는다(명세 §6).
     const asksFirst = !resumeRequestId && !handoff!.truncated && handoff!.calls.length === 1 && ((handoff!.calls[0]!.name === ASK_PERMISSION && parsePermissionInput(handoff!.calls[0]!.input).ok) || (vault !== undefined && ['access', 'card'].includes(inputFormOf(handoff!.calls[0]!.name) ?? '')));
     // 재개는 같은 taskId 의 남은 흔적을 먼저 지운다.
-    if (resumeRequestId) await deps.computer.cleanup?.({ taskId });
+    if (resumeRequestId && !pcMode) await deps.computer.cleanup?.({ taskId });
     // 예약한 작업은 컴퓨터를 처음 쓸 때 연다. 쓰던 것을 이어 갈 때만 미리 연다.
     const lazy = runId !== null && !(resumeRequestId && (await usedComputer(db, taskId)));
-    if (!asksFirst && !lazy) session = await openSession();
+    if (pcMode && !pcAllowed) throw new Error('PC 작업을 할 수 없는 배포다');
+    if (!asksFirst && !lazy && !pcMode) session = await openSession();
     // 경과 시간에서 허락을 기다린 시간은 뺀다.
     let startedAt = request && task.startedAt ? new Date(task.startedAt.getTime() + (now().getTime() - request.createdAt.getTime())) : now();
     if (!(await transitionTask(db, taskId, 'running', { startedAt }))) return;
@@ -456,9 +475,15 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
       const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
-      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(deps.live ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
-    const tools = { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...feature.tools };
+    const tools = pcMode
+      ? { ...pcToolSet(), ...usePcToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
+      : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...(pcAllowed ? usePcToolSet() : {}), ...feature.tools };
+    /** 내려놓았던 PC 호출. 답이 온 뒤 같은 순번으로 다시 한다. */
+    let pcResume: { callId: string; seq: number; approval?: PcApproval; refused?: string } | null = null;
+    /** 내려놓을 때까지 나온 같은 응답의 결과. */
+    let carried: ToolResults = [];
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
     let declined = false;
     /** 모델이 「막혀서 하지 못했다」고 알렸다. */
@@ -490,7 +515,42 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (!session) return '';
       return session.vault ? session.vault.currentSite().then((s) => s.host, () => '') : lastHost;
     };
-    if (request && saved) {
+    if (request && saved && request.kind === 'pc') {
+      const data = request.pc!;
+      const held = saved.pc!;
+      if (request.answeredBy === 'expired' && data.type !== 'approve') throw new PcOfflineError('꺼진 PC 를 하루 동안 기다렸다');
+      const declinedByButton = request.answeredBy === 'button' && declinesOption(request.options, request.optionId);
+      if (declinedByButton && data.type !== 'approve') throw new StoppedError();
+      const steps = await db.select({ seq: taskSteps.seq }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+      seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
+      ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
+      acted = saved.state.flags.acted === true;
+      touched = saved.state.flags.everTouched === true;
+      stepBase = saved.state.flags.stepBase ?? 0;
+      askBase = saved.state.flags.askBase ?? 0;
+      pcResume = { callId: held.call.id, seq: held.seq };
+      if (data.type === 'pick') {
+        const picked = data.choices.find((c) => c.optionId === request.optionId)?.pcId;
+        if (picked) await db.update(tasks).set({ pcId: picked }).where(eq(tasks.id, taskId));
+      }
+      if (data.type === 'approve') {
+        if (declinedByButton) {
+          pcResume.refused = PC_REFUSED_TEXT;
+          declined = true;
+          await recordPcCommand(db, { userId, pcId: data.request.pcId, taskId, seq: held.seq, tool: data.request.tool, input: data.request.input, outcome: 'rejected' });
+        } else if (request.answeredBy === 'button' && data.signature) pcResume.approval = { nonce: data.request.nonce, signature: data.signature };
+        // 답이 온 뒤에는 원문을 남기지 않는다.
+        const hidden = { ...data.request, input: redactPcInput(data.request.input) };
+        await db.update(permissionRequests).set({ pc: { ...data, request: hidden } }).where(eq(permissionRequests.id, request.id));
+        const [asked] = await db.select({ id: cards.id }).from(cards).where(eq(cards.requestId, request.id));
+        if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }] });
+      }
+      const instruction = await afterAnswer(request.id);
+      if (request.answeredBy === 'chat' && !request.optionId) pcResume.refused = PC_CHANGED_TEXT + instruction;
+      messages = saved.messages;
+      pending = [held.call, ...held.rest];
+      carried = saved.results ?? [];
+    } else if (request && saved) {
       const steps = await db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
       stepBase = request.answeredBy === 'chat' && !request.optionId ? seq : (saved.state.flags.stepBase ?? 0);
@@ -517,6 +577,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       messages = [...asOfHandoff(handoff!.messages), ...(handoff!.doneResults?.length ? [toolResultMessage(handoff!.doneResults)] : [])];
       pending = handoff!.calls;
       truncated = handoff!.truncated === true;
+      if (handoff!.moved) {
+        const steps = await db.select({ seq: taskSteps.seq }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
+        seq = steps.at(-1)?.seq ?? 0;
+        ({ fileWriteTried, fileWritten, lastToolOk } = handoff!.moved.flags);
+        resultFiles.restore(handoff!.moved.resultFiles);
+      }
     }
 
     /** 인증번호 카드에 답이 없었다: 이어 가는 길에서 비밀번호를 거듭 넣지 않는다. */
@@ -822,7 +888,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         }
       } else if (pending.length > 0) {
         if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
-        const results: ToolResults = [];
+        const results: ToolResults = carried;
+        carried = [];
+        /** PC 를 기다리며 내려놓는 호출. */
+        let pcWait: { call: AgentCall; seq: number; rest: AgentCall[]; wait: PcWait } | null = null;
         /** 이 호출은 확인 카드를 띄운다. 남은 호출은 실행하지 않는다. */
         let confirm: { call: AgentCall; request: InputRequest } | null = null;
         // 출력 상한에 걸리면 잘린 것은 마지막 호출뿐이다(모델 출력은 순서대로 나온다). 앞의 온전한 호출까지 버리면
@@ -846,7 +915,17 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             results.push({ call, ok: true, text: gaveUp ? END_UNABLE_RESULT : END_DECLINED_RESULT });
             continue;
           }
-          const isAction = ACTION_TOOLS.includes(call.name);
+          // 서버 컴퓨터에서 하던 일을 내 PC 로 옮긴다: 지금까지를 넘겨 적고 `pc-task` 큐에 다시 선다.
+          if (call.name === USE_PC && pcAllowed && !pcMode && !cut && deps.pcQueue) {
+            const moved: Handoff = { provider, messages: shrinkHistory(messages), calls: pending.slice(index), ...(results.length > 0 ? { doneResults: results } : {}), moved: resumeState([]).state };
+            await db.update(tasks).set({ pcTask: true, handoff: moved, resume: null }).where(eq(tasks.id, taskId));
+            if (!(await transitionTask(db, taskId, 'queued'))) return;
+            await patch([{ op: 'replace', path: '/status', value: 'queued' }]);
+            await deps.pcQueue.enqueue(taskId, userId);
+            return;
+          }
+          const resumed = pcResume?.callId === call.id ? pcResume : null;
+          const isAction = ACTION_TOOLS.includes(call.name) || (pcMode && PC_ACTION_TOOLS.includes(call.name));
           const overLimit = !cut && limitRefused && isAction;
           let held = overLimit || (!cut && mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, messages));
           let refusal = ASK_FIRST_TEXT;
@@ -856,7 +935,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             refusal = PEER_BLOCKED_TEXT;
           }
           if (overLimit) blockedActions += 1;
-          seq += 1;
+          const callSeq = resumed ? resumed.seq : ++seq;
           const startedStep = now();
           if (call.name === 'file_write') fileWriteTried = true;
           if (!cut && !held && isAction) {
@@ -864,10 +943,26 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             if (permissionAnswered) touchedAfterAnswer = true;
           }
           if (!peer && !cut && !held && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
-          const ran: VaultFillOutcome = cut || held
+          let skippedPc = false;
+          let ranPc: PcRan | null = null;
+          if (pcMode && !cut && !held && !resumed?.refused && (call.name === USE_PC || isPcModeTool(call.name))) {
+            attempting ||= isAction;
+            ranPc = await runPcTool({ db, redis, pc: deps.pc!, store: deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `${pc.name} PC 에서 실행하는 중` }] : [])]) }, call, callSeq, resumed?.approval ? { approval: resumed.approval } : {});
+            if ('wait' in ranPc) {
+              pcWait = { call, seq: callSeq, rest: pending.slice(index + 1), wait: ranPc.wait };
+              attempting = false;
+              break;
+            }
+            skippedPc = 'skipped' in ranPc;
+          }
+          const ran: VaultFillOutcome = resumed?.refused
+            ? { ok: false, label: '실행하지 않았어요', text: resumed.refused }
+            : ranPc && 'outcome' in ranPc
+              ? ranPc.outcome
+              : cut || held
             ? { ok: false, label: stepLabel(call.name, call.input, { failed: true }), text: cut ? TRUNCATED_CALL_TEXT : overLimit ? LIMIT_BLOCKED_TEXT : refusal }
-            : isComputerToolName(call.name)
-              ? await runTool(call, seq, isAction)
+            : isComputerToolName(call.name) && !pcMode
+              ? await runTool(call, callSeq, isAction)
               : call.name === VAULT_FILL && vault
                 ? await withStall(stallMs, 'vault_fill', () => ((attempting = true), fill(call)))
                 : runId && call.name === 'look_up' && (await lookUpCount(db, taskId)) >= LOOK_UPS_PER_RUN
@@ -881,7 +976,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             continue;
           }
           const outcome = ran;
-          if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
+          if (cut) logFailure('tool_call_truncated', { taskId, seq: callSeq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           const input = await redactDeep(call.input, redact);
           resultFiles.record({ ...call, input }, outcome);
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
@@ -890,8 +985,15 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (permissionAnswered && outcome.ok && isAction) acted = true;
           if (outcome.ok && (isAction || call.name === 'file_write')) refusedIdle = false;
           if ((isComputerToolName(call.name) || call.name === VAULT_FILL) && !cut && !held && !computerGone && !computerDenied) lastToolOk = outcome.ok; // 잘려서 버렸거나 새 허락 전이라 막은 호출은 도구가 실패한 것이 아니다
+          if (skippedPc) computerDenied = true;
+          if (pcMode && isPcOnlyToolName(call.name) && !cut && !held) lastToolOk = outcome.ok;
+          // 거절은 도구의 실패가 아니다.
+          if (resumed?.refused) {
+            lastToolOk = true;
+            refusedIdle = true;
+          }
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
-          await db.insert(taskSteps).values({ taskId, seq, tool: call.name, label: outcome.label, input: loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
+          await db.insert(taskSteps).values({ taskId, seq: callSeq, tool: call.name, label: outcome.label, input: pcMode ? redactPcInput(loggedInput(input) as Record<string, unknown>) : loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
           const found = (outcome.receipts ?? []).filter((r) => !receipts.includes(r));
           receipts.push(...found);
@@ -899,12 +1001,34 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (found.length > 0) await spendApproval(db, taskId, now());
           await patch([
             ...(found.length > 0 ? [{ op: 'add' as const, path: '/receipts', value: [...receipts] }] : []),
-            { op: 'add', path: '/steps/-', value: { seq, tool: call.name, label: outcome.label } },
+            { op: 'add', path: '/steps/-', value: { seq: callSeq, tool: call.name, label: outcome.label } },
             { op: 'replace', path: '/currentLabel', value: outcome.label },
           ]);
           results.push({ call, ok: outcome.ok, text: outcome.text, ...(outcome.image ? { image: outcome.image } : {}) });
         }
-        if (!confirm) messages.push(toolResultMessage(results));
+        if (pcWait) {
+          // 기다림 줄은 따로 센다: 내려놓은 호출의 순번은 PC 가 같은 일인지 보는 값이라 비워 둔다.
+          seq += 1;
+          const { wait } = pcWait;
+          const asked = await openWait({ db, redis }, { ...limits, holdSeconds: wait.holdSeconds }, { userId, taskId, taskCardId: card.id, callId: pcWait.call.id, resume: { ...resumeState(results), pc: { call: pcWait.call, seq: pcWait.seq, rest: pcWait.rest } }, now: now(), noContainer: true }, {
+            request: { kind: 'pc', pc: wait.data, emoji: '💻', title: wait.title, rows: wait.rows, options: wait.options },
+            createCard: (tx, requestId) => {
+              const state: PermissionCardState = { requestId, emoji: '💻', title: wait.title, ...openCardView(wait), status: 'open', answerText: null, answeredBy: null };
+              const pc = wait.data.type === 'approve' ? { ...wait.data.request, ...(wait.data.explain ? { explain: wait.data.explain } : {}) } : undefined;
+              return createPermissionCardTx(tx, { userId, taskId, requestId, state: { ...state, ...(pc ? { pc } : {}) } });
+            },
+            step: { tool: 'pc_wait', label: wait.stepLabel, input: {} },
+            waitingLabel: wait.waitingLabel,
+          });
+          if (!('error' in asked)) {
+            await follow();
+            await publishStatus(redis, userId, null);
+            void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: wait.title }).catch(() => {});
+            return;
+          }
+          // 그만두거나 바꾸라는 말이 먼저 왔다.
+          messages.push(toolResultMessage([...results, ...[pcWait.call, ...pcWait.rest].map((call) => ({ call, ok: false, text: asked.error }))]));
+        } else if (!confirm) messages.push(toolResultMessage(results));
         else if (!(await waitFor(confirm.call, inputWait(confirm.request), results))) return;
         // 막았는데도 거듭 누르면 모델을 더 부르지 않고 끝낸다.
         if (blockedActions >= BLOCKED_ACTIONS_MAX && (await sealTask(db, taskId))) break;
@@ -924,7 +1048,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         changed = true;
       }
       // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
-      if (!computerGone && !lazy) session ??= await openSession();
+      if (!computerGone && !lazy && !pcMode) session ??= await openSession();
       if (runId && now().getTime() - startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
       const step = await askModel({ system, messages, tools });
       messages.push(...step.responseMessages);

@@ -32,6 +32,7 @@ import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.interpreter.Bundle
 import kr.co.sandcorp.pickle.interpreter.BundleAction
 import kr.co.sandcorp.pickle.interpreter.BundleView
+import kr.co.sandcorp.pickle.interpreter.Value
 import kr.co.sandcorp.pickle.interpreter.FileBadge
 import kr.co.sandcorp.pickle.interpreter.formatBytes
 import kr.co.sandcorp.pickle.interpreter.parseBundle
@@ -171,7 +172,9 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
             (it is BundleAction.AnswerPeer && (!hold.armed || it.proposalId in ui.peer.answering))
     }
     val card = snapshot.state as? JsonObject
-    if (bundle.name == PERMISSION_CARD && card?.get("pc") is JsonObject) {
+    if (bundle.name == PEER_CARD && value.cardStatus() == "open") {
+        Box(hold.modifier) { PeerAskCard(bundle, value, ui.now, blocked, send) }
+    } else if (bundle.name == PERMISSION_CARD && card?.get("pc") is JsonObject) {
         PcCommandCard(card, requestId, state, ui.now, { hold.armed }, hold.modifier) { requestId?.let { ui.onAnswerPermission(it, "deny") } }
     } else if (bundle.name == PERMISSION_CARD) {
         PermissionCard(bundle, snapshot.state, requestId, state, ui.now, hold.modifier, blocked, send)
@@ -179,6 +182,19 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
             BundleView(bundle, value, ui.now, onAction = send, blocked = blocked)
         }
+    }
+}
+
+/** 답할 차례인 용건 카드: 노란 테두리·머리띠. 머리띠와 같은 상태 글은 되풀이하지 않는다. */
+@Composable
+private fun PeerAskCard(bundle: Bundle, value: Value, now: String, blocked: (BundleAction) -> Boolean, onAction: (BundleAction) -> Unit) {
+    val fields = (value as? Value.Obj)?.fields.orEmpty()
+    // 확인은 제안 id 가 있고 질문은 없다.
+    val band = if (fields["proposalId"] is Value.Str) R.string.peer_check else R.string.peer_needs_answer
+    val repeated = (fields["statusText"] as? Value.Str)?.v == stringResource(band)
+    val shown = if (repeated) Value.Obj(fields + ("statusText" to Value.Str(""))) else value
+    BundleCardFrame("open", band) { frame ->
+        BundleView(bundle, shown, now, onAction = onAction, blocked = blocked, frame = frame)
     }
 }
 
@@ -240,6 +256,7 @@ private fun PermissionCard(
 }
 
 private const val PERMISSION_CARD = "permission-card"
+private const val PEER_CARD = "peer-card"
 
 /** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
 @Composable

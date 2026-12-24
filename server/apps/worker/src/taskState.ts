@@ -8,7 +8,8 @@ const NEXT: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   queued: ['provisioning', 'failed', 'succeeded'],
   // `queued`·`awaiting_permission` 으로 돌아가는 것은 도구를 하나도 실행하기 전에 물러난 때뿐이다(칸이 다 참·worker 죽음).
   provisioning: ['running', 'failed', 'succeeded', 'queued', 'awaiting_permission'],
-  running: ['succeeded', 'failed', 'awaiting_permission'],
+  running: ['succeeded', 'failed', 'awaiting_permission', 'queued'],
+  // `running` → `queued` 는 내 PC 로 옮겨 `pc-task` 큐에 다시 설 때뿐이다(명세 08 §7).
   // 허락 대기는 답이 올 때까지 남는다. 실패로 가는 것은 직접 조작을 기다리던 화면이 닫힌 때뿐이다(넷째 조각 명세 §6).
   // `succeeded` 는 새 부탁이 대신해 닫는 길이다(명세 §6 「채팅으로 한 답」).
   awaiting_permission: ['running', 'provisioning', 'succeeded', 'failed'],

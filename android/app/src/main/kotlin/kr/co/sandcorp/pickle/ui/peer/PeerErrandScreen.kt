@@ -142,7 +142,14 @@ internal fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Un
     if (stopping) {
         PickleConfirmDialog(
             title = stringResource(R.string.peer_stop_title, errand.contactName),
-            message = stringResource(R.string.peer_stop_message, errand.contactName),
+            message = stringResource(
+                when (errand.stopNotifies) {
+                    true -> R.string.peer_stop_message_alerted
+                    false -> R.string.peer_stop_message_quiet
+                    null -> R.string.peer_stop_message
+                },
+                errand.contactName,
+            ),
             confirm = stringResource(R.string.peer_stop),
             dismiss = stringResource(R.string.peer_dismiss),
             danger = true,

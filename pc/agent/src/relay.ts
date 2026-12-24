@@ -18,11 +18,13 @@ export type ExtensionEvent =
   | { type: 'reattaching'; tabId: number }
   | { type: 'reattached'; tabId: number }
   | { type: 'event'; tabId: number; sessionId?: string; method: string; params: Record<string, unknown> }
+  /** 새 탭이 집 안 꼴의 주소를 열려 해 크롬이 막아 뒀다. */
+  | { type: 'popupHeld'; tabId: number; url: string }
   | { type: 'log'; text: string }
   | { type: 'gone' };
 
 export interface ExtensionLink {
-  request(op: 'createTab' | 'closeTab' | 'send', args: Record<string, unknown>): Promise<unknown>;
+  request(op: 'createTab' | 'closeTab' | 'send' | 'resume' | 'status', args: Record<string, unknown>): Promise<unknown>;
   onEvent(listener: (e: ExtensionEvent) => void): void;
 }
 
@@ -59,6 +61,9 @@ interface Tab {
   info: TargetInfo;
   openerId?: string;
   setup: Array<{ method: string; params: Record<string, unknown> }>;
+  /** 문서 요청을 멈춰 보게 만든 뒤에 풀린다. */
+  ready: Promise<unknown>;
+  announced?: boolean;
   /** 다시 붙는 동안 새 명령은 여기서 기다린다. */
   restored?: { done: Promise<void>; resolve(): void };
 }
@@ -85,6 +90,11 @@ export interface RelayOptions {
   userAgent: string;
   /** 거절한 명령 이름(값은 싣지 않는다). */
   onRejected?: (method: string) => void;
+  /**
+   * 문서 요청(주 화면·프레임, 리다이렉트마다)을 보내기 직전. false 나 오류면 보내지 않는다.
+   * 새 탭·팝업의 첫 요청은 붙기 전에 나간다: 집 안 꼴의 주소만 확장이 막아 두고 여기에 묻는다(이름을 풀어야 아는 것은 지나간다).
+   */
+  gate?: (request: { url: string; method: string; tabId: number }) => boolean | Promise<boolean>;
   /** 확장이 탭에서 떨어졌다. 사용자가 알림 띠에서 「취소」하면 `canceled_by_user`. */
   onDetached?: (reason: string) => void;
 }
@@ -101,7 +111,38 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
 
   const targetInfo = (tab: Tab): object => ({ ...tab.info, type: 'page', attached: true, canAccessOpener: false, browserContextId: CONTEXT_ID, ...(tab.openerId ? { openerId: tab.openerId } : {}) });
 
-  const announce = (tab: Tab): void => send({ method: 'Target.attachedToTarget', params: { sessionId: tab.sessionId, targetInfo: targetInfo(tab), waitingForDebugger: false } });
+  // 문서만 멈춘다. 이미지·스크립트·`fetch` 는 보지 않는다.
+  const guard = async (tabId: number, sessionId?: string): Promise<unknown> =>
+    o.gate && link.request('send', { tabId, sessionId, method: 'Fetch.enable', params: { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }] } });
+
+  const allowed = async (request: { url: string; method: string; tabId: number }): Promise<boolean> => {
+    try {
+      return await o.gate!(request);
+    } catch (e) {
+      console.error((e as Error).message);
+      return false;
+    }
+  };
+
+  const popupHeld = async (tabId: number, url: string): Promise<void> => {
+    await tabs.get(tabId)?.ready;
+    if (o.gate && (await allowed({ url, method: 'GET', tabId }))) await link.request('send', { tabId, method: 'Page.navigate', params: { url } });
+    else await link.request('closeTab', { tabId });
+  };
+
+  const paused = async (tabId: number, sessionId: string | undefined, params: Record<string, unknown>): Promise<void> => {
+    const { requestId, request } = params as { requestId: string; request: { url: string; method: string } };
+    const go = await allowed({ url: request.url, method: request.method, tabId });
+    // 'Aborted' 는 오류 화면 없이 있던 화면에 남긴다.
+    const [method, extra] = go ? ['Fetch.continueRequest', {}] : ['Fetch.failRequest', { errorReason: 'Aborted' }];
+    await link.request('send', { tabId, sessionId, method, params: { requestId, ...extra } }).catch(() => {});
+  };
+
+  const announce = (tab: Tab): void => {
+    if (tab.announced) return;
+    tab.announced = true;
+    send({ method: 'Target.attachedToTarget', params: { sessionId: tab.sessionId, targetInfo: targetInfo(tab), waitingForDebugger: false } });
+  };
 
   const forget = (tabId: number): void => {
     const tab = tabs.get(tabId);
@@ -120,6 +161,8 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
       send({ sessionId: tab.sessionId, method: 'Target.detachedFromTarget', params: { sessionId: id } });
     }
     send({ sessionId: tab.sessionId, method: 'Runtime.executionContextsCleared', params: {} });
+    // 문서 요청을 다시 멈춰 보지 못하면 이 탭에는 명령을 보내지 않는다.
+    await guard(tab.tabId).catch(() => tab.setup.splice(0) && link.request('closeTab', { tabId: tab.tabId }));
     for (const { method, params } of tab.setup) await link.request('send', { tabId: tab.tabId, method, params }).catch(() => {});
     tab.restored?.resolve();
     tab.restored = undefined;
@@ -128,13 +171,19 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
   link.onEvent((e) => {
     if (e.type === 'tab') {
       if (tabs.has(e.tabId)) return;
-      const tab: Tab = { tabId: e.tabId, sessionId: `pickle-tab-${++seq}`, info: e.targetInfo, setup: [], openerId: e.openerTabId === undefined ? undefined : tabs.get(e.openerTabId)?.info.targetId };
+      const tab: Tab = { tabId: e.tabId, sessionId: `pickle-tab-${++seq}`, info: e.targetInfo, setup: [], ready: Promise.resolve(), openerId: e.openerTabId === undefined ? undefined : tabs.get(e.openerTabId)?.info.targetId };
       tabs.set(e.tabId, tab);
       sessions.set(tab.sessionId, { kind: 'tab', tab });
-      if (autoAttach) announce(tab);
+      // 멈춰 보지 못하는 탭은 쓰지 않는다.
+      tab.ready = guard(e.tabId).then(
+        () => autoAttach && tabs.get(e.tabId) === tab && announce(tab),
+        () => link.request('closeTab', { tabId: e.tabId }).catch(() => {}),
+      );
     } else if (e.type === 'detached') {
       forget(e.tabId);
       o.onDetached?.(e.reason);
+    } else if (e.type === 'popupHeld') {
+      void popupHeld(e.tabId, e.url).catch(() => {});
     } else if (e.type === 'log') {
       console.error(e.text);
     } else if (e.type === 'reattaching') {
@@ -151,10 +200,14 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
     } else if (e.type === 'event') {
       const tab = tabs.get(e.tabId);
       if (!tab) return;
+      if (e.method === 'Fetch.requestPaused') return void paused(tab.tabId, e.sessionId, e.params);
+      const forward = () => send({ sessionId: e.sessionId ?? tab.sessionId, method: e.method, params: e.params });
       const child = e.params.sessionId;
-      if (e.method === 'Target.attachedToTarget' && typeof child === 'string') sessions.set(child, { kind: 'tab', tab, child });
       if (e.method === 'Target.detachedFromTarget' && typeof child === 'string') sessions.delete(child);
-      send({ sessionId: e.sessionId ?? tab.sessionId, method: e.method, params: e.params });
+      if (e.method !== 'Target.attachedToTarget' || typeof child !== 'string') return forward();
+      sessions.set(child, { kind: 'tab', tab, child });
+      // 다른 프로세스의 프레임은 Playwright 가 풀어 주기 전에(멈춰 있는 동안) 켠다. worker 에는 `Fetch` 가 없다.
+      void guard(tab.tabId, child).catch(() => {}).then(forward);
     }
   });
 
@@ -179,6 +232,8 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
         return {};
       case 'Target.setAutoAttach':
         if (!c.sessionId && !autoAttach) {
+          // 이미 있는 탭은 답보다 먼저 알려야 Playwright 가 화면으로 센다.
+          await Promise.all([...tabs.values()].map((t) => t.ready));
           autoAttach = true;
           for (const tab of tabs.values()) announce(tab);
         }
@@ -191,6 +246,8 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
         const { tabId } = (await link.request('createTab', {})) as { tabId: number };
         const tab = tabs.get(tabId);
         if (!tab) throw new Error('연 탭에 붙지 못했다');
+        await tab.ready;
+        if (!tabs.has(tabId)) throw new Error('연 탭에 붙지 못했다');
         if (p.url !== 'about:blank') await link.request('send', { tabId, method: 'Page.navigate', params: { url: p.url } });
         return { targetId: tab.info.targetId };
       }
@@ -259,10 +316,13 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
     ws.on('close', () => {
       client = null;
       autoAttach = false;
+      for (const tab of tabs.values()) tab.announced = false;
       for (const [id, route] of sessions) if (route.kind === 'browser' || id.startsWith('pickle-alias-')) sessions.delete(id);
     });
   });
   await new Promise<void>((resolve) => server.once('listening', resolve));
+  // 확장이 앞서 쓰던 탭을 알려 온다. 새 창 막기는 요청을 멈춰 볼 때만.
+  await link.request('resume', { hold: !!o.gate });
 
   return {
     url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/${token}`,

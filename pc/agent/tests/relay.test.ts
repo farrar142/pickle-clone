@@ -8,6 +8,8 @@ function fakeExtension() {
   const tab = (tabId: number, openerTabId?: number): void => emit({ type: 'tab', tabId, openerTabId, targetInfo: { targetId: `T${tabId}`, type: 'page', title: '', url: 'about:blank' } });
   const link: ExtensionLink = {
     async request(op, args) {
+      // 중계가 열릴 때마다 가는 것은 세지 않는다.
+      if (op === 'resume') return {};
       sent.push({ op, args });
       if (op !== 'createTab') return {};
       tab(2);
@@ -166,5 +168,30 @@ describe('CDP 중계', () => {
     await c.send('Browser.getVersion');
     expect(c.events.at(-1)).toMatchObject({ method: 'Target.detachedFromTarget', params: { targetId: 'T1' } });
     expect(reasons).toEqual(['canceled_by_user']);
+  });
+
+  const paused = (url: string, requestId: string): ExtensionEvent => ({ type: 'event', tabId: 1, method: 'Fetch.requestPaused', params: { requestId, request: { url, method: 'GET' } } });
+
+  it('문이 있으면 탭·프레임의 문서 요청을 멈춰 보고, 거절한 것은 보내지 않는다', async () => {
+    const { ext, c, sessionId } = await attached({ gate: ({ url }) => url.endsWith('/yes') });
+    expect(ext.sent.filter((s) => s.args.method === 'Fetch.enable')).toHaveLength(1);
+    ext.emit({ type: 'event', tabId: 1, method: 'Target.attachedToTarget', params: { sessionId: 'FRAME', targetInfo: { type: 'iframe' } } });
+    ext.emit(paused('http://a.example.test/yes', 'r1'));
+    ext.emit(paused('http://a.example.test/no', 'r2'));
+    await c.send('DOM.getDocument', {}, sessionId);
+    expect(ext.sent.filter((s) => s.args.method === 'Fetch.enable').map((s) => s.args.sessionId)).toEqual([undefined, 'FRAME']);
+    const answers = ext.sent.filter((s) => /^Fetch\.(continue|fail)/.test(String(s.args.method))).map((s) => [s.args.method, (s.args.params as { requestId: string }).requestId]);
+    expect(answers).toEqual([['Fetch.continueRequest', 'r1'], ['Fetch.failRequest', 'r2']]);
+    // 손님은 멈춘 요청을 보지 못한다.
+    expect(c.events.map((e) => e.method)).not.toContain('Fetch.requestPaused');
+  });
+
+  it('막아 둔 새 창은 문이 된다고 하면 열고 아니면 닫는다', async () => {
+    const { ext, c } = await attached({ gate: ({ url }) => url.endsWith('/yes') });
+    ext.sent.length = 0;
+    ext.emit({ type: 'popupHeld', tabId: 1, url: 'http://router/yes' });
+    ext.emit({ type: 'popupHeld', tabId: 1, url: 'http://router/no' });
+    await c.send('Browser.getVersion');
+    expect(ext.sent.map((s) => s.args.method ?? s.op)).toEqual(['Page.navigate', 'closeTab']);
   });
 });

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <title>피클</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <p id="state">PC 프로그램 연결 안 됨</p>
+    <main id="main" hidden>
+      <h1 id="name"></h1>
+      <p id="account"></p>
+      <label>허락 상한
+        <select id="level">
+          <option value="ask_always">매번 허락 받기</option>
+          <option value="ask_irreversible">되돌리기 힘든 일만 허락 받기</option>
+          <option value="ask_when_needed">필요할 때만 허락 받기</option>
+        </select>
+      </label>
+      <button id="stop">지금 멈추기</button>
+      <button id="disconnect" class="danger">끊기</button>
+      <p id="warning" hidden>끊으면 다시 등록해야 해요</p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
