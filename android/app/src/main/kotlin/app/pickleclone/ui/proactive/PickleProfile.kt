@@ -16,7 +16,6 @@ import app.pickleclone.R
 import app.pickleclone.designsystem.OverlayScreen
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.ui.SubPage
-import app.pickleclone.ui.call.CALL_READY
 import app.pickleclone.ui.call.VoiceList
 import app.pickleclone.ui.call.VoiceRow
 import app.pickleclone.ui.call.rememberVoiceChoice
@@ -30,7 +29,7 @@ import app.pickleclone.designsystem.PickleDisc
 
 /** 채팅 머리의 피클을 누르면 여는 프로필. */
 @Composable
-internal fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = CALL_READY) {
+internal fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: Boolean = true) {
     var schedules by rememberSaveable { mutableStateOf(false) }
     var voices by rememberSaveable { mutableStateOf(false) }
     val featureOn = serverFeatureOn()

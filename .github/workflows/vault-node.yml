@@ -20,6 +20,8 @@ env:
 
 jobs:
   plan:
+    # 이미지는 원본 저장소만 올린다(포크는 대문자 이름이면 ghcr 주소가 못 되고, 띄울 때 직접 짓는다).
+    if: github.repository == 'farrar142/pickle-clone'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

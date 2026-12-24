@@ -35,21 +35,21 @@ import app.pickleclone.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null, onChangeServer: (() -> Unit)? = null) {
+fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) {
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
     when (val s = screen) {
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
         }
-        is Screen.Invite, is Screen.Login, is Screen.Email -> SignIn(s, controller, onChangeServer)
+        is Screen.Invite, is Screen.Login, is Screen.Email -> SignIn(s, controller)
         // 온보딩 단계의 뒤로 가기는 앱을 닫지 않고 뒤로 보낸다: 활동이 살아 있어 다시 열면 쓰던 입력이 그대로다(S19).
         // 로그인을 브라우저로 마쳐 뒤로 가기 스택 아래에 Chrome 이 있어도 거기로 끌려가지 않는다.
         is Screen.Terms -> { BackHandler(onBack = onLeaveApp); TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } } }
         is Screen.Profile -> { BackHandler(onBack = onLeaveApp); ProfileScreen(s.error, s.busy) { name, birth -> controller.launch { saveProfile(name, birth) } } }
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
-        Screen.Offline -> OfflineScreen(onChangeServer) { controller.launch { retryConnect() } }
+        Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
         is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalPcs provides pcs, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             val phoneRecord = calls?.phone?.record?.collectAsState()?.value

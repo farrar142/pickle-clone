@@ -26,8 +26,6 @@ import app.pickleclone.protocol.CallAvailability
 import app.pickleclone.ui.activity
 import app.pickleclone.ui.askNotificationAfter
 
-/** 통화 버튼·화면을 앱에 내보일 만큼 채워졌는가. */
-internal const val CALL_READY = !BuildConfig.SELF_SERVER
 
 /** 통화를 여는 자리가 쓰는 것. [availability] 는 서버에 닿지 못하면 null. */
 class CallEntry(

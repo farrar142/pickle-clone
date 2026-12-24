@@ -62,5 +62,8 @@ check '스키마가 바뀌면 낸다' app=true
 
 check '비교할 커밋을 모르면 낸다' app=true 0000000000000000000000000000000000000000
 
+git tag app-1
+TAG_PREFIX=app- check '포크는 자기 태그만 본다' app=false
+
 echo "apk_plan.sh 시험: 통과 $pass, 실패 $fail"
 [ "$fail" = 0 ]

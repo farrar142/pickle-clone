@@ -30,6 +30,11 @@ fun identity(property: String, variable: String, fallback: String): String =
 val baseApplicationId = identity("pickle.applicationId", "PICKLE_APPLICATION_ID", "app.pickleclone.android")
 val serverUrl = identity("pickle.serverUrl", "PICKLE_SERVER_URL", "https://pickle.example.com").trimEnd('/')
 val serverUri = URI(serverUrl)
+// 런처·화면에 보이는 앱 이름. 포크에서 자기 이름을 -Ppickle.appName 이나 PICKLE_APP_NAME 으로 넣는다(스테이징은 그대로).
+val appName = (providers.gradleProperty("pickle.appName").orNull ?: providers.environmentVariable("PICKLE_APP_NAME").orNull)?.trim()?.takeIf { it.isNotEmpty() }
+// resValue 는 안드로이드 문자열 규칙(따옴표·역슬래시·첫 글자 @ ?)을 대신 지켜 주지 않는다.
+fun stringResource(value: String): String =
+    value.replace("\\", "\\\\").replace("'", "\\'").replace("\"", "\\\"").let { if (it.startsWith("@") || it.startsWith("?")) "\\$it" else it }
 // 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
 val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
 val stagingUri = URI(stagingServerUrl)
@@ -61,6 +66,7 @@ android {
         targetSdk = 36
         versionCode = providers.environmentVariable("PICKLE_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = "0.1.${versionCode}"
+        resValue("string", "app_name", stringResource(appName ?: "피클 클론"))
 
         buildConfigField("String", "BASE_APPLICATION_ID", "\"$baseApplicationId\"")
         manifestPlaceholders["basePackage"] = baseApplicationId
@@ -68,8 +74,6 @@ android {
         buildConfigField("String", "LIVE_URL", "\"$liveUrl\"")
         // 앱이 받는 금고 노드의 플랫폼. 서버 응답으로 바뀌지 않는다(명세 03 §4).
         buildConfigField("String", "VAULT_NODE_PLATFORM", "\"local\"")
-        // 내 컴퓨터에 띄운 서버에 붙는 빌드(`self`)만 true.
-        buildConfigField("boolean", "SELF_SERVER", "false")
         // App Link 필터와 평문 허용(로컬 http 서버)이 이 값을 따른다.
         manifestPlaceholders["serverScheme"] = serverUri.scheme
         manifestPlaceholders["serverHost"] = serverUri.host
@@ -88,22 +92,11 @@ android {
             dimension = "env"
             applicationIdSuffix = ".staging"
             versionNameSuffix = "-staging"
+            resValue("string", "app_name", "피클 스테이징")
             buildConfigField("String", "SERVER_BASE_URL", "\"$stagingServerUrl\"")
             buildConfigField("String", "LIVE_URL", "\"$stagingLiveUrl\"")
             manifestPlaceholders["serverScheme"] = stagingUri.scheme
             manifestPlaceholders["serverHost"] = stagingUri.host
-            manifestPlaceholders["cleartext"] = "false"
-        }
-        // 직접 만든 인증서를 쓰는 서버: 주소는 첫 화면에서 넣고 인증서 지문을 고정한다. 푸시·통화·직접 하기는 없다(명세 08 §16).
-        create("self") {
-            dimension = "env"
-            applicationIdSuffix = ".self"
-            versionNameSuffix = "-self"
-            buildConfigField("boolean", "SELF_SERVER", "true")
-            buildConfigField("String", "SERVER_BASE_URL", "\"\"")
-            buildConfigField("String", "LIVE_URL", "\"\"")
-            manifestPlaceholders["serverScheme"] = "https"
-            manifestPlaceholders["serverHost"] = "self.invalid"
             manifestPlaceholders["cleartext"] = "false"
         }
     }
@@ -155,6 +148,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
 
     compileOptions {
@@ -175,9 +169,6 @@ android {
 kotlin {
     jvmToolchain(17)
 }
-
-// `self` 는 Firebase 없이 빌드한다(패키지 이름이 google-services.json 에 없다).
-tasks.matching { it.name.startsWith("processSelf") && it.name.endsWith("GoogleServices") }.configureEach { enabled = false }
 
 // 디자인 미리보기 스크린샷은 -Ppickle.screenshotDir=<폴더> 를 줄 때만 찍는다.
 val screenshotDir = providers.gradleProperty("pickle.screenshotDir").orNull
