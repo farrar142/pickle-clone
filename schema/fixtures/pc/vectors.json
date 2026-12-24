@@ -1,0 +1,276 @@
+{
+  "description": "PC 프로토콜의 서명 벡터(server/packages/pc-protocol, 앱·PC 프로그램·서버가 함께 본다). 열쇠·코드·값은 시험용 가짜다. 글은 UTF-8, 열쇠·서명·해시는 base64url(여백 없음). 폰 서명(ECDSA P-256, DER)은 매번 달라지므로 검증만 한다. PC 서명(Ed25519)과 HMAC 은 같은 값이 나와야 한다.",
+  "keys": {
+    "phonePrivatePkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgERERERERERERERERERERERERERERERERERERERERERGhRANCAAQCF-YX8LZEOSgnj5aZnmmiOk8sFSvfbWzfZuW4AoLU7RlKfevLl3EtLdo8qFqodlpW9F_HWFmWUvKJfGUwbleU",
+    "phonePublicSpki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAhfmF_C2RDkoJ4-WmZ5pojpPLBUr321s32bluAKC1O0ZSn3ry5dxLS3aPKhaqHZaVvRfx1hZllLyiXxlMG5XlA",
+    "otherPhonePublicSpki": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1lqTl3yqPRsIGFL_V6eeRl8WYFdzBLrq1QXdOkhYnPNQGF6JU3LfYiHqOhN1V-Rz_dtnVfBb1QfDxTP86ckShQ",
+    "pcPrivatePkcs8": "MC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH",
+    "pcPublicSpki": "MCowBQYDK2VwAyEA6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+  },
+  "pairing": {
+    "code": "FAKEPAXRCXDE2345",
+    "typed": "fake-paxr-cxde-2345",
+    "codeHash": "kCKXbWHM1uVD1PTgYk7zEaYOWHPqvICuKnxJrHldjlI",
+    "pcMacMessage": "pickle.pc.v1.pair-pc\n[\"MCowBQYDK2VwAyEA6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"]",
+    "pcMac": "Opm5YC6x6tM7BlVMjhSOXblHDd3gx71xKRN2PjEjeMY",
+    "claim": {
+      "pcId": "00000000-0000-4000-8000-0000000000c1",
+      "pcPublicKey": "MCowBQYDK2VwAyEA6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+      "phonePublicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAhfmF_C2RDkoJ4-WmZ5pojpPLBUr321s32bluAKC1O0ZSn3ry5dxLS3aPKhaqHZaVvRfx1hZllLyiXxlMG5XlA",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "displayName": "시험 사용자 \"홍\""
+    },
+    "phoneMacMessage": "pickle.pc.v1.pair-phone\n[\"00000000-0000-4000-8000-0000000000c1\",\"MCowBQYDK2VwAyEA6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\",\"MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAhfmF_C2RDkoJ4-WmZ5pojpPLBUr321s32bluAKC1O0ZSn3ry5dxLS3aPKhaqHZaVvRfx1hZllLyiXxlMG5XlA\",\"00000000-0000-4000-8000-000000000001\",\"시험 사용자 \\\"홍\\\"\"]",
+    "phoneMac": "vzci1fk-NmyULl-tiPCmS7zR4bE7fvGIaFNFkyVP-lc",
+    "start": {
+      "message": "pickle.pc.v1.pair\n[\"kCKXbWHM1uVD1PTgYk7zEaYOWHPqvICuKnxJrHldjlI\",\"MCowBQYDK2VwAyEA6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw\"]",
+      "signature": "FypJnQxOTDJV6EGFrxkhnKcaPvJJY_lHvSl3ra_b_bsbE14ghwYi86mDbyITFESkUGhmTT6iLQtDOuV6re4dAA"
+    },
+    "poll": {
+      "timestamp": 1798070400000,
+      "message": "pickle.pc.v1.poll\n[\"00000000-0000-4000-8000-0000000000c1\",1798070400000]",
+      "signature": "gPDUUuFIwZxp7BshXHpa4vlE8nRJTJrp4bHwFRRL06RTSecJTieVjZZX2wIOt-FygVVt5AYEOwBRwFYY4QuYAA"
+    }
+  },
+  "connect": {
+    "pcId": "00000000-0000-4000-8000-0000000000c1",
+    "nonce": "fake-challenge-1",
+    "message": "pickle.pc.v1.connect\n[\"00000000-0000-4000-8000-0000000000c1\",\"fake-challenge-1\"]",
+    "signature": "C36KRtlnMrvgjt6LugOVaPwJ7U2yuJUYQ7BaerlH4q6lst7uqHzdx7Lv-ZPKr5usxqr9ClcdnrNE_2MjKtAxCg"
+  },
+  "cap": {
+    "cap": {
+      "pcId": "00000000-0000-4000-8000-0000000000c1",
+      "userId": "00000000-0000-4000-8000-000000000001",
+      "level": "ask_irreversible",
+      "serial": 3,
+      "issuedAt": 1798070400000
+    },
+    "message": "pickle.pc.v1.cap\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-000000000001\",\"ask_irreversible\",3,1798070400000]",
+    "signature": "MEUCIQCosPQCpMEERLqR1Ddh_GAgQZNA5xwm2_ATy30iKPHKrwIgLIGrq8ExO-XAFAni7Flg1vYMyqdS7eblw2ifMbbVrp8"
+  },
+  "approvals": [
+    {
+      "name": "run",
+      "input": {
+        "command": "Get-ChildItem \"$env:USERPROFILE\\Downloads\" | Sort-Object Length",
+        "explain": "다운로드 폴더를 크기 순으로 봅니다.",
+        "timeout": 120
+      },
+      "canonicalInput": "{\"command\":\"Get-ChildItem \\\"$env:USERPROFILE\\\\Downloads\\\" | Sort-Object Length\",\"explain\":\"다운로드 폴더를 크기 순으로 봅니다.\",\"timeout\":120}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 1,
+        "tool": "pc_run",
+        "inputHash": "urbgHNhPBpr_F26jaK0nxUITiL64gHP7Zku-LLE17VU",
+        "folder": "C:\\Users\\fake\\피클",
+        "nonce": "fake-nonce-1",
+        "expiresAt": 1798070400000
+      },
+      "message": "pickle.pc.v1.approve\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",1,\"pc_run\",\"urbgHNhPBpr_F26jaK0nxUITiL64gHP7Zku-LLE17VU\",\"C:\\\\Users\\\\fake\\\\피클\",\"fake-nonce-1\",1798070400000]",
+      "signature": "MEUCIQDs6d0h6dDKUPOpeQJhbJLRrLsYvngHhe8hovsNnChQ2wIgMlecLDhng9kvsTLYGzrDVsxqBypSZmXCtmHB2QSdsuc"
+    },
+    {
+      "name": "키 순서와 빈 칸",
+      "input": {
+        "timeout": 30,
+        "explain": "",
+        "cwd": "C:\\Users\\fake\\피클",
+        "command": "dir"
+      },
+      "canonicalInput": "{\"command\":\"dir\",\"cwd\":\"C:\\\\Users\\\\fake\\\\피클\",\"explain\":\"\",\"timeout\":30}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 2,
+        "tool": "pc_run",
+        "inputHash": "5sibN9oDVW_KvGZTAGrgPHpFDXWBEpmy-ThGLnT_g2A",
+        "folder": "C:\\Users\\fake\\피클",
+        "nonce": "fake-nonce-2",
+        "expiresAt": 1798070400001
+      },
+      "message": "pickle.pc.v1.approve\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",2,\"pc_run\",\"5sibN9oDVW_KvGZTAGrgPHpFDXWBEpmy-ThGLnT_g2A\",\"C:\\\\Users\\\\fake\\\\피클\",\"fake-nonce-2\",1798070400001]",
+      "signature": "MEQCIFa8j8x643Ht2A5jLeX9Lv76EWkb4otr0jtrgTlhDuhTAiA94yiY6H1qOjdJjJY3kgkset__6n73NzYeeYrPFx_PGw"
+    },
+    {
+      "name": "특수 글자",
+      "input": {
+        "path": "memo/a.txt",
+        "content": "줄1\n줄2\t\"따옴표\" \\ / <b>   ‮ \u0001 \b\f\r 🍊",
+        "append": false
+      },
+      "canonicalInput": "{\"append\":false,\"content\":\"줄1\\n줄2\\t\\\"따옴표\\\" \\\\ / <b>   ‮ \\u0001 \\b\\f\\r 🍊\",\"path\":\"memo/a.txt\"}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 3,
+        "tool": "pc_write",
+        "inputHash": "SI-KRX_IIWqOJjnK48j0Ebb-gJTNPoTZ049_vfzZ81s",
+        "folder": "C:\\Users\\fake\\피클",
+        "nonce": "fake-nonce-3",
+        "expiresAt": 1798070400002
+      },
+      "message": "pickle.pc.v1.approve\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",3,\"pc_write\",\"SI-KRX_IIWqOJjnK48j0Ebb-gJTNPoTZ049_vfzZ81s\",\"C:\\\\Users\\\\fake\\\\피클\",\"fake-nonce-3\",1798070400002]",
+      "signature": "MEQCICyoxjSe8-0hNy68HFjsk7C-AxHARlhWcTriYF2Qvf1pAiA3xtvVizCtxqBQy-YCkEk7_oroRmLAz6dGusfcxQsdcA"
+    },
+    {
+      "name": "browser",
+      "input": {
+        "url": "http://localhost:3000/?q=%ED%94%BC"
+      },
+      "canonicalInput": "{\"url\":\"http://localhost:3000/?q=%ED%94%BC\"}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 4,
+        "tool": "browser_open",
+        "inputHash": "0sruHlIaqffVDZ6w0u9-1b5NlGoLxGl-ALwtOGCXjz8",
+        "folder": "C:\\Users\\fake\\피클",
+        "nonce": "fake-nonce-4",
+        "expiresAt": 1798070400003
+      },
+      "message": "pickle.pc.v1.approve\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",4,\"browser_open\",\"0sruHlIaqffVDZ6w0u9-1b5NlGoLxGl-ALwtOGCXjz8\",\"C:\\\\Users\\\\fake\\\\피클\",\"fake-nonce-4\",1798070400003]",
+      "signature": "MEUCIQDgeSYGI6UcqI2FcFehoOdvGq_2vBwEqDmOuGtp4kyYzQIgEuzI3dDjvQ9BgVH40A9gySVlZMt_HuzJ51WrGKQ3TDA"
+    },
+    {
+      "name": "빈 객체",
+      "input": {},
+      "canonicalInput": "{}",
+      "statement": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "taskId": "00000000-0000-4000-8000-0000000000a1",
+        "seq": 5,
+        "tool": "browser_screenshot",
+        "inputHash": "RBNvo1WzZ4oRRq0W9-hknpT7T8If536DEMBg9hyq_4o",
+        "folder": "C:\\Users\\fake\\피클",
+        "nonce": "fake-nonce-5",
+        "expiresAt": 1798070400004
+      },
+      "message": "pickle.pc.v1.approve\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",5,\"browser_screenshot\",\"RBNvo1WzZ4oRRq0W9-hknpT7T8If536DEMBg9hyq_4o\",\"C:\\\\Users\\\\fake\\\\피클\",\"fake-nonce-5\",1798070400004]",
+      "signature": "MEYCIQC1JPJoQgUxlNcbAFCK9zS-M0c3b4VeSCONIdClJZRxZgIhAKU6oQbS6fcNQo4Hjhao9kje1VWMh7GATfZLDtBy25jN"
+    }
+  ],
+  "levels": [
+    {
+      "name": "상한 없음",
+      "cap": null,
+      "fixed": null,
+      "server": "ask_when_needed",
+      "now": 1798070400000,
+      "expected": "ask_always"
+    },
+    {
+      "name": "상한이 낮춘다",
+      "cap": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "level": "ask_irreversible",
+        "serial": 3,
+        "issuedAt": 1798070400000
+      },
+      "fixed": null,
+      "server": "ask_when_needed",
+      "now": 1798070400001,
+      "expected": "ask_irreversible"
+    },
+    {
+      "name": "서버가 낮춘다",
+      "cap": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "level": "ask_irreversible",
+        "serial": 3,
+        "issuedAt": 1798070400000
+      },
+      "fixed": null,
+      "server": "ask_always",
+      "now": 1798070400001,
+      "expected": "ask_always"
+    },
+    {
+      "name": "PC 고정 상한",
+      "cap": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "level": "ask_irreversible",
+        "serial": 3,
+        "issuedAt": 1798070400000
+      },
+      "fixed": "ask_always",
+      "server": "ask_when_needed",
+      "now": 1798070400001,
+      "expected": "ask_always"
+    },
+    {
+      "name": "30일 직전",
+      "cap": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "level": "ask_irreversible",
+        "serial": 3,
+        "issuedAt": 1798070400000
+      },
+      "fixed": null,
+      "server": "ask_when_needed",
+      "now": 1800662399999,
+      "expected": "ask_irreversible"
+    },
+    {
+      "name": "30일 지남",
+      "cap": {
+        "pcId": "00000000-0000-4000-8000-0000000000c1",
+        "userId": "00000000-0000-4000-8000-000000000001",
+        "level": "ask_irreversible",
+        "serial": 3,
+        "issuedAt": 1798070400000
+      },
+      "fixed": null,
+      "server": "ask_when_needed",
+      "now": 1800662400000,
+      "expected": "ask_always"
+    }
+  ],
+  "verdicts": [
+    {
+      "kind": "run"
+    },
+    {
+      "kind": "ask",
+      "reasons": [
+        "level"
+      ],
+      "folder": "C:\\Users\\fake\\피클"
+    },
+    {
+      "kind": "ask",
+      "reasons": [
+        "delete",
+        "tainted"
+      ],
+      "folder": "C:\\Users\\fake\\Documents"
+    },
+    {
+      "kind": "block",
+      "code": "secret_path",
+      "reason": "비밀 폴더는 열지 않아요."
+    }
+  ],
+  "approvalRequest": {
+    "pcId": "00000000-0000-4000-8000-0000000000c1",
+    "taskId": "00000000-0000-4000-8000-0000000000a1",
+    "seq": 1,
+    "tool": "pc_run",
+    "input": {
+      "command": "Get-ChildItem \"$env:USERPROFILE\\Downloads\" | Sort-Object Length",
+      "explain": "다운로드 폴더를 크기 순으로 봅니다.",
+      "timeout": 120
+    },
+    "folder": "C:\\Users\\fake\\피클",
+    "reasons": [
+      "level"
+    ],
+    "nonce": "fake-nonce-1",
+    "expiresAt": 1798070400000
+  }
+}

@@ -1,6 +1,10 @@
 package kr.co.sandcorp.pickle
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
@@ -102,6 +106,19 @@ class ContactsScreenTest {
     }
 
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun 큰_글씨_좁은_화면에서_내_ID는_잘리지_않고_한_줄이다() {
+        show(FakeContacts())
+        tap("연락처")
+        tap("연락처 추가")
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("ABCD234567").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(!layouts.single().hasVisualOverflow)
+    }
 
     @Test
     fun 서버에_주소가_없으면_준비_중이고_새_줄이_없다() {

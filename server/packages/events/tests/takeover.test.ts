@@ -112,7 +112,10 @@ describe('닫기', () => {
     expect(await timeout(o.requestId)).toBeNull();
     const sub = redis.duplicate();
     const got: string[] = [];
-    sub.on('message', (ch: string) => got.push(ch));
+    // live:kill 은 Redis 전체에서 하나라 함께 도는 다른 패키지의 시험이 보낸 것도 온다.
+    sub.on('message', (ch: string, id: string) => {
+      if (id === o.requestId) got.push(ch);
+    });
     await sub.subscribe(permissionChannel(o.taskId), LIVE_KILL_CHANNEL);
 
     const answers = await Promise.all(

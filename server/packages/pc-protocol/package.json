@@ -1,0 +1,21 @@
+{
+  "name": "@pickle/pc-protocol",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "sh ../../../scripts/build-deps.sh && vitest run"
+  },
+  "devDependencies": {
+    "@pickle/protocol": "workspace:*"
+  }
+}
