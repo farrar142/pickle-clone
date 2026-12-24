@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -86,16 +87,18 @@ fun SelfServerScreen(probe: suspend (HttpUrl) -> String?, onConfirm: (HttpUrl, S
     }
 }
 
-/** 셀프 서버의 로그인: 접속 코드 하나. */
+/** 접속 코드 하나로 로그인. `onBack` 은 다른 로그인 방식도 있는 서버에서 온 길을 돌아간다. */
 @Composable
-fun SelfCodeScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onChangeServer: () -> Unit) {
+fun SelfCodeScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onChangeServer: (() -> Unit)?, onBack: (() -> Unit)? = null) {
+    if (onBack != null) BackHandler(onBack = onBack)
     var code by rememberSaveable { mutableStateOf("") }
     var shownError by remember(error) { mutableStateOf(error) }
     val submit = { if (!busy && code.isNotBlank()) onSubmit(code) }
     IntroScreen(
         dock = {
             PickleButton(stringResource(R.string.self_code_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
-            PickleButton(stringResource(R.string.self_change_server), onChangeServer, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
+            if (onChangeServer != null) PickleButton(stringResource(R.string.self_change_server), onChangeServer, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
+            if (onBack != null) PickleButton(stringResource(R.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
         },
     ) {
         PickleDisc(PickleTheme.sizes.pickleIntro)

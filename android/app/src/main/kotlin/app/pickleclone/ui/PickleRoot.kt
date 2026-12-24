@@ -42,20 +42,7 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
         }
-        // `self` 빌드는 초대·OAuth 없이 접속 코드 하나다.
-        is Screen.Invite -> if (onChangeServer != null) SelfCodeScreen(s.error, false, { controller.launch { signInWithCode(it) } }, onChangeServer) else InviteScreen(
-            error = s.error,
-            busy = s.busy,
-            onSubmit = { code -> controller.launch { submitInvite(code) } },
-            onHaveAccount = controller::haveAccount,
-            linkCode = s.code,
-        )
-        is Screen.Login -> if (onChangeServer != null) SelfCodeScreen(s.error, s.busy, { controller.launch { signInWithCode(it) } }, onChangeServer) else LoginScreen(
-            error = s.error,
-            busy = s.busy,
-            onProvider = controller::chooseProvider,
-            onBack = controller::backToInvite,
-        )
+        is Screen.Invite, is Screen.Login, is Screen.Email -> SignIn(s, controller, onChangeServer)
         // 온보딩 단계의 뒤로 가기는 앱을 닫지 않고 뒤로 보낸다: 활동이 살아 있어 다시 열면 쓰던 입력이 그대로다(S19).
         // 로그인을 브라우저로 마쳐 뒤로 가기 스택 아래에 Chrome 이 있어도 거기로 끌려가지 않는다.
         is Screen.Terms -> { BackHandler(onBack = onLeaveApp); TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } } }

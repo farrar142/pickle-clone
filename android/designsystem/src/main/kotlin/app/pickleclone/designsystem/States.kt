@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.window.Dialog
 
@@ -170,6 +171,9 @@ fun PickleField(
     showLabel: Boolean = true,
     /** 빈 칸 안의 흐린 글. */
     placeholder: String? = null,
+    /** 입력 칸 자체에 더할 것(자동 채우기 힌트 등). */
+    inputModifier: Modifier = Modifier,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     val under = error ?: help
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
@@ -178,7 +182,7 @@ fun PickleField(
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().semantics {
+            modifier = inputModifier.fillMaxWidth().semantics {
                 contentDescription = label
                 if (error != null) error(error)
             },
@@ -190,6 +194,7 @@ fun PickleField(
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
+            visualTransformation = visualTransformation,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = PickleTheme.colors.surfaceRaised,
                 unfocusedContainerColor = PickleTheme.colors.surfaceRaised,

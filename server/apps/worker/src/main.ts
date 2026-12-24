@@ -23,6 +23,7 @@ import { shutdown } from './shutdown.js';
 import { createTurnRunner } from './turn.js';
 import { discardOneTime } from './vaultFill.js';
 import { computerUserLock, startWorkers } from './workers.js';
+import { withinAccess } from './vaultAccess.js';
 
 const llmBase = checkLlmBaseUrl();
 if (!llmBase.ok) {
@@ -48,7 +49,8 @@ if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 �
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
 if (!launcher) console.warn('[worker] LAUNCHER_URL 이 없다 — 컴퓨터 작업 없이 대화만 한다');
 // `VAULT_GATE_URL` 이 없는 배포는 비밀 도구를 끈다.
-const vault = secretVaultFromEnv('worker') ?? undefined;
+const secrets = secretVaultFromEnv('worker');
+const vault = secrets ? withinAccess(secrets, handle.db) : undefined;
 const loginStates = vault && store ? new NodeLoginStateStore({ rows: dbLoginStateRows(handle.db), objects: store, vault }) : undefined;
 // `LIVE_PUBLIC_URL` 이 없는 배포는 직접 조작 도구를 끈다.
 const live = launcher && config.live ? { ...config.live, host: launcher, stream: new NekoLiveStream() } : undefined;
