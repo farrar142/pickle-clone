@@ -2,7 +2,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { commandEnv, killTree } from '../command/powershell.js';
-import { CaptureRefused, SHOT_EDGE, type ScreenElement, type ScreenReader, type ScreenRect, type ScreenShot, type ScreenWindow } from './driver.js';
+import type { ScreenKey, ScreenTypeMode } from '@pickle/pc-protocol';
+import { CaptureRefused, InputRefused, SHOT_EDGE, type InputRefusal, type PressResult, type ScreenElement, type ScreenInput, type ScreenReader, type TypeResult, type ScreenRect, type ScreenShot, type ScreenWindow } from './driver.js';
 import { HELPER_SCRIPT } from './helperScript.js';
 
 /** 첫 컴파일이 느린 PC 를 기다린다. */
@@ -27,7 +28,7 @@ interface Helper {
   waiting: Map<number, (line: Line) => void>;
 }
 
-export class PowerShellScreen implements ScreenReader {
+export class PowerShellScreen implements ScreenReader, ScreenInput {
   private helper: Helper | null = null;
   private next = 0;
 
@@ -47,6 +48,26 @@ export class PowerShellScreen implements ScreenReader {
     if (shot.refused) throw new CaptureRefused(shot.refused);
     const { width, height, left, top, scale, mediaType } = shot;
     return { width, height, left, top, scale, mediaType, data: Buffer.from(shot.data, 'base64') };
+  }
+
+  async press(window: number, ref: string): Promise<PressResult> {
+    return (await this.act({ op: 'press', window, ref })).unknown ? 'unknown' : 'done';
+  }
+
+  async type(window: number, ref: string, text: string, mode: ScreenTypeMode): Promise<TypeResult> {
+    const { typed, why } = await this.act({ op: 'type', window, ref, text, mode }, text.length);
+    return { typed: typed ?? 0, ...(why ? { stopped: why } : {}) };
+  }
+
+  async key(window: number, key: ScreenKey): Promise<void> {
+    await this.act({ op: 'key', window, key });
+  }
+
+  /** 아무것도 넣지 못했으면 던지고, 도중에 멈췄으면 `why` 로 돌려준다. */
+  private async act(request: Record<string, unknown>, extraMs = 0): Promise<{ typed?: number; why?: InputRefusal; unknown?: boolean }> {
+    const result = (await this.call(request, TIMEOUT_MS + extraMs * 20)) as { typed?: number; why?: InputRefusal; unknown?: boolean };
+    if (result.why && !result.typed) throw new InputRefused(result.why);
+    return result;
   }
 
   close(): void {
@@ -94,7 +115,7 @@ export class PowerShellScreen implements ScreenReader {
     return helper;
   }
 
-  private async call(request: Record<string, unknown>): Promise<unknown> {
+  private async call(request: Record<string, unknown>, timeoutMs = TIMEOUT_MS): Promise<unknown> {
     const helper = (this.helper ??= this.start());
     try {
       await helper.ready;
@@ -105,7 +126,7 @@ export class PowerShellScreen implements ScreenReader {
     const id = ++this.next;
     const line = await new Promise<Line>((resolve) => {
       // 답이 없는 창이 있으면 도우미째 끝낸다. 다음 요청이 새로 띄운다.
-      const timer = setTimeout(() => this.close(), TIMEOUT_MS);
+      const timer = setTimeout(() => this.close(), timeoutMs);
       helper.waiting.set(id, (answer) => {
         clearTimeout(timer);
         helper.waiting.delete(id);

@@ -47,6 +47,94 @@ public static class PickleScreen {
 
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int command);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("user32.dll")] static extern uint SendInput(uint count, INPUT[] inputs, int size);
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int index, StringBuilder info, int length, out int needed);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+  [StructLayout(LayoutKind.Explicit)] struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mouse; [FieldOffset(0)] public KEYBDINPUT key; }
+  [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public INPUTUNION u; }
+
+  // 우리가 넣은 입력의 표시. 사용자 입력과 가른다.
+  static readonly IntPtr Mark = new IntPtr(0x5049434B);
+
+  static INPUT Key(ushort vk, ushort scan, uint flags) {
+    var input = new INPUT { type = 1 };
+    input.u.key = new KEYBDINPUT { vk = vk, scan = scan, flags = flags, extra = Mark };
+    return input;
+  }
+
+  public static bool Desktop() {
+    IntPtr desktop = OpenInputDesktop(0, false, 0x0001);
+    if (desktop == IntPtr.Zero) return false;
+    try {
+      var name = new StringBuilder(64); int needed;
+      return GetUserObjectInformation(desktop, 2, name, name.Capacity * 2, out needed) && name.ToString() == "Default";
+    } finally { CloseDesktop(desktop); }
+  }
+
+  public static bool InFront(long id) { return GetForegroundWindow() == new IntPtr(id); }
+
+  public static bool Front(long id) {
+    var h = new IntPtr(id);
+    if (IsIconic(h)) ShowWindow(h, 9);
+    if (GetForegroundWindow() == h) return true;
+    // 다른 프로세스의 창은 윈도우가 거절할 수 있어 앞 창의 입력 줄에 잠깐 붙는다.
+    uint pid; uint front = GetWindowThreadProcessId(GetForegroundWindow(), out pid), own = GetCurrentThreadId();
+    bool attached = front != 0 && front != own && AttachThreadInput(own, front, true);
+    try { SetForegroundWindow(h); } finally { if (attached) AttachThreadInput(own, front, false); }
+    for (int i = 0; i < 20 && GetForegroundWindow() != h; i++) System.Threading.Thread.Sleep(10);
+    return GetForegroundWindow() == h;
+  }
+
+  public static bool Text(string text) {
+    var inputs = new List<INPUT>();
+    foreach (char c in text) {
+      if (c == '
+') { inputs.Add(Key(0x0D, 0, 0)); inputs.Add(Key(0x0D, 0, 2)); }
+      else { inputs.Add(Key(0, c, 4)); inputs.Add(Key(0, c, 6)); }
+    }
+    return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT))) == inputs.Count;
+  }
+
+  public static bool Chord(ushort[] keys) {
+    var inputs = new List<INPUT>();
+    // 방향·이동·Delete 는 확장 키다.
+    Func<ushort, uint> extended = k => (k >= 0x21 && k <= 0x28) || k == 0x2E ? 1u : 0u;
+    foreach (var k in keys) inputs.Add(Key(k, 0, extended(k)));
+    for (int i = keys.Length - 1; i >= 0; i--) inputs.Add(Key(keys[i], 0, 2 | extended(keys[i])));
+    return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT))) == inputs.Count;
+  }
+
+  // 대화상자를 여는 단추는 누름이 창이 닫힐 때까지 안 돌아올 수 있다.
+  public static string Press(System.Windows.Automation.AutomationElement element) {
+    string result = "unsupported";
+    var thread = new System.Threading.Thread(() => {
+      try {
+        object pattern;
+        if (element.TryGetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern, out pattern)) ((System.Windows.Automation.InvokePattern)pattern).Invoke();
+        else if (element.TryGetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern, out pattern)) ((System.Windows.Automation.SelectionItemPattern)pattern).Select();
+        else if (element.TryGetCurrentPattern(System.Windows.Automation.TogglePattern.Pattern, out pattern)) ((System.Windows.Automation.TogglePattern)pattern).Toggle();
+        else if (element.TryGetCurrentPattern(System.Windows.Automation.ExpandCollapsePattern.Pattern, out pattern)) {
+          var expand = (System.Windows.Automation.ExpandCollapsePattern)pattern;
+          if (expand.Current.ExpandCollapseState == System.Windows.Automation.ExpandCollapseState.Expanded) expand.Collapse(); else expand.Expand();
+        } else return;
+        result = "done";
+      } catch (System.Windows.Automation.ElementNotEnabledException) { result = "disabled"; }
+      catch (Exception) { result = "unknown"; }
+    });
+    thread.IsBackground = true;
+    thread.Start();
+    return thread.Join(5000) ? result : "unknown";
+  }
+
   [ComImport, Guid("a5cd92ff-29be-454c-8d04-d82879fb3f1b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IVirtualDesktopManager { [PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr h, out int current); }
 
@@ -192,6 +280,10 @@ foreach ($name in 'ControlType', 'Name', 'AutomationId', 'HelpText', 'IsPassword
 }
 $facts = @{}
 $refs = @{}
+$script:readWindow = 0
+$keys = @{ 'Enter' = 0x0D; 'Ctrl+Enter' = 0x11, 0x0D; 'Alt+S' = 0x12, 0x53; 'Tab' = 0x09; 'Shift+Tab' = 0x10, 0x09; 'Escape' = 0x1B; 'Up' = 0x26; 'Down' = 0x28; 'Left' = 0x25; 'Right' = 0x27; 'PageUp' = 0x21; 'PageDown' = 0x22; 'Home' = 0x24; 'End' = 0x23; 'Backspace' = 0x08; 'Delete' = 0x2E; 'Ctrl+F' = 0x11, 0x46; 'Ctrl+S' = 0x11, 0x53 }
+# 글 칸은 적으면 이름이 바뀔 수 있어 이름을 견주지 않는다.
+$holdsText = 'Edit', 'Document', 'ComboBox'
 
 # 서명 확인은 느려 프로세스(ID 와 시작 시각)마다 한 번만 한다.
 function Program-Facts($window) {
@@ -222,6 +314,7 @@ function Rect-Of($rect) {
 
 function Read-Tree($id) {
   $refs.Clear()
+  $script:readWindow = $id
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $list = New-Object Collections.ArrayList
   $stack = New-Object Collections.Stack
@@ -233,7 +326,6 @@ function Read-Tree($id) {
       try {
         $c = $node.Cached
         $ref = 'e' + ($list.Count + 1)
-        $refs[$ref] = $node
         $item = @{ ref = $ref; type = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); name = $(if ($c.IsPassword) { '' } else { [string]$c.Name }); depth = $depth; rect = @(Rect-Of $c.BoundingRectangle); enabled = $c.IsEnabled; pressable = $false }
         if ($c.AutomationId) { $item.automationId = $c.AutomationId }
         if ($c.HelpText -and -not $c.IsPassword) { $item.help = $c.HelpText }
@@ -247,6 +339,7 @@ function Read-Tree($id) {
         elseif (($item.type -eq 'Document' -or $item.type -eq 'Edit') -and $node.GetCachedPropertyValue($ae::IsTextPatternAvailableProperty) -and $node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$current)) { $item.value = [string]$current.DocumentRange.GetText(20000) }
         if ($item.value -and $item.value.Length -gt 20000) { $item.value = $item.value.Substring(0, 20000) }
         if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$current) -and $current.Current.IsSelected) { $item.selected = $true }
+        $refs[$ref] = @{ node = $node; type = $item.type; name = $item.name; runtime = ($node.GetRuntimeId() -join '.') }
         [void]$list.Add($item)
         $children = New-Object Collections.ArrayList
         $child = $walker.GetFirstChild($node, $cache)
@@ -267,6 +360,76 @@ function Password-Rects($id) {
   }
 }
 
+# 마지막으로 읽은 자리가 그대로인지 누르기 직전에 다시 본다.
+function Same-Element($window, $ref) {
+  $seen = $refs[$ref]
+  if (-not $seen -or $script:readWindow -ne $window) { return $null }
+  try {
+    $now = $seen.node.Current
+    if (($seen.node.GetRuntimeId() -join '.') -ne $seen.runtime) { return $null }
+    if ($now.ControlType.ProgrammaticName.Replace('ControlType.', '') -ne $seen.type) { return $null }
+    if ($holdsText -notcontains $seen.type -and -not $now.IsPassword -and [string]$now.Name -cne $seen.name) { return $null }
+    return $seen
+  } catch [System.Windows.Automation.ElementNotAvailableException] { return $null }
+}
+
+function Focused($seen) {
+  try { return ($ae::FocusedElement.GetRuntimeId() -join '.') -eq $seen.runtime } catch { return $false }
+}
+
+function Press-Ref($request) {
+  $seen = Same-Element $request.window $request.ref
+  if (-not $seen) { return @{ why = 'stale' } }
+  if (-not $seen.node.Current.IsEnabled) { return @{ why = 'disabled' } }
+  $pressed = [PickleScreen]::Press($seen.node)
+  if ($pressed -eq 'unknown') { return @{ unknown = $true } }
+  if ($pressed -ne 'done') { return @{ why = $pressed } }
+  return @{}
+}
+
+function Type-Ref($request) {
+  $seen = Same-Element $request.window $request.ref
+  if (-not $seen) { return @{ why = 'stale' } }
+  $current = $seen.node.Current
+  if (-not $current.IsEnabled) { return @{ why = 'disabled' } }
+  if ($current.IsPassword) { return @{ why = 'unsupported' } }
+  $text = [string]$request.text
+  $value = $null
+  $hasValue = $seen.node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$value)
+  # 빈 칸과 전부 바꾸기는 값 넣기 패턴으로, 그 밖에는 키 입력으로.
+  if ($hasValue -and -not $value.Current.IsReadOnly -and ($request.mode -eq 'replace' -or -not $value.Current.Value)) {
+    $value.SetValue($text.Replace("$([char]10)", "$([char]13)$([char]10)"))
+    return @{ typed = $text.Length }
+  }
+  if (-not [PickleScreen]::Front($request.window)) { return @{ why = 'background' } }
+  if (-not (Focused $seen)) { $seen.node.SetFocus() }
+  if (-not (Focused $seen)) { return @{ why = 'background' } }
+  if ($request.mode -eq 'replace') {
+    $range = $null
+    if (-not $seen.node.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$range)) { return @{ why = 'unsupported' } }
+    $range.DocumentRange.Select()
+  }
+  $typed = 0
+  while ($typed -lt $text.Length) {
+    if (-not [PickleScreen]::Desktop()) { return @{ typed = $typed; why = 'locked' } }
+    if (-not [PickleScreen]::InFront($request.window) -or -not (Focused $seen)) { return @{ typed = $typed; why = 'background' } }
+    $length = [Math]::Min(50, $text.Length - $typed)
+    # 두 코드 단위로 된 글자를 가르지 않는다.
+    if ([char]::IsHighSurrogate($text[$typed + $length - 1])) { $length++ }
+    if (-not [PickleScreen]::Text($text.Substring($typed, $length))) { return @{ typed = $typed; why = 'background' } }
+    $typed += $length
+  }
+  return @{ typed = $typed }
+}
+
+function Send-Key($request) {
+  $codes = $keys[[string]$request.key]
+  if ($null -eq $codes) { return @{ why = 'unsupported' } }
+  if (-not [PickleScreen]::Front($request.window)) { return @{ why = 'background' } }
+  if (-not [PickleScreen]::Chord([uint16[]]@($codes))) { return @{ why = 'background' } }
+  return @{}
+}
+
 Reply @{ ready = $true }
 while ($null -ne ($line = $in.ReadLine())) {
   $request = $null
@@ -281,6 +444,11 @@ while ($null -ne ($line = $in.ReadLine())) {
     } elseif ($request.op -eq 'capture') {
       $masked = [int[]]@(@($request.masked | ForEach-Object { $_ }) + @(Password-Rects $request.window | ForEach-Object { $_ }))
       $result = [PickleScreen]::Capture($request.window, $masked, $request.edge, $request.limit)
+    } elseif ('press', 'type', 'key' -ccontains $request.op) {
+      if (-not [PickleScreen]::Desktop()) { $result = @{ why = 'locked' } }
+      elseif ($request.op -eq 'press') { $result = Press-Ref $request }
+      elseif ($request.op -eq 'type') { $result = Type-Ref $request }
+      else { $result = Send-Key $request }
     } else { throw 'unknown op' }
     Reply @{ id = $request.id; result = $result }
   } catch {

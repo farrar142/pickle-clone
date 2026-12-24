@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { appId } from '@pickle/pc-protocol';
-import { AppGrants, dialogPath, fileDialog, identityOf, judgeDialog, judgeWindow, type DialogAction, type ProgramFacts, type ScreenElement, type ScreenWindow } from '../src/index.js';
+import { AppGrants, checkInput, dialogPath, fileDialog, identityOf, judgeDialog, judgeWindow, type DialogAction, type ProgramFacts, type ScreenElement, type ScreenWindow } from '../src/index.js';
 
 const program = (over: Partial<ProgramFacts> = {}): ProgramFacts => ({ path: 'C:\\Apps\\Memo\\1.2.3\\memo.exe', processName: 'memo', name: '메모', signature: 'valid', signer: 'CN="Example, Inc.", O=Example', ...over });
 const window = (over: Partial<ScreenWindow> = {}): ScreenWindow => ({ id: 1, processId: 1, processStartedAt: 1, title: '', className: 'MemoWindow', integrity: 'medium', minimized: false, elsewhere: false, program: program(), ...over });
@@ -98,5 +98,28 @@ describe('파일 대화상자', () => {
     ['밖의 단추에 초점이 있는 Enter', { do: 'key', key: 'Enter' }, 'C:\\Users\\fake\\피클\\a.txt', 'block', 'other'],
   ])('%s', async (_, action, value, kind, focused) => {
     expect((await judge(action, value, focused)).kind).toBe(kind);
+  });
+});
+
+describe('누르기·적기의 제한', () => {
+  const element = (ref: string, over: Partial<ScreenElement>): ScreenElement => ({ ref, type: 'Edit', name: '', depth: 1, rect: [0, 0, 1, 1], enabled: true, pressable: true, ...over });
+  const elements = [element('e', {}), element('b', { type: 'Button', name: '매크로 실행' }), element('ok', { type: 'Button', name: '확인' })];
+  const editor = window({ program: program({ processName: 'notepad' }) });
+
+  it.each<[string, Parameters<typeof checkInput>[0], ScreenWindow, string]>([
+    ['누르기', { do: 'press', ref: 'ok' }, window(), 'run'],
+    ['매크로 메뉴', { do: 'press', ref: 'b' }, window(), 'block'],
+    ['없는 자리', { do: 'press', ref: 'x' }, window(), 'block'],
+    ['글 칸에 적기', { do: 'type', ref: 'e', text: '안녕' }, window(), 'run'],
+    ['단추에 적기', { do: 'type', ref: 'ok', text: ' ' }, window(), 'block'],
+    ['Tab 문자', { do: 'type', ref: 'e', text: 'a\tb' }, editor, 'block'],
+    ['편집기의 줄바꿈', { do: 'type', ref: 'e', text: 'a\r\nb' }, editor, 'run'],
+    ['그 밖의 줄바꿈', { do: 'type', ref: 'e', text: 'a\nb' }, window(), 'block'],
+  ])('%s', (_, action, target, kind) => {
+    expect(checkInput(action, target, elements).kind).toBe(kind);
+  });
+
+  it('비밀번호 칸이 있는 창에는 적지 않고 직접 하게 넘긴다', () => {
+    expect(checkInput({ do: 'type', ref: 'e', text: 'a' }, window(), [...elements, element('p', { password: true })]).kind).toBe('takeover');
   });
 });
