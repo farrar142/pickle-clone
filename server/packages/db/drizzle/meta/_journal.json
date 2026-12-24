@@ -134,6 +134,13 @@
       "when": 1798084021751,
       "tag": "0018_clear_young_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798085944604,
+      "tag": "0019_clear_carnage",
+      "breakpoints": true
     }
   ]
 }

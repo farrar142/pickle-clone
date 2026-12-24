@@ -1,10 +1,11 @@
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, pcCommands, pcs, permissionRequests, pickles, tasks, type PcWaitData } from '@pickle/db';
+import { cards, messages, pcCommands, pcs, permissionRequests, pickles, tasks, type PcWaitData } from '@pickle/db';
 import { applyPermissionAnswerTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
 import { createJudge } from '@pickle/pc-agent';
-import { FakePc, FakePcDirectory, FakePhone } from '@pickle/pc-protocol/testing';
+import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { Execute } from '@pickle/pc-protocol/agent';
+import { markTask } from '../src/marks.js';
 import { wakePcWaits, type PcDeps } from '../src/pc.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
@@ -53,11 +54,14 @@ const judge = createJudge({
   commands: async () => ({ kind: 'classified', folder: PICKLE, reasons: ['unclassified'] }),
 });
 
+/** `fakeExecute` 에 PC 파일 읽기의 표시를 더한 것. */
+const execute: Execute = async (call, context) => ({ ...(await fakeExecute(call, context)), ...(call.tool === 'pc_list' ? { pcRead: true } : {}) });
+
 type Added = Parameters<FakePcDirectory['add']>[2];
 
 /** 가짜 디렉터리에 넣고, 작업이 가리킬 `pcs` 행도 둔다. */
 async function add(userId: string, phone: FakePhone, options: Added = {}) {
-  const made = directory.add(userId, phone, { pc: new FakePc({ judge }), ...options });
+  const made = directory.add(userId, phone, { pc: new FakePc({ judge, execute }), ...options });
   await e.t.db.insert(pcs).values({ id: made.pcId, userId, name: options.name ?? '거실', pcPublicKey: 'fake', phonePublicKey: phone.publicKey, cap: {}, version: '1.0.0' });
   return made;
 }
@@ -208,5 +212,44 @@ describe('PC 에서 하는 일', () => {
     await runTask(deps(), taskId);
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
     expect((await commands(taskId)).map((c) => c.tool)).toEqual(['pc_list']);
+  });
+});
+
+describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
+  const OPEN = { id: 'b1', name: 'browser_open', input: { url: 'https://example.com' } };
+  const marks = async (taskId: string) => {
+    const t = await taskRow(taskId);
+    return { tainted: t.tainted, pcRead: t.pcRead };
+  };
+
+  it('서버에서 웹을 읽고 PC 로 옮겨 파일을 읽으면 둘 다 켜지고, 승인 대기 뒤 재개해도 남는다', async () => {
+    script([OPEN, USE, LIST, RUN]);
+    const userId = await newUser();
+    const phone = new FakePhone();
+    await add(userId, phone, { level: 'ask_when_needed' });
+    const { taskId } = await seedTask(e, userId, [OPEN]);
+    const enqueued: string[] = [];
+    const d = { ...deps(), pcQueue: { enqueue: async (id: string) => void enqueued.push(id), resume: async () => {} } as never };
+    await runTask(d, taskId);
+    expect(enqueued).toEqual([taskId]);
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: false });
+
+    await runTask(d, taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission' });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true });
+    await resumeTask(d, taskId, await approve(userId, phone, taskId));
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true });
+    const [final] = await e.t.db.select().from(messages).where(eq(messages.clientId, `task-final:${taskId}`));
+    expect(final).toMatchObject({ tainted: true, pcRead: true });
+  });
+
+  it('PC 파일을 먼저 읽고 연결의 글을 읽어도 둘 다 켜진다', async () => {
+    script([USE, LIST]);
+    const { taskId } = await start(USE, (u, p) => add(u, p, { level: 'ask_when_needed' }));
+    await runTask(deps(), taskId);
+    expect(await marks(taskId)).toEqual({ tainted: false, pcRead: true });
+    await markTask(e.t.db, taskId, { tainted: true, pcRead: false });
+    expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true });
   });
 });

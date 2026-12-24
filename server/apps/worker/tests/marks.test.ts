@@ -1,0 +1,88 @@
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { messages, scheduleRuns, schedules, tasks, users } from '@pickle/db';
+import { postMessage } from '@pickle/events';
+import { loadConnectSettings } from '@pickle/protocol';
+import type { Features } from '../src/feature.js';
+import { historyMarks } from '../src/marks.js';
+import { createRunTaskTx } from '../src/schedule/taskRun.js';
+import { scheduleToolsFeature } from '../src/schedule/tools.js';
+import { runTask } from '../src/task.js';
+import { createTurnRunner } from '../src/turn.js';
+import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+// 명세 08 §10: 표시가 새 일로 넘어가는 자리.
+let e: Env;
+let next: Array<{ id: string; name: string; input: unknown }> = [];
+const scripted = scriptedRouter((p) => {
+  const call = next.find((c) => !p.json.includes(`"${c.id}"`));
+  return call ? toolReply([call]) : textReply('알겠어요');
+});
+const now = new Date('2026-12-22T23:00:00Z');
+let features: Features;
+
+beforeAll(async () => {
+  e = await createEnv();
+  features = { list: [scheduleToolsFeature], deps: { db: e.t.db, redis: e.redis, now: () => now, router: scripted.router, push: undefined as never, connect: loadConnectSettings({}), queues: e.queues } };
+});
+afterAll(() => e.close());
+
+const newUser = async () => {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  return userId;
+};
+let n = 0;
+/** 웹을 읽고 끝난 작업 하나: 마지막 말풍선이 대화에 남는다. */
+async function browsed(userId: string) {
+  const call = { id: `b${++n}`, name: 'browser_open', input: { url: 'https://example.com' } };
+  next = [call];
+  const { taskId } = await seedTask(e, userId, [call]);
+  await runTask({ db: e.t.db, redis: e.redis, router: scripted.router, computer: new FakeComputer() }, taskId);
+  return taskId;
+}
+async function say(userId: string, text: string, calls: typeof next = []) {
+  next = calls;
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: `m${++n}` });
+  await createTurnRunner(scripted.router, { features, computerQueue: { enqueue: async () => {}, resume: async () => {} } as never })({ db: e.t.db, redis: e.redis }, userId, message.id);
+  return message;
+}
+const replyTo = async (userId: string, messageId: string) => (await e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, `turn:${messageId}`))))[0]!;
+
+describe('표시 넘김', () => {
+  it('웹을 읽은 작업의 말이 이력에 있으면 답과 채팅에서 새로 넘긴 일이 켠 채 시작한다', async () => {
+    const userId = await newUser();
+    await browsed(userId);
+    const asked = await say(userId, '고마워, 그거 설명해 줘');
+    expect(await replyTo(userId, asked.id)).toMatchObject({ tainted: true, pcRead: false });
+
+    const work = await say(userId, '정리한 파일을 만들어 줘', [{ id: `w${n}`, name: 'file_write', input: { path: 'a.txt', content: '정리' } }]);
+    const [t] = await e.t.db.select().from(tasks).where(eq(tasks.messageId, work.id));
+    expect(t).toMatchObject({ status: 'queued', tainted: true, pcRead: false });
+  });
+
+  it('표시 있는 말이 없으면 켜지 않는다', async () => {
+    const userId = await newUser();
+    const asked = await say(userId, '안녕하세요 반가워요');
+    expect(await replyTo(userId, asked.id)).toMatchObject({ tainted: false, pcRead: false });
+  });
+
+  it('메일·일정을 옮긴 말은 오염이고, 말풍선에 남긴 「PC 파일 읽음」도 넘어간다', async () => {
+    const row = { kind: 'text', clientId: 'x', tainted: false, pcRead: false };
+    expect(await historyMarks(e.t.db, [{ ...row, body: { text: '요약', external: true } }, { ...row, body: { text: '목록' }, pcRead: true }])).toEqual({ tainted: true, pcRead: true });
+  });
+
+  it('표시가 켜진 대화에서 만든 예약과 그 예약의 작업이 물려받는다', async () => {
+    const userId = await newUser();
+    await browsed(userId);
+    await say(userId, '매일 9시에 상영 시간표 찾아 줘', [{ id: `s${n}`, name: 'create_schedule', input: { quotes: ['상영 시간표 찾아 줘'], rule: { every: 'daily', time: '09:00' } } }]);
+    const [s] = await e.t.db.select().from(schedules).where(eq(schedules.userId, userId)).orderBy(asc(schedules.createdAt));
+    expect(s).toMatchObject({ tainted: true, pcRead: false });
+    const taskId = await e.t.db.transaction(async (tx) => {
+      const [run] = await tx.insert(scheduleRuns).values({ scheduleId: s!.id, slot: now, status: 'queued' }).returning();
+      return createRunTaskTx(tx, features.deps, { userId, runId: run!.id, title: s!.title, instruction: s!.instruction, marks: s! });
+    });
+    expect((await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]).toMatchObject({ tainted: true });
+  });
+});

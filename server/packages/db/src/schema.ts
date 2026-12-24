@@ -148,6 +148,9 @@ export const messages = pgTable(
     role: text('role').notNull(),
     kind: text('kind').notNull(),
     body: jsonb('body').notNull(),
+    // 명세 08 §10: 이 말을 모델에 다시 실으면 그 일에 켜는 표시. 앱에는 보내지 않는다.
+    tainted: boolean('tainted').notNull().default(false),
+    pcRead: boolean('pc_read').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -727,6 +730,9 @@ export const schedules = pgTable(
     target: jsonb('target'),
     expiresAt: ts('expires_at'),
     failures: integer('failures').notNull().default(0),
+    /** 만든 쪽의 표시(명세 08 §10). 이 예약이 만든 작업이 물려받는다. */
+    tainted: boolean('tainted').notNull().default(false),
+    pcRead: boolean('pc_read').notNull().default(false),
     deletedAt: ts('deleted_at'),
     createdAt: createdAt(),
   },

@@ -173,6 +173,9 @@ export interface NewSchedule {
   /** 같은 대상(메일 대화, 같은 글)의 키. 피클이 만드는 것은 지웠거나 멈춘 것을 90일 동안 되살리지 않는다. */
   key?: string;
   expiresAt?: Date;
+  /** 만든 쪽의 표시(명세 08 §10). */
+  tainted?: boolean;
+  pcRead?: boolean;
 }
 
 /** 예약을 만든다. 브리핑은 하나뿐이라 이미 있으면 그것을 돌려준다(`created: false`). 한도·꼴은 `ScheduleError`. */
@@ -207,6 +210,8 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
         instruction,
         rule,
         anchorDay: rule.every === 'monthly' ? rule.day : null,
+        tainted: input.tainted ?? false,
+        pcRead: input.pcRead ?? false,
         nextAt,
         target: input.key ? { ...input.target, key: input.key } : (input.target ?? null),
         expiresAt: life && input.expiresAt ? new Date(Math.min(life.getTime(), input.expiresAt.getTime())) : (input.expiresAt ?? life),
@@ -252,6 +257,9 @@ export interface SchedulePatch {
   state?: 'on' | 'paused';
   rule?: unknown;
   instruction?: string;
+  /** 고친 쪽의 표시. 켜기만 한다(명세 08 §10). */
+  tainted?: boolean;
+  pcRead?: boolean;
 }
 
 async function lockMine(tx: DbExecutor, userId: string, id: string): Promise<{ row: ScheduleRow; timezone: string }> {
@@ -273,7 +281,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
   const saved = await db.transaction(async (tx) => {
     const { row, timezone } = await lockMine(tx, patch.userId, patch.id);
     if (patch.version !== undefined && patch.version !== row.version) throw new ScheduleError('version');
-    const set: Partial<typeof schedules.$inferInsert> = { version: row.version + 1 };
+    const set: Partial<typeof schedules.$inferInsert> = { version: row.version + 1, ...(patch.tainted ? { tainted: true } : {}), ...(patch.pcRead ? { pcRead: true } : {}) };
     let rule = parseScheduleRule(row.rule)!;
     if (patch.rule !== undefined) {
       const next = parseScheduleRule(patch.rule);

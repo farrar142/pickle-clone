@@ -24,6 +24,9 @@ export interface NewMessage {
   body: Record<string, unknown>;
   /** 앱이 만든 전송 식별자. 같은 값을 다시 보내면 새로 만들지 않는다. */
   clientId?: string;
+  /** 명세 08 §10 의 표시. 모델 이력에 다시 실리면 그 일에 켠다. */
+  tainted?: boolean;
+  pcRead?: boolean;
 }
 
 export interface PostedMessage {
@@ -45,7 +48,7 @@ export async function postMessageTx(tx: DbExecutor, m: NewMessage): Promise<Stag
   return tx.transaction(async (t) => {
     const [row] = await t
       .insert(messages)
-      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body })
+      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body, tainted: m.tainted ?? false, pcRead: m.pcRead ?? false })
       .onConflictDoNothing({ target: [messages.userId, messages.clientId] })
       .returning();
     if (!row) {
