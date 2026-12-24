@@ -18,15 +18,18 @@ internal fun BundleCardFrame(
     status: String?,
     band: Int = R.string.card_band_confirm,
     modifier: Modifier = Modifier,
+    /** 답은 할 수 있지만 기다리는 카드(꺼진 PC): 머리띠 없이 둔다. */
+    quiet: Boolean = false,
     content: @Composable ColumnScope.(BundleFrame) -> Unit,
 ) {
     val ask = status == "open" || status == "failed"
     val state = when {
+        ask && quiet -> CardState.Waiting
         ask -> CardState.Ask
         status == PENDING -> CardState.Waiting
         else -> CardState.Done
     }
-    StatusCard(state, modifier, if (ask) stringResource(band) else null) { content(BundleFrame(ask)) }
+    StatusCard(state, modifier, if (ask && !quiet) stringResource(band) else null) { content(BundleFrame(ask)) }
 }
 
 /** 답을 보냈지만 아직 확정되지 않은 허락 카드. 번들은 이 상태에서 버튼을 그리지 않는다. */

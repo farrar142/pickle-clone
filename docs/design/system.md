@@ -123,7 +123,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 부품 | 쓰는 법 | 규칙 |
 |---|---|---|
 | 버튼 | `PickleButton(label, onClick, kind = ButtonKind.Primary, enabled, icon)` | `Primary`·`Outline`·`Text`·`TextDanger`·`Danger`·`OutlineDanger` |
-| 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
+| 결정 버튼 묶음 | `DecisionButtons(approve, onApprove, reject, onReject, extra, onExtra, approveEnabled)` | 폭·글씨 크기와 상관없이 늘 세로, 주 버튼이 위 |
 | 추가 버튼 | `AddButton(label, onClick)` | 화면 좌우 여백 포함 |
 | 통화 조작 묶음 | `CallControls(listOf(CallToggle(label, icon, on, onToggle, state)), end, endIcon, onEnd)` | 토글은 켜짐이면 진한 채움, 「끊기」는 따로 아래. 글씨를 크게 키우면 아이콘 없이 한 줄 |
 | 확인 창 | `PickleConfirmDialog(title, confirm?, onConfirm, onDismiss, message, dismiss, danger, confirmEnabled) { … }` | 제목은 대상이 든 질문, 결과 한 줄. 왼쪽 닫기·오른쪽 동작(가로 배치는 여기만). 데이터나 상대에 닿으면 `danger = true` |
@@ -138,6 +138,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 토글 줄 | `SwitchRow(title, checked, onCheckedChange, detail, enabled)` | 줄 전체가 누르는 자리 |
 | 카드 | `StatusCard(CardState.Ask, band, bandAction) { … }` | 닫기는 머리띠의 `bandAction`. `Ask`(겨자)·`Running`·`Waiting`·`Done`·`Failed` |
 | 결과 줄 | `ResultLine(ResultKind.Succeeded, text)` | `Succeeded`·`Answered`(채운 말풍선, 완료 표시·완료 색 아님)·`Declined`·`Failed`·`Waiting` |
+| 원문 상자 | `CodeBlock(text, onSeenEnd)` | 명령·경로·파일 내용. 고정폭, 가로 스크롤 없음, 길면 상자 안 세로 스크롤. 줄바꿈·보이지 않는 글자·방향 글자는 표시(`revealText`). 허락 버튼은 `onSeenEnd` 뒤에 켠다 |
 | 바깥 글 인용 | `QuoteBlock(source) { … }` | 세로줄 |
 | 진행 표시 | `Progress(small = false)` | |
 | 화면 전체 상태 | `ScreenState(ScreenStateKind.Done, title, detail, action, onAction)` | `Failed`·`Done`·`Waiting`. 아이콘 없이 가운데 글 + 외곽선 버튼 |

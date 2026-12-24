@@ -71,6 +71,28 @@ class PcLinks(
     private fun record(view: PcView): PcRecord? =
         store.get(view.id)?.takeIf { it.pcPublicKey == view.pcPublicKey && it.phonePublicKey == key.publicKey }
 
+    /** 이 폰 열쇠로 등록한 PC. 명령 카드의 이름과 승인 가능 여부는 여기서만 정한다. */
+    fun approver(pcId: String): PcRecord? = store.get(pcId)?.takeIf { it.phonePublicKey == key.publicKey }
+
+    // 답만 잃은 승인을 다시 보낼 때는 같은 서명이어야 서버가 같은 것으로 안다(ECDSA 서명은 매번 다르다).
+    private val approvals = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** 앱이 화면에 그린 [input] 을 그대로 해시해 서명한다. [statement] 의 inputHash 는 쓰지 않는다. */
+    suspend fun approve(requestId: String, statement: ApprovalStatement, input: kotlinx.serialization.json.JsonElement): ApiResult<Unit> {
+        val message = approvalMessage(statement.copy(inputHash = inputHash(input)))
+        val signature = approvals.getOrPut("$requestId\n$message") { key.sign(message) }
+        return service.approve(requestId, statement.nonce, signature)
+    }
+
+    suspend fun commands(id: String) = service.commands(id)
+
+    /** 작업 카드의 작업을 멈춘다. 이미 끝난 작업(409)은 멈춘 것으로 본다. */
+    suspend fun stop(cardId: String): Boolean {
+        val task = (service.taskOf(cardId) as? ApiResult.Ok)?.value ?: return false
+        val r = service.stop(task)
+        return r is ApiResult.Ok || (r is ApiResult.Failure && r.status == 409)
+    }
+
     suspend fun add(typed: String, name: String): PcAdd {
         val code = normalizePairCode(typed) ?: return PcAdd.BadCode
         val myName = displayName() ?: return PcAdd.Offline

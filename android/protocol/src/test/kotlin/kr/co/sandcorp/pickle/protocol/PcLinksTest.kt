@@ -1,7 +1,10 @@
 package kr.co.sandcorp.pickle.protocol
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -31,6 +34,16 @@ class PcLinksTest {
         override suspend fun rename(id: String, name: String): ApiResult<Unit> = ApiResult.Ok(Unit)
         override suspend fun setCap(id: String, cap: SignedPcCap): ApiResult<Unit> = capResult.also { if (it is ApiResult.Ok) caps += cap }
         override suspend fun delete(id: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { pcs.removeAll { it.id == id } }
+
+        val approved = mutableListOf<Triple<String, String, String>>()
+        var approveResult: ApiResult<Unit> = ApiResult.Ok(Unit)
+        val stopped = mutableListOf<String>()
+        var stopResult: ApiResult<Unit> = ApiResult.Ok(Unit)
+
+        override suspend fun approve(requestId: String, nonce: String, signature: String) = approveResult.also { approved += Triple(requestId, nonce, signature) }
+        override suspend fun commands(id: String) = ApiResult.Ok(emptyList<PcCommand>())
+        override suspend fun taskOf(cardId: String) = ApiResult.Ok("task-of-$cardId")
+        override suspend fun stop(taskId: String) = stopResult.also { stopped += taskId }
     }
 
     private class Memory : PcStore {
@@ -68,6 +81,34 @@ class PcLinksTest {
         assertEquals(PcAdd.NotVerified, links.add(CODE, "거실"))
         assertNull(server.confirmed)
         assertTrue(store.map.isEmpty())
+    }
+
+    @Test
+    fun 승인은_받은_입력의_해시에_서명하고_다시_보낼_때_같은_서명을_쓴다() = runTest {
+        var signed = 0
+        val signing = PcLinks(server, object : PhoneKey {
+            override val publicKey = "PHONE"
+            override fun sign(text: String) = "${++signed}:$text"
+        }, store, { "시험 사용자" })
+        val input = JsonObject(mapOf("command" to JsonPrimitive("ls")))
+        val statement = ApprovalStatement("pc-1", "task-1", 3, "pc_run", "서버가 준 값", "f", "nonce-1", 9)
+        server.approveResult = ApiResult.NetworkError(java.io.IOException())
+        signing.approve("req-1", statement, input)
+        server.approveResult = ApiResult.Ok(Unit)
+        signing.approve("req-1", statement, input)
+        assertEquals(1, signed)
+        assertEquals(Triple("req-1", "nonce-1", "1:" + approvalMessage(statement.copy(inputHash = inputHash(input)))), server.approved.last())
+        assertEquals(server.approved.first(), server.approved.last())
+    }
+
+    @Test
+    fun 멈추기는_카드의_작업에_보내고_이미_끝난_작업은_멈춘_것이다() = runTest {
+        assertTrue(links.stop("card-1"))
+        server.stopResult = ApiResult.Failure(409, ApiErrorBody("task_not_running"))
+        assertTrue(links.stop("card-1"))
+        server.stopResult = ApiResult.Failure(404, ApiErrorBody("not_found"))
+        assertFalse(links.stop("card-1"))
+        assertEquals(List(3) { "task-of-card-1" }, server.stopped)
     }
 
     @Test

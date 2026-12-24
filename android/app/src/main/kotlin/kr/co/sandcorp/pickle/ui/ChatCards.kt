@@ -139,7 +139,14 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         val task = taskCardText(node)
         if (task != null) {
             val decision = state.items.any { it.isDecisionCard(state) }
-            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title), state.vaultEndedBelow(item))
+            val pcs = LocalPcs.current
+            val cardId = item.cardId
+            val stop: (suspend () -> Boolean)? = if (pcs != null && cardId != null && (snapshot.state as? JsonObject)?.get("pc") is JsonObject) {
+                { pcs.links.stop(cardId) }
+            } else {
+                null
+            }
+            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title), state.vaultEndedBelow(item), stop)
             return
         }
     }
@@ -163,7 +170,10 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         (it is BundleAction.AnswerPermission && (it.requestId in state.answering || !hold.armed)) ||
             (it is BundleAction.AnswerPeer && (!hold.armed || it.proposalId in ui.peer.answering))
     }
-    if (bundle.name == PERMISSION_CARD) {
+    val card = snapshot.state as? JsonObject
+    if (bundle.name == PERMISSION_CARD && card?.get("pc") is JsonObject) {
+        PcCommandCard(card, requestId, state, ui.now, { hold.armed }, hold.modifier) { requestId?.let { ui.onAnswerPermission(it, "deny") } }
+    } else if (bundle.name == PERMISSION_CARD) {
         PermissionCard(bundle, snapshot.state, requestId, state, ui.now, hold.modifier, blocked, send)
     } else {
         Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
@@ -209,7 +219,7 @@ private fun PermissionCard(
     fun text(key: String) = (option?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     val shown = if (pending && json != null) JsonObject(json + ("status" to JsonPrimitive(PENDING))) else raw
     val value = remember(shown) { shown.toValue() }
-    BundleCardFrame(value.cardStatus(), R.string.card_band_permission, modifier) { frame ->
+    BundleCardFrame(value.cardStatus(), R.string.card_band_permission, modifier, quiet = json != null && waitsForPc(json)) { frame ->
         BundleView(bundle, value, now, onAction = onAction, blocked = blocked, frame = frame)
         if (pending || unconfirmed) {
             val answer = text("myAnswer") ?: text("label")?.let { stringResource(R.string.permission_my_answer, it) }
