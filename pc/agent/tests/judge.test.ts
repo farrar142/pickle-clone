@@ -212,9 +212,9 @@ describe('실행·설정 파일', () => {
 describe('내 탭(§8)', () => {
   const tab = (n: number, url: string, extra: Partial<TabFacts> = {}): TabFacts => ({ tab: n, title: `탭 ${n}`, url, frames: [], pickle: false, unusable: false, ...extra });
   const MAIL = tab(1, 'https://mail.example.com/inbox?q=secret#top');
-  const HOME_TAB = tab(2, 'http://192.168.0.1/admin');
+  const HOME_TAB = tab(2, 'http://localhost/admin');
   const OURS = tab(3, 'https://example.com/', { pickle: true });
-  const FILE = tab(4, 'file:///C:/Users/fake/a.txt', { unusable: true });
+  const FILE = tab(4, 'file:///C:/temp/a.txt', { unusable: true });
   const FRAMED = tab(5, 'https://example.com/', { frames: ['http://localhost:8080/'] });
   const ALL = [MAIL, HOME_TAB, OURS, FILE, FRAMED];
 
@@ -223,7 +223,7 @@ describe('내 탭(§8)', () => {
     const sites: SiteStore = { has: (task, origin) => home.has(`${task} ${origin}`), allow: (task, origin) => void home.add(`${task} ${origin}`) };
     const approvals = createTabApprovals(sites);
     const tabs = { enabled: () => on, find: async (n: number) => ALL.find((t) => t.tab === n) ?? null, current: async () => current };
-    return { addresses, tabs: { tabs, approvals, resolve: async () => ['93.184.216.34'] } } satisfies Partial<JudgeDeps>;
+    return { addresses, tabs: { tabs, approvals, resolve: async () => ['203.0.113.10'] } } satisfies Partial<JudgeDeps>;
   }
   const close = (...ns: number[]): PcInput => ({ tabs: ns.map((n) => ({ tab: n })) });
 
