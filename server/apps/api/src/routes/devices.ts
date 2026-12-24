@@ -25,6 +25,18 @@ export function registerDeviceRoutes(app: FastifyInstance, ctx: AppContext): voi
     return { items: rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, current: d.id === mine?.deviceId })) };
   });
 
+  // 로그인한 채 덮어 깐 앱이 자기 버전을 알린다. 로그인 때 적은 값은 그때 것으로 남기 때문이다.
+  app.post('/v1/devices/app-version', { preHandler: auth }, async (req, reply) => {
+    const appVersion = (req.body as { appVersion?: unknown } | null)?.appVersion;
+    if (typeof appVersion !== 'string' || appVersion.length === 0 || appVersion.length > 50) {
+      return sendError(reply, new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.'));
+    }
+    const { sessionId, userId } = req.auth!;
+    const [s] = await db.select({ deviceId: sessions.deviceId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
+    if (s?.deviceId) await db.update(devices).set({ appVersion, lastSeenAt: new Date(now()) }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId)));
+    return reply.status(204).send();
+  });
+
   // 이 세션의 기기에 FCM 토큰을 등록·갱신한다. 같은 토큰이 다른 기기에 남아 있으면 그쪽에서 지운다(토큰 하나는 기기 하나).
   app.post('/v1/devices/push-token', { preHandler: auth }, async (req, reply) => {
     const token = (req.body as { fcmToken?: unknown } | null)?.fcmToken;
