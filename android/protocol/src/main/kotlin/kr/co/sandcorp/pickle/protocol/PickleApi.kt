@@ -50,6 +50,10 @@ class PickleApi(
     suspend fun redeem(request: RedeemRequest): ApiResult<RedeemResponse> =
         send(post("v1/auth/ticket/redeem", WireJson.encodeToString(request))) { WireJson.decodeFromString<RedeemResponse>(it) }
 
+    /** 셀프 서버의 접속 코드 로그인(명세 08 §16). 응답은 티켓 교환과 같다. */
+    suspend fun selfLogin(code: String, device: Device): ApiResult<RedeemResponse> =
+        send(post("v1/auth/self", WireJson.encodeToString(SelfLoginRequest(code, device)))) { WireJson.decodeFromString<RedeemResponse>(it) }
+
     suspend fun refresh(refreshToken: String): ApiResult<TokenPair> =
         send(post("v1/auth/refresh", WireJson.encodeToString(RefreshRequest(refreshToken)))) { WireJson.decodeFromString<TokenPair>(it) }
 

@@ -40,6 +40,7 @@ enum class UiError {
     InviteInvalid,
     InviteUsed,
     InviteClosed,
+    CodeInvalid,
     RateLimited,
     Network,
     InviteRequired,
@@ -207,6 +208,20 @@ class AppController(
             }
             is ApiResult.Failure -> Screen.Invite(error = inviteError(r.error?.code))
             is ApiResult.NetworkError -> Screen.Invite(error = UiError.Network)
+        }
+    }
+
+    /** 셀프 서버(`self` 빌드): 접속 코드로 바로 세션을 받는다. 브라우저·초대 코드를 거치지 않는다. */
+    suspend fun signInWithCode(code: String) {
+        if ((_screen.value as? Screen.Login)?.busy == true) return
+        _screen.value = Screen.Login(null, busy = true)
+        when (val r = api.selfLogin(code.trim(), Device(install.deviceId, install.model, install.appVersion))) {
+            is ApiResult.Ok -> {
+                sessions.signIn(r.value)
+                enterSignedIn()
+            }
+            is ApiResult.Failure -> _screen.value = Screen.Login(null, when (r.status) { 401 -> UiError.CodeInvalid; 429 -> UiError.RateLimited; else -> UiError.LoginFailed })
+            is ApiResult.NetworkError -> _screen.value = Screen.Login(null, UiError.Network)
         }
     }
 

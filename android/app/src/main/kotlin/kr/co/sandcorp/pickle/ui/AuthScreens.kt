@@ -33,6 +33,7 @@ internal fun errorText(error: UiError): String = stringResource(
         UiError.InviteInvalid -> R.string.error_invite_invalid
         UiError.InviteUsed -> R.string.error_invite_used
         UiError.InviteClosed -> R.string.error_invite_closed
+        UiError.CodeInvalid -> R.string.error_code_invalid
         UiError.RateLimited -> R.string.error_rate_limited
         UiError.Network -> R.string.error_network
         UiError.InviteRequired -> R.string.error_invite_required

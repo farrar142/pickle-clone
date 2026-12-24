@@ -28,10 +28,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         matchSystemBarIcons()
+        // 셀프 서버를 정하기 전에는 컨트롤러를 만들지 않는다.
+        if (BuildConfig.SELF_SERVER && !SelfServer.saved(this)) {
+            startActivity(Intent(this, SelfServerActivity::class.java))
+            finish()
+            return
+        }
         val contacts = (application as PickleApp).contacts.withScanner(GmsQrScanner(this))
         setContent {
             PickleTheme {
-                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = if (CALL_READY) (application as PickleApp).calls else null)
+                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = if (CALL_READY) (application as PickleApp).calls else null, onChangeServer = if (BuildConfig.SELF_SERVER) ::changeServer else null)
             }
         }
         lifecycleScope.launch {
@@ -88,6 +94,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         super.onStop()
+    }
+
+    /** 다른 서버로: 로그아웃하고 저장한 주소를 지운 뒤 프로세스를 새로 연다(클라이언트가 옛 주소를 쥐고 있다). */
+    private fun changeServer() {
+        controller.launch {
+            signOut()
+            SelfServer.clear(this@MainActivity)
+            startActivity(Intent.makeRestartActivityTask(componentName))
+            Runtime.getRuntime().exit(0)
+        }
     }
 
     private fun openFromNotification(intent: Intent?) {

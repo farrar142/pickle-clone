@@ -2,6 +2,12 @@
 # 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | voice | launcher | vault-gate | live | smoke | worker-smoke | migrate).
 # launcher 는 docker.sock 을 쥐고 컴퓨터 컨테이너 수명을 맡는다.
 set -eu
+# 셀프 서버(compose.self.yaml)만: setup 이 만든 비밀값을 읽는다.
+if [ -n "${SELF_ENV_FILE:-}" ]; then
+  set -a
+  . "$SELF_ENV_FILE"
+  set +a
+fi
 role="${1:-api}"
 case "$role" in
   api) exec node /app/server/apps/api/dist/main.js ;;

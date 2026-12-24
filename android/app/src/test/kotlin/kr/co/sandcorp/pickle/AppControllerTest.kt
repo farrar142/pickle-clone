@@ -30,6 +30,26 @@ class AppControllerTest {
     private suspend fun openedUrl(): String = withTimeout(2000) { (c.effects.first() as Effect.OpenUrl).url }
 
     @Test
+    fun 접속_코드가_틀리거나_너무_많으면_그_오류로_남는다() = runBlocking {
+        fake.on("POST", "/v1/auth/self", """{"error":{"code":"code_invalid"}}""", 401)
+        c.signInWithCode("WRONG")
+        assertEquals(Screen.Login(null, UiError.CodeInvalid), c.screen.value)
+        fake.on("POST", "/v1/auth/self", """{"error":{"code":"rate_limited"}}""", 429)
+        c.signInWithCode("WRONG")
+        assertEquals(Screen.Login(null, UiError.RateLimited), c.screen.value)
+        assertNull(h.store.load())
+    }
+
+    @Test
+    fun 접속_코드로_세션을_받아_서버의_단계로_간다() = runBlocking {
+        fake.on("POST", "/v1/auth/self", """{"accessToken":"a","refreshToken":"r","expiresIn":900,"user":{"id":"u","name":null,"onboardingStep":"terms"}}""")
+        fake.on("GET", "/v1/me", """{"user":{"id":"u","name":null,"birthDate":null},"pickle":null,"onboardingStep":"terms"}""")
+        c.signInWithCode(" ABCD-EFGH-JKLM-NPQR ")
+        assertEquals(Screen.Terms(), c.screen.value)
+        assertTrue(fake.requests.first().body.readUtf8().contains(""""code":"ABCD-EFGH-JKLM-NPQR""""))
+    }
+
+    @Test
     fun 틀린_코드는_오류_문구_상태로() = runBlocking {
         fake.on("POST", "/v1/invites/check", """{"error":{"code":"invite_invalid","message":"x"}}""", 400)
         c.submitInvite("WRONG")
