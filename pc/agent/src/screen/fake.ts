@@ -1,5 +1,5 @@
 // 가짜 화면: 창과 요소를 데이터로 주고, 한 일을 적고, 사용자 입력·잠금을 사건으로 넣는다.
-import type { ScreenDriver, ScreenElement, ScreenEvent, ScreenRect, ScreenShot, ScreenWindow } from './driver.js';
+import type { PressResult, TypeResult, ScreenDriver, ScreenElement, ScreenEvent, ScreenRect, ScreenShot, ScreenWindow } from './driver.js';
 
 export interface FakeWindow extends ScreenWindow {
   elements: ScreenElement[];
@@ -24,15 +24,17 @@ export class FakeScreen implements ScreenDriver {
     return this.find(window).elements.map((e) => ({ ...e }));
   }
 
-  async press(window: number, ref: string): Promise<void> {
+  async press(window: number, ref: string): Promise<PressResult> {
     this.element(window, ref);
     this.done.push(['press', window, ref]);
+    return 'done';
   }
 
-  async type(window: number, ref: string, text: string, mode: 'insert' | 'replace'): Promise<void> {
+  async type(window: number, ref: string, text: string, mode: 'insert' | 'replace'): Promise<TypeResult> {
     const element = this.element(window, ref);
     element.value = mode === 'replace' ? text : (element.value ?? '') + text;
     this.done.push(['type', window, ref, text, mode]);
+    return { typed: text.length };
   }
 
   async key(window: number, key: string): Promise<void> {

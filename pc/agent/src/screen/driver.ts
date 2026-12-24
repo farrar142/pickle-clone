@@ -91,10 +91,47 @@ export interface ScreenReader {
   capture(window: number, masked: ScreenRect[]): Promise<ScreenShot>;
 }
 
-export interface ScreenDriver extends ScreenReader {
-  press(window: number, ref: string): Promise<void>;
-  type(window: number, ref: string, text: string, mode: ScreenTypeMode): Promise<void>;
+/** 누르기·적기·키를 하지 못한 까닭. */
+export type InputRefusal =
+  /** 읽은 뒤 자리가 바뀌었다. */
+  | 'stale'
+  /** 대상 창을 앞으로 가져오지 못했거나 초점이 그 자리가 아니다. */
+  | 'background'
+  /** 잠금·UAC 화면이다. */
+  | 'locked'
+  | 'disabled'
+  | 'unsupported';
+
+export class InputRefused extends Error {
+  constructor(readonly why: InputRefusal) {
+    super(
+      {
+        stale: '화면이 바뀌었어요. 다시 읽어 주세요.',
+        background: '그 창을 앞으로 가져오지 못해 입력하지 않았어요.',
+        locked: '화면이 잠겨 있어요.',
+        disabled: '꺼진 자리예요.',
+        unsupported: '이 자리는 그렇게 다룰 수 없어요.',
+      }[why],
+    );
+  }
+}
+
+/** `unknown` 은 누름이 5초 안에 돌아오지 않았다: 다시 누르지 않는다. */
+export type PressResult = 'done' | 'unknown';
+
+export interface TypeResult {
+  /** 적은 글자 수. 도중에 멈추면 글보다 작다. */
+  typed: number;
+  stopped?: InputRefusal;
+}
+
+export interface ScreenInput {
+  press(window: number, ref: string): Promise<PressResult>;
+  type(window: number, ref: string, text: string, mode: ScreenTypeMode): Promise<TypeResult>;
   key(window: number, key: ScreenKey): Promise<void>;
+}
+
+export interface ScreenDriver extends ScreenReader, ScreenInput {
   click(window: number, x: number, y: number, count: 1 | 2): Promise<void>;
   scroll(window: number, at: { ref: string } | { x: number; y: number }, amount: number): Promise<void>;
   /** 돌려받은 함수로 그만 듣는다. */

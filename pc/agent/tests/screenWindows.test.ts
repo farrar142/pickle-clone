@@ -15,7 +15,10 @@ $secret = New-Object Windows.Forms.TextBox
 $secret.Name = 'secret'; $secret.UseSystemPasswordChar = $true; $secret.Text = 'PickleSecret9'; $secret.SetBounds(20, 70, 200, 30)
 $button = New-Object Windows.Forms.Button
 $button.Text = 'PickleButton'; $button.SetBounds(20, 120, 120, 30)
-$form.Controls.AddRange(@($plain, $secret, $button))
+$many = New-Object Windows.Forms.TextBox
+$many.Multiline = $true; $many.AcceptsReturn = $true; $many.SetBounds(240, 20, 140, 120)
+$button.Add_Click({ $button.Text = 'PickleClicked' })
+$form.Controls.AddRange(@($plain, $secret, $button, $many))
 $form.Add_Shown({ [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
 [void]$form.ShowDialog()
 `;
@@ -83,6 +86,25 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     expect(center(elements.find((e) => e.password)!)).toEqual([0, 0, 0]);
     expect(center(elements.find((e) => e.value === '한글')!)).toEqual([255, 255, 255]);
   }, 30_000);
+
+  it('누르면 눌리고, 글 칸에 한글이 적힌다', async () => {
+    const refOf = async (find: (e: ScreenElement) => boolean) => (await screen.tree(window.id)).find(find)!;
+    const button = await refOf((e) => e.name === 'PickleButton');
+    await expect(screen.press(window.id, button.ref)).resolves.toBe('done');
+    const plain = await refOf((e) => e.value === '한글');
+    expect((await screen.tree(window.id)).map((e) => e.name)).toContain('PickleClicked');
+    await expect(screen.type(window.id, plain.ref, '안녕 😀', 'replace')).resolves.toEqual({ typed: 5 });
+    await screen.key(window.id, 'End');
+    // 내용이 있는 칸의 insert 는 키 입력이다.
+    const filled = await refOf((e) => e.value === '안녕 😀');
+    await screen.type(window.id, filled.ref, ' 반가워요', 'insert');
+    expect((await screen.tree(window.id)).map((e) => e.value)).toContain('안녕 😀 반가워요');
+  }, 30_000);
+
+  it('읽은 뒤 바뀐 자리는 누르지 않는다', async () => {
+    await screen.tree(window.id);
+    await expect(screen.press(window.id, 'e999')).rejects.toMatchObject({ why: 'stale' });
+  });
 
   it.each([
     ['OpenFileDialog', 'open'],

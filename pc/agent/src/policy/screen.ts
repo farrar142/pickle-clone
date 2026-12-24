@@ -2,7 +2,7 @@
 import { win32 } from 'node:path';
 import { appId, type AppGrantCard, type AppIdentity, type JudgeQuery, type ScreenKey, type Verdict } from '@pickle/pc-protocol';
 import type { ProgramFacts, ScreenElement, ScreenWindow } from '../screen/driver.js';
-import { FORBIDDEN, type ForbiddenKind } from '../screen/forbidden.js';
+import { FORBIDDEN, FORBIDDEN_ITEM, MULTILINE_EDITORS, type ForbiddenKind } from '../screen/forbidden.js';
 import { judgeFile, resolveTarget, type Lookup } from './judge.js';
 import type { PolicyPlaces } from './rules.js';
 import { blocked, type Blocked } from './winPath.js';
@@ -120,4 +120,33 @@ export async function judgeDialog(
   if (action.key !== 'Enter') return refuse;
   const focused = role(elements.find((e) => e.focused));
   return focused === 'cancel' ? { kind: 'run' } : focused ? confirm() : refuse;
+}
+
+const TEXT_TYPES = ['Edit', 'Document', 'ComboBox'];
+/** 줄바꿈 말고의 제어 문자(Tab 포함). */
+const CONTROL = /[^\P{Cc}\n]/u;
+
+export type InputAction = { do: 'press'; ref: string } | { do: 'type'; ref: string; text: string };
+
+export type InputVerdict =
+  | { kind: 'run' }
+  /** 비밀번호 칸이 있는 창에는 적지 않는다: PC 에서 직접 하게 넘긴다. */
+  | { kind: 'takeover'; reason: string }
+  | Blocked;
+
+/** 마지막 읽기의 요소로 보는 누르기·적기의 제한(명세 10 §4·§6). 보내기 전 판정과는 따로다. */
+export function checkInput(action: InputAction, window: ScreenWindow, elements: readonly ScreenElement[]): InputVerdict {
+  const element = elements.find((e) => e.ref === action.ref);
+  if (!element) return blocked('screen_forbidden', '그 자리가 없어요. 다시 읽어 주세요.');
+  if (action.do === 'press') {
+    return FORBIDDEN_ITEM.test(`${element.name} ${element.help ?? ''}`) ? blocked('screen_forbidden', '매크로·명령 실행·개발 도구는 열지 않아요.') : { kind: 'run' };
+  }
+  if (elements.some((e) => e.password)) return { kind: 'takeover', reason: '비밀번호 칸이 있는 창이라 PC 에서 직접 해 주세요.' };
+  if (!TEXT_TYPES.includes(element.type)) return blocked('screen_forbidden', '글 칸에만 적을 수 있어요.');
+  const text = action.text.replaceAll('\r\n', '\n');
+  if (CONTROL.test(text)) return blocked('screen_forbidden', '줄바꿈 말고의 제어 문자는 적지 못해요.');
+  if (text.includes('\n') && !MULTILINE_EDITORS.includes(bare(window.program.processName))) {
+    return blocked('screen_forbidden', '여기서는 줄바꿈을 적지 않아요. Enter 는 screen_key 로 누르세요.');
+  }
+  return { kind: 'run' };
 }

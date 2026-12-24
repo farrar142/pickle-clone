@@ -52,3 +52,6 @@ export const FORBIDDEN: ReadonlyArray<{
 
 /** 허락한 프로그램 안에서도 누르지 않는 메뉴·단추의 이름. */
 export const FORBIDDEN_ITEM = /매크로|\bmacros?\b|visual basic|개발\s*도구|developer tools|\bdevtools\b|명령\s*(프롬프트|실행)|command prompt|run command|\bterminal\b|터미널|스크립트\s*(실행|편집|매크로)|script editor/i;
+
+/** 줄바꿈이 보내기가 아니라 줄 나눔인 편집기. 그 밖에서는 `screen_type` 의 줄바꿈을 거절한다. */
+export const MULTILINE_EDITORS: readonly string[] = ['notepad', 'wordpad', 'winword', 'hwp', 'hword', 'onenote', 'soffice.bin', 'obsidian', 'notion', 'typora', 'notepad++', 'sublime_text', 'editplus'];
