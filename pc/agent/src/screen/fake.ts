@@ -13,7 +13,11 @@ export class FakeScreen implements ScreenDriver {
   constructor(readonly open: FakeWindow[] = []) {}
 
   async windows(): Promise<ScreenWindow[]> {
-    return this.open.map(({ elements: _, ...window }) => window);
+    return this.open.map((w) => {
+      const window: ScreenWindow & { elements?: ScreenElement[] } = { ...w };
+      delete window.elements;
+      return window;
+    });
   }
 
   async tree(window: number): Promise<ScreenElement[]> {
