@@ -9,6 +9,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFile as readProc } from 'node:fs/promises';
+import { hostname, networkInterfaces } from 'node:os';
 import { promisify } from 'node:util';
 import { BrowserSession, HttpLauncher, KernelFs, waitForComputer, writeTaskFile, type ComputerEndpoint } from '@pickle/computer';
 
@@ -226,7 +227,10 @@ async function main(): Promise<void> {
     ].join('; ');
     const inside = await fsOf(c).exec('sh', ['-c', script]).then((r) => r.stdout, (err: Error) => `/fs API 도 답하지 않는다: ${err.message}`);
     const arp = await readProc('/proc/net/arp', 'utf8').catch((err: Error) => err.message);
-    console.error(`새 컴퓨터 ${c.host} (지운 컴퓨터 ${a.host}), ${new Date().toISOString()}\n안:\n${inside}\n부르는 쪽 ARP:\n${arp}`);
+    // 부르는 쪽이 새 대역에 붙어 있는지: 인터페이스와 경로.
+    const route = await readProc('/proc/net/route', 'utf8').catch((err: Error) => err.message);
+    const addresses = Object.entries(networkInterfaces()).map(([name, list]) => `${name} ${list?.map((i) => i.cidr).join(' ')}`).join('\n');
+    console.error(`새 컴퓨터 ${c.host} (지운 컴퓨터 ${a.host}), ${new Date().toISOString()}\n안:\n${inside}\n부르는 쪽 ${hostname()}:\n${addresses}\n${route}\n${arp}`);
     throw e;
   });
   console.log(`지운 컴퓨터 ${a.host}, 새 컴퓨터 ${c.host}`);

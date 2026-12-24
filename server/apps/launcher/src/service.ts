@@ -88,8 +88,10 @@ export class LauncherService implements Launcher, ComputerHost {
       });
       await this.docker.start(id);
       const worker = await this.findWorker();
-      if (worker) await this.docker.connect(subnet.id, worker);
-      else this.log(`worker 컨테이너를 찾지 못했다 — ${taskId} 의 네트워크에 붙이지 않았다`);
+      if (worker) {
+        await this.docker.connect(subnet.id, worker);
+        this.log(`${taskId} 의 네트워크(${subnet.subnets[0]})에 worker ${worker.slice(0, 12)} 를 붙였다`);
+      } else this.log(`worker 컨테이너를 찾지 못했다 — ${taskId} 의 네트워크에 붙이지 않았다`);
       const c = (await this.docker.listContainers({ label: [label] }))[0];
       if (!c) throw new LauncherError('docker', '만든 컨테이너를 찾지 못했다');
       return this.endpoint(c, subnet, neko);
