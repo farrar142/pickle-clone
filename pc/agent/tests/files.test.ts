@@ -94,6 +94,15 @@ describe('파일 도구', () => {
     expect((await h.run('pc_write', { path: 'a.txt', content: '또' })).output.text).not.toContain('에서');
   });
 
+  it('영문만 있던 CSV 에 한글을 처음 덧붙이면 엑셀에서 깨질 수 있다고 알린다', async () => {
+    put('en.csv', Buffer.from('a,b\n'));
+    const append = async (content: string) => (await h.run('pc_write', { path: 'en.csv', content, append: true })).output.text;
+    expect(await append('c,d\n')).not.toContain('엑셀');
+    expect(await append('가,1\n')).toContain('엑셀');
+    expect(await append('나,2\n')).not.toContain('엑셀');
+    expect(await readFile(join(h.root, 'en.csv'), 'utf8')).toBe('a,b\nc,d\n가,1\n나,2\n');
+  });
+
   it('한글이 든 CSV 를 처음부터 쓸 때만 BOM 을 붙인다', async () => {
     const bytes = (name: string) => readFile(join(h.root, name), 'utf8');
     await h.run('pc_write', { path: '표.csv', content: '이름,점수\n', append: true });

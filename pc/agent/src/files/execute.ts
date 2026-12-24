@@ -197,6 +197,8 @@ export function createFileExecutor(deps: FileExecutorDeps): Execute {
         const added = encodeAs(matchNewlines(content.replace(/^\uFEFF/, ''), before.text), before.encoding);
         if (!added) throw new Failed('CP949 로 적을 수 없는 글자(이모지 등)가 있어 덧붙이지 않았어요.');
         data = added;
+        // 덧붙이기는 앞머리를 다시 쓰지 않아 BOM 을 붙이지 못한다. 영문만 있던 표에 처음 한글이 들어가면 알린다.
+        if (CSV.test(real) && before.encoding === 'utf-8' && !before.bom && isAscii(before.text) && !isAscii(content)) changed = ` ${EXCEL_NOTE}`;
       } else data = encodeText(real, content);
       const at = append ? size : 0;
       if (at === 0) await handle.truncate(0);
@@ -324,9 +326,13 @@ function matchNewlines(text: string, before: string): string {
   return at < 0 ? text : text.replace(/\r?\n/g, before[at - 1] === '\r' ? '\r\n' : '\n');
 }
 
+const CSV = /\.[ct]sv$/i;
+const isAscii = (text: string): boolean => Buffer.byteLength(text) === text.length;
+const EXCEL_NOTE = 'BOM 이 없는 파일이라 엑셀에서는 한글이 깨져 보일 수 있어요. append 없이 전체 내용을 다시 쓰면 바르게 보여요.';
+
 /** 새 글은 엑셀이 BOM 없는 CSV 를 시스템 코드 페이지로 읽어 한글 CSV 에만 BOM 을 붙인다. */
 function encodeText(path: string, content: string): Buffer {
-  const bom = /\.[ct]sv$/i.test(path) && Buffer.byteLength(content) > content.length && !content.startsWith('\uFEFF');
+  const bom = CSV.test(path) && !isAscii(content) && !content.startsWith('\uFEFF');
   return Buffer.from(bom ? `\uFEFF${content}` : content, 'utf8');
 }
 
