@@ -76,7 +76,7 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 1. [Firebase 콘솔](https://console.firebase.google.com/)에서 프로젝트를 만든다.
 2. 「Add app」 → Android. 패키지 이름을 넣고 「Register app」(나중에 바꿀 수 없다). `google-services.json` 을 받는다([문서](https://firebase.google.com/docs/android/setup)).
 3. 「Project settings」 → 「Service accounts」 → 「Generate new private key」([문서](https://firebase.google.com/docs/admin/setup)). 이 JSON 파일은 **비밀**이다. 서버는 그 내용을 `FCM_SERVICE_ACCOUNT_JSON` 으로 받는다.
-4. 앱 쪽 값(`google-services.json`)의 API 키는 [공개해도 되는 식별자](https://firebase.google.com/docs/projects/api-keys)다. 지금 앱은 이 파일을 빌드에 넣기 때문에 자기 Firebase 를 쓰려면 앱을 직접 빌드해야 한다.
+4. 앱 쪽 값(`google-services.json`)의 API 키는 [공개해도 되는 식별자](https://firebase.google.com/docs/projects/api-keys)다. 셀프 서버는 앱을 다시 짓지 않아도 된다: 2번의 패키지 이름을 셀프 앱의 것(설치한 앱 정보에 나오는 이름, `.self` 로 끝난다)으로 등록하고, `.env` 에 `FCM_SERVICE_ACCOUNT_JSON` 과 `FIREBASE_APP_CONFIG_JSON`(`google-services.json`)을 넣는다. 두 값 모두 `base64 -w0 <파일>`(macOS 는 `base64 -i <파일>`) 한 줄로 넣는다. 앱은 다음 접속 때 받아 간다. 이 길은 실제 Firebase 프로젝트로 끝까지 해 보지 못했다.
 
 ### 네이버 메일(애플리케이션 비밀번호)
 

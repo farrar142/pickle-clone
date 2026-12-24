@@ -110,6 +110,7 @@ docker compose -f compose.self.yaml logs setup
 ## 쓰면서
 
 - Firebase 를 넣지 않아도, 앱이 켜져 있으면(뒤에 있어도) 작업 끝·허락 요청 알림이 온다. 그동안 「알림을 기다리는 중」 알림이 떠 있다. 최근 앱 목록에서 지우거나 휴대폰이 앱을 끄면 오지 않고, 놓친 알림은 다시 오지 않는다(카드와 결과는 앱을 열면 보인다).
+- 앱을 완전히 꺼도 알림을 받으려면 자기 [Firebase](keys.md#firebase푸시-알림)를 넣는다.
 - 통화와 화면 넘겨받기는 「피클 셀프」에 없다.
 - 설정(`.env`)을 바꾸면 `docker compose -f compose.self.yaml up -d` 를 다시 한다.
 - 새 판: `git pull` 뒤 3번의 첫 명령.
