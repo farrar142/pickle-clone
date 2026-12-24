@@ -14,6 +14,7 @@ services:
       DEV_LLM_SHOP_URL: http://${PICKLE_CI_SHOP:-}:8091
   api:
     environment:
+      DEV_CLOCK_ALLOW: "1" # 예약을 당겨 본다(start_features.mjs)
       VAULT_ALLOW_HTTP_HOSTS: ${PICKLE_CI_SHOP:-}
   worker:
     environment:
