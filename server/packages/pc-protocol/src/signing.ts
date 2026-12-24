@@ -1,6 +1,6 @@
 import { createHash, createHmac, createPrivateKey, createPublicKey, randomBytes, sign, timingSafeEqual, verify, type KeyObject } from 'node:crypto';
 import { canonicalJson } from './canonical.js';
-import { isPcLevel, lowestLevel, type PcLevel } from './judgment.js';
+import { isPcLevel, lowestLevel, type PcLevel, type PcTab } from './judgment.js';
 import type { PcToolName } from './tools.js';
 
 /*
@@ -33,10 +33,13 @@ export interface ApprovalStatement {
   expiresAt: number;
   /** 있으면 「실행」이 이 일의 바깥 글을 이 번호까지 푼다(명세 08 §10). */
   outside?: number;
+  /** 내 탭 카드에 보인 대상. 서명에 담는다(§8 「내 탭의 허락」). */
+  targets?: PcTab[];
 }
 
 export const approvalMessage = (s: ApprovalStatement): string => {
   const fields = [s.pcId, s.taskId, s.seq, s.tool, s.inputHash, s.folder, s.nonce, s.expiresAt];
+  if (s.targets) return message('approve-tabs', [...fields, s.targets.map((t) => [t.tab, t.title, t.url]), s.outside ?? null]);
   return s.outside === undefined ? message('approve', fields) : message('approve-release', [...fields, s.outside]);
 };
 

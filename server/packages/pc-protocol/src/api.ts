@@ -1,4 +1,4 @@
-import type { AskReason } from './judgment.js';
+import type { AskReason, PcTab } from './judgment.js';
 import type { Cap, SignedCap } from './signing.js';
 import type { PcInput, PcToolName } from './tools.js';
 
@@ -96,6 +96,7 @@ export interface PcApprovalRequest {
   input: PcInput;
   folder: string;
   reasons: AskReason[];
+  targets?: PcTab[];
   nonce: string;
   expiresAt: number;
 }

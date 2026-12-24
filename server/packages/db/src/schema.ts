@@ -271,7 +271,7 @@ export type PcWaitData =
   | {
       type: 'approve';
       /** 앱의 고정 화면이 그리고 서명하는 값(`PcApprovalRequest`). 원문 그대로 두고, 답이 오면 가린 값으로 바꾼다. */
-      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number; outside?: number };
+      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number; outside?: number; targets?: Array<{ tab: number; title: string; url: string }> };
       /** 「피클의 설명」. */
       explain?: string;
       /** 앱이 보낸 서명. */

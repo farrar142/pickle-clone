@@ -1,6 +1,6 @@
-import type { AskReason, BlockCode, PcLevel } from './judgment.js';
+import type { AskReason, BlockCode, PcLevel, PcTab } from './judgment.js';
 import type { SignedCap } from './signing.js';
-import type { PcInput, PcToolName } from './tools.js';
+import { PC_LIMITS, type PcInput, type PcToolName } from './tools.js';
 
 /** `GET /v1/pc/ws?pc={pcId}` 의 글 프레임(JSON). 서버가 받는 프레임은 64KB 를 넘지 않는다. */
 export const WS_PATH = '/v1/pc/ws';
@@ -50,6 +50,8 @@ export interface PcAsk {
   expiresAt: number;
   folder: string;
   reasons: AskReason[];
+  /** 내 탭 카드의 대상. 있으면 앱은 이것으로 카드를 그리고 서명에 담는다. */
+  targets?: PcTab[];
   /** 「실행」이 여기까지의 바깥 글을 푼다. 폰의 서명에 담는다. */
   outside?: number;
 }
@@ -73,7 +75,7 @@ export type RejectCode = (typeof REJECT_CODES)[number];
 
 /**
  * PC 의 답. 모든 답이 `tainted`·`pcRead` 를 싣고, worker 는 켜진 것을 `tasks.tainted`·`tasks.pc_read` 에 저장한다.
- * `read` 는 이번 실행이 바깥 글을 새로 읽었는가. 싣지 않는 옛 PC 는 `tainted` 를 새로 읽은 것으로 본다.
+ * `read` 는 이번 실행이 바깥 글을 새로 읽었는가(`tainted` 인데 false 면 탭 제목·주소만 본 것이다). 싣지 않는 옛 PC 는 `tainted` 를 새로 읽은 것으로 본다.
  */
 export type PcResult = { tainted: boolean; pcRead?: boolean; read?: boolean } & (
   | { status: 'done'; ok: boolean; output: PcOutput }
@@ -93,19 +95,25 @@ export type ServerFrame =
   /** 앱에서 끊었다. PC 는 저장한 열쇠를 지운다. */
   | { type: 'revoked' }
   | ({ type: 'request'; uploadId: string } & PcCall)
-  | { type: 'cancel'; id: string };
+  | { type: 'cancel'; id: string }
+  /** 일이 끝났거나 내려놓았다: 그 일이 붙은 내 탭에서 뗀다. 옛 PC 는 모르는 프레임을 버린다. */
+  | { type: 'release'; taskId: string };
 
 export type AgentFrame =
   | { type: 'auth'; pcId: string; signature: string; version: string }
   /** `INLINE_RESULT_LIMIT` 를 넘는 결과는 이 프레임 대신 `uploadId` 로 올린다(올린 것이 곧 답이다). */
   | { type: 'response'; id: string; result: PcResult };
 
+const isTargets = (v: unknown): boolean =>
+  v === undefined ||
+  (Array.isArray(v) && v.length <= PC_LIMITS.tabClose && v.every((t: Partial<PcTab> | null) => Number.isSafeInteger(t?.tab) && typeof t?.title === 'string' && typeof t.url === 'string'));
+
 /** 받은 값이 답의 꼴인가(서버가 PC 를 그대로 믿지 않는다). */
 export function isPcResult(v: unknown): v is PcResult {
   const r = v as { status?: unknown; tainted?: unknown; ok?: unknown; output?: { text?: unknown }; ask?: Partial<PcAsk>; code?: unknown; reason?: unknown } | null;
   if (!r || typeof r.tainted !== 'boolean') return false;
   if (r.status === 'done') return typeof r.ok === 'boolean' && typeof r.output?.text === 'string';
-  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside));
+  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && isTargets(r.ask.targets) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside));
   if (r.status === 'blocked' || r.status === 'rejected') return typeof r.code === 'string' && typeof r.reason === 'string';
   return r.status === 'unknown';
 }
