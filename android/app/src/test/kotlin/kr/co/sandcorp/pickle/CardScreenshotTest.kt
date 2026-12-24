@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** 허락·일정·연결·브리핑 카드를 그린다. 그림 파일은 [ChatScreenshotTest] 처럼 폴더를 줄 때만 남긴다. */
+/** 허락·일정·연결·브리핑·연습 전화 카드를 그린다. 그림 파일은 [ChatScreenshotTest] 처럼 폴더를 줄 때만 남긴다. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
@@ -34,7 +34,7 @@ class CardScreenshotTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val bundles = listOf("permission-card", "calendar-add-card", "connect-card", "briefing-card").associate { name ->
+    private val bundles = listOf("permission-card", "calendar-add-card", "connect-card", "briefing-card", "phone-call-card").associate { name ->
         "$name@2" to parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/$name-2.bundle.json").readText())!!
     }
 
@@ -56,7 +56,14 @@ class CardScreenshotTest {
         "rows":[{"label":"제목","value":"치과"},{"label":"시각","value":"12월 25일 (금) 15:00 ~ 16:00"}],
         "approveLabel":"${if (status == "failed") "다시 넣기" else "일정에 넣기"}"${text?.let { ""","statusText":"$it"""" }.orEmpty()}}"""
 
+    private fun phone(status: String, text: String?) = "phone-call-card" to
+        """{"actionId":"a1","version":1,"title":"연습 전화를 걸까요?","body":"실제로 전화가 가지 않아요. 내 앱에서 내가 받아요","status":"$status","approveLabel":"연습 전화 걸기",
+        "rows":[{"label":"상대","value":"동네 치과"},{"label":"용건","value":"진료 예약"},{"label":"확정해도 되는 조건","value":"12월 26일 오후 7시"},{"label":"알려 줄 것","value":"없음"}],
+        "statusText":${text?.let { """"$it"""" }}}"""
+
     private val scenes = listOf(
+        "phone-open" to scene(phone("open", null)),
+        "phone-ended" to scene(phone("done", "걸게요"), phone("dismissed", "걸지 않았어요")),
         "permission-open" to scene(permission("r1")),
         "permission-answered" to scene(
             permission("r1", ""","status":"answered","resultText":"주문하기로 답했어요","result":"answered""""),

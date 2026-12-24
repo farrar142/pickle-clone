@@ -126,8 +126,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     }
     val proactive = proactiveCardFor(bundle.name)
     if (proactive != null) {
-        // 전화 카드는 말풍선 폭 그대로다.
-        val width = if (bundle.name.startsWith("phone-")) Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth) else Modifier
+        // 전화 질문 카드는 말풍선 폭 그대로다.
+        val width = if (bundle.name == "phone-question-card") Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth) else Modifier
         Box(width.then(hold.modifier)) {
             proactive(ProactiveCard(bundle, snapshot.state.toValue(), ui.now) { hold.armed })
         }
