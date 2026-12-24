@@ -25,6 +25,8 @@ export interface PromptContext {
   pc?: boolean;
   /** 그 PC 가 내 탭을 다룰 수 있는가. */
   pcTabs?: PcTabsSupport;
+  /** 화면 도구를 준 작업(명세 10). */
+  screen?: { images: boolean };
   /** `pickles.autonomy` 의 지금 값. 비었으면 `ask_always`. 모델을 부를 때마다 다시 읽어 넘긴다. */
   autonomy?: string | null;
   /** 사용자가 정해 둔 한 줄 예외. */
@@ -132,7 +134,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   lines.push('', ...autonomyLines(ctx.fromCall ? strictAutonomy(ctx.autonomy) : ctx.autonomy, ctx.vault !== undefined));
   const takeover = ctx.takeover === true && ctx.computer === true && !ctx.settingTools;
   if (takeover) lines.push('', ...TAKEOVER_GUIDES.map((g) => `- ${g}`));
-  if (ctx.pc) lines.push('', ...pcGuides(ctx.pcTabs));
+  if (ctx.pc) lines.push('', ...pcGuides(ctx.pcTabs, ctx.screen));
   if (ctx.vault) {
     const guides = ctx.vault.turn ? VAULT_TURN_GUIDES : VAULT_GUIDES;
     lines.push('', ...guides.filter((g) => !(takeover && g === HUMAN_STEP_GUIDE)).map((g) => `- ${g}`));

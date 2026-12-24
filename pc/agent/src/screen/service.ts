@@ -28,6 +28,7 @@ export interface ScreenServiceOptions {
 interface Target {
   window: number;
   appId: string;
+  program: string;
 }
 
 interface Asked {
@@ -127,6 +128,9 @@ export class ScreenService {
       ran = fail(error.message);
     }
     const { read, glanced, ...done } = ran;
+    // 서버의 명령 기록은 프로그램 이름만 남긴다(§12).
+    const program = call.tool === 'screen_windows' ? undefined : this.targets.get(call.taskId)?.program;
+    if (program) done.output = { ...done.output, program };
     // 창의 글은 바깥 글이고 PC 에서 읽은 것이다(§8). 창 제목 목록은 탭 제목처럼 그 일만 켠다.
     return { ...done, ...(read ? { tainted: true, pcRead: true } : glanced ? { tainted: true, read: false } : {}) };
   };
@@ -205,7 +209,7 @@ export class ScreenService {
     if (found.kind !== 'granted') return fail(found.kind === 'block' ? found.reason : GONE);
     if (window.elsewhere) return fail('그 창이 다른 가상 화면에 있어요.');
     if (window.minimized) await this.o.screen.restore(window.id);
-    this.targets.set(taskId, { window: window.id, appId: found.appId });
+    this.targets.set(taskId, { window: window.id, appId: found.appId, program: window.program.name });
     this.owner = { taskId, at: this.now() };
     return { ok: true, output: { text: `${window.program.name} 창을 대상으로 삼았어요. screen_read 로 읽어 주세요.` }, glanced: true };
   }

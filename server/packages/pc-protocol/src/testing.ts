@@ -153,9 +153,9 @@ export class FakePcDirectory implements PcDirectory {
   /** `release` 를 받은 순서. */
   readonly released: Array<{ pcId: string; taskId: string }> = [];
 
-  add(userId: string, phone: FakePhone, { name = '거실', online = true, level = 'ask_always' as PcLevel, pc = new FakePc(), pcId = randomUUID() as string } = {}): { pc: FakePc; pcId: string } {
+  add(userId: string, phone: FakePhone, { name = '거실', online = true, level = 'ask_always' as PcLevel, pc = new FakePc(), pcId = randomUUID() as string, screen = false } = {}): { pc: FakePc; pcId: string } {
     pc.enroll(userId, phone, level, pcId);
-    this.entries.set(pcId, { userId, pc, summary: { id: pcId, name, online, lastSeenAt: null, version: pc.version } });
+    this.entries.set(pcId, { userId, pc, summary: { id: pcId, name, online, lastSeenAt: null, version: pc.version, ...(screen ? { screen } : {}) } });
     return { pc, pcId };
   }
 

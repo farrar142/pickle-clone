@@ -1,6 +1,7 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { cards, permissionRequests, type DbExecutor } from '@pickle/db';
+import { cards, events, permissionRequests, type DbExecutor } from '@pickle/db';
+import { maskScreenCard, maskScreenInput, type ScreenCard } from '@pickle/pc-protocol';
 import { permissionChannel, publishEnvelope, type Envelope } from './bus.js';
 import { patchCardTx } from './cards.js';
 import { closeTakeoverTx } from './takeover.js';
@@ -38,7 +39,7 @@ export interface PermissionAnswer {
  * 요청 행을 잠그고 `open` 인 것을 확인한 트랜잭션에서 부른다. `write` 는 카드를 잠근 뒤(카드 → 사용자 순서)에 사용자의 말을 남기는 자리다.
  */
 export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswer, write: () => Promise<Envelope | null>): Promise<Envelope[]> {
-  const [request] = await tx.select({ kind: permissionRequests.kind, title: permissionRequests.title, options: permissionRequests.options }).from(permissionRequests).where(eq(permissionRequests.id, a.requestId));
+  const [request] = await tx.select({ kind: permissionRequests.kind, title: permissionRequests.title, options: permissionRequests.options, pc: permissionRequests.pc }).from(permissionRequests).where(eq(permissionRequests.id, a.requestId));
   // 입력 대기는 채팅 말로만 여기에 온다: 카드를 닫기만 한다(셋째 조각 명세 §8).
   if (request?.kind === 'vault') {
     const { userId, requestId, taskId, optionId, answerText, at } = a;
@@ -73,8 +74,29 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
     ],
   });
   envs.push(answered.env);
+  const shown = request!.pc?.type === 'approve' ? request!.pc : null;
+  if (shown?.request.screen) envs.push(...(await maskScreenRequestTx(tx, { userId: a.userId, requestId: a.requestId, cardId: permissionCard!.id })));
   if (taskCard) envs.push((await patchCardTx(tx, { userId: a.userId, cardId: taskCard.id, ops: [{ op: 'replace', path: '/currentLabel', value: ANSWERED_LABEL }] })).env);
   return envs;
+}
+
+/**
+ * 화면 카드의 창 글은 답을 기다리는 동안만 둔다(명세 10 §9). 답·만료·그만두기가 모두 여기를 지난다.
+ * 요청, 카드 상태, 카드를 만든 이벤트의 복사본을 가린 값으로 바꾼다.
+ */
+async function maskScreenRequestTx(tx: DbExecutor, o: { userId: string; requestId: string; cardId: string }): Promise<Envelope[]> {
+  const [row] = await tx.select({ pc: permissionRequests.pc }).from(permissionRequests).where(eq(permissionRequests.id, o.requestId));
+  const data = row!.pc!;
+  if (data.type !== 'approve' || !data.request.screen) return [];
+  const screen = maskScreenCard(data.request.screen as ScreenCard);
+  const input = maskScreenInput(data.request.tool, data.request.input as Record<string, unknown>);
+  await tx.update(permissionRequests).set({ pc: { ...data, request: { ...data.request, screen, input } } }).where(eq(permissionRequests.id, o.requestId));
+  const patched = await patchCardTx(tx, { userId: o.userId, cardId: o.cardId, ops: [{ op: 'replace', path: '/pc/screen', value: screen }, { op: 'replace', path: '/pc/input', value: input }] });
+  await tx
+    .update(events)
+    .set({ payload: sql`jsonb_set(jsonb_set(${events.payload}, '{state,pc,screen}', ${JSON.stringify(screen)}::jsonb), '{state,pc,input}', ${JSON.stringify(input)}::jsonb)` })
+    .where(and(eq(events.userId, o.userId), eq(events.type, 'card.created'), sql`${events.payload}->>'cardId' = ${o.cardId}`));
+  return [patched.env];
 }
 
 /** 커밋 뒤: 이벤트를 발행하고 답을 기다리는 job 을 깨운다. */

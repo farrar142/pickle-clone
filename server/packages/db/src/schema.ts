@@ -278,7 +278,7 @@ export type PcWaitData =
   | {
       type: 'approve';
       /** 앱의 고정 화면이 그리고 서명하는 값(`PcApprovalRequest`). 원문 그대로 두고, 답이 오면 가린 값으로 바꾼다. */
-      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number; outside?: number; targets?: Array<{ tab: number; title: string; url: string }> };
+      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number; outside?: number; targets?: Array<{ tab: number; title: string; url: string }>; screen?: object };
       /** 「피클의 설명」. */
       explain?: string;
       /** 앱이 보낸 서명. */
@@ -908,6 +908,10 @@ export const pcs = pgTable(
     /** 폰이 서명한 상한(`SignedCap`). 서버는 전하기만 한다. */
     cap: jsonb('cap').notNull(),
     version: text('version').notNull(),
+    /** PC 프로그램이 화면을 다룰 수 있다고 알렸다(명세 10 §12). */
+    screen: boolean('screen').notNull().default(false),
+    /** PC 가 아직 답하지 않은 「다루는 프로그램」 끄기(`appId` → 앱이 만든 난수). */
+    pendingRevokes: jsonb('pending_revokes').$type<Record<string, string>>().notNull().default({}),
     lastSeenAt: ts('last_seen_at'),
     revokedAt: ts('revoked_at'),
     createdAt: createdAt(),
@@ -939,6 +943,8 @@ export const pcCommands = pgTable(
     seq: integer('seq').notNull(),
     tool: text('tool').notNull(),
     detail: text('detail').notNull(),
+    /** 화면 도구가 다룬 프로그램 이름. 창 제목·화면 글은 남기지 않는다. */
+    program: text('program'),
     outcome: text('outcome').notNull(),
     exitCode: integer('exit_code'),
     createdAt: createdAt(),

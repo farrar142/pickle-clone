@@ -1,4 +1,5 @@
 import type { ModelMessage } from 'ai';
+import { isScreenTool } from '@pickle/pc-protocol';
 
 /** 이어갈 이력(`tasks.resume.messages`)의 크기 상한. */
 export const RESUME_LIMIT_BYTES = 200 * 1024;
@@ -76,3 +77,31 @@ export function resumeNotice(steps: DoneStep[], o: { input?: boolean } = {}): st
     '사용자의 답은 위 도구 결과와 같다. 그 답에 맞게 필요한 화면까지 다시 가서 이어 간다. 같은 허락을 다시 묻지 않는다. 답이 거절이면 그 동작은 하지 않는다.',
   ].join('\n');
 }
+
+/** 저장하는 이력에 남기지 않는 화면 도구의 결과(명세 10 §9). 다시 이은 작업은 새로 읽는다. */
+export const SCREEN_HIDDEN = '(화면 내용)';
+export const PAST_SCREEN = '(지난 화면)';
+/** 모델에게 다시 싣는 창 그림의 수. */
+const SCREEN_IMAGES_KEPT = 2;
+
+const toolResults = (messages: ModelMessage[]): Array<Result & { toolName: string }> =>
+  messages.flatMap((m) => (Array.isArray(m.content) ? (m.content as unknown as Part[]) : [])).filter((p): p is Result & { toolName: string } => p.type === 'tool-result');
+
+export function hideScreen(source: ModelMessage[]): ModelMessage[] {
+  const messages = structuredClone(source);
+  for (const r of toolResults(messages)) if (isScreenTool(r.toolName)) r.output = { type: 'text', value: SCREEN_HIDDEN };
+  return messages;
+}
+
+/** 최근 두 장을 뺀 창 그림은 모델에게 다시 싣지 않는다. */
+export function recentScreens(source: ModelMessage[]): ModelMessage[] {
+  const shots = (messages: ModelMessage[]) => toolResults(messages).filter((r) => isScreenTool(r.toolName) && r.output.type === 'content');
+  if (shots(source).length <= SCREEN_IMAGES_KEPT) return source;
+  const messages = structuredClone(source);
+  for (const r of shots(messages).slice(0, -SCREEN_IMAGES_KEPT)) r.output = { type: 'text', value: PAST_SCREEN };
+  return messages;
+}
+
+/** 이 작업이 화면 도구를 불렀는가. */
+export const calledScreen = (messages: ModelMessage[]): boolean =>
+  messages.some((m) => Array.isArray(m.content) && (m.content as unknown as Array<Part & { toolName?: string }>).some((p) => p.type === 'tool-call' && isScreenTool(p.toolName)));

@@ -43,7 +43,7 @@ export class WsPcDirectory implements PcDirectory {
 
   async list(userId: string): Promise<PcSummary[]> {
     const rows = await listPcs(this.db, this.redis, userId);
-    return rows.map(({ id, name, online, lastSeenAt, version }) => ({ id, name, online, lastSeenAt, version }));
+    return rows.map(({ id, name, online, lastSeenAt, version, screen }) => ({ id, name, online, lastSeenAt, version, screen }));
   }
 
   async send(userId: string, pcId: string, call: PcCall, { timeoutMs }: { timeoutMs: number }): Promise<PcReply> {

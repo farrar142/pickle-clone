@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, type PcTabsSupport, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, screenToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, type PcTabsSupport, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, createPermissionCardTx, type PermissionCardState, type TaskCardState } from '@pickle/events';
@@ -24,13 +24,14 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
-import { isPcModeTool, isPcUser, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, redactPcRequest, runPcTool, releasePc, pcTabsOf, type PcDeps, type PcRan, type PcWait } from './pc.js';
+import { isPcModeTool, isPcUser, isPcScreenUser, screenProgram, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, redactPcRequest, runPcTool, releasePc, pcTabsOf, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
 import { allowPeerPress, hostOfUrl, peerPress, PEER_BLOCKED_TEXT } from './peerTask.js';
 import { markTask, joinMarks, readNow, readsOutside, taskMarks } from './marks.js';
-import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
+import { isScreenTool, maskScreenInput } from '@pickle/pc-protocol';
+import { asOfHandoff, calledScreen, hideScreen, recentScreens, resumeNotice, SCREEN_HIDDEN, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 import { computerRunsOfDay, followRun, lookUpCount, runHeading, usedComputer, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY, LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, RUN_LIMIT_MS } from './schedule/taskRun.js';
 import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps } from './takeover.js';
@@ -240,6 +241,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const { router, provider } = pickRouter(deps.router, userId, handoff?.provider ?? (peer ? undefined : DEFAULT_PROVIDER));
   // 부탁 작업은 첫 실행 때 정한 공급자를 끝까지 쓴다.
   if (peer && handoff && !handoff.provider) await db.update(tasks).set({ handoff: { ...handoff, provider } }).where(eq(tasks.id, taskId));
+  /** 화면 도구를 주는가와 모델이 그림을 보는가. 작업의 공급자로 정해 끝까지 같다(명세 10 §10). */
+  const screen = isPcScreenUser(deps.pc, userId) ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
   const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
   const modelStallMs = deps.stallMs ?? router.patience?.stallMs ?? DEFAULT_STALL_MS;
@@ -248,7 +251,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const askModel = async (input: Omit<Parameters<typeof runAgentStep>[0], 'router' | 'abortSignal' | 'now'>) => {
     const beat = router.patience && setInterval(() => void db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId)).catch(() => {}), 60_000);
     try {
-      return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router, ...input, abortSignal: signal, now: now() }));
+      return await withStall(modelStallMs, 'model', (signal) => runAgentStep({ router, ...input, messages: recentScreens(input.messages), abortSignal: signal, now: now() }));
     } finally {
       clearInterval(beat);
     }
@@ -483,10 +486,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       await markTask(db, taskId, joinMarks(marks, feature.marks));
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
       if (pcMode) pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
-      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
     const toolsNow = () => pcMode
-      ? { ...pcToolSet(pcTabs), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
+      ? { ...pcToolSet(pcTabs), ...(screen ? screenToolSet(screen.images) : {}), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
       : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...(pcAllowed ? usePcToolSet() : {}), ...feature.tools };
     /** 내려놓았던 PC 호출. 답이 온 뒤 같은 순번으로 다시 한다. */
     let pcResume: { callId: string; seq: number; approval?: PcApproval; refused?: string; handedBack?: string } | null = null;
@@ -550,10 +553,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         if (declinedByButton) {
           pcResume.refused = PC_REFUSED_TEXT;
           declined = true;
-          await recordPcCommand(db, { userId, pcId: data.request.pcId, taskId, seq: held.seq, tool: data.request.tool, input: data.request.input, outcome: 'rejected' });
+          await recordPcCommand(db, { userId, pcId: data.request.pcId, taskId, seq: held.seq, tool: data.request.tool, input: data.request.input, program: screenProgram(data.request.screen), outcome: 'rejected' });
         } else if (request.answeredBy === 'button' && data.signature) pcResume.approval = { nonce: data.request.nonce, signature: data.signature };
         // 답이 온 뒤에는 원문을 남기지 않는다.
-        const hidden = redactPcRequest(data.request);
+        // 화면 카드는 답을 적는 자리에서 이미 가렸다(`applyPermissionAnswerTx`).
+        const hidden = data.request.screen ? data.request : redactPcRequest(data.request);
         await db.update(permissionRequests).set({ pc: { ...data, request: hidden } }).where(eq(permissionRequests.id, request.id));
         const [asked] = await db.select({ id: cards.id }).from(cards).where(eq(cards.requestId, request.id));
         if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }, ...(hidden.targets ? [{ op: 'replace' as const, path: '/pc/targets', value: hidden.targets }] : [])] });
@@ -724,8 +728,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
      * false 면 job 을 끝낸다: 작업은 대기에 남고 답이 오면 재개 job 이 잇는다.
      */
     const resumeState = (others: ToolResults): ResumeState => ({
-      messages: shrinkHistory(messages),
-      ...(others.length > 0 ? { results: others } : {}),
+      messages: shrinkHistory(hideScreen(messages)),
+      ...(others.length > 0 ? { results: others.map((r) => (isScreenTool(r.call.name) ? { call: r.call, ok: r.ok, text: SCREEN_HIDDEN } : r)) } : {}),
       state: { seq, resultFiles: resultFiles.list(), flags: { fileWriteTried, fileWritten, lastToolOk, acted, touched: touchedAfterAnswer, everTouched: touched, permitted: permissionAnswered, ...(refusedIdle ? { refusedIdle } : {}), ...(peer ? { askedHosts } : {}), ...(mustAsk ? { mustAsk } : {}), ...(limitRefused ? { limitRefused } : {}), stepBase, askBase, ...(changedAt ? { changedAt: changedAt.toISOString() } : {}) }, stepCount: seq, ...(session?.vault ? { vaultMark: session.vault.mark() } : resumeRequestId && saved?.state.vaultMark ? { vaultMark: saved.state.vaultMark } : {}) },
     });
 
@@ -876,10 +880,12 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return true;
     };
 
+    /** 화면 도구를 쓴 작업은 도구 한도가 두 배다(명세 10 §9). */
+    const stepLimit = (): number => (screen && (calledScreen(messages) || pending.some((c) => isScreenTool(c.name))) ? maxSteps * 2 : maxSteps);
     for (;;) {
       const handOver = deps.live && !pcMode ? pending.find((c) => c.name === REQUEST_TAKEOVER) : undefined;
       if (handOver) {
-        if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        if (seq - stepBase + pending.length > stepLimit()) throw new StepLimitError(`도구 호출이 ${stepLimit()}번을 넘는다`);
         seq += pending.length;
         const others: ToolResults = pending.filter((c) => c !== handOver).map((call) => ({ call, ok: false, text: TAKEOVER_ALONE_TEXT }));
         const refuse = (text: string) => messages.push(toolResultMessage([...others, { call: handOver, ok: false, text }]));
@@ -887,7 +893,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         else if (truncated) refuse(TRUNCATED_CALL_TEXT);
         else if (!(await takeOver(deps.live!, handOver, others))) return;
       } else if (pending.some((c) => isAsk(c.name))) {
-        if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        if (seq - stepBase + pending.length > stepLimit()) throw new StepLimitError(`도구 호출이 ${stepLimit()}번을 넘는다`);
         const refuse = (text: string) => messages.push(toolResultMessage(pending.map((call) => ({ call, ok: false, text }))));
         const call = pending[0]!;
         seq += pending.length;
@@ -900,7 +906,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           else if (!(await waitFor(call, prepared, []))) return;
         }
       } else if (pending.length > 0) {
-        if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
+        if (seq - stepBase + pending.length > stepLimit()) throw new StepLimitError(`도구 호출이 ${stepLimit()}번을 넘는다`);
         const results: ToolResults = carried;
         carried = [];
         /** PC 를 기다리며 내려놓는 호출. */
@@ -960,7 +966,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           let ranPc: PcRan | null = null;
           if (pcMode && !cut && !held && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
             attempting ||= isAction;
-            ranPc = await runPcTool({ db, redis, pc: deps.pc!, store: deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, callSeq, resumed?.approval ? { approval: resumed.approval } : {});
+            ranPc = await runPcTool({ db, redis, ...(screen ? { screen } : {}), pc: deps.pc!, store: deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `「${pc.name}」에서 실행하는 중` }] : [])]) }, call, callSeq, resumed?.approval ? { approval: resumed.approval } : {});
             if ('wait' in ranPc) {
               pcWait = { call, seq: callSeq, rest: pending.slice(index + 1), wait: ranPc.wait };
               attempting = false;
@@ -995,7 +1001,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (!cut && !held && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
           if (cut) logFailure('tool_call_truncated', { taskId, seq: callSeq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           const input = await redactDeep(call.input, redact);
-          resultFiles.record({ ...call, input }, outcome);
+          if (!isScreenTool(call.name)) resultFiles.record({ ...call, input }, outcome);
           if (shopOf(outcome.pageUrl)) pageUrl = outcome.pageUrl!;
           if (outcome.pageUrl) lastHost = hostOfUrl(outcome.pageUrl);
           if (call.name === 'file_write' && outcome.ok) fileWritten = true;
@@ -1010,7 +1016,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             refusedIdle = true;
           }
           await db.update(tasks).set({ heartbeatAt: now() }).where(eq(tasks.id, taskId));
-          await db.insert(taskSteps).values({ taskId, seq: callSeq, tool: call.name, label: outcome.label, input: pcMode ? redactPcInput(loggedInput(input) as Record<string, unknown>) : loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
+          await db.insert(taskSteps).values({ taskId, seq: callSeq, tool: call.name, label: outcome.label, input: pcMode ? redactPcInput(maskScreenInput(call.name, loggedInput(input) as Record<string, unknown>)) : loggedInput(input), outputRef: outcome.outputRef ?? null, startedAt: startedStep, endedAt: now() });
           attempting = false;
           const found = (outcome.receipts ?? []).filter((r) => !receipts.includes(r));
           receipts.push(...found);

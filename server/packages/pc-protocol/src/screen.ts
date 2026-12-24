@@ -107,6 +107,14 @@ export interface PcAppView {
   location: string;
 }
 
+/** 답이 온 뒤에 남길 카드: 창의 글을 지운다(명세 10 §9). 프로그램의 신원과 이름은 둔다. */
+export const maskScreenCard = (card: ScreenCard): ScreenCard =>
+  card.kind === 'app-grant' ? card : { kind: card.kind, appId: card.appId, program: card.program, windowTitle: '', target: '', fields: [], selected: [], typed: '' };
+
+/** 기록에 남길 입력: 적은 글은 글자 수만. */
+export const maskScreenInput = <T extends Record<string, unknown>>(tool: string, input: T): T =>
+  tool === 'screen_type' && typeof input.text === 'string' && !/^\(\d+자\)$/.test(input.text) ? { ...input, text: `(${[...input.text].length}자)` } : input;
+
 const isText = (v: unknown): v is string => typeof v === 'string' && v.isWellFormed();
 const isTexts = (v: unknown): boolean => Array.isArray(v) && v.every(isText);
 

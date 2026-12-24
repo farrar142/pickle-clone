@@ -25,6 +25,8 @@ export interface ModelProvider {
   patience?: Patience;
   /** 이 오류가 하루 한도라면 풀리는 시각(ms). 아니면 null. */
   exhaustedUntil?(error: unknown, now: number): number | null;
+  /** 도구 결과의 그림을 본다(명세 10 §10). 비우면 안 보는 것으로 친다. */
+  images?: boolean;
   /** 다른 공급자의 하루 한도 넘침을 받는다. */
   takesOverflow?: boolean;
 }
