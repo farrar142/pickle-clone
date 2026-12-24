@@ -2,6 +2,7 @@
 # 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 작업 컴퓨터의 비밀번호 채우기, 송신 차단,
 # 자율 수준·내 PC(가짜)·예약·알림(start_features.mjs), 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
 # START_MEDIA=1 이면 직접 조작·통화·연습 전화까지 본다(Node 로 server 를 pnpm build 하고 Chromium 을 받아 둔 기계, sudo).
+# 연습용 모델이면 결과 문서까지 가는 일(start_computer.mjs), 가짜 Google 연결과 아침 브리핑(start_briefing.mjs), 작업 컴퓨터를 끈 서버도 본다.
 # 이 컴퓨터의 방화벽을 바꾸고 폴더에 환경 파일을 만든다(빈 검사 기계용). 인증서는 공인 기관이 아니라 프록시 안의 것이다.
 #   bash scripts/ci/start_smoke.sh
 set -euo pipefail
@@ -41,7 +42,7 @@ else
   printf '%s\n' ANTHROPIC_BASE_URL=http://stub-llm:8092/v1 ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1 >>.env
   PICKLE_CI_HOST="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
   export PICKLE_CI_HOST PICKLE_CI_SHOP="shop.${PICKLE_CI_HOST//./-}.nip.io"
-  export PICKLE_COMPOSE_EXTRA="$PICKLE_COMPOSE_EXTRA scripts/ci/start_vault.yaml"
+  export PICKLE_COMPOSE_EXTRA="$PICKLE_COMPOSE_EXTRA scripts/ci/start_vault.yaml scripts/ci/start_google.yaml"
 fi
 echo "COMPOSE_PROFILES=$profiles" >>.env
 
@@ -93,6 +94,8 @@ if [ "${START_BRIDGE:-}" != 1 ]; then
   [ -z "$(compose exec -T worker printenv MODEL_BRIDGE_URL </dev/null || true)" ] || { echo "다리를 켜지 않았는데 다리 주소가 있다" >&2; exit 1; }
   app start_vault.mjs http://api:8080 "$session"
   app start_features.mjs http://api:8080 "$session"
+  app start_computer.mjs report http://api:8080 "$session"
+  app start_briefing.mjs http://api:8080 "$session"
   # 컴퓨터를 둘 띄워 사설·메타데이터·호스트 주소로 못 나가고 공인 인터넷은 되는지 본다.
   # 떠 있는 worker 는 작업에 딸리지 않은 컴퓨터를 1분마다 지우므로, 스모크가 띄운 것이 지워지지 않게 그동안 멈춘다.
   compose stop worker
@@ -104,5 +107,12 @@ if [ "${START_MEDIA:-}" = 1 ]; then
   turn_ip="$(sed -n 's/^LIVE_TURN_IP=//p' .env)"
   echo "$turn_ip live.$domain" | sudo tee -a /etc/hosts >/dev/null
   STAGING_LIVEKIT_URL=ws://127.0.0.1:7880 node scripts/ci/start_media.mjs http://127.0.0.1:28420 "$session" http://127.0.0.1:8091 "https://live.$domain:$https"
+fi
+if [ "${START_BRIDGE:-}" != 1 ]; then
+  # 작업 컴퓨터를 끄고 다시 띄운다: start.sh 는 값을 되돌리지 않고, 컴퓨터가 필요한 부탁에는 못 한다고 답한다.
+  sed -i 's/^COMPUTER_ENABLED=1$/COMPUTER_ENABLED=0/' .env
+  ./start.sh
+  grep -qx COMPUTER_ENABLED=0 .env || { echo "start.sh 가 꺼 둔 작업 컴퓨터를 켰다" >&2; exit 1; }
+  app start_computer.mjs off http://api:8080 "$session"
 fi
 echo "✓ 확인 통과"

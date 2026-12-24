@@ -20,6 +20,7 @@ import { messages, users, type Db } from '@pickle/db';
 import { loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/protocol';
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '../appointments.js';
+import { launcherUrlOf } from '../config.js';
 import { loadChatTools, type Features } from '../feature.js';
 import { doneWork, promptState } from '../promptState.js';
 import { createPush } from '../push.js';
@@ -35,7 +36,7 @@ export interface CallTurnDeps {
   now: () => Date;
   router: ModelRouter;
   queues: Queues;
-  /** 컴퓨터 작업을 시작할 수 있다. 기본은 `LAUNCHER_URL` 이 있을 때. */
+  /** 컴퓨터 작업을 시작할 수 있다. 기본은 작업 컴퓨터가 켜져 있을 때(`launcherUrlOf`). */
   computer?: boolean;
   /** 비밀 보관이 연결돼 있다. 기본은 `VAULT_GATE_URL` 이 있을 때. */
   vault?: boolean;
@@ -139,7 +140,7 @@ function channel() {
 
 export function createCallTurn(deps: CallTurnDeps): CallTurn {
   const { db, redis } = deps;
-  const computer = deps.computer ?? !!process.env.LAUNCHER_URL?.trim();
+  const computer = deps.computer ?? !!launcherUrlOf(process.env);
   const vault = deps.vault ?? !!process.env.VAULT_GATE_URL?.trim();
   const sleep = deps.sleep ?? sleepFor;
   const features: Features = deps.features ?? {
