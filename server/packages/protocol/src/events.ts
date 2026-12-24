@@ -2,7 +2,7 @@ import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status', 'push',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -65,7 +65,9 @@ export type ServerEvent =
   | Envelope<'phone.changed', { phoneCallId: string; status: PhoneCallStatus }>
   | Envelope<'phone.line', { phoneCallId: string; seq: number }>
   // PC 가 붙거나 떨어졌다(명세 08 §14). 번호 없이 보내고 앱은 `GET /v1/pcs` 로 다시 읽는다.
-  | Envelope<'pc.status', { pcId: string; online: boolean }>;
+  | Envelope<'pc.status', { pcId: string; online: boolean }>
+  // FCM 없이 띄운 서버의 알림. FCM 데이터 메시지와 같은 값을 번호 없이(놓치면 다시 보내지 않는다) 보낸다.
+  | Envelope<'push', { data: Record<string, string> }>;
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }

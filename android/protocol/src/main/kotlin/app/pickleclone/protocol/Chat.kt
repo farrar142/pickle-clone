@@ -54,6 +54,9 @@ sealed class ServerEvent(val id: Long?) {
 
     class StatusChanged(val text: String?) : ServerEvent(null)
 
+    /** FCM 없이 띄운 서버의 알림. FCM 데이터 메시지와 같은 값이고 번호가 없다. */
+    class Push(val data: Map<String, String>) : ServerEvent(null)
+
     class PickleReady(id: Long?) : ServerEvent(id)
 
     class CardCreated(id: Long?, val cardId: String, val messageId: String, val bundleRef: String, val state: JsonElement) : ServerEvent(id)
@@ -93,6 +96,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "permission.received" -> ServerEvent.PermissionReceived(p["requestId"]!!.jsonPrimitive.content)
         "status.changed" -> ServerEvent.StatusChanged(p["text"].asStringOrNull())
         "pickle.ready" -> ServerEvent.PickleReady(id)
+        "push" -> ServerEvent.Push((p["data"] as JsonObject).mapValues { it.value.jsonPrimitive.content })
         "card.created" -> ServerEvent.CardCreated(
             id,
             p["cardId"]!!.jsonPrimitive.content,
