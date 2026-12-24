@@ -202,6 +202,8 @@ class PcScreenCardTest {
     private fun walkAct(suffix: String) {
         server.picture = window
         show("screen_press", act())
+        // 그림이 늦게 들어오면 내려 둔 화면이 밀린다. 먼저 기다린다.
+        rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("창 그림")).fetchSemanticsNodes().isNotEmpty() }
         button("「거실」에서 눌러도 될까요?").assertExists()
         see("보내기 · 바깥 글을 읽음")
         see("동호회 대화방 가짜 줄")
@@ -213,7 +215,6 @@ class PcScreenCardTest {
         see("적을 글")
         rule.onNodeWithText("장소는 지난번과 같아요", useUnmergedTree = true).assertExists()
         save("screen-05-act-middle$suffix")
-        rule.waitUntil(5_000) { rule.onAllNodes(hasContentDescription("창 그림")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("창 그림").performScrollTo()
         save("screen-06-act-picture$suffix")
         button("하지 않기").performScrollTo()
