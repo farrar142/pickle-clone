@@ -13,6 +13,13 @@ import { protectedPath, type PolicyPlaces } from '../policy/rules.js';
 import { AgentState, type SiteStore } from '../state/agentState.js';
 import { createFileExecutor } from './execute.js';
 import { createLookup, powershell, windowsDrives } from './lookup.js';
+import type { PcScreenHost } from '@pickle/pc-protocol/agent';
+import { isScreenTool } from '@pickle/pc-protocol';
+import { AppGrants } from '../screen/grants.js';
+import { PowerShellScreen } from '../screen/powershell.js';
+import { ScreenService } from '../screen/service.js';
+import { TypedMemory } from '../screen/typed.js';
+import type { ScreenInput, ScreenReader } from '../screen/driver.js';
 
 const INFO: Record<string, string> = {
   processes: 'Get-Process | Sort-Object WorkingSet64 -Descending | ForEach-Object { "$($_.ProcessName) (PID $($_.Id), $([int]($_.WorkingSet64/1MB))MB)" }',
@@ -41,10 +48,12 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
   tabs?: UserTabs;
   /** 도구 하나가 시작하거나 끝났다. 내 탭을 쉬게 두는 시간을 잰다. */
   onTool?: (taskId: string, running: boolean) => void;
+  /** 화면 조작의 어댑터. 없으면 PowerShell 도우미를 처음 쓸 때 띄운다. */
+  screen?: ScreenReader & ScreenInput;
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsRuntime({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
+export function createWindowsAgent({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), screen: driver, onRelease, ...options }: WindowsAgentOptions): { runtime: PcRuntime; screen: PcScreenHost } {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
   const exe = windowsPowerShell(systemRoot);
@@ -62,16 +71,22 @@ export function createWindowsRuntime({ places, stateDir, addresses, browser, tab
   });
   const shell = createRunExecutor({ ...commands, state, downloaded, exe });
   const pick = (tool: string): Execute => (tool === 'pc_run' ? shell : pages && tool.startsWith('browser_') ? pages : files);
+  const helper = driver ? null : new PowerShellScreen({ exe });
+  const service = new ScreenService({ screen: driver ?? helper!, grants: new AppGrants(stateDir, options.now), typed: new TypedMemory(stateDir, options.now), places, lookup, ...(options.now ? { now: options.now } : {}) });
   let running = 0;
-  return new PcRuntime({
+  const runtime = new PcRuntime({
     ...options,
-    judge: createJudge({ places, lookup, commands: createCommandJudge(commands), ...(judged ? { addresses: judged } : {}), ...(tabs ? { tabs: { tabs, approvals } } : {}) }),
+    onRelease: (taskId) => {
+      service.release(taskId);
+      onRelease?.(taskId);
+    },
+    judge: createJudge({ places, lookup, commands: createCommandJudge(commands), ...(judged ? { addresses: judged } : {}), ...(tabs ? { tabs: { tabs, approvals } } : {}), screen: (query) => service.judge(query) }),
     execute: async (call, context) => {
       if (running++ === 0) onRunning?.(true);
       if (context.approvedTargets) approvals.remember(call.taskId, context.approvedTargets, context.approvedFor ?? []);
       onTool?.(call.taskId, true);
       try {
-        return await pick(call.tool)(call, context);
+        return await (isScreenTool(call.tool) ? service.execute(call, context) : pick(call.tool)(call, context));
       } finally {
         onTool?.(call.taskId, false);
         if (--running === 0) onRunning?.(false);
@@ -81,4 +96,7 @@ export function createWindowsRuntime({ places, stateDir, addresses, browser, tab
     marks: state.marks,
     release: state.release,
   });
+  return { runtime, screen: service.host };
 }
+
+export const createWindowsRuntime = (options: WindowsAgentOptions): PcRuntime => createWindowsAgent(options).runtime;

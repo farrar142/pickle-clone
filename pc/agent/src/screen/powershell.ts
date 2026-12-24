@@ -50,6 +50,10 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     return { width, height, left, top, scale, mediaType, data: Buffer.from(shot.data, 'base64') };
   }
 
+  async restore(window: number): Promise<void> {
+    await this.act({ op: 'restore', window });
+  }
+
   async press(window: number, ref: string): Promise<PressResult> {
     return (await this.act({ op: 'press', window, ref })).unknown ? 'unknown' : 'done';
   }

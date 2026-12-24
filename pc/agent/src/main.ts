@@ -12,7 +12,7 @@ import { newBridgeConfig, startBridge, type Bridge } from './bridge.js';
 import { createBrowserExecutor, type BrowserExecutor } from './browserExecutor.js';
 import { findInstalledChrome, launchChrome } from './chromeLaunch.js';
 import { loadPlaces } from './files/lookup.js';
-import { createWindowsRuntime } from './files/windows.js';
+import { createWindowsAgent } from './files/windows.js';
 import type { PolicyPlaces } from './policy/rules.js';
 import type { UserTabs } from './policy/tabs.js';
 import { extensionIdOf, registerWindowsHost, writeHostFiles } from './nativeHost.js';
@@ -50,7 +50,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
   const chrome = findInstalledChrome();
   /** 내 탭의 사실은 실행이 쥔 브라우저 연결에서 온다. */
   const tabs: UserTabs = { enabled: () => pages!.tabs.enabled(), find: (tab) => pages!.tabs.find(tab), current: (taskId) => pages!.tabs.current(taskId) };
-  const runtime = createWindowsRuntime({
+  const { runtime, screen } = createWindowsAgent({
     pcId: config.pcId,
     userId: config.userId,
     phonePublicKey: config.phonePublicKey,
@@ -94,6 +94,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
     dir,
     config,
     runtime,
+    screen,
     version,
     signal,
     onOnline: (value) => {

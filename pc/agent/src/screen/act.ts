@@ -3,7 +3,7 @@
 import { canonicalJson, type ScreenActCard } from '@pickle/pc-protocol';
 import { actTarget, ancestors, type ScreenAct } from '../policy/screenAct.js';
 import { identityOf } from '../policy/screen.js';
-import { InputRefused, type PressResult, type ScreenDriver, type ScreenElement, type ScreenRect, type ScreenWindow, type TypeResult } from './driver.js';
+import { InputRefused, type PressResult, type ScreenInput, type ScreenReader, type ScreenElement, type ScreenRect, type ScreenWindow, type TypeResult } from './driver.js';
 import { redactElements } from './read.js';
 
 const TEXT_TYPES = ['Edit', 'Document', 'ComboBox'];
@@ -36,12 +36,12 @@ function stateOf(act: ScreenAct, window: ScreenWindow, elements: readonly Screen
   ]);
 }
 
-async function look(screen: ScreenDriver, id: number): Promise<{ window: ScreenWindow; elements: ScreenElement[] } | null> {
+async function look(screen: ScreenReader & ScreenInput, id: number): Promise<{ window: ScreenWindow; elements: ScreenElement[] } | null> {
   const window = (await screen.windows()).find((w) => w.id === id);
   return window ? { window, elements: await screen.tree(id) } : null;
 }
 
-export async function holdAct(screen: ScreenDriver, id: number, act: ScreenAct, appId: string): Promise<HeldAct> {
+export async function holdAct(screen: ScreenReader & ScreenInput, id: number, act: ScreenAct, appId: string): Promise<HeldAct> {
   const seen = await look(screen, id);
   if (!seen) throw new InputRefused('stale');
   const { window, elements } = seen;
@@ -77,7 +77,7 @@ export type Performed =
   /** 물을 때와 다르다. 하지 않았으니 다시 묻는다. */
   | { kind: 'changed' };
 
-export async function performAct(screen: ScreenDriver, held: HeldAct): Promise<Performed> {
+export async function performAct(screen: ScreenReader & ScreenInput, held: HeldAct): Promise<Performed> {
   const seen = await look(screen, held.window);
   if (!held.take(seen ? stateOf(held.act, seen.window, seen.elements) : '')) return { kind: 'changed' };
   const { act, window } = held;

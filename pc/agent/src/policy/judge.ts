@@ -114,6 +114,8 @@ export interface JudgeDeps {
   addresses?: AddressJudge;
   /** 없으면 내 탭 도구는 아직 할 수 없는 일이다. */
   tabs?: { tabs: UserTabs; approvals: TabApprovals; resolve?: (host: string) => Promise<string[]> };
+  /** 없으면 `screen_*` 는 할 수 없는 일이다. */
+  screen?: Judge;
 }
 
 const TAB_TOOLS: readonly PcToolName[] = ['browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs'];
@@ -170,11 +172,11 @@ async function judgeTabs(query: JudgeQuery, deps: NonNullable<JudgeDeps['tabs']>
 const unavailable = (): Verdict => blocked('bad_input', '이 PC 프로그램은 아직 할 수 없는 일이에요.');
 
 /** PC 프로그램의 판정. 모르면 막거나 묻는다. */
-export function createJudge({ places, lookup, commands, addresses, tabs }: JudgeDeps): Judge {
+export function createJudge({ places, lookup, commands, addresses, tabs, screen }: JudgeDeps): Judge {
   return async (query) => {
     const { tool, input } = query;
-    // 화면 도구의 판정은 아직 없다. 아래의 「바로」로 흘러가지 않게 먼저 막는다.
-    if (isScreenTool(tool)) return unavailable();
+    // 화면 도구는 아래의 「바로」로 흘러가지 않게 여기서 끝낸다.
+    if (isScreenTool(tool)) return screen ? screen(query) : unavailable();
     if (isFileTool(tool)) {
       const found = await resolveTarget(String(input.path), places, lookup);
       return found.kind === 'block' ? found : judgeFile(query, found, places);
