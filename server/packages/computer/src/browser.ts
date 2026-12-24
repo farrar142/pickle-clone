@@ -104,6 +104,7 @@ function bare(url: string): string {
 function windowTarget(el: ElementHandle | Locator, submit = false): Promise<string | null> {
   return (el as Locator).evaluate((node, submitting) => {
     // 이 패키지는 DOM 타입 없이 짓는다.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const e = node as any;
     const doc = e.ownerDocument;
     const base: string = doc.querySelector('base[target]')?.getAttribute('target') ?? '';
@@ -115,6 +116,7 @@ function windowTarget(el: ElementHandle | Locator, submit = false): Promise<stri
     const form = submitting ? e.form : button.form;
     if (!form || !fresh(button?.getAttribute('formtarget') ?? form.getAttribute('target') ?? base)) return null;
     if ((button?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get').toLowerCase() !== 'get') return '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const g = globalThis as any;
     const url = new g.URL(button?.getAttribute('formaction') ?? form.getAttribute('action') ?? doc.URL, doc.baseURI);
     url.search = new g.URLSearchParams(new g.FormData(form)).toString();

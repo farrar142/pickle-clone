@@ -45,7 +45,11 @@ function setup(extra: Partial<MyTabsOptions> = {}) {
   });
   const run = (tool: string, input: object = {}, approved: Parameters<typeof mine.run>[1] = [], taskId = 't') => mine.run({ taskId, seq: 1, tool, input } as unknown as PcCall, approved);
   const fire = (ms: number) => {
-    for (const t of [...timers]) if (t.ms === ms) (timers.delete(t), t.fn());
+    for (const t of [...timers]) {
+      if (t.ms !== ms) continue;
+      timers.delete(t);
+      t.fn();
+    }
   };
   return { mine, run, log, allowed, info, timers, fire };
 }
