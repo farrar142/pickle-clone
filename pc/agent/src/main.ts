@@ -6,7 +6,6 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { claimSingle, followConfig, onUninstallRequest, serve } from './app/agent.js';
-import { extensionOutdated } from './app/compat.js';
 import { forgetConfig, loadConfig, loadLowered, saveConfig, saveLowered, type Config } from './app/config.js';
 import { register } from './app/register.js';
 import { newBridgeConfig, startBridge, type Bridge } from './bridge.js';
@@ -67,7 +66,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
         onStopped: (taskId) => runtime.halt(taskId),
         myTabs: {
           enabled: () => bridge.userTabs(),
-          outdated: () => extensionOutdated(bridge.extensionVersion() ?? version),
+          outdated: () => (bridge.extensionVersion() ?? version) !== version,
         },
         connect: (relay) => connectPickleBrowser(bridge, { relay, ...(chrome ? { launch: () => void launchChrome(chrome) } : {}) }),
       });
