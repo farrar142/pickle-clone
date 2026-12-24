@@ -1,7 +1,21 @@
 package kr.co.sandcorp.pickle.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
+import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,9 +76,11 @@ private fun taskState(state: JsonElement): CardState {
  * 끝난 금고 카드가 아래에 있을 때([vaultBelow])도 같다. 「비밀번호를 모르겠어요」처럼 못 한 일도 그 카드가 까닭을 말하므로 줄이고, 오류로 실패한 것만 남긴다.
  */
 @Composable
-internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen: Boolean, answeredBelow: Boolean = false, vaultBelow: Boolean = false) {
+internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen: Boolean, answeredBelow: Boolean = false, vaultBelow: Boolean = false, onStop: (suspend () -> Boolean)? = null) {
     val card = taskState(state)
-    val said = (answeredBelow && card != CardState.Failed) || (vaultBelow && state.string("status") != "failed")
+    // PC 에서 도는 작업에는 「멈추기」가 있어야 해서 줄이지 않는다.
+    val stop = onStop.takeIf { card == CardState.Running }
+    val said = stop == null && (answeredBelow && card != CardState.Failed) || (vaultBelow && state.string("status") != "failed")
     if (said && task.status.isNotEmpty()) {
         Text(task.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
@@ -78,5 +94,29 @@ internal fun TaskStatusCard(task: TaskCardText, state: JsonElement, decisionOpen
         for (caption in task.captions) {
             Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (stop != null) StopButton(stop)
     }
+}
+
+@Composable
+private fun StopButton(onStop: suspend () -> Boolean) {
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    if (failed) ResultLine(ResultKind.Failed, stringResource(R.string.pc_stop_failed))
+    PickleButton(
+        stringResource(R.string.pc_stop),
+        {
+            busy = true
+            failed = false
+            scope.launch {
+                failed = !onStop()
+                // 받아들여졌으면 작업 카드가 바뀔 때까지 다시 누르지 않는다.
+                busy = !failed
+            }
+        },
+        Modifier.fillMaxWidth(),
+        ButtonKind.OutlineDanger,
+        enabled = !busy,
+    )
 }

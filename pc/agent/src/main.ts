@@ -10,10 +10,13 @@ import { forgetConfig, loadConfig, loadLowered, saveConfig, saveLowered, type Co
 import { pinServer } from './app/pin.js';
 import { register } from './app/register.js';
 import { newBridgeConfig, startBridge, type Bridge } from './bridge.js';
+import { createBrowserExecutor, type BrowserExecutor } from './browserExecutor.js';
+import { findInstalledChrome, launchChrome } from './chromeLaunch.js';
 import { loadPlaces } from './files/lookup.js';
 import { createWindowsRuntime } from './files/windows.js';
 import type { PolicyPlaces } from './policy/rules.js';
 import { extensionIdOf, registerWindowsHost, writeHostFiles } from './nativeHost.js';
+import { connectPickleBrowser } from './pickleBrowser.js';
 import { bindPopup } from './popup.js';
 
 const LOG_LIMIT = 1024 * 1024;
@@ -44,12 +47,21 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
   let online = false;
   let running = false;
   let update = (): void => {};
+  let pages: BrowserExecutor | undefined;
+  const chrome = findInstalledChrome();
   const runtime = createWindowsRuntime({
     pcId: config.pcId,
     userId: config.userId,
     phonePublicKey: config.phonePublicKey,
     places,
     stateDir: join(dir, 'state'),
+    browser: (sites) => {
+      pages = createBrowserExecutor({
+        sites,
+        connect: (relay) => connectPickleBrowser(bridge, { relay, ...(chrome ? { launch: () => void launchChrome(chrome) } : {}) }),
+      });
+      return pages.execute;
+    },
     onRunning: (value) => {
       running = value;
       update();
@@ -79,6 +91,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
       update();
     },
   });
+  await pages?.close();
 }
 
 async function run(): Promise<void> {

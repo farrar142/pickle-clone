@@ -83,3 +83,46 @@ describe('FakePcDirectory', () => {
     expect(await send(USER)).toEqual({ status: 'offline' });
   });
 });
+
+describe('실행하다 물은 요청', () => {
+  const held = { folder: 'http://localhost/pay', reasons: ['local_address' as const] };
+  function holding() {
+    const phone = new FakePhone('시험', () => 1_000_000);
+    const approved: Array<string | undefined> = [];
+    const options = {
+      pcId: PC,
+      userId: USER,
+      phonePublicKey: phone.publicKey,
+      judge: fakeJudge,
+      now: () => 1_000_000,
+      execute: async (_: PcCall, context: { approved?: string }) => {
+        approved.push(context.approved);
+        return context.approved ? { ok: true, output: { text: '열었다' } } : { ok: false, output: { text: '' }, tainted: true, held };
+      },
+    };
+    const entries = new Map<string, JournalEntry>();
+    const journal: Journal = { get: (k) => entries.get(k), put: (k, e) => void entries.set(k, e) };
+    const click = call({ tool: 'browser_click', input: { ref: 'e1' } });
+    return { phone, approved, click, start: () => new PcRuntime({ ...options, journal }) };
+  }
+
+  it('승인을 싣고 다시 오면 그 대상을 받아 실행하고, 그 전에는 다시 실행하지 않는다', async () => {
+    const { phone, approved, click, start } = holding();
+    const runtime = start();
+    const first = await runtime.handle(click);
+    if (first.status !== 'ask') throw new Error(first.status);
+    expect(first).toMatchObject({ tainted: true, ask: held });
+    expect(await runtime.handle(click)).toEqual(first);
+    const done = await runtime.handle({ ...click, approval: phone.approve(PC, click, first.ask) });
+    expect(done).toMatchObject({ status: 'done', output: { text: '열었다' } });
+    expect(approved).toEqual([undefined, held.folder]);
+  });
+
+  it('PC 가 다시 켜져 물은 것을 잊었으면 실행하지 않는다', async () => {
+    const { phone, approved, click, start } = holding();
+    const first = await start().handle(click);
+    if (first.status !== 'ask') throw new Error(first.status);
+    expect(await start().handle({ ...click, approval: phone.approve(PC, click, first.ask) })).toMatchObject({ status: 'rejected', code: 'unknown_nonce' });
+    expect(approved).toHaveLength(1);
+  });
+});

@@ -225,6 +225,7 @@ async function startCountingSite() {
 <a href="/x-tab" target="_blank">새 탭</a>
 <button onclick="window.open('/x-window', 'w', 'popup,width=300,height=200')">팝업</button>
 <a href="/open-tab" target="_blank">된 새 탭</a>
+<a href="/arrived">도착</a>
 <button onclick="frames[0].location = '/x-frame'">같은 프레임</button>
 <button onclick="frames[1].location = other + '/x-oopif'">다른 프레임</button>
 <iframe src="/frame" title="a"></iframe><iframe id="o" title="b"></iframe>
@@ -261,6 +262,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전�
         asked.push(path);
         return !path.startsWith('/x-');
       },
+      arrived: ({ url }) => !url.endsWith('/arrived'),
     });
     tools = new ComputerTools({ taskId: 'task-2', browser: pickle.session, fs: { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} }, outputs: { put: async () => '' } });
     await run('browser_open', { url: `${site.origin}/` });
@@ -289,6 +291,12 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전�
       expect(site.hits.filter((h) => h.endsWith(path))).toEqual([]);
     });
   }
+
+  it('답이 온 뒤 거절하면 화면을 비운다', async () => {
+    await click('link', '도착');
+    await expect.poll(async () => (await pickle.session.info()).url, { timeout: 5000 }).toBe('about:blank');
+    await run('browser_open', { url: `${site.origin}/` });
+  });
 
   it('된다고 한 새 탭은 열린다', async () => {
     await click('link', '된 새 탭');

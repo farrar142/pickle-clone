@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import type { Judge, PcLevel, Verdict } from './judgment.js';
-import type { PcCall, PcOutput, PcResult, RejectCode } from './messages.js';
+import type { AskReason, Judge, PcLevel, Verdict } from './judgment.js';
+import type { PcAsk, PcCall, PcOutput, PcResult, RejectCode } from './messages.js';
 import { APPROVAL_TTL_MS, approvalMessage, capMessage, effectiveLevel, inputHash, isSignedCap, verifyByPhone, type Cap, type SignedCap } from './signing.js';
 import { checkPcInput, isPcTool } from './tools.js';
 
@@ -11,10 +11,12 @@ export interface PcExecution {
   tainted?: boolean;
   /** PC 파일의 목록·내용을 결과로 돌려줬으면 true. */
   pcRead?: boolean;
+  /** 실행하다가 물어야 하는 것에 막혔다. 답은 `ask` 가 되고, 승인을 싣고 다시 오면 `approved` 로 `folder` 를 받는다. */
+  held?: { folder: string; reasons: AskReason[] };
 }
 
 /** `tainted` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. */
-export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean }) => Promise<PcExecution>;
+export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; approved?: string }) => Promise<PcExecution>;
 
 /** 일마다의 표시(§10). 한번 켜지면 꺼지지 않는다. PC 프로그램은 디스크에 둔다. */
 export interface TaskMarks {
@@ -103,14 +105,16 @@ export class PcRuntime {
     const live = this.running.get(key);
     if (live) return live.fingerprint === fingerprint ? live.result : mismatch();
     const past = this.journal.get(key);
-    if (past) {
+    // 실행하다 물은 요청이 승인을 싣고 왔다.
+    const resumed = past?.fingerprint === fingerprint && past.result?.status === 'ask' && !!call.approval;
+    if (past && !resumed) {
       if (past.fingerprint !== fingerprint) return mismatch();
       if (!past.result) return { status: 'unknown', ...marked };
       return { ...past.result, ...marked, tainted: past.result.tainted || call.tainted, ...(past.result.pcRead ? { pcRead: true } : {}) };
     }
 
     const abort = new AbortController();
-    const result = this.run(call, key, hash, fingerprint, abort.signal).finally(() => this.running.delete(key));
+    const result = this.run(call, key, hash, fingerprint, resumed, abort.signal).finally(() => this.running.delete(key));
     this.running.set(key, { fingerprint, callId: call.id, abort, result });
     return result;
   }
@@ -124,7 +128,7 @@ export class PcRuntime {
     for (const r of this.running.values()) r.abort.abort();
   }
 
-  private async run(call: PcCall & { pcRead: boolean }, key: string, hash: string, fingerprint: string, signal: AbortSignal): Promise<PcResult> {
+  private async run(call: PcCall & { pcRead: boolean }, key: string, hash: string, fingerprint: string, resumed: boolean, signal: AbortSignal): Promise<PcResult> {
     const level = effectiveLevel({ cap: this.cap, fixed: this.fixed, server: call.level, now: this.now() });
     const { taskId, tool, input, tainted, pcRead } = call;
     const marked = { tainted, ...(pcRead ? { pcRead } : {}) };
@@ -136,32 +140,39 @@ export class PcRuntime {
       return { status: 'blocked', code: 'bad_input', reason: '이 요청을 확인하지 못했어요.', ...marked };
     }
     if (verdict.kind === 'block') return { status: 'blocked', code: verdict.code, reason: verdict.reason, ...marked };
-    if (verdict.kind === 'ask') {
-      if (!call.approval) {
-        for (const [nonce, i] of this.issued) if (i.expiresAt <= this.now()) this.issued.delete(nonce);
-        const nonce = randomBytes(24).toString('base64url');
-        const expiresAt = this.now() + APPROVAL_TTL_MS;
-        this.issued.set(nonce, { key, fingerprint, folder: verdict.folder, expiresAt });
-        return { status: 'ask', ask: { nonce, expiresAt, folder: verdict.folder, reasons: verdict.reasons }, ...marked };
-      }
-      const refused = this.verify(call, key, hash, fingerprint, verdict.folder);
+    let approved: string | undefined;
+    if (verdict.kind === 'ask' && !call.approval) return { status: 'ask', ask: this.issue(key, fingerprint, verdict), ...marked };
+    if (resumed || verdict.kind === 'ask') {
+      // 실행하다 물은 것은 판정이 아니라 물을 때의 대상과 맞춘다. PC 가 다시 켜져 잊었으면 거절한다.
+      const folder = !resumed && verdict.kind === 'ask' ? verdict.folder : (this.issued.get(call.approval!.nonce)?.folder ?? '');
+      const refused = this.verify(call, key, hash, fingerprint, folder);
       if (refused) return { status: 'rejected', ...refused, ...marked };
+      approved = folder;
     }
     const stopped: PcResult = { status: 'rejected', code: 'stopped', reason: '멈췄어요.', ...marked };
     if (signal.aborted) return stopped;
     this.journal.put(key, { fingerprint });
     let result: PcResult;
     try {
-      const done = await this.options.execute(call, { signal, tainted });
+      const done = await this.options.execute(call, { signal, tainted, ...(approved === undefined ? {} : { approved }) });
       const marks = { tainted: tainted || !!done.tainted, pcRead: pcRead || !!done.pcRead };
       this.marks.add(taskId, marks);
-      result = { status: 'done', ok: done.ok, output: done.output, tainted: marks.tainted, ...(marks.pcRead ? { pcRead: true } : {}) };
+      const carried = { tainted: marks.tainted, ...(marks.pcRead ? { pcRead: true } : {}) };
+      result = done.held ? { status: 'ask', ask: this.issue(key, fingerprint, done.held), ...carried } : { status: 'done', ok: done.ok, output: done.output, ...carried };
     } catch (e) {
       result = { status: 'done', ok: false, output: { text: (e as Error).message }, ...marked };
     }
     if (signal.aborted) result = stopped;
     this.journal.put(key, { fingerprint, result });
     return result;
+  }
+
+  private issue(key: string, fingerprint: string, { folder, reasons }: { folder: string; reasons: AskReason[] }): PcAsk {
+    for (const [nonce, i] of this.issued) if (i.expiresAt <= this.now()) this.issued.delete(nonce);
+    const nonce = randomBytes(24).toString('base64url');
+    const expiresAt = this.now() + APPROVAL_TTL_MS;
+    this.issued.set(nonce, { key, fingerprint, folder, expiresAt });
+    return { nonce, expiresAt, folder, reasons };
   }
 
   private verify(call: PcCall, key: string, hash: string, fingerprint: string, folder: string): { code: RejectCode; reason: string } | null {

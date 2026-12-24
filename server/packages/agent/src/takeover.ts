@@ -45,5 +45,9 @@ export const TAKEOVER_TIMEOUT_TEXT = `시간 안에 직접 하지 않았다. ${N
 export const TAKEOVER_CHANGED_TEXT = `사용자가 화면을 조작하는 동안 말을 바꿨다. 조작은 끝났고 화면은 그대로다. 바꾼 말을 따른다. ${CHECK_HISTORY}`;
 export const TAKEOVER_REFUSED_TEXT = '지금은 화면을 넘길 수 없다. 사용자에게 지금은 넘길 수 없다고 전하고 지금까지의 결과로 마무리한다.';
 export const TAKEOVER_ALONE_TEXT = '넘기는 중이라 하지 않았다.';
+/** 내 PC 에서 직접 하기(명세 08 §11)의 결과. */
+export const PC_TAKEOVER_DONE_TEXT = `사용자가 PC 에서 「다 했어요」를 눌렀다. 먼저 browser_read 로 풀렸는지와 사용자가 누른 것을 확인한다. ${CHECK_HISTORY}`;
+export const PC_TAKEOVER_DISMISSED_TEXT = `사용자가 「그만두기」를 눌렀다. 다른 방법으로 하거나 하지 못했다고 말한다. ${CHECK_HISTORY}`;
+export const PC_TAKEOVER_TIMEOUT_TEXT = `시간 안에 직접 하지 않았다. 하지 못했다고 알린다. ${CHECK_HISTORY}`;
 /** 화면을 닫은 뒤의 컴퓨터 도구 결과. */
 export const COMPUTER_CLOSED_TEXT = `${NO_COMPUTER} 이 호출은 실행하지 않았다.`;

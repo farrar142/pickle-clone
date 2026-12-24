@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { isPcOnlyToolName, strictAutonomy, USE_PC, type AgentCall } from '@pickle/agent';
+import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
@@ -102,8 +102,10 @@ const clip = (text: string): string => (text.length <= RESULT_CHARS ? text : `${
 
 /** 모델의 호출을 PC 의 요청으로 바꾼다. */
 function toPcRequest(call: AgentCall): { tool: PcToolName; input: PcInput } | { error: string } {
+  // 까닭은 카드에만 쓰고 PC 에는 보내지 않는다.
+  if (call.name === REQUEST_TAKEOVER) return { tool: 'browser_takeover', input: {} };
   const tool = call.name === 'file_write' ? 'pc_write' : call.name;
-  if (!isPcTool(tool)) return { error: `알 수 없는 도구: ${call.name}` };
+  if (!isPcTool(tool) || tool === 'browser_takeover') return { error: `알 수 없는 도구: ${call.name}` };
   const input = Object.fromEntries(Object.entries((call.input ?? {}) as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null));
   const wrong = checkPcInput(tool, input);
   return wrong ? { error: wrong } : { tool, input: input as PcInput };
@@ -154,14 +156,17 @@ async function choose(ctx: PcContext, call: AgentCall): Promise<PcRan> {
 }
 
 const APPROVE_TITLES: Record<string, string> = { pc_run: '에서 실행할까요?', pc_write: '에 파일을 쓸까요?', pc_delete: '에서 지울까요?' };
+const OPEN_TITLE = '에서 이 주소를 열까요?';
 
 function approvalWait(pc: PcSummary, request: Extract<PcWaitData, { type: 'approve' }>['request']): PcWait {
   const input = request.input as Record<string, string | undefined>;
   const explain = request.tool === 'pc_run' ? input.explain : undefined;
-  const what = request.tool === 'pc_run' ? { label: '명령', value: input.command! } : { label: '대상', value: input.path ?? input.url ?? request.tool };
+  // 누르다 물은 것의 대상은 입력(ref)이 아니라 열려던 주소다.
+  const page = request.tool.startsWith('browser_');
+  const what = request.tool === 'pc_run' ? { label: '명령', value: input.command! } : page ? { label: '주소', value: request.folder } : { label: '대상', value: input.path ?? request.tool };
   return {
     data: { type: 'approve', request, ...(explain ? { explain } : {}) },
-    title: `${pc.name} PC ${APPROVE_TITLES[request.tool] ?? '에서 해도 될까요?'}`,
+    title: `${pc.name} PC ${page ? OPEN_TITLE : (APPROVE_TITLES[request.tool] ?? '에서 해도 될까요?')}`,
     // 옛 앱에는 고정 화면이 없어 거절만 할 수 있다.
     rows: [{ label: 'PC', value: pc.name }, what, { label: '실행하려면', value: '앱을 업데이트해 주세요' }],
     options: [{ id: 'deny', label: '거절', declines: true }],
@@ -169,6 +174,24 @@ function approvalWait(pc: PcSummary, request: Extract<PcWaitData, { type: 'appro
     waitingLabel: '허락을 기다리는 중',
     // 승인 카드는 답이 올 때까지 남는다. 서명의 유효 시간은 PC 가 본다.
     holdSeconds: 10 * 60,
+  };
+}
+
+const hostOf = (url: string | undefined): string => (url && URL.canParse(url) ? new URL(url).host : '');
+
+/** 「직접 하기」(명세 08 §11): 화면은 PC 앞에서 본다. */
+function takeoverWait(ctx: PcContext, pc: PcSummary, reason: string, site: string): PcWait {
+  return {
+    data: { type: 'takeover', pcId: pc.id },
+    title: `${pc.name} PC 에서 직접 해 주세요`,
+    rows: [...(site ? [{ label: '사이트', value: site }] : []), { label: '할 일', value: reason }],
+    options: [
+      { id: 'done', label: '다 했어요' },
+      { id: 'stop', label: '그만두기', declines: true },
+    ],
+    stepLabel: `${pc.name} PC 에서 직접 해 달라고 했어요`,
+    waitingLabel: '직접 하기를 기다리는 중',
+    holdSeconds: ctx.pc.offlineWaitSeconds ?? PC_OFFLINE_WAIT_SECONDS,
   };
 }
 
@@ -199,7 +222,7 @@ export async function wakePcWaits(deps: { db: Db; redis: Redis; queue: { enqueue
     const envs = await db.transaction(async (tx): Promise<Envelope[] | null> => {
       const [locked] = await tx.select({ status: permissionRequests.status }).from(permissionRequests).where(eq(permissionRequests.id, r.id)).for('update');
       if (locked?.status !== 'open') return null;
-      return applyPermissionAnswerTx(tx, { userId: r.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: on ? '다시 켜졌어요' : '하루 동안 꺼져 있었어요', answeredBy: on ? 'app' : 'expired', system: true, at: now() }, async () => null);
+      return applyPermissionAnswerTx(tx, { userId: r.userId, requestId: r.id, taskId: r.taskId, optionId: null, answerText: on ? '다시 켜졌어요' : data.type === 'takeover' ? '시간 안에 하지 않았어요' : '하루 동안 꺼져 있었어요', answeredBy: on ? 'app' : 'expired', system: true, at: now() }, async () => null);
     });
     if (!envs) continue;
     await announcePermissionAnswer(redis, { userId: r.userId, taskId: r.taskId, requestId: r.id, envs });
@@ -251,6 +274,8 @@ async function send(ctx: PcContext, pcId: string, call: PcCall, timeoutMs: numbe
 /** PC 도구 하나. `seq` 는 PC 가 같은 일을 두 번 하지 않게 하는 순번이라 다시 보낼 때도 같은 값이다. */
 export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, answer: PcAnswer = {}): Promise<PcRan> {
   if (call.name === USE_PC) return choose(ctx, call);
+  const takeover = call.name === REQUEST_TAKEOVER ? parseTakeoverInput(call.input) : null;
+  if (takeover && !takeover.ok) return failed(call.name, call.input, takeover.error);
   const request = toPcRequest(call);
   if ('error' in request) return failed(call.name, call.input, request.error);
   const { tool, input } = request;
@@ -300,6 +325,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
       return failed(tool, input, UNKNOWN_TEXT);
     case 'done': {
       const { ok, output } = reply;
+      if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };
       await record(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode);
       const kept = ok && output.file ? `\n${await keepFile(ctx, output.file)}` : '';
       return {

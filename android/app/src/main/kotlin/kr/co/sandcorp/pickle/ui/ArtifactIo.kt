@@ -31,6 +31,11 @@ internal fun writeShareFile(context: Context, name: String, bytes: ByteArray): F
     return File(dir, File(name).name.ifBlank { "document.md" }).also { it.writeBytes(bytes) }
 }
 
+/** 저장 창의 형식을 그 파일의 것으로 한다 — md 가 아닌 파일 이름에 `.md` 가 붙지 않게. */
+private class CreateArtifact(private val mime: () -> String?) : ActivityResultContracts.CreateDocument(MD_MIME) {
+    override fun createIntent(context: Context, input: String): Intent = super.createIntent(context, input).setType(mime() ?: MD_MIME)
+}
+
 /** 보관함·md 시트의 실제 동작: 열기·저장(`CreateDocument`)·공유(`ACTION_SEND` + FileProvider)·링크(Custom Tabs). */
 @Composable
 fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
@@ -39,7 +44,7 @@ fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val openLink = rememberOpenLink()
     var saving by remember { mutableStateOf<Artifact?>(null) }
     val toast = { id: Int -> Toast.makeText(context, id, Toast.LENGTH_SHORT).show() }
-    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(MD_MIME)) { uri ->
+    val saver = rememberLauncherForActivityResult(CreateArtifact { saving?.mime }) { uri ->
         val a = saving
         saving = null
         if (uri == null || a == null) return@rememberLauncherForActivityResult
@@ -70,7 +75,7 @@ fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                     val file = withContext(Dispatchers.IO) { writeShareFile(context, a.name, bytes) }
                     val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                     val send = Intent(Intent.ACTION_SEND).apply {
-                        type = MD_MIME
+                        type = a.mime
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }

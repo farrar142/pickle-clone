@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { Arrival } from './homeGate.js';
 
 export interface TargetInfo {
   targetId: string;
@@ -24,7 +25,7 @@ export type ExtensionEvent =
   | { type: 'gone' };
 
 export interface ExtensionLink {
-  request(op: 'createTab' | 'closeTab' | 'send' | 'resume' | 'status' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
+  request(op: 'createTab' | 'closeTab' | 'send' | 'resume' | 'status' | 'raise' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
   onEvent(listener: (e: ExtensionEvent) => void): void;
 }
 
@@ -94,7 +95,9 @@ export interface RelayOptions {
    * 문서 요청(주 화면·프레임, 리다이렉트마다)을 보내기 직전. false 나 오류면 보내지 않는다.
    * 새 탭·팝업의 첫 요청은 붙기 전에 나간다: 집 안 꼴의 주소만 확장이 막아 두고 여기에 묻는다(이름을 풀어야 아는 것은 지나간다).
    */
-  gate?: (request: { url: string; method: string; tabId: number }) => boolean | Promise<boolean>;
+  gate?: (request: { url: string; method: string; tabId: number; frame?: boolean }) => boolean | Promise<boolean>;
+  /** 문서의 답이 온 뒤. false 면 그 화면(프레임)을 비운다. */
+  arrived?: (arrival: Arrival) => boolean;
   /** 확장이 탭에서 떨어졌다. 사용자가 알림 띠에서 「취소」하면 `canceled_by_user`. */
   onDetached?: (reason: string) => void;
 }
@@ -115,7 +118,7 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
   const guard = async (tabId: number, sessionId?: string): Promise<unknown> =>
     o.gate && link.request('send', { tabId, sessionId, method: 'Fetch.enable', params: { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Request' }] } });
 
-  const allowed = async (request: { url: string; method: string; tabId: number }): Promise<boolean> => {
+  const allowed = async (request: { url: string; method: string; tabId: number; frame?: boolean }): Promise<boolean> => {
     try {
       return await o.gate!(request);
     } catch (e) {
@@ -131,11 +134,19 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
   };
 
   const paused = async (tabId: number, sessionId: string | undefined, params: Record<string, unknown>): Promise<void> => {
-    const { requestId, request } = params as { requestId: string; request: { url: string; method: string } };
-    const go = await allowed({ url: request.url, method: request.method, tabId });
+    const { requestId, request, frameId } = params as { requestId: string; request: { url: string; method: string }; frameId?: string };
+    const go = await allowed({ url: request.url, method: request.method, tabId, frame: frameId !== tabs.get(tabId)?.info.targetId });
     // 'Aborted' 는 오류 화면 없이 있던 화면에 남긴다.
     const [method, extra] = go ? ['Fetch.continueRequest', {}] : ['Fetch.failRequest', { errorReason: 'Aborted' }];
     await link.request('send', { tabId, sessionId, method, params: { requestId, ...extra } }).catch(() => {});
+  };
+
+  const inspect = (tab: Tab, sessionId: string | undefined, params: Record<string, unknown>): void => {
+    const { type, frameId, response } = params as { type?: string; frameId?: string; response?: { url: string; remoteIPAddress?: string; remotePort?: number } };
+    if (!o.arrived || type !== 'Document' || !response) return;
+    const frame = frameId !== tab.info.targetId;
+    if (o.arrived({ url: response.url, address: response.remoteIPAddress, port: response.remotePort, frame })) return;
+    void link.request('send', { tabId: tab.tabId, sessionId, method: 'Page.navigate', params: { url: 'about:blank', ...(frame ? { frameId } : {}) } }).catch(() => {});
   };
 
   const announce = (tab: Tab): void => {
@@ -201,6 +212,7 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
       const tab = tabs.get(e.tabId);
       if (!tab) return;
       if (e.method === 'Fetch.requestPaused') return void paused(tab.tabId, e.sessionId, e.params);
+      if (e.method === 'Network.responseReceived') inspect(tab, e.sessionId, e.params);
       const forward = () => send({ sessionId: e.sessionId ?? tab.sessionId, method: e.method, params: e.params });
       const child = e.params.sessionId;
       if (e.method === 'Target.detachedFromTarget' && typeof child === 'string') sessions.delete(child);

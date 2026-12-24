@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, createPermissionCardTx, type PermissionCardState, type TaskCardState } from '@pickle/events';
@@ -328,7 +328,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   // 부탁 작업에는 비밀 보관이 없다: 로그인·카드 입력은 주인이 직접 조작으로 한다. PC 작업에도 없다.
   const vault = peer || pcMode ? undefined : deps.vault;
   /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서 뺀다). */
-  const isAsk = (name: string): boolean => name === ASK_PERMISSION || name === REQUEST_TAKEOVER || name === 'pc_wait' || (vault !== undefined && isVaultRequestName(name));
+  const isAsk = (name: string): boolean => name === ASK_PERMISSION || (name === REQUEST_TAKEOVER && !pcMode) || name === 'pc_wait' || (vault !== undefined && isVaultRequestName(name));
   /** 밖으로 나가는 글에서 푼 값을 가린다(명세 §6). */
   const redact = async (text: string): Promise<string> => (session?.vault ? session.vault.redact(text) : text);
   let messages: ModelMessage[] = [];
@@ -478,10 +478,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
     const tools = pcMode
-      ? { ...pcToolSet(), ...usePcToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
+      ? { ...pcToolSet(), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
       : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(vault ? vaultToolSet() : {}), ...(deps.live ? takeoverToolSet() : {}), ...(pcAllowed ? usePcToolSet() : {}), ...feature.tools };
     /** 내려놓았던 PC 호출. 답이 온 뒤 같은 순번으로 다시 한다. */
-    let pcResume: { callId: string; seq: number; approval?: PcApproval; refused?: string } | null = null;
+    let pcResume: { callId: string; seq: number; approval?: PcApproval; refused?: string; handedBack?: string } | null = null;
     /** 내려놓을 때까지 나온 같은 응답의 결과. */
     let carried: ToolResults = [];
     /** 모델이 「거절됐거나 되묻느라 하지 않았다」고 알렸다. 그 뒤에 다시 허락을 받으면 거둔다. */
@@ -518,9 +518,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (request && saved && request.kind === 'pc') {
       const data = request.pc!;
       const held = saved.pc!;
-      if (request.answeredBy === 'expired' && data.type !== 'approve') throw new PcOfflineError('꺼진 PC 를 하루 동안 기다렸다');
+      if (request.answeredBy === 'expired' && data.type !== 'approve' && data.type !== 'takeover') throw new PcOfflineError('꺼진 PC 를 하루 동안 기다렸다');
       const declinedByButton = request.answeredBy === 'button' && declinesOption(request.options, request.optionId);
-      if (declinedByButton && data.type !== 'approve') throw new StoppedError();
+      if (declinedByButton && data.type !== 'approve' && data.type !== 'takeover') throw new StoppedError();
       const steps = await db.select({ seq: taskSteps.seq }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq));
       seq = Math.max(saved.state.stepCount, steps.at(-1)?.seq ?? 0);
       ({ fileWriteTried, fileWritten, lastToolOk } = saved.state.flags);
@@ -532,6 +532,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (data.type === 'pick') {
         const picked = data.choices.find((c) => c.optionId === request.optionId)?.pcId;
         if (picked) await db.update(tasks).set({ pcId: picked }).where(eq(tasks.id, taskId));
+      }
+      if (data.type === 'takeover') {
+        if (declinedByButton) pcResume.refused = PC_TAKEOVER_DISMISSED_TEXT;
+        else if (request.answeredBy === 'expired') pcResume.refused = PC_TAKEOVER_TIMEOUT_TEXT;
+        else if (request.answeredBy === 'button') pcResume.handedBack = PC_TAKEOVER_DONE_TEXT;
       }
       if (data.type === 'approve') {
         if (declinedByButton) {
@@ -864,7 +869,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     };
 
     for (;;) {
-      const handOver = deps.live ? pending.find((c) => c.name === REQUEST_TAKEOVER) : undefined;
+      const handOver = deps.live && !pcMode ? pending.find((c) => c.name === REQUEST_TAKEOVER) : undefined;
       if (handOver) {
         if (seq - stepBase + pending.length > maxSteps) throw new StepLimitError(`도구 호출이 ${maxSteps}번을 넘는다`);
         seq += pending.length;
@@ -945,7 +950,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (!peer && !cut && !held && isAction) await spendOnPress(db, { taskId, tool: call.name, input: call.input, seen: messages, at: now() });
           let skippedPc = false;
           let ranPc: PcRan | null = null;
-          if (pcMode && !cut && !held && !resumed?.refused && (call.name === USE_PC || isPcModeTool(call.name))) {
+          if (pcMode && !cut && !held && !resumed?.refused && !resumed?.handedBack && (call.name === USE_PC || call.name === REQUEST_TAKEOVER || isPcModeTool(call.name))) {
             attempting ||= isAction;
             ranPc = await runPcTool({ db, redis, pc: deps.pc!, store: deps.store, userId, taskId, fromCall: task.fromCallId !== null, scheduled: runId !== null, now, stopRequested: async () => (await pendingInterrupt(db, taskId)) !== null, running: (pc) => patch([{ op: 'add', path: '/pc', value: pc ? { name: pc.name } : null }, ...(pc ? [{ op: 'replace' as const, path: '/currentLabel', value: `${pc.name} PC 에서 실행하는 중` }] : [])]) }, call, callSeq, resumed?.approval ? { approval: resumed.approval } : {});
             if ('wait' in ranPc) {
@@ -957,6 +962,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           }
           const ran: VaultFillOutcome = resumed?.refused
             ? { ok: false, label: '실행하지 않았어요', text: resumed.refused }
+            : resumed?.handedBack
+              ? { ok: true, label: '직접 하셨어요', text: resumed.handedBack }
             : ranPc && 'outcome' in ranPc
               ? ranPc.outcome
               : cut || held

@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -29,6 +30,9 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -40,6 +44,9 @@ import kr.co.sandcorp.pickle.designsystem.Chevron
 import kr.co.sandcorp.pickle.designsystem.EmptyView
 import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.revealText
 import kr.co.sandcorp.pickle.designsystem.LoadFailed
 import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
@@ -50,6 +57,7 @@ import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.PcAdd
+import kr.co.sandcorp.pickle.protocol.PcCommand
 import kr.co.sandcorp.pickle.protocol.PcItem
 import kr.co.sandcorp.pickle.protocol.PcLinks
 
@@ -61,7 +69,21 @@ class PcUi(
     /** 지금 자율 수준. 못 받으면 null. */
     val level: suspend () -> String? = { null },
     val levelChanges: Flow<String> = emptyFlow(),
-)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+) {
+    /** 승인을 보낸 상태. 카드가 화면 밖으로 나갔다 와도 남는다. */
+    internal val approvals = mutableStateMapOf<String, PcApproval>()
+
+    internal fun approve(requestId: String, request: PcRequest) {
+        if (approvals[requestId] == PcApproval.Sending) return
+        approvals[requestId] = PcApproval.Sending
+        scope.launch {
+            // 서명할 수 없는 입력(정수가 아닌 수 등)은 보내지 못한 것으로 둔다.
+            val result = runCatching { links.approve(requestId, request.statement, request.input) }
+            approvals[requestId] = result.fold(::approvalAfter) { PcApproval.Failed(R.string.permission_answer_failed) }
+        }
+    }
+}
 
 val LocalPcs = staticCompositionLocalOf<PcUi?> { null }
 
@@ -241,6 +263,7 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
             }
         }
         error?.let { Box(side) { ErrorBox(stringResource(it)) } }
+        PcCommandHistory(ui, pc.view.id)
         Box(side) {
             PickleButton(stringResource(R.string.pc_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
         }
@@ -258,6 +281,37 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
             dismiss = stringResource(R.string.cancel),
             danger = true,
         )
+    }
+}
+
+/** 그 PC 에서 한 일. 기록을 모르는 서버(404)에서는 구역째 없다. */
+@Composable
+private fun PcCommandHistory(ui: PcUi, pcId: String) {
+    var result by remember(pcId) { mutableStateOf<ApiResult<List<PcCommand>>?>(null) }
+    LaunchedEffect(ui, pcId) { result = ui.links.commands(pcId) }
+    val current = result ?: return
+    if (current is ApiResult.Failure && current.status == 404) return
+    val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+    SectionTitle(stringResource(R.string.pc_history))
+    if (current !is ApiResult.Ok) {
+        Box(side) { ErrorBox(stringResource(R.string.pc_history_failed)) }
+        return
+    }
+    if (current.value.isEmpty()) Text(stringResource(R.string.pc_history_empty), side, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    for (command in current.value) {
+        val (kind, outcome) = when (command.outcome) {
+            "rejected" -> ResultKind.Declined to R.string.pc_outcome_rejected
+            "blocked" -> ResultKind.Declined to R.string.pc_outcome_blocked
+            "failed" -> ResultKind.Failed to R.string.pc_outcome_failed
+            "approved" -> ResultKind.Succeeded to R.string.pc_outcome_approved
+            else -> ResultKind.Succeeded to R.string.pc_outcome_ran
+        }
+        val exit = command.exitCode?.takeIf { it != 0 }?.let { stringResource(R.string.pc_exit_code, it) }
+        val whenText = createdLabel(command.createdAt)
+        Column(side, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
+            ResultLine(kind, listOfNotNull(stringResource(outcome), exit, whenText).joinToString(" · "))
+            Text(revealText(command.detail).text, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 

@@ -17,6 +17,7 @@ import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.protocol.ApiErrorBody
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatState
+import kr.co.sandcorp.pickle.protocol.PcCommand
 import kr.co.sandcorp.pickle.protocol.PcLinks
 import kr.co.sandcorp.pickle.protocol.PcPairConfirm
 import kr.co.sandcorp.pickle.protocol.PcPairFound
@@ -79,6 +80,18 @@ class PcScreenTest {
             deleted += id
             pcs.removeAll { it.id == id }
         }
+
+        override suspend fun approve(requestId: String, nonce: String, signature: String): ApiResult<Unit> = ApiResult.Ok(Unit)
+        override suspend fun commands(id: String): ApiResult<List<PcCommand>> = ApiResult.Ok(
+            listOf(
+                PcCommand("t", 3, "pc_run", "npm run build -- --mode production\nrm -rf dist", "failed", 1, "2026-12-20T03:00:00Z"),
+                PcCommand("t", 2, "pc_write", "C:\\Users\\fake\\피클\\메모.txt", "ran", null, "2026-12-20T02:00:00Z"),
+                PcCommand(null, 1, "pc_delete", "C:\\Users\\fake\\피클\\old.log", "rejected", null, "2026-12-20T01:00:00Z"),
+            ),
+        )
+
+        override suspend fun taskOf(cardId: String): ApiResult<String> = ApiResult.Ok("task-1")
+        override suspend fun stop(taskId: String): ApiResult<Unit> = ApiResult.Ok(Unit)
     }
 
     private class Memory : PcStore {
@@ -109,7 +122,7 @@ class PcScreenTest {
         }
     }
 
-    private fun await(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+    private fun await(text: String, substring: Boolean = false) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
 
     private fun tap(text: String) {
         await(text)
@@ -168,6 +181,9 @@ class PcScreenTest {
         tap("거실")
         await("PC 에도 적용")
         save("pc-05-detail$suffix")
+        await("종료 코드 1", substring = true)
+        rule.onNodeWithText("거절", substring = true).performScrollTo()
+        save("pc-08-history$suffix")
         tap("연결 끊기")
         await("거실 PC 연결을 끊을까요?")
         save("pc-06-disconnect$suffix")
