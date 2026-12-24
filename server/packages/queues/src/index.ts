@@ -237,3 +237,13 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     },
   };
 }
+
+/** `pc-task` 큐를 돌고 있는 worker 수(`deploy/check-pc.sh`). */
+export async function pcWorkerCount(redis: Redis, prefix = DEFAULT_PREFIX): Promise<number> {
+  const queue = new Queue(QUEUE_PC, { connection: conn(redis), prefix });
+  try {
+    return await queue.getWorkersCount();
+  } finally {
+    await queue.close();
+  }
+}

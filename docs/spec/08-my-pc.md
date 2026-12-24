@@ -543,7 +543,7 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 | `PC_USER_IDS` | 쉼표로 나눈 사용자 id, `*` 는 모두. **비면 꺼짐**: PC API 는 404, 앱 메뉴·도구 없음. `compose.self.yaml` 은 `*` |
 | `PC_MIN_AGENT_VERSION` | 이보다 낮은 PC 프로그램은 받지 않는다 |
 
-`deploy/check-pc.sh`(1분 안, 비밀값을 찍지 않음, 실패하면 0 아닌 코드): `PC_USER_IDS` 가 비지 않았는지, `pc-task` 큐를 도는 worker 가 있는지, 마이그레이션이 적용됐는지, 로그인 없는 `GET /v1/pc/ws` 업그레이드가 404 가 아니라 거절로 답하는지(프록시가 WebSocket 을 넘기는지), worker 가 PC 요청 채널을 듣는지. 값을 넣고 켜는 것은 대장 몫이다.
+`deploy/check-pc.sh`(1분 안, 비밀값을 찍지 않음, 실패하면 0 아닌 코드. 셀프 서버는 `self` 를 붙인다): `PC_USER_IDS` 가 비지 않았는지, `pc-task` 큐를 도는 worker 가 있는지, 마이그레이션이 적용됐는지, 로그인 없는 `GET /v1/pc/ws` 업그레이드가 404 가 아니라 거절(401)로 답하는지(프록시가 WebSocket 을 넘기는지), api 가 PC 요청 채널을 듣는지. 값을 넣고 켜는 것은 대장 몫이다.
 
 ## 18. 시험
 
