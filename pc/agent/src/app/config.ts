@@ -1,0 +1,54 @@
+// PC 프로그램이 `%LOCALAPPDATA%\Pickle` 에 두는 것(명세 08 §5).
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parsePrivateKey } from '@pickle/pc-protocol';
+import type { Registration } from '@pickle/pc-protocol/agent';
+
+const FILE = 'config.json';
+
+export interface Config extends Registration {
+  /** 자체 서명 인증서를 쓰는 서버의 지문. */
+  pin?: string;
+}
+
+export function saveConfig(dir: string, config: Config): void {
+  const path = join(dir, FILE);
+  const privateKey = config.privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64url');
+  writeFileSync(`${path}.tmp`, JSON.stringify({ ...config, privateKey }), { mode: 0o600 });
+  renameSync(`${path}.tmp`, path);
+}
+
+export function configText(dir: string): string | null {
+  try {
+    return readFileSync(join(dir, FILE), 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/** 등록한 적이 없으면 null. */
+export function loadConfig(dir: string): Config | null {
+  const text = configText(dir);
+  if (text === null) return null;
+  const saved = JSON.parse(text) as Omit<Config, 'privateKey'> & { privateKey: string };
+  return { ...saved, privateKey: parsePrivateKey(saved.privateKey) };
+}
+
+export const forgetConfig = (dir: string): void => rmSync(join(dir, FILE), { force: true });
+
+/** 적은 주소를 서버 주소로. `http` 는 이 PC 안(시험)만. */
+export function serverUrl(input: string): string | null {
+  const text = input.trim();
+  if (!text) return null;
+  let url: URL;
+  try {
+    url = new URL(text.includes('://') ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+  if (url.username || url.password || url.search || url.hash) return null;
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+}

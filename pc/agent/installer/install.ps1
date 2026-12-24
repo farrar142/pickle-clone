@@ -1,0 +1,65 @@
+# 피클 PC 프로그램 설치. 관리자 권한 없이 %LOCALAPPDATA%\Pickle 에 두고, 이 사용자에게만 알린다.
+param([switch]$NoRegister, [switch]$NoOpen)
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:LOCALAPPDATA 'Pickle'
+
+foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') -Encoding UTF8) {
+  $hash, $name = $line -split '  ', 2
+  if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash -ne $hash) {
+    throw "파일이 달라요. 압축을 다시 풀어 주세요: $name"
+  }
+}
+
+# 다시 깔 때: 돌고 있는 것을 멈춘다.
+$running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", 'OrdinalIgnoreCase') })
+foreach ($p in $running) {
+  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+}
+
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+foreach ($name in 'app', 'extension') {
+  $old = Join-Path $dir $name
+  if (Test-Path -LiteralPath $old) { [IO.Directory]::Delete($old, $true) }
+}
+foreach ($name in 'node.exe', 'app', 'extension', 'uninstall.ps1') {
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $dir -Recurse -Force
+}
+
+$node = Join-Path $dir 'node.exe'
+$main = Join-Path $dir 'app\main.js'
+& $node $main setup
+if ($LASTEXITCODE -ne 0) { throw '크롬에 알리지 못했어요.' }
+
+# 창 없이 띄운다.
+$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$agent = "--headless `"$node`" `"$main`" run"
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (-not (Test-Path $run)) { New-Item -Path $run -Force | Out-Null }
+Set-ItemProperty -Path $run -Name 'Pickle' -Value "`"$conhost`" $agent"
+
+$menu = Join-Path ([Environment]::GetFolderPath('Programs')) '피클'
+New-Item -ItemType Directory -Force -Path $menu | Out-Null
+$shell = New-Object -ComObject WScript.Shell
+function Add-Shortcut($name, $target, $arguments) {
+  # WScript.Shell 은 시스템 코드 페이지에 없는 이름으로는 저장하지 못한다.
+  $temporary = Join-Path $menu 'pickle-new.lnk'
+  $link = $shell.CreateShortcut($temporary)
+  $link.TargetPath = $target
+  $link.Arguments = $arguments
+  $link.WorkingDirectory = $env:TEMP
+  $link.Save()
+  Move-Item -LiteralPath $temporary -Destination (Join-Path $menu "$name.lnk") -Force
+}
+Add-Shortcut '피클 PC 등록' $node "`"$main`" register"
+Add-Shortcut '피클 지우기' (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dir 'uninstall.ps1')`""
+
+Start-Process -FilePath $conhost -ArgumentList $agent -WorkingDirectory $dir
+
+if (-not $NoOpen) {
+  Write-Host "크롬 chrome://extensions → 개발자 모드 → 「압축해제된 확장 프로그램을 로드」 → $dir\extension"
+  Start-Process explorer.exe (Join-Path $dir 'extension')
+}
+if (-not $NoRegister -and -not (Test-Path -LiteralPath (Join-Path $dir 'config.json'))) {
+  & $node $main register
+}

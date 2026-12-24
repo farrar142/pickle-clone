@@ -22,7 +22,7 @@ export type ExtensionEvent =
   | { type: 'gone' };
 
 export interface ExtensionLink {
-  request(op: 'createTab' | 'closeTab' | 'send', args: Record<string, unknown>): Promise<unknown>;
+  request(op: 'createTab' | 'closeTab' | 'send' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
   onEvent(listener: (e: ExtensionEvent) => void): void;
 }
 

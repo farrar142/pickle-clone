@@ -18,9 +18,11 @@
   "dependencies": {
     "@pickle/computer": "workspace:*",
     "@pickle/pc-protocol": "workspace:*",
+    "undici": "^7.30.5",
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "@types/ws": "^8.18.0"
+    "@types/ws": "^8.18.0",
+    "esbuild": "^0.28.2"
   }
 }

@@ -1,0 +1,87 @@
+// PC 프로그램의 시작점. `run`: 백그라운드, `register`: 등록 창, `setup`: 설치 때 크롬에 알리기.
+import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import os from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
+import { claimSingle, followConfig, onUninstallRequest, serve } from './app/agent.js';
+import { loadConfig, saveConfig } from './app/config.js';
+import { pinServer } from './app/pin.js';
+import { register } from './app/register.js';
+import { newBridgeConfig, startBridge } from './bridge.js';
+import { loadPlaces } from './files/lookup.js';
+import { createWindowsRuntime } from './files/windows.js';
+import { extensionIdOf, registerWindowsHost, writeHostFiles } from './nativeHost.js';
+
+const LOG_LIMIT = 1024 * 1024;
+
+// 설치 폴더의 모양: `<root>\app\main.js`(묶은 것), `<root>\extension`.
+const root = resolve(fileURLToPath(import.meta.url), '..', '..');
+const extension = join(root, 'extension');
+const version = (JSON.parse(readFileSync(join(extension, 'manifest.json'), 'utf8')) as { version: string }).version;
+const localAppData = process.env.LOCALAPPDATA ?? join(os.homedir(), 'AppData', 'Local');
+const dir = join(localAppData, 'Pickle');
+
+function log(line: string): void {
+  const path = join(dir, 'agent.log');
+  try {
+    if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) > LOG_LIMIT) writeFileSync(path, '');
+    appendFileSync(path, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // 기록을 못 남겨도 돈다.
+  }
+}
+
+/** 크롬에 알릴 host 파일. 파이프 이름과 토큰은 돌 때마다 새로 만든다. */
+const hostFiles = (config = newBridgeConfig()) => ({ config, ...writeHostFiles({ dir: join(dir, 'bridge'), extensionId: extensionIdOf(extension), config }) });
+
+async function run(): Promise<void> {
+  const places = await loadPlaces({ home: os.homedir(), localAppData });
+  const pipe = `\\\\.\\pipe\\pickle-agent-${createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0, 16)}`;
+  if (!(await claimSingle(pipe))) return;
+  const { config: bridgeConfig } = hostFiles();
+  const bridge = await startBridge(bridgeConfig);
+  onUninstallRequest(dir, bridge);
+  log(`시작 ${version}`);
+  await followConfig(dir, new AbortController().signal, async (config, signal) => {
+    pinServer(config.pin);
+    const runtime = createWindowsRuntime({ pcId: config.pcId, userId: config.userId, phonePublicKey: config.phonePublicKey, places, stateDir: join(dir, 'state') });
+    await serve({ dir, config, runtime, version, signal });
+  });
+}
+
+async function registerHere(): Promise<void> {
+  await loadPlaces({ home: os.homedir(), localAppData });
+  const lines = createInterface({ input: process.stdin, output: process.stdout });
+  const terminal = { print: (line: string) => void process.stdout.write(`${line}\n`), ask: (question: string) => lines.question(question) };
+  try {
+    const old = loadConfig(dir);
+    if (old && (await terminal.ask(`${old.baseUrl} 에 「${old.name}」(으)로 등록돼 있어요. 다시 등록할까요? (y/n) `)).trim().toLowerCase() !== 'y') return;
+    const config = await register(terminal, { version, ...(process.argv[3] ? { server: process.argv[3] } : {}) });
+    saveConfig(dir, config);
+    terminal.print(`등록했어요: ${config.name} — ${config.displayName}`);
+  } catch (e) {
+    terminal.print((e as Error).message);
+    process.exitCode = 1;
+  } finally {
+    await terminal.ask('Enter 를 누르면 창을 닫아요. ').catch(() => '');
+    lines.close();
+  }
+}
+
+const command = process.argv[2];
+if (command === 'register') await registerHere();
+else if (command === 'setup') {
+  await loadPlaces({ home: os.homedir(), localAppData });
+  registerWindowsHost(hostFiles().manifestPath);
+} else if (command === 'run') {
+  process.on('uncaughtException', (e) => {
+    log(`멈춤 ${e.stack ?? e.message}`);
+    process.exit(1);
+  });
+  await run();
+} else {
+  process.stderr.write('run | register | setup\n');
+  process.exitCode = 2;
+}

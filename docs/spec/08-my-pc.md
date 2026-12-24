@@ -128,7 +128,7 @@ flowchart LR
 |---|---|
 | 받기 | 공개 저장소 GitHub Releases 의 zip 하나(`node.exe`, 프로그램, 확장 폴더, `install.cmd`, 해시 목록). 서버가 내려주지 않는다: 서버가 뚫리면 PC 의 방어까지 바뀐다 |
 | 설치 | `install.cmd` → 끝에 등록 창. `%LOCALAPPDATA%\Pickle\` 에 복사, 서버 주소를 묻고, native host 를 `HKCU` 에 등록([문서](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)), 확장 폴더를 탐색기로 연다. 관리자 권한이 필요 없다 |
-| 자동 시작 | `HKCU\...\Run`([문서](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)). 로그인한 사용자 세션에서 돈다(윈도우 서비스 아님). 창이 깜빡이지 않게 띄우는 방법은 미확인이며 첫 티켓에서 정한다 |
+| 자동 시작 | `HKCU\...\Run`([문서](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)). 로그인한 사용자 세션에서 돈다(윈도우 서비스 아님). `conhost.exe --headless` 로 띄워 창을 만들지 않는다(로그인 때 깜빡임이 없는지는 실제 윈도우에서 확인한다) |
 | 갱신 | 자동으로 받지 않는다. 서버가 「이 버전부터 받는다」를 알리면 앱과 확장에 「PC 프로그램을 새로 받아 주세요」가 뜬다. 새 zip 의 `install.cmd` 가 열쇠·설정을 둔 채 덮어쓴다. 확장은 버전이 다르면 `chrome.runtime.reload()` 로 다시 읽는다 |
 | 지우기 | 시작 메뉴의 「피클 지우기」: 프로세스 멈춤, `Run`·native host 등록 삭제, 확장에 `chrome.management.uninstallSelf()` 요청, 프로그램 폴더 삭제. 「피클」 폴더는 남긴다. 서버의 등록은 앱에서 끊는다 |
 | 윈도우 경고 | 내려받은 `install.cmd` 에는 실행 경고가 뜬다. 서명 없는 파일은 [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) 에서 「실행」을 눌러야 한다. 「스마트 앱 컨트롤」이 켜진 PC 는 파일별 예외가 없어 설치가 막힐 수 있다(스크립트까지 막히는지 미확인). 안내 문서에 적는다 |
@@ -332,7 +332,7 @@ PC 명령 카드는 서버가 주는 번들(`pc-command@1` 같은 UI 번들)이 
 |---|---|
 | 글자 무늬로 가르기 | 별칭, 파이프, 하위 식, 인용으로 빠져나간다. 버림 |
 | **정해진 읽기 도구를 따로 두기** (중간 수준에 고름) | shell 을 해석할 일이 없다 |
-| **PowerShell 구문 나무**(최고 수준에 고름) | [`Parser.ParseInput`](https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.language.parser.parseinput) 은 실행하지 않고 나무를 만든다. 실행할 바로 그 `powershell.exe`(`-NoProfile`)에서 가른다. 명령을 풀다가 모듈 코드가 돌지 않게 [모듈 자동 로드](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_modules?view=powershell-5.1)를 끄고(`$PSModuleAutoLoadingPreference='None'`), `PSModulePath` 를 시스템 폴더로 좁히고, 분류표에 적은 시스템 모듈만 미리 올린다. 실행도 같은 설정, 입출력은 UTF-8 |
+| **PowerShell 구문 나무**(최고 수준에 고름) | [`Parser.ParseInput`](https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.language.parser.parseinput) 은 실행하지 않고 나무를 만든다. 실행할 바로 그 `powershell.exe`(`-NoProfile`)에서 가른다. 명령을 풀다가 모듈 코드가 돌지 않게 [모듈 자동 로드](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_modules?view=powershell-5.1)를 끄고(`$PSModuleAutoLoadingPreference='None'`), `PSModulePath` 를 시스템 폴더로 좁히고, 분류표에 적은 시스템 모듈만 미리 올린다. 바로 하는 명령은 실행도 같은 설정, 허락받은 명령은 시스템 모듈 폴더 안에서만 자동 로드한다. 입출력은 UTF-8 |
 
 최고 수준에서 `pc_run` 이 바로 도는 것은 **아래를 모두 지킬 때뿐**이다. 하나라도 어긋나거나 못 가르면 묻는다.
 
