@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,8 +23,8 @@ import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.CardField
 import kr.co.sandcorp.pickle.vault.CardInput
 import kr.co.sandcorp.pickle.vault.CardProblem
-import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.vault.VaultError
 
 /** 카드 입력칸의 값. `remember` 로만 든다. */
 internal class CardFieldsState {
@@ -87,6 +88,9 @@ internal fun AllowPlainRow(checked: Boolean, enabled: Boolean, onChange: (Boolea
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
         Checkbox(checked = checked, onCheckedChange = null, enabled = enabled)
-        Text(stringResource(R.string.vault_allow_plain), style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.vault_allow_plain), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.vault_allow_plain_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

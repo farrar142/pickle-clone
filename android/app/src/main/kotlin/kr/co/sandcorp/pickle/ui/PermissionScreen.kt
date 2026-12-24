@@ -1,23 +1,14 @@
 package kr.co.sandcorp.pickle.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,13 +21,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.designsystem.TopTabs
 
 /** 권한 설정이 서버와 주고받는 것. */
 class PermissionUi(
@@ -75,72 +76,64 @@ internal fun PermissionScreen(pickleName: String, ui: PermissionUi, onTalk: () -
     }
     val now = current
     if (now == null) {
-        Box(Modifier.fillMaxSize(), Alignment.Center) {
-            if (loadFailed) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(R.string.permission_load_error), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.connect_retry)) }
-                }
-            } else {
-                CircularProgressIndicator()
-            }
+        if (loadFailed) {
+            LoadFailed(stringResource(R.string.permission_load_error), { attempt++ })
+        } else {
+            Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
         }
         return
     }
     val selected = picked ?: now
     val level = Level.entries.firstOrNull { it.wire == selected } ?: Level.Low
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, PickleTheme.shapes.pill).selectableGroup(),
+    val saved = Level.entries.firstOrNull { it.wire == now } ?: Level.Low
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        TopTabs(
+            Level.entries.map { stringResource(it.step) },
+            selected = level.ordinal,
+            onSelect = {
+                picked = Level.entries[it].wire
+                applyFailed = false
+            },
+            marked = saved.ordinal,
+            mark = stringResource(R.string.permission_in_use),
+        )
+        Column(
+            Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
-            for (l in Level.entries) {
-                val on = l == level
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = PickleTheme.sizes.touchTarget)
-                        .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, PickleTheme.shapes.pill)
-                        .selectable(selected = on, role = Role.RadioButton) {
-                            picked = l.wire
-                            applyFailed = false
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        stringResource(l.step),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Text(stringResource(level.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(level.description), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (applyFailed) ErrorBox(stringResource(R.string.permission_apply_error, stringResource(saved.step)))
+            if (level.wire == now) {
+                ResultLine(ResultKind.Succeeded, stringResource(R.string.permission_applied))
+            } else {
+                PickleButton(
+                    stringResource(R.string.permission_apply, pickleName),
+                    {
+                        applying = true
+                        applyFailed = false
+                        scope.launch {
+                            if (ui.apply(level.wire)) {
+                                current = level.wire
+                                picked = null
+                            } else {
+                                applyFailed = true
+                            }
+                            applying = false
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    enabled = !applying,
+                )
             }
         }
-        Text(stringResource(level.title), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-        Text(stringResource(level.description), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (applyFailed) Text(stringResource(R.string.permission_apply_error), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        val applied = level.wire == now
-        Button(
-            onClick = {
-                applying = true
-                applyFailed = false
-                scope.launch {
-                    if (ui.apply(level.wire)) {
-                        current = level.wire
-                        picked = null
-                    } else {
-                        applyFailed = true
-                    }
-                    applying = false
-                }
-            },
-            enabled = !applied && !applying,
-            modifier = Modifier.fillMaxWidth(),
+        SectionTitle(stringResource(R.string.permission_talk_title))
+        Column(
+            Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal),
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
-            Text(if (applied) stringResource(R.string.permission_applied) else stringResource(R.string.permission_apply, pickleName))
+            Text(stringResource(R.string.permission_talk_note, pickleName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PickleButton(stringResource(R.string.permission_talk, pickleName), onTalk, Modifier.fillMaxWidth(), ButtonKind.Outline)
         }
-        Text(stringResource(R.string.permission_talk_note, pickleName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = onTalk, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.permission_talk, pickleName)) }
     }
 }
