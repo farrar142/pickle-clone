@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { PairConfirmRequest, PairLookupResponse } from './api.js';
 import { connectPc, startPairing, type Pairing, type PcLink, type Registration } from './client.js';
 import type { PcDirectory, PcReply, PcSummary } from './directory.js';
@@ -24,6 +25,17 @@ export const fakeExecute: Execute = async (call) => ({
   ok: true,
   output: { text: call.tool === 'pc_run' ? `가짜 PC 에서 실행: ${String(call.input.command)}` : `가짜 PC 의 ${call.tool}` },
 });
+
+/** 리뷰용 실행: `sleep <초>` 는 그만큼 걸리고(「멈추기」로 끊긴다), `exit <코드>` 는 그 코드로 실패한다. 나머지는 `fakeExecute` 다. */
+export const reviewExecute: Execute = async (call, context) => {
+  const command = call.tool === 'pc_run' ? String(call.input.command).trim() : '';
+  const code = Number(/^exit (\d+)$/.exec(command)?.[1] ?? 0);
+  if (code) return { ok: false, output: { text: `가짜 PC 에서 실패: ${command}`, exitCode: code } };
+  const seconds = Number(/^sleep (\d+)$/.exec(command)?.[1] ?? 0);
+  // 서버가 기다리는 시간(기본 120초)보다 짧게 둔다.
+  if (seconds) await sleep(Math.min(seconds, 100) * 1000, undefined, { signal: context.signal }).catch(() => {});
+  return fakeExecute(call, context);
+};
 
 /** 앱 쪽: 폰 열쇠로 등록을 승인하고 명령과 상한에 서명한다. */
 export class FakePhone {

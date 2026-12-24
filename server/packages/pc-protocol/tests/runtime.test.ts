@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { APPROVAL_TTL_MS, type PcCall } from '../src/index.js';
 import { PcRuntime, type Journal, type JournalEntry } from '../src/runtime.js';
-import { FakePcDirectory, FakePhone, fakeJudge } from '../src/testing.js';
+import { FakePcDirectory, FakePhone, fakeJudge, reviewExecute } from '../src/testing.js';
 
 const PC = randomUUID();
 const USER = randomUUID();
@@ -124,5 +124,21 @@ describe('실행하다 물은 요청', () => {
     if (first.status !== 'ask') throw new Error(first.status);
     expect(await start().handle({ ...click, approval: phone.approve(PC, click, first.ask) })).toMatchObject({ status: 'rejected', code: 'unknown_nonce' });
     expect(approved).toHaveLength(1);
+  });
+});
+
+describe('리뷰용 가짜 실행', () => {
+  const run = (command: string, signal = new AbortController().signal) => reviewExecute(call({ tool: 'pc_run', input: { command } }), { signal, tainted: false });
+
+  it('`exit 3` 은 그 코드로 실패한다', async () => {
+    expect(await run('exit 3')).toMatchObject({ ok: false, output: { exitCode: 3 } });
+  });
+
+  it('`sleep` 은 멈추면 바로 끝나고, 다른 명령은 성공한다', async () => {
+    const stop = new AbortController();
+    const slow = run('sleep 60', stop.signal);
+    stop.abort();
+    expect(await slow).toMatchObject({ ok: true });
+    expect(await run('echo a')).toMatchObject({ ok: true, output: { text: '가짜 PC 에서 실행: echo a' } });
   });
 });

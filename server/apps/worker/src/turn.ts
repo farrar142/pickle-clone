@@ -53,6 +53,7 @@ import { loadChatTools, type Features } from './feature.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
+import { historyMarks, markColumns, NO_MARKS, type Marks } from './marks.js';
 import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from './texts.js';
 
 /** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
@@ -165,11 +166,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     const deadline = AbortSignal.timeout(turnMs);
     // 느린 공급자는 판정이 끝나기 전에 「판정 중」 표시가 사라지지 않게 늘린다(작업이 「그만」을 놓치지 않게).
     if (router.patience) await markPending(redis, 'judging', userId, messageId, turnMs);
-    const post = (body: Record<string, unknown>) => postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body, clientId: replyId });
+    const post = (body: Record<string, unknown>) => postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body, clientId: replyId, ...marks });
     /** 열린 카드·도는 작업이 있는 말이다. */
     let hasTargets = false;
     /** 카드·작업을 움직였다. */
     let moved = false;
+    /** 모델에 실린 이력의 표시(명세 08 §10). 답과 넘기는 일이 물려받는다. */
+    let marks: Marks = NO_MARKS;
     try {
       try {
         // 도는 작업을 먼저 읽는다: 두 조회 사이에 카드가 뜬 작업이 어느 쪽에도 없는 일이 없게.
@@ -201,6 +204,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
+        marks = await historyMarks(db, view.rows);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
         /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
@@ -222,7 +226,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer });
-          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks });
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -265,7 +269,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, handoff: { provider, messages: [...modelMessages, ...responses], calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, handoff: { provider, messages: [...modelMessages, ...responses], calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -482,6 +486,8 @@ interface HandOffInput {
   replaced: boolean;
   /** 이번 말의 번호. */
   messageSeq: number;
+  /** 넘기는 차례의 이력 표시. 새 일은 켠 채 시작한다. */
+  marks?: Marks;
 }
 
 /**
@@ -513,8 +519,8 @@ export async function handOff(deps: ChatDeps, queue: NonNullable<TurnOptions['co
   const suggested = await suggestTaskTitle(router, titleSource(userTexts.length > 0 ? userTexts : [o.userText], o.handoff.calls), o.deadline, (attempts) => logFailure('task_title_empty', { userId: o.userId, messageId: o.messageId, attempts }, new Error('제목 모델이 두 번 모두 빈 제목을 냈다'))).catch((e) => (logFailure('task_title_failed', { userId: o.userId, messageId: o.messageId }, e), null));
   const title = suggested || keywordTitle(o.userText || userTexts.at(-1) || '', o.handoff.calls);
   // 도구를 부르며 「묻지 않았어요」처럼 하지 않았다는 말을 앞세우면 한 일과 어긋난다(#299).
-  if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}` });
-  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC) }).returning({ id: tasks.id });
+  if (o.leadIn && !/않았|안 했|못 했/.test(o.leadIn)) await postMessage(db, redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.leadIn }, clientId: `lead:${o.messageId}`, ...o.marks });
+  const [task] = await db.insert(tasks).values({ userId: o.userId, messageId: o.messageId, title, status: 'queued', handoff: o.handoff, fromCallId: o.fromCallId, pcTask: o.handoff.calls.some((c) => c.name === USE_PC), ...(o.marks ? markColumns(o.marks) : {}) }).returning({ id: tasks.id });
   const state: TaskCardState = { title, status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   const card = await createTaskCard(db, redis, { userId: o.userId, taskId: task!.id, state });
   try {

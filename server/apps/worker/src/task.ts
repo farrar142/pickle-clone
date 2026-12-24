@@ -29,6 +29,7 @@ import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
 import { allowPeerPress, hostOfUrl, peerPress, PEER_BLOCKED_TEXT } from './peerTask.js';
+import { markTask, readsOutside, taskMarks } from './marks.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 import { computerRunsOfDay, followRun, lookUpCount, runHeading, usedComputer, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY, LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, RUN_LIMIT_MS } from './schedule/taskRun.js';
@@ -365,7 +366,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       }
     }
     text = await redact(withReceipts(text || stoppedText(task.title ?? '작업', actions, attempting), receipts));
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + text, taskCardId: card.id }, clientId: `task-final:${taskId}` });
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + text, taskCardId: card.id }, clientId: `task-final:${taskId}`, ...(await taskMarks(db, taskId)) });
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
     if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
@@ -983,6 +984,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             continue;
           }
           const outcome = ran;
+          // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
+          if (!cut && !held && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, { tainted: true, pcRead: false });
           if (cut) logFailure('tool_call_truncated', { taskId, seq: callSeq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           const input = await redactDeep(call.input, redact);
           resultFiles.record({ ...call, input }, outcome);
@@ -1077,7 +1080,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     answer = withReceipts(answer, receipts);
 
     // 요약 말풍선 → 파일 카드 순서(채팅에서 요약 밑에 카드가 붙는다). 보관에 실패하면 작업은 실패로 닫힌다.
-    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + answer, taskCardId: card.id }, clientId: `task-final:${taskId}` });
+    await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: heading + answer, taskCardId: card.id }, clientId: `task-final:${taskId}`, ...(await taskMarks(db, taskId)) });
     answered = true;
     if (fileWriteTried && !fileWritten) throw new FileNotSavedError('file_write 가 하나도 성공하지 못했다');
     // 마지막 도구가 실패한 채 말로만 끝난 일(페이지를 못 열어 문서를 못 만든 경우)은 완료가 아니다.

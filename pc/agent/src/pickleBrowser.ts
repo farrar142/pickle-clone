@@ -9,6 +9,8 @@ export interface PickleBrowser {
   session: BrowserSession;
   /** 피클 창을 앞으로 올린다. */
   raise(): Promise<void>;
+  /** 새 창의 첫 요청을 모두 막고 문에 묻는다. 끄면 집 안 꼴의 주소만 막는다. */
+  holdNewTabs?(all: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -34,6 +36,9 @@ export async function connectPickleBrowser(
       session,
       async raise() {
         await bridge.link.request('raise', {});
+      },
+      async holdNewTabs(all) {
+        await bridge.link.request('holdAll', { value: all });
       },
       async close() {
         await session.close();

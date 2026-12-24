@@ -72,6 +72,8 @@ async function surface(tabId) {
 
 /** PC 프로그램이 문서 요청을 멈춰 보면 켠다. 피클 탭의 화면이 있던 호스트들. */
 let holding = false;
+/** 새 창의 첫 요청을 집 안 꼴만이 아니라 모두 막는다. */
+let holdingAll = false;
 const initiators = new Set();
 
 /** 피클 탭의 화면(프레임 포함)이 새 창을 열 수 있는 호스트를 규칙에 더한다. */
@@ -80,7 +82,7 @@ async function watchInitiator(url) {
   const host = new URL(url).hostname;
   if (host.startsWith('[')) return;
   initiators.add(host);
-  await holdPopups([...initiators]).catch((e) => post({ type: 'log', text: `popup rules: ${e.message}` }));
+  await holdPopups([...initiators], holdingAll).catch((e) => post({ type: 'log', text: `popup rules: ${e.message}` }));
 }
 
 const ops = {
@@ -91,6 +93,11 @@ const ops = {
       for (const frame of (await chrome.webNavigation.getAllFrames({ tabId }).catch(() => [])) ?? []) await watchInitiator(frame.url);
       await attach(tabId).catch(() => {});
     }
+    return {};
+  },
+  async holdAll({ value }) {
+    holdingAll = value;
+    await holdPopups([...initiators], holdingAll);
     return {};
   },
   async status({ value }) {
@@ -170,6 +177,7 @@ async function connect() {
     // 붙어 있던 host 가 끝났으면 바로 새 host 를 띄워 PC 프로그램을 기다리게 한다. 바로 끝나면(등록 없음) 알람에 맡긴다.
     if (Date.now() - started > 2000) void connect();
     holding = false;
+    holdingAll = false;
     initiators.clear();
     void holdPopups([]);
     // PC 프로그램이 없으면 붙어 있지 않는다.
@@ -225,7 +233,7 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId,
   if (!mine.has(sourceTabId)) return;
   try {
     await adopt(tabId, sourceTabId);
-    if (holding && isHomeShaped(url)) post({ type: 'popupHeld', tabId, url });
+    if (holding && (holdingAll ? /^https?:/i.test(url) : isHomeShaped(url))) post({ type: 'popupHeld', tabId, url });
   } catch (e) {
     post({ type: 'log', text: `popup: ${e.message}` });
   }

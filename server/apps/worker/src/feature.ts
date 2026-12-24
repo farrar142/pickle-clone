@@ -5,6 +5,7 @@ import type { Db } from '@pickle/db';
 import type { ConnectSettings } from '@pickle/protocol';
 import type { ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
 import type { SecretVault } from '@pickle/vault';
+import type { Marks } from './marks.js';
 import type { PushSender } from './push.js';
 import type { SettingResult } from './settings.js';
 
@@ -35,6 +36,8 @@ export interface ChatToolContext {
   messageId: string;
   /** 이 차례의 사용자 말. */
   userText: string;
+  /** 모델에 실린 이력의 표시(명세 08 §10). */
+  marks?: Marks;
 }
 
 export interface ChatToolResult extends SettingResult {

@@ -209,7 +209,7 @@ sequenceDiagram
 피클 탭의 문서 요청(주 화면과 프레임)은 `browser_open`, 클릭, 입력 뒤 보내기, 넘겨짚기 가운데 어느 길이든 보내기 전에 PC 프로그램이 멈춰 세워 본다(CDP [`Fetch`](https://chromedevtools.github.io/devtools-protocol/tot/Fetch/)). 넘겨짚기는 단계마다 다시 본다.
 
 - `chrome.debugger` 의 `Fetch` 는 링크·스크립트 이동·폼 보내기·같은 프로세스와 다른 출처의 프레임 이동·리다이렉트의 다음 단계를 보내기 전에 멈춘다.
-- **새 탭·팝업의 첫 요청은 디버거가 붙기 전에 나간다.** 확장이 [`declarativeNetRequest`](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) 세션 규칙으로 피클 탭의 호스트가 새로 연 탭의 집 안 꼴 주소를 막아 두고, PC 프로그램이 허락하면 다시 연다. 이름을 풀어야 아는 주소의 새 탭 첫 요청은 이 규칙에 걸리지 않는다.
+- **새 탭·팝업의 첫 요청은 디버거가 붙기 전에 나간다.** 확장이 [`declarativeNetRequest`](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) 세션 규칙으로 피클 탭의 호스트가 새로 연 탭의 집 안 꼴 주소를 막아 두고, PC 프로그램이 허락하면 다시 연다. 이름을 풀어야 아는 주소의 새 탭 첫 요청은 이 규칙에 걸리지 않는다. 「오염」과 「PC 파일 읽음」이 둘 다 켜진 일에서는 새 탭의 첫 요청을 모두 막아 두고 PC 프로그램이 본다.
 
 | 묻는 때 | 뜻 |
 |---|---|
@@ -292,7 +292,7 @@ sequenceDiagram
 
 서명에 담는 것: PC id, 작업 id, 순번, 도구, 입력 전체의 해시, 작업 폴더, PC 가 준 난수, 만료(10분). 해시는 앱이 받은 입력 전체에서 스스로 계산하며 서버가 준 해시를 쓰지 않는다.
 
-PC 명령 카드는 서버가 주는 번들(`pc-command@1` 같은 UI 번들)이 아니라 **앱에 든 고정 화면**이다(금고 카드와 같은 까닭, [03 금고](03-vault.md)). 서버는 값만 보낸다. 파일 쓰기 승인은 내용 전체를 펼쳐 볼 수 있고, 100,000자를 넘는 쓰기는 승인 대상이면 거절한다.
+PC 명령 카드는 서버가 주는 UI 번들이 아니라 **앱에 든 고정 화면**이다(금고 카드와 같은 까닭, [03 금고](03-vault.md)). 서버는 값만 보낸다. 파일 쓰기 승인은 내용 전체를 펼쳐 볼 수 있고, 100,000자를 넘는 쓰기는 승인 대상이면 거절한다.
 
 - 되풀이: PC 는 쓴 난수를 만료까지 기억하고 자기가 주지 않은 난수는 거절한다. 다른 PC·다른 명령에는 서명이 맞지 않는다.
 - 수준: PC 가 쓰는 수준 = `min(폰이 서명한 상한, PC 고정 상한, 서버가 말한 수준)`. 상한은 폰이 서명해 준 값(번호가 커지는 것만 받고, 30일이 지나면 「매번」으로 돌아감)이고, 등록 때 기본은 「매번」이다. 자율 수준은 설정 화면뿐 아니라 채팅으로도 바뀐다(`worker/src/settings.ts`). 앱은 서명해 둔 상한과 지금 수준이 다르면, 낮추는 것은 바로 서명하고 올리는 것은 「PC 에도 적용」 확인을 받아 서명한다. 만료 7일 전부터 앱을 열 때 같은 수준을 다시 서명한다. 확장 팝업에 지금 상한을 보이고 거기서 낮출 수 있다. PC 에서 낮춘 값은 따로 저장한 「PC 고정 상한」이라 폰의 서명으로 올라가지 않고, PC 에서만 푼다. 전화에서 온 일의 낮춤(`strictAutonomy`)은 서버가 말한 수준으로 들어간다.
@@ -473,7 +473,7 @@ flowchart TD
 | `GET /v1/pcs/{id}/commands` | 앱 |
 | `POST /v1/pc/pair`·`GET /v1/pc/pair/{id}`(로그인 없음, 분당 제한, PC 열쇠 서명), `GET /v1/pc/ws`, `POST /v1/pc/uploads/{id}` | PC 프로그램 |
 
-- 이벤트: `schema/events.v1.schema.json` 에 `pc.status`. 카드 번들 `pc-command@1`, `pc-pick@1`, `pc-wait@1`, `pc-takeover@1`.
+- 이벤트: `schema/events.v1.schema.json` 에 `pc.status`. 카드는 새 번들 없이 `permission-card@2`(명령 승인은 `state.pc` 에 서명할 값을 싣는다. PC 고르기·기다림은 선택지만)와 `takeover-card@1`(직접 하기)을 쓴다.
 - API 와 worker 는 Redis 로 요청·답을 주고받는다. API 를 여러 개로 늘리는 것은 다루지 않는다.
 - 보관: `pc_commands` 30일. 명령 출력은 따로 쌓지 않고 지금의 작업 기록(`task_steps`)과 같은 보관을 따른다. PC 의 실행 기록은 7일, 오염 기록은 90일.
 - 로그에 명령 원문·파일 내용·경로를 찍지 않는다(id·도구·결과만).
