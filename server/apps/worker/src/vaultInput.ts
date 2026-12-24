@@ -86,7 +86,7 @@ export async function askInput(deps: { db: Db; redis: Redis }, limits: Permissio
   return openWait(deps, limits, a, {
     request: { kind: 'vault', vault, emoji: '🔐', title, rows: [], options: [STOP_OPTION] },
     createCard: (tx, requestId) => {
-      const state: VaultCardState = { requestId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...cardSite };
+      const state: VaultCardState = { requestId, taskCardId: a.taskCardId, form, site, label, once, status: 'open', doneText: null, ...(cardLast4 ? { cardLast4 } : {}), ...(reason ? { reason } : {}), ...(username ? { username } : {}), ...(channel ? { channel } : {}), ...cardSite };
       return createVaultCardTx(tx, { userId: a.userId, taskId: a.taskId, requestId, state });
     },
     // 확인 카드를 여쭌 것은 값을 넣은 것이 아니다: 「이미 한 일」에 들지 않는 이름으로 남긴다.
