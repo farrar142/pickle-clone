@@ -19,8 +19,8 @@ export interface PcExecution {
   held?: { folder: string; reasons: AskReason[]; targets?: PcTab[] };
 }
 
-/** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. `approvedFor` 는 `approved` 를 받을 때 보인 까닭. */
-export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; pcRead?: boolean; tabRead?: boolean; approved?: string; approvedFor?: AskReason[] }) => Promise<PcExecution>;
+/** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. `approvedFor`·`approvedTargets` 는 `approved` 를 받을 때 보인 까닭과 탭. */
+export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; pcRead?: boolean; tabRead?: boolean; approved?: string; approvedFor?: AskReason[]; approvedTargets?: PcTab[] }) => Promise<PcExecution>;
 
 /** 일마다의 표시(§10). 한번 켜지면 꺼지지 않는다. PC 프로그램은 디스크에 둔다. */
 export interface TaskMarks {
@@ -90,6 +90,9 @@ interface Issued {
   /** 물을 때의 서버 번호와 PC 가 읽은 횟수. 「실행」이 여기까지 푼다. */
   release?: { outside: number; reads: number };
 }
+
+const sites = (targets: PcTab[] = []): string => JSON.stringify(targets.map(({ tab, url }) => [tab, URL.canParse(url) ? new URL(url).origin : url]));
+const moved = (asked?: PcTab[], now?: PcTab[]): boolean => sites(asked) !== sites(now);
 
 /** PC 프로그램이 요청 하나를 다루는 순서: 중복 → 입력 → 판정 → 폰 서명 → 실행. 판정과 실행은 끼워 넣는다. */
 export class PcRuntime {
@@ -176,7 +179,7 @@ export class PcRuntime {
       return { status: 'blocked', code: 'bad_input', reason: '이 요청을 확인하지 못했어요.', ...marked };
     }
     if (verdict.kind === 'block') return { status: 'blocked', code: verdict.code, reason: verdict.reason, ...marked };
-    let approved: { approved: string; approvedFor: AskReason[] } | undefined;
+    let approved: { approved: string; approvedFor: AskReason[]; approvedTargets?: PcTab[] } | undefined;
     if (verdict.kind === 'ask' && !call.approval) return { status: 'ask', ask: this.issue(key, fingerprint, verdict, released ? undefined : call.outside), ...marked };
     if (resumed || verdict.kind === 'ask') {
       // 실행하다 물은 것은 판정이 아니라 물을 때의 대상과 맞춘다. PC 가 다시 켜져 잊었으면 거절한다.
@@ -184,9 +187,11 @@ export class PcRuntime {
       const folder = !resumed && verdict.kind === 'ask' ? verdict.folder : (issued?.folder ?? '');
       const checked = this.verify(call, key, hash, fingerprint, folder);
       if ('code' in checked) return { status: 'rejected', ...checked, ...marked };
+      // 물은 뒤에 사용자가 그 탭에서 다른 곳으로 갔으면 그 승인이 아니다. 닫기는 실행이 탭마다 주소를 맞춰 본다.
+      if (!resumed && verdict.kind === 'ask' && tool !== 'browser_close_tabs' && moved(issued?.targets, verdict.targets)) return { status: 'rejected', code: 'unknown_nonce', reason: '물은 뒤에 대상이 달라졌어요.', ...marked };
       if (checked.release) this.grant(taskId, checked.release);
       // 다시 가른 까닭이 아니라 카드에 보인 까닭만 승인받았다.
-      approved = { approved: folder, approvedFor: issued!.reasons };
+      approved = { approved: folder, approvedFor: issued!.reasons, ...(issued!.targets ? { approvedTargets: issued!.targets } : {}) };
     } else if (call.approval) {
       // 함께 뜬 다른 카드가 먼저 풀어 판정이 「바로」가 됐어도, 이 카드의 「실행」은 이 일을 푼다. 실행은 「바로」 그대로다.
       const issued = this.issued.get(call.approval.nonce);

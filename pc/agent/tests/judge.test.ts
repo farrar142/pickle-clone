@@ -1,6 +1,6 @@
 import { PC_LEVELS, type JudgeQuery, type PcInput, type PcToolName } from '@pickle/pc-protocol';
 import { describe, expect, it } from 'vitest';
-import { createJudge, expandPath, isExecutablePath, makesHwp, type JudgeDeps, type PathFacts } from '../src/index.js';
+import { createJudge, createTabApprovals, expandPath, isExecutablePath, makesHwp, tabAddress, type JudgeDeps, type PathFacts, type SiteStore, type TabFacts } from '../src/index.js';
 
 const places = { home: 'C:\\Users\\fake', pickle: 'C:\\Users\\fake\\피클', program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' };
 const HOME = places.home;
@@ -206,5 +206,85 @@ describe('실행·설정 파일', () => {
   it('`..` 은 편 뒤에 본다', () => {
     expect(expandPath('sub\\..\\..\\a.txt', places)).toEqual({ kind: 'path', path: `${HOME}\\a.txt` });
     expect(expandPath('C:\\..\\..\\a', places)).toEqual({ kind: 'path', path: 'C:\\a' });
+  });
+});
+
+describe('내 탭(§8)', () => {
+  const tab = (n: number, url: string, extra: Partial<TabFacts> = {}): TabFacts => ({ tab: n, title: `탭 ${n}`, url, frames: [], pickle: false, unusable: false, ...extra });
+  const MAIL = tab(1, 'https://mail.example.com/inbox?q=secret#top');
+  const HOME_TAB = tab(2, 'http://192.168.0.1/admin');
+  const OURS = tab(3, 'https://example.com/', { pickle: true });
+  const FILE = tab(4, 'file:///C:/Users/fake/a.txt', { unusable: true });
+  const FRAMED = tab(5, 'https://example.com/', { frames: ['http://localhost:8080/'] });
+  const ALL = [MAIL, HOME_TAB, OURS, FILE, FRAMED];
+
+  function deps({ on = true, current = null as TabFacts | 'gone' | null } = {}) {
+    const home = new Set<string>();
+    const sites: SiteStore = { has: (task, origin) => home.has(`${task} ${origin}`), allow: (task, origin) => void home.add(`${task} ${origin}`) };
+    const approvals = createTabApprovals(sites);
+    const tabs = { enabled: () => on, find: async (n: number) => ALL.find((t) => t.tab === n) ?? null, current: async () => current };
+    return { addresses, tabs: { tabs, approvals, resolve: async () => ['93.184.216.34'] } } satisfies Partial<JudgeDeps>;
+  }
+  const close = (...ns: number[]): PcInput => ({ tabs: ns.map((n) => ({ tab: n })) });
+
+  it.each<[string, PcToolName, PcInput, string]>([
+    ['목록', 'browser_tabs', {}, '바바바바'],
+    ['앞으로 가져오기', 'browser_show_tab', { tab: 1 }, '바바바바'],
+    ['붙기', 'browser_use_tab', { tab: 1 }, '물바바바'],
+    ['피클 탭에 붙기', 'browser_use_tab', { tab: 3 }, '바바바바'],
+    ['집 안 주소 탭에 붙기', 'browser_use_tab', { tab: 2 }, '물물물물'],
+    ['집 안 프레임이 있는 탭', 'browser_use_tab', { tab: 5 }, '물물물물'],
+    ['다룰 수 없는 화면에 붙기', 'browser_use_tab', { tab: 4 }, '막막막막'],
+    ['다룰 수 없는 화면 닫기', 'browser_close_tabs', close(4), '물물물물'],
+    ['내 탭 닫기', 'browser_close_tabs', close(1, 3), '물물물물'],
+    ['피클 탭 닫기', 'browser_close_tabs', close(3), '바바바바'],
+    ['없는 번호', 'browser_close_tabs', close(1, 9), '막막막막'],
+  ])('%s', async (_, tool, input, expected) => {
+    expect(await row(tool, input, deps())).toBe(expected);
+  });
+
+  it('대상이 내 탭이면 읽기·누르기도 붙기와 같이 본다', async () => {
+    expect(await row('browser_read', {}, deps({ current: MAIL }))).toBe('물바바바');
+    expect(await row('browser_click', { ref: 'e1' }, deps({ current: HOME_TAB }))).toBe('물물물물');
+    expect(await row('browser_read', {}, deps({ current: 'gone' }))).toBe('막막막막');
+    expect(await row('browser_open', { url: 'https://example.com' }, deps({ current: MAIL }))).toBe('바바바바');
+  });
+
+  it('「내 탭 다루기」를 끄면 모두 거절한다', async () => {
+    const off = deps({ on: false, current: MAIL });
+    expect(await row('browser_tabs', {}, off)).toBe('막막막막');
+    expect(await row('browser_read', {}, off)).toBe('막막막막');
+    expect(await row('browser_open', { url: 'https://example.com' }, off)).toBe('바바바바');
+  });
+
+  it('탭을 아는 것이 없으면 할 수 없는 일이다', async () => {
+    expect(await row('browser_tabs', {}, { addresses })).toBe('막막막막');
+    expect(await row('browser_close_tabs', close(1), { addresses })).toBe('막막막막');
+  });
+
+  it('카드에는 PC 가 본 제목과 쿼리 없는 주소를 싣고, 풀지 않은 바깥 글은 까닭에 더한다', async () => {
+    const j = createJudge({ places, lookup: DISK, ...deps() });
+    expect(await j(query('browser_close_tabs', close(1), { tainted: true }))).toEqual({ kind: 'ask', reasons: ['close_tabs', 'tainted'], folder: '', targets: [{ tab: 1, title: '탭 1', url: 'https://mail.example.com/inbox' }] });
+  });
+
+  it('받은 승인은 그 일·그 탭·그 출처에 남는다', async () => {
+    const d = deps();
+    const { approvals } = d.tabs;
+    const j = createJudge({ places, lookup: DISK, ...d });
+    const use = (taskId: string) => j(query('browser_use_tab', { tab: 1 }, { taskId, level: 'ask_always' }));
+    approvals.remember('t', [{ tab: 1, title: '', url: 'http://mail.example.com/inbox' }], ['use_tab']);
+    expect((await use('t')).kind).toBe('run');
+    expect((await use('t2')).kind).toBe('ask');
+    expect(approvals.attached('t', 1, 'https://other.example.com/')).toBe(false);
+    expect(approvals.attached('t', 2, MAIL.url)).toBe(false);
+  });
+
+  it('탭 주소: 쿼리·조각·계정을 빼고 긴 무작위 조각을 가린다', () => {
+    expect(tabAddress('https://u:p@docs.example.com:8443/d/1aZ9xQ2mLk8RtY7wPb3c/edit?usp=x#h')).toBe('https://docs.example.com:8443/d/…/edit');
+    expect(tabAddress('https://example.com/r/123e4567-e89b-12d3-a456-426614174000')).toBe('https://example.com/r/…');
+    expect(tabAddress('https://example.com/blog/how-to-write-long-titles-2026')).toBe('https://example.com/blog/how-to-write-long-titles-2026');
+    expect(tabAddress('chrome://extensions/')).toBe('chrome://extensions/');
+    expect(tabAddress('file:///C:/secret.txt')).toBe('');
+    expect(tabAddress('data:text/html,hi')).toBe('');
   });
 });

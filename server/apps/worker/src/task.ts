@@ -24,7 +24,7 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
-import { isPcModeTool, isPcUser, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
+import { isPcModeTool, isPcUser, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, redactPcRequest, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
@@ -549,10 +549,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           await recordPcCommand(db, { userId, pcId: data.request.pcId, taskId, seq: held.seq, tool: data.request.tool, input: data.request.input, outcome: 'rejected' });
         } else if (request.answeredBy === 'button' && data.signature) pcResume.approval = { nonce: data.request.nonce, signature: data.signature };
         // 답이 온 뒤에는 원문을 남기지 않는다.
-        const hidden = { ...data.request, input: redactPcInput(data.request.input) };
+        const hidden = redactPcRequest(data.request);
         await db.update(permissionRequests).set({ pc: { ...data, request: hidden } }).where(eq(permissionRequests.id, request.id));
         const [asked] = await db.select({ id: cards.id }).from(cards).where(eq(cards.requestId, request.id));
-        if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }] });
+        if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }, ...(hidden.targets ? [{ op: 'replace' as const, path: '/pc/targets', value: hidden.targets }] : [])] });
       }
       const instruction = await afterAnswer(request.id);
       if (request.answeredBy === 'chat' && !request.optionId) pcResume.refused = PC_CHANGED_TEXT + instruction;
