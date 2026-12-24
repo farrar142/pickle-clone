@@ -1,6 +1,8 @@
 # 키와 계정 만들기
 
-`.env`(`pickle-clone` 폴더)에 넣은 값이 맞는지는 서버를 띄운 뒤 확인한다. 값은 찍지 않는다.
+모델 열쇠는 `pickle-clone` 폴더의 `.env` 에, 나머지는 [운영과 같은 구성](full-server.md)의 배포 폴더 `.env` 에 넣는다.
+
+셀프 서버에 넣은 모델 값이 맞는지는 서버를 띄운 뒤 확인한다. 값은 찍지 않는다.
 
 ```sh
 docker compose -f compose.self.yaml run --rm worker keys-check
@@ -12,8 +14,6 @@ docker compose -f compose.self.yaml run --rm worker keys-check
 안 넣음  로컬 모델(Ollama)
 안 넣음  Gemini API 키
 ```
-
-지금은 모델 열쇠를 본다.
 
 ## 새 나가지 않게
 
@@ -39,7 +39,12 @@ ANTHROPIC_API_KEY=sk-ant-fake-0000
 
 ### 내 Claude 구독
 
-[모델 다리](model-bridge.md#켜기)의 순서대로 `claude setup-token` 의 값을 `CLAUDE_CODE_OAUTH_TOKEN` 에 넣는다. [쓰기 전에](model-bridge.md#쓰기-전에)를 먼저 읽는다.
+API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-bridge` 가 `claude -p` 를 **Anthropic Messages API 꼴**의 주소(`POST /v1/messages`)로 감싼다. OpenAI 호환 주소는 아니다.
+
+1. [Claude Code](https://code.claude.com/docs/en/setup) 를 깔고 `claude setup-token` 으로 자기 계정에 로그인한다.
+2. 셀프 서버는 `.env` 에 `COMPOSE_PROFILES=claude-bridge` 와 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣는다([모델 다리](model-bridge.md), [쓰기 전에](model-bridge.md#쓰기-전에)). 운영과 같은 구성은 `.env.claude-bridge` 에 넣고 [다리를 켠다](full-server.md#내-claude-구독으로-답하기).
+
+내 구독을 나만 쓰는 용도다. 여럿이 나눠 쓰는 서버에 쓰지 않는다. 약관이 이 쓰임을 허용하는지는 확인하지 못했다([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 
 ### 로컬 모델(Ollama)
 
@@ -61,9 +66,9 @@ GEMINI_API_KEY=AIza-fake-0000
 GEMINI_USER_IDS=*
 ```
 
-## 아직 셀프 서버에서 켜지지 않는 것
+## 운영과 같은 구성에서 쓰는 것
 
-아래 열쇠는 코드가 읽지만 `compose.self.yaml` 에 그 기능의 구성이 아직 없다. 넣어도 켜지지 않는다. 운영 배포에서 쓰는 법은 [운영 문서](operations.md)에 있다. 발급은 미리 해 둘 수 있다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
+`compose.self.yaml` 에 넣으면 켜지지 않는다. [운영과 같은 구성](full-server.md)에서 쓴다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
 
 ### Google Cloud(구글 메일·일정 연결)
 
@@ -96,8 +101,8 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 
 ### 메일 보내기(SMTP)와 외부 로그인(OIDC)
 
-가입·로그인 메일과 로그인 방식 고르기는 만드는 중이다([명세 09](spec/09-login.md)). 셀프 서버에 들어오면 이 절에 적는다. 코드가 읽는 이름은 `MAIL_PRESET`·`MAIL_USER`·`MAIL_PASSWORD`·`MAIL_FROM`, `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
+가입·로그인 메일과 로그인 방식 고르기는 만드는 중이다([명세 09](spec/09-login.md)). 코드가 읽는 이름은 `MAIL_PRESET`·`MAIL_USER`·`MAIL_PASSWORD`·`MAIL_FROM`, `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
 
 ### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
 
-바깥에서 발급받는 것이 아니다. 셀프 서버에 그 기능이 들어오면 `setup` 이 만든다.
+바깥에서 발급받는 것이 아니다. [환경 파일 만들기](full-server.md#2-환경-파일-만들기)의 명령이 만든다.

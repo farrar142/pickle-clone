@@ -19,7 +19,7 @@
 
 ## 할 수 있는 일
 
-「셀프 서버」는 아래 [설치](#설치)대로 내 컴퓨터에 띄운 서버다. 코드에 있어도 셀프 서버에는 켜는 구성이 없는 기능이 있다.
+「셀프 서버」는 아래 [설치](#설치)대로 내 컴퓨터에 띄운 가벼운 서버다. 여기서 「안 됨」인 기능은 [운영과 같은 구성](docs/full-server.md)에 있다.
 
 | 일 | 셀프 서버에서 | 비고 |
 |---|---|---|
@@ -135,20 +135,30 @@ sequenceDiagram
 | 폰 | 안드로이드 8 이상 폰이나 에뮬레이터 |
 | 모델 | 아래 [키와 계정](#준비할-키와-계정) 가운데 모델 하나 |
 
+### 두 가지 구성
+
+| | 셀프 서버 | [운영과 같은 구성](docs/full-server.md) |
+|---|---|---|
+| 파일 | `compose.self.yaml` | `docker-compose.prod.yml` + `live` + `voice` |
+| 기능 | 대화, 내 PC, 작업 컴퓨터, 내 Claude 구독 모델 | 비밀번호 보관소, 예약, 메일·일정, 푸시, 직접 조작, 통화까지 |
+| 준비 | 명령 하나 | 비밀값 파일, 기능에 따라 도메인과 바깥 계정 |
+| 확인 | CI 가 띄워 본다 | 서버가 켜지는 것까지. 폰 연결은 아직 확인하지 못했다 |
+
+아래 1~6번은 셀프 서버다.
+
 ### 준비할 키와 계정
 
-**키 없이** 연습용 모델이나 로컬 모델로 띄워 대화하고, 내 PC 를 잇는 데까지 된다. 발급 순서는 [키와 계정 만들기](docs/keys.md), 넣은 값 확인은 `docker compose -f compose.self.yaml run --rm worker keys-check`.
+셀프 서버는 **키 없이** 연습용 모델이나 로컬 모델로 된다. 모델은 하나만 있으면 된다. 발급 순서는 [키와 계정 만들기](docs/keys.md), 넣은 모델 값은 `docker compose -f compose.self.yaml run --rm worker keys-check` 로 확인한다.
 
-| 이름 | 무엇에 | 꼭 필요한가 | 비용·카드 | `.env` 의 이름 | 안내 |
-|---|---|---|---|---|---|
-| Anthropic API 키 | 모델 | 모델 넷 중 하나면 된다 | 유료, 결제 등록 | `ANTHROPIC_API_KEY` | [발급](docs/keys.md#anthropic-api-키) |
-| 내 Claude 구독 | 모델 | 〃 | 구독료 안, 구독 한도를 쓴다 | `CLAUDE_CODE_OAUTH_TOKEN` | [발급](docs/keys.md#내-claude-구독) |
-| Gemini API 키 | 모델 | 〃 | 무료 한도 있음 | `GEMINI_API_KEY`, `GEMINI_USER_IDS` | [발급](docs/keys.md#gemini-api-키) |
-| 로컬 모델(Ollama) | 모델 | 〃 | 무료, 키 없음 | `LOCAL_MODEL_URL` 등 | [설정](docs/keys.md#로컬-모델ollama) |
-| Google Cloud OAuth | 구글 메일·일정 | 셀프 서버에서는 아직 안 켜짐 | API 기본 한도 무료 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | [발급](docs/keys.md#google-cloud구글-메일일정-연결) |
-| Firebase | 푸시 알림 | 〃 (없으면 앱을 열어야 보인다) | 무료, 카드 없음 | `FCM_SERVICE_ACCOUNT_JSON` | [발급](docs/keys.md#firebase푸시-알림) |
-| 네이버 애플리케이션 비밀번호 | 네이버 메일 | 〃 | 무료 | (앱 화면에서 넣는다) | [발급](docs/keys.md#네이버-메일애플리케이션-비밀번호) |
-| SMTP·외부 OIDC | 가입 메일·로그인 | 만드는 중 | | | [자리](docs/keys.md#메일-보내기smtp와-외부-로그인oidc) |
+| 이름 | 무엇에 | 비용·카드 | `.env` 의 이름 | 쓰는 구성 |
+|---|---|---|---|---|
+| [Anthropic API 키](docs/keys.md#anthropic-api-키) | 모델 | 유료, 결제 등록 | `ANTHROPIC_API_KEY` | 둘 다 |
+| [로컬 모델(Ollama)](docs/keys.md#로컬-모델ollama) | 모델 | 무료, 키 없음 | `LOCAL_MODEL_URL` 등 | 둘 다 |
+| [내 Claude 구독](docs/keys.md#내-claude-구독) | 모델(`claude -p` 를 Anthropic Messages API 꼴로 감싼 다리) | 구독료, 구독 한도를 쓴다 | `CLAUDE_CODE_OAUTH_TOKEN` | 둘 다 |
+| [Gemini API 키](docs/keys.md#gemini-api-키) | 모델 | 무료 한도 있음 | `GEMINI_API_KEY`, `GEMINI_USER_IDS` | 둘 다 |
+| [Google Cloud OAuth](docs/keys.md#google-cloud구글-메일일정-연결) | 구글 메일·일정 | API 기본 한도 무료 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | 운영과 같은 구성 |
+| [Firebase](docs/keys.md#firebase푸시-알림) | 푸시 알림 | 무료, 카드 없음 | `FCM_SERVICE_ACCOUNT_JSON` | 운영과 같은 구성 |
+| [네이버 애플리케이션 비밀번호](docs/keys.md#네이버-메일애플리케이션-비밀번호) | 네이버 메일 | 무료 | (앱 화면에서 넣는다) | 운영과 같은 구성 |
 
 ### 1. 받기
 

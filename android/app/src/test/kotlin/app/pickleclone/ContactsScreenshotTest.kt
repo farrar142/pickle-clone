@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.CardSnapshot
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.onAllNodesWithText
 import app.pickleclone.ui.CardsUi
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -80,8 +84,8 @@ class ContactsScreenshotTest {
         draw(ShadowDialog.getLatestDialog().window!!.decorView, name)
     }
 
-    private fun twoDeclined(name: String) {
-        val (items, cards) = twoDeclinedErrands()
+    private fun twoDeclined(name: String, errands: Pair<List<ChatItem>, Map<String, CardSnapshot>> = twoDeclinedErrands()) {
+        val (items, cards) = errands
         rule.setContent {
             PickleTheme {
                 ChatHomeScreen(
@@ -107,6 +111,19 @@ class ContactsScreenshotTest {
     @Test
     @Config(qualifiers = "w320dp-h1400dp-xhdpi", fontScale = 2f)
     fun 부탁_둘_거절_큰_글씨_좁은_화면() = twoDeclined("peer-declined-twice-large")
+
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-night-xhdpi", fontScale = 2f)
+    fun 끝난_카드_큰_글씨_좁은_어두운_화면() {
+        twoDeclined("peer-ended-large-dark", longEndedErrands())
+        // 부탁한 말과 받은 말은 한 줄에서 끊기지 않고 줄을 바꾼다(글 노드의 높이가 한 줄짜리 머리말보다 크다).
+        fun heights(text: String) = rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().map { it.size.height }
+        val oneLine = heights("내가 부탁한 말").first()
+        for (said in listOf(LONG_ASK, LONG_THEIR_ASK)) {
+            val lines = heights(said)
+            assertTrue("$said $lines $oneLine", lines.isNotEmpty() && lines.all { it > oneLine * 2 })
+        }
+    }
 
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
 

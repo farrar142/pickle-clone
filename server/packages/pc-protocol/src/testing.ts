@@ -66,8 +66,8 @@ export class FakePhone {
   /** 카드의 「실행」. */
   approve(pcId: string, call: Pick<PcCall, 'taskId' | 'seq' | 'tool' | 'input'>, ask: PcAsk): PcApproval {
     const { taskId, seq, tool, input } = call;
-    const { nonce, expiresAt, folder, outside } = ask;
-    return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), folder, nonce, expiresAt, ...(outside === undefined ? {} : { outside }) })) };
+    const { nonce, expiresAt, folder, outside, targets } = ask;
+    return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), folder, nonce, expiresAt, ...(outside === undefined ? {} : { outside }), ...(targets ? { targets } : {}) })) };
   }
 }
 

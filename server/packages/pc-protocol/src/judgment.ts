@@ -26,17 +26,33 @@ export const ASK_REASONS = [
   'new_site',
   /** `localhost`·집 안 주소를 연다. */
   'local_address',
+  /** 사용자가 열어 둔 탭에 붙는다(「매번」). */
+  'use_tab',
+  /** 사용자가 열어 둔 탭을 닫는다. */
+  'close_tabs',
 ] as const;
 export type AskReason = (typeof ASK_REASONS)[number];
 
-export const BLOCK_CODES = ['secret_path', 'program_folder', 'network_path', 'bad_path', 'bad_input', 'too_large'] as const;
+export const BLOCK_CODES = ['secret_path', 'program_folder', 'network_path', 'bad_path', 'bad_input', 'too_large',
+  /** 「내 탭 다루기」를 껐다. */
+  'tabs_off',
+  /** 없는 탭 번호거나 다룰 수 없는 화면. */
+  'tab_unavailable',
+] as const;
 export type BlockCode = (typeof BLOCK_CODES)[number];
+
+/** 카드에 보이고 서명에 담는 탭 하나: PC 가 본 제목과 주소(출처와 경로, 쿼리·조각 없음). */
+export interface PcTab {
+  tab: number;
+  title: string;
+  url: string;
+}
 
 /** 판정: 바로·물음·막음(명세 08 §8). PC 프로그램만 한다. */
 export type Verdict =
   | { kind: 'run' }
   /** `folder` 는 카드에 보이고 서명에 담는 작업 폴더. */
-  | { kind: 'ask'; reasons: AskReason[]; folder: string }
+  | { kind: 'ask'; reasons: AskReason[]; folder: string; targets?: PcTab[] }
   | { kind: 'block'; code: BlockCode; reason: string };
 
 export interface JudgeQuery {
@@ -50,6 +66,8 @@ export interface JudgeQuery {
   tainted: boolean;
   /** 이 일이 PC 파일을 읽었다(§10). 새 사이트를 열 때의 물음에 쓴다. */
   pcRead?: boolean;
+  /** 이 일이 내 탭의 화면을 읽었다(「내 탭 읽음」). 새 사이트를 열 때 `pcRead` 와 같이 친다. PC 만 알고 다음 일로 넘기지 않는다. */
+  tabRead?: boolean;
   /** 이 일의 바깥 글을 폰이 풀었다: 바깥 글 때문에는 묻지 않는다. 새 사이트·집 안 주소·실행 파일의 물음은 그대로다. */
   released?: boolean;
 }
