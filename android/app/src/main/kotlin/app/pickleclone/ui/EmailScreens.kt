@@ -212,7 +212,7 @@ private fun StepFrame(
 }
 
 @Composable
-private fun AddressField(value: String, onValueChange: (String) -> Unit, imeAction: ImeAction, onDone: () -> Unit = {}) {
+internal fun AddressField(value: String, onValueChange: (String) -> Unit, imeAction: ImeAction, onDone: () -> Unit = {}) {
     PickleField(
         value = value,
         onValueChange = onValueChange,
@@ -224,7 +224,7 @@ private fun AddressField(value: String, onValueChange: (String) -> Unit, imeActi
 }
 
 @Composable
-private fun SecretField(value: String, onValueChange: (String) -> Unit, label: String, type: ContentType, help: String? = null, onDone: () -> Unit) {
+internal fun SecretField(value: String, onValueChange: (String) -> Unit, label: String, type: ContentType, help: String? = null, onDone: () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     PickleField(
         value = value,
