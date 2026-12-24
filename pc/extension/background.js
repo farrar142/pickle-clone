@@ -169,6 +169,38 @@ const ops = {
     await release();
     return {};
   },
+  /** 내 탭 목록. 붙지 않는다. 시크릿 창은 확장이 보지 못한다(`incognito`). */
+  async listTabs() {
+    await userReady;
+    if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
+    const tabs = (await chrome.tabs.query({})).map((t) => ({
+      tabId: t.id,
+      windowId: t.windowId,
+      index: t.index,
+      active: t.active,
+      discarded: !!t.discarded,
+      pickle: mine.has(t.id),
+      title: t.title ?? '',
+      url: t.url || t.pendingUrl || '',
+    }));
+    return { tabs };
+  },
+  /** 사용자가 보여 달라고 했다. 여기서는 창을 앞으로 가져온다. */
+  async showTab({ tabId }) {
+    await userReady;
+    if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
+    const { windowId } = await chrome.tabs.update(tabId, { active: true });
+    const window = await chrome.windows.get(windowId);
+    await chrome.windows.update(windowId, { focused: true, ...(window.state === 'minimized' ? { state: 'normal' } : {}) });
+    return {};
+  },
+  async closeTabs({ tabIds }) {
+    await userReady;
+    if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
+    const closed = [];
+    for (const tabId of tabIds) await chrome.tabs.remove(tabId).then(() => closed.push(tabId), () => {});
+    return { closed };
+  },
   async createTab() {
     await windowReady;
     const open = ownWindow !== undefined && (await chrome.windows.get(ownWindow).catch(() => null));

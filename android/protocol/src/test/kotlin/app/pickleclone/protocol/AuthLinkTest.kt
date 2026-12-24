@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AuthLinkTest {
-    private val base = "https://pickle.sandcorp.co.kr"
+    private val base = "https://pickle.example.com"
 
     private fun parse(url: String?) = AuthLink.parse(url, base)
 

@@ -33,6 +33,7 @@ import app.pickleclone.designsystem.revealText
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ApprovalStatement
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.PcTab
 import app.pickleclone.protocol.canonicalJson
 import java.time.Instant
 
@@ -57,10 +58,31 @@ internal fun pcRequest(raw: JsonElement?): PcRequest? {
         expiresAt = long("expiresAt") ?: return null,
         // 까닭에 「바깥 글을 읽음」이 보일 때만 푼다.
         outside = long("outside")?.takeIf { "tainted" in reasons },
+        targets = o["targets"]?.takeIf { it !is JsonNull }?.let { pcTabs(it) ?: return null },
     )
     val explain = (o["explain"] as? JsonPrimitive ?: input["explain"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     return PcRequest(statement, input, reasons, explain?.takeIf { it.isNotBlank() })
 }
+
+/** 카드에 보이고 서명에 담는 탭. 하나라도 꼴이 다르면 null. */
+private fun pcTabs(raw: JsonElement): List<PcTab>? {
+    val rows = (raw as? JsonArray)?.takeIf { it.isNotEmpty() } ?: return null
+    return rows.map { row ->
+        val o = row as? JsonObject ?: return null
+        fun string(key: String) = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        PcTab(
+            tab = (o["tab"] as? JsonPrimitive)?.content?.toLongOrNull() ?: return null,
+            title = string("title") ?: return null,
+            url = string("url") ?: return null,
+        )
+    }
+}
+
+/** 탭 대상이 있는 카드는 PC 가 본 제목·주소로 그리므로 입력의 탭 번호는 보이지 않는다. */
+private val TAB_KEYS = setOf("tab", "tabs")
+
+/** 대상이 없으면 그릴 것이 없어 허락할 수 없는 도구. */
+private val TAB_TOOLS = setOf("browser_use_tab", "browser_close_tabs")
 
 private val FIELD_ORDER = listOf("command", "path", "url", "ref", "text", "content", "submit", "append", "cwd", "timeout")
 
@@ -99,10 +121,24 @@ private fun reasonName(reason: String): Int = when (reason) {
     "executable" -> R.string.pc_reason_executable
     "new_site" -> R.string.pc_reason_new_site
     "local_address" -> R.string.pc_reason_local_address
+    "use_tab" -> R.string.pc_reason_use_tab
+    "close_tabs" -> R.string.pc_reason_close_tabs
     else -> R.string.pc_reason_other
 }
 
 /** 서명에 묶이는 도구([ApprovalStatement.tool])의 카드 제목. 이 앱이 모르는 도구면 null 이고 허락할 수 없다. */
+private fun titleFor(statement: ApprovalStatement): Int? = if (statement.targets != null) {
+    when (statement.tool) {
+        "browser_close_tabs" -> R.string.pc_card_close_tabs
+        "browser_use_tab", "browser_click", "browser_type", "browser_read", "browser_screenshot" -> R.string.pc_card_use_tab
+        else -> null
+    }
+} else if (statement.tool in TAB_TOOLS) {
+    null
+} else {
+    titleFor(statement.tool)
+}
+
 private fun titleFor(tool: String): Int? = when (tool) {
     "pc_run" -> R.string.pc_card_run
     "pc_write" -> R.string.pc_card_write
@@ -146,19 +182,21 @@ internal fun PcCommandCard(
         else -> CardState.Ask
     }
     val fields = remember(request) {
-        request?.let { r -> pcInputFields(r.input) + listOfNotNull(r.statement.folder.takeIf { it.isNotEmpty() }?.let { "folder" to it }) }.orEmpty()
+        request?.let { r -> pcInputFields(r.input).filterNot { r.statement.targets != null && it.first in TAB_KEYS } + listOfNotNull(r.statement.folder.takeIf { it.isNotEmpty() }?.let { "folder" to it }) }.orEmpty()
     }
     val seen = remember(request) { mutableStateMapOf<String, Boolean>() }
 
     StatusCard(state, modifier, if (state == CardState.Ask) stringResource(R.string.card_band_permission) else null) {
         val name = record?.name?.let { "「$it」" } ?: "PC "
-        val title = request?.let { titleFor(it.statement.tool) }
+        val title = request?.let { titleFor(it.statement) }
         Text(stringResource(title ?: R.string.pc_card_other, name), style = MaterialTheme.typography.titleMedium)
         // 「level」은 값 없이는 뜻이 없어 보이지 않는다(명세 08 §15 의 까닭 목록에도 없다).
         val reasons = request?.reasons.orEmpty().filter { it != "level" }.map { stringResource(reasonName(it)) }.distinct()
         if (reasons.isNotEmpty()) {
             Text(reasons.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        request?.statement?.targets?.let { PcTabList(it) }
+        if (open && request?.statement?.tool == "browser_close_tabs") Text(stringResource(R.string.pc_card_close_lost), style = MaterialTheme.typography.bodyMedium)
         for ((key, value) in fields) {
             Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
                 val label = if (key == "folder") stringResource(R.string.pc_field_folder) else fieldName(key)?.let { stringResource(it) } ?: revealText(key).text
@@ -213,6 +251,20 @@ internal fun PcCommandCard(
                 enabled = idle,
                 approveEnabled = seenAll,
             )
+        }
+    }
+}
+
+/** 닫거나 다룰 탭. 제목의 줄바꿈은 다른 탭처럼 보일 수 있어 한 칸으로 바꾼다. */
+@Composable
+private fun PcTabList(tabs: List<PcTab>) {
+    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        for (tab in tabs) {
+            Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
+                val title = tab.title.replace(Regex("[\\s\\u0085\\u2028\\u2029]+"), " ").trim()
+                Text(if (title.isEmpty()) stringResource(R.string.pc_tab_untitled) else revealText(title).text, style = MaterialTheme.typography.bodyLarge)
+                if (tab.url.isNotEmpty()) Text(revealText(tab.url).text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

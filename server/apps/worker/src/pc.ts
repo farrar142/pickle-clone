@@ -98,7 +98,14 @@ export function redactPc(text: string): string {
 }
 
 export const redactPcInput = (input: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? (k === 'content' ? `(${v.length}자)` : redactPc(v)) : v]));
+  Object.fromEntries(Object.entries(input).map(([k, v]) => [k, typeof v === 'string' ? (k === 'content' ? `(${v.length}자)` : redactPc(v)) : k === 'tabs' && Array.isArray(v) ? v.map((t) => redactPcInput(t as Record<string, unknown>)) : v]));
+
+/** 답이 온 승인 요청에 남길 값: 입력과 탭 제목·주소를 가린다. */
+export const redactPcRequest = <T extends { input: Record<string, unknown>; targets?: { tab: number; title: string; url: string }[] }>(request: T): T => ({
+  ...request,
+  input: redactPcInput(request.input),
+  ...(request.targets ? { targets: request.targets.map((t) => ({ tab: t.tab, title: redactPc(t.title), url: redactPc(t.url) })) } : {}),
+});
 
 /** 긴 결과는 앞과 뒤만 모델에 준다. */
 const clip = (text: string): string => (text.length <= RESULT_CHARS ? text : `${text.slice(0, RESULT_CHARS / 2)}\n…(가운데 ${text.length - RESULT_CHARS}자 생략)…\n${text.slice(-RESULT_CHARS / 2)}`);
@@ -175,10 +182,12 @@ function approvalWait(pc: PcSummary, request: Extract<PcWaitData, { type: 'appro
   const explain = request.tool === 'pc_run' ? input.explain : undefined;
   // 누르다 물은 것의 대상은 입력(ref)이 아니라 열려던 주소다.
   const page = request.tool.startsWith('browser_');
-  const what = request.tool === 'pc_run' ? { label: '명령', value: input.command! } : page ? { label: '주소', value: request.folder } : { label: '대상', value: input.path ?? request.tool };
+  const { targets } = request;
+  const what = targets ? { label: '탭', value: targets.map((t) => t.title || t.url).join('\n') } : request.tool === 'pc_run' ? { label: '명령', value: input.command! } : page ? { label: '주소', value: request.folder } : { label: '대상', value: input.path ?? request.tool };
+  const tabTitle = request.tool === 'browser_close_tabs' ? '의 탭을 닫을까요?' : '에 열어 둔 탭을 다뤄도 될까요?';
   return {
     data: { type: 'approve', request, ...(explain ? { explain } : {}) },
-    title: `「${pc.name}」${page ? OPEN_TITLE : (APPROVE_TITLES[request.tool] ?? '에서 해도 될까요?')}`,
+    title: `「${pc.name}」${targets ? tabTitle : page ? OPEN_TITLE : (APPROVE_TITLES[request.tool] ?? '에서 해도 될까요?')}`,
     // 옛 앱에는 고정 화면이 없어 거절만 할 수 있다.
     rows: [{ label: 'PC', value: pc.name }, what, { label: '실행하려면', value: '앱을 업데이트해 주세요' }],
     options: [{ id: 'deny', label: '하지 않기', declines: true }],
