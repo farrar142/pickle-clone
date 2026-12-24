@@ -144,7 +144,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
   const sleep = deps.sleep ?? sleepFor;
   const features: Features = deps.features ?? {
     list: callFeatures({ settings: loadCallSettings(process.env), queues: deps.queues }),
-    deps: { db, redis, now: deps.now, router: deps.router, push: createPush(db), connect: loadConnectSettings(process.env), queues: deps.queues },
+    deps: { db, redis, now: deps.now, router: deps.router, push: createPush(db, process.env, redis), connect: loadConnectSettings(process.env), queues: deps.queues },
   };
   // 채팅과 같은 잠금. 잠겨 있으면 줄 서지 않고 바로 돌아와 시한을 센다.
   const lock = new UserLock(redis, { prefix: deps.prefix ?? DEFAULT_PREFIX, queue: false });

@@ -646,7 +646,7 @@ flowchart TD
 | 앱의 서버 주소 | **빌드에 박혀 있다**(`android/app/build.gradle.kts` 의 `pickle.serverUrl` → `ServerConfig.BASE_URL`). App Link 도 그 주소에 묶인다 | `self` 빌드 변형: 첫 화면에서 주소를 넣는다. 지금의 `prod`·`staging` 은 그대로 |
 | HTTPS | 없음(API 에 TLS 처리가 없다) | TLS 를 끝내는 프록시 컨테이너(Caddy 등)를 앞에 두고, `setup` 이 만든 자체 서명 인증서를 앱·PC 프로그램이 고정(pinning) |
 | API 의 필수 설정 | `PUBLIC_BASE_URL`·`PICKLE_AUTH_*` 가 없으면 시작하지 않는다(`api/src/config.ts`) | `SELF_LOGIN=1` 이면 `PICKLE_AUTH_*` 를 요구하지 않고 `PUBLIC_BASE_URL` 은 고정 자리값 |
-| 푸시 | FCM 자격이 없으면 안 간다 | 없는 채로. 앱을 열어야 카드가 보인다고 안내 |
+| 푸시 | FCM 자격이 없으면 안 간다 | `PUSH_OVER_SOCKET=1`: 앱이 붙어 있는 WebSocket 으로 같은 데이터를 보낸다. `self` 앱은 알림 연결 유지 서비스로 뒤에서도 붙어 있는다. 꺼진 앱에는 오지 않는다 |
 | 서버 컴퓨터 | `--profile computer` | 선택(`--profile computer`). 끄면 PC 일과 대화만 |
 
 ### 명령 하나
