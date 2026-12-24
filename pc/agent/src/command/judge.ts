@@ -25,6 +25,8 @@ export interface Analysis extends Classification {
   reads: string[];
   /** 새로 생기는 파일의 경로. */
   creates: string[];
+  /** 복사·옮기기·이름 바꾸기의 원본. 내용은 나오지 않고 새 이름으로 옮겨 간다. */
+  carries: string[];
 }
 
 interface Resolved {
@@ -62,6 +64,7 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
   const secretFolders = [...SECRET_FOLDERS.map((f) => win32.join(places.home, f)), ...(places.secretTargets ?? []), places.program];
   const reads: string[] = [];
   const creates: string[] = [];
+  const carries: string[] = [];
 
   async function create(path: string, base?: string): Promise<void> {
     const target = await resolve(path, base);
@@ -100,6 +103,7 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
       case 'move': {
         const from = await file(use.from);
         if (!from) return;
+        carries.push(from.facts.real);
         const to = await resolve(use.to);
         if (!to) return unknown();
         // 폴더로 보내면 그 안에 같은 이름이 생긴다.
@@ -109,6 +113,7 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
       case 'rename': {
         const from = await file(use.from);
         if (!from) return;
+        carries.push(from.facts.real);
         if (badSegment(use.newName) || use.newName === '.') return unknown();
         return create(use.newName, win32.dirname(from.facts.real));
       }
@@ -138,7 +143,7 @@ export async function analyzeCommand(command: string, cwd: string | undefined, {
     for (const literal of parsed.literals.flatMap((l) => [l, ...l.split(/[\s'"`;|()]+/)])) if (/^~|[\\/]/.test(literal)) await resolveLiteral(literal);
     const result = classify(parsed);
     for (const use of result.paths) await check(use);
-    return { ...result, kind: 'classified', folder, reads, creates, reasons: [...new Set([...reasons, ...result.reasons])] };
+    return { ...result, kind: 'classified', folder, reads, creates, carries, reasons: [...new Set([...reasons, ...result.reasons])] };
   } catch (e) {
     if (e instanceof Stop) return e.block;
     throw e;
