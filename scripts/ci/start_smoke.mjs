@@ -75,6 +75,8 @@ function chat() {
     if (message.role === 'user' && message.body.text === '안녕') mine ??= message.id;
     else if (mine && message.role === 'pickle') {
       console.log(`채팅: ${message.body.text ?? message.kind}`);
+      // 모델이 거절해도 말풍선은 온다(고정 문구).
+      if (String(message.body.text).startsWith('지금은 답할 수 없어요')) fail('모델이 답하지 못했다');
       if (expect && !String(message.body.text).includes(expect)) fail(`답에 「${expect}」가 없다`);
       process.exit(0);
     }
