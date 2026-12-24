@@ -437,7 +437,7 @@ public static class PickleScreen {
         words = Band(0x20 | 0x80000, caption, new Size(300, 28));
         words.Opacity = 0.9;
         var button = new Button { Text = "멈추기", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-        button.Click += (sender, e) => writer.WriteLine("{"event":"stop"}");
+        button.Click += (sender, e) => writer.WriteLine("{\"event\":\"stop\"}");
         halt = Band(0, button, new Size(70, 28));
         var area = Screen.PrimaryScreen.WorkingArea;
         words.Location = new Point(area.Left + (area.Width - 370) / 2, area.Top + 4);
