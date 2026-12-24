@@ -24,7 +24,7 @@ export function findChrome(): { exe: string; mode: LoadMode } | null {
 
 export interface RunningChrome {
   userDataDir: string;
-  cdp<T = unknown>(method: string, params?: object): Promise<T>;
+  cdp<T = unknown>(method: string, params?: object, sessionId?: string): Promise<T>;
   loaded: string[];
   stop(): Promise<void>;
 }
@@ -72,10 +72,10 @@ export async function launchChrome(o: { exe: string; mode: LoadMode; extensions:
     for (const r of replies.values()) r.reject(new Error(`크롬이 끝났다: ${log}`));
   });
   // 시험이 「사용자가 하는 일」(탭 열기·창 내리기)을 흉내 내는 길. 페이지에는 붙지 않는다.
-  const cdp = <T>(method: string, params: object = {}): Promise<T> =>
+  const cdp = <T>(method: string, params: object = {}, sessionId?: string): Promise<T> =>
     new Promise((resolve, reject) => {
       replies.set(++seq, { resolve: resolve as (v: unknown) => void, reject });
-      write.write(`${JSON.stringify({ id: seq, method, params })}\0`);
+      write.write(`${JSON.stringify({ id: seq, method, params, sessionId })}\0`);
     });
 
   const loaded: string[] = [];

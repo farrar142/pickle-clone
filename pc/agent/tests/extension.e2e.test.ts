@@ -21,7 +21,7 @@ const refOf = (text: string, role: string, name: string): string => {
 };
 
 // 크롬을 띄우는 흐름은 pc-windows 검사와 손으로 돌릴 때만. 다른 PR 의 서버 검사를 늘리지 않는다.
-describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode === 'pipe' ? '정식 Chrome' : 'Chrome for Testing'}, ${headless ? 'headless' : '창'})`, () => {
+describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode === 'pipe' ? '정식 Chrome' : 'Chrome for Testing'}, ${headless ? 'headless' : '창'})`, { timeout: 15_000 }, () => {
   let pickle: Awaited<ReturnType<typeof startPickle>>;
   let site: Awaited<ReturnType<typeof startSite>>;
   let tools: ComputerTools;
@@ -36,7 +36,10 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
   let seq = 0;
 
   const run = async (tool: string, input: object = {}): Promise<string> => {
+    const started = Date.now();
     const r = await tools.execute(tool, input, { seq: ++seq });
+    // 러너에서 어느 도구가 느린지 남긴다.
+    process.stdout.write(`  ${tool} ${Date.now() - started}ms\n`);
     expect(r.ok, `${tool}: ${r.text}`).toBe(true);
     return r.text;
   };
@@ -96,22 +99,46 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
   });
 
   it('사용자가 연 탭에는 붙지 않는다', async () => {
-    await pickle.chrome.cdp('Target.createTarget', { url: `${site.origin}/popup?user=1` });
+    await pickle.chrome.cdp('Target.createTarget', { url: `${site.origin}/popup?user=1`, newWindow: true });
     const all = await pages();
     expect(all.find((t) => t.url.includes('user=1'))).toMatchObject({ attached: false });
     expect(all.find((t) => t.url === `${site.origin}/`)).toMatchObject({ attached: true });
     await expect(pickle.bridge.link.request('send', { tabId: 1, method: 'Runtime.evaluate', params: { expression: '1' } })).rejects.toThrow('피클 탭이 아니다');
   });
 
-  // 위 시험이 연 사용자 탭이 앞에 있어 피클 탭은 가려져 있다.
-  it('가려진 탭에서 읽고 누르고 화면을 찍는다', async () => {
+  const window = async (url: string): Promise<{ targetId: string; windowId: number }> => {
+    const { targetId } = (await pages()).find((t) => t.url === url)!;
+    const { windowId } = await pickle.chrome.cdp<{ windowId: number }>('Browser.getWindowForTarget', { targetId });
+    return { targetId, windowId };
+  };
+
+  it('피클 창 안에서 가려진 탭을 올려 읽고 누르고 찍는다', async () => {
+    const own = await window(`${site.origin}/`);
+    // 사용자가 피클 창에 새 탭을 연다(확장의 service worker 로 흉내).
+    const { targetInfos } = await pickle.chrome.cdp<{ targetInfos: Array<{ targetId: string; url: string }> }>('Target.getTargets');
+    const worker = targetInfos.find((t) => t.url.endsWith(`${extensionIdOf(EXTENSION_DIR)}/background.js`))!;
+    const { sessionId } = await pickle.chrome.cdp<{ sessionId: string }>('Target.attachToTarget', { targetId: worker.targetId, flatten: true });
+    const expression = `chrome.storage.session.get('window').then(({ window }) => chrome.tabs.create({ windowId: window, url: '${site.origin}/popup?user=2', active: true })).then((t) => t.windowId)`;
+    const { result } = await pickle.chrome.cdp<{ result: { value: number } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    await pickle.chrome.cdp('Target.detachFromTarget', { sessionId });
+    expect(result.value).toBeTypeOf('number');
+    expect((await window(`${site.origin}/`)).windowId).toBe(own.windowId);
     await typeAndClick('가려짐');
     await screenshot('hidden');
   });
 
-  it('최소화한 창에서 읽고 누르고 화면을 찍는다', { timeout: 10_000 }, async () => {
-    const target = (await pages()).find((t) => t.url === `${site.origin}/`)!;
-    const { windowId } = await pickle.chrome.cdp<{ windowId: number }>('Browser.getWindowForTarget', { targetId: target.targetId });
+  it('사용자 창이 위를 덮어도 읽고 누르고 찍는다', async () => {
+    const user = await window(`${site.origin}/popup?user=1`);
+    expect(user.windowId).not.toBe((await window(`${site.origin}/`)).windowId);
+    await pickle.chrome.cdp('Browser.setWindowBounds', { windowId: user.windowId, bounds: { windowState: 'maximized' } });
+    await pickle.chrome.cdp('Target.activateTarget', { targetId: user.targetId });
+    await typeAndClick('덮임');
+    await screenshot('covered');
+  });
+
+  it('최소화한 피클 창은 되살려 읽고 누르고 찍는다', async () => {
+    const { windowId } = await window(`${site.origin}/`);
+    await pickle.chrome.cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
     await pickle.chrome.cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
     const { bounds } = await pickle.chrome.cdp<{ bounds: { windowState: string } }>('Browser.getWindowBounds', { windowId });
     expect(bounds.windowState).toBe('minimized');

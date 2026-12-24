@@ -8,6 +8,9 @@ let port = null;
 const mine = new Set();
 const ready = chrome.storage.session.get('tabs').then(({ tabs }) => (tabs ?? []).forEach((t) => mine.add(t)));
 const remember = () => chrome.storage.session.set({ tabs: [...mine] });
+/** 피클 탭을 여는 창. 사용자의 창에 열면 뒤에 가려져 입력과 화면 찍기가 멈춘다. */
+let ownWindow;
+const windowReady = chrome.storage.session.get('window').then((s) => (ownWindow = s.window));
 const post = (message) => port?.postMessage(message);
 
 async function attach(tabId, openerTabId) {
@@ -24,7 +27,8 @@ const strip = (target) => chrome.scripting.executeScript({ target, files: ['stri
 async function group(tabId) {
   const tab = await chrome.tabs.get(tabId);
   const [existing] = await chrome.tabGroups.query({ title: GROUP, windowId: tab.windowId });
-  const groupId = await chrome.tabs.group({ tabIds: tabId, ...(existing ? { groupId: existing.id } : {}) });
+  // 새 묶음에 창을 적지 않으면 지금 창으로 탭이 옮겨 간다.
+  const groupId = await chrome.tabs.group({ tabIds: tabId, ...(existing ? { groupId: existing.id } : { createProperties: { windowId: tab.windowId } }) });
   if (!existing) await chrome.tabGroups.update(groupId, { title: GROUP });
 }
 
@@ -42,11 +46,31 @@ const owned = (tabId) => {
   return { tabId };
 };
 
+/** 화면이 그려져야 끝나는 명령(Playwright 의 누르기 전 안정 확인 포함). */
+const NEEDS_SCREEN = /^(Input\.|Page\.captureScreenshot|Runtime\.callFunctionOn|DOM\.scrollIntoViewIfNeeded)/;
+
+/** 최소화한 피클 창은 되살리고 가려진 탭은 올린다. 사용자의 창으로 옮겨 간 탭은 건드리지 않는다. */
+async function surface(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  const window = await chrome.windows.get(tab.windowId);
+  if (window.id !== ownWindow && window.type !== 'popup') return;
+  if (window.state === 'minimized') await chrome.windows.update(window.id, { state: 'normal', focused: false });
+  if (!tab.active) await chrome.tabs.update(tabId, { active: true });
+}
+
 const ops = {
   async createTab() {
-    const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
-    // 사용자가 보던 탭을 가로채지 않게 뒤에서 연다.
-    const tab = windows.length ? await chrome.tabs.create({ url: 'about:blank', active: false }) : (await chrome.windows.create({ url: 'about:blank', focused: false })).tabs[0];
+    await windowReady;
+    const open = ownWindow !== undefined && (await chrome.windows.get(ownWindow).catch(() => null));
+    let tab;
+    if (open) tab = await chrome.tabs.create({ windowId: ownWindow, url: 'about:blank', active: true });
+    else {
+      // 사용자가 보던 창을 가로채지 않는다.
+      const window = await chrome.windows.create({ url: 'about:blank', focused: false });
+      ownWindow = window.id;
+      await chrome.storage.session.set({ window: ownWindow });
+      tab = window.tabs[0];
+    }
     await adopt(tab.id);
     return { tabId: tab.id };
   },
@@ -57,6 +81,7 @@ const ops = {
   },
   async send({ tabId, sessionId, method, params }) {
     const target = { ...owned(tabId), ...(sessionId ? { sessionId } : {}) };
+    if (NEEDS_SCREEN.test(method)) await surface(tabId);
     return (await chrome.debugger.sendCommand(target, method, params)) ?? {};
   },
 };
