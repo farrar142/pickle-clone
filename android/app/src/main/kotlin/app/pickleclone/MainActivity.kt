@@ -20,6 +20,8 @@ import app.pickleclone.ui.PickleRoot
 import app.pickleclone.ui.matchSystemBarIcons
 import app.pickleclone.ui.repaintSystemBars
 import app.pickleclone.ui.peer.GmsQrScanner
+import app.pickleclone.ui.LocalPairScanner
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     private val controller get() = (application as PickleApp).controller
@@ -27,10 +29,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         matchSystemBarIcons()
-        val contacts = (application as PickleApp).contacts.withScanner(GmsQrScanner(this))
+        val scanner = GmsQrScanner(this)
+        val contacts = (application as PickleApp).contacts.withScanner(scanner)
         setContent {
             PickleTheme {
-                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs)
+                CompositionLocalProvider(LocalPairScanner provides scanner) {
+                    PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs)
+                }
             }
         }
         lifecycleScope.launch {

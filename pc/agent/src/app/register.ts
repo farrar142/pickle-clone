@@ -2,6 +2,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PairingError, startPairing, type Pairing } from '@pickle/pc-protocol/agent';
 import { serverUrl, type Config } from './config.js';
+import { qrLines } from './qr.js';
 
 const POLL_MS = 2000;
 
@@ -40,6 +41,7 @@ export async function register(terminal: Terminal, o: RegisterOptions): Promise<
     }
     o.remember?.(baseUrl);
     terminal.print('');
+    qrLines(pairing.code).forEach((line) => terminal.print(line));
     terminal.print(`앱의 「PC 추가」에 넣을 코드  ${pairing.code.match(/.{4}/g)!.join('-')}`);
     terminal.print('');
     while (now() < pairing.expiresAt) {
