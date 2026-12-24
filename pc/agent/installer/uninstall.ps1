@@ -1,5 +1,5 @@
 # 「피클 지우기」. 설치가 만든 것만 지운다. 「피클」 폴더는 건드리지 않는다.
-param([switch]$Quiet)
+param([switch]$Quiet, [switch]$FromSetup)
 $ErrorActionPreference = 'Stop'
 # PowerShell 7 창에서 부르면 그쪽 모듈 경로를 물려받아 시스템 명령이 사라진다.
 $env:PSModulePath = "$PSHOME\Modules"
@@ -47,12 +47,15 @@ foreach ($name in '피클 PC 등록', '피클 지우기') {
 if ((Test-Path -LiteralPath $menu) -and -not (Get-ChildItem -LiteralPath $menu -Force)) { [IO.Directory]::Delete($menu) }
 
 # `Directory.Delete` 는 안에 든 연결(junction)을 따라가지 않는다.
-foreach ($name in 'app', 'extension', 'bridge', 'state') {
+foreach ($name in 'app', 'extension', '크롬에 넣을 것', 'bridge', 'state') {
   $path = Join-Path $dir $name
   if (Test-Path -LiteralPath $path) { [IO.Directory]::Delete($path, $true) }
 }
-foreach ($name in 'node.exe', 'config.json', 'config.json.tmp', 'agent.log', 'lowered-level', 'uninstall-request', 'uninstall.ps1') {
+foreach ($name in 'node.exe', 'config.json', 'config.json.tmp', 'agent.log', 'lowered-level', 'server', 'extension-connected', 'extension-seen', 'arrange.ps1', 'uninstall-request', 'uninstall.ps1') {
   $path = Join-Path $dir $name
   if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
 }
 if (-not (Get-ChildItem -LiteralPath $dir -Force)) { [IO.Directory]::Delete($dir) }
+# 「앱 제거」가 아니라 시작 메뉴에서 왔으면, 설치 파일이 남긴 「앱 제거」 항목도 지운다.
+$unins = Join-Path $dir 'uninstaller\unins000.exe'
+if (-not $FromSetup -and (Test-Path -LiteralPath $unins)) { Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' }

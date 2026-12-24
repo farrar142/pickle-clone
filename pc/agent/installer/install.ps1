@@ -8,7 +8,7 @@ $dir = Join-Path $env:LOCALAPPDATA 'Pickle'
 foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS') -Encoding UTF8) {
   $hash, $name = $line -split '  ', 2
   if ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash -ne $hash) {
-    throw "파일이 달라요. 압축을 다시 풀어 주세요: $name"
+    throw "파일이 달라요. 설치 파일을 다시 받아 주세요: $name"
   }
 }
 
@@ -27,9 +27,14 @@ foreach ($name in 'app', 'extension') {
   $old = Join-Path $dir $name
   if (Test-Path -LiteralPath $old) { [IO.Directory]::Delete($old, $true) }
 }
-foreach ($name in 'node.exe', 'app', 'extension', 'uninstall.ps1') {
+foreach ($name in 'node.exe', 'app', 'extension', 'uninstall.ps1', 'arrange.ps1') {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $dir -Recurse -Force
 }
+# 크롬에 끌어다 놓을 폴더. 이 폴더 창에는 이것 하나만 보인다. 옛 설치의 `extension` 도 위에서 새 판이 됐다.
+$drag = Join-Path $dir '크롬에 넣을 것'
+if (Test-Path -LiteralPath $drag) { [IO.Directory]::Delete($drag, $true) }
+New-Item -ItemType Directory -Force -Path $drag | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'extension') -Destination (Join-Path $drag '피클 확장') -Recurse
 
 $node = Join-Path $dir 'node.exe'
 $main = Join-Path $dir 'app\main.js'
@@ -62,9 +67,8 @@ Add-Shortcut '피클 지우기' (Join-Path $env:SystemRoot 'System32\WindowsPowe
 Start-Process -FilePath $conhost -ArgumentList $agent -WorkingDirectory $dir
 
 if (-not $NoOpen) {
-  Write-Host "크롬 chrome://extensions → 개발자 모드 → 「압축해제된 확장 프로그램을 로드」 → $dir\extension"
-  Start-Process explorer.exe (Join-Path $dir 'extension')
+  Write-Host "크롬 chrome://extensions → 개발자 모드 → 폴더 끌어다 놓기: $drag"
 }
 if (-not $NoRegister -and -not (Test-Path -LiteralPath (Join-Path $dir 'config.json'))) {
-  & $node $main register
+  & $node $main guide
 }

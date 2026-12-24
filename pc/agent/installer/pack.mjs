@@ -1,4 +1,4 @@
-// 설치 zip 에 들어갈 폴더를 만든다. 윈도우에서 돌려야 `node.exe` 가 들어간다(공식 Node 22).
+// 설치 파일에 들어갈 폴더를 만든다. 윈도우에서 돌려야 `node.exe` 가 들어간다(공식 Node 22).
 //   node installer/pack.mjs <out>
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
 const agent = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = resolve(process.argv[2] ?? join(agent, 'dist/installer'));
+const out = resolve(process.argv[2] ?? join(agent, 'dist/payload'));
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
 
@@ -39,9 +39,8 @@ const license = join(dirname(process.execPath), 'LICENSE');
 if (existsSync(license)) cpSync(license, join(out, 'node-LICENSE.txt'));
 for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) cpSync(join(agent, '../..', name), join(out, name));
 cpSync(join(agent, '../../licenses/Apache-2.0.txt'), join(out, 'Apache-2.0.txt'));
-cpSync(join(agent, 'installer/install.cmd'), join(out, 'install.cmd'));
 // Windows PowerShell 5.1 은 BOM 이 없으면 한글을 시스템 코드 페이지로 읽는다.
-for (const name of ['install.ps1', 'uninstall.ps1']) {
+for (const name of ['install.ps1', 'uninstall.ps1', 'arrange.ps1']) {
   writeFileSync(join(out, name), `\ufeff${readFileSync(join(agent, 'installer', name), 'utf8')}`);
 }
 
