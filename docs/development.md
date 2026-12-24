@@ -59,6 +59,10 @@ pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드�
 | `PICKLE_AUTH_ISSUER` | `http://127.0.0.1:8090` (가짜 IdP, `DEV_IDP_PORT`) |
 | `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` | 아무 값(`dev-client` · `dev-secret`) |
 | `PICKLE_AUTH_REDIRECT_URI` | `http://127.0.0.1:8080/auth/callback` |
+| `OIDC_PROVIDERS` | `main` |
+| `OIDC_MAIN_ISSUER` · `_CLIENT_ID` · `_CLIENT_SECRET` · `_REDIRECT_URI` | `PICKLE_AUTH_*` 의 같은 값 |
+| `OIDC_MAIN_ALLOW_HTTP` · `OIDC_MAIN_SUBJECT_KEY` | `1` · `oidc` |
+| `OIDC_MAIN_BUTTONS` | `google:Google로 계속하기,kakao:카카오로 계속하기` |
 | `SESSION_JWT_SECRET` | 32자 이상 아무 문자열 |
 | `REDIS_URL` | `redis://127.0.0.1:46379` (`pnpm dev:up` 의 Redis) |
 

@@ -75,6 +75,7 @@ jobs:
       - run: bash deploy/deploy_test.sh
       - run: bash deploy/live_firewall_test.sh
       - run: bash deploy/check_pc_test.sh
+      - run: bash deploy/check_login_test.sh
       - run: bash scripts/ci/compose_check.sh
       - run: bash scripts/ci/model_env_check_test.sh
       # 음성 게이트웨이(mac)의 모델 없이 도는 시험.
