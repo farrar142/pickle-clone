@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +49,15 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleField
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -214,72 +220,72 @@ internal fun PhoneRecordScreen(id: String, onBack: () -> Unit) {
     }
     SubPage(call?.name.orEmpty(), onBack) {
         if (detail == null || call == null) {
-            Box(Modifier.fillMaxSize(), Alignment.Center) {
-                val text = failure
-                if (text == null) {
-                    CircularProgressIndicator()
-                } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (text != R.string.phone_gone) TextButton(onClick = { version++ }) { Text(stringResource(R.string.connect_retry)) }
-                    }
-                }
+            val text = failure
+            if (text == null) {
+                Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
+            } else {
+                LoadFailed(stringResource(text), if (text == R.string.phone_gone) null else ({ version++ }))
             }
             return@SubPage
         }
         val live = call.status == "calling" || call.status == "active" || call.status == "waiting_owner"
-        Column(Modifier.fillMaxSize().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+        Column(Modifier.fillMaxSize()) {
+            val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (call.practice) Text(stringResource(R.string.phone_practice_call), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                statusText(call.status)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             val lines = detail?.lines.orEmpty()
             if (lines.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
-                    Text(stringResource(R.string.phone_lines_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                EmptyView(stringResource(R.string.phone_lines_empty), Modifier.weight(1f))
             } else {
                 // 새 말이 아래에 붙고 보이도록 아래부터 쌓는다.
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Top)) {
+                LazyColumn(side.weight(1f).fillMaxWidth(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Top)) {
                     items(lines.asReversed(), key = { it.seq }) { LineBubble(it, call.label) }
                 }
             }
-            if (actionFailed) Text(stringResource(R.string.phone_request_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                if (live) TextButton(onClick = { run { server.api.endPhoneCall(it, id) } }, enabled = !busy) { Text(stringResource(R.string.phone_hang_up), color = MaterialTheme.colorScheme.error) }
-                if (call.status == "queued") TextButton(onClick = { run { server.api.endPhoneCall(it, id) } }, enabled = !busy) { Text(stringResource(R.string.phone_cancel_call)) }
-                TextButton(onClick = { renaming = call.name }, enabled = !busy) { Text(stringResource(R.string.phone_rename)) }
-                TextButton(onClick = { run { server.api.editPhoneCall(it, id, archived = !call.archived) } }, enabled = !busy) {
-                    Text(stringResource(if (call.archived) R.string.phone_unarchive else R.string.phone_archive))
-                }
-                if (!live) TextButton(onClick = { deleting = true }, enabled = !busy) { Text(stringResource(R.string.phone_delete), color = MaterialTheme.colorScheme.error) }
+            if (actionFailed) ErrorBox(stringResource(R.string.phone_request_failed), side)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            FlowRow(side.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (live) PickleButton(stringResource(R.string.phone_hang_up), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.TextDanger, enabled = !busy)
+                if (call.status == "queued") PickleButton(stringResource(R.string.phone_cancel_call), { run { server.api.endPhoneCall(it, id) } }, kind = ButtonKind.Text, enabled = !busy)
+                PickleButton(stringResource(R.string.phone_rename), { renaming = call.name }, kind = ButtonKind.Text, enabled = !busy)
+                PickleButton(
+                    stringResource(if (call.archived) R.string.phone_unarchive else R.string.phone_archive),
+                    { run { server.api.editPhoneCall(it, id, archived = !call.archived) } },
+                    kind = ButtonKind.Text,
+                    enabled = !busy,
+                )
+                if (!live) PickleButton(stringResource(R.string.phone_delete), { deleting = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
             }
         }
     }
     renaming?.let { name ->
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            text = { OutlinedTextField(name, { renaming = it.take(TITLE_MAX) }, label = { Text(stringResource(R.string.phone_rename_label)) }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = {
-                    renaming = null
-                    run { server.api.editPhoneCall(it, id, title = name.trim()) }
-                }) { Text(stringResource(R.string.phone_save)) }
+        PickleConfirmDialog(
+            title = stringResource(R.string.phone_rename_title),
+            confirm = stringResource(R.string.phone_save),
+            onConfirm = {
+                renaming = null
+                run { server.api.editPhoneCall(it, id, title = name.trim()) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text(stringResource(R.string.peer_dismiss)) } },
-        )
+            onDismiss = { renaming = null },
+            dismiss = stringResource(R.string.phone_dialog_cancel),
+        ) {
+            PickleField(name, { renaming = it.take(TITLE_MAX) }, stringResource(R.string.phone_rename_label))
+        }
     }
     if (deleting) {
-        AlertDialog(
-            onDismissRequest = { deleting = false },
-            text = { Text(stringResource(R.string.phone_delete_confirm)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleting = false
-                    run(then = onBack) { server.api.deletePhoneCall(it, id) }
-                }) { Text(stringResource(R.string.phone_delete)) }
+        PickleConfirmDialog(
+            title = stringResource(R.string.phone_delete_confirm, call?.name.orEmpty()),
+            confirm = stringResource(R.string.phone_delete),
+            onConfirm = {
+                deleting = false
+                run(then = onBack) { server.api.deletePhoneCall(it, id) }
             },
-            dismissButton = { TextButton(onClick = { deleting = false }) { Text(stringResource(R.string.peer_dismiss)) } },
+            onDismiss = { deleting = false },
+            message = stringResource(R.string.phone_delete_message),
+            dismiss = stringResource(R.string.phone_dialog_cancel),
+            danger = true,
         )
     }
 }
