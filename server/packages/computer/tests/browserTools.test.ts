@@ -66,6 +66,8 @@ describe.skipIf(!exe)('컴퓨터 도구 — 실제 Chromium 에 CDP 로 붙어 �
     const again = await tools.execute('browser_click', { ref: ref(back.text, '로그인 창') }, { seq: 108 });
     expect(again.ok, again.text).toBe(true);
     expect(again.text).not.toContain('창이 닫혀');
+    // 새 창이 늦게 붙으면 다음 시험이 연 화면 대신 이 창을 읽는다.
+    await expect.poll(async () => (await session.info()).url).toBe(`${site.origin}/login`);
   });
 
   it('열기 → 읽기 → 입력 → 클릭 → 스크린샷 → 파일 쓰기', async () => {

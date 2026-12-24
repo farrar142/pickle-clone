@@ -1,5 +1,5 @@
 // 모델에 가는 출력의 가리기(명세 08 §9·§14). 승인 대상 입력에는 쓰지 않는다.
-import { MASK, Redactor } from '@pickle/computer';
+import { MASK, Redactor } from '@pickle/computer/redact';
 
 const PATTERNS: readonly RegExp[] = [
   // 끝줄이 잘렸으면 끝까지 가린다.

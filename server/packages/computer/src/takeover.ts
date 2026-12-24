@@ -1,6 +1,6 @@
 // 직접 조작 동안의 브라우저 쪽 일(04 §7): 카드 칸 비우기, 화면의 출처, 입력한 값 모으기.
 import type { BrowserContext, CDPSession, Frame, Page } from 'playwright-core';
-import { LIVE_UNKNOWN_HOST } from '@pickle/protocol';
+import { LIVE_UNKNOWN_HOST } from '@pickle/protocol/live';
 import { PageStalledError } from './errors.js';
 import { registrableDomain } from './site.js';
 import { TIMED_OUT, within } from './within.js';

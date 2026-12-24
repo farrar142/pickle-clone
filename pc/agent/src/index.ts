@@ -17,3 +17,8 @@ export * from './policy/winPath.js';
 export * from './popup.js';
 export * from './relay.js';
 export * from './state/agentState.js';
+export * from './command/classify.js';
+export * from './command/judge.js';
+export * from './command/execute.js';
+export * from './command/powershell.js';
+export * from './command/tree.js';

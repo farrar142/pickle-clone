@@ -1,0 +1,94 @@
+// `pc_run` 의 실행(명세 08 §10·§13). 허락은 `PcRuntime` 이 끝낸 뒤에 여기로 온다.
+import { readFile, stat } from 'node:fs/promises';
+import { PC_LIMITS } from '@pickle/pc-protocol';
+import type { Execute } from '@pickle/pc-protocol/agent';
+import { maskOutput } from '../files/mask.js';
+import type { AgentState } from '../state/agentState.js';
+import { MODULES, rewrite } from './classify.js';
+import { analyzeCommand, type CommandDeps } from './judge.js';
+import { runCommand, windowsPowerShell, type Ran } from './powershell.js';
+
+/** 모델에 가는 출력의 앞뒤 글자 수를 합친 것. */
+export const OUTPUT_CHARS = 20_000;
+
+export interface RunExecutorDeps extends CommandDeps {
+  state: AgentState;
+  /** 「인터넷에서 받음」 표시가 있는 파일. */
+  downloaded(path: string): Promise<boolean>;
+  exe?: string;
+  run?: typeof runCommand;
+}
+
+export function createRunExecutor(deps: RunExecutorDeps): Execute {
+  const run = deps.run ?? runCommand;
+
+  /** 큰 파일은 내용 해시 없이 경로만 본다. */
+  const content = async (path: string): Promise<Buffer> =>
+    (await stat(path).then((s) => s.size <= PC_LIMITS.fileBytes, () => false)) ? readFile(path).catch(() => Buffer.alloc(0)) : Buffer.alloc(0);
+
+  return async (call, { signal, tainted }) => {
+    const command = String(call.input.command);
+    const cwd = call.input.cwd === undefined ? undefined : String(call.input.cwd);
+    const found = await analyzeCommand(command, cwd, deps);
+    const fail = (text: string) => ({ ok: false, output: { text } });
+    if (found.kind === 'block') return fail(found.reason);
+    // 승인이 없으면 판정이 「바로」였던 것이다. 그 사이에 달라졌으면 하지 않는다.
+    const direct = !call.approval;
+    if (direct && found.reasons.length) return fail('확인한 뒤에 대상이 달라졌어요.');
+
+    // 읽는 파일의 표시는 실행하기 전에 본다(명령이 지우거나 옮길 수 있다).
+    let outside = found.unknownOutput;
+    for (const path of found.reads) outside ||= deps.state.isTainted(path, await content(path)) || (await deps.downloaded(path));
+
+    const timeout = Number(call.input.timeout ?? PC_LIMITS.defaultTimeoutSeconds);
+    const ran = await run(direct ? rewrite(command, found.rewrites, deps.systemRoot) : command, {
+      exe: deps.exe ?? windowsPowerShell(deps.systemRoot),
+      cwd: found.folder,
+      timeoutMs: timeout * 1000,
+      signal,
+      locked: direct,
+      modules: MODULES,
+    });
+    if (tainted) for (const path of found.creates) deps.state.recordTainted(path, await content(path));
+
+    return {
+      ok: ran.code === 0,
+      output: { text: report(ran, timeout), ...(ran.truncated ? { truncated: true } : {}) },
+      tainted: outside,
+      pcRead: found.showsFiles,
+    };
+  };
+}
+
+function report(ran: Ran, timeout: number): string {
+  // 가린 뒤에 자른다: 자른 자리에 걸친 비밀이 남지 않는다.
+  let text = maskOutput(decodeOutput(ran.output).replaceAll('\r\n', '\n').trimEnd());
+  if (text.length > OUTPUT_CHARS) {
+    const half = OUTPUT_CHARS / 2;
+    text = `${text.slice(0, half).toWellFormed()}\n…(가운데 ${text.length - OUTPUT_CHARS}자를 줄였어요)…\n${text.slice(-half).toWellFormed()}`;
+  }
+  const notes = [
+    ran.truncated ? '(출력이 1MB 를 넘어 뒤를 버렸어요.)' : '',
+    ran.timedOut ? `(${timeout}초가 지나 끝냈어요.)` : ran.code ? `(끝난 코드 ${ran.code})` : '',
+  ].filter(Boolean);
+  return [text, ...notes].filter(Boolean).join('\n');
+}
+
+/** UTF-8. 콘솔의 코드 페이지를 따르지 않는 프로그램의 줄은 CP949 로 읽는다. */
+export function decodeOutput(output: Buffer): string {
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const korean = new TextDecoder('euc-kr');
+  const lines: string[] = [];
+  for (let start = 0; start <= output.length; ) {
+    const end = output.indexOf(10, start);
+    const line = output.subarray(start, end < 0 ? output.length : end);
+    try {
+      lines.push(utf8.decode(line));
+    } catch {
+      lines.push(korean.decode(line));
+    }
+    if (end < 0) break;
+    start = end + 1;
+  }
+  return lines.join('\n');
+}

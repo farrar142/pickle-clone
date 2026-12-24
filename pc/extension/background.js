@@ -138,6 +138,11 @@ const ops = {
     if (NEEDS_SCREEN.test(method)) await surface(tabId);
     return (await chrome.debugger.sendCommand(target, method, params)) ?? {};
   },
+  // 「피클 지우기」.
+  async uninstall() {
+    await chrome.management.uninstallSelf();
+    return {};
+  },
 };
 
 /** 1MB 를 넘는 메시지는 나뉘어 온다. */

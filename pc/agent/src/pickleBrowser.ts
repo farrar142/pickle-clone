@@ -1,4 +1,4 @@
-import { BrowserSession, type BrowserOptions } from '@pickle/computer';
+import { BrowserSession, type BrowserOptions } from '@pickle/computer/browser';
 import type { Bridge } from './bridge.js';
 import { startRelay, type RelayOptions } from './relay.js';
 

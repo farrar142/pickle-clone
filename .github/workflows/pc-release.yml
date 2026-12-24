@@ -1,0 +1,47 @@
+# PC 프로그램 설치 zip 을 GitHub Releases 에 올린다(명세 08 §4). 서버는 내려주지 않는다.
+name: pc-release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pc/**'
+      - 'server/packages/computer/**'
+      - 'server/packages/pc-protocol/**'
+      - '.github/workflows/pc-release.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pc-release
+  cancel-in-progress: false
+
+jobs:
+  zip:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@pickle/pc-agent..."
+      - run: pnpm --filter "@pickle/pc-agent..." build
+      - name: 올리기
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          RUN: ${{ github.run_number }}
+        run: |
+          node pc/agent/installer/pack.mjs "$env:RUNNER_TEMP\pickle-pc"
+          Compress-Archive -Path "$env:RUNNER_TEMP\pickle-pc\*" -DestinationPath "$env:RUNNER_TEMP\pickle-pc.zip"
+          # 앱 내려받기 주소(releases/latest)를 가로채지 않는다.
+          gh release create "pc-$env:RUN" "$env:RUNNER_TEMP\pickle-pc.zip" --target $env:SHA --title "PC $env:RUN" --notes "윈도우용 PC 프로그램. 압축을 풀고 install.cmd 를 실행한다. 커밋 $env:SHA" --prerelease --latest=false

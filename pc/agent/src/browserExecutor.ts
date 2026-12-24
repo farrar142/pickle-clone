@@ -1,5 +1,6 @@
 // `PcRuntime` 의 실행 가운데 `browser_*`. 서버 컴퓨터와 같은 도구를 사용자 크롬의 피클 탭에 쓴다.
-import { ComputerTools, type ComputerFs } from '@pickle/computer';
+import type { ComputerFs } from '@pickle/computer';
+import { ComputerTools } from '@pickle/computer/tools';
 import type { Execute, PcExecution } from '@pickle/pc-protocol/agent';
 import { homeArrival, homeGate, type HomeGateOptions } from './homeGate.js';
 import type { PickleBrowser } from './pickleBrowser.js';
