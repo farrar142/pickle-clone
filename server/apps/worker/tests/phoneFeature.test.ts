@@ -110,7 +110,7 @@ describe('phone_call 도구', () => {
     await say(userId, { ...ask, terms: { date: '2026-12-25', time: '19:00', people: 2 } });
     expect(await texts(userId)).toEqual([CARD_TEXT]);
     const card = async () => (await e.t.db.select().from(cards).where(eq(cards.userId, userId)))[0]!.state as PhoneCallCardState;
-    expect(await card()).toMatchObject({ title: '연습 전화', approveLabel: '연습 전화 걸기', status: 'open', rows: [{ value: '치과' }, { value: '진료 시간 묻기' }, { value: '12월 25일 오후 7시 · 2명' }, { value: '없음' }] });
+    expect(await card()).toMatchObject({ title: '연습 전화를 걸까요?', approveLabel: '연습 전화 걸기', status: 'open', rows: [{ value: '치과' }, { value: '진료 시간 묻기' }, { value: '12월 25일 오후 7시 · 2명' }, { value: '없음' }] });
     expect(jobs).toEqual([]);
     clock = new Date(clock.getTime() + 24 * 3_600_000);
     await feature.sweep!(deps);
