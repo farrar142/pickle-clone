@@ -206,14 +206,15 @@ async function main(): Promise<void> {
   const c = await launcher.create(taskC, userX);
   made.push(taskC);
   await waitForComputer(c);
-  check('같은 사용자의 새 컴퓨터에 파일이 남아 있다(사용자 볼륨)', (await readFile(c, w.abs)) === `# 스모크 ${tag}\n`);
+  // 새 컴퓨터는 지운 컴퓨터의 주소를 다시 받는다. 컨테이너 안에서 부르면 남아 있던 연결이 한 번 끊기므로 다시 묻는다.
+  check('같은 사용자의 새 컴퓨터에 파일이 남아 있다(사용자 볼륨)', await until(async () => (await readFile(c, w.abs).catch(() => null)) === `# 스모크 ${tag}\n`));
 }
 
 try {
   await main();
 } catch (e) {
   // fetch 의 까닭은 cause 에만 있다.
-  check('스모크 진행', false, e instanceof Error ? `${e.message} ${e.cause ?? ''}\n${e.stack}` : String(e));
+  check('스모크 진행', false, e instanceof Error ? `${e.message} ${e.cause ?? ''}` : String(e));
 } finally {
   for (const t of made) await launcher.delete(t).catch((e: Error) => check(`정리 ${t}`, false, e.message));
   const after = await launcher.list().catch(() => null);
