@@ -16,3 +16,4 @@ local.properties
 *.keystore
 
 !android/app/pickle-debug.keystore
+android/.kotlin/

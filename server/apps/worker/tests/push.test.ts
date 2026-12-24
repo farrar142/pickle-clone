@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devices, users } from '@pickle/db';
-import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '../src/push.js';
+import { createPush, dataOf, FcmPush, SocketPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '../src/push.js';
 import { runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -26,6 +26,31 @@ describe('순수', () => {
     expect(parseServiceAccount('')).toBeNull();
     expect(parseServiceAccount('{깨짐')).toBeNull();
     expect(createPush(null as never, {})).toBe(noopPush);
+  });
+});
+
+describe('WebSocket 알림', () => {
+  let e: Env;
+  beforeAll(async () => {
+    e = await createEnv();
+  });
+  afterAll(() => e.close());
+
+  it('서비스 계정이 없으면 사용자 채널에 FCM 과 같은 데이터를 보내고, 작업 끝 알림을 끈 사용자에게는 보내지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const sent: Array<[string, { type: string; id?: number; payload: { data: Record<string, string> } }]> = [];
+    const redis = { publish: async (channel: string, raw: string) => sent.push([channel, JSON.parse(raw)]) } as never;
+    const push = createPush(e.t.db, {}, redis);
+    expect(push).toBeInstanceOf(SocketPush);
+    const p: TaskDonePush = { userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' };
+    await push.sendTaskDone(p);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]![0]).toBe(`pickle:events:${userId}`);
+    expect(sent[0]![1]).toMatchObject({ type: 'push', payload: { data: dataOf(p) } });
+    expect(sent[0]![1].id).toBeUndefined();
+    await e.t.db.update(users).set({ notifyTaskDone: false }).where(eq(users.id, userId));
+    await push.sendTaskDone(p);
+    expect(sent).toHaveLength(1);
   });
 });
 
