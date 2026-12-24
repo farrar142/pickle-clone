@@ -13,6 +13,7 @@ export * from './pickleBrowser.js';
 export * from './policy/addresses.js';
 export * from './policy/judge.js';
 export * from './policy/rules.js';
+export * from './policy/tabs.js';
 export * from './policy/winPath.js';
 export * from './popup.js';
 export * from './relay.js';

@@ -24,7 +24,7 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
-import { isPcModeTool, isPcUser, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
+import { isPcModeTool, isPcUser, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, redactPcRequest, runPcTool, releasePc, pcTabsOf, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
@@ -218,6 +218,7 @@ export async function resumeTask(deps: TaskDeps, taskId: string, requestId: stri
 /** 부탁 작업이 끝났으면 요청자에게 마쳤는지만 알린다(부탁 작업이 아니면 아무것도 하지 않는다). */
 async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId: string | null, busy?: BusyWait): Promise<'busy' | void> {
   const out = await execute(deps, taskId, resumeRequestId, busy);
+  if (deps.pc) await releasePc(deps.db, deps.pc, taskId).catch((e) => logFailure('pc_not_released', { taskId }, e));
   if (deps.features) await followRun(deps.features.deps, taskId).catch((e) => logFailure('schedule_run_not_followed', { taskId }, e));
   await reportPeerTask(deps, taskId).catch((e) => logFailure('peer_task_not_reported', { taskId }, e));
   return out;
@@ -479,7 +480,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       const { pickleName, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: pcAllowed });
       await markTask(db, taskId, joinMarks(marks, feature.marks));
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
-      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+      return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: await pcTabsOf(db, deps.pc!, userId, taskId) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };
     const tools = pcMode
       ? { ...pcToolSet(), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...feature.tools }
@@ -549,10 +550,10 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           await recordPcCommand(db, { userId, pcId: data.request.pcId, taskId, seq: held.seq, tool: data.request.tool, input: data.request.input, outcome: 'rejected' });
         } else if (request.answeredBy === 'button' && data.signature) pcResume.approval = { nonce: data.request.nonce, signature: data.signature };
         // 답이 온 뒤에는 원문을 남기지 않는다.
-        const hidden = { ...data.request, input: redactPcInput(data.request.input) };
+        const hidden = redactPcRequest(data.request);
         await db.update(permissionRequests).set({ pc: { ...data, request: hidden } }).where(eq(permissionRequests.id, request.id));
         const [asked] = await db.select({ id: cards.id }).from(cards).where(eq(cards.requestId, request.id));
-        if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }] });
+        if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }, ...(hidden.targets ? [{ op: 'replace' as const, path: '/pc/targets', value: hidden.targets }] : [])] });
       }
       const instruction = await afterAnswer(request.id);
       if (request.answeredBy === 'chat' && !request.optionId) pcResume.refused = PC_CHANGED_TEXT + instruction;

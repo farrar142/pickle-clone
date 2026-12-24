@@ -5,6 +5,7 @@ import type { AuthMethodInfo, AuthMethodsResponse, LoginMethod } from '@pickle/p
 import type { AppContext } from '../app.js';
 import type { Config } from '../config.js';
 import { PROVIDERS } from '../idp.js';
+import { loginErrorHandler, registerPasswordRoutes } from '../password/routes.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { registerSelfAuthRoutes } from '../routes/selfAuth.js';
 
@@ -21,9 +22,14 @@ const ADAPTERS: Record<LoginMethod, (config: Config) => LoginAdapter> = {
     info: { type: 'oidc', buttons: PROVIDERS.map((id) => ({ id, label: BUTTON_LABELS[id] })) },
     register: registerAuthRoutes,
   }),
-  password: () => {
-    throw new Error('LOGIN_METHODS 의 password 는 아직 지원하지 않는다');
-  },
+  password: (config) => ({
+    info: { type: 'password', signup: true, inviteRequired: config.password!.inviteRequired },
+    register: (app, ctx) =>
+      void app.register(async (scope) => {
+        loginErrorHandler(scope);
+        registerPasswordRoutes(scope, ctx);
+      }),
+  }),
   code: (config) => ({
     info: { type: 'code' },
     register: (app, ctx) => registerSelfAuthRoutes(app, ctx, config.selfLogin!.accessCode),

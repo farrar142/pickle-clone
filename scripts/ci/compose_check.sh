@@ -19,8 +19,8 @@ fourth_keys="$(awk '/^## 11[.] /{f=1;next} f&&/^## /{exit} f&&/^\|/' docs/spec/0
 sixth_keys="$(awk '/^## 14[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/06-proactive.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 seventh_keys="$(awk '/^## 16[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/07-calls.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 eighth_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/08-my-pc.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
-# 아홉째 조각의 메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
-ninth_keys="$(grep -oE '\bMAIL_[A-Z_]+' docs/spec/09-login.md | sort -u)"
+# 아홉째 조각의 로그인·메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
+ninth_keys="$(grep -oE '\b(MAIL_[A-Z_]+|PASSWORD_SIGNUP_INVITE|LOGIN_METHODS)' docs/spec/09-login.md | sort -u)"
 [ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
@@ -242,16 +242,17 @@ if (c.services.api.environment.SELF_LOGIN !== "") { console.error("✗ 운영·�
 if (c.services.api.environment.SELF_ACCESS_CODE !== "") { console.error("✗ 운영·스테이징에서 LOGIN_METHODS 의 code 가 켜질 수 있다"); process.exit(1); }
 '
 done
-! grep -q 'SELF_LOGIN: "1"' docker-compose*.yml || { echo "✗ 셀프 로그인을 켜는 것은 compose.self.yaml 뿐이어야 한다" >&2; exit 1; }
+! grep -q 'SELF_LOGIN: "1"' docker-compose*.yml || { echo "✗ 셀프 로그인을 켜는 것은 deploy/self/override.yaml 뿐이어야 한다" >&2; exit 1; }
+# 셀프 서버는 운영 파일의 서비스 정의를 함께 쓴다. 운영에 늘어난 것이 빠지지 않았는지, 격리가 같은지 본다.
+bash scripts/ci/self_coverage.sh
 # 셀프 서버가 바깥에 여는 것은 TLS 프록시의 포트 하나다.
-grep -qF "COMPUTER_IMAGE:-$(cat computer-image/image)}" compose.self.yaml || { echo "✗ compose.self.yaml 의 컴퓨터 이미지가 computer-image/image 와 다르다" >&2; exit 1; }
-docker compose -f compose.self.yaml --project-directory . --env-file /dev/null --profile stub --profile computer --profile claude-bridge config --format json | node -e '
+CLAUDE_CODE_OAUTH_TOKEN=marker-oauth docker compose -f compose.self.yaml --env-file /dev/null --profile stub --profile computer --profile claude-bridge config --format json | node -e '
 const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
 const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n}:${p.target}`));
 if (ports.join() !== "proxy:8443") { console.error("✗ 셀프 서버가 바깥에 여는 포트가 다르다: " + ports); process.exit(1); }
 const bridged = Object.entries(s).filter(([, v]) => "claude-bridge" in (v.networks ?? {})).map(([n]) => n).sort();
 if (bridged.join() !== "claude-bridge,worker") { console.error("✗ 셀프 서버의 claude-bridge 망에는 다리와 worker 만: " + bridged); process.exit(1); }
-const withToken = Object.entries(s).filter(([, v]) => "CLAUDE_CODE_OAUTH_TOKEN" in (v.environment ?? {})).map(([n]) => n);
+const withToken = Object.entries(s).filter(([, v]) => v.environment?.CLAUDE_CODE_OAUTH_TOKEN !== undefined && v.environment.CLAUDE_CODE_OAUTH_TOKEN !== "").map(([n]) => n);
 if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
 '
 echo "✓ compose 검사 통과"

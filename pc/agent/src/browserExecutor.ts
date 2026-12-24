@@ -74,7 +74,7 @@ export function createBrowserExecutor(o: {
   const stopped = (): PcExecution => ({ ok: false, output: { text: STOPPED_ON_PC }, tainted: true });
 
   return {
-    async execute(call, { signal, approved, approvedFor = [], tainted, pcRead }) {
+    async execute(call, { signal, approved, approvedFor = [], tainted, pcRead, tabRead }) {
       const stop = new Promise<PcExecution>((resolve) => {
         // 도는 도구를 끊는다. 다음 호출이 다시 붙는다.
         stopRunning = () => {
@@ -90,7 +90,7 @@ export function createBrowserExecutor(o: {
           throw e;
         });
         const { session, raise, holdNewTabs } = await browser;
-        strict = tainted && !!pcRead;
+        strict = tainted && !!(pcRead || tabRead);
         if (strict !== holdingAll) {
           await holdNewTabs?.(strict);
           holdingAll = strict;
