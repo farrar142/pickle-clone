@@ -138,7 +138,7 @@ describe('phone 큐', () => {
     const [calling] = await phones(userId);
     expect(calling).toMatchObject({ status: 'calling', calledAt: clock });
     expect(jobs).toEqual([{ queue: 'voice', jobId: `call-${calling!.callId}` }, { queue: 'phone', jobId: `phone-ring-${phone.id}`, delay: 60_000 }]);
-    expect(pushed).toEqual([{ type: 'phone', phoneCallId: phone.id, title: '연습 전화', body: '치과 역할로 받아 주세요' }]);
+    expect(pushed).toEqual([{ type: 'phone', phoneCallId: phone.id, title: '연습 전화', body: '치과 역할로 받아 주세요', ringing: '1' }]);
     await job(phone);
     expect((await phones(userId))[0]!.status).toBe('calling');
     clock = new Date(clock.getTime() + CALL_LIMITS.phoneRingMs);

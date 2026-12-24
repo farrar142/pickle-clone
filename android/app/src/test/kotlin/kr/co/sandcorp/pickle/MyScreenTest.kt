@@ -181,12 +181,18 @@ class MyScreenTest {
         rule.onNodeWithText("권한 설정").performScrollTo().performClick()
     }
 
+    private fun assertApplied() {
+        rule.onNodeWithText("적용했어요").assertExists()
+        rule.onNodeWithText("삐뺘에게 적용하기").assertDoesNotExist()
+    }
+
     @Test
     fun 권한_설정은_저장값에서_시작하고_칸을_고르면_문구가_바뀐다() {
         openPermission()
         rule.onNodeWithText("중간").assertIsSelected()
+        rule.onNodeWithText("사용 중").assertExists()
         rule.onNodeWithText("되돌리기 힘든 일만 허락 받기").assertExists()
-        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+        assertApplied()
         for ((step, name, description) in listOf(
             Triple("최소", "매번 허락 받기", "내가 부탁한 일만 하고"),
             Triple("최고", "필요할 때만 허락 받기", "스스로 판단하고"),
@@ -204,11 +210,11 @@ class MyScreenTest {
         rule.onNodeWithText("최고").performClick()
         applyOk = false
         rule.onNodeWithText("삐뺘에게 적용하기").performClick()
-        rule.onNodeWithText("적용하지 못했어요").assertExists()
+        rule.onNodeWithText("적용하지 못했어요. 「중간」 단계 그대로예요.").assertExists()
         applyOk = true
         rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled().performClick()
-        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
-        rule.onNodeWithText("적용하지 못했어요").assertDoesNotExist()
+        assertApplied()
+        rule.onNodeWithText("적용하지 못했어요", substring = true).assertDoesNotExist()
         assertEquals(listOf("ask_when_needed", "ask_when_needed"), applied)
     }
 
@@ -224,7 +230,7 @@ class MyScreenTest {
         rule.onNodeWithText("최고").assertIsSelected()
         rule.onNodeWithText("삐뺘에게 적용하기").assertIsEnabled()
         changes.tryEmit("ask_when_needed")
-        rule.onNodeWithText("적용했어요").assertIsNotEnabled()
+        assertApplied()
     }
 
     @Test

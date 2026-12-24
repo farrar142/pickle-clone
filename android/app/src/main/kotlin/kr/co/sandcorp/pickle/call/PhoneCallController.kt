@@ -66,6 +66,8 @@ class PhoneCallController(
     private val foreground: CallForeground,
     events: Flow<ServerEvent.Proactive>,
     private val foregroundName: String,
+    /** 그 전화가 취소된 것을 알았다. 취소에는 결과 푸시가 없어 걸려 온 알림을 거두는 곳이 여기뿐이다. */
+    private val onCancelled: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow<PhoneUi?>(null)
 
@@ -104,6 +106,10 @@ class PhoneCallController(
             when (val r = backend.get(id)) {
                 is ApiResult.Ok -> when (r.value.status) {
                     CALLING -> ring(r.value)
+                    CANCELLED -> {
+                        onCancelled(id)
+                        gone(id)
+                    }
                     // 받는 중(다른 화면)·주인 질문 대기는 채팅에서 본다.
                     "active", "waiting_owner", "queued", "awaiting_approval" -> Unit
                     // 걸려 옴과 결과 알림은 데이터가 같고, 결과 알림이 걸려 온 알림의 자리를 덮는다.
@@ -126,6 +132,7 @@ class PhoneCallController(
             val list = (backend.list() as? ApiResult.Ok)?.value ?: return@launch
             val ui = _state.value
             if (ui?.phase == PhonePhase.Ringing && !ui.busy && list.none { it.id == ui.phoneCallId && it.status == CALLING }) gone(ui.phoneCallId)
+            list.filter { it.status == CANCELLED }.forEach { onCancelled(it.id) }
             list.firstOrNull { it.status == CALLING }?.let(::ring)
         }
     }
@@ -293,6 +300,7 @@ class PhoneCallController(
         if (event.type != "phone.changed") return
         val status = event.text("status") ?: return
         if (status == CALLING) return open(id)
+        if (status == CANCELLED) onCancelled(id)
         val ui = _state.value?.takeIf { it.phoneCallId == id } ?: return
         when (ui.phase) {
             // 시간이 지났거나 다른 곳에서 받았다. 거절하는 중이면 그 답이 정한다.
@@ -324,6 +332,7 @@ class PhoneCallController(
 
     private companion object {
         const val CALLING = "calling"
+        const val CANCELLED = "cancelled"
 
         /** 결과 말풍선과 알림이 있는 상태(명세 07 §8). 취소한 전화에는 없다. */
         val REPORTED = setOf("completed", "no_answer", "declined", "failed")

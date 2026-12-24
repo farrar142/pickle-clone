@@ -92,6 +92,7 @@ class PhoneCallTest {
     private var pickUp: ApiResult<CallJoin> = ApiResult.Ok(CallJoin("c1", "ws://lk", "t"))
     private val sent = mutableListOf<String>()
     private val service = mutableListOf<String>()
+    private val cancelled = mutableListOf<String>()
     private val transport = FakeTransport()
     private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)
 
@@ -125,6 +126,7 @@ class PhoneCallTest {
         },
         events,
         "연습 전화",
+        onCancelled = { cancelled += it },
     )
 
     private var questions = emptyList<PhoneQuestion>()
@@ -190,6 +192,19 @@ class PhoneCallTest {
             assertNull(transport.muted)
             assertTrue(service.isEmpty() && transport.closed)
         }
+    }
+
+    @Test
+    fun 취소된_전화를_알면_알림을_거두라고_알린다() {
+        show()
+        // 받는 화면이 없을 때도(알림만 떠 있다).
+        changed("cancelled")
+        rule.runOnIdle { assertEquals(listOf("p1"), cancelled) }
+        calls += PhoneCall("p2", "치과", "cancelled")
+        rule.runOnIdle { phone.check() }
+        rule.runOnIdle { assertEquals(listOf("p1", "p2"), cancelled) }
+        rule.runOnIdle { phone.open("p2", tapped = true) }
+        rule.runOnIdle { assertEquals(listOf("p1", "p2", "p2"), cancelled) }
     }
 
     @Test
@@ -313,6 +328,21 @@ class PhoneCallTest {
         assertTrue(away.handle(ringPush + ("body" to "한식당 · 응답 없음")))
         assertEquals(1, shade().size())
         assertEquals("한식당 · 응답 없음", shade().getNotification("p1", PushNotifier.PHONE_ID).extras.getString("android.text"))
+    }
+
+    /** 앱이 꺼져 있어도 걸려 온 알림은 울리는 시간이 지나면 사라지고, 같은 칸을 덮은 결과 알림은 남는다. */
+    @Test
+    fun 걸려_온_알림만_울리는_시간_동안_띄운다() {
+        shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        ringing()
+        val away = notifier(resumed = false)
+        fun timeout() = shade().getNotification("p1", PushNotifier.PHONE_ID).timeoutAfter
+        away.handle(ringPush + ("ringing" to "1"))
+        assertEquals(60_000L, timeout())
+        away.handle(ringPush + ("body" to "한식당 · 응답 없음"))
+        assertEquals(7 * 24 * 60 * 60 * 1_000L, timeout())
+        rule.runOnIdle { away.notifyRinging("p1", "한식당") }
+        assertEquals(60_000L, timeout())
     }
 
     @Test
