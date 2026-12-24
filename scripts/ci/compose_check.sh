@@ -125,6 +125,10 @@ grep -qF "image: $(cat deploy/vault-node/image)" compose.yaml || { echo "✗ 개
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge' .github/workflows/release.yml || { echo "✗ release 가 다리 이미지를 올리지 않는다" >&2; exit 1; }
 grep -qF 'tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-voice' .github/workflows/release.yml || { echo "✗ release 가 음성 에이전트 이미지를 올리지 않는다" >&2; exit 1; }
 grep -qF 'needs: [reuse, check, image, bridge-image, voice-image]' .github/workflows/release.yml || { echo "✗ 승격이 다리·음성 이미지를 기다리지 않는다" >&2; exit 1; }
+# 연습용 메일함(profile mail)은 화면만 이 컴퓨터에 연다.
+docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory "$tmp" --profile mail config --format json \
+  | node -e 'const c = JSON.parse(require("fs").readFileSync(0, "utf8")); const p = c.services.mailpit.ports; if (p.length !== 1 || p[0].host_ip !== "127.0.0.1" || p[0].target !== 8025) { console.error("✗ mailpit 은 127.0.0.1:8025 만 연다: " + JSON.stringify(p)); process.exit(1); }'
+
 # 4) 직접 조작(docker-compose.live.yml). coturn 은 호스트 네트워크라 포트 검사에 안 잡히므로 설정을 만들어 따로 본다.
 sed -E 's/^([A-Z][A-Z0-9_]*)=$/\1=dummy/' .env.example | grep -E '^[A-Z]' >"$tmp/.env"
 live_cfg="$(docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml --project-directory "$tmp" --profile prefetch --profile setup --profile claude-bridge config --format json)"
@@ -254,10 +258,5 @@ const bridged = Object.entries(s).filter(([, v]) => "claude-bridge" in (v.networ
 if (bridged.join() !== "claude-bridge,worker") { console.error("✗ 셀프 서버의 claude-bridge 망에는 다리와 worker 만: " + bridged); process.exit(1); }
 const withToken = Object.entries(s).filter(([, v]) => v.environment?.CLAUDE_CODE_OAUTH_TOKEN !== undefined && v.environment.CLAUDE_CODE_OAUTH_TOKEN !== "").map(([n]) => n);
 if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
-'
-# 연습용 메일함의 화면은 서버 컴퓨터에서만 연다.
-docker compose -f compose.self.yaml --env-file /dev/null --profile mail config --format json | node -e '
-const ports = JSON.parse(require("fs").readFileSync(0, "utf8")).services.mailpit.ports.map((p) => `${p.host_ip}:${p.target}`);
-if (ports.join() !== "127.0.0.1:8025") { console.error("✗ 메일함이 여는 포트가 다르다: " + ports); process.exit(1); }
 '
 echo "✓ compose 검사 통과"

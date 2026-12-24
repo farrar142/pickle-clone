@@ -146,6 +146,7 @@ export class PcHub {
   private onRequest(request: PcRequest): void {
     if (request.kind === 'forget') return this.drop(request.callId);
     if (request.kind === 'cancel') return this.cancel(request.userId, request.pcId, request.callId);
+    if (request.kind === 'release') return this.release(request.userId, request.pcId, request.taskId);
     const { userId, pcId, call, timeoutMs } = request;
     const c = this.connections.get(pcId);
     if (c?.userId !== userId) return this.reply(call.id, { status: 'offline' });
@@ -154,6 +155,12 @@ export class PcHub {
     const expiry = setTimeout(() => this.drop(call.id), timeoutMs);
     this.pending.set(call.id, { userId, pcId, call, uploadId, expiry });
     this.sendFrame(c.socket, { type: 'request', uploadId, ...call });
+  }
+
+  /** 붙어 있지 않으면 버린다: 연결이 끊긴 PC 는 스스로 탭에서 뗀다. */
+  private release(userId: string, pcId: string, taskId: string): void {
+    const c = this.connections.get(pcId);
+    if (c?.userId === userId) this.sendFrame(c.socket, { type: 'release', taskId });
   }
 
   private cancel(userId: string, pcId: string, callId: string): void {

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,7 +17,6 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -32,6 +30,7 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
+import app.pickleclone.designsystem.RecoveryCodes
 import app.pickleclone.protocol.LoginButton
 
 /** 이메일·비밀번호 로그인. 외부 로그인 버튼은 아래. `onSignup` 이 null 이면 가입할 수 없는 자리다. */
@@ -160,9 +159,7 @@ fun EmailStepScreen(
             IntroScreen(dock = { PickleButton(stringResource(R.string.email_saved), onSaved, Modifier.fillMaxWidth(), enabled = !busy) }) {
                 Text(stringResource(R.string.email_codes_title), style = MaterialTheme.typography.headlineMedium)
                 Text(stringResource(R.string.email_codes_warning), style = MaterialTheme.typography.bodyMedium)
-                SelectionContainer {
-                    Text(step.codes.joinToString("\n"), style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace))
-                }
+                RecoveryCodes(step.codes)
                 if (busy) Progress()
             }
         }
