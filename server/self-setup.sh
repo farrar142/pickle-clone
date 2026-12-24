@@ -27,6 +27,21 @@ chmod 400 "$dir/env"
 
 node /app/server/packages/db/dist/migrate-cli.js
 
+# 모델 다리(claude-bridge 프로필): 내부 토큰을 만들고, 구독 주인인 접속 코드 계정에만 켠다.
+# 다리에는 토큰만 든 볼륨(/self-bridge)을 따로 준다 — 인증서 열쇠와 접속 코드는 주지 않는다.
+bridge="${SELF_BRIDGE_DIR:-/self-bridge}"
+[ -s "$bridge/token" ] || openssl rand -hex 32 >"$bridge/token"
+chmod 755 "$bridge"
+chmod 444 "$bridge/token"
+owner="$(node /app/server/packages/db/dist/self-owner-cli.js)"
+{
+  grep -v '^MODEL_BRIDGE_' "$dir/env"
+  printf 'MODEL_BRIDGE_TOKEN=%s\nMODEL_BRIDGE_USER_IDS=%s\n' "$(cat "$bridge/token")" "$owner"
+} >"$dir/env.tmp"
+chown 1000:1000 "$dir/env.tmp"
+chmod 400 "$dir/env.tmp"
+mv "$dir/env.tmp" "$dir/env"
+
 . "$dir/env"
 group() { sed -E 's/(.{4})/\1 /g; s/ $//'; }
 fingerprint="$(openssl x509 -in "$dir/cert.pem" -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | cut -c1-16 | group)"

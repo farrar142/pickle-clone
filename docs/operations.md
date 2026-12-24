@@ -29,7 +29,7 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## 모델 다리(임시)
 
-정해 둔 계정의 모델 호출만 `claude -p`(구독)로 처리하는 `claude-bridge`.
+정해 둔 계정의 모델 호출만 `claude -p`(구독)로 처리하는 `claude-bridge`([요청이 오가는 순서](model-bridge.md)).
 
 | 키 | 두는 곳 | 값 |
 |---|---|---|

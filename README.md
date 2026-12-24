@@ -24,6 +24,7 @@
 | 일 | 셀프 서버에서 | 비고 |
 |---|---|---|
 | 대화하기 | 됨 | 연습용 모델은 정해 둔 말만 알아듣는다 |
+| 내 Claude 구독으로 답하기 | 됨 | API 키 없이 공식 `claude` 를 거친다([모델 다리](docs/model-bridge.md)) |
 | 어디까지 알아서 할지 정하기 | 됨 | 말로도, 「권한 설정」 화면에서도 |
 | 내 윈도우 PC 에서 일 시키기(명령·파일·크롬) | PC 프로그램을 깔면 됨 | [내 PC](docs/pc-install.md) |
 | 격리된 브라우저로 웹 일하기, 결과 문서를 「보관함」에 남기기 | 추가 설정 | [작업 컴퓨터](docs/self-server.md#작업-컴퓨터선택)(AI 가 브라우저를 여는 격리된 컨테이너). 아직 충분히 확인하지 않았다 |
@@ -50,6 +51,8 @@ flowchart LR
   worker --> db
   worker --> minio[("MinIO<br>결과 파일")]
   worker <--> model["언어 모델"]
+  worker <--> bridge["모델 다리<br>claude -p"]
+  bridge <--> model
   worker -->|"만들기 · 지우기"| launcher["실행기"]
   launcher --> box["작업 컴퓨터<br>일마다 새 컨테이너"]
   worker -->|"브라우저 조작"| box
@@ -102,6 +105,7 @@ sequenceDiagram
 | `server/apps/launcher` | 작업 컴퓨터 컨테이너 만들기·지우기 | Docker API |
 | `server/apps/live` | 작업 컴퓨터 화면을 폰으로 보내기 | neko, WebRTC |
 | `server/apps/vault-gate` | 비밀번호 보관소 앞의 문지기 | TypeScript |
+| `server/apps/claude-bridge` | 공식 `claude -p` 를 Anthropic Messages API 꼴의 주소로 감싼다(OpenAI 호환 아님) | TypeScript, Claude Code |
 | `server/packages/` | 서버가 함께 쓰는 코드(DB, 에이전트, 브라우저 조작, 규약 등) | Drizzle, Playwright |
 | `computer-image/` | 작업 컴퓨터 이미지 | Chromium |
 | `pc/agent`, `pc/extension` | 내 PC 프로그램과 크롬 확장 | TypeScript, Chrome 확장 |
@@ -129,7 +133,7 @@ sequenceDiagram
 | 메모리 | 서버 컨테이너가 약 400MB. Docker Desktop, 로컬 모델, 작업 컴퓨터(일 하나에 최대 1.5GB)는 따로 |
 | 디스크 | 서버 이미지 약 1.5GB와 빌드 중간 파일. 작업 컴퓨터를 켜면 약 4GB 더 |
 | 폰 | 안드로이드 8 이상 폰이나 에뮬레이터 |
-| 모델 | 아래 셋 중 하나 |
+| 모델 | 아래 넷 중 하나 |
 
 ### 1. 받기
 
@@ -166,6 +170,15 @@ LOCAL_MODEL_LIGHT=<모델 이름>
 ```
 ANTHROPIC_API_KEY=<내 키>
 ```
+
+**내 Claude 구독으로**(Pro·Max 등 구독 필요). [Claude Code](https://code.claude.com/docs/en/setup) 의 `claude setup-token` 으로 자기 계정에 로그인해 만든 값을 적는다. 사용량은 내 구독 한도에서 나간다.
+
+```
+COMPOSE_PROFILES=claude-bridge
+CLAUDE_CODE_OAUTH_TOKEN=<setup-token 이 보여 준 값>
+```
+
+내 구독을 나만 쓰는 용도다. 여럿이 나눠 쓰거나 남에게 여는 데 쓰지 않는다. 약관이 이 쓰임을 허용하는지는 확인하지 못했으니 [쓰기 전에](docs/model-bridge.md#쓰기-전에)를 먼저 읽는다.
 
 모델을 바꿀 때는 `.env` 의 앞 줄들을 지우고 새 줄만 적은 뒤 3번의 첫 명령을 다시 실행한다. `.env` 는 남에게 보내지 않는다.
 

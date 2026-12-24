@@ -16,6 +16,8 @@ x-model: &model
   LOCAL_MODEL_MAIN: ${LOCAL_MODEL_MAIN:-}
   LOCAL_MODEL_LIGHT: ${LOCAL_MODEL_LIGHT:-}
   LOCAL_MODEL_NUM_CTX: ${LOCAL_MODEL_NUM_CTX:-}
+  # `.env` 에 CLAUDE_CODE_OAUTH_TOKEN 을 넣으면 다리로 보낸다(프로필 claude-bridge 와 함께). 토큰은 다리만 받는다.
+  MODEL_BRIDGE_URL: ${CLAUDE_CODE_OAUTH_TOKEN:+http://claude-bridge:8093}
 
 x-server: &server
   SELF_ENV_FILE: /self/env
@@ -82,6 +84,7 @@ services:
       DATABASE_URL: postgres://pickle:pickle-self@db:5432/pickle
     volumes:
       - self:/self
+      - bridge:/self-bridge
     networks: [data]
     depends_on:
       db: { condition: service_healthy }
@@ -118,7 +121,7 @@ services:
     extra_hosts: ["ollama-host:host-gateway"]
     volumes:
       - self:/self:ro
-    networks: [data, default, launcher]
+    networks: [data, default, launcher, claude-bridge]
     depends_on:
       setup: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -145,6 +148,35 @@ services:
       DEV_LLM_HOST: 0.0.0.0
       DEV_LLM_PORT: "8092"
 
+  # 내 Claude 구독으로: 모델 호출을 공식 `claude -p` 로 처리한다(docs/model-bridge.md). 포트를 열지 않고 worker 하고만 이어진다.
+  claude-bridge:
+    profiles: [claude-bridge]
+    build: { context: ., dockerfile: server/apps/claude-bridge/Dockerfile }
+    image: pickle-self-bridge
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", 'MODEL_BRIDGE_TOKEN="$$(cat /self-bridge/token)" exec node /app/dist/main.js']
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      BRIDGE_HOST: 0.0.0.0
+      BRIDGE_PORT: "8093"
+      BRIDGE_MAX_CONCURRENT: "4"
+    volumes:
+      - bridge:/self-bridge:ro
+    networks: [claude-bridge]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1g
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8093/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   # 서버 컴퓨터(피클이 쓰는 격리 브라우저). docker.sock 을 쥔다.
   launcher:
     <<: *app
@@ -166,9 +198,12 @@ networks:
     internal: true
   launcher:
     internal: true
+  # 밖(모델 API)으로 나가야 해서 internal 이 아니다.
+  claude-bridge:
 
 volumes:
   pgdata:
   redisdata:
   miniodata:
   self:
+  bridge:

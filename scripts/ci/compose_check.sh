@@ -245,9 +245,13 @@ done
 ! grep -q 'SELF_LOGIN: "1"' docker-compose*.yml || { echo "✗ 셀프 로그인을 켜는 것은 compose.self.yaml 뿐이어야 한다" >&2; exit 1; }
 # 셀프 서버가 바깥에 여는 것은 TLS 프록시의 포트 하나다.
 grep -qF "COMPUTER_IMAGE:-$(cat computer-image/image)}" compose.self.yaml || { echo "✗ compose.self.yaml 의 컴퓨터 이미지가 computer-image/image 와 다르다" >&2; exit 1; }
-docker compose -f compose.self.yaml --project-directory . --env-file /dev/null --profile stub --profile computer config --format json | node -e '
+docker compose -f compose.self.yaml --project-directory . --env-file /dev/null --profile stub --profile computer --profile claude-bridge config --format json | node -e '
 const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
 const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `${n}:${p.target}`));
 if (ports.join() !== "proxy:8443") { console.error("✗ 셀프 서버가 바깥에 여는 포트가 다르다: " + ports); process.exit(1); }
+const bridged = Object.entries(s).filter(([, v]) => "claude-bridge" in (v.networks ?? {})).map(([n]) => n).sort();
+if (bridged.join() !== "claude-bridge,worker") { console.error("✗ 셀프 서버의 claude-bridge 망에는 다리와 worker 만: " + bridged); process.exit(1); }
+const withToken = Object.entries(s).filter(([, v]) => "CLAUDE_CODE_OAUTH_TOKEN" in (v.environment ?? {})).map(([n]) => n);
+if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
 '
 echo "✓ compose 검사 통과"

@@ -8,7 +8,7 @@ flowchart LR
     api --> db[(DB · 큐 · 파일)]
     worker --> db
   end
-  worker --> model[모델: API 키 · Ollama · 연습용]
+  worker --> model[모델: API 키 · Ollama · 연습용 · 내 구독 다리]
 ```
 
 ## 준비물
@@ -31,7 +31,7 @@ cd pickle-clone
 
 ## 2. 모델 고르기
 
-`pickle-clone` 폴더에 이름이 `.env` 인 파일을 만들고, 아래 셋 중 **하나**를 넣는다. 윈도우는 `notepad .env` 로 만든다.
+`pickle-clone` 폴더에 이름이 `.env` 인 파일을 만들고, 아래 넷 중 **하나**를 넣는다. 윈도우는 `notepad .env` 로 만든다.
 
 **자기 API 키** — 모든 기능. 요금은 키의 주인에게 나온다.
 
@@ -45,6 +45,13 @@ ANTHROPIC_API_KEY=sk-ant-여기에-내-키
 LOCAL_MODEL_URL=http://ollama-host:11434
 LOCAL_MODEL_MAIN=<모델 이름>
 LOCAL_MODEL_LIGHT=<모델 이름>
+```
+
+**내 Claude 구독** — `claude setup-token` 의 값을 적는다. 내 구독을 나만 쓴다. [켜는 법과 쓰기 전에 볼 것](model-bridge.md).
+
+```
+COMPOSE_PROFILES=claude-bridge
+CLAUDE_CODE_OAUTH_TOKEN=<값>
 ```
 
 **연습용** — 키 없이 돈다. [정해 둔 말](dev-llm.md)만 알아듣는다.

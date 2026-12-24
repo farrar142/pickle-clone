@@ -666,6 +666,7 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 |---|---|---|
 | 자기 API 키 | `ANTHROPIC_API_KEY` | 전부 |
 | 로컬 모델(Ollama) | `LOCAL_MODEL_URL=http://ollama-host:11434`(compose 의 `extra_hosts: ollama-host:host-gateway`), `LOCAL_MODEL_USER_IDS=*`, `LOCAL_MODEL_MAIN`·`LIGHT` 를 받아 둔 모델 이름으로 | 도구 쓰기 품질은 모델에 달렸다(미확인) |
+| 내 Claude 구독 | `--profile claude-bridge`, `CLAUDE_CODE_OAUTH_TOKEN`. 다리의 내부 토큰은 `setup` 이 만들고 접속 코드 계정에만 켠다 | 구조화 출력을 뺀 전부([모델 다리](../model-bridge.md)) |
 | 스텁 | `--profile stub` | [정해 둔 말](../dev-llm.md)만. PC 도구를 부르는 말 몇 개를 더한다 |
 
 | 사양 | 값 |
