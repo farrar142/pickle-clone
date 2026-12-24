@@ -1,9 +1,10 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { authIdentities, invites, pcs, sessions, tasks, users, vaultKeys } from '@pickle/db';
+import { authIdentities, invites, pcs, phoneCalls, sessions, tasks, users, vaultKeys } from '@pickle/db';
 import { loadConfig } from '../src/config.js';
 import { MailError, MemoryMailSender } from '../src/mail/sender.js';
+import { MailService } from '../src/mail/service.js';
 import { runAccount } from '../src/password/account.js';
 import { lockUser, setPasswordHash } from '../src/password/cut.js';
 import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
@@ -178,6 +179,10 @@ describe('재설정', () => {
     const [pc] = await h.t.db.insert(pcs).values({ userId: me.userId, name: 'pc', pcPublicKey: 'k', phonePublicKey: 'p', cap: {}, version: '1' }).returning({ id: pcs.id });
     await h.t.db.insert(vaultKeys).values({ userId: me.userId, keyId: 'k', signPk: 's', logPk: 'l', accessUntil: new Date(h.clock.now + 3_600_000) });
     const [task] = await h.t.db.insert(tasks).values({ userId: me.userId, status: 'running' }).returning({ id: tasks.id });
+    const phones = await h.t.db
+      .insert(phoneCalls)
+      .values((['awaiting_approval', 'queued', 'completed'] as const).map((status) => ({ userId: me.userId, label: 'l', purpose: 'p', status })))
+      .returning({ id: phoneCalls.id });
 
     const d = device();
     const { body } = await resetStart(me.email, d);
@@ -192,9 +197,33 @@ describe('재설정', () => {
     expect((await h.t.db.select().from(pcs).where(eq(pcs.id, pc!.id)))[0]!.revokedAt).not.toBeNull();
     expect((await h.t.db.select().from(vaultKeys).where(eq(vaultKeys.userId, me.userId)))[0]!.accessUntil!.getTime()).toBe(h.clock.now);
     expect((await h.t.db.select().from(tasks).where(eq(tasks.id, task!.id)))[0]!.interrupt).toMatchObject({ kind: 'cancel' });
+    const after = new Map((await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.userId))).map((p) => [p.id, p.status]));
+    expect(phones.map((p) => after.get(p.id))).toEqual(['cancelled', 'cancelled', 'completed']);
     later();
     expect((await post('login', { email: me.email, password: PASSWORD, device: me.d })).body.error.code).toBe('credentials_invalid');
     expect((await post('login', { email: me.email, password: NEXT, device: me.d, trustToken: me.trustToken })).body.status).toBe('device_code_required');
+  });
+
+  it('메일 보내기 실패는 기록에만 남고 주소는 적지 않는다', async () => {
+    const me = await signup();
+    const ask = async (email: string) => {
+      const res = await resetStart(email, device());
+      await new Promise((r) => setImmediate(r));
+      later();
+      return [res.status, Object.keys(res.body)];
+    };
+    const from = printed.length;
+    sender.failure = new MailError('connect');
+    try {
+      await ask(me.email);
+      expect(await ask(me.email)).toEqual([200, ['flowId']]);
+      expect(await ask(newEmail())).toEqual([200, ['flowId']]);
+    } finally {
+      sender.failure = null;
+    }
+    const logged = printed.slice(from).join('\n');
+    expect(logged).toContain('"stage":"connect"');
+    expect(logged).not.toContain(me.email);
   });
 
   it('없는 주소도 같은 답이고 메일은 없다', async () => {
@@ -381,19 +410,15 @@ describe('로그인', () => {
 
   it('메일이 고장 나면 로그인은 있는 주소에 flowId 와 mail: false 를, 가입 시작은 503 을 준다', async () => {
     const me = await signup();
-    sender.failure = new MailError('connect');
+    const down = vi.spyOn(MailService.prototype, 'healthy', 'get').mockReturnValue(false);
     try {
       const d = device();
-      // 첫 로그인의 보내기가 실패하면서 상태가 고장이 된다.
-      await login(me.email, d);
-      await new Promise((r) => setImmediate(r));
-      later();
       const asked = await login(me.email, d);
       expect(asked.body).toMatchObject({ status: 'device_code_required', mail: false });
       expect((await post('login/verify', { flowId: asked.body.flowId, recoveryCode: me.recovery[1], device: d })).status).toBe(200);
       expect((await start(newEmail(), device())).body.error.code).toBe('mail_unavailable');
     } finally {
-      sender.failure = null;
+      down.mockRestore();
     }
   });
 });

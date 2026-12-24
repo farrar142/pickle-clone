@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, phoneCalls, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
 import { publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { cutLive } from '../liveCut.js';
@@ -41,12 +41,14 @@ export async function setPasswordHash(tx: DbExecutor, userId: string, passwordHa
   await tx.update(passwordCredentials).set({ passwordHash, updatedAt: at }).where(eq(passwordCredentials.userId, userId));
 }
 
-/** 재설정 때 로그인 밖의 권한까지 끊는다: PC, 금고의 위임 기한, 도는 작업. 커밋한 뒤 `announceAccountCut` 을 부른다. */
+/** 재설정 때 로그인 밖의 권한까지 끊는다: PC, 금고의 위임 기한, 도는 작업, 아직 울리지 않은 대행 전화(울리는 중·통화 중은 통화를 닫으며 끝난다). 커밋한 뒤 `announceAccountCut` 을 부른다. */
 export async function cutGrants(tx: DbExecutor, userId: string, at: Date): Promise<string[]> {
   const gone = await tx.update(pcs).set({ revokedAt: at }).where(and(eq(pcs.userId, userId), isNull(pcs.revokedAt))).returning({ id: pcs.id });
   // 승인했지만 PC 가 아직 가져가지 않은 등록.
   await tx.delete(pcPairings).where(sql`${pcPairings.approval}->>'userId' = ${userId}`);
   await tx.update(vaultKeys).set({ accessUntil: at }).where(eq(vaultKeys.userId, userId));
+  // 허락 카드는 worker 의 정리가 닫는다.
+  await tx.update(phoneCalls).set({ status: 'cancelled', endedAt: at }).where(and(eq(phoneCalls.userId, userId), inArray(phoneCalls.status, ['awaiting_approval', 'queued'])));
   await tx
     .update(tasks)
     .set({ interrupt: { kind: 'cancel', texts: [] } })
