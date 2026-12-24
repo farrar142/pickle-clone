@@ -34,7 +34,7 @@ export function pcToolSet(): ToolSet {
     pc_delete: tool({ description: 'PC 의 파일이나 폴더를 지운다.', inputSchema: obj({ path: PATH }, ['path']) }),
     pc_send_file: tool({ description: 'PC 의 파일을 사용자의 보관함으로 보낸다(10MB 까지).', inputSchema: obj({ path: PATH }, ['path']) }),
     pc_run: tool({
-      description: 'PC 에서 PowerShell 명령을 실행한다. explain 에는 무엇을 하는 명령인지 200자 안으로 쓴다. timeout 은 초(기본 120, 최대 600).',
+      description: 'PC 에서 PowerShell 명령을 실행한다. 글 파일의 내용은 명령(Get-Content, type)으로 읽지 말고 pc_read 로 읽는다(명령으로 읽으면 한글이 깨질 수 있다). explain 에는 무엇을 하는 명령인지 200자 안으로 쓴다. timeout 은 초(기본 120, 최대 600).',
       inputSchema: obj({ command: { type: 'string' }, explain: { type: 'string' }, cwd: { type: 'string' }, timeout: { type: 'integer' } }, ['command', 'explain']),
     }),
   };
