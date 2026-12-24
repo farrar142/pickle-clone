@@ -28,7 +28,7 @@ describe('내 탭 목록', () => {
     ['https://a.example.test/s/FAKEfakeFAKE-fake_0000FAKEfake', 'https://a.example.test/s/…'],
     ['https://a.example.test/blog/how-to-cook-kimchi-stew-2026', 'https://a.example.test/blog/how-to-cook-kimchi-stew-2026'],
     [`https://a.example.test/${encodeURIComponent('김치찌개 끓이기')}`, 'https://a.example.test/김치찌개 끓이기'],
-    ['file:///home/someone/secret.txt', undefined],
+    ['file:///tmp/secret.txt', undefined],
     ['chrome://settings/', undefined],
     ['data:text/html,hello', undefined],
   ])('%s', (url, shown) => {
