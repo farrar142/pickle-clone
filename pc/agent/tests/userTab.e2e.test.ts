@@ -194,6 +194,8 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
 
   it('붙지 않고 목록을 보고, 번호로 앞에 가져오고 닫는다', async () => {
     const { page } = await userOpens('/list?secret=1');
+    // 화면이 다 불려도 크롬의 탭 제목은 늦게 올 수 있다.
+    await expect.poll(async () => (await pickle.tabs!.list('/list')).tabs[0]?.title).toBe('내가 보던 글');
     const found = (await pickle.tabs!.list('/list')).tabs;
     expect(found).toMatchObject([{ title: '내가 보던 글', url: `${origin}/list`, usable: true, pickle: false }]);
     const { tab } = found[0]!;
