@@ -30,6 +30,15 @@ export const ASK_REASONS = [
   'use_tab',
   /** 사용자가 열어 둔 탭을 닫는다. */
   'close_tabs',
+  /** 처음 다루는 프로그램(명세 10 §5). */
+  'screen_app',
+  /** 보내기·올리기 직전(명세 10 §7). */
+  'send',
+  'pay',
+  /** 링크를 누른다. */
+  'link',
+  /** 글을 적은 프로그램에서 이름을 모르는 자리를 누른다. */
+  'unnamed',
 ] as const;
 export type AskReason = (typeof ASK_REASONS)[number];
 

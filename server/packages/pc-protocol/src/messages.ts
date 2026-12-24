@@ -1,4 +1,5 @@
 import type { AskReason, BlockCode, PcLevel, PcTab } from './judgment.js';
+import { isScreenCard, type PcAppView, type ScreenCard } from './screen.js';
 import type { SignedCap } from './signing.js';
 import { PC_LIMITS, type PcInput, type PcToolName } from './tools.js';
 
@@ -54,6 +55,8 @@ export interface PcAsk {
   targets?: PcTab[];
   /** 「실행」이 여기까지의 바깥 글을 푼다. 폰의 서명에 담는다. */
   outside?: number;
+  /** 화면 도구의 카드(명세 10). 있으면 서명 글은 `appGrantMessage`·`screenActMessage` 다. */
+  screen?: ScreenCard;
 }
 
 export interface PcOutput {
@@ -87,24 +90,37 @@ export type PcResult = { tainted: boolean; pcRead?: boolean; read?: boolean } & 
   | { status: 'rejected'; code: RejectCode; reason: string }
   /** 시작한 적은 있는데 결과를 모른다. 다시 실행하지 않는다. */
   | { status: 'unknown' }
+  /** 화면 도구만: 사용자가 만졌거나(`user`) PC 가 잠겨(`locked`) 멈췄다. `typed` 는 그때까지 적은 글자 수. */
+  | { status: 'paused'; why: 'user' | 'locked'; typed?: number }
 );
 
 export type ServerFrame =
   | { type: 'challenge'; nonce: string }
   /** 접속이 받아들여졌다. `cap` 은 서버가 가진 마지막 상한. */
-  | { type: 'ready'; cap: SignedCap | null }
+  /** `screen` 은 서버가 화면 조작을 안다는 뜻이다. PC 는 이것을 본 때에만 `screen_*`·`apps` 프레임을 보낸다. */
+  | { type: 'ready'; cap: SignedCap | null; screen?: boolean }
   | { type: 'cap'; cap: SignedCap }
   /** 앱에서 끊었다. PC 는 저장한 열쇠를 지운다. */
   | { type: 'revoked' }
   | ({ type: 'request'; uploadId: string } & PcCall)
   | { type: 'cancel'; id: string }
   /** 일이 끝났거나 내려놓았다: 그 일이 붙은 내 탭에서 뗀다. 옛 PC 는 모르는 프레임을 버린다. */
-  | { type: 'release'; taskId: string };
+  | { type: 'release'; taskId: string }
+  /** 다루는 프로그램의 목록을 달라, 하나를 거둬라. `nonce` 는 앱이 만든 것. */
+  | { type: 'apps_list'; id: string }
+  | { type: 'app_revoke'; id: string; appId: string; nonce: string };
 
 export type AgentFrame =
   | { type: 'auth'; pcId: string; signature: string; version: string }
   /** `INLINE_RESULT_LIMIT` 를 넘는 결과는 이 프레임 대신 `uploadId` 로 올린다(올린 것이 곧 답이다). */
-  | { type: 'response'; id: string; result: PcResult };
+  | { type: 'response'; id: string; result: PcResult }
+  /** 이 PC 가 화면을 다룰 수 있는가. */
+  | { type: 'screen_capability'; available: boolean }
+  /** 손을 뗐다, 잠겼다, PC 에서 멈췄다. 답을 받지 못했을 수 있으면 다시 접속한 뒤 또 보낸다. */
+  | { type: 'screen_idle' | 'screen_locked' | 'screen_stopped'; taskId: string }
+  | { type: 'apps'; id: string; apps: PcAppView[] }
+  /** `signature` 는 PC 열쇠의 `appRevokeMessage`. */
+  | { type: 'app_revoked'; id: string; appId: string; signature: string };
 
 const isTargets = (v: unknown): boolean =>
   v === undefined ||
@@ -115,8 +131,10 @@ export function isPcResult(v: unknown): v is PcResult {
   const r = v as { status?: unknown; tainted?: unknown; ok?: unknown; output?: { text?: unknown }; ask?: Partial<PcAsk>; code?: unknown; reason?: unknown } | null;
   if (!r || typeof r.tainted !== 'boolean') return false;
   if (r.status === 'done') return typeof r.ok === 'boolean' && typeof r.output?.text === 'string';
-  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && isTargets(r.ask.targets) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside));
+  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && isTargets(r.ask.targets) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside)) && (r.ask.screen === undefined || isScreenCard(r.ask.screen));
   if (r.status === 'blocked' || r.status === 'rejected') return typeof r.code === 'string' && typeof r.reason === 'string';
+  const p = v as { why?: unknown; typed?: unknown };
+  if (r.status === 'paused') return (p.why === 'user' || p.why === 'locked') && (p.typed === undefined || Number.isSafeInteger(p.typed));
   return r.status === 'unknown';
 }
 
