@@ -124,6 +124,7 @@ class SchedulesScreenTest {
         bubble()
         await("예약 삭제")
         rule.onNodeWithText("예약 삭제").performClick()
+        await("「상영 시간표 찾기」 예약을 삭제할까요?")
         rule.onNodeWithText("삭제").performClick()
         await("삭제했어요")
     }

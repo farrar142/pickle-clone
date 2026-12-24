@@ -24,6 +24,7 @@ import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.deleteSchedule
 import kr.co.sandcorp.pickle.protocol.scheduleRuns
+import kr.co.sandcorp.pickle.protocol.schedules
 
 /** 「예약했어요」처럼 만든 것을 알리는 피클의 말은 `body.scheduleId` 를 싣는다. */
 private val ChatItem.scheduleId: String?
@@ -63,15 +64,26 @@ internal fun BubbleExtras(item: ChatItem) {
         return
     }
     if (!checked) return
+    var target by rememberSaveable(id) { mutableStateOf<String?>(null) }
     PickleButton(
         stringResource(if (item.isBriefing) R.string.schedules_remove_briefing else R.string.schedules_remove),
-        onClick = { confirming = true },
+        // 말풍선에는 예약 이름이 없어 목록에서 찾는다. 끝난 예약이거나 못 읽으면 이름 없이 묻는다.
+        onClick = {
+            if (item.isBriefing) confirming = true else scope.launch {
+                val r = server.sessions.authorized { server.api.schedules(it) }
+                target = (r as? ApiResult.Ok)?.value?.firstOrNull { it.id == id }?.title
+                confirming = true
+            }
+        },
         kind = if (item.isBriefing) ButtonKind.Text else ButtonKind.TextDanger,
     )
     if (failed) Text(stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_failed else R.string.schedules_remove_failed), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
     if (confirming) {
         PickleConfirmDialog(
-            title = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_confirm else R.string.schedules_delete_confirm),
+            title = when {
+                item.isBriefing -> stringResource(R.string.schedules_stop_briefing_confirm)
+                else -> target?.let { stringResource(R.string.schedules_delete_title, it) } ?: stringResource(R.string.schedules_delete_confirm)
+            },
             message = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_warning else R.string.schedules_delete_warning),
             confirm = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing else R.string.schedules_delete),
             dismiss = stringResource(R.string.cancel),
