@@ -333,6 +333,14 @@ describe('승인', () => {
     expect(systems.at(-1)).toContain('반영하지 못했다');
   });
 
+  it('답을 만드는 사이에 눌린 PC 명령 카드는 말풍선이 없어도 알아챈다', async () => {
+    const u = await userWithCards(MUG);
+    const press = async (requestId: string) => e.t.db.update(permissionRequests).set({ kind: 'pc', pc: { type: 'approve', request: {} as never }, status: 'answered', optionId: 'run', answerText: '실행', answeredBy: 'button', answeredAt: new Date(Date.now() + 1000) }).where(eq(permissionRequests.id, requestId));
+    const said = await u.say('하나 더 있으면 좋겠는데', async ({ id, n }) => (n === 1 ? (await press(id(MUG)), textReply('실행할까요?')) : textReply('이미 진행했어요')));
+    expect(said).toEqual(['이미 진행했어요']);
+    expect(systems.at(-1)).toContain('반영하지 못했다');
+  });
+
   it('차례가 끝나면 판정 중 표시를 치운다', async () => {
     const u = await userWithCards(MUG);
     const messageId = await u.post('하나 더');

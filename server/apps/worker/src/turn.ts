@@ -419,12 +419,14 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
 async function buttonAnswersAfter(deps: ChatDeps, userId: string, seq: number): Promise<Array<{ title: string; rows: Array<{ label: string; value: string }>; answer: string }>> {
   const bubbles = await deps.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), like(messages.clientId, 'perm:%'), gt(messages.seq, seq)));
   const ids = bubbles.map((b) => (b.body as { permission?: { requestId?: string } }).permission?.requestId).filter((id): id is string => !!id);
-  if (ids.length === 0) return [];
+  // PC 명령 카드의 답은 말풍선이 없어 답한 때로 본다.
+  const said = deps.db.select({ at: messages.createdAt }).from(messages).where(and(eq(messages.userId, userId), eq(messages.seq, seq)));
+  const pcCommand = and(eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`, eq(permissionRequests.answeredBy, 'button'), gt(permissionRequests.answeredAt, sql`(${said})`));
   const rows = await deps.db
     .select({ title: permissionRequests.title, rows: permissionRequests.rows, answer: permissionRequests.answerText })
     .from(permissionRequests)
     .innerJoin(tasks, eq(tasks.id, permissionRequests.taskId))
-    .where(and(eq(permissionRequests.userId, userId), inArray(permissionRequests.id, ids), isNull(tasks.peerErrandId)));
+    .where(and(eq(permissionRequests.userId, userId), ids.length > 0 ? or(inArray(permissionRequests.id, ids), pcCommand) : pcCommand, isNull(tasks.peerErrandId)));
   return rows.map((r) => ({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, answer: r.answer ?? '' }));
 }
 

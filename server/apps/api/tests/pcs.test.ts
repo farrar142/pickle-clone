@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { cards, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
+import { cards, messages, pcCommands, pcs, permissionRequests, tasks } from '@pickle/db';
 import { createPermissionCardTx, createTaskCard, WsPcDirectory } from '@pickle/events';
 import { INLINE_RESULT_LIMIT, MAX_PCS, pairCodeHash, type PcCall, type PcListResponse, type PairLookupResponse } from '@pickle/pc-protocol';
 import { FakePc, FakePhone } from '@pickle/pc-protocol/testing';
+import { answerPermission } from '../src/permission.js';
 import { bearer, createHarness, newSession, type Harness, type Session } from './helpers.js';
 
 const call = (over: Partial<PcCall> = {}): PcCall => ({ id: randomUUID(), taskId: randomUUID(), seq: 1, tool: 'pc_list', input: { path: '피클' }, level: 'ask_when_needed', tainted: false, ...over });
@@ -99,7 +100,22 @@ describe('PC 등록과 접속', () => {
     const [r] = await h.t.db.select().from(permissionRequests).where(eq(permissionRequests.id, w.requestId));
     expect(r).toMatchObject({ status: 'answered', optionId: 'run', answeredBy: 'button', pc: { signature: w.signature } });
     const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
-    expect(card!.state).toMatchObject({ status: 'answered' });
+    expect(card!.state).toMatchObject({ status: 'answered', resultText: '내 답: 실행' });
+    expect(await bubblesOf(w.requestId)).toEqual([]);
+  });
+
+  const bubblesOf = (requestId: string) => h.t.db.select({ id: messages.id }).from(messages).where(eq(messages.clientId, `perm:${requestId}`));
+
+  it('명령 카드의 거절도 말풍선 없이 카드에 남는다', async () => {
+    h.clock.now += 61_000;
+    const u = await user();
+    const { pcId } = await register(u);
+    const w = await waitingApproval(u, pcId);
+    const deps = { db: h.t.db, redis: h.redis, now: () => h.clock.now };
+    expect(await answerPermission(deps, { userId: u.userId, requestId: w.requestId, optionId: 'deny' })).toBe('ok');
+    const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
+    expect(card!.state).toMatchObject({ status: 'answered', declined: true });
+    expect(await bubblesOf(w.requestId)).toEqual([]);
   });
 
   it('바깥 글을 푸는 서명과 옛 앱의 서명을 모두 받고, 번호를 바꾼 서명은 받지 않는다', async () => {
