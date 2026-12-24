@@ -1,5 +1,9 @@
 package app.pickleclone
 
+import app.pickleclone.protocol.UserSummary
+import app.pickleclone.protocol.RedeemResponse
+import app.pickleclone.protocol.LoginButton
+import app.pickleclone.EmailStep
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -44,6 +48,15 @@ class StartScreenshotTest {
         "start-02-invite" to { InviteScreen(null, false, {}, {}, linkCode = "PKL-7Q2M") },
         "start-03-invite-error" to { InviteScreen(UiError.InviteInvalid, false, {}, {}, linkCode = "PKL-0000") },
         "start-04-login" to { LoginScreen(null, false, {}, {}) },
+        "start-04b-invite-code" to { InviteScreen(null, false, {}, {}, onUseCode = {}) },
+        "start-04c-access-code" to { SelfCodeScreen(null, false, {}, onChangeServer = null, onBack = {}) },
+        "email-01-login" to { EmailLoginScreen(null, false, listOf(LoginButton("google", "Google로 계속하기")), { _, _ -> }, {}, {}, {}, {}) },
+        "email-02-address" to { EmailStep(EmailStep.Address) },
+        "email-03-code" to { EmailStep(EmailStep.SignupCode("me@example.com", "f")) },
+        "email-04-password" to { EmailStep(EmailStep.NewPassword("me@example.com", "s")) },
+        "email-05-recovery" to { EmailStep(EmailStep.Recovery(List(10) { "ABCD-EF%02d".format(it) }, RedeemResponse("a", "r", 1, UserSummary("u", "", "terms")))) },
+        "email-06-mail-failed" to { EmailStep(EmailStep.DeviceCode("me@example.com", "f", mail = false)) },
+        "email-07-reset" to { EmailStep(EmailStep.Reset("me@example.com", "f", mail = true)) },
         "start-05-terms" to { TermsScreen(null, false) {} },
         "start-06-profile" to { ProfileScreen(null, false) { _, _ -> } },
         "start-08-pickle-name" to { PickleNameScreen(null, false) {} },
@@ -55,6 +68,9 @@ class StartScreenshotTest {
         "key-05-done" to { KeyScreen(SetupState.Replaced) },
         "key-06-failed" to { KeyScreen(SetupState.Failed(VaultError.Network, creating = true)) },
     )
+
+    @Composable
+    private fun EmailStep(step: EmailStep) = EmailStepScreen(step, null, false, {}, {}, {}, {}, {}, { _, _, _ -> }, {}, {})
 
     private fun save(view: View, name: String) {
         val dir = System.getProperty("pickle.screenshotDir").orEmpty()
@@ -81,6 +97,10 @@ class StartScreenshotTest {
         rule.setContent { PickleTheme { ProfileScreen(null, false) { _, _ -> } } }
         rule.onNodeWithText("다음").assertIsDisplayed()
     }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-xhdpi", fontScale = 2f)
+    fun 큰_글씨_화면() = shootAll("-large")
 
     @Test
     fun 밝은_화면() = shootAll("")

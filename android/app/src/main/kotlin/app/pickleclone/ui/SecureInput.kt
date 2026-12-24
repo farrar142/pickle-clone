@@ -50,12 +50,19 @@ internal tailrec fun Context.activity(): Activity? = when (this) {
 
 /** 이것이 화면에 있는 동안 `FLAG_SECURE` 를 걸고 Autofill 에서 뺀다(명세 §2·§10). */
 @Composable
-fun SecureScreen() {
+fun SecureScreen() = Secured(blockAutofill = true)
+
+/** 화면 캡처만 막는다: 비밀번호 관리자·자동 채우기는 써야 하는 로그인 화면(명세 09 §11). */
+@Composable
+fun CaptureBlock() = Secured(blockAutofill = false)
+
+@Composable
+private fun Secured(blockAutofill: Boolean) {
     val view = LocalView.current
     DisposableEffect(view) {
         val window = view.context.activity()?.window
         val autofill = view.importantForAutofill
-        view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (blockAutofill) view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (window != null) {
             secured[window] = (secured[window] ?: 0) + 1
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
