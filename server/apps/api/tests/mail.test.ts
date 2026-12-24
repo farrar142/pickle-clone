@@ -160,30 +160,25 @@ describe('MailService', () => {
     expect(mail.healthy).toBe(true);
   });
 
-  it('보내기 실패는 고장, 연결 검사가 되면 정상', async () => {
+  it.each(['auth', 'connect', 'message', 'recipient'] as const)('%s 단계의 보내기 실패는 기록만 남기고 상태를 바꾸지 않는다', async (stage) => {
+    const { sender, mail } = await service();
+    sender.failure = new MailError(stage, 535);
+    await mail.deliver(MAIL, { purpose: 'device', userId: 'u1', flowId: 'f1' });
+    expect(mail.healthy).toBe(true);
+    expect(logs).toEqual([expect.objectContaining({ event: 'mail', purpose: 'device', userId: 'u1', flowId: 'f1', stage, code: 535 })]);
+    expect(JSON.stringify(logs)).not.toContain(TO);
+  });
+
+  it('시작할 때 연결이 안 되면 던지지 않고 고장, 연결 검사가 되면 정상', async () => {
     const { sender, mail } = await service();
     sender.failure = new MailError('auth', 535);
-    await mail.deliver(MAIL, { purpose: 'device', userId: 'u1', flowId: 'f1' });
+    await mail.start();
     expect(mail.healthy).toBe(false);
     expect(await mail.reserve('device')).toBe(false);
-    expect(logs[0]).toEqual({ event: 'mail', purpose: 'device', userId: 'u1', flowId: 'f1', stage: 'auth', code: 535, hint: 'MAIL_USER·MAIL_PASSWORD' });
+    expect(logs[0]).toEqual({ event: 'mail', stage: 'auth', code: 535, hint: 'MAIL_USER·MAIL_PASSWORD' });
     sender.failure = null;
     await vi.waitFor(() => expect(mail.healthy).toBe(true), { interval: 2 });
     expect(await mail.reserve('device')).toBe(true);
-  });
-
-  it('받는 주소 하나의 거절은 상태를 바꾸지 않는다', async () => {
-    const { sender, mail } = await service();
-    sender.failure = new MailError('recipient', 550);
-    await mail.deliver(MAIL, { purpose: 'reset' });
-    expect(mail.healthy).toBe(true);
-  });
-
-  it('시작할 때 연결이 안 되면 던지지 않고 고장', async () => {
-    const { sender, mail } = await service();
-    sender.failure = new MailError('connect');
-    await mail.start();
-    expect(mail.healthy).toBe(false);
   });
 
   it('로그에 주소·제목·본문·비밀번호·서버 글이 없다', async () => {

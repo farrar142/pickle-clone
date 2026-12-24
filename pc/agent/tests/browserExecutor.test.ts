@@ -136,3 +136,57 @@ describe('새 사이트', () => {
     expect(h.opened).toHaveLength(2);
   });
 });
+
+describe('내 탭과 실행', () => {
+  const call = (tool: string, input: object = {}) => ({ taskId: 't', seq: 1, tool, input }) as unknown as PcCall;
+  const signal = () => new AbortController().signal;
+  function borrowing() {
+    let relay!: Pick<RelayOptions, 'onDetached'>;
+    const log: string[] = [];
+    const stopped: string[] = [];
+    let onMine = false;
+    const session = {
+      get onMine() {
+        return onMine;
+      },
+      lend: async () => void (onMine = true),
+      own: () => void (onMine = false),
+      open: async (url: string) => (log.push(`open ${url}`), (onMine = false), { url, title: '', status: 200 }),
+      takeTabMoved: () => false,
+      vault: { redact: async (s: string) => s },
+      text: async () => '',
+      screenshot: async () => new Uint8Array(),
+    } as unknown as PickleBrowser['session'];
+    const tabs = { info: async () => ({ title: '내 탭', url: 'https://mine.example.com/', frames: [], pickle: false, discarded: false }), surface: async () => false, tabIdOf: (n: number) => n } as unknown as NonNullable<PickleBrowser['tabs']>;
+    const executor = createBrowserExecutor({
+      connect: async (o) => {
+        relay = o;
+        return { session, tabs, borrow: async () => 'id', release: async () => {}, raise: async () => {}, close: async () => {} };
+      },
+      onStopped: (taskId) => stopped.push(taskId),
+    });
+    return { executor, log, stopped, detach: (reason: string) => relay.onDetached!(reason) };
+  }
+
+  it('탭 도구의 승인(빈 주소)은 새로 열지 않고 붙는다', async () => {
+    const h = borrowing();
+    const r = await h.executor.execute(call('browser_use_tab', { tab: 1 }), { signal: signal(), tainted: false, approved: '' });
+    expect(r).toMatchObject({ ok: true, read: false });
+    expect(h.log).toEqual([]);
+  });
+
+  it('내 탭을 읽으면 「내 탭 읽음」을 남기고, 여는 것은 피클 탭이라 남기지 않는다', async () => {
+    const h = borrowing();
+    await h.executor.execute(call('browser_use_tab', { tab: 1 }), { signal: signal(), tainted: false });
+    expect(await h.executor.execute(call('browser_screenshot'), { signal: signal(), tainted: false })).toMatchObject({ ok: true, tabRead: true });
+    const opened = await h.executor.execute(call('browser_open', { url: 'https://example.com/' }), { signal: signal(), tainted: false });
+    expect(opened.tabRead).toBeUndefined();
+  });
+
+  it('도구 사이에 「취소」해도 붙어 있던 일을 멈춘다', async () => {
+    const h = borrowing();
+    await h.executor.execute(call('browser_use_tab', { tab: 1 }), { signal: signal(), tainted: false });
+    h.detach('canceled_by_user');
+    expect(h.stopped).toEqual(['t']);
+  });
+});

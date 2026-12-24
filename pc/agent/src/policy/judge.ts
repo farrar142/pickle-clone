@@ -122,8 +122,9 @@ const unavailableTab = (reason = '그 탭은 다룰 수 없어요. 목록을 다
 
 /** 판정 표의 내 탭에 붙기·다루기. 붙어 있어도 호출마다 지금 주소를 본다. */
 async function judgeTab(query: JudgeQuery, facts: TabFacts, { approvals, resolve }: NonNullable<JudgeDeps['tabs']>): Promise<Verdict> {
-  if (facts.unusable) return unavailableTab('이 화면은 읽거나 누를 수 없어요.');
+  if (facts.unusable) return unavailableTab(facts.why ?? '이 화면은 읽거나 누를 수 없어요.');
   const { taskId, level } = query;
+  if (facts.from !== undefined) approvals.inherit(taskId, facts.from, facts.tab, facts.url);
   const reasons: AskReason[] = [];
   if (level === 'ask_always' && !approvals.attached(taskId, facts.tab, facts.url)) reasons.push('use_tab', ...(unreleased(query) ? (['tainted'] as const) : []));
   if (!approvals.home(taskId, facts.url)) {

@@ -121,6 +121,7 @@ export function connectPc(registration: Registration, runtime: PcRuntime, versio
     } else if (frame.type === 'cap') runtime.acceptCap(frame.cap);
     else if (frame.type === 'revoked') revoked = true;
     else if (frame.type === 'cancel') runtime.cancel(frame.id);
+    else if (frame.type === 'release') runtime.endTask(frame.taskId);
     else if (frame.type === 'request' && !revoked) {
       // 올리기가 실패하면 답이 없는 것과 같다: 서버가 다시 붙을 때 다시 묻는다.
       void runtime.handle(toCall(frame)).then((result) => answer(frame.id, frame.uploadId, result)).catch(() => socket.close());

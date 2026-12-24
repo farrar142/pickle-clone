@@ -14,6 +14,7 @@ import { findInstalledChrome, launchChrome } from './chromeLaunch.js';
 import { loadPlaces } from './files/lookup.js';
 import { createWindowsRuntime } from './files/windows.js';
 import type { PolicyPlaces } from './policy/rules.js';
+import type { UserTabs } from './policy/tabs.js';
 import { extensionIdOf, registerWindowsHost, writeHostFiles } from './nativeHost.js';
 import { connectPickleBrowser } from './pickleBrowser.js';
 import { bindPopup } from './popup.js';
@@ -47,16 +48,26 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
   let update = (): void => {};
   let pages: BrowserExecutor | undefined;
   const chrome = findInstalledChrome();
+  /** 내 탭의 사실은 실행이 쥔 브라우저 연결에서 온다. */
+  const tabs: UserTabs = { enabled: () => pages!.tabs.enabled(), find: (tab) => pages!.tabs.find(tab), current: (taskId) => pages!.tabs.current(taskId) };
   const runtime = createWindowsRuntime({
     pcId: config.pcId,
     userId: config.userId,
     phonePublicKey: config.phonePublicKey,
     places,
     stateDir: join(dir, 'state'),
+    tabs,
+    onTool: (taskId, on) => pages?.touch(taskId, on),
+    onRelease: (taskId) => void pages?.release(taskId),
     browser: (sites) => {
       pages = createBrowserExecutor({
         sites,
         onCanceled: () => runtime.cancelAll(),
+        onStopped: (taskId) => runtime.halt(taskId),
+        myTabs: {
+          enabled: () => bridge.userTabs(),
+          outdated: () => (bridge.extensionVersion() ?? version) !== version,
+        },
         connect: (relay) => connectPickleBrowser(bridge, { relay, ...(chrome ? { launch: () => void launchChrome(chrome) } : {}) }),
       });
       return pages.execute;
@@ -75,7 +86,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
     return accepted;
   };
   update = bindPopup(bridge, runtime, {
-    status: () => ({ pcName: config.name, displayName: config.displayName, online, running }),
+    status: () => ({ pcName: config.name, displayName: config.displayName, online, running, userTabs: true, version }),
     saveFixed: (level) => saveLowered(dir, level),
     disconnect: () => forgetConfig(dir),
   });
@@ -87,6 +98,8 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
     signal,
     onOnline: (value) => {
       online = value;
+      // 서버와 끊기면 내 탭에 붙어 있지 않는다.
+      if (!value) void pages?.release();
       update();
     },
   });

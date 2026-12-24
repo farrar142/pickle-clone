@@ -12,6 +12,8 @@ export interface BrowserVaultOptions {
   context: BrowserContext;
   /** 지금 다루는 탭 */
   page: () => Page;
+  /** 사용자가 연 내 탭인가. */
+  mine?: (page: Page) => boolean;
   /** 스테이징 가짜 사이트만(`VAULT_ALLOW_HTTP_HOSTS`). */
   allowHttpHosts: string[];
   /** 컨테이너 자신을 막는 감시가 켜져 있다. 꺼져 있으면 로그인 상태를 넣지 않는다. */
@@ -284,13 +286,19 @@ export class BrowserVault implements VaultComputer {
   async liveValues(): Promise<string[]> {
     const now: string[] = [];
     for (const page of this.o.context.pages()) {
-      for (const frame of page.frames().filter(hasDocument)) {
-        const fields = await this.ask('password_fields', () => frame.$$('input[type=password]'), []);
-        for (const field of fields) {
-          now.push(await this.valueOf('password_value', field));
-          void field.dispose().catch(() => {});
+      // 내 탭에서는 일회용 코드·카드 번호·보안 번호 칸의 값도 가린다(명세 08 §6).
+      const mine = this.o.mine?.(page) ?? false;
+      const read = async (): Promise<void> => {
+        for (const frame of page.frames().filter(hasDocument)) {
+          const fields = await this.ask('password_fields', () => frame.$$(mine ? FIELD_SELECTOR : 'input[type=password]'), []);
+          for (const field of fields) {
+            now.push(await this.valueOf('password_value', field));
+            void field.dispose().catch(() => {});
+          }
         }
-      }
+      };
+      // 대상이 아닌 내 탭이 멈춰 있어도 다른 도구는 돈다.
+      await (mine && page !== this.o.page() ? read().catch(() => {}) : read());
     }
     for (const h of this.filled) now.push(await this.valueOf('filled_value', h));
     for (const v of now) if (v.length >= REMEMBER) this.seen.add(v);

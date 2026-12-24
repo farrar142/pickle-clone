@@ -279,6 +279,18 @@ describe('내 탭(§8)', () => {
     expect(approvals.attached('t', 2, MAIL.url)).toBe(false);
   });
 
+  it('내 탭이 연 탭은 연 탭의 「매번」 승인을 처음 한 번 그 출처로 물려받는다', async () => {
+    const d = deps();
+    const { approvals } = d.tabs;
+    approvals.remember('t', [{ tab: 1, title: '', url: MAIL.url }], ['use_tab']);
+    approvals.inherit('t', 1, 2, 'https://pop.example.com/a');
+    expect(approvals.attached('t', 2, 'https://pop.example.com/b')).toBe(true);
+    approvals.inherit('t', 1, 2, 'https://next.example.com/');
+    expect(approvals.attached('t', 2, 'https://next.example.com/')).toBe(false);
+    approvals.inherit('u', 1, 2, 'https://pop.example.com/');
+    expect(approvals.attached('u', 2, 'https://pop.example.com/')).toBe(false);
+  });
+
   it('탭 주소: 쿼리·조각·계정을 빼고 긴 무작위 조각을 가린다', () => {
     expect(tabAddress('https://u:p@docs.example.com:8443/d/1aZ9xQ2mLk8RtY7wPb3c/edit?usp=x#h')).toBe('https://docs.example.com:8443/d/…/edit');
     expect(tabAddress('https://example.com/r/123e4567-e89b-12d3-a456-426614174000')).toBe('https://example.com/r/…');
