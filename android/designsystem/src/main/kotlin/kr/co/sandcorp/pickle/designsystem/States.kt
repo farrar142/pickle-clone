@@ -144,8 +144,7 @@ fun BottomDock(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
 fun PickleField(
     value: String,
     onValueChange: (String) -> Unit,
-    /** 위에 [SectionTitle] 이 있어 이름이 겹치면 null. */
-    label: String?,
+    label: String,
     modifier: Modifier = Modifier,
     error: String? = null,
     help: String? = null,
@@ -154,16 +153,18 @@ fun PickleField(
     isError: Boolean = error != null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
+    /** 위에 [SectionTitle] 이 있어 이름이 겹치면 false. 접근성 이름은 남는다. */
+    showLabel: Boolean = true,
 ) {
     val under = error ?: help
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
         // 이름은 칸의 접근성 이름으로 한 번만 읽는다.
-        if (label != null) Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        if (showLabel) Text(label, Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth().semantics {
-                if (label != null) contentDescription = label
+                contentDescription = label
                 if (error != null) error(error)
             },
             enabled = enabled,
