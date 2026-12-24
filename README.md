@@ -249,7 +249,7 @@ ASSETLINKS_EXTRA_SHA256=<서명 키의 SHA256 지문>
 ```
 COMPOSE_PROFILES=stub
 ANTHROPIC_BASE_URL=http://stub-llm:8092/v1
-ANTHROPIC_API_KEY=fake-stub-key
+ANTHROPIC_API_KEY=fake-dev-llm-key
 DEV_LLM_ALLOW=1
 ```
 
