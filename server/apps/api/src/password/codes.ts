@@ -1,11 +1,12 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { and, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { authCodes, generateInviteCode, hashInviteCode, recoveryCodes, trustedDevices, type DbExecutor } from '@pickle/db';
 import type { Mail } from '../mail/sender.js';
 
 export const CODE_TTL_MS = 10 * 60_000;
 const CODE_ATTEMPTS = 5;
 const RECOVERY_CODES = 10;
+const OPERATOR_CODE_TTL_MS = 15 * 60_000;
 
 export type CodePurpose = (typeof authCodes.$inferSelect)['purpose'];
 export type CodeFlow = typeof authCodes.$inferSelect;
@@ -103,6 +104,11 @@ export async function newRecoveryCodes(db: DbExecutor, userId: string): Promise<
   return codes;
 }
 
+/** 가지고 있던 복구 코드를 버린다. `account recover` 가 낸 것은 남긴다. */
+export async function dropSavedRecoveryCodes(db: DbExecutor, userId: string): Promise<void> {
+  await db.delete(recoveryCodes).where(and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.expiresAt)));
+}
+
 /** 복구 코드를 한 번만 쓴다. */
 export async function useRecoveryCode(db: DbExecutor, userId: string, code: string, now: Date): Promise<boolean> {
   const rows = await db
@@ -138,8 +144,41 @@ export const existsMail = (to: string): Mail => ({
   text: '이 주소로 가입하려는 요청이 있었어요. 이미 계정이 있으니 앱에서 로그인해 주세요. 비밀번호를 잊었다면 「비밀번호를 잊었어요」를 누르세요.\n\n요청한 적이 없다면 이 메일은 무시해 주세요.',
 });
 
+const noticeMail = (to: string, subject: string, what: string): Mail => ({
+  to,
+  subject,
+  text: `${what}\n\n직접 한 것이 아니라면 앱에서 비밀번호를 새로 정해 주세요.`,
+});
+
+export const passwordChangedMail = (to: string): Mail => noticeMail(to, '비밀번호가 바뀌었어요', '피클 비밀번호를 새로 정했어요. 다른 기기는 다시 로그인해야 해요.');
+
+export const addedMail = (to: string): Mail => noticeMail(to, '이메일 로그인을 더했어요', '피클 계정에 이 주소의 로그인을 더했어요.');
+
 export const newDeviceMail = (to: string): Mail => ({
   to,
   subject: '새 기기에서 로그인했어요',
   text: '새 기기에서 피클에 로그인했어요. 직접 한 것이 아니라면 앱에서 비밀번호를 새로 정해 주세요.',
 });
+
+/** `account recover` 의 코드: 15분짜리 하나. 앞서 낸 것은 버린다. */
+export async function newOperatorCode(db: DbExecutor, userId: string, now: Date): Promise<string> {
+  const code = generateInviteCode();
+  await db.delete(recoveryCodes).where(and(eq(recoveryCodes.userId, userId), isNotNull(recoveryCodes.expiresAt)));
+  await db.insert(recoveryCodes).values({ userId, codeHash: hashInviteCode(code), expiresAt: new Date(now.getTime() + OPERATOR_CODE_TTL_MS) });
+  return code;
+}
+
+/** 쓸 수 있는 복구 코드인가(쓰지는 않는다). `operator` 면 `account recover` 가 낸 것. */
+export async function findRecoveryCode(db: DbExecutor, userId: string, code: string, now: Date): Promise<'operator' | 'saved' | null> {
+  const [row] = await db
+    .select({ expiresAt: recoveryCodes.expiresAt })
+    .from(recoveryCodes)
+    .where(and(eq(recoveryCodes.userId, userId), eq(recoveryCodes.codeHash, hashInviteCode(code)), isNull(recoveryCodes.usedAt), or(isNull(recoveryCodes.expiresAt), gt(recoveryCodes.expiresAt, now))))
+    .limit(1);
+  return row ? (row.expiresAt ? 'operator' : 'saved') : null;
+}
+
+export async function countRecoveryCodes(db: DbExecutor, userId: string): Promise<number> {
+  const rows = await db.select({ id: recoveryCodes.id }).from(recoveryCodes).where(and(eq(recoveryCodes.userId, userId), isNull(recoveryCodes.usedAt), isNull(recoveryCodes.expiresAt)));
+  return rows.length;
+}

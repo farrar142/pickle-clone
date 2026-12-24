@@ -70,3 +70,38 @@ export interface LoginVerifyRequest {
   recoveryCode?: string;
   device: LoginDevice;
 }
+
+/** 재설정 시작. 답은 \`CodeFlowResponse\` 이고 주소가 있든 없든 같다. */
+export interface ResetStartRequest {
+  email: string;
+  device: LoginDevice;
+}
+
+/** 메일 코드(\`flowId\`,\`code\`) 또는 복구 코드(\`recoveryCode\`). 답은 세션과 \`trustToken\`. */
+export interface ResetCompleteRequest {
+  email: string;
+  password: string;
+  flowId?: string;
+  code?: string;
+  recoveryCode?: string;
+  device: LoginDevice;
+}
+
+/** 로그인한 계정의 이메일 로그인. \`email\` 이 null 이면 아직 없다. */
+export interface PasswordStatusResponse {
+  email: string | null;
+  recoveryCodesLeft: number;
+}
+
+/** \`add\` 뒤. 답은 \`recoveryCodes\` 와 \`trustToken\`. */
+export interface AddVerifyRequest {
+  flowId: string;
+  code: string;
+  password: string;
+  device: LoginDevice;
+}
+
+export interface ChangePasswordRequest {
+  currentPassword: string;
+  password: string;
+}

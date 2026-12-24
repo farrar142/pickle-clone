@@ -22,7 +22,6 @@ sealed interface ApiResult<out T> {
     data class NetworkError(val cause: Throwable) : ApiResult<Nothing>
 }
 
-enum class Provider(val wire: String) { GOOGLE("google"), KAKAO("kakao") }
 
 /** 서버 REST 호출. 인증이 필요한 호출은 액세스 토큰을 받는다(갱신은 [SessionManager] 가 맡는다). */
 class PickleApi(
@@ -33,10 +32,10 @@ class PickleApi(
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     /** Custom Tabs 로 열 로그인 시작 주소. */
-    fun startUrl(provider: Provider, appChallenge: String, inviteToken: String?): String =
+    fun startUrl(provider: String, appChallenge: String, inviteToken: String?): String =
         baseUrl.newBuilder()
             .addPathSegments("auth/start")
-            .addQueryParameter("provider", provider.wire)
+            .addQueryParameter("provider", provider)
             .addQueryParameter("app_challenge", appChallenge)
             .apply { if (inviteToken != null) addQueryParameter("invite_token", inviteToken) }
             .build()
@@ -51,8 +50,16 @@ class PickleApi(
         send(post("v1/auth/ticket/redeem", WireJson.encodeToString(request))) { WireJson.decodeFromString<RedeemResponse>(it) }
 
     /** 셀프 서버의 접속 코드 로그인(명세 08 §16). 응답은 티켓 교환과 같다. */
+    /** 이 서버가 켠 로그인 방식. 이 경로가 없는 옛 서버는 404. */
+    suspend fun authMethods(): ApiResult<AuthMethodsResponse> =
+        send(Request.Builder().url(url("v1/auth/methods")).get().build()) { WireJson.decodeFromString<AuthMethodsResponse>(it) }
+
     suspend fun selfLogin(code: String, device: Device): ApiResult<RedeemResponse> =
         send(post("v1/auth/self", WireJson.encodeToString(SelfLoginRequest(code, device)))) { WireJson.decodeFromString<RedeemResponse>(it) }
+
+    /** 자체 로그인(명세 09 §5). `path` 는 `signup/start`·`signup/verify`·`signup/complete`·`login`·`login/verify`. */
+    suspend fun password(path: String, request: PasswordRequest): ApiResult<PasswordResponse> =
+        send(post("v1/auth/password/$path", WireJson.encodeToString(request))) { WireJson.decodeFromString<PasswordResponse>(it) }
 
     suspend fun refresh(refreshToken: String): ApiResult<TokenPair> =
         send(post("v1/auth/refresh", WireJson.encodeToString(RefreshRequest(refreshToken)))) { WireJson.decodeFromString<TokenPair>(it) }
