@@ -65,6 +65,7 @@ class ComponentScreenshotTest {
         "tabs" to {
             Column {
                 TopTabs(listOf("아티팩트", "미디어"), 0, {})
+                TopTabs(listOf("최소", "중간", "최고"), 1, {}, marked = 0, mark = "사용 중")
                 BottomTabs(listOf(BottomTab("채팅", PickleIcons.Tab.Chat), BottomTab("둘러보기", PickleIcons.Tab.Explore), BottomTab("나의 피클", PickleIcons.Tab.My)), 1, {})
             }
         },
