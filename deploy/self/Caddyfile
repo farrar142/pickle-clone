@@ -1,0 +1,13 @@
+# 셀프 서버의 TLS 끝(compose.self.yaml). 인증서는 setup 이 만든 것이고 앱은 그 지문만 믿는다.
+{
+	admin off
+	auto_https off
+	# 주소(IP)로 붙으면 SNI 가 없다.
+	default_sni localhost
+	fallback_sni localhost
+}
+
+https://:8443 {
+	tls /self/cert.pem /self/key.pem
+	reverse_proxy api:8080
+}

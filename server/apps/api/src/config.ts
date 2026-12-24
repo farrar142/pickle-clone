@@ -33,6 +33,8 @@ export interface Config {
   redisUrl: string;
   /** 브라우저 직접 조작(넷째 조각). `null` 이면 꺼진다. */
   live: LiveConfig | null;
+  /** 셀프 서버의 접속 코드 로그인(명세 08 §16). `null` 이면 꺼지고 OAuth 로그인을 쓴다. */
+  selfLogin: { accessCode: string } | null;
 }
 
 export interface LiveConfig {
@@ -67,6 +69,26 @@ function int(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
 
 const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
+const OAUTH_KEYS = ['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_ID', 'PICKLE_AUTH_CLIENT_SECRET', 'PICKLE_AUTH_REDIRECT_URI'];
+/** 셀프 로그인에는 브라우저 주소가 없다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
+export const SELF_PUBLIC_BASE_URL = 'https://self.invalid';
+
+/** 접속 코드는 빈칸·줄표·대소문자를 가리지 않는다. */
+export const normalizeAccessCode = (raw: string): string => raw.replace(/[\s-]/g, '').toUpperCase();
+
+/**
+ * `SELF_LOGIN` 은 정확히 `1` 일 때만 켜진다. OAuth 설정이 하나라도 있으면 시작하지 않는다 —
+ * OAuth 를 쓰는 배포(운영·스테이징)에서 잘못 켜면 누구든 접속 코드로 들어오는 길이 생긴다.
+ */
+function loadSelfLogin(env: NodeJS.ProcessEnv): Config['selfLogin'] {
+  if (env.SELF_LOGIN !== '1') return null;
+  const oauth = OAUTH_KEYS.filter((k) => env[k]);
+  if (oauth.length > 0) throw new Error(`SELF_LOGIN 은 OAuth 설정과 함께 켤 수 없다: ${oauth.join(', ')}`);
+  const accessCode = normalizeAccessCode(required(env, 'SELF_ACCESS_CODE'));
+  if (accessCode.length < 16) throw new Error('SELF_ACCESS_CODE 는 16자 이상이어야 한다');
+  return { accessCode };
+}
+
 function loadLive(env: NodeJS.ProcessEnv): LiveConfig | null {
   if (!env.LIVE_PUBLIC_URL) return null;
   const turnUrls = list(env.LIVE_TURN_URLS);
@@ -89,12 +111,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .split(',')
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
+  const selfLogin = loadSelfLogin(env);
+  const oauth = (key: string) => (selfLogin ? '' : required(env, key));
   return {
-    publicBaseUrl: required(env, 'PUBLIC_BASE_URL').replace(/\/+$/, ''),
-    authIssuer: required(env, 'PICKLE_AUTH_ISSUER').replace(/\/+$/, ''),
-    authClientId: required(env, 'PICKLE_AUTH_CLIENT_ID'),
-    authClientSecret: required(env, 'PICKLE_AUTH_CLIENT_SECRET'),
-    authRedirectUri: required(env, 'PICKLE_AUTH_REDIRECT_URI'),
+    selfLogin,
+    publicBaseUrl: selfLogin ? SELF_PUBLIC_BASE_URL : required(env, 'PUBLIC_BASE_URL').replace(/\/+$/, ''),
+    authIssuer: oauth('PICKLE_AUTH_ISSUER').replace(/\/+$/, ''),
+    authClientId: oauth('PICKLE_AUTH_CLIENT_ID'),
+    authClientSecret: oauth('PICKLE_AUTH_CLIENT_SECRET'),
+    authRedirectUri: oauth('PICKLE_AUTH_REDIRECT_URI'),
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
