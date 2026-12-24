@@ -212,7 +212,9 @@ async function main(): Promise<void> {
 try {
   await main();
 } catch (e) {
-  check('스모크 진행', false, e instanceof Error ? e.message : String(e));
+  // fetch 는 까닭(어느 주소, 어떤 오류)을 cause 에 둔다.
+  const cause = e instanceof Error && e.cause instanceof Error ? ` — ${e.cause.message}` : '';
+  check('스모크 진행', false, e instanceof Error ? `${e.message}${cause}` : String(e));
 } finally {
   for (const t of made) await launcher.delete(t).catch((e: Error) => check(`정리 ${t}`, false, e.message));
   const after = await launcher.list().catch(() => null);
