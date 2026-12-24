@@ -54,6 +54,13 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(call('2번 예외 지워')).toMatchObject({ input: { op: 'remove', no: 2 } });
   });
 
+  it('앞서 시킨 PC 명령은 다음 말로 넘어가지 않는다', () => {
+    const asked = { role: 'user', content: 'PC 에서 `echo hi` 실행해' };
+    const chat = (...messages: LlmRequest['messages']) => reply({ system: '', tools: [...CHAT, ...tools('use_pc')], messages }, ctx)[0];
+    expect(chat(asked)).toMatchObject({ name: 'use_pc' });
+    expect(chat(asked, { role: 'assistant', content: 'PC 의 답: hi' }, { role: 'user', content: '매번 허락받아' })).toMatchObject({ name: 'set_autonomy_level' });
+  });
+
   it('주문 앞에 물을지는 예외가 수준보다 앞선다', () => {
     expect(asksBeforeOrder('(ask_irreversible)')).toBe(true);
     expect(asksBeforeOrder('(ask_when_needed)')).toBe(false);

@@ -5,7 +5,11 @@ const ASK = /PC ?에서 `([^`]+)` ?실행해/;
 
 export const pcRules: FeatureRule = (r, said, _system, tools) => {
   const blocks = r.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.map((b) => ({ role: m.role, ...b }) as Record<string, unknown>) : [{ role: m.role, type: 'text', text: m.content }]));
-  const command = ASK.exec(said)?.[1] ?? blocks.map((b) => (b.role === 'user' && b.type === 'text' ? ASK.exec(String(b.text))?.[1] : undefined)).findLast(Boolean);
+  const asked = blocks.map((b) => (b.role === 'user' && b.type === 'text' ? String(b.text) : '')).filter(Boolean);
+  // 작업은 넘겨받은 이력에서 명령을 찾는다. 대화는 지금 차례의 말만 본다(앞서 시킨 명령이 다음 말을 가로채지 않게).
+  const turn = r.messages.findLast((m) => m.role === 'user' && (!Array.isArray(m.content) || m.content.some((c) => (c as { type?: string }).type !== 'tool_result')));
+  const current = !turn ? [] : Array.isArray(turn.content) ? turn.content.map((c) => String((c as { text?: string }).text ?? '')) : [String(turn.content)];
+  const command = ASK.exec(said)?.[1] ?? (tools.has('end_declined') ? asked : current).map((t) => ASK.exec(t)?.[1]).findLast(Boolean);
   if (!command || !tools.has('use_pc')) return null;
   const called = (name: string) => blocks.find((b) => b.type === 'tool_use' && b.name === name);
   const ran = called('pc_run');
