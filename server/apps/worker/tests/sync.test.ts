@@ -239,7 +239,9 @@ describe('기억', () => {
     await merge(['지운  것']);
     await merge(['바뀐 것'], { shown: [target], same: 1 });
     expect((await known(userId)).filter((m) => !m.deletedAt).map((m) => m.text).sort()).toEqual(['바뀐 것', '확인한 것']);
-    expect((await known(userId)).find((m) => m.id === target)!.confirmedAt).toBeNull();
+    // 글이 바뀐 것은 새 id 의 확인 전 행이다.
+    expect((await known(userId)).find((m) => m.text === '바뀐 것')).toMatchObject({ confirmedAt: null });
+    expect((await known(userId)).some((m) => m.id === target)).toBe(false);
 
     await merge(Array.from({ length: MEMORY_MAX }, (_, n) => `새 것 ${n}`), { at: 1000 });
     const live = (await known(userId)).filter((m) => !m.deletedAt);
