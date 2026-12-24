@@ -1,8 +1,8 @@
 # 운영과 같은 구성으로 띄우기
 
-운영 서버가 쓰는 파일 그대로(`docker-compose.prod.yml`, `docker-compose.live.yml`, `docker-compose.voice.yml`, `deploy/deploy.sh`) 내 컴퓨터에 띄운다.
+운영 서버가 쓰는 파일 그대로(`docker-compose.prod.yml`, `docker-compose.live.yml`, `docker-compose.voice.yml`) 내 컴퓨터에 띄운다.
 
-> **아직 학생 컴퓨터에서 처음부터 끝까지 띄워 보지 못했다.** 폰 앱을 이 서버에 잇는 것도 확인하지 못했다. 바로 써 보려면 [README 의 설치](../README.md#설치)(`compose.self.yaml`)를 먼저 한다.
+> 리눅스(amd64)에서 `launcher` 를 뺀 서버가 이 순서로 켜지고 `/healthz` 가 답하는 것까지 확인했다. **폰 앱을 이 서버에 잇는 것, 작업 컴퓨터, 직접 조작, 통화, 윈도우·macOS 는 아직 확인하지 못했다.** 바로 써 보려면 [README 의 설치](../README.md#설치)(`compose.self.yaml`)를 먼저 한다.
 
 ```mermaid
 flowchart LR
@@ -69,9 +69,15 @@ printf 'VAULT_GATE_API_TOKEN=%s\nVAULT_GATE_WORKER_TOKEN=%s\n' "$GATE_API" "$GAT
 printf 'VAULT_GATE_API_TOKEN=%s\nVAULT_LOG_READ_ACCESS_KEY=%s\nVAULT_LOG_READ_SECRET_KEY=%s\n' "$GATE_API" "$READ_KEY" "$READ_SECRET" > .env.vault-api
 printf 'VAULT_GATE_WORKER_TOKEN=%s\n' "$GATE_WORKER" > .env.vault-worker
 touch .env.claude-bridge
+cat > student.yml <<'EOF'
+services:
+  api:
+    environment:
+      SELF_ACCESS_CODE: ${SELF_ACCESS_CODE}
+EOF
 ```
 
-`.env` 의 `ANTHROPIC_API_KEY` 를 채운다. 로그인은 `SELF_ACCESS_CODE` 의 접속 코드로 한다.
+`.env` 의 `ANTHROPIC_API_KEY` 를 채운다. 로그인은 `SELF_ACCESS_CODE` 의 접속 코드로 한다. 운영 파일은 접속 코드 로그인을 막아 두어서 `student.yml` 이 내 서버에서만 연다. 코드를 아는 사람은 내 계정에 들어올 수 있으니 이 서버를 인터넷에 열지 않는다.
 
 ## 3. 띄우기
 
@@ -80,11 +86,20 @@ touch .env.claude-bridge
 ```bash
 SHA=$(git ls-remote origin refs/heads/production | cut -f1)
 git checkout "$SHA"
-APP_IMAGE=ghcr.io/farrar142/pickle-clone:$SHA PICKLE_DEPLOY_DIR=~/pickle-deploy bash deploy/deploy.sh
+export APP_IMAGE=ghcr.io/farrar142/pickle-clone:$SHA
+dc() { docker compose -p pickle-clone -f docker-compose.prod.yml -f ~/pickle-deploy/student.yml --project-directory ~/pickle-deploy "$@"; }
+
+dc --profile prefetch pull computer-image
+dc up -d --wait db redis minio
+dc run --rm -T vault-setup < deploy/vault-node/setup.sh
+dc run --rm -T api migrate
+dc up -d --wait
 curl http://127.0.0.1:18420/healthz
 ```
 
-값을 바꾼 뒤에는 세 번째 줄을 다시 실행한다.
+`{"status":"ok"}` 이 나오면 켜진 것이다. 값을 바꾼 뒤에는 `dc up -d --wait` 를 다시 실행한다. 터미널을 새로 열었으면 `export` 와 `dc()` 줄부터 다시 실행한다.
+
+직접 조작과 통화는 값을 채운 뒤 `dc()` 줄에 `-f docker-compose.live.yml`, `-f docker-compose.voice.yml` 을 `student.yml` 앞에 더한다.
 
 ## 내 Claude 구독으로 답하기
 
@@ -111,7 +126,7 @@ HTTPS 도메인은 리버스 프록시(Caddy, Nginx 등)를 `127.0.0.1:18420` �
 ## 끄기
 
 ```bash
-APP_IMAGE=ghcr.io/farrar142/pickle-clone:$SHA docker compose -p pickle-clone -f docker-compose.prod.yml --project-directory ~/pickle-deploy down
+dc down
 ```
 
 `-v` 를 붙이면 대화와 보관소까지 지워지고 되돌릴 수 없다.
