@@ -154,6 +154,9 @@ fun normalizePairCode(raw: String): String? {
     return code.takeIf { it.length == PAIR_CODE_LENGTH && it.all { c -> c in PAIR_CODE_ALPHABET } }
 }
 
+/** PC 창의 QR(`PICKLE:<코드>`)에서 코드를 꺼낸다. 다른 QR 이면 null. */
+fun pairCodeFromQr(text: String): String? = if (text.startsWith("PICKLE:")) normalizePairCode(text.removePrefix("PICKLE:")) else null
+
 /** 서버에는 코드 대신 이것만 보낸다. [code] 는 [normalizePairCode] 를 지난 값. */
 fun pairCodeHash(code: String): String = sha256("pickle.pc.v1.code\n$code")
 

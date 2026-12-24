@@ -270,6 +270,7 @@ pickle-clone/
 | `GET /v1/artifacts/{id}/render` | HTML | md 를 서버에서 HTML 로 변환·정화한 문서. CSP 헤더 포함(스크립트·외부 요청 금지) |
 | `GET /v1/artifacts/{id}/download` | 원본 md | 첨부 응답(저장·공유) |
 | `POST /v1/devices/push-token` | `{fcmToken}` → 204 | 기기별 FCM 토큰 등록·갱신 |
+| `POST /v1/devices/app-version` | `{appVersion}` → 204 | 앱이 서버에 붙을 때 그 기기의 앱 버전 갱신 |
 | `GET /healthz` | 200 | 컴포즈 헬스체크 |
 
 ## 6. WebSocket

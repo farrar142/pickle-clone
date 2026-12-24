@@ -29,6 +29,9 @@ data class RefreshRequest(val refreshToken: String)
 data class PushTokenRequest(val fcmToken: String)
 
 @Serializable
+data class AppVersionRequest(val appVersion: String)
+
+@Serializable
 data class UserSummary(val id: String, val name: String? = null, val onboardingStep: String)
 
 @Serializable

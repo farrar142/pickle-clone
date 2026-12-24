@@ -24,7 +24,7 @@
 | Node.js(`node.exe`) | MIT 외 | 설치 폴더의 `node-LICENSE.txt` |
 | Inno Setup(설치·제거 프로그램) | [Inno Setup License](https://jrsoftware.org/files/is/license.txt) | 링크 |
 | playwright-core | Apache 2.0 | 설치 폴더의 `app/node_modules/playwright-core` 안 |
-| ws, undici(llhttp 포함), iconv-lite, safer-buffer, tldts | MIT | 아래 |
+| ws, undici(llhttp 포함), iconv-lite, safer-buffer, tldts, qrcode-generator(Copyright (c) 2009 Kazuhiko Arase) | MIT | 아래 |
 
 ### 안드로이드 앱(APK)
 

@@ -231,6 +231,20 @@ class AppControllerTest {
     }
 
     @Test
+    fun 덮어_깐_앱이_서버에_처음_붙으면_앱_버전을_알린다() = runBlocking {
+        h.store.save(StoredSession("a1", "r1", "u1"))
+        h.store.setReadyPickleName("Pico")
+        fake.drop("GET", "/v1/me")
+        fake.on("POST", "/v1/devices/app-version", "", 204)
+        c.start()
+        h.transport.next().hello()
+        withTimeout(3000) { while (fake.count("/v1/devices/app-version") == 0) kotlinx.coroutines.delay(10) }
+        val req = fake.requests.single { it.path == "/v1/devices/app-version" }
+        assertEquals("Bearer a1", req.getHeader("Authorization"))
+        assertEquals("""{"appVersion":"0.1.1"}""", req.body.readUtf8())
+    }
+
+    @Test
     fun 채팅까지_들어온_적이_있으면_오프라인으로_앱을_열어도_연결_대기_화면에_갇히지_않는다() = runBlocking {
         h.store.save(StoredSession("a1", "r1", "u1"))
         h.store.setReadyPickleName("Pico")

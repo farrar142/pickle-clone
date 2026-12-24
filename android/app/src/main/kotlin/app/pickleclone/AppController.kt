@@ -168,6 +168,14 @@ class AppController(
         sessions.authorized { api.registerPushToken(it, t) }
     }
 
+    /** 이 프로세스에서 앱 버전을 서버에 알렸는가. 덮어 깔면 프로세스가 새로 뜬다. */
+    private var versionReported = false
+
+    private suspend fun reportAppVersion() {
+        if (versionReported) return
+        versionReported = sessions.authorized { api.saveAppVersion(it, install.appVersion) } is ApiResult.Ok
+    }
+
     init {
         scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
         // 구독이 먼저 걸려야 첫 `hello` 를 놓치지 않는다.
@@ -175,7 +183,10 @@ class AppController(
             chat.events.collect { ev ->
                 when (ev) {
                     // 붙기 전에 끝났을 수도 있어 한 번 /v1/me 로 확인한다.
-                    ChatEvent.Connected, ChatEvent.PickleReady -> if (_screen.value is Screen.Setting || _screen.value == Screen.Offline) enterSignedIn()
+                    ChatEvent.Connected, ChatEvent.PickleReady -> {
+                        if (ev == ChatEvent.Connected) scope.launch { reportAppVersion() }
+                        if (_screen.value is Screen.Setting || _screen.value == Screen.Offline) enterSignedIn()
+                    }
                     ChatEvent.SignedOut -> {
                         chat.stop()
                         archive.clear()
