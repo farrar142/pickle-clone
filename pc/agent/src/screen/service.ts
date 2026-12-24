@@ -168,7 +168,14 @@ export class ScreenService {
     const waiting = this.asked.get(key);
     if (query.approving && waiting) return asVerdict(waiting);
     this.asked.delete(key);
-    const elements = await this.o.screen.tree(window.id);
+    let elements;
+    try {
+      elements = await this.o.screen.tree(window.id);
+    } catch (error) {
+      // 방금 잠겼다. 실행이 `paused` 로 답한다.
+      if (error instanceof InputRefused) return { kind: 'run' };
+      throw error;
+    }
     if (act.do !== 'key') {
       const allowed = checkInput(act, window, elements);
       if (allowed.kind === 'takeover') return blocked('screen_forbidden', allowed.reason);

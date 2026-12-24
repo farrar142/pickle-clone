@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { commandEnv, killTree } from '../command/powershell.js';
 import type { ScreenKey, ScreenTypeMode } from '@pickle/pc-protocol';
-import { CaptureRefused, InputRefused, SHOT_EDGE, type InputRefusal, type PressResult, type ScreenElement, type ScreenInput, type ScreenReader, type TypeResult, type ScreenRect, type ScreenShot, type ScreenWindow } from './driver.js';
+import { CaptureRefused, InputRefused, SHOT_EDGE, type InputRefusal, type PressResult, type ScreenElement, type ScreenEvent, type ScreenInput, type ScreenReader, type TypeResult, type ScreenRect, type ScreenShot, type ScreenWindow } from './driver.js';
 import { HELPER_SCRIPT } from './helperScript.js';
 
 /** 첫 컴파일이 느린 PC 를 기다린다. */
@@ -20,30 +20,43 @@ interface Line {
   id?: number;
   result?: unknown;
   error?: string;
+  event?: 'input' | 'desktop';
+  available?: boolean;
 }
 
 interface Helper {
   child: ChildProcess;
   ready: Promise<void>;
   waiting: Map<number, (line: Line) => void>;
+  watching: boolean;
 }
 
 export class PowerShellScreen implements ScreenReader, ScreenInput {
+  private readonly listeners = new Set<(event: ScreenEvent) => void>();
   private helper: Helper | null = null;
   private next = 0;
 
   constructor(private readonly o: { exe: string; env?: NodeJS.ProcessEnv }) {}
+
+  /** 사용자 입력과 잠금. 훅은 창을 처음 읽거나 만질 때 건다(연결만 한 PC 에는 걸지 않는다). */
+  watch(listener: (event: ScreenEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
 
   async windows(): Promise<ScreenWindow[]> {
     return (await this.call({ op: 'windows' })) as ScreenWindow[];
   }
 
   async tree(window: number): Promise<ScreenElement[]> {
-    return (await this.call({ op: 'tree', window })) as ScreenElement[];
+    const result = await this.call({ op: 'tree', window });
+    if ((result as { why?: unknown } | null)?.why === 'locked') throw new InputRefused('locked');
+    return result as ScreenElement[];
   }
 
   async capture(window: number, masked: ScreenRect[]): Promise<ScreenShot> {
-    const shot = (await this.call({ op: 'capture', window, masked, edge: SHOT_EDGE, limit: SHOT_LIMIT })) as Omit<ScreenShot, 'data'> & { data: string; refused?: CaptureRefused['why'] | 'gone' };
+    const shot = (await this.call({ op: 'capture', window, masked, edge: SHOT_EDGE, limit: SHOT_LIMIT })) as Omit<ScreenShot, 'data'> & { data: string; refused?: CaptureRefused['why'] | 'gone'; why?: 'locked' };
+    if (shot.why) throw new InputRefused(shot.why);
     if (shot.refused === 'gone') throw new Error('그 창이 없어요.');
     if (shot.refused) throw new CaptureRefused(shot.refused);
     const { width, height, left, top, scale, mediaType } = shot;
@@ -101,7 +114,7 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
         else resolve();
       };
     });
-    const helper = { child, ready, waiting };
+    const helper = { child, ready, waiting, watching: false };
     const gone = (): void => {
       started(new Error(`화면 도우미를 띄우지 못했어요. ${trouble}`.trim()));
       for (const answer of waiting.values()) answer({ error: 'exited' });
@@ -121,8 +134,10 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
       if (line.ready) {
         up = true;
         started();
-      }
-      else waiting.get(line.id!)?.(line);
+      } else if (line.event) {
+        const event: ScreenEvent = line.event === 'input' ? { type: 'userInput' } : { type: 'desktop', available: line.available === true };
+        for (const listener of this.listeners) listener(event);
+      } else waiting.get(line.id!)?.(line);
     });
     child.stdin!.write(`${Buffer.from(HELPER_SCRIPT, 'utf8').toString('base64')}\n`);
     return helper;
@@ -135,6 +150,10 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     } catch (error) {
       this.close();
       throw error;
+    }
+    if (!helper.watching && this.listeners.size > 0 && request.op !== 'windows') {
+      helper.watching = true;
+      helper.child.stdin!.write(`${JSON.stringify({ op: 'watch', id: 0 })}\n`);
     }
     const id = ++this.next;
     const line = await new Promise<Line>((resolve) => {
