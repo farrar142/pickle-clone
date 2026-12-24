@@ -4,7 +4,7 @@ import { messages, schedules, users } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
 import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, wallTime, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
-import { markColumns } from '../marks.js';
+import { joinMarks, markColumns, NO_MARKS } from '../marks.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 // 대화의 예약 도구(#479, 명세 06 §4).
@@ -192,6 +192,7 @@ export const scheduleToolsFeature: WorkerFeature = {
       tools: scheduleToolSet({ existing: rows.length > 0 }),
       guides: guideLines(rows, await timeZoneOf(deps, ctx.userId), deps.now()),
       connected: { reminder: true },
+      marks: rows.reduce(joinMarks, NO_MARKS),
       async run(calls) {
         const out: ChatToolResult[] = [];
         for (const call of calls) out.push(await runOne(deps, ctx, call));

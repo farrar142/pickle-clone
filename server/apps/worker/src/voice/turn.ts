@@ -1,6 +1,6 @@
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
 import type { ModelMessage } from 'ai';
-import { historyMarks } from '../marks.js';
+import { historyMarks, joinMarks, NO_MARKS, type Marks } from '../marks.js';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import {
@@ -160,15 +160,19 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     const saved = rows.at(-2);
     const already = saved?.role === 'user' && !!saved.clientId?.startsWith(`call:${callId}:`) && maskCardNumbers((saved.body as { text?: string }).text ?? '') === text;
     let history: ModelMessage[] = toModelMessages(await historyOf({ db }, already ? rows.filter((r) => r !== saved) : rows));
-    const marks = await historyMarks(db, rows.filter((r) => r !== now && r.id !== NO_MESSAGE));
+    const shown = await historyMarks(db, rows.filter((r) => r !== now && r.id !== NO_MESSAGE));
 
     // 다른 공급자로 넘기지 않는다(명세 07 §5).
     const { provider } = pickRouter(deps.router, userId);
     const router = deps.router.use?.(provider, userId, { noOverflow: true }) ?? deps.router;
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(MODEL_DEADLINE_MS)]);
-    const state = await promptState(db, userId);
+    // 통화 프로세스는 누가 내 PC 를 쓰는지 모른다. 주소는 누구에게나 출처만 싣는다(작업은 제 상태를 따로 읽는다).
+    const state = await promptState(db, userId, undefined, { originsOnly: true });
     const appointments = await confirmedAppointments(db, userId, deps.now());
+    /** 도구가 실행할 때 보는 표시. 프롬프트를 다 실은 뒤의 값으로 채운다. */
+    const marks: Marks = { ...NO_MARKS };
     const feature = await loadChatTools(features, { userId, messageId: NO_MESSAGE, userText: '', marks });
+    Object.assign(marks, [shown, state.marks, feature.marks].reduce(joinMarks));
     const tools = allowedInCall({
       ...(computer && !isSmallTalk(text) ? { ...computerToolSet(), ...permissionToolSet(), ...(vault ? vaultTurnToolSet() : {}) } : {}),
       ...feature.tools,

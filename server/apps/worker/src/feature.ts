@@ -5,7 +5,7 @@ import type { Db } from '@pickle/db';
 import type { ConnectSettings } from '@pickle/protocol';
 import type { ConnectJob, Queues, ReadJob, ScheduleJob, SyncJob } from '@pickle/queues';
 import type { SecretVault } from '@pickle/vault';
-import type { Marks } from './marks.js';
+import { joinMarks, NO_MARKS, type Marks } from './marks.js';
 import type { PushSender } from './push.js';
 import type { SettingResult } from './settings.js';
 
@@ -48,6 +48,8 @@ export interface ChatToolResult extends SettingResult {
 }
 
 interface ToolsBase {
+  /** `guides` 에 실은 적어 둔 글의 표시(명세 08 §10). */
+  marks?: Marks;
   tools: ToolSet;
   /** 컴퓨터 도구와 함께 부르면 대화 차례에서 돌리지 않고 작업에 넘기는 도구. */
   runsInTask?: string[];
@@ -92,6 +94,7 @@ interface Loaded<T extends ToolsBase> {
   tools: ToolSet;
   guides: string[];
   connected: Connected;
+  marks: Marks;
   parts: T[];
   has(name: string): boolean;
   runsInTask: string[];
@@ -105,6 +108,7 @@ function merge<T extends ToolsBase>(loaded: Array<T | null | undefined>): Loaded
     tools,
     guides: parts.flatMap((p) => p.guides ?? []),
     connected: Object.assign({}, ...parts.map((p) => p.connected)),
+    marks: parts.map((p) => p.marks ?? NO_MARKS).reduce(joinMarks, NO_MARKS),
     runsInTask: parts.flatMap((p) => p.runsInTask ?? []),
     ownsTime: parts.flatMap((p) => p.ownsTime ?? []),
     parts,

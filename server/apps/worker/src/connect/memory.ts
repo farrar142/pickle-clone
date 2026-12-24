@@ -24,6 +24,12 @@ const ADDRESS = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
 const DIGITS = /\d[\d -]{5,}\d|\d{5,}/;
 const PRIVATE = /진료|처방|진단|검진|병원|수술|우울|연봉|급여|월급|대출|잔액|빚|신용\s*등급|종교|교회|성당|사찰|정당|지지|성생활|임신|성적\s*지향/;
 
+/** 화면에 안 보이는 글자(제어·서식·무시되는 코드점). 모델은 읽고 사용자는 못 본다. */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}]/gu;
+
+/** 사용자가 「맞아요」를 누를 때 글 전체를 본 것인가. 아니면 그 기억을 실을 때 오염으로 친다(명세 08 §10). */
+export const shownWhole = (text: string): boolean => [...text].length <= MEMORY_TEXT_MAX && text.search(UNSEEN) < 0;
+
 /** 남길 수 있는 후보만. 분류·길이·주소·링크·긴 숫자·비밀 꼴로 거른다. 긴 글은 자르지 않고 버린다. */
 export function parseCandidates(reply: Record<string, unknown>, now: Date): Candidate[] | null {
   const list = reply.memories;
@@ -32,7 +38,7 @@ export function parseCandidates(reply: Record<string, unknown>, now: Date): Cand
   for (const raw of list.slice(0, CANDIDATES_MAX)) {
     const c = (raw ?? {}) as Record<string, unknown>;
     if (!MEMORY_KINDS.includes(c.kind as MemoryKind) || typeof c.text !== 'string') continue;
-    const text = c.text.replace(/\s+/g, ' ').trim();
+    const text = c.text.replace(/\s+/g, ' ').replace(UNSEEN, '').trim();
     if ([...text].length < 2 || [...text].length > MEMORY_TEXT_MAX) continue;
     // 날짜는 다가오는 일의 글에 적힐 수 있다.
     const undated = text.replace(/\d{4}[-.]\d{1,2}[-.]\d{1,2}/g, '');

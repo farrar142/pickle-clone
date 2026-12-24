@@ -1,10 +1,12 @@
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, like, max, ne, or, sql } from 'drizzle-orm';
-import { cards, messages, permissionRequests, pickles, taskSteps, tasks, type Db } from '@pickle/db';
+import { cards, messages, permissionRequests, permissionRules, pickles, taskSteps, tasks, type Db } from '@pickle/db';
 import type { TaskCardState } from '@pickle/events';
 import type { OpenPermission } from '@pickle/agent';
 import type { VaultRequestData } from '@pickle/vault';
 import { openedAddresses } from './address.js';
+import { ACTIVE_STATUSES } from './taskState.js';
 import { listRules } from './settings.js';
+import { joinMarks, NO_MARKS, type Marks } from './marks.js';
 import { optionLabelOf } from './permission.js';
 import { peerRecordText } from './peerTask.js';
 import { paysFor } from './purchase.js';
@@ -172,8 +174,32 @@ async function repliedSince(db: Db, userId: string, requestIds: string[]): Promi
   return new Set(bubbles.filter((b) => (last?.seq ?? 0) > (b.seq ?? Infinity)).map((b) => b.requestId!));
 }
 
+/**
+ * 시스템 프롬프트에 실리는 적어 둔 글의 표시(명세 08 §10): 예외, 그리고 「최근 허락」·「한 일」·대기·도는 작업 줄을 낸 작업.
+ * 부탁 작업은 상태만 싣기에 뺀다.
+ */
+export async function promptMarks(db: Db, userId: string): Promise<Marks> {
+  const since = new Date(Date.now() - RECORD_AGE_MS);
+  const done = db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.userId, userId), gt(tasks.queuedAt, since))).orderBy(desc(tasks.queuedAt)).limit(DONE_LIMIT);
+  const answered = db
+    .select({ id: permissionRequests.taskId })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'answered'), eq(permissionRequests.kind, 'permission'), gt(permissionRequests.answeredAt, since)))
+    .orderBy(desc(permissionRequests.answeredAt))
+    .limit(RECORD_LIMIT);
+  const fromTasks = await db
+    .select({ tainted: tasks.tainted, pcRead: tasks.pcRead })
+    .from(tasks)
+    .where(and(eq(tasks.userId, userId), isNull(tasks.peerErrandId), or(eq(tasks.tainted, true), eq(tasks.pcRead, true)), or(inArray(tasks.id, done), inArray(tasks.id, answered), inArray(tasks.status, [...ACTIVE_STATUSES]))));
+  const fromRules = await db
+    .select({ tainted: permissionRules.tainted, pcRead: permissionRules.pcRead })
+    .from(permissionRules)
+    .where(and(eq(permissionRules.userId, userId), or(eq(permissionRules.tainted, true), eq(permissionRules.pcRead, true))));
+  return [...fromTasks, ...fromRules].reduce(joinMarks, NO_MARKS);
+}
+
 /** 시스템 프롬프트에서 모델을 부를 때마다 DB 에서 다시 읽는 값(둘째 조각 명세 §6). */
-export async function promptState(db: Db, userId: string, taskId?: string) {
+export async function promptState(db: Db, userId: string, taskId?: string, o: { originsOnly?: boolean } = {}) {
   const [p] = await db.select().from(pickles).where(eq(pickles.userId, userId)).limit(1);
   const waiting = await openPermissions(db, userId);
   const reminded = await repliedSince(db, userId, waiting.map((w) => w.requestId));
@@ -182,7 +208,9 @@ export async function promptState(db: Db, userId: string, taskId?: string) {
     autonomy: p?.autonomy,
     rules: await listRules(db, userId),
     records: await permissionRecords(db, userId, taskId),
-    addresses: await visitedAddresses(db, userId),
+    // 내 PC 를 쓰는 사람에게는 주소의 경로·쿼리(페이지가 지은 글일 수 있다)를 싣지 않는다.
+    addresses: o.originsOnly ? [...new Set((await visitedAddresses(db, userId)).map((a) => `${new URL(a).origin}/`))] : await visitedAddresses(db, userId),
+    marks: await promptMarks(db, userId),
     waiting: waiting.map((w) => ({ id: w.requestId, task: w.task, title: w.title, rows: w.rows, options: w.options, askedAt: w.input ? undefined : askedLevelText(w.autonomy), reminded: reminded.has(w.requestId), ...(w.input ? { input: true } : {}) })),
     open: waiting,
   };
