@@ -32,10 +32,15 @@ import kr.co.sandcorp.pickle.ui.call.CallEntry
 import kr.co.sandcorp.pickle.protocol.ChatEngine
 import kr.co.sandcorp.pickle.protocol.ContactsApi
 import kr.co.sandcorp.pickle.protocol.OkHttpChatTransport
+import kr.co.sandcorp.pickle.protocol.PcLinks
+import kr.co.sandcorp.pickle.protocol.PcsApi
 import kr.co.sandcorp.pickle.protocol.PickleApi
 import kr.co.sandcorp.pickle.protocol.SessionManager
 import kr.co.sandcorp.pickle.push.PushNotifier
 import kr.co.sandcorp.pickle.ui.peer.ContactsUi
+import kr.co.sandcorp.pickle.ui.PcUi
+import kr.co.sandcorp.pickle.storage.KeystorePhoneKey
+import kr.co.sandcorp.pickle.storage.SharedPrefsPcStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsOutboxStore
 import kr.co.sandcorp.pickle.storage.SharedPrefsSessionStore
 import kr.co.sandcorp.pickle.vault.BackedUpMasterKeyStore
@@ -70,6 +75,16 @@ class PickleApp : Application() {
             pendingContact = controller.pendingContact,
             onContactLinkShown = controller::contactLinkShown,
         )
+    }
+
+    val pcs: PcUi by lazy {
+        val links = PcLinks(
+            PcsApi(ServerConfig.BASE_URL, sessions),
+            KeystorePhoneKey(),
+            SharedPrefsPcStore(this),
+            displayName = { (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.user?.let { user -> user.name.orEmpty() } },
+        )
+        PcUi(links, controller.chat.pcsChanged, controller::autonomy, controller.chat.autonomy)
     }
 
     val calls: CallEntry by lazy {

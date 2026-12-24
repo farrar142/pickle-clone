@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         val contacts = (application as PickleApp).contacts.withScanner(GmsQrScanner(this))
         setContent {
             PickleTheme {
-                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = if (CALL_READY) (application as PickleApp).calls else null)
+                PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = if (CALL_READY) (application as PickleApp).calls else null, pcs = (application as PickleApp).pcs)
             }
         }
         lifecycleScope.launch {

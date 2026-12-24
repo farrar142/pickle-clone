@@ -140,6 +140,11 @@ class ChatEngine(
     /** `contacts.changed`. */
     val contactsChanged: SharedFlow<Unit> = _contactsChanged.asSharedFlow()
 
+    private val _pcsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
+
+    /** `pc.status`. */
+    val pcsChanged: SharedFlow<Unit> = _pcsChanged.asSharedFlow()
+
     private val _peerChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     /** `peer.changed`. 값은 용건 id. */
@@ -568,6 +573,7 @@ class ChatEngine(
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.AutonomyChanged -> _autonomy.tryEmit(ev.autonomy)
             is ServerEvent.ContactsChanged -> _contactsChanged.tryEmit(Unit)
+            is ServerEvent.PcStatus -> _pcsChanged.tryEmit(Unit)
             is ServerEvent.PeerChanged -> _peerChanged.tryEmit(ev.errandId)
             is ServerEvent.Proactive -> _proactive.tryEmit(ev)
             is ServerEvent.Unknown -> Unit

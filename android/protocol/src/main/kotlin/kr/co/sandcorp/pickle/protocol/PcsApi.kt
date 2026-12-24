@@ -1,0 +1,126 @@
+package kr.co.sandcorp.pickle.protocol
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+
+/** 폰이 서명해 PC 에 주는 자율 수준. [issuedAt] 은 epoch ms. */
+@Serializable
+data class PcCap(val pcId: String, val userId: String, val level: String, val serial: Long, val issuedAt: Long)
+
+@Serializable
+data class SignedPcCap(val cap: PcCap, val signature: String)
+
+/** 서버가 가진 마지막 상한. 서명은 오지 않는다. */
+@Serializable
+data class PcCapView(val level: String, val serial: Long, val issuedAt: Long)
+
+@Serializable
+data class PcView(
+    val id: String,
+    val name: String,
+    val pcPublicKey: String,
+    val online: Boolean = false,
+    val lastSeenAt: String? = null,
+    val version: String = "",
+    val outdated: Boolean = false,
+    val cap: PcCapView? = null,
+)
+
+@Serializable
+private data class PcListResponse(val items: List<PcView> = emptyList())
+
+@Serializable
+data class PcPairFound(val pcId: String, val pcPublicKey: String, val pcMac: String, val userId: String)
+
+@Serializable
+data class PcPairConfirm(
+    val pcId: String,
+    val codeHash: String,
+    val name: String,
+    val displayName: String,
+    val phonePublicKey: String,
+    val phoneMac: String,
+    val cap: SignedPcCap,
+)
+
+@Serializable
+private data class PcPatch(val name: String? = null, val cap: SignedPcCap? = null)
+
+/** PC 등록 API(명세 08 §14). 기능이 꺼진 사용자에게는 목록이 404 다. */
+interface PcsService {
+    suspend fun list(): ApiResult<List<PcView>>
+    suspend fun lookup(codeHash: String): ApiResult<PcPairFound>
+    suspend fun confirm(request: PcPairConfirm): ApiResult<Unit>
+    suspend fun rename(id: String, name: String): ApiResult<Unit>
+    suspend fun setCap(id: String, cap: SignedPcCap): ApiResult<Unit>
+    suspend fun delete(id: String): ApiResult<Unit>
+}
+
+class PcsApi(
+    baseUrl: String,
+    private val sessions: SessionManager,
+    private val http: OkHttpClient = pickleHttpClient(),
+) : PcsService {
+    private val base = baseUrl.toHttpUrl()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    override suspend fun list() = call("GET", "v1/pcs", null) { decode(PcListResponse.serializer(), it).items }
+
+    override suspend fun lookup(codeHash: String) =
+        call("POST", "v1/pcs/pair/lookup", JsonObject(mapOf("codeHash" to JsonPrimitive(codeHash))).toString()) { decode(PcPairFound.serializer(), it) }
+
+    override suspend fun confirm(request: PcPairConfirm) =
+        call("POST", "v1/pcs/pair/confirm", WireJson.encodeToString(PcPairConfirm.serializer(), request)) { }
+
+    override suspend fun rename(id: String, name: String) = patch(id, PcPatch(name = name))
+
+    override suspend fun setCap(id: String, cap: SignedPcCap) = patch(id, PcPatch(cap = cap))
+
+    override suspend fun delete(id: String) = call("DELETE", "v1/pcs/$id", null) { }
+
+    // 서버는 값이 없는 칸을 「안 바꿈」으로 읽으므로 null 은 싣지 않는다.
+    private suspend fun patch(id: String, body: PcPatch) =
+        call("PATCH", "v1/pcs/$id", OMIT_NULLS.encodeToString(PcPatch.serializer(), body)) { }
+
+    private fun <T> decode(s: KSerializer<T>, text: String): T = WireJson.decodeFromString(s, text)
+
+    private suspend fun <T> call(method: String, path: String, json: String?, parse: (String) -> T): ApiResult<T> =
+        sessions.authorized { token ->
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url(base.newBuilder().addPathSegments(path).build())
+                    .header("Authorization", "Bearer $token")
+                    .method(method, json?.toRequestBody(jsonType))
+                    .build()
+                try {
+                    http.newCall(request).execute().use { res ->
+                        val text = res.body.string()
+                        if (res.isSuccessful) {
+                            ApiResult.Ok(parse(text))
+                        } else {
+                            ApiResult.Failure(res.code, runCatching { WireJson.decodeFromString<ErrorEnvelope>(text).error }.getOrNull())
+                        }
+                    }
+                } catch (e: IOException) {
+                    ApiResult.NetworkError(e)
+                } catch (e: SerializationException) {
+                    ApiResult.NetworkError(e)
+                }
+            }
+        }
+
+    private companion object {
+        val OMIT_NULLS = kotlinx.serialization.json.Json { explicitNulls = false }
+    }
+}
