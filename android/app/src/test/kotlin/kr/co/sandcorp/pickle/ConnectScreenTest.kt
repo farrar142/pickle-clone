@@ -17,20 +17,21 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.protocol.ConnectFlow
+import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.protocol.ProactiveServer
 import kr.co.sandcorp.pickle.protocol.ServerEvent
 import kr.co.sandcorp.pickle.ui.proactive.ConnectOverlay
 import kr.co.sandcorp.pickle.ui.proactive.ConnectSection
 import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
-import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -152,6 +153,18 @@ class ConnectScreenTest {
         // 비밀번호가 비어 있어 다시 누를 수 없다.
         rule.onNodeWithText("동의하고 연결").assertIsNotEnabled()
         assertNull(flow.problem.value)
+    }
+
+    @Test
+    fun 연결에_실패하면_창_제목에_그_계정이_보인다() {
+        server.on("POST", "/v1/connections/naver", "{}", 202)
+        show { ConnectOverlay(vault) }
+        rule.runOnIdle {
+            runBlocking { flow.connectNaver(ConnectRequest(ConnectRequest.NAVER), "n@example.test", JsonObject(emptyMap()), "bind") }
+            flow.leaveNaver()
+            flow.onFailed("in_use", ConnectRequest.NAVER)
+        }
+        awaitText("n@example.test 계정을 연결하지 못했어요")
     }
 
     @Test

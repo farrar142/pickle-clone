@@ -120,8 +120,8 @@ fun SecureField(
                     if (error != null) error(error)
                 },
                 enabled = enabled,
+                placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
                 isError = error != null,
-                placeholder = placeholder?.let { { Text(it) } },
                 singleLine = true,
                 shape = PickleTheme.shapes.field,
                 textStyle = MaterialTheme.typography.bodyLarge,

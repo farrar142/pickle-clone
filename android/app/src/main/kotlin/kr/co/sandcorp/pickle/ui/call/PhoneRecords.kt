@@ -1,7 +1,5 @@
 package kr.co.sandcorp.pickle.ui.call
 
-import kr.co.sandcorp.pickle.designsystem.ButtonKind
-import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.push.PushNotifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background

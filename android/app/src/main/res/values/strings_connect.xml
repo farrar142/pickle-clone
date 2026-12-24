@@ -90,4 +90,5 @@
     <string name="connect_summary_not_naver">메일 보내기·지우기, 읽음 표시 바꾸기</string>
     <string name="connect_naver_warning_top">애플리케이션 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요</string>
     <string name="connect_naver_locked">확인하는 동안에는 고칠 수 없어요</string>
+    <string name="connect_problem_account_title">%1$s 계정을 연결하지 못했어요</string>
 </resources>

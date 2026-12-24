@@ -28,12 +28,14 @@ import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.ListRow
 import kr.co.sandcorp.pickle.designsystem.LoadFailed
 import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.ui.proactive.CONNECT_PAGE
 import kr.co.sandcorp.pickle.ui.proactive.ConnectPage
@@ -72,35 +74,32 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
             is VaultResult.Failed -> LoadFailed(stringResource(vaultMessage(s.error, R.string.vault_load_failed)), { items = null; attempt++ })
             is VaultResult.Ok -> {
                 val item = s.value.firstOrNull { it.id == editing }
-                when {
-                    item != null -> EditLogin(vault, item) { onEdit(null) }
-                    else -> {
-                        // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
-                        LazyColumn(Modifier.fillMaxSize()) {
-                            if (ready.connections) item { ConnectSection(vault, onOpen = onEdit) }
-                            if (s.value.isEmpty()) item {
-                                Text(
-                                    stringResource(R.string.vault_apps_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-                                )
-                            }
-                            items(s.value, key = { it.id }) { row -> LoginRow(row) { onEdit(row.id) } }
-                            item { KeyGate(vault, modifier = Modifier.padding(PickleTheme.spacing.screenHorizontal)) {} }
-                            item { AccessLogRow { onEdit(ACCESS_LOG) } }
-                            item { AdminNote() }
+                if (item != null) {
+                    EditLogin(vault, item) { onEdit(null) }
+                } else {
+                    // 빈 상태 글도 목록 안에 둔다: 목록에 덮인 요소는 화면 읽기의 트리에서 빠진다.
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        if (ready.connections) item { ConnectSection(vault, onOpen = onEdit) }
+                        item { SectionTitle(stringResource(R.string.vault_apps_logins)) }
+                        if (s.value.isEmpty()) item {
+                            Text(
+                                stringResource(R.string.vault_apps_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md),
+                            )
                         }
+                        items(s.value, key = { it.id }) { row ->
+                            ListRow(row.site.orEmpty(), detail = row.username.orEmpty(), onClick = { onEdit(row.id) }, trailing = { Chevron() })
+                        }
+                        item { ListRow(stringResource(R.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
+                        item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
+                        item { AdminNote() }
                     }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun LoginRow(item: VaultItemView, onClick: () -> Unit) {
-    ListRow(item.site.orEmpty(), detail = item.username.orEmpty(), onClick = onClick, trailing = { Chevron() })
 }
 
 @Composable
@@ -138,17 +137,21 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
             SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !busy)
             SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !busy)
             SecureField(
-                totp, { totp = it }, stringResource(if (item.hasTotp) R.string.vault_totp_saved else R.string.vault_totp), secret = true, enabled = !busy,
-                placeholder = if (item.hasTotp) stringResource(R.string.vault_totp_saved_hint) else null,
+                totp,
+                { totp = it },
+                stringResource(if (item.hasTotp) R.string.vault_totp_label else R.string.vault_totp),
+                secret = true,
+                enabled = !busy,
+                placeholder = if (item.hasTotp) stringResource(R.string.vault_totp_keep) else null,
             )
-            error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
+            error?.takeIf { it != VaultError.NoKey }?.let { ErrorBox(stringResource(vaultMessage(it, R.string.vault_save_failed))) }
             PickleButton(
                 stringResource(R.string.vault_update),
                 { run { vault.updateLogin(item, username, password, totp) } },
                 Modifier.fillMaxWidth(),
                 enabled = !busy && username.isNotBlank(),
             )
-            PickleButton(stringResource(R.string.vault_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, !busy)
+            PickleButton(stringResource(R.string.vault_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
         }
     }
     if (confirming) {
@@ -157,7 +160,7 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
             confirm = stringResource(R.string.vault_disconnect),
             onConfirm = { confirming = false; run { vault.deleteItem(item.id) } },
             onDismiss = { confirming = false },
-            message = stringResource(R.string.vault_disconnect_note, item.username.orEmpty()),
+            message = stringResource(R.string.vault_disconnect_message, item.username.orEmpty()),
             dismiss = stringResource(R.string.cancel),
             danger = true,
         )
