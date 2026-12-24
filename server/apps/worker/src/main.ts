@@ -1,6 +1,6 @@
-import { createDb, databaseUrlFromEnv } from '@pickle/db';
+import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { HttpLauncher, NekoLiveStream } from '@pickle/computer';
@@ -16,6 +16,7 @@ import { sweepLoginStates } from './loginState.js';
 import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
+import { isPcUser } from './pc.js';
 import { callFeatures } from './voice/features.js';
 import { recoverSetups } from './setup.js';
 import { shutdown } from './shutdown.js';
@@ -32,7 +33,7 @@ if (llmBase.line) console.log(`[worker] ${llmBase.line}`);
 const config = loadWorkerConfig();
 const handle = createDb(databaseUrlFromEnv());
 const redis = createRedis(config.redisUrl);
-const queues = createQueues(redis);
+const queues = createQueues(redis, { isPc: (taskId) => isPcTask(handle.db, taskId) });
 const llm = loadLlmConfig();
 const llmCheck = checkLlmConfig();
 console.log(JSON.stringify({ event: 'llm_config', ...llmCheck }));
@@ -59,6 +60,8 @@ const peerTasks = launcher ? createPeerTasks({ computerQueue: queues.computerQue
 // 주 대화의 용건 도구(talk_to_contact·cancel_errand)가 새 용건을 `peer` 줄에 넣는다.
 const peer: PeerDeps = { db: handle.db, redis, now: () => new Date(), transport: queues.peerTransport, tasks: peerTasks, changed: queues.peerChanged };
 const push = createPush(handle.db);
+const pcDirectory = config.pcUserIds.length > 0 ? new WsPcDirectory(handle.db, redis) : undefined;
+const pc = pcDirectory ? { directory: pcDirectory, userIds: config.pcUserIds } : undefined;
 // 여섯째 조각(연결·예약)과 일곱째 조각(통화)은 각각 설정이 켜진 배포에만 올린다.
 const connect = loadConnectSettings(process.env);
 const calls = loadCallSettings(process.env);
@@ -82,9 +85,10 @@ const workers = startWorkers({
   ...(live ? { live } : {}),
   ...(loginStates ? { loginStates } : {}),
   resumeQueue: queues.computerQueue,
+  ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
-  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}) }),
+  runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),
 });
 
 // 용건의 만료·24시간 알림·빠진 차례(명세 05 §5).
@@ -116,6 +120,7 @@ const requeuer = setInterval(() => {
   requeue();
   closeCodes();
   closeTakeovers();
+  void workers.sweepPc().catch((e) => console.error('[worker] PC 정리 실패', e));
   if (loginStates) void sweepLoginStates({ db: handle.db, store: loginStates }).catch((e) => console.error('[worker] 만료된 로그인 상태 지우기 실패', (e as Error).name));
   if (vault) void discardOneTime(handle.db, vault).catch((e) => console.error('[worker] 맡긴 값 거두기 실패', (e as Error).name));
 }, 60_000);
@@ -139,6 +144,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
       steps: [
         ['workers', () => workers.close()],
         ['queues', () => queues.close()],
+        ['pc', async () => pcDirectory?.close()],
         ['redis', () => redis.quit()],
         ['db', () => handle.close()],
       ],

@@ -12,11 +12,14 @@ foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'SHA256SUMS'
   }
 }
 
-# 다시 깔 때: 돌고 있는 것을 멈춘다.
-$running = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", 'OrdinalIgnoreCase') })
-foreach ($p in $running) {
-  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-  Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+# 다시 깔 때: 돌고 있는 것을 멈춘다. 크롬이 host 를 다시 띄우지 않게 등록을 먼저 지운다(아래 `setup` 이 다시 만든다).
+$chromeHost = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.pickle.pc'
+if (Test-Path $chromeHost) { Remove-Item -Path $chromeHost -Recurse }
+foreach ($round in 1..3) {
+  foreach ($p in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", 'OrdinalIgnoreCase') })) {
+    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+  }
 }
 
 New-Item -ItemType Directory -Force -Path $dir | Out-Null

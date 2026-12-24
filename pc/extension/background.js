@@ -1,5 +1,7 @@
 // 중계만 한다. 피클이 연 탭(과 그 탭이 연 탭)에만 chrome.debugger 로 붙는다. 어떤 CDP 를 보낼지는 PC 프로그램이 거른다.
 /* global chrome */
+import { holdPopups, isHomeShaped } from './popupHold.js';
+
 const HOST = 'com.pickle.pc';
 const GROUP = '피클';
 
@@ -12,6 +14,8 @@ const remember = () => chrome.storage.session.set({ tabs: [...mine] });
 let ownWindow;
 const windowReady = chrome.storage.session.get('window').then((s) => (ownWindow = s.window));
 const post = (message) => port?.postMessage(message);
+/** PC 프로그램이 알려 준 상태. 받기 전에는 PC 프로그램에 닿지 않은 것이다(host 만 떠서 기다릴 수 있다). */
+let status = null;
 
 async function attach(tabId, openerTabId) {
   await chrome.debugger.attach({ tabId }, '1.3').catch((e) => {
@@ -49,24 +53,59 @@ const owned = (tabId) => {
 /** 화면이 그려져야 끝나는 명령(Playwright 의 누르기 전 안정 확인 포함). */
 const NEEDS_SCREEN = /^(Input\.|Page\.captureScreenshot|Runtime\.callFunctionOn|DOM\.scrollIntoViewIfNeeded)/;
 
+/** 사용자가 쓰던 크롬 창의 포커스를 지킨다. 윈도우는 창을 되살리거나 열 때 앞으로 가져올 수 있다. */
+async function keepingFocus(change) {
+  const focused = (await chrome.windows.getAll()).find((w) => w.focused);
+  const result = await change();
+  if (focused) await chrome.windows.update(focused.id, { focused: true }).catch(() => {});
+  return result;
+}
+
 /** 최소화한 피클 창은 되살리고 가려진 탭은 올린다. 사용자의 창으로 옮겨 간 탭은 건드리지 않는다. */
 async function surface(tabId) {
   const tab = await chrome.tabs.get(tabId);
   const window = await chrome.windows.get(tab.windowId);
   if (window.id !== ownWindow && window.type !== 'popup') return;
-  if (window.state === 'minimized') await chrome.windows.update(window.id, { state: 'normal', focused: false });
+  if (window.state === 'minimized') await keepingFocus(() => chrome.windows.update(window.id, { state: 'normal', focused: false }));
   if (!tab.active) await chrome.tabs.update(tabId, { active: true });
 }
 
+/** PC 프로그램이 문서 요청을 멈춰 보면 켠다. 피클 탭의 화면이 있던 호스트들. */
+let holding = false;
+const initiators = new Set();
+
+/** 피클 탭의 화면(프레임 포함)이 새 창을 열 수 있는 호스트를 규칙에 더한다. */
+async function watchInitiator(url) {
+  if (!holding || !/^https?:/.test(url)) return;
+  const host = new URL(url).hostname;
+  if (host.startsWith('[')) return;
+  initiators.add(host);
+  await holdPopups([...initiators]).catch((e) => post({ type: 'log', text: `popup rules: ${e.message}` }));
+}
+
 const ops = {
+  /** 중계가 열렸다. 앞서 쓰던 탭에 다시 붙고, 문서 요청을 멈춰 보면 새 창도 막아 둔다. */
+  async resume({ hold }) {
+    holding = hold;
+    for (const tabId of mine) {
+      for (const frame of (await chrome.webNavigation.getAllFrames({ tabId }).catch(() => [])) ?? []) await watchInitiator(frame.url);
+      await attach(tabId).catch(() => {});
+    }
+    return {};
+  },
+  async status({ value }) {
+    status = value;
+    // 열린 팝업이 없으면 받는 쪽이 없다.
+    void chrome.runtime.sendMessage({ status }).catch(() => {});
+    return {};
+  },
   async createTab() {
     await windowReady;
     const open = ownWindow !== undefined && (await chrome.windows.get(ownWindow).catch(() => null));
     let tab;
     if (open) tab = await chrome.tabs.create({ windowId: ownWindow, url: 'about:blank', active: true });
     else {
-      // 사용자가 보던 창을 가로채지 않는다.
-      const window = await chrome.windows.create({ url: 'about:blank', focused: false });
+      const window = await keepingFocus(() => chrome.windows.create({ url: 'about:blank', focused: false }));
       ownWindow = window.id;
       await chrome.storage.session.set({ window: ownWindow });
       tab = window.tabs[0];
@@ -112,19 +151,25 @@ async function receive(message) {
 async function connect() {
   await ready;
   if (port) return;
+  const started = Date.now();
   port = chrome.runtime.connectNative(HOST);
   port.onMessage.addListener(receive);
   port.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     port = null;
     parts = '';
+    status = null;
+    // 붙어 있던 host 가 끝났으면 바로 새 host 를 띄워 PC 프로그램을 기다리게 한다. 바로 끝나면(등록 없음) 알람에 맡긴다.
+    if (Date.now() - started > 2000) void connect();
+    holding = false;
+    initiators.clear();
+    void holdPopups([]);
     // PC 프로그램이 없으면 붙어 있지 않는다.
     for (const tabId of mine) chrome.debugger.detach({ tabId }).catch(() => {});
     chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
   });
   chrome.alarms.clear('reconnect');
   post({ type: 'hello', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent });
-  for (const tabId of mine) await attach(tabId).catch(() => {});
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
@@ -134,6 +179,11 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 // 다른 확장의 프레임이 뜨면 크롬이 target_closed 로 떼어 낸다. 탭이 남아 있으면 그 프레임을 떼고 다시 붙는다.
 chrome.debugger.onDetach.addListener(async ({ tabId }, reason) => {
   if (!mine.has(tabId)) return;
+  // 사용자가 알림 띠에서 「취소」했다. 다시 붙지 않는다.
+  if (reason === 'canceled_by_user') {
+    mine.delete(tabId);
+    await remember();
+  }
   if (reason !== 'target_closed') return post({ type: 'detached', tabId, reason });
   post({ type: 'reattaching', tabId });
   try {
@@ -148,9 +198,11 @@ chrome.debugger.onDetach.addListener(async ({ tabId }, reason) => {
   }
 });
 
-chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId }) => {
+chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId, url }) => {
   await ready;
-  if (mine.has(tabId)) await strip({ tabId, frameIds: [frameId] });
+  if (!mine.has(tabId)) return;
+  await watchInitiator(url);
+  await strip({ tabId, frameIds: [frameId] });
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
@@ -160,9 +212,22 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // tabs.onCreated 의 openerTabId 는 사용자가 직접 연 새 탭에도 붙을 수 있다. 링크·window.open 으로 열린 것만 따라간다.
-chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId, url }) => {
   await ready;
-  if (mine.has(sourceTabId)) await adopt(tabId, sourceTabId).catch((e) => post({ type: 'log', text: `popup: ${e.message}` }));
+  if (!mine.has(sourceTabId)) return;
+  try {
+    await adopt(tabId, sourceTabId);
+    if (holding && isHomeShaped(url)) post({ type: 'popupHeld', tabId, url });
+  } catch (e) {
+    post({ type: 'log', text: `popup: ${e.message}` });
+  }
+});
+
+/** 확장 팝업. */
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id) return;
+  if (message.command) post({ type: 'command', command: message.command, level: message.level });
+  reply(status);
 });
 
 chrome.alarms.onAlarm.addListener(connect);

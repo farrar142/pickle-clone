@@ -94,7 +94,8 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
       .type('text/html; charset=utf-8')
-      .send(renderMarkdown(Buffer.from(got.data).toString('utf8')));
+      // PC 에서 온 파일은 글이 아닐 수 있다: 이름만 보인다.
+      .send(renderMarkdown(got.row.mime.startsWith('text/') ? Buffer.from(got.data).toString('utf8') : `# ${got.row.name}`));
   });
 
   app.get('/v1/artifacts/:id/download', auth, async (req, reply) => {
@@ -105,7 +106,7 @@ export function registerArtifactRoutes(app: FastifyInstance, ctx: AppContext): v
       .header('Content-Disposition', attachment(got.row.name))
       .header('X-Content-Type-Options', 'nosniff')
       .header('Cache-Control', 'private, no-store')
-      .type(got.row.mime.includes('charset') ? got.row.mime : `${got.row.mime}; charset=utf-8`)
+      .type(!got.row.mime.startsWith('text/') || got.row.mime.includes('charset') ? got.row.mime : `${got.row.mime}; charset=utf-8`)
       .send(Buffer.from(got.data));
   });
 

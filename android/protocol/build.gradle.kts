@@ -31,3 +31,11 @@ dependencies {
     testImplementation(libs.okhttp.tls)
     testImplementation(libs.kotlinx.coroutines.test)
 }
+
+// 서버와 같이 읽는 공용 시험 데이터.
+val fixturesDir = rootProject.layout.projectDirectory.dir("../schema/fixtures")
+
+tasks.withType<Test>().configureEach {
+    systemProperty("pickle.fixtures", fixturesDir.asFile.absolutePath)
+    inputs.dir(fixturesDir)
+}

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { PcRuntime, PcLink } from '@pickle/pc-protocol/agent';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { followConfig, onUninstallRequest, serve, UNINSTALL_REQUEST } from '../src/app/agent.js';
-import { loadConfig, saveConfig, serverUrl, type Config } from '../src/app/config.js';
+import { loadConfig, loadLowered, saveConfig, saveLowered, serverUrl, type Config } from '../src/app/config.js';
 import { fingerprintOf, pinServer, probeCertificate, showFingerprint } from '../src/app/pin.js';
 import { register, type RegisterOptions } from '../src/app/register.js';
 
@@ -193,4 +193,13 @@ describe.skipIf(!openssl)('인증서 고정', () => {
     await expect(fetch(`${url}/again`)).rejects.toThrow();
     expect(requests).toBe(1);
   });
+});
+
+it('팝업에서 낮춘 상한은 등록과 따로 남는다', () => {
+  const dir = folder();
+  expect(loadLowered(dir)).toBeNull();
+  saveLowered(dir, 'ask_always');
+  expect(loadLowered(dir)).toBe('ask_always');
+  writeFileSync(join(dir, 'lowered-level'), 'anything');
+  expect(loadLowered(dir)).toBeNull();
 });

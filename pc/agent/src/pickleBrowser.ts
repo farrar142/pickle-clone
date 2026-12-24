@@ -10,12 +10,21 @@ export interface PickleBrowser {
   close(): Promise<void>;
 }
 
+/** 크롬이 켜져 있으면 이 안에 확장이 붙는다. 넘으면 꺼진 것으로 보고 띄운다. */
+export const LAUNCH_AFTER_MS = 3_000;
+
 /** 확장이 붙기를 기다려 중계를 열고, 서버 컴퓨터와 같은 `BrowserSession` 을 붙인다. */
 export async function connectPickleBrowser(
   bridge: Bridge,
-  o: { timeoutMs?: number; relay?: Omit<RelayOptions, 'userAgent'>; browser?: BrowserOptions } = {},
+  o: { timeoutMs?: number; launch?: () => void; launchAfterMs?: number; relay?: Omit<RelayOptions, 'userAgent'>; browser?: BrowserOptions } = {},
 ): Promise<PickleBrowser> {
-  const { userAgent } = await bridge.connected(o.timeoutMs ?? EXTENSION_WAIT_MS);
+  const timeoutMs = o.timeoutMs ?? EXTENSION_WAIT_MS;
+  const afterMs = o.launch ? (o.launchAfterMs ?? LAUNCH_AFTER_MS) : timeoutMs;
+  const { userAgent } = await bridge.connected(afterMs).catch((e: unknown) => {
+    if (!o.launch) throw e;
+    o.launch();
+    return bridge.connected(timeoutMs);
+  });
   const relay = await startRelay(bridge.link, { ...o.relay, userAgent });
   try {
     const session = await BrowserSession.connect(relay.url, o.browser);

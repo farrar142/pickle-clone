@@ -4,6 +4,8 @@ import type { Redis } from 'ioredis';
 export const QUEUE_SETUP = 'setup';
 export const QUEUE_CHAT = 'chat';
 export const QUEUE_COMPUTER = 'computer';
+/** 내 PC 에서 도는 작업(명세 08 §14). 서버 컴퓨터 칸을 쓰지 않는다. job 꼴은 `computer` 와 같다. */
+export const QUEUE_PC = 'pc-task';
 /** 피클끼리 대화의 차례(명세 05 §9). */
 export const QUEUE_PEER = 'peer';
 /** 용건이 바뀐 뒤 카드·푸시를 맞추는 일. 모델 호출 뒤에 줄 서지 않게 차례와 나눈다. */
@@ -100,6 +102,8 @@ export interface PeerQueues {
 
 export interface QueueOptions {
   prefix?: string;
+  /** 내 PC 로 옮긴 작업인가. 그러면 `computerQueue` 에 넣는 것도 `pc-task` 큐로 간다. */
+  isPc?: (taskId: string) => Promise<boolean>;
 }
 
 export interface Queues extends PeerQueues {
@@ -116,6 +120,12 @@ export interface Queues extends PeerQueues {
   computerQueue: {
     enqueue(taskId: string, userId: string): Promise<void>;
     /** 허락 답 뒤 재개. 같은 요청은 하나만 줄 선다. */
+    enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
+  };
+  pc: Queue<ComputerJob>;
+  /** `pc-task` 큐에 넣는 쪽. */
+  pcQueue: {
+    enqueue(taskId: string, userId: string): Promise<void>;
     enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
   };
   /** api 가 쓰는 꼴(`SetupQueue`·`ChatQueue`)로 감싼 생산자. */
@@ -148,6 +158,15 @@ export function createPeerQueues(redis: Redis, opts: QueueOptions = {}): PeerQue
   };
 }
 
+type Producer = Queues['computerQueue'];
+const routed = (isPc: QueueOptions['isPc'], computer: Producer, pc: Producer): Producer =>
+  !isPc
+    ? computer
+    : {
+        enqueue: async (taskId, userId) => ((await isPc(taskId)) ? pc : computer).enqueue(taskId, userId),
+        enqueueResume: async (taskId, userId, requestId) => ((await isPc(taskId)) ? pc : computer).enqueueResume(taskId, userId, requestId),
+      };
+
 /** 큐 생산자. 연결은 부르는 쪽이 준다(BullMQ 가 필요하면 복제해 쓴다). */
 export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const prefix = opts.prefix ?? DEFAULT_PREFIX;
@@ -167,6 +186,16 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     connection: conn(redis),
     prefix,
     defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+  });
+  const pc = new Queue<ComputerJob>(QUEUE_PC, {
+    connection: conn(redis),
+    prefix,
+    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: 100 },
+  });
+  const producer = (queue: Queue<ComputerJob>) => ({
+    enqueue: async (taskId: string, userId: string) => void (await queue.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),
+    // 실패한 job 이 남으면 같은 jobId 의 다시 넣기가 무시되므로 남기지 않는다.
+    enqueueResume: async (taskId: string, userId: string, requestId: string) => void (await queue.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}`, removeOnFail: true })),
   });
   // 다시 하기는 DB 상태를 보고 1분 정리가 넣는다(명세 06 §9).
   const once = { connection: conn(redis), prefix, defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: true } };
@@ -191,11 +220,9 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     setup,
     chat,
     computer,
-    computerQueue: {
-      enqueue: async (taskId, userId) => void (await computer.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),
-      // 실패한 job 이 남으면 같은 jobId 의 다시 넣기가 무시되므로 남기지 않는다.
-      enqueueResume: async (taskId, userId, requestId) => void (await computer.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}`, removeOnFail: true })),
-    },
+    computerQueue: routed(opts.isPc, producer(computer), producer(pc)),
+    pc,
+    pcQueue: producer(pc),
     setupQueue: {
       // 같은 사용자의 세팅은 하나만 줄 선다(시작 때 다시 넣어도 겹치지 않는다).
       enqueue: async (userId) => void (await setup.add('setup', { userId }, { jobId: `setup-${userId}` })),
@@ -206,7 +233,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close(), computer.close(), connect.close(), read.close(), sync.close(), schedule.close(), phone.close(), voice.close(), peerQueues.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), phone.close(), voice.close(), peerQueues.close()]);
     },
   };
 }

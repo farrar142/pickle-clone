@@ -1,7 +1,7 @@
 import { and, asc, count, eq, desc, exists, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
-import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage, type AnsweredCard } from '@pickle/agent';
+import { logFailure, permissionTaskLimitText, permissionWaitingLimitText, type PermissionInput, type toolResultMessage, type AnsweredCard, type AgentCall } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
 import { cards, permissionRequests, pickles, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { createPermissionCardTx, patchCardTx, permissionChannel, preemptChannel, publishEnvelope, type Envelope, subscriberConnection } from '@pickle/events';
@@ -42,6 +42,8 @@ export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
   results?: Parameters<typeof toolResultMessage>[0];
+  /** PC 를 기다리며 내려놓은 호출과 같은 응답의 남은 호출. 답이 오면 이것부터 다시 한다. */
+  pc?: { call: AgentCall; seq: number; rest: AgentCall[] };
   state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; askedHosts?: Record<string, string>; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
 }
 
@@ -66,7 +68,7 @@ export interface AskInput extends WaitInput {
 }
 
 export interface WaitSpec {
-  request: Pick<typeof permissionRequests.$inferInsert, 'kind' | 'vault' | 'emoji' | 'title' | 'rows' | 'options'>;
+  request: Pick<typeof permissionRequests.$inferInsert, 'kind' | 'vault' | 'pc' | 'emoji' | 'title' | 'rows' | 'options'>;
   createCard: (tx: DbExecutor, requestId: string) => Promise<{ card: { cardId: string }; envs: Envelope[] }>;
   step: { tool: string; label: string; input: unknown };
   waitingLabel: string;

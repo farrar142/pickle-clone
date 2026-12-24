@@ -29,6 +29,8 @@ export interface ServeOptions {
   runtime: PcRuntime;
   version: string;
   signal: AbortSignal;
+  /** 서버에 붙거나 끊기면. */
+  onOnline?: (online: boolean) => void;
   connect?: typeof connectPc;
   wait?: (ms: number, signal: AbortSignal) => Promise<unknown>;
 }
@@ -45,15 +47,19 @@ const delay = (ms: number, signal: AbortSignal): Promise<void> =>
   });
 
 /** 끊기면 다시 붙는다. 앱에서 끊은 등록이면 열쇠를 지우고 끝낸다. */
-export async function serve({ dir, config, runtime, version, signal, connect = connectPc, wait = delay }: ServeOptions): Promise<void> {
+export async function serve({ dir, config, runtime, version, signal, onOnline, connect = connectPc, wait = delay }: ServeOptions): Promise<void> {
   let retry = 1000;
   runtime.acceptCap(config.cap);
   while (!signal.aborted) {
     const link = connect(config, runtime, version);
     const stop = (): void => link.close();
     signal.addEventListener('abort', stop);
-    if (await link.ready.then(() => true, () => false)) retry = 1000;
+    if (await link.ready.then(() => true, () => false)) {
+      retry = 1000;
+      onOnline?.(true);
+    }
     const { code, revoked } = await link.closed;
+    onOnline?.(false);
     signal.removeEventListener('abort', stop);
     if (revoked) return forgetConfig(dir);
     if (signal.aborted) return;

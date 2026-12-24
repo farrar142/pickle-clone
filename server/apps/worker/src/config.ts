@@ -11,6 +11,8 @@ export interface WorkerConfig {
   live: { holdSeconds: number; driveSeconds: number; maxPerTask: number } | null;
   /** 컴퓨터 칸 수. launcher 와 같은 `COMPUTER_MAX_CONCURRENT` 를 읽는다. */
   computerSlots: number;
+  /** 내 PC 를 쓸 수 있는 사용자 id(`PC_USER_IDS`, `*` 는 모두). 비면 PC 도구가 없다. */
+  pcUserIds: string[];
 }
 
 function required(env: NodeJS.ProcessEnv, key: string): string {
@@ -37,6 +39,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
         }
       : null,
     computerSlots: positive(env, 'COMPUTER_MAX_CONCURRENT', 2),
+    pcUserIds: (env.PC_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     permission: {
       holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),
       maxWaiting: positive(env, 'PERMISSION_MAX_WAITING', 5),

@@ -20,7 +20,8 @@ export interface PermissionAnswer {
   /** 채팅 답이 어느 선택지와도 뜻이 같지 않으면 null. */
   optionId: string | null;
   answerText: string;
-  answeredBy: 'button' | 'chat';
+  /** `app` 은 PC 가 다시 켜진 것, `expired` 는 하루가 지난 것(명세 08 §12). */
+  answeredBy: 'button' | 'chat' | 'app' | 'expired';
   /** 내용을 바꾸거나 대신하는 말로 닫았다: 카드가 승인처럼 보이지 않는다. */
   superseded?: boolean;
   /** 거절로 닫았다: 카드가 승인과 다르게 보인다. */
@@ -58,7 +59,7 @@ export async function applyPermissionAnswerTx(tx: DbExecutor, a: PermissionAnswe
   const [taskCard] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, a.taskId), isNull(cards.requestId))).for('update');
   const written = await write();
   const envs: Envelope[] = written ? [written] : [];
-  const view = answerView({ ...a, title: request!.title, options: request!.options as Array<{ id: string; label: string; declines?: boolean }> });
+  const view = answerView({ ...a, answeredBy: a.answeredBy === 'chat' ? 'chat' : 'button', title: request!.title, options: request!.options as Array<{ id: string; label: string; declines?: boolean }> });
   const answered = await patchCardTx(tx, {
     userId: a.userId,
     cardId: permissionCard!.id,

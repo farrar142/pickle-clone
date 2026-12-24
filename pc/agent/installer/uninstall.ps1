@@ -1,7 +1,7 @@
 # 「피클 지우기」. 설치가 만든 것만 지운다. 「피클」 폴더는 건드리지 않는다.
 param([switch]$Quiet)
 $ErrorActionPreference = 'Stop'
-# PowerShell 7 창에서 부르면 그쪽 모듈 경로를 물려받아 `Get-FileHash` 같은 것이 사라진다.
+# PowerShell 7 창에서 부르면 그쪽 모듈 경로를 물려받아 시스템 명령이 사라진다.
 $env:PSModulePath = "$PSHOME\Modules"
 $dir = Join-Path $env:LOCALAPPDATA 'Pickle'
 if ($PSScriptRoot -ne $dir) { throw "설치 폴더에서만 돌아요: $dir" }
@@ -19,11 +19,6 @@ if (Get-Ours | Where-Object { $_.CommandLine -like '*main.js* run' }) {
   $until = (Get-Date).AddSeconds(10)
   while ((Test-Path -LiteralPath $request) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
 }
-foreach ($p in Get-Ours) {
-  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-  Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
-}
-
 # 레지스트리는 이 폴더를 가리킬 때만 지운다.
 $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $autostart = (Get-ItemProperty -Path $run -Name 'Pickle' -ErrorAction SilentlyContinue).Pickle
@@ -34,6 +29,14 @@ $chromeHost = 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.pickle.pc'
 if (Test-Path $chromeHost) {
   $manifest = (Get-Item $chromeHost).GetValue('')
   if ($manifest -and $manifest.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -Path $chromeHost -Recurse }
+}
+
+# 등록을 지운 뒤에 멈춰야 크롬이 host 를 다시 띄우지 않는다. 그 사이에 뜬 것이 있으면 한 번 더 본다.
+foreach ($round in 1..3) {
+  foreach ($p in Get-Ours) {
+    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $p.ProcessId -Timeout 10 -ErrorAction SilentlyContinue
+  }
 }
 
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) '피클'
@@ -48,7 +51,7 @@ foreach ($name in 'app', 'extension', 'bridge', 'state') {
   $path = Join-Path $dir $name
   if (Test-Path -LiteralPath $path) { [IO.Directory]::Delete($path, $true) }
 }
-foreach ($name in 'node.exe', 'config.json', 'config.json.tmp', 'agent.log', 'uninstall-request', 'uninstall.ps1') {
+foreach ($name in 'node.exe', 'config.json', 'config.json.tmp', 'agent.log', 'lowered-level', 'uninstall-request', 'uninstall.ps1') {
   $path = Join-Path $dir $name
   if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
 }

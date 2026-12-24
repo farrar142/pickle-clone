@@ -31,10 +31,12 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
   stateDir: string;
   systemRoot?: string;
   addresses?: AddressJudge;
+  /** 도는 일이 생기거나 다 끝나면. */
+  onRunning?: (running: boolean) => void;
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsRuntime({ places, stateDir, addresses, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
+export function createWindowsRuntime({ places, stateDir, addresses, onRunning, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
   const exe = windowsPowerShell(systemRoot);
@@ -48,10 +50,18 @@ export function createWindowsRuntime({ places, stateDir, addresses, systemRoot =
     ...(options.now ? { now: options.now } : {}),
   });
   const shell = createRunExecutor({ ...commands, state, downloaded, exe });
+  let running = 0;
   return new PcRuntime({
     ...options,
     judge: createJudge({ places, lookup, commands: createCommandJudge(commands), ...(addresses ? { addresses } : {}) }),
-    execute: (call, context) => (call.tool === 'pc_run' ? shell : files)(call, context),
+    execute: async (call, context) => {
+      if (running++ === 0) onRunning?.(true);
+      try {
+        return await (call.tool === 'pc_run' ? shell : files)(call, context);
+      } finally {
+        if (--running === 0) onRunning?.(false);
+      }
+    },
     journal: state.journal,
     marks: state.marks,
   });

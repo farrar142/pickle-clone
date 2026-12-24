@@ -46,6 +46,8 @@ const modelTimeoutReason = (untouched: boolean): string =>
 
 const failedReason = (code: string): string => {
   switch (code) {
+    case 'pc_offline':
+      return 'PC 가 하루 동안 꺼져 있어 하지 못했어요. 켠 뒤에 다시 부탁해 주세요.';
     case 'stalled':
       return '작업이 5분 넘게 멈춰서 중단했어요. 다시 부탁해 주세요.';
     case 'takeover_lost':

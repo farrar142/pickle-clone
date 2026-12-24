@@ -6,13 +6,15 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { claimSingle, followConfig, onUninstallRequest, serve } from './app/agent.js';
-import { loadConfig, saveConfig } from './app/config.js';
+import { forgetConfig, loadConfig, loadLowered, saveConfig, saveLowered, type Config } from './app/config.js';
 import { pinServer } from './app/pin.js';
 import { register } from './app/register.js';
-import { newBridgeConfig, startBridge } from './bridge.js';
+import { newBridgeConfig, startBridge, type Bridge } from './bridge.js';
 import { loadPlaces } from './files/lookup.js';
 import { createWindowsRuntime } from './files/windows.js';
+import type { PolicyPlaces } from './policy/rules.js';
 import { extensionIdOf, registerWindowsHost, writeHostFiles } from './nativeHost.js';
+import { bindPopup } from './popup.js';
 
 const LOG_LIMIT = 1024 * 1024;
 
@@ -36,6 +38,49 @@ function log(line: string): void {
 /** 크롬에 알릴 host 파일. 파이프 이름과 토큰은 돌 때마다 새로 만든다. */
 const hostFiles = (config = newBridgeConfig()) => ({ config, ...writeHostFiles({ dir: join(dir, 'bridge'), extensionId: extensionIdOf(extension), config }) });
 
+/** 등록 하나로 일한다. 확장 팝업에 상태를 보이고 거기서 누른 것을 따른다. */
+async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal: AbortSignal): Promise<void> {
+  pinServer(config.pin);
+  let online = false;
+  let running = false;
+  let update = (): void => {};
+  const runtime = createWindowsRuntime({
+    pcId: config.pcId,
+    userId: config.userId,
+    phonePublicKey: config.phonePublicKey,
+    places,
+    stateDir: join(dir, 'state'),
+    onRunning: (value) => {
+      running = value;
+      update();
+    },
+  });
+  runtime.fixed = loadLowered(dir);
+  // 서버가 상한을 보내면 팝업에도 바로 보인다.
+  const accept = runtime.acceptCap.bind(runtime);
+  runtime.acceptCap = (cap) => {
+    const accepted = accept(cap);
+    update();
+    return accepted;
+  };
+  update = bindPopup(bridge, runtime, {
+    status: () => ({ pcName: config.name, displayName: config.displayName, online, running }),
+    saveFixed: (level) => saveLowered(dir, level),
+    disconnect: () => forgetConfig(dir),
+  });
+  await serve({
+    dir,
+    config,
+    runtime,
+    version,
+    signal,
+    onOnline: (value) => {
+      online = value;
+      update();
+    },
+  });
+}
+
 async function run(): Promise<void> {
   const places = await loadPlaces({ home: os.homedir(), localAppData });
   const pipe = `\\\\.\\pipe\\pickle-agent-${createHash('sha256').update(dir.toLowerCase()).digest('hex').slice(0, 16)}`;
@@ -44,11 +89,7 @@ async function run(): Promise<void> {
   const bridge = await startBridge(bridgeConfig);
   onUninstallRequest(dir, bridge);
   log(`시작 ${version}`);
-  await followConfig(dir, new AbortController().signal, async (config, signal) => {
-    pinServer(config.pin);
-    const runtime = createWindowsRuntime({ pcId: config.pcId, userId: config.userId, phonePublicKey: config.phonePublicKey, places, stateDir: join(dir, 'state') });
-    await serve({ dir, config, runtime, version, signal });
-  });
+  await followConfig(dir, new AbortController().signal, (config, signal) => work(config, places, bridge, signal));
 }
 
 async function registerHere(): Promise<void> {

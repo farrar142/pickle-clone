@@ -1,0 +1,14 @@
+/* 색의 원본은 docs/design/system.md 의 색 표다. */
+:root { color-scheme: light dark; --surface: #fbf9f4; --on-surface: #1b1c19; --muted: #51564e; --primary: #1e6b45; --on-primary: #ffffff; --error: #ba1a1a; --outline: #deddd3; }
+@media (prefers-color-scheme: dark) {
+  :root { --surface: #121411; --on-surface: #e3e3dd; --muted: #c3c8bd; --primary: #8fd5a9; --on-primary: #121411; --error: #ffb4ab; --outline: #3a3f37; }
+}
+body { width: 260px; margin: 0; padding: 16px; background: var(--surface); color: var(--on-surface); font: 14px/1.5 system-ui, sans-serif; }
+h1 { margin: 0; font-size: 16px; }
+p { margin: 4px 0 12px; color: var(--muted); }
+label { display: block; color: var(--muted); }
+select, button { width: 100%; min-height: 40px; margin-top: 8px; border: 1px solid var(--outline); border-radius: 8px; background: var(--surface); color: var(--on-surface); font: inherit; }
+#stop { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+button:disabled { opacity: 0.4; }
+.danger { color: var(--error); }
+#warning { color: var(--error); }

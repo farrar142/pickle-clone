@@ -1,7 +1,7 @@
 // PC 프로그램이 `%LOCALAPPDATA%\Pickle` 에 두는 것(명세 08 §5).
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parsePrivateKey } from '@pickle/pc-protocol';
+import { isPcLevel, parsePrivateKey, type PcLevel } from '@pickle/pc-protocol';
 import type { Registration } from '@pickle/pc-protocol/agent';
 
 const FILE = 'config.json';
@@ -52,3 +52,17 @@ export function serverUrl(input: string): string | null {
   if (url.username || url.password || url.search || url.hash) return null;
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
+
+const LOWERED = 'lowered-level';
+
+/** 확장 팝업에서 낮춘 상한. 등록 파일과 따로 둔다(바뀌어도 다시 붙지 않는다). */
+export function loadLowered(dir: string): PcLevel | null {
+  try {
+    const level = readFileSync(join(dir, LOWERED), 'utf8');
+    return isPcLevel(level) ? level : null;
+  } catch {
+    return null;
+  }
+}
+
+export const saveLowered = (dir: string, level: PcLevel): void => writeFileSync(join(dir, LOWERED), level);

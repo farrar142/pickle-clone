@@ -82,7 +82,7 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
     proposalId: null,
     version: 0,
     approveLabel: p?.kind === 'action' ? '해 주세요' : '확정',
-    rejectLabel: '안 할래요',
+    rejectLabel: p?.kind === 'appointment' ? '이 시간은 안 돼요' : '안 할래요',
   };
   if (v.state === 'closed') {
     const agreed = p && (p.status === 'agreed' || p.status === 'cancelled') && (p.kind === 'appointment' || v.side === 'responder');
