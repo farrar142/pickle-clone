@@ -109,6 +109,7 @@ class PickleApp : Application() {
             CallService.foreground(this),
             controller.proactive.events,
             getString(R.string.phone_channel),
+            onCancelled = { PushNotifier(this).seenPhone(it) },
         )
         // 로그아웃하면 통화도 끝낸다.
         scope.launch {

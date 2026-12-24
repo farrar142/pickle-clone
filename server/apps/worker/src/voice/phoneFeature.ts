@@ -233,7 +233,7 @@ export function phoneFeature(opts: CallFeatureOptions & { gateway?: VoiceGateway
     if (still?.status !== 'calling') return;
     await changed(deps, job.userId, job.phoneCallId, 'calling');
     await queues.phone.add('call', job, { jobId: `phone-ring-${job.phoneCallId}`, delay: CALL_LIMITS.phoneRingMs });
-    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ringPushBody(still.label) }, { ttlMs: CALL_LIMITS.phoneRingMs });
+    await deps.push.sendNotice?.(job.userId, { type: 'phone', phoneCallId: job.phoneCallId, title: PHONE_TITLE, body: ringPushBody(still.label), ringing: '1' }, { ttlMs: CALL_LIMITS.phoneRingMs });
   }
 
   return {

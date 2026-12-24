@@ -47,7 +47,7 @@ class PushNotifier(
     /** 걸려 오는 중에 받는 화면을 두고 나갔다. */
     fun notifyRinging(phoneCallId: String, label: String) {
         val body = context.getString(R.string.phone_ring_body, label)
-        handle(mapOf("type" to "phone", "phoneCallId" to phoneCallId, "title" to context.getString(R.string.phone_channel), "body" to body))
+        handle(mapOf("type" to "phone", "phoneCallId" to phoneCallId, "ringing" to "1", "title" to context.getString(R.string.phone_channel), "body" to body))
     }
 
     /** 그 전화의 결과·기록을 앱에서 봤다: 남은 알림을 거두고, 늦게 온 푸시도 띄우지 않는다. */
@@ -146,6 +146,7 @@ class PushNotifier(
             .setContentTitle(notice.title)
             .setContentText(notice.body)
             .setPriority(if (notice.urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .apply { notice.timeoutMs?.let(::setTimeoutAfter) }
             .build()
     }
 
