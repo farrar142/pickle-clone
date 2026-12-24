@@ -93,7 +93,11 @@
     <string name="pc_rename">이름 저장</string>
     <string name="pc_status">상태</string>
     <string name="pc_level">허락 수준</string>
-    <string name="pc_level_mine">내 설정</string>
+    <string name="pc_level_title">이 PC 의 허락 수준</string>
+    <string name="pc_level_above">전체 허락 수준보다 높아요</string>
+    <string name="pc_level_raise_title">「%1$s」의 허락 수준을 올릴까요?</string>
+    <string name="pc_level_raise">올리기</string>
+    <string name="pc_linked">연결한 PC</string>
     <string name="pc_apply_level">PC 에도 적용</string>
     <string name="pc_apply_title">%1$s에도 적용할까요?</string>
     <string name="pc_apply_message">「%1$s」(으)로 올려요</string>
@@ -148,10 +152,10 @@
     <string name="pc_history_failed">명령 기록을 불러오지 못했어요</string>
     <string name="pc_outcome_ran">완료</string>
     <string name="pc_outcome_approved">허락하고 완료</string>
-    <string name="pc_outcome_rejected">하지 않기</string>
+    <string name="pc_outcome_rejected">하지 않았어요</string>
     <string name="pc_outcome_blocked">막음</string>
     <string name="pc_outcome_failed">실패</string>
-    <string name="pc_outcome_stopped">멈춤</string>
+    <string name="pc_outcome_stopped">멈췄어요</string>
     <string name="pc_outcome_unknown">결과를 확인하지 못함</string>
     <string name="pc_exit_code">종료 코드 %1$d</string>
     <string name="pc_disconnect_failed">끊지 못했어요. 다시 시도해 주세요</string>

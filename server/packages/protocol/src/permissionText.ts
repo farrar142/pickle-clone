@@ -2,6 +2,10 @@
 
 const PAYS = /결제|주문|구매|예약|신청/;
 const CART = /장바구니|담기/;
+/** 내 PC 일의 끝난 상태 말. 작업 카드·답·푸시·명령 기록이 함께 쓴다. */
+export const PC_NOT_DONE_TEXT = '하지 않았어요';
+export const PC_STOPPED_TEXT = '멈췄어요';
+
 /** 이미 낸 것을 되돌리는 카드: 「주문하지 않았어요」라고 적으면 거짓이 된다. */
 const UNDOES = /취소|환불|해지|변경/;
 const DECLINE_LABEL = /지 (않기|말기)$/;

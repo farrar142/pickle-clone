@@ -45,7 +45,8 @@ sealed interface PcAdd {
 }
 
 const val PC_LEVEL_DEFAULT = "ask_always"
-private val PC_LEVELS = listOf(PC_LEVEL_DEFAULT, "ask_irreversible", "ask_when_needed")
+/** 낮은(자주 묻는) 것부터. */
+val PC_LEVELS = listOf(PC_LEVEL_DEFAULT, "ask_irreversible", "ask_when_needed")
 
 /** 상한의 수명은 30일이고, 7일 남았을 때부터 다시 서명한다. */
 const val PC_CAP_RENEW_AFTER_MS = 23L * 24 * 60 * 60 * 1000
@@ -156,7 +157,7 @@ class PcLinks(
         return raise
     }
 
-    /** 「PC 에도 적용」을 누른 뒤. 하나라도 못 보내면 false. */
+    /** [level] 로 서명해 보낸다. 하나라도 못 보내면 false. */
     suspend fun raise(items: List<PcItem>, level: String): Boolean {
         require(level in PC_LEVELS)
         var all = true
@@ -165,6 +166,16 @@ class PcLinks(
             if (!send(item.view, record.copy(level = level, declined = null))) all = false
         }
         return all
+    }
+
+    /**
+     * 사용자가 이 PC 의 수준을 골랐다. [ceiling] 은 지금 피클 전체의 수준.
+     * 그보다 낮게 골랐으면 앱을 열 때 올릴지 다시 묻지 않는다. 못 보냈으면 false.
+     */
+    suspend fun choose(item: PcItem, level: String, ceiling: String): Boolean {
+        if (!raise(listOf(item), level)) return false
+        if (PC_LEVELS.indexOf(level) < PC_LEVELS.indexOf(ceiling)) decline(listOf(item), ceiling)
+        return true
     }
 
     /** 상한을 맞출 것이 있는가. 없으면 서버에 묻지 않는다. */
