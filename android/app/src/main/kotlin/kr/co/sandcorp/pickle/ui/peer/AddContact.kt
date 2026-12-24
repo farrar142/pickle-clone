@@ -68,7 +68,6 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
     var input by rememberSaveable { mutableStateOf("") }
     var confirming by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
-    val theirId = stringResource(R.string.contact_their_id)
     val submit = { input.trim().takeIf { it.isNotEmpty() }?.let(onFound) ?: Unit }
     val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
     val wide = side.fillMaxWidth()
@@ -117,8 +116,9 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
         PickleField(
             input,
             { input = it },
-            null,
-            side.semantics { contentDescription = theirId },
+            stringResource(R.string.contact_their_id),
+            side,
+            showLabel = false,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
         )

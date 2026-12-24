@@ -48,7 +48,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /** 가짜 서버: 부른 것을 적고 정한 값을 준다. */
-private class FakePeerTalk : PeerTalk {
+internal class FakePeerTalk : PeerTalk {
     override val changes = MutableSharedFlow<String?>(extraBufferCapacity = 4)
     val calls = mutableListOf<String>()
     var errand = PeerErrand("e1", state = "active", contactName = "민수")

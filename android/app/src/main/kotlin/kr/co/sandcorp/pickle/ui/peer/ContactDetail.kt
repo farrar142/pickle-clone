@@ -36,8 +36,6 @@ import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.Contact
 import kr.co.sandcorp.pickle.protocol.ErrandSummary
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import kr.co.sandcorp.pickle.protocol.ErrandProposal
 import kr.co.sandcorp.pickle.designsystem.AskBadge
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
@@ -176,8 +174,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             }
         }
         SectionTitle(stringResource(R.string.contact_note))
-        val noteLabel = stringResource(R.string.contact_note)
-        Field(null, note, { note = it.take(NOTE_MAX) }, error = noteError, singleLine = false, modifier = Modifier.semantics { contentDescription = noteLabel }) {
+        Field(stringResource(R.string.contact_note), note, { note = it.take(NOTE_MAX) }, error = noteError, singleLine = false, showLabel = false) {
             scope.launch { saveNow() }
         }
         // 저장하는 값은 「끄기」(muted)이고 보이는 스위치는 그 반대다.
@@ -269,12 +266,12 @@ private fun ErrandRow(e: ErrandSummary, appointment: ErrandProposal?, onClick: (
 /** 칸을 벗어나면 [onLeave] 하는 글 칸. 저장 버튼은 없다. */
 @Composable
 private fun Field(
-    label: String?,
+    label: String,
     value: String,
     onValue: (String) -> Unit,
     error: Int?,
     singleLine: Boolean,
-    modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
     onDone: (() -> Unit)? = null,
     onLeave: () -> Unit,
 ) {
@@ -283,7 +280,7 @@ private fun Field(
         value,
         onValue,
         label,
-        modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).onFocusChanged {
+        Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).onFocusChanged {
             if (focused && !it.isFocused) onLeave()
             focused = it.isFocused
         },
@@ -291,6 +288,7 @@ private fun Field(
         // 오류가 없어도 한 줄을 두어 아래 항목이 밀리지 않는다.
         help = "",
         singleLine = singleLine,
+        showLabel = showLabel,
         keyboardOptions = KeyboardOptions(imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
     )

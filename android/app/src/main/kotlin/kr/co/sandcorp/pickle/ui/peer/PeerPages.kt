@@ -206,7 +206,7 @@ private fun FactDialog(fact: Fact, onDismiss: () -> Unit, onSave: (Fact) -> Unit
         onDismiss = onDismiss,
         onConfirm = { onSave(draft.copy(text = draft.text.trim())) },
     ) {
-        PickleField(draft.text, { draft = draft.copy(text = it) }, null, singleLine = false)
+        PickleField(draft.text, { draft = draft.copy(text = it) }, stringResource(R.string.fact_edit_title), singleLine = false, showLabel = false)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             for ((value, label) in CATEGORIES) {
                 FilterChip(
