@@ -32,9 +32,12 @@ export interface AgentDeps extends CallTurnDeps {
 
 export const HEARTBEAT_MS = 10_000;
 
-async function synthAll(tts: TextToSpeech, voice: string | null, text: string): Promise<Int16Array[]> {
+async function synthAll(tts: TextToSpeech, voice: string | null, text: string, ended?: AbortSignal): Promise<Int16Array[]> {
   const out: Int16Array[] = [];
-  for await (const f of tts.synth(text, voice, AbortSignal.timeout(20_000))) out.push(f);
+  const timeout = AbortSignal.timeout(20_000);
+  for await (const f of tts.synth(text, voice, ended ? AbortSignal.any([ended, timeout]) : timeout)) out.push(f);
+  // 끊긴 합성은 오류 없이 끝날 수 있다. 잘린 소리를 담지 않는다.
+  ended?.throwIfAborted();
   if (!out.length) throw new Error('empty_phrase');
   return out;
 }
@@ -44,16 +47,20 @@ export class PhraseCache {
   private readonly made = new Map<string, Int16Array[]>();
   private queue: Promise<void> = Promise.resolve();
 
-  /** 급하지 않은 미리 만들기. 프로세스에서 한 번에 하나씩 만들고, 늦어도 통화의 합성을 갈아태우지 않는다. */
-  prepare(tts: TextToSpeech, voice: string | null, texts: string[]): Promise<void> {
+  /**
+   * 급하지 않은 미리 만들기. 프로세스에서 한 번에 하나씩 만들고, 늦어도 통화의 합성을 갈아태우지 않는다.
+   * `ended` 가 끊기면 그만둔다: `tts` 는 그 통화의 게이트웨이 자리를 쓰므로, 더 돌면 다음 통화가 429 를 받는다.
+   */
+  prepare(tts: TextToSpeech, voice: string | null, texts: string[], ended?: AbortSignal): Promise<void> {
     const ahead = tts instanceof FallbackTextToSpeech ? tts.outside : tts;
     for (const text of texts) {
       const key = `${voice ?? ''}\n${text}`;
       this.queue = this.queue.then(async () => {
-        if (this.made.has(key)) return;
+        if (this.made.has(key) || ended?.aborted) return;
         try {
-          this.made.set(key, await synthAll(ahead, voice, text));
+          this.made.set(key, await synthAll(ahead, voice, text, ended));
         } catch (e) {
+          if (ended?.aborted) return;
           console.warn(JSON.stringify({ event: 'voice_phrase_prepare_failed', kind: sentenceKind(text), error: (e as Error).message }));
         }
       });
@@ -144,6 +151,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
 
   const { stt, tts } = deps.speech(callId);
   let session: SttSession | null = null;
+  const over = new AbortController();
   // 대행 전화는 자기 말·결과를 스스로 맡는다. 여기서는 멈추라고만 알린다.
   const phoneStop = new AbortController();
   let phoneRun: Promise<void> | null = null;
@@ -159,7 +167,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         },
       );
     } else {
-      void deps.phrases.prepare(tts, voice, Object.values(PHRASES));
+      void deps.phrases.prepare(tts, voice, Object.values(PHRASES), over.signal);
       const open = stt.open('ko').then((s) => (session = s));
       const bubble = async (n: number, role: 'user' | 'pickle', body: Record<string, unknown>, marks?: Marks) =>
         (await postMessage(db, redis, { userId, role, kind: 'text', body, clientId: `call:${callId}:${n}${role === 'pickle' ? ':reply' : ''}`, ...marks })).message.id;
@@ -221,6 +229,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     }
 
     const { reason, phrase } = await finished;
+    over.abort();
     for (const cancel of cancels) cancel();
     await conversation?.stop(phrase);
     phoneStop.abort(phrase);
@@ -232,6 +241,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
     console.error('[voice] 통화 실패', callId, (e as Error).message);
     await close('agent_lost');
   } finally {
+    over.abort();
     shutdown.removeEventListener('abort', onShutdown);
     stopBeat();
     (session as SttSession | null)?.close();

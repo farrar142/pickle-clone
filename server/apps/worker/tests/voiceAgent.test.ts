@@ -134,6 +134,36 @@ describe('음성 에이전트', () => {
     await done;
   });
 
+  it('통화가 끝나면 안내 말 미리 만들기를 끊어 합성 자리를 놓고, 끊긴 것은 담지 않는다', async () => {
+    const asked: AbortSignal[] = [];
+    let started!: () => void;
+    const first = new Promise<void>((resolve) => (started = resolve));
+    // 게이트웨이 어댑터처럼, 끊기면 그때까지의 소리만 주고 조용히 끝난다.
+    const tts: TextToSpeech = {
+      voices: async () => [],
+      async *synth(_text, _voice, signal) {
+        asked.push(signal);
+        started();
+        yield new Int16Array(2400);
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+      },
+    };
+    const c = await setup({ speech: () => ({ stt: new StubSpeechToText(), tts }) });
+    await c.joinUser();
+    const done = c.run();
+    await c.changed('active');
+    await first;
+    await c.close('user');
+    await done;
+    expect(asked.map((s) => s.aborted)).toEqual([true]);
+    await c.deps.phrases.prepare(tts, null, []);
+    expect(asked).toHaveLength(1);
+    // 끊긴 문구는 담지 않았으니 다음에 다시 만든다.
+    const again = c.deps.phrases.prepare(new StubTextToSpeech(), null, [PHRASES.listening]);
+    await again;
+    expect((await c.deps.phrases.get(tts, null, PHRASES.listening)).length).toBeGreaterThan(1);
+  });
+
   it('게이트웨이가 꺼졌으면 안내를 틀고 voice_unavailable 로 닫는다', async () => {
     const down: SpeechToText = { open: async () => Promise.reject(new Error('ECONNREFUSED')) };
     const tts = new StubTextToSpeech();
