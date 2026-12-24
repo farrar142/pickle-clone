@@ -1,177 +1,281 @@
 # pickle-clone
 
-피클 서비스의 클론. 서버(TypeScript, Fastify)와 Android 앱 모노레포. 명세는 [docs/spec/01-first-slice.md](docs/spec/01-first-slice.md), 운영은 [docs/operations.md](docs/operations.md). 구성 그림은 [docs/diagrams/](docs/diagrams/README.md). 내 컴퓨터에 서버를 띄워 써 보기는 [docs/self-server.md](docs/self-server.md).
+폰에서 말로 부탁하면 AI 비서 「피클」이 대신 일하는 서비스를 따라 만든 학습용 프로젝트다. 안드로이드 앱(Kotlin), 서버(TypeScript), 윈도우 PC 프로그램과 크롬 확장이 한 저장소에 있고, 내 컴퓨터에 서버를 띄워 내 폰으로 써 볼 수 있다.
 
-## 필요한 것
+<p>
+  <img src="docs/design/screenshots/app-chat.png" width="240" alt="부탁한 일이 작업 카드로 진행되는 채팅 화면">
+  <img src="docs/design/screenshots/app-permission.png" width="240" alt="주문 전에 뜨는 허락 카드">
+  <img src="docs/design/screenshots/app-autonomy.png" width="240" alt="어디까지 알아서 할지 고르는 권한 설정 화면">
+</p>
 
-- Node.js 22.9 이상, pnpm 10(`corepack enable`)
-- Docker(로컬 Postgres·Redis·MinIO와 통합 시험)
+화면의 이름·가게·금액은 지어낸 것이다.
+
+- [할 수 있는 일](#할-수-있는-일)
+- [아키텍처](#아키텍처)
+- [설치](#설치)
+- [사용 방법](#사용-방법)
+- [주의](#주의)
+- [코드 읽는 순서](#코드-읽는-순서)
+
+## 할 수 있는 일
+
+「셀프 서버」는 아래 [설치](#설치)대로 내 컴퓨터에 띄운 서버다. 코드에 있어도 셀프 서버에는 켜는 구성이 없는 기능이 있다.
+
+| 일 | 셀프 서버에서 | 비고 |
+|---|---|---|
+| 대화하기 | 됨 | 연습용 모델은 정해 둔 말만 알아듣는다 |
+| 어디까지 알아서 할지 정하기 | 됨 | 말로도, 「권한 설정」 화면에서도 |
+| 내 윈도우 PC 에서 일 시키기(명령·파일·크롬) | PC 프로그램을 깔면 됨 | [내 PC](docs/pc-install.md) |
+| 격리된 브라우저로 웹 일하기, 결과 문서를 「보관함」에 남기기 | 추가 설정 | [작업 컴퓨터](docs/self-server.md#작업-컴퓨터선택)(AI 가 브라우저를 여는 격리된 컨테이너). 아직 충분히 확인하지 않았다 |
+| 비밀번호 보관함(로그인·카드·비밀 정보) | 안 됨 | 따로 띄우는 보관소가 필요하다 |
+| 캡차 같은 단계를 직접 하기 | 안 됨 | |
+| 예약한 작업, 아침 브리핑, 둘러보기 | 안 됨 | |
+| 구글·네이버 메일과 일정 연결 | 안 됨 | 코드에도 읽기와 일정 추가까지만 있고 메일 보내기는 없다 |
+| 피클끼리 부탁 주고받기 | 안 됨 | 셀프 서버는 계정이 하나라 상대가 없다 |
+| 피클과 통화, 전화 대행 | 안 됨 | 코드에도 전화 대행은 **연습 전화**뿐이고 진짜 전화 회선은 없다 |
+| 푸시 알림 | 안 됨 | 카드와 결과는 앱을 열면 보인다 |
+
+아직 없는 것: 아이폰 앱, 진짜 전화 걸기, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 화면 및 디자인, 홈 화면 위젯, 언어 등).
+
+개발·시험 환경에는 실제 사이트 대신 쓰는 **가짜 가게**와 가짜 로그인·가짜 모델이 있다. 결제도 바깥 요청도 일어나지 않는다([개발 문서](docs/development.md)).
+
+## 아키텍처
+
+```mermaid
+flowchart LR
+  app["안드로이드 앱"] <-->|"HTTPS · WebSocket"| api["API 서버"]
+  api <--> redis[("Redis<br>작업 큐 · 알림")]
+  redis <--> worker["작업자<br>에이전트 루프"]
+  api --> db[("PostgreSQL")]
+  worker --> db
+  worker --> minio[("MinIO<br>결과 파일")]
+  worker <--> model["언어 모델"]
+  worker -->|"만들기 · 지우기"| launcher["실행기"]
+  launcher --> box["작업 컴퓨터<br>일마다 새 컨테이너"]
+  worker -->|"브라우저 조작"| box
+  worker -->|"채우기 요청"| vault["비밀번호 보관소"]
+  api <-->|"WebSocket"| pc["내 PC 프로그램 · 크롬 확장"]
+```
+
+### 부탁 하나가 처리되는 순서
+
+```mermaid
+sequenceDiagram
+  participant U as 앱
+  participant A as API 서버
+  participant W as 작업자
+  participant M as 모델
+  participant C as 작업 컴퓨터
+
+  U->>A: 「차 1개 주문해 줘」
+  A->>A: 저장하고 대화 큐에 넣기
+  A->>W: 큐에서 꺼내기
+  W->>M: 최근 대화 + 쓸 수 있는 도구
+  alt 도구 없이 답할 수 있음
+    W-->>U: 피클의 말풍선
+  else 컴퓨터를 써야 함
+    W-->>U: 작업 카드
+    W->>C: 새 컨테이너에서 브라우저 열기
+    loop 일이 끝날 때까지
+      W->>M: 지금 화면
+      M-->>W: 다음 동작
+      W->>C: 누르기 · 입력
+      W-->>U: 진행 상황
+    end
+    W-->>U: 허락 카드 (주문하기 전에)
+    U->>A: 「주문해 주세요」
+    A->>W: 하던 일 이어 가기
+    W->>C: 주문
+    W-->>U: 결과
+  end
+```
+
+작업자와 앱 사이의 소식은 DB 에 기록한 뒤 Redis 를 거쳐 API 서버가 WebSocket 으로 보낸다. 더 자세한 그림(전체 구성, 허락, 비밀번호 넣기)은 [docs/diagrams](docs/diagrams/README.md)에 있다.
+
+### 구성 요소
+
+| 폴더 | 하는 일 | 쓴 기술 |
+|---|---|---|
+| `android/` | 앱. 서버가 내려 주는 카드를 해석해 그린다 | Kotlin, Jetpack Compose |
+| `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
+| `server/apps/worker` | 대화와 작업 처리, 모델 호출 | BullMQ, Vercel AI SDK |
+| `server/apps/launcher` | 작업 컴퓨터 컨테이너 만들기·지우기 | Docker API |
+| `server/apps/live` | 작업 컴퓨터 화면을 폰으로 보내기 | neko, WebRTC |
+| `server/apps/vault-gate` | 비밀번호 보관소 앞의 문지기 | TypeScript |
+| `server/packages/` | 서버가 함께 쓰는 코드(DB, 에이전트, 브라우저 조작, 규약 등) | Drizzle, Playwright |
+| `computer-image/` | 작업 컴퓨터 이미지 | Chromium |
+| `pc/agent`, `pc/extension` | 내 PC 프로그램과 크롬 확장 | TypeScript, Chrome 확장 |
+| `voice-gateway/` | 음성 인식과 합성(Apple silicon) | Python, Whisper, Qwen3-TTS |
+| `schema/` | 서버와 앱이 함께 지키는 카드·이벤트 형식 | JSON Schema |
+| `deploy/`, `compose*.yaml`, `docker-compose*.yml` | 띄우고 배포하기 | Docker Compose |
+
+### 왜 이렇게 했나
+
+| 설계 | 까닭 | 명세 |
+|---|---|---|
+| 격리된 컴퓨터 | AI 가 여는 웹 페이지는 믿을 수 없다. 일마다 새 컨테이너를 만들고, Docker 를 다루는 권한은 실행기에만 둔다 | [01](docs/spec/01-first-slice.md) |
+| 허락 | 주문·전송처럼 되돌리기 힘든 일은 사람이 마지막에 정한다. 기다리는 동안 일은 멈춰 있고 나중에 눌러도 이어 간다 | [02](docs/spec/02-autonomy.md) |
+| 비밀번호 보관함 | 비밀번호는 모델에게 보여 주지 않는다. 폰에서 암호화하고, 쓸 때 브라우저의 입력칸에만 채운다 | [03](docs/spec/03-vault.md) |
+| 갈아 끼우는 어댑터 | 모델·보관소·메일·음성 같은 바깥 것을 인터페이스 뒤에 두어, 시험에서는 가짜를 끼우고 나중에 다른 것으로 바꾼다 | [03 §13](docs/spec/03-vault.md#13-어댑터), [06 §12](docs/spec/06-proactive.md#12-어댑터), [07 §14](docs/spec/07-calls.md#14-어댑터) |
+| 내 PC | 서버의 빈 컴퓨터에는 내 파일도 로그인도 없다. 판단은 서버가 하고, 실행과 「허락이 필요한가」 판정은 PC 가 한다 | [08](docs/spec/08-my-pc.md) |
 
 ## 설치
 
-```sh
-pnpm install
-cp .env.example .env
-```
+### 준비물
 
-`.env` 에서 로컬 DB 계정을 채운다(`compose.yaml` 이 같은 값으로 Postgres 를 만든다).
-
-```
-DB_USER=pickle
-DB_PASSWORD=pickle
-DB_NAME=pickle
-```
-
-포트·프로젝트 이름은 `.env` 의 `DEV_*` 키로 바꾼다.
-
-## 로컬 서비스
-
-```sh
-pnpm dev:up      # Postgres·Redis·MinIO (127.0.0.1 에만 열림)
-pnpm dev:down
-```
-
-## 마이그레이션
-
-```sh
-pnpm migrate     # server/packages/db/drizzle 의 SQL 을 적용. 다시 실행해도 변화 없음
-```
-
-(`migrate` 가 db 패키지를 먼저 빌드하므로 새로 받은 직후에도 된다.)
-
-스키마(`server/packages/db/src/schema.ts`)를 바꾼 뒤에는 `pnpm --filter @pickle/db generate` 로 새 마이그레이션을 만든다. 접속 정보는 `DATABASE_URL`, 없으면 `DB_USER`·`DB_PASSWORD`·`DB_NAME`(+`DB_HOST`·`DB_PORT`).
-
-## 초대 코드 발급
-
-```sh
-pnpm build && pnpm --filter @pickle/db invite --count 5 --by 이름   # 코드를 화면에 한 번만 찍는다(DB 에는 해시만 남는다)
-```
-
-## 실행
-
-로컬 `.env` 에 아래 값을 더 채운다(진짜 Sandcorp-Auth 는 로컬 redirect_uri 를 받지 않아, 로컬에서는 개발용 가짜 IdP 를 쓴다).
-
-| 키 | 로컬 값 |
+| 것 | 내용 |
 |---|---|
-| `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` |
-| `PICKLE_AUTH_ISSUER` | `http://127.0.0.1:8090` (가짜 IdP, `DEV_IDP_PORT`) |
-| `PICKLE_AUTH_CLIENT_ID` · `PICKLE_AUTH_CLIENT_SECRET` | 아무 값(`dev-client` · `dev-secret`) |
-| `PICKLE_AUTH_REDIRECT_URI` | `http://127.0.0.1:8080/auth/callback` |
-| `SESSION_JWT_SECRET` | 32자 이상 아무 문자열 |
-| `REDIS_URL` | `redis://127.0.0.1:46379` (`pnpm dev:up` 의 Redis) |
+| 컴퓨터 | 윈도우 10/11 또는 macOS. [Docker Desktop](https://docs.docker.com/get-docker/), [Git](https://git-scm.com/downloads) |
+| 메모리 | 서버 컨테이너가 약 400MB. Docker Desktop, 로컬 모델, 작업 컴퓨터(일 하나에 최대 1.5GB)는 따로 |
+| 디스크 | 서버 이미지 약 1.5GB와 빌드 중간 파일. 작업 컴퓨터를 켜면 약 4GB 더 |
+| 폰 | 안드로이드 8 이상 폰이나 에뮬레이터 |
+| 모델 | 아래 셋 중 하나 |
+
+### 1. 받기
+
+Docker Desktop 을 켠 뒤 터미널(윈도우는 PowerShell)에서:
 
 ```sh
-pnpm dev:up
-pnpm migrate
-pnpm dev:idp     # 가짜 IdP(127.0.0.1:8090). 로그인 화면에서 dev-user-1~3 을 고른다. 운영에서는 띄우지 않는다
-pnpm start       # 다른 터미널에서. 빌드 후 API 서버, 기본 127.0.0.1:8080
-curl http://127.0.0.1:8080/healthz
+git clone https://github.com/farrar142/pickle-clone.git
+cd pickle-clone
 ```
 
-주소·포트는 아래 「서버 주소와 포트」.
+### 2. 모델 고르기
 
-### 키 없이 대화 시험
+`pickle-clone` 폴더에 `.env` 파일을 만든다(윈도우 `notepad .env`, macOS `nano .env` 로 열고 `Ctrl+O`, Enter, `Ctrl+X` 로 저장하고 나온다). 처음에는 **연습용**으로 끝까지 해 보고 바꾸는 것이 쉽다.
+
+**연습용**(무료, 키 없음). [정해 둔 말](docs/dev-llm.md)만 알아듣는다.
+
+```
+COMPOSE_PROFILES=stub
+ANTHROPIC_BASE_URL=http://dev-llm:8092/v1
+ANTHROPIC_API_KEY=fake-dev-llm-key
+DEV_LLM_ALLOW=1
+```
+
+**로컬 모델**(무료, [Ollama](https://ollama.com/)). Ollama 를 깔고 `ollama pull <모델 이름>` 으로 받은 뒤 적는다. `ollama-host` 는 컨테이너에서 내 컴퓨터를 가리키는 이름이라 그대로 둔다. `MAIN` 과 `LIGHT` 에 같은 모델을 적어도 된다. 얼마나 잘하는지는 모델과 컴퓨터에 달렸다.
+
+```
+LOCAL_MODEL_URL=http://ollama-host:11434
+LOCAL_MODEL_MAIN=<모델 이름>
+LOCAL_MODEL_LIGHT=<모델 이름>
+```
+
+**Anthropic API 키**(유료). 요금은 키의 주인에게 나온다.
+
+```
+ANTHROPIC_API_KEY=<내 키>
+```
+
+모델을 바꿀 때는 `.env` 의 앞 줄들을 지우고 새 줄만 적은 뒤 3번의 첫 명령을 다시 실행한다. `.env` 는 남에게 보내지 않는다.
+
+### 3. 서버 띄우기
 
 ```sh
-pnpm dev:fake-llm     # 가짜 Anthropic(127.0.0.1:8099). 마크다운이 든 답을 돌려준다
+docker compose -f compose.self.yaml up -d --build
+docker compose -f compose.self.yaml logs setup
 ```
 
-worker 의 `.env` 에 `ANTHROPIC_API_KEY=아무값`, `ANTHROPIC_BASE_URL=http://127.0.0.1:8099/v1` 을 둔다.
+처음에는 몇 분 걸린다. 두 번째 명령이 **접속 코드**와 **인증서 지문**(폰이 내 서버가 맞는지 대조하는 문자열)을 보여 준다. 아직 안 보이면 잠시 뒤 다시 실행한다. 접속 코드를 아는 사람은 내 계정에 들어올 수 있으니 화면을 공유할 때 가린다.
 
-### 에뮬레이터로 가입까지
+### 4. 앱 깔기
 
-```sh
-pnpm build && pnpm --filter @pickle/db invite --count 1 --by 나     # 초대 코드
-adb reverse tcp:8080 tcp:8080                                       # 앱·Custom Tab 이 서버를 본다
-adb reverse tcp:8090 tcp:8090                                       # Custom Tab 이 가짜 IdP 를 본다
-cd android && ./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080
-adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
-```
+[릴리스](https://github.com/farrar142/pickle-clone/releases)에서 이름이 `Android 0.1.숫자` 인 것(태그 `android-숫자`) 가운데 숫자가 가장 큰 것을 고르고, `pickle-self-….apk` 를 받는다. `PC 숫자` 릴리스는 윈도우 PC 프로그램이다.
 
-초대 코드 입력 → Google·카카오 → 가짜 IdP 의 사용자 고르기 → 약관 → 이름·생년월일 → 피클 이름 순으로 간다. 세팅이 끝나는 것은 worker 가 처리한다(`pnpm --filter @pickle/worker start`).
+- **폰**: 폰의 브라우저로 받아 설치한다. 「출처를 알 수 없는 앱」을 물으면 그 브라우저에 허용한다.
+- **에뮬레이터**: [Android Studio](https://developer.android.com/studio) 의 Device Manager 에서 만들어 켠다. 컴퓨터로 받은 APK 파일을 에뮬레이터 화면에 끌어다 놓는다.
 
-## 시험·검사
+### 5. 연결하기
 
-```sh
-pnpm lint
-pnpm typecheck
-pnpm test        # DB 통합 시험은 TEST_DATABASE_URL 필요(.env.example 에 로컬 값이 있다)
-bash scripts/ci/check_public.sh      # 공개 저장소 검사
-bash scripts/ci/compose_check.sh     # 운영 compose·.env.example 검사
-bash deploy/deploy_test.sh           # 배포 스크립트 시험
-```
+**폰**
 
-## Android 앱
+1. 폰과 컴퓨터를 같은 Wi-Fi 에 연결한다.
+2. 컴퓨터의 주소를 확인한다. 윈도우는 `ipconfig` 의 「IPv4 주소」, macOS 는 `ipconfig getifaddr en0`.
+3. 윈도우 방화벽 창이 뜨면 허용한다(서버는 8443 포트를 쓴다). 앱에는 2번에서 확인한 숫자 주소만 넣는다.
 
-필요한 것: JDK 17 이상, Android SDK(플랫폼 36). `ANDROID_HOME` 을 잡거나 `android/local.properties` 에 `sdk.dir=<SDK 경로>` 를 적는다.
+**에뮬레이터, 또는 USB 로 연결한 폰**(폰은 USB 디버깅을 켠다): `adb reverse tcp:8443 tcp:8443` 을 실행하고, 주소는 `localhost` 를 쓴다. [`adb`](https://developer.android.com/tools/adb)(컴퓨터에서 안드로이드 기기를 다루는 명령)는 Android Studio 와 함께 깔린 `platform-tools` 폴더에 있다(윈도우 `%LOCALAPPDATA%\Android\Sdk\platform-tools`, macOS `~/Library/Android/sdk/platform-tools`).
 
-```sh
-cd android
-./gradlew testProdDebugUnitTest assembleProdDebug     # JVM 시험(해석기·fixtures·Compose 화면)과 debug APK
-./gradlew prCheck                                     # 모든 모듈의 lint·단위 시험(pr-check 와 같음)
-adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
-```
+그다음 「피클 셀프」를 열어 주소를 넣고 「연결」. 앱에 뜬 지문이 `logs setup` 의 지문과 **같을 때만** 「같아요」를 누른다.
 
-- debug 빌드에는 런처 아이콘이 둘 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 debug 전용 화면이다.
-- GitHub Release 에서 받은 APK 도 `adb install -r` 로 판끼리 업데이트된다. 릴리스 키가 등록되기 전에는 저장소의 고정 debug 키(`android/app/pickle-debug.keystore`, 공개 값)로 서명하고, 등록된 뒤에는 릴리스 키로 서명하므로 그 전환 때 한 번은 지우고 다시 깔아야 한다.
-- `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.
+### 6. 로그인
 
-## 컴퓨터 작업(로컬)
+`logs setup` 의 접속 코드를 넣고 「들어가기」. 약관, 이름과 생년월일, 피클 이름을 차례로 정하면 채팅이 열린다. 생년월일은 지어낸 값이어도 된다.
 
-컴퓨터 작업(브라우저·파일)을 로컬에서 돌리려면 worker 와 launcher 를 컨테이너로 띄운다. 윈도·맥 호스트에서는 작업마다 뜨는 컴퓨터 컨테이너의 IP 에 닿을 수 없어서, 그 컨테이너에 붙는 worker 도 같은 docker 안에 있어야 한다. API 서버(`pnpm start`)와 가짜 IdP 는 호스트에서 그대로 돈다.
+막히면 [내 컴퓨터에 피클 서버 띄우기](docs/self-server.md)에 상황별 방법, 끄기와 지우기가 있다.
 
-```sh
-pnpm dev:up
-pnpm migrate
-docker pull ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c958c0b9c2d00d92a2959b8994558058d036   # 컴퓨터 이미지(.env 의 COMPUTER_IMAGE 와 같은 값). 작업 시작 때는 받지 않는다
-docker compose --profile computer up -d --build                         # launcher·worker
-```
+## 사용 방법
 
-- `.env` 에 모델 키(`ANTHROPIC_API_KEY` 또는 `AI_*` 페더레이션 값과 `PICKLE_AUTH_ISSUER`)가 있어야 작업이 돈다. 컨테이너 안에서 DB·Redis·MinIO·launcher 주소는 compose 가 `db`·`redis`·`minio`·`launcher` 로 덮어쓴다.
-- launcher 는 8090 을 호스트에 열지 않는다(가짜 IdP 의 `DEV_IDP_PORT=8090` 과 겹치지 않는다). worker 와는 `launcher` 내부 네트워크로만 이어진다.
-- launcher 는 같은 compose 프로젝트의 `worker` 컨테이너를 작업 네트워크에 붙인다. 프로젝트 이름은 `DEV_PROJECT_NAME`(기본 `pickle-dev`).
-- 동시 실행·메모리·CPU 는 `COMPUTER_MAX_CONCURRENT`·`COMPUTER_MEM_LIMIT`·`COMPUTER_CPUS`.
-- 끝낼 때 `docker compose --profile computer down`. 남은 컴퓨터 컨테이너는 worker 가 1분마다 거둔다.
+### 첫 부탁
 
-## 직접 조작(로컬)
+채팅이 열리면 피클이 「어디까지 알아서 해도 될까요」를 묻는다. 하나를 고른 뒤 적어 본다.
 
-```sh
-docker compose --profile computer --profile live up -d --build   # live http://127.0.0.1:18421, coturn
-```
+| 해 볼 것 | 적는 말 | 필요한 것 |
+|---|---|---|
+| 인사 | `안녕` | |
+| 허락 수준 바꾸기 | `매번 허락받아` | |
+| 조사해서 문서로 | `주말에 갈 만한 실내 전시 3곳 조사해서 문서로 정리해 줘` | API 키나 로컬 모델, [작업 컴퓨터](docs/self-server.md#작업-컴퓨터선택) |
 
-api(호스트)와 worker 의 `.env` 에 `LIVE_PUBLIC_URL=http://127.0.0.1:18421`, `LIVE_INTERNAL_TOKEN=dev-live-token-fake`, `LIVE_TURN_SECRET=dev-turn-secret-fake`, `LIVE_TURN_URLS=turn:<LIVE_TURN_IP>:3478` 을 둔다. 영상까지 지나가게 하려면 리눅스에서 `LIVE_TURN_IP` 를 컨테이너에서 닿는 호스트 주소로 준다.
+### 허락 카드와 자율 수준
 
-## 가짜 가게
+되돌리기 힘든 일 앞에서 피클은 카드를 띄우고 멈춘다. 버튼을 누르거나 채팅으로 답한다. 묻는 수준은 「나의 피클」 → 「권한 설정」에서 고른다.
 
-```sh
-docker compose --profile shop up -d --build dev-shop   # http://127.0.0.1:8091 (DEV_SHOP_PORT)
-curl http://127.0.0.1:8091/__hits                      # 쪽마다 받은 요청 횟수
-```
-
-## 가짜 모델 서버
-
-```sh
-docker compose --profile llm up -d --build dev-llm   # http://127.0.0.1:8092/v1 (DEV_LLM_PORT)
-```
-
-worker 의 env 와 알아듣는 말은 [docs/dev-llm.md](docs/dev-llm.md).
-
-## 서버 주소와 포트
-
-| 어디서 | 주소 |
+| 수준 | 묻는 때 |
 |---|---|
-| 앱 | 기본 `https://pickle.sandcorp.co.kr` (헬스 `/healthz`). 빌드 때 `./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
-| 운영 | 프록시 → `127.0.0.1:18420`(`.env` 의 `API_BIND_PORT`) → 컨테이너 api 8080 |
-| `self` 앱(`compose.self.yaml`) | 첫 화면에서 넣는 주소, TLS 프록시 8443(`SELF_PORT`). 인증서 지문을 고정한다 |
-| 로컬 `pnpm start` | `127.0.0.1:8080`(`API_HOST`·`API_PORT`). 에뮬레이터에서는 Android 문서의 호스트 루프백 별칭으로 8080 |
+| 매번 허락 받기 | 사이트를 바꾸거나 무언가 보내기 전마다 |
+| 되돌리기 힘든 일만 허락 받기 | 주문·결제·전송·삭제 전 |
+| 필요할 때만 허락 받기 | 곤란해질 수 있다고 피클이 판단할 때 |
 
-## 구성
+쳐 볼 말: `앞으로 주문 전에는 꼭 물어봐`
 
-| 경로 | 내용 |
+### 내 PC
+
+윈도우 PC 에 작은 프로그램과 크롬 확장을 깔면 그 PC 에서 일을 시킬 수 있다. 설치는 [docs/pc-install.md](docs/pc-install.md).
+
+쳐 볼 말(백틱까지 그대로): ``PC 에서 `Get-Date` 실행해``
+
+### 셀프 서버에는 없는 기능
+
+아래는 코드와 명세에 있지만 셀프 서버에서는 동작하지 않는다.
+
+| 기능 | 명세 속 예시 말 | 명세 |
+|---|---|---|
+| 비밀번호 보관함 | `이 쇼핑몰에 로그인해 줘` | [03](docs/spec/03-vault.md) |
+| 예약 | `매일 아침 9시에 오늘 날씨 알려 줘` | [06](docs/spec/06-proactive.md) |
+| 피클끼리 부탁 | `민트한테 토요일 저녁에 시간 되는지 물어봐` (「민트」는 연락처의 별명) | [05](docs/spec/05-pickle-talk.md) |
+| 통화·연습 전화 | `확인 치과에 내일 저녁 7시 진료 되는지 연습 전화해 줘`. 통화는 입력칸이 비어 있을 때 보이는 통화 단추를 누른다 | [07](docs/spec/07-calls.md) |
+
+## 주의
+
+- 학습용으로 따라 만든 것이다. 원래 서비스와 그 회사와는 관계가 없다.
+- **서버를 인터넷에 그대로 열지 않는다.** 접속 코드 하나로 지키는 서버다. 같은 Wi-Fi 나 USB 로만 쓴다.
+- **진짜 비밀번호·카드 번호로 시험하지 않는다.** 지어낸 값을 쓴다.
+- 대화와, PC 에서 읽은 파일 내용은 고른 모델 제공자에게 전달된다.
+- 작업 컴퓨터를 켜면 컨테이너 하나가 Docker 를 조종할 수 있게 된다. 필요할 때만 켠다.
+
+## 코드 읽는 순서
+
+1. [`compose.self.yaml`](compose.self.yaml): 무엇이 함께 뜨는지
+2. `server/apps/api`: 앱의 메시지가 들어오는 곳
+3. `server/apps/worker`: 대화 차례(`turn.ts`)에서 작업(`task.ts`)으로
+4. `server/packages/agent`: 모델에게 주는 지시와 도구
+5. `android/app`: 화면
+6. `pc/agent`: PC 에서의 판정과 실행
+
+명세는 만든 순서대로다.
+
+| 번호 | 다루는 것 |
 |---|---|
-| `server/apps/api` | HTTP·WebSocket 서버 |
-| `server/packages/db` | Drizzle 스키마·마이그레이션·`appendEvent` |
-| `server/packages/protocol` | 서버 주도 UI 식 해석기·번들 검증기·이벤트 타입 |
-| `android/` | Kotlin·Compose 앱: `app`·`protocol`·`interpreter`(번들 해석·렌더)·`storage` |
-| `schema/` | UI 번들·이벤트 JSON Schema와 공용 fixtures |
-| `deploy/`, `docker-compose.prod.yml`·`docker-compose.live.yml`, `Jenkinsfile` | 운영 배포 |
+| [01](docs/spec/01-first-slice.md) | 가입부터 채팅, 작업 카드, 결과 문서까지 |
+| [02](docs/spec/02-autonomy.md) | 자율 수준과 허락 카드 |
+| [03](docs/spec/03-vault.md) | 비밀 보관 |
+| [04](docs/spec/04-live-view.md) | 브라우저 직접 조작 |
+| [05](docs/spec/05-pickle-talk.md) | 피클끼리 대화 |
+| [06](docs/spec/06-proactive.md) | 연결, 예약, 브리핑, 둘러보기 |
+| [07](docs/spec/07-calls.md) | 통화와 전화 대행(연습) |
+| [08](docs/spec/08-my-pc.md) | 내 윈도우 PC |
+
+고치고 시험해 보려면 [개발 문서](docs/development.md).
+
+## 라이선스
+
+[MIT](LICENSE). 함께 들어 있는 남의 것은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
