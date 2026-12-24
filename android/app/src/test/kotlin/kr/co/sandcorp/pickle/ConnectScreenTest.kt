@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -119,8 +120,8 @@ class ConnectScreenTest {
         show { ConnectOverlay(vault) }
         rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요").assertExists()
         assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-        rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("Someone")
-        rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
+        rule.onNodeWithContentDescription("네이버 메일 주소").performScrollTo().performTextInput("Someone")
+        rule.onNodeWithContentDescription("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
         rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntil(5_000) { server.count("/v1/connections/naver") == 1 }
         rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
@@ -140,8 +141,8 @@ class ConnectScreenTest {
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }
-        rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("someone")
-        rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("abcdefgh")
+        rule.onNodeWithContentDescription("네이버 메일 주소").performScrollTo().performTextInput("someone")
+        rule.onNodeWithContentDescription("애플리케이션 비밀번호").performScrollTo().performTextInput("abcdefgh")
         rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
         rule.runOnIdle { flow.onFailed("auth", ConnectRequest.NAVER) }
