@@ -16,7 +16,7 @@ class LoginWaysTest {
     @Test
     fun 서버의_답에서_버튼과_방식을_읽고_모르는_방식은_버린다() {
         assertEquals(LoginWays.Known(listOf(LoginButton("google", "Google로 계속하기")), password = false, code = false), oidc)
-        assertEquals(LoginWays.Known(emptyList(), password = true, code = true), both)
+        assertEquals(LoginWays.Known(emptyList(), password = true, code = true, signup = true, inviteRequired = true), both)
     }
 
     @Test

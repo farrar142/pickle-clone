@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.pickleclone.AppController
+import app.pickleclone.EmailError
 import app.pickleclone.LoginWays
 import app.pickleclone.R
 import app.pickleclone.Screen
@@ -32,6 +33,22 @@ fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Uni
     var useCode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { controller.loadLoginWays() }
 
+    val known = ways as? LoginWays.Known
+    if (screen is Screen.Email) {
+        EmailStepScreen(
+            step = screen.step,
+            error = screen.error?.let { emailErrorText(it) },
+            busy = screen.busy,
+            onAddress = { email -> controller.launch { sendSignupCode(email) } },
+            onCode = { code -> controller.launch { submitCode(code) } },
+            onRecoveryCode = { code -> controller.launch { submitCode(code, recovery = true) } },
+            onResend = { controller.launch { sendSignupCode() } },
+            onPassword = { password -> controller.launch { choosePassword(password) } },
+            onSaved = { controller.launch { recoverySaved() } },
+            onBack = controller::leaveEmail,
+        )
+        return
+    }
     val invite = screen as? Screen.Invite
     val login = screen as? Screen.Login
     val error = invite?.error ?: login?.error
@@ -56,15 +73,27 @@ fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Uni
             onSubmit = { code -> controller.launch { submitInvite(code) } },
             onHaveAccount = controller::haveAccount,
             linkCode = invite?.code,
-            onUseCode = if ((ways as? LoginWays.Known)?.code == true) ({ useCode = true }) else null,
+            onUseCode = if (known?.code == true) ({ useCode = true }) else null,
             onChangeServer = onChangeServer,
         )
-        SignInView.Login -> LoginScreen(
+        SignInView.Login -> if (known?.password == true) EmailLoginScreen(
+            error = login?.emailError?.let { emailErrorText(it) } ?: error?.let { errorText(it) },
+            busy = busy,
+            buttons = known.buttons,
+            onLogin = { email, password -> controller.launch { passwordLogin(email, password) } },
+            onSignup = if (known.signup && (!known.inviteRequired || login?.inviteToken != null)) controller::startSignup else null,
+            onProvider = controller::chooseProvider,
+            onBack = controller::backToInvite,
+        ) else LoginScreen(
             error = error,
             busy = busy,
             onProvider = controller::chooseProvider,
             onBack = controller::backToInvite,
-            buttons = (ways as? LoginWays.Known)?.buttons,
+            buttons = known?.buttons,
         )
     }
 }
+
+@Composable
+private fun emailErrorText(error: EmailError): String =
+    error.message?.ifEmpty { null } ?: stringResource(if (error.message == null) R.string.error_network else R.string.error_login_failed)

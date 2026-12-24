@@ -10,13 +10,21 @@ sealed interface LoginWays {
 
     data object Unreadable : LoginWays
 
-    data class Known(val buttons: List<LoginButton>, val password: Boolean, val code: Boolean) : LoginWays
+    data class Known(
+        val buttons: List<LoginButton>,
+        val password: Boolean,
+        val code: Boolean,
+        val signup: Boolean = false,
+        val inviteRequired: Boolean = false,
+    ) : LoginWays
 
     companion object {
         fun of(response: AuthMethodsResponse) = Known(
             buttons = response.methods.filter { it.type == "oidc" }.flatMap { it.buttons },
             password = response.methods.any { it.type == "password" },
             code = response.methods.any { it.type == "code" },
+            signup = response.methods.any { it.type == "password" && it.signup },
+            inviteRequired = response.methods.any { it.type == "password" && it.inviteRequired },
         )
     }
 }
