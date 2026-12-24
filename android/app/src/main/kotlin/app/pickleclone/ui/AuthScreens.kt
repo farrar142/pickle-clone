@@ -56,7 +56,7 @@ internal fun ErrorBoxLine(error: UiError?) {
 private fun UiError.isAboutCode() = this == UiError.InviteInvalid || this == UiError.InviteUsed || this == UiError.InviteClosed || this == UiError.InviteRequired
 
 @Composable
-fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit, linkCode: String? = null, onUseCode: (() -> Unit)? = null, onChangeServer: (() -> Unit)? = null) {
+fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onHaveAccount: () -> Unit, linkCode: String? = null, onUseCode: (() -> Unit)? = null) {
     var code by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(linkCode) { if (linkCode != null) code = linkCode }
     // 오류는 코드를 고치면 지운다(서버가 새 오류를 주면 다시 보인다).
@@ -68,7 +68,6 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
             PickleButton(stringResource(R.string.invite_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
             PickleButton(stringResource(R.string.invite_have_account), onHaveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
             if (onUseCode != null) PickleButton(stringResource(R.string.invite_use_code), onUseCode, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
-            if (onChangeServer != null) PickleButton(stringResource(R.string.self_change_server), onChangeServer, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
         },
     ) {
         PickleDisc(PickleTheme.sizes.pickleIntro)

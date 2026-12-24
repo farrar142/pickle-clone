@@ -1,5 +1,5 @@
 # main push → 검사 ∥ 이미지 → production 승격. PR 에서 같은 내용이 통과했으면 검사는 건너뛴다. production 브랜치 머리 = 운영 버전.
-# 포크(원본이 아닌 저장소)는 APK 만 낸다(docs/self-server.md 「자기 앱 짓기」): 이미지·승격은 원본만 하고, 값이 하나도 없어도 떨어지지 않는다.
+# 포크(원본이 아닌 저장소)는 APK 만 낸다(docs/own-app.md): 이미지·승격은 원본만 하고, 값이 하나도 없어도 떨어지지 않는다.
 # production 은 fast-forward 로만 앞으로 간다(scripts/ci/promote.sh). 배포는 production push 로만 돈다.
 name: release
 
@@ -80,7 +80,7 @@ jobs:
 
   # 서명 Secrets 가 모두 있으면 릴리스 키로, 없으면 디버그 서명으로 GitHub Release 에 올린다.
   # google-services.json 은 Secret 이 있을 때만 쓰고, 없으면 FCM 없이 빌드한다.
-  # 포크는 self 를 늘 내고, 서버 주소(PICKLE_SERVER_URL)가 있으면 그 주소를 넣은 prod 도 낸다. 스테이징은 내지 않는다.
+  # 포크는 서버 주소(PICKLE_SERVER_URL)가 있으면 그 주소를 넣은 prod 만 내고, 없으면 APK 를 짓지 않고 끝낸다.
   apk:
     needs: app-plan
     if: needs.app-plan.outputs.app == 'true'
@@ -126,7 +126,19 @@ jobs:
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d >android/app/google-services.json
           fi
           echo "signed=$signed" >>"$GITHUB_OUTPUT"
+      - name: 서버 주소 확인
+        id: server
+        env:
+          PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL || vars.PICKLE_SERVER_URL }}
+          UPSTREAM: ${{ github.repository == 'farrar142/pickle-clone' }}
+        run: |
+          if [ "$UPSTREAM" = true ] || [ -n "$PICKLE_SERVER_URL" ]; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::PICKLE_SERVER_URL 이 없어 APK 를 짓지 않는다(docs/own-app.md)"
+          fi
       - name: APK 빌드
+        if: steps.server.outputs.build == 'true'
         working-directory: android
         env:
           # 원본은 값이 비면 실패한다(중립 기본값의 다른 앱을 내지 않는다). 포크는 빈 값이면 기본값을 쓴다.
@@ -144,12 +156,8 @@ jobs:
           PICKLE_KEY_ALIAS: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
           PICKLE_KEY_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
-          tasks=(assembleSelfRelease)
-          if [ "$UPSTREAM" = true ]; then
-            tasks+=(assembleProdRelease assembleStagingRelease)
-          elif [ -n "$PICKLE_SERVER_URL" ]; then
-            tasks+=(assembleProdRelease)
-          fi
+          tasks=(assembleProdRelease)
+          if [ "$UPSTREAM" = true ]; then tasks+=(assembleStagingRelease); fi
           ./gradlew --no-daemon "${tasks[@]}"
       # 비밀에 오타가 있어도 다른 앱이 나가지 않게, 올리기 전에 마지막 릴리스의 APK 와 같은 앱인지 본다.
       - name: 직전 릴리스와 같은 앱인지
@@ -166,8 +174,8 @@ jobs:
           out=android/app/build/outputs/apk
           bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-0.1.$last.apk" "$out/prod/release/app-prod-release.apk" "$PICKLE_SERVER_URL"
           bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-staging-0.1.$last.apk" "$out/staging/release/app-staging-release.apk" "$STAGING_SERVER_URL"
-          bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-self-0.1.$last.apk" "$out/self/release/app-self-release.apk"
       - name: GitHub Release
+        if: steps.server.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -185,7 +193,6 @@ jobs:
           }
           add prod "pickle-0.1.$RUN.apk"
           add staging "pickle-staging-0.1.$RUN.apk"
-          add self "pickle-self-0.1.$RUN.apk"
           if [ "$SIGNED" = true ]; then
             flags=(); note="릴리스 키로 서명한 APK."
           else

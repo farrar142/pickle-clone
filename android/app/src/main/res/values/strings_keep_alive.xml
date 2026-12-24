@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="keep_alive_channel">알림 연결 유지</string>
-    <string name="keep_alive_title">알림을 기다리는 중</string>
-</resources>
