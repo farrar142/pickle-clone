@@ -9,14 +9,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,17 +34,6 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.BuildConfig
 import kr.co.sandcorp.pickle.R
-import kr.co.sandcorp.pickle.designsystem.PickleTheme
-import kr.co.sandcorp.pickle.designsystem.Text
-import kr.co.sandcorp.pickle.protocol.ApiResult
-import kr.co.sandcorp.pickle.protocol.LoggedInDevice
-import kr.co.sandcorp.pickle.ui.peer.BlockedPage
-import kr.co.sandcorp.pickle.ui.peer.FactsPage
-import kr.co.sandcorp.pickle.ui.peer.LocalContacts
-import kr.co.sandcorp.pickle.ui.peer.NeverPage
-import kr.co.sandcorp.pickle.ui.proactive.KnownByPickle
-import kr.co.sandcorp.pickle.vault.Vault
-import androidx.compose.material3.HorizontalDivider
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.Chevron
 import kr.co.sandcorp.pickle.designsystem.ErrorBox
@@ -51,10 +41,22 @@ import kr.co.sandcorp.pickle.designsystem.ListRow
 import kr.co.sandcorp.pickle.designsystem.LoadFailed
 import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Progress
 import kr.co.sandcorp.pickle.designsystem.ScreenHeader
 import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.SwitchRow
+import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.LoggedInDevice
+import kr.co.sandcorp.pickle.ui.peer.BlockedPage
+import kr.co.sandcorp.pickle.ui.peer.FactsPage
+import kr.co.sandcorp.pickle.ui.peer.LocalContacts
+import kr.co.sandcorp.pickle.ui.peer.NeverPage
+import kr.co.sandcorp.pickle.ui.proactive.CONNECT_PAGE
+import kr.co.sandcorp.pickle.ui.proactive.KnownByPickle
+import kr.co.sandcorp.pickle.ui.proactive.connectPageTitle
+import kr.co.sandcorp.pickle.vault.Vault
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: Int, val parent: MyPage? = null) {
@@ -159,6 +161,7 @@ fun MyTab(
         else -> SubPage(
             when {
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
+                p == MyPage.ConnectedApps && editing?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(editing.orEmpty())
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
             },

@@ -49,7 +49,7 @@ class OnboardingScreensTest {
     @After
     fun tearDown() = fake.shutdown()
 
-    private fun text(label: String) = rule.onNode(hasSetTextAction() and androidx.compose.ui.test.hasText(label, substring = true))
+    private fun text(label: String) = rule.onNode(hasSetTextAction() and androidx.compose.ui.test.hasContentDescription(label))
 
     @Test
     fun 약관은_체크해야_다음이_켜지고_동의하면_이름_화면() {
@@ -80,19 +80,19 @@ class OnboardingScreensTest {
         open("pickle_name")
         text("피클 이름").performTextInput("삐뺘")
         rule.onNodeWithText("다음").performClick()
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("삐뺘를\n세팅하는 중이에요"), 3000)
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("삐뺘를 세팅하는 중이에요"), 3000)
     }
 
     @Test
     fun 영문_이름은_조사를_빼고_세팅_중_문구() {
         open("setting", """{"name":"Momo","readyAt":null}""")
-        rule.onNodeWithText("Momo\n세팅하는 중이에요").assertExists()
+        rule.onNodeWithText("Momo 세팅하는 중이에요").assertExists()
     }
 
     @Test
     fun 세팅이_끝나면_채팅_화면() {
         open("setting", """{"name":"삐뺘","readyAt":null}""")
-        rule.onNodeWithText("삐뺘를\n세팅하는 중이에요").assertExists()
+        rule.onNodeWithText("삐뺘를 세팅하는 중이에요").assertExists()
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":{"name":"삐뺘","readyAt":"2026-12-21T00:00:00Z"},"onboardingStep":"autonomy"}""")
         h.transport.next().pickleReady(1)
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("삐뺘"), 5000)
@@ -109,7 +109,7 @@ class OnboardingScreensTest {
         text("월").performTextInput("01")
         text("일").performTextInput("31")
         rule.onNodeWithText("다음").performClick()
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("피클의 이름을 지어 주세요"), 3000)
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("피클의 이름을\n지어 주세요"), 3000)
         val sent = fake.requests.first { it.path == "/v1/onboarding/profile" }.body.readUtf8()
         assertTrue(sent, sent.contains("\"birthDate\":\"1990-01-31\""))
     }
@@ -136,7 +136,7 @@ class OnboardingScreensTest {
         h.controller.haveAccount()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인"), 3000)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를 입력해 주세요"), 3000)
+        rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("초대 코드를\n입력해 주세요"), 3000)
     }
 
     @Test

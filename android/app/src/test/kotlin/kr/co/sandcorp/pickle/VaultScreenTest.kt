@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -78,6 +79,8 @@ class VaultScreenTest {
 
     private fun awaitText(text: String) = rule.waitUntilExactlyOneExists(hasText(text), 5_000)
 
+    private fun awaitField(label: String) = rule.waitUntilExactlyOneExists(hasContentDescription(label), 5_000)
+
     private fun secured() = rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 
     @Composable
@@ -101,7 +104,7 @@ class VaultScreenTest {
 
     private fun showCard(form: String) = rule.setContent { Chat(form) }
 
-    private fun type(label: String, value: String) = rule.onNodeWithText(label).performTextInput(value)
+    private fun type(label: String, value: String) = rule.onNodeWithContentDescription(label).performTextInput(value)
 
     @Test
     fun 로그인_카드는_저장하면_금고에_저장됨이_되고_캡처를_막는다() {
@@ -115,7 +118,7 @@ class VaultScreenTest {
         type("비밀번호", "fake-password-000")
         rule.onNodeWithText("금고에 저장").performScrollTo().performClick()
         awaitText("금고에 저장됨")
-        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
         assertEquals(1, server.count("/v1/vault/requests/req-1/complete"))
     }
 
@@ -205,7 +208,7 @@ class VaultScreenTest {
         vault.openSetup()
         rule.setContent { PickleTheme { KeySetupScreen(vault) {} } }
         awaitText("암호화 키 만들기")
-        rule.onNodeWithText("로그인 정보를 암호화로 보호하세요").assertExists()
+        rule.onNodeWithText("로그인 정보를\n암호화해서 저장해요").assertExists()
         rule.onNodeWithText("지금 방식에서는 서버 관리자가 저장한 값을 볼 수 있어요.").assertExists()
         assertEquals(true, secured())
         rule.onNodeWithText("암호화 키 만들기").performClick()
@@ -218,7 +221,7 @@ class VaultScreenTest {
         node.keyStore.keys.clear()
         var signedOut = 0
         rule.setContent { PickleTheme { KeySetupScreen(vault) { signedOut++ } } }
-        awaitText("이 휴대폰의 암호화 키가 달라요")
+        awaitText("이 휴대폰의 암호화 키가\n달라요")
         rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
         rule.onNodeWithText("새 키 만들기").performClick()
         rule.onNodeWithText("새 키를 만들까요?").assertExists()
@@ -262,14 +265,14 @@ class VaultScreenTest {
         oldPhoneMakesKey(blocks)
         blocks.entries.replaceAll { _, _ -> AccountKeys.newMasterKey() }
         openOnNewPhone(blocks)
-        awaitText("이 휴대폰의 암호화 키가 달라요")
+        awaitText("이 휴대폰의 암호화 키가\n달라요")
     }
 
     @Test
     fun 찾을_사본이_없으면_키가_달라요() {
         makeKey()
         openOnNewPhone(FakeBlockStore())
-        awaitText("이 휴대폰의 암호화 키가 달라요")
+        awaitText("이 휴대폰의 암호화 키가\n달라요")
     }
 
     private fun awaitRow(row: String) = rule.waitUntilExactlyOneExists(hasText(row) and isEnabled(), 5_000)
@@ -316,10 +319,10 @@ class VaultScreenTest {
         openApps()
         awaitText("shop.example")
         rule.onNodeWithText("shop.example").performClick()
-        awaitText("2단계 인증 키 저장됨")
+        awaitText("저장됨 · 바꾸려면 입력")
         rule.onNodeWithText("연결 끊기").performScrollTo().performClick()
         rule.onNodeWithText("shop.example 연결을 끊을까요?").assertExists()
-        rule.onNode(hasText("fake-user") and hasAnyAncestor(isDialog())).assertExists()
+        rule.onNode(hasText("fake-user 의 저장한", substring = true) and hasAnyAncestor(isDialog())).assertExists()
         assertEquals(0, server.requests.count { it.method == "DELETE" })
         rule.onAllNodes(hasText("연결 끊기"))[1].performClick()
         awaitText("저장한 로그인이 없어요")
@@ -467,7 +470,7 @@ class VaultScreenTest {
         openPage("연결된 결제 수단", unlock = true)
         awaitText("카드 추가")
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         typeCard("12/99")
         click("저장")
         awaitText("이미 저장한 카드예요")
@@ -485,7 +488,7 @@ class VaultScreenTest {
         click("금고에 저장")
         awaitText("먼저 닫힌 카드라 누른 것은 반영하지 않았어요")
         rule.onNodeWithText("금고에 저장됨").assertDoesNotExist()
-        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
     }
 
     @Test
@@ -504,7 +507,7 @@ class VaultScreenTest {
         rule.setContent { Chat("future", onSend = { sent += it }) }
         rule.onNodeWithContentDescription("메시지를 입력하세요").performTextInput("번호는 4111-1111-1111-1111 이야")
         rule.onNodeWithContentDescription("보내기").performClick()
-        rule.onNodeWithText("카드 번호는 결제 수단 카드에 넣어 주세요.").assertExists()
+        rule.onNodeWithText("카드 번호는 채팅에 적지 말고 「나의 피클 › 연결된 결제 수단」에서 넣어 주세요.").assertExists()
         rule.onNodeWithText("번호는 4111-1111-1111-1111 이야").assertExists()
         assertEquals(emptyList<String>(), sent)
     }
@@ -544,7 +547,7 @@ class VaultScreenTest {
         rule.onNodeWithText("연결된 결제 수단이 없어요").assertExists()
         assertEquals(true, secured())
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         type("카드 번호", "4111111111111111")
         type("유효기간", "12/30")
         type("CVC", "000")
@@ -603,7 +606,7 @@ class VaultScreenTest {
         openPage("연결된 결제 수단", unlock = true)
         awaitText("카드 추가")
         click("카드 추가")
-        awaitText("카드 번호")
+        awaitField("카드 번호")
         click("저장")
         for (message in listOf("카드 번호를 넣어 주세요", "유효기간을 넣어 주세요", "CVC를 넣어 주세요", "카드 명의자를 넣어 주세요")) awaitText(message)
         typeCard("01/20")
@@ -627,7 +630,7 @@ class VaultScreenTest {
         openPage("추가 비밀 정보", unlock = true)
         awaitText("비밀 정보 추가")
         click("비밀 정보 추가")
-        awaitText("어떤 값")
+        awaitField("어떤 값")
     }
 
     @Test
@@ -656,7 +659,7 @@ class VaultScreenTest {
     @Test
     fun 결제_수단에서_키를_만들면_카드에_맞는_제목이다() {
         openPage("연결된 결제 수단", unlock = true)
-        awaitText("카드 정보를 암호화로 보호하세요")
+        awaitText("카드 정보를\n암호화해서 저장해요")
     }
 
     @Test
@@ -736,7 +739,8 @@ class VaultScreenTest {
 
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)
         click("카드·연결 접근 끄기")
-        awaitText("카드·연결 접근이 꺼져 있어요")
+        // 설정은 긴 목록의 맨 아래라 바뀐 줄이 화면 밖일 수 있다.
+        rule.waitUntil(5_000) { runCatching { scrollTo("카드·연결 접근이 꺼져 있어요") }.isSuccess }
         assertEquals("off", node.types.last())
         // 끈 뒤의 맡기기는 접근이 꺼졌다고 답해 접근 카드가 먼저 뜬다.
         runBlocking { assertEquals(VaultError.AccessOff, vault.handOver("req-1", "shop.example", "000000")) }
@@ -826,7 +830,7 @@ class VaultScreenTest {
         // 저장한 로그인을 눌러도 바꾸는 칸은 없다.
         click("shop.example")
         awaitText("새 키 만들기")
-        rule.onNodeWithText("비밀번호").assertDoesNotExist()
+        rule.onNodeWithContentDescription("비밀번호").assertDoesNotExist()
         rule.onNodeWithContentDescription("뒤로").performClick()
         awaitText("접근 기록")
         click("접근 기록")

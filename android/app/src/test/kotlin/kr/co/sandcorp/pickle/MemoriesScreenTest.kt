@@ -102,26 +102,26 @@ class MemoriesScreenTest {
         fake.on("DELETE", "/v1/memories", "", 204)
         openLearned()
         awaitText("달리기를 좋아함")
-        rule.onNodeWithText("지메일 · 2026.12.20").assertExists()
+        rule.onNodeWithText("지메일 · 12월 20일").assertExists()
 
         list(row.replace("false", "true"))
         rule.onNodeWithText("맞아요").performClick()
         await { rule.onAllNodesWithText("맞아요").fetchSemanticsNodes().isEmpty() }
         assertEquals("/v1/memories/m1/confirm", requests("POST").single().path)
 
-        rule.onNodeWithText("확인했어요").assertExists()
+        rule.onNodeWithText("지메일 · 12월 20일 · 확인했어요").assertExists()
 
-        rule.onNodeWithText("지우기").performClick()
-        rule.onNodeWithText("이 기억을 지울까요?").assertExists()
+        rule.onNodeWithText("삭제").performClick()
+        rule.onNodeWithText("이 기억을 삭제할까요?").assertExists()
         assertEquals(0, requests("DELETE").size)
-        rule.onAllNodesWithText("지우기")[1].performClick()
+        rule.onAllNodesWithText("삭제")[1].performClick()
         await { requests("DELETE").size == 1 }
 
-        rule.onNodeWithText("모두 지우기").performClick()
-        rule.onNodeWithText("모두 지울까요?").assertExists()
+        rule.onNodeWithText("모두 삭제").performClick()
+        rule.onNodeWithText("메일·일정에서 알게 된 1개를 모두 삭제할까요?").assertExists()
         assertEquals(1, requests("DELETE").size)
         list()
-        rule.onAllNodesWithText("모두 지우기")[1].performClick()
+        rule.onAllNodesWithText("모두 삭제")[1].performClick()
         awaitText("아직 없어요")
         assertEquals(listOf("/v1/memories/m1", "/v1/memories"), requests("DELETE").map { it.path })
     }
@@ -130,7 +130,7 @@ class MemoriesScreenTest {
     fun 다가오는_일은_그_일의_날짜를_보인다() {
         list(row.replace("\"confirmed\"", "\"date\":\"2026-12-24\",\"confirmed\""))
         openLearned()
-        awaitText("지메일 · 2026.12.24")
+        awaitText("지메일 · 12월 24일")
     }
 
     @Test

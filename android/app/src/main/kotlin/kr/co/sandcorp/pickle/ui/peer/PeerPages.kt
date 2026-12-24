@@ -76,7 +76,7 @@ internal fun NeverPage(ui: ContactsUi) {
         LoadContent(loader, R.string.list_failed) { items ->
             val inset = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             Column(inset.padding(top = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-                PickleField(input, { input = it.take(NEVER_MAX) }, label = null)
+                PickleField(input, { input = it.take(NEVER_MAX) }, label = stringResource(R.string.my_never), showLabel = false)
                 PickleButton(stringResource(R.string.contact_add), { change({ ui.service.addNever(input.trim()) }) { input = "" } }, Modifier.fillMaxWidth(), enabled = input.isNotBlank())
                 if (change.failed) ErrorBox(stringResource(R.string.error_save_failed))
             }

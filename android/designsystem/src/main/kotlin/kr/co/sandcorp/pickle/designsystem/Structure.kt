@@ -166,19 +166,20 @@ fun BottomTabs(tabs: List<BottomTab>, selected: Int, onSelect: (Int) -> Unit, mo
 
 /** 화면 안의 위 탭(갈래 2~3개). */
 @Composable
-fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val mark = MaterialTheme.colorScheme.primary
+fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, marked: Int? = null, mark: String = "") {
+    val line = MaterialTheme.colorScheme.primary
     val bar = PickleTheme.sizes.markBar
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
             labels.forEachIndexed { i, label ->
                 val on = i == selected
-                Box(
+                Column(
                     Modifier.weight(1f).heightIn(min = PickleTheme.sizes.touchTarget)
                         .selectable(on, role = Role.Tab) { onSelect(i) }
-                        .drawBehind { if (on) drawRect(mark, Offset(0f, size.height - bar.toPx()), Size(size.width, bar.toPx())) }
+                        .drawBehind { if (on) drawRect(line, Offset(0f, size.height - bar.toPx()), Size(size.width, bar.toPx())) }
                         .padding(vertical = PickleTheme.spacing.md),
-                    contentAlignment = Alignment.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
                         label,
@@ -186,6 +187,7 @@ fun TopTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit, modifi
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelLarge,
                     )
+                    if (i == marked) Text(mark, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -220,6 +222,8 @@ fun ListRow(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** 제목 아래에 글 대신(또는 글에 더해) 둘 것. 배지처럼. */
+    below: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickableButton(enabled, onClick) else Modifier).padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
         Row(
@@ -233,6 +237,7 @@ fun ListRow(
                 if (detail != null) {
                     Text(detail, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else PickleTheme.colors.textOff, style = MaterialTheme.typography.bodySmall)
                 }
+                below?.invoke()
             }
             trailing?.invoke()
         }

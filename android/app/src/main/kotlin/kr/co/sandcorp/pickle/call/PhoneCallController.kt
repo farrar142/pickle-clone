@@ -220,6 +220,8 @@ class PhoneCallController(
     /** [blocked] 면 권한 창이 더 뜨지 않는다. */
     fun micDenied(blocked: Boolean = false) = _state.update { it?.copy(error = if (blocked) PhoneError.MicBlocked else PhoneError.MicDenied) }
 
+    fun micAllowed() = _state.update { if (it?.error == PhoneError.MicBlocked) it.copy(error = null) else it }
+
     fun toggleSpeaker() {
         val on = !(_state.value ?: return).speaker
         _state.update { it?.copy(speaker = on) }

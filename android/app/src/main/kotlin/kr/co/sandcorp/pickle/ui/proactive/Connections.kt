@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +29,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.AddButton
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
+import kr.co.sandcorp.pickle.designsystem.SwitchRow
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
@@ -43,13 +51,15 @@ import kr.co.sandcorp.pickle.protocol.connections
 import kr.co.sandcorp.pickle.protocol.disconnect
 import kr.co.sandcorp.pickle.protocol.switchConnection
 import kr.co.sandcorp.pickle.vault.Vault
+import kr.co.sandcorp.pickle.vault.VaultError
 
 internal const val CONNECTIONS_READY = true
 
 /** 「연결된 앱 및 서비스」의 `editing` 값이 이것으로 시작하면 연결의 하위 화면이다. */
 internal const val CONNECT_PAGE = "connect:"
 
-private fun consentPage(provider: String, connectionId: String? = null) = "$CONNECT_PAGE$provider:${connectionId.orEmpty()}"
+private fun consentPage(provider: String, connectionId: String? = null, account: String? = null) =
+    "$CONNECT_PAGE$provider:${connectionId.orEmpty()}" + account?.let { ":$it" }.orEmpty()
 
 /**
  * 「연결된 앱 및 서비스」 위쪽의 「연결」(#470). [onOpen] 에 [CONNECT_PAGE] 로 시작하는 값을 주면 [ConnectPage] 가 열린다.
@@ -71,12 +81,34 @@ internal fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_RE
     }
     val shown = data?.takeIf { it.available.isNotEmpty() || it.connections.isNotEmpty() } ?: return
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
-        Text(stringResource(R.string.connect_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-        if (accessOff) Text(stringResource(R.string.connect_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        if (shown.connections.isEmpty()) ProactiveEmpty(R.string.connections_empty, Modifier.fillMaxWidth())
+    val scope = rememberCoroutineScope()
+    var turningOn by remember { mutableStateOf(false) }
+    val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
+
+    Column(Modifier.fillMaxWidth()) {
+        SectionTitle(stringResource(R.string.connect_title))
+        if (accessOff) {
+            Column(side, Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                ErrorBox(stringResource(R.string.connect_access_off))
+                PickleButton(
+                    stringResource(R.string.connect_access_on),
+                    {
+                        turningOn = true
+                        scope.launch {
+                            if (vault.turnOn() == VaultError.NoKey) vault.openSetup()
+                            turningOn = false
+                            attempt++
+                        }
+                    },
+                    Modifier.fillMaxWidth(),
+                    ButtonKind.Outline,
+                    !turningOn,
+                )
+            }
+        }
+        if (shown.connections.isEmpty()) Text(stringResource(R.string.connections_empty), side, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         for (connection in shown.connections) {
-            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id)) }) { attempt++ }
+            ConnectionRow(server, connection, naverReady, onReconnect = { onOpen(consentPage(connection.provider, connection.id, connection.accountEmail)) }) { attempt++ }
         }
         val addable = shown.available.filter { it == ConnectRequest.GOOGLE || (naverReady && it == ConnectRequest.NAVER) }
         if (addable.isNotEmpty()) AddConnection(addable) { onOpen(consentPage(it)) }
@@ -88,9 +120,7 @@ internal fun ConnectSection(vault: Vault, naverReady: Boolean = NAVER_CONNECT_RE
 private fun AddConnection(providers: List<String>, onPick: (String) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth()) {
-        TextButton(onClick = { providers.singleOrNull()?.let(onPick) ?: run { choosing = true } }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.connect_add))
-        }
+        AddButton(stringResource(R.string.connect_add), { providers.singleOrNull()?.let(onPick) ?: run { choosing = true } })
         DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
             for (provider in providers) {
                 DropdownMenuItem(
@@ -105,19 +135,18 @@ private fun AddConnection(providers: List<String>, onPick: (String) -> Unit) {
     }
 }
 
+private fun pageProvider(page: String): String = page.removePrefix(CONNECT_PAGE).substringBefore(':')
+
+/** [ConnectPage] 의 머리 제목(「구글 연결」). */
+@Composable
+internal fun connectPageTitle(page: String): String = stringResource(R.string.connect_consent_title, stringResource(providerName(pageProvider(page))))
+
 @Composable
 internal fun ConnectPage(vault: Vault, page: String, onOpen: (String?) -> Unit) {
-    val (provider, connectionId) = page.removePrefix(CONNECT_PAGE).split(':', limit = 2).let { it[0] to it.getOrNull(1)?.ifEmpty { null } }
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            stringResource(R.string.connect_consent_title, stringResource(providerName(provider))),
-            modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        val request = ConnectRequest(provider, connectionId)
-        if (provider == ConnectRequest.NAVER) NaverConnect(vault, request) { onOpen(null) } else ConnectConsent(vault, request) { onOpen(null) }
-    }
+    val provider = pageProvider(page)
+    val parts = page.removePrefix(CONNECT_PAGE).split(':', limit = 3)
+    val request = ConnectRequest(provider, parts.getOrNull(1)?.ifEmpty { null }, account = parts.getOrNull(2)?.ifEmpty { null })
+    if (provider == ConnectRequest.NAVER) NaverConnect(vault, request) { onOpen(null) } else ConnectConsent(vault, request) { onOpen(null) }
 }
 
 @Composable
@@ -142,24 +171,32 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
-        Text(connection.accountEmail, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xs)
+    val reconnect = connection.status == "reconnect"
+
+    Column(Modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm)) {
+        Text(connection.accountEmail, side, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         val status = when (connection.status) {
             "reconnect" -> R.string.connect_status_reconnect
             "disconnecting" -> R.string.connect_status_disconnecting
             else -> R.string.connect_status_connected
         }
-        Note("${stringResource(providerName(connection.provider))} · ${stringResource(status)}")
+        val line = "${stringResource(providerName(connection.provider))} · ${stringResource(status)}"
+        if (reconnect) ResultLine(ResultKind.Failed, line, side) else Note(line, side)
         if (!active) return@Column
         connection.sync?.let { sync ->
             // 읽을 것을 세기 전이거나 없으면(0/0) 보이지 않는다.
             if (sync.total > 0 && (sync.status == "queued" || sync.status == "reading")) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.connect_reading, sync.done, sync.total), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(onClick = { run { server.api.cancelSync(it, connection.id) } }, enabled = !busy) { Text(stringResource(R.string.connect_stop_reading)) }
-                }
-            } else if (sync.status == "stopped") {
-                Note(stringResource(R.string.connect_read_stopped))
+                Note(stringResource(R.string.connect_reading, sync.done, sync.total), side)
+                PickleButton(
+                    stringResource(R.string.connect_stop_reading),
+                    { run { server.api.cancelSync(it, connection.id) } },
+                    Modifier.padding(horizontal = PickleTheme.spacing.xs),
+                    ButtonKind.Text,
+                    !busy,
+                )
+            } else if (sync.status == "stopped" && !reconnect) {
+                Note(stringResource(R.string.connect_read_stopped), side)
             }
         }
         val naver = connection.provider == ConnectRequest.NAVER
@@ -168,65 +205,80 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
             Triple(R.string.connect_mail, connection.mailOn, connection.granted?.mail),
             if (naver) null else Triple(R.string.connect_calendar, connection.calendarOn, connection.granted?.calendar),
         )
-        var missing = false
-        for ((label, on, granted) in sides) {
-            if (granted == false || label in refused) {
-                missing = true
-                Note(stringResource(R.string.connect_not_granted, stringResource(label)))
+        val denied = sides.filter { (label, _, granted) -> granted == false || label in refused }.map { it.first }
+        val again = (reconnect || denied.isNotEmpty()) && (!naver || naverReady)
+        if (reconnect) {
+            val why = when {
+                R.string.connect_calendar in denied -> R.string.connect_reconnect_calendar
+                R.string.connect_mail in denied -> R.string.connect_reconnect_mail
+                else -> R.string.connect_reconnect_stopped
+            }
+            ErrorBox(stringResource(why), side)
+        }
+        if (again && reconnect) PickleButton(stringResource(R.string.connect_again), onReconnect, side)
+        for ((label, on, _) in sides) {
+            val name = stringResource(label)
+            val note = if (label in denied) stringResource(R.string.connect_not_granted, name) else null
+            if (reconnect) {
+                // 다시 연결하기 전에는 켜고 끌 수 없다.
+                ListRow(name, detail = note, enabled = false, trailing = {
+                    Note(stringResource(R.string.connect_halted))
+                    Switch(checked = false, onCheckedChange = null, enabled = false)
+                })
             } else {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = on, enabled = !busy, role = Role.Switch) { next ->
+                SwitchRow(
+                    name,
+                    on && note == null,
+                    { next ->
                         run(onRefused = { refused = refused + label }) {
                             if (label == R.string.connect_mail) server.api.switchConnection(it, connection.id, mailOn = next) else server.api.switchConnection(it, connection.id, calendarOn = next)
                         }
                     },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(label), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Switch(checked = on, onCheckedChange = null)
-                }
+                    detail = note,
+                    enabled = !busy && note == null,
+                )
             }
         }
-        if (failed) Text(stringResource(R.string.connect_change_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        if ((connection.status == "reconnect" || missing) && (!naver || naverReady)) {
-            TextButton(onClick = onReconnect, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connect_again)) }
-        }
-        TextButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.connect_disconnect), color = MaterialTheme.colorScheme.error)
-        }
+        if (failed) ErrorBox(stringResource(R.string.connect_change_failed), side)
+        if (again && !reconnect) PickleButton(stringResource(R.string.connect_again), onReconnect, side)
+        PickleButton(
+            stringResource(R.string.connect_disconnect),
+            { confirming = true },
+            Modifier.align(Alignment.CenterHorizontally),
+            ButtonKind.TextDanger,
+            !busy,
+        )
     }
 
     if (confirming) {
         var deleteMemories by remember { mutableStateOf(false) }
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.connect_disconnect_confirm, connection.accountEmail)) },
-            text = {
-                Column {
-                    Text(stringResource(R.string.connect_disconnect_chat_stays))
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = deleteMemories, role = Role.Checkbox) { deleteMemories = it },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-                    ) {
-                        Checkbox(checked = deleteMemories, onCheckedChange = null)
-                        Text(stringResource(R.string.connect_delete_memories))
-                    }
-                }
+        PickleConfirmDialog(
+            title = stringResource(R.string.connect_disconnect_confirm, connection.accountEmail),
+            message = stringResource(R.string.connect_disconnect_chat_stays),
+            dismiss = stringResource(R.string.cancel),
+            confirm = stringResource(R.string.connect_disconnect),
+            danger = true,
+            onDismiss = { confirming = false },
+            onConfirm = {
+                confirming = false
+                val delete = deleteMemories
+                run { server.api.disconnect(it, connection.id, delete) }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    val delete = deleteMemories
-                    run { server.api.disconnect(it, connection.id, delete) }
-                }) { Text(stringResource(R.string.connect_disconnect), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
-        )
+        ) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).toggleable(value = deleteMemories, role = Role.Checkbox) { deleteMemories = it },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            ) {
+                Checkbox(checked = deleteMemories, onCheckedChange = null)
+                Text(stringResource(R.string.connect_delete_memories), style = MaterialTheme.typography.bodyLarge)
+            }
+            if (deleteMemories) ErrorBox(stringResource(R.string.connect_delete_memories_warning))
+        }
     }
 }
 
 @Composable
-private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Note(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

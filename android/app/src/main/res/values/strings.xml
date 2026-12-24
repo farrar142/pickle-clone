@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">피클 클론</string>
 
-    <string name="invite_title">초대 코드를 입력해 주세요</string>
+    <string name="invite_title">초대 코드를\n입력해 주세요</string>
     <string name="invite_hint">초대 코드</string>
     <string name="invite_confirm">확인</string>
     <string name="invite_have_account">이미 가입했어요</string>
@@ -15,6 +15,7 @@
     <string name="error_invite_used">이미 사용된 초대 코드예요.</string>
     <string name="error_rate_limited">시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.</string>
     <string name="error_network">서버에 연결하지 못했어요. 네트워크를 확인해 주세요.</string>
+    <string name="offline_message">서버에 연결하지 못했어요.\n네트워크를 확인해 주세요.</string>
     <string name="error_invite_required">가입하려면 초대 코드가 필요해요.</string>
     <string name="error_access_denied">로그인이 취소됐어요.</string>
     <string name="error_login_expired">로그인 시간이 지났어요. 다시 시도해 주세요.</string>
@@ -34,9 +35,9 @@
     <string name="profile_birth_day">일</string>
     <string name="error_birth_invalid">없는 날짜예요. 년·월·일을 확인해 주세요.</string>
     <string name="error_birth_future">오늘 이후의 날짜는 쓸 수 없어요.</string>
-    <string name="pickle_name_title">피클의 이름을 지어 주세요</string>
+    <string name="pickle_name_title">피클의 이름을\n지어 주세요</string>
     <string name="pickle_name_hint">피클 이름</string>
-    <string name="setting_in_progress">%1$s%2$s\n세팅하는 중이에요</string>
+    <string name="setting_in_progress">%1$s%2$s 세팅하는 중이에요</string>
     <string name="error_invalid_profile">이름과 생년월일을 확인해 주세요.</string>
     <string name="error_invalid_pickle_name">피클 이름을 20자 이내로 입력해 주세요.</string>
     <string name="error_save_failed">저장하지 못했어요. 다시 시도해 주세요.</string>
@@ -100,6 +101,7 @@
     <string name="chat_older_failed">지난 대화를 불러오지 못했어요</string>
     <string name="chat_older_start">대화의 처음</string>
     <string name="chat_card_waiting">답할 카드</string>
+    <string name="chat_ask_needed">내 허락이 필요해요</string>
     <string name="connect_retry">다시 시도</string>
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
@@ -163,7 +165,11 @@
     <string name="takeover_done">다 했어요</string>
     <string name="takeover_dismiss">그만두기</string>
     <string name="takeover_reason">피클: %1$s</string>
-    <string name="takeover_driving">조작 중</string>
+    <string name="takeover_band">직접 해야 하는 단계가 있어요</string>
+    <string name="takeover_continue">이어서 하기</string>
+    <string name="takeover_time_label">남은 시간</string>
+    <string name="takeover_capped_label">최대</string>
+    <string name="takeover_close">닫기</string>
     <string name="takeover_warning">비밀번호나 카드 번호를 달라는 화면이면 사이트 주소를 먼저 확인하세요</string>
     <string name="takeover_time_left">남은 시간 %1$s</string>
     <string name="takeover_time_capped">최대 %1$s</string>
@@ -180,13 +186,15 @@
     <string name="takeover_browser_gone">브라우저가 닫혔어요</string>
     <string name="takeover_replaced">다른 기기에서 열었어요</string>
     <string name="takeover_failed">화면을 열지 못했어요</string>
-    <string name="takeover_send_failed">보내지 못했어요</string>
-    <string name="takeover_retry">다시</string>
+    <string name="takeover_send_failed">「%1$s」를 보내지 못했어요</string>
+    <string name="takeover_retry">다시 시도</string>
     <string name="vault_create_key">암호화 키 만들기</string>
     <string name="vault_key_mismatch">이 휴대폰의 암호화 키가 달라요</string>
-    <string name="vault_protect">로그인 정보를 암호화로 보호하세요</string>
-    <string name="vault_protect_card">카드 정보를 암호화로 보호하세요</string>
-    <string name="vault_protect_secret">비밀 정보를 암호화로 보호하세요</string>
+    <string name="vault_key_mismatch_title">이 휴대폰의 암호화 키가\n달라요</string>
+    <string name="vault_key_mismatch_detail">새 키를 만들면 저장한 로그인·카드·비밀 정보가 지워져요.</string>
+    <string name="vault_protect">로그인 정보를\n암호화해서 저장해요</string>
+    <string name="vault_protect_card">카드 정보를\n암호화해서 저장해요</string>
+    <string name="vault_protect_secret">비밀 정보를\n암호화해서 저장해요</string>
     <string name="vault_key_searching">암호화 키를 찾고 있어요</string>
     <string name="vault_new_key">새 키 만들기</string>
     <string name="vault_new_key_confirm">새 키를 만들까요?</string>
@@ -208,10 +216,13 @@
     <string name="vault_apps_title">%1$s에 연결된 앱 및 서비스</string>
     <string name="vault_apps_empty">저장한 로그인이 없어요</string>
     <string name="vault_totp">2단계 인증 키(선택)</string>
-    <string name="vault_totp_saved">2단계 인증 키 저장됨</string>
+    <string name="vault_totp_label">2단계 인증 키</string>
+    <string name="vault_totp_keep">저장됨 · 바꾸려면 입력</string>
+    <string name="vault_apps_logins">로그인</string>
     <string name="vault_update">저장</string>
     <string name="vault_disconnect">연결 끊기</string>
     <string name="vault_disconnect_confirm">%1$s 연결을 끊을까요?</string>
+    <string name="vault_disconnect_message">%1$s 의 저장한 비밀번호와 인증 키를 지워요.</string>
     <string name="close">닫기</string>
     <string name="vault_code_title">%1$s 인증번호</string>
     <string name="vault_code">인증번호</string>
@@ -253,7 +264,7 @@
     <string name="vault_pay_and_fill">결제하고 이곳에 넣기</string>
     <string name="vault_do_not_fill">넣지 않기</string>
     <string name="vault_refused">넣지 않았어요</string>
-    <string name="vault_card_in_chat">카드 번호는 결제 수단 카드에 넣어 주세요.</string>
+    <string name="vault_card_in_chat">카드 번호는 채팅에 적지 말고 「나의 피클 › 연결된 결제 수단」에서 넣어 주세요.</string>
     <string name="vault_payments_empty">연결된 결제 수단이 없어요</string>
     <string name="vault_card_add">카드 추가</string>
     <string name="vault_card_delete">카드 삭제</string>

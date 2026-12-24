@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,13 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +43,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -64,6 +67,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
@@ -77,6 +81,7 @@ import kr.co.sandcorp.pickle.live.Takeovers
 import kr.co.sandcorp.pickle.live.pasteChunks
 import kr.co.sandcorp.pickle.protocol.LivePhase
 import kr.co.sandcorp.pickle.protocol.LiveViewState
+import kr.co.sandcorp.pickle.ui.CenteredState
 import kr.co.sandcorp.pickle.ui.SecureScreen
 
 internal const val LIVE_SURFACE_TAG = "live-surface"
@@ -157,6 +162,8 @@ internal fun TakeoverScreen(
             .imePadding(),
     ) {
         Header(open, state, answer, now, onBack, onAnswer)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        if (answer?.failed == true) SendFailed(answer.done, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { onAnswer(answer.done) }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val page = state.page
             if (page != null) {
@@ -165,37 +172,34 @@ internal fun TakeoverScreen(
                 }
                 GestureSurface(mode, holder::call)
             }
-            PhaseMessage(state.phase, open.engine::retry)
+            PhaseMessage(state.phase, open.engine::retry, onBack)
         }
-        if (answer?.failed == true) {
-            Row(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.takeover_send_failed), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { onAnswer(answer.done) }) { Text(stringResource(R.string.takeover_retry)) }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            BarButton(R.string.takeover_keyboard, live, selected = keyboardOpen) {
-                if (keyboardOpen) {
-                    val web = holder.view() ?: return@BarButton
-                    holder.call(LiveCall.keyboard(false))
-                    (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(web.windowToken, 0)
-                } else {
-                    type()
+        if (live) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(Modifier.fillMaxWidth()) {
+                BarButton(R.string.takeover_keyboard, keyboardOpen, Modifier.weight(1f)) {
+                    if (keyboardOpen) {
+                        val web = holder.view() ?: return@BarButton
+                        holder.call(LiveCall.keyboard(false))
+                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(web.windowToken, 0)
+                    } else {
+                        type()
+                    }
                 }
-            }
-            BarButton(R.string.takeover_trackpad, live, selected = mode == PointerMode.Trackpad) {
-                mode = if (mode == PointerMode.Trackpad) PointerMode.Direct else PointerMode.Trackpad
-            }
-            BarButton(R.string.takeover_center, live) { holder.call(LiveCall.center()) }
-            // 클립보드는 누른 때에만 읽는다.
-            BarButton(R.string.takeover_paste, live) {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                pasting?.cancel()
-                pasting = scope.launch {
-                    pasteChunks(text).forEachIndexed { i, chunk ->
-                        if (i > 0) delay(1_000)
-                        holder.call(LiveCall.paste(chunk))
+                BarButton(R.string.takeover_trackpad, mode == PointerMode.Trackpad, Modifier.weight(1f)) {
+                    mode = if (mode == PointerMode.Trackpad) PointerMode.Direct else PointerMode.Trackpad
+                }
+                BarButton(R.string.takeover_center, false, Modifier.weight(1f)) { holder.call(LiveCall.center()) }
+                // 클립보드는 누른 때에만 읽는다.
+                BarButton(R.string.takeover_paste, false, Modifier.weight(1f)) {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    val text = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    pasting?.cancel()
+                    pasting = scope.launch {
+                        pasteChunks(text).forEachIndexed { i, chunk ->
+                            if (i > 0) delay(1_000)
+                            holder.call(LiveCall.paste(chunk))
+                        }
                     }
                 }
             }
@@ -203,18 +207,22 @@ internal fun TakeoverScreen(
     }
 }
 
+/** 「다 했어요」와 남은 시간은 화면이 열려 있을 때만, 「그만두기」 메뉴는 끝난 화면에 없다. */
 @Composable
 private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAnswer?, now: () -> Long, onBack: () -> Unit, onAnswer: (Boolean) -> Unit) {
-    val sending = answer != null && !answer.failed
-    // 끝난 요청에는 답할 것이 없다. 다른 기기에서 연 것과 열지 못한 것은 아직 열려 있다.
-    val answerable = !sending && state.phase != LivePhase.NotPending && state.phase != LivePhase.BrowserGone
-    Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+    val answerable = answer == null || answer.failed
+    val live = state.phase == LivePhase.Live
+    val over = state.phase == LivePhase.NotPending || state.phase == LivePhase.BrowserGone || state.phase == LivePhase.Replaced
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(horizontal = PickleTheme.spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         IconButton(onClick = onBack) {
             Icon(painterResource(PickleIcons.ArrowBack), contentDescription = stringResource(R.string.takeover_back), modifier = Modifier.size(PickleTheme.sizes.icon))
         }
         Column(Modifier.weight(1f)) {
             HostName((state.host ?: open.cardHost).ifEmpty { stringResource(R.string.takeover_unknown_host) })
-            state.countdown?.let { countdown ->
+            state.countdown?.takeIf { live }?.let { countdown ->
                 var tick by remember { mutableLongStateOf(now()) }
                 LaunchedEffect(countdown) {
                     while (true) {
@@ -227,21 +235,23 @@ private fun Header(open: OpenTakeover, state: LiveViewState, answer: TakeoverAns
                 TimeLeft(((countdown.endsAtMs - latest) / 1000).coerceAtLeast(0), countdown.capped)
             }
         }
-        Button(onClick = { onAnswer(true) }, enabled = answerable) { Text(stringResource(R.string.takeover_done)) }
-        var menu by remember { mutableStateOf(false) }
-        Box {
-            IconButton(onClick = { menu = true }) {
-                Icon(painterResource(PickleIcons.MoreVert), contentDescription = stringResource(R.string.takeover_more), modifier = Modifier.size(PickleTheme.sizes.icon))
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.takeover_dismiss)) },
-                    enabled = answerable,
-                    onClick = {
-                        menu = false
-                        onAnswer(false)
-                    },
-                )
+        if (live) PickleButton(stringResource(R.string.takeover_done), { onAnswer(true) }, enabled = answerable)
+        if (!over) {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menu = true }) {
+                    Icon(painterResource(PickleIcons.MoreVert), contentDescription = stringResource(R.string.takeover_more), modifier = Modifier.size(PickleTheme.sizes.icon))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.takeover_dismiss), color = MaterialTheme.colorScheme.error) },
+                        enabled = answerable,
+                        onClick = {
+                            menu = false
+                            onAnswer(false)
+                        },
+                    )
+                }
             }
         }
     }
@@ -264,20 +274,24 @@ private fun HostName(host: String) {
 /** 긴 주소가 숫자나 이름 중간이 아니라 `.`·`:` 앞에서 나뉘게 폭 없는 줄바꿈 자리를 둔다. */
 internal fun breakable(host: String): String = host.replace(Regex("[.:]"), "\u200B$0")
 
+internal const val SOON_SECONDS = 300L
+
+internal fun clock(seconds: Long): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+
 /** 「남은 시간 9:30」, 상한에 걸리면 「최대 4:10」. 5분 아래면 강조. */
 @Composable
-internal fun TimeLeft(seconds: Long, capped: Boolean) {
-    val clock = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-    val soon = seconds < 300
+private fun TimeLeft(seconds: Long, capped: Boolean) {
+    val soon = seconds < SOON_SECONDS
     Text(
-        stringResource(if (capped) R.string.takeover_time_capped else R.string.takeover_time_left, clock),
+        stringResource(if (capped) R.string.takeover_time_capped else R.string.takeover_time_left, clock(seconds)),
         style = if (soon) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodySmall,
         color = if (soon) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
+/** 화면이 없는 동안의 상태. 끝난 화면에는 「닫기」, 열지 못했으면 「다시 시도」. */
 @Composable
-private fun PhaseMessage(phase: LivePhase, onRetry: () -> Unit) {
+private fun PhaseMessage(phase: LivePhase, onRetry: () -> Unit, onClose: () -> Unit) {
     val message = when (phase) {
         LivePhase.Opening -> R.string.takeover_opening
         LivePhase.Connecting -> R.string.takeover_connecting
@@ -287,15 +301,20 @@ private fun PhaseMessage(phase: LivePhase, onRetry: () -> Unit) {
         LivePhase.Replaced -> R.string.takeover_replaced
         LivePhase.Failed -> R.string.takeover_failed
     }
-    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text(
-            stringResource(message),
-            Modifier.background(MaterialTheme.colorScheme.surface, PickleTheme.shapes.card).padding(PickleTheme.spacing.cardPadding),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (phase == LivePhase.Failed) TextButton(onClick = onRetry) { Text(stringResource(R.string.takeover_retry)) }
+    val waiting = phase == LivePhase.Opening || phase == LivePhase.Connecting
+    val action = when {
+        waiting -> null
+        phase == LivePhase.Failed -> R.string.takeover_retry
+        else -> R.string.takeover_close
     }
+    CenteredState(
+        stringResource(message),
+        // 아래의 페이지를 덮는다.
+        Modifier.background(MaterialTheme.colorScheme.background),
+        waiting = waiting,
+        action = action?.let { stringResource(it) },
+        onAction = if (phase == LivePhase.Failed) onRetry else onClose,
+    )
 }
 
 /** 손짓은 WebView 가 아니라 여기서 받는다. 좌표는 dp = 페이지의 CSS px. */
@@ -347,16 +366,23 @@ private fun GestureSurface(mode: PointerMode, call: (LiveCall) -> Unit) {
     )
 }
 
+/** 아래 막대의 한 칸. 고른 칸 위에 막대. */
 @Composable
-private fun BarButton(label: Int, enabled: Boolean, selected: Boolean = false, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.semantics {
-            role = Role.Button
-            this.selected = selected
-        },
+private fun BarButton(label: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val mark = MaterialTheme.colorScheme.primary
+    val height = PickleTheme.sizes.markBar
+    Box(
+        modifier
+            .heightIn(min = PickleTheme.sizes.row)
+            .clickable(role = Role.Button, onClick = onClick)
+            .drawBehind { if (selected) drawRect(mark, size = Size(size.width, height.toPx())) }
+            .semantics { this.selected = selected },
+        Alignment.Center,
     ) {
-        Text(stringResource(label), style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
+        Text(
+            stringResource(label),
+            style = if (selected) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
+            textAlign = TextAlign.Center,
+        )
     }
 }

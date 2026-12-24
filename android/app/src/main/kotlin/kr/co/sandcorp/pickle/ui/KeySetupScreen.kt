@@ -1,17 +1,9 @@
 package kr.co.sandcorp.pickle.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +17,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleDisc
+import kr.co.sandcorp.pickle.designsystem.Progress
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.KeyState
@@ -33,7 +31,7 @@ import kr.co.sandcorp.pickle.vault.Vault
 import kr.co.sandcorp.pickle.vault.VaultError
 import kr.co.sandcorp.pickle.vault.VaultResult
 
-private sealed interface SetupState {
+internal sealed interface SetupState {
     data object Reading : SetupState
     data object Creating : SetupState
     data object Replaced : SetupState
@@ -85,66 +83,99 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
     BackHandler { if (state != SetupState.Creating) vault.closeSetup() }
     SecureScreen()
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.fillMaxSize().padding(PickleTheme.spacing.screenHorizontal),
-            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val wide = Modifier.fillMaxWidth()
-            when (val s = state) {
-                SetupState.Reading, SetupState.Creating -> {
-                    CircularProgressIndicator()
-                    if (s == SetupState.Reading) Headline(R.string.vault_key_searching)
-                }
-                SetupState.Replaced -> {
-                    Headline(R.string.vault_new_key_done)
-                    Button(onClick = vault::closeSetup, modifier = wide) { Text(stringResource(R.string.confirm)) }
-                }
-                is SetupState.Shown -> if (s.key == KeyState.NoServerKey) {
-                    Headline(
-                        when (vault.setupSubject) {
-                            SetupSubject.LOGIN -> R.string.vault_protect
-                            SetupSubject.CARD -> R.string.vault_protect_card
-                            SetupSubject.SECRET -> R.string.vault_protect_secret
-                        },
-                    )
-                    Button(onClick = { scope.launch { create() } }, modifier = wide) { Text(stringResource(R.string.vault_create_key)) }
-                } else {
-                    Headline(R.string.vault_key_mismatch)
-                    Button(onClick = { confirming = true }, modifier = wide) { Text(stringResource(R.string.vault_new_key)) }
-                }
-                is SetupState.Failed -> {
-                    VaultErrorText(s.error, if (s.creating) R.string.vault_key_failed else R.string.vault_load_failed)
-                    Button(onClick = { scope.launch { if (s.creating) create() else read() } }, modifier = wide) { Text(stringResource(R.string.connect_retry)) }
-                }
-            }
-            if (state != SetupState.Creating && state != SetupState.Replaced) {
-                TextButton(onClick = vault::closeSetup, modifier = wide) { Text(stringResource(R.string.close)) }
-            }
-            Text(
-                stringResource(R.string.vault_admin_can_see),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
+    KeySetupContent(
+        state,
+        subject = vault.setupSubject,
+        onCreate = { scope.launch { create() } },
+        onRead = { scope.launch { read() } },
+        onReplace = { confirming = true },
+        onClose = vault::closeSetup,
+    )
 
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(stringResource(R.string.vault_new_key_confirm)) },
-            text = { Text(stringResource(R.string.vault_new_key_warning)) },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; signInAgain() }) {
-                    Text(stringResource(R.string.vault_new_key), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        PickleConfirmDialog(
+            title = stringResource(R.string.vault_new_key_confirm),
+            confirm = stringResource(R.string.vault_new_key),
+            onConfirm = { confirming = false; signInAgain() },
+            onDismiss = { confirming = false },
+            message = stringResource(R.string.vault_new_key_warning),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
         )
     }
 }
+
+@Composable
+internal fun KeySetupContent(
+    state: SetupState,
+    subject: SetupSubject,
+    onCreate: () -> Unit,
+    onRead: () -> Unit,
+    onReplace: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val wide = Modifier.fillMaxWidth()
+    val dock: @Composable ColumnScope.() -> Unit = {
+        if (state == SetupState.Replaced) PickleButton(stringResource(R.string.confirm), onClose, wide)
+        if (state is SetupState.Shown && state.key == KeyState.NoServerKey) PickleButton(stringResource(R.string.vault_create_key), onCreate, wide)
+        if (state is SetupState.Shown && state.key != KeyState.NoServerKey) PickleButton(stringResource(R.string.vault_new_key), onReplace, wide, ButtonKind.OutlineDanger)
+        if (state != SetupState.Creating && state != SetupState.Replaced) PickleButton(stringResource(R.string.close), onClose, wide, ButtonKind.Text)
+        Text(
+            stringResource(R.string.vault_admin_can_see),
+            wide,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+    if (state is SetupState.Failed) {
+        IntroFrame(dock) {
+            LoadFailed(failureText(state), if (state.creating) onCreate else onRead, Modifier.weight(1f))
+        }
+        return
+    }
+    IntroScreen(dock, align = Alignment.CenterHorizontally) {
+        when (state) {
+            SetupState.Reading -> {
+                Progress()
+                Headline(R.string.vault_key_searching)
+            }
+            SetupState.Creating -> Progress()
+            SetupState.Replaced -> {
+                PickleDisc(PickleTheme.sizes.pickleKey)
+                Headline(R.string.vault_new_key_done)
+            }
+            is SetupState.Shown -> if (state.key == KeyState.NoServerKey) {
+                PickleDisc(PickleTheme.sizes.pickleKey)
+                Headline(
+                    when (subject) {
+                        SetupSubject.LOGIN -> R.string.vault_protect
+                        SetupSubject.CARD -> R.string.vault_protect_card
+                        SetupSubject.SECRET -> R.string.vault_protect_secret
+                    },
+                )
+            } else {
+                Headline(R.string.vault_key_mismatch_title)
+                Text(
+                    stringResource(R.string.vault_key_mismatch_detail),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            is SetupState.Failed -> Unit
+        }
+    }
+}
+
+@Composable
+private fun failureText(failed: SetupState.Failed): String = stringResource(
+    when (failed.error) {
+        VaultError.Network -> R.string.vault_error_network
+        VaultError.NotApplied -> R.string.vault_not_applied
+        else -> if (failed.creating) R.string.vault_key_failed else R.string.vault_load_failed
+    },
+)
 
 @Composable
 private fun Headline(text: Int) {

@@ -123,14 +123,14 @@ class ChatCallTest {
         show(enabled = true)
         rule.onNodeWithContentDescription("통화").performClick()
         rule.runOnIdle { calls.collapse() }
-        rule.onNodeWithText("1:05").assertExists()
-        rule.onNodeWithContentDescription("음소거").performClick()
+        rule.onNodeWithText("통화 중 · 1:05").assertExists()
+        rule.onNodeWithText("음소거").performClick()
         rule.runOnIdle { assertEquals(true, calls.state.value!!.muted) }
-        rule.onNodeWithText("1:05").performClick()
+        rule.onNodeWithText("통화 중 · 1:05").performClick()
         rule.runOnIdle { assertEquals(false, calls.state.value!!.collapsed) }
         rule.runOnIdle { calls.collapse() }
-        rule.onNodeWithContentDescription("종료").performClick()
-        rule.onNodeWithText("1:05").assertDoesNotExist()
+        rule.onNodeWithText("끊기").performClick()
+        rule.onNodeWithText("통화 중 · 1:05").assertDoesNotExist()
         rule.runOnIdle { assertEquals(listOf("c1" to "user"), ended) }
     }
 

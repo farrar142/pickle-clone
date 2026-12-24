@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,6 +65,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.StatusCard
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import kr.co.sandcorp.pickle.R
@@ -223,8 +225,9 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
         // 입력 카드가 열려 있는 동안 채팅은 캡처되지 않는다(명세 03 §2).
         if (cards.vault != null && hasOpenInputCard(state)) SecureScreen()
         ChatList(state, cards, onChoose, onRetry, focusCardId, onCardFocused, onLoadOlder, Modifier.weight(1f).fillMaxWidth())
-        var cardInChat by remember { mutableStateOf(false) }
-        if (cardInChat) {
+        // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
+        val cardNumber = remember(draft) { containsCardNumber(draft) }
+        if (cardNumber) {
             Text(
                 stringResource(R.string.vault_card_in_chat),
                 style = MaterialTheme.typography.bodySmall,
@@ -240,16 +243,7 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
         } else {
             null
         }
-        InputBar(draft, { cardInChat = false; onDraft(it) }, onCall) {
-            // 카드 번호는 보내지 않고 초안에 남긴다(명세 03 §6).
-            if (containsCardNumber(it)) {
-                cardInChat = true
-                false
-            } else {
-                onSend(it)
-                true
-            }
-        }
+        InputBar(draft, onDraft, onCall, blocked = cardNumber) { onSend(it) }
     }
 }
 
@@ -257,8 +251,11 @@ private fun ChatTab(pickleName: String?, state: ChatState, draft: String, onDraf
 @Composable
 private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> Unit)?) {
     // 상태 줄: 서버가 알려 준 것이 우선이고, 끊겼으면 연결하는 중임을 알린다.
-    val line = state.status ?: if (state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline)) null else stringResource(R.string.chat_offline)
-    PickleHeader(pickleName ?: stringResource(R.string.app_name), status = line, onClick = onProfile)
+    val offline = !(state.connection == ConnectionState.Online || (!state.loaded && state.connection != ConnectionState.Offline))
+    // 내가 답해야 할 카드가 있으면 머스터드 배지가 상태 줄을 대신한다.
+    val ask = !offline && state.items.any { it.isDecisionCard(state) }
+    val line = if (ask) stringResource(R.string.chat_ask_needed) else state.status ?: if (offline) stringResource(R.string.chat_offline) else null
+    PickleHeader(pickleName ?: stringResource(R.string.app_name), status = line, ask = ask, onClick = onProfile)
 }
 
 @Composable
@@ -270,9 +267,7 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
     }
     val choice = item.choice
     if (choice != null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) {
-            ChoiceCardView(choice, onPick = { id -> item.messageId?.let { onChoose(it, id) } })
-        }
+        ChoiceCardView(choice, onPick = { id -> item.messageId?.let { onChoose(it, id) } })
         return
     }
     // 글이 없는 말풍선(모르는 종류의 이벤트)은 빈 말풍선 대신 그리지 않는다.
@@ -282,22 +277,21 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
         val fg = if (mine) PickleTheme.colors.onBubbleMine else PickleTheme.colors.onBubbleAgent
         val bubble = Modifier
             .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
-            .let { if (item.pending) it.alpha(PickleTheme.alpha.pending) else it }
             .background(bg, if (mine) PickleTheme.shapes.bubbleMine else PickleTheme.shapes.bubbleAgent)
             .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md)
         if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
         else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
         val contacts = LocalContacts.current
         if (item.offersInvite && contacts != null) {
-            InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).padding(top = PickleTheme.spacing.sm))
+            InviteLinkButton(contacts, Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth), asLink = true)
         }
         BubbleExtras(item)
         if (item.pending) Text(stringResource(R.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (item.failed) {
             Text(
                 stringResource(R.string.chat_failed),
-                modifier = Modifier.clickable(role = Role.Button) { item.clientId?.let(onRetry) },
-                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { item.clientId?.let(onRetry) },
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.error,
             )
         }
@@ -306,47 +300,53 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
 
 @Composable
 private fun ChoiceCardView(choice: kr.co.sandcorp.pickle.protocol.ChoiceCard, onPick: (String) -> Unit) {
-    Column(
-        Modifier
-            .widthIn(max = PickleTheme.sizes.bubbleMaxWidth)
-            .background(MaterialTheme.colorScheme.surfaceVariant, PickleTheme.shapes.card)
-            .padding(PickleTheme.spacing.cardPadding),
-        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-    ) {
+    val scheme = MaterialTheme.colorScheme
+    StatusCard(CardState.Waiting) {
         Text(choice.text, style = MaterialTheme.typography.bodyMedium)
         for ((index, o) in choice.options.withIndex()) {
             val picked = choice.selected == o.id
             val answered = choice.selected != null
-            Column(
+            val shape = PickleTheme.shapes.button
+            // 고른 것은 초록 테두리와 ✓, 고르지 않은 것은 흐린 채움.
+            Box(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = PickleTheme.sizes.touchTarget)
-                    .border(
-                        PickleTheme.sizes.divider,
-                        if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        PickleTheme.shapes.card,
+                    .heightIn(min = PickleTheme.sizes.button)
+                    .then(
+                        when {
+                            picked -> Modifier.border(PickleTheme.sizes.askBorder, scheme.primary, shape)
+                            answered -> Modifier.background(scheme.surfaceContainer, shape)
+                            else -> Modifier.border(PickleTheme.sizes.buttonBorder, scheme.outline, shape)
+                        },
                     )
                     .clickable(enabled = !answered, role = Role.Button) { onPick(o.id) }
-                    .padding(PickleTheme.spacing.md),
+                    .padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.sm),
+                contentAlignment = Alignment.CenterStart,
             ) {
                 val label = "${index + 1}. ${o.title}" + if (o.description.isNotEmpty()) ": ${o.description}" else ""
                 Text(
                     if (picked) stringResource(R.string.choice_picked, label) else label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = when {
+                        picked -> scheme.primary
+                        answered -> PickleTheme.colors.textOff
+                        else -> scheme.onSurface
+                    },
                 )
             }
         }
     }
 }
 
+/** [blocked] 면 칸을 오류로 보이고 보내기를 끈다. */
 @Composable
-private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, onSend: (String) -> Boolean) {
+private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onSend: (String) -> Unit) {
     val hint = stringResource(R.string.chat_input_hint)
     // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
     val call = onCall?.takeIf { text.isBlank() }
-    val enabled = call != null || text.isNotBlank()
+    val enabled = !blocked && (call != null || text.isNotBlank())
     val label = stringResource(if (call != null) R.string.call_start else R.string.chat_send)
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
@@ -358,32 +358,38 @@ private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit
             Modifier
                 .weight(1f)
                 .heightIn(min = PickleTheme.sizes.inputBarHeight)
-                .background(MaterialTheme.colorScheme.surfaceVariant, PickleTheme.shapes.pill)
-                .padding(horizontal = PickleTheme.spacing.lg),
+                .background(PickleTheme.colors.surfaceRaised, PickleTheme.shapes.pill)
+                .border(if (blocked) PickleTheme.sizes.askBorder else PickleTheme.sizes.divider, if (blocked) scheme.error else scheme.outline, PickleTheme.shapes.pill)
+                .padding(horizontal = PickleTheme.spacing.xl, vertical = PickleTheme.spacing.xs),
             contentAlignment = Alignment.CenterStart,
         ) {
-            if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (text.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             BasicTextField(
                 value = text,
                 onValueChange = onText,
-                modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = hint
+                    if (blocked) error(hint)
+                },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
                 maxLines = 4,
             )
         }
         Box(
             Modifier
-                .size(PickleTheme.sizes.touchTarget)
-                .alpha(if (enabled) 1f else PickleTheme.alpha.disabled)
-                .background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)
+                .size(PickleTheme.sizes.inputBarHeight)
+                .background(if (enabled) scheme.primary else scheme.surfaceContainer, PickleTheme.shapes.pill)
                 .clickable(enabled = enabled, role = Role.Button) {
-                    if (call != null) call() else if (onSend(text)) onText("")
+                    if (call != null) call() else {
+                        onSend(text)
+                        onText("")
+                    }
                 }
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(if (call != null) PickleIcons.Call else PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onPrimary)
+            Icon(painterResource(if (call != null) PickleIcons.Call else PickleIcons.Send), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.icon), tint = if (enabled) scheme.onPrimary else PickleTheme.colors.textOff)
         }
     }
 }

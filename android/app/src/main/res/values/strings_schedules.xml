@@ -3,17 +3,17 @@
     <string name="schedules_title">예약한 작업</string>
     <string name="schedules_empty">예약한 작업이 없어요</string>
     <string name="schedules_load_failed">불러오지 못했어요</string>
-    <string name="schedules_retry">다시 시도</string>
     <string name="schedules_save_failed">저장하지 못했어요</string>
     <string name="schedules_once">일회성</string>
     <string name="schedules_repeating">반복성</string>
-    <string name="schedules_paused">일시 중지됨</string>
+    <string name="schedules_paused">일시정지됨</string>
     <string name="schedules_by_pickle">피클이 만듦</string>
     <string name="schedules_cycle_once">한 번 · %1$s %2$s</string>
     <string name="schedules_cycle_daily">매일 %1$s</string>
     <string name="schedules_cycle_weekly">매주 %1$s요일 %2$s</string>
     <string name="schedules_cycle_monthly">매월 %1$d일 %2$s</string>
     <string name="schedules_sent_today">오늘은 보냈어요</string>
+    <string name="schedules_next">다음 %1$s</string>
     <string name="schedules_soon">곧</string>
     <string name="schedules_in_minutes">%1$d분 뒤</string>
     <string name="schedules_in_hours">%1$d시간 뒤</string>
@@ -23,6 +23,7 @@
     <string name="schedules_edit">수정</string>
     <string name="schedules_delete">삭제</string>
     <string name="schedules_delete_confirm">예약을 삭제할까요?</string>
+    <string name="schedules_delete_title">「%1$s」 예약을 삭제할까요?</string>
     <string name="schedules_delete_warning">삭제하면 되돌릴 수 없어요.</string>
     <string name="schedules_history">기록</string>
     <string name="schedules_history_empty">아직 없어요</string>
@@ -35,6 +36,9 @@
     <string name="schedules_every_monthly">매월</string>
     <string name="schedules_date">날짜</string>
     <string name="schedules_date_hint">2027-01-31</string>
+    <string name="schedules_date_error">2027-01-31처럼 적어 주세요</string>
+    <string name="schedules_time_error">00:00~23:59로 적어 주세요</string>
+    <string name="schedules_day_error">1~31로 적어 주세요</string>
     <string name="schedules_time">시각</string>
     <string name="schedules_time_hint">09:00</string>
     <string name="schedules_day">일</string>
@@ -52,15 +56,15 @@
     <string name="schedules_run_missed">놓침</string>
     <string name="schedules_run_cancelled">취소됨</string>
     <string name="schedules_run_expired">만료</string>
-    <string name="schedules_remove">예약 지우기</string>
+    <string name="schedules_remove">예약 삭제</string>
     <string name="schedules_remove_briefing">매일 브리핑 그만 받기</string>
-    <string name="schedules_stop_briefing_confirm">매일 브리핑을 그만 받을까요?</string>
+    <string name="schedules_stop_briefing_confirm">아침 브리핑을 그만 받을까요?</string>
     <string name="schedules_stop_briefing_warning">채팅에서 켜 달라고 하면 다시 받을 수 있어요.</string>
     <string name="schedules_stop_briefing">그만 받기</string>
     <string name="schedules_stopped_briefing">매일 브리핑을 그만 받아요</string>
     <string name="schedules_stop_briefing_failed">바꾸지 못했어요</string>
-    <string name="schedules_removed">지웠어요</string>
-    <string name="schedules_remove_failed">지우지 못했어요</string>
+    <string name="schedules_removed">삭제했어요</string>
+    <string name="schedules_remove_failed">삭제하지 못했어요</string>
     <string-array name="schedules_weekdays">
         <item>일</item>
         <item>월</item>
