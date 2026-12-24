@@ -1,6 +1,6 @@
 # pickle-clone
 
-피클 서비스의 클론. 서버(TypeScript, Fastify)와 Android 앱 모노레포. 명세는 [docs/spec/01-first-slice.md](docs/spec/01-first-slice.md), 운영은 [docs/operations.md](docs/operations.md).
+피클 서비스의 클론. 서버(TypeScript, Fastify)와 Android 앱 모노레포. 명세는 [docs/spec/01-first-slice.md](docs/spec/01-first-slice.md), 운영은 [docs/operations.md](docs/operations.md). 구성 그림은 [docs/diagrams/](docs/diagrams/README.md).
 
 ## 필요한 것
 
