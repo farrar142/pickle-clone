@@ -1,0 +1,86 @@
+// 윈도우에서만: 시험용 작은 창을 띄우고 진짜 도우미로 읽고 찍는다.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { inflateSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { captureWindow, PowerShellScreen, readWindow, windowsPowerShell, type ScreenElement, type ScreenWindow } from '../src/index.js';
+
+const FORM = `
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$form = New-Object Windows.Forms.Form
+$form.Text = 'PickleScreenTest'; $form.ClientSize = New-Object Drawing.Size(400, 200); $form.BackColor = [Drawing.Color]::White
+$plain = New-Object Windows.Forms.TextBox
+$plain.Name = 'plain'; $plain.Text = [string][char]0xD55C + [char]0xAE00; $plain.SetBounds(20, 20, 200, 30)
+$secret = New-Object Windows.Forms.TextBox
+$secret.Name = 'secret'; $secret.UseSystemPasswordChar = $true; $secret.Text = 'PickleSecret9'; $secret.SetBounds(20, 70, 200, 30)
+$button = New-Object Windows.Forms.Button
+$button.Text = 'PickleButton'; $button.SetBounds(20, 120, 120, 30)
+$form.Controls.AddRange(@($plain, $secret, $button))
+$form.Add_Shown({ [Console]::Out.WriteLine('shown'); [Console]::Out.Flush() })
+[void]$form.ShowDialog()
+`;
+
+/** 24비트 PNG 의 점 하나. */
+function pixel(png: Buffer, x: number, y: number): number[] {
+  const width = png.readUInt32BE(16);
+  const channels = png[25] === 6 ? 4 : 3;
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length; at += png.readUInt32BE(at) + 12) if (png.toString('latin1', at + 4, at + 8) === 'IDAT') chunks.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  const raw = inflateSync(Buffer.concat(chunks));
+  const stride = width * channels;
+  let previous = Buffer.alloc(stride);
+  for (let row = 0; ; row++) {
+    const filter = raw[row * (stride + 1)]!;
+    const line = Buffer.from(raw.subarray(row * (stride + 1) + 1, (row + 1) * (stride + 1)));
+    for (let i = 0; i < stride; i++) {
+      const a = i >= channels ? line[i - channels]! : 0;
+      const b = previous[i]!;
+      const c = i >= channels ? previous[i - channels]! : 0;
+      const p = a + b - c;
+      const paeth = Math.abs(p - a) <= Math.abs(p - b) && Math.abs(p - a) <= Math.abs(p - c) ? a : Math.abs(p - b) <= Math.abs(p - c) ? b : c;
+      line[i] = (line[i]! + [0, a, b, (a + b) >> 1, paeth][filter]!) & 255;
+    }
+    if (row === y) return [...line.subarray(x * channels, x * channels + 3)];
+    previous = line;
+  }
+}
+
+describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
+  const exe = windowsPowerShell(process.env.SystemRoot ?? 'C:\\Windows');
+  let form: ChildProcess;
+  let screen: PowerShellScreen;
+  let window: ScreenWindow;
+  let elements: ScreenElement[];
+
+  beforeAll(async () => {
+    form = spawn(exe, ['-NoProfile', '-STA', '-EncodedCommand', Buffer.from(FORM, 'utf16le').toString('base64')], { stdio: ['ignore', 'pipe', 'ignore'] });
+    await new Promise<void>((resolve) => createInterface({ input: form.stdout! }).on('line', (line) => line === 'shown' && resolve()));
+    screen = new PowerShellScreen({ exe });
+    window = (await screen.windows()).find((w) => w.title === 'PickleScreenTest')!;
+    elements = await readWindow(screen, window.id);
+  }, 60_000);
+  afterAll(() => {
+    screen?.close();
+    form?.kill();
+  });
+
+  it('창의 사실', () => {
+    expect(window).toMatchObject({ processId: form.pid, minimized: false, elsewhere: false, program: { processName: 'powershell', signature: 'valid' } });
+    expect(window.program.signer).toContain('Microsoft');
+  });
+
+  it('단추와 글 칸은 이름·값이 보이고, 비밀번호 칸의 값은 없다', () => {
+    expect(elements).toContainEqual(expect.objectContaining({ type: 'Button', name: 'PickleButton', pressable: true }));
+    expect(elements).toContainEqual(expect.objectContaining({ type: 'Edit', value: '한글' }));
+    expect(elements.filter((e) => e.password)).toHaveLength(1);
+    expect(JSON.stringify(elements)).not.toContain('PickleSecret9');
+  });
+
+  it('그림에서 비밀번호 칸은 검다', async () => {
+    const shot = await captureWindow(screen, window.id);
+    const center = (e: ScreenElement) => pixel(shot.data, Math.floor((e.rect[0] - shot.left + e.rect[2] - 8) * shot.scale), Math.floor((e.rect[1] - shot.top + e.rect[3] / 2) * shot.scale));
+    expect(shot.mediaType).toBe('image/png');
+    expect(center(elements.find((e) => e.password)!)).toEqual([0, 0, 0]);
+    expect(center(elements.find((e) => e.value === '한글')!)).toEqual([255, 255, 255]);
+  }, 30_000);
+});
