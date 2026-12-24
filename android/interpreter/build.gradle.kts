@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.co.sandcorp.pickle.interpreter"
+    namespace = "app.pickleclone.interpreter"
     compileSdk = 36
 
     defaultConfig {

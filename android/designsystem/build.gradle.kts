@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.co.sandcorp.pickle.designsystem"
+    namespace = "app.pickleclone.designsystem"
     compileSdk = 36
 
     defaultConfig {

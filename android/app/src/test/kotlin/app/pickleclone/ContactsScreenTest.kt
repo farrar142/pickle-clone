@@ -1,0 +1,369 @@
+package app.pickleclone
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.assertIsOff
+import app.pickleclone.protocol.PeerRow
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import kotlinx.coroutines.flow.MutableStateFlow
+import app.pickleclone.designsystem.PickleTheme
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.BlockedPerson
+import app.pickleclone.protocol.ChatState
+import app.pickleclone.protocol.Contact
+import app.pickleclone.protocol.ContactLookup
+import app.pickleclone.protocol.Contacts
+import app.pickleclone.protocol.ContactsService
+import app.pickleclone.protocol.CreatedInviteLink
+import app.pickleclone.protocol.InviteLink
+import app.pickleclone.protocol.InviteLinks
+import app.pickleclone.protocol.ErrandProposal
+import app.pickleclone.protocol.ErrandSummary
+import app.pickleclone.protocol.Fact
+import app.pickleclone.protocol.NeverItem
+import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.LocalContacts
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** [missing] 이면 서버에 주소가 아직 없는 때다. */
+internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: Boolean = false) : ContactsService {
+    val calls = mutableListOf<String>()
+    var lookupResult: ApiResult<ContactLookup> = ApiResult.Ok(ContactLookup("콩이", "민지"))
+    var appointment = false
+    var inviteBlocked: String? = null
+    var updateFails = false
+    var appointmentCancelled = false
+
+    private fun <T> read(value: T): ApiResult<T> = if (missing) ApiResult.Failure(404, null) else ApiResult.Ok(value)
+    private fun done(call: String): ApiResult<Unit> = ApiResult.Ok(Unit).also { calls += call }
+
+    override suspend fun myId() = read("ABCD234567")
+    override suspend fun rotateId() = read("WXYZ234567")
+    override suspend fun createInviteLink() = ApiResult.Ok(CreatedInviteLink("i1", "https://pickle.example.test/join/AAAABBBBCCCC", "2026-12-30T00:00:00Z")).also { calls += "invite" }
+    override suspend fun inviteLinks() = read(InviteLinks(listOf(InviteLink("i1", "active", "2026-12-30T00:00:00Z")), 4, inviteBlocked))
+    override suspend fun revokeInviteLink(id: String) = done("revoke $id")
+    override suspend fun lookup(contactId: String) = lookupResult
+    override suspend fun contacts() = read(Contacts(list))
+    override suspend fun add(contactId: String) = done("add $contactId")
+    override suspend fun update(id: String, level: String?, note: String?, alias: String?, muted: Boolean?): ApiResult<Unit> {
+        if (updateFails) return ApiResult.Failure(500, null)
+        list = list.map { if (it.id == id) it.copy(alias = alias ?: it.alias, note = note ?: it.note) else it }
+        return done("update $id " + listOfNotNull(level, muted, alias, note).joinToString(" "))
+    }
+    override suspend fun delete(id: String) = done("delete $id").also { list = list.filterNot { it.id == id } }
+    override suspend fun block(contact: String) = done("block $contact")
+    override suspend fun blocks() = read(blocked)
+    var blocked = emptyList<BlockedPerson>()
+    override suspend fun unblock(id: String) = done("unblock $id")
+    override suspend fun errands(contact: String) =
+        read(if (appointment) listOf(ErrandSummary("e1", "토요일에 볼까", "closed", "agreed", appointmentCancelled)) else emptyList())
+    override suspend fun proposals(errandId: String) = read(listOf(ErrandProposal("appointment", cancellable = true, version = 1, rows = listOf(PeerRow("시각", "2030년 12월 26일 (목) 19:00")))))
+    var facts = emptyList<Fact>()
+    var never = listOf<NeverItem>()
+    override suspend fun neverItems() = read(never)
+    override suspend fun addNever(text: String) = done("never $text").also { never = never + NeverItem("n2", text) }
+    override suspend fun deleteNever(id: String) = done("deleteNever $id").also { never = never.filterNot { it.id == id } }
+    override suspend fun facts() = read(facts)
+    override suspend fun updateFact(id: String, text: String, category: String, minLevel: String) = done("fact $id")
+    override suspend fun deleteFact(id: String) = done("deleteFact $id")
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ContactsScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val pending = MutableStateFlow<String?>(null)
+
+    private fun show(service: ContactsService, chat: ChatState = ChatState()) {
+        val ui = ContactsUi(service, "https://pickle.example.test", pendingContact = pending, onContactLinkShown = { pending.value = null })
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalContacts provides ui) { ChatHomeScreen("삐뺘", chat, {}, { _, _ -> }, {}) } }
+        }
+    }
+
+    private fun tap(text: String) = rule.onNodeWithText(text).performClick()
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun 큰_글씨_좁은_화면에서_내_ID는_잘리지_않고_한_줄이다() {
+        show(FakeContacts())
+        tap("연락처")
+        tap("연락처 추가")
+        val layouts = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithText("ABCD234567").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(1, layouts.single().lineCount)
+        assertTrue(!layouts.single().hasVisualOverflow)
+    }
+
+    @Test
+    fun 서버에_주소가_없으면_준비_중이고_새_줄이_없다() {
+        show(FakeContacts(missing = true))
+        tap("연락처")
+        rule.onNodeWithText("준비 중이에요").assertExists()
+        rule.onNodeWithText("연락처 추가").assertDoesNotExist()
+        tap("나의 피클")
+        rule.onNodeWithText("말하지 않는 것").assertDoesNotExist()
+        rule.onNodeWithText("피클이 아는 것").assertDoesNotExist()
+        rule.onNodeWithText("차단한 사람").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 빈_목록의_안내와_추가_버튼은_위쪽에_모인다() {
+        show(FakeContacts())
+        tap("연락처")
+        val text = rule.onNodeWithText("아직 연락처가 없어요").getUnclippedBoundsInRoot()
+        val add = rule.onNodeWithText("연락처 추가").getUnclippedBoundsInRoot()
+        val gap = add.top - text.bottom
+        assertTrue("안내와 버튼 사이 $gap", gap < 64.dp)
+    }
+
+    @Test
+    fun 빈_상대_ID_칸에_안내_글이_있다() {
+        show(FakeContacts())
+        tap("연락처")
+        tap("연락처 추가")
+        rule.onNodeWithContentDescription("상대 ID").assertTextContains("상대 ID")
+    }
+
+    @Test
+    fun 빈_상태_문구() {
+        show(FakeContacts())
+        tap("연락처")
+        rule.onNodeWithText("아직 연락처가 없어요").assertExists()
+        tap("나의 피클")
+        for ((row, empty) in listOf(
+            "말하지 않는 것" to "누구에게도 말하지 않을 것을 적어 두세요",
+            "피클이 아는 것" to "아직 아는 것이 없어요",
+            "차단한 사람" to "차단한 사람이 없어요",
+        )) {
+            rule.onNodeWithText(row).performScrollTo().performClick()
+            rule.onNodeWithText(empty).assertExists()
+            rule.onNodeWithContentDescription("뒤로").performClick()
+        }
+    }
+
+    @Test
+    fun 초대_링크를_만들고_취소한다() {
+        val service = FakeContacts()
+        show(service)
+        tap("연락처")
+        tap("연락처 추가")
+        rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
+        rule.onNodeWithText("남은 초대 4").assertExists()
+        tap("초대 링크 만들기")
+        rule.onNodeWithText("다시 공유").assertExists()
+        rule.onNodeWithText("복사").assertExists()
+        tap("취소")
+        assertEquals(listOf("invite", "revoke i1"), service.calls)
+    }
+
+    @Test
+    fun 연락처에_없는_사람의_답에는_초대_링크_버튼이_붙는다() {
+        val service = FakeContacts()
+        val body = JsonObject(mapOf("text" to JsonPrimitive("연락처에 없는 분이에요"), "invite" to JsonPrimitive(true)))
+        show(service, ChatState(items = listOf(ChatItem("m:1", "1", null, "pickle", "text", body, 1))))
+        tap("초대 링크 만들기")
+        assertEquals(listOf("invite"), service.calls)
+    }
+
+    @Test
+    fun 링크로_오면_추가_확인을_띄우고_추가한다() {
+        val service = FakeContacts()
+        show(service)
+        pending.value = "ABCD234567"
+        rule.onNodeWithText("콩이").assertExists()
+        rule.onNodeWithText("민지").assertExists()
+        tap("추가")
+        rule.onNodeWithText("아직 연락처가 없어요").assertExists()
+        assertEquals(listOf("add ABCD234567"), service.calls)
+    }
+
+    @Test
+    fun 없는_ID_와_내_ID() {
+        val service = FakeContacts().apply { lookupResult = ApiResult.Failure(404, null) }
+        show(service)
+        pending.value = "ABCD234567"
+        rule.onNodeWithText("찾을 수 없는 ID예요").assertExists()
+        service.lookupResult = ApiResult.Failure(400, null)
+        pending.value = "WXYZ234567"
+        rule.onNodeWithText("내 ID 예요").assertExists()
+    }
+
+    @Test
+    fun 취소한_약속은_용건_목록에서_확정이_아니다() {
+        val service = FakeContacts(listOf(Contact("c1", "민지", "stranger"))).apply { appointment = true; appointmentCancelled = true }
+        show(service)
+        tap("연락처")
+        tap("민지")
+        rule.onNodeWithText("취소한 약속").assertExists()
+        rule.onNodeWithText("확정").assertDoesNotExist()
+    }
+
+    @Test
+    fun 삭제는_확인을_거치고_확정한_약속을_알린다() {
+        val service = FakeContacts(listOf(Contact("c1", "민지", "stranger"))).apply { appointment = true }
+        show(service)
+        tap("연락처")
+        tap("민지")
+        rule.onNodeWithText("확정 · 2030년 12월 26일 19:00").assertExists()
+        rule.onNodeWithText("삭제").performScrollTo().performClick()
+        rule.onNodeWithText("민지님을 삭제할까요?").assertExists()
+        rule.onNodeWithText("연락처에서 사라지고 내 피클이 민지님에게 답하지 않아요. 다시 추가할 수 있어요.", substring = true).assertExists()
+        rule.onNodeWithText("취소하려면 먼저 용건 「토요일에 볼까」에서 「약속 취소」를 누르세요.", substring = true).assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+        rule.onAllNodesWithText("삭제")[rule.onAllNodesWithText("삭제").fetchSemanticsNodes().lastIndex].performClick()
+        rule.onNodeWithText("아직 연락처가 없어요").assertExists()
+        assertEquals(listOf("delete c1"), service.calls)
+    }
+
+    private val two = listOf(Contact("c1", "민지", "stranger"), Contact("c2", "지수", "close"))
+
+    @Test
+    fun 차단은_다시_추가해야_한다고_말한_뒤에_푼다() {
+        val service = FakeContacts().apply { blocked = listOf(BlockedPerson("b1", "지수")) }
+        show(service)
+        tap("나의 피클")
+        rule.onNodeWithText("차단한 사람").performScrollTo().performClick()
+        rule.onNodeWithText("차단 풀기").performClick()
+        rule.onNodeWithText("풀어도 연락처에는 다시 추가해야 해요.").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+        rule.onAllNodesWithText("차단 풀기")[1].performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("unblock b1"), service.calls)
+    }
+
+    private fun openDetail(service: FakeContacts) {
+        show(service)
+        tap("연락처")
+        tap("민지")
+    }
+
+    private fun type(field: String, next: String) = rule.onNodeWithContentDescription(field).performTextReplacement(next)
+
+    private fun back() = rule.onNodeWithContentDescription("뒤로").performClick()
+
+    @Test
+    fun 별명은_저장_버튼_없이_뒤로_가면_저장된다() {
+        val service = FakeContacts(two)
+        openDetail(service)
+        type("별명", "민지 언니")
+        rule.onNodeWithText("저장").assertDoesNotExist()
+        back()
+        rule.onNodeWithText("민지 언니").assertExists()
+        assertEquals(listOf("update c1 민지 언니"), service.calls)
+    }
+
+    @Test
+    fun 탭을_옮겨도_당부_문구가_저장된다() {
+        val service = FakeContacts(two)
+        openDetail(service)
+        type("당부 문구", "존댓말")
+        tap("나의 피클")
+        assertEquals(listOf("update c1 존댓말"), service.calls)
+    }
+
+    @Test
+    fun 저장할_수_없는_별명은_까닭을_보이고_머문다() {
+        val service = FakeContacts(two)
+        openDetail(service)
+        for ((typed, reason) in listOf("" to "별명을 적어 주세요", "지수" to "같은 별명의 연락처가 있어요")) {
+            type("별명", typed)
+            back()
+            rule.onAllNodesWithText(reason)[0].assertExists()
+            tap("고치기")
+            rule.onNodeWithText("삭제").assertExists()
+        }
+        back()
+        tap("버리고 나가기")
+        rule.onNodeWithText("민지").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+    }
+
+    @Test
+    fun 저장에_실패하면_버리지_않고_묻는다() {
+        val service = FakeContacts(two).apply { updateFails = true }
+        openDetail(service)
+        type("별명", "민지 언니")
+        tap("채팅")
+        rule.onAllNodesWithText("저장하지 못했어요. 다시 시도해 주세요.")[0].assertExists()
+        tap("고치기")
+        service.updateFails = false
+        back()
+        assertEquals(listOf("update c1 민지 언니"), service.calls)
+    }
+
+    @Test
+    fun 초대를_만들_수_없으면_까닭을_보이고_버튼을_끈다() {
+        val service = FakeContacts().apply { inviteBlocked = "invite_too_new" }
+        show(service)
+        tap("연락처")
+        tap("연락처 추가")
+        rule.onNodeWithText("초대 링크 만들기").performScrollTo().performClick()
+        rule.onNodeWithText("초대 링크로 가입하면 30일 뒤부터 만들 수 있어요").assertExists()
+        rule.onNodeWithText("초대 링크 만들기").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 지운_말하지_않는_것을_되돌린다() {
+        val service = FakeContacts().apply { never = listOf(NeverItem("n1", "주소")) }
+        show(service)
+        tap("나의 피클")
+        rule.onNodeWithText("말하지 않는 것").performScrollTo().performClick()
+        tap("삭제")
+        tap("되돌리기")
+        rule.onNodeWithText("지움").assertDoesNotExist()
+        rule.onNodeWithText("주소").assertExists()
+        assertEquals(listOf("deleteNever n1", "never 주소"), service.calls)
+    }
+
+    @Test
+    fun 단계마다_무엇까지_말하는지_보이고_알림은_저장한_끄기의_반대다() {
+        val service = FakeContacts(listOf(Contact("c1", "민지", "stranger", muted = true)))
+        openDetail(service)
+        for (line in listOf("내 이름과 피클 이름", "이름, 일반·취미", "이름, 일반·취미, 일정·장소", "위의 것과 건강·돈·관계·신념·그 밖")) {
+            rule.onNodeWithText(line).assertExists()
+        }
+        rule.onNodeWithText("알림").performScrollTo().assertIsOff().performClick()
+        assertEquals(listOf("update c1 false"), service.calls)
+    }
+
+    @Test
+    fun 피클이_아는_것은_확인을_거쳐_삭제한다() {
+        val service = FakeContacts().apply { facts = listOf(Fact("f1", "매운 것을 못 먹어요", "health", "all")) }
+        show(service)
+        tap("나의 피클")
+        rule.onNodeWithText("피클이 아는 것").performScrollTo().performClick()
+        tap("삭제")
+        rule.onNodeWithText("이 아는 것을 삭제할까요?").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+        rule.onAllNodesWithText("삭제")[1].performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("deleteFact f1"), service.calls)
+    }
+}
