@@ -90,6 +90,7 @@ fi
 export COMPOSE_PROFILES="${profiles#,}"
 
 # 직접 조작·통화는 운영(deploy/deploy.sh)처럼 주소를 적었을 때만 겹친다.
+# 도메인에서 그 값(LIVE_*, LIVEKIT_*)을 만들고 방화벽을 거는 일은 이 줄 앞에 넣는다.
 files=(-f docker-compose.prod.yml)
 [ -z "$(get .env LIVE_PUBLIC_URL)" ] || files+=(-f docker-compose.live.yml)
 voice=
