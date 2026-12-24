@@ -6,11 +6,12 @@ import { html, startFakeWeb, type Route } from './fakeWeb.js';
 
 const exe = findChromium();
 
-/** `?slow` 화면의 iframe 은 부를 때까지 답하지 않는다. */
-let releaseSlowFrame: () => void = () => {};
+/** `?slow` 화면의 iframe 은 부를 때까지 답하지 않는다. 요청이 닿으면 답하는 함수를 준다. */
+let asked: (answer: () => void) => void;
+const slowFrame = new Promise<() => void>((r) => (asked = r));
 
 const route: Route = (req, res, u) => {
-  if (u.pathname === '/frame' && u.search === '?slow') return void (releaseSlowFrame = () => html(res, `<input aria-label="안쪽"> `));
+  if (u.pathname === '/frame' && u.search === '?slow') return asked(() => html(res, `<input aria-label="안쪽"> `));
   if (u.searchParams.has('slow')) return html(res, `<iframe src="https://other.example/frame?slow" title="인증"></iframe>`);
   if (u.pathname === '/frame') return html(res, `<input aria-label="안쪽"> `);
   if (u.pathname === '/popup') return html(res, `<input aria-label="팝업">`);
@@ -57,7 +58,7 @@ describe.skipIf(!exe)('직접 조작 — 실제 Chromium', () => {
         const result = await send(method, params);
         if (method === 'Page.getFrameTree' && !swapped) {
           swapped = true;
-          releaseSlowFrame();
+          (await slowFrame)();
           await page().frameLocator('iframe').getByLabel('안쪽').waitFor();
         }
         return result;
