@@ -51,6 +51,8 @@ export function judgeWindow(window: ScreenWindow, { granted, integrity = 'medium
   if (RANK[window.integrity] > RANK[integrity]) return blocked('screen_forbidden', '관리자 권한으로 도는 창은 다루지 못해요.');
   const kind = forbiddenKind(window);
   if (kind) return blocked('screen_forbidden', WHY[kind]);
+  // 앱 틀만 보이면 속이 설정인지 알 수 없다. 최소화한 스토어 앱이 그렇다.
+  if (bare(window.program.processName) === 'applicationframehost') return blocked('screen_forbidden', '어느 앱인지 알 수 없어요. PC 에서 그 창을 펼쳐 주세요.');
   const app = identityOf(window.program);
   if (!app) return blocked('screen_forbidden', '누가 만든 프로그램인지 확인할 수 없어 다루지 않아요.');
   const id = appId(app);

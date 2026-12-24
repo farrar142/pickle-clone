@@ -5,6 +5,8 @@ import { appId, type AppGrantCard, type PcAppView } from '@pickle/pc-protocol';
 
 interface Grant extends PcAppView {
   grantedAt: number;
+  /** 허락을 받은 등록. 다시 등록하면 앞의 허락은 없는 것이다. */
+  pcId?: string;
 }
 
 export class AppGrants {
@@ -13,6 +15,7 @@ export class AppGrants {
   constructor(
     private readonly dir: string,
     private readonly now: () => number = Date.now,
+    private readonly pcId?: string,
   ) {
     this.file = join(dir, 'apps.json');
   }
@@ -28,7 +31,7 @@ export class AppGrants {
   /** 폰이 서명한 카드의 값만 적는다. */
   add({ app, name, publisher, location }: AppGrantCard): void {
     const id = appId(app);
-    this.write([...this.read().filter((g) => g.appId !== id), { appId: id, name, publisher, location, grantedAt: this.now() }]);
+    this.write([...this.read().filter((g) => g.appId !== id), { appId: id, name, publisher, location, grantedAt: this.now(), ...(this.pcId ? { pcId: this.pcId } : {}) }]);
   }
 
   revoke(id: string): void {
@@ -42,7 +45,7 @@ export class AppGrants {
   private read(): Grant[] {
     try {
       const list = JSON.parse(readFileSync(this.file, 'utf8')) as Grant[];
-      return Array.isArray(list) && list.every((g) => typeof g?.appId === 'string') ? list : [];
+      return Array.isArray(list) && list.every((g) => typeof g?.appId === 'string') ? list.filter((g) => g.pcId === this.pcId) : [];
     } catch {
       return [];
     }

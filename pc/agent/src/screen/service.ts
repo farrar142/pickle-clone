@@ -98,6 +98,8 @@ export class ScreenService {
   /** 멈춰서 답한 작업과, 서버에 알린 것. 다시 접속하면 다시 알린다. */
   private readonly waiting = new Map<string, ScreenSignal | null>();
   private readonly stopped = new Set<string>();
+  /** 판정 때 멈춰 있던 요청. 판정 없이 지나갔으니 실행 때 조용해졌어도 하지 않는다. */
+  private readonly deferred = new Map<string, 'user' | 'locked'>();
   private readonly listeners = new Set<(signal: ScreenSignal, taskId: string) => void>();
 
   constructor(private readonly o: ScreenServiceOptions) {
@@ -166,15 +168,16 @@ export class ScreenService {
     this.shots.delete(taskId);
     if (!this.targets.size) this.o.screen.banner(null);
     this.waiting.delete(taskId);
-    this.stopped.delete(taskId);
-    for (const key of this.asked.keys()) if (key.startsWith(`${taskId}:`)) this.asked.delete(key);
+    for (const map of [this.asked, this.deferred]) for (const key of map.keys()) if (key.startsWith(`${taskId}:`)) map.delete(key);
   }
 
   async judge(query: JudgeQuery): Promise<Verdict> {
     const { taskId, tool } = query;
     if (this.stopped.has(taskId)) return blocked('screen_forbidden', 'PC 에서 멈췄어요. 더 다루지 않아요.');
     // 멈출 때는 카드를 열지 않는다. 실행이 `paused` 로 답한다.
-    if (this.halt(tool)) return { kind: 'run' };
+    const halted = this.halt(tool);
+    if (halted) return this.defer(query, halted);
+    this.deferred.delete(keyOf(query));
     if (tool === 'screen_windows') return { kind: 'run' };
     if (this.owner && this.owner.taskId !== taskId && this.now() - this.owner.at < OWNER_MS) return blocked('screen_forbidden', '다른 작업이 화면을 쓰고 있어요.');
     if (tool === 'screen_use') {
@@ -205,7 +208,7 @@ export class ScreenService {
       elements = await this.o.screen.tree(window.id);
     } catch (error) {
       // 방금 잠겼다. 실행이 `paused` 로 답한다.
-      if (error instanceof InputRefused) return { kind: 'run' };
+      if (error instanceof InputRefused) return this.defer(query, error.why === 'user' ? 'user' : 'locked');
       throw error;
     }
     // 좌표 누르기는 그 아래 자리를 이름으로 누르는 것과 같은 제한을 받는다.
@@ -229,10 +232,17 @@ export class ScreenService {
     return asVerdict(await this.hold(key, target, act, reasons));
   }
 
+  private defer(query: JudgeQuery, why: 'user' | 'locked'): Verdict {
+    this.deferred.set(keyOf(query), why);
+    return { kind: 'run' };
+  }
+
   readonly execute: Execute = async (call, { approvedScreen }) => {
     let ran: Ran;
     this.waiting.delete(call.taskId);
-    const why = this.halt(call.tool);
+    const key = keyOf(call);
+    const why = this.deferred.get(key) ?? this.halt(call.tool);
+    this.deferred.delete(key);
     try {
       ran = why ? paused(why) : await this.run(call, approvedScreen);
     } catch (error) {
@@ -273,6 +283,8 @@ export class ScreenService {
     }
     const act = toAct(call, point);
     if (!act) return fail('이 PC 프로그램은 아직 할 수 없는 일이에요.');
+    // 적기는 도중에 실패해도 창에 글이 남을 수 있어 하기 전에 기억한다.
+    if (act.do === 'type') this.o.typed.note(target.appId);
     return approved?.kind === 'screen-act' ? this.performApproved(call, target, act) : this.perform(window.id, target, act);
   }
 
@@ -303,7 +315,6 @@ export class ScreenService {
     let done = '눌렀어요.';
     if (act.do === 'type') {
       const { typed, stopped } = result as { typed: number; stopped?: string };
-      this.o.typed.note(target.appId);
       if (stopped === 'user' || stopped === 'locked') return paused(stopped, typed);
       ok = !stopped;
       done = stopped ? `${typed}자까지 적고 멈췄어요.` : '적었어요.';

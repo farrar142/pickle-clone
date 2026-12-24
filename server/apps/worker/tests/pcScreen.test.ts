@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cards, events, pcCommands, pcs, permissionRequests, tasks, taskSteps, type PcWaitData } from '@pickle/db';
+import { cards, events, pcCommands, pcs, permissionRequests, tasks, taskSteps, type PcWaitData, calls, scheduleRuns, schedules } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
 import { AppGrants, createJudge, FakeScreen, ScreenService, TypedMemory, type ScreenElement } from '@pickle/pc-agent';
 import type { AskReason, PcInput, PcToolName, ScreenCard } from '@pickle/pc-protocol';
@@ -148,6 +148,23 @@ describe('화면 도구', () => {
     const last = scripted.seen.at(-1)!;
     expect(last.tools.filter((t) => t.startsWith('screen_'))).toEqual([]);
     expect(last.system).toContain('키보드·마우스 입력은 하지 못합니다');
+    expect(last.json).toContain('알 수 없는 도구: screen_windows');
+  });
+
+  it.each(['예약 실행', '통화'])('%s에서 시작한 일에는 화면 도구가 없다', async (from) => {
+    const { userId, taskId } = await start();
+    if (from === '통화') {
+      const [call] = await e.t.db.insert(calls).values({ userId, kind: 'user', status: 'active' }).returning();
+      await e.t.db.update(tasks).set({ fromCallId: call!.id }).where(eq(tasks.id, taskId));
+    } else {
+      const [schedule] = await e.t.db.insert(schedules).values({ userId, kind: 'task', madeBy: 'user', title: '아침', instruction: '창 보기', rule: {} }).returning();
+      const [run] = await e.t.db.insert(scheduleRuns).values({ scheduleId: schedule!.id, slot: new Date() }).returning();
+      await e.t.db.update(tasks).set({ scheduleRunId: run!.id }).where(eq(tasks.id, taskId));
+    }
+    script([USE, WINDOWS]);
+    await runTask(deps(), taskId);
+    const last = scripted.seen.at(-1)!;
+    expect(last.tools.filter((t) => t.startsWith('screen_'))).toEqual([]);
     expect(last.json).toContain('알 수 없는 도구: screen_windows');
   });
 

@@ -72,7 +72,7 @@ export function createWindowsAgent({ places, stateDir, addresses, browser, tabs,
   const shell = createRunExecutor({ ...commands, state, downloaded, exe });
   const pick = (tool: string): Execute => (tool === 'pc_run' ? shell : pages && tool.startsWith('browser_') ? pages : files);
   const helper = driver ? null : new PowerShellScreen({ exe });
-  const service = new ScreenService({ screen: driver ?? helper!, grants: new AppGrants(stateDir, options.now), typed: new TypedMemory(stateDir, options.now), places, lookup, ...(options.now ? { now: options.now } : {}) });
+  const service = new ScreenService({ screen: driver ?? helper!, grants: new AppGrants(stateDir, options.now, options.pcId), typed: new TypedMemory(stateDir, options.now), places, lookup, ...(options.now ? { now: options.now } : {}) });
   let running = 0;
   const runtime = new PcRuntime({
     ...options,

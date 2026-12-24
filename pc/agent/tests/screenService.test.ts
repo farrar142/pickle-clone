@@ -293,3 +293,36 @@ describe('PC 쪽 장치', () => {
     expect(await runtime.handle(call('screen_capture'))).toMatchObject({ ok: true });
   });
 });
+
+describe('화면 조작: 허락 범위', () => {
+  it('판정 때 멈춰 있던 누르기는 실행 때 조용해졌어도 하지 않는다', async () => {
+    let now = 1_000_000;
+    const { screen, service, use, call } = pc(() => now);
+    await use();
+    screen.emit({ type: 'userInput' });
+    const request = call('screen_press', send);
+    expect(await service.judge(request)).toEqual({ kind: 'run' });
+    now += 10_000;
+    expect(await service.execute(request, {} as never)).toMatchObject({ paused: { why: 'user' } });
+    expect(pressed(screen)).toEqual([]);
+  });
+
+  it('PC 에서 멈춘 작업은 서버가 놓으라고 해도 다시 다루지 못한다', async () => {
+    const { runtime, call, use, service } = pc();
+    await use();
+    service.stop();
+    service.release('t');
+    expect(await runtime.handle(call('screen_use', { window: 7 }))).toMatchObject({ status: 'blocked' });
+  });
+
+  it('적다가 도우미가 죽어도 그 프로그램에 적은 것으로 기억한다', async () => {
+    const { screen, runtime, call, use } = pc();
+    screen.open[0]!.elements.push(element('icon'));
+    await use();
+    screen.type = async () => {
+      throw new Error('exited');
+    };
+    await runtime.handle(call('screen_type', { ref: 'box', text: '갈게', mode: 'insert', effect: 'none' })).catch(() => {});
+    expect(askOf(await runtime.handle(call('screen_press', { ref: 'icon', effect: 'none' })))).toMatchObject({ reasons: ['unnamed'] });
+  });
+});

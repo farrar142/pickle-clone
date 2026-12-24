@@ -188,6 +188,14 @@ public static class PickleScreen {
     } finally { CloseDesktop(desktop); }
   }
 
+  // 앞 창의 나무에 딸려 나오는 다른 창(연 대화상자, 다른 프로그램의 창)인가. 같은 프로세스의 메뉴·팝업은 아니다.
+  public static bool Foreign(long id, long child) {
+    var root = GetAncestor(new IntPtr(child), 2);
+    if (root == IntPtr.Zero || root == new IntPtr(id)) return false;
+    uint own, other; GetWindowThreadProcessId(new IntPtr(id), out own); GetWindowThreadProcessId(root, out other);
+    return own != other || ClassName(root) == "#32770";
+  }
+
   public static bool InFront(long id) { return GetForegroundWindow() == new IntPtr(id); }
 
   public static bool Front(long id) {
@@ -508,12 +516,16 @@ public static class PickleScreen {
 $ae = [System.Windows.Automation.AutomationElement]
 $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
 $cache = New-Object System.Windows.Automation.CacheRequest
-foreach ($name in 'ControlType', 'Name', 'AutomationId', 'HelpText', 'IsPassword', 'IsEnabled', 'HasKeyboardFocus', 'BoundingRectangle', 'IsInvokePatternAvailable', 'IsSelectionItemPatternAvailable', 'IsTogglePatternAvailable', 'IsExpandCollapsePatternAvailable', 'IsValuePatternAvailable', 'IsTextPatternAvailable') {
+foreach ($name in 'ControlType', 'Name', 'AutomationId', 'HelpText', 'IsPassword', 'IsEnabled', 'HasKeyboardFocus', 'BoundingRectangle', 'IsInvokePatternAvailable', 'IsSelectionItemPatternAvailable', 'IsTogglePatternAvailable', 'IsExpandCollapsePatternAvailable', 'IsValuePatternAvailable', 'IsTextPatternAvailable', 'NativeWindowHandle') {
   $cache.Add($ae.GetField($name + 'Property').GetValue($null))
 }
 $facts = @{}
 $refs = @{}
 $script:readWindow = 0
+# 같은 창의 같은 자리는 다시 읽어도 같은 번호다. 모델이 본 번호가 다른 자리를 가리키지 않게.
+$ids = @{}
+$script:idsWindow = 0
+$script:lastRef = 0
 $keys = @{ 'Enter' = 0x0D; 'Ctrl+Enter' = 0x11, 0x0D; 'Alt+S' = 0x12, 0x53; 'Tab' = 0x09; 'Shift+Tab' = 0x10, 0x09; 'Escape' = 0x1B; 'Up' = 0x26; 'Down' = 0x28; 'Left' = 0x25; 'Right' = 0x27; 'PageUp' = 0x21; 'PageDown' = 0x22; 'Home' = 0x24; 'End' = 0x23; 'Backspace' = 0x08; 'Delete' = 0x2E; 'Ctrl+F' = 0x11, 0x46; 'Ctrl+S' = 0x11, 0x53 }
 # 글 칸은 적으면 이름이 바뀔 수 있어 이름을 견주지 않는다.
 $holdsText = 'Edit', 'Document', 'ComboBox'
@@ -548,6 +560,7 @@ function Rect-Of($rect) {
 function Read-Tree($id) {
   $refs.Clear()
   $script:readWindow = $id
+  if ($script:idsWindow -ne $id) { $ids.Clear(); $script:lastRef = 0; $script:idsWindow = $id }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $list = New-Object Collections.ArrayList
   $stack = New-Object Collections.Stack
@@ -558,7 +571,9 @@ function Read-Tree($id) {
       $node, $depth = $stack.Pop()
       try {
         $c = $node.Cached
-        $ref = 'e' + ($list.Count + 1)
+        $runtime = $node.GetRuntimeId() -join '.'
+        $ref = $ids[$runtime]
+        if (-not $ref -or $refs.ContainsKey($ref)) { $script:lastRef++; $ref = 'e' + $script:lastRef; $ids[$runtime] = $ref }
         $item = @{ ref = $ref; type = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); name = $(if ($c.IsPassword) { '' } else { [string]$c.Name }); depth = $depth; rect = @(Rect-Of $c.BoundingRectangle); enabled = $c.IsEnabled; pressable = $false }
         if ($c.AutomationId) { $item.automationId = $c.AutomationId }
         if ($c.HelpText -and -not $c.IsPassword) { $item.help = $c.HelpText }
@@ -575,11 +590,15 @@ function Read-Tree($id) {
           foreach ($range in $current.GetSelection()) { if ($range.GetText(1)) { $item.selectedText = $true } }
         }
         if ($node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$current) -and $current.Current.IsSelected) { $item.selected = $true }
-        $refs[$ref] = @{ node = $node; type = $item.type; name = $item.name; runtime = ($node.GetRuntimeId() -join '.') }
+        $refs[$ref] = @{ node = $node; type = $item.type; name = $item.name; runtime = $runtime }
         [void]$list.Add($item)
         $children = New-Object Collections.ArrayList
         $child = $walker.GetFirstChild($node, $cache)
-        while ($child -and $children.Count -lt 1500) { [void]$children.Add($child); $child = $walker.GetNextSibling($child, $cache) }
+        while ($child -and $children.Count -lt 1500) {
+          $handle = $child.Cached.NativeWindowHandle
+          if (-not $handle -or -not [PickleScreen]::Foreign($id, $handle)) { [void]$children.Add($child) }
+          $child = $walker.GetNextSibling($child, $cache)
+        }
         for ($i = $children.Count - 1; $i -ge 0; $i--) { $stack.Push(@($children[$i], ($depth + 1))) }
       } catch [System.Windows.Automation.ElementNotAvailableException] { }
     }

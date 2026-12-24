@@ -244,7 +244,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   // 부탁 작업은 첫 실행 때 정한 공급자를 끝까지 쓴다.
   if (peer && handoff && !handoff.provider) await db.update(tasks).set({ handoff: { ...handoff, provider } }).where(eq(tasks.id, taskId));
   /** 화면 도구를 주는가와 모델이 그림을 보는가. 작업의 공급자로 정해 끝까지 같다(명세 10 §10). */
-  const screen = isPcScreenUser(deps.pc, userId) ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
+  // 사람이 앱에서 시작한 일에만 준다: 예약 실행·통화에서 시작한 일은 뺀다(명세 10 §16).
+  const unattended = task.scheduleRunId !== null || task.fromCallId !== null;
+  const screen = isPcScreenUser(deps.pc, userId) && !unattended ? { images: router.seesImages?.(provider) ?? deps.router.seesImages?.(provider) ?? true } : undefined;
   const stallMs = deps.stallMs ?? DEFAULT_STALL_MS;
   const startStallMs = Math.min(deps.startStallMs ?? DEFAULT_START_STALL_MS, stallMs);
   const modelStallMs = deps.stallMs ?? router.patience?.stallMs ?? DEFAULT_STALL_MS;

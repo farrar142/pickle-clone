@@ -123,3 +123,26 @@ describe('누르기·적기의 제한', () => {
     expect(checkInput({ do: 'type', ref: 'e', text: 'a' }, window(), [...elements, element('p', { password: true })]).kind).toBe('takeover');
   });
 });
+
+describe('화면 조작: 허락 범위', () => {
+  it.each(['conemu64', 'tabby', 'warp', 'mobaxterm', 'rundll32', 'msiexec', 'systempropertiesadvanced', 'zen', 'floorp', 'vncviewer', 'moonlight', 'splashtopbusiness'])('%s 는 다루지 않는다', (processName) => {
+    expect(judgeWindow(window({ program: program({ processName }) }), { granted: () => true })).toMatchObject({ kind: 'block' });
+  });
+
+  it('속의 프로그램을 알 수 없는 앱 틀 창은 다루지 않는다', () => {
+    expect(judgeWindow(window({ minimized: true, program: program({ processName: 'ApplicationFrameHost' }) }), { granted: () => true })).toMatchObject({ kind: 'block' });
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), 'pickle-grants-pc-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('PC 를 다시 등록하면 앞 등록의 허락은 없는 것이다', () => {
+    const asked = judgeWindow(window(), none);
+    if (asked.kind !== 'ask') throw new Error(asked.kind);
+    new AppGrants(dir, () => 1, 'pc-1').add(asked.card);
+    const id = appId(asked.card.app);
+    expect(new AppGrants(dir, () => 2, 'pc-1').has(id)).toBe(true);
+    expect(new AppGrants(dir, () => 2, 'pc-2').has(id)).toBe(false);
+    expect(new AppGrants(dir, () => 2, 'pc-2').list()).toEqual([]);
+  });
+});
