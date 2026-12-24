@@ -29,7 +29,7 @@ import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
 import { allowPeerPress, hostOfUrl, peerPress, PEER_BLOCKED_TEXT } from './peerTask.js';
-import { markTask, joinMarks, readsOutside, taskMarks } from './marks.js';
+import { markTask, joinMarks, readNow, readsOutside, taskMarks } from './marks.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 import { computerRunsOfDay, followRun, lookUpCount, runHeading, usedComputer, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY, LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, RUN_LIMIT_MS } from './schedule/taskRun.js';
@@ -988,7 +988,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           }
           const outcome = ran;
           // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
-          if (!cut && !held && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, { tainted: true, pcRead: false });
+          if (!cut && !held && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, readNow());
           if (cut) logFailure('tool_call_truncated', { taskId, seq: callSeq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           const input = await redactDeep(call.input, redact);
           resultFiles.record({ ...call, input }, outcome);

@@ -66,8 +66,11 @@ export async function resolveTarget(input: string, places: PolicyPlaces, lookup:
 
 const ask = (reasons: AskReason[], folder: string): Verdict => (reasons.length ? { kind: 'ask', reasons: [...new Set(reasons)], folder } : { kind: 'run' });
 
-/** 「피클」 폴더 밖 읽기의 까닭. 오염 뒤에는 늘, 「매번」이면 늘 묻는다. */
-const outsideRead = ({ tainted, level }: JudgeQuery): AskReason[] => (tainted ? ['tainted'] : level === 'ask_always' ? ['level'] : []);
+/** 「피클」 폴더 밖 읽기의 까닭. 풀지 않은 바깥 글이 있거나 「매번」이면 묻는다. */
+const outsideRead = (query: JudgeQuery): AskReason[] => (unreleased(query) ? ['tainted'] : query.level === 'ask_always' ? ['level'] : []);
+
+/** 바깥 글 때문에 물어야 하는 일. 폰이 풀었으면 허락 수준을 따른다. */
+const unreleased = ({ tainted, released }: JudgeQuery): boolean => tainted && !released;
 
 /** 판정 표의 파일 줄. */
 export function judgeFile(query: JudgeQuery, { path, facts }: FileTarget, places: PolicyPlaces): Verdict {
@@ -79,13 +82,14 @@ export function judgeFile(query: JudgeQuery, { path, facts }: FileTarget, places
   const folder = facts.kind === 'dir' && query.tool !== 'pc_delete' ? facts.real : win32.dirname(facts.real);
   const reasons: AskReason[] = linked ? ['unclassified'] : [];
 
-  if (query.tool === 'pc_delete') reasons.push('delete', ...(query.tainted ? (['tainted'] as const) : []));
+  if (query.tool === 'pc_delete') reasons.push('delete', ...(unreleased(query) ? (['tainted'] as const) : []));
   else if (query.tool === 'pc_write') {
     if (isExecutablePath(path, places.pickle) || isExecutablePath(facts.real, places.pickle) || makesHwp(path)) reasons.push('executable');
     if (!inPickle) {
       if (facts.kind !== 'missing' || query.input.append === true) reasons.push('overwrite');
-      else if (query.tainted) reasons.push('tainted');
-      else if (query.level !== 'ask_when_needed') reasons.push('level');
+      else if (!unreleased(query) && query.level !== 'ask_when_needed') reasons.push('level');
+      // 다른 까닭으로 묻는 카드에도 보여야 「실행」 한 번으로 풀린다.
+      if (unreleased(query)) reasons.push('tainted');
     }
   } else if (!inPickle) reasons.push(...outsideRead(query));
 
@@ -124,7 +128,7 @@ export function createJudge({ places, lookup, commands, addresses }: JudgeDeps):
       const found = await commands(query);
       if (found.kind === 'block') return found;
       // shell 은 읽기처럼 보여도 「필요할 때만」·오염 전에만 바로 돈다.
-      const floor: AskReason[] = query.tainted ? ['tainted'] : query.level !== 'ask_when_needed' ? ['level'] : [];
+      const floor: AskReason[] = unreleased(query) ? ['tainted'] : query.level !== 'ask_when_needed' ? ['level'] : [];
       return ask([...floor, ...found.reasons], found.folder);
     }
     if (!addresses) return unavailable();

@@ -45,6 +45,7 @@ internal fun pcRequest(raw: JsonElement?): PcRequest? {
     fun string(key: String) = (o[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
     fun long(key: String) = (o[key] as? JsonPrimitive)?.content?.toLongOrNull()
     val input = o["input"] as? JsonObject ?: return null
+    val reasons = (o["reasons"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     val statement = ApprovalStatement(
         pcId = string("pcId") ?: return null,
         taskId = string("taskId") ?: return null,
@@ -54,8 +55,9 @@ internal fun pcRequest(raw: JsonElement?): PcRequest? {
         folder = string("folder") ?: return null,
         nonce = string("nonce") ?: return null,
         expiresAt = long("expiresAt") ?: return null,
+        // 까닭에 「바깥 글을 읽음」이 보일 때만 푼다.
+        outside = long("outside")?.takeIf { "tainted" in reasons },
     )
-    val reasons = (o["reasons"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
     val explain = (o["explain"] as? JsonPrimitive ?: input["explain"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     return PcRequest(statement, input, reasons, explain?.takeIf { it.isNotBlank() })
 }
@@ -201,6 +203,7 @@ internal fun PcCommandCard(
         if (ui == null || request == null || title == null || record == null || expired) {
             PickleButton(stringResource(R.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
         } else {
+            if (request.statement.outside != null) Text(stringResource(R.string.pc_card_release), style = MaterialTheme.typography.bodyMedium)
             if (!seenAll) Text(stringResource(R.string.pc_card_read_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DecisionButtons(
                 approve = stringResource(R.string.pc_card_approve),

@@ -99,19 +99,25 @@ internal fun FailureDialog(failure: Failure?, onDismiss: () -> Unit) {
     )
 }
 
-/** 약속을 안 할 때의 확인과 「다른 말 전하기」(선택). 비우면 글 없이 거절한다. */
+/**
+ * 거절의 확인. 약속은 「다른 말 전하기」(선택)가 있고 비우면 글 없이 거절한다.
+ * 부탁([actionFor] 는 부탁한 사람)의 거절은 이야기를 끝내고 덧붙인 말이 전해지지 않아 칸이 없다.
+ */
 @Composable
-internal fun RejectDialog(onDismiss: () -> Unit, onReject: (text: String?) -> Unit) {
+internal fun RejectDialog(actionFor: String?, onDismiss: () -> Unit, onReject: (text: String?) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     PickleConfirmDialog(
-        title = stringResource(R.string.peer_reject_title),
-        message = stringResource(R.string.peer_reject_message),
+        title = stringResource(if (actionFor == null) R.string.peer_reject_title else R.string.peer_reject_action_title),
+        message = if (actionFor == null) stringResource(R.string.peer_reject_message) else stringResource(R.string.peer_reject_action_message, actionFor),
         confirm = stringResource(R.string.peer_reject_send),
         dismiss = stringResource(R.string.peer_back),
         danger = true,
         onDismiss = onDismiss,
         onConfirm = { onReject(text.trim().ifEmpty { null }) },
-    ) {
-        PickleField(text, { text = it.take(PEER_TEXT_MAX) }, stringResource(R.string.peer_reject_text), singleLine = false)
-    }
+        content = if (actionFor == null) {
+            { PickleField(text, { text = it.take(PEER_TEXT_MAX) }, stringResource(R.string.peer_reject_text), singleLine = false) }
+        } else {
+            null
+        },
+    )
 }

@@ -66,18 +66,18 @@ describe('PC 등록과 접속', () => {
   const send = (userId: string, pcId: string, c: PcCall) => directory.send(userId, pcId, c, { timeoutMs: 4000 });
 
   /** worker 가 만드는 모양의 명령 승인 대기. */
-  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string) {
+  async function waitingApproval(u: Awaited<ReturnType<typeof user>>, pcId: string, outside?: number) {
     const [task] = await h.t.db.insert(tasks).values({ userId: u.userId, title: '파일 정리', status: 'awaiting_permission', pcTask: true, pcId }).returning({ id: tasks.id });
     await createTaskCard(h.t.db, h.redis, { userId: u.userId, taskId: task!.id, state: { title: '파일 정리', status: 'awaiting_permission', currentLabel: null, startedAt: null, finishedAt: null, steps: [] } });
     const call = { taskId: task!.id, seq: 1, tool: 'pc_run' as const, input: { command: 'dir' } };
-    const ask = { nonce: 'fake-nonce', expiresAt: h.clock.now + 60_000, folder: 'C:\\Users\\fake\\피클', reasons: [] };
+    const ask = { nonce: 'fake-nonce', expiresAt: h.clock.now + 60_000, folder: 'C:\\Users\\fake\\피클', reasons: [], ...(outside === undefined ? {} : { outside }) };
     const options = [{ id: 'deny', label: '거절', declines: true }];
     const [req] = await h.t.db
       .insert(permissionRequests)
       .values({ userId: u.userId, taskId: task!.id, callId: 'c1', kind: 'pc', emoji: '💻', title: '거실 PC 에서 실행할까요?', rows: [], options, holdUntil: new Date(h.clock.now + 60_000), pc: { type: 'approve', request: { pcId, ...call, ...ask } } })
       .returning({ id: permissionRequests.id });
     await h.t.db.transaction((tx) => createPermissionCardTx(tx, { userId: u.userId, taskId: task!.id, requestId: req!.id, state: { requestId: req!.id, emoji: '💻', title: '거실 PC 에서 실행할까요?', rows: [], options, status: 'open', answerText: null, answeredBy: null } }));
-    return { taskId: task!.id, requestId: req!.id, signature: u.phone.approve(pcId, call, ask).signature, nonce: ask.nonce };
+    return { taskId: task!.id, requestId: req!.id, signature: u.phone.approve(pcId, call, ask).signature, nonce: ask.nonce, ask };
   }
 
   it('명령은 등록한 폰의 서명으로만 승인된다', async () => {
@@ -100,6 +100,17 @@ describe('PC 등록과 접속', () => {
     expect(r).toMatchObject({ status: 'answered', optionId: 'run', answeredBy: 'button', pc: { signature: w.signature } });
     const [card] = await h.t.db.select().from(cards).where(eq(cards.requestId, w.requestId));
     expect(card!.state).toMatchObject({ status: 'answered' });
+  });
+
+  it('바깥 글을 푸는 서명과 옛 앱의 서명을 모두 받고, 번호를 바꾼 서명은 받지 않는다', async () => {
+    h.clock.now += 61_000;
+    const u = await user();
+    const { pcId } = await register(u);
+    for (const [outside, status] of [[100, 204], [undefined, 204], [999, 403]] as const) {
+      const w = await waitingApproval(u, pcId, 100);
+      const signature = u.phone.approve(pcId, { taskId: w.taskId, seq: 1, tool: 'pc_run', input: { command: 'dir' } }, { ...w.ask, outside: outside as number }).signature;
+      expect((await inject(u.s, 'POST', `/v1/pc/approvals/${w.requestId}`, { nonce: w.nonce, signature })).statusCode).toBe(status);
+    }
   });
 
   it('도는 작업은 멈출 수 있고, 명령 기록은 주인만 본다', async () => {

@@ -9,6 +9,7 @@ import { artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, typ
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
 import { checkPcInput, isPcTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
+import { markTask } from './marks.js';
 import type { PcStop } from './texts.js';
 
 export interface PcDeps {
@@ -338,7 +339,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   const request = toPcRequest(call);
   if ('error' in request) return failed(call.name, call.input, request.error);
   const { tool, input } = request;
-  const [task] = await ctx.db.select({ pcId: tasks.pcId, tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, ctx.taskId));
+  const [task] = await ctx.db.select({ pcId: tasks.pcId, tainted: tasks.tainted, pcRead: tasks.pcRead, outsideAt: tasks.outsideAt }).from(tasks).where(eq(tasks.id, ctx.taskId));
   if (!task?.pcId) return failed(tool, input, 'PC 를 먼저 정해야 한다. use_pc 를 부른다.');
   const pc = (await ctx.pc.directory.list(ctx.userId)).find((p) => p.id === task.pcId);
   if (!pc) return failed(tool, input, '이 작업의 PC 는 연결이 끊겼다. 더 시도하지 않고 사용자에게 알린다.');
@@ -347,7 +348,9 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
 
   const level = await levelOf(ctx);
   const timeoutMs = ((typeof input.timeout === 'number' ? input.timeout : PC_LIMITS.defaultTimeoutSeconds) + 60) * 1000;
-  const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(approval ? { approval } : {}) });
+  // 전화에서 온 일은 바깥 글을 풀지 않는다: 번호를 싣지 않으면 PC 가 늘 묻는다.
+  const outside = ctx.fromCall || !task.tainted ? null : task.outsideAt;
+  const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(outside !== null ? { outside } : {}), ...(approval ? { approval } : {}) });
   let approval = answer.approval;
   const history = await openPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input });
   // 승인이 필요한 명령은 PC 가 바로 묻고 돌아오므로, 도는 중 표시는 잠깐 떴다 사라진다.
@@ -368,16 +371,20 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     await history.settle('unknown');
     return failed(tool, input, UNKNOWN_TEXT);
   }
-  // 한번 켜진 표시는 그 일에서 꺼지지 않는다.
-  const marks = { ...(reply.tainted && !task.tainted ? { tainted: true } : {}), ...(reply.pcRead && !task.pcRead ? { pcRead: true } : {}) };
-  if (Object.keys(marks).length > 0) await ctx.db.update(tasks).set(marks).where(eq(tasks.id, ctx.taskId));
+  // 한번 켜진 표시는 그 일에서 꺼지지 않는다. 번호는 새로 읽었을 때만 올린다(옛 PC 는 `read` 가 없어 늘 새로 읽은 것으로 친다).
+  const read = reply.read ?? reply.tainted;
+  await markTask(ctx.db, ctx.taskId, {
+    tainted: read || (reply.tainted && !task.tainted),
+    pcRead: !!reply.pcRead && !task.pcRead,
+    outsideAt: read || !task.tainted ? Date.now() : null,
+  });
   switch (reply.status) {
     case 'ask': {
       await history.discard();
       const [asked] = await ctx.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, ctx.taskId), eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`));
       if (asked!.n >= PC_APPROVALS_PER_TASK) return failed(tool, input, `이 작업에서 더 승인을 받을 수 없다(${PC_APPROVALS_PER_TASK}번). 지금까지의 결과로 마무리한다.`);
       const { nonce, expiresAt, folder, reasons } = reply.ask;
-      return { wait: approvalWait(pc, { pcId: pc.id, taskId: ctx.taskId, seq, tool, input, folder, reasons, nonce, expiresAt }) };
+      return { wait: approvalWait(pc, { pcId: pc.id, taskId: ctx.taskId, seq, tool, input, folder, reasons, nonce, expiresAt, ...(reply.ask.outside !== undefined ? { outside: reply.ask.outside } : {}) }) };
     }
     case 'blocked':
       await history.settle('blocked');

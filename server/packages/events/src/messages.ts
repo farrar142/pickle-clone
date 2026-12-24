@@ -27,6 +27,8 @@ export interface NewMessage {
   /** 명세 08 §10 의 표시. 모델 이력에 다시 실리면 그 일에 켠다. */
   tainted?: boolean;
   pcRead?: boolean;
+  /** 실린 바깥 글을 읽은 때(ms, 명세 08 §10). 없으면 지금. */
+  outsideAt?: number | null;
 }
 
 export interface PostedMessage {
@@ -48,7 +50,7 @@ export async function postMessageTx(tx: DbExecutor, m: NewMessage): Promise<Stag
   return tx.transaction(async (t) => {
     const [row] = await t
       .insert(messages)
-      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body, tainted: m.tainted ?? false, pcRead: m.pcRead ?? false })
+      .values({ userId: m.userId, clientId: m.clientId ?? null, role: m.role, kind: m.kind, body: m.body, tainted: m.tainted ?? false, pcRead: m.pcRead ?? false, outsideAt: m.tainted ? (m.outsideAt ?? Date.now()) : null })
       .onConflictDoNothing({ target: [messages.userId, messages.clientId] })
       .returning();
     if (!row) {
