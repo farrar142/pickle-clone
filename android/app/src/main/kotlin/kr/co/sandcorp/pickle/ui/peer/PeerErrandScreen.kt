@@ -163,6 +163,15 @@ internal fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Un
     FailureDialog(failure) { failure = null }
 }
 
+/** 서버의 결과 표시를 앱의 아이콘·색으로. */
+internal fun peerResultKind(kind: String?): ResultKind = when (kind) {
+    "ok" -> ResultKind.Succeeded
+    "no" -> ResultKind.Declined
+    "fail" -> ResultKind.Failed
+    "waiting" -> ResultKind.Waiting
+    else -> ResultKind.Answered
+}
+
 private fun stateText(errand: PeerErrand): Int = when (errand.state) {
     "held" -> R.string.peer_state_held
     "waiting_owner" -> R.string.peer_state_waiting
@@ -198,8 +207,8 @@ private fun Conversation(
             val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
             if (errand.state == "waiting_owner") {
                 AskBadge(stringResource(R.string.peer_state_waiting), Modifier.align(Alignment.CenterHorizontally))
-            } else if (errand.closedReason != "agreed" || shown.isEmpty()) {
-                // 확정한 약속은 카드가 말한다.
+            } else if (errand.state != "closed" || errand.outcomeText == null && (errand.closedReason != "agreed" || shown.isEmpty())) {
+                // 끝난 용건은 아래 카드가 말한다.
                 Text(
                     stringResource(stateText(errand)),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -236,7 +245,11 @@ private fun Conversation(
             }
             for (p in shown) {
                 val previous = errand.proposals.filter { it.kind == p.kind && it.version < p.version }.maxByOrNull { it.version }
-                Proposal(errand.contactName, p, previous.takeIf { p.status == "open" }, said, busy, side, onApprove, onReject, onCancelAppointment)
+                val outcome = errand.outcomeText.takeIf { errand.state == "closed" && p == shown.last() }
+                Proposal(errand.contactName, p, previous.takeIf { p.status == "open" }, said, busy, outcome?.let { it to peerResultKind(errand.outcomeKind) }, side, onApprove, onReject, onCancelAppointment)
+            }
+            if (errand.state == "closed" && shown.isEmpty()) {
+                errand.outcomeText?.let { text -> StatusCard(CardState.Done, side) { ResultLine(peerResultKind(errand.outcomeKind), text) } }
             }
         }
     }
@@ -249,6 +262,8 @@ private fun Proposal(
     previous: PeerProposal?,
     said: String?,
     busy: Boolean,
+    /** 이 카드가 말하는 끝난 용건의 결과. */
+    outcome: Pair<String, ResultKind>?,
     modifier: Modifier,
     onApprove: (PeerProposal) -> Unit,
     onReject: (PeerProposal) -> Unit,
@@ -266,10 +281,11 @@ private fun Proposal(
         if (p.kind == "action") {
             Text(stringResource(R.string.peer_action_from, contactName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        val appointment = p.kind == "appointment"
         when {
+            outcome != null -> ResultLine(outcome.second, outcome.first)
             ask -> {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                val appointment = p.kind == "appointment"
                 DecisionButtons(
                     stringResource(if (appointment) R.string.peer_approve_appointment else R.string.peer_approve_action),
                     { onApprove(p) },
@@ -279,12 +295,12 @@ private fun Proposal(
                 )
             }
             p.status == "open" -> ResultLine(ResultKind.Answered, stringResource(R.string.peer_waiting_other))
-            p.status == "agreed" -> ResultLine(ResultKind.Succeeded, stringResource(R.string.peer_proposal_agreed))
+            p.status == "agreed" -> ResultLine(ResultKind.Succeeded, stringResource(if (appointment) R.string.peer_closed_agreed else R.string.peer_action_agreed))
             p.status == "void" -> ResultLine(ResultKind.Waiting, stringResource(R.string.peer_proposal_void))
-            else -> ResultLine(
-                ResultKind.Declined,
-                stringResource(if (p.status == "cancelled") R.string.peer_proposal_cancelled else R.string.peer_proposal_rejected),
-            )
+            p.status == "cancelled" -> ResultLine(ResultKind.Declined, stringResource(R.string.peer_proposal_cancelled))
+            appointment -> ResultLine(ResultKind.Declined, stringResource(R.string.peer_proposal_rejected))
+            p.status == "expired" -> ResultLine(ResultKind.Waiting, stringResource(R.string.peer_closed_expired))
+            else -> ResultLine(ResultKind.Declined, stringResource(R.string.peer_closed_declined))
         }
         if (p.cancellable) {
             PickleButton(stringResource(R.string.peer_cancel_appointment), { onCancel(p) }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, !busy)

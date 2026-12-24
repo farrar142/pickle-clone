@@ -1,4 +1,5 @@
 // 용건 하나를 한 사람의 카드로 옮기는 순수 함수(명세 05 §4·§5·§10).
+import { CANCELLED_APPOINTMENT_TEXT, DECLINED_ACTION_TEXT, NOT_AGREED_TEXT, peerOutcome } from '@pickle/events';
 import type { ClosedReason, ErrandState, PeerCardState, PeerResultCardState, PeerRow } from '@pickle/protocol';
 
 export interface PeerCardView {
@@ -29,41 +30,7 @@ export interface PeerCardView {
   } | null;
 }
 
-export const NOT_AGREED_TEXT = '약속이 잡히지 않았어요';
-export const CANCELLED_APPOINTMENT_TEXT = '취소한 약속';
-export const DECLINED_ACTION_TEXT = '하지 않기로 했어요';
-
-/** 끝난 용건의 결과 한 줄. */
-export function outcomeOf(v: PeerCardView): string {
-  const p = v.proposal;
-  const mine = v.side === 'requester';
-  if (p?.status === 'cancelled') return CANCELLED_APPOINTMENT_TEXT;
-  // 내가 승인해 둔 약속이 다른 까닭으로 끝났다.
-  const lost = p?.kind === 'appointment' && p.myAnswer === 'approve' && p.status !== 'agreed';
-  switch (v.closedReason) {
-    case 'agreed':
-      if (p?.kind === 'action') return mine ? '맡아서 하기로 했어요' : '부탁을 맡았어요';
-      return '약속이 잡혔어요';
-    case 'done':
-      return lost ? NOT_AGREED_TEXT : '이야기를 마쳤어요';
-    case 'cancelled':
-      if (mine) return '그만뒀어요';
-      return lost ? NOT_AGREED_TEXT : '상대가 이야기를 마쳤어요';
-    case 'declined':
-      if (!mine) return '그만뒀어요';
-      // 부탁을 거절한 것은 「자세히」와 같은 말로 보인다.
-      if (p?.kind === 'action' && p.status === 'rejected') return DECLINED_ACTION_TEXT;
-      return lost ? NOT_AGREED_TEXT : '상대가 이야기를 마쳤어요';
-    case 'expired':
-      return lost ? NOT_AGREED_TEXT : '답이 없어 그만 기다릴게요';
-    case 'limit':
-      return lost ? NOT_AGREED_TEXT : '여기까지 이야기했어요';
-    case 'failed':
-      return lost ? NOT_AGREED_TEXT : '답을 만들지 못했어요';
-    default:
-      return '';
-  }
-}
+export { CANCELLED_APPOINTMENT_TEXT, NOT_AGREED_TEXT, DECLINED_ACTION_TEXT };
 
 const source = (v: PeerCardView) => (v.peerText === null ? null : `${v.name}님 피클의 말`);
 
@@ -86,12 +53,13 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
   };
   if (v.state === 'closed') {
     const agreed = p && (p.status === 'agreed' || p.status === 'cancelled') && (p.kind === 'appointment' || v.side === 'responder');
-    return { ...state, status: 'closed', statusText: outcomeOf(v), rows: agreed ? p.rows : [] };
+    const outcome = peerOutcome(v);
+    return { ...state, status: 'closed', statusText: outcome?.text ?? '', ...(outcome ? { resultKind: outcome.kind } : {}), rows: agreed ? p.rows : [] };
   }
   if (v.state === 'held') {
     // 삭제·차단·미추가는 요청자에게 똑같이 보인다(명세 §4).
     if (v.side === 'requester') return { ...state, statusText: '아직 답이 없어요. 상대도 나를 추가해야 답이 와요', peerText: null, peerSource: null };
-    return { ...state, status: 'closed', statusText: '이야기가 멈췄어요' };
+    return { ...state, status: 'closed', statusText: '이야기가 멈췄어요', resultKind: 'waiting' };
   }
   if (v.state === 'waiting_owner') {
     if (v.question) return { ...state, status: 'open', statusText: '내 답이 필요해요' };
@@ -112,5 +80,5 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
 
 export function peerResultStateOf(v: PeerCardView): PeerResultCardState {
   const card = peerCardStateOf(v);
-  return { errandId: v.errandId, title: v.name, outcome: card.statusText, peerText: v.peerText, peerSource: source(v), rows: card.rows };
+  return { errandId: v.errandId, title: v.name, outcome: card.statusText, ...(card.resultKind ? { resultKind: card.resultKind } : {}), peerText: v.peerText, peerSource: source(v), rows: card.rows };
 }

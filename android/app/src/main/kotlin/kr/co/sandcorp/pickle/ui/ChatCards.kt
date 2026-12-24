@@ -49,6 +49,14 @@ import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.ui.peer.peerResultKind
+import kr.co.sandcorp.pickle.ui.peer.ProposalLine
+import kr.co.sandcorp.pickle.protocol.PeerRow
+import kr.co.sandcorp.pickle.designsystem.StatusCard
+import kr.co.sandcorp.pickle.designsystem.QuoteBlock
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.CardState
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import androidx.compose.ui.res.stringResource
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -174,6 +182,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val card = snapshot.state as? JsonObject
     if (bundle.name == PEER_CARD && value.cardStatus() == "open") {
         Box(hold.modifier) { PeerAskCard(bundle, value, ui.now, blocked, send) }
+    } else if (bundle.name == PEER_RESULT || (bundle.name == PEER_CARD && value.cardStatus() == "closed")) {
+        PeerDoneCard(value, hold.modifier, send)
     } else if (bundle.name == PERMISSION_CARD && card?.get("pc") is JsonObject) {
         PcCommandCard(card, requestId, state, ui.now, { hold.armed }, hold.modifier) { requestId?.let { ui.onAnswerPermission(it, "deny") } }
     } else if (bundle.name == PERMISSION_CARD) {
@@ -195,6 +205,24 @@ private fun PeerAskCard(bundle: Bundle, value: Value, now: String, blocked: (Bun
     val shown = if (repeated) Value.Obj(fields + ("statusText" to Value.Str(""))) else value
     BundleCardFrame("open", band) { frame ->
         BundleView(bundle, shown, now, onAction = onAction, blocked = blocked, frame = frame)
+    }
+}
+
+/** 끝난 용건 카드: 흰 바탕·테두리에 결과 표시와 글, 확정한 줄. 확정한 줄이 없으면 상대의 마지막 말이 결과의 내용이다. */
+@Composable
+private fun PeerDoneCard(value: Value, modifier: Modifier, onAction: (BundleAction) -> Unit) {
+    val fields = (value as? Value.Obj)?.fields.orEmpty()
+    fun Value?.text() = (this as? Value.Str)?.v.orEmpty()
+    val rows = (fields["rows"] as? Value.Arr)?.items.orEmpty().mapNotNull { (it as? Value.Obj)?.fields }.map { PeerRow(it["label"].text(), it["value"].text()) }
+    StatusCard(CardState.Done, modifier) {
+        Text(fields["title"].text(), style = MaterialTheme.typography.titleLarge)
+        ResultLine(peerResultKind(fields["resultKind"].text()), (fields["outcome"] ?: fields["statusText"]).text())
+        for (row in rows) ProposalLine(row, null)
+        val said = fields["peerText"].text()
+        if (rows.isEmpty() && said.isNotEmpty()) {
+            QuoteBlock(fields["peerSource"].text()) { Text(said, style = MaterialTheme.typography.bodyMedium) }
+        }
+        PickleButton(stringResource(R.string.peer_detail), { onAction(BundleAction.OpenPeer(fields["errandId"].text())) }, Modifier.fillMaxWidth(), ButtonKind.Text)
     }
 }
 
@@ -257,6 +285,7 @@ private fun PermissionCard(
 
 private const val PERMISSION_CARD = "permission-card"
 private const val PEER_CARD = "peer-card"
+private const val PEER_RESULT = "peer-result"
 
 /** 작업이 남긴 파일 말풍선(MD · 크기). 누르면 md 시트. */
 @Composable
