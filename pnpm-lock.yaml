@@ -30,6 +30,19 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16))
 
+  pc/agent:
+    dependencies:
+      '@pickle/computer':
+        specifier: workspace:*
+        version: link:../../server/packages/computer
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.4
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.18.0
+        version: 8.18.2
+
   server/apps/api:
     dependencies:
       '@fastify/websocket':

@@ -1,3 +1,4 @@
 packages:
   - server/apps/*
   - server/packages/*
+  - pc/agent
