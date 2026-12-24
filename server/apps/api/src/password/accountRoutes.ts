@@ -18,7 +18,8 @@ import {
   useRecoveryCode,
   type AuthCodes,
 } from './codes.js';
-import { announceAccountCut, announceSignInCut, cutGrants, cutSignIns, lockUser, setPasswordHash } from './cut.js';
+import { announceAccountCut } from './accountCut.js';
+import { announceSignInCut, cutGrants, cutSignIns, lockUser, setPasswordHash } from './cut.js';
 import { DAY, MINUTE, tooMany, type AuthLimits } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
 import { bodyOf, codeInvalid, deviceIn, emailOf, flowIdOf, isUniqueViolation, mailUnavailable, PASSWORD_PROVIDER, text, type PasswordParts } from './routes.js';

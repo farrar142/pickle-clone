@@ -1,12 +1,8 @@
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, permissionRequests, sessions, tasks, trustedDevices, users, vaultKeys, calls, type DbExecutor } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, closeCall, publishSessionCut } from '@pickle/events';
-import { revokeLoginState } from '@pickle/vault';
+import { authCodes, authIdentities, authTickets, devices, passwordCredentials, pcPairings, pcs, sessions, tasks, trustedDevices, users, vaultKeys, type Db, type DbExecutor } from '@pickle/db';
+import { publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
-import type { AppContext } from '../app.js';
 import { cutLive } from '../liveCut.js';
-
-const STOPPED_TEXT = '로그인 정보가 바뀌어 그만뒀어요';
 
 /**
  * 권한을 끊는 일과 새로 주는 일(로그인·비밀번호 확인 뒤의 쓰기·PC 등록)을 계정마다 한 줄로 세운다.
@@ -36,7 +32,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
   return revoked.map((r) => r.id);
 }
 
-export async function announceSignInCut(db: AppContext['db'], redis: Redis, userId: string, sessionIds: string[]): Promise<void> {
+export async function announceSignInCut(db: Db, redis: Redis, userId: string, sessionIds: string[]): Promise<void> {
   await publishSessionCut(redis, sessionIds);
   await cutLive(db, redis, [userId]);
 }
@@ -56,31 +52,4 @@ export async function cutGrants(tx: DbExecutor, userId: string, at: Date): Promi
     .set({ interrupt: { kind: 'cancel', texts: [] } })
     .where(and(eq(tasks.userId, userId), inArray(tasks.status, ['queued', 'provisioning', 'running', 'awaiting_permission']), sql`coalesce(${tasks.interrupt}->>'kind', '') <> 'sealed'`));
   return gone.map((p) => p.id);
-}
-
-export async function announceAccountCut(ctx: AppContext, userId: string, pcIds: string[]): Promise<void> {
-  const { db, redis } = ctx;
-  for (const id of pcIds) await ctx.pcHub?.revoke(userId, id);
-  // 붙어 있는 통화는 세션을 끊어도 남는다.
-  const { rooms } = ctx;
-  if (rooms) {
-    const live = await db.select({ id: calls.id }).from(calls).where(and(eq(calls.userId, userId), ne(calls.status, 'ended')));
-    for (const c of live) await closeCall({ db, redis, rooms }, c.id, 'user', ctx.now()).catch((e: unknown) => console.error(JSON.stringify({ event: 'call_close_failed', error: (e as Error).name })));
-  }
-  await revokeLoginState(redis, userId);
-  // 지우기가 실패해도 worker 의 1분 정리가 위임 기한을 보고 지운다.
-  await ctx.vault?.loginStates.delete({ userId }).catch((e: unknown) => console.error(JSON.stringify({ event: 'login_state_delete_failed', error: (e as Error).name })));
-
-  // 답을 기다리는 작업은 요청을 거절로 닫아 깨운다. 깨어난 작업은 멈춤을 보고 끝낸다.
-  const open = await db.select({ id: permissionRequests.id, taskId: permissionRequests.taskId, kind: permissionRequests.kind }).from(permissionRequests).where(and(eq(permissionRequests.userId, userId), eq(permissionRequests.status, 'open')));
-  for (const r of open) {
-    const envs = await db.transaction(async (tx) => {
-      const [locked] = await tx.select({ status: permissionRequests.status }).from(permissionRequests).where(eq(permissionRequests.id, r.id)).for('update');
-      if (locked?.status !== 'open') return null;
-      return applyPermissionAnswerTx(tx, { userId, requestId: r.id, taskId: r.taskId!, optionId: null, answerText: STOPPED_TEXT, answeredBy: 'chat', declined: true, system: true, at: new Date(ctx.now()) }, async () => null);
-    });
-    if (!envs) continue;
-    await announcePermissionAnswer(redis, { userId, taskId: r.taskId!, requestId: r.id, envs });
-    if (r.kind !== 'takeover') await ctx.computerQueue.enqueueResume(r.taskId!, userId, r.id).catch((e: unknown) => console.error(JSON.stringify({ event: 'resume_enqueue_failed', error: (e as Error).name })));
-  }
 }
