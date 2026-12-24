@@ -343,7 +343,8 @@ class PhoneRecordsTest {
         await("한식당")
         rule.onNodeWithContentDescription("뒤로").performClick()
         await("새 요청·전화 기록")
-        await("0")
+        rule.onNodeWithText("0").assertDoesNotExist()
+        rule.onNodeWithText("2").assertDoesNotExist()
     }
 
     @Test
