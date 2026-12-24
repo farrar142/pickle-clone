@@ -67,6 +67,8 @@ sealed class ServerEvent(val id: Long?) {
     /** 모르는 종류. 번호가 있으면 이어받기 위해 번호만 받아들인다. */
     /** 연락처나 「추가 대화」가 바뀌었다. 받으면 다시 조회한다. */
     class ContactsChanged(id: Long?) : ServerEvent(id)
+    /** PC 가 붙거나 떨어졌다. 목록은 다시 읽는다. */
+    class PcStatus(id: Long?) : ServerEvent(id)
 
     /** 용건 하나가 바뀌었다. 받으면 다시 조회한다. */
     class PeerChanged(id: Long?, val errandId: String) : ServerEvent(id)
@@ -102,6 +104,7 @@ fun parseServerEvent(text: String): ServerEvent? = try {
         "artifact.created" -> ServerEvent.ArtifactCreated(id, p["artifact"] as? JsonObject ?: JsonObject(emptyMap()))
         "autonomy.changed" -> ServerEvent.AutonomyChanged(id, p["autonomy"]!!.jsonPrimitive.content)
         "contacts.changed" -> ServerEvent.ContactsChanged(id)
+        "pc.status" -> ServerEvent.PcStatus(id)
         "peer.changed" -> ServerEvent.PeerChanged(id, p["errandId"]!!.jsonPrimitive.content)
         "connection.updated", "connection.failed", "schedule.updated", "memory.updated", "call.changed", "phone.changed", "phone.line" -> ServerEvent.Proactive(id, type, p)
         else -> ServerEvent.Unknown(id, type)

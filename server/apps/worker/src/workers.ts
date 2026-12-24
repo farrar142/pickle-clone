@@ -5,9 +5,9 @@ import { cards, peerErrands, permissionRequests, tasks, type Db } from '@pickle/
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
-import { NO_PEER_TASKS, patchCard, preemptChannel, type PeerDeps, type Speaker, type TaskCardState } from '@pickle/events';
+import { NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
 import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
-import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
+import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from './voice/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
@@ -20,6 +20,7 @@ import { followRun, missIfLate, scheduledTaskIds } from './schedule/taskRun.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { reclaimStalledTask } from './recovery.js';
+import { wakePcWaits, sweepPcCommands, type PcDeps } from './pc.js';
 import { runPeerTurn, sweepPeer } from './peer/engine.js';
 import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
 import { runConnectJob, runScheduleJob, sweepFeatures, type Features } from './feature.js';
@@ -59,6 +60,10 @@ export interface WorkersOptions {
   resumeQueue?: ResumeQueue;
   /** 브라우저 직접 조작. 없으면 도구를 모델에 보이지 않는다. */
   live?: LiveDeps;
+  /** 내 PC 작업. 있으면 `pc-task` 큐를 돌리고 PC 가 켜지는 것을 듣는다. */
+  pc?: PcDeps;
+  /** 서버 작업을 `pc-task` 큐로 옮기는 쪽. */
+  pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
   /** 작업 끝 푸시 발송기. 없으면 보내지 않는다. */
   push?: PushSender;
   /** 피클끼리 대화의 말하는 쪽. 없으면 `peer` 큐를 돌리지 않는다(차례는 줄에 남는다). */
@@ -86,6 +91,8 @@ export interface Workers {
   peerDeps: PeerDeps;
   /** 용건의 1분 정리. */
   sweepPeer(): Promise<void>;
+  /** 켜진 PC 의 기다림을 잇고, 하루가 지난 것은 만료하고, 오래된 명령 기록을 지운다. */
+  sweepPc(): Promise<void>;
   /** 여섯째 조각 기능의 30초 정리. */
   sweepFeatures(): Promise<void>;
   /** 새 작업을 더 받지 않고, 돌고 있는 것이 끝나면 닫는다(SIGTERM). */
@@ -186,7 +193,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   events.on('error', (err) => console.error('[worker]', err));
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}), ...(o.pc ? { pc: o.pc } : {}), ...(o.pcQueue ? { pcQueue: o.pcQueue } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */
@@ -331,6 +338,36 @@ export function startWorkers(o: WorkersOptions): Workers {
   peer?.on('failed', (job, err) => console.error('[worker] 대화 차례 실패', job?.data, err));
   peerNotify.on('failed', (job, err) => console.error('[worker] 용건 카드 맞추기 실패', job?.data, err));
 
+  // 내 PC 작업: 서버 컴퓨터 칸을 쓰지 않는다. 한 사용자의 PC 일은 하나씩 한다.
+  const pcLock = new UserLock(o.redis, { prefix, name: 'pc-lock', ttlMs: 60_000, queue: false });
+  const pcWorker = o.pc
+    ? new Worker<ComputerJob>(
+        QUEUE_PC,
+        counted(async (job: Job<ComputerJob>, token?: string) => {
+          const { taskId, userId, requestId } = job.data;
+          try {
+            await pcLock.run(userId, async () => {
+              if (job.stalledCounter > 0) await reclaimStalledTask(taskDeps, taskId);
+              await (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!) : runTask(taskDeps, taskId));
+            });
+          } catch (e) {
+            if (!(e instanceof LockBusy)) throw e;
+            await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 4, 5_000), token);
+            throw new DelayedError();
+          }
+        }),
+        { connection: o.redis.duplicate(), prefix, concurrency: 4, ...(o.stalledIntervalMs ? { stalledInterval: o.stalledIntervalMs } : {}) },
+      )
+    : null;
+  pcWorker?.on('error', (err) => console.error('[worker]', err));
+  pcWorker?.on('failed', (job, err) => console.error('[worker] PC 작업 실패', job?.data, err));
+  const wake = async (userId?: string): Promise<void> => {
+    if (o.pc && o.resumeQueue) await wakePcWaits({ db: o.db, redis: o.redis, queue: o.resumeQueue, now }, userId);
+  };
+  const online = o.pc ? subscriberConnection(o.redis) : null;
+  online?.on('message', (_channel: string, raw: string) => void wake((JSON.parse(raw) as PcOnline).userId).catch((e) => console.error('[worker] PC 기다림 잇기 실패', e)));
+  void online?.subscribe(PC_ONLINE_CHANNEL);
+
   for (const w of [setup, chat, computer]) w.on('error', (err) => console.error('[worker]', err));
   setup.on('failed', (job, err) => console.error('[worker] 세팅 실패', job?.data, err));
   chat.on('failed', (job, err) => console.error('[worker] 대화 작업 실패', job?.data, err));
@@ -344,17 +381,22 @@ export function startWorkers(o: WorkersOptions): Workers {
     peerNotify,
     peerDeps,
     sweepPeer: () => sweepPeer(peerDeps, { notify: notifyDeps, ...(speaker ? { queue: peerQueues.peer } : {}) }),
+    sweepPc: async () => {
+      await wake();
+      await sweepPcCommands(o.db, now());
+    },
     sweepFeatures: async () => void (features && (await sweepFeatures(features))),
     active: () => active,
     close: async () => {
       stopping.abort();
-      await Promise.all([setup.close(), chat.close(), computer.close(), events.close(), peer?.close(), peerNotify.close(), ...featureWorkers.map((w) => w.close())]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pcWorker?.close(), events.close(), peer?.close(), peerNotify.close(), ...featureWorkers.map((w) => w.close())]);
       await keeper.settled();
       await queue.close();
       await peerQueues.close();
       peerQueueRedis.disconnect();
       queueRedis.disconnect();
       eventsRedis.disconnect();
+      online?.disconnect();
     },
   };
 }

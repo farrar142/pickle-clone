@@ -1,5 +1,5 @@
 import { checkLlmConfig, loadModelProviders, providerRouting, readerProviders } from '@pickle/agent';
-import { createDb, databaseUrlFromEnv } from '@pickle/db';
+import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { createPeerTasks, createRedis } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { createQueues } from '@pickle/queues';
@@ -16,7 +16,7 @@ const port = Number(process.env.API_PORT ?? 8080);
 const config = loadConfig();
 const handle = createDb(databaseUrlFromEnv());
 const redis = createRedis(config.redisUrl);
-const queues = createQueues(redis);
+const queues = createQueues(redis, { isPc: (taskId) => isPcTask(handle.db, taskId) });
 const minio = minioConfigFromEnv();
 if (!minio) console.warn('[api] MINIO_ENDPOINT 가 없다 — 보관함 본문(render·download)은 503');
 const llmCheck = checkLlmConfig();

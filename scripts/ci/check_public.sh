@@ -45,8 +45,8 @@ for rule in "${rules[@]}"; do
   # docs/ 는 설계 문서라 역할 이야기가 정당하게 들어간다 — 토큰·IP·호스트 꼴은 본다(스테이징 tailnet 주소가 docs 로 샌 적 있다).
   ex=("${exclude[@]}")
   case "$kind" in role|path) ex+=(':!docs/') ;; esac
-  # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher 앱만 주소 표기를 허용한다.
-  [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/' ":!$diagrams")
+  # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher 앱·PC 의 집 안 주소 판정만 주소 표기를 허용한다.
+  [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/' ':!pc/agent/src/homeAddress.ts' ':!pc/agent/tests/home*.test.ts' ':!pc/agent/tests/popupHold.test.ts' ":!$diagrams")
   hits="$(git -C "$root" grep -n -I -P -e "$pattern" -- . "${ex[@]}" 2>/dev/null | cut -d: -f1,2)"
   [ "$kind" != ip ] || hits+="$(diagram_hits "$pattern")"
   if [ -n "$hits" ]; then

@@ -49,6 +49,8 @@ data class PeerErrand(
     val messages: List<PeerMessage> = emptyList(),
     val question: PeerQuestion? = null,
     val proposals: List<PeerProposal> = emptyList(),
+    /** 내가 끝내면 상대에게 알림이 가는가. 끝난 용건이거나 옛 서버면 null. */
+    val stopNotifies: Boolean? = null,
 )
 
 @Serializable

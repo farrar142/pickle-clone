@@ -1,6 +1,7 @@
 import { TRANSCRIPT_MARK } from '@pickle/protocol';
 import { CARD_GUIDE, type RunningTask } from './cards.js';
 import { autonomyLines, strictAutonomy } from './autonomy.js';
+import { PC_GUIDES } from './pc.js';
 import { NOW_GUIDE } from './now.js';
 import { appointmentLines, peerLines, type PromptAppointment, type PromptPeer } from './ownerPeer.js';
 import { SETTING_GUIDE } from './settings.js';
@@ -20,6 +21,8 @@ export interface PromptContext {
   peerRequest?: string;
   /** 작업 중 화면을 사용자에게 넘길 수 있다(`request_takeover` 를 주는 호출). */
   takeover?: boolean;
+  /** 내 PC 로 옮긴 작업(`PC_GUIDES`). */
+  pc?: boolean;
   /** `pickles.autonomy` 의 지금 값. 비었으면 `ask_always`. 모델을 부를 때마다 다시 읽어 넘긴다. */
   autonomy?: string | null;
   /** 사용자가 정해 둔 한 줄 예외. */
@@ -127,6 +130,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
   lines.push('', ...autonomyLines(ctx.fromCall ? strictAutonomy(ctx.autonomy) : ctx.autonomy, ctx.vault !== undefined));
   const takeover = ctx.takeover === true && ctx.computer === true && !ctx.settingTools;
   if (takeover) lines.push('', ...TAKEOVER_GUIDES.map((g) => `- ${g}`));
+  if (ctx.pc) lines.push('', ...PC_GUIDES);
   if (ctx.vault) {
     const guides = ctx.vault.turn ? VAULT_TURN_GUIDES : VAULT_GUIDES;
     lines.push('', ...guides.filter((g) => !(takeover && g === HUMAN_STEP_GUIDE)).map((g) => `- ${g}`));

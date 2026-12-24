@@ -16,7 +16,7 @@
         "proposalId": null,
         "version": 0,
         "approveLabel": "확정",
-        "rejectLabel": "안 할래요"
+        "rejectLabel": "이 시간은 안 돼요"
       },
       "now": "2026-12-23T04:00:00Z",
       "expect": {
@@ -71,7 +71,7 @@
         "proposalId": null,
         "version": 0,
         "approveLabel": "확정",
-        "rejectLabel": "안 할래요"
+        "rejectLabel": "이 시간은 안 돼요"
       },
       "now": "2026-12-23T04:00:00Z",
       "expect": {
@@ -144,7 +144,7 @@
         "proposalId": "p1",
         "version": 2,
         "approveLabel": "확정",
-        "rejectLabel": "안 할래요"
+        "rejectLabel": "이 시간은 안 돼요"
       },
       "now": "2026-12-23T04:00:00Z",
       "expect": {
@@ -224,7 +224,7 @@
               },
               {
                 "type": "Button",
-                "text": "안 할래요",
+                "text": "이 시간은 안 돼요",
                 "onTap": {
                   "action": "answerPeer",
                   "proposalId": "p1",
@@ -270,7 +270,7 @@
         "proposalId": "p1",
         "version": 2,
         "approveLabel": "확정",
-        "rejectLabel": "안 할래요"
+        "rejectLabel": "이 시간은 안 돼요"
       },
       "now": "2026-12-23T04:00:00Z",
       "expect": {
@@ -374,7 +374,7 @@
         "proposalId": null,
         "version": 0,
         "approveLabel": "확정",
-        "rejectLabel": "안 할래요"
+        "rejectLabel": "이 시간은 안 돼요"
       },
       "now": "2026-12-23T04:00:00Z",
       "expect": {
