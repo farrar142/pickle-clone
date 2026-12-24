@@ -188,7 +188,6 @@ DEV_LLM_ALLOW=1
 LOCAL_MODEL_URL=http://ollama-host:11434
 LOCAL_MODEL_MAIN=<모델 이름>
 LOCAL_MODEL_LIGHT=<모델 이름>
-ANTHROPIC_BASE_URL=https://api.anthropic.com/v1
 ```
 
 **Anthropic API 키**(유료). 요금은 키의 주인에게 나온다.
