@@ -27,7 +27,6 @@ import app.pickleclone.protocol.OnboardingStep
 import app.pickleclone.protocol.PeerTalk
 import app.pickleclone.protocol.PickleApi
 import app.pickleclone.protocol.ProactiveServer
-import app.pickleclone.protocol.Provider
 import app.pickleclone.protocol.RedeemRequest
 import app.pickleclone.protocol.ServerPeerTalk
 import app.pickleclone.protocol.SessionManager
@@ -117,6 +116,9 @@ class AppController(
 
     private val _screen = MutableStateFlow<Screen>(Screen.Loading)
     val screen: StateFlow<Screen> = _screen
+
+    private val _loginWays = MutableStateFlow<LoginWays>(LoginWays.Default)
+    val loginWays: StateFlow<LoginWays> = _loginWays
 
     private val _effects = Channel<Effect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
@@ -225,6 +227,16 @@ class AppController(
         }
     }
 
+    /** 로그인 화면을 띄울 때 부른다. 한 번 읽은 답은 다시 못 읽어도 남긴다. */
+    suspend fun loadLoginWays() {
+        val read = when (val r = api.authMethods()) {
+            is ApiResult.Ok -> LoginWays.of(r.value)
+            is ApiResult.Failure -> if (r.status == 404) LoginWays.Default else LoginWays.Unreadable
+            is ApiResult.NetworkError -> LoginWays.Unreadable
+        }
+        if (read != LoginWays.Unreadable || _loginWays.value !is LoginWays.Known) _loginWays.value = read
+    }
+
     /** 「이미 가입했어요」: 코드 없이 로그인 화면으로. */
     fun haveAccount() {
         _screen.value = Screen.Login(inviteToken = null)
@@ -267,7 +279,7 @@ class AppController(
         _screen.value = Screen.Invite()
     }
 
-    fun chooseProvider(provider: Provider) {
+    fun chooseProvider(provider: String) {
         val cur = _screen.value as? Screen.Login ?: return
         val verifier = newVerifier()
         store.setPendingVerifier(verifier)

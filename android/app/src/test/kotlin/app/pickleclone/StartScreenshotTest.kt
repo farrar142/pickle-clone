@@ -44,6 +44,8 @@ class StartScreenshotTest {
         "start-02-invite" to { InviteScreen(null, false, {}, {}, linkCode = "PKL-7Q2M") },
         "start-03-invite-error" to { InviteScreen(UiError.InviteInvalid, false, {}, {}, linkCode = "PKL-0000") },
         "start-04-login" to { LoginScreen(null, false, {}, {}) },
+        "start-04b-invite-code" to { InviteScreen(null, false, {}, {}, onUseCode = {}) },
+        "start-04c-access-code" to { SelfCodeScreen(null, false, {}, onChangeServer = null, onBack = {}) },
         "start-05-terms" to { TermsScreen(null, false) {} },
         "start-06-profile" to { ProfileScreen(null, false) { _, _ -> } },
         "start-08-pickle-name" to { PickleNameScreen(null, false) {} },
