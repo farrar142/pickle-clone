@@ -26,14 +26,13 @@ export interface PcDeps {
 
 export const isPcUser = (pc: PcDeps | undefined, userId: string): boolean => !!pc && (pc.userIds.includes('*') || pc.userIds.includes(userId));
 
-/** 내 탭 도구를 싣기 시작한 PC 프로그램 버전. 도구를 더하는 일이 정하고, 그 전에는 어느 PC 도 지원하지 않는다. */
-export const PC_TABS_MIN_VERSION: string | null = null;
+/** 내 탭 도구를 싣기 시작한 PC 프로그램 버전. */
+export const PC_TABS_MIN_VERSION = '0.2.0';
 
-export const pcTabsSupport = (version: string, min: string | null = PC_TABS_MIN_VERSION): PcTabsSupport => (min === null ? 'none' : isOlderVersion(version, min) ? 'outdated' : 'usable');
+export const pcTabsSupport = (version: string): PcTabsSupport => (isOlderVersion(version, PC_TABS_MIN_VERSION) ? 'outdated' : 'usable');
 
-/** 이 작업의 PC 가 내 탭을 다룰 수 있는가. 지원 버전이 정해지기 전에는 PC 를 묻지 않는다. */
+/** 이 작업의 PC 가 내 탭을 다룰 수 있는가. PC 를 아직 고르지 않았으면 'none'. */
 export async function pcTabsOf(db: Db, pc: PcDeps, userId: string, taskId: string): Promise<PcTabsSupport> {
-  if (PC_TABS_MIN_VERSION === null) return 'none';
   const [task] = await db.select({ pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, taskId));
   const found = task?.pcId ? (await pc.directory.list(userId)).find((p) => p.id === task.pcId) : undefined;
   return found ? pcTabsSupport(found.version) : 'none';
@@ -99,6 +98,10 @@ const LABELS: Record<string, [string, string]> = {
   pc_delete: ['PC 에서 지웠어요', 'PC 에서 지우지 못했어요'],
   pc_send_file: ['파일을 보관함에 보냈어요', '파일을 보관함에 보내지 못했어요'],
   pc_run: ['PC 에서 명령을 실행했어요', 'PC 에서 명령을 실행하지 못했어요'],
+  browser_tabs: ['열어 둔 탭 목록을 봤어요', '열어 둔 탭 목록을 보지 못했어요'],
+  browser_use_tab: ['열어 둔 탭에 붙었어요', '열어 둔 탭에 붙지 못했어요'],
+  browser_show_tab: ['탭을 앞으로 가져왔어요', '탭을 앞으로 가져오지 못했어요'],
+  browser_close_tabs: ['탭을 닫았어요', '탭을 닫지 못했어요'],
 };
 
 const labelOf = (tool: string, input: unknown, ok: boolean): string => LABELS[tool]?.[ok ? 0 : 1] ?? stepLabel(tool, input, { failed: !ok });
@@ -243,18 +246,21 @@ interface PcCommandRow {
 
 /**
  * PC 로 보내기 전에 「결과 모름」으로 적어 둔다: 답이 없이 끊겨도 기록에 남는다. 같은 (taskId, seq)는 한 줄이다.
- * `discard` 는 PC 가 받지 않았거나 묻기만 한 때에 이번에 만든 줄을 지운다. 브라우저 단계는 적지 않는다.
+ * `discard` 는 PC 가 받지 않았거나 묻기만 한 때에 이번에 만든 줄을 지운다.
+ * 브라우저 단계는 적지 않는다. 탭 닫기만 개수를 적는다(제목·주소는 남기지 않는다).
  */
 async function openPcCommand(db: Db, c: PcCommandRow) {
   const { input, ...rest } = c;
   const same = and(eq(pcCommands.taskId, c.taskId), eq(pcCommands.seq, c.seq));
-  const skip = c.tool.startsWith('browser_');
-  const detail = redactPc(String(input.command ?? input.path ?? input.kind ?? '')).slice(0, PC_LIMITS.commandChars);
+  const skip = c.tool.startsWith('browser_') && c.tool !== 'browser_close_tabs';
+  const tabCount = (n: number): string => `탭 ${n}개`;
+  const detail = Array.isArray(input.tabs) ? tabCount(input.tabs.length) : redactPc(String(input.command ?? input.path ?? input.kind ?? '')).slice(0, PC_LIMITS.commandChars);
   const existing = skip ? [] : await db.select({ id: pcCommands.id }).from(pcCommands).where(same);
   if (!skip && existing.length === 0) await db.insert(pcCommands).values({ ...rest, detail, outcome: 'unknown' });
   return {
-    settle: async (outcome: PcOutcome, exitCode?: number) => {
-      if (!skip) await db.update(pcCommands).set({ outcome, exitCode: exitCode ?? null }).where(same);
+    /** `closed` 는 PC 가 실제로 닫은 탭 수. */
+    settle: async (outcome: PcOutcome, exitCode?: number, closed?: number) => {
+      if (!skip) await db.update(pcCommands).set({ outcome, exitCode: exitCode ?? null, ...(closed === undefined ? {} : { detail: tabCount(closed) }) }).where(same);
     },
     discard: async () => {
       if (!skip && existing.length === 0) await db.delete(pcCommands).where(same);
@@ -361,6 +367,26 @@ async function send(ctx: PcContext, pcId: string, call: PcCall, timeoutMs: numbe
   }
 }
 
+const DECLINED_TEXT = '사용자가 이 작업에서 이미 거절해 다시 묻지 않았고 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
+
+const originOf = (url: string): string => (URL.canParse(url) ? new URL(url).origin : '');
+
+/** 이 작업에서 「하지 않기」한 탭·사이트·닫기 목록인가(명세 08 §8 「내 탭의 허락」). */
+async function declinedBefore(db: Db, taskId: string, tool: string, ask: { folder: string; targets?: ReadonlyArray<{ tab: number }> | undefined }): Promise<boolean> {
+  if (!tool.startsWith('browser_')) return false;
+  const rows = await db
+    .select({ pc: permissionRequests.pc })
+    .from(permissionRequests)
+    .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.kind, 'pc'), eq(permissionRequests.optionId, 'deny')));
+  const declined = rows.flatMap((r) => (r.pc?.type === 'approve' && r.pc.request.tool.startsWith('browser_') ? [r.pc.request] : []));
+  const closing = tool === 'browser_close_tabs';
+  if (ask.targets) {
+    return declined.some((d) => (d.tool === 'browser_close_tabs') === closing && ask.targets!.every((t) => d.targets?.some((x) => x.tab === t.tab)));
+  }
+  const site = originOf(ask.folder);
+  return !!site && declined.some((d) => !d.targets && originOf(d.folder) === site);
+}
+
 const TAB_TOOLS: ReadonlySet<PcToolName> = new Set(['browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs']);
 
 /** PC 도구 하나. `seq` 는 PC 가 같은 일을 두 번 하지 않게 하는 순번이라 다시 보낼 때도 같은 값이다. */
@@ -416,6 +442,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   switch (reply.status) {
     case 'ask': {
       await history.discard();
+      if (await declinedBefore(ctx.db, ctx.taskId, tool, reply.ask)) return failed(tool, input, DECLINED_TEXT);
       const [asked] = await ctx.db.select({ n: count() }).from(permissionRequests).where(and(eq(permissionRequests.taskId, ctx.taskId), eq(permissionRequests.kind, 'pc'), sql`${permissionRequests.pc}->>'type' = 'approve'`));
       if (asked!.n >= PC_APPROVALS_PER_TASK) return failed(tool, input, `이 작업에서 더 승인을 받을 수 없다(${PC_APPROVALS_PER_TASK}번). 지금까지의 결과로 마무리한다.`);
       const { nonce, expiresAt, folder, reasons } = reply.ask;
@@ -433,12 +460,12 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     case 'done': {
       const { ok, output } = reply;
       if (takeover?.ok && ok) return { wait: takeoverWait(ctx, pc, takeover.value.reason, hostOf(output.pageUrl)) };
-      await history.settle(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode);
+      await history.settle(ok ? (approval ? 'approved' : 'ran') : 'failed', output.exitCode, output.closed);
       const kept = ok && output.file ? `\n${await keepFile(ctx, output.file)}` : '';
       return {
         outcome: {
           ok,
-          label: labelOf(tool, input, ok),
+          label: ok && output.closed !== undefined ? `탭 ${output.closed}개를 닫았어요` : labelOf(tool, input, ok),
           text: clip(output.text) + kept,
           ...(output.image ? { image: { mime: output.image.mime, data: Buffer.from(output.image.data, 'base64') } } : {}),
           ...(output.pageUrl ? { pageUrl: output.pageUrl } : {}),
