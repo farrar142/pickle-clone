@@ -3,6 +3,7 @@ package kr.co.sandcorp.pickle
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -130,7 +131,7 @@ class TakeoverPhoneScreenshotTest {
         val api = PickleApi(server.baseUrl)
         val sessions = SessionManager(api, InMemorySessionStore())
         sessions.signIn(RedeemResponse("access", "refresh", 3600, UserSummary("u1", "u@example.test", "u")))
-        val takeovers = Takeovers(api, sessions, CoroutineScope(Dispatchers.Unconfined), "https://live.example.test", now = { 0 })
+        val takeovers = Takeovers(api, sessions, CoroutineScope(Dispatchers.Main.immediate), "https://live.example.test", now = { 0 })
         val bundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/takeover-card.bundle.json").readText())!!
         fun card(status: String, holdUntil: String?, doneText: String?, actions: TakeoverCardActions): @Composable () -> Unit {
             fun json(v: String?) = v?.let { "\"$it\"" }
@@ -160,7 +161,10 @@ class TakeoverPhoneScreenshotTest {
         screen("takeover-closed", "not_pending", "끝난 요청이에요")
         rule.runOnIdle { takeovers.hide() }
         screen("takeover-full", "ready", "checkout.shop.example")
-        rule.waitUntil(5_000) { takeovers.open.value?.engine?.state?.value?.page != null }
+        rule.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            takeovers.open.value?.engine?.state?.value?.page != null
+        }
         val engine = takeovers.open.value!!.engine
         rule.runOnIdle {
             engine.pageState(1, "ready")
