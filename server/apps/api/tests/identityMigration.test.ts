@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authIdentities, migrationsFolder, users } from '@pickle/db';
-import { appPair, createHarness, login, newInvite, type Harness } from './helpers.js';
+import { appPair, createHarness, login, type Harness } from './helpers.js';
 
 /** 앞 판이 쓰던 공급자 값을 흉내 낸 것. */
 const OLD = 'previous-idp';

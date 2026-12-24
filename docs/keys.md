@@ -98,7 +98,17 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 
 ### 외부 로그인(OIDC)
 
-코드가 읽는 이름은 `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
+발급자 콘솔에서 client 를 만들고 돌아올 주소(`<PUBLIC_BASE_URL>/auth/callback/<이름>`)를 등록한 뒤 `.env` 에 적는다. 이름은 아래 `main` 처럼 정한다. 설정 키의 전체 목록은 [명세 09 §4](spec/09-login.md).
+
+```
+OIDC_PROVIDERS=main
+OIDC_MAIN_ISSUER=<발급자 주소. discovery 의 issuer 와 글자 그대로>
+OIDC_MAIN_CLIENT_ID=<콘솔에서 받은 값>
+OIDC_MAIN_CLIENT_SECRET=<콘솔에서 받은 값>
+OIDC_MAIN_BUTTONS=main:계속하기
+```
+
+`bash deploy/check-login.sh <.env 경로>` 로 올리기 전에 확인한다.
 
 ### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
 
