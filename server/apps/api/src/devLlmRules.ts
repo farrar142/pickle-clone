@@ -5,6 +5,7 @@
 
 import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
+import { DEV_ORDER_ITEM_LABEL } from './devShopFixtures.js';
 import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
 
@@ -478,7 +479,7 @@ function approvedCart(t: Task): Cart | null {
   const ask = t.all.slice(changes(t).at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission' && !e.failed) as Call | undefined;
   const rows = (ask?.input.rows ?? []) as Array<{ label: string; value: string }>;
   if (rows.some((r) => r.label === '결제 수단')) return null;
-  const items = itemsIn(rows.find((r) => r.label === '상품')?.value ?? '');
+  const items = itemsIn(rows.find((r) => r.label === DEV_ORDER_ITEM_LABEL)?.value ?? '');
   return items.length > 0 ? Object.fromEntries(items.map((i) => [i.name, i.qty ?? 1])) : null;
 }
 
@@ -486,7 +487,7 @@ const askOrder = (cart: Cart): Block[] => [
   use('ask_permission', {
     emoji: '🛒',
     title: `${cartLine(cart)} 주문`.slice(0, 40),
-    rows: [{ label: '가게', value: '쿠키 가게' }, { label: '상품', value: cartLine(cart).slice(0, 80) }, { label: '금액', value: won(totalOf(cart)) }],
+    rows: [{ label: '가게', value: '쿠키 가게' }, { label: DEV_ORDER_ITEM_LABEL, value: cartLine(cart).slice(0, 80) }, { label: '금액', value: won(totalOf(cart)) }],
     options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }],
   }),
 ];
@@ -632,7 +633,7 @@ function pay(t: Task, other: boolean): Block[] {
     return [use('ask_permission', {
       emoji: '💳',
       title: '쿠키 세트 결제',
-      rows: [{ label: '상품', value: '쿠키 세트 1개' }, { label: '금액', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
+      rows: [{ label: DEV_ORDER_ITEM_LABEL, value: '쿠키 세트 1개' }, { label: '금액', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
       options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
     })];
   }

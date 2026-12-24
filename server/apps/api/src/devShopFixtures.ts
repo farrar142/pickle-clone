@@ -12,6 +12,9 @@ export const DEV_SHOP_ACCOUNTS = {
   'sms@example.test': 'sms',
 } as const;
 
+/** dev 모델이 주문 카드에 쓰는 물건 줄의 이름. 스테이징 확인(scripts/staging/check.mjs)이 이 이름으로 카드를 찾는다. */
+export const DEV_ORDER_ITEM_LABEL = '상품';
+
 /** base32. */
 export const DEV_SHOP_TOTP_SECRET = 'PICKLEFAKETOTPSECRET';
 
