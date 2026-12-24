@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 
@@ -58,24 +60,71 @@ fun ScreenHeader(
     line: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(
-                start = if (onBack != null) PickleTheme.spacing.xs else PickleTheme.spacing.screenHorizontal,
-                end = PickleTheme.spacing.xs,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(PickleIcons.ArrowBack), stringResource(R.string.ds_back), Modifier.size(PickleTheme.sizes.icon))
-                }
+    val large = isLargeText()
+    val pad = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(
+        start = if (onBack != null) PickleTheme.spacing.xs else PickleTheme.spacing.screenHorizontal,
+        end = PickleTheme.spacing.xs,
+    )
+    val back: @Composable () -> Unit = {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(painterResource(PickleIcons.ArrowBack), stringResource(R.string.ds_back), Modifier.size(PickleTheme.sizes.icon))
             }
-            Text(title, Modifier.weight(1f).semantics { heading() }, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge)
-            actions()
+        }
+    }
+    val heading: @Composable (Modifier) -> Unit = {
+        Text(
+            title,
+            it.semantics { heading() },
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleLarge,
+            maxLines = if (large) 2 else Int.MAX_VALUE,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    Column(modifier.fillMaxWidth()) {
+        if (large) {
+            LargeHeader(pad, back, { heading(Modifier) }, actions)
+        } else {
+            Row(pad, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                back()
+                heading(Modifier.weight(1f))
+                actions()
+            }
         }
         if (line) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** 큰 글씨 머리: 제목이 단추 사이에 한 줄로 안 들어가면 단추 아래 온 폭에 둔다(낱말이 쪼개지지 않게). */
+@Composable
+private fun LargeHeader(modifier: Modifier, back: @Composable () -> Unit, title: @Composable () -> Unit, actions: @Composable RowScope.() -> Unit) {
+    val gap = PickleTheme.spacing.sm
+    val inset = PickleTheme.spacing.screenHorizontal
+    val startInset = PickleTheme.spacing.xs
+    Layout(
+        contents = listOf(back, title, { Row(verticalAlignment = Alignment.CenterVertically, content = actions) }),
+        modifier = modifier,
+    ) { (backs, titles, actionRows), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val gapPx = gap.roundToPx()
+        val backPlaced = backs.firstOrNull()?.measure(loose)
+        val actionsPlaced = actionRows.first().measure(loose)
+        val left = backPlaced?.let { it.width + gapPx } ?: 0
+        val right = if (actionsPlaced.width > 0) actionsPlaced.width + gapPx else 0
+        val room = (constraints.maxWidth - left - right).coerceAtLeast(0)
+        val below = titles.first().maxIntrinsicWidth(Constraints.Infinity) > room
+        // 머리의 시작 여백은 단추 몫(xs)이라, 아래 줄의 제목은 본문 여백에 맞춰 들여쓴다.
+        val indent = if (backPlaced != null) (inset - startInset).roundToPx() else 0
+        val end = (inset - startInset).roundToPx()
+        val titlePlaced = titles.first().measure(loose.copy(maxWidth = if (below) (constraints.maxWidth - indent - end).coerceAtLeast(0) else room))
+        val top = maxOf(backPlaced?.height ?: 0, actionsPlaced.height, if (below) 0 else titlePlaced.height, constraints.minHeight)
+        val height = if (below) top + titlePlaced.height + gapPx else top
+        layout(constraints.maxWidth, height) {
+            backPlaced?.placeRelative(0, (top - backPlaced.height) / 2)
+            actionsPlaced.placeRelative(constraints.maxWidth - actionsPlaced.width, (top - actionsPlaced.height) / 2)
+            if (below) titlePlaced.placeRelative(indent, top) else titlePlaced.placeRelative(left, (top - titlePlaced.height) / 2)
+        }
     }
 }
 

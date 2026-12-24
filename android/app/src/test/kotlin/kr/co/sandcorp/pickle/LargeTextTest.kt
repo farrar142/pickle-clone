@@ -9,8 +9,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.FileName
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.ScreenHeader
 import kr.co.sandcorp.pickle.designsystem.TopTabs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 좁은 폭에서 탭과 파일 이름: 보통 글씨는 그대로, 큰 글씨는 다 읽힌다. */
+/** 좁은 폭에서 머리 제목·탭·파일 이름: 보통 글씨는 그대로, 큰 글씨는 다 읽힌다. */
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w320dp-h640dp")
@@ -37,12 +40,26 @@ class LargeTextTest {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
                 PickleTheme {
                     androidx.compose.foundation.layout.Column {
+                        ScreenHeader("가람님 피클", onBack = {}, actions = { PickleButton("그만하기", {}, kind = ButtonKind.TextDanger) })
                         TopTabs(listOf("내가 알려 준 것", "메일·일정에서 알게 된 것"), 0, {})
                         FileName(name, MaterialTheme.typography.titleSmall)
                     }
                 }
             }
         }
+    }
+
+    @Test
+    fun 보통_글씨에서는_머리_제목이_단추와_한_줄이다() {
+        show(1f)
+        assertTrue(bounds("가람님 피클").right <= bounds("그만하기").left)
+    }
+
+    @Test
+    fun 큰_글씨에서는_머리_제목이_단추_아래_한_줄에_선다() {
+        show(2f)
+        assertTrue(bounds("그만하기").bottom <= bounds("가람님 피클").top)
+        assertTrue(bounds("가람님 피클").height < 64.dp)
     }
 
     private fun bounds(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot()
