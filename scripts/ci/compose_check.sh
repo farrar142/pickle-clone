@@ -255,4 +255,9 @@ if (bridged.join() !== "claude-bridge,worker") { console.error("✗ 셀프 서�
 const withToken = Object.entries(s).filter(([, v]) => v.environment?.CLAUDE_CODE_OAUTH_TOKEN !== undefined && v.environment.CLAUDE_CODE_OAUTH_TOKEN !== "").map(([n]) => n);
 if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
 '
+# 연습용 메일함의 화면은 서버 컴퓨터에서만 연다.
+docker compose -f compose.self.yaml --env-file /dev/null --profile mail config --format json | node -e '
+const ports = JSON.parse(require("fs").readFileSync(0, "utf8")).services.mailpit.ports.map((p) => `${p.host_ip}:${p.target}`);
+if (ports.join() !== "127.0.0.1:8025") { console.error("✗ 메일함이 여는 포트가 다르다: " + ports); process.exit(1); }
+'
 echo "✓ compose 검사 통과"

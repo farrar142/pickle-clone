@@ -107,6 +107,32 @@ docker compose -f compose.self.yaml logs setup
 
 `logs setup` 의 접속 코드를 넣고 「들어가기」. 약관, 이름과 생년월일, 피클 이름을 차례로 정하면 채팅이다.
 
+### 이메일로 가입하기(선택)
+
+접속 코드 대신 이메일·비밀번호로 계정을 만든다. 연습용 메일함(Mailpit)을 쓰면 가입이나 키 없이 되고, 메일은 밖으로 나가지 않는다.
+
+1. `.env` 에 아래를 더한다. `COMPOSE_PROFILES` 는 한 줄만 읽히므로, 이미 있으면 뒤에 `,mail` 을 붙인다(예: `stub,mail`).
+
+   ```
+   LOGIN_METHODS=password,code
+   COMPOSE_PROFILES=mail
+   MAIL_PRESET=mailpit
+   ```
+
+2. 다시 띄우고 초대 코드를 받는다. 코드 하나로 한 사람이 가입한다.
+
+   ```sh
+   docker compose -f compose.self.yaml up -d --build
+   docker compose -f compose.self.yaml run --rm api invite
+   ```
+
+3. 앱에서 초대 코드를 넣고 「이메일로 가입」. 확인 코드는 **서버 컴퓨터의** 브라우저에서 <http://localhost:8025> 를 열면 보인다.
+4. 가입 끝에 나오는 복구 코드를 저장한다. 메일을 못 받을 때 쓴다.
+
+실제 메일로 보내려면 `MAIL_PRESET` 을 `gmail`·`naver` 등으로 바꾸고 `MAIL_USER`·`MAIL_PASSWORD` 를 넣는다([값](spec/09-login.md#7-메일)). `docker compose -f compose.self.yaml run --rm api mail-test <받을 주소>` 로 어디서 막히는지 볼 수 있다. `PUBLIC_BASE_URL` 을 둔 서버는 연습용 메일함으로는 시작하지 않는다.
+
+계정 명령: `docker compose -f compose.self.yaml run --rm api account list`(그 밖에 `recover <이메일>`, `logout <id>`).
+
 ## 쓰면서
 
 - 푸시 알림은 오지 않는다. 허락 카드와 결과는 앱을 열면 보인다.
