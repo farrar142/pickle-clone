@@ -15,6 +15,10 @@ export interface TabFacts {
   pickle: boolean;
   /** 읽기·누르기·입력을 할 수 없는 화면(`chrome:`·`file:`·웹 스토어 등). 닫기·앞으로는 된다. */
   unusable: boolean;
+  /** 다룰 수 없는 까닭(없으면 화면 종류 때문). */
+  why?: string;
+  /** 도구가 도는 동안 이 번호의 내 탭이 연 탭이다. 승인을 물려받는다. */
+  from?: number;
 }
 
 export interface UserTabs {
@@ -52,12 +56,21 @@ export interface TabApprovals {
   /** 집 안 주소를 이 사이트에 받았는가. */
   home(taskId: string, url: string): boolean;
   remember(taskId: string, targets: readonly PcTab[], reasons: readonly AskReason[]): void;
+  /** 내 탭이 연 탭은 연 탭의 「매번」 승인을 처음 한 번 그 출처로 물려받는다. */
+  inherit(taskId: string, from: number, tab: number, url: string): void;
 }
 
 export function createTabApprovals(sites: SiteStore): TabApprovals {
   const attached = new Set<string>();
   const key = (taskId: string, tab: number, origin: string): string => `${taskId} ${tab} ${origin}`;
+  const inherited = new Set<string>();
   return {
+    inherit: (taskId, from, tab, url) => {
+      const child = `${taskId} ${tab}`;
+      if (inherited.has(child) || ![...attached].some((k) => k.startsWith(`${taskId} ${from} `))) return;
+      inherited.add(child);
+      attached.add(key(taskId, tab, originOf(url)));
+    },
     attached: (taskId, tab, url) => {
       const origin = originOf(url);
       return attached.has(key(taskId, tab, origin)) || attached.has(key(taskId, tab, origin.replace(/^https:/, 'http:')));

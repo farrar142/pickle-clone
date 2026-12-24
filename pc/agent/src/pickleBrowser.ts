@@ -1,7 +1,7 @@
 import { BrowserSession, type BrowserOptions } from '@pickle/computer/browser';
 import type { Bridge } from './bridge.js';
 import { startRelay, type RelayOptions } from './relay.js';
-import { createUserTabs, type UserTabs } from './userTabs.js';
+import { createUserTabs, type ChromeTabs } from './userTabs.js';
 
 /** 크롬을 연 뒤 확장이 붙기를 기다리는 한도. */
 export const EXTENSION_WAIT_MS = 20_000;
@@ -15,8 +15,14 @@ export interface PickleBrowser {
   /** 내 탭 빌리고 돌려주기(§6). 빌린 탭은 `session` 의 새 화면으로 들어온다. */
   borrow?(tabId: number, task: string): Promise<string>;
   release?(): Promise<void>;
+  /** 붙어 있는 탭의 targetId. */
+  targetOf?(tabId: number): string | undefined;
+  /** 빌린 탭의 문서 요청을 멈춰 보기 시작하고 끝낸다. */
+  watch?(tabId: number, on: boolean): Promise<void>;
+  /** 도구가 내 탭에서 도는 동안 그 탭이 연 새 탭을 따라간다. */
+  acting?(on: boolean): Promise<void>;
   /** 내 탭 목록·앞으로·닫기(§6). */
-  tabs?: UserTabs;
+  tabs?: ChromeTabs;
   close(): Promise<void>;
 }
 
@@ -36,10 +42,10 @@ export async function connectPickleBrowser(
     return bridge.connected(timeoutMs);
   });
   const tabs = createUserTabs(bridge.link);
-  const onDetached = (reason: string): void => {
+  const onDetached = (reason: string, tabId?: number): void => {
     // 확장과 끊기면 크롬이 다시 켜졌을 수 있다.
     if (reason === 'gone') tabs.reset();
-    o.relay?.onDetached?.(reason);
+    o.relay?.onDetached?.(reason, tabId);
   };
   const relay = await startRelay(bridge.link, { ...o.relay, userAgent, onDetached });
   try {
@@ -54,6 +60,11 @@ export async function connectPickleBrowser(
       },
       borrow: (tabId, task) => relay.borrow(tabId, task),
       release: () => relay.release(),
+      targetOf: (tabId) => relay.targetOf(tabId),
+      watch: (tabId, on) => relay.watch(tabId, on),
+      async acting(on) {
+        await bridge.link.request('acting', { value: on });
+      },
       tabs,
       async close() {
         await session.close();

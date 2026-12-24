@@ -26,7 +26,7 @@ export type ExtensionEvent =
   | { type: 'gone' };
 
 export interface ExtensionLink {
-  request(op: 'createTab' | 'closeTab' | 'borrow' | 'release' | 'listTabs' | 'showTab' | 'closeTabs' | 'send' | 'resume' | 'status' | 'raise' | 'holdAll' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
+  request(op: 'createTab' | 'closeTab' | 'borrow' | 'release' | 'listTabs' | 'tabInfo' | 'showTab' | 'closeTabs' | 'surfaceTab' | 'acting' | 'send' | 'resume' | 'status' | 'raise' | 'holdAll' | 'uninstall', args: Record<string, unknown>): Promise<unknown>;
   onEvent(listener: (e: ExtensionEvent) => void): void;
 }
 
@@ -99,6 +99,10 @@ export interface Relay {
   borrow(tabId: number, task: string): Promise<string>;
   /** 빌린 탭을 모두 뗀다. */
   release(): Promise<void>;
+  /** 붙어 있는 탭(피클 탭·빌린 탭)의 targetId. */
+  targetOf(tabId: number): string | undefined;
+  /** 빌린 탭의 문서 요청을 멈춰 보기 시작하고 끝낸다. 내 탭은 누르기·입력이 도는 동안만 본다. */
+  watch(tabId: number, on: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -114,7 +118,9 @@ export interface RelayOptions {
   /** 문서의 답이 온 뒤. false 면 그 화면(프레임)을 비운다. */
   arrived?: (arrival: Arrival) => boolean;
   /** 확장이 탭에서 떨어졌다. 사용자가 알림 띠에서 「취소」하면 `canceled_by_user`. */
-  onDetached?: (reason: string) => void;
+  onDetached?: (reason: string, tabId?: number) => void;
+  /** 빌린 탭이 새 탭을 열었다. 그것도 빌린 탭이다. */
+  onOpened?: (tabId: number, openerTabId: number) => void;
 }
 
 export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<Relay> {
@@ -156,11 +162,17 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
     await link.request('send', { tabId, sessionId, method, params: { requestId, ...extra } }).catch(() => {});
   };
 
+  const release = async (): Promise<void> => {
+    if ([...tabs.values()].some((t) => t.borrowed)) await link.request('release', {});
+  };
+
   const inspect = (tab: Tab, sessionId: string | undefined, params: Record<string, unknown>): void => {
     const { type, frameId, response } = params as { type?: string; frameId?: string; response?: { url: string; remoteIPAddress?: string; remotePort?: number } };
-    if (tab.borrowed || !o.arrived || type !== 'Document' || !response) return;
+    if (!o.arrived || type !== 'Document' || !response) return;
     const frame = frameId !== tab.info.targetId;
     if (o.arrived({ url: response.url, address: response.remoteIPAddress, port: response.remotePort, frame })) return;
+    // 내 탭은 비우거나 닫지 않고 뗀다.
+    if (tab.borrowed) return void release().catch(() => {});
     void link.request('send', { tabId: tab.tabId, sessionId, method: 'Page.navigate', params: { url: 'about:blank', ...(frame ? { frameId } : {}) } }).catch(() => {});
   };
 
@@ -201,13 +213,14 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
       tabs.set(e.tabId, tab);
       sessions.set(tab.sessionId, { kind: 'tab', tab });
       // 멈춰 보지 못하는 탭은 쓰지 않는다.
+      if (e.borrowed && e.openerTabId !== undefined && tabs.get(e.openerTabId)?.borrowed) o.onOpened?.(e.tabId, e.openerTabId);
       tab.ready = (tab.borrowed ? Promise.resolve() : guard(e.tabId)).then(
         () => autoAttach && tabs.get(e.tabId) === tab && announce(tab),
         () => link.request('closeTab', { tabId: e.tabId }).catch(() => {}),
       );
     } else if (e.type === 'detached') {
       forget(e.tabId);
-      o.onDetached?.(e.reason);
+      o.onDetached?.(e.reason, e.tabId);
     } else if (e.type === 'popupHeld') {
       void popupHeld(e.tabId, e.url).catch(() => {});
     } else if (e.type === 'log') {
@@ -363,10 +376,6 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
   // 확장이 앞서 쓰던 탭을 알려 온다. 새 창 막기는 요청을 멈춰 볼 때만.
   await link.request('resume', { hold: !!o.gate });
 
-  const release = async () => {
-    if ([...tabs.values()].some((t) => t.borrowed)) await link.request('release', {});
-  };
-
   return {
     async borrow(tabId, task) {
       await link.request('borrow', { tabId, task });
@@ -376,6 +385,12 @@ export async function startRelay(link: ExtensionLink, o: RelayOptions): Promise<
       return tab.info.targetId;
     },
     release,
+    targetOf: (tabId) => tabs.get(tabId)?.info.targetId,
+    async watch(tabId, on) {
+      if (!tabs.get(tabId)?.borrowed) return;
+      if (on) await guard(tabId);
+      else await link.request('send', { tabId, method: 'Fetch.disable', params: {} });
+    },
     url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/${token}`,
     async close() {
       // 중계가 닫히면 내 탭에 붙어 있지 않는다. 확장과 끊겼으면 확장이 스스로 뗀다.

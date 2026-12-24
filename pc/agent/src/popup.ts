@@ -21,7 +21,7 @@ export function bindPopup(
     else if (c.command === 'disconnect') {
       runtime.cancelAll();
       o.disconnect();
-    } else {
+    } else if (c.command === 'lower') {
       // 낮추기만 된다. 올리는 것은 폰의 서명뿐이다.
       runtime.fixed = lowestLevel(runtime.fixed ?? c.level, c.level);
       o.saveFixed(runtime.fixed);

@@ -14,6 +14,14 @@ export interface ChromeTab {
   url: string;
 }
 
+export interface TabInfo {
+  title: string;
+  url: string;
+  frames: string[];
+  pickle: boolean;
+  discarded: boolean;
+}
+
 export interface UserTab {
   /** PC 프로그램이 매긴 번호. */
   tab: number;
@@ -66,7 +74,7 @@ export function shownUrl(url: string): string | undefined {
 }
 
 /** 크롬이 디버거를 붙이지 않는 웹 화면(웹 스토어). */
-const STORE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)([/?#]|$)/;
+export const STORE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)([/?#]|$)/;
 
 export function createUserTabs(link: Pick<ExtensionLink, 'request'>) {
   let next = 0;
@@ -94,6 +102,17 @@ export function createUserTabs(link: Pick<ExtensionLink, 'request'>) {
       tabIds.clear();
     },
     tabIdOf,
+    number,
+    /** 탭 하나의 지금 사실. 닫혔으면 null. */
+    async info(tab: number): Promise<TabInfo | null> {
+      const tabId = tabIds.get(tab);
+      if (tabId === undefined) return null;
+      return ((await link.request('tabInfo', { tabId })) as { tab: TabInfo | null }).tab;
+    },
+    /** 누르기·찍기 전에 가려진 탭을 그 창 안에서 올린다. 올렸으면 true. */
+    async surface(tab: number): Promise<boolean> {
+      return ((await link.request('surfaceTab', { tabId: tabIdOf(tab) })) as { raised: boolean }).raised;
+    },
     async list(query?: string): Promise<{ tabs: UserTab[]; more: number }> {
       const { tabs } = (await link.request('listTabs', {})) as { tabs: ChromeTab[] };
       const windows = [...new Set(tabs.map((t) => t.windowId))];
@@ -135,4 +154,4 @@ export function createUserTabs(link: Pick<ExtensionLink, 'request'>) {
   };
 }
 
-export type UserTabs = ReturnType<typeof createUserTabs>;
+export type ChromeTabs = ReturnType<typeof createUserTabs>;

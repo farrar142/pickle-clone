@@ -27,7 +27,7 @@ export async function windowsInfo(kind: string): Promise<string> {
 
 export const downloaded = (path: string): Promise<boolean> => stat(`${path}:Zone.Identifier`).then(() => true, () => false);
 
-export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'userId' | 'phonePublicKey' | 'now'> {
+export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'userId' | 'phonePublicKey' | 'now' | 'onRelease'> {
   places: PolicyPlaces;
   /** 실행 기록·오염 기록을 두는 폴더. PC 프로그램 폴더 안이어야 파일 도구가 닿지 않는다. */
   stateDir: string;
@@ -39,10 +39,12 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
   browser?: (sites: SiteStore) => Execute;
   /** 사용자가 열어 둔 탭. 없으면 내 탭 도구는 할 수 없는 일이다. */
   tabs?: UserTabs;
+  /** 도구 하나가 시작하거나 끝났다. 내 탭을 쉬게 두는 시간을 잰다. */
+  onTool?: (taskId: string, running: boolean) => void;
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsRuntime({ places, stateDir, addresses, browser, tabs, onRunning, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
+export function createWindowsRuntime({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
   const exe = windowsPowerShell(systemRoot);
@@ -67,9 +69,11 @@ export function createWindowsRuntime({ places, stateDir, addresses, browser, tab
     execute: async (call, context) => {
       if (running++ === 0) onRunning?.(true);
       if (context.approvedTargets) approvals.remember(call.taskId, context.approvedTargets, context.approvedFor ?? []);
+      onTool?.(call.taskId, true);
       try {
         return await pick(call.tool)(call, context);
       } finally {
+        onTool?.(call.taskId, false);
         if (--running === 0) onRunning?.(false);
       }
     },

@@ -26,6 +26,7 @@ const userReady = Promise.all([chrome.storage.session.get(['borrowed', 'left', '
 /** 「내 탭 다루기」. 이 크롬에서만 켜고 끈다. */
 let userTabs = true;
 let profile;
+let acting = false;
 /** PC 프로그램이 다른 프로필의 확장과 일하고 있다. */
 let refused = false;
 const rememberBorrowed = () => chrome.storage.session.set({ borrowed: [...borrowed], left: [...left], task });
@@ -134,6 +135,7 @@ const ops = {
     return {};
   },
   async status({ value }) {
+    void reloadIfOutdated(value.version);
     status = value;
     showPopup();
     return {};
@@ -194,6 +196,33 @@ const ops = {
     await chrome.windows.update(windowId, { focused: true, ...(window.state === 'minimized' ? { state: 'normal' } : {}) });
     return {};
   },
+  /** 판정에 쓰는 탭 하나의 지금 사실. 닫혔으면 null. */
+  async tabInfo({ tabId }) {
+    await userReady;
+    if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
+    const t = await chrome.tabs.get(tabId).catch(() => null);
+    if (!t || t.incognito) return { tab: null };
+    const frames = ((await chrome.webNavigation.getAllFrames({ tabId }).catch(() => [])) ?? []).filter((f) => f.frameId !== 0).map((f) => f.url);
+    return { tab: { title: t.title ?? '', url: t.url || t.pendingUrl || '', frames, pickle: mine.has(tabId), discarded: !!t.discarded } };
+  },
+  /**
+   * 누르기·찍기 전, 잠든 탭을 다시 불러오기 전에 가려진 탭을 그 창 안에서 올린다.
+   * 사용자가 쓰는 창에서는 올리지 않고(치던 글이 다른 탭에 들어가지 않게), 창을 앞으로 가져오지 않는다.
+   */
+  async surfaceTab({ tabId }) {
+    const tab = await chrome.tabs.get(tabId);
+    const window = await chrome.windows.get(tab.windowId);
+    if (tab.active && window.state !== 'minimized') return { raised: false };
+    if (!tab.active && window.focused) throw new Error('그 창을 쓰는 중이라 하지 못했어요');
+    if (window.state === 'minimized') await keepingFocus(() => chrome.windows.update(window.id, { state: 'normal', focused: false }));
+    if (!tab.active) await chrome.tabs.update(tabId, { active: true });
+    return { raised: !tab.active };
+  },
+  /** 내 탭에서 도구가 도는 중이다. 그동안 그 탭이 연 탭만 따라간다. */
+  async acting({ value }) {
+    acting = value;
+    return {};
+  },
   async closeTabs({ tabIds }) {
     await userReady;
     if (!userTabs) throw new Error('내 탭 다루기가 꺼져 있어요');
@@ -242,6 +271,15 @@ const ops = {
   },
 };
 
+/** 설치가 확장 폴더를 새 판으로 바꿨는데 크롬이 옛 판을 돌리고 있으면 다시 불러온다. 같은 판에는 한 번만 한다. */
+async function reloadIfOutdated(version) {
+  if (!version || version === chrome.runtime.getManifest().version) return;
+  const { reloadedFor } = await chrome.storage.local.get('reloadedFor');
+  if (reloadedFor === version) return;
+  await chrome.storage.local.set({ reloadedFor: version });
+  chrome.runtime.reload();
+}
+
 /** 1MB 를 넘는 메시지는 나뉘어 온다. */
 let parts = '';
 
@@ -284,7 +322,7 @@ async function connect() {
     chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
   });
   chrome.alarms.clear('reconnect');
-  post({ type: 'hello', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent, profile });
+  post({ type: 'hello', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent, profile, userTabs });
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
@@ -300,7 +338,9 @@ chrome.debugger.onDetach.addListener(async ({ tabId }, reason) => {
     borrowed.delete(tabId);
     await rememberBorrowed();
     showPopup();
-    return post({ type: 'detached', tabId, reason });
+    // 탭은 남았는데 크롬이 떼어 냈으면 다른 확장의 프레임 때문이다.
+    const other = reason === 'target_closed' && (await chrome.tabs.get(tabId).then(() => true, () => false));
+    return post({ type: 'detached', tabId, reason: other ? 'other_extension' : reason });
   }
   if (!mine.has(tabId)) return;
   // 사용자가 알림 띠에서 「취소」했다. 다시 붙지 않는다.
@@ -343,6 +383,17 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 // tabs.onCreated 의 openerTabId 는 사용자가 직접 연 새 탭에도 붙을 수 있다. 링크·window.open 으로 열린 것만 따라간다.
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId, url }) => {
   await ready;
+  // 내 탭이 도구가 도는 동안 연 탭은 내 탭으로 친다. 옮기거나 묶지 않는다.
+  if (borrowed.has(sourceTabId)) {
+    if (!acting) return;
+    borrowed.add(tabId);
+    await rememberBorrowed();
+    await attach(tabId, sourceTabId).then(showPopup, (e) => {
+      borrowed.delete(tabId);
+      post({ type: 'log', text: `popup: ${e.message}` });
+    });
+    return;
+  }
   if (!mine.has(sourceTabId)) return;
   try {
     await adopt(tabId, sourceTabId);
@@ -370,6 +421,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       userTabs = message.userTabs;
       await chrome.storage.local.set({ userTabs });
       if (!userTabs) await release();
+      post({ type: 'command', command: 'userTabs', value: userTabs });
     }
     if (message.command === 'stop') await release('canceled_by_user');
     if (message.command) post({ type: 'command', command: message.command, level: message.level });

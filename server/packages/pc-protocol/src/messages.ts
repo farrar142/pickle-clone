@@ -68,6 +68,8 @@ export interface PcOutput {
   receipts?: string[];
   exitCode?: number;
   truncated?: boolean;
+  /** `browser_close_tabs` 가 닫은 수. */
+  closed?: number;
 }
 
 export const REJECT_CODES = ['bad_signature', 'expired', 'unknown_nonce', 'seq_mismatch', 'stopped'] as const;
