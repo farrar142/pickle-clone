@@ -1,10 +1,23 @@
 # 키와 계정 만들기
 
-모델 열쇠는 `pickle-clone` 폴더의 `.env` 에, 나머지는 [운영과 같은 구성](full-server.md)의 배포 폴더 `.env` 에 넣는다.
+값은 `pickle-clone` 폴더의 `.env` 에 넣는다([내 서비스로 만들기](../README.md#내-서비스로-만들기)).
+
+넣은 모델 값이 맞는지는 서버를 띄운 뒤 확인한다. 값은 찍지 않는다.
+
+```sh
+./start.sh compose run --rm worker keys-check
+```
+
+```
+됨       Anthropic API 키
+안 넣음  내 Claude 구독(모델 다리)
+안 넣음  로컬 모델(Ollama)
+안 넣음  Gemini API 키
+```
 
 ## 새 나가지 않게
 
-- `.env`, 서비스 계정 열쇠 파일, `google-services.json` 은 커밋하지 않는다. 저장소 폴더 밖에 두는 것이 가장 안전하다.
+- `.env`, 서비스 계정 열쇠 파일, `google-services.json` 은 커밋하지 않는다(`.gitignore` 에 있다). 저장소 폴더 밖에 두는 것이 가장 안전하다.
 - 열쇠를 커밋·채팅·화면 공유로 내보냈으면 **지우는 것으로 끝내지 말고 바로 발급한 곳에서 폐기하고 새로 만든다.** Git 기록과 남이 받아 간 사본에는 남는다.
 - 이 문서의 `…-fake-…`, `<…>` 는 가짜 자리값이다.
 
@@ -22,23 +35,23 @@
 ANTHROPIC_API_KEY=sk-ant-fake-0000
 ```
 
-조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 셀프 서버에서 쓰지 않는다.
+`ANTHROPIC_BASE_URL` 은 같은 꼴의 다른 주소(프록시)를 쓸 때만 넣는다. 조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 넣지 않아도 된다.
 
 ### 내 Claude 구독
 
 API 키 없이 공식 `claude -p` 로 답하게 한다. `server/apps/claude-bridge` 가 `claude -p` 를 **Anthropic Messages API 꼴**의 주소(`POST /v1/messages`)로 감싼다. OpenAI 호환 주소는 아니다.
 
 1. [Claude Code](https://code.claude.com/docs/en/setup) 를 깔고 `claude setup-token` 으로 자기 계정에 로그인한다.
-2. 셀프 서버는 `.env` 에 `COMPOSE_PROFILES=claude-bridge` 와 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣는다([모델 다리](model-bridge.md)). 운영과 같은 구성은 `.env.claude-bridge` 에 넣고 [다리를 켠다](full-server.md#내-claude-구독으로-답하기).
+2. `.env.claude-bridge` 에 `CLAUDE_CODE_OAUTH_TOKEN=<값>` 을 넣고 `./start.sh` 를 실행한다([모델 다리](model-bridge.md), [쓰기 전에](model-bridge.md#쓰기-전에)).
 
 내 구독을 나만 쓰는 용도다. 여럿이 나눠 쓰는 서버에 쓰지 않는다. 약관이 이 쓰임을 허용하는지는 확인하지 못했다([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 
 ### 로컬 모델(Ollama)
 
-키가 없다. [Ollama](https://ollama.com/download) 를 깔고 `ollama pull <모델 이름>` 뒤 적는다.
+키가 없다. [Ollama](https://ollama.com/download) 를 깔고 `ollama pull <모델 이름>` 뒤 적는다. 주소는 서버의 컨테이너에서 닿는 것이어야 한다(`localhost` 는 컨테이너 자신이다).
 
 ```
-LOCAL_MODEL_URL=http://ollama-host:11434
+LOCAL_MODEL_URL=http://<Ollama 가 있는 주소>:11434
 LOCAL_MODEL_MAIN=<모델 이름>
 LOCAL_MODEL_LIGHT=<모델 이름>
 ```
@@ -53,9 +66,9 @@ GEMINI_API_KEY=AIza-fake-0000
 GEMINI_USER_IDS=*
 ```
 
-## 운영과 같은 구성에서 쓰는 것
+## 바깥 계정
 
-`compose.self.yaml` 에 넣으면 켜지지 않는다. [운영과 같은 구성](full-server.md)에서 쓴다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
+메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
 
 ### Google Cloud(구글 메일·일정 연결)
 
@@ -94,12 +107,14 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 2. 서비스가 안내하는 SPF·DKIM 레코드를 도메인의 DNS 에 더하고 확인을 받는다. 없으면 코드 메일이 스팸함에 가거나 거절된다.
 3. `MAIL_PRESET`(`resend`·`sendgrid`·`ses`·`gmail`·`naver`·`custom`), 비밀번호·API 키(`MAIL_PASSWORD`), 보내는 주소(`MAIL_FROM`)를 적는다. `gmail`·`naver`·`ses` 는 `MAIL_USER` 도, `ses` 는 `MAIL_REGION` 도 적는다.
 
-시험할 때만 연습용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 밖으로 나가지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `PUBLIC_BASE_URL` 을 적은 서버는 `mailpit` 으로 시작하지 않는다.
+보내지는지는 `./start.sh compose run --rm api mail-test <받는 주소>` 로 본다. `MAIL_PRESET` 마다 필요한 값은 [`.env.example`](../.env.example) 에도 있다.
+
+시험할 때만 연습용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 밖으로 나가지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `start.sh` 로 도메인에 띄우는 서버는 `mailpit` 을 받지 않는다.
 
 ### 외부 로그인(OIDC)
 
 코드가 읽는 이름은 `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
 
-### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
+### 통화의 LiveKit·TURN·내부 토큰
 
-바깥에서 발급받는 것이 아니다. [환경 파일 만들기](full-server.md#2-환경-파일-만들기)의 명령이 만든다.
+바깥에서 발급받는 것이 아니다. 임의 값을 직접 정한다([직접 조작](operations.md#직접-조작), [통화](operations.md#통화)). 보관소 열쇠는 `start.sh` 가 만든다.

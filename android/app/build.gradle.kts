@@ -94,7 +94,7 @@ android {
             manifestPlaceholders["serverHost"] = stagingUri.host
             manifestPlaceholders["cleartext"] = "false"
         }
-        // 학생이 띄운 서버(docs/self-server.md): 주소는 첫 화면에서 넣고 인증서 지문을 고정한다. 푸시·통화·직접 하기는 없다(명세 08 §16).
+        // 직접 만든 인증서를 쓰는 서버: 주소는 첫 화면에서 넣고 인증서 지문을 고정한다. 푸시·통화·직접 하기는 없다(명세 08 §16).
         create("self") {
             dimension = "env"
             applicationIdSuffix = ".self"

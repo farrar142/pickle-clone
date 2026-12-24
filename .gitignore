@@ -6,6 +6,10 @@ coverage/
 .env.*
 !.env.example
 google-services.json
+# 서비스 계정·OAuth 클라이언트 파일(docs/keys.md)
+*firebase-adminsdk*.json
+*service-account*.json
+client_secret*.json
 .ci-cache/
 junit.xml
 test-results/

@@ -1,0 +1,29 @@
+# https profile 의 HTTPS 끝. PICKLE_DOMAIN 하나에서 하위 도메인 셋을 만들고 인증서를 받아 갱신한다.
+{
+	admin off
+	{$PICKLE_CADDY_GLOBAL}
+}
+
+api.{$PICKLE_DOMAIN} {
+	# 내부 API 는 밖에 열지 않는다.
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy api:8080
+	}
+}
+
+live.{$PICKLE_DOMAIN} {
+	reverse_proxy live:8080
+}
+
+livekit.{$PICKLE_DOMAIN} {
+	# 방 관리 API 는 밖에 열지 않는다. 서버 안에서는 LIVEKIT_URL 로 바로 부른다.
+	handle /twirp/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy livekit:7880
+	}
+}
