@@ -32,6 +32,7 @@
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@pickle/pc-agent": "workspace:*",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "minio": "^8.0.7",

@@ -17,6 +17,7 @@ ALTER TABLE "permission_requests" ADD COLUMN "pc" jsonb;--> statement-breakpoint
 ALTER TABLE "tasks" ADD COLUMN "pc_task" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "tasks" ADD COLUMN "pc_id" uuid;--> statement-breakpoint
 ALTER TABLE "tasks" ADD COLUMN "tainted" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "tasks" ADD COLUMN "pc_read" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "pc_commands" ADD CONSTRAINT "pc_commands_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "pc_commands" ADD CONSTRAINT "pc_commands_pc_id_pcs_id_fk" FOREIGN KEY ("pc_id") REFERENCES "public"."pcs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "pc_commands" ADD CONSTRAINT "pc_commands_task_id_tasks_id_fk" FOREIGN KEY ("task_id") REFERENCES "public"."tasks"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint

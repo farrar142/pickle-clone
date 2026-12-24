@@ -1,5 +1,5 @@
 {
-  "id": "c0e6ecda-eafc-451f-b2d1-c5094d492d95",
+  "id": "78d0f77a-84f9-43fc-951b-a79aadc3d370",
   "prevId": "912383b4-2f53-4956-91f3-ad192a5830f7",
   "version": "7",
   "dialect": "postgresql",
@@ -4687,6 +4687,13 @@
         },
         "tainted": {
           "name": "tainted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "pc_read": {
+          "name": "pc_read",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

@@ -2,8 +2,9 @@ import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, pcCommands, pcs, permissionRequests, pickles, tasks, type PcWaitData } from '@pickle/db';
 import { applyPermissionAnswerTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
+import { createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone } from '@pickle/pc-protocol/testing';
-import type { Execute } from '@pickle/pc-protocol';
+import type { Execute } from '@pickle/pc-protocol/agent';
 import { wakePcWaits, type PcDeps } from '../src/pc.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
@@ -23,7 +24,7 @@ afterAll(async () => {
 });
 
 const USE = { id: 'u1', name: 'use_pc', input: {} };
-const LIST = { id: 'l1', name: 'pc_list', input: { path: '피클' } };
+const LIST = { id: 'l1', name: 'pc_list', input: { path: '.' } };
 const RUN = { id: 'r1', name: 'pc_run', input: { command: 'dir', explain: '목록 보기' } };
 
 const pc: PcDeps = { directory, userIds: ['*'], stopPollMs: 5 };
@@ -43,11 +44,20 @@ async function newUser() {
   return userId;
 }
 
+const PICKLE = 'C:\\Users\\fake\\피클';
+
+/** 진짜 판정. 가짜인 것은 디스크(모두 없는 경로)와 명령 분류뿐이다. */
+const judge = createJudge({
+  places: { home: 'C:\\Users\\fake', pickle: PICKLE, program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' },
+  lookup: async (path) => ({ kind: 'facts', facts: { real: path, kind: 'missing', links: 1 } }),
+  commands: async () => ({ kind: 'classified', folder: PICKLE, reasons: ['unclassified'] }),
+});
+
 type Added = Parameters<FakePcDirectory['add']>[2];
 
 /** 가짜 디렉터리에 넣고, 작업이 가리킬 `pcs` 행도 둔다. */
 async function add(userId: string, phone: FakePhone, options: Added = {}) {
-  const made = directory.add(userId, phone, options);
+  const made = directory.add(userId, phone, { pc: new FakePc({ judge }), ...options });
   await e.t.db.insert(pcs).values({ id: made.pcId, userId, name: options.name ?? '거실', pcPublicKey: 'fake', phonePublicKey: phone.publicKey, cap: {}, version: '1.0.0' });
   return made;
 }
@@ -99,7 +109,7 @@ describe('PC 에서 하는 일', () => {
     const requestId = await approve(userId, phone, taskId);
     await resumeTask(deps(), taskId, requestId);
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
-    expect((await commands(taskId)).map((c) => [c.tool, c.outcome, c.detail])).toEqual([['pc_list', 'ran', '피클'], ['pc_run', 'approved', 'dir']]);
+    expect((await commands(taskId)).map((c) => [c.tool, c.outcome, c.detail])).toEqual([['pc_list', 'ran', '.'], ['pc_run', 'approved', 'dir']]);
     expect(scripted.seen.at(-1)!.json).toContain('가짜 PC 에서 실행: dir');
     expect((await taskCard(taskId)).pc ?? null).toBeNull();
     expect(computer.opened).toHaveLength(0);

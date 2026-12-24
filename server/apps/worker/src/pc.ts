@@ -254,7 +254,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
   const request = toPcRequest(call);
   if ('error' in request) return failed(call.name, call.input, request.error);
   const { tool, input } = request;
-  const [task] = await ctx.db.select({ pcId: tasks.pcId, tainted: tasks.tainted }).from(tasks).where(eq(tasks.id, ctx.taskId));
+  const [task] = await ctx.db.select({ pcId: tasks.pcId, tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, ctx.taskId));
   if (!task?.pcId) return failed(tool, input, 'PC 를 먼저 정해야 한다. use_pc 를 부른다.');
   const pc = (await ctx.pc.directory.list(ctx.userId)).find((p) => p.id === task.pcId);
   if (!pc) return failed(tool, input, '이 작업의 PC 는 연결이 끊겼다. 더 시도하지 않고 사용자에게 알린다.');
@@ -263,7 +263,7 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
 
   const level = await levelOf(ctx);
   const timeoutMs = ((typeof input.timeout === 'number' ? input.timeout : PC_LIMITS.defaultTimeoutSeconds) + 60) * 1000;
-  const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, ...(approval ? { approval } : {}) });
+  const pcCall = (approval?: PcApproval): PcCall => ({ id: randomUUID(), taskId: ctx.taskId, seq, tool, input, level, tainted: task.tainted, pcRead: task.pcRead, ...(approval ? { approval } : {}) });
   let approval = answer.approval;
   // 승인이 필요한 명령은 PC 가 바로 묻고 돌아오므로, 도는 중 표시는 잠깐 떴다 사라진다.
   if (tool === 'pc_run') await ctx.running?.(pc);
@@ -279,7 +279,9 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     await recordPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input, outcome: 'failed' });
     return failed(tool, input, UNKNOWN_TEXT);
   }
-  if (reply.tainted && !task.tainted) await ctx.db.update(tasks).set({ tainted: true }).where(eq(tasks.id, ctx.taskId));
+  // 한번 켜진 표시는 그 일에서 꺼지지 않는다.
+  const marks = { ...(reply.tainted && !task.tainted ? { tainted: true } : {}), ...(reply.pcRead && !task.pcRead ? { pcRead: true } : {}) };
+  if (Object.keys(marks).length > 0) await ctx.db.update(tasks).set(marks).where(eq(tasks.id, ctx.taskId));
   const record = (outcome: 'ran' | 'approved' | 'blocked' | 'failed', exitCode?: number) => recordPcCommand(ctx.db, { userId: ctx.userId, pcId: pc.id, taskId: ctx.taskId, seq, tool, input, outcome, exitCode });
   switch (reply.status) {
     case 'ask': {

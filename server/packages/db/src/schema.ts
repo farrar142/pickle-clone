@@ -185,6 +185,8 @@ export const tasks = pgTable(
     pcId: uuid('pc_id').references((): AnyPgColumn => pcs.id, { onDelete: 'set null' }),
     /** PC 가 바깥 글을 읽었다고 답한 적이 있다. */
     tainted: boolean('tainted').notNull().default(false),
+    /** 「PC 파일 읽음」(명세 08 §10): `pc_list`·`pc_read`·`pc_search`·`pc_run` 의 결과를 받았다. */
+    pcRead: boolean('pc_read').notNull().default(false),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),

@@ -130,6 +130,17 @@ adb shell am start -n kr.co.sandcorp.pickle.staging/kr.co.sandcorp.pickle.MainAc
 - 카드에서 승인하면 「주문 완료」까지, 거절하면 주문하지 않고 작업이 완료로 끝난다.
 - 「주문 완료」까지 갔는지는 `http://<SHOP_HOST>:8091/__hits` 의 `/done` 수로 본다.
 
+## 「내 PC」 확인
+
+api 와 worker 의 `PC_USER_IDS` 를 `*` 로 둔다(돌릴 때마다 새 사용자라 ID 를 적을 수 없다). 가짜 PC 는 스크립트가 자기 프로세스에서 띄워 `STAGING_URL` 에 붙으므로 따로 띄울 것이 없다.
+
+```bash
+pnpm install && pnpm build
+STAGING_URL=https://<STAGING_HOST> STAGING_INVITES=<초대 코드> node scripts/staging/pc.mjs
+```
+
+채팅 → 명령 카드 → 결과, 거절, 꺼진 PC 기다림을 1분 안에 돌고 점검 PC 를 지운다. 초대 코드는 한 번에 하나 쓴다.
+
 ## 주문·결제 한 번에 확인
 
 ```bash
