@@ -10,6 +10,8 @@
 #   token  토큰·키 꼴(GitHub·Slack·AWS·Anthropic·OpenAI 토큰, 개인 키, Discord 웹훅 URL)
 #   role   내부 역할 이름
 #   path   내부 폴더 경로(/home/<사용자>, /Users/<사용자>, 작업 폴더 이름)
+#   word   저장소에 적을 수 없는 낱말. 목록은 저장소 밖에서 환경 변수 PUBLIC_DENY_WORDS(줄바꿈·쉼표 구분, CI 는 같은 이름의 Secret)로
+#          받고, 대소문자 없이 모든 파일의 내용과 경로를 본다. 비면 이 갈래는 건너뛴다.
 # 예시는 example.com·example.test, 경로는 /home/<사용자> 처럼 꺾쇠로 쓴다.
 #
 #   bash scripts/ci/check_public.sh          이 저장소를 검사한다
@@ -55,6 +57,20 @@ for rule in "${rules[@]}"; do
     fail=1
   fi
 done
+
+words="$(printf '%s\n' "${PUBLIC_DENY_WORDS:-}" | tr ',\r' '\n\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d')"
+if [ -n "$words" ]; then
+  denied() { grep -i -F -f <(printf '%s\n' "$words") "$@"; }
+  # 경로에 낱말이 든 파일은 이름을 찍으면 값이 드러나므로 수만 알린다.
+  paths="$(git -C "$root" -c core.quotepath=false ls-files | denied -c)"
+  hits="$(git -C "$root" -c core.quotepath=false grep -n -I -i -F -f <(printf '%s\n' "$words") -- . 2>/dev/null | cut -d: -f1,2 | denied -v)"
+  if [ -n "$hits" ] || [ "$paths" != 0 ]; then
+    echo "✗ word:" >&2
+    [ -z "$hits" ] || echo "$hits" | sed 's/^/    /' >&2
+    [ "$paths" = 0 ] || echo "    경로에 금지어가 든 파일 ${paths}개" >&2
+    fail=1
+  fi
+fi
 
 if [ "$fail" = 1 ]; then
   echo "공개 저장소에 둘 수 없는 것이 남아 있다(파일:줄 — 지우거나 example.com·<사용자> 꼴로 바꾼다)" >&2

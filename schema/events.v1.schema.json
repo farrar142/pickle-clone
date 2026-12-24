@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://pickle.sandcorp.co.kr/schema/events.v1.schema.json",
+  "$id": "https://pickle.example.com/schema/events.v1.schema.json",
   "title": "WebSocket 메시지 v1",
   "description": "server: 서버 → 앱 봉투(id 는 사용자별 순번, status.changed·pc.status 는 id 없음), client: 앱 → 서버(id 없음, clientId 로 중복 방지).",
   "oneOf": [{ "$ref": "#/$defs/serverMessage" }, { "$ref": "#/$defs/clientMessage" }],

@@ -78,7 +78,7 @@ export interface AppDeps {
   redis: Redis;
   /** 시험에서 시각을 당기려고 바꿀 수 있다. */
   now?: () => number;
-  /** 시험에서 가짜로 바꿀 수 있다. 기본은 Sandcorp-Auth 를 부른다. */
+  /** 시험에서 가짜로 바꿀 수 있다. 기본은 외부 OIDC 를 부른다. */
   idp?: IdpClient;
   setupQueue?: SetupQueue;
   chatQueue?: ChatQueue;
