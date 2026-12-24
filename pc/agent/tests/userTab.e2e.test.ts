@@ -3,6 +3,7 @@ import { ComputerTools, type ComputerFs, type OutputStore } from '@pickle/comput
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createMyTabs } from '../src/myTabs.js';
 import { extensionIdOf } from '../src/nativeHost.js';
 import { findChrome } from './chrome.js';
 import { EXTENSION_DIR, startPickle } from './harness.js';
@@ -26,6 +27,12 @@ v.srcObject = document.querySelector('canvas').captureStream(25);
 v.play();
 </script>`;
 
+const FORM = `<!doctype html><title>보내는 화면</title>
+<input id="name" aria-label="이름">
+<button onclick="history.pushState(null, '', '/form/next')">넘기기</button>
+<button onclick="document.title = document.getElementById('name').value">저장</button>
+<a href="/popup?k=v" target="_blank">새 창 링크</a>`;
+
 /** 붙었다 떼도 그대로여야 하는 것. */
 const STATE = `JSON.stringify({
   draft: draft.value, selection: [draft.selectionStart, draft.selectionEnd], focused: document.activeElement === draft,
@@ -44,11 +51,14 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
   const outputs: OutputStore = { async put(o) { return `${o.seq}.${o.kind}`; } };
   const fs: ComputerFs = { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} };
 
+  let mine: ReturnType<typeof createMyTabs>;
+
   beforeAll(async () => {
-    server = createServer((_, res) => res.setHeader('content-type', 'text/html; charset=utf-8').end(PAGE));
+    server = createServer((req, res) => res.setHeader('content-type', 'text/html; charset=utf-8').end(req.url?.startsWith('/form') ? FORM : PAGE));
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    pickle = await startPickle(chrome!, { headless });
+    pickle = await startPickle(chrome!, { headless, onOpened: (tab, opener) => mine.opened(tab, opener), onDetached: (reason, tabId) => mine.detached(reason, tabId) });
+    mine = createMyTabs({ browser: async () => pickle });
     tools = new ComputerTools({ taskId: 'task', fs, outputs, browser: pickle.session });
   }, 60_000);
   afterAll(async () => {
@@ -74,7 +84,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
     const url = `${origin}${path}`;
     await pickle.chrome.cdp('Target.createTarget', { url, newWindow: true });
     const page = await sessionFor(url);
-    await expect.poll(() => evaluate(page, `document.readyState === 'complete' && !document.querySelector('video').paused`)).toBe(true);
+    await expect.poll(() => evaluate(page, `document.readyState === 'complete' && !document.querySelector('video')?.paused`)).toBe(true);
     const tabId = await worker<number>(`chrome.tabs.query({}).then((all) => all.find((t) => t.url === '${url}').id)`);
     return { page, tabId };
   };
@@ -152,6 +162,34 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
     await worker(`chrome.tabs.remove(${tabId})`);
     await expect.poll(() => press('{}')).toEqual([]);
     await expect.poll(() => pickle.detached).toContain('target_closed');
+  });
+
+  it('일이 내 탭을 대상으로 삼아 읽고 쓰고 누르며, 새 창은 피클 창에 열고 바뀐 주소에서는 다시 읽게 한다', async () => {
+    const { page } = await userOpens('/form');
+    const { tabs } = await pickle.tabs!.list('/form');
+    const tab = tabs[0]!.tab;
+    const call = (tool: string) => ({ taskId: 'mine', seq: ++seq, tool, input: { tab } }) as never;
+    expect((await mine.run(call('browser_use_tab'), [])).ok).toBe(true);
+    expect(pickle.session.onMine).toBe(true);
+    const run = (tool: string, input: object) => mine.around(call(tool), mine.target('mine')!, () => tools.execute(tool, input, { seq: ++seq }));
+    await expect(run('browser_click', { ref: 'e1' })).resolves.toMatchObject({ ok: false });
+    const ref = (text: string, name: string) => new RegExp(`${name}[^\n]*\\[ref=(\\w+)\\]`).exec(text)![1]!;
+    let read = (await run('browser_read', {})).text;
+    await run('browser_type', { ref: ref(read, '이름'), text: '적은 값' });
+    await run('browser_click', { ref: ref(read, '저장') });
+    expect(await evaluate(page, 'document.title')).toBe('적은 값');
+
+    await run('browser_click', { ref: ref(read, '넘기기') });
+    const stale = await run('browser_click', { ref: ref(read, '저장') });
+    expect(stale).toMatchObject({ ok: false, text: expect.stringContaining('다시 읽') });
+
+    read = (await run('browser_read', {})).text;
+    await run('browser_click', { ref: ref(read, '새 창 링크') });
+    expect(pickle.session.onMine).toBe(false);
+    expect((await targets()).filter((t) => t.url === `${origin}/popup?k=v`)).toHaveLength(1);
+    await mine.end('mine');
+    expect(await evaluate(page, 'location.pathname')).toBe('/form/next');
+    pickle.session.own();
   });
 
   it('붙지 않고 목록을 보고, 번호로 앞에 가져오고 닫는다', async () => {

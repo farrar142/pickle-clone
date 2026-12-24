@@ -78,6 +78,8 @@ export interface PcRuntimeOptions {
   journal?: Journal;
   marks?: MarkStore;
   release?: ReleaseStore;
+  /** 서버가 그 일을 풀어 주라고 했다(끝·취소·PC 기다림). 내 탭에서 뗀다. */
+  onRelease?: (taskId: string) => void;
 }
 
 interface Issued {
@@ -104,6 +106,8 @@ export class PcRuntime {
   private readonly marks: MarkStore;
   private readonly release: ReleaseStore;
   private readonly issued = new Map<string, Issued>();
+  /** PC 앞의 사용자가 멈춘 일. */
+  private readonly halted = new Set<string>();
   private readonly running = new Map<string, { fingerprint: string; callId: string; abort: AbortController; result: Promise<PcResult> }>();
 
   constructor(private readonly options: PcRuntimeOptions) {
@@ -139,6 +143,8 @@ export class PcRuntime {
     const fingerprint = `${call.tool}:${hash}`;
     const mismatch = (): PcResult => ({ status: 'rejected', code: 'seq_mismatch', reason: '같은 순번에 다른 요청이 왔어요.', ...marked });
 
+    if (this.halted.has(call.taskId)) return { status: 'rejected', code: 'stopped', reason: '멈췄어요.', ...marked };
+
     const live = this.running.get(key);
     if (live) return live.fingerprint === fingerprint ? live.result : mismatch();
     const past = this.journal.get(key);
@@ -158,6 +164,15 @@ export class PcRuntime {
 
   cancel(callId: string): void {
     for (const r of this.running.values()) if (r.callId === callId) r.abort.abort();
+  }
+
+  endTask(taskId: string): void {
+    this.options.onRelease?.(taskId);
+  }
+
+  /** 도구 사이에 멈췄다: 그 일의 남은 요청도 하지 않는다. */
+  halt(taskId: string): void {
+    this.halted.add(taskId);
   }
 
   /** 확장 팝업의 「지금 멈추기」. */

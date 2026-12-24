@@ -1,4 +1,4 @@
-import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Page, type Request } from 'playwright-core';
+import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Locator, type Page, type Request } from 'playwright-core';
 import { BrowserToolError, PageStalledError } from './errors.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
 import { BrowserTakeover, type TakeoverScreen } from './takeover.js';
@@ -90,6 +90,40 @@ async function onNewTabScreen(context: BrowserContext, page: Page): Promise<bool
   }
 }
 
+/** 출처와 경로. 웹 주소가 아니면 그대로다. */
+function bare(url: string): string {
+  if (!/^https?:/i.test(url) || !URL.canParse(url)) return url;
+  const { origin, pathname } = new URL(url);
+  return `${origin}${pathname}`;
+}
+
+/**
+ * 누르면(`submit` 이면 Enter 로 보내면) 새 창이 열리는 링크·양식의 주소. 아니면 null, 주소를 만들 수 없는 양식(POST)은 ''.
+ * 문자열이 아니라 함수로 넘긴다. 브라우저 안에서 돈다.
+ */
+function windowTarget(el: ElementHandle | Locator, submit = false): Promise<string | null> {
+  return (el as Locator).evaluate((node, submitting) => {
+    // 이 패키지는 DOM 타입 없이 짓는다.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const e = node as any;
+    const doc = e.ownerDocument;
+    const base: string = doc.querySelector('base[target]')?.getAttribute('target') ?? '';
+    const fresh = (t: string): boolean => !!t && !['_self', '_top', '_parent'].includes(t.toLowerCase());
+    const link = submitting ? null : e.closest('a[href], area[href]');
+    if (link) return fresh(link.getAttribute('target') ?? base) ? (link.href as string) : null;
+    const button = submitting ? null : e.closest('button, input[type=submit], input[type=image]');
+    if (!submitting && (!button || (button.type !== 'submit' && button.type !== 'image'))) return null;
+    const form = submitting ? e.form : button.form;
+    if (!form || !fresh(button?.getAttribute('formtarget') ?? form.getAttribute('target') ?? base)) return null;
+    if ((button?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get').toLowerCase() !== 'get') return '';
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const g = globalThis as any;
+    const url = new g.URL(button?.getAttribute('formaction') ?? form.getAttribute('action') ?? doc.URL, doc.baseURI);
+    url.search = new g.URLSearchParams(new g.FormData(form)).toString();
+    return url.href as string;
+  }, submit);
+}
+
 /**
  * CDP 로 붙은 Chromium 하나를 잡고 페이지 하나를 다룬다. 주소만 받으므로 컴퓨터 컨테이너든 평범한 Chromium 이든 같다.
  * 클릭으로 새 탭이 열리면 가장 나중 탭을 따라가고, 그 탭이 닫히면 연 탭(없으면 남은 가장 나중 탭)으로 돌아간다.
@@ -128,6 +162,15 @@ export class BrowserSession {
   private actedInFrame = false;
   /** 한도까지 기다려도 안 뜬 프레임과 그때의 `src`. 같은 것은 다시 끝까지 기다리지 않는다. */
   private readonly gaveUp = new WeakMap<Frame, string>();
+  /** 빌린 내 탭(명세 08 §6). 피클의 지금 창(`page`)과 따로 두고, 있으면 읽기·누르기·입력·찍기의 대상이다. 닫혀도 다른 창으로 넘어가지 않는다. */
+  private mine: Page | null = null;
+  private readonly lent = new WeakSet<Page>();
+  /** 내 탭을 빌리는 중. 그동안 온 새 화면은 내 탭이다. */
+  private lending = 0;
+  /** 내 탭을 마지막으로 읽은 주소(쿼리·조각 제외). */
+  private mineReadAt: string | null = null;
+  private readonly targetIds = new WeakMap<Page, string>();
+  private readonly context: BrowserContext;
   /** 비밀 보관 확장(명세 §5·§6·§9). */
   readonly vault: BrowserVault;
   /** 화면을 사용자에게 넘기기(04 §7). */
@@ -141,9 +184,11 @@ export class BrowserSession {
     o: BrowserOptions,
   ) {
     this.page = page;
+    this.context = context;
     this.vault = new BrowserVault({
       context,
-      page: () => this.page,
+      page: () => this.current,
+      mine: (p) => this.lent.has(p),
       allowHttpHosts: o.allowHttpHosts ?? [],
       guarded: o.guard !== undefined,
       askTimeoutMs: opts.askTimeoutMs,
@@ -157,7 +202,7 @@ export class BrowserSession {
         }
       },
     });
-    this.takeover = new BrowserTakeover({ context, page: () => this.page, vault: this.vault, askTimeoutMs: opts.askTimeoutMs });
+    this.takeover = new BrowserTakeover({ context, page: () => this.current, vault: this.vault, askTimeoutMs: opts.askTimeoutMs });
     for (const p of context.pages()) {
       this.vault.track(p);
       this.watchTab(p);
@@ -169,7 +214,7 @@ export class BrowserSession {
       // 맨 위 문서가 새로 열리면 처음부터 다시 본다.
       if (r.isNavigationRequest() && r.resourceType() === 'document' && r.method() === 'GET') {
         try {
-          if (r.frame() === this.page.mainFrame()) this.actedInFrame = false;
+          if (r.frame() === this.current.mainFrame()) this.actedInFrame = false;
         } catch {
           // 새 탭의 첫 요청에는 프레임이 없다.
         }
@@ -194,13 +239,23 @@ export class BrowserSession {
     context.on('requestfailed', (r) => document(r, withoutUrls(r.failure()?.errorText ?? 'failed')));
     context.on('page', (p) => {
       if (this.ownTabs) return;
+      if (this.lending) {
+        this.lent.add(p);
+        this.vault.track(p);
+        return;
+      }
       const before = this.page;
       this.page = p;
       this.watchTab(p);
       // 새 탭의 지난 길에는 연 탭의 것이 붙는다. 연 탭을 모르면 직전에 보던 탭으로 본다.
       void p.opener().then(
         (opener) => {
-          if (opener) this.openers.set(p, opener);
+          // 내 탭이 연 창은 내 탭이다: 피클의 지금 창을 바꾸지 않는다.
+          if (opener && this.lent.has(opener)) {
+            this.lent.add(p);
+            this.tabs = this.tabs.filter((t) => t !== p);
+            if (this.page === p) this.page = before;
+          } else if (opener) this.openers.set(p, opener);
           this.vault.track(p, opener ?? before);
         },
         () => this.vault.track(p, before),
@@ -238,8 +293,78 @@ export class BrowserSession {
   }
 
   private assertFreshRefs(): void {
+    this.assertOpen();
     this.leaveIfClosed();
-    if (this.staleRefs) throw new BrowserToolError('보던 창이 닫혔다 — browser_read 로 지금 창을 다시 읽고 누른다');
+    if (this.staleRefs) throw new BrowserToolError(this.mine ? '이 탭을 browser_read 로 먼저 읽고 누른다' : '보던 창이 닫혔다 — browser_read 로 지금 창을 다시 읽고 누른다');
+    if (this.mine && this.mineReadAt !== bare(this.mine.url())) throw new BrowserToolError('화면이 바뀌었어요 — browser_read 로 다시 읽는다');
+  }
+
+  private assertOpen(): void {
+    if (this.mine?.isClosed()) throw new BrowserToolError('그 탭이 닫혔어요');
+  }
+
+  private get current(): Page {
+    return this.mine ?? this.page;
+  }
+
+  /** 대상이 내 탭인가. */
+  get onMine(): boolean {
+    return this.mine !== null;
+  }
+
+  /** 사용자가 연 탭을 대상으로 삼는다. `attach` 는 그 탭에 붙고 targetId 를 돌려준다. */
+  async lend(attach: () => Promise<string>): Promise<void> {
+    this.lending++;
+    try {
+      const page = await this.pageOf(await attach());
+      this.lent.add(page);
+      this.tabs = this.tabs.filter((t) => t !== page);
+      if (page === this.mine) return;
+      this.mine = page;
+      this.mineReadAt = null;
+      this.staleRefs = true;
+    } finally {
+      this.lending--;
+    }
+  }
+
+  /** 대상을 피클 창으로 되돌린다. */
+  own(): void {
+    if (!this.mine) return;
+    this.mine = null;
+    this.staleRefs = true;
+  }
+
+  /** 피클 탭 가운데 하나를 지금 창으로 삼는다. */
+  async select(targetId: string): Promise<void> {
+    this.own();
+    this.page = await this.pageOf(targetId);
+    this.staleRefs = true;
+  }
+
+  private async targetIdOf(page: Page): Promise<string | undefined> {
+    const known = this.targetIds.get(page);
+    if (known) return known;
+    const cdp = await this.context.newCDPSession(page).catch(() => null);
+    if (!cdp) return undefined;
+    try {
+      const { targetInfo } = await cdp.send('Target.getTargetInfo');
+      this.targetIds.set(page, targetInfo.targetId);
+      return targetInfo.targetId;
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+  }
+
+  private async pageOf(targetId: string): Promise<Page> {
+    const deadline = Date.now() + this.opts.askTimeoutMs;
+    for (;;) {
+      // 훑는 사이에 오는 것도 놓치지 않게 먼저 기다리기를 건다.
+      const next = this.context.waitForEvent('page', { timeout: Math.max(1, deadline - Date.now()) }).catch(() => null);
+      for (const page of this.context.pages()) if (!page.isClosed() && (await this.targetIdOf(page)) === targetId) return page;
+      if (Date.now() >= deadline) throw new BrowserToolError('그 탭이 답하지 않아요');
+      await next;
+    }
   }
 
   /** 누르거나 적는 사이에 창이 스스로 닫히면 실패가 아니다. */
@@ -295,11 +420,12 @@ export class BrowserSession {
   info = async (): Promise<PageInfo> => {
     this.waitingAt = 'title';
     this.leaveIfClosed();
-    const page = this.page;
+    const page = this.current;
     const title = await within(this.opts.askTimeoutMs, page.title().catch(() => ''));
     // 묻는 사이에 닫혔으면 돌아간 창을 답한다.
-    if (page.isClosed() && this.page !== page) return this.info();
-    return { url: page.url(), title: title === TIMED_OUT ? '' : title };
+    if (page.isClosed() && this.current !== page) return this.info();
+    // 내 탭의 주소는 쿼리·조각을 빼고 싣는다.
+    return { url: this.lent.has(page) ? bare(page.url()) : page.url(), title: title === TIMED_OUT ? '' : title };
   };
 
   async open(rawUrl: unknown): Promise<PageInfo & { status: number | null }> {
@@ -314,6 +440,8 @@ export class BrowserSession {
     // 감시가 없는 브라우저(시험)에서는 여는 길에서만 훅을 부른다.
     this.waitingAt = 'before_navigate';
     if (!this.guardConnection) await this.vault.beforeNavigate(u.toString()).catch(() => {});
+    // 여는 것은 늘 피클 창이다. 내 탭의 주소는 바꾸지 않는다.
+    this.own();
     this.leaveIfClosed();
     this.staleRefs = false;
     this.waitingAt = 'goto';
@@ -327,6 +455,7 @@ export class BrowserSession {
    */
   async read(scope?: unknown): Promise<PageInfo & { snapshot: string; pendingFrames: number }> {
     if (scope !== undefined && scope !== null && typeof scope !== 'string') throw new BrowserToolError('scope 는 ref 문자열이어야 한다');
+    this.assertOpen();
     this.leaveIfClosed();
     this.staleRefs = false;
     // 결제 창 같은 안쪽 프레임은 맨 위 문서보다 늦게 뜬다(#337).
@@ -337,7 +466,8 @@ export class BrowserSession {
     this.waitingAt = 'redact';
     await this.vault.liveValues();
     this.waitingAt = 'snapshot';
-    const target = scope ? await locateRef(this.page, scope) : this.page;
+    if (this.mine) this.mineReadAt = bare(this.mine.url());
+    const target = scope ? await locateRef(this.current, scope) : this.current;
     const full = (): Promise<string> => target.ariaSnapshot({ mode: 'ai' });
     const take = (): Promise<string> => (pendingFrames ? target.ariaSnapshot({ mode: 'ai', timeout: PENDING_SNAPSHOT_MS }).catch(full) : full());
     let snapshot = await take();
@@ -348,7 +478,7 @@ export class BrowserSession {
       for (let again = false; empty.waiting.length > 0 && Date.now() < deadline; again = true) {
         this.waitingAt = 'frames';
         // 내용이 있다는데 트리가 비면 헛돌지 않게 다음 프레임 소식을 잠깐 기다린다.
-        if (again) await this.page.waitForEvent('framenavigated', { timeout: 100 }).catch(() => {});
+        if (again) await this.current.waitForEvent('framenavigated', { timeout: 100 }).catch(() => {});
         await Promise.race(empty.waiting.map((e) => this.awaitContent(e.frame, deadline)));
         this.waitingAt = 'redact';
         await this.vault.liveValues();
@@ -393,11 +523,11 @@ export class BrowserSession {
       );
       return counts.reduce<number>((a, b) => a + b, 0);
     };
-    return settle(this.page.mainFrame());
+    return settle(this.current.mainFrame());
   }
 
   private async diagnose(pending: number, remounted: number): Promise<EmptyFrameReport> {
-    const children = this.page.frames().filter((f) => f.parentFrame()).slice(0, 10);
+    const children = this.current.frames().filter((f) => f.parentFrame()).slice(0, 10);
     const frames = await Promise.all(
       children.map(async (f) => {
         const url = f.url();
@@ -414,7 +544,7 @@ export class BrowserSession {
     const found = await Promise.all(
       [...snapshot.matchAll(EMPTY_IFRAME)].map(async (m) => {
         const ref = /\[ref=(\w+)\]/.exec(m[2]!)?.[1];
-        const element = ref ? await this.page.locator(`aria-ref=${ref}`).elementHandle({ timeout: PENDING_SNAPSHOT_MS }).catch(() => null) : null;
+        const element = ref ? await this.current.locator(`aria-ref=${ref}`).elementHandle({ timeout: PENDING_SNAPSHOT_MS }).catch(() => null) : null;
         const src = (await element?.getAttribute('src').catch(() => null)) ?? '';
         if (!element || !src || /^(about|data|javascript|blob):/i.test(src)) return null;
         const url = await element.evaluate((el) => (el as unknown as { src: string }).src).catch(() => '');
@@ -429,12 +559,12 @@ export class BrowserSession {
   private async awaitContent(frame: Frame | null, deadline: number): Promise<void> {
     const timeout = Math.max(1, deadline - Date.now());
     if (frame) await frame.waitForFunction(HAS_CONTENT, undefined, { timeout }).catch(() => {});
-    else await this.page.waitForEvent('frameattached', { timeout }).catch(() => {});
+    else await this.current.waitForEvent('frameattached', { timeout }).catch(() => {});
   }
 
   /** 화면에 보이는 글. 못 읽으면 빈 문자열. */
   async text(): Promise<string> {
-    return this.page.locator('body').innerText().catch(() => '');
+    return this.current.locator('body').innerText().catch(() => '');
   }
 
   /** 프레임 안의 ref 는 `f1e9` 처럼 프레임 번호로 시작한다. */
@@ -444,8 +574,12 @@ export class BrowserSession {
 
   async click(ref: unknown): Promise<PageInfo> {
     this.assertFreshRefs();
-    const page = this.page;
-    const target = await locateRef(this.page, ref);
+    const page = this.current;
+    const target = await locateRef(page, ref);
+    if (page === this.mine) {
+      const href = await windowTarget(target);
+      if (href !== null) return this.openInstead(href);
+    }
     this.markActed(ref);
     await this.unlessClosed(page, () => target.click());
     await this.settle();
@@ -455,25 +589,38 @@ export class BrowserSession {
   async type(ref: unknown, text: unknown, submit?: unknown): Promise<PageInfo> {
     if (typeof text !== 'string') throw new BrowserToolError('text 는 문자열이어야 한다');
     this.assertFreshRefs();
-    const page = this.page;
+    const page = this.current;
     const el = await resolveRef(page, ref);
     await this.vault.assertTypable(el);
     this.markActed(ref);
+    let href: string | null = null;
     await this.unlessClosed(page, async () => {
       await el.fill(text);
-      if (submit) await el.press('Enter');
+      if (!submit) return;
+      // 새 창으로 보내는 양식은 내 탭에서 누르지 않는다.
+      if (page === this.mine) href = await windowTarget(el, true);
+      if (href === null) await el.press('Enter');
     });
+    if (href !== null) return this.openInstead(href);
     if (submit) await this.settle();
     return this.info();
   }
 
   async screenshot(): Promise<Uint8Array> {
     if (this.vault.blocksScreenshot) throw new BrowserToolError('비밀 값을 다룬 작업에서는 화면 사진을 찍지 않는다 — browser_read 로 읽는다');
-    return this.page.screenshot({ type: 'png' });
+    this.assertOpen();
+    return this.current.screenshot({ type: 'png' });
+  }
+
+  /** 내 탭에서 새 창을 열 누르기: 누르지 않고 그 주소를 피클 창에 연다(문에서 판정한다). */
+  private async openInstead(href: string): Promise<PageInfo> {
+    if (!href) throw new BrowserToolError('새 창으로 보내는 양식은 누르지 않는다');
+    const { url, title } = await this.open(href);
+    return { url, title };
   }
 
   /** 동작이 이동을 일으켰으면 문서가 올라올 때까지만 기다린다(고정 대기 없음). */
   private async settle(): Promise<void> {
-    await this.page.waitForLoadState('domcontentloaded', { timeout: this.opts.navigationTimeoutMs }).catch(() => {});
+    await this.current.waitForLoadState('domcontentloaded', { timeout: this.opts.navigationTimeoutMs }).catch(() => {});
   }
 }

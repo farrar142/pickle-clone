@@ -18,10 +18,12 @@ export interface PopupStatus {
   running: boolean;
   /** 이 PC 프로그램이 내 탭을 다룬다. 팝업은 이때만 「내 탭 다루기」를 보인다. */
   userTabs?: boolean;
+  /** PC 프로그램의 판. 확장이 다르면 스스로 다시 불러온다. */
+  version?: string;
 }
 
 /** 확장 팝업에서 누른 것. */
-export type PopupCommand = { command: 'stop' } | { command: 'disconnect' } | { command: 'lower'; level: PcLevel };
+export type PopupCommand = { command: 'stop' } | { command: 'disconnect' } | { command: 'lower'; level: PcLevel } | { command: 'userTabs'; value: boolean };
 
 /** native host 가 읽는 것. 파일로만 건넨다(명령줄·환경 변수에 싣지 않는다). */
 export interface BridgeConfig {
@@ -43,6 +45,10 @@ export interface Bridge {
   /** 팝업에 보일 상태. 확장이 다시 붙으면 다시 보낸다. */
   setStatus(status: PopupStatus): void;
   onCommand(listener: (c: PopupCommand) => void): void;
+  /** 「내 탭 다루기」. 확장이 말하기 전에는 켜진 것으로 본다(꺼져 있으면 확장이 거절한다). */
+  userTabs(): boolean;
+  /** 붙어 있는 확장의 판. */
+  extensionVersion(): string | undefined;
   close(): Promise<void>;
 }
 
@@ -60,6 +66,8 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
   let onEvent: (e: ExtensionEvent) => void = () => {};
   let onCommand: (c: PopupCommand) => void = () => {};
   let status: PopupStatus | null = null;
+  let userTabs = true;
+  let extensionVersion: string | undefined;
   const sockets = new Set<Socket>();
 
   const drop = (reason: string): void => {
@@ -92,15 +100,20 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
 
   /** 요청의 답을 넘겼으면 true. */
   const receive = (line: string): boolean | void => {
-    const m = JSON.parse(line) as { id?: number; result?: unknown; error?: string; type?: string; userAgent?: string };
+    const m = JSON.parse(line) as { id?: number; result?: unknown; error?: string; type?: string; userAgent?: string; version?: string; userTabs?: boolean; command?: string; value?: boolean };
     if (m.type === 'hello') {
       hello = { userAgent: m.userAgent ?? '' };
+      extensionVersion = m.version;
+      userTabs = m.userTabs !== false;
       for (const w of waiting) w(hello);
       waiting.clear();
       sendStatus();
       return;
     }
-    if (m.type === 'command') return onCommand(m as unknown as PopupCommand);
+    if (m.type === 'command') {
+      if (m.command === 'userTabs') userTabs = m.value !== false;
+      return onCommand(m as unknown as PopupCommand);
+    }
     if (m.id === undefined) return onEvent(m as ExtensionEvent);
     const p = pending.get(m.id);
     if (!p) return;
@@ -203,6 +216,8 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     onCommand(listener) {
       onCommand = listener;
     },
+    userTabs: () => userTabs,
+    extensionVersion: () => extensionVersion,
     async close() {
       for (const s of sockets) s.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));

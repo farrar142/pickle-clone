@@ -352,6 +352,29 @@ describe('내 탭', () => {
   });
 });
 
+describe('일 끝내기와 멈추기', () => {
+  const runtimeWith = (execute: Execute) => {
+    const released: string[] = [];
+    const runtime = new PcRuntime({ pcId: PC, userId: USER, phonePublicKey: new FakePhone().publicKey, judge: () => ({ kind: 'run' }), execute, onRelease: (taskId) => void released.push(taskId) });
+    return { runtime, released };
+  };
+
+  it('서버가 풀어 주라고 한 일을 알린다', () => {
+    const { runtime, released } = runtimeWith(async () => ({ ok: true, output: { text: '' } }));
+    runtime.endTask('t1');
+    expect(released).toEqual(['t1']);
+  });
+
+  it('PC 에서 멈춘 일은 그 뒤의 요청을 실행하지 않는다', async () => {
+    let runs = 0;
+    const { runtime } = runtimeWith(async () => (runs++, { ok: true, output: { text: '' } }));
+    runtime.halt('t1');
+    expect(await runtime.handle(call())).toMatchObject({ status: 'rejected', code: 'stopped' });
+    expect(await runtime.handle(call({ taskId: 't2' }))).toMatchObject({ status: 'done' });
+    expect(runs).toBe(1);
+  });
+});
+
 describe('리뷰용 가짜 실행', () => {
   const run = (command: string, signal = new AbortController().signal) => reviewExecute(call({ tool: 'pc_run', input: { command } }), { signal, tainted: false });
 
