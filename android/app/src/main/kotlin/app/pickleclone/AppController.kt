@@ -250,6 +250,9 @@ class AppController(
 
     private fun device() = Device(install.deviceId, install.model, install.appVersion)
 
+    /** 「나의 피클」 → 「로그인」. */
+    val accountLogin by lazy { AccountLogin(api, sessions, store, serverBaseUrl, ::device) }
+
     private fun emailError(r: ApiResult<*>) = EmailError((r as? ApiResult.Failure)?.let { it.error?.message.orEmpty() })
 
     /** 이메일·비밀번호 로그인. 새 기기면 메일 코드 단계로 간다. */
@@ -399,6 +402,7 @@ class AppController(
         _focusCard.value = null
         setPendingContact(null)
         sessions.signOut()
+        accountLogin.clear()
         store.setPendingVerifier(null)
         proactive.connect.clear()
         pickleName = null

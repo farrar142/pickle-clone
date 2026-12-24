@@ -58,8 +58,11 @@ class PickleApi(
         send(post("v1/auth/self", WireJson.encodeToString(SelfLoginRequest(code, device)))) { WireJson.decodeFromString<RedeemResponse>(it) }
 
     /** 자체 로그인(명세 09 §5). `path` 는 `signup/start`·`signup/verify`·`signup/complete`·`login`·`login/verify`. */
-    suspend fun password(path: String, request: PasswordRequest): ApiResult<PasswordResponse> =
-        send(post("v1/auth/password/$path", WireJson.encodeToString(request))) { WireJson.decodeFromString<PasswordResponse>(it) }
+    suspend fun password(path: String, request: PasswordRequest, accessToken: String? = null): ApiResult<PasswordResponse> =
+        send(post("v1/auth/password/$path", WireJson.encodeToString(request), accessToken)) { WireJson.decodeFromString<PasswordResponse>(it) }
+
+    suspend fun passwordStatus(accessToken: String): ApiResult<PasswordStatus> =
+        send(authorizedGet("v1/auth/password/status", accessToken)) { WireJson.decodeFromString<PasswordStatus>(it) }
 
     suspend fun refresh(refreshToken: String): ApiResult<TokenPair> =
         send(post("v1/auth/refresh", WireJson.encodeToString(RefreshRequest(refreshToken)))) { WireJson.decodeFromString<TokenPair>(it) }
