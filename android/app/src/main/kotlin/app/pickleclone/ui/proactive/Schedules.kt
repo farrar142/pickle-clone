@@ -54,6 +54,7 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.PickleTimeDialog
 import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.designsystem.ScreenHeader
@@ -325,7 +326,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
             if (every == "monthly") {
                 Field(R.string.schedules_day, day, side, R.string.schedules_day_hint, R.string.schedules_day_error.takeIf { dayError }) { day = it }
             }
-            TimeField(time, side) { time = it }
+            TimeRow(time) { time = it }
             if (briefing) {
                 Column {
                     SwitchRow(stringResource(R.string.schedules_include_mail), mail, { mail = it })
@@ -342,11 +343,25 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
     }
 }
 
-/** 예약의 시각 칸(`HH:MM`). 권한 브리핑의 「시각 바꾸기」도 이것으로 고른다. */
+/** 시각 줄(`HH:MM`). 누르면 시각 고르기가 열린다. */
 @Composable
-internal fun TimeField(value: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
-    val wrong = value.isNotBlank() && draftRule("daily", value, "", 1, "", null) == null
-    Field(R.string.schedules_time, value, modifier, R.string.schedules_time_hint, R.string.schedules_time_error.takeIf { wrong }, onChange)
+private fun TimeRow(value: String, onChange: (String) -> Unit) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val label = stringResource(R.string.schedules_time)
+    ListRow(label, onClick = { picking = true }, trailing = { Text(value, style = MaterialTheme.typography.titleMedium) })
+    if (picking) {
+        PickleTimeDialog(
+            title = label,
+            initial = value,
+            confirm = stringResource(R.string.schedules_time_confirm),
+            onConfirm = {
+                picking = false
+                onChange(it)
+            },
+            dismiss = stringResource(R.string.cancel),
+            onDismiss = { picking = false },
+        )
+    }
 }
 
 @Composable

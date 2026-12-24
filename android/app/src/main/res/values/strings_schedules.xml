@@ -37,10 +37,9 @@
     <string name="schedules_date">날짜</string>
     <string name="schedules_date_hint">2027-01-31</string>
     <string name="schedules_date_error">2027-01-31처럼 적어 주세요</string>
-    <string name="schedules_time_error">00:00~23:59로 적어 주세요</string>
     <string name="schedules_day_error">1~31로 적어 주세요</string>
     <string name="schedules_time">시각</string>
-    <string name="schedules_time_hint">09:00</string>
+    <string name="schedules_time_confirm">확인</string>
     <string name="schedules_day">일</string>
     <string name="schedules_day_hint">1–31</string>
     <string name="schedules_include_mail">메일</string>
