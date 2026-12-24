@@ -86,9 +86,19 @@ FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https
 2. 애플리케이션 비밀번호를 만든다.
 3. 네이버 메일 설정에서 IMAP 사용을 켠다.
 
-### 메일 보내기(SMTP)와 외부 로그인(OIDC)
+### 메일 보내기(SMTP)
 
-가입·로그인 메일과 로그인 방식 고르기는 만드는 중이다([명세 09](spec/09-login.md)). 코드가 읽는 이름은 `MAIL_PRESET`·`MAIL_USER`·`MAIL_PASSWORD`·`MAIL_FROM`, `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
+이메일 가입·로그인(`LOGIN_METHODS` 의 `password`)은 확인 코드를 메일로 보낸다. 메일 서비스에서 SMTP 자격을 받아 `.env` 에 적는다.
+
+1. 메일 서비스에 가입하고 보내는 도메인을 등록한다.
+2. 서비스가 안내하는 SPF·DKIM 레코드를 도메인의 DNS 에 더하고 확인을 받는다. 없으면 코드 메일이 스팸함에 가거나 거절된다.
+3. `MAIL_PRESET`(`resend`·`sendgrid`·`ses`·`gmail`·`naver`·`custom`), 비밀번호·API 키(`MAIL_PASSWORD`), 보내는 주소(`MAIL_FROM`)를 적는다. `gmail`·`naver`·`ses` 는 `MAIL_USER` 도, `ses` 는 `MAIL_REGION` 도 적는다.
+
+시험할 때만 연습용 메일함을 쓴다: `COMPOSE_PROFILES` 에 `mail`, `MAIL_PRESET=mailpit`. 메일은 밖으로 나가지 않고 `http://127.0.0.1:8025` 에서 본다. 이 화면은 인터넷에 열지 않는다. `PUBLIC_BASE_URL` 을 적은 서버는 `mailpit` 으로 시작하지 않는다.
+
+### 외부 로그인(OIDC)
+
+코드가 읽는 이름은 `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
 
 ### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
 
