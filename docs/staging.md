@@ -130,17 +130,6 @@ adb shell am start -n kr.co.sandcorp.pickle.staging/kr.co.sandcorp.pickle.MainAc
 - 카드에서 승인하면 「주문 완료」까지, 거절하면 주문하지 않고 작업이 완료로 끝난다.
 - 「주문 완료」까지 갔는지는 `http://<SHOP_HOST>:8091/__hits` 의 `/done` 수로 본다.
 
-## 「내 PC」 확인
-
-api 와 worker 의 `PC_USER_IDS` 를 `*` 로 둔다(돌릴 때마다 새 사용자라 ID 를 적을 수 없다). 가짜 PC 는 스크립트가 자기 프로세스에서 띄워 `STAGING_URL` 에 붙으므로 따로 띄울 것이 없다.
-
-```bash
-pnpm install && pnpm build
-STAGING_URL=https://<STAGING_HOST> STAGING_INVITES=<초대 코드> node scripts/staging/pc.mjs
-```
-
-채팅 → 명령 카드 → 결과, 거절, 꺼진 PC 기다림을 1분 안에 돌고 점검 PC 를 지운다. 초대 코드는 한 번에 하나 쓴다.
-
 ## 주문·결제 한 번에 확인
 
 ```bash
@@ -156,7 +145,7 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 20개(`STAGING_LIVE_URL` 이 없으면 19개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 21개(`STAGING_LIVE_URL` 이 없으면 20개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
 | `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 240). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
@@ -166,6 +155,8 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 시간 한 줄은 명세 07 §4 의 첫 소리 목표(중앙값, mac 모델 2.0초 · 모델 다리 3.0초)와 견준다. 스테이징은 가짜 모델이라 모델의 첫 문장(잰 값: mac 0.15초, haiku 1.1~1.3초, sonnet 1.2~1.8초)이 빠져 있고, 첫 소리에는 「음,」 같은 짧은 말도 든다.
 
 연습 전화 항목은 통화 항목이 끝난 뒤 같은 사용자로 돈다. 채팅 → 허락 카드 → 승인 → 받기 → 대본 「바로 승낙」 → 결과 말풍선 → 전화 기록을 마이크·인식 없이 지나고, 기억·예약 작업이 늘지 않는지 본다. 사용자당 하루 10건이라, 하루 열 번을 넘겨 돌리면 이 항목만 안 된다.
+
+「내 PC」 항목은 가짜 PC 를 이 스크립트의 프로세스에서 띄워 `STAGING_URL` 에 붙인다. 채팅 → 명령 카드 → 결과, 거절, 꺼진 PC 기다림을 지나고 점검 PC 를 지운다. `PC_USER_IDS` 는 스테이징 compose 가 `*` 로 둔다.
 
 항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 가게에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다.
 
