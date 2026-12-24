@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -101,6 +102,12 @@ class ComponentScreenshotTest {
         "failed" to { LoadFailed("목록을 불러오지 못했어요", {}) },
         "done" to { ScreenState(ScreenStateKind.Done, "다 했어요", action = "닫기") },
         "waiting" to { ScreenState(ScreenStateKind.Waiting, "화면을 여는 중") },
+        "dock" to {
+            BottomDock {
+                PickleButton("확인", {}, Modifier.fillMaxWidth())
+                PickleButton("이미 가입했어요", {}, Modifier.fillMaxWidth(), ButtonKind.Text)
+            }
+        },
         "empty" to { EmptyView("아직 연락처가 없어요", pickle = true) },
     )
 

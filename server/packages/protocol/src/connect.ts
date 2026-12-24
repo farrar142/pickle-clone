@@ -104,6 +104,8 @@ export interface ConnectCardState {
   provider: ConnectProvider | null;
   title: string;
   body: string;
+  /** 연결하면 무엇을 읽는지 한 줄. */
+  scopeText?: string | null;
   buttonLabel: string;
   status: PendingActionState;
   statusText: string | null;
@@ -117,6 +119,8 @@ export interface CalendarAddCardState {
   rows: Array<{ label: string; value: string }>;
   /** 「메일에서 가져온 내용 · 보낸이」. 사용자의 말에서 온 것이면 null. */
   source: string | null;
+  /** `source` 아래 묶어 보이는 바깥에서 온 글(일정 제목). */
+  quote?: string | null;
   approveLabel: string;
   status: PendingActionState;
   statusText: string | null;
@@ -126,7 +130,8 @@ export interface CalendarAddCardState {
 export interface BriefingCardState {
   runId: string;
   title: string;
-  sections: Array<{ title: string; lines: string[] }>;
+  /** `external` 이면 줄이 바깥에서 온 글이다. */
+  sections: Array<{ title: string; lines: string[]; external?: boolean }>;
   note: string | null;
 }
 

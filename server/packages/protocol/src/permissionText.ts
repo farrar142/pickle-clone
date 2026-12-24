@@ -1,0 +1,80 @@
+// 허락 카드의 글(#609). 서버가 아는 사실만 적는다: 답은 주문 완료가 아니다.
+
+const PAYS = /결제|주문|구매|예약|신청/;
+const CART = /장바구니|담기/;
+/** 이미 낸 것을 되돌리는 카드: 「주문하지 않았어요」라고 적으면 거짓이 된다. */
+const UNDOES = /취소|환불|해지|변경/;
+const DECLINE_LABEL = /지 (않기|말기)$/;
+
+export const paysFor = (texts: string[]): boolean => texts.some((t) => PAYS.test(t) && !CART.test(t));
+
+/** 결제를 가리키는지 볼 글: 제목과 하지 않는 쪽이 아닌 선택지. */
+export const payLabels = (input: { title: string; options: Array<{ label: string; declines?: boolean }> }): string[] => [input.title, ...input.options.filter((o) => !o.declines && !DECLINE_LABEL.test(o.label)).map((o) => o.label)];
+
+type Option = { id: string; label: string; declines?: boolean };
+
+/** 새로 내는 카드면 그 일의 이름(「주문」·「예약」…), 아니면 null. */
+function payVerb(card: { title: string; options: Option[] }): string | null {
+  if (UNDOES.test(card.title)) return null;
+  const found = payLabels(card).find((t) => paysFor([t]) && !UNDOES.test(t));
+  return found ? PAYS.exec(found)![0] : null;
+}
+
+const myAnswerOf = (words: string) => `내 답: ${words}`;
+
+/** 금액 줄의 값과 이름. */
+const MONEY = /₩\s?\d|\d\s?(?:원|KRW)/;
+const MONEY_LABEL = /금액|합계|총|결제|요금|가격/;
+
+/** 열린 카드의 상태에 얹는 값: 금액 줄은 뒤로 보내 표시하고, 선택지마다 눌렀을 때의 글을 싣는다. */
+export function openCardView(card: { title: string; rows: Array<{ label: string; value: string }>; options: Option[] }): {
+  rows: Array<{ label: string; value: string; kind?: 'amount' }>;
+  options: Array<{ id: string; label: string; myAnswer: string; unconfirmedText?: string }>;
+} {
+  const money = card.rows.filter((r) => MONEY_LABEL.test(r.label) && MONEY.test(r.value));
+  const amount = money.findLast((r) => /합계|총|결제/.test(r.label)) ?? money.at(-1);
+  const rows = amount ? [...card.rows.filter((r) => r !== amount), { ...amount, kind: 'amount' as const }] : card.rows;
+  const verb = payVerb(card);
+  const where = verb && ['주문', '구매', '결제'].includes(verb) ? '가게의 ' : '';
+  const unconfirmed = verb && `${verb}됐는지 아직 몰라요. 다시 ${verb}하지 말고 ${where}${verb} 내역을 확인해 주세요.`;
+  const options = card.options.map((o) => ({ id: o.id, label: o.label, myAnswer: myAnswerOf(o.label), ...(unconfirmed && !o.declines && !DECLINE_LABEL.test(o.label) ? { unconfirmedText: unconfirmed } : {}) }));
+  return { rows, options };
+}
+
+export interface AnswerView {
+  /** 끝난 카드의 첫 줄. */
+  resultText: string;
+  /** `answered` 는 하겠다고 답한 것이지 한 것이 아니다. */
+  result: 'answered' | 'no';
+  /** 첫 줄에 담지 못한 답. */
+  resultNote: string | null;
+  /** 「내 답: …」. 서버가 닫았으면 null. */
+  myAnswer: string | null;
+}
+
+export function answerView(a: {
+  title: string;
+  options: Option[];
+  optionId: string | null;
+  answerText: string;
+  answeredBy: 'button' | 'chat';
+  superseded?: boolean;
+  declined?: boolean;
+  /** `answerText` 가 사용자의 말이 아니라 서버가 닫으며 적은 글이다. */
+  system?: boolean;
+}): AnswerView {
+  const verb = payVerb(a);
+  if (a.system) return { resultText: verb ? `${verb}하지 않았어요` : a.answerText, result: 'no', resultNote: verb ? a.answerText : null, myAnswer: null };
+
+  const option = a.options.find((o) => o.id === a.optionId);
+  const chat = a.answeredBy === 'chat';
+  const mine = myAnswerOf(chat ? a.answerText : (option?.label ?? a.answerText));
+  const refused = !!(a.superseded || a.declined || option?.declines);
+  if (!refused) {
+    const resultText = option?.label.endsWith('기') ? `${option.label}로 답했어요` : mine;
+    return { resultText, result: 'answered', resultNote: chat && resultText !== mine ? mine : null, myAnswer: mine };
+  }
+  const stated = !a.superseded && option && DECLINE_LABEL.test(option.label) ? option.label.replace(DECLINE_LABEL, '지 않았어요') : null;
+  const resultText = stated ?? (verb ? `${a.superseded ? '이대로는 ' : ''}${verb}하지 않았어요` : mine);
+  return { resultText, result: 'no', resultNote: resultText !== mine && (chat || !stated) ? mine : null, myAnswer: mine };
+}

@@ -15,12 +15,17 @@ export interface ConnectActionPayload {
 }
 
 /** 연결 카드를 만든다. 발행은 부르는 쪽이 커밋 뒤에 한다. */
+const SCOPE_TEXT: Record<ConnectProvider, string> = {
+  google: '메일은 읽기만 하고 보내거나 지우지 않아요. 일정은 승인한 것만 넣어요. 연결은 언제든 끊을 수 있어요.',
+  naver: '메일은 읽기만 하고 보내거나 지우지 않아요. 연결은 언제든 끊을 수 있어요.',
+};
+
 export async function createConnectCardTx(
   tx: Parameters<typeof insertCard>[0],
   o: { userId: string; payload: ConnectActionPayload; title: string; body: string; buttonLabel: string },
 ): Promise<Envelope[]> {
   const [action] = await tx.insert(pendingActions).values({ userId: o.userId, kind: 'connect', payload: o.payload }).returning();
-  const state: ConnectCardState = { actionId: action!.id, version: 0, provider: o.payload.provider, title: o.title, body: o.body, buttonLabel: o.buttonLabel, status: 'open', statusText: null };
+  const state: ConnectCardState = { actionId: action!.id, version: 0, provider: o.payload.provider, title: o.title, body: o.body, scopeText: o.payload.provider ? SCOPE_TEXT[o.payload.provider] : null, buttonLabel: o.buttonLabel, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: CONNECT_CARD_REF, state })).envs;
 }
 

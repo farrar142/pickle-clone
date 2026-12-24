@@ -73,6 +73,7 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
     errandId: v.errandId,
     title: v.name,
     firstLine: v.firstLine,
+    firstExternal: v.side === 'responder',
     statusText: '이야기하는 중',
     status: 'waiting',
     peerText: v.peerText,
@@ -93,7 +94,7 @@ export function peerCardStateOf(v: PeerCardView): PeerCardState {
     return { ...state, status: 'closed', statusText: '이야기가 멈췄어요' };
   }
   if (v.state === 'waiting_owner') {
-    if (v.question) return { ...state, status: 'open', statusText: '답을 기다려요' };
+    if (v.question) return { ...state, status: 'open', statusText: '내 답이 필요해요' };
     if (p?.status === 'open' && (p.kind === 'appointment' || v.side === 'responder')) {
       const shown = { ...state, rows: p.rows, proposalId: p.id, version: p.version };
       if (p.myAnswer) return { ...shown, statusText: '상대 확인을 기다리는 중' };

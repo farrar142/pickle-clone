@@ -8,6 +8,7 @@ export * from './bundles.js';
 export * from './live.js';
 export * from './peer.js';
 export * from './peerBundles.js';
+export * from './permissionText.js';
 export * from './invites.js';
 export * from './connect.js';
 export * from './calls.js';

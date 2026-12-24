@@ -123,7 +123,10 @@
     },
     "Column": {
       "allOf": [{ "$ref": "#/$defs/containerCommon" }],
-      "properties": { "spacing": { "type": "number", "minimum": 0 } },
+      "properties": {
+        "spacing": { "type": "number", "minimum": 0 },
+        "style": { "description": "quote: 바깥에서 온 글. 세로 선으로 묶어 그리고, 첫 자식은 출처 caption 이다.", "enum": ["quote"] }
+      },
       "unevaluatedProperties": false
     },
     "PeerActions": {
@@ -172,7 +175,10 @@
       "required": ["text"],
       "properties": {
         "text": { "type": "string" },
-        "style": { "enum": ["title", "body", "caption", "negative"] }
+        "style": {
+          "description": "amount: 버튼 위의 큰 금액. resultAnswered: 하겠다고 답했을 뿐 끝난 것이 아니다(완료 표시를 쓰지 않는다). resultOk: 실제로 끝났다. resultNo: 하지 않았다. resultFail: 하지 못했다. 모르는 앱은 본문 글로 그린다.",
+          "enum": ["title", "body", "caption", "negative", "amount", "resultAnswered", "resultOk", "resultNo", "resultFail"]
+        }
       },
       "unevaluatedProperties": false
     },

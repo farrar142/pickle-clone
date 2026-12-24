@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { Bundle } from './bundle.js';
 import { PHONE_CALL_CARD_BUNDLE, PHONE_QUESTION_CARD_BUNDLE } from './callBundles.js';
-import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE } from './peerBundles.js';
-import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE } from './proactiveBundles.js';
+import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE } from './peerBundles.js';
+import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, BRIEFING_CARD_V2_BUNDLE } from './proactiveBundles.js';
 
 /** 서버가 내려주는 UI 번들 원본(`GET /v1/bundles/{이름@버전}`). 앱 해석기 시험과 같은 원본이다(schema/fixtures/bundles). */
 export const TASK_CARD_BUNDLE: Bundle = {
@@ -412,6 +412,158 @@ export const PERMISSION_CARD_BUNDLE: Bundle = {
   }
 } as Bundle;
 
+/** #609: 끝난 상태·금액·바깥 글을 구분한다. */
+export const PERMISSION_CARD_V2_BUNDLE: Bundle = {
+  "schema": 1,
+  "name": "permission-card",
+  "version": 2,
+  "root": {
+    "type": "Column",
+    "spacing": 8,
+    "children": [
+      {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Icon",
+                "emoji": "{{ state.emoji }}"
+              },
+              {
+                "type": "Text",
+                "text": "{{ state.title }}",
+                "style": "title"
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "visible": "count(state.rows) > 0",
+            "spacing": 4,
+            "forEach": "state.rows",
+            "as": "row",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "{{ row.label }}",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "{{ row.value }}",
+                    "visible": "row.kind != 'amount' || state.status != 'open'"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "{{ row.value }}",
+                    "style": "amount",
+                    "visible": "row.kind == 'amount' && state.status == 'open'"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.resultText }}",
+            "style": "resultAnswered",
+            "visible": "state.resultText != null && state.result == 'answered'"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.resultText }}",
+            "style": "resultNo",
+            "visible": "state.resultText != null && state.result == 'no'"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.resultNote }}",
+            "style": "caption",
+            "visible": "state.resultNote != null"
+          },
+          {
+            "type": "Text",
+            "text": "✔ {{ state.answerText }}",
+            "visible": "state.status == 'answered' && state.superseded != true && state.declined != true && state.resultText == null"
+          },
+          {
+            "type": "Text",
+            "text": "✕ {{ state.answerText }}",
+            "style": "negative",
+            "visible": "state.status == 'answered' && state.superseded != true && state.declined == true && state.resultText == null"
+          },
+          {
+            "type": "Text",
+            "text": "↻ {{ state.answerText }}",
+            "style": "caption",
+            "visible": "state.status == 'answered' && state.superseded == true && state.resultText == null"
+          },
+          {
+            "type": "Text",
+            "text": "「{{ state.ignoredTap }}」 버튼은 반영하지 않았어요",
+            "style": "caption",
+            "visible": "state.ignoredTap != null"
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "visible": "state.status == 'open'",
+        "spacing": 6,
+        "children": [
+          {
+            "type": "Column",
+            "forEach": "state.options",
+            "as": "opt",
+            "spacing": 6,
+            "children": [
+              {
+                "type": "Button",
+                "visible": "index == 0",
+                "style": "primary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "Button",
+                "visible": "index > 0",
+                "style": "secondary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+} as Bundle;
+
 /** 비밀 입력 카드(셋째 조각 명세 §8). state 는 `@pickle/vault` 의 `VaultCardState`. */
 export const VAULT_CARD_BUNDLE: Bundle = {
   "schema": 1,
@@ -466,13 +618,19 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'task-card@3': TASK_CARD_V3_BUNDLE,
   'task-card@4': TASK_CARD_V4_BUNDLE,
   'permission-card@1': PERMISSION_CARD_BUNDLE,
+  'permission-card@2': PERMISSION_CARD_V2_BUNDLE,
   'vault-card@1': VAULT_CARD_BUNDLE,
   'takeover-card@1': TAKEOVER_CARD_BUNDLE,
   'peer-card@1': PEER_CARD_BUNDLE,
+  'peer-card@2': PEER_CARD_V2_BUNDLE,
   'peer-result@1': PEER_RESULT_BUNDLE,
+  'peer-result@2': PEER_RESULT_V2_BUNDLE,
   'connect-card@1': CONNECT_CARD_BUNDLE,
+  'connect-card@2': CONNECT_CARD_V2_BUNDLE,
   'calendar-add-card@1': CALENDAR_ADD_CARD_BUNDLE,
+  'calendar-add-card@2': CALENDAR_ADD_CARD_V2_BUNDLE,
   'briefing-card@1': BRIEFING_CARD_BUNDLE,
+  'briefing-card@2': BRIEFING_CARD_V2_BUNDLE,
   'phone-call-card@1': PHONE_CALL_CARD_BUNDLE,
   'phone-question-card@1': PHONE_QUESTION_CARD_BUNDLE,
 };
@@ -480,7 +638,7 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
 /** 작업 카드가 가리키는 번들 참조. */
 export const TASK_CARD_REF = 'task-card@4';
 /** 허락 카드가 가리키는 번들 참조. */
-export const PERMISSION_CARD_REF = 'permission-card@1';
+export const PERMISSION_CARD_REF = 'permission-card@2';
 
 /** 입력 카드가 가리키는 번들 참조. */
 export const VAULT_CARD_REF = 'vault-card@1';

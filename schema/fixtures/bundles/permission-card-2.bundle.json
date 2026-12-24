@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "name": "permission-card",
+  "version": 2,
+  "root": {
+    "type": "Column",
+    "spacing": 8,
+    "children": [
+      {
+        "type": "Card",
+        "children": [
+          {
+            "type": "Row",
+            "spacing": 8,
+            "children": [
+              {
+                "type": "Icon",
+                "emoji": "{{ state.emoji }}"
+              },
+              {
+                "type": "Text",
+                "text": "{{ state.title }}",
+                "style": "title"
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "visible": "count(state.rows) > 0",
+            "spacing": 4,
+            "forEach": "state.rows",
+            "as": "row",
+            "children": [
+              {
+                "type": "Row",
+                "spacing": 8,
+                "children": [
+                  {
+                    "type": "Text",
+                    "text": "{{ row.label }}",
+                    "style": "caption"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "{{ row.value }}",
+                    "visible": "row.kind != 'amount' || state.status != 'open'"
+                  },
+                  {
+                    "type": "Text",
+                    "text": "{{ row.value }}",
+                    "style": "amount",
+                    "visible": "row.kind == 'amount' && state.status == 'open'"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.resultText }}",
+            "style": "resultAnswered",
+            "visible": "state.resultText != null && state.result == 'answered'"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.resultText }}",
+            "style": "resultNo",
+            "visible": "state.resultText != null && state.result == 'no'"
+          },
+          {
+            "type": "Text",
+            "text": "{{ state.resultNote }}",
+            "style": "caption",
+            "visible": "state.resultNote != null"
+          },
+          {
+            "type": "Text",
+            "text": "✔ {{ state.answerText }}",
+            "visible": "state.status == 'answered' && state.superseded != true && state.declined != true && state.resultText == null"
+          },
+          {
+            "type": "Text",
+            "text": "✕ {{ state.answerText }}",
+            "style": "negative",
+            "visible": "state.status == 'answered' && state.superseded != true && state.declined == true && state.resultText == null"
+          },
+          {
+            "type": "Text",
+            "text": "↻ {{ state.answerText }}",
+            "style": "caption",
+            "visible": "state.status == 'answered' && state.superseded == true && state.resultText == null"
+          },
+          {
+            "type": "Text",
+            "text": "「{{ state.ignoredTap }}」 버튼은 반영하지 않았어요",
+            "style": "caption",
+            "visible": "state.ignoredTap != null"
+          }
+        ]
+      },
+      {
+        "type": "Column",
+        "visible": "state.status == 'open'",
+        "spacing": 6,
+        "children": [
+          {
+            "type": "Column",
+            "forEach": "state.options",
+            "as": "opt",
+            "spacing": 6,
+            "children": [
+              {
+                "type": "Button",
+                "visible": "index == 0",
+                "style": "primary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              },
+              {
+                "type": "Button",
+                "visible": "index > 0",
+                "style": "secondary",
+                "text": "{{ opt.label }}",
+                "onTap": {
+                  "action": "answerPermission",
+                  "requestId": "{{ state.requestId }}",
+                  "optionId": "{{ opt.id }}"
+                },
+                "fallback": {
+                  "type": "Text",
+                  "text": "채팅으로 답해 주세요",
+                  "style": "caption"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
