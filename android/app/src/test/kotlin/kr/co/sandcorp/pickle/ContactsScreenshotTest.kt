@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle
 
+import kr.co.sandcorp.pickle.ui.CardsUi
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -78,6 +79,34 @@ class ContactsScreenshotTest {
         rule.waitForIdle()
         draw(ShadowDialog.getLatestDialog().window!!.decorView, name)
     }
+
+    private fun twoDeclined(name: String) {
+        val (items, cards) = twoDeclinedErrands()
+        rule.setContent {
+            PickleTheme {
+                ChatHomeScreen(
+                    pickleName = "콩이",
+                    state = ChatState(items = items, loaded = true, cards = cards),
+                    onSend = {},
+                    onChoose = { _, _ -> },
+                    onSignOut = {},
+                    cards = CardsUi(twoDeclinedBundles(), holdMillis = 0),
+                )
+            }
+        }
+        shoot(name)
+    }
+
+    @Test
+    fun 같은_사람에게_부탁_둘_둘_다_거절() = twoDeclined("peer-declined-twice")
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun 부탁_둘_거절_어두운_화면() = twoDeclined("peer-declined-twice-dark")
+
+    @Test
+    @Config(qualifiers = "w320dp-h1400dp-xhdpi", fontScale = 2f)
+    fun 부탁_둘_거절_큰_글씨_좁은_화면() = twoDeclined("peer-declined-twice-large")
 
     private fun tap(text: String) = rule.onNodeWithText(text).performClick()
 

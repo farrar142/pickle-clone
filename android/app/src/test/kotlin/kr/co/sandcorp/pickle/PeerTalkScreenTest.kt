@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle
 
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertCountEquals
 import kr.co.sandcorp.pickle.ui.peer.parseStartsAt
 import kr.co.sandcorp.pickle.ui.peer.changed
@@ -274,6 +276,37 @@ class PeerTalkScreenTest {
         assertTrue(talk.calls.isEmpty())
         click("거절 보내기")
         assertEquals(listOf("proposal p1 v1 false null"), talk.calls)
+    }
+
+    // 채팅은 보이는 것만 그리므로 네 장이 다 들어가는 높이로 본다.
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w412dp-h1600dp")
+    fun 같은_사람에게_부탁_둘이_거절되면_결과는_뒤의_카드만_말한다() {
+        showTwoDeclined(talk)
+        rule.onAllNodesWithText("하지 않기로 했어요").assertCountEquals(2)
+        rule.onAllNodesWithText("내가 부탁한 말").assertCountEquals(4)
+        rule.onAllNodesWithText("자세히").assertCountEquals(2)
+        talk.errand = PeerErrand("e1", state = "closed", contactName = "민수", messages = listOf(PeerMessage(true, "용건 화면의 말")))
+        rule.onAllNodes(hasClickAction() and hasText("김밥 예약해 줄 수 있어?"))[0].performClick()
+        rule.onNodeWithText("용건 화면의 말").assertExists()
+    }
+
+    private fun showTwoDeclined(talk: FakePeerTalk) {
+        val (items, cards) = twoDeclinedErrands()
+        rule.setContent {
+            PickleTheme {
+                PeerTalkHost(talk) { peer ->
+                    ChatHomeScreen(
+                        pickleName = "피클",
+                        state = ChatState(items = items, loaded = true, cards = cards),
+                        onSend = {},
+                        onChoose = { _, _ -> },
+                        onSignOut = {},
+                        cards = CardsUi(twoDeclinedBundles(), holdMillis = 0, peer = peer),
+                    )
+                }
+            }
+        }
     }
 
     private fun appointment(version: Int, time: String, status: String = "open") =

@@ -40,6 +40,7 @@
     <string name="peer_reject_text">다른 말 전하기 (선택)</string>
     <string name="peer_waiting_other">상대 확인을 기다리는 중</string>
     <string name="peer_action_agreed">부탁을 맡았어요</string>
+    <string name="peer_my_request">내가 부탁한 말</string>
     <string name="peer_detail">자세히</string>
     <string name="unblock_title">%1$s님의 차단을 풀까요?</string>
     <string name="unblock_message">풀어도 연락처에는 다시 추가해야 해요.</string>

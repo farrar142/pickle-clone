@@ -48,6 +48,9 @@ import kr.co.sandcorp.pickle.interpreter.toValue
 import kr.co.sandcorp.pickle.protocol.BundleStore
 import kr.co.sandcorp.pickle.protocol.ChatItem
 import kr.co.sandcorp.pickle.protocol.ChatState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import kr.co.sandcorp.pickle.designsystem.Chevron
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.ui.peer.peerResultKind
 import kr.co.sandcorp.pickle.ui.peer.ProposalLine
@@ -182,8 +185,17 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val card = snapshot.state as? JsonObject
     if (bundle.name == PEER_CARD && value.cardStatus() == "open") {
         Box(hold.modifier) { PeerAskCard(bundle, value, ui.now, blocked, send) }
-    } else if (bundle.name == PEER_RESULT || (bundle.name == PEER_CARD && value.cardStatus() == "closed")) {
-        PeerDoneCard(value, hold.modifier, send)
+    } else if (bundle.name == PEER_RESULT) {
+        // 옛 결과 카드에는 물은 말이 없어 같은 용건의 앞 카드에서 가져온다.
+        val asked = value.field("firstLine").ifEmpty { null }?.let { value } ?: state.peerCard(PEER_CARD, value.field("errandId"))
+        PeerDoneCard(value, asked, hold.modifier, send)
+    } else if (bundle.name == PEER_CARD && value.cardStatus() == "closed") {
+        // 결과 카드가 따로 있으면 결과는 그 카드만 말한다.
+        if (state.peerCard(PEER_RESULT, value.field("errandId")) != null) {
+            PeerAskedCard(value, hold.modifier, send)
+        } else {
+            PeerDoneCard(value, value, hold.modifier, send)
+        }
     } else if (bundle.name == PERMISSION_CARD && card?.get("pc") is JsonObject) {
         PcCommandCard(card, requestId, state, ui.now, { hold.armed }, hold.modifier) { requestId?.let { ui.onAnswerPermission(it, "deny") } }
     } else if (bundle.name == PERMISSION_CARD) {
@@ -208,21 +220,64 @@ private fun PeerAskCard(bundle: Bundle, value: Value, now: String, blocked: (Bun
     }
 }
 
-/** 끝난 용건 카드: 흰 바탕·테두리에 결과 표시와 글, 확정한 줄. 확정한 줄이 없으면 상대의 마지막 말이 결과의 내용이다. */
+private fun Value?.field(key: String): String = (((this as? Value.Obj)?.fields?.get(key)) as? Value.Str)?.v.orEmpty()
+
+/** 채팅에 있는 그 용건의 [bundle] 카드 상태. */
+private fun ChatState.peerCard(bundle: String, errandId: String): Value? = items.firstNotNullOfOrNull { item ->
+    if (item.bundleRef?.startsWith("$bundle@") != true) return@firstNotNullOfOrNull null
+    val card = item.cardId?.let { cards[it] }?.state as? JsonObject
+    card?.takeIf { (it["errandId"] as? JsonPrimitive)?.content == errandId }?.toValue()
+}
+
+/** 무엇에 대한 용건인지 한 줄: 내가 부탁한 말, 받은 쪽은 바깥에서 온 말. */
 @Composable
-private fun PeerDoneCard(value: Value, modifier: Modifier, onAction: (BundleAction) -> Unit) {
+private fun PeerTopic(card: Value?) {
+    val line = card.field("firstLine")
+    if (line.isEmpty()) return
+    val external = (card as? Value.Obj)?.fields?.get("firstExternal") == Value.Bool(true)
+    QuoteBlock(stringResource(if (external) R.string.peer_outside else R.string.peer_my_request)) {
+        Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * 끝난 용건 카드: 테두리 안에 결과 표시와 글, 확정한 줄. 시각이 없으면 [asked] 의 물은 말을 먼저 보이고,
+ * 확정한 줄도 없으면 상대의 마지막 말이 결과의 내용이다.
+ */
+@Composable
+private fun PeerDoneCard(value: Value, asked: Value?, modifier: Modifier, onAction: (BundleAction) -> Unit) {
     val fields = (value as? Value.Obj)?.fields.orEmpty()
-    fun Value?.text() = (this as? Value.Str)?.v.orEmpty()
-    val rows = (fields["rows"] as? Value.Arr)?.items.orEmpty().mapNotNull { (it as? Value.Obj)?.fields }.map { PeerRow(it["label"].text(), it["value"].text()) }
+    val rows = (fields["rows"] as? Value.Arr)?.items.orEmpty().map { PeerRow(it.field("label"), it.field("value")) }
     StatusCard(CardState.Done, modifier) {
-        Text(fields["title"].text(), style = MaterialTheme.typography.titleLarge)
-        ResultLine(peerResultKind(fields["resultKind"].text()), (fields["outcome"] ?: fields["statusText"]).text())
+        Text(value.field("title"), style = MaterialTheme.typography.titleLarge)
+        ResultLine(peerResultKind(value.field("resultKind")), value.field(if ("outcome" in fields) "outcome" else "statusText"))
+        // 「시각」 줄이 있으면 확정한 약속이라 줄이 무엇인지 말한다.
+        if (rows.none { it.label == "시각" }) PeerTopic(asked)
         for (row in rows) ProposalLine(row, null)
-        val said = fields["peerText"].text()
+        val said = value.field("peerText")
         if (rows.isEmpty() && said.isNotEmpty()) {
-            QuoteBlock(fields["peerSource"].text()) { Text(said, style = MaterialTheme.typography.bodyMedium) }
+            QuoteBlock(value.field("peerSource")) { Text(said, style = MaterialTheme.typography.bodyMedium) }
         }
-        PickleButton(stringResource(R.string.peer_detail), { onAction(BundleAction.OpenPeer(fields["errandId"].text())) }, Modifier.fillMaxWidth(), ButtonKind.Text)
+        PickleButton(stringResource(R.string.peer_detail), { onAction(BundleAction.OpenPeer(value.field("errandId"))) }, Modifier.fillMaxWidth(), ButtonKind.Text)
+    }
+}
+
+/** 결과 카드가 뒤에 있는 앞 카드: 무엇을 물었는지만 남는다. 누르면 용건 화면. */
+@Composable
+private fun PeerAskedCard(value: Value, modifier: Modifier, onAction: (BundleAction) -> Unit) {
+    Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(modifier)) {
+        StatusCard(
+            CardState.Done,
+            Modifier.clip(PickleTheme.shapes.card).clickable(role = Role.Button) { onAction(BundleAction.OpenPeer(value.field("errandId"))) },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                    Text(value.field("title"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PeerTopic(value)
+                }
+                Chevron()
+            }
+        }
     }
 }
 
