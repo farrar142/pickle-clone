@@ -14,6 +14,7 @@ export class FakeScreen implements ScreenDriver {
   /** 참이면 좌표 누르기가 「화면이 바뀌었다」로 거절된다. */
   stale = false;
   bannerText: string | null = null;
+  bannerWaiting = false;
   private shots = 0;
 
   constructor(readonly open: FakeWindow[] = []) {}
@@ -70,7 +71,8 @@ export class FakeScreen implements ScreenDriver {
     this.done.push(['scroll', window, at, amount]);
   }
 
-  banner(program: string | null): void {
+  banner(program: string | null, waiting = false): void {
+    this.bannerWaiting = waiting;
     this.bannerText = program;
   }
 

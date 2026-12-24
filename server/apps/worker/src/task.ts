@@ -24,7 +24,7 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
-import { isPcModeTool, isPcUser, isPcScreenUser, screenProgram, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, redactPcRequest, runPcTool, releasePc, pcTabsOf, type PcDeps, type PcRan, type PcWait } from './pc.js';
+import { isPcModeTool, isPcUser, isPcScreenUser, screenProgram, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, redactPcRequest, runPcTool, releasePc, pcTabsOf, offerPcResume, PC_BUSY_OFFER_MS, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
@@ -1057,6 +1057,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           if (!('error' in asked)) {
             await follow();
             await publishStatus(redis, userId, null);
+            if (wait.data.type === 'busy') setTimeout(() => void offerPcResume({ db, redis }, asked.requestId).catch((e) => console.error('[worker] 「지금 이어서」 더하기 실패', e)), deps.pc?.busyOfferMs ?? PC_BUSY_OFFER_MS).unref();
             if (!wait.quiet) void push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: wait.title }).catch(() => {});
             return;
           }

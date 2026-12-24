@@ -1,18 +1,21 @@
-import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
+import { openCardView, PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 /** 내 PC 에서 하는 도구(명세 08 §7·§12): PC 고르기, 꺼짐 기다림, 명령 승인, 명령 기록, 파일 보관. */
 import { randomUUID } from 'node:crypto';
 import { and, asc, count, eq, gte, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
-import { nextOutside, artifacts, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
-import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
+import { nextOutside, artifacts, cards, pcCommands, permissionRequests, pickles, tasks, taskSteps, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
+import { announcePermissionAnswer, applyPermissionAnswerTx, patchCardTx, pcOnlineKey, postMessage, publishEnvelope, recordArtifact, type Envelope } from '@pickle/events';
 import { appId, checkPcInput, isPcTool, isScreenTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion, type ScreenCard } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
 import { markTask } from './marks.js';
 import type { PcStop } from './texts.js';
 
 import { isTerminal, type TaskStatus } from './taskState.js';
+
+export const PC_BUSY_TITLE = '마우스와 키보드에서 3초 동안 손을 떼면 이어 해요';
+export const PC_BUSY_OFFER_MS = 30_000;
 
 export interface PcDeps {
   directory: PcDirectory;
@@ -24,6 +27,8 @@ export interface PcDeps {
   offlineWaitSeconds?: number;
   /** 도는 동안 「멈추기」를 다시 보는 간격(기본 1초). */
   stopPollMs?: number;
+  /** 「손을 떼기를 기다림」에 「지금 이어서」를 더하기까지의 시간(기본 30초). */
+  busyOfferMs?: number;
 }
 
 const listed = (ids: readonly string[], userId: string): boolean => ids.includes('*') || ids.includes(userId);
@@ -239,7 +244,7 @@ function pausedWait(ctx: PcContext, pc: PcSummary, why: 'user' | 'locked', typed
   const stop = { id: 'stop', label: '그만두기', declines: true };
   return {
     data: { type: locked ? 'locked' : 'busy', pcId: pc.id, ...(typed === undefined ? {} : { typed }) },
-    title: locked ? 'PC 가 잠겨서 멈췄어요' : 'PC 를 쓰고 계셔서 기다려요',
+    title: locked ? 'PC 가 잠겨서 멈췄어요' : PC_BUSY_TITLE,
     rows: [{ label: 'PC', value: pc.name }],
     options: locked ? [{ id: 'resume', label: '이어서' }, stop] : [stop],
     stepLabel: locked ? `「${pc.name}」이 잠겨서 멈췄어요` : `「${pc.name}」에서 손을 떼기를 기다려요`,
@@ -373,19 +378,38 @@ export async function pcEndedText(db: DbExecutor, taskId: string, stoppedByUser:
   return stop === 'stopped' || stop === 'unknown' || (stoppedByUser && (acted || stop === 'ran')) ? PC_STOPPED_TEXT : PC_NOT_DONE_TEXT;
 }
 
+/** 손 떼기가 오래 안 잡히면 「지금 이어서」를 더한다. 눌러도 PC 가 입력을 보면 다시 기다린다. */
+export async function offerPcResume(deps: { db: Db; redis: Redis }, requestId: string): Promise<void> {
+  const out = await deps.db.transaction(async (tx) => {
+    const [r] = await tx.select().from(permissionRequests).where(eq(permissionRequests.id, requestId)).for('update');
+    const options = (r?.options ?? []) as Array<{ id: string; label: string; declines?: boolean }>;
+    if (r?.status !== 'open' || r.pc?.type !== 'busy' || options.some((o) => o.id === 'resume')) return null;
+    const next = [{ id: 'resume', label: '지금 이어서' }, ...options];
+    await tx.update(permissionRequests).set({ options: next }).where(eq(permissionRequests.id, requestId));
+    const [card] = await tx.select({ id: cards.id }).from(cards).where(eq(cards.requestId, requestId)).for('update');
+    const view = openCardView({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: next });
+    return { userId: r.userId, env: (await patchCardTx(tx, { userId: r.userId, cardId: card!.id, ops: [{ op: 'replace', path: '/options', value: view.options }] })).env };
+  });
+  if (out) await publishEnvelope(deps.redis, out.userId, out.env);
+}
+
 /** 「켜지기를 기다림」 카드를 PC 가 켜졌으면 잇고, 하루가 지났으면 만료한다. */
 export async function wakePcWaits(deps: { db: Db; redis: Redis; queue: { enqueueResume?(taskId: string, userId: string, requestId: string): Promise<void> }; now?: () => Date }, userId?: string): Promise<void> {
   const { db, redis } = deps;
   const now = deps.now ?? (() => new Date());
   const open = await db
-    .select({ id: permissionRequests.id, userId: permissionRequests.userId, taskId: permissionRequests.taskId, pc: permissionRequests.pc, holdUntil: permissionRequests.holdUntil })
+    .select({ id: permissionRequests.id, userId: permissionRequests.userId, taskId: permissionRequests.taskId, pc: permissionRequests.pc, holdUntil: permissionRequests.holdUntil, createdAt: permissionRequests.createdAt })
     .from(permissionRequests)
     .where(and(eq(permissionRequests.status, 'open'), eq(permissionRequests.kind, 'pc'), userId ? eq(permissionRequests.userId, userId) : undefined, sql`${permissionRequests.pc}->>'type' <> 'approve'`));
   for (const r of open) {
     const data = r.pc!;
     const on = data.type === 'offline' && (await redis.exists(pcOnlineKey(data.pcId))) === 1;
     const expired = !on && r.holdUntil.getTime() <= now().getTime();
-    if (!on && !expired) continue;
+    if (!on && !expired) {
+      // worker 가 다시 떠서 타이머를 잃었으면 여기서 더한다.
+      if (data.type === 'busy' && r.createdAt.getTime() + PC_BUSY_OFFER_MS <= now().getTime()) await offerPcResume(deps, r.id);
+      continue;
+    }
     const envs = await db.transaction(async (tx): Promise<Envelope[] | null> => {
       const [locked] = await tx.select({ status: permissionRequests.status }).from(permissionRequests).where(eq(permissionRequests.id, r.id)).for('update');
       if (locked?.status !== 'open') return null;
