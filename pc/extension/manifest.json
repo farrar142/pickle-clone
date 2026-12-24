@@ -2,6 +2,7 @@
   "manifest_version": 3,
   "name": "피클",
   "version": "0.1.0",
+  "incognito": "not_allowed",
   "description": "피클이 연 탭을 내 PC 프로그램에 잇는다",
   "minimum_chrome_version": "125",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1fa5IXY4qWW5z6ppOD9u4ei05BR45lCIm1JbsMKClwglkGtIcW3Od57mTK+XviSz7ckIrNvo/XJ6QN9sJCCo5txJl/tmiBr+jmleKtd/XwAy82Vs02x3Faa7SnmmY5Rf2TodOtAiGwaGlL5U2c4DbMNgnU1xd9wLlMv8jpY6hyU1LIh20Qg5JungPHTA2U+d8M7Ghr4Yl3eeDb8l88GeSpxpCViV+0mFdmDfMRMV5gm79ISJ9UssPuCm5QJvoJ0e9rpvzlbBUueaZlcWaRTAtZDoRPS8nBZxpKaE1DbGhFFhxOb9UmUnemcgE4BwKyaTyBQww02ifHiChKJImzWB7QIDAQAB",

@@ -40,6 +40,46 @@ describe('pipe', () => {
     expect(await dial(config.token)).toBe('open');
   });
 
+  /** 인사한 확장 하나. 다리가 보낸 것을 모은다. */
+  const extension = (profile?: string) => {
+    const s = connect(config.pipe, () => s.write(`${config.token}\n${JSON.stringify({ type: 'hello', userAgent: 'x', profile })}\n`));
+    const got: Array<{ id: number; op: string }> = [];
+    let arrived = (): void => {};
+    s.on('data', (d) => {
+      for (const line of String(d).split('\n').filter(Boolean)) got.push(JSON.parse(line));
+      arrived();
+    });
+    s.on('error', () => {});
+    const next = () => new Promise<void>((r) => (arrived = r));
+    const closed = new Promise<void>((r) => s.once('close', () => r()));
+    return { s, got, next, closed };
+  };
+
+  it('다른 프로필은 먼저 붙은 쪽이 있으면 듣지 않고, 그쪽이 끊기면 다시 붙게 한다', async () => {
+    const first = extension('a');
+    await bridge.connected(1000);
+    const second = extension('b');
+    await second.next();
+    expect(second.got).toEqual([{ id: 0, op: 'refused' }]);
+    // 요청은 먼저 붙은 쪽에 간다.
+    void bridge.link.request('send', {}).catch(() => {});
+    await first.next();
+    expect(first.got.at(-1)?.op).toBe('send');
+    expect(second.got).toHaveLength(1);
+    first.s.destroy();
+    await second.closed;
+  });
+
+  it.each([
+    ['같은 프로필', 'a', 'a'],
+    ['프로필을 알리지 않는 옛 확장', undefined, undefined],
+  ])('%s은 새 연결이 앞선 것을 대신한다', async (_, a, b) => {
+    const first = extension(a);
+    await bridge.connected(1000);
+    extension(b);
+    await first.closed;
+  });
+
   it('답과 그 뒤의 이벤트가 한 덩어리로 와도 답을 이어받는 쪽이 이벤트보다 먼저 돈다', async () => {
     const got: string[] = [];
     let both!: () => void;

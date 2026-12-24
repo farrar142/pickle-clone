@@ -11,6 +11,9 @@ export interface PickleBrowser {
   raise(): Promise<void>;
   /** 새 창의 첫 요청을 모두 막고 문에 묻는다. 끄면 집 안 꼴의 주소만 막는다. */
   holdNewTabs?(all: boolean): Promise<void>;
+  /** 내 탭 빌리고 돌려주기(§6). 빌린 탭은 `session` 의 새 화면으로 들어온다. */
+  borrow?(tabId: number, task: string): Promise<string>;
+  release?(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -40,6 +43,8 @@ export async function connectPickleBrowser(
       async holdNewTabs(all) {
         await bridge.link.request('holdAll', { value: all });
       },
+      borrow: (tabId, task) => relay.borrow(tabId, task),
+      release: () => relay.release(),
       async close() {
         await session.close();
         await relay.close();
