@@ -27,25 +27,27 @@ export const FORBIDDEN: ReadonlyArray<{
   },
   {
     kind: 'console',
-    names: ['cmd', 'powershell', 'pwsh', 'powershell_ise', 'windowsterminal', 'wt', 'conhost', 'openconsole', 'bash', 'wsl', 'mintty', 'putty', 'kitty', 'alacritty', 'wezterm-gui', 'python', 'pythonw', 'java', 'javaw', 'node', 'mshta', 'wscript', 'cscript', 'ruby', 'perl', 'code', 'code - insiders', 'cursor', 'windsurf', 'devenv', 'idea64', 'pycharm64', 'webstorm64', 'rider64', 'studio64', 'autohotkey', 'autohotkey64'],
+    names: ['cmd', 'powershell', 'pwsh', 'powershell_ise', 'windowsterminal', 'wt', 'conhost', 'openconsole', 'bash', 'wsl', 'mintty', 'putty', 'kitty', 'alacritty', 'wezterm-gui', 'python', 'pythonw', 'java', 'javaw', 'node', 'mshta', 'wscript', 'cscript', 'ruby', 'perl', 'code', 'code - insiders', 'cursor', 'windsurf', 'devenv', 'idea64', 'pycharm64', 'webstorm64', 'rider64', 'studio64', 'autohotkey', 'autohotkey64', 'conemu', 'conemu64', 'tabby', 'hyper', 'warp', 'mobaxterm', 'xshell', 'securecrt', 'termius', 'ghostty', 'vscodium', 'zed', 'rundll32', 'msiexec', 'cmstp', 'hh'],
     packages: ['microsoft.windowsterminal', 'microsoft.powershell', 'pythonsoftwarefoundation.'],
     classes: ['ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS', 'wndclass_desked_gsk', 'PuTTY', 'mintty'],
   },
   {
     kind: 'shell',
     names: ['explorer', 'systemsettings', 'control', 'regedit', 'mmc', 'taskmgr', 'searchhost', 'startmenuexperiencehost', 'shellexperiencehost', 'msconfig'],
+    contains: ['systemproperties'],
     packages: ['windows.immersivecontrolpanel', 'microsoft.windows.startmenuexperiencehost', 'microsoft.windows.shellexperiencehost', 'microsoftwindows.client.cbs'],
     classes: ['Shell_TrayWnd', 'Progman', 'WorkerW', 'CabinetWClass'],
   },
   {
     kind: 'browser',
-    names: ['chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'whale', 'iexplore', 'arc', 'chromium', 'librewolf', 'waterfox', 'tor'],
+    names: ['chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'whale', 'iexplore', 'arc', 'chromium', 'librewolf', 'waterfox', 'tor', 'zen', 'floorp', 'thorium', 'seamonkey', 'palemoon', 'avastbrowser', 'maxthon'],
     packages: ['microsoft.microsoftedge', 'mozilla.firefox'],
     classes: ['MozillaWindowClass'],
   },
   {
     kind: 'mirror',
-    names: ['scrcpy', 'phoneexperiencehost', 'mstsc', 'msrdc', 'teamviewer', 'anydesk', 'rustdesk', 'parsec', 'parsecd', 'remoting_desktop', 'quickassist', 'vmconnect', 'vmware', 'vmware-view', 'vmplayer', 'virtualbox', 'virtualboxvm', 'emulator', 'qemu-system-x86_64', 'hd-player', 'nox', 'dnplayer', 'memu'],
+    names: ['scrcpy', 'phoneexperiencehost', 'mstsc', 'msrdc', 'teamviewer', 'anydesk', 'rustdesk', 'parsec', 'parsecd', 'remoting_desktop', 'quickassist', 'vmconnect', 'vmware', 'vmware-view', 'vmplayer', 'virtualbox', 'virtualboxvm', 'emulator', 'qemu-system-x86_64', 'hd-player', 'nox', 'dnplayer', 'memu', 'vncviewer', 'tvnviewer', 'moonlight', 'supremo', 'remotepc'],
+    contains: ['splashtop', 'logmein'],
     packages: ['microsoft.yourphone', 'microsoftcorporationii.windows365', 'microsoftcorporationii.quickassist'],
   },
 ];

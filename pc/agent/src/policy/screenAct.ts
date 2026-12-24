@@ -2,7 +2,7 @@
 import type { AskReason, ScreenEffect, ScreenKey, ScreenTypeMode } from '@pickle/pc-protocol';
 import type { ScreenElement, ScreenWindow } from '../screen/driver.js';
 import { MULTILINE_EDITORS } from '../screen/forbidden.js';
-import { hasExecutableExtension } from './rules.js';
+import { hasExecutableExtension, isExecutablePath } from './rules.js';
 
 export type ScreenAct =
   | { do: 'press'; ref: string; effect: ScreenEffect }
@@ -19,6 +19,8 @@ const WORDS: ReadonlyArray<[AskReason, RegExp]> = [
 /** 이름만으로는 무엇을 확인하는지 모르는 단추. */
 const AGREE = /^\s*(확인|예|ok|yes)\s*(\(\w\))?\s*$/i;
 const TEXT_TYPES = ['Edit', 'Document', 'ComboBox'];
+const OVERWRITE = /바꾸시겠|덮어쓰|\b(replace|overwrite)\b/i;
+const SAVE = /저장|\bsave\b/i;
 
 const wordReasons = (text: string): AskReason[] => WORDS.filter(([, words]) => words.test(text)).map(([reason]) => reason);
 /** `btnSend`·`send_button` 의 낱말을 나눈다. */
@@ -47,7 +49,11 @@ export function pressTarget(elements: readonly ScreenElement[], ref: string): Sc
 
 function namedReasons(target: ScreenElement, elements: readonly ScreenElement[]): AskReason[] {
   const own = wordReasons(`${target.name}\n${target.help ?? ''}\n${split(target.automationId ?? '')}`);
-  if (AGREE.test(target.name)) own.push(...wordReasons(elements.filter((e) => !e.pressable).map((e) => `${e.name}\n${e.value ?? ''}`).join('\n')));
+  if (AGREE.test(target.name)) {
+    const said = elements.filter((e) => !e.pressable).map((e) => `${e.name}\n${e.value ?? ''}`).join('\n');
+    own.push(...wordReasons(said));
+    if (OVERWRITE.test(said)) own.push('overwrite');
+  }
   if (target.type === 'Hyperlink') own.push('link');
   if (hasExecutableExtension(target.name)) own.push('executable');
   return own;
@@ -81,12 +87,23 @@ function keyReasons(key: ScreenKey, window: ScreenWindow, elements: readonly Scr
   if (key !== 'Enter' && key !== 'Ctrl+Enter' && key !== 'Alt+S') return [];
   const named = focused ? namedReasons(focused, elements) : [];
   if (key === 'Alt+S') return [...named, 'send'];
+  // 초점을 모르면 Enter 가 어디에 닿는지 모른다.
+  if (!focused) return [...elements.filter((e) => e.defaultButton).flatMap((e) => namedReasons(e, elements)), 'send'];
   if (inText) {
     const newline = key === 'Enter' && MULTILINE_EDITORS.includes(window.program.processName.toLowerCase().replace(/\.exe$/, ''));
     return newline ? named : [...named, 'send'];
   }
   const fallback = elements.find((e) => e.defaultButton);
   return fallback ? [...named, ...namedReasons(fallback, elements)] : [...named, 'send'];
+}
+
+/** 창 제목에 실행·설정 파일 이름이 있는가(명세 10 §4). 그런 창의 저장은 묻는다. */
+const editsExecutable = (title: string): boolean =>
+  title.split(/[\s\\/:*?"<>|()[\]]+/).some((word) => hasExecutableExtension(word) || (!!word && isExecutablePath(word, 'C:\\-')));
+
+function saves(act: ScreenAct, elements: readonly ScreenElement[]): boolean {
+  if (act.do === 'key') return act.key === 'Ctrl+S' || (act.key === 'Enter' && SAVE.test(actTarget(act, elements)?.name ?? ''));
+  return act.do !== 'type' && SAVE.test(actTarget(act, elements)?.name ?? '');
 }
 
 /** 걸린 까닭. 비었으면 묻지 않는다. `typed` 는 1시간 안에 그 프로그램에 글을 적었는가. */
@@ -109,5 +126,6 @@ export function actReasons(act: ScreenAct, window: ScreenWindow, elements: reado
   } else {
     reasons.push(...keyReasons(act.key, window, elements));
   }
+  if (saves(act, elements) && editsExecutable(window.title)) reasons.push('executable');
   return [...new Set(reasons)];
 }

@@ -93,6 +93,8 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     const refOf = async (find: (e: ScreenElement) => boolean) => (await screen.tree(window.id)).find(find)!;
     const button = await refOf((e) => e.name === 'PickleButton');
     await expect(screen.press(window.id, button.ref)).resolves.toBe('done');
+    // 다시 읽어도 같은 자리는 같은 번호다.
+    expect((await refOf((e) => e.name === 'PickleClicked')).ref).toBe(button.ref);
     const plain = await refOf((e) => e.value === '한글');
     expect((await screen.tree(window.id)).map((e) => e.name)).toContain('PickleClicked');
     await expect(screen.type(window.id, plain.ref, '안녕 😀', 'replace')).resolves.toEqual({ typed: 5 });
@@ -154,6 +156,26 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
         if (dialog) found = fileDialog(dialog, await screen.tree(dialog.id));
       }
       expect(found.mode).toBe(mode);
+    } finally {
+      child.kill();
+    }
+  }, 30_000);
+
+  it('허락한 창이 연 파일 대화상자는 그 창의 요소가 아니고, 따로 뜬 창이다', async () => {
+    const script = `Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'PickleOwner'; $f.Add_Shown({ $d = New-Object Windows.Forms.OpenFileDialog; $d.Title = 'PickleOwned'; [void]$d.ShowDialog($f) }); [void]$f.ShowDialog()`;
+    const child = spawn(exe, ['-NoProfile', '-STA', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore' });
+    try {
+      let owner: ScreenWindow | undefined;
+      let dialog: ScreenWindow | undefined;
+      let found: ReturnType<typeof fileDialog> = null;
+      while (!found) {
+        const all = await screen.windows();
+        owner = all.find((w) => w.title === 'PickleOwner');
+        dialog = all.find((w) => w.title === 'PickleOwned');
+        if (dialog) found = fileDialog(dialog, await screen.tree(dialog.id));
+      }
+      const elements = await screen.tree(owner!.id);
+      expect(elements.filter((e) => ['1148', '1152'].includes(e.automationId ?? ''))).toEqual([]);
     } finally {
       child.kill();
     }

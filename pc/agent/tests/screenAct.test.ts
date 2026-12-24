@@ -166,3 +166,23 @@ describe('실행 직전', () => {
     expect(screen.done).toEqual([['type', 1, 'box', '갈게', 'replace']]);
   });
 });
+
+describe('화면 조작: 허락 범위', () => {
+  it('어느 자리에도 초점이 없는 Enter 는 기본 단추가 무해해도 묻는다', () => {
+    expect(reasons(key('Enter'), [element('d', { name: '닫기', defaultButton: true }), box()])).toEqual(['send']);
+  });
+
+  it.each(['run.bat - 메모장', '*deploy.ps1 - 편집기', '.gitconfig - 메모장'])('제목이 %s 인 창의 저장은 묻는다', (title) => {
+    expect(reasons(key('Ctrl+S'), [box()], false, { title })).toEqual(['executable']);
+    expect(reasons(press('s'), [element('s', { name: '저장(S)' })], false, { title })).toEqual(['executable']);
+  });
+
+  it('글 파일의 저장은 묻지 않는다', () => {
+    expect(reasons(key('Ctrl+S'), [box()], false, { title: '회의록.txt - 메모장' })).toEqual([]);
+  });
+
+  it('덮어쓰기 확인의 「예」는 묻는다', () => {
+    const tree = [element('q', { type: 'Text', name: 'memo.txt 파일이 이미 있습니다. 바꾸시겠습니까?', pressable: false }), element('y', { name: '예(Y)' })];
+    expect(reasons(press('y'), tree)).toEqual(['overwrite']);
+  });
+});
