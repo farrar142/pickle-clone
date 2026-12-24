@@ -75,7 +75,7 @@ describe('용건 API', () => {
     expect((await get(sb, `/v1/peer/errands/${id}`)).json().proposals[0]).toMatchObject({ status: 'agreed', cancellable: true, myAnswer: 'approve' });
     expect((await post(sb, `/v1/peer/proposals/${p.id}/cancel`)).statusCode).toBe(204);
     expect((await h.t.db.select().from(peerProposals).where(eq(peerProposals.id, p.id)))[0]!.status).toBe('cancelled');
-    for (const s of [sa, sb]) expect((await get(s, `/v1/peer/errands/${id}`)).json()).toMatchObject({ closedReason: 'agreed', appointmentCancelled: true });
+    for (const s of [sa, sb]) expect((await get(s, `/v1/peer/errands/${id}`)).json()).toMatchObject({ closedReason: 'agreed', appointmentCancelled: true, outcomeText: '취소한 약속', outcomeKind: 'no' });
 
     const x = await setup();
     await x.say({ kind: 'reply', text: '예약해 줘' });

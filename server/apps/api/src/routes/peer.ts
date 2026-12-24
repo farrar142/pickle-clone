@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, or } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { contacts, peerErrands, peerMessages, peerProposals, peerQuestions } from '@pickle/db';
-import { answerProposal, answerQuestion, cancelAppointment, cancelErrand, peerNameOf, proposalRows, proposalStatusFor, type OwnerResult } from '@pickle/events';
+import { answerProposal, answerQuestion, cancelAppointment, cancelErrand, peerNameOf, peerOutcome, proposalRows, proposalStatusFor, type OwnerResult } from '@pickle/events';
 import { asksForSecret, maskCardNumbers, SAY_MAX, type ErrandDetailDto, type ErrandSummaryDto, type ProposalDto } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -35,17 +35,22 @@ export function registerPeerRoutes(app: FastifyInstance, ctx: AppContext): void 
     const [m] = await db.select({ text: peerMessages.text }).from(peerMessages).where(eq(peerMessages.errandId, e.id)).orderBy(asc(peerMessages.n)).limit(1);
     return m?.text ?? '';
   };
-  const appointmentCancelled = async (e: Errand, userId: string): Promise<boolean> => {
+  const ending = async (e: Errand, userId: string): Promise<Pick<ErrandSummaryDto, 'appointmentCancelled' | 'outcomeText' | 'outcomeKind'>> => {
     const side = e.requesterId === userId ? 'requester' : 'responder';
-    const rows = await db.select().from(peerProposals).where(and(eq(peerProposals.errandId, e.id), eq(peerProposals.kind, 'appointment')));
-    return rows.some((p) => proposalStatusFor(p, userId, side) === 'cancelled');
+    const [p] = await db.select().from(peerProposals).where(eq(peerProposals.errandId, e.id)).orderBy(desc(peerProposals.version)).limit(1);
+    const proposal = p ? { kind: p.kind, status: proposalStatusFor(p, userId, side), myAnswer: side === 'requester' ? p.requesterAnswer : p.responderAnswer } : null;
+    const outcome = peerOutcome({ side, closedReason: e.closedReason, proposal });
+    return {
+      ...(e.closedReason === 'agreed' && proposal?.kind === 'appointment' && proposal.status === 'cancelled' ? { appointmentCancelled: true } : {}),
+      ...(outcome ? { outcomeText: outcome.text, outcomeKind: outcome.kind } : {}),
+    };
   };
   const summary = async (e: Errand, userId: string): Promise<ErrandSummaryDto> => ({
     id: e.id,
     firstLine: await firstLine(e, userId),
     state: e.state,
     closedReason: e.closedReason,
-    ...(e.closedReason === 'agreed' && (await appointmentCancelled(e, userId)) ? { appointmentCancelled: true } : {}),
+    ...(e.state === 'closed' ? await ending(e, userId) : {}),
     createdAt: e.createdAt.toISOString(),
   });
 

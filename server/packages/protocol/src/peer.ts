@@ -1,3 +1,4 @@
+import type { PeerResultKind } from './peerBundles.js';
 // 피클끼리 대화(명세 05)의 공용 타입과 값 검사. 서버의 모든 덩어리가 이것만 본다.
 
 /** 연락처 단계. 뒤로 갈수록 가깝다. */
@@ -136,6 +137,9 @@ export interface ErrandSummaryDto {
   closedReason: ClosedReason | null;
   /** 확정했던 약속을 취소했다(`closedReason` 은 `agreed` 그대로다). */
   appointmentCancelled?: boolean;
+  /** 끝난 용건의 결과 말. 채팅 카드와 같다. */
+  outcomeText?: string;
+  outcomeKind?: PeerResultKind;
   createdAt: string;
 }
 

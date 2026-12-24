@@ -75,7 +75,8 @@ internal class FakeContacts(var list: List<Contact> = emptyList(), val missing: 
     }
     override suspend fun delete(id: String) = done("delete $id").also { list = list.filterNot { it.id == id } }
     override suspend fun block(contact: String) = done("block $contact")
-    override suspend fun blocks() = read(emptyList<BlockedPerson>())
+    override suspend fun blocks() = read(blocked)
+    var blocked = emptyList<BlockedPerson>()
     override suspend fun unblock(id: String) = done("unblock $id")
     override suspend fun errands(contact: String) =
         read(if (appointment) listOf(ErrandSummary("e1", "토요일에 볼까", "closed", "agreed", appointmentCancelled)) else emptyList())
@@ -242,6 +243,20 @@ class ContactsScreenTest {
     }
 
     private val two = listOf(Contact("c1", "민지", "stranger"), Contact("c2", "지수", "close"))
+
+    @Test
+    fun 차단은_다시_추가해야_한다고_말한_뒤에_푼다() {
+        val service = FakeContacts().apply { blocked = listOf(BlockedPerson("b1", "지수")) }
+        show(service)
+        tap("나의 피클")
+        rule.onNodeWithText("차단한 사람").performScrollTo().performClick()
+        rule.onNodeWithText("차단 풀기").performClick()
+        rule.onNodeWithText("풀어도 연락처에는 다시 추가해야 해요.").assertExists()
+        assertEquals(emptyList<String>(), service.calls)
+        rule.onAllNodesWithText("차단 풀기")[1].performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("unblock b1"), service.calls)
+    }
 
     private fun openDetail(service: FakeContacts) {
         show(service)

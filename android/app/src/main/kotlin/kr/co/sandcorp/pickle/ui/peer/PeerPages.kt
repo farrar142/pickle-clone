@@ -104,6 +104,20 @@ internal fun NeverPage(ui: ContactsUi) {
 internal fun BlockedPage(ui: ContactsUi) {
     val loader = rememberLoad<List<BlockedPerson>>(Unit) { ui.service.blocks() }
     val change = rememberChanges(loader.reload)
+    var unblocking by remember { mutableStateOf<BlockedPerson?>(null) }
+    unblocking?.let { p ->
+        PickleConfirmDialog(
+            title = stringResource(R.string.unblock_title, p.name),
+            message = stringResource(R.string.unblock_message),
+            confirm = stringResource(R.string.blocked_unblock),
+            dismiss = stringResource(R.string.peer_dismiss),
+            onDismiss = { unblocking = null },
+            onConfirm = {
+                unblocking = null
+                change({ ui.service.unblock(p.id) }) {}
+            },
+        )
+    }
     Column(Modifier.fillMaxSize()) {
         if (change.failed) ErrorBox(stringResource(R.string.error_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
         LoadContent(loader, R.string.list_failed) { people ->
@@ -111,7 +125,7 @@ internal fun BlockedPage(ui: ContactsUi) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(people, key = { it.id }) { p ->
                     ListRow(p.name, trailing = {
-                        PickleButton(stringResource(R.string.blocked_unblock), { change({ ui.service.unblock(p.id) }) {} }, kind = ButtonKind.Text)
+                        PickleButton(stringResource(R.string.blocked_unblock), { unblocking = p }, kind = ButtonKind.Text)
                     })
                 }
             }

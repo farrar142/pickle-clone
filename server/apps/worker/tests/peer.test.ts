@@ -138,6 +138,7 @@ describe('대화 차례', () => {
     await answerProposal(deps, b, p.id, { version: p.version, approve: false });
     await sync();
     expect((await card(id, a))!.statusText).toBe('하지 않기로 했어요');
+    expect(await card(id, b)).toMatchObject({ status: 'closed', statusText: '하지 않기로 했어요', resultKind: 'no' });
   });
 
   it('나를 삭제한 상대가 약속을 취소해도 내 화면은 그대로이고, 내가 지운 사람의 취소는 내게 안 온다', async () => {

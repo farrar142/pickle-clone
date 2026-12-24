@@ -246,12 +246,14 @@ private fun errandLabel(e: ErrandSummary): Int = when (e.state) {
 private fun ErrandRow(e: ErrandSummary, appointment: ErrandProposal?, onClick: (() -> Unit)?) {
     val mine = e.state == "waiting_owner"
     val start = appointment?.takeIf { e.closedReason == "agreed" && !e.appointmentCancelled }?.let { startsAtOf(it.rows) }
+    // 끝난 용건의 말은 채팅 카드와 같은 서버 글이다. 옛 서버면 앱의 글을 쓴다.
+    val label = e.outcomeText ?: stringResource(errandLabel(e))
     ListRow(
         e.firstLine,
         detail = when {
             mine -> null
-            start != null -> stringResource(R.string.errand_agreed_at, start.short())
-            else -> stringResource(errandLabel(e))
+            start != null -> stringResource(R.string.errand_agreed_at, label, start.short())
+            else -> label
         },
         onClick = onClick,
         trailing = onClick?.let { { Chevron() } },
