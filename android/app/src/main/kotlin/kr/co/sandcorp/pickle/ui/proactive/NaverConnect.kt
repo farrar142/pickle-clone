@@ -2,24 +2,25 @@ package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
@@ -28,7 +29,12 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.protocol.NaverAttempt
@@ -149,41 +155,67 @@ internal fun NaverConnect(vault: Vault, request: ConnectRequest, onConnected: ()
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = PickleTheme.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-    ) {
-        Text(stringResource(R.string.connect_naver_warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.connect_naver_to_input))
-        }
-        for ((title, lines) in SECTIONS) {
-            Text(stringResource(title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-            for (line in lines) Text(stringResource(line), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(stringResource(R.string.connect_naver_steps_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-        for ((line, link) in STEPS) {
-            Text(stringResource(line), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            link?.let { (label, url) ->
-                TextButton(onClick = { runCatching { links.openUri(url) } }) { Text(stringResource(label)) }
+    val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
+    // 로그인 실패는 비밀번호 칸의 오류로, 나머지는 버튼 위 상자로 보인다.
+    val loginFailed = error == R.string.connect_failed_naver_login
+    val account = naverAddress(address)
+    // 입력 칸까지 내려가기 전에는 아래 버튼이 거기로 데려간다.
+    val toInput by remember { derivedStateOf { scroll.canScrollForward } }
+
+    Column(Modifier.fillMaxSize()) {
+        ScrollLine(scroll)
+        Column(Modifier.weight(1f).verticalScroll(scroll).padding(bottom = PickleTheme.spacing.lg)) {
+            ErrorBox(stringResource(R.string.connect_naver_warning_top), side.padding(vertical = PickleTheme.spacing.sm))
+            ConsentSummary(R.string.connect_summary_not_naver)
+            ConsentSections(SECTIONS)
+            SectionTitle(stringResource(R.string.connect_naver_steps_title))
+            for ((line, link) in STEPS) {
+                ConsentLine(stringResource(line))
+                link?.let { (label, url) ->
+                    PickleButton(stringResource(label), { runCatching { links.openUri(url) } }, Modifier.padding(horizontal = PickleTheme.spacing.xs), ButtonKind.Text)
+                }
+            }
+            Column(side.padding(top = PickleTheme.spacing.md), Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                ErrorBox(stringResource(R.string.connect_naver_warning))
+                SecureField(address, { address = it }, stringResource(R.string.connect_naver_address), keyboardType = KeyboardType.Email, enabled = !busy && !waiting)
+                SecureField(
+                    password,
+                    { password = it },
+                    stringResource(R.string.connect_naver_password),
+                    secret = true,
+                    enabled = !busy && !waiting,
+                    error = if (loginFailed) stringResource(R.string.connect_failed_naver_login) else null,
+                )
+                if (waiting) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                        Progress(small = true)
+                        Text(stringResource(R.string.connect_naver_locked), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
-        SecureField(address, { address = it }, stringResource(R.string.connect_naver_address), keyboardType = KeyboardType.Email, enabled = !busy && !waiting)
-        SecureField(password, { password = it }, stringResource(R.string.connect_naver_password), secret = true, enabled = !busy && !waiting)
-        error?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        if (accessOff) {
-            Text(stringResource(R.string.connect_access_off), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            TextButton(
-                onClick = { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.connect_access_on)) }
+        Dock {
+            error?.takeIf { !loginFailed }?.let { ErrorBox(stringResource(it)) }
+            if (accessOff) {
+                ErrorBox(stringResource(R.string.connect_access_off))
+                PickleButton(
+                    stringResource(R.string.connect_access_on),
+                    { run { vault.turnOn()?.let(::failed) ?: run { accessOff = false } } },
+                    Modifier.fillMaxWidth(),
+                    ButtonKind.Outline,
+                    !busy,
+                )
+            }
+            if (toInput && password.isEmpty() && error == null && !waiting && !accessOff) {
+                PickleButton(stringResource(R.string.connect_naver_to_input), { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }, Modifier.fillMaxWidth())
+            } else {
+                PickleButton(
+                    stringResource(if (waiting) R.string.connect_naver_checking else R.string.connect_agree),
+                    { account?.let { run { send(it) } } },
+                    Modifier.fillMaxWidth(),
+                    enabled = !busy && !waiting && account != null && password.isNotBlank(),
+                )
+            }
         }
-        val account = naverAddress(address)
-        Button(
-            onClick = { account?.let { run { send(it) } } },
-            enabled = !busy && !waiting && account != null && password.isNotBlank(),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(if (waiting) R.string.connect_naver_checking else R.string.connect_agree)) }
     }
 }

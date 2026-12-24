@@ -68,7 +68,7 @@ internal fun ContactsTab(title: Int) {
             onInbox = screens.inbox?.let { { push(INBOX) } },
             onContact = { push(DETAIL + it) },
         )
-        page == ADD -> PeerPage(stringResource(R.string.contacts_add), pop) { AddContact(ui, onInvite = { push(INVITE) }) { push(CONFIRM + it) } }
+        page == ADD -> PeerPage(stringResource(R.string.contact_add), pop) { AddContact(ui, onInvite = { push(INVITE) }) { push(CONFIRM + it) } }
         page == INVITE -> PeerPage(stringResource(R.string.invite_link_title), pop) { InviteLinksPage(ui) }
         page.startsWith(CONFIRM) -> PeerPage(stringResource(R.string.contact_confirm), pop) {
             ConfirmContact(ui, page.removePrefix(CONFIRM)) { stack = ArrayList() }

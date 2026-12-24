@@ -1,5 +1,7 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,10 +32,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.text.style.TextAlign
 import kr.co.sandcorp.pickle.designsystem.AddButton
-import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.ListRow
-import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.SectionTitle
 
 private val DAY = DateTimeFormatter.ofPattern("M월 d일")
@@ -47,8 +47,8 @@ internal fun InviteLinkButton(
     ui: ContactsUi,
     modifier: Modifier = Modifier,
     links: Loader<InviteLinks> = rememberLoad(Unit) { ui.service.inviteLinks() },
-    /** 초대 링크 화면의 목록 아래 모양. 채팅에서는 주 버튼이다. */
-    inList: Boolean = false,
+    /** 말풍선 아래에서는 글자 버튼, 초대 링크 화면에서는 목록 아래 버튼이다. */
+    asLink: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -81,15 +81,18 @@ internal fun InviteLinkButton(
                 busy = false
             }
         }
-        if (inList) AddButton(create, onCreate, enabled = enabled) else PickleButton(create, onCreate, Modifier.fillMaxWidth(), enabled = enabled)
-        val side = if (inList) Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal) else Modifier
+        if (asLink) PickleButton(create, onCreate, kind = ButtonKind.Text, enabled = enabled) else AddButton(create, onCreate, enabled = enabled)
+        val side = if (asLink) Modifier else Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
         blocked?.let {
-            Text(stringResource(it), side.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                stringResource(it), side.fillMaxWidth(), textAlign = if (asLink) TextAlign.Start else TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         failed?.let { ErrorBox(it, side) }
         // 취소한 링크는 다시 내놓지 않는다.
         created?.takeIf { c -> links.value?.items.orEmpty().none { it.id == c.id && it.status != "active" } }?.let { link ->
-            if (inList) SectionTitle(stringResource(R.string.invite_link_new))
+            if (!asLink) SectionTitle(stringResource(R.string.invite_link_new))
             Row(side.fillMaxWidth().padding(top = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
                 PickleButton(stringResource(R.string.invite_link_share_again), { share(context, link.url) }, Modifier.weight(1f), ButtonKind.Outline)
                 PickleButton(stringResource(R.string.contact_copy), { copy(context, link.url) }, Modifier.weight(1f), ButtonKind.Outline)
@@ -138,7 +141,7 @@ internal fun InviteLinksPage(ui: ContactsUi) {
                     )
                 })
             }
-            InviteLinkButton(ui, links = loader, inList = true)
+            InviteLinkButton(ui, links = loader)
         }
     }
 }

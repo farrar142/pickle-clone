@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -75,7 +76,7 @@ internal fun PeerInboxScreen(talk: PeerTalk, onBack: () -> Unit) {
             items.isEmpty() && phones != null && phones.calls == null && !phones.failed -> LoadingOrFailed(null, phones.reload)
             items.isEmpty() && phones?.failed != true && phones?.calls.isNullOrEmpty() ->
                 EmptyView(stringResource(if (phones == null) R.string.peer_inbox_empty else R.string.phone_records_empty))
-            else -> LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = PickleTheme.spacing.md), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                 items(items, key = { it.errandId }) { item ->
                     StatusCard(CardState.Waiting, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
                         Text(stringResource(R.string.peer_of, item.name), style = MaterialTheme.typography.titleMedium)

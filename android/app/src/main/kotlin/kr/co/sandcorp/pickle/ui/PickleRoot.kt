@@ -3,7 +3,8 @@ package kr.co.sandcorp.pickle.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kr.co.sandcorp.pickle.AppController
 import kr.co.sandcorp.pickle.Screen
+import kr.co.sandcorp.pickle.designsystem.Progress
 import kr.co.sandcorp.pickle.ui.call.CallEntry
 import kr.co.sandcorp.pickle.ui.call.CallHost
 import kr.co.sandcorp.pickle.ui.call.LocalCall
@@ -37,7 +39,9 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
     when (val s = screen) {
-        Screen.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Box(contentAlignment = Alignment.Center) { Progress() }
+        }
         is Screen.Invite -> InviteScreen(
             error = s.error,
             busy = s.busy,

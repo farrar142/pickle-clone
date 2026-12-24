@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -67,7 +68,7 @@ class ConnectScreenTest {
         show { ConnectOverlay(vault) }
         rule.onNodeWithText("읽는 범위").assertExists()
         assertEquals(0, server.count("/v1/connections/google/start"))
-        rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntil(5_000) { flow.request.value == null }
         assertEquals("https://accounts.example.test/consent", shadowOf(rule.activity).nextStartedActivity.dataString)
         // 시작 전에 접근을 갱신한다.
@@ -78,7 +79,7 @@ class ConnectScreenTest {
     fun 키가_없으면_키_만들기가_먼저다() {
         flow.open(ConnectRequest())
         show { ConnectOverlay(vault) }
-        rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntil(5_000) { vault.setupOpen.value }
         assertEquals(0, server.count("/v1/connections/google/start"))
     }
@@ -99,11 +100,15 @@ class ConnectScreenTest {
         server.on("DELETE", "/v1/connections/c1", "{}", 202)
         show { ConnectSection(vault) {} }
         awaitText("읽는 중 2/9")
-        rule.onNodeWithText("그만 읽기").assertExists()
+        rule.onNodeWithText("지금 읽기 멈추기").assertExists()
         rule.onNodeWithText("연결 끊기").performClick()
         assertEquals(0, server.count("/v1/connections/c1"))
         rule.onNodeWithText("a@example.test 연결을 끊을까요?").assertExists()
-        rule.onNodeWithText("기억도 지우기").assertExists()
+        // 기본은 꺼져 있고, 켜야 되돌릴 수 없다는 줄이 보인다.
+        rule.onNodeWithText("기억도 지우기").assertIsOff()
+        rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertDoesNotExist()
+        rule.onNodeWithText("기억도 지우기").performClick()
+        rule.onNodeWithText("이 계정에서 알게 된 기억을 지워요. 되돌릴 수 없어요.").assertExists()
     }
 
     @Test
@@ -116,7 +121,7 @@ class ConnectScreenTest {
         assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("Someone")
         rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
-        rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntil(5_000) { server.count("/v1/connections/naver") == 1 }
         rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
         rule.runOnIdle { flow.onUpdated(ConnectRequest.NAVER) }
@@ -137,7 +142,7 @@ class ConnectScreenTest {
         show { ConnectOverlay(vault) }
         rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("someone")
         rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("abcdefgh")
-        rule.onNodeWithText("동의하고 연결").performScrollTo().performClick()
+        rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
         rule.runOnIdle { flow.onFailed("auth", ConnectRequest.NAVER) }
         awaitText("네이버에 로그인하지 못했어요. 2단계 인증, IMAP 사용 설정, 애플리케이션 비밀번호를 확인해 주세요.")
@@ -155,7 +160,7 @@ class ConnectScreenTest {
         awaitText("메일 허용하지 않음")
         rule.onNodeWithText("다시 연결").assertExists()
         rule.onNodeWithText("읽는 중 0/0").assertDoesNotExist()
-        rule.onNodeWithText("그만 읽기").assertDoesNotExist()
+        rule.onNodeWithText("지금 읽기 멈추기").assertDoesNotExist()
     }
 
     @Test

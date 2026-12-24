@@ -1,6 +1,9 @@
 package kr.co.sandcorp.pickle.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,7 +21,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +52,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ChatItem
@@ -66,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalContext
 
 const val OLDER_LOADING_TAG = "older-loading"
+const val SKELETON_TAG = "chat-skeleton"
 private const val START_KEY = "start"
 private const val PHONE_SEEN_AFTER_MILLIS = 3_000L
 
@@ -79,6 +84,9 @@ private fun ChatState.isOpen(cardId: String): Boolean {
 
 /** 입력칸이 있는 카드. */
 internal val ChatItem.isInputCard: Boolean get() = bundleRef?.startsWith("vault-card@") == true
+
+/** 내가 답해야 하는 카드. 연결 제안은 급하지 않아 넣지 않는다. */
+internal fun ChatItem.isDecisionCard(state: ChatState): Boolean = isOpenCard(state) && bundleRef?.startsWith("connect-card@") != true
 
 /** 말풍선 목록: 바닥에 붙기, 위로 올리면 앞의 대화 이어 받기, 화면 밖의 답할 카드 표시. */
 @Composable
@@ -180,8 +188,9 @@ internal fun ChatList(
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(scroll.connection),
             state = listState,
-            contentPadding = PaddingValues(PickleTheme.spacing.screenHorizontal),
-            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+            contentPadding = PaddingValues(start = PickleTheme.spacing.screenHorizontal, end = PickleTheme.spacing.screenHorizontal, top = PickleTheme.spacing.md, bottom = PickleTheme.spacing.lg),
+            // 말이 적으면 입력칸 위에서부터 쌓는다.
+            verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Bottom),
         ) {
             if (header == 1) {
                 item(key = START_KEY) {
@@ -204,6 +213,7 @@ internal fun ChatList(
             }
             if (waiting) item(key = "typing") { TypingBubble() }
         }
+        if (!state.loaded && state.items.isEmpty()) ChatSkeleton()
         Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
             when (state.older) {
                 OlderHistory.Loading -> OlderLoading()
@@ -236,22 +246,52 @@ private fun seenTaskCards(state: ChatState, info: LazyListLayoutInfo): Set<Strin
 
 private val FINISHED = setOf("succeeded", "failed")
 
+/** 대화를 받기 전의 말풍선 자리. */
+@Composable
+private fun ChatSkeleton() {
+    val label = stringResource(R.string.chat_older_loading)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg).testTag(SKELETON_TAG).semantics { contentDescription = label },
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Bottom),
+    ) {
+        for ((width, mine) in SKELETON) {
+            Box(
+                Modifier
+                    .align(if (mine) Alignment.End else Alignment.Start)
+                    .fillMaxWidth(width)
+                    .height(PickleTheme.sizes.touchTarget)
+                    .background(if (mine) MaterialTheme.colorScheme.primaryContainer else PickleTheme.colors.bubbleAgent, PickleTheme.shapes.card),
+            )
+        }
+    }
+}
+
+/** 화면 폭 대비 너비와 내 말인지. */
+private val SKELETON = listOf(0.66f to false, 0.85f to false, 0.6f to true, 0.9f to false, 0.48f to true)
+
 @Composable
 private fun OlderLoading() {
     val label = stringResource(R.string.chat_older_loading)
-    CircularProgressIndicator(
-        Modifier.padding(PickleTheme.spacing.sm).size(PickleTheme.sizes.icon).testTag(OLDER_LOADING_TAG).semantics { contentDescription = label },
-        strokeWidth = PickleTheme.sizes.progressStroke,
-    )
+    Row(
+        Modifier.padding(PickleTheme.spacing.sm).testTag(OLDER_LOADING_TAG).semantics(mergeDescendants = true) { contentDescription = label },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+    ) {
+        CircularProgressIndicator(Modifier.size(PickleTheme.sizes.iconSm), strokeWidth = PickleTheme.sizes.progressStroke)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 @Composable
 private fun OlderFailed(onRetry: () -> Unit) {
-    Surface(shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.surfaceVariant, shadowElevation = PickleTheme.elevation.floating) {
-        Row(Modifier.padding(start = PickleTheme.spacing.md), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.chat_older_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.connect_retry)) }
-        }
+    // 대화 위에 떠서 뒤의 말과 섞이지 않게 바탕색을 깐다.
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = PickleTheme.spacing.screenHorizontal),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterHorizontally),
+    ) {
+        Text(stringResource(R.string.chat_older_failed), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PickleButton(stringResource(R.string.connect_retry), onRetry, kind = ButtonKind.Text)
     }
 }
 
@@ -260,9 +300,10 @@ private fun WaitingCard(up: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.padding(PickleTheme.spacing.sm).heightIn(min = PickleTheme.sizes.touchTarget).semantics { role = Role.Button },
-        shape = PickleTheme.shapes.pill,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = PickleTheme.shapes.button,
+        color = PickleTheme.colors.askBand,
+        contentColor = PickleTheme.colors.onAskBand,
+        border = BorderStroke(PickleTheme.sizes.buttonBorder, PickleTheme.colors.askLine),
         shadowElevation = PickleTheme.elevation.floating,
     ) {
         Row(Modifier.padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {

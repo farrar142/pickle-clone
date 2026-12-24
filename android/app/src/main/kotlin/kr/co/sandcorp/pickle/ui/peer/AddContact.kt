@@ -160,8 +160,10 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
     LoadContent(found, failedText, missing = R.string.contact_not_found) { person ->
         Column(Modifier.fillMaxSize()) {
             Column(
-                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.xl),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 InitialAvatar(person.ownerName)
                 Named(R.string.contact_pickle, person.pickleName, MaterialTheme.typography.titleLarge)
                 Named(R.string.contact_person, person.ownerName, MaterialTheme.typography.bodyLarge)
@@ -192,7 +194,7 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
 
 @Composable
 private fun Named(label: Int, name: String, style: TextStyle) {
-    Column {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(name, style = style, color = MaterialTheme.colorScheme.onSurface)
     }

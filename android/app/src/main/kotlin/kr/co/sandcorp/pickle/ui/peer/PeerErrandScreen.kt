@@ -300,7 +300,7 @@ private fun QuestionAnswer(errand: PeerErrand, busy: Boolean, onAnswer: (String?
                     Text(stringResource(R.string.peer_quoted, m.text), style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            Text(question.question, style = MaterialTheme.typography.titleMedium)
+            Text(question.question, style = MaterialTheme.typography.titleLarge)
             PickleField(
                 text,
                 { text = it.take(PEER_TEXT_MAX) },

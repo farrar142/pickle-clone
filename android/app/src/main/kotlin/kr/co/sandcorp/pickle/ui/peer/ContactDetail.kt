@@ -280,7 +280,9 @@ private fun Field(
         value,
         onValue,
         label,
-        Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal).onFocusChanged {
+        Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            .then(if (showLabel) Modifier else Modifier.padding(top = PickleTheme.spacing.sm))
+            .onFocusChanged {
             if (focused && !it.isFocused) onLeave()
             focused = it.isFocused
         },
