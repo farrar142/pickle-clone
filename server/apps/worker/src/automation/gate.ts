@@ -1,0 +1,77 @@
+// 폰을 울리는 모든 길이 보내기 직전에 지나는 관문(명세 11 §11). `createPush` 가 발송기를 이것으로 감싼다.
+// 작업 → 실행 → 자동화를 따라가 조용한 시간이면 보내지 않고 `held_notices` 에 적는다. 자동화가 아닌 것은 그대로 보낸다.
+import { randomUUID } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { automations, heldNotices, scheduleRuns, tasks, users, type Db } from '@pickle/db';
+import type { PushSender } from '../push.js';
+import { isQuiet, ringsAtNight } from './quiet.js';
+
+type Held = { userId: string; kind: 'event' | 'run' | 'request'; refId: string };
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export function gatedPush(db: Db, inner: PushSender, now: () => Date = () => new Date()): Required<PushSender> {
+  /** 밤에 모을 것이면 적고 true. 판정에 실패하면 알림을 잃지 않게 보낸다. */
+  const hold = async (find: () => Promise<Held | null>): Promise<boolean> => {
+    try {
+      const held = await find();
+      if (!held) return false;
+      await db.insert(heldNotices).values({ ...held, createdAt: now() }).onConflictDoNothing();
+      return true;
+    } catch (e) {
+      console.warn('[worker] 알림 관문 판정 실패', { error: (e as Error).name });
+      return false;
+    }
+  };
+
+  const quietFor = async (a: { userId: string; trigger: unknown; options: unknown }): Promise<boolean> => {
+    if (ringsAtNight(a)) return false;
+    const [u] = await db.select({ timezone: users.timezone }).from(users).where(eq(users.id, a.userId));
+    return !!u && isQuiet(now(), u.timezone);
+  };
+
+  /** 작업을 낳은 자동화 실행. 자동화의 것이 아니면 undefined. */
+  const automationOfTask = async (userId: string, taskId: string) => {
+    const [row] = await db
+      .select({ userId: automations.userId, trigger: automations.trigger, options: automations.options, runId: scheduleRuns.id, notifyTaskDone: users.notifyTaskDone })
+      .from(tasks)
+      .innerJoin(scheduleRuns, eq(scheduleRuns.id, tasks.scheduleRunId))
+      .innerJoin(automations, eq(automations.id, scheduleRuns.automationId))
+      .innerJoin(users, eq(users.id, automations.userId))
+      .where(and(eq(tasks.id, taskId), eq(automations.userId, userId)));
+    return row;
+  };
+
+  return {
+    async sendTaskDone(p) {
+      const held = await hold(async () => {
+        const a = await automationOfTask(p.userId, p.taskId);
+        // 작업 끝 알림을 끈 사람에게는 모음에도 넣지 않는다.
+        return a && a.notifyTaskDone && (await quietFor(a)) ? { userId: p.userId, kind: 'run', refId: a.runId } : null;
+      });
+      if (!held) await inner.sendTaskDone(p);
+    },
+    async sendPermissionRequest(p) {
+      const held = await hold(async () => {
+        const a = await automationOfTask(p.userId, p.taskId);
+        return a && (await quietFor(a)) ? { userId: p.userId, kind: 'request', refId: p.requestId } : null;
+      });
+      if (!held) await inner.sendPermissionRequest(p);
+    },
+    async sendPeer(p) {
+      await inner.sendPeer?.(p);
+    },
+    async sendNotice(userId, data, opts) {
+      // 브리핑·연결·통화는 자동화의 것이 아니다. `schedule` 은 `scheduleId` 가 자동화 id 면 자동화의 것이다.
+      const held = await hold(async () => {
+        if (data.type !== 'schedule' || !UUID.test(data.scheduleId)) return null;
+        const [a] = await db
+          .select({ userId: automations.userId, trigger: automations.trigger, options: automations.options })
+          .from(automations)
+          .where(and(eq(automations.id, data.scheduleId), eq(automations.userId, userId)));
+        return a && (await quietFor(a)) ? { userId, kind: 'event', refId: randomUUID() } : null;
+      });
+      if (!held) await inner.sendNotice?.(userId, data, opts);
+    },
+  };
+}
