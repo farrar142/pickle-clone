@@ -111,7 +111,7 @@ export async function finishRun(deps: FeatureDeps, runId: string, outcome: RunOu
       .returning({ scheduleId: scheduleRuns.scheduleId });
     if (!run) return null;
     const failures = outcome === 'failed' ? sql`${schedules.failures} + 1` : outcome === 'succeeded' ? 0 : schedules.failures;
-    const [s] = await tx.update(schedules).set({ failures }).where(eq(schedules.id, run.scheduleId)).returning();
+    const [s] = await tx.update(schedules).set({ failures }).where(eq(schedules.id, run.scheduleId!)).returning();
     const paused = outcome === 'failed' && s!.failures >= FAILURES_MAX && s!.state === 'on' && !s!.deletedAt;
     if (paused) {
       await tx.update(schedules).set({ state: 'paused', nextAt: null, version: s!.version + 1 }).where(eq(schedules.id, s!.id));
