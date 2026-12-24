@@ -6,6 +6,7 @@ import { publishEnvelope, type Envelope } from '@pickle/events';
 import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import type { AppContext } from '../app.js';
+import { SELF_PUBLIC_BASE_URL } from '../config.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { randomToken, s256 } from '../idp.js';
@@ -150,10 +151,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   });
 
   const appUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/connect?${new URLSearchParams(q)}`;
-  /** `/app/connect` 를 앱으로 여는 intent 주소. */
+  /** `/app/connect` 를 앱으로 여는 intent 주소. 셀프 서버는 설치 ID 를 모른다(APK 마다 다르다) — 호스트 `self.invalid` 를 받는 앱이 셀프 앱뿐이라 패키지를 적지 않는다. */
   const appIntent = (params: URLSearchParams, extras = '') => {
     const base = new URL(config.publicBaseUrl);
-    return `intent://${base.host}/app/connect?${params}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};${extras}end`;
+    const pkg = config.publicBaseUrl === SELF_PUBLIC_BASE_URL ? '' : `package=${config.androidPackage};`;
+    return `intent://${base.host}/app/connect?${params}#Intent;scheme=${base.protocol.replace(':', '')};${pkg}${extras}end`;
   };
 
   // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.

@@ -6,6 +6,7 @@ import { connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '
 import { loadConnectSettings } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { fakeRecord, FakeLoginStateStore, FakeSecretVault, FakeUseLogReader } from '@pickle/vault/testing';
+import { SELF_PUBLIC_BASE_URL } from '../src/config.js';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
 
 let h: Harness;
@@ -71,6 +72,15 @@ describe('start·callback·complete', () => {
     const [, ticket, fallback] = /^intent:\/\/pickle\.test\/app\/connect\?t=([^#]+)#Intent;scheme=https;package=app\.pickleclone\.test;S\.browser_fallback_url=([^;]+);end$/.exec(res.headers.location as string)!;
     expect(res.statusCode).toBe(302);
     expect(decodeURIComponent(fallback!)).toBe(`https://pickle.test/app/connect?t=${ticket}`);
+  });
+
+  it('셀프 서버는 intent 에 패키지를 적지 않는다(APK 마다 설치 ID 가 다르다)', async () => {
+    const { state } = await started(await newUser());
+    const before = h.config.publicBaseUrl;
+    h.config.publicBaseUrl = SELF_PUBLIC_BASE_URL;
+    const res = await h.app.inject({ method: 'GET', url: `/connect/google/callback?${new URLSearchParams({ state, code: 'c' })}`, headers: { 'user-agent': 'Android' } });
+    h.config.publicBaseUrl = before;
+    expect(res.headers.location).toMatch(/^intent:\/\/self\.invalid\/app\/connect\?t=[^#]+#Intent;scheme=https;S\./);
   });
 
   it('거절하면 흐름을 버리고, 시간이 지난 state 는 받지 않는다', async () => {
