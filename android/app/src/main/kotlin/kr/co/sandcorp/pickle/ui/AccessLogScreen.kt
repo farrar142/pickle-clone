@@ -1,6 +1,7 @@
 package kr.co.sandcorp.pickle.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -186,6 +189,7 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                 Text(stringResource(R.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
             }
             val thumb = PickleTheme.sizes.iconMd
+            val edge = with(LocalDensity.current) { PickleTheme.spacing.screenHorizontal.toPx() }
             Slider(
                 value = days,
                 onValueChange = { days = it.roundToInt().toFloat() },
@@ -195,7 +199,8 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                 },
                 valueRange = 1f..30f,
                 enabled = !busy,
-                modifier = Modifier.testTag(ACCESS_DAYS_TAG),
+                // 양 끝의 손잡이는 뒤로 가기 제스처 영역에 든다. 화면 끝까지 빼지 않으면 끄는 것이 뒤로 가기가 된다.
+                modifier = Modifier.systemGestureExclusion { Rect(-edge, 0f, it.size.width + edge, it.size.height.toFloat()) }.testTag(ACCESS_DAYS_TAG),
                 // 가는 선과 둥근 손잡이.
                 thumb = { Box(Modifier.size(thumb).background(MaterialTheme.colorScheme.primary, PickleTheme.shapes.pill)) },
                 track = { state ->

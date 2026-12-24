@@ -24,6 +24,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import android.view.ViewGroup
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -809,6 +811,18 @@ class VaultScreenTest {
         scrollTo("유지 기간을 7일로 바꿨어요")
         scrollTo("접근을 켰어요 · 30일")
         rule.onAllNodesWithText("접근을 켰어요 · 30일")[0].assertHasNoClickAction()
+    }
+
+    @Test
+    fun 유지_기간_슬라이더는_뒤로_가기_제스처에서_빼_달라고_알린다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        openLog()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(ACCESS_DAYS_TAG))
+        rule.waitForIdle()
+        val view = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        val excluded = view.systemGestureExclusionRects
+        assertEquals("$excluded", true, excluded.any { it.left <= 0 && it.right >= view.width && it.height() > 0 })
     }
 
     @Test
