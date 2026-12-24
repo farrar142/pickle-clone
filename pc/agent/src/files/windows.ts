@@ -1,10 +1,11 @@
 // 윈도우에서의 `pc_info` 와 「인터넷에서 받음」 표시, 그리고 판정·실행의 조립.
 import { stat } from 'node:fs/promises';
 import os from 'node:os';
-import { PcRuntime, type PcRuntimeOptions } from '@pickle/pc-protocol/agent';
+import { PcRuntime, type Execute, type PcRuntimeOptions } from '@pickle/pc-protocol/agent';
+import { createAddressJudge } from '../policy/addresses.js';
 import { createJudge, resolveTarget, type AddressJudge, type CommandJudge } from '../policy/judge.js';
 import { protectedPath, type PolicyPlaces } from '../policy/rules.js';
-import { AgentState } from '../state/agentState.js';
+import { AgentState, type SiteStore } from '../state/agentState.js';
 import { createFileExecutor } from './execute.js';
 import { createLookup, powershell, windowsDrives } from './lookup.js';
 
@@ -27,23 +28,28 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
   stateDir: string;
   commands?: CommandJudge;
   addresses?: AddressJudge;
+  /** `browser_*` 의 실행(`createBrowserExecutor`). 없으면 아직 할 수 없는 일이다. */
+  browser?: (sites: SiteStore) => Execute;
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsRuntime({ places, stateDir, commands, addresses, ...options }: WindowsAgentOptions): PcRuntime {
+export function createWindowsRuntime({ places, stateDir, commands, addresses, browser, ...options }: WindowsAgentOptions): PcRuntime {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
+  const pages = browser?.(state.sites);
+  const judged = addresses ?? (pages ? createAddressJudge({ sites: state.sites }) : undefined);
+  const files = createFileExecutor({
+    resolve: (input) => resolveTarget(input, places, lookup),
+    isProtected: (path) => protectedPath(path, places) !== null,
+    downloaded,
+    info: windowsInfo,
+    state,
+    ...(options.now ? { now: options.now } : {}),
+  });
   return new PcRuntime({
     ...options,
-    judge: createJudge({ places, lookup, ...(commands ? { commands } : {}), ...(addresses ? { addresses } : {}) }),
-    execute: createFileExecutor({
-      resolve: (input) => resolveTarget(input, places, lookup),
-      isProtected: (path) => protectedPath(path, places) !== null,
-      downloaded,
-      info: windowsInfo,
-      state,
-      ...(options.now ? { now: options.now } : {}),
-    }),
+    judge: createJudge({ places, lookup, ...(commands ? { commands } : {}), ...(judged ? { addresses: judged } : {}) }),
+    execute: (call, context) => (pages && call.tool.startsWith('browser_') ? pages : files)(call, context),
     journal: state.journal,
     marks: state.marks,
   });

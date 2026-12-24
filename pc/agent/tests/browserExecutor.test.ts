@@ -13,7 +13,7 @@ function hanging() {
   const executor = createBrowserExecutor({
     connect: async (o) => {
       relay = o;
-      return { session, close: async () => void closed++ };
+      return { session, raise: async () => {}, close: async () => void closed++ };
     },
     onCanceled: () => canceled++,
   });
@@ -37,5 +37,50 @@ describe('브라우저 실행', () => {
     const result = h.executor.execute(h.call, { signal: abort.signal, tainted: false });
     abort.abort();
     expect(await result).toMatchObject({ ok: false, output: { text: STOPPED_ON_PC } });
+  });
+});
+
+/** `browser_open`·`browser_click` 이 문에 걸리는 브라우저. */
+function gated() {
+  let relay!: Pick<RelayOptions, 'gate' | 'arrived' | 'onDetached'>;
+  const opened: string[] = [];
+  const allowed = new Set<string>();
+  let raised = 0;
+  const go = async (url: string) => {
+    if (await relay.gate!({ url, method: 'GET', tabId: 1 })) opened.push(url);
+    return { url, title: '', status: 200 };
+  };
+  const session = { open: go, click: async () => go('http://localhost/pay'), takeTabMoved: () => false, vault: { redact: async (s: string) => s }, text: async () => '' } as unknown as PickleBrowser['session'];
+  const executor = createBrowserExecutor({
+    connect: async (o) => {
+      relay = o;
+      return { session, raise: async () => void raised++, close: async () => {} };
+    },
+    home: { resolve: async () => [] },
+    sites: { has: (task, origin) => allowed.has(`${task} ${origin}`), allow: (task, origin) => void allowed.add(`${task} ${origin}`) },
+  });
+  const run = (tool: string, input: object, approved?: string) =>
+    executor.execute({ taskId: 't', seq: 1, tool, input } as unknown as PcCall, { signal: new AbortController().signal, tainted: false, ...(approved ? { approved } : {}) });
+  return { run, opened, gate: (url: string) => relay.gate!({ url, method: 'GET', tabId: 1 }), raised: () => raised };
+}
+
+describe('집 안 주소', () => {
+  it('누르다 막히면 그 주소를 묻고, 승인받으면 새로 열고 그 일에 남긴다', async () => {
+    const h = gated();
+    await h.run('browser_open', { url: 'https://example.com/' });
+    expect(await h.run('browser_click', { ref: 'e1' })).toMatchObject({ ok: false, held: { folder: 'http://localhost/pay', reasons: ['local_address'] } });
+    expect(await h.run('browser_click', { ref: 'e1' }, 'http://localhost/pay')).toMatchObject({ ok: true });
+    expect(h.opened).toEqual(['https://example.com/', 'http://localhost/pay']);
+    expect(await h.gate('http://localhost/next')).toBe(true);
+  });
+
+  it('직접 하는 동안에는 묻지 않고 다음 도구부터 다시 묻는다', async () => {
+    const h = gated();
+    await h.run('browser_open', { url: 'https://example.com/' });
+    expect(await h.run('browser_takeover', {})).toMatchObject({ ok: true, output: { pageUrl: 'https://example.com/' } });
+    expect(h.raised()).toBe(1);
+    expect(await h.gate('http://localhost/')).toBe(true);
+    await h.run('browser_open', { url: 'https://example.com/' });
+    expect(await h.gate('http://localhost/')).toBe(false);
   });
 });

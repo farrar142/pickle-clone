@@ -4,12 +4,17 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFile
 import { join } from 'node:path';
 import type { Journal, MarkStore, TaskMarks } from '@pickle/pc-protocol/agent';
 
+export interface SiteStore {
+  has(taskId: string, origin: string): boolean;
+  allow(taskId: string, origin: string): void;
+}
+
 const DAY = 24 * 60 * 60 * 1000;
 const TTL = { journal: 7 * DAY, tasks: 90 * DAY, tainted: 90 * DAY } as const;
 type Shelf = keyof typeof TTL;
 
 const name = (key: string): string => `${createHash('sha256').update(key, 'utf8').digest('hex')}.json`;
-const NO_MARKS = { tainted: false, pcRead: false, sent: 0 };
+const NO_MARKS = { tainted: false, pcRead: false, sent: 0, sites: [] as string[] };
 
 export class AgentState {
   readonly journal: Journal = {
@@ -22,6 +27,15 @@ export class AgentState {
     add: (taskId, marks: TaskMarks) => {
       const old = this.task(taskId);
       this.write('tasks', taskId, { ...old, tainted: old.tainted || marks.tainted, pcRead: old.pcRead || marks.pcRead });
+    },
+  };
+
+  /** 일마다 승인받은 사이트(origin). */
+  readonly sites: SiteStore = {
+    has: (taskId, origin) => this.task(taskId).sites.includes(origin),
+    allow: (taskId, origin) => {
+      const old = this.task(taskId);
+      if (!old.sites.includes(origin)) this.write('tasks', taskId, { ...old, sites: [...old.sites, origin] });
     },
   };
 
