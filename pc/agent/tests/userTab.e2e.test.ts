@@ -49,7 +49,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     pickle = await startPickle(chrome!, { headless });
-    tools = new ComputerTools({ files: fs, outputs, browser: pickle.session });
+    tools = new ComputerTools({ taskId: 'task', fs, outputs, browser: pickle.session });
   }, 60_000);
   afterAll(async () => {
     await pickle?.stop();
