@@ -34,3 +34,4 @@ export * from './policy/screenAct.js';
 export * from './screen/act.js';
 export * from './screen/typed.js';
 export * from './screen/service.js';
+export * from './screen/settings.js';

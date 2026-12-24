@@ -345,7 +345,8 @@ public static class PickleScreen {
   // 좌표 누르기가 견줄 그림(가리기 전). 도우미 밖으로 나가지 않는다.
   class Kept { public int id; public long window; public RECT rect; public Bitmap pixels; }
   static readonly List<Kept> kept = new List<Kept>();
-  static int shots;
+  // 다시 뜬 도우미의 번호가 앞 도우미의 번호와 겹치지 않게 아무 데서나 센다.
+  static int shots = new Random().Next(1000, 1000000000);
 
   static Bitmap Snap(IntPtr h, int width, int height) {
     var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb);
@@ -525,7 +526,8 @@ $script:readWindow = 0
 # 같은 창의 같은 자리는 다시 읽어도 같은 번호다. 모델이 본 번호가 다른 자리를 가리키지 않게.
 $ids = @{}
 $script:idsWindow = 0
-$script:lastRef = 0
+# 다시 뜬 도우미가 앞의 번호를 다른 자리에 다시 쓰지 않게.
+$script:lastRef = Get-Random -Minimum 1000 -Maximum 1000000
 $keys = @{ 'Enter' = 0x0D; 'Ctrl+Enter' = 0x11, 0x0D; 'Alt+S' = 0x12, 0x53; 'Tab' = 0x09; 'Shift+Tab' = 0x10, 0x09; 'Escape' = 0x1B; 'Up' = 0x26; 'Down' = 0x28; 'Left' = 0x25; 'Right' = 0x27; 'PageUp' = 0x21; 'PageDown' = 0x22; 'Home' = 0x24; 'End' = 0x23; 'Backspace' = 0x08; 'Delete' = 0x2E; 'Ctrl+F' = 0x11, 0x46; 'Ctrl+S' = 0x11, 0x53 }
 # 글 칸은 적으면 이름이 바뀔 수 있어 이름을 견주지 않는다.
 $holdsText = 'Edit', 'Document', 'ComboBox'
@@ -560,7 +562,7 @@ function Rect-Of($rect) {
 function Read-Tree($id) {
   $refs.Clear()
   $script:readWindow = $id
-  if ($script:idsWindow -ne $id) { $ids.Clear(); $script:lastRef = 0; $script:idsWindow = $id }
+  if ($script:idsWindow -ne $id) { $ids.Clear(); $script:idsWindow = $id }
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $list = New-Object Collections.ArrayList
   $stack = New-Object Collections.Stack
@@ -632,10 +634,19 @@ function Focused($seen) {
   try { return ($ae::FocusedElement.GetRuntimeId() -join '.') -eq $seen.runtime } catch { return $false }
 }
 
+# 요청을 받은 뒤 자리를 확인하는 사이에 사용자가 만졌거나 잠겼으면 하지 않는다.
+function Halted($since) {
+  if ([PickleScreen]::UserSince($since)) { return 'user' }
+  if (-not [PickleScreen]::Desktop()) { return 'locked' }
+}
+
 function Press-Ref($request) {
+  $since = [PickleScreen]::Now()
   $seen = Same-Element $request.window $request.ref
   if (-not $seen) { return @{ why = 'stale' } }
   if (-not $seen.node.Current.IsEnabled) { return @{ why = 'disabled' } }
+  $halt = Halted $since
+  if ($halt) { return @{ why = $halt } }
   $pressed = [PickleScreen]::Press($seen.node)
   if ($pressed -eq 'unknown') { return @{ unknown = $true } }
   if ($pressed -ne 'done') { return @{ why = $pressed } }
@@ -682,14 +693,20 @@ function Type-Ref($request) {
 function Send-Key($request) {
   $codes = $keys[[string]$request.key]
   if ($null -eq $codes) { return @{ why = 'unsupported' } }
+  $since = [PickleScreen]::Now()
   if (-not [PickleScreen]::Front($request.window)) { return @{ why = 'background' } }
+  $halt = Halted $since
+  if ($halt) { return @{ why = $halt } }
   if (-not [PickleScreen]::Chord([uint16[]]@($codes))) { return @{ why = 'background' } }
   return @{}
 }
 
 # 좌표 누르기. 그림을 찍은 뒤 달라졌으면 누르지 않는다.
 function Click-Point($request) {
+  $since = [PickleScreen]::Now()
   if (-not [PickleScreen]::Unchanged($request.window, $request.capture, $request.x, $request.y)) { return @{ why = 'stale' } }
+  $halt = Halted $since
+  if ($halt) { return @{ why = $halt } }
   $why = [PickleScreen]::Click($request.window, $request.x, $request.y, $request.count)
   if ($why) { return @{ why = $why } }
   return @{}

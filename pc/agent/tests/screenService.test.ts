@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { PcAsk, PcCall, PcInput, PcResult, PcToolName } from '@pickle/pc-protocol';
 import { PcRuntime, type Journal } from '@pickle/pc-protocol/agent';
 import { FakePhone } from '@pickle/pc-protocol/testing';
-import { AppGrants, createJudge, FakeScreen, ScreenService, TypedMemory, type FakeWindow, type ScreenElement } from '../src/index.js';
+import { AppGrants, createJudge, FakeScreen, ScreenService, ScreenSettings, TypedMemory, type FakeWindow, type ScreenElement } from '../src/index.js';
 
 const root = mkdtempSync(join(tmpdir(), 'pickle-screen-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -21,7 +21,7 @@ function pc(now?: () => number) {
   const dir = mkdtempSync(join(root, 'pc-'));
   const screen = new FakeScreen([chat()]);
   const places = { pickle: 'C:\\Users\\a\\피클' } as never;
-  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), places, lookup: {} as never, ...(now ? { now } : {}) });
+  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), settings: new ScreenSettings(dir), places, lookup: {} as never, ...(now ? { now } : {}) });
   const phone = new FakePhone();
   const journal = new Map<string, unknown>();
   const runtime = new PcRuntime({
@@ -38,7 +38,7 @@ function pc(now?: () => number) {
     const request = call('screen_use', { window: 7 });
     return approve(request, await runtime.handle(request));
   };
-  return { screen, runtime, call, approve, use, journal, service };
+  return { screen, runtime, call, approve, use, journal, service, dir };
 }
 
 const askOf = (result: PcResult): PcAsk => {
@@ -324,5 +324,56 @@ describe('화면 조작: 허락 범위', () => {
     };
     await runtime.handle(call('screen_type', { ref: 'box', text: '갈게', mode: 'insert', effect: 'none' })).catch(() => {});
     expect(askOf(await runtime.handle(call('screen_press', { ref: 'icon', effect: 'none' })))).toMatchObject({ reasons: ['unnamed'] });
+  });
+});
+
+describe('화면 다루기 스위치와 거두기', () => {
+  it('받은 적 없는 PC 의 팝업에는 없고, 서버가 주면 보인다', async () => {
+    const { service } = pc();
+    expect(service.popup()).toBeUndefined();
+    await service.host.available();
+    expect(service.popup()).toEqual({ on: true, grants: 0, recent: [] });
+  });
+
+  it('끄면 화면 요청이 모두 막히고 다루는 프로그램이 비며, 켜면 허락이 돌아온다', async () => {
+    const { screen, runtime, call, use, service } = pc(() => 1000);
+    await use();
+    await runtime.handle(call('screen_read'));
+    expect(service.popup()).toEqual({ on: true, grants: 1, recent: [{ name: '채팅', at: 1000 }] });
+    service.setOn(false);
+    expect(screen.bannerText).toBeNull();
+    expect(service.host.apps()).toEqual([]);
+    for (const [tool, input] of [['screen_windows', {}], ['screen_use', { window: 7 }], ['screen_read', {}], ['screen_press', send]] as const) {
+      expect(await runtime.handle(call(tool, input, 'u'))).toMatchObject({ status: 'blocked', code: 'screen_forbidden' });
+    }
+    service.setOn(true);
+    expect(service.host.apps()).toHaveLength(1);
+  });
+
+  it('카드를 보인 뒤에 끄면 서명이 와도 누르지 않는다', async () => {
+    const { screen, runtime, call, use, approve, service } = pc();
+    await use();
+    const request = call('screen_press', send);
+    const asked = await runtime.handle(request);
+    service.setOn(false);
+    expect(await approve(request, asked)).not.toMatchObject({ ok: true });
+    expect(pressed(screen)).toEqual([]);
+  });
+
+  it('허락을 모두 지우면 프로그램을 다시 묻는다', async () => {
+    const { screen, runtime, call, use, service } = pc();
+    await use();
+    service.clearGrants();
+    expect(service.host.apps()).toEqual([]);
+    expect(screen.bannerText).toBeNull();
+    expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'blocked' });
+    expect(await runtime.handle(call('screen_use', { window: 7 }))).toMatchObject({ status: 'ask' });
+  });
+
+  it('상태 파일이 깨졌으면 꺼진 것으로 본다', async () => {
+    const { runtime, call, service, dir } = pc();
+    writeFileSync(join(dir, 'screen.json'), '{');
+    expect(service.popup()).toMatchObject({ on: false });
+    expect(await runtime.handle(call('screen_windows'))).toMatchObject({ status: 'blocked' });
   });
 });

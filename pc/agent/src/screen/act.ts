@@ -77,11 +77,14 @@ export async function holdAct(screen: ScreenReader & ScreenInput, id: number, ac
 export type Performed =
   | { kind: 'done'; result: PressResult | TypeResult | undefined }
   /** 물을 때와 다르다. 하지 않았으니 다시 묻는다. */
-  | { kind: 'changed' };
+  | { kind: 'changed' }
+  /** 보는 사이에 PC 에서 껐다. */
+  | { kind: 'off' };
 
-export async function performAct(screen: ScreenReader & ScreenInput, held: HeldAct): Promise<Performed> {
+export async function performAct(screen: ScreenReader & ScreenInput, held: HeldAct, on: () => boolean = () => true): Promise<Performed> {
   const seen = await look(screen, held.window);
   if (!held.take(seen ? stateOf(held.act, seen.window, seen.elements) : '')) return { kind: 'changed' };
+  if (!on()) return { kind: 'off' };
   const { act, window } = held;
   if (act.do === 'press') return { kind: 'done', result: await screen.press(window, act.ref) };
   if (act.do === 'type') return { kind: 'done', result: await screen.type(window, act.ref, act.text, act.mode) };

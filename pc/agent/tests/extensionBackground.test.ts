@@ -68,7 +68,8 @@ async function load(o: { session?: Record<string, unknown>; attached?: number[] 
     return posted.find((m) => m.id === mine)!;
   };
   const off = () => new Promise((reply) => popup.emit({ userTabs: false }, { id: 'self' }, reply));
-  return { op, off, attached, posted, gates, reached };
+  const say = (message: object, sender: object) => new Promise((reply) => popup.emit(message, sender, reply));
+  return { say, op, off, attached, posted, gates, reached };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -89,5 +90,16 @@ describe('확장의 빌린 탭', () => {
   it('확장이 다시 뜨면 앞에서 빌린 탭을 뗀다', async () => {
     const h = await load({ session: { borrowed: [5] }, attached: [5] });
     await vi.waitFor(() => expect([...h.attached]).toEqual([]));
+  });
+});
+
+describe('확장의 화면 다루기 명령', () => {
+  it('도구 모음의 팝업에서 온 것만 PC 프로그램에 넘긴다', async () => {
+    const h = await load();
+    const command = { command: 'screen', value: true };
+    await h.say(command, { id: 'self', tab: { id: 3 } });
+    expect(h.posted.filter((m) => m.type === 'command')).toEqual([]);
+    await h.say(command, { id: 'self' });
+    expect(h.posted.filter((m) => m.type === 'command')).toMatchObject([command]);
   });
 });

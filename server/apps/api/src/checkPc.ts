@@ -1,10 +1,11 @@
 // 내 PC 를 켠 배포의 확인(명세 08 §17). `deploy/check-pc.sh` 가 api 컨테이너에서 부른다. 값·주소는 내보내지 않는다.
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
-import { pendingMigrations, type Db } from '@pickle/db';
-import { PC_REQUEST_CHANNEL } from '@pickle/events';
+import { pcs, pendingMigrations, type Db } from '@pickle/db';
+import { PC_REQUEST_CHANNEL, pcOnlineKey } from '@pickle/events';
 import { WS_PATH } from '@pickle/pc-protocol';
 import { pcWorkerCount } from '@pickle/queues';
+import { isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 
 export interface PcCheck {
@@ -46,6 +47,18 @@ function upgradeStatus(baseUrl: string, timeoutMs: number): Promise<number> {
   });
 }
 
+const ids = (value: string | undefined): string[] => (value ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+const within = (list: string[], id: string) => list.includes('*') || list.includes(id);
+
+/** 화면 다루기를 켠 사용자의 붙어 있는 PC 가 모두 화면을 지원한다고 알렸는지. */
+async function connectedPcsSupportScreen(env: NodeJS.ProcessEnv, db: Db, redis: Redis): Promise<boolean> {
+  const screenUsers = ids(env.PC_SCREEN_USER_IDS);
+  if (!screenUsers.length) return true;
+  const rows = await db.select({ id: pcs.id, userId: pcs.userId, screen: pcs.screen }).from(pcs).where(isNull(pcs.revokedAt));
+  const behind = rows.filter((pc) => !pc.screen && within(screenUsers, pc.userId) && within(ids(env.PC_USER_IDS), pc.userId));
+  return !behind.length || (await redis.exists(...behind.map((pc) => pcOnlineKey(pc.id)))) === 0;
+}
+
 export async function checkPc({ env, db, redis, baseUrl, workers = pcWorkerCount, timeoutMs = 10_000 }: CheckPcOptions): Promise<PcCheck[]> {
   const check = async (name: string, run: () => Promise<boolean> | boolean): Promise<PcCheck> => {
     let timer: NodeJS.Timeout | undefined;
@@ -56,7 +69,10 @@ export async function checkPc({ env, db, redis, baseUrl, workers = pcWorkerCount
     return { name, ok };
   };
   return Promise.all([
-    check('PC_USER_IDS 가 있다', () => (env.PC_USER_IDS ?? '').split(',').some((id) => id.trim())),
+    check('PC_USER_IDS 가 있다', () => ids(env.PC_USER_IDS).length > 0),
+    // PC_USER_IDS 밖의 id 는 화면 다루기가 켜지지 않는다. '*' 는 '*' 안에만 있다.
+    check('PC_SCREEN_USER_IDS 가 PC_USER_IDS 안에 있다', () => ids(env.PC_SCREEN_USER_IDS).every((id) => within(ids(env.PC_USER_IDS), id))),
+    check('붙은 PC 프로그램이 화면 다루기를 지원한다', () => connectedPcsSupportScreen(env, db, redis)),
     check('worker 가 pc-task 큐를 돈다', async () => (await workers(redis)) > 0),
     check('마이그레이션이 적용됐다', async () => (await pendingMigrations(db)) === 0),
     // 꺼져 있으면 404, 프록시가 WebSocket 을 넘기지 않으면 401 이 아닌 답이 온다.

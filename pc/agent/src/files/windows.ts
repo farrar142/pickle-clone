@@ -18,6 +18,7 @@ import { isScreenTool } from '@pickle/pc-protocol';
 import { AppGrants } from '../screen/grants.js';
 import { PowerShellScreen } from '../screen/powershell.js';
 import { ScreenService } from '../screen/service.js';
+import { ScreenSettings } from '../screen/settings.js';
 import { TypedMemory } from '../screen/typed.js';
 import type { ScreenInput, ScreenReader } from '../screen/driver.js';
 
@@ -53,7 +54,7 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsAgent({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), screen: driver, onRelease, ...options }: WindowsAgentOptions): { runtime: PcRuntime; screen: PcScreenHost; stopScreen: () => void } {
+export function createWindowsAgent({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), screen: driver, onRelease, ...options }: WindowsAgentOptions): { runtime: PcRuntime; screen: PcScreenHost; stopScreen: () => void; screenPopup: Pick<ScreenService, 'popup' | 'setOn' | 'clearGrants' | 'onChange'> } {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
   const exe = windowsPowerShell(systemRoot);
@@ -72,7 +73,7 @@ export function createWindowsAgent({ places, stateDir, addresses, browser, tabs,
   const shell = createRunExecutor({ ...commands, state, downloaded, exe });
   const pick = (tool: string): Execute => (tool === 'pc_run' ? shell : pages && tool.startsWith('browser_') ? pages : files);
   const helper = driver ? null : new PowerShellScreen({ exe });
-  const service = new ScreenService({ screen: driver ?? helper!, grants: new AppGrants(stateDir, options.now, options.pcId), typed: new TypedMemory(stateDir, options.now), places, lookup, ...(options.now ? { now: options.now } : {}) });
+  const service = new ScreenService({ screen: driver ?? helper!, grants: new AppGrants(stateDir, options.now, options.pcId), typed: new TypedMemory(stateDir, options.now), settings: new ScreenSettings(stateDir), places, lookup, ...(options.now ? { now: options.now } : {}) });
   let running = 0;
   const runtime = new PcRuntime({
     ...options,
@@ -96,7 +97,7 @@ export function createWindowsAgent({ places, stateDir, addresses, browser, tabs,
     marks: state.marks,
     release: state.release,
   });
-  return { runtime, screen: service.host, stopScreen: () => service.stop() };
+  return { runtime, screen: service.host, stopScreen: () => service.stop(), screenPopup: service };
 }
 
 export const createWindowsRuntime = (options: WindowsAgentOptions): PcRuntime => createWindowsAgent(options).runtime;
