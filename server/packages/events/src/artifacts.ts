@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { appendEvent, artifacts, type Db } from '@pickle/db';
+import { appendEvent, artifacts, tasks, type Db } from '@pickle/db';
 import type { WireArtifact } from '@pickle/protocol';
 import { publishEnvelope, type Envelope } from './bus.js';
 
@@ -23,7 +23,9 @@ export interface NewArtifact {
 /** 보관함 행과 `artifact.created` 이벤트를 한 트랜잭션에 쓴다. 발행은 커밋 뒤. */
 export async function recordArtifact(db: Db, redis: Redis, a: NewArtifact): Promise<WireArtifact> {
   const { wire, env } = await db.transaction(async (tx) => {
-    const [row] = await tx.insert(artifacts).values(a).returning();
+    // 파일은 그 작업이 읽은 것의 표시를 이어받는다(명세 08 §10).
+    const [task] = await tx.select({ tainted: tasks.tainted, pcRead: tasks.pcRead }).from(tasks).where(eq(tasks.id, a.taskId));
+    const [row] = await tx.insert(artifacts).values({ ...a, ...task }).returning();
     const wire = toWireArtifact(row!);
     const ev = await appendEvent(tx, a.userId, 'artifact.created', { artifact: wire });
     return { wire, env: { id: ev.seq, type: ev.type, ts: ev.createdAt.toISOString(), payload: ev.payload } as Envelope };

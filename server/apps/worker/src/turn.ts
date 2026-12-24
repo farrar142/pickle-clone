@@ -53,7 +53,7 @@ import { loadChatTools, type Features } from './feature.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
-import { historyMarks, markColumns, NO_MARKS, type Marks } from './marks.js';
+import { historyMarks, joinMarks, markColumns, NO_MARKS, type Marks } from './marks.js';
 import { taskFailedText, taskRecordText, permissionRecordText, vaultRecordText, TARGETS_KEPT_TEXT, TASK_STATUS_TEXT } from './texts.js';
 
 /** 이력에 기록 줄로 남기는 카드 묶음(판은 따지지 않는다). */
@@ -173,11 +173,14 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
     let moved = false;
     /** 모델에 실린 이력의 표시(명세 08 §10). 답과 넘기는 일이 물려받는다. */
     let marks: Marks = NO_MARKS;
+    /** 도구가 실행할 때 보는 표시. 프롬프트를 다 실은 뒤의 값으로 채운다. */
+    const toolMarks: Marks = { ...NO_MARKS };
+    const originsOnly = opts.isPcUser?.(userId) ?? false;
     try {
       try {
         // 도는 작업을 먼저 읽는다: 두 조회 사이에 카드가 뜬 작업이 어느 쪽에도 없는 일이 없게.
         const reachable = await runningTasks(db, userId);
-        let state = await promptState(db, userId);
+        let state = await promptState(db, userId, undefined, { originsOnly });
         const idle = () => reachable.filter((r) => !state.open.some((w) => w.taskId === r.taskId));
         let running = idle();
         hasTargets = state.open.length > 0 || running.length > 0;
@@ -204,7 +207,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
         const active = await activeTasks(deps, userId);
         let modelMessages: ModelMessage[] = toModelMessages(await historyOf(deps, view.rows));
-        marks = await historyMarks(db, view.rows);
+        marks = joinMarks(await historyMarks(db, view.rows), state.marks);
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
         /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
@@ -226,7 +229,9 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 연락처가 없는 사람에게는 보이지 않는다.
           const known = peer.contacts.length > 0;
           const peerTools = ownerPeerToolSet({ talk: known && !!opts.peer, cancel: peer.errands.length > 0 && !!opts.peer, remember: known, invite: !!opts.peer });
-          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks });
+          const feature = await loadChatTools(opts.features, { userId, messageId, userText: quotable, marks: toolMarks });
+          marks = joinMarks(marks, feature.marks);
+          Object.assign(toolMarks, marks);
           const step = await runAgentStep({
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
@@ -245,7 +250,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             await markAlso(db, messageId, saidIds);
           }
           const places = appointments.flatMap((a) => a.place ?? []);
-          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places }, settingCalls);
+          const settingResults = await runSettingTools({ db, redis, userId, messageId, userText: quotable, places, marks }, settingCalls);
           const peerCalls = step.calls.filter((c) => isOwnerPeerToolName(c.name) && c.name in peerTools);
           const peerResults = await runPeerTools({ db, redis, userId, messageId, saidAt: m.createdAt, said: quotable, before: quotableText(before?.body), peer: opts.peer }, peerCalls);
           const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
@@ -285,7 +290,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
           if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
-          state = await promptState(db, userId);
+          state = await promptState(db, userId, undefined, { originsOnly });
+          marks = joinMarks(marks, state.marks);
           running = idle();
         }
         text = said || peerFallback;

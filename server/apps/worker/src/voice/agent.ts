@@ -6,7 +6,8 @@ import { CALL_LIMITS, maskCardNumbers, type CallEndReason } from '@pickle/protoc
 import { AGENT_IDENTITY, userIdentity, type RealtimeTransport, type RoomSession, type SpeechToText, type SttSession, type TextToSpeech } from '@pickle/voice';
 import type { VoiceJob } from '@pickle/queues';
 import { Conversation, PHRASES, type Clock } from './conversation.js';
-import { recentMarks, type Marks } from '../marks.js';
+import { joinMarks, recentMarks, type Marks } from '../marks.js';
+import { promptMarks } from '../promptState.js';
 import { HISTORY_LIMIT } from '../turn.js';
 import { runPhoneSession } from './phoneSession.js';
 import { transcriber } from './transcriber.js';
@@ -172,7 +173,7 @@ export async function runCall(deps: AgentDeps, job: VoiceJob, shutdown: AbortSig
         turn: (input) => deps.turn({ userId, callId, ...input }),
         // 긴 숫자는 저장하기 전에 가린다(명세 07 §9).
         saveUser: (n, text) => bubble(n, 'user', { text: maskCardNumbers(text), voice: { callId } }),
-        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } }, await recentMarks(db, userId, HISTORY_LIMIT))),
+        saveReply: async (n, text, cut) => void (await bubble(n, 'pickle', { text: maskCardNumbers(text), voice: { callId, ...(cut ? { cut: true } : {}) } }, joinMarks(await recentMarks(db, userId, HISTORY_LIMIT), await promptMarks(db, userId)))),
         end: (reason, phrase) => finish(reason, phrase),
       }));
 

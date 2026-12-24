@@ -29,7 +29,7 @@ import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
 import { allowPeerPress, hostOfUrl, peerPress, PEER_BLOCKED_TEXT } from './peerTask.js';
-import { markTask, readsOutside, taskMarks } from './marks.js';
+import { markTask, joinMarks, readsOutside, taskMarks } from './marks.js';
 import { asOfHandoff, resumeNotice, shrinkHistory } from './history.js';
 import { noopPush, oneLine, type PushSender } from './push.js';
 import { computerRunsOfDay, followRun, lookUpCount, runHeading, usedComputer, COMPUTER_LIMIT_TEXT, COMPUTER_RUNS_PER_DAY, LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, RUN_LIMIT_MS } from './schedule/taskRun.js';
@@ -474,7 +474,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
         return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
       }
-      const { pickleName, autonomy, rules, records, addresses, waiting } = await promptState(db, userId, taskId);
+      const { pickleName, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: pcAllowed });
+      await markTask(db, taskId, joinMarks(marks, feature.marks));
       const appointments = await confirmedAppointments(db, userId, deps.now?.() ?? new Date(), handoff?.appointments ?? []);
       return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
     };

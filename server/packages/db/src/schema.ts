@@ -226,6 +226,9 @@ export const permissionRules = pgTable(
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     no: integer('no').notNull(),
     text: text('text').notNull(),
+    /** 명세 08 §10. 켜기만 한다. */
+    tainted: boolean('tainted').notNull().default(false),
+    pcRead: boolean('pc_read').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [unique('permission_rules_user_no_key').on(t.userId, t.no)],
@@ -348,6 +351,9 @@ export const artifacts = pgTable(
     mime: text('mime').notNull(),
     size: bigint('size', { mode: 'number' }).notNull(),
     objectKey: text('object_key').notNull(),
+    /** 명세 08 §10. 켜기만 한다. */
+    tainted: boolean('tainted').notNull().default(false),
+    pcRead: boolean('pc_read').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index('artifacts_user_created_idx').on(t.userId, t.createdAt)],

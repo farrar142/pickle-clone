@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
 import { permissionRules, users, type Db } from '@pickle/db';
 import { changeAutonomyTx, postMessageTx, publishEnvelope } from '@pickle/events';
+import { markColumns, NO_MARKS, type Marks } from './marks.js';
 
 export interface SettingResult {
   call: AgentCall;
@@ -18,13 +19,13 @@ export const listRules = (db: Pick<Db, 'select'>, userId: string): Promise<Array
   db.select({ no: permissionRules.no, text: permissionRules.text }).from(permissionRules).where(eq(permissionRules.userId, userId)).orderBy(asc(permissionRules.no));
 
 /** 번호는 사용자별 `max(no)+1`. 사용자 행을 잠가 동시 추가가 같은 번호·20개 초과를 만들지 않는다. 같은 글은 새로 만들지 않는다. */
-export async function addRule(db: Db, userId: string, text: string): Promise<'ok' | 'full'> {
+export async function addRule(db: Db, userId: string, text: string, marks: Marks = NO_MARKS): Promise<'ok' | 'full'> {
   return db.transaction(async (tx) => {
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
     const rules = await listRules(tx, userId);
     if (rules.some((r) => r.text === text)) return 'ok';
     if (rules.length >= PERMISSION_RULE_LIMIT) return 'full';
-    await tx.insert(permissionRules).values({ userId, no: (rules.at(-1)?.no ?? 0) + 1, text });
+    await tx.insert(permissionRules).values({ userId, no: (rules.at(-1)?.no ?? 0) + 1, text, ...markColumns(marks) });
     return 'ok';
   });
 }
@@ -39,6 +40,8 @@ export interface SettingContext {
   userText: string;
   /** 이 차례의 프롬프트에 넣은 확정한 약속의 장소. 상대 쪽이 지었을 수 있는 글이다(명세 05 §6). */
   places?: string[];
+  /** 이 차례에 모델이 읽은 것의 표시. 저장하는 예외 글에 남긴다(명세 08 §10). */
+  marks?: Marks;
 }
 
 export const QUOTE_MISMATCH_TEXT = 'quote 가 사용자의 가장 최근 말에 없어 실행하지 않았다. 사용자가 분명히 말한 것만 저장한다.';
@@ -89,7 +92,7 @@ export async function runSettingTool(c: SettingContext, call: AgentCall): Promis
     return { call, ok: true, ...(changed ? { noticed: true } : {}), text: `${JSON.stringify({ ok: true, level: 'ask_when_needed', ruleSaved: false })}\n${LEVEL_HANDLED_TEXT}${changed ? `\n${NOTICE_SENT_TEXT}` : ''}` };
   }
   if (input.op === 'add') {
-    if ((await addRule(c.db, c.userId, input.text)) === 'full') return fail(`예외가 ${PERMISSION_RULE_LIMIT}개라 저장하지 않았다. 사용자에게 「예외가 가득 찼어요. 지울 것을 고르세요」라고 전한다.`);
+    if ((await addRule(c.db, c.userId, input.text, c.marks)) === 'full') return fail(`예외가 ${PERMISSION_RULE_LIMIT}개라 저장하지 않았다. 사용자에게 「예외가 가득 찼어요. 지울 것을 고르세요」라고 전한다.`);
   } else {
     await c.db.delete(permissionRules).where(and(eq(permissionRules.userId, c.userId), eq(permissionRules.no, input.no)));
   }
