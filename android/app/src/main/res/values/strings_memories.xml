@@ -5,16 +5,15 @@
     <string name="memories_empty">아직 없어요</string>
     <string name="memories_confirm">맞아요</string>
     <string name="memories_confirmed">확인했어요</string>
-    <string name="memories_delete">지우기</string>
-    <string name="memories_delete_confirm">이 기억을 지울까요?</string>
-    <string name="memories_delete_all">모두 지우기</string>
-    <string name="memories_delete_all_confirm">모두 지울까요?</string>
-    <string name="memories_delete_all_warning">지운 기억은 되돌릴 수 없어요.</string>
+    <string name="memories_delete">삭제</string>
+    <string name="memories_delete_confirm">이 기억을 삭제할까요?</string>
+    <string name="memories_delete_all">모두 삭제</string>
+    <string name="memories_delete_all_confirm">메일·일정에서 알게 된 %1$d개를 모두 삭제할까요?</string>
+    <string name="memories_delete_all_warning">삭제한 기억은 되돌릴 수 없어요.</string>
     <string name="memories_load_failed">불러오지 못했어요</string>
-    <string name="memories_retry">다시 시도</string>
     <string name="memories_save_failed">바꾸지 못했어요</string>
     <string name="memories_source_gmail">지메일</string>
     <string name="memories_source_naver">네이버</string>
     <string name="memories_source_calendar">캘린더</string>
-    <string name="memories_date_pattern">yyyy.MM.dd</string>
+    <string name="memories_date_pattern">M월 d일</string>
 </resources>

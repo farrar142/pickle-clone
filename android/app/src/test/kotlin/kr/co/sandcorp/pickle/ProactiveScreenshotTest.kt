@@ -32,6 +32,12 @@ import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveReady
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
 import kr.co.sandcorp.pickle.ui.proactive.SchedulesScreen
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.runBlocking
+import kr.co.sandcorp.pickle.ui.ConnectedApps
+import kr.co.sandcorp.pickle.ui.proactive.KnownByPickle
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -42,7 +48,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
 /**
- * 일정·연결·둘러보기 화면을 그린다. 늘 그려 보고, 그림 파일은 폴더를 줄 때만 남긴다:
+ * 일정·연결·둘러보기·연결된 앱·알게 된 것 화면을 그린다. 늘 그려 보고, 그림 파일은 폴더를 줄 때만 남긴다:
  * ./gradlew :app:testProdDebugUnitTest --tests '*ProactiveScreenshotTest' -Ppickle.screenshotDir=<폴더> (android/ 기준)
  */
 @OptIn(ExperimentalTestApi::class)
@@ -63,9 +69,9 @@ class ProactiveScreenshotTest {
     @After
     fun down() = server.shutdown()
 
-    private fun show(content: @Composable () -> Unit) = rule.setContent {
+    private fun show(ready: ProactiveReady = ProactiveReady(schedules = true), content: @Composable () -> Unit) = rule.setContent {
         PickleTheme {
-            CompositionLocalProvider(LocalProactive provides ProactiveUi(ProactiveReady(schedules = true), proactive)) {
+            CompositionLocalProvider(LocalProactive provides ProactiveUi(ready, proactive)) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
             }
         }
@@ -175,4 +181,39 @@ class ProactiveScreenshotTest {
         await("불러오지 못했어요")
         shoot("explore-failed")
     }
+
+    @Test
+    fun 연결된_앱과_저장한_로그인() {
+        runBlocking { vault.createKey(); vault.saveLogin("req-0", "shop.example", "sky@example.test", "fake-password-000") }
+        val record = node.sent("POST", "/v1/vault/requests/req-0/complete").single().getValue("record")
+        node.items = """[{"id":"item-1","keyId":"k","kind":"login","site":"shop.example","username":"sky@example.test","hasTotp":true,"record":$record}]"""
+        server.on("GET", "/v1/connections", """{"available":["google"],"connections":[]}""")
+        var editing by mutableStateOf<String?>(null)
+        show { ConnectedApps(vault, editing) { editing = it } }
+        await("shop.example")
+        shoot("apps-list")
+        rule.onNodeWithText("shop.example").performClick()
+        await("저장됨 · 바꾸려면 입력")
+        shoot("apps-login-edit")
+        rule.onNodeWithText("연결 끊기").performClick()
+        shootDialog("apps-disconnect")
+    }
+
+    @Test
+    fun 알게_된_것() {
+        server.on("GET", "/v1/schedules", """{"schedules":[]}""")
+        server.on(
+            "GET",
+            "/v1/memories",
+            """{"memories":[
+            {"id":"m1","kind":"interest","text":"금요일마다 팀 회의가 있어요","source":"calendar","observedAt":"2026-12-19T03:00:00Z","confirmed":false},
+            {"id":"m2","kind":"interest","text":"김하늘과 자주 메일을 주고받아요","source":"gmail","observedAt":"2026-12-18T03:00:00Z","confirmed":true}]}""",
+        )
+        show(ProactiveReady(memories = true)) { KnownByPickle({ true }) {} }
+        await("모두 삭제")
+        shoot("memories-learned")
+        rule.onNodeWithText("모두 삭제").performClick()
+        shootDialog("memories-delete-all")
+    }
+
 }

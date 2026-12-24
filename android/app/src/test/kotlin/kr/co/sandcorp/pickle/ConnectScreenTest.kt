@@ -10,26 +10,28 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.protocol.ConnectFlow
+import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import kr.co.sandcorp.pickle.protocol.ProactiveServer
 import kr.co.sandcorp.pickle.protocol.ServerEvent
 import kr.co.sandcorp.pickle.ui.proactive.ConnectOverlay
 import kr.co.sandcorp.pickle.ui.proactive.ConnectSection
 import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveUi
-import kr.co.sandcorp.pickle.protocol.ConnectRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -119,8 +121,8 @@ class ConnectScreenTest {
         show { ConnectOverlay(vault) }
         rule.onNodeWithText("이 비밀번호로는 메일 전체에 접근할 수 있고, 피클은 읽기만 해요").assertExists()
         assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
-        rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("Someone")
-        rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
+        rule.onNodeWithContentDescription("네이버 메일 주소").performScrollTo().performTextInput("Someone")
+        rule.onNodeWithContentDescription("애플리케이션 비밀번호").performScrollTo().performTextInput("ABCD EFGH JKLM")
         rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntil(5_000) { server.count("/v1/connections/naver") == 1 }
         rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
@@ -140,8 +142,8 @@ class ConnectScreenTest {
         server.on("POST", "/v1/connections/naver", "{}", 202)
         flow.open(ConnectRequest(ConnectRequest.NAVER))
         show { ConnectOverlay(vault) }
-        rule.onNodeWithText("네이버 메일 주소").performScrollTo().performTextInput("someone")
-        rule.onNodeWithText("애플리케이션 비밀번호").performScrollTo().performTextInput("abcdefgh")
+        rule.onNodeWithContentDescription("네이버 메일 주소").performScrollTo().performTextInput("someone")
+        rule.onNodeWithContentDescription("애플리케이션 비밀번호").performScrollTo().performTextInput("abcdefgh")
         rule.onNodeWithText("동의하고 연결").performClick()
         rule.waitUntilExactlyOneExists(hasText("네이버에 확인하고 있어요"), 5_000)
         rule.runOnIdle { flow.onFailed("auth", ConnectRequest.NAVER) }
@@ -151,6 +153,18 @@ class ConnectScreenTest {
         // 비밀번호가 비어 있어 다시 누를 수 없다.
         rule.onNodeWithText("동의하고 연결").assertIsNotEnabled()
         assertNull(flow.problem.value)
+    }
+
+    @Test
+    fun 연결에_실패하면_창_제목에_그_계정이_보인다() {
+        server.on("POST", "/v1/connections/naver", "{}", 202)
+        show { ConnectOverlay(vault) }
+        rule.runOnIdle {
+            runBlocking { flow.connectNaver(ConnectRequest(ConnectRequest.NAVER), "n@example.test", JsonObject(emptyMap()), "bind") }
+            flow.leaveNaver()
+            flow.onFailed("in_use", ConnectRequest.NAVER)
+        }
+        awaitText("n@example.test 계정을 연결하지 못했어요")
     }
 
     @Test
