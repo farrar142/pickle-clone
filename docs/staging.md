@@ -160,6 +160,25 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 
 항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 가게에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다.
 
+## 리뷰용 가짜 PC
+
+앱의 PC 화면을 사람이 볼 때 띄운다(Node 22).
+
+```bash
+pnpm install && pnpm --filter @pickle/protocol --filter @pickle/pc-protocol build
+PICKLE_SERVER_URL=https://<STAGING_HOST> node server/packages/pc-protocol/dist/fakePcMain.js
+```
+
+창에 뜬 코드를 스테이징 앱의 나의 피클 > 내 PC > 「PC 추가」에 넣는다.
+
+| 할 일 | 방법 |
+| --- | --- |
+| 끄기·켜기 | 가짜 PC 창에 `끄기`·`켜기` |
+| 명령 카드 | 채팅에 ``PC 에서 `echo hi` 실행해`` |
+| 오래 걸리는 명령(「멈추기」) | ``PC 에서 `sleep 60` 실행해``(최대 100초) |
+| 실패하는 명령 | ``PC 에서 `exit 3` 실행해`` |
+| 끝내기 | 앱에서 「연결 끊기」. 창만 닫으면 앱에 꺼진 PC 로 남는다 |
+
 ## 기기 확인: 허락 알림
 
 FCM 이 설정된 빌드를 기기에 깔고 로그인한다.
