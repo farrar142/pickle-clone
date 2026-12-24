@@ -167,9 +167,15 @@ $dpiAware = [PickleSurvey]::PerMonitorDpi()
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
 $providers = '됨'
+# PowerShell 에서 바로 등록하면 실패한다. 컴파일한 코드에서 등록해야 창 안의 단추·글 칸이 보인다.
 try {
-  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
-} catch { $providers = '실패 ' + $_.Exception.GetType().Name }
+  $references = foreach ($type in @([System.Windows.Automation.AutomationElement], [System.Windows.Automation.ControlType], [UIAutomationClientsideProviders.UIAutomationClientSideProviders])) { $type.Assembly.Location }
+  Add-Type -ReferencedAssemblies $references -TypeDefinition 'public static class PickleProviders { public static void Register() { System.Windows.Automation.ClientSettings.RegisterClientSideProviders(UIAutomationClientsideProviders.UIAutomationClientSideProviders.ClientSideProviderDescriptionTable); } }'
+  [PickleProviders]::Register()
+} catch { $providers = '실패 ' + $_.Exception.GetBaseException().GetType().Name }
+
+# PowerShell 7 창에서 부르면 모듈 경로가 섞여 서명 확인 명령을 못 올린다.
+try { Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security') } catch { }
 
 $element = [System.Windows.Automation.AutomationElement]
 $cache = New-Object System.Windows.Automation.CacheRequest
@@ -229,7 +235,7 @@ foreach ($name in $names) {
     try {
       $path = [PickleSurvey]::ImagePath($window.ProcessId)
       $signature = '모름'
-      if ($path) { try { $signature = [string](Get-AuthenticodeSignature -LiteralPath $path).Status } catch { } }
+      if ($path) { try { $signature = [string](Get-AuthenticodeSignature -LiteralPath $path).Status } catch { $signature = '모름 ' + $_.Exception.GetType().Name } }
       Write-Output (' 창 {0}: {1}x{2}, {3}dpi, 최소화 {4}, 권한 {5}, 꾸러미 앱 {6}, 서명 {7}' -f $index, $window.Width, $window.Height, [PickleSurvey]::Dpi($window.Handle), $(if ($window.Minimized) { '예' } else { '아니오' }), [PickleSurvey]::Integrity($window.ProcessId), [PickleSurvey]::Packaged($window.ProcessId), $signature)
       if ($window.Minimized) { Write-Output '  찍기: 최소화되어 건너뜀. 창을 펼치고 다시 돌려 주세요.' }
       else { Write-Output ('  찍기: ' + [PickleSurvey]::Capture($window.Handle)) }

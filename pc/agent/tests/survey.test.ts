@@ -41,6 +41,8 @@ describe.skipIf(process.platform !== 'win32')('윈도우의 화면 조사', { ti
     expect(stdout).toMatch(/\[notepad\] 창 1개/);
     expect(stdout).toMatch(/요소 [1-9]\d*개, 이름 있음 \d+개\(\d+%\)/);
     expect(stdout).toContain('찍기: 그림 있음');
+    expect(stdout).toMatch(/ (Edit|Document): [1-9]/);
+    expect(stdout).toContain('서명 Valid');
     expect(stdout).toContain('[PickleNoSuchProgram] 창 0개');
     expect(stdout).not.toContain(sentinel);
     expect(stdout).not.toContain(dir.path);
