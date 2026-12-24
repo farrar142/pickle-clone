@@ -446,6 +446,8 @@ while ($null -ne ($line = $in.ReadLine())) {
     } elseif ($request.op -eq 'capture') {
       $masked = [int[]]@(@($request.masked | ForEach-Object { $_ }) + @(Password-Rects $request.window | ForEach-Object { $_ }))
       $result = [PickleScreen]::Capture($request.window, $masked, $request.edge, $request.limit)
+    } elseif ($request.op -eq 'restore') {
+      $result = if ([PickleScreen]::Front($request.window)) { @{} } else { @{ why = 'background' } }
     } elseif ('press', 'type', 'key' -ccontains $request.op) {
       if (-not [PickleScreen]::Desktop()) { $result = @{ why = 'locked' } }
       elseif ($request.op -eq 'press') { $result = Press-Ref $request }

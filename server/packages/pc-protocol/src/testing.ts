@@ -1,7 +1,8 @@
 import { generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { PairConfirmRequest, PairLookupResponse } from './api.js';
-import { connectPc, startPairing, type Pairing, type PcLink, type Registration } from './client.js';
+import { appGrantMessage, screenActMessage } from './screen.js';
+import { connectPc, startPairing, type Pairing, type PcLink, type PcScreenHost, type Registration } from './client.js';
 import type { PcDirectory, PcReply, PcSummary } from './directory.js';
 import type { Judge, PcLevel } from './judgment.js';
 import type { PcApproval, PcAsk, PcCall } from './messages.js';
@@ -66,7 +67,12 @@ export class FakePhone {
   /** 카드의 「실행」. */
   approve(pcId: string, call: Pick<PcCall, 'taskId' | 'seq' | 'tool' | 'input'>, ask: PcAsk): PcApproval {
     const { taskId, seq, tool, input } = call;
-    const { nonce, expiresAt, folder, outside, targets } = ask;
+    const { nonce, expiresAt, folder, outside, targets, screen, reasons } = ask;
+    if (screen) {
+      const base = { pcId, nonce, expiresAt };
+      const message = screen.kind === 'app-grant' ? appGrantMessage({ ...base, card: screen }) : screenActMessage({ ...base, card: screen, taskId, seq, tool, inputHash: inputHash(input), reasons });
+      return { nonce, signature: signByPhone(this.privateKey, message) };
+    }
     return { nonce, signature: signByPhone(this.privateKey, approvalMessage({ pcId, taskId, seq, tool, inputHash: inputHash(input), folder, nonce, expiresAt, ...(outside === undefined ? {} : { outside }), ...(targets ? { targets } : {}) })) };
   }
 }
@@ -76,6 +82,8 @@ export interface FakePcOptions {
   execute?: Execute;
   version?: string;
   now?: () => number;
+  /** 있으면 화면 능력을 알리고 「다루는 프로그램」에 답한다. */
+  screen?: PcScreenHost;
 }
 
 /** 진짜와 같은 프로토콜·서명 확인을 쓰고 실행만 가짜인 PC. */
@@ -109,7 +117,7 @@ export class FakePc {
 
   async connect(): Promise<PcLink> {
     if (!this.registration || !this.runtime) throw new Error('등록하지 않은 PC');
-    this.link = connectPc(this.registration, this.runtime, this.version);
+    this.link = connectPc(this.registration, this.runtime, this.version, this.options.screen);
     await this.link.ready;
     return this.link;
   }

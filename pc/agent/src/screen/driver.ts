@@ -128,6 +128,8 @@ export interface TypeResult {
 }
 
 export interface ScreenInput {
+  /** 최소화한 창을 되살린다. */
+  restore(window: number): Promise<void>;
   press(window: number, ref: string): Promise<PressResult>;
   type(window: number, ref: string, text: string, mode: ScreenTypeMode): Promise<TypeResult>;
   key(window: number, key: ScreenKey): Promise<void>;

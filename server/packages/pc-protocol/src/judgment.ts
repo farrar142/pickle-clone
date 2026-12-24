@@ -1,3 +1,4 @@
+import type { ScreenCard } from './screen.js';
 import type { PcToolName, PcInput } from './tools.js';
 
 /** `@pickle/protocol` 의 자율 수준과 같다(PC 프로그램은 그 패키지에 기대지 않는다). 앞이 더 낮다. */
@@ -63,7 +64,8 @@ export interface PcTab {
 export type Verdict =
   | { kind: 'run' }
   /** `folder` 는 카드에 보이고 서명에 담는 작업 폴더. */
-  | { kind: 'ask'; reasons: AskReason[]; folder: string; targets?: PcTab[] }
+  /** `screen` 은 화면 도구의 카드(명세 10), `preview` 는 그 카드의 창 그림(base64). */
+  | { kind: 'ask'; reasons: AskReason[]; folder: string; targets?: PcTab[]; screen?: ScreenCard; preview?: string }
   | { kind: 'block'; code: BlockCode; reason: string };
 
 export interface JudgeQuery {
@@ -81,6 +83,8 @@ export interface JudgeQuery {
   tabRead?: boolean;
   /** 이 일의 바깥 글을 폰이 풀었다: 바깥 글 때문에는 묻지 않는다. 새 사이트·집 안 주소·실행 파일의 물음은 그대로다. */
   released?: boolean;
+  /** 폰의 승인을 싣고 온 요청이다. 화면 판정은 물을 때 잡아 둔 것을 그대로 돌려준다. */
+  approving?: boolean;
 }
 
 export type Judge = (query: JudgeQuery) => Verdict | Promise<Verdict>;

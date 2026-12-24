@@ -1,5 +1,6 @@
 import { generateKeyPairSync, type KeyObject } from 'node:crypto';
 import type { PairPollResponse, PairStartResponse } from './api.js';
+import { appRevokeMessage, type PcAppView } from './screen.js';
 import { CLOSE, INLINE_RESULT_LIMIT, toCall, WS_PATH, type AgentFrame, type PcResult, type ServerFrame } from './messages.js';
 import type { PcRuntime } from './runtime.js';
 import {
@@ -82,8 +83,15 @@ export interface PcLink {
   close(): void;
 }
 
+/** 화면 조작(명세 10 §12). 서버가 안다고 할 때만 새 프레임을 보낸다. */
+export interface PcScreenHost {
+  available(): Promise<boolean>;
+  apps(): PcAppView[];
+  revoke(appId: string): void;
+}
+
 /** 접속 한 번. 끊기면 다시 붙는 것은 부르는 쪽이 한다(결과는 `runtime` 이 쥐고 있어 다시 온 요청에 답한다). */
-export function connectPc(registration: Registration, runtime: PcRuntime, version: string): PcLink {
+export function connectPc(registration: Registration, runtime: PcRuntime, version: string, screen?: PcScreenHost): PcLink {
   const { baseUrl, pcId, privateKey } = registration;
   const socket = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}${WS_PATH}?pc=${pcId}`);
   let revoked = false;
@@ -117,12 +125,17 @@ export function connectPc(registration: Registration, runtime: PcRuntime, versio
     if (frame.type === 'challenge') send({ type: 'auth', pcId, version, signature: signByPc(privateKey, connectMessage(pcId, frame.nonce)) });
     else if (frame.type === 'ready') {
       if (frame.cap) runtime.acceptCap(frame.cap);
+      if (frame.screen && screen) void screen.available().then((available) => send({ type: 'screen_capability', available }), () => {});
       onReady();
     } else if (frame.type === 'cap') runtime.acceptCap(frame.cap);
     else if (frame.type === 'revoked') revoked = true;
     else if (frame.type === 'cancel') runtime.cancel(frame.id);
     else if (frame.type === 'release') runtime.endTask(frame.taskId);
-    else if (frame.type === 'request' && !revoked) {
+    else if (frame.type === 'apps_list' && screen) send({ type: 'apps', id: frame.id, apps: screen.apps() });
+    else if (frame.type === 'app_revoke' && screen) {
+      screen.revoke(frame.appId);
+      send({ type: 'app_revoked', id: frame.id, appId: frame.appId, signature: signByPc(privateKey, appRevokeMessage(pcId, frame.appId, frame.nonce)) });
+    } else if (frame.type === 'request' && !revoked) {
       // 올리기가 실패하면 답이 없는 것과 같다: 서버가 다시 붙을 때 다시 묻는다.
       void runtime.handle(toCall(frame)).then((result) => answer(frame.id, frame.uploadId, result)).catch(() => socket.close());
     }

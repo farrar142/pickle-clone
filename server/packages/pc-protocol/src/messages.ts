@@ -57,6 +57,8 @@ export interface PcAsk {
   outside?: number;
   /** 화면 도구의 카드(명세 10). 있으면 서명 글은 `appGrantMessage`·`screenActMessage` 다. */
   screen?: ScreenCard;
+  /** `screen.preview` 의 그림(base64). API 가 떼어 메모리에만 두고 worker 에는 가지 않는다(명세 10 §9). */
+  previewData?: string;
 }
 
 export interface PcOutput {
@@ -131,7 +133,7 @@ export function isPcResult(v: unknown): v is PcResult {
   const r = v as { status?: unknown; tainted?: unknown; ok?: unknown; output?: { text?: unknown }; ask?: Partial<PcAsk>; code?: unknown; reason?: unknown } | null;
   if (!r || typeof r.tainted !== 'boolean') return false;
   if (r.status === 'done') return typeof r.ok === 'boolean' && typeof r.output?.text === 'string';
-  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && isTargets(r.ask.targets) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside)) && (r.ask.screen === undefined || isScreenCard(r.ask.screen));
+  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && isTargets(r.ask.targets) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside)) && (r.ask.screen === undefined || isScreenCard(r.ask.screen)) && (r.ask.previewData === undefined || typeof r.ask.previewData === 'string');
   if (r.status === 'blocked' || r.status === 'rejected') return typeof r.code === 'string' && typeof r.reason === 'string';
   const p = v as { why?: unknown; typed?: unknown };
   if (r.status === 'paused') return (p.why === 'user' || p.why === 'locked') && (p.typed === undefined || Number.isSafeInteger(p.typed));

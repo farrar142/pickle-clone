@@ -2,7 +2,7 @@
 import { existsSync, rmSync, watch } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { connectPc, type PcRuntime } from '@pickle/pc-protocol/agent';
+import { connectPc, type PcRuntime, type PcScreenHost } from '@pickle/pc-protocol/agent';
 import { CLOSE } from '@pickle/pc-protocol';
 import type { Bridge } from '../bridge.js';
 import { configText, forgetConfig, loadConfig, type Config } from './config.js';
@@ -27,6 +27,7 @@ export interface ServeOptions {
   dir: string;
   config: Config;
   runtime: PcRuntime;
+  screen?: PcScreenHost;
   version: string;
   signal: AbortSignal;
   /** 서버에 붙거나 끊기면. */
@@ -47,13 +48,13 @@ const delay = (ms: number, signal: AbortSignal): Promise<void> =>
   });
 
 /** 끊기면 다시 붙는다. 앱에서 끊은 등록이면 열쇠를 지우고 끝낸다. */
-export async function serve({ dir, config, runtime, version, signal, onOnline, connect = connectPc, wait = delay }: ServeOptions): Promise<void> {
+export async function serve({ dir, config, runtime, screen, version, signal, onOnline, connect = connectPc, wait = delay }: ServeOptions): Promise<void> {
   let retry = 1000;
   runtime.acceptCap(config.cap);
   // 이 등록을 놓으면(끊기·다시 등록) 접속이 없는 동안이어도 돌던 일을 멈춘다. 통신이 끊긴 것만으로는 멈추지 않는다(§13).
   signal.addEventListener('abort', () => runtime.cancelAll());
   while (!signal.aborted) {
-    const link = connect(config, runtime, version);
+    const link = connect(config, runtime, version, screen);
     const stop = (): void => link.close();
     signal.addEventListener('abort', stop);
     if (await link.ready.then(() => true, () => false)) {

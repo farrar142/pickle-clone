@@ -24,6 +24,11 @@ export class FakeScreen implements ScreenDriver {
     return this.find(window).elements.map((e) => ({ ...e }));
   }
 
+  async restore(window: number): Promise<void> {
+    this.find(window).minimized = false;
+    this.done.push(['restore', window]);
+  }
+
   async press(window: number, ref: string): Promise<PressResult> {
     this.element(window, ref);
     this.done.push(['press', window, ref]);
