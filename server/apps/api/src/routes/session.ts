@@ -13,15 +13,62 @@ import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '..
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length <= max ? v : null);
 
+export interface DeviceInfo {
+  id: string;
+  model: string | null;
+  appVersion: string | null;
+}
+
+/** 요청 본문의 `device`. id 가 UUID 가 아니면 null. */
+export function deviceOf(raw: unknown): DeviceInfo | null {
+  const d = (raw ?? {}) as { id?: unknown; model?: unknown; appVersion?: unknown };
+  const id = str(d.id, 64);
+  return id && UUID_RE.test(id) ? { id, model: str(d.model, 100), appVersion: str(d.appVersion, 50) } : null;
+}
+
+/** 확인이 끝난 사용자에게 이 기기의 새 세션을 만들어 로그인 응답을 돌려준다. */
+export async function issueSession(ctx: AppContext, userId: string, device: DeviceInfo) {
+  const { db, config, now } = ctx;
+  const { id: deviceId, model, appVersion } = device;
+  const at = new Date(now());
+  const result = await db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
+    if (!existing) {
+      await tx.insert(devices).values({ id: deviceId, userId, model, appVersion, lastSeenAt: at });
+    } else if (existing.userId !== userId) {
+      // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰은 버린다.
+      await tx.update(devices).set({ userId, model, appVersion, fcmToken: null, lastSeenAt: at }).where(eq(devices.id, deviceId));
+    } else {
+      await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
+    }
+    // 같은 기기의 옛 세션(앞사람 것 포함)은 새 로그인으로 대체한다.
+    const replaced = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt))).returning({ userId: sessions.userId });
+    const sessionId = randomUUID();
+    const refresh = refreshToken(config, sessionId, 0);
+    await tx.insert(sessions).values({
+      id: sessionId,
+      userId,
+      deviceId,
+      refreshHash: sha256Hex(refresh),
+      expiresAt: new Date(now() + config.refreshTokenTtlSeconds * 1000),
+    });
+    return { sessionId, refresh, replaced: [...new Set(replaced.map((r) => r.userId))] };
+  });
+  await cutLive(db, ctx.redis, result.replaced);
+  await markFreshLogin(ctx.redis, result.sessionId);
+  const [user] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
+  return {
+    accessToken: await signAccessToken(config, userId, result.sessionId, now()),
+    refreshToken: result.refresh,
+    expiresIn: config.accessTokenTtlSeconds,
+    user: user!,
+  };
+}
+
 export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, config, now } = ctx;
   const auth = requireAuth(ctx);
   const invalidTicket = () => new ApiError(400, 'ticket_invalid', '로그인 시간이 지났어요. 다시 로그인해 주세요.');
-
-  const userView = async (userId: string) => {
-    const [u] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
-    return u!;
-  };
 
   app.post('/v1/auth/ticket/redeem', async (req, reply) => {
     const b = (req.body ?? {}) as { ticket?: unknown; appVerifier?: unknown; device?: { id?: unknown; model?: unknown; appVersion?: unknown } };
@@ -41,39 +88,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       .returning({ userId: authTickets.userId });
     if (!used) return sendError(reply, invalidTicket());
 
-    const model = str(b.device?.model, 100);
-    const appVersion = str(b.device?.appVersion, 50);
-    const result = await db.transaction(async (tx) => {
-      const [existing] = await tx.select().from(devices).where(eq(devices.id, deviceId)).limit(1);
-      if (!existing) {
-        await tx.insert(devices).values({ id: deviceId, userId: used.userId, model, appVersion, lastSeenAt: at });
-      } else if (existing.userId !== used.userId) {
-        // 같은 기기에 다른 사람이 로그인했다: 기기를 넘기고, 앞사람의 세션·푸시 토큰은 버린다.
-        await tx.update(devices).set({ userId: used.userId, model, appVersion, fcmToken: null, lastSeenAt: at }).where(eq(devices.id, deviceId));
-      } else {
-        await tx.update(devices).set({ model, appVersion, lastSeenAt: at }).where(eq(devices.id, deviceId));
-      }
-      // 같은 기기의 옛 세션(앞사람 것 포함)은 새 로그인으로 대체한다.
-      const replaced = await tx.update(sessions).set({ revokedAt: at }).where(and(eq(sessions.deviceId, deviceId), isNull(sessions.revokedAt))).returning({ userId: sessions.userId });
-      const sessionId = randomUUID();
-      const refresh = refreshToken(config, sessionId, 0);
-      await tx.insert(sessions).values({
-        id: sessionId,
-        userId: used.userId,
-        deviceId,
-        refreshHash: sha256Hex(refresh),
-        expiresAt: new Date(now() + config.refreshTokenTtlSeconds * 1000),
-      });
-      return { sessionId, refresh, replaced: [...new Set(replaced.map((r) => r.userId))] };
-    });
-    await cutLive(db, ctx.redis, result.replaced);
-    await markFreshLogin(ctx.redis, result.sessionId);
-    return {
-      accessToken: await signAccessToken(config, used.userId, result.sessionId, now()),
-      refreshToken: result.refresh,
-      expiresIn: config.accessTokenTtlSeconds,
-      user: await userView(used.userId),
-    };
+    return issueSession(ctx, used.userId, { id: deviceId, model: str(b.device?.model, 100), appVersion: str(b.device?.appVersion, 50) });
   });
 
   app.post('/v1/auth/refresh', async (req, reply) => {

@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@pickle/computer": "workspace:*",
+    "@pickle/pc-protocol": "workspace:*",
     "ws": "^8.18.0"
   },
   "devDependencies": {

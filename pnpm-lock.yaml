@@ -35,6 +35,9 @@ importers:
       '@pickle/computer':
         specifier: workspace:*
         version: link:../../server/packages/computer
+      '@pickle/pc-protocol':
+        specifier: workspace:*
+        version: link:../../server/packages/pc-protocol
       ws:
         specifier: ^8.18.0
         version: 8.23.4
