@@ -93,9 +93,9 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
   private shown: string | null = null;
 
   /** 띠는 못 띄워도 일은 이어 간다. 도우미를 띄우려고 부르지는 않는다. */
-  banner(program: string | null): void {
+  banner(program: string | null, waiting = false): void {
     this.shown = program;
-    if (this.helper) void this.call({ op: 'banner', program }).catch(() => {});
+    if (this.helper) void this.call({ op: 'banner', program, waiting }).catch(() => {});
   }
 
   /** 아무것도 넣지 못했으면 던지고, 도중에 멈췄으면 `why` 로 돌려준다. */

@@ -151,8 +151,8 @@ export interface ScreenInput {
   click(window: number, at: ScreenPoint, count: 1 | 2): Promise<void>;
   /** `amount` 는 아래가 양수. */
   scroll(window: number, at: { ref: string } | ScreenPoint, amount: number): Promise<void>;
-  /** 「피클이 ○○ 을 다루는 중」 띠. `null` 이면 내린다. */
-  banner(program: string | null): void;
+  /** 「피클이 ○○ 을 다루는 중」 띠. `null` 이면 내린다. `waiting` 은 손을 떼기를 기다리는 동안. */
+  banner(program: string | null, waiting?: boolean): void;
 }
 
 export interface ScreenDriver extends ScreenReader, ScreenInput {

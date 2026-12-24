@@ -106,6 +106,7 @@ export class ScreenService {
   /** 서버가 이 사용자에게 화면 다루기를 준다고 했다. 팝업에 보일지만 정한다. */
   private offered = false;
   private changed: () => void = () => {};
+  private hinting = false;
   private readonly listeners = new Set<(signal: ScreenSignal, taskId: string) => void>();
 
   constructor(private readonly o: ScreenServiceOptions) {
@@ -132,9 +133,19 @@ export class ScreenService {
     if (this.quiet) clearTimeout(this.quiet);
     this.quiet = setTimeout(() => {
       if (this.locked) return;
+      this.hint(false);
       for (const taskId of this.waiting.keys()) if (!this.stopped.has(taskId)) this.signal('screen_idle', taskId);
     }, QUIET_MS);
     this.quiet.unref?.();
+  }
+
+  /** 띠에 「손을 떼면 이어 해요」를 보이거나 되돌린다. */
+  private hint(waiting: boolean): void {
+    if (waiting === this.hinting) return;
+    const target = this.owner && this.targets.get(this.owner.taskId);
+    if (!target) return;
+    this.hinting = waiting;
+    this.o.screen.banner(target.program, waiting);
   }
 
   private signal(signal: ScreenSignal, taskId: string): void {
@@ -190,6 +201,7 @@ export class ScreenService {
     this.shots.clear();
     this.asked.clear();
     this.deferred.clear();
+    this.hinting = false;
     this.o.screen.banner(null);
   }
 
@@ -224,7 +236,10 @@ export class ScreenService {
     if (this.owner?.taskId === taskId) this.owner = null;
     this.targets.delete(taskId);
     this.shots.delete(taskId);
-    if (!this.targets.size) this.o.screen.banner(null);
+    if (!this.targets.size) {
+      this.hinting = false;
+      this.o.screen.banner(null);
+    }
     this.waiting.delete(taskId);
     for (const map of [this.asked, this.deferred]) for (const key of map.keys()) if (key.startsWith(`${taskId}:`)) map.delete(key);
   }
@@ -310,8 +325,11 @@ export class ScreenService {
     }
     if (ran.paused) {
       this.waiting.set(call.taskId, null);
-      if (ran.paused.why === 'user') this.settle();
-    }
+      if (ran.paused.why === 'user') {
+        this.hint(true);
+        this.settle();
+      }
+    } else this.hint(false);
     const { read, glanced, ...done } = ran;
     // 서버의 명령 기록은 프로그램 이름만 남긴다(§12).
     const used = call.tool === 'screen_windows' ? undefined : this.targets.get(call.taskId);
@@ -417,6 +435,7 @@ export class ScreenService {
     if (window.minimized) await this.o.screen.restore(window.id);
     this.targets.set(taskId, { window: window.id, appId: found.appId, program: window.program.name });
     this.owner = { taskId, at: this.now() };
+    this.hinting = false;
     this.o.screen.banner(window.program.name);
     return { ok: true, output: { text: `${window.program.name} 창을 대상으로 삼았어요. screen_read 로 읽어 주세요.` }, glanced: true };
   }

@@ -214,7 +214,7 @@ describe('만지면 멈추고, 잠기면 멈춘다(명세 10 §11)', () => {
 
   it('사용자가 만지는 중이면 내려놓고 기다렸다가, 손을 떼면 다시 적지 않고 잇는다', async () => {
     const { userId, taskId, screen } = await typing((screen) => screen.emit({ type: 'userInput' }));
-    expect(await lastRequest(taskId)).toMatchObject({ title: 'PC 를 쓰고 계셔서 기다려요', status: 'open', pc: { type: 'busy' } });
+    expect(await lastRequest(taskId)).toMatchObject({ title: '마우스와 키보드에서 3초 동안 손을 떼면 이어 해요', status: 'open', pc: { type: 'busy' } });
     await resumeTask(deps(), taskId, await reply(userId, taskId, null, 'app'));
     expect((await taskRow(taskId)).status).toBe('succeeded');
     expect(screen.done.filter(([what]) => what === 'type')).toEqual([]);

@@ -140,6 +140,31 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     stop();
   }, 30_000);
 
+  it('뗌이 오지 않는 키(한/영 등)가 눌림으로 남아도 조용해진다', async () => {
+    let inputs = 0;
+    let last = 0;
+    const stop = screen.watch((event) => {
+      if (event.type !== 'userInput') return;
+      inputs += 1;
+      last = Date.now();
+    });
+    const press = (keys: number[], flags: number) => {
+      const script = `Add-Type -Name K -Namespace P -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'; ${keys.map((vk) => `[P.K]::keybd_event(${vk}, 0, ${flags}, [UIntPtr]::Zero)`).join('; ')}`;
+      return new Promise((resolve) => spawn(exe, ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore' }).once('exit', resolve));
+    };
+    // 한/영(0x15)과, 뗌을 잃은 보통 키(F24) 하나.
+    const keys = [0x15, 0x87];
+    try {
+      await press(keys, 0);
+      await expect.poll(() => inputs, { timeout: 20_000 }).toBeGreaterThan(0);
+      // 서비스는 3초 조용하면 `screen_idle` 을 보낸다.
+      await expect.poll(() => Date.now() - last, { timeout: 12_000, interval: 200 }).toBeGreaterThan(3200);
+    } finally {
+      await press(keys, 2);
+      stop();
+    }
+  }, 60_000);
+
   it.each([
     ['OpenFileDialog', 'open'],
     ['SaveFileDialog', 'save'],

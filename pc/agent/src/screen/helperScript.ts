@@ -94,7 +94,20 @@ public static class PickleScreen {
   static double moved;
   static POINT last;
   static volatile int probes;
-  static readonly List<int> held = new List<int>();
+  // 눌린 채인 키와 마지막 누름 이벤트의 때.
+  static readonly Dictionary<int, long> held = new Dictionary<int, long>();
+
+  // 한/영·한자 같은 IME 전환 키는 뗌이 오지 않아 눌림으로 남는다. 누른 순간만 입력이다.
+  static bool Toggle(int vk) { return (vk >= 0x15 && vk <= 0x1A) || (vk >= 0x1C && vk <= 0x1F) || vk == 0xE5; }
+
+  static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+  // Shift·Ctrl·Alt·Win 을 누른 채 넣으면 글과 키가 섞인다. 누르고 있으면 입력으로 친다.
+  public static bool Modifier() {
+    if (!(Down(0x10) || Down(0x11) || Down(0x12) || Down(0x5B) || Down(0x5C))) return false;
+    if (events != null) User();
+    return true;
+  }
 
   public static long Now() { return Environment.TickCount & int.MaxValue; }
   public static bool UserSince(long at) { return System.Threading.Interlocked.Read(ref userAt) >= at; }
@@ -112,7 +125,8 @@ public static class PickleScreen {
       var key = (KEYHOOK)Marshal.PtrToStructure(l, typeof(KEYHOOK));
       if (key.extra == Mark) { if (key.vk == 0xE8) probes++; }
       else {
-        if ((key.flags & 0x80) != 0) held.Remove((int)key.vk); else if (!held.Contains((int)key.vk)) held.Add((int)key.vk);
+        int vk = (int)key.vk;
+        if ((key.flags & 0x80) != 0) held.Remove(vk); else if (!Toggle(vk)) held[vk] = Now();
         User();
       }
     }
@@ -160,7 +174,8 @@ public static class PickleScreen {
           held.Clear();
           events.WriteLine("{\"event\":\"desktop\",\"available\":" + (now ? "true" : "false") + "}");
         }
-        held.RemoveAll(vk => (GetAsyncKeyState(vk) & 0x8000) == 0);
+        // 정말 누르고 있으면 자동 반복이 온다. 2초 동안 새 이벤트가 없으면 뗌을 잃은 것이다.
+        foreach (var vk in new List<int>(held.Keys)) if (!Down(vk) || Now() - held[vk] > 2000) held.Remove(vk);
         if (held.Count > 0) User();
       }
     });
@@ -437,20 +452,20 @@ public static class PickleScreen {
     return form;
   }
 
-  public static void Banner(string program, TextWriter writer) {
+  public static void Banner(string program, bool waiting, TextWriter writer) {
     if (words == null) {
       if (program == null) return;
       var ready = new System.Threading.ManualResetEvent(false);
       var thread = new System.Threading.Thread(() => {
         caption = new Label { ForeColor = Color.White, TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true };
-        words = Band(0x20 | 0x80000, caption, new Size(300, 28));
+        words = Band(0x20 | 0x80000, caption, new Size(360, 28));
         words.Opacity = 0.9;
         var button = new Button { Text = "멈추기", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
         button.Click += (sender, e) => writer.WriteLine("{\"event\":\"stop\"}");
         halt = Band(0, button, new Size(70, 28));
         var area = Screen.PrimaryScreen.WorkingArea;
-        words.Location = new Point(area.Left + (area.Width - 370) / 2, area.Top + 4);
-        halt.Location = new Point(words.Left + 300, words.Top);
+        words.Location = new Point(area.Left + (area.Width - 430) / 2, area.Top + 4);
+        halt.Location = new Point(words.Left + 360, words.Top);
         ready.Set();
         Application.Run();
       });
@@ -461,7 +476,7 @@ public static class PickleScreen {
     }
     words.BeginInvoke((Action)(() => {
       if (program == null) { words.Hide(); halt.Hide(); return; }
-      caption.Text = "피클이 " + program + " 창을 다루는 중";
+      caption.Text = waiting ? "마우스와 키보드에서 3초 동안 손을 떼면 이어 해요" : "피클이 " + program + " 창을 다루는 중";
       words.Show(); halt.Show();
     }));
   }
@@ -636,7 +651,7 @@ function Focused($seen) {
 
 # 요청을 받은 뒤 자리를 확인하는 사이에 사용자가 만졌거나 잠겼으면 하지 않는다.
 function Halted($since) {
-  if ([PickleScreen]::UserSince($since)) { return 'user' }
+  if ([PickleScreen]::UserSince($since) -or [PickleScreen]::Modifier()) { return 'user' }
   if (-not [PickleScreen]::Desktop()) { return 'locked' }
 }
 
@@ -678,7 +693,7 @@ function Type-Ref($request) {
   $typed = 0
   $since = [PickleScreen]::Now()
   while ($typed -lt $text.Length) {
-    if ([PickleScreen]::UserSince($since)) { return @{ typed = $typed; why = 'user' } }
+    if ([PickleScreen]::UserSince($since) -or [PickleScreen]::Modifier()) { return @{ typed = $typed; why = 'user' } }
     if (-not [PickleScreen]::Desktop()) { return @{ typed = $typed; why = 'locked' } }
     if (-not [PickleScreen]::InFront($request.window) -or -not (Focused $seen)) { return @{ typed = $typed; why = 'background' } }
     $length = [Math]::Min(50, $text.Length - $typed)
@@ -742,7 +757,7 @@ while ($null -ne ($line = $in.ReadLine())) {
     } elseif ($request.op -eq 'banner') {
       # PowerShell 은 $null 을 빈 글로 바꿔 넘긴다.
       $program = if ($request.program) { [string]$request.program } else { [NullString]::Value }
-      [PickleScreen]::Banner($program, $out)
+      [PickleScreen]::Banner($program, [bool]$request.waiting, $out)
       $result = @{}
     } elseif ('tree', 'capture' -ccontains $request.op -and -not [PickleScreen]::Desktop()) {
       # 잠긴 동안에는 읽지도 찍지도 않는다.

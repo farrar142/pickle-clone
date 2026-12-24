@@ -1,13 +1,15 @@
-import { asc, eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, messages, pcCommands, pcs, permissionRequests, pickles, tasks, type PcWaitData } from '@pickle/db';
-import { applyPermissionAnswerTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
+import { applyPermissionAnswerTx, createPermissionCardTx, pcOnlineKey, type TaskCardState } from '@pickle/events';
 import { createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { Execute } from '@pickle/pc-protocol/agent';
 import { markTask } from '../src/marks.js';
 import { pcToolSet } from '@pickle/agent';
-import { pcTabsSupport, wakePcWaits, type PcDeps } from '../src/pc.js';
+import { answerPermission } from '../../api/src/permission.js';
+import { offerPcResume, pcTabsSupport, wakePcWaits, type PcDeps } from '../src/pc.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -470,5 +472,42 @@ describe('오염과 「PC 파일 읽음」(명세 08 §10)', () => {
     expect(await marks(taskId)).toEqual({ tainted: false, pcRead: true, outsideAt: null });
     await markTask(e.t.db, taskId, { tainted: true, pcRead: false, outsideAt: 1 });
     expect(await marks(taskId)).toEqual({ tainted: true, pcRead: true, outsideAt: expect.any(Number) });
+  });
+});
+
+describe('PC 카드의 단추', () => {
+  // 새 종류가 생기면 타입 검사가 여기를 채우게 한다.
+  const TYPES: Record<PcWaitData['type'], true> = { approve: true, pick: true, offline: true, takeover: true, busy: true, locked: true };
+  const OPTIONS = [{ id: 'resume', label: '지금 이어서' }, { id: 'stop', label: '그만두기', declines: true }];
+
+  /** 그 종류의 열린 카드 하나. */
+  async function open(type: PcWaitData['type']) {
+    const { userId, taskId } = await start();
+    await e.t.db.update(tasks).set({ status: 'awaiting_permission' }).where(eq(tasks.id, taskId));
+    const [r] = await e.t.db.insert(permissionRequests).values({ userId, taskId, callId: randomUUID(), kind: 'pc', pc: { type, ...(type === 'approve' ? { request: {} } : {}) } as PcWaitData, emoji: '💻', title: '카드', rows: [], options: OPTIONS, holdUntil: new Date(Date.now() + 3600_000) }).returning();
+    await e.t.db.transaction((tx) => createPermissionCardTx(tx, { userId, taskId, requestId: r!.id, state: { requestId: r!.id, emoji: '💻', title: '카드', rows: [], options: OPTIONS.map((o) => ({ id: o.id, label: o.label })), status: 'open', answerText: null, answeredBy: null } }));
+    return { userId, taskId, requestId: r!.id };
+  }
+  const cardOf = async (requestId: string) => (await e.t.db.select().from(cards).where(eq(cards.requestId, requestId)))[0]!.state;
+
+  it.each(Object.keys(TYPES) as Array<PcWaitData['type']>)('%s: 말풍선 없이 고른 것이 카드에 남는다', async (type) => {
+    for (const option of OPTIONS) {
+      const { userId, requestId } = await open(type);
+      const bubbles = () => e.t.db.select().from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'user')));
+      const before = (await bubbles()).length;
+      expect(await answerPermission({ db: e.t.db, redis: e.redis, now: Date.now }, { userId, requestId, optionId: option.id })).toBe('ok');
+      expect((await bubbles()).length).toBe(before);
+      expect(await cardOf(requestId)).toMatchObject({ status: 'answered', answerText: option.label, myAnswer: expect.any(String) });
+    }
+  });
+
+  it('손 떼기를 기다리는 카드에만 「지금 이어서」를 더한다', async () => {
+    const { taskId } = await open('busy');
+    const r = await lastRequest(taskId);
+    await e.t.db.update(permissionRequests).set({ options: [OPTIONS[1]] }).where(eq(permissionRequests.id, r.id));
+    await offerPcResume({ db: e.t.db, redis: e.redis }, r.id);
+    await offerPcResume({ db: e.t.db, redis: e.redis }, r.id);
+    expect((await lastRequest(taskId)).options).toMatchObject([{ id: 'resume', label: '지금 이어서' }, { id: 'stop' }]);
+    expect(await cardOf(r.id)).toMatchObject({ options: [{ id: 'resume', label: '지금 이어서' }, { id: 'stop' }] });
   });
 });
