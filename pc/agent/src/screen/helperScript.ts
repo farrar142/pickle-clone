@@ -97,8 +97,7 @@ public static class PickleScreen {
   public static bool Text(string text) {
     var inputs = new List<INPUT>();
     foreach (char c in text) {
-      if (c == '
-') { inputs.Add(Key(0x0D, 0, 0)); inputs.Add(Key(0x0D, 0, 2)); }
+      if (c == '\n') { inputs.Add(Key(0x0D, 0, 0)); inputs.Add(Key(0x0D, 0, 2)); }
       else { inputs.Add(Key(0, c, 4)); inputs.Add(Key(0, c, 6)); }
     }
     return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT))) == inputs.Count;
