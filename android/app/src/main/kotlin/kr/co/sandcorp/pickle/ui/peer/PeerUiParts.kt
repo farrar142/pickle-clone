@@ -1,17 +1,7 @@
 package kr.co.sandcorp.pickle.ui.peer
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,11 +12,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import kr.co.sandcorp.pickle.R
-import kr.co.sandcorp.pickle.designsystem.PickleTheme
-import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.ApiResult
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.Progress
 
 /** 서버에서 읽는 값 하나의 상태. 주소가 아직 없으면(404) [Missing]. */
 internal sealed interface Load<out T> {
@@ -63,51 +57,10 @@ internal fun <T> rememberLoad(key: Any?, load: suspend () -> ApiResult<T>): Load
 @Composable
 internal fun <T> LoadContent(loader: Loader<T>, failed: Int, missing: Int = failed, content: @Composable (T) -> Unit) {
     when (val s = loader.state) {
-        Load.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        Load.Missing -> Centered(stringResource(missing))
-        is Load.Failed -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-            Note(stringResource(if (s.status == 429) R.string.error_rate_limited else failed))
-            TextButton(onClick = loader.reload) { Text(stringResource(R.string.connect_retry)) }
-        }
+        Load.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
+        Load.Missing -> EmptyView(stringResource(missing))
+        is Load.Failed -> LoadFailed(stringResource(if (s.status == 429) R.string.error_rate_limited else failed), loader.reload)
         is Load.Loaded -> content(s.value)
-    }
-}
-
-@Composable
-internal fun Centered(text: String) {
-    Box(Modifier.fillMaxSize(), Alignment.Center) { Note(text) }
-}
-
-@Composable
-internal fun Note(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-internal fun ErrorText(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
-    )
-}
-
-/** 목록 한 줄. `onClick` 이 없으면 눌리지 않는다. */
-@Composable
-internal fun PeerRow(title: String, detail: String? = null, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
-    val base = Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget)
-    Row(
-        (if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base)
-            .padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            if (detail != null) Note(detail)
-        }
-        trailing?.invoke()
     }
 }
 
@@ -119,3 +72,23 @@ internal val CONTACT_LEVELS = listOf(
 )
 
 internal fun levelLabel(level: String): Int = CONTACT_LEVELS.firstOrNull { it.first == level }?.second ?: R.string.level_stranger
+
+/** 그 단계의 상대에게 무엇까지 말하는가(명세 05 §6). */
+private fun levelDetail(level: String): Int = when (level) {
+    "acquaintance" -> R.string.level_acquaintance_detail
+    "close" -> R.string.level_close_detail
+    "all" -> R.string.level_all_detail
+    else -> R.string.level_stranger_detail
+}
+
+/** 단계 고르기 한 줄. */
+@Composable
+internal fun LevelRow(level: String, selected: Boolean, enabled: Boolean = true, onSelect: () -> Unit) {
+    ListRow(
+        stringResource(levelLabel(level)),
+        Modifier.selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
+        detail = stringResource(levelDetail(level)),
+        enabled = enabled,
+        leading = { RadioButton(selected, onClick = null, enabled = enabled) },
+    )
+}

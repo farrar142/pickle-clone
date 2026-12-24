@@ -6,10 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +25,16 @@ import kr.co.sandcorp.pickle.protocol.InviteLinks
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.style.TextAlign
+import kr.co.sandcorp.pickle.designsystem.AddButton
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 
 private val DAY = DateTimeFormatter.ofPattern("M월 d일")
 
@@ -41,6 +47,8 @@ internal fun InviteLinkButton(
     ui: ContactsUi,
     modifier: Modifier = Modifier,
     links: Loader<InviteLinks> = rememberLoad(Unit) { ui.service.inviteLinks() },
+    /** 초대 링크 화면의 목록 아래 모양. 채팅에서는 주 버튼이다. */
+    inList: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -54,34 +62,37 @@ internal fun InviteLinkButton(
         else -> null
     }
     Column(modifier) {
-        Button(
-            onClick = {
-                busy = true
-                failed = null
-                scope.launch {
-                    when (val r = ui.service.createInviteLink()) {
-                        is ApiResult.Ok -> {
-                            created = r.value
-                            share(context, r.value.url)
-                            links.reload()
-                        }
-                        // 한도·30일 제한은 서버의 문구를 그대로 보인다.
-                        is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 403 || r.status == 409 } ?: fallback
-                        is ApiResult.NetworkError -> failed = fallback
+        val create = stringResource(R.string.invite_link_create)
+        val enabled = !busy && blocked == null && links.state !is Load.Loading
+        val onCreate: () -> Unit = {
+            busy = true
+            failed = null
+            scope.launch {
+                when (val r = ui.service.createInviteLink()) {
+                    is ApiResult.Ok -> {
+                        created = r.value
+                        share(context, r.value.url)
+                        links.reload()
                     }
-                    busy = false
+                    // 한도·30일 제한은 서버의 문구를 그대로 보인다.
+                    is ApiResult.Failure -> failed = r.error?.message?.takeIf { r.status == 403 || r.status == 409 } ?: fallback
+                    is ApiResult.NetworkError -> failed = fallback
                 }
-            },
-            enabled = !busy && blocked == null && links.state !is Load.Loading,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.invite_link_create)) }
-        blocked?.let { Note(stringResource(it)) }
-        failed?.let { ErrorText(it) }
+                busy = false
+            }
+        }
+        if (inList) AddButton(create, onCreate, enabled = enabled) else PickleButton(create, onCreate, Modifier.fillMaxWidth(), enabled = enabled)
+        val side = if (inList) Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal) else Modifier
+        blocked?.let {
+            Text(stringResource(it), side.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        failed?.let { ErrorBox(it, side) }
         // 취소한 링크는 다시 내놓지 않는다.
         created?.takeIf { c -> links.value?.items.orEmpty().none { it.id == c.id && it.status != "active" } }?.let { link ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = { share(context, link.url) }) { Text(stringResource(R.string.invite_link_share_again)) }
-                TextButton(onClick = { copy(context, link.url) }) { Text(stringResource(R.string.contact_copy)) }
+            if (inList) SectionTitle(stringResource(R.string.invite_link_new))
+            Row(side.fillMaxWidth().padding(top = PickleTheme.spacing.sm), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                PickleButton(stringResource(R.string.invite_link_share_again), { share(context, link.url) }, Modifier.weight(1f), ButtonKind.Outline)
+                PickleButton(stringResource(R.string.contact_copy), { copy(context, link.url) }, Modifier.weight(1f), ButtonKind.Outline)
             }
         }
     }
@@ -93,26 +104,41 @@ internal fun InviteLinksPage(ui: ContactsUi) {
     val scope = rememberCoroutineScope()
     val loader = rememberLoad<InviteLinks>(Unit) { ui.service.inviteLinks() }
     var revokeFailed by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize()) {
-        InviteLinkButton(ui, Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), loader)
-        if (revokeFailed) ErrorText(stringResource(R.string.error_save_failed))
-        LoadContent(loader, R.string.list_failed) { links ->
-            Column {
-                Note(stringResource(R.string.invite_link_remaining, links.remaining), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(links.items.filter { it.status == "active" }, key = { it.id }) { link ->
-                        val until = DAY.format(Instant.parse(link.expiresAt).atZone(ZoneId.systemDefault()))
-                        PeerRow(stringResource(R.string.invite_link_until, until)) {
-                            TextButton(onClick = {
-                                scope.launch {
-                                    revokeFailed = ui.service.revokeInviteLink(link.id) !is ApiResult.Ok
-                                    loader.reload()
-                                }
-                            }) { Text(stringResource(R.string.invite_link_revoke)) }
-                        }
-                    }
-                }
+    LoadContent(loader, R.string.list_failed) { links ->
+        val active = links.items.filter { it.status == "active" }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.md)) {
+            Text(
+                stringResource(R.string.invite_link_remaining, links.remaining),
+                Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (revokeFailed) ErrorBox(stringResource(R.string.error_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+            if (active.isEmpty()) {
+                Text(
+                    stringResource(R.string.invite_link_none),
+                    Modifier.fillMaxWidth().padding(PickleTheme.spacing.xxl),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
+            for (link in active) {
+                val until = DAY.format(Instant.parse(link.expiresAt).atZone(ZoneId.systemDefault()))
+                ListRow(stringResource(R.string.invite_link_until, until), trailing = {
+                    PickleButton(
+                        stringResource(R.string.invite_link_revoke),
+                        {
+                            scope.launch {
+                                revokeFailed = ui.service.revokeInviteLink(link.id) !is ApiResult.Ok
+                                loader.reload()
+                            }
+                        },
+                        kind = ButtonKind.TextDanger,
+                    )
+                })
+            }
+            InviteLinkButton(ui, links = loader, inList = true)
         }
     }
 }

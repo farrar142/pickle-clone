@@ -328,7 +328,7 @@ class PhoneRecordsTest {
                 }
             }
         }
-        await("추가 대화")
+        await("새 요청·전화 기록")
         await("1")
     }
 

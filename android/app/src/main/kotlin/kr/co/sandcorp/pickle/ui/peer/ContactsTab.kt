@@ -1,16 +1,11 @@
 package kr.co.sandcorp.pickle.ui.peer
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,17 +13,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.ui.call.rememberPhoneList
-import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.protocol.Contacts
 import kr.co.sandcorp.pickle.ui.EmptyState
-import kr.co.sandcorp.pickle.ui.SubPage
 import kr.co.sandcorp.pickle.ui.TabTitle
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import kr.co.sandcorp.pickle.designsystem.AddButton
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.InitialAvatar
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.PickleTheme
 
 private const val ADD = "add"
 private const val INBOX = "inbox"
@@ -36,6 +38,9 @@ private const val INVITE = "invite"
 private const val CONFIRM = "confirm:"
 private const val DETAIL = "detail:"
 private const val ERRAND = "errand:"
+
+/** 빈 목록의 안내와 추가 버튼이 차지하는 높이. 위의 「새 요청」 줄 몫을 남긴다. */
+private const val EMPTY_SHARE = 0.85f
 
 /** 연락처 탭(명세 05 §10). 서버에 연락처 주소가 아직 없으면 「준비 중이에요」. */
 @Composable
@@ -63,9 +68,9 @@ internal fun ContactsTab(title: Int) {
             onInbox = screens.inbox?.let { { push(INBOX) } },
             onContact = { push(DETAIL + it) },
         )
-        page == ADD -> SubPage(stringResource(R.string.contact_add), pop) { AddContact(ui, onInvite = { push(INVITE) }) { push(CONFIRM + it) } }
-        page == INVITE -> SubPage(stringResource(R.string.invite_link_title), pop) { InviteLinksPage(ui) }
-        page.startsWith(CONFIRM) -> SubPage(stringResource(R.string.contact_confirm), pop) {
+        page == ADD -> PeerPage(stringResource(R.string.contacts_add), pop) { AddContact(ui, onInvite = { push(INVITE) }) { push(CONFIRM + it) } }
+        page == INVITE -> PeerPage(stringResource(R.string.invite_link_title), pop) { InviteLinksPage(ui) }
+        page.startsWith(CONFIRM) -> PeerPage(stringResource(R.string.contact_confirm), pop) {
             ConfirmContact(ui, page.removePrefix(CONFIRM)) { stack = ArrayList() }
         }
         page.startsWith(DETAIL) -> ContactDetail(
@@ -87,25 +92,37 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
     // 들어가면 보이는 줄: 다른 피클의 말과 넣어 두지 않은 전화.
     val calls = rememberPhoneList()?.calls.orEmpty().count { !it.archived }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { TabTitle(title) }
-            if (loader.value != null) {
-                TextButton(onClick = onAdd, modifier = Modifier.padding(end = PickleTheme.spacing.sm)) { Text(stringResource(R.string.contact_add)) }
-            }
-        }
+        TabTitle(title)
         LoadContent(loader, R.string.contacts_failed) { list ->
+            val add: @Composable () -> Unit = { AddButton(stringResource(R.string.contacts_add), onAdd) }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (onInbox != null) item {
-                    PeerRow(stringResource(R.string.peer_inbox), onClick = onInbox) {
-                        Text("${list.inboxCount + calls}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    }
+                    ListRow(
+                        stringResource(R.string.peer_inbox),
+                        onClick = onInbox,
+                        leading = { Icon(painterResource(PickleIcons.Tab.Chat.outlined), null, Modifier.size(PickleTheme.sizes.icon)) },
+                        trailing = {
+                            Text("${list.inboxCount + calls}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Chevron()
+                        },
+                    )
                 }
                 if (list.contacts.isEmpty()) item {
-                    Box(Modifier.fillParentMaxSize(), Alignment.Center) { Note(stringResource(R.string.contacts_empty)) }
+                    Column(Modifier.fillParentMaxHeight(EMPTY_SHARE)) {
+                        EmptyView(stringResource(R.string.contacts_empty), Modifier.weight(1f))
+                        add()
+                    }
                 }
                 items(list.contacts, key = { it.id }) { c ->
-                    PeerRow(c.alias, stringResource(levelLabel(c.level)), onClick = { onContact(c.id) })
+                    ListRow(
+                        c.alias,
+                        detail = stringResource(levelLabel(c.level)),
+                        onClick = { onContact(c.id) },
+                        leading = { InitialAvatar(c.alias) },
+                        trailing = { Chevron() },
+                    )
                 }
+                if (list.contacts.isNotEmpty()) item { add() }
             }
         }
     }

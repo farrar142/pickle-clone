@@ -56,7 +56,12 @@ data class ErrandSummary(
 )
 
 @Serializable
-data class ErrandProposal(val kind: String, val cancellable: Boolean = false)
+data class ErrandProposal(
+    val kind: String,
+    val cancellable: Boolean = false,
+    val version: Int = 0,
+    val rows: List<PeerRow> = emptyList(),
+)
 
 @Serializable
 data class ErrandProposals(val proposals: List<ErrandProposal> = emptyList())
