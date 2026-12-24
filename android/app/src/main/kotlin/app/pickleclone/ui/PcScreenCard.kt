@@ -1,6 +1,7 @@
 package app.pickleclone.ui
 
 import android.graphics.BitmapFactory
+import app.pickleclone.designsystem.PickleTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -31,7 +32,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
@@ -211,11 +211,12 @@ private fun PreviewImage(image: ImageBitmap, rect: List<Long>) {
     var large by remember { mutableStateOf(false) }
     val description = stringResource(R.string.pc_screen_preview)
     val mark = MaterialTheme.colorScheme.error
+    val stroke = PickleTheme.sizes.markBar
     val marked = Modifier.drawWithContent {
         drawContent()
         val scale = size.width / image.width
         val (x, y, w, h) = rect
-        drawRect(mark, Offset(x * scale, y * scale), Size(w * scale, h * scale), style = Stroke(3.dp.toPx()))
+        drawRect(mark, Offset(x * scale, y * scale), Size(w * scale, h * scale), style = Stroke(stroke.toPx()))
     }
     Image(
         image, description,
