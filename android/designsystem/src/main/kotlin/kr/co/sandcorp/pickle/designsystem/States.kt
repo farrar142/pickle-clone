@@ -168,6 +168,8 @@ fun PickleField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     /** 위에 [SectionTitle] 이 있어 이름이 겹치면 false. 접근성 이름은 남는다. */
     showLabel: Boolean = true,
+    /** 빈 칸 안의 흐린 글. */
+    placeholder: String? = null,
 ) {
     val under = error ?: help
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
@@ -181,6 +183,7 @@ fun PickleField(
                 if (error != null) error(error)
             },
             enabled = enabled,
+            placeholder = placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyLarge) } },
             isError = isError,
             singleLine = singleLine,
             shape = PickleTheme.shapes.field,

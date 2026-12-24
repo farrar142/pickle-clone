@@ -29,6 +29,15 @@ rules=(
   'path|/home/[a-z_][a-z0-9_.-]*|/Users/[A-Za-z][A-Za-z0-9_.-]*|orca/workspaces|~/workspace/'
 )
 
+# 구성 그림 html 의 내장 아이콘은 SVG path 좌표(`1.23.82.72` 꼴)가 주소로 보인다. path 데이터 글자만으로 된 `d=` 값만 지우고 ip 규칙을 건다.
+diagrams='docs/diagrams/*.html'
+diagram_hits() {
+  local file
+  while IFS= read -r -d '' file; do
+    sed -E "s/\bd=([\"'])[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9 .,+-]*\1//g" "$root/$file" | grep -n -P -e "$1" | cut -d: -f1 | sed "s|^|\n$file:|"
+  done < <(git -C "$root" ls-files -z -- "$diagrams")
+}
+
 fail=0
 for rule in "${rules[@]}"; do
   kind="${rule%%|*}"
@@ -37,8 +46,9 @@ for rule in "${rules[@]}"; do
   ex=("${exclude[@]}")
   case "$kind" in role|path) ex+=(':!docs/') ;; esac
   # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher 앱만 주소 표기를 허용한다.
-  [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/')
+  [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/' ":!$diagrams")
   hits="$(git -C "$root" grep -n -I -P -e "$pattern" -- . "${ex[@]}" 2>/dev/null | cut -d: -f1,2)"
+  [ "$kind" != ip ] || hits+="$(diagram_hits "$pattern")"
   if [ -n "$hits" ]; then
     echo "✗ $kind:" >&2
     echo "$hits" | sed 's/^/    /' >&2
