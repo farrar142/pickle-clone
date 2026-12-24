@@ -131,6 +131,8 @@ async function run(): Promise<void> {
   });
   onUninstallRequest(dir, bridge);
   log(`시작 ${version}`);
+  // 물려받은 환경 탓에 다른 프로그램이 뜨는 일을 가릴 수 있게 남긴다.
+  log(`PATH ${process.env.PATH}`);
   await followConfig(dir, new AbortController().signal, (config, signal) => work(config, places, bridge, signal));
 }
 

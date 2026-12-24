@@ -3,8 +3,8 @@
 
 /** 분류와 실행이 함께 쓰는 설정: 모듈 자동 로드를 끄고 시스템 모듈만 본다. */
 export const lockedSettings = (modules: readonly string[]): string => `
-$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 $OutputEncoding = [Console]::OutputEncoding
 $env:PSModulePath = "$PSHOME\\Modules"
