@@ -16,6 +16,15 @@ docker build -f voice-gateway/Dockerfile -t pickle-voice-cpu .
 docker run -d --name pickle-voice -e VOICE_API_TOKEN=<긴 무작위 값> -p 127.0.0.1:11437:11437 pickle-voice-cpu
 ```
 
+서버와 함께는 `docker-compose.voice.yml` 의 `voice-cpu` 프로필로 띄운다. `.env` 에 아래를 더한다(프로필이 이미 있으면 쉼표로 잇는다).
+
+```
+COMPOSE_PROFILES=voice-cpu
+VOICE_API_URL=http://voice-cpu:11437
+VOICE_API_TOKEN=<긴 무작위 값>
+VOICE_TTS_PROVIDER=mac
+```
+
 | env | 뜻 |
 |---|---|
 | `VOICE_API_TOKEN` | 필수 |
