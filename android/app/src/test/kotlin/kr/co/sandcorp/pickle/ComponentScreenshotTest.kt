@@ -48,12 +48,13 @@ class ComponentScreenshotTest {
             }
         },
         "decision" to { DecisionButtons("주문하기", {}, "주문하지 않기", {}, extra = "다른 말 하기") },
-        "call-buttons" to {
-            Row(horizontalArrangement = Arrangement.SpaceEvenly) {
-                CallButton("스피커", R.drawable.ic_speaker, {}, on = true)
-                CallButton("음소거", PickleIcons.Mic, {}, on = false)
-                CallButton("종료", R.drawable.ic_call_end, {}, danger = true)
-            }
+        "call-controls" to {
+            CallControls(
+                listOf(CallToggle("스피커", R.drawable.ic_speaker, true, {}), CallToggle("음소거", PickleIcons.Mic, false, {})),
+                "끊기",
+                R.drawable.ic_call_end,
+                {},
+            )
         },
         "headers" to {
             Column {
