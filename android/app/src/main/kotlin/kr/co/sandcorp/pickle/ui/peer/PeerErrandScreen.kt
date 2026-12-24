@@ -25,7 +25,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
@@ -62,7 +62,7 @@ internal fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Un
     var rejecting by remember { mutableStateOf<PeerProposal?>(null) }
     var cancelling by remember { mutableStateOf<PeerProposal?>(null) }
     var stopping by remember { mutableStateOf(false) }
-    val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(errand != null) {
         if (errand != null && asking == null) asking = errand.question != null
     }
@@ -75,7 +75,7 @@ internal fun PeerErrandScreen(talk: PeerTalk, errandId: String, onBack: () -> Un
             if (answered != null && failed?.res == R.string.peer_changed) {
                 val latest = (talk.errand(errandId) as? ApiResult.Ok)?.value?.proposals
                 timeChange(answered, latest.orEmpty())?.let { (from, to) ->
-                    failed = Failure(R.string.peer_changed, context.getString(R.string.peer_time_changed, from, to))
+                    failed = Failure(R.string.peer_changed, resources.getString(R.string.peer_time_changed, from, to))
                 }
             }
             failure = failed
