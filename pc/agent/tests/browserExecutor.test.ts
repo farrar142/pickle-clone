@@ -1,4 +1,4 @@
-import type { PcCall } from '@pickle/pc-protocol';
+import type { AskReason, PcCall } from '@pickle/pc-protocol';
 import { describe, expect, it } from 'vitest';
 import { createBrowserExecutor, STOPPED_ON_PC } from '../src/browserExecutor.js';
 import type { PickleBrowser } from '../src/pickleBrowser.js';
@@ -46,6 +46,7 @@ function gated() {
   const opened: string[] = [];
   const allowed = new Set<string>();
   let raised = 0;
+  let addresses: string[] = [];
   const go = async (url: string) => {
     if (await relay.gate!({ url, method: 'GET', tabId: 1 })) opened.push(url);
     return { url, title: '', status: 200 };
@@ -56,12 +57,15 @@ function gated() {
       relay = o;
       return { session, raise: async () => void raised++, close: async () => {} };
     },
-    home: { resolve: async () => [] },
-    sites: { has: (task, origin) => allowed.has(`${task} ${origin}`), allow: (task, origin) => void allowed.add(`${task} ${origin}`) },
+    home: { resolve: async () => addresses },
+    sites: {
+      has: (task, origin, reason) => allowed.has(`${task} ${origin} ${reason}`),
+      allow: (task, origin, reasons) => [...reasons, 'new_site'].forEach((r) => allowed.add(`${task} ${origin} ${r}`)),
+    },
   });
-  const run = (tool: string, input: object, approved?: string, marks = { tainted: false, pcRead: false }) =>
-    executor.execute({ taskId: 't', seq: 1, tool, input } as unknown as PcCall, { signal: new AbortController().signal, ...marks, ...(approved ? { approved } : {}) });
-  return { run, opened, gate: (url: string) => relay.gate!({ url, method: 'GET', tabId: 1 }), raised: () => raised };
+  const run = (tool: string, input: object, approved?: string, marks = { tainted: false, pcRead: false }, approvedFor: AskReason[] = ['local_address']) =>
+    executor.execute({ taskId: 't', seq: 1, tool, input } as unknown as PcCall, { signal: new AbortController().signal, ...marks, ...(approved ? { approved, approvedFor } : {}) });
+  return { run, opened, resolveTo: (...a: string[]) => void (addresses = a), gate: (url: string) => relay.gate!({ url, method: 'GET', tabId: 1 }), raised: () => raised };
 }
 
 describe('집 안 주소', () => {
@@ -96,6 +100,15 @@ describe('새 사이트', () => {
     expect(await h.gate('https://example.com/next')).toBe(true);
     expect(await h.gate('https://other.example/')).toBe(false);
     expect(h.opened).toEqual(['https://example.com/']);
+  });
+
+  it('새 사이트로 승인한 주소가 나중에 집 안으로 풀리면 집 안 주소로 묻는다', async () => {
+    const h = gated();
+    await h.run('browser_open', { url: 'https://example.com/' }, 'https://example.com/', BOTH, ['new_site']);
+    h.resolveTo('127.0.0.1');
+    expect(await h.run('browser_open', { url: 'https://example.com/' }, undefined, BOTH)).toMatchObject({ held: { reasons: ['local_address'] } });
+    expect(await h.run('browser_open', { url: 'https://example.com/' }, 'https://example.com/', BOTH, ['local_address'])).toMatchObject({ ok: true });
+    expect(await h.gate('https://example.com/next')).toBe(true);
   });
 
   it('하나만 켜진 일은 바로 연다', async () => {

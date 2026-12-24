@@ -26,13 +26,23 @@ export function protectedPath(path: string, places: PolicyPlaces): Blocked | nul
   return null;
 }
 
+// 기준: 더블 클릭하면 무언가 실행·설치·접속되거나 설정이 바뀌는 것.
 const EXECUTABLE_EXTENSIONS = new Set(
   [
-    'ps1 psm1 psd1 ps1xml psc1 cdxml pssc psrc bat cmd exe com scr pif msi msp mst dll cpl sys drv ocx msc',
-    'vbs vbe js jse mjs cjs wsf wsh wsc sct hta py pyw pyc pyz pyd rb pl php sh ahk au3 lua tcl jar jnlp',
-    'lnk url website scf reg inf ins isp chm hlp gadget application appref-ms appx appxbundle msix msixbundle appinstaller diagcab',
-    'settingcontent-ms library-ms search-ms searchconnector-ms theme themepack xll xlam xlsm xlsb xltm docm dotm pptm potm ppam ppsm',
-    'iso img vhd vhdx xbap ini cfg conf config',
+    // 프로그램·스크립트
+    'exe com scr pif bat cmd dll cpl sys drv ocx msc jar jnlp app bas vb vbp vbs vbe js jse mjs cjs ws wsf wsh wsc sct hta htc',
+    'ps1 ps1xml ps2 ps2xml psc1 psc2 psd1 psdm1 psm1 cdxml pssc psrc msh msh1 msh2 mshxml msh1xml msh2xml',
+    'py pyc pyo pyw pyz pyzw pyd rb pl php sh csh ksh ahk au3 lua tcl fxp prg bgi mcf',
+    // 설치·꾸러미·이미지
+    'msi msp mst msu ppkg appx appxbundle msix msixbundle appinstaller application appref-ms vsto vsix vsmacros vsw gadget diagcab diagcfg diagpkg cab iso img vhd vhdx wsb xbap',
+    // 바로 가기·연결·셸
+    'lnk url website webpnp scf shb shs xnk rdp ovpn library-ms search-ms searchconnector-ms settingcontent-ms appcontent-ms grp job',
+    // 설정·인증서
+    'reg inf ins isp ini cfg conf config pol prf theme themepack deskthemepack msstyles printerexport ops osd pcd plg cnt hpj its chm hlp',
+    'cer crt der p7b p7c p7r spc sst stl',
+    // 매크로가 들 수 있는 문서·데이터베이스·조회
+    'doc dot docm dotm xls xlt xla xlm xll xlam xlsm xlsb xltm ppt pot pps ppa pptm potm ppam ppsm pub one onepkg iqy rqy dqy oqy slk',
+    'accda accdb accde accdr accdt ade adp mad maf mag mam maq mar mas mat mau mav maw mda mdb mde mdt mdw mdz',
   ]
     .join(' ')
     .split(' '),
@@ -46,11 +56,13 @@ const PROFILE_FOLDERS = new Set(['windowspowershell', 'powershell']);
  */
 export function isExecutablePath(path: string, pickle: string): boolean {
   const rel = isInside(path, pickle) ? win32.relative(pickle, path) : path.slice(win32.parse(path).root.length);
-  const parts = rel.toLowerCase().split('\\').filter(Boolean);
+  // 윈도우는 이름 끝의 점·공백을 떼고 만든다.
+  const parts = rel.toLowerCase().split('\\').map((p) => p.replace(/[. ]+$/, '')).filter(Boolean);
   const name = parts.at(-1) ?? '';
   const folders = parts.slice(0, -1);
   return (
-    parts.some((p) => p.startsWith('.')) ||
+    // `이름:스트림` 은 어느 파일에 무엇이 남는지 이름으로 가를 수 없다.
+    parts.some((p) => p.startsWith('.') || p.includes(':')) ||
     EXECUTABLE_NAMES.has(name) ||
     (name.includes('.') && EXECUTABLE_EXTENSIONS.has(name.slice(name.lastIndexOf('.') + 1))) ||
     folders.some((p) => PROFILE_FOLDERS.has(p)) ||

@@ -16,11 +16,10 @@ export function createAddressJudge({ sites, resolve = lookupAll }: AddressJudgeD
     // 읽을 수 없는 주소는 실행이 거절한다.
     if (!URL.canParse(String(input.url))) return { kind: 'run' };
     const url = new URL(String(input.url));
-    if (sites.has(taskId, url.origin)) return { kind: 'run' };
     const host = hostToResolve(url.href);
     const home = homeTarget(url.href, host ? await resolve(host).catch(() => []) : []);
-    // 둘 다 켜진 일은 허락받지 않은 사이트를 열 때 묻는다(`sites.has` 는 위에서 걸렀다).
-    const reasons = [...(home ? (['local_address'] as const) : []), ...(tainted && pcRead ? (['new_site'] as const) : [])];
+    // 둘 다 켜진 일은 허락받지 않은 사이트를 열 때 묻는다.
+    const reasons = [...(home ? (['local_address'] as const) : []), ...(tainted && pcRead ? (['new_site'] as const) : [])].filter((r) => !sites.has(taskId, url.origin, r));
     return reasons.length ? { kind: 'ask', reasons, folder: url.href } : { kind: 'run' };
   };
 }

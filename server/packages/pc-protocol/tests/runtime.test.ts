@@ -89,25 +89,27 @@ describe('실행하다 물은 요청', () => {
   function holding() {
     const phone = new FakePhone('시험', () => 1_000_000);
     const approved: Array<string | undefined> = [];
+    const approvedFor: Array<readonly string[] | undefined> = [];
     const options = {
       pcId: PC,
       userId: USER,
       phonePublicKey: phone.publicKey,
       judge: fakeJudge,
       now: () => 1_000_000,
-      execute: async (_: PcCall, context: { approved?: string }) => {
+      execute: async (_: PcCall, context: { approved?: string; approvedFor?: readonly string[] }) => {
         approved.push(context.approved);
+        approvedFor.push(context.approvedFor);
         return context.approved ? { ok: true, output: { text: '열었다' } } : { ok: false, output: { text: '' }, tainted: true, held };
       },
     };
     const entries = new Map<string, JournalEntry>();
     const journal: Journal = { get: (k) => entries.get(k), put: (k, e) => void entries.set(k, e) };
     const click = call({ tool: 'browser_click', input: { ref: 'e1' } });
-    return { phone, approved, click, start: () => new PcRuntime({ ...options, journal }) };
+    return { phone, approved, approvedFor, click, start: () => new PcRuntime({ ...options, journal }) };
   }
 
   it('승인을 싣고 다시 오면 그 대상을 받아 실행하고, 그 전에는 다시 실행하지 않는다', async () => {
-    const { phone, approved, click, start } = holding();
+    const { phone, approved, approvedFor, click, start } = holding();
     const runtime = start();
     const first = await runtime.handle(click);
     if (first.status !== 'ask') throw new Error(first.status);
@@ -116,6 +118,7 @@ describe('실행하다 물은 요청', () => {
     const done = await runtime.handle({ ...click, approval: phone.approve(PC, click, first.ask) });
     expect(done).toMatchObject({ status: 'done', output: { text: '열었다' } });
     expect(approved).toEqual([undefined, held.folder]);
+    expect(approvedFor).toEqual([undefined, held.reasons]);
   });
 
   it('PC 가 다시 켜져 물은 것을 잊었으면 실행하지 않는다', async () => {

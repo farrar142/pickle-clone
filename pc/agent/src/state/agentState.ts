@@ -2,11 +2,13 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AskReason } from '@pickle/pc-protocol';
 import type { Journal, MarkStore, TaskMarks } from '@pickle/pc-protocol/agent';
 
+/** 승인은 물은 까닭에만 통한다. 새 사이트 승인은 어느 승인이든 되고, 집 안 주소는 집 안 주소로 물어 받은 것만 된다. */
 export interface SiteStore {
-  has(taskId: string, origin: string): boolean;
-  allow(taskId: string, origin: string): void;
+  has(taskId: string, origin: string, reason: AskReason): boolean;
+  allow(taskId: string, origin: string, reasons: readonly AskReason[]): void;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -14,7 +16,7 @@ const TTL = { journal: 7 * DAY, tasks: 90 * DAY, tainted: 90 * DAY } as const;
 type Shelf = keyof typeof TTL;
 
 const name = (key: string): string => `${createHash('sha256').update(key, 'utf8').digest('hex')}.json`;
-const NO_MARKS = { tainted: false, pcRead: false, sent: 0, sites: [] as string[] };
+const NO_MARKS = { tainted: false, pcRead: false, sent: 0, sites: [] as string[], homeSites: [] as string[] };
 
 export class AgentState {
   readonly journal: Journal = {
@@ -30,12 +32,16 @@ export class AgentState {
     },
   };
 
-  /** 일마다 승인받은 사이트(origin). */
+  /** 일마다 승인받은 사이트(origin). `homeSites` 는 집 안 주소로 물어 받은 것. */
   readonly sites: SiteStore = {
-    has: (taskId, origin) => this.task(taskId).sites.includes(origin),
-    allow: (taskId, origin) => {
+    has: (taskId, origin, reason) => {
+      const task = this.task(taskId);
+      return (reason === 'local_address' ? task.homeSites : task.sites).includes(origin);
+    },
+    allow: (taskId, origin, reasons) => {
       const old = this.task(taskId);
-      if (!old.sites.includes(origin)) this.write('tasks', taskId, { ...old, sites: [...old.sites, origin] });
+      const add = (list: string[]): string[] => (list.includes(origin) ? list : [...list, origin]);
+      this.write('tasks', taskId, { ...old, sites: add(old.sites), homeSites: reasons.includes('local_address') ? add(old.homeSites) : old.homeSites });
     },
   };
 
