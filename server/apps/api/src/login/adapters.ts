@@ -1,4 +1,6 @@
+import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import { authIdentities, type Db } from '@pickle/db';
 import type { AuthMethodInfo, AuthMethodsResponse, LoginMethod } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import type { Config } from '../config.js';
@@ -27,6 +29,17 @@ const ADAPTERS: Record<LoginMethod, (config: Config) => LoginAdapter> = {
     register: (app, ctx) => registerSelfAuthRoutes(app, ctx, config.selfLogin!.accessCode),
   }),
 };
+
+/** 켠 방식으로는 들어올 수 없는 계정 수(명세 09 §8). 방식을 끄기 전에 알 수 있게 시작 로그에 남긴다. */
+export async function countLockedOutUsers(db: Db, enabled: LoginMethod[]): Promise<number> {
+  const method = sql<string>`CASE ${authIdentities.provider} WHEN 'self' THEN 'code' WHEN 'password' THEN 'password' ELSE 'oidc' END`;
+  const rows = await db
+    .select({ userId: authIdentities.userId })
+    .from(authIdentities)
+    .groupBy(authIdentities.userId)
+    .having(sql`NOT bool_or(${method} IN (${sql.join(enabled.map((m) => sql`${m}`), sql`, `)}))`);
+  return rows.length;
+}
 
 export function registerLoginRoutes(app: FastifyInstance, ctx: AppContext): void {
   const adapters = ctx.config.loginMethods.map((method) => ADAPTERS[method](ctx.config));

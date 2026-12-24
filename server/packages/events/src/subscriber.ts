@@ -1,5 +1,5 @@
 import type { Redis } from 'ioredis';
-import { eventChannel, type Envelope } from './bus.js';
+import { eventChannel, sessionCutChannel, type Envelope } from './bus.js';
 
 export type Listener = (env: Envelope) => void;
 
@@ -27,8 +27,16 @@ export class Subscriber {
     // 끊겼다 다시 이어지면 ioredis 가 구독을 되살린다. 그 사이 놓친 것은 연결 쪽이 번호 틈으로 알아채 DB 에서 메운다.
   }
 
-  async subscribe(userId: string, listener: Listener): Promise<() => Promise<void>> {
-    const channel = eventChannel(userId);
+  subscribe(userId: string, listener: Listener): Promise<() => Promise<void>> {
+    return this.listen(eventChannel(userId), listener);
+  }
+
+  /** 이 세션이 폐기되면 부른다. */
+  subscribeSessionCut(sessionId: string, listener: () => void): Promise<() => Promise<void>> {
+    return this.listen(sessionCutChannel(sessionId), listener);
+  }
+
+  private async listen(channel: string, listener: Listener): Promise<() => Promise<void>> {
     let set = this.listeners.get(channel);
     if (!set) {
       set = new Set();

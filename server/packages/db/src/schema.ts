@@ -125,6 +125,8 @@ export const sessions = pgTable(
     rotatedAt: ts('rotated_at'),
     expiresAt: ts('expires_at').notNull(),
     revokedAt: ts('revoked_at'),
+    /** 만든 로그인 방식(명세 09 §8). null 은 이 열이 생기기 전의 세션이다. */
+    method: text('method').$type<'oidc' | 'password' | 'code'>(),
   },
   (t) => [index('sessions_user_idx').on(t.userId)],
 );
