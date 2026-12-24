@@ -124,9 +124,12 @@ describe.skipIf(process.platform !== 'win32' || !process.env.PC_E2E)('설치한 
     let shown = '';
     register.stdout.setEncoding('utf8').on('data', (chunk: string) => (shown += chunk));
     const exited = new Promise((resolve) => register.once('exit', resolve));
+    // 확장을 아직 넣지 않았으니 확장 단계에서 건너뛴다.
+    await vi.waitFor(() => expect(shown).toContain('건너뛰기'), { timeout: 30_000, interval: 100 });
+    register.stdin.write('\n');
     const code = await vi.waitFor(() => /[0-9A-Z]{4}(-[0-9A-Z]{4}){3}/.exec(shown)![0].replaceAll('-', ''), { timeout: 30_000, interval: 100 });
     server.approvePairing(code);
-    await vi.waitFor(() => expect(shown).toContain('Enter'), { timeout: 30_000, interval: 100 });
+    await vi.waitFor(() => expect(shown).toContain('창을 닫아요'), { timeout: 30_000, interval: 100 });
     register.stdin.end('\n');
     expect(await exited).toBe(0);
 
