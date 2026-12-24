@@ -1,0 +1,5 @@
+*
+!voice-gateway
+!server/apps/worker/assets/silero_vad.onnx
+**/__pycache__
+**/.venv*

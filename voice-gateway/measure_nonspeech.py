@@ -1,17 +1,19 @@
-"""실제 모델로 말이 아닌 소리와 말을 재는 스크립트(mac, 1분 안). 소리는 여기서 만든 것과 `say` 만 쓴다.
+"""실제 모델로 말이 아닌 소리와 말을 재는 스크립트(1분 안). 소리는 여기서 만든 것과 말소리 합성만 쓴다.
 
-VOICE_STT_MODEL=<모델 폴더> .venv/bin/python measure_nonspeech.py
+mac:        VOICE_STT_MODEL=<모델 폴더> .venv/bin/python measure_nonspeech.py
+컨테이너:   docker run --rm --entrypoint python <이미지> measure_nonspeech.py
 """
 
 import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import numpy as np
 
-from pickle_voice.engines import WhisperStt
+from pickle_voice.__main__ import engines
 from pickle_voice.speech import SileroDetector, SpeechGate, measure
 
 RATE = 16_000
@@ -70,9 +72,24 @@ def say(text, folder):
     return np.frombuffer(data[data.index(b"data") + 8 :], "<i2").astype(float) / 32768
 
 
+def synthesized(tts, text):
+    started = time.monotonic()
+    chunks = tts.stream(text, tts.voices[0])
+    first = next(chunks)
+    first_ms = (time.monotonic() - started) * 1000
+    pcm = first + b"".join(chunks)
+    total_ms = (time.monotonic() - started) * 1000
+    x = np.frombuffer(pcm, "<i2").astype(float) / 32768
+    print(f"합성 「{text}」 첫 소리 {first_ms:.0f}ms, 전체 {total_ms:.0f}ms, 소리 {len(x) / tts.sample_rate:.1f}초")
+    return np.interp(np.arange(len(x) * RATE // tts.sample_rate) * tts.sample_rate / RATE, np.arange(len(x)), x)
+
+
 def main():
-    model = os.environ.get("VOICE_STT_MODEL") or "mlx-community/whisper-large-v3-turbo"
-    engine, detector = WhisperStt(model), SileroDetector()
+    cpu = os.environ.get("VOICE_ENGINE") == "cpu"
+    engine, tts = engines(os.environ)
+    detector = SileroDetector()
+    if cpu:
+        tts.load()
     gate = SpeechGate(engine, lambda: detector)
     gate.load()
     failed = 0
@@ -81,23 +98,25 @@ def main():
         nonlocal failed
         pcm = (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
         run, voiced_ms = measure(detector(pcm))
+        started = time.monotonic()
         raw = engine.transcribe(pcm, "ko").strip()
+        stt_ms = (time.monotonic() - started) * 1000
         out = gate.transcribe(pcm, "ko")
         blank = not (out or "").strip()
         ok = expect_blank is None or blank == expect_blank
         failed += not ok
         verdict = "" if ok else "  실패"
-        print(f"| {name} | {raw[:24]} | {'(버림)' if out is None else out.strip()[:24]} | {run} | {voiced_ms} |{verdict}")
+        print(f"| {name} | {raw[:24]} | {'(버림)' if out is None else out.strip()[:24]} | {run} | {voiced_ms} | {stt_ms:.0f} |{verdict}")
 
-    print("| 소리 | 전 | 후 | 이어진 창 | 말소리 ms |")
-    print("|---|---|---|---|---|")
+    print("| 소리 | 전 | 후 | 이어진 창 | 말소리 ms | 인식 ms |")
+    print("|---|---|---|---|---|---|")
     for name, audio in NOISE.items():
         row(name, audio, True)
     for name, audio in LIMITS.items():
         row(name, audio, None)
     with tempfile.TemporaryDirectory() as folder:
         for text in SPEECH:
-            x = say(text, folder)
+            x = synthesized(tts, text) if cpu else say(text, folder)
             noise = rng.standard_normal(len(x))
             noise *= np.sqrt(np.mean(x**2) / np.mean(noise**2)) * 10 ** (-10 / 20)
             row(f"말 「{text}」", x, False)

@@ -6,7 +6,7 @@ import { createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import type { Execute } from '@pickle/pc-protocol/agent';
 import { markTask } from '../src/marks.js';
-import { wakePcWaits, type PcDeps } from '../src/pc.js';
+import { pcTabsSupport, wakePcWaits, type PcDeps } from '../src/pc.js';
 import { resumeTask, runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -176,6 +176,26 @@ describe('PC 에서 하는 일', () => {
     // 같은 재개 job 이 또 와도 아무 일도 없다.
     await resumeTask(deps(), taskId, requestId);
     expect(await commands(taskId)).toHaveLength(2);
+  });
+
+  it('제목·주소만 본 일은 오염만 켜고 번호는 0 이며, 일이 끝나면 그 PC 에 release 를 보낸다', async () => {
+    const glance = { id: 'g1', name: 'browser_tabs', input: {} };
+    // 탭 판정은 PC 쪽 시험의 몫이라 여기서는 바로 돌리고, 제목·주소만 본 결과를 돌려준다.
+    const tabs = new FakePc({ judge: async () => ({ kind: 'run' }), execute: async () => ({ ok: true, output: { text: '탭 1' }, tainted: true, read: false }) });
+    let pcId = '';
+    const { taskId } = await start(USE, async (userId, phone) => {
+      ({ pcId } = await add(userId, phone, { pc: tabs }));
+    });
+    script([USE, glance]);
+    await runTask(deps(), taskId);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', tainted: true, outsideAt: 0 });
+    expect(directory.released).toContainEqual({ pcId, taskId });
+  });
+
+  it('지원 버전이 정해지기 전에는 어느 PC 도 내 탭을 다루지 않고, 정해지면 낮은 PC 는 새로 받으라고 한다', () => {
+    expect(pcTabsSupport('99.0.0')).toBe('none');
+    expect(pcTabsSupport('1.0.0', '1.1.0')).toBe('outdated');
+    expect(pcTabsSupport('1.1.0', '1.1.0')).toBe('usable');
   });
 
   it('거절하면 실행하지 않고 기록한다', async () => {
