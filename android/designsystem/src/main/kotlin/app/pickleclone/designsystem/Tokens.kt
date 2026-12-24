@@ -42,6 +42,10 @@ data class PickleSizes(
     val tabBarHeight: Dp = 64.dp,
     /** 탭 이름에 적용하는 글씨 배율의 상한. 넘으면 다섯 칸 폭에 긴 이름이 한 줄로 안 들어간다(#192). */
     val tabLabelMaxFontScale: Float = 1.3f,
+    /** 시각 고르기 안에서 적용하는 글씨 배율의 상한. 넘으면 고정 크기인 시·분 칸에서 숫자가 잘린다. */
+    val timePickerMaxFontScale: Float = 1.2f,
+    /** 시각 고르기 창의 최대 폭. */
+    val timeDialogWidth: Dp = 328.dp,
     val inputBarHeight: Dp = 52.dp,
     val fileBadge: Dp = 40.dp,
     val qr: Dp = 200.dp,

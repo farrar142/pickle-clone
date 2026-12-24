@@ -1,5 +1,12 @@
 package app.pickleclone.designsystem
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.TimePicker
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.DropdownMenuItem
@@ -306,5 +313,42 @@ fun PickleMenuItem(text: String, onClick: () -> Unit, enabled: Boolean = true, d
         modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget),
         contentPadding = PaddingValues(horizontal = PickleTheme.spacing.lg),
     )
+}
+
+/** 시각 고르기 창(24시간). [initial] 과 고른 값은 `HH:MM` 이다. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PickleTimeDialog(title: String, initial: String, confirm: String, onConfirm: (String) -> Unit, dismiss: String, onDismiss: () -> Unit) {
+    val state = rememberTimePickerState(
+        initialHour = initial.substringBefore(':').toIntOrNull() ?: 0,
+        initialMinute = initial.substringAfter(':').toIntOrNull() ?: 0,
+        is24Hour = true,
+    )
+    // 기본 창 폭은 320dp 화면에서 시계판보다 좁다.
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            Modifier.padding(PickleTheme.spacing.sm).widthIn(max = PickleTheme.sizes.timeDialogWidth),
+            shape = PickleTheme.shapes.dialog,
+            color = PickleTheme.colors.surfaceRaised,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(start = PickleTheme.spacing.lg, end = PickleTheme.spacing.lg, top = PickleTheme.spacing.xl, bottom = PickleTheme.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(title, Modifier.fillMaxWidth().semantics { heading() }, style = PickleTheme.type.emphasis)
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, minOf(density.fontScale, PickleTheme.sizes.timePickerMaxFontScale))) {
+                    TimePicker(state, layoutType = TimePickerLayoutType.Vertical)
+                }
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    PickleButton(dismiss, onDismiss, kind = ButtonKind.Text)
+                    Spacer(Modifier.weight(1f))
+                    PickleButton(confirm, { onConfirm("${state.hour.toString().padStart(2, '0')}:${state.minute.toString().padStart(2, '0')}") }, kind = ButtonKind.Text)
+                }
+            }
+        }
+    }
 }
 

@@ -3,11 +3,10 @@ package app.pickleclone
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -67,9 +66,10 @@ class OfferCardTest {
         rule.onNodeWithText("매일 8시에 받기").performClick()
         sent(1)
         rule.onNodeWithText("시각 바꾸기").performClick()
-        rule.onNodeWithText("이 시각에 받기").assertIsNotEnabled()
-        rule.onNodeWithContentDescription("시각").performTextInput("7:30")
-        rule.onNodeWithText("이 시각에 받기").performClick()
+        rule.onNodeWithContentDescription("7 hours").performClick()
+        rule.onNodeWithContentDescription("Select minutes", substring = true).performClick()
+        rule.onNodeWithContentDescription("30 minutes").performClick()
+        rule.onNodeWithText("이 시각에 받기").performScrollTo().performClick()
         sent(2)
         val bodies = server.requests.filter { it.path == "/v1/actions/a1/approve" }.map { it.body.clone().readUtf8() }
         assertEquals(listOf("""{"version":0}""", """{"version":0,"time":"07:30"}"""), bodies)

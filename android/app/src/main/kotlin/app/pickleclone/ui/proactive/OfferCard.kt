@@ -11,16 +11,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import app.pickleclone.R
-import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.designsystem.PickleTimeDialog
 import app.pickleclone.designsystem.Text
 import app.pickleclone.interpreter.BundleAction
 import app.pickleclone.interpreter.BundleView
 import app.pickleclone.interpreter.Value
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.answerAction
-import app.pickleclone.protocol.draftRule
 import app.pickleclone.ui.BundleCardFrame
 import app.pickleclone.ui.cardStatus
+
+/** 「매일 8시에 받기」의 시각. 시각 고르기는 여기서 시작한다. */
+private const val OFFER_DEFAULT_TIME = "08:00"
 
 /**
  * `offer-card@1`: 자동화를 권하는 카드. 번들의 단추는 옛 앱도 누를 수 있게 `answerPermission` 이고,
@@ -47,7 +49,6 @@ internal fun OfferCard(card: ProactiveCard) {
         }
     }
 
-    var picked by rememberSaveable { mutableStateOf("") }
     var actionId by rememberSaveable { mutableStateOf("") }
     BundleCardFrame(card.state.cardStatus()) { frame ->
         BundleView(
@@ -61,7 +62,6 @@ internal fun OfferCard(card: ProactiveCard) {
                         "decline" -> answer(action.requestId, false)
                         "time" -> {
                             actionId = action.requestId
-                            picked = ""
                             picking = true
                         }
                     }
@@ -73,19 +73,16 @@ internal fun OfferCard(card: ProactiveCard) {
     }
 
     if (picking) {
-        val time = draftRule("daily", picked, "", 1, "", null)?.time
-        PickleConfirmDialog(
+        PickleTimeDialog(
             title = stringResource(R.string.offer_time_title),
-            dismiss = stringResource(R.string.cancel),
+            initial = OFFER_DEFAULT_TIME,
             confirm = stringResource(R.string.offer_time_confirm),
-            confirmEnabled = time != null,
-            onDismiss = { picking = false },
             onConfirm = {
                 picking = false
-                answer(actionId, true, time)
+                answer(actionId, true, it)
             },
-        ) {
-            TimeField(picked) { picked = it }
-        }
+            dismiss = stringResource(R.string.cancel),
+            onDismiss = { picking = false },
+        )
     }
 }

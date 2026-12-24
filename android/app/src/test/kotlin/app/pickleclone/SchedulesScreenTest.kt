@@ -5,9 +5,10 @@ import android.app.NotificationManager
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.JsonObject
@@ -122,7 +123,11 @@ class SchedulesScreenTest {
         await("상영 시간표 찾기")
         rule.onNodeWithText("상영 시간표 찾기").performClick()
         rule.onNodeWithText("수정").performClick()
-        rule.onNodeWithText("09:00").performTextReplacement("10:30")
+        rule.onNodeWithText("09:00").performClick()
+        rule.onNodeWithContentDescription("10 hours").performClick()
+        rule.onNodeWithContentDescription("Select minutes", substring = true).performClick()
+        rule.onNodeWithContentDescription("30 minutes").performClick()
+        rule.onNodeWithText("확인").performScrollTo().performClick()
         rule.onNodeWithText("저장").performClick()
         rule.waitUntil(5_000) { requests("PATCH").isNotEmpty() }
         assertEquals("""{"version":3,"rule":{"every":"weekly","time":"10:30","weekday":1}}""", requests("PATCH").single().body.readUtf8())
