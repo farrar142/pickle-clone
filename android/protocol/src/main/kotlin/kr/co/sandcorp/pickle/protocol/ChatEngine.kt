@@ -411,8 +411,8 @@ class ChatEngine(
             val r = sessions.authorized { api.messages(it) }
             if (r is ApiResult.Ok) return r.value
             if (r is ApiResult.Failure && r.status == 401) return null
+            wake.tryReceive() // 지난 신호로 건너뛰지 않는다. Offline 을 알린 뒤의 신호는 버리지 않는다.
             update { it.copy(connection = ConnectionState.Offline) }
-            wake.tryReceive() // 지난 신호로 건너뛰지 않는다.
             val wait = scope.launch { backoff(++tries) }
             select<Unit> {
                 wait.onJoin {}
