@@ -7,6 +7,8 @@ export interface PcDirectory {
   send(userId: string, pcId: string, call: PcCall, options: { timeoutMs: number }): Promise<PcReply>;
   /** 멈추기: PC 가 프로세스 나무를 끝낸다. 기다리던 `send` 는 PC 의 답으로 끝난다. */
   cancel(userId: string, pcId: string, callId: string): Promise<void>;
+  /** 일이 끝났다: 그 일이 붙은 내 탭에서 뗀다. 답은 없고, 꺼진 PC 는 스스로 뗀 상태다(명세 08 §6 「붙고 떼기」). */
+  release(userId: string, pcId: string, taskId: string): Promise<void>;
 }
 
 export interface PcSummary {

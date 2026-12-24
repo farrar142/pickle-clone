@@ -20,6 +20,7 @@ export interface PcOnline {
 export type PcRequest =
   | { kind: 'send'; userId: string; pcId: string; call: PcCall; timeoutMs: number }
   | { kind: 'cancel'; userId: string; pcId: string; callId: string }
+  | { kind: 'release'; userId: string; pcId: string; taskId: string }
   /** 기다리던 쪽이 그만 기다린다. PC 에는 알리지 않는다. */
   | { kind: 'forget'; callId: string };
 
@@ -74,6 +75,10 @@ export class WsPcDirectory implements PcDirectory {
 
   async cancel(userId: string, pcId: string, callId: string): Promise<void> {
     await this.publish({ kind: 'cancel', userId, pcId, callId });
+  }
+
+  async release(userId: string, pcId: string, taskId: string): Promise<void> {
+    await this.publish({ kind: 'release', userId, pcId, taskId });
   }
 
   close(): void {

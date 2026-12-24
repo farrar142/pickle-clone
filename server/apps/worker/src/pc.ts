@@ -3,14 +3,16 @@ import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, lt, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall } from '@pickle/agent';
+import { isPcOnlyToolName, parseTakeoverInput, REQUEST_TAKEOVER, strictAutonomy, USE_PC, type AgentCall, type PcTabsSupport } from '@pickle/agent';
 import { stepLabel, type ToolOutcome } from '@pickle/computer';
 import { nextOutside, artifacts, pcCommands, permissionRequests, pickles, tasks, type Db, type DbExecutor, type PcWaitData } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, pcOnlineKey, postMessage, recordArtifact, type Envelope } from '@pickle/events';
-import { checkPcInput, isPcTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName } from '@pickle/pc-protocol';
+import { checkPcInput, isPcTool, PC_LEVELS, PC_LIMITS, type PcApproval, type PcCall, type PcDirectory, type PcInput, type PcLevel, type PcReply, type PcSummary, type PcToolName, isOlderVersion } from '@pickle/pc-protocol';
 import { artifactKey, sanitizeFileName, type ObjectStore } from '@pickle/storage';
 import { markTask } from './marks.js';
 import type { PcStop } from './texts.js';
+
+import { isTerminal, type TaskStatus } from './taskState.js';
 
 export interface PcDeps {
   directory: PcDirectory;
@@ -23,6 +25,19 @@ export interface PcDeps {
 }
 
 export const isPcUser = (pc: PcDeps | undefined, userId: string): boolean => !!pc && (pc.userIds.includes('*') || pc.userIds.includes(userId));
+
+/** 내 탭 도구를 싣기 시작한 PC 프로그램 버전. 도구를 더하는 일이 정하고, 그 전에는 어느 PC 도 지원하지 않는다. */
+export const PC_TABS_MIN_VERSION: string | null = null;
+
+export const pcTabsSupport = (version: string, min: string | null = PC_TABS_MIN_VERSION): PcTabsSupport => (min === null ? 'none' : isOlderVersion(version, min) ? 'outdated' : 'usable');
+
+/** 이 작업의 PC 가 내 탭을 다룰 수 있는가. 지원 버전이 정해지기 전에는 PC 를 묻지 않는다. */
+export async function pcTabsOf(db: Db, pc: PcDeps, userId: string, taskId: string): Promise<PcTabsSupport> {
+  if (PC_TABS_MIN_VERSION === null) return 'none';
+  const [task] = await db.select({ pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, taskId));
+  const found = task?.pcId ? (await pc.directory.list(userId)).find((p) => p.id === task.pcId) : undefined;
+  return found ? pcTabsSupport(found.version) : 'none';
+}
 
 export const PC_OFFLINE_WAIT_SECONDS = 24 * 60 * 60;
 /** 작업 하나의 명령 승인 카드(명세 08 §12). */
@@ -255,6 +270,12 @@ export async function sweepPcCommands(db: Db, now: Date): Promise<void> {
   await db.delete(pcCommands).where(lt(pcCommands.createdAt, new Date(now.getTime() - HISTORY_DAYS * 24 * 60 * 60_000)));
 }
 
+/** 끝난 일은 PC 가 내 탭에서 뗀다(명세 08 §6). 도중에 말로 그만둔 길처럼 놓친 것은 PC 가 2분 뒤 스스로 뗀다. */
+export async function releasePc(db: Db, pc: PcDeps, taskId: string): Promise<void> {
+  const [task] = await db.select({ userId: tasks.userId, pcId: tasks.pcId, status: tasks.status }).from(tasks).where(eq(tasks.id, taskId));
+  if (task?.pcId && isTerminal(task.status as TaskStatus)) await pc.directory.release(task.userId, task.pcId, taskId);
+}
+
 /** 그만둔 일이 PC 에서 어디까지 갔는지. PC 에 시킨 일이 아니면 undefined. */
 export async function pcStopOf(db: DbExecutor, taskId: string): Promise<PcStop | undefined> {
   const [task] = await db.select({ pcTask: tasks.pcTask, pcId: tasks.pcId }).from(tasks).where(eq(tasks.id, taskId));
@@ -382,11 +403,12 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     return failed(tool, input, UNKNOWN_TEXT);
   }
   // 한번 켜진 표시는 그 일에서 꺼지지 않는다. 번호는 새로 읽었을 때만 올린다(옛 PC 는 `read` 가 없어 늘 새로 읽은 것으로 친다).
+  // 새로 읽지 않은 표시(탭 제목·주소만 본 일)는 번호 0 이다: PC 가 그 뒤 읽은 것이 없으면 다음 일에서 묻지 않는다(명세 08 §10).
   const read = reply.read ?? reply.tainted;
   await markTask(ctx.db, ctx.taskId, {
     tainted: read || (reply.tainted && !task.tainted),
     pcRead: !!reply.pcRead && !task.pcRead,
-    outsideAt: read ? await nextOutside(ctx.db) : task.tainted ? null : (outside ?? (await nextOutside(ctx.db))),
+    outsideAt: read ? await nextOutside(ctx.db) : task.tainted ? null : 0,
   });
   switch (reply.status) {
     case 'ask': {
