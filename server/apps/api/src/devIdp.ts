@@ -66,6 +66,16 @@ export async function startDevIdp(o: DevIdpOptions) {
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
 
+    if (req.method === 'GET' && url.pathname === '/.well-known/openid-configuration') {
+      return json(res, 200, {
+        issuer,
+        authorization_endpoint: `${issuer}/authorize`,
+        token_endpoint: `${issuer}/token`,
+        jwks_uri: `${issuer}/.well-known/jwks.json`,
+        token_endpoint_auth_methods_supported: ['client_secret_post'],
+        id_token_signing_alg_values_supported: ['EdDSA'],
+      });
+    }
     if (req.method === 'GET' && url.pathname === '/.well-known/jwks.json') return json(res, 200, { keys: [jwk] });
 
     // 공급자 선택 뒤 로그인. `sub`(또는 `dev_sub`)를 주면 바로 그 사용자로, 아니면 고르는 페이지를 보여 준다.

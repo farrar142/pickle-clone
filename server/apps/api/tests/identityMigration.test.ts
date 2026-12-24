@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { authIdentities, migrationsFolder, users } from '@pickle/db';
-import { appPair, createHarness, login, newInvite, type Harness } from './helpers.js';
+import { appPair, createHarness, login, type Harness } from './helpers.js';
 
 /** 앞 판이 쓰던 공급자 값을 흉내 낸 것. */
 const OLD = 'previous-idp';
@@ -36,19 +36,14 @@ describe('외부 OIDC 공급자 값 옮기기', () => {
     expect((await signIn('moved')).ticket).not.toBeNull();
   });
 
-  it('옮긴 뒤에 앞 판이 만든 사용자도 초대 없이 로그인하고 새 사용자가 생기지 않는다', async () => {
+  it('0025 뒤에 앞 판이 옛 값으로만 만든 사용자는 0028 이 베껴 같은 사람으로 로그인한다', async () => {
     const id = await oldUser('during-deploy');
+    // 열 추가는 테스트 DB 에 이미 적용돼 있어 베끼는 문장만 다시 돌린다.
+    const copy = readFileSync(join(migrationsFolder, '0028_oidc_issuer.sql'), 'utf8').split('--> statement-breakpoint').at(-1)!;
+    await h.t.db.execute(sql.raw(copy));
     const before = (await h.t.db.select().from(users)).length;
     expect((await signIn('during-deploy')).ticket).not.toBeNull();
     expect((await h.t.db.select().from(users)).length).toBe(before);
-    expect(await rows('during-deploy')).toEqual([[id, OLD]]);
-  });
-
-  it('새로 가입한 사용자는 옛 값으로도 남아 앞 판이 찾는다', async () => {
-    await oldUser('someone');
-    expect((await signIn('newcomer', (await newInvite(h)).token)).ticket).not.toBeNull();
-    const mine = await rows('newcomer');
-    expect(mine.map((r) => r[1])).toEqual(['oidc', OLD]);
-    expect(mine[0]![0]).toBe(mine[1]![0]);
+    expect(await rows('during-deploy')).toEqual([[id, 'oidc'], [id, OLD]]);
   });
 });

@@ -8,7 +8,7 @@ import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv, useLogReader
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
-import { countLockedOutUsers } from './login/adapters.js';
+import { assertSubjectKeys, countLockedOutUsers } from './login/adapters.js';
 
 // 컨테이너 안에서는 0.0.0.0:8080. 바깥에는 compose 가 127.0.0.1 로만 연다.
 const host = process.env.API_HOST ?? '127.0.0.1';
@@ -37,6 +37,7 @@ const calls = loadCallSettings(process.env);
 // 통화가 꺼져 있으면 방·게이트웨이를 넘기지 않는다(`livekit`·`gateway` 는 켜졌을 때만 있다).
 const voice = calls.livekit && calls.gateway ? { rooms: new LiveKitRooms(calls.livekit), voiceGateway: new HttpVoiceGateway(calls.gateway) } : {};
 const app = buildApp({ calls, ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, voiceQueue: queues.voice, phoneQueue: queues.phone, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+await assertSubjectKeys(handle.db, config);
 await app.listen({ host, port });
 void countLockedOutUsers(handle.db, config.loginMethods)
   .then((count) => count > 0 && console.warn(JSON.stringify({ event: 'login_locked_out_accounts', count })))

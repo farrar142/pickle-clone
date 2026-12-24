@@ -148,7 +148,12 @@ async function main(): Promise<void> {
   check('만료 시각과 neko 비밀번호를 알려 준다', !!a.neko && !!a.expiresAt && Date.parse(a.expiresAt) > Date.now());
 
   // CDP 연결과 페이지 읽기
-  const session = await BrowserSession.connect(`http://${a.host}:${a.cdpPort}`);
+  const session = await BrowserSession.connect(`http://${a.host}:${a.cdpPort}`).catch(async (e) => {
+    // 컴퓨터는 곧 지워지므로 크롬 기록을 여기서 남긴다.
+    const log = await fsOf(a).exec('sh', ['-c', "find /var/log -type f -name '*chrom*' | head -n 3 | xargs -r tail -n 40"]).catch(() => null);
+    console.error(`크롬 기록:\n${log?.stdout ?? '읽지 못했다'}`);
+    throw e;
+  });
   try {
     const opened = await session.open('https://example.com/');
     const read = await session.read();
