@@ -28,7 +28,12 @@ describe.skipIf(process.platform !== 'win32' || !process.env.PC_E2E)('설치와 
   const processes = (): number => Number(ps(`@(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${program}\\', 'OrdinalIgnoreCase') }).Count`));
   const mine = join(homedir(), '피클', '지우면 안 되는 것.txt');
   const stray = join(program, '내 메모.txt');
-  const setup = () => spawnSync(join(built, 'pickle-setup.exe'), ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { stdio: 'inherit', timeout: 90_000 }).status;
+  const setup = () => {
+    const { status } = spawnSync(join(built, 'pickle-setup.exe'), ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { stdio: 'inherit', timeout: 90_000 });
+    const log = join(tmpdir(), 'pickle-setup.log');
+    if (status !== 0 && existsSync(log)) console.log(readFileSync(log, 'latin1'));
+    return status;
+  };
   const gone = () =>
     vi.waitFor(
       () => {

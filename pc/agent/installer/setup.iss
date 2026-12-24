@@ -9,6 +9,9 @@ DefaultDirName={localappdata}\Pickle
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; 32비트로 돌면 `System32` 가 `SysWOW64` 로 바뀌어 `install.ps1` 이 `conhost.exe` 를 못 찾는다. 담는 `node.exe` 도 64비트다.
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 UninstallFilesDir={app}\uninstaller
 UninstallDisplayName=피클 PC
 OutputDir={#Out}
