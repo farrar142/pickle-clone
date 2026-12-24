@@ -35,21 +35,20 @@ sequenceDiagram
 ## 켜기
 
 1. 내 컴퓨터에 [Claude Code](https://code.claude.com/docs/en/setup) 를 깔고 `claude setup-token` 을 실행해 자기 계정으로 로그인한다. 1년짜리 토큰이 한 번 보인다([인증 문서](https://code.claude.com/docs/en/authentication)). Pro·Max 같은 구독이 있어야 한다.
-2. `pickle-clone` 폴더의 `.env` 에 적는다.
+2. 서버의 `pickle-clone` 폴더에 있는 `.env.claude-bridge` 에 적는다.
 
 ```
-COMPOSE_PROFILES=claude-bridge
 CLAUDE_CODE_OAUTH_TOKEN=<setup-token 이 보여 준 값>
 ```
 
-3. `docker compose -f compose.self.yaml up -d --build` 를 실행한다.
+3. `./start.sh` 를 실행한다. 가입한 계정이 아직 없었으면 가입한 뒤 한 번 더 실행한다.
 
-다리와 작업자가 함께 쓰는 내부 토큰은 `setup` 이 만든다. 구독 토큰은 다리 컨테이너만 받고, 다리는 포트를 열지 않으며 작업자하고만 이어진다. 접속 코드로 들어온 계정의 요청만 다리로 간다.
+구독 토큰은 다리 컨테이너만 받는다. 다리와 작업자가 함께 쓰는 내부 토큰은 `start.sh` 가 만들고, 먼저 가입한 계정(`MODEL_BRIDGE_USER_IDS`)의 요청만 다리로 간다.
 
 ## 쓰기 전에
 
 - **내 구독을 나만 쓰는 용도다.** 여럿이 나눠 쓰거나, 남에게 연 서버에서 쓰지 않는다.
-- Anthropic 의 [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) 는 구독 로그인을 「Claude Code 와 Anthropic 앱의 평범한 사용」을 위한 것으로 적고, 제품·서비스를 만드는 개발자는 API 키를 쓰라고 하며, 남을 대신해 구독 자격으로 요청을 보내는 것을 허용하지 않는다. 자기 셀프 서버에서 이렇게 쓰는 것이 허용되는지는 **이 저장소가 확인하지 못했다.** 직접 읽고 판단한다. 애매하면 API 키를 쓴다. (2026-12-24 에 본 내용)
+- Anthropic 의 [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) 는 구독 로그인을 「Claude Code 와 Anthropic 앱의 평범한 사용」을 위한 것으로 적고, 제품·서비스를 만드는 개발자는 API 키를 쓰라고 하며, 남을 대신해 구독 자격으로 요청을 보내는 것을 허용하지 않는다. 자기 서버에서 이렇게 쓰는 것이 허용되는지는 **이 저장소가 확인하지 못했다.** 직접 읽고 판단한다. 애매하면 API 키를 쓴다. (2026-12-24 에 본 내용)
 - 구독의 사용 한도를 Claude 앱·Claude Code 와 함께 쓴다([Pro·Max 에서 Claude Code 쓰기](https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-or-max-plan)).
 - 토큰이 밖에 알려졌으면 Claude 계정에서 바로 폐기하고 다시 만든다.
 

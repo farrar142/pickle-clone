@@ -49,6 +49,10 @@ services:
       LAUNCHER_LIVE_CONTAINER: ${LAUNCHER_LIVE_CONTAINER:-pickle-clone-live}
       TAKEOVER_CPUS: ${TAKEOVER_CPUS:-2}
 
+  # https profile 의 프록시가 live 에 닿는 길.
+  proxy:
+    networks: [default, live-edge]
+
   # DB·MinIO·모델 자격을 받지 않는다(.env 를 통째로 주지 않는다). 작업 네트워크에는 launcher 가 넘기는 동안만 붙인다.
   live:
     image: ${APP_IMAGE:-}

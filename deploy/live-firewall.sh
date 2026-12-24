@@ -3,6 +3,7 @@
 #   sudo LIVE_TURN_IP=<중계 주소> deploy/live-firewall.sh apply    건다(되풀이해도 같다)
 #   sudo LIVE_TURN_IP=<중계 주소> deploy/live-firewall.sh status   지금 규칙을 찍는다. 기대와 다르면 1
 #   sudo deploy/live-firewall.sh remove                            되돌린다
+# PICKLE_FW_MODE=egress 면 작업 컴퓨터의 송신 차단만 건다(직접 조작 없이 — 중계 주소가 필요 없고 작업 풀에서 호스트로는 아무것도 열지 않는다).
 # 작업 풀이 기본값(10.240.0.0/16)이 아니면 COMPUTER_NETWORK_SUBNET_POOL 도 준다.
 # 작업 컴퓨터가 닿아야 하는 사설 주소(스테이징의 가짜 가게 등)는 LIVE_FW_ALLOW(쉼표, 주소·CIDR)에 준다.
 # 건드리는 것은 제 체인 셋과 거기로 가는 줄뿐이다. 앞의 둘은 작업 풀에서 온 것만, 셋째는 relay 포트에서 나가는 것만 본다.
@@ -19,6 +20,8 @@ ipt="${IPTABLES:-iptables}"
 
 # 체인, 그 체인으로 보내는 곳
 hooks=("PICKLE-FWD DOCKER-USER" "PICKLE-IN INPUT" "PICKLE-OUT OUTPUT")
+mode="${PICKLE_FW_MODE:-live}"
+[ "$mode" != egress ] || hooks=("PICKLE-FWD DOCKER-USER" "PICKLE-IN INPUT")
 
 jump_match() {
   case "$1" in
@@ -53,7 +56,7 @@ rules() {
       ;;
     PICKLE-IN)
       echo "-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
-      echo "-p udp --sport $video -d $turn_ip --dport $relay -j ACCEPT"
+      [ "$mode" = egress ] || echo "-p udp --sport $video -d $turn_ip --dport $relay -j ACCEPT"
       echo "-j DROP"
       ;;
     PICKLE-OUT)
@@ -75,6 +78,7 @@ unhook() { # unhook <체인> <곳>
 }
 
 need_turn_ip() {
+  [ "$mode" != egress ] || return 0
   turn_ip="${LIVE_TURN_IP:-}"
   [ -n "$turn_ip" ] || { echo "LIVE_TURN_IP 가 없다" >&2; exit 2; }
 }

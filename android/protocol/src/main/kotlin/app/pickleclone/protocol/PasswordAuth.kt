@@ -14,6 +14,7 @@ data class PasswordRequest(
     val code: String? = null,
     val recoveryCode: String? = null,
     val signupToken: String? = null,
+    val currentPassword: String? = null,
 )
 
 /** 자체 로그인의 답. 길마다 채워지는 칸이 다르다. */
@@ -34,3 +35,7 @@ data class PasswordResponse(
 ) {
     fun session(): RedeemResponse? = if (accessToken != null && refreshToken != null && user != null) RedeemResponse(accessToken, refreshToken, expiresIn, user) else null
 }
+
+/** 로그인한 계정의 이메일 로그인. `email` 이 null 이면 아직 없다. */
+@Serializable
+data class PasswordStatus(val email: String? = null, val recoveryCodesLeft: Int = 0)

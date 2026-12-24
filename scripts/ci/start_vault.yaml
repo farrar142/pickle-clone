@@ -1,0 +1,23 @@
+# start_smoke.sh 의 연습용 모델 경우만 겹친다. 작업 컴퓨터가 비밀번호를 채울 가짜 가게를 띄우고, 그 주소 하나만 송신 차단에서 연다.
+# PICKLE_CI_HOST(도커 기본 망의 호스트 주소)와 PICKLE_CI_SHOP(그 주소로 풀리는 이름)은 start_smoke.sh 가 정한다.
+services:
+  devshop:
+    image: ${APP_IMAGE:-}
+    command: ["node", "/app/server/apps/api/dist/devShopMain.js"]
+    environment:
+      DEV_SHOP_ALLOW: "1"
+      DEV_SHOP_HOST: 0.0.0.0
+    ports:
+      - "8091:8091"
+  stub-llm:
+    environment:
+      DEV_LLM_SHOP_URL: http://${PICKLE_CI_SHOP:-}:8091
+  api:
+    environment:
+      VAULT_ALLOW_HTTP_HOSTS: ${PICKLE_CI_SHOP:-}
+  worker:
+    environment:
+      VAULT_ALLOW_HTTP_HOSTS: ${PICKLE_CI_SHOP:-}
+  egress-guard:
+    environment:
+      LIVE_FW_ALLOW: ${PICKLE_CI_HOST:-}

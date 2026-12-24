@@ -43,10 +43,11 @@ export async function needsInvite(o) {
 }
 
 /**
- * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void }} o
+ * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void, session?: object }} o
+ * `session`(로그인 응답)을 주면 가짜 IdP 로 로그인하지 않고 그것을 쓴다.
  * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도). `onDrop` 은 api 가 연결을 끊었을 때.
  */
-export async function createClient({ api, sub, invites, signal: first, onDrop }) {
+export async function createClient({ api, sub, invites, signal: first, onDrop, session: given }) {
   let signal = first;
   /** api 에서 받은 글 전부. 비밀 값이 섞였는지 뒤진다. */
   const received = [];
@@ -65,19 +66,22 @@ export async function createClient({ api, sub, invites, signal: first, onDrop })
     return text ? JSON.parse(text) : {};
   }
 
-  const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken });
-  let login = await ticket();
-  if (login.error === 'invite_required') {
-    let inviteToken = null;
-    while (!inviteToken) {
-      const code = invites.shift();
-      if (!code) throw new Error(`새 사용자 ${sub} 에 쓸 초대 코드가 없다(STAGING_INVITES)`);
-      inviteToken = await call('POST', '/v1/invites/check', { code }).then((r) => r.inviteToken, (e) => (/invite_(used|invalid)/.test(e.message) ? null : Promise.reject(e)));
+  async function idpSession() {
+    const ticket = (inviteToken) => signIn({ api, sub, signal, inviteToken });
+    let login = await ticket();
+    if (login.error === 'invite_required') {
+      let inviteToken = null;
+      while (!inviteToken) {
+        const code = invites.shift();
+        if (!code) throw new Error(`새 사용자 ${sub} 에 쓸 초대 코드가 없다(STAGING_INVITES)`);
+        inviteToken = await call('POST', '/v1/invites/check', { code }).then((r) => r.inviteToken, (e) => (/invite_(used|invalid)/.test(e.message) ? null : Promise.reject(e)));
+      }
+      login = await ticket(inviteToken);
     }
-    login = await ticket(inviteToken);
+    if (!login.ticket) throw new Error(`로그인 실패: ${login.error}`);
+    return call('POST', '/v1/auth/ticket/redeem', { ticket: login.ticket, appVerifier: login.verifier, device: { id: randomUUID(), model: 'staging-check', appVersion: '0' } });
   }
-  if (!login.ticket) throw new Error(`로그인 실패: ${login.error}`);
-  const session = await call('POST', '/v1/auth/ticket/redeem', { ticket: login.ticket, appVerifier: login.verifier, device: { id: randomUUID(), model: 'staging-check', appVersion: '0' } });
+  const session = given ?? (await idpSession());
   token = session.accessToken;
   const userId = session.user.id;
 

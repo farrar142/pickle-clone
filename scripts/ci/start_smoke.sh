@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 작업 컴퓨터의 비밀번호 채우기, 송신 차단,
+# 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
+# 이 컴퓨터의 방화벽을 바꾸고 폴더에 환경 파일을 만든다(빈 검사 기계용). 인증서는 공인 기관이 아니라 프록시 안의 것이다.
+#   bash scripts/ci/start_smoke.sh
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+[ ! -e .env ] || { echo ".env 가 있는 폴더에서는 돌리지 않는다" >&2; exit 1; }
+export PICKLE_PROJECT="${PICKLE_PROJECT:-pickle-start-smoke}"
+export PICKLE_COMPOSE_EXTRA=scripts/ci/start_ci.yaml
+tmp="$(mktemp -d)"
+domain=pickle.test
+https=28443
+
+cat >.env <<ENV
+PICKLE_DOMAIN=$domain
+MAIL_PRESET=custom
+MAIL_HOST=mailpit
+MAIL_PORT=1025
+MAIL_TLS=none
+MAIL_FROM=pickle@pickle.test
+PICKLE_CADDY_GLOBAL=local_certs
+PROXY_HTTP_PORT=28480
+PROXY_HTTPS_PORT=$https
+API_BIND_PORT=28420
+ENV
+expect=""
+# 메일을 받아 볼 메일함은 compose 의 profile mail 이다.
+profiles=mail
+if [ "${START_BRIDGE:-}" = 1 ]; then
+  expect="다리를 거친 답"
+  echo CLAUDE_CODE_OAUTH_TOKEN=fake-oauth-token >.env.claude-bridge
+else
+  # 셸에 구독 토큰이 있어도 다리를 켜지 않았으면 연습용 모델이 답해야 한다.
+  export CLAUDE_CODE_OAUTH_TOKEN=fake-shell-token
+  profiles=mail,stub
+  printf '%s\n' ANTHROPIC_BASE_URL=http://stub-llm:8092/v1 ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1 >>.env
+  PICKLE_CI_HOST="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
+  export PICKLE_CI_HOST PICKLE_CI_SHOP="shop.${PICKLE_CI_HOST//./-}.nip.io"
+  export PICKLE_COMPOSE_EXTRA="$PICKLE_COMPOSE_EXTRA scripts/ci/start_vault.yaml"
+fi
+echo "COMPOSE_PROFILES=$profiles" >>.env
+
+compose() { ./start.sh compose "$@"; }
+cleanup() {
+  status=$?
+  [ "$status" = 0 ] || compose logs --no-color --tail=40 || true
+  compose run --rm --no-deps egress-guard remove >/dev/null 2>&1 || true
+  compose down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$tmp" .env .env.minio .env.vault-node .env.vault-gate .env.vault-api .env.vault-worker .env.claude-bridge
+  exit "$status"
+}
+trap cleanup EXIT
+
+./start.sh | tee "$tmp/out"
+invite="$(sed -n 's/.*초대 코드 *//p' "$tmp/out")"
+[ -n "$invite" ] || { echo "start.sh 가 초대 코드를 찍지 않았다" >&2; exit 1; }
+app() { compose run --rm --no-deps -T -v "$PWD/scripts:/app/scripts:ro" api node "/app/scripts/ci/$1" "${@:2}" </dev/null; }
+session="$(app start_smoke.mjs signup http://api:8080 "$invite" | tail -1)"
+
+# 다시 돌려도 만든 값은 그대로다. 다리는 이때 가입한 계정을 주인으로 받는다.
+env_files() { cat .env.minio .env.vault-* .env.claude-bridge; grep -v '^MODEL_BRIDGE_USER_IDS=' .env; }
+before="$(env_files | sha256sum)"
+./start.sh
+[ "$before" = "$(env_files | sha256sum)" ] || { echo "다시 돌렸더니 환경 파일의 값이 바뀌었다" >&2; exit 1; }
+app start_smoke.mjs chat http://api:8080 "$session" "$expect"
+
+# 프록시: 인증서, 열린 길과 막은 길.
+compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$tmp/root.crt"
+status() { # status <하위 도메인> <경로>
+  curl -s -o /dev/null -w '%{http_code}' --retry 10 --retry-delay 1 --retry-all-errors --cacert "$tmp/root.crt" \
+    --resolve "$1.$domain:$https:127.0.0.1" "https://$1.$domain:$https$2"
+}
+[ "$(status api /healthz)" = 200 ] || { echo "프록시를 거친 api 가 답하지 않는다" >&2; exit 1; }
+[ "$(status api /internal/x)" = 404 ] && [ "$(status livekit /twirp/x)" = 404 ] || { echo "막아야 할 길이 열려 있다" >&2; exit 1; }
+
+# 넣은 모델 값 확인(docs/keys.md). 값은 찍지 않는다.
+keys="$(compose run --rm --no-deps -T worker keys-check </dev/null)"
+echo "$keys"
+grep -q '^됨' <<<"$keys" || { echo "keys-check 가 됨을 내지 않았다" >&2; exit 1; }
+! grep -q 'fake-' <<<"$keys" || { echo "keys-check 가 값을 찍었다" >&2; exit 1; }
+
+if [ "${START_BRIDGE:-}" != 1 ]; then
+  [ -z "$(compose exec -T worker printenv MODEL_BRIDGE_URL </dev/null || true)" ] || { echo "다리를 켜지 않았는데 다리 주소가 있다" >&2; exit 1; }
+  app start_vault.mjs http://api:8080 "$session"
+  # 컴퓨터를 둘 띄워 사설·메타데이터·호스트 주소로 못 나가고 공인 인터넷은 되는지 본다.
+  compose run --rm --no-deps -T worker smoke --egress </dev/null
+fi
+echo "✓ 확인 통과"

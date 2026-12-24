@@ -67,6 +67,7 @@ private enum class MyPage(val title: Int, val parent: MyPage? = null) {
     Account(R.string.my_account),
     Notifications(R.string.my_notifications),
     Devices(R.string.my_devices, Account),
+    Login(R.string.account_login, Account),
     Terms(R.string.my_terms, Privacy),
     PrivacyPolicy(R.string.privacy_title, Privacy),
     ConnectedApps(R.string.vault_apps_title),
@@ -146,6 +147,7 @@ fun MyTab(
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
     val pcs = LocalPcs.current
     var pcsServed by remember { mutableStateOf(false) }
+    val account = LocalAccountLogin.current
     val back = {
         val open = editing
         if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
@@ -197,7 +199,23 @@ fun MyTab(
             },
             onBack = { back() }) {
             when (p) {
-                MyPage.Account -> MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
+                MyPage.Account -> {
+                    MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
+                    if (account != null) {
+                        val status = account.login.state.collectAsState().value.status
+                        LaunchedEffect(account) { account.login.refresh() }
+                        if (status != null) {
+                            val few = status.email != null && status.recoveryCodesLeft <= FEW_RECOVERY_CODES
+                            ListRow(
+                                stringResource(R.string.account_login),
+                                below = if (few) ({ FewCodesBadge(status.recoveryCodesLeft) }) else null,
+                                onClick = { page = MyPage.Login },
+                                trailing = { Chevron() },
+                            )
+                        }
+                    }
+                }
+                MyPage.Login -> if (account != null) AccountLoginPage(account)
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {
                     MyRow(stringResource(R.string.my_terms)) { page = MyPage.Terms }
