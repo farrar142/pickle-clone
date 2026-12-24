@@ -1,0 +1,23 @@
+# self_smoke.sh SELF_VAULT=1 만 겹친다. 작업 컴퓨터가 채울 가짜 가게를 띄우고, 그 주소 하나만 송신 차단에서 연다.
+# SELF_CI_HOST(도커 기본 망의 호스트 주소)와 SELF_CI_SHOP(그 주소로 풀리는 이름)은 self_smoke.sh 가 정한다.
+services:
+  devshop:
+    image: pickle-self-app
+    command: ["node", "/app/server/apps/api/dist/devShopMain.js"]
+    environment:
+      DEV_SHOP_ALLOW: "1"
+      DEV_SHOP_HOST: 0.0.0.0
+    ports:
+      - "8091:8091"
+  dev-llm:
+    environment:
+      DEV_LLM_SHOP_URL: http://${SELF_CI_SHOP:-}:8091
+  api:
+    environment:
+      VAULT_ALLOW_HTTP_HOSTS: ${SELF_CI_SHOP:-}
+  worker:
+    environment:
+      VAULT_ALLOW_HTTP_HOSTS: ${SELF_CI_SHOP:-}
+  egress-guard:
+    environment:
+      LIVE_FW_ALLOW: ${SELF_CI_HOST:-}

@@ -5,7 +5,8 @@ set -eu
 # 셀프 서버(compose.self.yaml)만: setup 이 만든 비밀값을 읽는다.
 if [ -n "${SELF_ENV_FILE:-}" ]; then
   set -a
-  . "$SELF_ENV_FILE"
+  # 공통 파일 뒤에 그 역할만 읽는 파일이 올 수 있다(띄어쓰기로 나눈다).
+  for file in $SELF_ENV_FILE; do . "$file"; done
   set +a
 fi
 # compose 는 안 적은 값도 빈 문자열로 넘긴다. Anthropic SDK 는 빈 주소를 만나면 불러오는 순간 죽는다.

@@ -9,8 +9,7 @@
 #         dev   개발·시험용. 기본은 꺼짐
 #         #N    아직 켜지 않는다(이슈 번호)
 
-service on db redis minio api worker claude-bridge launcher computer-image
-service #765 vault-gate vault-node vault-setup
+service on db redis minio api worker claude-bridge launcher computer-image vault-gate vault-node vault-setup
 service #766 live coturn
 service #767 livekit voice
 

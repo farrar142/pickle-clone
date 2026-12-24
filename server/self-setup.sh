@@ -25,6 +25,24 @@ chmod 644 "$dir/cert.pem"
 chown 1000:1000 "$dir/env"
 chmod 400 "$dir/env"
 
+# 비밀번호 보관: 저장소 암호 열쇠와 문지기 토큰. 쓰는 컨테이너마다 볼륨을 나눠, 그 컨테이너가 쓰는 것만 둔다.
+kms="${SELF_KMS_DIR:-/self-kms}"
+gate="${SELF_GATE_DIR:-/self-gate}"
+api="${SELF_API_DIR:-/self-api}"
+worker="${SELF_WORKER_DIR:-/self-worker}"
+# 한 번 쓴 열쇠는 바꾸지 않는다(바꾸면 저장소가 기록을 읽지 못한다).
+[ -s "$kms/key" ] || printf 'pickle-self:%s\n' "$(openssl rand -base64 32)" >"$kms/key"
+if [ ! -s "$gate/env" ]; then
+  printf 'VAULT_GATE_API_TOKEN=%s\nVAULT_GATE_WORKER_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" >"$gate/env.tmp"
+  mv "$gate/env.tmp" "$gate/env"
+fi
+rm -f "$api/env" "$worker/env"
+grep '^VAULT_GATE_API_TOKEN=' "$gate/env" >"$api/env"
+grep '^VAULT_GATE_WORKER_TOKEN=' "$gate/env" >"$worker/env"
+chmod 755 "$kms" "$gate" "$api" "$worker"
+chmod 400 "$kms/key" "$gate/env" "$api/env" "$worker/env"
+chown 1000:1000 "$gate/env" "$api/env" "$worker/env"
+
 node /app/server/packages/db/dist/migrate-cli.js
 
 # 모델 다리(claude-bridge 프로필): 내부 토큰을 만들고, 구독 주인인 접속 코드 계정에만 켠다.

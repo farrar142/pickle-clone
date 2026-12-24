@@ -264,4 +264,11 @@ const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
 const on = ["launcher", "egress-guard", "computer-image"].filter((n) => n in s);
 if (on.length || s.worker.environment.LAUNCHER_URL !== "") { console.error("✗ SELF_COMPUTER=off 인데 작업 컴퓨터가 남는다: " + on); process.exit(1); }
 '
+# 셀프 서버의 비밀값 볼륨은 그것을 쓰는 서비스만 붙인다.
+docker compose -f compose.self.yaml --env-file /dev/null config --format json | node -e '
+const s = JSON.parse(require("fs").readFileSync(0, "utf8")).services;
+const users = (volume) => Object.entries(s).filter(([n, v]) => n !== "setup" && (v.volumes ?? []).some((m) => m.source === volume)).map(([n]) => n).join();
+for (const [volume, service] of [["kms", "minio"], ["gate", "vault-gate"], ["api-secrets", "api"], ["worker-secrets", "worker"]])
+  if (users(volume) !== service) { console.error(`✗ ${volume} 볼륨은 ${service} 만 붙인다: ${users(volume)}`); process.exit(1); }
+'
 echo "✓ compose 검사 통과"

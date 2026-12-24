@@ -24,8 +24,17 @@ x-server: &server
   MINIO_ROOT_USER: pickle
   MINIO_ROOT_PASSWORD: pickle-self-storage
   PC_USER_IDS: "*"
+  VAULT_GATE_URL: http://vault-gate:8090
   # `.env` 를 통째로 받아도 구독 토큰은 다리만 받는다.
   CLAUDE_CODE_OAUTH_TOKEN: ""
+
+# 비밀 보관의 저장소 계정 둘. 안쪽 망의 MinIO 에만 쓰인다(DB·저장소 암호와 같은 자리).
+x-vault-node-account: &vault-node-account
+  CREDENTIAL_ENCLAVE_LOG_ACCESS_KEY_ID: pickleselfnode
+  CREDENTIAL_ENCLAVE_LOG_SECRET_ACCESS_KEY: pickle-self-log-writer
+x-vault-read-account: &vault-read-account
+  VAULT_LOG_READ_ACCESS_KEY: pickleselfreader
+  VAULT_LOG_READ_SECRET_KEY: pickle-self-log-reader
 
 x-build: &build
   context: .
@@ -43,9 +52,14 @@ services:
     networks: !override [data]
 
   minio:
-    # 저장소 암호화 열쇠(.env.minio)는 비밀 보관과 함께 들어온다(#765).
+    # 운영의 .env.minio 대신 setup 이 만든 저장소 암호 열쇠를 읽는다.
     env_file: !reset []
+    entrypoint: ["sh", "-c", 'MINIO_KMS_SECRET_KEY="$$(cat /self-kms/key)" exec /usr/bin/minio "$$@"', minio]
+    volumes:
+      - kms:/self-kms:ro
     networks: !override [data]
+    depends_on:
+      setup: { condition: service_completed_successfully }
 
   setup:
     build: { context: ., dockerfile: server/Dockerfile, target: self-setup }
@@ -55,6 +69,10 @@ services:
     volumes:
       - self:/self
       - bridge:/self-bridge
+      - kms:/self-kms
+      - gate:/self-gate
+      - api-secrets:/self-api
+      - worker-secrets:/self-worker
     networks: [data]
     depends_on:
       db: { condition: service_healthy }
@@ -65,19 +83,23 @@ services:
     env_file: !override
       - { path: .env, required: false }
     environment:
-      <<: [*server, *model]
+      <<: [*server, *model, *vault-read-account]
       # 접속 코드 로그인. OAuth 설정(PICKLE_AUTH_*)이 함께 있으면 API 가 시작하지 않는다.
       SELF_LOGIN: "1"
       # 접속 코드는 setup 이 만든 파일에서 읽는다(운영이 비워 두는 줄을 지운다).
       SELF_ACCESS_CODE: !reset null
+      SELF_ENV_FILE: /self/env /self-api/env
     volumes:
       - self:/self:ro
+      - api-secrets:/self-api:ro
     networks: !override [data, default]
     ports: !reset []
     depends_on: !override
       setup: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       minio: { condition: service_started }
+      vault-setup: { condition: service_completed_successfully }
+      vault-gate: { condition: service_healthy }
     healthcheck: *ready
 
   worker:
@@ -89,10 +111,12 @@ services:
       # Firebase 없이 빌드한 앱은 켜져 있는 동안 WebSocket 으로 알림을 받는다.
       PUSH_OVER_SOCKET: "1"
       LAUNCHER_URL: http://launcher:8090
+      SELF_ENV_FILE: /self/env /self-worker/env
     # 같은 컴퓨터에서 도는 Ollama 의 주소.
     extra_hosts: ["ollama-host:host-gateway"]
     volumes:
       - self:/self:ro
+      - worker-secrets:/self-worker:ro
     networks: !override [data, default, launcher, claude-bridge]
     depends_on: !override
       setup: { condition: service_completed_successfully }
@@ -177,15 +201,33 @@ services:
       timeout: 20s
       retries: 20
 
-  # 비밀 보관은 아직 켜지 않는다(#765).
+  # 비밀 보관: 문지기와 노드의 격리(vault-node 안쪽 망, 역할별 토큰)는 운영 그대로다.
   vault-gate:
-    profiles: [pending-vault]
+    build: *build
     env_file: !reset []
+    environment:
+      SELF_ENV_FILE: /self-gate/env
+    volumes:
+      - gate:/self-gate:ro
+    networks: !override [data, vault-node]
+    depends_on:
+      setup: { condition: service_completed_successfully }
   vault-node:
-    profiles: [pending-vault]
     env_file: !reset []
+    environment: *vault-node-account
+  # 운영의 배포 스크립트 대신 `up` 때 기록 버킷과 계정을 만든다.
   vault-setup:
+    profiles: !reset []
     env_file: !reset []
+    entrypoint: ["sh", "/setup.sh"]
+    environment:
+      <<: [*vault-node-account, *vault-read-account]
+    volumes:
+      - ./deploy/vault-node/setup.sh:/setup.sh:ro
+    networks: !override [data]
+    restart: "no"
+    depends_on:
+      minio: { condition: service_started }
 
 networks:
   data:
@@ -194,3 +236,7 @@ networks:
 volumes:
   self:
   bridge:
+  kms:
+  gate:
+  api-secrets:
+  worker-secrets:
