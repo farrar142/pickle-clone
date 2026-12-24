@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.pickleclone.AppController
 import app.pickleclone.EmailError
+import app.pickleclone.EmailStep
 import app.pickleclone.LoginWays
 import app.pickleclone.R
 import app.pickleclone.Screen
@@ -39,11 +40,12 @@ fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Uni
             step = screen.step,
             error = screen.error?.let { emailErrorText(it) },
             busy = screen.busy,
-            onAddress = { email -> controller.launch { sendSignupCode(email) } },
+            onAddress = { email -> controller.launch { if (screen.step == EmailStep.ResetAddress) sendResetCode(email) else sendSignupCode(email) } },
             onCode = { code -> controller.launch { submitCode(code) } },
             onRecoveryCode = { code -> controller.launch { submitCode(code, recovery = true) } },
-            onResend = { controller.launch { sendSignupCode() } },
+            onResend = { controller.launch { if (screen.step is EmailStep.Reset) sendResetCode() else sendSignupCode() } },
             onPassword = { password -> controller.launch { choosePassword(password) } },
+            onReset = { code, password, recovery -> controller.launch { resetPassword(code, password, recovery) } },
             onSaved = { controller.launch { recoverySaved() } },
             onBack = controller::leaveEmail,
         )
@@ -81,6 +83,7 @@ fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Uni
             busy = busy,
             buttons = known.buttons,
             onLogin = { email, password -> controller.launch { passwordLogin(email, password) } },
+            onForgot = controller::startReset,
             onSignup = if (known.signup && (!known.inviteRequired || login?.inviteToken != null)) controller::startSignup else null,
             onProvider = controller::chooseProvider,
             onBack = controller::backToInvite,

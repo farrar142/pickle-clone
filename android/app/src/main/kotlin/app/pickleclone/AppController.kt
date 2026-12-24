@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import app.pickleclone.live.Takeovers
 import app.pickleclone.protocol.PasswordRequest
+import app.pickleclone.protocol.PasswordResponse
 import app.pickleclone.protocol.RedeemResponse
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.AppVerifier
@@ -272,6 +273,46 @@ class AppController(
         _screen.value = Screen.Email(cur.inviteToken, EmailStep.Address)
     }
 
+    fun startReset() {
+        val cur = _screen.value as? Screen.Login ?: return
+        _screen.value = Screen.Email(cur.inviteToken, EmailStep.ResetAddress)
+    }
+
+    /** 재설정 코드를 보낸다(주소 단계와 「다시 보내기」). 서버는 주소가 없어도 같은 답을 준다. */
+    suspend fun sendResetCode(email: String? = null) = emailStep { cur ->
+        val to = email?.trim() ?: (cur.step as? EmailStep.Reset)?.email ?: return@emailStep
+        val r = api.password("reset/start", PasswordRequest(device(), email = to))
+        val body = (r as? ApiResult.Ok)?.value
+        val flowId = body?.flowId
+        _screen.value = if (flowId != null) cur.copy(step = EmailStep.Reset(to, flowId, body.mail), busy = false, error = null) else cur.copy(busy = false, error = emailError(r))
+    }
+
+    /** 새 비밀번호를 정한다. 끝나면 새 복구 코드를 보여 준다. */
+    suspend fun resetPassword(code: String, password: String, recovery: Boolean) = emailStep { cur ->
+        val step = cur.step as? EmailStep.Reset ?: return@emailStep
+        val request = PasswordRequest(
+            device(),
+            email = step.email,
+            password = password,
+            flowId = step.flowId.takeIf { !recovery },
+            code = code.trim().takeIf { !recovery },
+            recoveryCode = code.trim().takeIf { recovery },
+        )
+        showRecovery(cur, api.password("reset/complete", request))
+    }
+
+    /** 세션과 복구 코드가 온 답. 복구 코드를 본 뒤에 들어간다. */
+    private fun showRecovery(cur: Screen.Email, r: ApiResult<PasswordResponse>) {
+        val body = (r as? ApiResult.Ok)?.value
+        val session = body?.session()
+        _screen.value = if (session != null) {
+            body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
+            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session), busy = false, error = null)
+        } else {
+            cur.copy(busy = false, error = emailError(r))
+        }
+    }
+
     /** 단계 화면의 「뒤로」: 로그인 화면으로. */
     fun leaveEmail() {
         val cur = _screen.value as? Screen.Email ?: return
@@ -308,15 +349,7 @@ class AppController(
     /** 가입의 마지막: 비밀번호를 정하면 복구 코드를 보여 준다. */
     suspend fun choosePassword(password: String) = emailStep { cur ->
         val step = cur.step as? EmailStep.NewPassword ?: return@emailStep
-        val r = api.password("signup/complete", PasswordRequest(device(), signupToken = step.signupToken, password = password))
-        val body = (r as? ApiResult.Ok)?.value
-        val session = body?.session()
-        _screen.value = if (session != null) {
-            body.trustToken?.let { store.setTrustToken(serverBaseUrl, it) }
-            cur.copy(step = EmailStep.Recovery(body.recoveryCodes, session), busy = false, error = null)
-        } else {
-            cur.copy(busy = false, error = emailError(r))
-        }
+        showRecovery(cur, api.password("signup/complete", PasswordRequest(device(), signupToken = step.signupToken, password = password)))
     }
 
     suspend fun recoverySaved() = emailStep { cur ->

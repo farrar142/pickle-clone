@@ -62,6 +62,20 @@ class EmailLoginTest {
     }
 
     @Test
+    fun 재설정은_코드와_새_비밀번호를_보내고_새_복구_코드를_보인다() = runBlocking {
+        fake.on("POST", "/v1/auth/password/reset/start", """{"flowId":"f3","mail":true}""")
+        fake.on("POST", "/v1/auth/password/reset/complete", """{$session,"trustToken":"t3","recoveryCodes":["CCCC"]}""")
+        c.haveAccount()
+        c.startReset()
+        c.sendResetCode("me@example.com")
+        assertEquals(EmailStep.Reset("me@example.com", "f3", mail = true), step())
+        c.resetPassword("123456", "another long password", recovery = false)
+        assertTrue(body("/v1/auth/password/reset/complete").contains(""""flowId":"f3""""))
+        assertEquals(listOf("CCCC"), (step() as EmailStep.Recovery).codes)
+        assertEquals("t3", h.store.trustToken(fake.baseUrl))
+    }
+
+    @Test
     fun 틀린_비밀번호와_닿지_않는_서버는_로그인_화면에_남는다() = runBlocking {
         fake.on("POST", "/v1/auth/password/login", """{"error":{"code":"credentials_invalid","message":"이메일이나 비밀번호가 맞지 않아요"}}""", 401)
         c.haveAccount()

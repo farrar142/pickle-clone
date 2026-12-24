@@ -42,6 +42,7 @@ fun EmailLoginScreen(
     buttons: List<LoginButton>,
     onLogin: (String, String) -> Unit,
     onSignup: (() -> Unit)?,
+    onForgot: () -> Unit,
     onProvider: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -63,6 +64,7 @@ fun EmailLoginScreen(
         Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineMedium)
         AddressField(email, { email = it }, ImeAction.Next)
         SecretField(password, { password = it }, stringResource(R.string.email_password), ContentType.Password, onDone = { submit() })
+        PickleButton(stringResource(R.string.email_forgot), onForgot, Modifier, ButtonKind.Text, !busy)
         if (error != null) ErrorBox(error)
         if (busy) Progress()
     }
@@ -79,6 +81,7 @@ fun EmailStepScreen(
     onRecoveryCode: (String) -> Unit,
     onResend: () -> Unit,
     onPassword: (String) -> Unit,
+    onReset: (code: String, password: String, recovery: Boolean) -> Unit,
     onSaved: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -118,6 +121,38 @@ fun EmailStepScreen(
             CaptureBlock()
             StepFrame(stringResource(R.string.email_new_password_title), error, busy, stringResource(R.string.invite_confirm), !busy && password.isNotEmpty(), { submit() }, onBack) {
                 SecretField(password, { password = it }, stringResource(R.string.email_password), ContentType.NewPassword, help = stringResource(R.string.email_password_help), onDone = { submit() })
+            }
+        }
+        EmailStep.ResetAddress -> {
+            var email by rememberSaveable { mutableStateOf("") }
+            val submit = { if (!busy && email.isNotBlank()) onAddress(email) }
+            StepFrame(stringResource(R.string.email_reset_title), error, busy, stringResource(R.string.email_send_code), !busy && email.isNotBlank(), { submit() }, onBack) {
+                AddressField(email, { email = it }, ImeAction.Done) { submit() }
+            }
+        }
+        is EmailStep.Reset -> {
+            var recovery by rememberSaveable { mutableStateOf(!step.mail) }
+            var code by rememberSaveable(recovery) { mutableStateOf("") }
+            var password by remember { mutableStateOf("") }
+            val ready = !busy && code.isNotBlank() && password.isNotEmpty()
+            val submit = { if (ready) onReset(code, password, recovery) }
+            CaptureBlock()
+            val secondary = if (recovery) null else stringResource(R.string.email_use_recovery) to { recovery = true }
+            StepFrame(stringResource(R.string.email_reset_title), error, busy, stringResource(R.string.invite_confirm), ready, { submit() }, onBack, secondary) {
+                if (!step.mail) {
+                    ErrorBox(stringResource(R.string.email_mail_failed))
+                } else if (!recovery) {
+                    // 가입하지 않은 주소도 같은 답이라 「보냈어요」라고 단정하지 않는다.
+                    Text(stringResource(R.string.email_reset_sent, step.email), style = MaterialTheme.typography.bodyMedium)
+                    PickleButton(stringResource(R.string.email_resend), onResend, Modifier, ButtonKind.Text, !busy)
+                }
+                PickleField(
+                    value = code,
+                    onValueChange = { code = it },
+                    label = stringResource(if (recovery) R.string.email_recovery_code else R.string.email_code),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = if (recovery) KeyboardType.Password else KeyboardType.Number, imeAction = ImeAction.Next),
+                )
+                SecretField(password, { password = it }, stringResource(R.string.email_new_password), ContentType.NewPassword, help = stringResource(R.string.email_password_help), onDone = { submit() })
             }
         }
         is EmailStep.Recovery -> {
