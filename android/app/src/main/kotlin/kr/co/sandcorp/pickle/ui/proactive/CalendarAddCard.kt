@@ -1,6 +1,5 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +11,8 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.ui.BundleCardFrame
+import kr.co.sandcorp.pickle.ui.cardStatus
 import kr.co.sandcorp.pickle.interpreter.BundleAction
 import kr.co.sandcorp.pickle.interpreter.BundleView
 import kr.co.sandcorp.pickle.protocol.ApiResult
@@ -39,7 +40,7 @@ internal fun CalendarAddCard(card: ProactiveCard) {
             busy = false
         }
     }
-    Column {
+    BundleCardFrame(card.state.cardStatus()) { frame ->
         BundleView(
             card.bundle,
             card.state,
@@ -51,6 +52,7 @@ internal fun CalendarAddCard(card: ProactiveCard) {
                     else -> Unit
                 }
             },
+            frame = frame,
             types = cardTypes(CALENDAR_ADD_CARD_READY),
         )
         failed?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }

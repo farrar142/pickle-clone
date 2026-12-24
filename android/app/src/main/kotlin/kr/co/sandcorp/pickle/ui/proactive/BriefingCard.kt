@@ -1,16 +1,14 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import kr.co.sandcorp.pickle.R
-import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.interpreter.BundleView
 import kr.co.sandcorp.pickle.interpreter.Value
+import kr.co.sandcorp.pickle.ui.BundleCardFrame
 
 /** 스킴이 있는 주소, `www.`, 길이 붙은 도메인. 메일 주소는 남긴다. */
 private val LINK = Regex(
@@ -31,9 +29,10 @@ internal fun withoutLinks(value: Value): Value = when (value) {
 internal fun BriefingCard(card: ProactiveCard) {
     val state = remember(card.state) { withoutLinks(card.state) }
     val external = ((state as? Value.Obj)?.fields?.get("sections") as? Value.Arr)?.items?.isNotEmpty() == true
-    Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
-        BundleView(card.bundle, state, card.now, onAction = {})
-        if (external) {
+    BundleCardFrame(status = null) { frame ->
+        BundleView(card.bundle, state, card.now, onAction = {}, frame = frame)
+        // 새 번들은 바깥 글마다 출처를 붙인다.
+        if (external && card.bundle.version < 2) {
             Text(stringResource(R.string.briefing_external), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

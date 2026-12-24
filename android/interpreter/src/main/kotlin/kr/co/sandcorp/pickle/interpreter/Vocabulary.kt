@@ -1,8 +1,5 @@
 package kr.co.sandcorp.pickle.interpreter
 
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,12 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -33,9 +27,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
+import kr.co.sandcorp.pickle.designsystem.QuoteBlock
+import kr.co.sandcorp.pickle.designsystem.ResultKind
+import kr.co.sandcorp.pickle.designsystem.ResultLine
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 
 /** 번들의 `onTap` 동작. */
@@ -60,8 +60,13 @@ sealed interface BundleAction {
 /** 지금 누를 수 없는 버튼 동작(보낸 답을 기다리는 중). */
 private val LocalBlocked = compositionLocalOf<(BundleAction) -> Boolean> { { false } }
 
-/** 눌러서 답을 보낸 버튼 동작. */
-private val LocalPressed = compositionLocalOf<(BundleAction) -> Boolean> { { false } }
+/** 상태 머리띠 카드 안에 그리는 번들. [ask] 는 아직 답하지 않은 카드라 묶음 사이에 줄을 긋는다. */
+data class BundleFrame(val ask: Boolean)
+
+private val LocalFrame = compositionLocalOf<BundleFrame?> { null }
+
+/** 머리띠 카드의 「이름 · 값」 줄 안. */
+private val LocalPair = compositionLocalOf { false }
 
 private fun ResolvedNode.str(key: String): String = props[key]?.let { v -> if (v is Value.Null) "" else runCatching { stringify(v) }.getOrDefault("") } ?: ""
 
@@ -107,31 +112,51 @@ fun BundleView(
     onAction: (BundleAction) -> Unit,
     modifier: Modifier = Modifier,
     blocked: (BundleAction) -> Boolean = { false },
-    pressed: (BundleAction) -> Boolean = { false },
+    /** 있으면 `Card` 는 면을 그리지 않는다: 부른 쪽의 카드가 바탕이다. */
+    frame: BundleFrame? = null,
     /** 이 화면이 그릴 줄 아는 type. 빼면 그 노드는 `fallback` 을 그린다(옛 앱과 같다). */
     types: Set<String> = KNOWN_TYPES,
 ) {
     val resolved = remember(bundle, state, now, types) { resolveBundle(bundle, state, now, types) }
-    resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked, LocalPressed provides pressed) { RenderNode(it, onAction, modifier) } }
+    resolved?.let { CompositionLocalProvider(LocalBlocked provides blocked, LocalFrame provides frame) { RenderNode(it, onAction, modifier) } }
 }
 
 /** 색·글꼴·모양·여백은 모두 PickleTheme 토큰에서 읽는다. spacing·size 만 번들이 주는 dp 값이다. */
 @Composable
 fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: Modifier = Modifier) {
     val spacing = (node.num("spacing") ?: 0f).dp
+    val frame = LocalFrame.current
     when (node.type) {
-        "Column" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(spacing)) { Children(node, onAction) }
+        "Column" -> if (node.str("style") == "quote") {
+            val children = node.children.orEmpty()
+            QuoteBlock(children.firstOrNull()?.str("text").orEmpty(), modifier) { children.drop(1).forEach { RenderNode(it, onAction) } }
+        } else {
+            val table = frame != null && node.isRows()
+            if (table && frame?.ask == true) Rule()
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(if (table) PickleTheme.spacing.md else spacing)) { Children(node, onAction) }
+            // 금액 줄이 있으면 버튼과의 사이는 금액이 가른다.
+            if (table && frame?.ask == true && !node.hasAmount()) Rule()
+        }
         "PeerActions", "PendingActions", "PhoneActions" -> Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap)) { Children(node, onAction) }
-        "Row" -> Row(
-            modifier,
-            horizontalArrangement = Arrangement.spacedBy(spacing),
-            verticalAlignment = when (node.str("align")) {
-                "start" -> Alignment.Top
-                "end" -> Alignment.Bottom
-                else -> Alignment.CenterVertically
-            },
-        ) { RowChildren(node, onAction) }
-        "Card" -> BundleCard(node, onAction, modifier) {
+        "Row" -> {
+            val amount = node.children?.any { it.str("style") == "amount" } == true
+            if (frame?.ask == true && amount) Rule()
+            Row(
+                if (amount) modifier.fillMaxWidth() else modifier,
+                horizontalArrangement = Arrangement.spacedBy(if (frame == null) spacing else PickleTheme.spacing.lg),
+                verticalAlignment = when (node.str("align")) {
+                    "start" -> Alignment.Top
+                    "end" -> Alignment.Bottom
+                    else -> Alignment.CenterVertically
+                },
+            ) {
+                val pair = frame != null && node.children?.firstOrNull()?.str("style") == "caption"
+                CompositionLocalProvider(LocalPair provides pair) { RowChildren(node, onAction) }
+            }
+        }
+        "Card" -> if (frame != null) {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) { Children(node, onAction) }
+        } else BundleCard(node, onAction, modifier) {
             Column(
                 Modifier.padding(PickleTheme.spacing.cardPadding),
                 verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.cardGap),
@@ -140,15 +165,28 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
         "Text" -> {
             val text = node.str("text")
             when (node.str("style")) {
-                "title" -> Text(text, modifier, style = MaterialTheme.typography.titleMedium)
-                "caption" -> Text(text, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                "title" -> Text(text, modifier, style = if (frame != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
+                "amount" -> Text(text, modifier, style = PickleTheme.type.amount, textAlign = TextAlign.End)
+                "resultAnswered" -> ResultLine(ResultKind.Answered, text, modifier)
+                "resultOk" -> ResultLine(ResultKind.Succeeded, text, modifier)
+                "resultNo" -> ResultLine(ResultKind.Declined, text, modifier)
+                "resultFail" -> ResultLine(ResultKind.Failed, text, modifier)
+                "caption" -> Text(text, modifier, style = if (LocalPair.current) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 "negative" -> Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-                else -> Text(text, modifier, style = MaterialTheme.typography.bodyMedium)
+                else -> Text(
+                    text,
+                    modifier,
+                    style = when {
+                        LocalPair.current -> MaterialTheme.typography.titleMedium
+                        frame != null -> MaterialTheme.typography.bodyLarge
+                        else -> MaterialTheme.typography.bodyMedium
+                    },
+                )
             }
         }
         "Button" -> BundleButton(node, onAction, modifier)
         "SecretForm", "Takeover" -> Text("앱을 업데이트해 주세요", modifier, style = MaterialTheme.typography.bodyMedium)
-        "Icon" -> Text(node.str("emoji"), modifier, style = MaterialTheme.typography.titleLarge)
+        "Icon" -> if (frame == null) Text(node.str("emoji"), modifier, style = MaterialTheme.typography.titleLarge)
         "Spacer" -> Spacer(modifier.size((node.num("size") ?: 0f).dp))
         "Divider" -> HorizontalDivider(modifier, thickness = PickleTheme.sizes.divider, color = MaterialTheme.colorScheme.outlineVariant)
         "Progress" ->
@@ -200,15 +238,13 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
 @Composable
 private fun BundleButton(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: Modifier) {
     val action = node.action()
-    val enabled = action != null && !LocalBlocked.current(action)
-    val pressed = action != null && LocalPressed.current(action)
-    val full = modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).semantics { selected = pressed }
-    val onClick = { action?.let(onAction); Unit }
-    if (node.str("style") == "secondary") {
-        OutlinedButton(onClick, full, enabled = enabled) { ButtonLabel(node.str("text"), pressed) }
-    } else {
-        Button(onClick, full, enabled = enabled) { ButtonLabel(node.str("text"), pressed) }
-    }
+    PickleButton(
+        node.str("text"),
+        { action?.let(onAction) },
+        modifier.fillMaxWidth(),
+        if (node.str("style") == "secondary") ButtonKind.Outline else ButtonKind.Primary,
+        enabled = action != null && !LocalBlocked.current(action),
+    )
 }
 
 /** 작업 카드·파일 카드 바탕: 피클 말풍선과 같은 면, 그림자 없음. */
@@ -253,7 +289,14 @@ fun FileBadge(mime: String) {
 private fun RowScope.RowChildren(node: ResolvedNode, onAction: (BundleAction) -> Unit) {
     val children = node.children ?: return
     val longest = children.indices.maxByOrNull { children[it].str("text").length } ?: return
-    children.forEachIndexed { i, child -> RenderNode(child, onAction, if (i == longest) Modifier.weight(1f, fill = false) else Modifier.atMostHalf()) }
+    children.forEachIndexed { i, child ->
+        val modifier = when {
+            child.str("style") == "amount" -> Modifier.weight(1f)
+            i == longest && children.none { it.str("style") == "amount" } -> Modifier.weight(1f, fill = false)
+            else -> Modifier.atMostHalf()
+        }
+        RenderNode(child, onAction, modifier)
+    }
 }
 
 private fun Modifier.atMostHalf() = layout { measurable, constraints ->
@@ -267,14 +310,10 @@ private fun Children(node: ResolvedNode, onAction: (BundleAction) -> Unit) {
     node.children?.forEach { RenderNode(it, onAction) }
 }
 
+/** 줄만 담은 묶음(이름·값 표). */
+private fun ResolvedNode.isRows(): Boolean = !children.isNullOrEmpty() && children!!.all { it.type == "Row" }
+
+private fun ResolvedNode.hasAmount(): Boolean = str("style") == "amount" || children.orEmpty().any { it.hasAmount() }
+
 @Composable
-private fun ButtonLabel(text: String, pressed: Boolean) {
-    if (pressed) {
-        CircularProgressIndicator(
-            Modifier.padding(end = PickleTheme.spacing.sm).size(PickleTheme.sizes.iconSm),
-            color = LocalContentColor.current,
-            strokeWidth = PickleTheme.sizes.progressStroke,
-        )
-    }
-    Text(text)
-}
+private fun Rule() = HorizontalDivider(thickness = PickleTheme.sizes.divider, color = MaterialTheme.colorScheme.outlineVariant)

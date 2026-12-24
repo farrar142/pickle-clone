@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kr.co.sandcorp.pickle.R
@@ -86,7 +87,26 @@ private fun ChatState.isOpen(cardId: String): Boolean {
 internal val ChatItem.isInputCard: Boolean get() = bundleRef?.startsWith("vault-card@") == true
 
 /** 내가 답해야 하는 카드. 연결 제안은 급하지 않아 넣지 않는다. */
-internal fun ChatItem.isDecisionCard(state: ChatState): Boolean = isOpenCard(state) && bundleRef?.startsWith("connect-card@") != true
+internal fun ChatItem.isDecisionCard(state: ChatState): Boolean =
+    isOpenCard(state) && bundleRef?.startsWith("connect-card@") != true && !isAnswered(state)
+
+private fun ChatItem.isAnswered(state: ChatState): Boolean =
+    (cardId?.let { state.cards[it] }?.state as? JsonObject)?.let(state::awaitsAnswer) == true
+
+/** 이 카드에서 눌러 답을 보낸 선택지. */
+internal fun ChatState.pressedOption(card: JsonObject): JsonObject? {
+    val id = pressed[(card["requestId"] as? JsonPrimitive)?.content] ?: return null
+    return (card["options"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstOrNull { (it["id"] as? JsonPrimitive)?.content == id }
+}
+
+/**
+ * 답을 보내 확정을 기다리는 허락 카드라 버튼을 그리지 않는다. 끝내 확정이 없으면 버튼을 다시 열지만,
+ * 결제·주문처럼 `unconfirmedText` 가 있는 선택지는 두 번 하지 않게 열지 않는다.
+ */
+internal fun ChatState.awaitsAnswer(card: JsonObject): Boolean {
+    val requestId = (card["requestId"] as? JsonPrimitive)?.content ?: return false
+    return requestId in answering || (requestId in answerUnconfirmed && pressedOption(card)?.containsKey("unconfirmedText") == true)
+}
 
 /** 말풍선 목록: 바닥에 붙기, 위로 올리면 앞의 대화 이어 받기, 화면 밖의 답할 카드 표시. */
 @Composable
