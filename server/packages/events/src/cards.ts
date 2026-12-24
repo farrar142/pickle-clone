@@ -27,9 +27,16 @@ export interface PermissionCardState {
   requestId: string;
   emoji: string;
   title: string;
-  rows: Array<{ label: string; value: string }>;
-  options: Array<{ id: string; label: string }>;
+  /** 금액 줄은 `kind: 'amount'` 로 맨 뒤에 온다(#609). */
+  rows: Array<{ label: string; value: string; kind?: 'amount' }>;
+  /** `myAnswer`·`unconfirmedText` 는 눌렀지만 아직 반영되지 않은 동안 앱이 그린다. */
+  options: Array<{ id: string; label: string; myAnswer?: string; unconfirmedText?: string }>;
   status: 'open' | 'answered';
+  /** 답한 뒤의 첫 줄·그 종류·덧줄·내 답(`AnswerView`). */
+  resultText?: string;
+  result?: 'answered' | 'no';
+  resultNote?: string | null;
+  myAnswer?: string | null;
   answerText: string | null;
   answeredBy: 'button' | 'chat' | null;
   /** 바꾸는 말·새 부탁이 대신해 닫혔다(승인이 아니다). */

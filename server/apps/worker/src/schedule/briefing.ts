@@ -281,14 +281,14 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
     if (!locked) {
       const summary = include.mail !== false && live.summary ? (JSON.parse(live.summary) as Summary) : null;
       const shown = summary && summary.connections.every((id) => mailOk.has(id)) ? summary : null;
-      if (shown) sections.push({ title: '메일 요약', lines: shown.lines });
+      if (shown) sections.push({ title: '메일 요약', lines: shown.lines, external: true });
       const got = newestFirst((mails?.items ?? []).filter((m) => mailOk.has(m.connectionId)));
       const summarized = new Set(shown?.mails);
       const rest = got.filter((m) => !summarized.has(mailKey(m)));
       const head = rest.length < got.length ? '그 밖의 메일' : '밤사이 메일';
-      if (rest.length > 0) sections.push({ title: `${head} ${rest.length}통${got.length >= MAIL_SCAN ? ' 이상' : ''}`, lines: rest.slice(0, MAIL_SHOWN).map(mailLine) });
+      if (rest.length > 0) sections.push({ title: `${head} ${rest.length}통${got.length >= MAIL_SCAN ? ' 이상' : ''}`, lines: rest.slice(0, MAIL_SHOWN).map(mailLine), external: true });
       const today = (events?.items ?? []).filter((ev) => calendarOk.has(ev.connectionId)).sort((a, b) => a.start.getTime() - b.start.getTime());
-      if (today.length > 0) sections.push({ title: '오늘 일정', lines: today.slice(0, EVENT_SHOWN).map((ev) => eventLine(ev, timeZone)) });
+      if (today.length > 0) sections.push({ title: '오늘 일정', lines: today.slice(0, EVENT_SHOWN).map((ev) => eventLine(ev, timeZone)), external: true });
     }
     if (decisions.length > 0) sections.push({ title: '결정할 일', lines: decisions });
     const note = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 ? EMPTY_NOTE : null;

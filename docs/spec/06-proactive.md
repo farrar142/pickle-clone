@@ -492,6 +492,7 @@ stateDiagram-v2
 - 「예약한 작업」의 브리핑은 오늘 것을 이미 보냈으면 「오늘은 보냈어요」를 함께 보인다.
 - 알림 발신자(noreply 류, 「…알림」)는 사람으로 기억하지 않고, 보낸 적 없는 사람은 「주고받음」으로 적지 않는다.
 - 채팅 카드: `connect-card@1`, `calendar-add-card@1`, `briefing-card@1`.
+- 지금 내는 판은 `@2` 다(#609, [02 §5](02-autonomy.md) 「카드의 끝난 상태·금액·바깥 글」).
 - 알림: 브리핑(`type=briefing`), 예약(`type=schedule`), 다시 연결(`type=connection`). 지금 앱은 `taskId`·`cardId` 가 없는 작업 끝 알림을 버리므로 종류를 따로 둔다. 본문은 고정 문구이고 누르면 채팅이 열린다. 채널은 「아침 브리핑」「예약한 작업」.
 - 예약에서 온 작업의 끝과 `reminder`·`check_reply` 는 `type=schedule` 로 알린다. 작업 끝 알림을 꺼도 온다.
 - App Link 에 `/app/connect` 를 더한다. 열리지 않으면 로그인 때처럼 「앱에서 열기」 화면을 낸다.

@@ -51,7 +51,7 @@ const startWaiting = async (userId: string) => {
   await e.t.db.update(tasks).set({ handoff: { messages: [{ role: 'user', content: '기다려' }, { role: 'assistant', content: [{ type: 'tool-call', toolCallId: SEARCH.id, toolName: SEARCH.name, input: SEARCH.input }] }], calls: [SEARCH] } }).where(eq(tasks.id, t.taskId));
   const c = await collectEvents(e, userId);
   await e.queues.computerQueue.enqueue(t.taskId, userId);
-  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@1'));
+  await c.until(() => c.got.some((g) => g.type === 'card.created' && (g.payload as { bundleRef: string }).bundleRef === 'permission-card@2'));
   const succeeded = (cardId: string) => c.until(() => c.got.some((g) => g.type === 'card.patch' && (g.payload as { cardId: string }).cardId === cardId && JSON.stringify(g.payload).includes('"succeeded"')));
   return { ...t, succeeded };
 };

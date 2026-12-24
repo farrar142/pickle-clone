@@ -15,7 +15,7 @@ describe('번들 검증 오류 문구', () => {
   it('필수 속성·허용 값을 한국어로 알린다', () => {
     expect(messages(wrap({ type: 'Text' }))).toEqual(['/root 필수 속성이 없다: text']);
     expect(messages(wrap({ type: 'Text', text: 'x', style: 'huge' }))).toEqual([
-      '/root/style 허용되는 값이 아니다("title", "body", "caption", "negative")',
+      '/root/style 허용되는 값이 아니다("title", "body", "caption", "negative", "amount", "resultAnswered", "resultOk", "resultNo", "resultFail")',
     ]);
   });
   it('어느 오류에도 영어 ajv 문구가 남지 않는다', () => {
