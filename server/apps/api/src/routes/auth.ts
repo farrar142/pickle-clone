@@ -1,7 +1,8 @@
-import { and, eq, lt, ne, notInArray } from 'drizzle-orm';
+import { and, eq, lt, notInArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
 import { SELF_PROVIDER } from './selfAuth.js';
+import { PASSWORD_PROVIDER } from '../password/routes.js';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
 import { buildLoginUrl, PROVIDERS, randomToken, s256, type Provider } from '../idp.js';
@@ -105,7 +106,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       const [row] = await db
         .select({ userId: authIdentities.userId })
         .from(authIdentities)
-        .where(and(ne(authIdentities.provider, SELF_PROVIDER), eq(authIdentities.subject, subject)))
+        // 자체 로그인의 신원은 외부 신원이 아니다: subject 가 주소라 섞이면 남의 계정으로 들어간다.
+        .where(and(notInArray(authIdentities.provider, [SELF_PROVIDER, PASSWORD_PROVIDER]), eq(authIdentities.subject, subject)))
         .limit(1);
       return row?.userId ?? null;
     };
@@ -119,7 +121,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         const [legacy] = await tx
           .select({ provider: authIdentities.provider })
           .from(authIdentities)
-          .where(notInArray(authIdentities.provider, [SELF_PROVIDER, IDENTITY_PROVIDER]))
+          .where(notInArray(authIdentities.provider, [SELF_PROVIDER, PASSWORD_PROVIDER, IDENTITY_PROVIDER]))
           .limit(1);
         const providers = legacy ? [IDENTITY_PROVIDER, legacy.provider] : [IDENTITY_PROVIDER];
         await tx.insert(authIdentities).values(providers.map((provider) => ({ userId: user!.id, provider, subject, email })));

@@ -1,3 +1,4 @@
+import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
 
 export interface Config {
@@ -35,6 +36,8 @@ export interface Config {
   live: LiveConfig | null;
   /** 켠 로그인 방식(명세 09 §3). */
   loginMethods: LoginMethod[];
+  /** 자체 로그인(명세 09 §5). `password` 를 끄면 `null`. */
+  password: { inviteRequired: boolean; mail: MailConfig } | null;
   /** 접속 코드 로그인(명세 08 §16). `code` 를 끄면 `null`. */
   selfLogin: { accessCode: string } | null;
   /** 내 PC(명세 08 §17)를 쓰는 사용자 id. `*` 는 모두, 비면 꺼짐(PC API 는 404). */
@@ -138,6 +141,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const optionalBaseUrl = env.LOGIN_METHODS ? env.PUBLIC_BASE_URL : undefined;
   return {
     loginMethods,
+    password: loginMethods.includes('password') ? { inviteRequired: env.PASSWORD_SIGNUP_INVITE !== 'off', mail: loadMailConfig(env) } : null,
     selfLogin: loginMethods.includes('code') ? loadSelfLogin(env) : null,
     publicBaseUrl: (hasOidc ? required(env, 'PUBLIC_BASE_URL') : optionalBaseUrl || SELF_PUBLIC_BASE_URL).replace(/\/+$/, ''),
     authIssuer: oauth('PICKLE_AUTH_ISSUER').replace(/\/+$/, ''),
