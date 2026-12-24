@@ -76,7 +76,7 @@ docker compose -f compose.self.yaml logs setup
 
 ## 4. 폰에 앱 깔기
 
-폰의 브라우저로 [Releases](https://github.com/farrar142/pickle-clone/releases) 를 열고, 맨 위 판의 `pickle-self-….apk` 를 받아 설치한다. 「출처를 알 수 없는 앱」을 묻으면 그 브라우저에 허용한다.
+폰의 브라우저로 [최신 앱 릴리스](https://github.com/farrar142/pickle-clone/releases/latest)를 열고, `pickle-self-….apk` 를 받아 설치한다. 「출처를 알 수 없는 앱」을 묻으면 그 브라우저에 허용한다.
 
 ## 5. 붙기
 
