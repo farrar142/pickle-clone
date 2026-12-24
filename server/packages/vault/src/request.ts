@@ -32,6 +32,8 @@ export type VaultAskReason = 'wrong_password' | 'wrong_code';
 
 export interface VaultCardState {
   requestId: string;
+  /** 이 카드를 띄운 작업의 카드. 앱은 끝난 카드 위의 작업 카드를 한 줄로 줄인다. */
+  taskCardId?: string;
   form: VaultForm;
   site: string | null;
   label: string | null;

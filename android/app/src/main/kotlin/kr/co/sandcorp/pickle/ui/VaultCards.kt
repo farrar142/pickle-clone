@@ -164,11 +164,11 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
 
     // 서버가 닫은 카드는 서버의 말을 따른다. 내가 방금 한 것은 상태가 오기 전까지만 앱이 적는다.
     val ended = when {
-        status == "done" -> node.text("doneText") ?: doneText(form, once)
+        status == "done" -> node.text("doneText") ?: doneText(form, once, cardSite)
         // 서버가 시간이 지나 닫은 카드에는 말이 없다.
         status == "expired" -> node.text("doneText") ?: stringResource(R.string.vault_expired)
         status != "open" -> node.text("doneText")
-        actions.saved -> doneText(form, once)
+        actions.saved -> doneText(form, once, cardSite)
         actions.dismissed -> refused
         else -> null
     }
@@ -187,7 +187,9 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
         if (form == "secret" && site.isNotEmpty()) Muted(site)
         // 닫힌 뒤에도 무엇을 어디에 넣으려던 것인지는 남는다.
         if (cardSite != null) CardSiteRows(cardSite)
-        ended?.let { ResultLine(if (done) ResultKind.Succeeded else ResultKind.Declined, it) }
+        // 넣기로 한 것은 답이지 결제가 끝났다는 뜻이 아니다.
+        val doneKind = if (form == "card_site") ResultKind.Answered else ResultKind.Succeeded
+        ended?.let { ResultLine(if (done) doneKind else ResultKind.Declined, it) }
         if (open) {
             KeyGate(vault, subject) {
                 if (actions.error == VaultError.AccessOff) {
@@ -216,11 +218,11 @@ internal fun SecretFormCard(node: ResolvedNode, vault: Vault) {
 }
 
 @Composable
-private fun doneText(form: String?, once: Boolean): String = stringResource(
+private fun doneText(form: String?, once: Boolean, cardSite: CardSite?): String = stringResource(
     when (form) {
         "access" -> R.string.vault_access_done
         "code" -> R.string.vault_code_sent
-        "card_site" -> R.string.vault_confirmed
+        "card_site" -> if (cardSite?.purchaseTitle != null || cardSite?.purchaseLines?.isNotEmpty() == true) R.string.vault_confirmed_purchase else R.string.vault_confirmed
         "card" -> R.string.vault_card_saved
         "secret" -> if (once) R.string.vault_handed else R.string.vault_saved
         else -> R.string.vault_saved
@@ -329,7 +331,7 @@ private fun CardSiteRows(site: CardSite) {
 
 /** 라벨·값 한 줄. 값의 왼쪽 끝을 맞추고, 글씨를 크게 키우면 라벨 아래에 값을 둔다. */
 @Composable
-private fun LabelValues(rows: List<Pair<String, String>>) {
+internal fun LabelValues(rows: List<Pair<String, String>>) {
     val stacked = LocalDensity.current.fontScale > STACKED_FONT_SCALE
     val columnGap = PickleTheme.spacing.lg
     val rowGap = PickleTheme.spacing.sm

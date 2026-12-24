@@ -139,7 +139,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         val task = taskCardText(node)
         if (task != null) {
             val decision = state.items.any { it.isDecisionCard(state) }
-            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title))
+            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title), state.vaultEndedBelow(item))
             return
         }
     }
@@ -179,6 +179,14 @@ private fun ChatState.answeredBelow(taskItem: ChatItem, taskTitle: String): Bool
         val card = item.cardId?.let { cards[it] }?.state as? JsonObject ?: return@any false
         val title = (card["title"] as? JsonPrimitive)?.content ?: return@any false
         (card["status"] as? JsonPrimitive)?.content == "answered" && (taskTitle == title || taskTitle.endsWith(" $title"))
+    }
+
+/** 이 작업 카드가 띄운 금고 카드가 아래에서 끝났다. 금고 카드 제목은 작업 제목이 아니라서 작업 카드 id 로 잇는다. */
+private fun ChatState.vaultEndedBelow(taskItem: ChatItem): Boolean =
+    items.dropWhile { it.key != taskItem.key }.any { item ->
+        val card = item.cardId?.let { cards[it] }?.state as? JsonObject ?: return@any false
+        val owner = (card["taskCardId"] as? JsonPrimitive)?.content ?: return@any false
+        owner == taskItem.cardId && (card["status"] as? JsonPrimitive)?.content != "open"
     }
 
 /** 허락 카드. 답을 보낸 뒤 확정될 때까지는 버튼 대신 「내 답」과 진행을 보인다. */
