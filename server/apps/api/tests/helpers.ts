@@ -11,26 +11,17 @@ import { startFakeIdp, type CodeSpec, type FakeIdp } from './fakeIdp.js';
 
 export const TEST_ENV: NodeJS.ProcessEnv = {
   PUBLIC_BASE_URL: 'https://pickle.test',
+  PICKLE_AUTH_ISSUER: 'https://auth.test',
+  PICKLE_AUTH_CLIENT_ID: 'client-1',
+  PICKLE_AUTH_CLIENT_SECRET: 'secret-1',
+  PICKLE_AUTH_REDIRECT_URI: 'https://pickle.test/auth/callback',
   ANDROID_PACKAGE: 'app.pickleclone.test',
-  OIDC_PROVIDERS: 'main',
-  OIDC_MAIN_ISSUER: 'https://auth.test',
-  OIDC_MAIN_CLIENT_ID: 'client-1',
-  OIDC_MAIN_CLIENT_SECRET: 'secret-1',
-  OIDC_MAIN_REDIRECT_URI: 'https://pickle.test/auth/callback',
-  OIDC_MAIN_SUBJECT_KEY: 'oidc',
-  OIDC_MAIN_BUTTONS: 'google:Google로 계속하기,kakao:카카오로 계속하기',
-  OIDC_MAIN_BUTTON_GOOGLE_ENTRY: 'https://auth.test/login/google?next={authorize_path}',
-  OIDC_MAIN_BUTTON_KAKAO_ENTRY: 'https://auth.test/login/kakao?next={authorize_path}',
   SESSION_JWT_SECRET: 'test-secret-test-secret-test-secret-32',
   INVITE_TOKEN_TTL_SECONDS: '600',
   INVITE_CHECK_MAX_ATTEMPTS: '3',
   INVITE_CHECK_WINDOW_SECONDS: '600',
   REDIS_URL: process.env.TEST_REDIS_URL ?? 'redis://127.0.0.1:46379',
 };
-
-/** `TEST_ENV` 의 발급자를 그 자리에 띄운 가짜 발급자로 바꾼 설정값. */
-export const oidcAt = (issuer: string): Config['oidc'] =>
-  loadConfig(Object.fromEntries(Object.entries(TEST_ENV).map(([k, v]) => [k, k.startsWith('OIDC_') ? v!.replace('https://auth.test', issuer) : v]).concat([['OIDC_MAIN_ALLOW_HTTP', '1']])) as NodeJS.ProcessEnv).oidc;
 
 export function testConfig(over: Partial<Config> = {}): Config {
   return { ...loadConfig(TEST_ENV), ...over };
@@ -72,7 +63,7 @@ export async function createHarness(over: Partial<Config> = {}, deps: Partial<Ap
   const store = new MemoryStore();
   const idp = await startFakeIdp();
   const clock = { now: Date.parse('2026-12-21T00:00:00Z') };
-  const config = testConfig({ oidc: oidcAt(idp.url), ...over });
+  const config = testConfig({ authIssuer: idp.url, ...over });
   const app = buildApp({ ...deps, db: t.db, config, now: () => clock.now, redis, store, setupQueue: { enqueue: async (id) => void setups.push(id) },
     computerQueue: { enqueueResume: async (taskId, _userId, requestId) => void resumes.push({ taskId, requestId }) },
     chatQueue: {

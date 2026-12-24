@@ -1,13 +1,15 @@
-import { and, eq, lt } from 'drizzle-orm';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
+import { and, eq, lt, notInArray } from 'drizzle-orm';
+import type { FastifyInstance } from 'fastify';
+import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users, SELF_PROVIDER } from '@pickle/db';
+import { PASSWORD_PROVIDER } from '../password/routes.js';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
-import { randomToken, s256, type Identity } from '../idp.js';
-import type { OidcButton, OidcProvider } from '../oidcConfig.js';
+import { buildLoginUrl, PROVIDERS, randomToken, s256, type Provider } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { verifyInviteToken } from '../tokens.js';
 
+/** 외부 OIDC 신원의 `auth_identities.provider`. */
+const IDENTITY_PROVIDER = 'oidc';
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // SHA-256 을 base64url 로(패딩 없이)
 
 const START_MAX_PER_WINDOW = 60;
@@ -21,9 +23,7 @@ function isUniqueViolation(e: unknown): boolean {
 }
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
-  const { db, config, now, idps } = ctx;
-  const buttons = new Map<string, { provider: OidcProvider; button: OidcButton }>(config.oidc.flatMap((provider) => provider.buttons.map((button) => [button.id, { provider, button }] as const)));
-  const buttonIds = [...buttons.keys()].join(', ');
+  const { db, config, now, idp } = ctx;
   const ticketUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/ticket?${new URLSearchParams(q)}`;
   const fail = (code: string) => ticketUrl({ error: code });
 
@@ -34,8 +34,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const wait = startLimiter.hit(`ip:${req.ip}`);
     if (wait !== null) return sendError(reply, new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) }));
     const q = req.query as Record<string, string | undefined>;
-    const chosen = buttons.get(q.provider ?? '');
-    if (!chosen) return sendError(reply, new ApiError(400, 'invalid_request', `provider 는 ${buttonIds} 가운데 하나여야 한다.`));
+    const provider = q.provider as Provider | undefined;
+    if (!provider || !PROVIDERS.includes(provider)) return sendError(reply, new ApiError(400, 'invalid_request', 'provider 는 google 또는 kakao 여야 한다.'));
     if (!q.app_challenge || !CHALLENGE_RE.test(q.app_challenge)) return sendError(reply, new ApiError(400, 'invalid_request', 'app_challenge 가 올바르지 않다.'));
 
     let inviteId: string | null = null;
@@ -51,28 +51,19 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const state = randomToken();
     const nonce = randomToken();
     const codeVerifier = randomToken();
-    const { provider, button } = chosen;
-    let loginUrl: string;
-    try {
-      loginUrl = await idps.get(provider.name)!.loginUrl(button, { state, nonce, codeChallenge: s256(codeVerifier) });
-    } catch (e) {
-      req.log.warn({ err: e }, 'idp discovery 실패');
-      return reply.redirect(fail('server_error'), 302);
-    }
     await db.delete(authFlows).where(lt(authFlows.expiresAt, new Date(now())));
     await db.insert(authFlows).values({
       state,
       nonce,
       codeVerifier,
-      provider: provider.name,
       appChallenge: q.app_challenge,
       inviteId,
       expiresAt: new Date(now() + config.authFlowTtlSeconds * 1000),
     });
-    return reply.redirect(loginUrl, 302);
+    return reply.redirect(buildLoginUrl(config, provider, { state, nonce, codeChallenge: s256(codeVerifier) }), 302);
   });
 
-  const callback = async (req: FastifyRequest, reply: FastifyReply) => {
+  app.get('/auth/callback', async (req, reply) => {
     const q = req.query as Record<string, string | undefined>;
     reply.header('cache-control', 'no-store');
     reply.header('referrer-policy', 'no-referrer');
@@ -85,27 +76,16 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (q.error) return reply.redirect(fail(q.error === 'access_denied' ? 'access_denied' : 'server_error'), 302);
     if (!q.code) return reply.redirect(fail('server_error'), 302);
 
-    // 코드는 흐름을 시작한 발급자에서만 바꾼다. 다른 발급자의 돌아올 주소로 온 것은 거절한다.
-    // 발급자를 적기 전에 시작한 흐름은 경로로 고른다.
-    const path = req.url.split('?')[0]!;
-    const matching = config.oidc.filter((p) => new URL(p.redirectUri).pathname.endsWith(path));
-    const provider = flow.provider ? matching.find((p) => p.name === flow.provider) : matching.length === 1 ? matching[0] : undefined;
-    if (!provider) return reply.redirect(fail('server_error'), 302);
-
     let identity;
     try {
-      identity = await idps.get(provider.name)!.exchange(q.code, flow.codeVerifier, flow.nonce);
+      identity = await idp.exchange(q.code, flow.codeVerifier, flow.nonce);
     } catch (e) {
       req.log.warn({ err: e }, 'idp 교환 실패');
       return reply.redirect(fail('server_error'), 302);
     }
 
     try {
-      const userId = await resolveUser(provider, identity, flow.inviteId);
-      if (userId === 'issuer_mismatch') {
-        req.log.warn({ provider: provider.name }, '저장된 issuer 와 다른 발급자');
-        return reply.redirect(fail('server_error'), 302);
-      }
+      const userId = await resolveUser(identity.subject, identity.email, flow.inviteId);
       if (!userId) return reply.redirect(fail('invite_required'), 302);
       const [ticket] = await db
         .insert(authTickets)
@@ -116,22 +96,19 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       req.log.error({ err: e }, '로그인 처리 실패');
       return reply.redirect(fail('server_error'), 302);
     }
-  };
-  app.get('/auth/callback', callback);
-  app.get('/auth/callback/:name', callback);
+  });
 
-  /**
-   * 신원은 (`SUBJECT_KEY`, sub) 다. 이메일로는 잇지 않는다. 아는 신원이면 그 사용자, 아니면 초대로 가입.
-   * 초대가 없거나 이미 쓰였으면 null, 저장된 issuer 와 다르면 `issuer_mismatch`.
-   */
-  async function resolveUser(provider: OidcProvider, { subject, email }: Identity, inviteId: string | null): Promise<string | null> {
+  /** 아는 신원이면 그 사용자, 아니면 초대로 가입. 초대가 없거나 이미 쓰였으면 null. */
+  async function resolveUser(subject: string, email: string | null, inviteId: string | null): Promise<string | null> {
     const find = async () => {
-      const mine = and(eq(authIdentities.provider, provider.subjectKey), eq(authIdentities.subject, subject));
-      const [row] = await db.select({ userId: authIdentities.userId, issuer: authIdentities.issuer }).from(authIdentities).where(mine).limit(1);
-      if (!row) return null;
-      if (row.issuer === null) await db.update(authIdentities).set({ issuer: provider.issuer }).where(mine);
-      else if (row.issuer !== provider.issuer) return 'issuer_mismatch';
-      return row.userId;
+      // 앞 판 API 가 옛 공급자 값으로만 만든 사용자도 같은 사람이다.
+      const [row] = await db
+        .select({ userId: authIdentities.userId })
+        .from(authIdentities)
+        // 자체 로그인의 신원은 외부 신원이 아니다: subject 가 주소라 섞이면 남의 계정으로 들어간다.
+        .where(and(notInArray(authIdentities.provider, [SELF_PROVIDER, PASSWORD_PROVIDER]), eq(authIdentities.subject, subject)))
+        .limit(1);
+      return row?.userId ?? null;
     };
     const known = await find();
     if (known) return known;
@@ -139,7 +116,14 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     try {
       return await db.transaction(async (tx) => {
         const [user] = await tx.insert(users).values({ onboardingStep: 'terms' }).returning({ id: users.id });
-        await tx.insert(authIdentities).values({ userId: user!.id, provider: provider.subjectKey, subject, email, issuer: provider.issuer });
+        // 옛 공급자 행이 있는 DB 에서는 그 값으로도 남긴다: 배포 중이거나 되돌린 앞 판 API 가 이 사람을 찾는다.
+        const [legacy] = await tx
+          .select({ provider: authIdentities.provider })
+          .from(authIdentities)
+          .where(notInArray(authIdentities.provider, [SELF_PROVIDER, PASSWORD_PROVIDER, IDENTITY_PROVIDER]))
+          .limit(1);
+        const providers = legacy ? [IDENTITY_PROVIDER, legacy.provider] : [IDENTITY_PROVIDER];
+        await tx.insert(authIdentities).values(providers.map((provider) => ({ userId: user!.id, provider, subject, email })));
         if (!(await consumeInvite(tx, inviteId, user!.id, new Date(now())))) throw new SignupRejected();
         return user!.id;
       });
@@ -150,4 +134,5 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       throw e;
     }
   }
+
 }

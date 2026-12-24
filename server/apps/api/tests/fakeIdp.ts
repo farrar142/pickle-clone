@@ -25,12 +25,6 @@ export async function startFakeIdp(clientId = 'client-1', clientSecret = 'secret
 
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
-    if (req.method === 'GET' && url.pathname === '/.well-known/openid-configuration') {
-      res.setHeader('content-type', 'application/json').end(
-        JSON.stringify({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/.well-known/jwks.json`, token_endpoint_auth_methods_supported: ['client_secret_post'] }),
-      );
-      return;
-    }
     if (req.method === 'GET' && url.pathname === '/.well-known/jwks.json') {
       res.setHeader('content-type', 'application/json').end(JSON.stringify({ keys: [jwk] }));
       return;

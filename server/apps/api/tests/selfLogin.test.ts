@@ -15,7 +15,7 @@ describe('SELF_LOGIN 이 켜지는 조건', () => {
     expect(c.publicBaseUrl).toBe(SELF_PUBLIC_BASE_URL);
   });
 
-  it.each(['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_SECRET', 'OIDC_PROVIDERS'])('%s 가 하나라도 있으면 시작하지 않는다', (key) => {
+  it.each(['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_ID', 'PICKLE_AUTH_CLIENT_SECRET', 'PICKLE_AUTH_REDIRECT_URI'])('%s 가 하나라도 있으면 시작하지 않는다', (key) => {
     expect(() => loadConfig({ ...SELF_ENV, [key]: 'x' })).toThrow('함께 켤 수 없다');
   });
 
@@ -39,8 +39,8 @@ describe('POST /v1/auth/self', () => {
   let h: Harness;
   beforeAll(async () => {
     // 셀프 설정이 실제로 만드는 값(OAuth 칸이 빈 것)으로 앱이 서야 한다.
-    const { oidc, publicBaseUrl, loginMethods, selfLogin } = loadConfig(SELF_ENV);
-    h = await createHarness({ oidc, publicBaseUrl, loginMethods, selfLogin });
+    const { authIssuer, authClientId, authClientSecret, authRedirectUri, publicBaseUrl, loginMethods, selfLogin } = loadConfig(SELF_ENV);
+    h = await createHarness({ authIssuer, authClientId, authClientSecret, authRedirectUri, publicBaseUrl, loginMethods, selfLogin }, { idp: undefined });
   });
   afterAll(() => h.close());
 

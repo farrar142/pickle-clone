@@ -16,7 +16,7 @@ describe('LOGIN_METHODS', () => {
     expect(both.loginMethods).toEqual(['oidc', 'code']);
     expect(both.selfLogin).toEqual({ accessCode: CODE });
     const code = loadConfig({ ...BASE, LOGIN_METHODS: 'code', SELF_ACCESS_CODE: CODE });
-    expect([code.oidc, code.publicBaseUrl]).toEqual([[], SELF_PUBLIC_BASE_URL]);
+    expect([code.authIssuer, code.publicBaseUrl]).toEqual(['', SELF_PUBLIC_BASE_URL]);
     expect(loadConfig({ ...BASE, LOGIN_METHODS: 'code', SELF_ACCESS_CODE: CODE, PUBLIC_BASE_URL: 'https://pickle.test/' }).publicBaseUrl).toBe('https://pickle.test');
   });
 
