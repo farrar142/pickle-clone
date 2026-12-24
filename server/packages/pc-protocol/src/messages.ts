@@ -1,0 +1,112 @@
+import type { AskReason, BlockCode, PcLevel } from './judgment.js';
+import type { SignedCap } from './signing.js';
+import type { PcInput, PcToolName } from './tools.js';
+
+/** `GET /v1/pc/ws?pc={pcId}` 의 글 프레임(JSON). 서버가 받는 프레임은 64KB 를 넘지 않는다. */
+export const WS_PATH = '/v1/pc/ws';
+/** 이보다 큰 결과는 WebSocket 대신 `POST /v1/pc/uploads/{uploadId}` 로 올린다(UTF-8 JSON 바이트). */
+export const INLINE_RESULT_LIMIT = 32 * 1024;
+export const UPLOAD_LIMIT = 16 * 1024 * 1024;
+/** 연결이 끊긴 요청을 다시 붙기를 기다리는 시간. 넘으면 `offline` 이다. */
+export const RECONNECT_GRACE_MS = 2 * 60 * 1000;
+
+export const CLOSE = {
+  unauthorized: 4401,
+  revoked: 4403,
+  authTimeout: 4408,
+  /** 같은 PC 가 다시 접속해 앞 연결을 닫는다. */
+  replaced: 4409,
+  upgradeRequired: 4426,
+} as const;
+
+/** 요청 하나(명세 08 §8 의 그림). */
+export interface PcCall {
+  /** 요청 id. 답과 멈춤이 이 값을 가리킨다. */
+  id: string;
+  taskId: string;
+  /** `task_steps.seq`. PC 는 (taskId, seq, 입력 해시)마다 한 번만 실행한다. */
+  seq: number;
+  tool: PcToolName;
+  input: PcInput;
+  /** 서버가 말한 수준(전화에서 온 일의 낮춤이 들어간 값). */
+  level: PcLevel;
+  tainted: boolean;
+  /** 물음에 대한 폰의 서명. */
+  approval?: PcApproval;
+}
+
+export interface PcApproval {
+  nonce: string;
+  signature: string;
+}
+
+export interface PcAsk {
+  nonce: string;
+  /** epoch ms. */
+  expiresAt: number;
+  folder: string;
+  reasons: AskReason[];
+}
+
+export interface PcOutput {
+  /** 모델에게 돌려줄 글. PC 가 가린 뒤의 것. */
+  text: string;
+  label?: string;
+  image?: { mime: string; data: string };
+  /** `pc_send_file` 의 파일(base64). */
+  file?: { name: string; mime: string; data: string };
+  /** 브라우저 도구가 끝난 뒤의 주소. */
+  pageUrl?: string;
+  receipts?: string[];
+  exitCode?: number;
+  truncated?: boolean;
+}
+
+export const REJECT_CODES = ['bad_signature', 'expired', 'unknown_nonce', 'seq_mismatch', 'stopped'] as const;
+export type RejectCode = (typeof REJECT_CODES)[number];
+
+/** PC 의 답. 모든 답이 `tainted` 를 싣고, worker 는 켜진 것을 `tasks.tainted` 에 저장한다. */
+export type PcResult = { tainted: boolean } & (
+  | { status: 'done'; ok: boolean; output: PcOutput }
+  | { status: 'ask'; ask: PcAsk }
+  | { status: 'blocked'; code: BlockCode; reason: string }
+  /** 서명·순번이 맞지 않아 실행하지 않았거나 멈췄다. */
+  | { status: 'rejected'; code: RejectCode; reason: string }
+  /** 시작한 적은 있는데 결과를 모른다. 다시 실행하지 않는다. */
+  | { status: 'unknown' }
+);
+
+export type ServerFrame =
+  | { type: 'challenge'; nonce: string }
+  /** 접속이 받아들여졌다. `cap` 은 서버가 가진 마지막 상한. */
+  | { type: 'ready'; cap: SignedCap | null }
+  | { type: 'cap'; cap: SignedCap }
+  /** 앱에서 끊었다. PC 는 저장한 열쇠를 지운다. */
+  | { type: 'revoked' }
+  | ({ type: 'request'; uploadId: string } & PcCall)
+  | { type: 'cancel'; id: string };
+
+export type AgentFrame =
+  | { type: 'auth'; pcId: string; signature: string; version: string }
+  | { type: 'response'; id: string; result: PcResult }
+  /** 결과를 그 요청의 `uploadId` 로 올렸다. */
+  | { type: 'uploaded'; id: string };
+
+/** `request` 프레임의 `PcCall` 칸만. */
+export function toCall(frame: PcCall): PcCall {
+  const { id, taskId, seq, tool, input, level, tainted, approval } = frame;
+  return { id, taskId, seq, tool, input, level, tainted, ...(approval ? { approval } : {}) };
+}
+
+/** 점으로 나눈 판 번호 비교. `version` 이 `min` 보다 낮으면 true. `min` 이 비면 늘 false. */
+export function isOlderVersion(version: string, min: string): boolean {
+  if (!min) return false;
+  const a = version.split('.').map(Number);
+  const b = min.split('.').map(Number);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const [x, y] = [a[i] ?? 0, b[i] ?? 0];
+    if (Number.isNaN(x)) return true;
+    if (x !== y) return x < y;
+  }
+  return false;
+}
