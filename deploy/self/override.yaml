@@ -96,6 +96,8 @@ services:
       - self:/self:ro
     networks: !override [data, default, launcher, claude-bridge]
     depends_on: !override
+      # 다리를 켰으면 worker 가 뜰 때 이름이 풀려야 한다(server/entrypoint.sh).
+      claude-bridge: { condition: service_started, required: false }
       setup: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       minio: { condition: service_started }

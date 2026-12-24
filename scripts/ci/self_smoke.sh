@@ -17,6 +17,8 @@ if [ "${SELF_BRIDGE:-}" = 1 ]; then
   expect="다리를 거친 답"
   printf '%s\n' COMPOSE_PROFILES=claude-bridge CLAUDE_CODE_OAUTH_TOKEN=fake-oauth-token >"$tmp/env"
 else
+  # 셸에 구독 토큰이 있어도 다리를 켜지 않았으면 연습용 모델이 답해야 한다.
+  export CLAUDE_CODE_OAUTH_TOKEN=fake-shell-token
   printf '%s\n' COMPOSE_PROFILES=stub ANTHROPIC_BASE_URL=http://dev-llm:8092/v1 \
     ANTHROPIC_API_KEY=fake-dev-llm-key DEV_LLM_ALLOW=1 >"$tmp/env"
 fi
