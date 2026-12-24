@@ -102,6 +102,7 @@
     <string name="chat_older_start">대화의 처음</string>
     <string name="chat_card_waiting">답할 카드</string>
     <string name="chat_ask_needed">내 허락이 필요해요</string>
+    <string name="chat_takeover_needed">직접 해 주세요</string>
     <string name="connect_retry">다시 시도</string>
     <string name="chat_typing">입력 중</string>
     <string name="chat_pending">보내는 중</string>
