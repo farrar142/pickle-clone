@@ -1,22 +1,15 @@
 package kr.co.sandcorp.pickle.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,11 +22,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.AddButton
+import kr.co.sandcorp.pickle.designsystem.BottomDock
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.Chevron
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.LoadFailed
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
+import kr.co.sandcorp.pickle.designsystem.PickleIcons
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
+import kr.co.sandcorp.pickle.designsystem.Progress
+import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.vault.KeyState
 import kr.co.sandcorp.pickle.vault.SetupSubject
@@ -82,7 +88,7 @@ internal fun SecretItems(vault: Vault, editing: String?, onEdit: (String?) -> Un
         empty = R.string.vault_secrets_empty,
         add = R.string.vault_secret_add,
         title = { item -> item.label.orEmpty() },
-        subtitle = { null },
+        subtitle = { item -> item.sites?.joinToString(" · ") },
         newItem = { done -> AddSecret(vault, done) },
         openItem = { item, done -> SecretDetail(vault, item, done) },
     )
@@ -120,24 +126,30 @@ private fun VaultItemList(
     if (editing == ACCESS_LOG) return AccessLogScreen(vault)
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
-            null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            is VaultResult.Failed -> Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                VaultErrorText(s.error, R.string.vault_load_failed)
-                TextButton(onClick = { items = null; attempt++ }) { Text(stringResource(R.string.connect_retry)) }
-            }
+            null -> Progress(Modifier.align(Alignment.Center))
+            is VaultResult.Failed -> LoadFailed(stringResource(vaultMessage(s.error, R.string.vault_load_failed)), { items = null; attempt++ })
             is VaultResult.Ok -> {
                 val done = { onEdit(null) }
                 val item = s.value.firstOrNull { it.id == editing }
                 when {
-                    editing == NEW_ITEM -> Form { KeyGate(vault, subject) { newItem(done) } }
-                    item != null -> Form { KeyGate(vault, subject) { openItem(item, done) } }
+                    editing == NEW_ITEM -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { newItem(done) }
+                    item != null -> KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) { openItem(item, done) }
                     else -> Form {
-                        AccessLogRow { onEdit(ACCESS_LOG) }
-                        if (s.value.isEmpty()) Text(stringResource(empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        for (row in s.value) ItemRow(title(row), subtitle(row)) { onEdit(row.id) }
-                        KeyGate(vault, subject) {
-                            Button(onClick = { onEdit(NEW_ITEM) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(add)) }
+                        if (s.value.isEmpty()) {
+                            Text(
+                                stringResource(empty),
+                                Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.xxxl),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                         }
+                        for (row in s.value) ListRow(title(row), detail = subtitle(row), onClick = { onEdit(row.id) }, trailing = { Chevron() })
+                        KeyGate(vault, subject, Modifier.padding(PickleTheme.spacing.screenHorizontal)) {
+                            AddButton(stringResource(add), { onEdit(NEW_ITEM) })
+                        }
+                        AccessLogRow { onEdit(ACCESS_LOG) }
+                        AdminNote()
                     }
                 }
             }
@@ -147,27 +159,33 @@ private fun VaultItemList(
 
 /** 세 목록 화면에서 접근 기록으로 가는 줄. */
 @Composable
-internal fun AccessLogRow(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    ItemRow(stringResource(R.string.vault_log_title), null, modifier, onClick)
+internal fun AccessLogRow(onClick: () -> Unit) {
+    ListRow(stringResource(R.string.vault_log_title), onClick = onClick, trailing = { Chevron() })
 }
 
 @Composable
-private fun Form(content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
-        content = content,
+internal fun AdminNote() {
+    Text(
+        stringResource(R.string.vault_admin_can_see),
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 
 @Composable
-private fun ItemRow(title: String, subtitle: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun Form(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()), content = content)
+}
+
+/** 화면 좌우 여백 안의 입력·글 묶음. 줄·구역 제목은 스스로 여백을 둔다. */
+@Composable
+private fun Padded(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button, onClick = onClick).padding(vertical = PickleTheme.spacing.md),
-    ) {
-        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
+        Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
+        content = content,
+    )
 }
 
 /** 한 항목의 저장·삭제. 끝나면 [onDone]. */
@@ -214,18 +232,16 @@ private fun ItemError(error: VaultError?) {
 @Composable
 private fun DeleteButton(label: Int, question: String, enabled: Boolean, onConfirm: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
-    TextButton(onClick = { confirming = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(label), color = MaterialTheme.colorScheme.error)
-    }
+    PickleButton(stringResource(label), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled)
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text(question) },
-            text = { Text(stringResource(R.string.vault_irreversible)) },
-            confirmButton = {
-                TextButton(onClick = { confirming = false; onConfirm() }) { Text(stringResource(label), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) } },
+        PickleConfirmDialog(
+            title = question,
+            confirm = stringResource(label),
+            onConfirm = { confirming = false; onConfirm() },
+            onDismiss = { confirming = false },
+            message = stringResource(R.string.vault_irreversible),
+            dismiss = stringResource(R.string.cancel),
+            danger = true,
         )
     }
 }
@@ -234,17 +250,24 @@ private fun DeleteButton(label: Int, question: String, enabled: Boolean, onConfi
 private fun AddCard(vault: Vault, onDone: () -> Unit) {
     val card = remember { CardFieldsState() }
     val actions = rememberItemActions(vault, SetupSubject.CARD, onDone)
-    CardFields(card, vault, !actions.busy)
-    ItemError(actions.error)
-    Button(
-        onClick = {
-            card.checked = true
-            if (vault.cardProblems(card.input()).isEmpty()) actions.run { card.note(vault.saveCard(null, card.input())) }
-        },
-        enabled = !actions.busy,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(stringResource(R.string.vault_update))
+    Column(Modifier.fillMaxSize()) {
+        Form(Modifier.weight(1f)) {
+            Padded {
+                CardFields(card, vault, !actions.busy)
+                ItemError(actions.error)
+            }
+        }
+        BottomDock {
+            PickleButton(
+                stringResource(R.string.vault_update),
+                {
+                    card.checked = true
+                    if (vault.cardProblems(card.input()).isEmpty()) actions.run { card.note(vault.saveCard(null, card.input())) }
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !actions.busy,
+            )
+        }
     }
 }
 
@@ -252,15 +275,24 @@ private fun AddCard(vault: Vault, onDone: () -> Unit) {
 private fun CardDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
     val actions = rememberItemActions(vault, SetupSubject.CARD, onDone)
     val name = stringResource(R.string.vault_card_tail, item.card?.last4.orEmpty())
-    Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-    item.card?.let {
-        Text(expiryText(vault, it.exp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(it.holder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Form {
+        Padded { Text(name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
+        item.card?.let {
+            ListRow(stringResource(R.string.vault_card_expiry), trailing = { Value(expiryText(vault, it.exp)) })
+            ListRow(stringResource(R.string.vault_card_holder), trailing = { Value(it.holder) })
+        }
+        Padded {
+            ItemError(actions.error)
+            DeleteButton(R.string.vault_card_delete, stringResource(R.string.vault_card_delete_confirm, item.card?.last4.orEmpty()), !actions.busy) {
+                actions.run { vault.deleteItem(item.id) }
+            }
+        }
     }
-    ItemError(actions.error)
-    DeleteButton(R.string.vault_card_delete, stringResource(R.string.vault_card_delete_confirm, item.card?.last4.orEmpty()), !actions.busy) {
-        actions.run { vault.deleteItem(item.id) }
-    }
+}
+
+@Composable
+private fun Value(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** 쓰이는 곳의 목록과 아직 더하지 않고 적어 둔 사이트. */
@@ -285,19 +317,22 @@ private class SitesState(initial: List<String>) {
     }
 }
 
-/** 쓰이는 곳의 목록과 「사이트 추가」·「지우기」. */
+/** 쓰이는 곳의 목록과 「사이트 추가」·「목록에서 빼기」. */
 @Composable
 private fun SiteEditor(state: SitesState, enabled: Boolean, error: Int?) {
-    Text(stringResource(R.string.vault_sites), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+    SectionTitle(stringResource(R.string.vault_sites))
     for (site in state.added) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(site, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            TextButton(onClick = { state.added -= site }, enabled = enabled) { Text(stringResource(R.string.vault_site_remove)) }
-        }
+        ListRow(site, trailing = { PickleButton(stringResource(R.string.vault_site_remove), { state.added -= site }, kind = ButtonKind.TextDanger, enabled = enabled) })
     }
-    if (state.added.size < MAX_SITES) {
-        SecureField(state.input, { state.input = it }, stringResource(R.string.vault_site), keyboardType = KeyboardType.Uri, enabled = enabled, error = error?.let { stringResource(it) })
-        TextButton(onClick = state::commit, enabled = enabled && siteOf(state.input) != null) { Text(stringResource(R.string.vault_site_add)) }
+    Padded {
+        if (state.added.isNotEmpty()) Text(stringResource(R.string.vault_site_remove_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (state.added.size < MAX_SITES) {
+            SecureField(state.input, { state.input = it }, stringResource(R.string.vault_site), keyboardType = KeyboardType.Uri, enabled = enabled, error = error?.let { stringResource(it) })
+            PickleButton(
+                stringResource(R.string.vault_site_add), state::commit, Modifier.fillMaxWidth(), ButtonKind.Outline,
+                enabled = enabled && siteOf(state.input) != null, icon = PickleIcons.Add,
+            )
+        }
     }
 }
 
@@ -321,22 +356,33 @@ private fun AddSecret(vault: Vault, onDone: () -> Unit) {
         !VaultValues.isStoredValue(value) -> R.string.vault_value_wrong
         else -> null
     }
-    SecureField(label, { label = it }, stringResource(R.string.vault_secret_label), enabled = !actions.busy, error = labelProblem?.takeIf { checked }?.let { stringResource(it) })
-    SecureField(value, { value = it }, stringResource(R.string.vault_value), secret = true, enabled = !actions.busy, error = valueProblem?.takeIf { checked }?.let { stringResource(it) })
-    SiteEditor(sites, !actions.busy, sites.problem?.takeIf { checked })
-    AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
-    ItemError(actions.error)
-    Button(
-        onClick = {
-            checked = true
-            if (labelProblem == null && valueProblem == null && sites.problem == null) {
-                sites.commit()
-                actions.run { vault.saveSecret(null, label, value, sites.added, allowPlain) }
+    Column(Modifier.fillMaxSize()) {
+        Form(Modifier.weight(1f)) {
+            Padded {
+                SecureField(label, { label = it }, stringResource(R.string.vault_secret_label), enabled = !actions.busy, error = labelProblem?.takeIf { checked }?.let { stringResource(it) })
+                SecureField(value, { value = it }, stringResource(R.string.vault_value), secret = true, enabled = !actions.busy, error = valueProblem?.takeIf { checked }?.let { stringResource(it) })
             }
-        },
-        enabled = !actions.busy,
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(stringResource(R.string.vault_update)) }
+            SiteEditor(sites, !actions.busy, sites.problem?.takeIf { checked })
+            Padded {
+                AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
+                ItemError(actions.error)
+            }
+        }
+        BottomDock {
+            PickleButton(
+                stringResource(R.string.vault_update),
+                {
+                    checked = true
+                    if (labelProblem == null && valueProblem == null && sites.problem == null) {
+                        sites.commit()
+                        actions.run { vault.saveSecret(null, label, value, sites.added, allowPlain) }
+                    }
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !actions.busy,
+            )
+        }
+    }
 }
 
 @Composable
@@ -350,32 +396,47 @@ private fun SecretDetail(vault: Vault, item: VaultItemView, onDone: () -> Unit) 
     val scope = rememberCoroutineScope()
     val label = item.label.orEmpty()
 
-    Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-    revealed?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
-        ?: TextButton(onClick = {
-            scope.launch {
-                when (val r = vault.reveal(item)) {
-                    is VaultResult.Ok -> revealed = r.value
-                    is VaultResult.Failed -> revealError = r.error
-                }
+    Form {
+        Padded { Text(label, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) }
+        val shown = revealed
+        if (shown != null) {
+            ListRow(shown)
+        } else {
+            ListRow(stringResource(R.string.vault_value_hidden), trailing = {
+                PickleButton(
+                    stringResource(R.string.vault_reveal),
+                    {
+                        scope.launch {
+                            when (val r = vault.reveal(item)) {
+                                is VaultResult.Ok -> revealed = r.value
+                                is VaultResult.Failed -> revealError = r.error
+                            }
+                        }
+                    },
+                    kind = ButtonKind.Text,
+                )
+            })
+        }
+        revealError?.let { error -> Padded { VaultErrorText(error, R.string.vault_load_failed) } }
+        SiteEditor(sites, !actions.busy, sites.problem?.takeIf { checked })
+        Padded {
+            AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
+            ItemError(actions.error)
+            PickleButton(
+                stringResource(R.string.vault_update),
+                {
+                    checked = true
+                    if (sites.problem == null) {
+                        sites.commit()
+                        actions.run { vault.updateSecret(item, sites.added, allowPlain) }
+                    }
+                },
+                Modifier.fillMaxWidth(),
+                enabled = !actions.busy && (sites.added != item.sites || sites.input.isNotBlank() || allowPlain != item.allowPlain),
+            )
+            DeleteButton(R.string.vault_secret_delete, stringResource(R.string.vault_secret_delete_confirm, label), !actions.busy) {
+                actions.run { vault.deleteItem(item.id) }
             }
-        }) { Text(stringResource(R.string.vault_reveal)) }
-    revealError?.let { VaultErrorText(it, R.string.vault_load_failed) }
-    SiteEditor(sites, !actions.busy, sites.problem?.takeIf { checked })
-    AllowPlainRow(allowPlain, !actions.busy) { allowPlain = it }
-    ItemError(actions.error)
-    Button(
-        onClick = {
-            checked = true
-            if (sites.problem == null) {
-                sites.commit()
-                actions.run { vault.updateSecret(item, sites.added, allowPlain) }
-            }
-        },
-        enabled = !actions.busy && (sites.added != item.sites || sites.input.isNotBlank() || allowPlain != item.allowPlain),
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(stringResource(R.string.vault_update)) }
-    DeleteButton(R.string.vault_secret_delete, stringResource(R.string.vault_secret_delete_confirm, label), !actions.busy) {
-        actions.run { vault.deleteItem(item.id) }
+        }
     }
 }
