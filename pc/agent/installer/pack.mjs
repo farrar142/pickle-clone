@@ -27,7 +27,10 @@ const bundled = await build({
 });
 if (Object.values(bundled.metafile.outputs).some((o) => o.imports.some((i) => i.path === 'playwright-core'))) {
   const computer = createRequire(join(agent, '../../server/packages/computer/package.json'));
-  cpSync(dirname(computer.resolve('playwright-core/package.json')), join(out, 'app/node_modules/playwright-core'), { recursive: true, dereference: true });
+  const copied = join(out, 'app/node_modules/playwright-core');
+  // filter 가 없으면 Node 22 의 cpSync 는 윈도우의 한글 경로에 폴더를 제대로 옮기지 못한다.
+  cpSync(dirname(computer.resolve('playwright-core/package.json')), copied, { recursive: true, dereference: true, filter: () => true });
+  if (!existsSync(join(copied, 'package.json'))) throw new Error(`playwright-core 가 묶음에 없다: ${copied}`);
 }
 writeFileSync(join(out, 'app/package.json'), '{"type":"module"}\n');
 cpSync(join(agent, '../extension'), join(out, 'extension'), { recursive: true, filter: (path) => !/[\\/](tests|node_modules)([\\/]|$)/.test(path) });
