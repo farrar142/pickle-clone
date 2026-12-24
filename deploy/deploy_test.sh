@@ -11,17 +11,30 @@ cat >"$tmp/bin/docker" <<'MOCK'
 #!/usr/bin/env bash
 echo "$*" >>"$CALLS"
 echo "${COMPUTER_IMAGE-.env}" >>"$CALLS.image"
-# FAIL_ON 이 인자에 들어 있으면 그 호출이 실패한다.
-if [ -n "${FAIL_ON:-}" ] && [[ " $* " == *"$FAIL_ON"* ]]; then exit 7; fi
+# FAIL_ON 이 인자에 들어 있으면 그 호출이 실패한다. FLAKY=1 이면 처음 한 번만. FAIL_MSG 는 그때 stderr 에 남길 말.
+if [ -n "${FAIL_ON:-}" ] && [[ " $* " == *"$FAIL_ON"* ]]; then
+  if [ -z "${FLAKY:-}" ] || [ ! -e "$CALLS.failed" ]; then
+    : >"$CALLS.failed"
+    [ -z "${FAIL_MSG:-}" ] || echo "$FAIL_MSG" >&2
+    exit 7
+  fi
+fi
 exit 0
 MOCK
-chmod +x "$tmp/bin/docker"
+# 쉬지 않고 몇 초였는지만 남긴다.
+cat >"$tmp/bin/sleep" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >>"$CALLS.sleep"
+MOCK
+chmod +x "$tmp/bin/docker" "$tmp/bin/sleep"
 
 pass=0 fail=0
 # 이름, 기대 종료코드, 기대 호출 줄 수, FAIL_ON, [APP_IMAGE 비움]
 run() {
   local name="$1" want_rc="$2" want_calls="$3" fail_on="$4" app="${5-ghcr.io/example/app:abc}"
   : >"$tmp/calls"
+  : >"$tmp/calls.sleep"
+  rm -f "$tmp/calls.failed"
   local rc=0
   env PATH="$tmp/bin:$PATH" CALLS="$tmp/calls" FAIL_ON="$fail_on" APP_IMAGE="$app" PICKLE_DEPLOY_DIR="$tmp/dir" \
     bash "$deploy" >"$tmp/out" 2>&1 || rc=$?
@@ -46,8 +59,24 @@ if [ "$got" = "$expected" ]; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo "실패: 단계 순서"; printf '  | %s\n' "$got"
 fi
 # 교체 전 실패는 1 이고 뒤 단계를 부르지 않는다
-run 'pull 실패' 1 1 'pull api'
-run '컴퓨터 이미지 pull 실패' 1 2 'pull computer-image'
+# 받기는 모두 3번까지. 끝내 안 되면 뒤 단계를 부르지 않는다
+slept() { tr '\n' ' ' <"$tmp/calls.sleep"; }
+check() { # 이름, 조건 명령
+  local name="$1"
+  shift
+  if "$@"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "실패: $name"; sed 's/^/  | /' "$tmp/out" "$tmp/calls"; fi
+}
+run 'pull 끝내 실패' 1 3 'pull api'
+check '끝내 실패하면 두 번 쉰다' [ "$(slept)" = '5 10 ' ]
+run '컴퓨터 이미지 pull 끝내 실패' 1 4 'pull computer-image'
+FLAKY=1 run 'pull 이 한 번 끊기고 성공' 0 8 'pull api'
+check '다시 받은 것을 한 줄 남긴다' [ "$(grep -c '다시 받는다(2/3)' "$tmp/out")" = 1 ]
+FLAKY=1 run '컴퓨터 이미지 pull 이 한 번 끊기고 성공' 0 8 'pull computer-image'
+for message in 'manifest unknown' 'pull access denied' 'unauthorized: authentication required' 'failed to resolve reference: not found'; do
+  FAIL_MSG="$message" run "다시 해도 같은 실패: $message" 1 1 'pull api'
+  check "쉬지 않고 docker 의 말은 그대로: $message" [ "$(slept)|$(grep -c "$message" "$tmp/out")" = '|1' ]
+done
+PICKLE_PULL_RETRY_SECONDS=0 run '늘어나는 시간의 한도' 1 1 'pull api'
 run '인프라 올림 실패' 1 3 'up -d --wait db'
 run '버킷 단계 실패' 1 4 'vault-setup'
 run '마이그레이션 실패' 1 5 'api migrate'

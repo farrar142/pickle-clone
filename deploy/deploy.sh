@@ -6,6 +6,8 @@
 # .env 에 LIVE_PUBLIC_URL 이 있으면 docker-compose.live.yml 을 겹쳐 live·coturn 도 올린다(직접 조작). 없으면 겹치지 않는다.
 # .env 에 LIVEKIT_PUBLIC_URL 이 있으면 docker-compose.voice.yml 을 겹쳐 livekit·voice 도 올린다(통화). 없으면 겹치지 않는다.
 # 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault·api·worker·launcher 교체 → 헬스.
+# 이미지 받기는 모두 3번까지 다시 한다(교체 전이라 서비스는 그대로다). 이미지가 없음·권한 없음은 바로 끝낸다.
+# 다시 받기에 더 쓰는 시간은 두 받기를 합쳐 PICKLE_PULL_RETRY_SECONDS(기본 600초)까지다.
 # vault-node 는 이미지·설정이 같으면 다시 만들어지지 않는다(다시 만들면 켜 둔 접근이 사라진다).
 # 종료 코드: 1 교체 전에 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 # 실패 출력은 PR 댓글에 실릴 수 있다 — 경로·주소·환경 값을 찍지 않는다.
@@ -52,17 +54,40 @@ if has_value LIVEKIT_PUBLIC_URL; then
   files+=(-f "$repo/docker-compose.voice.yml")
   voice=(livekit voice)
 fi
+dc=(docker compose -p pickle-clone "${files[@]}" --project-directory "$PICKLE_DEPLOY_DIR")
 compose() {
-  docker compose -p pickle-clone "${files[@]}" --project-directory "$PICKLE_DEPLOY_DIR" "$@"
+  "${dc[@]}" "$@"
+}
+
+retry_left="${PICKLE_PULL_RETRY_SECONDS:-600}"
+pull_errors="$(mktemp)"
+trap 'rm -f "$pull_errors"' EXIT
+pull_images() {
+  local try wait began cmd
+  for try in 1 2 3; do
+    cmd=("${dc[@]}")
+    # 다시 받기가 멈춰 있으면 남은 시간에 끊는다.
+    if [ "$try" -gt 1 ] && command -v timeout >/dev/null; then cmd=(timeout -k 10 "$retry_left" "${cmd[@]}"); fi
+    began=$SECONDS
+    # stdout 은 그대로 두고 stderr 만 남겨 까닭을 본다.
+    { "${cmd[@]}" "$@" 2>&1 1>&3 | tee "$pull_errors" >&2; } 3>&1 && return 0
+    if [ "$try" -gt 1 ]; then retry_left=$((retry_left - (SECONDS - began))); fi
+    wait=$((try * 5))
+    [ "$try" -lt 3 ] && [ "$retry_left" -gt "$wait" ] || return 1
+    ! grep -qiE 'manifest unknown|manifest .*not found|: not found|repository does not exist|unauthorized|denied|authentication required|invalid reference format|no matching manifest|no space left' "$pull_errors" || return 1
+    echo "이미지 받기에 실패해 ${wait}초 뒤 다시 받는다($((try + 1))/3)" >&2
+    sleep "$wait"
+    retry_left=$((retry_left - wait))
+  done
 }
 
 # 모델 다리는 .env 의 COMPOSE_PROFILES 에 켠 배포에만 받고 올린다.
 bridge=()
 if grep -qE '^COMPOSE_PROFILES=.*claude-bridge' "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then bridge=(claude-bridge); fi
 
-compose pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${turn[@]+"${turn[@]}"} ${voice[@]+"${voice[@]}"} || exit 1
+pull_images pull api db redis minio vault-node ${bridge[@]+"${bridge[@]}"} ${turn[@]+"${turn[@]}"} ${voice[@]+"${voice[@]}"} || exit 1
 # 컴퓨터(kernel-images) 이미지는 작업 시작 때 받지 않으니 미리 받아 둔다.
-compose --profile prefetch pull computer-image || exit 1
+pull_images --profile prefetch pull computer-image || exit 1
 compose up -d --wait db redis minio || exit 1
 compose run --rm -T vault-setup <"$repo/deploy/vault-node/setup.sh" || exit 1
 compose run --rm api migrate || exit 1
