@@ -65,5 +65,16 @@ ok '두 번 되돌려도 된다' fw remove
 ok '사설 예외와 함께 걸기' env LIVE_FW_ALLOW=198.51.100.9,10.1.2.0/24 bash "$here/live-firewall.sh" apply
 ok '예외는 거절보다 앞' [ "$(grep -E '^-A PICKLE-FWD .*(ctorigdst|-d 10\.0\.0\.0/8)' "$RULES" | awk '{print $NF}' | tr '\n' ' ')" = 'RETURN RETURN DROP ' ]
 ok '중계 주소 없이는 걸지 않는다' not env -u LIVE_TURN_IP bash "$here/live-firewall.sh" apply
+# 송신 차단만(셀프 서버, 직접 조작 없이): 중계 주소 없이 걸리고 호스트로는 아무것도 열지 않는다.
+echo "$others" >"$RULES"
+eg() { env -u LIVE_TURN_IP PICKLE_FW_MODE=egress bash "$here/live-firewall.sh" "$@" >"$tmp/out" 2>&1; }
+ok '송신 차단만 걸기' eg apply
+ok '송신 차단만 status' eg status
+ok '사설 대역을 버린다' grep -qxF -- '-A PICKLE-FWD -d 10.0.0.0/8 -j DROP' "$RULES"
+ok '호스트로는 아무것도 열지 않는다' not grep -qE '^-A PICKLE-IN .*-p udp' "$RULES"
+ok 'relay 줄이 없다' not grep -q PICKLE-OUT "$RULES"
+ok '되돌리기' eg remove
+ok '남는 것이 없다' not grep -q PICKLE "$RULES"
+
 echo "live-firewall.sh 시험: 통과 $pass, 실패 $fail"
 [ "$fail" = 0 ]

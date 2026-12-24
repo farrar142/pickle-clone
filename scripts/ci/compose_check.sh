@@ -252,6 +252,10 @@ const ports = Object.entries(s).flatMap(([n, v]) => (v.ports ?? []).map((p) => `
 if (ports.join() !== "proxy:8443") { console.error("✗ 셀프 서버가 바깥에 여는 포트가 다르다: " + ports); process.exit(1); }
 const bridged = Object.entries(s).filter(([, v]) => "claude-bridge" in (v.networks ?? {})).map(([n]) => n).sort();
 if (bridged.join() !== "claude-bridge,worker") { console.error("✗ 셀프 서버의 claude-bridge 망에는 다리와 worker 만: " + bridged); process.exit(1); }
+const host = Object.entries(s).filter(([, v]) => v.network_mode === "host").map(([n]) => n);
+if (host.join() !== "egress-guard") { console.error("✗ 셀프 서버의 호스트 망은 egress-guard 뿐: " + host); process.exit(1); }
+if (s["egress-guard"].cap_add.join() !== "NET_ADMIN,NET_RAW") { console.error("✗ egress-guard 의 권한이 늘었다: " + s["egress-guard"].cap_add); process.exit(1); }
+if (!s.launcher.depends_on["egress-guard"]) { console.error("✗ 실행기는 송신 차단 뒤에 뜬다"); process.exit(1); }
 const withToken = Object.entries(s).filter(([, v]) => v.environment?.CLAUDE_CODE_OAUTH_TOKEN !== undefined && v.environment.CLAUDE_CODE_OAUTH_TOKEN !== "").map(([n]) => n);
 if (withToken.join() !== "claude-bridge") { console.error("✗ 구독 토큰은 다리만 받는다: " + withToken); process.exit(1); }
 '

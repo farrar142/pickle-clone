@@ -215,8 +215,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 0: 연습용 모델. 1: 모델 다리(가짜 `claude`)를 거친다.
-        bridge: ['0', '1']
+        # 0: 연습용 모델. 1: 모델 다리(가짜 `claude`)를 거친다. computer: 작업 컴퓨터와 송신 차단까지.
+        include:
+          - { bridge: '0', computer: '0' }
+          - { bridge: '1', computer: '0' }
+          - { bridge: '0', computer: '1' }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -227,6 +230,7 @@ jobs:
       - run: bash scripts/ci/self_smoke.sh
         env:
           SELF_BRIDGE: ${{ matrix.bridge }}
+          SELF_COMPUTER: ${{ matrix.computer }}
 
   # 필수 검사로 걸 이름. 건너뛰기로 했으면 앞 잡이 없어도 초록, 아니면 모두 success 여야 초록.
   pr-check:

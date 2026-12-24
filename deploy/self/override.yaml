@@ -140,6 +140,33 @@ services:
   launcher:
     build: *build
     profiles: [computer]
+    # 송신 차단이 걸리지 않으면 작업 컴퓨터를 만드는 실행기를 띄우지 않는다.
+    depends_on:
+      egress-guard: { condition: service_healthy }
+
+  # 작업 컴퓨터가 집 안 네트워크·이 컴퓨터로 나가지 못하게 방화벽 규칙을 건다. 이것만 호스트 망에서 NET_ADMIN 으로 돈다.
+  egress-guard:
+    build: { context: deploy/self, dockerfile: egress.Dockerfile }
+    image: pickle-self-egress
+    profiles: [computer]
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, NET_RAW]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    environment:
+      COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
+    volumes:
+      - ./deploy/live-firewall.sh:/fw.sh:ro
+      - ./deploy/self/egress.sh:/egress.sh:ro
+    entrypoint: ["bash", "/egress.sh"]
+    healthcheck:
+      test: ["CMD", "bash", "/egress.sh", "status"]
+      interval: 5s
+      timeout: 20s
+      retries: 20
 
   # 비밀 보관은 아직 켜지 않는다(#765).
   vault-gate:

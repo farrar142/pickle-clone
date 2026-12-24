@@ -116,7 +116,7 @@ docker compose -f compose.self.yaml logs setup
 
 ### 작업 컴퓨터(선택)
 
-피클이 서버 안의 격리된 브라우저를 쓰는 기능이다. `.env` 에 아래를 더한다(연습용을 함께 쓰면 `COMPOSE_PROFILES=stub,computer`). 켜는 컨테이너가 Docker 를 조종할 수 있게 되므로 필요할 때만 켠다. 이 구성에서는 아직 확인하지 않은 기능이다.
+피클이 서버 안의 격리된 브라우저를 쓰는 기능이다. `.env` 에 아래를 더한다(연습용을 함께 쓰면 `COMPOSE_PROFILES=stub,computer`). 켜는 컨테이너가 Docker 를 조종할 수 있게 되므로 필요할 때만 켠다. 작업 컴퓨터가 집 안 네트워크와 이 컴퓨터로 나가지 못하게 `egress-guard` 가 방화벽 규칙을 건다(Docker Desktop 에서는 그 안의 리눅스 VM 에 건다). 규칙이 걸리지 않으면 작업 컴퓨터는 켜지지 않는다. 리눅스에서는 CI 가 확인하고, Docker Desktop 에서는 아직 확인하지 않았다.
 
 ```
 COMPOSE_PROFILES=computer
@@ -137,6 +137,8 @@ docker pull ghcr.io/farrar142/pickle-clone@sha256:10e86f7bf2dae0334b93545d3fd8c9
 docker compose -f compose.self.yaml --profile "*" down      # 끄기. 자료는 남는다
 docker compose -f compose.self.yaml --profile "*" down -v   # 자료·접속 코드·인증서까지 지우기
 ```
+
+작업 컴퓨터를 켰던 컴퓨터에 남는 방화벽 규칙은 `docker compose -f compose.self.yaml run --rm --no-deps egress-guard remove` 로 지운다(Docker 를 다시 시작해도 없어진다. 리눅스는 재부팅).
 
 지운 뒤 다시 띄우면 코드와 지문이 새로 생긴다. 앱에서 로그아웃하고 「서버 바꾸기」로 다시 붙인다.
 
