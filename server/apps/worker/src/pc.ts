@@ -127,6 +127,8 @@ const LABELS: Record<string, [string, string]> = {
   screen_type: ['창에 글을 적었어요', '창에 글을 적지 못했어요'],
   screen_key: ['창에 키를 보냈어요', '창에 키를 보내지 못했어요'],
   screen_capture: ['창 그림을 봤어요', '창 그림을 보지 못했어요'],
+  screen_click: ['창에서 눌렀어요', '창에서 누르지 못했어요'],
+  screen_scroll: ['창을 굴렸어요', '창을 굴리지 못했어요'],
 };
 
 const labelOf = (tool: string, input: unknown, ok: boolean): string => LABELS[tool]?.[ok ? 0 : 1] ?? stepLabel(tool, input, { failed: !ok });
@@ -158,8 +160,9 @@ function toPcRequest(call: AgentCall, screen: PcContext['screen']): { tool: PcTo
   // 까닭은 카드에만 쓰고 PC 에는 보내지 않는다.
   if (call.name === REQUEST_TAKEOVER) return { tool: 'browser_takeover', input: {} };
   const tool = call.name === 'file_write' ? 'pc_write' : call.name;
-  // 좌표 누르기와 굴리기는 아직 주지 않는다(명세 10 §14 의 10).
-  const hidden = isScreenTool(tool) && (!screen || tool === 'screen_click' || tool === 'screen_scroll' || (tool === 'screen_capture' && !screen.images));
+  // 그림을 못 보는 모델은 좌표를 쓰지 않는다.
+  const coordinate = tool === 'screen_capture' || tool === 'screen_click' || (tool === 'screen_scroll' && (call.input as { capture?: unknown } | null)?.capture !== undefined);
+  const hidden = isScreenTool(tool) && (!screen || (!screen.images && coordinate));
   if (!isPcTool(tool) || hidden || tool === 'browser_takeover') return { error: `알 수 없는 도구: ${call.name}` };
   const input = Object.fromEntries(Object.entries((call.input ?? {}) as Record<string, unknown>).filter(([, v]) => v !== undefined && v !== null));
   const wrong = checkPcInput(tool, input);

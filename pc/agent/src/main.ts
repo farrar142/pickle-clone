@@ -53,7 +53,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
   const chrome = findInstalledChrome();
   /** 내 탭의 사실은 실행이 쥔 브라우저 연결에서 온다. */
   const tabs: UserTabs = { enabled: () => pages!.tabs.enabled(), find: (tab) => pages!.tabs.find(tab), current: (taskId) => pages!.tabs.current(taskId) };
-  const { runtime, screen } = createWindowsAgent({
+  const { runtime, screen, stopScreen } = createWindowsAgent({
     pcId: config.pcId,
     userId: config.userId,
     phonePublicKey: config.phonePublicKey,
@@ -92,6 +92,7 @@ async function work(config: Config, places: PolicyPlaces, bridge: Bridge, signal
     status: () => ({ pcName: config.name, displayName: config.displayName, online, running, userTabs: true, version }),
     saveFixed: (level) => saveLowered(dir, level),
     disconnect: () => forgetConfig(dir),
+    stopScreen,
   });
   await serve({
     dir,

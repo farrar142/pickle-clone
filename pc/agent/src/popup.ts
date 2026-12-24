@@ -13,11 +13,16 @@ export function bindPopup(
     /** 서버 말 없이 열쇠를 지운다. */
     disconnect: () => void;
     now?: () => number;
+    /** 창을 다루는 중이면 그 작업도 멈춘다. */
+    stopScreen?: () => void;
   },
 ): () => void {
   const update = (): void => bridge.setStatus({ ...o.status(), level: effectiveLevel({ cap: runtime.cap, fixed: runtime.fixed, server: 'ask_when_needed', now: (o.now ?? Date.now)() }) });
   bridge.onCommand((c) => {
-    if (c.command === 'stop') runtime.cancelAll();
+    if (c.command === 'stop') {
+      o.stopScreen?.();
+      runtime.cancelAll();
+    }
     else if (c.command === 'disconnect') {
       runtime.cancelAll();
       o.disconnect();

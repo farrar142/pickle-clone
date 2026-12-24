@@ -108,6 +108,22 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     await expect(screen.press(window.id, 'e999')).rejects.toMatchObject({ why: 'stale' });
   });
 
+  it('그림 좌표로 누르고 굴린다. 없는 그림 번호로는 누르지 않는다', async () => {
+    const shot = await captureWindow(screen, window.id);
+    const plain = (await screen.tree(window.id)).find((e) => e.value?.startsWith('안녕'))!;
+    const [x, y, width, height] = plain.rect;
+    const at = { x: Math.floor(x + width / 2), y: Math.floor(y + height / 2), capture: shot.id };
+    // 띠가 떠 있어도 그 아래를 누른다.
+    screen.banner('powershell');
+    await screen.click(window.id, at, 1);
+    expect((await screen.tree(window.id)).find((e) => e.focused)?.value).toBe(plain.value);
+    // 누른 뒤의 그림으로 굴린다.
+    const next = await captureWindow(screen, window.id);
+    await screen.scroll(window.id, { ...at, capture: next.id }, 1);
+    await expect(screen.click(window.id, { ...at, capture: next.id + 100 }, 1)).rejects.toMatchObject({ why: 'stale' });
+    screen.banner(null);
+  }, 30_000);
+
   it('남이 넣은 키는 사용자 입력이고, 도우미가 넣은 키는 아니다', async () => {
     const events: ScreenEvent[] = [];
     const stop = screen.watch((event) => events.push(event));

@@ -59,6 +59,8 @@ export interface ScreenElement {
 
 /** 창 하나의 그림. 긴 변은 `SHOT_EDGE` 까지 줄인다. */
 export interface ScreenShot {
+  /** 이 그림의 번호. 좌표 누르기는 이 번호의 그림과 견준 뒤에만 한다. */
+  id: number;
   width: number;
   height: number;
   /** 창의 왼쪽 위(화면 좌표)와 줄인 비율. 그림 좌표를 화면 좌표로 되돌릴 때 쓴다. */
@@ -73,9 +75,9 @@ export const SHOT_EDGE = 1568;
 
 /** 창을 찍지 못한 까닭. */
 export class CaptureRefused extends Error {
-  constructor(readonly why: 'protected' | 'minimized' | 'blank' | 'unmaskable') {
+  constructor(readonly why: 'protected' | 'minimized' | 'blank' | 'unmaskable' | 'limit') {
     super(
-      { protected: '이 창은 화면 캡처를 막아 두었어요.', minimized: '최소화한 창은 찍지 못해요.', blank: '창이 검게만 찍혀요. 요소 읽기를 쓰세요.', unmaskable: '가릴 곳의 자리를 알 수 없어 찍지 않았어요.' }[why],
+      { protected: '이 창은 화면 캡처를 막아 두었어요.', minimized: '최소화한 창은 찍지 못해요.', blank: '창이 검게만 찍혀요. 요소 읽기를 쓰세요.', unmaskable: '가릴 곳의 자리를 알 수 없어 찍지 않았어요.', limit: '창 그림은 1시간에 120장까지만 만들어요. 요소 읽기를 쓰세요.' }[why],
     );
   }
 }
@@ -84,7 +86,16 @@ export type ScreenEvent =
   /** 우리가 넣지 않은 키·단추·휠·움직임. */
   | { type: 'userInput' }
   /** 잠금·UAC 로 기본 데스크톱을 벗어났거나 돌아왔다. */
-  | { type: 'desktop'; available: boolean };
+  | { type: 'desktop'; available: boolean }
+  /** 알림 띠의 「멈추기」. */
+  | { type: 'stopPressed' };
+
+/** 화면 좌표의 점과, 그 좌표를 고른 그림의 번호. */
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  capture: number;
+}
 
 export interface ScreenReader {
   windows(): Promise<ScreenWindow[]>;
@@ -136,11 +147,15 @@ export interface ScreenInput {
   press(window: number, ref: string): Promise<PressResult>;
   type(window: number, ref: string, text: string, mode: ScreenTypeMode): Promise<TypeResult>;
   key(window: number, key: ScreenKey): Promise<void>;
+  /** 그 그림을 찍은 뒤 창 자리나 점 둘레의 픽셀이 달라졌으면 `stale` 로 거절한다. */
+  click(window: number, at: ScreenPoint, count: 1 | 2): Promise<void>;
+  /** `amount` 는 아래가 양수. */
+  scroll(window: number, at: { ref: string } | ScreenPoint, amount: number): Promise<void>;
+  /** 「피클이 ○○ 을 다루는 중」 띠. `null` 이면 내린다. */
+  banner(program: string | null): void;
 }
 
 export interface ScreenDriver extends ScreenReader, ScreenInput {
-  click(window: number, x: number, y: number, count: 1 | 2): Promise<void>;
-  scroll(window: number, at: { ref: string } | { x: number; y: number }, amount: number): Promise<void>;
   /** 돌려받은 함수로 그만 듣는다. */
   watch(listener: (event: ScreenEvent) => void): () => void;
 }

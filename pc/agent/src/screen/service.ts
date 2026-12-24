@@ -5,10 +5,10 @@ import type { Execute, PcExecution, PcScreenHost } from '@pickle/pc-protocol/age
 import type { Lookup } from '../policy/judge.js';
 import type { PolicyPlaces } from '../policy/rules.js';
 import { checkInput, fileDialog, forbiddenKind, identityOf, judgeDialog, judgeWindow } from '../policy/screen.js';
-import { actReasons, type ScreenAct } from '../policy/screenAct.js';
+import { actReasons, actTarget, type ScreenAct } from '../policy/screenAct.js';
 import { blocked } from '../policy/winPath.js';
 import { holdAct, performAct, type HeldAct } from './act.js';
-import { CaptureRefused, InputRefused, type ScreenDriver, type ScreenInput, type ScreenReader, type ScreenShot, type ScreenWindow } from './driver.js';
+import { CaptureRefused, InputRefused, type ScreenDriver, type ScreenInput, type ScreenPoint, type ScreenReader, type ScreenShot, type ScreenWindow } from './driver.js';
 import type { AppGrants } from './grants.js';
 import { captureWindow, readWindow, renderTree } from './read.js';
 import type { TypedMemory } from './typed.js';
@@ -45,6 +45,11 @@ const keyOf = ({ taskId, tool, input }: Pick<PcCall, 'taskId' | 'tool' | 'input'
 
 /** 이만큼 입력이 없으면 손을 뗀 것이다(명세 10 §11). */
 const QUIET_MS = 3000;
+/** PC 가 1시간에 만드는 창 그림의 한도(명세 10 §5). */
+const SHOTS_PER_HOUR = 120;
+const HOUR_MS = 60 * 60 * 1000;
+const INPUT_TOOLS = ['screen_press', 'screen_type', 'screen_key', 'screen_click', 'screen_scroll'];
+const NO_SHOT = '그 그림 번호나 좌표가 맞지 않아요. screen_capture 를 다시 불러 주세요.';
 
 export type ScreenSignal = 'screen_idle' | 'screen_locked' | 'screen_stopped';
 
@@ -53,10 +58,29 @@ const paused = (why: 'user' | 'locked', typed?: number): Ran => ({ ok: false, ou
 const NO_TARGET = 'screen_use 로 다룰 창을 먼저 골라 주세요.';
 const GONE = '그 창이 없거나 허락이 달라졌어요. screen_windows 로 다시 확인해 주세요.';
 
-function toAct({ tool, input }: Pick<PcCall, 'tool' | 'input'>): ScreenAct | null {
+interface Shot {
+  id: number;
+  window: number;
+  width: number;
+  height: number;
+  left: number;
+  top: number;
+  scale: number;
+}
+
+/** 그림 좌표를 화면 좌표로. 마지막 그림의 번호와 그 안의 점만. */
+function pointIn(shot: Shot | undefined, window: number, { capture, x, y }: PcCall['input']): ScreenPoint | null {
+  if (!shot || shot.window !== window || capture !== `c${shot.id}`) return null;
+  const [column, row] = [Number(x), Number(y)];
+  if (column >= shot.width || row >= shot.height) return null;
+  return { x: shot.left + Math.floor(column / shot.scale), y: shot.top + Math.floor(row / shot.scale), capture: shot.id };
+}
+
+function toAct({ tool, input }: Pick<PcCall, 'tool' | 'input'>, point: ScreenPoint | null): ScreenAct | null {
   const effect = input.effect as ScreenAct['effect'];
   if (tool === 'screen_press') return { do: 'press', ref: String(input.ref), effect };
   if (tool === 'screen_type') return { do: 'type', ref: String(input.ref), text: String(input.text), mode: input.mode as 'insert' | 'replace', effect };
+  if (tool === 'screen_click') return point && { do: 'click', ...point, count: input.count === 2 ? 2 : 1, effect };
   return tool === 'screen_key' ? { do: 'key', key: input.key as ScreenKey, effect } : null;
 }
 
@@ -64,6 +88,9 @@ export class ScreenService {
   private owner: { taskId: string; at: number } | null = null;
   private readonly targets = new Map<string, Target>();
   private readonly asked = new Map<string, Asked>();
+  /** 작업이 마지막으로 본 그림. */
+  private readonly shots = new Map<string, Shot>();
+  private captured: number[] = [];
   private readonly now: () => number;
   private inputAt = -Infinity;
   private locked = false;
@@ -77,6 +104,7 @@ export class ScreenService {
     this.now = o.now ?? Date.now;
     o.screen.watch?.((event) => {
       if (event.type === 'userInput') return this.touched();
+      if (event.type === 'stopPressed') return this.stop();
       this.locked = !event.available;
       if (this.locked) {
         for (const held of this.asked.values()) held.held.touched();
@@ -117,8 +145,7 @@ export class ScreenService {
   /** 지금 멈춰야 하는 까닭. 읽기는 사용자가 쓰는 중에도 한다. */
   private halt(tool: string): 'user' | 'locked' | null {
     if (this.locked) return 'locked';
-    const input = tool === 'screen_press' || tool === 'screen_type' || tool === 'screen_key';
-    return input && this.now() - this.inputAt < QUIET_MS ? 'user' : null;
+    return INPUT_TOOLS.includes(tool) && this.now() - this.inputAt < QUIET_MS ? 'user' : null;
   }
 
   /** 서버의 「다루는 프로그램」이 부른다. */
@@ -136,6 +163,8 @@ export class ScreenService {
   release(taskId: string): void {
     if (this.owner?.taskId === taskId) this.owner = null;
     this.targets.delete(taskId);
+    this.shots.delete(taskId);
+    if (!this.targets.size) this.o.screen.banner(null);
     this.waiting.delete(taskId);
     this.stopped.delete(taskId);
     for (const key of this.asked.keys()) if (key.startsWith(`${taskId}:`)) this.asked.delete(key);
@@ -160,8 +189,11 @@ export class ScreenService {
     const window = await this.granted(target);
     if (!window) return blocked('screen_forbidden', GONE);
     if (tool === 'screen_read' || tool === 'screen_capture') return { kind: 'run' };
-    const act = toAct(query);
-    // 좌표 누르기와 굴리기는 아직 없다.
+    const point = pointIn(this.shots.get(taskId), window.id, query.input);
+    if (query.input.capture !== undefined && !point) return blocked('screen_forbidden', NO_SHOT);
+    // 굴리기는 무엇을 보내거나 지우지 않아 묻지 않는다.
+    if (tool === 'screen_scroll') return fileDialog(window, await this.o.screen.tree(window.id)) ? blocked('screen_forbidden', '파일 대화상자에서는 굴리지 않아요.') : { kind: 'run' };
+    const act = toAct(query, point);
     if (!act) return blocked('bad_input', '이 PC 프로그램은 아직 할 수 없는 일이에요.');
 
     const key = keyOf(query);
@@ -176,8 +208,11 @@ export class ScreenService {
       if (error instanceof InputRefused) return { kind: 'run' };
       throw error;
     }
-    if (act.do !== 'key') {
-      const allowed = checkInput(act, window, elements);
+    // 좌표 누르기는 그 아래 자리를 이름으로 누르는 것과 같은 제한을 받는다.
+    const under = act.do === 'click' ? actTarget(act, elements) : undefined;
+    const input = act.do === 'click' ? (under ? { do: 'press' as const, ref: under.ref } : null) : act.do === 'key' ? null : act;
+    if (input) {
+      const allowed = checkInput(input, window, elements);
       if (allowed.kind === 'takeover') return blocked('screen_forbidden', allowed.reason);
       if (allowed.kind === 'block') return allowed;
     }
@@ -225,10 +260,18 @@ export class ScreenService {
     if (!target || !window) return fail(NO_TARGET);
     if (tool === 'screen_read') return { ok: true, output: { text: await this.tree(window.id) }, read: true };
     if (tool === 'screen_capture') {
-      const shot = await captureWindow(this.o.screen, window.id);
-      return { ok: true, output: { text: `창 그림 ${shot.width}×${shot.height}`, image: { mime: shot.mediaType, data: shot.data.toString('base64') } }, read: true };
+      const shot = await this.shoot(window.id);
+      const { id, width, height, left, top, scale } = shot;
+      this.shots.set(taskId, { id, window: window.id, width, height, left, top, scale });
+      return { ok: true, output: { text: `창 그림 ${width}×${height} (번호 c${id})`, image: { mime: shot.mediaType, data: shot.data.toString('base64') } }, read: true };
     }
-    const act = toAct(call);
+    const point = pointIn(this.shots.get(taskId), window.id, input);
+    if (input.capture !== undefined && !point) return fail(NO_SHOT);
+    if (tool === 'screen_scroll') {
+      await this.o.screen.scroll(window.id, point ?? { ref: String(input.ref) }, Number(input.amount));
+      return this.after(target, true, '굴렸어요.');
+    }
+    const act = toAct(call, point);
     if (!act) return fail('이 PC 프로그램은 아직 할 수 없는 일이에요.');
     return approved?.kind === 'screen-act' ? this.performApproved(call, target, act) : this.perform(window.id, target, act);
   }
@@ -250,7 +293,8 @@ export class ScreenService {
   private async perform(window: number, target: Target, act: ScreenAct): Promise<Ran> {
     if (act.do === 'press') return this.report(target, act, await this.o.screen.press(window, act.ref));
     if (act.do === 'type') return this.report(target, act, await this.o.screen.type(window, act.ref, act.text, act.mode));
-    await this.o.screen.key(window, act.key);
+    if (act.do === 'click') await this.o.screen.click(window, act, act.count);
+    else await this.o.screen.key(window, act.key);
     return this.report(target, act, undefined);
   }
 
@@ -264,6 +308,10 @@ export class ScreenService {
       ok = !stopped;
       done = stopped ? `${typed}자까지 적고 멈췄어요.` : '적었어요.';
     } else if (result === 'unknown') done = '눌렀지만 결과를 몰라요. 다시 누르지 말고 화면을 확인해 주세요.';
+    return this.after(target, ok, done);
+  }
+
+  private async after(target: Target, ok: boolean, done: string): Promise<Ran> {
     // 누른 뒤 창이 닫혔으면 나무가 없다.
     const tree = await this.tree(target.window).catch(() => null);
     return { ok, output: { text: tree === null ? `${done} 창이 닫혔어요.` : `${done}\n${tree}` }, read: tree !== null };
@@ -293,12 +341,13 @@ export class ScreenService {
     if (window.minimized) await this.o.screen.restore(window.id);
     this.targets.set(taskId, { window: window.id, appId: found.appId, program: window.program.name });
     this.owner = { taskId, at: this.now() };
+    this.o.screen.banner(window.program.name);
     return { ok: true, output: { text: `${window.program.name} 창을 대상으로 삼았어요. screen_read 로 읽어 주세요.` }, glanced: true };
   }
 
   private async hold(key: string, target: Target, act: ScreenAct, reasons: AskReason[]): Promise<Asked> {
     const held = await holdAct(this.o.screen, target.window, act, target.appId);
-    const shot = await captureWindow(this.o.screen, target.window).catch((error: unknown) => {
+    const shot = await this.shoot(target.window).catch((error: unknown) => {
       if (error instanceof CaptureRefused) return null;
       throw error;
     });
@@ -313,6 +362,13 @@ export class ScreenService {
     const at = (v: number): number => Math.round(v * shot.scale);
     card.preview = { id: randomUUID(), sha256: createHash('sha256').update(shot.data).digest('base64url'), rect: [at(x - shot.left), at(y - shot.top), at(width), at(height)] };
     return shot.data.toString('base64');
+  }
+
+  private async shoot(window: number): Promise<ScreenShot> {
+    this.captured = this.captured.filter((at) => this.now() - at < HOUR_MS);
+    if (this.captured.length >= SHOTS_PER_HOUR) throw new CaptureRefused('limit');
+    this.captured.push(this.now());
+    return captureWindow(this.o.screen, window);
   }
 
   private async window(id: number): Promise<ScreenWindow | undefined> {

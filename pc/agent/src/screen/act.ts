@@ -47,6 +47,8 @@ export async function holdAct(screen: ScreenReader & ScreenInput, id: number, ac
   const { window, elements } = seen;
   const shown = redactElements(elements).elements;
   const target = actTarget(act, shown);
+  // 이름 없는 점은 둘레를 표시한다.
+  const mark: ScreenRect | undefined = act.do === 'click' && !(target?.pressable && target.name.trim()) ? [act.x - 12, act.y - 12, 24, 24] : target?.rect;
   const asked = stateOf(act, window, elements);
   let open = true;
   return {
@@ -62,7 +64,7 @@ export async function holdAct(screen: ScreenReader & ScreenInput, id: number, ac
       selected: shown.filter((e) => e.selected).map((e) => e.name),
       typed: act.do === 'type' ? act.text : '',
     },
-    ...(target && { mark: target.rect }),
+    ...(mark && { mark }),
     touched: () => void (open = false),
     take: (state) => {
       const ok = open && state === asked;
@@ -83,6 +85,7 @@ export async function performAct(screen: ScreenReader & ScreenInput, held: HeldA
   const { act, window } = held;
   if (act.do === 'press') return { kind: 'done', result: await screen.press(window, act.ref) };
   if (act.do === 'type') return { kind: 'done', result: await screen.type(window, act.ref, act.text, act.mode) };
-  await screen.key(window, act.key);
+  if (act.do === 'click') await screen.click(window, act, act.count);
+  else await screen.key(window, act.key);
   return { kind: 'done', result: undefined };
 }

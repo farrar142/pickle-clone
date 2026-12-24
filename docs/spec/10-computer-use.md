@@ -229,7 +229,7 @@ sequenceDiagram
 | 최소화 | 되살려서 쓴다(최소화한 창은 못 찍는다) |
 | 다른 가상 화면 | [확인](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ivirtualdesktopmanager-iswindowoncurrentvirtualdesktop)해서 옮기지 않고 멈춘다. 「그 창이 다른 가상 화면에 있어요」 |
 | 앞으로 가져오기 | 좌표·키 입력에 필요하다. 윈도우가 [거절할 수 있어](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) 호출 뒤 확인하고, 안 되면 입력하지 않는다 |
-| 알림 | 다루는 동안 PC 에 「피클이 ○○ 을 다루는 중」 작은 띠. 클릭이 통과하고 창 그림에 들어가지 않는다 |
+| 알림 | 다루는 동안 PC 에 「피클이 ○○ 을 다루는 중」 작은 띠. 글은 클릭이 통과하고 「멈추기」 단추만 눌린다. 창 그림에 들어가지 않는다 |
 
 ## 7. 보내기·결제·지우기 직전
 

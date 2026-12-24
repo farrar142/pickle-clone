@@ -7,7 +7,9 @@ import { hasExecutableExtension } from './rules.js';
 export type ScreenAct =
   | { do: 'press'; ref: string; effect: ScreenEffect }
   | { do: 'type'; ref: string; text: string; mode: ScreenTypeMode; effect: ScreenEffect }
-  | { do: 'key'; key: ScreenKey; effect: ScreenEffect };
+  | { do: 'key'; key: ScreenKey; effect: ScreenEffect }
+  /** `x`·`y` 는 화면 좌표, `capture` 는 그 좌표를 고른 그림의 번호. */
+  | { do: 'click'; x: number; y: number; count: 1 | 2; capture: number; effect: ScreenEffect };
 
 const WORDS: ReadonlyArray<[AskReason, RegExp]> = [
   ['send', /보내기|전송|게시|올리기|\b(send|post|publish|upload|submit|share)\b/i],
@@ -51,10 +53,22 @@ function namedReasons(target: ScreenElement, elements: readonly ScreenElement[])
   return own;
 }
 
+/** 점 아래의 가장 깊은 요소. 깊이가 같으면 작은 것. */
+export function elementAt(elements: readonly ScreenElement[], x: number, y: number): ScreenElement | undefined {
+  const area = ({ rect }: ScreenElement): number => rect[2] * rect[3];
+  return elements
+    .filter(({ rect: [left, top, width, height] }) => x >= left && y >= top && x < left + width && y < top + height)
+    .sort((a, b) => b.depth - a.depth || area(a) - area(b))[0];
+}
+
 /** 이 동작이 누르는 자리. 카드에 보이고, 실행 직전에 견준다. */
 export function actTarget(act: ScreenAct, elements: readonly ScreenElement[]): ScreenElement | undefined {
   if (act.do === 'press') return pressTarget(elements, act.ref);
   if (act.do === 'type') return elements.find((e) => e.ref === act.ref);
+  if (act.do === 'click') {
+    const under = elementAt(elements, act.x, act.y);
+    return under && pressTarget(elements, under.ref);
+  }
   const focused = elements.find((e) => e.focused);
   if (act.key === 'Enter' && focused && !TEXT_TYPES.includes(focused.type)) return elements.find((e) => e.defaultButton) ?? focused;
   return focused;
@@ -84,6 +98,11 @@ export function actReasons(act: ScreenAct, window: ScreenWindow, elements: reado
       reasons.push(...namedReasons(target, elements));
       if (typed && !target.name.trim()) reasons.push('unnamed');
     }
+  } else if (act.do === 'click') {
+    const target = actTarget(act, elements);
+    if (target) reasons.push(...namedReasons(target, elements));
+    // 누를 수 없는 판의 이름은 그 점이 무엇인지 말해 주지 않는다.
+    if (typed && !(target?.pressable && target.name.trim())) reasons.push('unnamed');
   } else if (act.do === 'type') {
     const box = elements.find((e) => e.ref === act.ref);
     if (box && (act.mode === 'replace' ? !!box.value : !!box.selectedText)) reasons.push('overwrite');

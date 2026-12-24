@@ -11,7 +11,8 @@ function Reply($value) { $out.WriteLine((ConvertTo-Json -InputObject $value -Com
 Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes, UIAutomationClientsideProviders
 try { Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security') } catch { }
 
-$references = @([System.Windows.Automation.AutomationElement], [System.Windows.Automation.ControlType], [UIAutomationClientsideProviders.UIAutomationClientSideProviders], [System.Drawing.Bitmap]) | ForEach-Object { $_.Assembly.Location }
+Add-Type -AssemblyName System.Windows.Forms
+$references = @([System.Windows.Forms.Form], [System.Windows.Automation.AutomationElement], [System.Windows.Automation.ControlType], [UIAutomationClientsideProviders.UIAutomationClientSideProviders], [System.Drawing.Bitmap]) | ForEach-Object { $_.Assembly.Location }
 Add-Type -ReferencedAssemblies $references -TypeDefinition @'
 using System;
 using System.Collections.Generic;
@@ -20,6 +21,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Forms;
 
 public static class PickleScreen {
   delegate bool EnumProc(IntPtr hwnd, IntPtr l);
@@ -299,6 +301,9 @@ public static class PickleScreen {
     var list = new List<Window>();
     EnumWindows(delegate(IntPtr h, IntPtr l) {
       if (!IsWindowVisible(h)) return true;
+      // 우리 알림 띠.
+      uint owner; GetWindowThreadProcessId(h, out owner);
+      if (owner == System.Diagnostics.Process.GetCurrentProcess().Id) return true;
       RECT r; GetWindowRect(h, out r);
       bool minimized = IsIconic(h);
       if (!minimized && (long)(r.Right - r.Left) * (r.Bottom - r.Top) < 10000) return true;
@@ -325,9 +330,132 @@ public static class PickleScreen {
     return list;
   }
 
-  public class Shot { public int width; public int height; public int left; public int top; public double scale; public string mediaType; public string data; public string refused; }
+  public class Shot { public int width; public int height; public int left; public int top; public double scale; public int id; public string mediaType; public string data; public string refused; }
 
   static Shot Refused(string why) { return new Shot { refused = why }; }
+
+  // 좌표 누르기가 견줄 그림(가리기 전). 도우미 밖으로 나가지 않는다.
+  class Kept { public int id; public long window; public RECT rect; public Bitmap pixels; }
+  static readonly List<Kept> kept = new List<Kept>();
+  static int shots;
+
+  static Bitmap Snap(IntPtr h, int width, int height) {
+    var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb);
+    using (var g = Graphics.FromImage(bitmap)) {
+      IntPtr dc = g.GetHdc();
+      bool ok;
+      try { ok = PrintWindow(h, dc, 2); } finally { g.ReleaseHdc(dc); }
+      if (!ok) { bitmap.Dispose(); return null; }
+    }
+    return bitmap;
+  }
+
+  // 그 그림을 찍은 뒤 창 자리와 점 둘레 12px 이 그대로인가.
+  public static bool Unchanged(long id, int capture, int x, int y) {
+    var then = kept.Find(k => k.id == capture && k.window == id);
+    if (then == null) return false;
+    var h = new IntPtr(id);
+    RECT r; if (!GetWindowRect(h, out r)) return false;
+    if (r.Left != then.rect.Left || r.Top != then.rect.Top || r.Right != then.rect.Right || r.Bottom != then.rect.Bottom) return false;
+    int px = x - r.Left, py = y - r.Top;
+    if (px < 0 || py < 0 || px >= then.pixels.Width || py >= then.pixels.Height) return false;
+    using (var now = Snap(h, then.pixels.Width, then.pixels.Height)) {
+      if (now == null) return false;
+      for (int row = Math.Max(0, py - 12); row < Math.Min(now.Height, py + 12); row++)
+        for (int column = Math.Max(0, px - 12); column < Math.Min(now.Width, px + 12); column++)
+          if (now.GetPixel(column, row) != then.pixels.GetPixel(column, row)) return false;
+    }
+    return true;
+  }
+
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+
+  static INPUT MouseInput(int x, int y, uint flags, int data) {
+    var input = new INPUT { type = 0 };
+    input.u.mouse = new MOUSEINPUT { dx = x, dy = y, data = unchecked((uint)data), flags = flags, extra = Mark };
+    return input;
+  }
+
+  // 가상 화면 전체를 0~65535 로 놓은 좌표.
+  static bool Pointer(int x, int y, uint[] flags, int data) {
+    int left = GetSystemMetrics(76), top = GetSystemMetrics(77), width = GetSystemMetrics(78), height = GetSystemMetrics(79);
+    int ax = (int)(((long)(x - left) * 65536 + 32768) / width), ay = (int)(((long)(y - top) * 65536 + 32768) / height);
+    var inputs = new List<INPUT> { MouseInput(ax, ay, 0x8000 | 0x4000 | 0x0001, 0) };
+    foreach (var f in flags) inputs.Add(MouseInput(ax, ay, f | 0x8000 | 0x4000, data));
+    return SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf(typeof(INPUT))) == inputs.Count;
+  }
+
+  // 넣기 전에 그 점이 모니터 안이고 맨 위가 대상 창인지 본다. 아니면 까닭.
+  static string Aim(long id, int x, int y) {
+    var point = new POINT { x = x, y = y };
+    if (MonitorFromPoint(point, 0) == IntPtr.Zero) return "unsupported";
+    if (!Front(id)) return "background";
+    return GetAncestor(WindowFromPoint(point), 2) == new IntPtr(id) ? null : "background";
+  }
+
+  public static string Click(long id, int x, int y, int count) {
+    var why = Aim(id, x, y);
+    if (why != null) return why;
+    var buttons = count == 2 ? new uint[] { 2, 4, 2, 4 } : new uint[] { 2, 4 };
+    return Pointer(x, y, buttons, 0) ? null : "background";
+  }
+
+  public static string Wheel(long id, int x, int y, int amount) {
+    var why = Aim(id, x, y);
+    if (why != null) return why;
+    return Pointer(x, y, new uint[] { 0x0800 }, -amount * 120) ? null : "background";
+  }
+
+  // 「피클이 ○○ 창을 다루는 중」 띠. 글은 클릭이 지나가고 「멈추기」만 눌린다. 둘 다 창을 뺏지 않고 그림에 안 들어간다.
+  class Strip : Form {
+    public int extra;
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= extra; return p; } }
+  }
+
+  [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);
+  static Strip words, halt;
+  static Label caption;
+
+  static Strip Band(int extra, Control content, Size size) {
+    var form = new Strip { extra = 0x08000000 | 0x80 | extra, FormBorderStyle = FormBorderStyle.None, TopMost = true, ShowInTaskbar = false, StartPosition = FormStartPosition.Manual, ClientSize = size, BackColor = Color.FromArgb(32, 32, 32) };
+    content.Dock = DockStyle.Fill;
+    form.Controls.Add(content);
+    SetWindowDisplayAffinity(form.Handle, 0x11);
+    return form;
+  }
+
+  public static void Banner(string program, TextWriter writer) {
+    if (words == null) {
+      if (program == null) return;
+      var ready = new System.Threading.ManualResetEvent(false);
+      var thread = new System.Threading.Thread(() => {
+        caption = new Label { ForeColor = Color.White, TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true };
+        words = Band(0x20 | 0x80000, caption, new Size(300, 28));
+        words.Opacity = 0.9;
+        var button = new Button { Text = "멈추기", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+        button.Click += (sender, e) => writer.WriteLine("{"event":"stop"}");
+        halt = Band(0, button, new Size(70, 28));
+        var area = Screen.PrimaryScreen.WorkingArea;
+        words.Location = new Point(area.Left + (area.Width - 370) / 2, area.Top + 4);
+        halt.Location = new Point(words.Left + 300, words.Top);
+        ready.Set();
+        Application.Run();
+      });
+      thread.IsBackground = true;
+      thread.SetApartmentState(System.Threading.ApartmentState.STA);
+      thread.Start();
+      ready.WaitOne();
+    }
+    words.BeginInvoke((Action)(() => {
+      if (program == null) { words.Hide(); halt.Hide(); return; }
+      caption.Text = "피클이 " + program + " 창을 다루는 중";
+      words.Show(); halt.Show();
+    }));
+  }
 
   // masked 는 화면 좌표의 [x, y, 너비, 높이] 를 이어 붙인 것.
   public static Shot Capture(long id, int[] masked, int edge, int limit) {
@@ -339,12 +467,12 @@ public static class PickleScreen {
     RECT r; GetWindowRect(h, out r);
     int width = r.Right - r.Left, height = r.Bottom - r.Top;
     if (width <= 0 || height <= 0 || width > 8192 || height > 8192) return Refused("blank");
-    using (var bitmap = new Bitmap(width, height, PixelFormat.Format24bppRgb)) {
+    using (var bitmap = Snap(h, width, height)) {
+      if (bitmap == null || Black(bitmap)) return Refused("blank");
+      var keep = new Kept { id = ++shots, window = id, rect = r, pixels = (Bitmap)bitmap.Clone() };
+      kept.Add(keep);
+      if (kept.Count > 4) { kept[0].pixels.Dispose(); kept.RemoveAt(0); }
       using (var g = Graphics.FromImage(bitmap)) {
-        IntPtr dc = g.GetHdc();
-        bool ok;
-        try { ok = PrintWindow(h, dc, 2); } finally { g.ReleaseHdc(dc); }
-        if (!ok || Black(bitmap)) return Refused("blank");
         for (int i = 0; i + 3 < masked.Length; i += 4) g.FillRectangle(Brushes.Black, masked[i] - r.Left, masked[i + 1] - r.Top, masked[i + 2], masked[i + 3]);
       }
       double scale = Math.Min(1.0, (double)edge / Math.Max(width, height));
@@ -353,7 +481,7 @@ public static class PickleScreen {
           g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
           g.DrawImage(bitmap, 0, 0, small.Width, small.Height);
         }
-        var shot = new Shot { width = small.Width, height = small.Height, left = r.Left, top = r.Top, scale = scale, mediaType = "image/png" };
+        var shot = new Shot { id = keep.id, width = small.Width, height = small.Height, left = r.Left, top = r.Top, scale = scale, mediaType = "image/png" };
         shot.data = Encode(small, ImageFormat.Png);
         if (shot.data.Length > limit) { shot.mediaType = "image/jpeg"; shot.data = Encode(small, ImageFormat.Jpeg); }
         return shot;
@@ -540,6 +668,30 @@ function Send-Key($request) {
   return @{}
 }
 
+# 좌표 누르기. 그림을 찍은 뒤 달라졌으면 누르지 않는다.
+function Click-Point($request) {
+  if (-not [PickleScreen]::Unchanged($request.window, $request.capture, $request.x, $request.y)) { return @{ why = 'stale' } }
+  $why = [PickleScreen]::Click($request.window, $request.x, $request.y, $request.count)
+  if ($why) { return @{ why = $why } }
+  return @{}
+}
+
+function Scroll-At($request) {
+  if ($request.ref) {
+    $seen = Same-Element $request.window $request.ref
+    if (-not $seen) { return @{ why = 'stale' } }
+    $rect = $seen.node.Current.BoundingRectangle
+    if ($rect.IsEmpty) { return @{ why = 'unsupported' } }
+    $x = [int]($rect.X + $rect.Width / 2); $y = [int]($rect.Y + $rect.Height / 2)
+  } else {
+    if (-not [PickleScreen]::Unchanged($request.window, $request.capture, $request.x, $request.y)) { return @{ why = 'stale' } }
+    $x = $request.x; $y = $request.y
+  }
+  $why = [PickleScreen]::Wheel($request.window, $x, $y, $request.amount)
+  if ($why) { return @{ why = $why } }
+  return @{}
+}
+
 Reply @{ ready = $true }
 while ($null -ne ($line = $in.ReadLine())) {
   $request = $null
@@ -551,6 +703,11 @@ while ($null -ne ($line = $in.ReadLine())) {
         })
     } elseif ($request.op -eq 'watch') {
       $result = @{ ok = [PickleScreen]::Watch($out) }
+    } elseif ($request.op -eq 'banner') {
+      # PowerShell 은 $null 을 빈 글로 바꿔 넘긴다.
+      $program = if ($request.program) { [string]$request.program } else { [NullString]::Value }
+      [PickleScreen]::Banner($program, $out)
+      $result = @{}
     } elseif ('tree', 'capture' -ccontains $request.op -and -not [PickleScreen]::Desktop()) {
       # 잠긴 동안에는 읽지도 찍지도 않는다.
       $result = @{ why = 'locked' }
@@ -561,11 +718,13 @@ while ($null -ne ($line = $in.ReadLine())) {
       $result = [PickleScreen]::Capture($request.window, $masked, $request.edge, $request.limit)
     } elseif ($request.op -eq 'restore') {
       $result = if ([PickleScreen]::Front($request.window)) { @{} } else { @{ why = 'background' } }
-    } elseif ('press', 'type', 'key' -ccontains $request.op) {
+    } elseif ('press', 'type', 'key', 'click', 'scroll' -ccontains $request.op) {
       if (-not [PickleScreen]::Desktop()) { $result = @{ why = 'locked' } }
       elseif (-not [PickleScreen]::Hooked()) { $result = @{ why = 'unsupported' } }
       elseif ($request.op -eq 'press') { $result = Press-Ref $request }
       elseif ($request.op -eq 'type') { $result = Type-Ref $request }
+      elseif ($request.op -eq 'click') { $result = Click-Point $request }
+      elseif ($request.op -eq 'scroll') { $result = Scroll-At $request }
       else { $result = Send-Key $request }
     } else { throw 'unknown op' }
     Reply @{ id = $request.id; result = $result }
