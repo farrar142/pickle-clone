@@ -1,12 +1,18 @@
 import type { Page } from 'playwright-core';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BrowserSession } from '../src/browser.js';
 import { findChromium, launchChromium, type RunningChromium } from './chromium.js';
 import { html, startFakeWeb, type Route } from './fakeWeb.js';
 
 const exe = findChromium();
 
+/** `?slow` 화면의 iframe 은 부를 때까지 답하지 않는다. 요청이 닿으면 답하는 함수를 준다. */
+let asked: (answer: () => void) => void;
+const slowFrame = new Promise<() => void>((r) => (asked = r));
+
 const route: Route = (req, res, u) => {
+  if (u.pathname === '/frame' && u.search === '?slow') return asked(() => html(res, `<input aria-label="안쪽"> `));
+  if (u.searchParams.has('slow')) return html(res, `<iframe src="https://other.example/frame?slow" title="인증"></iframe>`);
   if (u.pathname === '/frame') return html(res, `<input aria-label="안쪽"> `);
   if (u.pathname === '/popup') return html(res, `<input aria-label="팝업">`);
   if (u.pathname === '/next') return html(res, `<p>다음 화면 ${u.searchParams.get('code')} 확인</p>`);
@@ -39,10 +45,31 @@ describe.skipIf(!exe)('직접 조작 — 실제 Chromium', () => {
   const page = () => (session as unknown as { page: Page }).page;
 
   // #394: 읽는 사이에 문서가 바뀐 것은 페이지가 멈춘 것이 아니다.
-  it('iframe 이 아직 뜨는 중이어도 넘긴다', async () => {
-    for (let i = 0; i < 10; i++) {
-      await session.open(`https://shop.example/?load=${i}`);
+  it('읽는 사이에 iframe 이 다른 프로세스의 문서로 바뀌어도 넘긴다', async () => {
+    await page().goto('https://shop.example/?slow', { waitUntil: 'domcontentloaded' });
+    const context = page().context();
+    const open = context.newCDPSession.bind(context);
+    let swapped = false;
+    // 프레임 목록을 읽은 직후에 붙잡아 둔 iframe 을 띄운다: 목록의 프레임은 그 자리에 더는 없다.
+    const spy = vi.spyOn(context, 'newCDPSession').mockImplementation(async (target) => {
+      const cdp = await open(target);
+      const send = cdp.send.bind(cdp) as (method: string, params?: object) => Promise<unknown>;
+      cdp.send = (async (method: string, params?: object) => {
+        const result = await send(method, params);
+        if (method === 'Page.getFrameTree' && !swapped) {
+          swapped = true;
+          (await slowFrame)();
+          await page().frameLocator('iframe').getByLabel('안쪽').waitFor();
+        }
+        return result;
+      }) as typeof cdp.send;
+      return cdp;
+    });
+    try {
       await (await session.takeover.start({ onHost: () => {} })).finish();
+      expect(swapped).toBe(true);
+    } finally {
+      spy.mockRestore();
     }
   });
 
