@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# 셀프 서버 확인 — 명령 하나로 띄우고, TLS 프록시를 거쳐 접속 코드로 로그인해 채팅까지 한다(명세 08 §16).
+# 모델은 연습용(dev-llm)이다.
+#   bash scripts/ci/self_smoke.sh
+# SELF_PROJECT(compose 프로젝트 이름)·SELF_PORT 로 겹치지 않게 한다. 끝나면 자기 것만 내린다(KEEP=1 이면 남긴다).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+project="${SELF_PROJECT:-pickle-self-smoke}"
+port="${SELF_PORT:-28443}"
+tmp="$(mktemp -d)"
+
+cat >"$tmp/env" <<EOF
+COMPOSE_PROFILES=stub
+ANTHROPIC_BASE_URL=http://dev-llm:8092/v1
+ANTHROPIC_API_KEY=fake-dev-llm-key
+DEV_LLM_ALLOW=1
+SELF_PORT=$port
+EOF
+compose() { docker compose -p "$project" --env-file "$tmp/env" -f compose.self.yaml "$@"; }
+
+cleanup() {
+  status=$?
+  [ "$status" = 0 ] || compose logs --no-color --tail=40 api worker proxy setup || true
+  [ "${KEEP:-}" = 1 ] || compose down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$tmp"
+  exit "$status"
+}
+trap cleanup EXIT
+
+compose up -d --build
+compose cp proxy:/self/cert.pem "$tmp/cert.pem"
+code="$(compose logs --no-log-prefix setup | sed -n 's/.*접속 코드 *//p' | tail -1)"
+print="$(compose logs --no-log-prefix setup | sed -n 's/.*인증서 지문 *//p' | tail -1 | tr -d ' ')"
+[ -n "$code" ] && [ -n "$print" ] || { echo "setup 이 접속 코드·지문을 찍지 않았다" >&2; exit 1; }
+# 화면에 찍은 지문이 프록시가 내는 인증서의 것인지.
+served="$(openssl s_client -connect "127.0.0.1:$port" -servername localhost </dev/null 2>/dev/null \
+  | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | cut -c1-16)"
+[ "$served" = "$print" ] || { echo "지문이 다르다: 화면 $print, 프록시 $served" >&2; exit 1; }
+
+NODE_EXTRA_CA_CERTS="$tmp/cert.pem" node scripts/ci/self_smoke.mjs "https://localhost:$port" "$code"

@@ -24,7 +24,7 @@ function hanging() {
 describe('브라우저 실행', () => {
   it('알림 띠에서 「취소」하면 도는 도구가 「PC 에서 멈췄어요」로 끝난다', async () => {
     const h = hanging();
-    const result = h.executor.execute(h.call, { signal: new AbortController().signal });
+    const result = h.executor.execute(h.call, { signal: new AbortController().signal, tainted: false });
     await new Promise((resolve) => setImmediate(resolve));
     h.detach('canceled_by_user');
     expect(await result).toMatchObject({ ok: false, output: { text: STOPPED_ON_PC } });
@@ -34,7 +34,7 @@ describe('브라우저 실행', () => {
   it('멈추기 신호로도 끝난다', async () => {
     const h = hanging();
     const abort = new AbortController();
-    const result = h.executor.execute(h.call, { signal: abort.signal });
+    const result = h.executor.execute(h.call, { signal: abort.signal, tainted: false });
     abort.abort();
     expect(await result).toMatchObject({ ok: false, output: { text: STOPPED_ON_PC } });
   });

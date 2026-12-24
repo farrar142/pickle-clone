@@ -1,6 +1,6 @@
 # pickle-clone
 
-피클 서비스의 클론. 서버(TypeScript, Fastify)와 Android 앱 모노레포. 명세는 [docs/spec/01-first-slice.md](docs/spec/01-first-slice.md), 운영은 [docs/operations.md](docs/operations.md). 구성 그림은 [docs/diagrams/](docs/diagrams/README.md).
+피클 서비스의 클론. 서버(TypeScript, Fastify)와 Android 앱 모노레포. 명세는 [docs/spec/01-first-slice.md](docs/spec/01-first-slice.md), 운영은 [docs/operations.md](docs/operations.md). 구성 그림은 [docs/diagrams/](docs/diagrams/README.md). 내 컴퓨터에 서버를 띄워 써 보기는 [docs/self-server.md](docs/self-server.md).
 
 ## 필요한 것
 
@@ -162,6 +162,7 @@ worker 의 env 와 알아듣는 말은 [docs/dev-llm.md](docs/dev-llm.md).
 |---|---|
 | 앱 | 기본 `https://pickle.sandcorp.co.kr` (헬스 `/healthz`). 빌드 때 `./gradlew assembleDebug -Ppickle.serverUrl=http://127.0.0.1:8080` 또는 환경 변수 `PICKLE_SERVER_URL` 로 바꾼다(App Link 필터·평문 허용도 그 값을 따른다) |
 | 운영 | 프록시 → `127.0.0.1:18420`(`.env` 의 `API_BIND_PORT`) → 컨테이너 api 8080 |
+| `self` 앱(`compose.self.yaml`) | 첫 화면에서 넣는 주소, TLS 프록시 8443(`SELF_PORT`). 인증서 지문을 고정한다 |
 | 로컬 `pnpm start` | `127.0.0.1:8080`(`API_HOST`·`API_PORT`). 에뮬레이터에서는 Android 문서의 호스트 루프백 별칭으로 8080 |
 
 ## 구성

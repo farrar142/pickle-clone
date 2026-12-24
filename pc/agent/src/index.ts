@@ -1,6 +1,10 @@
 export * from './bridge.js';
 export * from './browserExecutor.js';
 export * from './chromeLaunch.js';
+export * from './files/execute.js';
+export * from './files/lookup.js';
+export * from './files/mask.js';
+export * from './files/windows.js';
 export * from './framing.js';
 export * from './homeAddress.js';
 export * from './homeGate.js';
@@ -11,3 +15,4 @@ export * from './policy/rules.js';
 export * from './policy/winPath.js';
 export * from './popup.js';
 export * from './relay.js';
+export * from './state/agentState.js';

@@ -1,0 +1,50 @@
+// 윈도우에서의 `pc_info` 와 「인터넷에서 받음」 표시, 그리고 판정·실행의 조립.
+import { stat } from 'node:fs/promises';
+import os from 'node:os';
+import { PcRuntime, type PcRuntimeOptions } from '@pickle/pc-protocol/agent';
+import { createJudge, resolveTarget, type AddressJudge, type CommandJudge } from '../policy/judge.js';
+import { protectedPath, type PolicyPlaces } from '../policy/rules.js';
+import { AgentState } from '../state/agentState.js';
+import { createFileExecutor } from './execute.js';
+import { createLookup, powershell, windowsDrives } from './lookup.js';
+
+const INFO: Record<string, string> = {
+  processes: 'Get-Process | Sort-Object WorkingSet64 -Descending | ForEach-Object { "$($_.ProcessName) (PID $($_.Id), $([int]($_.WorkingSet64/1MB))MB)" }',
+  programs: `Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object DisplayName | ForEach-Object { "$($_.DisplayName) $($_.DisplayVersion)".Trim() } | Sort-Object -Unique`,
+  disks: '[IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -ne "Network" -and $_.IsReady } | ForEach-Object { "$($_.Name) $([int]($_.AvailableFreeSpace/1GB))GB 남음 / $([int]($_.TotalSize/1GB))GB" }',
+};
+
+export async function windowsInfo(kind: string): Promise<string> {
+  if (Object.hasOwn(INFO, kind)) return powershell(INFO[kind]!);
+  return [`${os.version()} ${os.release()} (${os.arch()})`, `CPU: ${os.cpus()[0]?.model ?? '?'} × ${os.cpus().length}`, `메모리: ${Math.round(os.freemem() / 2 ** 30)}GB 남음 / ${Math.round(os.totalmem() / 2 ** 30)}GB`].join('\n');
+}
+
+export const downloaded = (path: string): Promise<boolean> => stat(`${path}:Zone.Identifier`).then(() => true, () => false);
+
+export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'userId' | 'phonePublicKey' | 'now'> {
+  places: PolicyPlaces;
+  /** 실행 기록·오염 기록을 두는 폴더. PC 프로그램 폴더 안이어야 파일 도구가 닿지 않는다. */
+  stateDir: string;
+  commands?: CommandJudge;
+  addresses?: AddressJudge;
+}
+
+/** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
+export function createWindowsRuntime({ places, stateDir, commands, addresses, ...options }: WindowsAgentOptions): PcRuntime {
+  const lookup = createLookup(windowsDrives(options.now));
+  const state = new AgentState(stateDir, options.now);
+  return new PcRuntime({
+    ...options,
+    judge: createJudge({ places, lookup, ...(commands ? { commands } : {}), ...(addresses ? { addresses } : {}) }),
+    execute: createFileExecutor({
+      resolve: (input) => resolveTarget(input, places, lookup),
+      isProtected: (path) => protectedPath(path, places) !== null,
+      downloaded,
+      info: windowsInfo,
+      state,
+      ...(options.now ? { now: options.now } : {}),
+    }),
+    journal: state.journal,
+    marks: state.marks,
+  });
+}

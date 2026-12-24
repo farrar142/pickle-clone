@@ -1,0 +1,93 @@
+// PC 가 디스크에 남기는 것: 실행 기록(7일), 일마다의 표시와 오염 기록(90일). 명세 08 §10·§13·§14.
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Journal, MarkStore, TaskMarks } from '@pickle/pc-protocol/agent';
+
+const DAY = 24 * 60 * 60 * 1000;
+const TTL = { journal: 7 * DAY, tasks: 90 * DAY, tainted: 90 * DAY } as const;
+type Shelf = keyof typeof TTL;
+
+const name = (key: string): string => `${createHash('sha256').update(key, 'utf8').digest('hex')}.json`;
+const NO_MARKS = { tainted: false, pcRead: false, sent: 0 };
+
+export class AgentState {
+  readonly journal: Journal = {
+    get: (key) => this.read('journal', key),
+    put: (key, entry) => this.write('journal', key, entry),
+  };
+
+  readonly marks: MarkStore = {
+    get: (taskId) => this.task(taskId),
+    add: (taskId, marks: TaskMarks) => {
+      const old = this.task(taskId);
+      this.write('tasks', taskId, { ...old, tainted: old.tainted || marks.tainted, pcRead: old.pcRead || marks.pcRead });
+    },
+  };
+
+  constructor(
+    private readonly dir: string,
+    private readonly now: () => number = Date.now,
+  ) {
+    for (const shelf of Object.keys(TTL) as Shelf[]) mkdirSync(join(dir, shelf), { recursive: true });
+    this.prune();
+  }
+
+  prune(): void {
+    for (const shelf of Object.keys(TTL) as Shelf[]) {
+      for (const file of readdirSync(join(this.dir, shelf))) {
+        const path = join(this.dir, shelf, file);
+        let at = 0;
+        try {
+          at = (JSON.parse(readFileSync(path, 'utf8')) as { at: number }).at;
+        } catch {
+          // 쓰다 만 파일은 지운다.
+        }
+        if (this.now() - at >= TTL[shelf]) unlinkSync(path);
+      }
+    }
+  }
+
+  /** 오염된 일이 쓴 파일. 경로나 내용 해시가 맞으면 읽는 일도 오염된다. */
+  recordTainted(path: string, content: Buffer): void {
+    for (const key of this.taintKeys(path, content)) this.write('tainted', key, true);
+  }
+
+  isTainted(path: string, content: Buffer): boolean {
+    return this.taintKeys(path, content).some((key) => this.read('tainted', key) === true);
+  }
+
+  /** 일마다 보관함으로 보낸 파일 수. `limit` 에 닿았으면 false. */
+  countSend(taskId: string, limit: number): boolean {
+    const task = this.task(taskId);
+    if (task.sent >= limit) return false;
+    this.write('tasks', taskId, { ...task, sent: task.sent + 1 });
+    return true;
+  }
+
+  private taintKeys(path: string, content: Buffer): string[] {
+    const byPath = `path:${path.toLowerCase()}`;
+    // 빈 파일의 해시는 모든 빈 파일을 오염시킨다.
+    return content.length ? [byPath, `content:${createHash('sha256').update(content).digest('hex')}`] : [byPath];
+  }
+
+  private task(taskId: string): typeof NO_MARKS {
+    return { ...NO_MARKS, ...this.read<Partial<typeof NO_MARKS>>('tasks', taskId) };
+  }
+
+  private read<T = never>(shelf: Shelf, key: string): T | undefined {
+    try {
+      return (JSON.parse(readFileSync(join(this.dir, shelf, name(key)), 'utf8')) as { value: T }).value;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw e;
+    }
+  }
+
+  private write(shelf: Shelf, key: string, value: unknown): void {
+    const path = join(this.dir, shelf, name(key));
+    // 「시작」 기록이 꺼짐을 견뎌야 같은 요청을 다시 실행하지 않는다.
+    writeFileSync(`${path}.tmp`, JSON.stringify({ at: this.now(), value }), { flush: true });
+    renameSync(`${path}.tmp`, path);
+  }
+}
