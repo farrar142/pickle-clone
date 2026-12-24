@@ -1,6 +1,6 @@
 // 연습 전화 가운데 api 와 worker 가 함께 쓰는 것: 하루 횟수와 허락 카드 닫기(명세 07 §5·§8).
 import { and, count, eq, gte, sql } from 'drizzle-orm';
-import { cards, pendingActions, phoneCalls, users, type DbExecutor } from '@pickle/db';
+import { cards, pendingActions, phoneCalls, phoneQuestions, users, type DbExecutor } from '@pickle/db';
 import {
   CALL_LIMITS,
   DEFAULT_TIME_ZONE,
@@ -149,4 +149,25 @@ export async function patchPhoneQuestionCard(tx: DbExecutor, o: { userId: string
     .limit(1);
   if (!card) return [];
   return [(await patchCardTx(tx, { userId: o.userId, cardId: card.id, ops: o.ops })).env];
+}
+
+export const PHONE_QUESTION_CLOSED_TEXT = '답하기 전에 전화가 끝났어요';
+
+/**
+ * 답을 받지 못한 채 지나간 질문: 행을 `expired` 로 두고 카드를 닫는다(답 칸과 「내 허락이 필요해요」 배지가 풀린다).
+ * 통화가 끝나는 길과 60초 시한이 모두 부른다. 트랜잭션 안에서 부르고 발행은 커밋 뒤.
+ */
+export async function expirePhoneQuestions(tx: DbExecutor, o: { userId: string; phoneCallId: string }): Promise<{ expired: number; envs: Envelope[] }> {
+  const rows = await tx
+    .update(phoneQuestions)
+    .set({ status: 'expired' })
+    .where(and(eq(phoneQuestions.phoneCallId, o.phoneCallId), eq(phoneQuestions.status, 'open')))
+    .returning({ id: phoneQuestions.id });
+  const ops: PatchOp[] = [
+    { op: 'replace', path: '/status', value: 'expired' },
+    { op: 'replace', path: '/doneText', value: PHONE_QUESTION_CLOSED_TEXT },
+  ];
+  const envs: Envelope[] = [];
+  for (const { id } of rows) envs.push(...(await patchPhoneQuestionCard(tx, { userId: o.userId, questionId: id, ops })));
+  return { expired: rows.length, envs };
 }

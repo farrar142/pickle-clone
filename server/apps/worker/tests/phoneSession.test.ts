@@ -165,6 +165,8 @@ describe('받은 연습 전화의 대본', () => {
     expect((await c.lines()).at(-1)).toBe(`pickle:${LATER_TEXT}`);
     const [q] = await e.t.db.select().from(phoneQuestions).where(eq(phoneQuestions.phoneCallId, c.phoneCallId));
     expect(q!.status).toBe('expired');
+    const [closed] = await e.t.db.select().from(cards).where(eq(cards.userId, c.userId));
+    expect(closed!.state).toMatchObject({ status: 'expired', doneText: '답하기 전에 전화가 끝났어요' });
   });
 
   it('카드에 없는 것: 주인의 답을 받아 이어 말하고 끝낸다', async () => {
