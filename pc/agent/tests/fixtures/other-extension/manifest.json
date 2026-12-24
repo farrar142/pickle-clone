@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "other extension (test)",
+  "version": "1",
+  "content_scripts": [{ "matches": ["http://*/*"], "js": ["inject.js"] }],
+  "web_accessible_resources": [{ "resources": ["frame.html"], "matches": ["http://*/*"] }]
+}

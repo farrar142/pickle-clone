@@ -42,6 +42,7 @@ change docs/b.md README.md; check '문서만' 'docs_only=true server=false app=f
 change server/apps/api/a.ts; check '서버만' 'docs_only=false server=true app=false'; reset
 change server/README.md; check 'server 안 md 는 문서가 아니다' 'docs_only=false server=true app=false'; reset
 change android/app/a.kt; check '앱만' 'docs_only=false server=false app=true'; reset
+change pc/agent/a.ts; check 'pc 는 서버 잡' 'docs_only=false server=true app=false'; reset
 change voice-gateway/a.py; check '음성 게이트웨이는 scripts 잡만' 'docs_only=false server=false app=false'; reset
 change schema/x.json; check '스키마는 둘 다' 'docs_only=false server=true app=true'; reset
 change .github/workflows/x.yml; check '워크플로는 둘 다' 'docs_only=false server=true app=true'; reset

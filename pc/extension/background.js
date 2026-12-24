@@ -1,0 +1,140 @@
+// 중계만 한다. 피클이 연 탭(과 그 탭이 연 탭)에만 chrome.debugger 로 붙는다. 어떤 CDP 를 보낼지는 PC 프로그램이 거른다.
+/* global chrome */
+const HOST = 'com.pickle.pc';
+const GROUP = '피클';
+
+let port = null;
+/** 피클이 연 탭. service worker 가 다시 떠도 남는다. */
+const mine = new Set();
+const ready = chrome.storage.session.get('tabs').then(({ tabs }) => (tabs ?? []).forEach((t) => mine.add(t)));
+const remember = () => chrome.storage.session.set({ tabs: [...mine] });
+const post = (message) => port?.postMessage(message);
+
+async function attach(tabId, openerTabId) {
+  await chrome.debugger.attach({ tabId }, '1.3').catch((e) => {
+    if (!/already attached/i.test(e.message)) throw e;
+  });
+  const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, 'Target.getTargetInfo');
+  post({ type: 'tab', tabId, openerTabId, targetInfo });
+}
+
+/** 다른 확장이 꽂은 프레임을 떼는 스크립트. 사용자의 다른 탭에는 넣지 않는다. */
+const strip = (target) => chrome.scripting.executeScript({ target, files: ['strip.js'], injectImmediately: true }).catch(() => {});
+
+async function group(tabId) {
+  const tab = await chrome.tabs.get(tabId);
+  const [existing] = await chrome.tabGroups.query({ title: GROUP, windowId: tab.windowId });
+  const groupId = await chrome.tabs.group({ tabIds: tabId, ...(existing ? { groupId: existing.id } : {}) });
+  if (!existing) await chrome.tabGroups.update(groupId, { title: GROUP });
+}
+
+async function adopt(tabId, openerTabId) {
+  mine.add(tabId);
+  await remember();
+  // 팝업 창의 탭은 묶을 수 없다.
+  await group(tabId).catch(() => {});
+  await strip({ tabId, allFrames: true });
+  await attach(tabId, openerTabId);
+}
+
+const owned = (tabId) => {
+  if (!mine.has(tabId)) throw new Error('피클 탭이 아니다');
+  return { tabId };
+};
+
+const ops = {
+  async createTab() {
+    const windows = await chrome.windows.getAll({ windowTypes: ['normal'] });
+    // 사용자가 보던 탭을 가로채지 않게 뒤에서 연다.
+    const tab = windows.length ? await chrome.tabs.create({ url: 'about:blank', active: false }) : (await chrome.windows.create({ url: 'about:blank', focused: false })).tabs[0];
+    await adopt(tab.id);
+    return { tabId: tab.id };
+  },
+  async closeTab({ tabId }) {
+    owned(tabId);
+    await chrome.tabs.remove(tabId);
+    return {};
+  },
+  async send({ tabId, sessionId, method, params }) {
+    const target = { ...owned(tabId), ...(sessionId ? { sessionId } : {}) };
+    return (await chrome.debugger.sendCommand(target, method, params)) ?? {};
+  },
+};
+
+/** 1MB 를 넘는 메시지는 나뉘어 온다. */
+let parts = '';
+
+async function receive(message) {
+  if (message.part !== undefined) {
+    parts += message.part;
+    if (!message.last) return;
+    message = JSON.parse(parts);
+    parts = '';
+  }
+  const { id, op, ...args } = message;
+  try {
+    post({ id, result: await ops[op](args) });
+  } catch (e) {
+    post({ id, error: e.message });
+  }
+}
+
+async function connect() {
+  await ready;
+  if (port) return;
+  port = chrome.runtime.connectNative(HOST);
+  port.onMessage.addListener(receive);
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    port = null;
+    parts = '';
+    // PC 프로그램이 없으면 붙어 있지 않는다.
+    for (const tabId of mine) chrome.debugger.detach({ tabId }).catch(() => {});
+    chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
+  });
+  chrome.alarms.clear('reconnect');
+  post({ type: 'hello', version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent });
+  for (const tabId of mine) await attach(tabId).catch(() => {});
+}
+
+chrome.debugger.onEvent.addListener((source, method, params) => {
+  if (mine.has(source.tabId)) post({ type: 'event', tabId: source.tabId, sessionId: source.sessionId, method, params });
+});
+
+// 다른 확장의 프레임이 뜨면 크롬이 target_closed 로 떼어 낸다. 탭이 남아 있으면 그 프레임을 떼고 다시 붙는다.
+chrome.debugger.onDetach.addListener(async ({ tabId }, reason) => {
+  if (!mine.has(tabId)) return;
+  if (reason !== 'target_closed') return post({ type: 'detached', tabId, reason });
+  post({ type: 'reattaching', tabId });
+  try {
+    await strip({ tabId, allFrames: true });
+    await chrome.debugger.attach({ tabId }, '1.3');
+    // 붙기는 되고 명령이 모두 거절될 수 있다.
+    await chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree');
+    post({ type: 'reattached', tabId });
+  } catch {
+    // 탭이 닫히는 중이거나 프레임을 떼지 못했다.
+    post({ type: 'detached', tabId, reason });
+  }
+});
+
+chrome.webNavigation.onCommitted.addListener(async ({ tabId, frameId }) => {
+  await ready;
+  if (mine.has(tabId)) await strip({ tabId, frameIds: [frameId] });
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (!mine.delete(tabId)) return;
+  void remember();
+  post({ type: 'detached', tabId, reason: 'target_closed' });
+});
+
+// tabs.onCreated 의 openerTabId 는 사용자가 직접 연 새 탭에도 붙을 수 있다. 링크·window.open 으로 열린 것만 따라간다.
+chrome.webNavigation.onCreatedNavigationTarget.addListener(async ({ sourceTabId, tabId }) => {
+  await ready;
+  if (mine.has(sourceTabId)) await adopt(tabId, sourceTabId).catch((e) => post({ type: 'log', text: `popup: ${e.message}` }));
+});
+
+chrome.alarms.onAlarm.addListener(connect);
+chrome.runtime.onStartup.addListener(connect);
+void connect();

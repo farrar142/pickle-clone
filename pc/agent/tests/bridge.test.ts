@@ -1,0 +1,70 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newBridgeConfig, startBridge, type Bridge, type BridgeConfig } from '../src/bridge.js';
+import { frame, frameReader, PART_CHARS, split } from '../src/framing.js';
+import { extensionId } from '../src/nativeHost.js';
+
+describe('pipe', () => {
+  let dir: string;
+  let config: BridgeConfig;
+  let bridge: Bridge;
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'pickle-t-'));
+    config = newBridgeConfig(dir);
+    bridge = await startBridge(config);
+  });
+  afterEach(async () => {
+    await bridge.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const dial = (first: string): Promise<'closed' | 'open'> =>
+    new Promise((resolve) => {
+      const s = connect(config.pipe, () => s.write(`${first}\n{"type":"hello","userAgent":"x"}\n`));
+      s.on('error', () => resolve('closed'));
+      s.on('close', () => resolve('closed'));
+      void bridge.connected(1000).then(
+        () => resolve('open'),
+        () => {},
+      );
+    });
+
+  it('첫 줄이 토큰이 아니면 끊고 인사를 듣지 않는다', async () => {
+    expect(await dial('wrong-token')).toBe('closed');
+  });
+
+  it('토큰을 먼저 보내면 듣는다', async () => {
+    expect(await dial(config.token)).toBe('open');
+  });
+
+  it('확장이 없으면 요청은 실패하고 기다림은 안내 글로 끝난다', async () => {
+    await expect(bridge.link.request('send', {})).rejects.toThrow('붙어 있지 않다');
+    await expect(bridge.connected(1)).rejects.toThrow('크롬과 피클 확장을 확인해 주세요');
+  });
+});
+
+describe('native messaging', () => {
+  it('길이 머리를 나뉘어 와도 다시 잇는다', () => {
+    const got: string[] = [];
+    const read = frameReader((j) => got.push(j));
+    for (const b of Buffer.concat([frame('{"a":"가"}'), frame('{}')])) read(Buffer.from([b]));
+    expect(got).toEqual(['{"a":"가"}', '{}']);
+  });
+
+  it('1MB 를 넘는 것은 1MB 안의 조각으로 나눠 보낸다', () => {
+    const json = JSON.stringify({ text: '"\\'.repeat(PART_CHARS) + '가'.repeat(PART_CHARS) });
+    const parts = split(json);
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) expect(Buffer.byteLength(p)).toBeLessThan(1024 * 1024);
+    expect(parts.map((p) => (JSON.parse(p) as { part: string }).part).join('')).toBe(json);
+    expect(split('{}')).toEqual(['{}']);
+  });
+});
+
+it('확장 ID 는 공개 열쇠의 해시다', () => {
+  // 가짜 열쇠 「test」의 sha256 앞 32자리를 a–p 로 옮긴 값.
+  expect(extensionId(Buffer.from('test').toString('base64'))).toBe('jpignaibiiemhngfjkcpokkamffknabf');
+});
