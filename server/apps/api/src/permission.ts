@@ -11,7 +11,7 @@ export { ANSWERED_LABEL } from '@pickle/events';
 export type AnswerResult = 'ok' | 'permission_not_found' | 'permission_closed' | 'invalid_option';
 
 /**
- * 버튼 답을 확정한다(둘째 조각 명세 §7): 요청·내 말풍선·허락 카드·작업 카드를 한 트랜잭션에 쓰고, 커밋 뒤 기다리는 job 을 깨운다.
+ * 버튼 답을 확정한다(둘째 조각 명세 §7): 요청·내 말풍선·허락 카드·작업 카드를 한 트랜잭션에 쓰고(PC 명령 카드는 말풍선 없이, 명세 08 §8), 커밋 뒤 기다리는 job 을 깨운다.
  * 같은 답의 재전송은 조용히 성공이고, 남의 요청과 없는 요청은 구별하지 않는다.
  */
 export async function answerPermission(deps: { db: Db; redis: Redis; now: () => number; computerQueue?: ComputerQueue }, o: { userId: string; requestId: string; optionId: string }): Promise<AnswerResult> {
@@ -36,7 +36,7 @@ export async function answerPermission(deps: { db: Db; redis: Redis; now: () => 
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
     if (task?.status !== 'awaiting_permission') return { result: 'permission_closed' };
     const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId, answerText: option.label, answeredBy: 'button', declined: declinesOption(r.options, optionId), at: new Date(deps.now()) }, async () =>
-      (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: answerBubbleText({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: r.options as Array<{ id: string; label: string; declines?: boolean }> }, option.label), permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
+      r.kind === 'pc' && r.pc?.type === 'approve' ? null : (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: answerBubbleText({ title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: r.options as Array<{ id: string; label: string; declines?: boolean }> }, option.label), permission: { requestId, optionId } }, clientId: `perm:${requestId}` })).env,
     );
     return { result: 'ok', taskId: r.taskId, envs };
   });
@@ -72,10 +72,8 @@ export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => 
     const signed = (release: { outside?: number }): boolean => !!pc && verifyByPhone(pc.key, approvalMessage({ ...statement, ...release }), signature);
     if (!(outside !== undefined && signed({ outside })) && !signed({})) return { result: 'invalid_signature' };
     await tx.update(permissionRequests).set({ pc: { ...data, signature } }).where(eq(permissionRequests.id, requestId));
-    const view = { title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: [{ id: 'run', label: RUN_LABEL }] };
-    const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId: 'run', answerText: RUN_LABEL, answeredBy: 'button', declined: false, at: new Date(deps.now()) }, async () =>
-      (await postMessageTx(tx, { userId, role: 'user', kind: 'text', body: { text: answerBubbleText(view, RUN_LABEL), permission: { requestId, optionId: 'run' } }, clientId: `perm:${requestId}` })).env,
-    );
+    // 명령마다 카드가 떠서 말풍선을 올리지 않는다. 고른 것은 카드에 남는다.
+    const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId: 'run', answerText: RUN_LABEL, answeredBy: 'button', declined: false, at: new Date(deps.now()) }, async () => null);
     return { result: 'ok', taskId: r.taskId, envs };
   });
   if (out.envs) {

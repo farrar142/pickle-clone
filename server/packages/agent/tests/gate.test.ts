@@ -36,3 +36,11 @@ describe('연결된 것', () => {
     expect(prompt({ mail: true, reminder: true })).toContain('일정·캘린더·전화·결제·예약은 아직');
   });
 });
+
+describe('PC 로 넘긴 일의 안내', () => {
+  it('키보드·마우스, 열어 둔 탭, 못 하는 일, 결과 확인의 안내를 싣는다', () => {
+    const system = buildSystemPrompt({ userName: 'a', pickleName: 'b', pc: true });
+    for (const said of ['마우스를 움직이는 명령을 실행하지 않습니다', '사용자가 열어 둔 크롬 탭은', 'browser_open 으로 피클 창에서', '못 한다고 짧게', '확인하지 못했다고 말합니다']) expect(system).toContain(said);
+    expect(buildSystemPrompt({ userName: 'a', pickleName: 'b' })).not.toContain('피클 창에서');
+  });
+});
