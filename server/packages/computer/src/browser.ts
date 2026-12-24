@@ -1,4 +1,4 @@
-import { chromium, type Browser, type BrowserContext, type ElementHandle, type Frame, type Page, type Request } from 'playwright-core';
+import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Page, type Request } from 'playwright-core';
 import { BrowserToolError, PageStalledError } from './errors.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
 import { BrowserTakeover, type TakeoverScreen } from './takeover.js';
@@ -11,6 +11,8 @@ export interface BrowserOptions {
   /** 한 동작의 제한(ms). 열기는 더 길게 본다. */
   actionTimeoutMs?: number;
   navigationTimeoutMs?: number;
+  /** CDP 붙기 한 번의 한도(기본 10초). 넘으면 새로 잇는다. 전체 한도는 `navigationTimeoutMs`. */
+  connectAttemptMs?: number;
   /** 읽기 전에 보이는 안쪽 프레임의 문서를 기다리는 한도(ms, 기본 2초). */
   frameWaitMs?: number;
   /** 제목·칸 값처럼 페이지에 묻는 호출 하나의 한도(ms, 기본 5초). */
@@ -92,6 +94,19 @@ async function onNewTabScreen(context: BrowserContext, page: Page): Promise<bool
  * CDP 로 붙은 Chromium 하나를 잡고 페이지 하나를 다룬다. 주소만 받으므로 컴퓨터 컨테이너든 평범한 Chromium 이든 같다.
  * 클릭으로 새 탭이 열리면 가장 나중 탭을 따라가고, 그 탭이 닫히면 연 탭(없으면 남은 가장 나중 탭)으로 돌아간다.
  */
+/** WebSocket 은 이어졌는데 브라우저가 답하지 않는 일이 있다. 같은 연결을 끝까지 기다리지 않고 새로 잇는다. */
+async function connectCdp(cdpUrl: string, totalMs: number, attemptMs: number) {
+  const deadline = Date.now() + totalMs;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await chromium.connectOverCDP(cdpUrl, { timeout: Math.max(1, Math.min(attemptMs, deadline - Date.now())) });
+    } catch (e) {
+      if (!(e instanceof errors.TimeoutError) || Date.now() >= deadline) throw e;
+      console.warn(`[computer] CDP 붙기 시간 초과, 새로 잇는다(${attempt}번째)`);
+    }
+  }
+}
+
 export class BrowserSession {
   private page: Page;
   private ownTabs = 0;
@@ -241,7 +256,7 @@ export class BrowserSession {
     const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000 };
     const wait = o.onWait ?? (() => {});
     wait('cdp_connect');
-    const browser = await chromium.connectOverCDP(cdpUrl, { timeout: opts.navigationTimeoutMs });
+    const browser = await connectCdp(cdpUrl, opts.navigationTimeoutMs, o.connectAttemptMs ?? 10_000);
     const context = browser.contexts()[0] ?? (await browser.newContext());
     wait('page');
     const page = context.pages()[0] ?? (await context.newPage());
