@@ -75,6 +75,21 @@ fun revealText(source: String): Revealed {
     return Revealed(out.toString(), marks)
 }
 
+private const val ZWSP = '\u200B'
+
+/** 경로가 구분자에서 줄을 바꾸게 보이는 글에만 자리를 넣는다(`dir /s` 처럼 앞이 빈 칸이면 두지 않는다). */
+fun breakAtSeparators(source: Revealed): Revealed {
+    val text = source.text
+    val cuts = text.indices.filter { i ->
+        i > 0 && (text[i] == '\\' || text[i] == '/') && !text[i - 1].isWhitespace() && i + 1 < text.length && text[i + 1] != '\\' && text[i + 1] != '/'
+    }.map { it + 1 }
+    if (cuts.isEmpty()) return source
+    val out = StringBuilder(text)
+    for (at in cuts.asReversed()) out.insert(at, ZWSP)
+    fun moved(i: Int) = i + cuts.count { it <= i }
+    return Revealed(out.toString(), source.marks.map { moved(it.first)..moved(it.last) })
+}
+
 /**
  * 고정폭 원문 상자. 가로로 밀지 않고 줄을 바꾸며, 길면 상자 안에서 위아래로 민다.
  * 글 끝이 한 번 보이면(처음부터 다 보이는 것 포함) [onSeenEnd] 를 부른다.
@@ -91,9 +106,10 @@ fun CodeBlock(text: String, modifier: Modifier = Modifier, onSeenEnd: () -> Unit
         }
         val shown = remember { revealText(text) }
         val mark = SpanStyle(color = PickleTheme.colors.onAskBand, background = PickleTheme.colors.askBand)
+        val laid = remember { breakAtSeparators(shown) }
         val annotated = buildAnnotatedString {
-            append(shown.text)
-            shown.marks.forEach { addStyle(mark, it.first, it.last + 1) }
+            append(laid.text)
+            laid.marks.forEach { addStyle(mark, it.first, it.last + 1) }
         }
         Box(
             modifier

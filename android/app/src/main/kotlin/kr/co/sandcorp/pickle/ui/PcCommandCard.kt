@@ -2,6 +2,7 @@ package kr.co.sandcorp.pickle.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,7 +87,6 @@ private fun fieldName(key: String): Int? = when (key) {
 }
 
 private fun reasonName(reason: String): Int = when (reason) {
-    "level" -> R.string.pc_reason_level
     "delete" -> R.string.pc_reason_delete
     "overwrite" -> R.string.pc_reason_overwrite
     "install" -> R.string.pc_reason_install
@@ -100,12 +100,19 @@ private fun reasonName(reason: String): Int = when (reason) {
     else -> R.string.pc_reason_other
 }
 
-private fun titleFor(tool: String?): Int = when (tool) {
+/** 서명에 묶이는 도구([ApprovalStatement.tool])의 카드 제목. 이 앱이 모르는 도구면 null 이고 허락할 수 없다. */
+private fun titleFor(tool: String): Int? = when (tool) {
     "pc_run" -> R.string.pc_card_run
     "pc_write" -> R.string.pc_card_write
     "pc_delete" -> R.string.pc_card_delete
-    "browser_open" -> R.string.pc_card_open
-    else -> R.string.pc_card_other
+    "pc_list" -> R.string.pc_card_list
+    "pc_read" -> R.string.pc_card_read
+    "pc_search" -> R.string.pc_card_search
+    "pc_info" -> R.string.pc_card_info
+    "pc_send_file" -> R.string.pc_card_send
+    // 브라우저 단계에서 묻는 것은 열려던 주소다.
+    "browser_open", "browser_click", "browser_type", "browser_read", "browser_screenshot" -> R.string.pc_card_open
+    else -> null
 }
 
 /**
@@ -142,10 +149,12 @@ internal fun PcCommandCard(
     val seen = remember(request) { mutableStateMapOf<String, Boolean>() }
 
     StatusCard(state, modifier, if (state == CardState.Ask) stringResource(R.string.card_band_permission) else null) {
-        val name = record?.name?.let { "$it " }.orEmpty()
-        Text(stringResource(titleFor(request?.statement?.tool), name), style = MaterialTheme.typography.titleMedium)
-        if (request != null && request.reasons.isNotEmpty()) {
-            val reasons = request.reasons.map { stringResource(reasonName(it)) }.distinct()
+        val name = record?.name?.let { "「$it」" } ?: "PC "
+        val title = request?.let { titleFor(it.statement.tool) }
+        Text(stringResource(title ?: R.string.pc_card_other, name), style = MaterialTheme.typography.titleMedium)
+        // 「level」은 값 없이는 뜻이 없어 보이지 않는다(명세 08 §15 의 까닭 목록에도 없다).
+        val reasons = request?.reasons.orEmpty().filter { it != "level" }.map { stringResource(reasonName(it)) }.distinct()
+        if (reasons.isNotEmpty()) {
             Text(reasons.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         for ((key, value) in fields) {
@@ -179,7 +188,7 @@ internal fun PcCommandCard(
         }
         if (requestId == null) return@StatusCard
         val error = when {
-            request == null -> R.string.pc_card_update
+            title == null -> R.string.pc_card_update
             record == null -> R.string.pc_unknown
             expired -> R.string.pc_card_expired
             else -> (sent as? PcApproval.Failed)?.message
@@ -189,7 +198,7 @@ internal fun PcCommandCard(
         val seenAll = fields.all { seen[it.first] == true }
         val idle = armed() && sent != PcApproval.Sending && requestId !in chat.answering
         val deny = { if (armed()) onDeny() }
-        if (ui == null || request == null || record == null || expired) {
+        if (ui == null || request == null || title == null || record == null || expired) {
             PickleButton(stringResource(R.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
         } else {
             if (!seenAll) Text(stringResource(R.string.pc_card_read_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -218,4 +227,12 @@ internal fun <T> approvalAfter(result: ApiResult<T>): PcApproval = when {
     result is ApiResult.Failure && result.status == 409 -> PcApproval.Failed(R.string.pc_card_closed)
     result is ApiResult.Failure && result.status == 403 -> PcApproval.Failed(R.string.pc_unknown)
     else -> PcApproval.Failed(R.string.permission_answer_failed)
+}
+
+/** 꺼진 PC 를 기다리는 카드. 그만두기만 있어 채운 버튼이 아니라 보조 버튼이다. */
+@Composable
+internal fun PcWaitingCard(card: JsonObject, enabled: Boolean, onStop: () -> Unit) {
+    card.text("title")?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+    val option = (card["options"] as? JsonArray)?.singleOrNull() as? JsonObject
+    PickleButton(option?.text("label").orEmpty(), onStop, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = enabled)
 }

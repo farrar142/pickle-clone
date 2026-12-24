@@ -264,7 +264,12 @@ private fun PermissionCard(
     val shown = if (pending && json != null) JsonObject(json + ("status" to JsonPrimitive(PENDING))) else raw
     val value = remember(shown) { shown.toValue() }
     BundleCardFrame(value.cardStatus(), R.string.card_band_permission, modifier, quiet = json != null && waitsForPc(json)) { frame ->
-        BundleView(bundle, value, now, onAction = onAction, blocked = blocked, frame = frame)
+        if (open && !pending && !unconfirmed && requestId != null && waitsForPc(json!!)) {
+            val stop = BundleAction.AnswerPermission(requestId, "stop")
+            PcWaitingCard(json, !blocked(stop)) { onAction(stop) }
+        } else {
+            BundleView(bundle, value, now, onAction = onAction, blocked = blocked, frame = frame)
+        }
         if (pending || unconfirmed) {
             val answer = text("myAnswer") ?: text("label")?.let { stringResource(R.string.permission_my_answer, it) }
             if (answer != null) Text(answer, style = MaterialTheme.typography.titleMedium)

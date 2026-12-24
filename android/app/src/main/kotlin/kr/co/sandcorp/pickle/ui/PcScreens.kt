@@ -26,6 +26,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
@@ -55,6 +58,7 @@ import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.Progress
 import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.designsystem.breakAtSeparators
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.PcAdd
 import kr.co.sandcorp.pickle.protocol.PcCommand
@@ -99,7 +103,7 @@ private fun levelName(level: String): Int = when (level) {
 
 /** 목록·추가·상세. [open] 은 [PC_NEW] 이거나 연 PC 의 id. */
 @Composable
-internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
+internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit, onLevel: () -> Unit) {
     var items by remember { mutableStateOf<List<PcItem>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -119,7 +123,7 @@ internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
         open != null -> {
             val item = list.firstOrNull { it.view.id == open }
             // 방금 추가했거나 끊은 것은 다시 읽기 전의 목록에 없을 수 있다.
-            if (item != null) PcDetail(ui, item, list, { attempt++ }) { onOpen(null) }
+            if (item != null) PcDetail(ui, item, list, { attempt++ }, onLevel) { onOpen(null) }
         }
         list.isEmpty() -> Column(Modifier.fillMaxSize()) {
             EmptyView(stringResource(R.string.pc_empty), Modifier.weight(1f))
@@ -200,7 +204,7 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
 }
 
 @Composable
-private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit, onGone: () -> Unit) {
+private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit, onLevel: () -> Unit, onGone: () -> Unit) {
     var name by rememberSaveable(pc.view.id) { mutableStateOf(pc.name) }
     var busy by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<Int?>(null) }
@@ -248,10 +252,11 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
         SectionTitle(stringResource(R.string.pc_status))
         ListRow(connectionText(pc))
         if (record != null) {
-            ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)))
+            // 상한은 자율 수준을 따른다(명세 08 §8): 바꾸는 곳은 「허락」 화면이다.
+            ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)), onClick = onLevel, trailing = { Chevron() })
             val target = level
             if (target != null && ui.links.isRaise(record, target)) {
-                ListRow(stringResource(R.string.pc_level_mine), detail = stringResource(levelName(target)))
+                ListRow(stringResource(R.string.pc_level_mine), detail = stringResource(levelName(target)), onClick = onLevel, trailing = { Chevron() })
                 Box(side) {
                     PickleButton(
                         stringResource(R.string.pc_apply_level),
@@ -299,7 +304,9 @@ private fun PcCommandHistory(ui: PcUi, pcId: String) {
     }
     if (current.value.isEmpty()) Text(stringResource(R.string.pc_history_empty), side, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (command in current.value) {
-        val (kind, outcome) = when (command.outcome) {
+        val (kind, outcome) = when (command.end ?: command.outcome) {
+            "stopped" -> ResultKind.Declined to R.string.pc_outcome_stopped
+            "unknown" -> ResultKind.Failed to R.string.pc_outcome_unknown
             "rejected" -> ResultKind.Declined to R.string.pc_outcome_rejected
             "blocked" -> ResultKind.Declined to R.string.pc_outcome_blocked
             "failed" -> ResultKind.Failed to R.string.pc_outcome_failed
@@ -310,7 +317,8 @@ private fun PcCommandHistory(ui: PcUi, pcId: String) {
         val whenText = createdLabel(command.createdAt)
         Column(side, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
             ResultLine(kind, listOfNotNull(stringResource(outcome), exit, whenText).joinToString(" · "))
-            Text(revealText(command.detail).text, style = MaterialTheme.typography.bodyMedium)
+            val detail = revealText(command.detail)
+            Text(breakAtSeparators(detail).text, Modifier.clearAndSetSemantics { text = AnnotatedString(detail.text) }, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -333,7 +341,7 @@ internal fun PcCapHost(ui: PcUi) {
     }
     val (pcs, level) = ask ?: return
     PickleConfirmDialog(
-        title = stringResource(R.string.pc_apply_title, pcs.joinToString(", ") { it.name }),
+        title = stringResource(R.string.pc_apply_title, pcs.joinToString(", ") { "「${it.name}」" }),
         confirm = stringResource(R.string.pc_apply_level),
         onConfirm = {
             ask = null

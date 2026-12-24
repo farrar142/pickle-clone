@@ -141,7 +141,7 @@ class PcCardTest {
 
     private fun walk(suffix: String) {
         card("""{"command":"$longCommand","explain":"빌드 폴더를 비울게요","cwd":"C:\\Users\\fake\\프로젝트"}""")
-        rule.onNodeWithText("거실 PC 에서 실행할까요?").assertExists()
+        rule.onNodeWithText("「거실」에서 실행할까요?").assertExists()
         rule.onNodeWithText("설치 · 바깥 글을 읽음 · 확인이 필요해요").assertExists()
         rule.onNodeWithText("서버가 준 제목").assertDoesNotExist()
         approveButton().assertIsNotEnabled()
@@ -198,7 +198,7 @@ class PcCardTest {
                 "pc":{"pcId":"pc-1","taskId":"task-1","seq":3,"tool":"pc_delete","input":{"path":"메모.txt"},"folder":"f","reasons":["delete"],"nonce":"n","expiresAt":1}}""",
             "permission-card",
         )
-        rule.onNodeWithText("거실 PC 의 파일을 지울까요?").assertExists()
+        rule.onNodeWithText("「거실」의 파일을 지울까요?").assertExists()
         rule.onNodeWithText("실행하지 않았어요").assertExists()
         rule.onNodeWithText("하지 않기").assertDoesNotExist()
     }
@@ -207,7 +207,7 @@ class PcCardTest {
     fun 꺼진_PC_카드는_기다리는_카드이고_그만둘_수_있다() {
         show(
             "permission-card@2",
-            """{"requestId":"req-1","status":"open","emoji":"💻","title":"거실 PC 가 꺼져 있어요. 켜면 이어서 할게요","rows":[],"options":[{"id":"stop","label":"그만두기","myAnswer":"내 답: 그만두기"}]}""",
+            """{"requestId":"req-1","status":"open","emoji":"💻","title":"「거실」 전원이 꺼져 있어요. 켜면 이어서 할게요","rows":[],"options":[{"id":"stop","label":"그만두기","myAnswer":"내 답: 그만두기"}]}""",
             "permission-card",
         )
         rule.onNodeWithText("허락이 필요해요").assertDoesNotExist()
@@ -221,10 +221,25 @@ class PcCardTest {
     fun PC_에서_도는_작업은_멈출_수_있다() {
         show(
             "task-card@1",
-            """{"title":"빌드 돌리기","status":"running","currentLabel":"거실 PC 에서 실행하는 중","startedAt":"$NOW","steps":[],"pc":{"name":"거실"}}""",
+            """{"title":"빌드 돌리기","status":"running","currentLabel":"「거실」에서 실행하는 중","startedAt":"$NOW","steps":[],"pc":{"name":"거실"}}""",
         )
         save("pccard-07-running")
         rule.onNodeWithText("멈추기").performClick()
         rule.waitUntil(5_000) { server.stopped == listOf("task-of-c1") }
+    }
+
+    @Test
+    fun 파일을_내보내는_카드는_제목으로_읽기와_갈린다() {
+        card("""{"path":"비밀.txt"}""", tool = "pc_send_file")
+        rule.onNodeWithText("「거실」의 파일을 밖으로 꺼내 보관함에 보낼까요?").assertExists()
+        approveButton().assertExists()
+    }
+
+    @Test
+    fun 모르는_도구는_허락할_수_없다() {
+        card("""{"path":"메모.txt"}""", tool = "pc_format")
+        rule.onNodeWithText("앱을 업데이트해 주세요").assertExists()
+        approveButton().assertDoesNotExist()
+        rule.onNodeWithText("하지 않기").assertExists()
     }
 }

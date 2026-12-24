@@ -36,4 +36,12 @@ class RevealTest {
     fun 오른쪽에서_왼쪽으로_쓰는_글자는_순서를_바꾸지_못한다() {
         assertEquals("‎א‎‎ב‎ 1", shown("אב 1"))
     }
+
+    @Test
+    fun 경로는_구분자_뒤에서_줄을_바꿀_수_있다() {
+        assertEquals("C:\\\u200BUsers\\\u200B피클", breakAtSeparators(revealText("C:\\Users\\피클")).text)
+        assertEquals("dir /s", breakAtSeparators(revealText("dir /s")).text)
+        val r = breakAtSeparators(revealText("a/b\u202E"))
+        assertEquals(listOf("[U+202E]"), r.marks.map { r.text.substring(it) })
+    }
 }

@@ -924,7 +924,7 @@ export const pcCommands = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    check('pc_commands_outcome_check', sql`${t.outcome} IN ('ran', 'approved', 'rejected', 'blocked', 'failed')`),
+    check('pc_commands_outcome_check', sql`${t.outcome} IN ('ran', 'approved', 'rejected', 'blocked', 'failed', 'stopped', 'unknown')`),
     index('pc_commands_pc_idx').on(t.pcId, t.createdAt),
   ],
 );

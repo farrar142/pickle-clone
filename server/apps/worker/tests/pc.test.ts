@@ -106,7 +106,7 @@ describe('PC 에서 하는 일', () => {
 
     expect(await taskRow(taskId)).toMatchObject({ status: 'awaiting_permission', pcId });
     const request = await lastRequest(taskId);
-    expect(request).toMatchObject({ kind: 'pc', status: 'open', title: '거실 PC 에서 실행할까요?', options: [{ id: 'deny' }] });
+    expect(request).toMatchObject({ kind: 'pc', status: 'open', title: '「거실」에서 실행할까요?', options: [{ id: 'deny' }] });
     expect(request.pc).toMatchObject({ type: 'approve', request: { pcId, tool: 'pc_run', input: { command: 'dir' } }, explain: '목록 보기' });
     expect((await commands(taskId)).map((c) => [c.tool, c.outcome])).toEqual([['pc_list', 'ran']]);
 
@@ -199,6 +199,34 @@ describe('PC 에서 하는 일', () => {
     expect(await taskCard(taskId)).toMatchObject({ declined: true });
   });
 
+  it('멈춘 명령도 기록에 남는다', async () => {
+    script([USE, RUN]);
+    let taskId = '';
+    const execute: Execute = async (_call, { signal }) => {
+      const gone = new Promise<void>((r) => signal.addEventListener('abort', () => r()));
+      await e.t.db.update(tasks).set({ interrupt: { kind: 'cancel', texts: ['멈추기'] } }).where(eq(tasks.id, taskId));
+      await gone;
+      return { ok: false, output: { text: '멈춤' } };
+    };
+    const w = await start(USE, (u, p) => add(u, p, { pc: new FakePc({ judge: () => ({ kind: 'run' }), execute }) }));
+    taskId = w.taskId;
+    await runTask(deps(), taskId);
+    expect((await commands(taskId)).map((c) => [c.tool, c.outcome, c.detail])).toEqual([['pc_run', 'stopped', 'dir']]);
+    const said = (await e.t.db.select().from(messages).where(eq(messages.userId, w.userId))).map((m) => JSON.stringify(m.body)).join('\n');
+    expect(said).toContain('PC 에서 돌던 명령도 멈췄어요');
+    expect(said).not.toContain('사이트에서');
+  });
+
+  it('명령을 받은 PC 가 답을 못 주고 끊겨도 기록에 남고, 보내지 못한 것은 남지 않는다', async () => {
+    for (const sent of [true, false]) {
+      script([USE, RUN]);
+      const w = await start(USE, (u, p) => add(u, p));
+      const cut = Object.assign(Object.create(directory) as FakePcDirectory, { send: async () => ({ status: 'offline' as const, ...(sent ? { sent } : {}) }) });
+      await runTask({ ...deps(), pc: { ...pc, directory: cut } }, w.taskId);
+      expect((await commands(w.taskId)).map((c) => c.outcome)).toEqual(sent ? ['unknown'] : []);
+    }
+  });
+
   it('서버 작업에서 use_pc 를 부르면 pc-task 큐로 옮긴다', async () => {
     script([USE, LIST]);
     const userId = await newUser();
@@ -240,7 +268,7 @@ describe('PC 의 피클 탭', () => {
     const { userId, taskId } = await start(USE, (u, p) => add(u, p, { pc: fake }));
     await runTask(deps(), taskId);
     const request = await lastRequest(taskId);
-    expect(request).toMatchObject({ title: '거실 PC 에서 이 주소를 열까요?' });
+    expect(request).toMatchObject({ title: '「거실」에서 이 주소를 열까요?' });
     expect(request.rows).toContainEqual({ label: '주소', value: 'http://localhost/' });
     await resumeTask(deps(), taskId, await answer(userId, taskId, 'deny', true));
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
@@ -252,7 +280,7 @@ describe('PC 의 피클 탭', () => {
     const { userId, taskId } = await start(USE, (u, p) => add(u, p, { pc: fake }));
     await runTask(deps(), taskId);
     const request = await lastRequest(taskId);
-    expect(request).toMatchObject({ kind: 'pc', title: '거실 PC 에서 직접 해 주세요', options: [{ id: 'done' }, { id: 'stop' }] });
+    expect(request).toMatchObject({ kind: 'pc', title: '「거실」에서 직접 해 주세요', options: [{ id: 'done' }, { id: 'stop' }] });
     expect(request.rows).toEqual([{ label: '사이트', value: 'shop.example' }, { label: '할 일', value: '사람인지 확인을 눌러 주세요' }]);
     await resumeTask(deps(), taskId, await answer(userId, taskId, 'done'));
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });

@@ -113,7 +113,7 @@ export class PcHub {
 
   /** 앱에서 끊었다. 붙어 있으면 알리고 닫는다. 기다리던 요청은 `offline` 이다. */
   async revoke(userId: string, pcId: string): Promise<void> {
-    for (const [callId, p] of this.pending) if (p.pcId === pcId) this.settle(callId, { status: 'offline' });
+    for (const [callId, p] of this.pending) if (p.pcId === pcId) this.settle(callId, { status: 'offline', sent: true });
     this.cancelled.delete(pcId);
     const c = this.connections.get(pcId);
     if (!c) return;
@@ -174,7 +174,7 @@ export class PcHub {
     this.connections.delete(pcId);
     for (const [callId, p] of this.pending) {
       if (p.pcId !== pcId) continue;
-      p.grace = setTimeout(() => this.settle(callId, { status: 'offline' }), this.timings.graceMs);
+      p.grace = setTimeout(() => this.settle(callId, { status: 'offline', sent: true }), this.timings.graceMs);
     }
     this.track(
       (async () => {

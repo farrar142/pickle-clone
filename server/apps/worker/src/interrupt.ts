@@ -9,6 +9,7 @@ import { logFailure, type RunningTask } from '@pickle/agent';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, reportPeerTask, type Envelope, type TaskCardState } from '@pickle/events';
 import { transitionTask } from './taskState.js';
+import { pcStopOf } from './pc.js';
 import { stoppedText } from './texts.js';
 
 export type InterruptKind = 'cancel' | 'change';
@@ -79,7 +80,7 @@ async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: strin
     o.collect.push(stopped);
     return envs;
   }
-  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions, false, stopped.unsent) }, clientId: `task-final:${o.taskId}` });
+  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions, false, stopped.unsent, await pcStopOf(tx, o.taskId)) }, clientId: `task-final:${o.taskId}` });
   if (notice.env) envs.push(notice.env);
   return envs;
 }
