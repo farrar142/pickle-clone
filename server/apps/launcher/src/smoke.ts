@@ -210,7 +210,13 @@ async function main(): Promise<void> {
   made.splice(made.indexOf(taskA), 1);
   const c = await launcher.create(taskC, userX);
   made.push(taskC);
-  await waitForComputer(c);
+  await waitForComputer(c).catch(async (e) => {
+    // 컴퓨터는 곧 지워지므로 왜 안 떴는지 여기서 남긴다. /fs API 가 답하면 컴퓨터 안의 문제고, 안 답하면 길의 문제다.
+    const script = "supervisorctl status; ls -l /home/kernel/user-data/Singleton* 2>&1; find /var/log -type f -name '*chrom*' | head -n 3 | xargs -r tail -n 40";
+    const inside = await fsOf(c).exec('sh', ['-c', script]).then((r) => r.stdout, (err: Error) => `/fs API 도 답하지 않는다: ${err.message}`);
+    console.error(`새 컴퓨터 ${c.host} (지운 컴퓨터 ${a.host}):\n${inside}`);
+    throw e;
+  });
   console.log(`지운 컴퓨터 ${a.host}, 새 컴퓨터 ${c.host}`);
   // 새 컴퓨터가 지운 컴퓨터의 IP 를 다시 받으면 남아 있던 keep-alive 연결로 나가 ECONNRESET 이 된다. 끊긴 연결은 버려지므로 다시 묻는다.
   check('같은 사용자의 새 컴퓨터에 파일이 남아 있다(사용자 볼륨)', await until(async () => (await readFile(c, w.abs).catch(() => null)) === `# 스모크 ${tag}\n`));
