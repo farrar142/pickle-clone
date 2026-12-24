@@ -7,7 +7,6 @@ import type { Config } from '../config.js';
 import { PROVIDERS } from '../idp.js';
 import { loginErrorHandler, registerPasswordRoutes } from '../password/routes.js';
 import { registerAuthRoutes } from '../routes/auth.js';
-import { registerSelfAuthRoutes } from '../routes/selfAuth.js';
 
 /** 로그인 방식 하나(명세 09 §3). 켠 방식만 만들어지므로 꺼진 방식의 라우트는 없다. */
 export interface LoginAdapter {
@@ -30,15 +29,11 @@ const ADAPTERS: Record<LoginMethod, (config: Config) => LoginAdapter> = {
         registerPasswordRoutes(scope, ctx);
       }),
   }),
-  code: (config) => ({
-    info: { type: 'code' },
-    register: (app, ctx) => registerSelfAuthRoutes(app, ctx, config.selfLogin!.accessCode),
-  }),
 };
 
 /** 켠 방식으로는 들어올 수 없는 계정 수(명세 09 §8). 방식을 끄기 전에 알 수 있게 시작 로그에 남긴다. */
 export async function countLockedOutUsers(db: Db, enabled: LoginMethod[]): Promise<number> {
-  const method = sql<string>`CASE ${authIdentities.provider} WHEN 'self' THEN 'code' WHEN 'password' THEN 'password' ELSE 'oidc' END`;
+  const method = sql<string>`CASE ${authIdentities.provider} WHEN 'self' THEN 'self' WHEN 'password' THEN 'password' ELSE 'oidc' END`;
   const rows = await db
     .select({ userId: authIdentities.userId })
     .from(authIdentities)

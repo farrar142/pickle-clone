@@ -1,28 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig, SELF_PUBLIC_BASE_URL } from '../src/config.js';
+import { loadConfig, PLACEHOLDER_BASE_URL } from '../src/config.js';
 import { createHarness, TEST_ENV } from './helpers.js';
 
-const CODE = 'FAKEFAKEFAKE2345';
 const BASE = { SESSION_JWT_SECRET: TEST_ENV.SESSION_JWT_SECRET, REDIS_URL: TEST_ENV.REDIS_URL };
 
 describe('LOGIN_METHODS', () => {
-  it('새 설정이 없으면 지금과 같다', () => {
+  it('비우면 oidc 다', () => {
     expect(loadConfig(TEST_ENV).loginMethods).toEqual(['oidc']);
-    expect(loadConfig({ ...BASE, SELF_LOGIN: '1', SELF_ACCESS_CODE: CODE }).loginMethods).toEqual(['code']);
   });
 
   it('직접 적으면 함께 켜고, 필수 값은 켠 방식만 본다', () => {
-    const both = loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'code, oidc', SELF_ACCESS_CODE: CODE });
-    expect(both.loginMethods).toEqual(['oidc', 'code']);
-    expect(both.selfLogin).toEqual({ accessCode: CODE });
-    const code = loadConfig({ ...BASE, LOGIN_METHODS: 'code', SELF_ACCESS_CODE: CODE });
-    expect([code.authIssuer, code.publicBaseUrl]).toEqual(['', SELF_PUBLIC_BASE_URL]);
-    expect(loadConfig({ ...BASE, LOGIN_METHODS: 'code', SELF_ACCESS_CODE: CODE, PUBLIC_BASE_URL: 'https://pickle.test/' }).publicBaseUrl).toBe('https://pickle.test');
+    const password = { ...BASE, LOGIN_METHODS: 'password', MAIL_PRESET: 'gmail', MAIL_USER: 'a@pickle.test', MAIL_PASSWORD: 'x' };
+    expect(loadConfig({ ...TEST_ENV, ...password, LOGIN_METHODS: 'password, oidc' }).loginMethods).toEqual(['oidc', 'password']);
+    const only = loadConfig(password);
+    expect([only.authIssuer, only.publicBaseUrl]).toEqual(['', PLACEHOLDER_BASE_URL]);
+    expect(loadConfig({ ...password, PUBLIC_BASE_URL: 'https://pickle.test/' }).publicBaseUrl).toBe('https://pickle.test');
   });
 
   it('모르는 방식, 켠 방식의 빠진 값은 시작하지 않는다', () => {
     expect(() => loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,saml' })).toThrow('saml');
-    expect(() => loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,code' })).toThrow('SELF_ACCESS_CODE');
+    expect(() => loadConfig({ ...TEST_ENV, LOGIN_METHODS: 'oidc,code' })).toThrow('code');
     expect(() => loadConfig({ ...BASE, LOGIN_METHODS: 'oidc' })).toThrow('PUBLIC_BASE_URL');
   });
 
@@ -33,7 +30,7 @@ describe('LOGIN_METHODS', () => {
       expect(res.json()).toEqual({
         methods: [{ type: 'oidc', buttons: [{ id: 'google', label: 'Google로 계속하기' }, { id: 'kakao', label: '카카오로 계속하기' }] }],
       });
-      expect((await h.app.inject({ method: 'POST', url: '/v1/auth/self', payload: {} })).statusCode).toBe(404);
+      expect((await h.app.inject({ method: 'POST', url: '/v1/auth/password/login', payload: {} })).statusCode).toBe(404);
     } finally {
       await h.close();
     }

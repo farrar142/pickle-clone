@@ -231,20 +231,7 @@ for (const n of ["worker", "voice"]) {
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
 # 스테이징에 새 필수 값을 두지 않는다.
 [ "$(grep -oE '\$\{[A-Z_]+:\?' docker-compose.staging.yml | grep -cvE 'APP_IMAGE|LIVE_')" = 0 ] || { echo "✗ 스테이징 compose 에 새 필수 값이 있다" >&2; exit 1; }
-# 6) 접속 코드 로그인. .env 에 적어도 운영·스테이징에서는 꺼져 있다.
-printf '%s\n' SELF_LOGIN=1 LOGIN_METHODS=code SELF_ACCESS_CODE=marker-self-access-code >>"$tmp/.env"
-for overlay in "" "-f docker-compose.staging.yml"; do
-  # shellcheck disable=SC2086
-  LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml $overlay --project-directory "$tmp" config --format json \
-    | node -e '
-const c = JSON.parse(require("fs").readFileSync(0, "utf8"));
-if (c.services.api.environment.SELF_LOGIN !== "") { console.error("✗ 운영·스테이징에서 SELF_LOGIN 이 켜질 수 있다"); process.exit(1); }
-// 접속 코드가 비면 LOGIN_METHODS 에 code 를 적어도 api 가 시작하지 않는다(명세 09 §3).
-if (c.services.api.environment.SELF_ACCESS_CODE !== "") { console.error("✗ 운영·스테이징에서 LOGIN_METHODS 의 code 가 켜질 수 있다"); process.exit(1); }
-'
-done
-# 7) 새로 띄우는 서버의 profile(https·egress·stub)은 켜지 않으면 없다. 켜면 밖에 더 여는 것은 프록시의 둘뿐이고, 가짜 모델은 stub 에만 있다.
-grep -v '^SELF_\|^LOGIN_METHODS=' "$tmp/.env" >"$tmp/.env.new" && mv "$tmp/.env.new" "$tmp/.env"
+# 6) 새로 띄우는 서버의 profile(https·egress·stub)은 켜지 않으면 없다. 켜면 밖에 더 여는 것은 프록시의 둘뿐이고, 가짜 모델은 stub 에만 있다.
 started() { docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml --project-directory "$tmp" "$@" config --format json; }
 node -e '
 const fail = (m) => { console.error("✗ " + m); process.exit(1); };

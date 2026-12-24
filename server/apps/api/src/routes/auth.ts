@@ -1,6 +1,6 @@
 import { and, eq, lt, notInArray } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users, SELF_PROVIDER } from '@pickle/db';
+import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
 import { PASSWORD_PROVIDER } from '../password/routes.js';
 import type { AppContext } from '../app.js';
 import { ApiError, sendError } from '../http.js';
@@ -10,6 +10,8 @@ import { verifyInviteToken } from '../tokens.js';
 
 /** 외부 OIDC 신원의 `auth_identities.provider`. */
 const IDENTITY_PROVIDER = 'oidc';
+/** 없앤 접속 코드 로그인의 신원. 옛 DB 에 행이 남아 있다. */
+const SELF_PROVIDER = 'self';
 const CHALLENGE_RE = /^[A-Za-z0-9_-]{43}$/; // SHA-256 을 base64url 로(패딩 없이)
 
 const START_MAX_PER_WINDOW = 60;

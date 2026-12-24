@@ -1,4 +1,4 @@
-import { SELF_PUBLIC_BASE_URL } from '../config.js';
+import { PLACEHOLDER_BASE_URL } from '../config.js';
 import { isMailAddress } from './sender.js';
 
 export type MailTls = 'tls' | 'starttls' | 'none';
@@ -67,7 +67,7 @@ export function loadMailConfig(env: NodeJS.ProcessEnv = process.env): MailConfig
   const p: Preset = PRESETS[preset];
 
   // 밖에서 들어오는 서버의 확인 코드가 암호화 없이 연습용 메일함에 쌓이지 않게 한다.
-  if (preset === 'mailpit' && env.PUBLIC_BASE_URL && env.PUBLIC_BASE_URL !== SELF_PUBLIC_BASE_URL) {
+  if (preset === 'mailpit' && env.PUBLIC_BASE_URL && env.PUBLIC_BASE_URL !== PLACEHOLDER_BASE_URL) {
     throw new Error('PUBLIC_BASE_URL 을 둔 서버는 MAIL_PRESET=mailpit 으로 시작하지 않는다');
   }
 

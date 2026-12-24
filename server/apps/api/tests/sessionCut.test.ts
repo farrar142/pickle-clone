@@ -63,7 +63,7 @@ describe('세션의 로그인 방식', () => {
     const [row] = await h.t.db.select({ method: sessions.method }).from(sessions).where(mine);
     expect(row!.method).toBe('oidc');
 
-    await h.t.db.update(sessions).set({ method: 'code' }).where(mine);
+    await h.t.db.update(sessions).set({ method: 'code' as never }).where(mine);
     expect((await refresh(s.refreshToken)).statusCode).toBe(401);
 
     await h.t.db.update(sessions).set({ method: null }).where(mine);
@@ -79,6 +79,5 @@ describe('세션의 로그인 방식', () => {
     await add(['self']);
     await add(['self', 'oidc']);
     expect(await countLockedOutUsers(h.t.db, ['oidc'])).toBe(before + 1);
-    expect(await countLockedOutUsers(h.t.db, ['oidc', 'code'])).toBe(before);
   });
 });
