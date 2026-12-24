@@ -51,6 +51,8 @@ export function createMyTabs(o: MyTabsOptions) {
   const target = new Map<string, number>();
   /** 내 탭 → 그 탭을 연 내 탭. */
   const openedBy = new Map<number, number>();
+  /** 일이 처음 붙은 탭(`일 번호`). */
+  const attached = new Set<string>();
   /** 다른 확장 때문에 크롬이 떼어 낸 탭. */
   const broken = new Set<number>();
   /** 지금 내 탭에 붙어 있는 일. */
@@ -100,7 +102,9 @@ export function createMyTabs(o: MyTabsOptions) {
     const note = facts.discarded && (await tabs.surface(tab)) ? RAISED : '';
     holder = taskId;
     await browser.session.lend(() => browser.borrow!(tabs.tabIdOf(tab), taskId));
-    // 지금 열려 있는 화면과 그 프레임의 사이트는 이 일의 새 사이트가 아니다.
+    // 처음 붙을 때 열려 있는 화면과 그 프레임의 사이트만 이 일의 새 사이트가 아니다. 내 탭이 연 탭은 치지 않는다.
+    if (openedBy.has(tab) || attached.has(`${taskId} ${tab}`)) return { note };
+    attached.add(`${taskId} ${tab}`);
     for (const url of [facts.url, ...facts.frames]) if (/^https?:/i.test(url)) o.sites?.allow(taskId, new URL(url).origin, []);
     return { note };
   };

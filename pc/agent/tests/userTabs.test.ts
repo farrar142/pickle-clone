@@ -43,7 +43,8 @@ describe('내 탭 목록', () => {
     ]);
     const { tabs, more } = await createUserTabs(link).list();
     expect(more).toBe(0);
-    expect(tabs.map((t) => [t.tab, t.window, t.order, t.front, t.usable])).toEqual([[1, 1, 1, true, true], [2, 2, 3, false, false], [3, 1, 1, false, false]]);
+    const first = tabs[0]!.tab;
+    expect(tabs.map((t) => [t.tab - first, t.window, t.order, t.front, t.usable])).toEqual([[0, 1, 1, true, true], [1, 2, 3, false, false], [2, 1, 1, false, false]]);
     expect(tabs[0]!.title).toHaveLength(80);
     expect(tabs[1]).not.toHaveProperty('url');
     expect(tabs.some((t) => 'tabId' in t)).toBe(false);
@@ -60,11 +61,39 @@ describe('내 탭 목록', () => {
     const chrome = chromeWith([tab(901), tab(902)]);
     const tabs = createUserTabs(chrome.link);
     await tabs.list();
-    expect(await tabs.close([2, 2, 99])).toEqual({ closed: [2], gone: [99] });
+    const [first, second] = (await tabs.list()).tabs.map((t) => t.tab);
+    expect(await tabs.close([second!, second!, 0])).toEqual({ closed: [second], gone: [0] });
     expect(chrome.asked.at(-1)).toEqual(['closeTabs', { tabIds: [902] }]);
     await expect(tabs.close(Array.from({ length: CLOSE_LIMIT + 1 }, (_, i) => i))).rejects.toThrow('까지');
     tabs.reset();
-    await expect(tabs.show(1)).rejects.toThrow('닫혔어요');
-    expect((await tabs.list()).tabs.map((t) => t.tab)).toEqual([3, 4]);
+    await expect(tabs.show(first!)).rejects.toThrow('닫혔어요');
+    const [again] = (await tabs.list()).tabs;
+    expect(again!.tab).toBeGreaterThan(second!);
+  });
+
+  it('다시 붙어 새로 만든 목록도 앞의 번호를 다시 쓰지 않는다', async () => {
+    const before = await createUserTabs(chromeWith([tab(901), tab(902)]).link).list();
+    const again = createUserTabs(chromeWith([tab(903)]).link);
+    const after = await again.list();
+    expect(before.tabs.map((t) => t.tab)).not.toContain(after.tabs[0]!.tab);
+    expect(await again.info(before.tabs[0]!.tab)).toBeNull();
+  });
+
+  it.each([
+    ['a.example.test/reset?token=hunter2', 'https://a.example.test/reset?token=hunter2'],
+    ['https://a.example.test/reset?token=hunter2', 'https://a.example.test/reset?token=hunter2'],
+    ['a.example.test/cb#access_token=hunter2', 'https://www.a.example.test/cb#access_token=hunter2'],
+    ['한글.example/x?token=hunter2', 'https://xn--bj0bj06e.example/x?token=hunter2'],
+  ])('제목 없는 화면의 제목(주소)에 쿼리·조각을 싣지 않는다: %s', async (title, url) => {
+    const link = {
+      async request(op: string) {
+        return op === 'listTabs' ? { tabs: [tab(1, { title, url })] } : { tab: { title, url, frames: [], pickle: false, discarded: false } };
+      },
+    };
+    const tabs = createUserTabs(link);
+    const [listed] = (await tabs.list()).tabs;
+    expect(listed!.title).not.toContain('hunter2');
+    expect((await tabs.info(listed!.tab))!.title).not.toContain('hunter2');
   });
 });
+

@@ -73,11 +73,25 @@ export function shownUrl(url: string): string | undefined {
   return cut(`${origin}${path}`, URL_CHARS);
 }
 
+const unescaped = (text: string): string => text.replace(/(%[0-9a-f]{2})+/gi, decoded);
+
+/** 제목 없는 화면은 크롬이 주소를 제목으로 준다. 그때는 주소처럼 가린다. */
+function shownTitle(title: string, url: string): string {
+  if (!URL.canParse(url)) return title;
+  const { pathname, search, hash } = new URL(url);
+  const text = unescaped(title);
+  const hidden = pathname.split('/').some((s) => looksRandom(decoded(s))) ? [pathname] : [];
+  const isAddress = [search, hash, ...hidden].some((part) => part.length > 1 && text.includes(unescaped(part)));
+  return isAddress ? (shownUrl(url) ?? '') : title;
+}
+
+/** 다시 붙어도 앞의 번호가 다른 탭을 가리키지 않게 프로그램에 하나다. */
+let next = 0;
+
 /** 크롬이 디버거를 붙이지 않는 웹 화면(웹 스토어). */
 export const STORE = /^https:\/\/(chromewebstore\.google\.com|chrome\.google\.com\/webstore)([/?#]|$)/;
 
 export function createUserTabs(link: Pick<ExtensionLink, 'request'>) {
-  let next = 0;
   const numbers = new Map<number, number>();
   const tabIds = new Map<number, number>();
 
@@ -107,7 +121,8 @@ export function createUserTabs(link: Pick<ExtensionLink, 'request'>) {
     async info(tab: number): Promise<TabInfo | null> {
       const tabId = tabIds.get(tab);
       if (tabId === undefined) return null;
-      return ((await link.request('tabInfo', { tabId })) as { tab: TabInfo | null }).tab;
+      const found = ((await link.request('tabInfo', { tabId })) as { tab: TabInfo | null }).tab;
+      return found && { ...found, title: shownTitle(found.title, found.url) };
     },
     /** 누르기·찍기 전에 가려진 탭을 그 창 안에서 올린다. 올렸으면 true. */
     async surface(tab: number): Promise<boolean> {
@@ -120,7 +135,7 @@ export function createUserTabs(link: Pick<ExtensionLink, 'request'>) {
       const found = tabs
         .map((t) => {
           const url = shownUrl(t.url);
-          return { t, url, title: cut(t.title, TITLE_CHARS) };
+          return { t, url, title: cut(shownTitle(t.title, t.url), TITLE_CHARS) };
         })
         // 보여 주는 것에서만 찾는다. 가린 것을 찾기로 알아낼 수 없게.
         .filter(({ url, title }) => !needle || title.toLowerCase().includes(needle) || url?.toLowerCase().includes(needle));
