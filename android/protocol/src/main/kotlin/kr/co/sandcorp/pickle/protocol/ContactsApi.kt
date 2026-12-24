@@ -53,6 +53,10 @@ data class ErrandSummary(
     val closedReason: String? = null,
     /** 확정했던 약속을 취소했다. */
     val appointmentCancelled: Boolean = false,
+    /** 끝난 용건의 결과 말(채팅 카드와 같다). 옛 서버면 null. */
+    val outcomeText: String? = null,
+    /** `ok`·`no`·`answered`·`waiting`·`fail`. */
+    val outcomeKind: String? = null,
 )
 
 @Serializable

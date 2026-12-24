@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle
 
+import androidx.compose.ui.test.assertCountEquals
 import kr.co.sandcorp.pickle.ui.peer.parseStartsAt
 import kr.co.sandcorp.pickle.ui.peer.changed
 import android.app.NotificationManager
@@ -178,6 +179,24 @@ class PeerTalkScreenTest {
     }
 
     @Test
+    fun 거절한_부탁은_약속의_말을_쓰지_않고_서버의_결과_말을_카드에_한_번_보인다() {
+        talk.errand = PeerErrand(
+            "e1",
+            state = "closed",
+            closedReason = "declined",
+            outcomeText = "하지 않기로 했어요",
+            outcomeKind = "no",
+            contactName = "민수",
+            messages = listOf(PeerMessage(false, "예약해 줄래?")),
+            proposals = listOf(PeerProposal("p1", 1, "action", listOf(PeerRow("할 일", "예약")), "reject", "rejected")),
+        )
+        showCard("peer-result", 0)
+        click("자세히")
+        rule.onAllNodesWithText("하지 않기로 했어요").assertCountEquals(1)
+        rule.onNodeWithText("약속이 잡히지 않았어요").assertDoesNotExist()
+    }
+
+    @Test
     fun peer_result_의_자세히는_용건_화면을_연다() {
         talk.errand = PeerErrand(
             "e1",
@@ -190,7 +209,7 @@ class PeerTalkScreenTest {
         showCard("peer-result", 0)
         click("자세히")
         rule.onNodeWithText("토요일 저녁 돼?").assertExists()
-        rule.onNodeWithText("확정했어요").assertExists()
+        rule.onAllNodesWithText("약속이 잡혔어요")[1].assertExists()
         rule.onNodeWithText("이야기 끝내기").assertDoesNotExist()
         rule.onNodeWithText("약속 취소").performScrollTo().performClick()
         rule.onNodeWithText("민수님 약속을 취소할까요?").assertExists()

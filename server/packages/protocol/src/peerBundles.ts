@@ -425,6 +425,9 @@ export const PEER_RESULT_CARD_REF = 'peer-result@2';
 /** 피클끼리 대화 카드인지(주 대화 이력에 상대의 말을 싣지 않게 하는 곳이 쓴다). */
 export const isPeerCardRef = (ref: string): boolean => ['peer-card', 'peer-result'].includes(ref.split('@')[0]!);
 
+/** 끝난 결과의 표시(아이콘·색). */
+export type PeerResultKind = 'ok' | 'no' | 'answered' | 'waiting' | 'fail';
+
 /** `peer-card` 가 읽는 상태. 글은 모두 서버가 짓는다. */
 export interface PeerCardState {
   errandId: string;
@@ -433,6 +436,8 @@ export interface PeerCardState {
   /** `firstLine` 이 상대 쪽에서 온 글이다. */
   firstExternal?: boolean;
   statusText: string;
+  /** 끝난 카드의 표시. */
+  resultKind?: PeerResultKind;
   /** `open` 은 내가 답해야 할 때만이다. */
   status: 'open' | 'waiting' | 'closed';
   peerText: string | null;
@@ -450,6 +455,7 @@ export interface PeerResultCardState {
   errandId: string;
   title: string;
   outcome: string;
+  resultKind?: PeerResultKind;
   peerText: string | null;
   peerSource: string | null;
   rows: Array<{ label: string; value: string }>;
