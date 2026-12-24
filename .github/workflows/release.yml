@@ -125,7 +125,8 @@ jobs:
       - name: APK 빌드
         working-directory: android
         env:
-          PICKLE_REQUIRE_IDENTITY: "true"
+          # 원본 저장소만: 비면 다른 앱이 나가지 않게 실패한다. 포크는 비밀값 없이 기본값의 앱을 낸다.
+          PICKLE_REQUIRE_IDENTITY: ${{ github.repository == 'farrar142/pickle-clone' }}
           PICKLE_APPLICATION_ID: ${{ secrets.PICKLE_APPLICATION_ID }}
           PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL }}
           PICKLE_VERSION_CODE: ${{ github.run_number }}

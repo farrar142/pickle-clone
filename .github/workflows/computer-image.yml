@@ -114,7 +114,8 @@ jobs:
 
   pin:
     needs: [plan, image]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
+    # 고정한 다이제스트는 원본 저장소의 이미지다.
+    if: ${{ !cancelled() && github.repository == 'farrar142/pickle-clone' && needs.plan.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

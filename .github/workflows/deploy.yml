@@ -1,0 +1,36 @@
+# 포크한 사람의 자동 배포: main 의 release 가 통과하면 내 서버에서 그 커밋을 받아 다시 띄운다(docs/full-server.md).
+# 저장소 변수 DEPLOY_HOST 가 없으면 건너뛴다.
+name: deploy
+
+on:
+  workflow_run:
+    workflows: [release]
+    branches: [main]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  server:
+    if: vars.DEPLOY_HOST != '' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          LOGIN: ${{ vars.DEPLOY_USER }}
+          DIR: ${{ vars.DEPLOY_DIR }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          [ -n "$LOGIN" ] && [ -n "$KEY" ] && [ -n "$KNOWN_HOSTS" ] || { echo "DEPLOY_USER·DEPLOY_SSH_KEY·DEPLOY_KNOWN_HOSTS 를 채운다(docs/full-server.md)" >&2; exit 1; }
+          umask 077
+          printf '%s\n' "$KEY" >"$RUNNER_TEMP/key"
+          printf '%s\n' "$KNOWN_HOSTS" >"$RUNNER_TEMP/known_hosts"
+          ssh -i "$RUNNER_TEMP/key" -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o StrictHostKeyChecking=yes "$LOGIN@$HOST" \
+            "cd '${DIR:-pickle-clone}' && git fetch -q origin main && git merge -q --ff-only '$SHA' && docker compose -f compose.self.yaml up -d --build --wait"

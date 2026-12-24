@@ -54,6 +54,25 @@ docker compose -f compose.self.yaml run --rm --no-deps api invite   # 가입에 
 
 인증서는 프록시(Caddy)가 받는다. 접속 코드 로그인은 꺼지고 초대 코드가 있는 메일 가입만 열린다.
 
+## 자동 배포
+
+포크의 `main` 에 합치면 GitHub Actions 가 검사한 뒤 내 서버에서 그 커밋을 받아 다시 띄운다(`.github/workflows/deploy.yml`). **실제 포크와 서버로는 확인하지 않았다.**
+
+1. 서버에 포크를 `git clone` 하고 [한 번 띄운다](self-server.md#3-띄우기).
+2. 포크의 Actions 탭에서 워크플로를 켠다.
+3. 배포 전용 SSH 키를 만들어(`ssh-keygen -t ed25519 -f deploy_key -N ''`) 공개 키를 서버의 `~/.ssh/authorized_keys` 에 더한다.
+4. 「Settings」→「Secrets and variables」→「Actions」에 넣는다.
+
+| 종류 | 이름 | 값 |
+|---|---|---|
+| 변수 | `DEPLOY_HOST` | 서버 주소. 비어 있으면 배포를 건너뛴다 |
+| 변수 | `DEPLOY_USER` | SSH 사용자(docker 를 쓸 수 있어야 한다) |
+| 변수 | `DEPLOY_DIR` | 서버의 저장소 폴더. 안 적으면 `pickle-clone` |
+| 비밀 | `DEPLOY_SSH_KEY` | `deploy_key` 파일의 내용 |
+| 비밀 | `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan <서버 주소>` 의 출력 |
+
+이 키로는 서버에서 무엇이든 할 수 있다. 다른 곳에 쓰지 않는다.
+
 ## 아직 없는 것
 
 | 기능 | |
