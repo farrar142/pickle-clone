@@ -126,6 +126,16 @@ class ContactsScreenshotTest {
     }
 
     @Test
+    fun 빈_연락처() {
+        val empty = ContactsUi(FakeContacts(), "https://pickle.example.test")
+        rule.setContent {
+            PickleTheme { CompositionLocalProvider(LocalContacts provides empty) { ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {}) } }
+        }
+        tap("연락처")
+        shoot("02-empty")
+    }
+
+    @Test
     fun 추가_확인() {
         val pending = kotlinx.coroutines.flow.MutableStateFlow<String?>("ABCD234567")
         val linked = ContactsUi(service, "https://pickle.example.test", pendingContact = pending, onContactLinkShown = { pending.value = null })

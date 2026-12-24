@@ -7,6 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import kr.co.sandcorp.pickle.designsystem.AddButton
 import kr.co.sandcorp.pickle.designsystem.Chevron
-import kr.co.sandcorp.pickle.designsystem.EmptyView
 import kr.co.sandcorp.pickle.designsystem.InitialAvatar
 import kr.co.sandcorp.pickle.designsystem.ListRow
 import kr.co.sandcorp.pickle.designsystem.PickleIcons
@@ -38,9 +40,6 @@ private const val INVITE = "invite"
 private const val CONFIRM = "confirm:"
 private const val DETAIL = "detail:"
 private const val ERRAND = "errand:"
-
-/** 빈 목록의 안내와 추가 버튼이 차지하는 높이. 위의 「새 요청」 줄 몫을 남긴다. */
-private const val EMPTY_SHARE = 0.85f
 
 /** 연락처 탭(명세 05 §10). 서버에 연락처 주소가 아직 없으면 「준비 중이에요」. */
 @Composable
@@ -108,10 +107,16 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
                     )
                 }
                 if (list.contacts.isEmpty()) item {
-                    Column(Modifier.fillParentMaxHeight(EMPTY_SHARE)) {
-                        EmptyView(stringResource(R.string.contacts_empty), Modifier.weight(1f))
-                        add()
-                    }
+                    Text(
+                        stringResource(R.string.contacts_empty),
+                        Modifier.fillMaxWidth().padding(
+                            start = PickleTheme.spacing.screenHorizontal, end = PickleTheme.spacing.screenHorizontal,
+                            top = PickleTheme.spacing.xxxl * 2, bottom = PickleTheme.spacing.xxl,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
                 }
                 items(list.contacts, key = { it.id }) { c ->
                     ListRow(
@@ -122,7 +127,7 @@ private fun ContactList(ui: ContactsUi, title: Int, onAdd: () -> Unit, onInbox: 
                         trailing = { Chevron() },
                     )
                 }
-                if (list.contacts.isNotEmpty()) item { add() }
+                item { add() }
             }
         }
     }
