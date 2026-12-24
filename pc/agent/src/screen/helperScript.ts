@@ -230,9 +230,9 @@ function Read-Tree($id) {
         $c = $node.Cached
         $ref = 'e' + ($list.Count + 1)
         $refs[$ref] = $node
-        $item = @{ ref = $ref; type = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); name = [string]$c.Name; depth = $depth; rect = @(Rect-Of $c.BoundingRectangle); enabled = $c.IsEnabled; pressable = $false }
+        $item = @{ ref = $ref; type = $c.ControlType.ProgrammaticName.Replace('ControlType.', ''); name = $(if ($c.IsPassword) { '' } else { [string]$c.Name }); depth = $depth; rect = @(Rect-Of $c.BoundingRectangle); enabled = $c.IsEnabled; pressable = $false }
         if ($c.AutomationId) { $item.automationId = $c.AutomationId }
-        if ($c.HelpText) { $item.help = $c.HelpText }
+        if ($c.HelpText -and -not $c.IsPassword) { $item.help = $c.HelpText }
         if ($c.HasKeyboardFocus) { $item.focused = $true }
         foreach ($pattern in 'Invoke', 'SelectionItem', 'Toggle', 'ExpandCollapse') {
           if ($node.GetCachedPropertyValue($ae.GetField("Is$($pattern)PatternAvailableProperty").GetValue($null))) { $item.pressable = $true }

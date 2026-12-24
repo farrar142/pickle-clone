@@ -24,8 +24,11 @@ export function redactElements(elements: ScreenElement[]): Redacted {
   let unmaskable = false;
   const out = elements.map((element) => {
     const secretField = element.password || (HOLDS_VALUE.has(element.type) && SECRET_FIELD.test(`${element.name} ${element.automationId ?? ''}`));
-    const clean: ScreenElement = { ...element, name: maskOutput(element.name) };
-    if (element.help !== undefined) clean.help = maskOutput(element.help);
+    // 이름표 없는 Win32 글 칸은 적힌 글이 이름으로 온다. 비밀번호 칸의 이름·설명은 싣지 않고, 값을 되풀이한 이름은 가린다.
+    const echoes = secretField && !!element.value && element.name.includes(element.value);
+    const clean: ScreenElement = { ...element, name: element.password ? '' : echoes ? MASK : maskOutput(element.name) };
+    if (element.password) delete clean.help;
+    else if (element.help !== undefined) clean.help = maskOutput(element.help);
     if (element.value !== undefined) clean.value = secretField ? MASK : maskOutput(element.value);
     const hidden = secretField || clean.name !== element.name || clean.help !== element.help || clean.value !== element.value;
     if (hidden) {
