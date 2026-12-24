@@ -50,6 +50,8 @@ export interface JudgeQuery {
   tainted: boolean;
   /** 이 일이 PC 파일을 읽었다(§10). 새 사이트를 열 때의 물음에 쓴다. */
   pcRead?: boolean;
+  /** 이 일의 바깥 글을 폰이 풀었다: 바깥 글 때문에는 묻지 않는다. 새 사이트·집 안 주소·실행 파일의 물음은 그대로다. */
+  released?: boolean;
 }
 
 export type Judge = (query: JudgeQuery) => Verdict | Promise<Verdict>;

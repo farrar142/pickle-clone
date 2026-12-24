@@ -151,6 +151,8 @@ export const messages = pgTable(
     // 명세 08 §10: 이 말을 모델에 다시 실으면 그 일에 켜는 표시. 앱에는 보내지 않는다.
     tainted: boolean('tainted').notNull().default(false),
     pcRead: boolean('pc_read').notNull().default(false),
+    /** 실린 바깥 글 가운데 가장 새것을 읽은 때(ms). 폰이 어디까지 풀었는지 센다(명세 08 §10). */
+    outsideAt: bigint('outside_at', { mode: 'number' }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -190,6 +192,7 @@ export const tasks = pgTable(
     tainted: boolean('tainted').notNull().default(false),
     /** 「PC 파일 읽음」(명세 08 §10): `pc_list`·`pc_read`·`pc_search`·`pc_run` 의 결과를 받았다. */
     pcRead: boolean('pc_read').notNull().default(false),
+    outsideAt: bigint('outside_at', { mode: 'number' }),
     queuedAt: ts('queued_at').notNull().defaultNow(),
     startedAt: ts('started_at'),
     finishedAt: ts('finished_at'),
@@ -229,6 +232,7 @@ export const permissionRules = pgTable(
     /** 명세 08 §10. 켜기만 한다. */
     tainted: boolean('tainted').notNull().default(false),
     pcRead: boolean('pc_read').notNull().default(false),
+    outsideAt: bigint('outside_at', { mode: 'number' }),
     createdAt: createdAt(),
   },
   (t) => [unique('permission_rules_user_no_key').on(t.userId, t.no)],
@@ -261,7 +265,7 @@ export type PcWaitData =
   | {
       type: 'approve';
       /** 앱의 고정 화면이 그리고 서명하는 값(`PcApprovalRequest`). 원문 그대로 두고, 답이 오면 가린 값으로 바꾼다. */
-      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number };
+      request: { pcId: string; taskId: string; seq: number; tool: string; input: Record<string, unknown>; folder: string; reasons: string[]; nonce: string; expiresAt: number; outside?: number };
       /** 「피클의 설명」. */
       explain?: string;
       /** 앱이 보낸 서명. */
@@ -740,6 +744,7 @@ export const schedules = pgTable(
     /** 만든 쪽의 표시(명세 08 §10). 이 예약이 만든 작업이 물려받는다. */
     tainted: boolean('tainted').notNull().default(false),
     pcRead: boolean('pc_read').notNull().default(false),
+    outsideAt: bigint('outside_at', { mode: 'number' }),
     deletedAt: ts('deleted_at'),
     createdAt: createdAt(),
   },

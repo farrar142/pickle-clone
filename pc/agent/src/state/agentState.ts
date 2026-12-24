@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { AskReason } from '@pickle/pc-protocol';
-import type { Journal, MarkStore, TaskMarks } from '@pickle/pc-protocol/agent';
+import type { Journal, MarkStore, Release, ReleaseStore, TaskMarks } from '@pickle/pc-protocol/agent';
 
 /** 승인은 물은 까닭에만 통한다. 새 사이트 승인은 어느 승인이든 되고, 집 안 주소는 집 안 주소로 물어 받은 것만 된다. */
 export interface SiteStore {
@@ -16,7 +16,7 @@ const TTL = { journal: 7 * DAY, tasks: 90 * DAY, tainted: 90 * DAY } as const;
 type Shelf = keyof typeof TTL;
 
 const name = (key: string): string => `${createHash('sha256').update(key, 'utf8').digest('hex')}.json`;
-const NO_MARKS = { tainted: false, pcRead: false, sent: 0, sites: [] as string[], homeSites: [] as string[] };
+const NO_MARKS = { tainted: false, pcRead: false, released: undefined as string | undefined, sent: 0, sites: [] as string[], homeSites: [] as string[] };
 
 /** 시각을 알 수 없으면 바뀐 것으로 본다. */
 function changedSince(path: string, since: number): boolean {
@@ -39,8 +39,14 @@ export class AgentState {
     get: (taskId) => this.task(taskId),
     add: (taskId, marks: TaskMarks) => {
       const old = this.task(taskId);
-      this.write('tasks', taskId, { ...old, tainted: old.tainted || marks.tainted, pcRead: old.pcRead || marks.pcRead });
+      this.write('tasks', taskId, { ...old, tainted: old.tainted || marks.tainted, pcRead: old.pcRead || marks.pcRead, ...(marks.released ? { released: marks.released } : {}) });
     },
+  };
+
+  /** 폰이 푼 바깥 글. 일의 표시와 같은 기간 둔다: 지워지면 다시 묻는다. */
+  readonly release: ReleaseStore = {
+    get: () => this.read<Release>('tasks', 'release'),
+    put: (release) => this.write('tasks', 'release', release),
   };
 
   /** 일마다 승인받은 사이트(origin). `homeSites` 는 집 안 주소로 물어 받은 것. */

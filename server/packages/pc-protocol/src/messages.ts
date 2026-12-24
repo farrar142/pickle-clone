@@ -33,6 +33,8 @@ export interface PcCall {
   tainted: boolean;
   /** 서버가 아는 「PC 파일 읽음」(§10). */
   pcRead?: boolean;
+  /** 이 일이 실은 바깥 글 가운데 가장 새것의 번호(서버가 읽은 시각, ms). 없으면 PC 는 푼 것으로 보지 않는다. */
+  outside?: number;
   /** 물음에 대한 폰의 서명. */
   approval?: PcApproval;
 }
@@ -48,6 +50,8 @@ export interface PcAsk {
   expiresAt: number;
   folder: string;
   reasons: AskReason[];
+  /** 「실행」이 여기까지의 바깥 글을 푼다. 폰의 서명에 담는다. */
+  outside?: number;
 }
 
 export interface PcOutput {
@@ -67,8 +71,11 @@ export interface PcOutput {
 export const REJECT_CODES = ['bad_signature', 'expired', 'unknown_nonce', 'seq_mismatch', 'stopped'] as const;
 export type RejectCode = (typeof REJECT_CODES)[number];
 
-/** PC 의 답. 모든 답이 `tainted`·`pcRead` 를 싣고, worker 는 켜진 것을 `tasks.tainted`·`tasks.pc_read` 에 저장한다. */
-export type PcResult = { tainted: boolean; pcRead?: boolean } & (
+/**
+ * PC 의 답. 모든 답이 `tainted`·`pcRead` 를 싣고, worker 는 켜진 것을 `tasks.tainted`·`tasks.pc_read` 에 저장한다.
+ * `read` 는 이번 실행이 바깥 글을 새로 읽었는가. 싣지 않는 옛 PC 는 `tainted` 를 새로 읽은 것으로 본다.
+ */
+export type PcResult = { tainted: boolean; pcRead?: boolean; read?: boolean } & (
   | { status: 'done'; ok: boolean; output: PcOutput }
   | { status: 'ask'; ask: PcAsk }
   | { status: 'blocked'; code: BlockCode; reason: string }
@@ -98,15 +105,15 @@ export function isPcResult(v: unknown): v is PcResult {
   const r = v as { status?: unknown; tainted?: unknown; ok?: unknown; output?: { text?: unknown }; ask?: Partial<PcAsk>; code?: unknown; reason?: unknown } | null;
   if (!r || typeof r.tainted !== 'boolean') return false;
   if (r.status === 'done') return typeof r.ok === 'boolean' && typeof r.output?.text === 'string';
-  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons);
+  if (r.status === 'ask') return typeof r.ask?.nonce === 'string' && typeof r.ask.folder === 'string' && Number.isSafeInteger(r.ask.expiresAt) && Array.isArray(r.ask.reasons) && (r.ask.outside === undefined || Number.isSafeInteger(r.ask.outside));
   if (r.status === 'blocked' || r.status === 'rejected') return typeof r.code === 'string' && typeof r.reason === 'string';
   return r.status === 'unknown';
 }
 
 /** `request` 프레임의 `PcCall` 칸만. */
 export function toCall(frame: PcCall): PcCall {
-  const { id, taskId, seq, tool, input, level, tainted, pcRead, approval } = frame;
-  return { id, taskId, seq, tool, input, level, tainted, ...(pcRead ? { pcRead } : {}), ...(approval ? { approval } : {}) };
+  const { id, taskId, seq, tool, input, level, tainted, pcRead, outside, approval } = frame;
+  return { id, taskId, seq, tool, input, level, tainted, ...(pcRead ? { pcRead } : {}), ...(outside !== undefined ? { outside } : {}), ...(approval ? { approval } : {}) };
 }
 
 /** 점으로 나눈 판 번호 비교. `version` 이 `min` 보다 낮으면 true. `min` 이 비면 늘 false. */

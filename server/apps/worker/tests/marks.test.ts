@@ -69,8 +69,13 @@ describe('표시 넘김', () => {
   });
 
   it('메일·일정을 옮긴 말은 오염이고, 말풍선에 남긴 「PC 파일 읽음」도 넘어간다', async () => {
-    const row = { kind: 'text', clientId: 'x', tainted: false, pcRead: false };
-    expect(await historyMarks(e.t.db, [{ ...row, body: { text: '요약', external: true } }, { ...row, body: { text: '목록' }, pcRead: true }])).toEqual({ tainted: true, pcRead: true });
+    const row = { kind: 'text', clientId: 'x', tainted: false, pcRead: false, outsideAt: null, createdAt: new Date(5_000) };
+    expect(await historyMarks(e.t.db, [{ ...row, body: { text: '요약', external: true } }, { ...row, body: { text: '목록' }, pcRead: true }])).toEqual({ tainted: true, pcRead: true, outsideAt: 5_000 });
+  });
+
+  it('물려받는 번호는 가장 새것을 그대로 옮긴다', async () => {
+    const row = { kind: 'text', clientId: 'x', tainted: true, pcRead: false, body: {}, createdAt: new Date(9_000) };
+    expect(await historyMarks(e.t.db, [{ ...row, outsideAt: 7 }, { ...row, outsideAt: 3 }])).toEqual({ tainted: true, pcRead: false, outsideAt: 7 });
   });
 
   it('표시가 켜진 대화에서 만든 예약과 그 예약의 작업이 물려받는다', async () => {

@@ -63,11 +63,14 @@ export async function approvePcCommand(deps: { db: Db; redis: Redis; now: () => 
     if (!r || data?.type !== 'approve' || data.request.nonce !== nonce) return { result: 'permission_not_found' };
     if (r.status === 'answered') return { result: data.signature === signature ? 'ok' : 'permission_closed' };
     const [task] = await tx.select({ status: tasks.status }).from(tasks).where(eq(tasks.id, r.taskId)).limit(1);
-    const { pcId, taskId, seq, tool, input, folder, expiresAt } = data.request;
+    const { pcId, taskId, seq, tool, input, folder, expiresAt, outside } = data.request;
     if (task?.status !== 'awaiting_permission' || expiresAt <= deps.now()) return { result: 'permission_closed' };
     const [pc] = await tx.select({ key: pcs.phonePublicKey }).from(pcs).where(and(eq(pcs.id, pcId), eq(pcs.userId, userId), isNull(pcs.revokedAt)));
     // PC 가 다시 확인한다. 여기서는 틀린 서명으로 카드가 닫히지 않게 한다.
-    if (!pc || !verifyByPhone(pc.key, approvalMessage({ pcId, taskId, seq, tool: tool as PcToolName, inputHash: inputHash(input), folder, nonce, expiresAt }), signature)) return { result: 'invalid_signature' };
+    const statement = { pcId, taskId, seq, tool: tool as PcToolName, inputHash: inputHash(input), folder, nonce, expiresAt };
+    // 옛 앱은 바깥 글의 번호 없이 서명한다.
+    const signed = (release: { outside?: number }): boolean => !!pc && verifyByPhone(pc.key, approvalMessage({ ...statement, ...release }), signature);
+    if (!(outside !== undefined && signed({ outside })) && !signed({})) return { result: 'invalid_signature' };
     await tx.update(permissionRequests).set({ pc: { ...data, signature } }).where(eq(permissionRequests.id, requestId));
     const view = { title: r.title, rows: r.rows as Array<{ label: string; value: string }>, options: [{ id: 'run', label: RUN_LABEL }] };
     const envs = await applyPermissionAnswerTx(tx, { userId, requestId, taskId: r.taskId, optionId: 'run', answerText: RUN_LABEL, answeredBy: 'button', declined: false, at: new Date(deps.now()) }, async () =>

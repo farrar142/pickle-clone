@@ -22,11 +22,27 @@ export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: bo
 export interface TaskMarks {
   tainted: boolean;
   pcRead: boolean;
+  /** 이 일의 바깥 글을 폰이 푼 PC. 일이 끝날 때까지 간다. */
+  released?: string;
 }
 
 export interface MarkStore {
   get(taskId: string): TaskMarks;
   add(taskId: string, marks: TaskMarks): void;
+}
+
+/** 폰이 푼 바깥 글(§10). PC 프로그램은 디스크에 두고, 없으면 푼 것이 없는 것으로 본다. */
+export interface Release {
+  pcId: string;
+  /** PC 가 바깥 글을 새로 읽은 횟수. */
+  reads: number;
+  /** 푼 데까지: 서버의 번호와 그때의 읽은 횟수. */
+  upTo?: { outside: number; reads: number };
+}
+
+export interface ReleaseStore {
+  get(): Release | undefined;
+  put(release: Release): void;
 }
 
 /** (taskId, seq)마다의 「시작·끝·결과」. PC 프로그램은 디스크에 둔다(명세 08 §13). */
@@ -51,6 +67,7 @@ export interface PcRuntimeOptions {
   now?: () => number;
   journal?: Journal;
   marks?: MarkStore;
+  release?: ReleaseStore;
 }
 
 interface Issued {
@@ -59,6 +76,8 @@ interface Issued {
   folder: string;
   reasons: AskReason[];
   expiresAt: number;
+  /** 물을 때의 서버 번호와 PC 가 읽은 횟수. 「실행」이 여기까지 푼다. */
+  release?: { outside: number; reads: number };
 }
 
 /** PC 프로그램이 요청 하나를 다루는 순서: 중복 → 입력 → 판정 → 폰 서명 → 실행. 판정과 실행은 끼워 넣는다. */
@@ -69,6 +88,7 @@ export class PcRuntime {
   private readonly now: () => number;
   private readonly journal: Journal;
   private readonly marks: MarkStore;
+  private readonly release: ReleaseStore;
   private readonly issued = new Map<string, Issued>();
   private readonly running = new Map<string, { fingerprint: string; callId: string; abort: AbortController; result: Promise<PcResult> }>();
 
@@ -77,7 +97,9 @@ export class PcRuntime {
     const memory = new Map<string, JournalEntry>();
     this.journal = options.journal ?? { get: (key) => memory.get(key), put: (key, entry) => void memory.set(key, entry) };
     const marks = new Map<string, TaskMarks>();
-    this.marks = options.marks ?? { get: (id) => marks.get(id) ?? { tainted: false, pcRead: false }, add: (id, m) => void marks.set(id, m) };
+    this.marks = options.marks ?? { get: (id) => marks.get(id) ?? { tainted: false, pcRead: false }, add: (id, m) => void marks.set(id, { ...marks.get(id), ...m }) };
+    let release: Release | undefined;
+    this.release = options.release ?? { get: () => release, put: (value) => void (release = value) };
   }
 
   /** 폰이 이 PC 에 서명했고 번호가 커진 상한만 받는다. */
@@ -93,7 +115,7 @@ export class PcRuntime {
   async handle(request: PcCall): Promise<PcResult> {
     const seen = this.marks.get(request.taskId);
     const call = { ...request, tainted: request.tainted || seen.tainted, pcRead: !!request.pcRead || seen.pcRead };
-    const marked = { tainted: call.tainted, ...(call.pcRead ? { pcRead: true } : {}) };
+    const marked = { tainted: call.tainted, read: false, ...(call.pcRead ? { pcRead: true } : {}) };
     if (!isPcTool(call.tool)) return { status: 'blocked', code: 'bad_input', reason: '모르는 도구예요.', ...marked };
     const wrong = checkPcInput(call.tool, call.input);
     if (wrong) return { status: 'blocked', code: 'bad_input', reason: wrong, ...marked };
@@ -111,7 +133,7 @@ export class PcRuntime {
     if (past && !resumed) {
       if (past.fingerprint !== fingerprint) return mismatch();
       if (!past.result) return { status: 'unknown', ...marked };
-      return { ...past.result, ...marked, tainted: past.result.tainted || call.tainted, ...(past.result.pcRead ? { pcRead: true } : {}) };
+      return { ...past.result, ...marked, tainted: past.result.tainted || call.tainted, read: !!past.result.read, ...(past.result.pcRead ? { pcRead: true } : {}) };
     }
 
     const abort = new AbortController();
@@ -132,23 +154,25 @@ export class PcRuntime {
   private async run(call: PcCall & { pcRead: boolean }, key: string, hash: string, fingerprint: string, resumed: boolean, signal: AbortSignal): Promise<PcResult> {
     const level = effectiveLevel({ cap: this.cap, fixed: this.fixed, server: call.level, now: this.now() });
     const { taskId, tool, input, tainted, pcRead } = call;
-    const marked = { tainted, ...(pcRead ? { pcRead } : {}) };
+    const marked = { tainted, read: false, ...(pcRead ? { pcRead } : {}) };
+    const released = this.isReleased(call);
     let verdict: Verdict;
     try {
-      verdict = await this.options.judge({ taskId, tool, input, level, tainted, pcRead });
+      verdict = await this.options.judge({ taskId, tool, input, level, tainted, pcRead, released });
     } catch {
       // 가르지 못하면 실행하지 않는다.
       return { status: 'blocked', code: 'bad_input', reason: '이 요청을 확인하지 못했어요.', ...marked };
     }
     if (verdict.kind === 'block') return { status: 'blocked', code: verdict.code, reason: verdict.reason, ...marked };
     let approved: { approved: string; approvedFor: AskReason[] } | undefined;
-    if (verdict.kind === 'ask' && !call.approval) return { status: 'ask', ask: this.issue(key, fingerprint, verdict), ...marked };
+    if (verdict.kind === 'ask' && !call.approval) return { status: 'ask', ask: this.issue(key, fingerprint, verdict, released ? undefined : call.outside), ...marked };
     if (resumed || verdict.kind === 'ask') {
       // 실행하다 물은 것은 판정이 아니라 물을 때의 대상과 맞춘다. PC 가 다시 켜져 잊었으면 거절한다.
       const issued = this.issued.get(call.approval!.nonce);
       const folder = !resumed && verdict.kind === 'ask' ? verdict.folder : (issued?.folder ?? '');
-      const refused = this.verify(call, key, hash, fingerprint, folder);
-      if (refused) return { status: 'rejected', ...refused, ...marked };
+      const checked = this.verify(call, key, hash, fingerprint, folder);
+      if ('code' in checked) return { status: 'rejected', ...checked, ...marked };
+      if (checked.release) this.grant(taskId, checked.release);
       // 다시 가른 까닭이 아니라 카드에 보인 까닭만 승인받았다.
       approved = { approved: folder, approvedFor: issued!.reasons };
     }
@@ -160,7 +184,9 @@ export class PcRuntime {
       const done = await this.options.execute(call, { signal, tainted, pcRead, ...approved });
       const marks = { tainted: tainted || !!done.tainted, pcRead: pcRead || !!done.pcRead };
       this.marks.add(taskId, marks);
-      const carried = { tainted: marks.tainted, ...(marks.pcRead ? { pcRead: true } : {}) };
+      // 푼 뒤에 새로 읽은 것은 다음 일에서 다시 묻는다.
+      if (done.tainted) this.countRead();
+      const carried = { tainted: marks.tainted, read: !!done.tainted, ...(marks.pcRead ? { pcRead: true } : {}) };
       result = done.held ? { status: 'ask', ask: this.issue(key, fingerprint, done.held), ...carried } : { status: 'done', ok: done.ok, output: done.output, ...carried };
     } catch (e) {
       result = { status: 'done', ok: false, output: { text: (e as Error).message }, ...marked };
@@ -170,24 +196,53 @@ export class PcRuntime {
     return result;
   }
 
-  private issue(key: string, fingerprint: string, { folder, reasons }: { folder: string; reasons: AskReason[] }): PcAsk {
+  private released(): Release {
+    const stored = this.release.get();
+    return stored?.pcId === this.options.pcId ? stored : { pcId: this.options.pcId, reads: 0 };
+  }
+
+  /** 서버의 번호가 없으면(옛 서버, 전화에서 온 일) 푼 것으로 보지 않는다. */
+  private isReleased({ taskId, tainted, outside }: PcCall): boolean {
+    if (!tainted || outside === undefined) return false;
+    if (this.marks.get(taskId).released === this.options.pcId) return true;
+    const { reads, upTo } = this.released();
+    return !!upTo && outside <= upTo.outside && reads <= upTo.reads;
+  }
+
+  private grant(taskId: string, granted: { outside: number; reads: number }): void {
+    const { upTo, ...now } = this.released();
+    this.release.put({ ...now, upTo: { outside: Math.max(upTo?.outside ?? 0, granted.outside), reads: Math.max(upTo?.reads ?? 0, granted.reads) } });
+    this.marks.add(taskId, { ...this.marks.get(taskId), released: this.options.pcId });
+  }
+
+  private countRead(): void {
+    const now = this.released();
+    this.release.put({ ...now, reads: now.reads + 1 });
+  }
+
+  private issue(key: string, fingerprint: string, { folder, reasons }: { folder: string; reasons: AskReason[] }, outside?: number): PcAsk {
     for (const [nonce, i] of this.issued) if (i.expiresAt <= this.now()) this.issued.delete(nonce);
     const nonce = randomBytes(24).toString('base64url');
     const expiresAt = this.now() + APPROVAL_TTL_MS;
-    this.issued.set(nonce, { key, fingerprint, folder, reasons, expiresAt });
-    return { nonce, expiresAt, folder, reasons };
+    // 카드에 「바깥 글을 읽음」이 보일 때만 「실행」이 그것을 푼다.
+    const release = outside !== undefined && reasons.includes('tainted') ? { outside, reads: this.released().reads } : undefined;
+    this.issued.set(nonce, { key, fingerprint, folder, reasons, expiresAt, ...(release ? { release } : {}) });
+    return { nonce, expiresAt, folder, reasons, ...(release ? { outside: release.outside } : {}) };
   }
 
-  private verify(call: PcCall, key: string, hash: string, fingerprint: string, folder: string): { code: RejectCode; reason: string } | null {
+  /** 옛 앱은 번호 없이 서명한다: 명령은 승인하되 아무것도 풀지 않는다. */
+  private verify(call: PcCall, key: string, hash: string, fingerprint: string, folder: string): { code: RejectCode; reason: string } | { release?: Issued['release'] } {
     const { nonce, signature } = call.approval!;
     const issued = this.issued.get(nonce);
     if (!issued || issued.key !== key || issued.fingerprint !== fingerprint) return { code: 'unknown_nonce', reason: '이 요청의 승인이 아니에요.' };
     // 물은 뒤에 대상이 다른 곳이 되었으면(링크 바꿔치기) 그 승인이 아니다.
     if (issued.folder !== folder) return { code: 'unknown_nonce', reason: '물은 뒤에 대상이 달라졌어요.' };
     if (this.now() >= issued.expiresAt) return { code: 'expired', reason: '승인 시간이 지났어요.' };
-    const text = approvalMessage({ pcId: this.options.pcId, taskId: call.taskId, seq: call.seq, tool: call.tool, inputHash: hash, folder: issued.folder, nonce, expiresAt: issued.expiresAt });
-    if (!verifyByPhone(this.options.phonePublicKey, text, signature)) return { code: 'bad_signature', reason: '폰의 서명이 맞지 않아요.' };
+    const statement = { pcId: this.options.pcId, taskId: call.taskId, seq: call.seq, tool: call.tool, inputHash: hash, folder: issued.folder, nonce, expiresAt: issued.expiresAt };
+    const signed = (outside?: number): boolean => verifyByPhone(this.options.phonePublicKey, approvalMessage({ ...statement, ...(outside === undefined ? {} : { outside }) }), signature);
+    const release = issued.release && signed(issued.release.outside) ? issued.release : undefined;
+    if (!release && !signed()) return { code: 'bad_signature', reason: '폰의 서명이 맞지 않아요.' };
     this.issued.delete(nonce);
-    return null;
+    return release ? { release } : {};
   }
 }

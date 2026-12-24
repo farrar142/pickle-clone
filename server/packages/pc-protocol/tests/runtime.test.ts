@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { APPROVAL_TTL_MS, type PcCall } from '../src/index.js';
-import { PcRuntime, type Journal, type JournalEntry } from '../src/runtime.js';
+import { PcRuntime, type Journal, type JournalEntry, type Release } from '../src/runtime.js';
 import { FakePcDirectory, FakePhone, fakeJudge, reviewExecute } from '../src/testing.js';
 
 const PC = randomUUID();
@@ -127,6 +127,102 @@ describe('실행하다 물은 요청', () => {
     if (first.status !== 'ask') throw new Error(first.status);
     expect(await start().handle({ ...click, approval: phone.approve(PC, click, first.ask) })).toMatchObject({ status: 'rejected', code: 'unknown_nonce' });
     expect(approved).toHaveLength(1);
+  });
+});
+
+describe('바깥 글은 한 번만 묻는다', () => {
+  /** 바깥 글을 읽은 일의 `pc_read`. 「필요할 때만」이라 풀리면 바로 돈다. */
+  const read = (taskId: string, outside: number | undefined, seq = 1): PcCall => call({ taskId, seq, tool: 'pc_read', input: { path: `a${seq}.txt` }, tainted: true, ...(outside === undefined ? {} : { outside }) });
+
+  function phonePc(store: { value?: Release } = {}, pcId = PC) {
+    const phone = new FakePhone('시험', () => 1_000_000);
+    /** `web` 으로 시작하는 파일은 읽으면 바깥 글이다. */
+    const start = () => {
+      const runtime = new PcRuntime({ pcId, userId: USER, phonePublicKey: phone.publicKey, judge: fakeJudge, now: () => 1_000_000, release: { get: () => store.value, put: (value) => void (store.value = value) }, execute: async (c) => ({ ok: true, output: { text: '' }, tainted: String(c.input.path).startsWith('web') }) });
+      runtime.acceptCap(phone.cap(pcId, USER, 'ask_when_needed'));
+      return runtime;
+    };
+    const press = async (runtime: PcRuntime, c: PcCall) => {
+      const r = await runtime.handle(c);
+      if (r.status !== 'ask') throw new Error(r.status);
+      return runtime.handle({ ...c, approval: phone.approve(pcId, c, r.ask) });
+    };
+    return { phone, start, press, store };
+  }
+
+  it('한 번 「실행」하면 그 일과 다음 일은 수준대로 하고, 새로 읽으면 다시 묻는다', async () => {
+    const { start, press } = phonePc();
+    const runtime = start();
+    expect(await runtime.handle(read('a', 10))).toMatchObject({ status: 'ask', ask: { reasons: ['tainted'], outside: 10 } });
+    expect(await press(runtime, read('a', 10, 2))).toMatchObject({ status: 'done', read: false });
+    expect(await runtime.handle(read('a', 99, 3))).toMatchObject({ status: 'done' });
+    expect(await runtime.handle(read('b', 10))).toMatchObject({ status: 'done' });
+    expect(await runtime.handle(read('c', 11))).toMatchObject({ status: 'ask' });
+    // 허락 수준이 묻는 것은 그대로 묻는다.
+    expect(await runtime.handle(call({ taskId: 'b', seq: 2, tainted: true, outside: 10, level: 'ask_always', tool: 'pc_read', input: { path: 'z' } }))).toMatchObject({ status: 'ask', ask: { reasons: ['level'] } });
+  });
+
+  it('PC 가 그 뒤에 바깥 글을 읽었으면, 서버의 번호가 옛것이어도 다음 일에서 다시 묻는다', async () => {
+    const { start, press } = phonePc();
+    const runtime = start();
+    await press(runtime, read('a', 10));
+    expect(await runtime.handle({ ...read('a', 10, 2), input: { path: 'web.html' } })).toMatchObject({ status: 'done', read: true });
+    expect(await runtime.handle(read('a', 12, 3))).toMatchObject({ status: 'done' });
+    expect(await runtime.handle(read('b', 10))).toMatchObject({ status: 'ask' });
+  });
+
+  it('누르지 않았거나 시간이 지났으면 계속 묻는다', async () => {
+    const { phone, start } = phonePc();
+    const runtime = start();
+    const first = await runtime.handle(read('a', 10));
+    if (first.status !== 'ask') throw new Error(first.status);
+    expect(await runtime.handle(read('a', 10, 2))).toMatchObject({ status: 'ask' });
+    expect(await runtime.handle({ ...read('a', 10), approval: new FakePhone().approve(PC, read('a', 10), first.ask) })).toMatchObject({ code: 'bad_signature' });
+    expect(await runtime.handle(read('b', 10))).toMatchObject({ status: 'ask' });
+    // 번호를 바꿔 서명한 것도 그 물음의 승인이 아니다.
+    expect(await runtime.handle({ ...read('a', 10), approval: phone.approve(PC, read('a', 10), { ...first.ask, outside: 999 }) })).toMatchObject({ code: 'bad_signature' });
+  });
+
+  it('서명은 다른 일·다른 PC 에 다시 쓸 수 없다', async () => {
+    const { phone, start, press } = phonePc();
+    const runtime = start();
+    const r = await runtime.handle(read('a', 10));
+    if (r.status !== 'ask') throw new Error(r.status);
+    const approval = phone.approve(PC, read('a', 10), r.ask);
+    expect(await runtime.handle({ ...read('b', 10), approval })).toMatchObject({ code: 'unknown_nonce' });
+    // 다시 켜진 PC 는 준 난수를 모른다.
+    expect(await start().handle({ ...read('a', 10), approval })).toMatchObject({ code: 'unknown_nonce' });
+    await press(runtime, read('a', 10, 2));
+    const other = phonePc(phonePc().store, randomUUID());
+    other.store.value = { pcId: PC, reads: 0, upTo: { outside: 10, reads: 0 } };
+    expect(await other.start().handle(read('b', 10))).toMatchObject({ status: 'ask' });
+  });
+
+  it('옛 앱의 서명은 명령만 승인하고 아무것도 풀지 않는다', async () => {
+    const { phone, start } = phonePc();
+    const runtime = start();
+    const r = await runtime.handle(read('a', 10));
+    if (r.status !== 'ask') throw new Error(r.status);
+    const old = { ...r.ask, outside: undefined as unknown as number };
+    expect(await runtime.handle({ ...read('a', 10), approval: phone.approve(PC, read('a', 10), old) })).toMatchObject({ status: 'done' });
+    expect(await runtime.handle(read('a', 10, 2))).toMatchObject({ status: 'ask' });
+  });
+
+  it('다시 켜져도 푼 것은 그대로이고, 기록이 없으면 묻는다', async () => {
+    const { start, press, store } = phonePc();
+    await press(start(), read('a', 10));
+    expect(await start().handle(read('b', 10))).toMatchObject({ status: 'done' });
+    delete store.value;
+    expect(await start().handle(read('c', 10))).toMatchObject({ status: 'ask' });
+  });
+
+  it('번호가 없는 요청(옛 서버, 전화에서 온 일)은 풀지 않는다', async () => {
+    const { start, press } = phonePc();
+    const runtime = start();
+    await press(runtime, read('a', 10));
+    const bare = await runtime.handle(read('a', undefined, 2));
+    expect(bare).toMatchObject({ status: 'ask' });
+    expect(bare.status === 'ask' && bare.ask.outside).toBeUndefined();
   });
 });
 
