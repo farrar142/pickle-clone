@@ -3,7 +3,23 @@ import { rmSync } from 'node:fs';
 import { createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { PcLevel } from '@pickle/pc-protocol';
 import type { ExtensionEvent, ExtensionLink } from './relay.js';
+
+/** 확장 팝업에 보이는 것. */
+export interface PopupStatus {
+  pcName: string;
+  /** 폰이 증명한 표시 이름. */
+  displayName: string;
+  /** 지금 PC 가 따르는 상한. */
+  level: PcLevel;
+  /** 서버에 붙어 있다. */
+  online: boolean;
+  running: boolean;
+}
+
+/** 확장 팝업에서 누른 것. */
+export type PopupCommand = { command: 'stop' } | { command: 'disconnect' } | { command: 'lower'; level: PcLevel };
 
 /** native host 가 읽는 것. 파일로만 건넨다(명령줄·환경 변수에 싣지 않는다). */
 export interface BridgeConfig {
@@ -22,6 +38,9 @@ export interface Bridge {
   link: ExtensionLink;
   /** 확장이 붙어 인사할 때까지. */
   connected(timeoutMs: number): Promise<{ userAgent: string }>;
+  /** 팝업에 보일 상태. 확장이 다시 붙으면 다시 보낸다. */
+  setStatus(status: PopupStatus): void;
+  onCommand(listener: (c: PopupCommand) => void): void;
   close(): Promise<void>;
 }
 
@@ -33,6 +52,8 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
   const waiting = new Set<(h: { userAgent: string }) => void>();
   const pending = new Map<number, { resolve(v: unknown): void; reject(e: Error): void; timer: NodeJS.Timeout }>();
   let onEvent: (e: ExtensionEvent) => void = () => {};
+  let onCommand: (c: PopupCommand) => void = () => {};
+  let status: PopupStatus | null = null;
   const sockets = new Set<Socket>();
 
   const drop = (reason: string): void => {
@@ -46,14 +67,32 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
     onEvent({ type: 'gone' });
   };
 
+  const request: ExtensionLink['request'] = (op, args) => {
+    if (!socket) return Promise.reject(new Error('확장이 붙어 있지 않다'));
+    const id = ++seq;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`확장이 답하지 않는다: ${op}`));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(id, { resolve, reject, timer });
+      socket!.write(`${JSON.stringify({ id, op, ...args })}\n`);
+    });
+  };
+  const sendStatus = (): void => {
+    if (status && hello) void request('status', { value: status }).catch(() => {});
+  };
+
   const receive = (line: string): void => {
     const m = JSON.parse(line) as { id?: number; result?: unknown; error?: string; type?: string; userAgent?: string };
     if (m.type === 'hello') {
       hello = { userAgent: m.userAgent ?? '' };
       for (const w of waiting) w(hello);
       waiting.clear();
+      sendStatus();
       return;
     }
+    if (m.type === 'command') return onCommand(m as unknown as PopupCommand);
     if (m.id === undefined) return onEvent(m as ExtensionEvent);
     const p = pending.get(m.id);
     if (!p) return;
@@ -99,18 +138,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
 
   return {
     link: {
-      request(op, args) {
-        if (!socket) return Promise.reject(new Error('확장이 붙어 있지 않다'));
-        const id = ++seq;
-        return new Promise((resolve, reject) => {
-          const timer = setTimeout(() => {
-            pending.delete(id);
-            reject(new Error(`확장이 답하지 않는다: ${op}`));
-          }, REQUEST_TIMEOUT_MS);
-          pending.set(id, { resolve, reject, timer });
-          socket!.write(`${JSON.stringify({ id, op, ...args })}\n`);
-        });
-      },
+      request,
       onEvent(listener) {
         onEvent = listener;
       },
@@ -128,6 +156,13 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
         }, timeoutMs);
         waiting.add(done);
       });
+    },
+    setStatus(next) {
+      status = next;
+      sendStatus();
+    },
+    onCommand(listener) {
+      onCommand = listener;
     },
     async close() {
       for (const s of sockets) s.destroy();
