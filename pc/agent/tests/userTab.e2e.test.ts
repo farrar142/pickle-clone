@@ -154,4 +154,16 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('내 탭 붙고 떼기', { timeo
     await expect.poll(() => pickle.detached).toContain('target_closed');
   });
 
+  it('붙지 않고 목록을 보고, 번호로 앞에 가져오고 닫는다', async () => {
+    const { page } = await userOpens('/list?secret=1');
+    const found = (await pickle.tabs!.list('/list')).tabs;
+    expect(found).toMatchObject([{ title: '내가 보던 글', url: `${origin}/list`, usable: true, pickle: false }]);
+    const { tab } = found[0]!;
+    await pickle.tabs!.show(tab);
+    expect((await pickle.tabs!.list('/list')).tabs[0]!.front).toBe(true);
+    expect(await evaluate(page, 'document.visibilityState')).toBe('visible');
+    expect(await pickle.tabs!.close([tab])).toEqual({ closed: [tab], gone: [] });
+    expect((await pickle.tabs!.list('/list')).tabs).toEqual([]);
+  });
+
 });

@@ -1,5 +1,5 @@
 #!/bin/sh
-# 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | voice | launcher | vault-gate | live | smoke | worker-smoke | migrate | mail-test).
+# 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | voice | launcher | vault-gate | live | smoke | worker-smoke | migrate | mail-test | invite).
 # launcher 는 docker.sock 을 쥐고 컴퓨터 컨테이너 수명을 맡는다.
 set -eu
 # 셀프 서버(compose.self.yaml)만: setup 이 만든 비밀값을 읽는다.
@@ -20,6 +20,7 @@ case "$role" in
   live) exec node /app/server/apps/live/dist/main.js ;;
   smoke) shift; exec node /app/server/apps/launcher/dist/smoke.js "$@" ;;
   worker-smoke) exec node /app/server/apps/worker/dist/smokeComputer.js ;;
+  invite) shift; exec node /app/server/packages/db/dist/invite-cli.js "$@" ;;
   mail-test) shift; exec node /app/server/apps/api/dist/mailTestMain.js "$@" ;;
   migrate) exec node /app/server/packages/db/dist/migrate-cli.js ;;
   *) exec "$@" ;;

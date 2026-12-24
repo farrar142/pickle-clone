@@ -19,8 +19,8 @@ fourth_keys="$(awk '/^## 11[.] /{f=1;next} f&&/^## /{exit} f&&/^\|/' docs/spec/0
 sixth_keys="$(awk '/^## 14[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/06-proactive.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 seventh_keys="$(awk '/^## 16[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/07-calls.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
 eighth_keys="$(awk '/^## 17[.] /{f=1;next} f&&/^## /{exit} f&&/^\| `/' docs/spec/08-my-pc.md | sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p')"
-# 아홉째 조각의 메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
-ninth_keys="$(grep -oE '\bMAIL_[A-Z_]+' docs/spec/09-login.md | sort -u)"
+# 아홉째 조각의 로그인·메일 키. `MAIL_DAILY_CAP` 은 §5 에 있어 문서 전체에서 모은다.
+ninth_keys="$(grep -oE '\b(MAIL_[A-Z_]+|PASSWORD_SIGNUP_INVITE|LOGIN_METHODS)' docs/spec/09-login.md | sort -u)"
 [ -n "$first_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
