@@ -3,7 +3,7 @@
 export type ScheduleRule =
   | { every: 'once'; date: string; time: string }
   | { every: 'daily'; time: string; include?: BriefingInclude }
-  | { every: 'weekly'; weekday: number; time: string }
+  | { every: 'weekly'; weekday: number; time: string; include?: BriefingInclude }
   | { every: 'monthly'; day: number; time: string };
 
 /** 브리핑에 담을 것. 없으면 모두 담는다. */
@@ -26,6 +26,14 @@ const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const daysInMonth = (year: number, month0: number): number => new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
 
+function includeFrom(input: unknown): BriefingInclude | null {
+  if (typeof input !== 'object' || input === null) return null;
+  const include = input as Record<string, unknown>;
+  const out: BriefingInclude = {};
+  for (const k of ['mail', 'calendar', 'decisions'] as const) if (typeof include[k] === 'boolean') out[k] = include[k] as boolean;
+  return out;
+}
+
 /** 꼴이 틀리면 null. 모르는 칸은 버린다. */
 export function parseScheduleRule(input: unknown): ScheduleRule | null {
   if (typeof input !== 'object' || input === null) return null;
@@ -41,14 +49,15 @@ export function parseScheduleRule(input: unknown): ScheduleRule | null {
       return { every: 'once', date: m[0], time };
     }
     case 'daily': {
-      const include = typeof r.include === 'object' && r.include !== null ? (r.include as Record<string, unknown>) : null;
-      if (!include) return { every: 'daily', time };
-      const out: BriefingInclude = {};
-      for (const k of ['mail', 'calendar', 'decisions'] as const) if (typeof include[k] === 'boolean') out[k] = include[k] as boolean;
-      return { every: 'daily', time, include: out };
+      const include = includeFrom(r.include);
+      return include ? { every: 'daily', time, include } : { every: 'daily', time };
     }
-    case 'weekly':
-      return Number.isInteger(r.weekday) && (r.weekday as number) >= 0 && (r.weekday as number) <= 6 ? { every: 'weekly', weekday: r.weekday as number, time } : null;
+    case 'weekly': {
+      if (!Number.isInteger(r.weekday) || (r.weekday as number) < 0 || (r.weekday as number) > 6) return null;
+      const include = includeFrom(r.include);
+      const rule = { every: 'weekly' as const, weekday: r.weekday as number, time };
+      return include ? { ...rule, include } : rule;
+    }
     case 'monthly':
       return Number.isInteger(r.day) && (r.day as number) >= 1 && (r.day as number) <= 31 ? { every: 'monthly', day: r.day as number, time } : null;
     default:

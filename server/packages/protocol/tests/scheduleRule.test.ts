@@ -101,3 +101,8 @@ it('규칙과 시간대의 꼴을 본다', () => {
   }
   expect([isTimeZone('Asia/Seoul'), isTimeZone('UTC'), isTimeZone('Mars/Base'), isTimeZone(''), isTimeZone(9)]).toEqual([true, true, false, false, false]);
 });
+
+it('매주 규칙도 브리핑에 담을 것을 지킨다', () => {
+  expect(parseScheduleRule({ every: 'weekly', weekday: 1, time: '08:00', include: { mail: false, x: 1 } })).toEqual({ every: 'weekly', weekday: 1, time: '08:00', include: { mail: false } });
+  expect(parseScheduleRule({ every: 'weekly', weekday: 1, time: '08:00' })).toEqual({ every: 'weekly', weekday: 1, time: '08:00' });
+});

@@ -1,14 +1,10 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.OverlayScreen
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.ui.SubPage
 import kr.co.sandcorp.pickle.ui.call.CALL_READY
@@ -46,7 +43,7 @@ internal fun PickleProfile(pickleName: String, onBack: () -> Unit, voiceReady: B
         }
     }
     BackHandler(onBack = back)
-    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), color = MaterialTheme.colorScheme.background) {
+    OverlayScreen {
         if (schedules) {
             // 목록·자세히·수정의 뒤로 가기는 그 화면이 정한다.
             SchedulesScreen(back)

@@ -2,13 +2,9 @@ package kr.co.sandcorp.pickle.ui.proactive
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -19,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.OverlayScreen
 import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleTheme
 import kr.co.sandcorp.pickle.designsystem.ScreenHeader
@@ -48,7 +45,7 @@ internal fun ConnectOverlay(vault: Vault?) {
     if (vault != null && open != null && !vault.setupOpen.collectAsState().value) {
         SecureScreen()
         BackHandler(onBack = flow::close)
-        Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars), color = MaterialTheme.colorScheme.background) {
+        OverlayScreen {
             Column(Modifier.fillMaxSize()) {
                 ScreenHeader(stringResource(R.string.connect_consent_title, stringResource(providerName(open.provider))), onBack = flow::close)
                 if (open.provider == ConnectRequest.NAVER) NaverConnect(vault, open, flow::close) else ConnectConsent(vault, open, flow::close)

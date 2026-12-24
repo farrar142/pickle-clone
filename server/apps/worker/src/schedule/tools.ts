@@ -120,7 +120,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
     if (call.name === CREATE_SCHEDULE || call.name === REMIND_LATER) {
       const rule = parseScheduleRule(i.rule);
       if (!rule) return fail(RULE_ERROR);
-      if (rule.every === 'daily') delete rule.include;
+      if (rule.every === 'daily' || rule.every === 'weekly') delete rule.include;
       if (call.name === CREATE_SCHEDULE) {
         // 이번 말이 사용자의 말이 아니면(둘러보기 「제안」) 앞의 말을 모아 만들지 않는다.
         if (!ctx.userText) return fail(QUOTE_MISMATCH_TEXT);
@@ -161,11 +161,12 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
       const next = parseScheduleRule(i.rule ?? current);
       if (!next) return fail(RULE_ERROR);
       // 담을 것은 브리핑에만 있다. 말하지 않은 항목은 그대로 둔다.
-      if (next.every === 'daily') {
+      if (next.every === 'daily' || next.every === 'weekly') {
         delete next.include;
         if (row.kind === 'briefing') {
-          const include = parseScheduleRule({ ...next, include: { ...(current.every === 'daily' ? current.include : {}), ...(i.include as object | undefined) } });
-          if (include?.every === 'daily') next.include = include.include;
+          const before = current.every === 'daily' || current.every === 'weekly' ? current.include : {};
+          const include = parseScheduleRule({ ...next, include: { ...before, ...(i.include as object | undefined) } });
+          if (include?.every === 'daily' || include?.every === 'weekly') next.include = include.include;
         }
       }
       patch.rule = next;

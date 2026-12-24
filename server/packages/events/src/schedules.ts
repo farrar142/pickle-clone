@@ -47,6 +47,9 @@ export class ScheduleError extends Error {
   }
 }
 
+/** 브리핑은 매일이나 매주만 된다. */
+const isBriefingRule = (rule: ScheduleRule): rule is Extract<ScheduleRule, { every: 'daily' | 'weekly' }> => rule.every === 'daily' || rule.every === 'weekly';
+
 export const leadOf = (kind: ScheduleKind, userId: string): number => (kind === 'briefing' ? briefingLeadMs(userId) : 0);
 
 export function toWireSchedule(s: ScheduleRow): WireSchedule {
@@ -178,7 +181,7 @@ export async function createSchedule(db: Db, redis: Redis, input: NewSchedule, n
   const instruction = (input.instruction ?? '').trim();
   const title = input.title.trim().slice(0, INSTRUCTION_MAX);
   if (!rule || !title || instruction.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
-  if (input.kind === 'briefing' && rule.every !== 'daily') throw new ScheduleError('invalid');
+  if (input.kind === 'briefing' && !isBriefingRule(rule)) throw new ScheduleError('invalid');
   if (input.madeBy === 'pickle' && rule.every !== 'once' && rule.every !== 'daily') throw new ScheduleError('invalid');
   const out = await db.transaction(async (tx) => {
     const user = await lockScheduleOwner(tx, input.userId);
@@ -274,9 +277,12 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
     let rule = parseScheduleRule(row.rule)!;
     if (patch.rule !== undefined) {
       const next = parseScheduleRule(patch.rule);
-      if (!next || (row.kind === 'briefing' && next.every !== 'daily') || (row.kind === 'check_reply')) throw new ScheduleError('invalid');
+      if (!next || (row.kind === 'briefing' && !isBriefingRule(next)) || (row.kind === 'check_reply')) throw new ScheduleError('invalid');
       if (row.madeBy === 'pickle' && row.kind !== 'briefing' && next.every !== 'once' && next.every !== 'daily') throw new ScheduleError('invalid');
-      if (row.kind === 'briefing' && next.time !== rule.time) await dropUnsentTx(tx, (await unsentRuns(tx, row.id, now)).map((r) => r.id), now);
+      // 담을 것 없이 온 브리핑 규칙(옛 앱의 매주 고치기)은 있던 것을 지킨다.
+      if (isBriefingRule(next) && row.kind === 'briefing' && !next.include && isBriefingRule(rule) && rule.include) next.include = rule.include;
+      const moved = next.time !== rule.time || next.every !== rule.every || (next.every === 'weekly' && rule.every === 'weekly' && next.weekday !== rule.weekday);
+      if (row.kind === 'briefing' && moved) await dropUnsentTx(tx, (await unsentRuns(tx, row.id, now)).map((r) => r.id), now);
       rule = next;
       set.rule = next;
       set.anchorDay = next.every === 'monthly' ? next.day : null;

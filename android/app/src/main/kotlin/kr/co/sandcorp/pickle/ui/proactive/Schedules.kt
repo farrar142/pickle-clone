@@ -269,9 +269,9 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
     val rule = draftRule(every, time, date, weekday, day, if (briefing) BriefingInclude(mail, calendar, decisions) else null)
     val text = instruction.trim()
     val valid = rule != null && (briefing || text.isNotEmpty())
-    // 브리핑은 매일만, 피클이 만든 것은 한 번·매일만 받는다.
+    // 브리핑은 매일·매주만, 피클이 만든 것은 한 번·매일만 받는다.
     val choices = when {
-        briefing -> listOf("daily")
+        briefing -> listOf("daily", "weekly")
         s.madeBy == "pickle" -> listOf("once", "daily")
         else -> listOf("once", "daily", "weekly", "monthly")
     }

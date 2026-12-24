@@ -66,7 +66,7 @@ async function userOf(deps: FeatureDeps, userId: string): Promise<string> {
 
 const includeOf = (rule: unknown): BriefingInclude => {
   const r = parseScheduleRule(rule);
-  return r?.every === 'daily' ? (r.include ?? {}) : {};
+  return r?.every === 'daily' || r?.every === 'weekly' ? (r.include ?? {}) : {};
 };
 
 async function eachConnection<T>(deps: FeatureDeps, userId: string, on: 'mail' | 'calendar', read: (connectionId: string) => Promise<T[]>): Promise<Reading<T>> {
@@ -327,13 +327,13 @@ async function autoEnable(deps: FeatureDeps): Promise<void> {
   for (const u of rows) await turnOn(deps, u.id, 'pickle', DEFAULT_TIME).catch((e) => console.error('[worker] 브리핑 켜기 실패', { userId: u.id, error: (e as Error).name }));
 }
 
-/** 브리핑이 켜진 사람의 따라잡기는 새벽이 아니라 준비 때 돈다(명세 06 §4). */
+/** 브리핑이 켜진 사람의 따라잡기는 새벽이 아니라 준비 때 돈다(명세 06 §4). 준비가 하루 넘게 남은 날(매주)은 새벽에 돈다. */
 async function alignCatchUp(deps: FeatureDeps): Promise<void> {
   const rows = await deps.db
     .select({ id: connections.id, at: schedules.nextAt })
     .from(connections)
     .innerJoin(schedules, and(eq(schedules.userId, connections.userId), eq(schedules.kind, 'briefing'), eq(schedules.state, 'on'), isNull(schedules.deletedAt)))
-    .where(and(eq(connections.status, 'connected'), gt(connections.nextSyncAt, deps.now()), gt(schedules.nextAt, deps.now()), ne(connections.nextSyncAt, schedules.nextAt)));
+    .where(and(eq(connections.status, 'connected'), gt(connections.nextSyncAt, deps.now()), gt(schedules.nextAt, deps.now()), lt(schedules.nextAt, new Date(deps.now().getTime() + DAY)), ne(connections.nextSyncAt, schedules.nextAt)));
   for (const r of rows) await deps.db.update(connections).set({ nextSyncAt: r.at }).where(eq(connections.id, r.id));
 }
 
