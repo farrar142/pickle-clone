@@ -94,7 +94,7 @@ describe.runIf(process.platform === 'win32')('윈도우 화면 읽기', () => {
     const button = await refOf((e) => e.name === 'PickleButton');
     await expect(screen.press(window.id, button.ref)).resolves.toBe('done');
     // 다시 읽어도 같은 자리는 같은 번호다.
-    expect((await refOf((e) => e.name === 'PickleButton')).ref).toBe(button.ref);
+    expect((await refOf((e) => e.name === 'PickleClicked')).ref).toBe(button.ref);
     const plain = await refOf((e) => e.value === '한글');
     expect((await screen.tree(window.id)).map((e) => e.name)).toContain('PickleClicked');
     await expect(screen.type(window.id, plain.ref, '안녕 😀', 'replace')).resolves.toEqual({ typed: 5 });
