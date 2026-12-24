@@ -22,6 +22,25 @@ function hanging() {
 }
 
 describe('브라우저 실행', () => {
+  it('크롬이 꺼지면 다음 도구는 다시 붙는다(꺼진 크롬은 그때 띄운다)', async () => {
+    let connects = 0;
+    let relay!: Pick<RelayOptions, 'onDetached'>;
+    const session = { takeTabMoved: () => false, vault: { redact: async (s: string) => s }, text: async () => '', open: async () => ({ url: 'https://example.com/', title: '', status: 200 }) } as unknown as PickleBrowser['session'];
+    const executor = createBrowserExecutor({
+      connect: async (o) => {
+        relay = o;
+        connects++;
+        return { session, raise: async () => {}, close: async () => {} };
+      },
+    });
+    const open = () => executor.execute({ taskId: 't', seq: 1, tool: 'browser_open', input: { url: 'https://example.com/' } } as unknown as PcCall, { signal: new AbortController().signal, tainted: false });
+    await open();
+    await open();
+    relay.onDetached!('gone');
+    await open();
+    expect(connects).toBe(2);
+  });
+
   it('알림 띠에서 「취소」하면 도는 도구가 「PC 에서 멈췄어요」로 끝난다', async () => {
     const h = hanging();
     const result = h.executor.execute(h.call, { signal: new AbortController().signal, tainted: false });
