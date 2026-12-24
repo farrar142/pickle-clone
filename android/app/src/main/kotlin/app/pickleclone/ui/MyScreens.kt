@@ -1,5 +1,10 @@
 package app.pickleclone.ui
 
+import app.pickleclone.push.deviceBlock
+import app.pickleclone.push.PushNotifier
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -390,20 +395,32 @@ private fun NotificationPage(setting: NotificationSetting) {
             SettingState.Loading -> Progress(Modifier.align(Alignment.Center))
             SettingState.Failed -> LoadFailed(stringResource(R.string.notifications_error), { attempt++ })
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                NotificationSwitch(R.string.notifications_task_done, s.on, setting.save)
-                s.peer?.let { NotificationSwitch(R.string.notifications_peer, it, setting.savePeer) }
+                NotificationSwitch(R.string.notifications_task_done, PushNotifier.TASK_DONE_CHANNEL_ID, s.on, setting.save)
+                s.peer?.let { NotificationSwitch(R.string.notifications_peer, PushNotifier.PEER_CHANNEL_ID, it, setting.savePeer) }
             }
         }
     }
 }
 
-/** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. */
+/** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. 기기에서 막힌 알림은 누르면 그것을 푸는 설정을 연다. */
 @Composable
-private fun NotificationSwitch(label: Int, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+private fun NotificationSwitch(label: Int, channelId: String, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+    val context = LocalContext.current
+    var block by remember { mutableStateOf(deviceBlock(context, channelId)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = deviceBlock(context, channelId) }
     var on by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    block?.let { settings ->
+        ListRow(
+            stringResource(label),
+            detail = stringResource(R.string.notifications_device_off),
+            onClick = { context.startActivity(settings) },
+            trailing = { Chevron() },
+        )
+        return
+    }
     SwitchRow(
         stringResource(label),
         checked = on,

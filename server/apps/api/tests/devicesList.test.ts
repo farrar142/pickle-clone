@@ -46,6 +46,17 @@ describe('GET /v1/devices', () => {
     expect((await list(a)).map((d) => d.id)).toEqual([a.deviceId]);
   });
 
+  it('덮어 깐 앱이 알리면 그 기기의 앱 버전만 바뀐다', async () => {
+    const a = await signIn('devices-update', 'A');
+    const b = await signIn('devices-update', 'B');
+    const res = await h.app.inject({ method: 'POST', url: '/v1/devices/app-version', headers: bearer(a), payload: { appVersion: '0.2.0' } });
+    expect(res.statusCode).toBe(204);
+    expect((await list(a)).map((d) => [d.id, d.appVersion]).sort()).toEqual([[a.deviceId, '0.2.0'], [b.deviceId, '0.1.7']].sort());
+    for (const payload of [{}, { appVersion: '' }, { appVersion: 'x'.repeat(51) }]) {
+      expect((await h.app.inject({ method: 'POST', url: '/v1/devices/app-version', headers: bearer(a), payload })).statusCode).toBe(400);
+    }
+  });
+
   it('로그인 안 했으면 401', async () => {
     expect((await h.app.inject({ method: 'GET', url: '/v1/devices' })).statusCode).toBe(401);
   });
