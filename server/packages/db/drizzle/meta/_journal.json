@@ -169,6 +169,13 @@
       "when": 1798093202555,
       "tag": "0023_damp_scrambler",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798095486963,
+      "tag": "0024_outside_lock",
+      "breakpoints": true
     }
   ]
 }

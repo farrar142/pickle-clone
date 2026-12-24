@@ -51,6 +51,21 @@ describe('바깥 글 번호', () => {
     expect(await nextOutside(e.t.db)).toBeGreaterThan(first);
   });
 
+  it('번호를 내다 오류가 나도 다른 세션이 바로 받는다', async () => {
+    await e.t.db.transaction(async (failing) => {
+      const readOnly = failing.transaction(async (s) => {
+        await s.execute(sql`set local transaction_read_only = on`);
+        await nextOutside(s);
+      });
+      await expect(readOnly).rejects.toThrow();
+      // 오류를 낸 세션은 아직 열려 있다.
+      await e.t.db.transaction(async (other) => {
+        await other.execute(sql`set local lock_timeout = '2s'`);
+        expect(await nextOutside(other)).toBeGreaterThan(0);
+      });
+    });
+  });
+
   it('글이 바뀐 기억은 바뀐 때의 번호를 받는다', async () => {
     const userId = await newUser();
     const [old] = await e.t.db.insert(memories).values({ userId, kind: 'work', text: '옛 글', textHash: 'x', source: 'gmail', observedAt: new Date(now.getTime() - 3_600_000) }).returning();

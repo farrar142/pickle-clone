@@ -45,6 +45,9 @@ export interface ReleaseStore {
   put(release: Release): void;
 }
 
+/** PC 시각보다 이만큼 넘게 앞선 바깥 글 번호(ms)는 풀지 않는다(§10). */
+const OUTSIDE_AHEAD_MS = 10 * 60_000;
+
 /** (taskId, seq)마다의 「시작·끝·결과」. PC 프로그램은 디스크에 둔다(명세 08 §13). */
 export interface Journal {
   get(key: string): JournalEntry | undefined;
@@ -211,7 +214,11 @@ export class PcRuntime {
     if (!tainted || outside === undefined) return false;
     if (this.marks.get(taskId).released === this.options.pcId) return true;
     const { reads, upTo } = this.released();
-    return !!upTo && outside <= upTo.outside && reads <= upTo.reads;
+    return !!upTo && !this.isAhead(upTo.outside) && outside <= upTo.outside && reads <= upTo.reads;
+  }
+
+  private isAhead(outside: number): boolean {
+    return outside > this.now() + OUTSIDE_AHEAD_MS;
   }
 
   private grant(taskId: string, granted: { outside: number; reads: number }): void {
@@ -230,7 +237,7 @@ export class PcRuntime {
     const nonce = randomBytes(24).toString('base64url');
     const expiresAt = this.now() + APPROVAL_TTL_MS;
     // 카드에 「바깥 글을 읽음」이 보일 때만 「실행」이 그것을 푼다.
-    const release = outside !== undefined && reasons.includes('tainted') ? { outside, reads: this.released().reads } : undefined;
+    const release = outside !== undefined && !this.isAhead(outside) && reasons.includes('tainted') ? { outside, reads: this.released().reads } : undefined;
     this.issued.set(nonce, { key, fingerprint, folder, reasons, expiresAt, ...(release ? { release } : {}) });
     return { nonce, expiresAt, folder, reasons, ...(release ? { outside: release.outside } : {}) };
   }

@@ -222,6 +222,26 @@ describe('바깥 글은 한 번만 묻는다', () => {
     expect(seen.filter(Boolean)).toEqual([]);
   });
 
+  it('PC 시각보다 한참 앞선 번호는 풀지 않는다', async () => {
+    const { start, press, store } = phonePc();
+    const runtime = start();
+    const far = 1_000_000 + 11 * 60_000;
+    await press(runtime, read('a', far));
+    expect(store.value?.upTo).toBeUndefined();
+    expect(await runtime.handle(read('b', 1_000_000))).toMatchObject({ status: 'ask' });
+    // 앞선 번호가 이미 적혀 있어도 풀린 것으로 보지 않는다.
+    store.value = { pcId: PC, reads: 0, upTo: { outside: far, reads: 0 } };
+    expect(await runtime.handle(read('b', 1_000_000, 2))).toMatchObject({ status: 'ask' });
+  });
+
+  it('PC 와 서버의 시계가 몇 분 어긋나도 한 번만 묻는다', async () => {
+    const { start, press } = phonePc();
+    const runtime = start();
+    const ahead = 1_000_000 + 5 * 60_000;
+    expect(await press(runtime, read('a', ahead))).toMatchObject({ status: 'done' });
+    expect(await runtime.handle(read('b', ahead))).toMatchObject({ status: 'done' });
+  });
+
   it('옛 앱의 서명은 명령만 승인하고 아무것도 풀지 않는다', async () => {
     const { phone, start } = phonePc();
     const runtime = start();
