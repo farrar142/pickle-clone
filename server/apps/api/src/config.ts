@@ -1,12 +1,11 @@
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { loadOidcProviders, type OidcProvider } from './oidcConfig.js';
 
 export interface Config {
   publicBaseUrl: string;
-  authIssuer: string;
-  authClientId: string;
-  authClientSecret: string;
-  authRedirectUri: string;
+  /** 외부 OIDC 발급자들. `oidc` 를 끄면 비어 있다. */
+  oidc: OidcProvider[];
   sessionJwtSecret: string;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
@@ -78,7 +77,8 @@ function int(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
 
 const list = (raw: string | undefined): string[] => (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 
-const OAUTH_KEYS = ['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_ID', 'PICKLE_AUTH_CLIENT_SECRET', 'PICKLE_AUTH_REDIRECT_URI'];
+/** 셀프 로그인과 함께 있으면 안 되는 설정. `PICKLE_AUTH_*` 는 모델 인증이 읽어 남아 있는 배포가 있다. */
+const isOauthKey = (key: string): boolean => key.startsWith('PICKLE_AUTH_') || key.startsWith('OIDC_');
 /** 셀프 로그인에는 브라우저 주소가 없다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
 export const SELF_PUBLIC_BASE_URL = 'https://self.invalid';
 
@@ -99,7 +99,7 @@ function loadLoginMethods(env: NodeJS.ProcessEnv): LoginMethod[] {
   if (unknown.length > 0) throw new Error(`LOGIN_METHODS 는 ${LOGIN_METHODS.join(',')} 가운데서 고른다: ${unknown.join(', ')}`);
   if (named.length > 0) return LOGIN_METHODS.filter((m) => named.includes(m));
   if (env.SELF_LOGIN !== '1') return ['oidc'];
-  const oauth = OAUTH_KEYS.filter((k) => env[k]);
+  const oauth = Object.keys(env).filter((k) => isOauthKey(k) && env[k]);
   if (oauth.length > 0) throw new Error(`SELF_LOGIN 은 OAuth 설정과 함께 켤 수 없다: ${oauth.join(', ')}`);
   return ['code'];
 }
@@ -136,18 +136,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .filter(Boolean);
   const loginMethods = loadLoginMethods(env);
   const hasOidc = loginMethods.includes('oidc');
-  const oauth = (key: string) => (hasOidc ? required(env, key) : '');
   // `oidc` 가 없으면 주소는 필수가 아니다. 방식을 적지 않은 셀프 서버는 전처럼 자리값만 쓴다.
   const optionalBaseUrl = env.LOGIN_METHODS ? env.PUBLIC_BASE_URL : undefined;
+  const publicBaseUrl = (hasOidc ? required(env, 'PUBLIC_BASE_URL') : optionalBaseUrl || SELF_PUBLIC_BASE_URL).replace(/\/+$/, '');
   return {
     loginMethods,
     password: loginMethods.includes('password') ? { inviteRequired: env.PASSWORD_SIGNUP_INVITE !== 'off', mail: loadMailConfig(env) } : null,
     selfLogin: loginMethods.includes('code') ? loadSelfLogin(env) : null,
-    publicBaseUrl: (hasOidc ? required(env, 'PUBLIC_BASE_URL') : optionalBaseUrl || SELF_PUBLIC_BASE_URL).replace(/\/+$/, ''),
-    authIssuer: oauth('PICKLE_AUTH_ISSUER').replace(/\/+$/, ''),
-    authClientId: oauth('PICKLE_AUTH_CLIENT_ID'),
-    authClientSecret: oauth('PICKLE_AUTH_CLIENT_SECRET'),
-    authRedirectUri: oauth('PICKLE_AUTH_REDIRECT_URI'),
+    publicBaseUrl,
+    oidc: hasOidc ? loadOidcProviders(env, publicBaseUrl) : [],
     sessionJwtSecret: required(env, 'SESSION_JWT_SECRET'),
     accessTokenTtlSeconds: int(env, 'ACCESS_TOKEN_TTL_SECONDS', 900),
     refreshTokenTtlSeconds: int(env, 'REFRESH_TOKEN_TTL_SECONDS', 2592000),
