@@ -162,7 +162,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
       let result;
       try {
         await waitNonePending(redis, 'judging', userId, ctx.config.judgeHoldMs);
-        result = await answerPermission({ db, redis, now, computerQueue: ctx.computerQueue }, { userId, requestId, optionId });
+        result = await answerPermission({ db, redis, now, computerQueue: ctx.computerQueue, pcHub: ctx.pcHub }, { userId, requestId, optionId });
       } finally {
         await clearPending(redis, 'held', userId, held);
       }

@@ -85,6 +85,14 @@ describe('보내기·결제·지우기 직전의 신호', () => {
     expect(reasons(press('b'), blank)).toEqual([]);
     expect(reasons(press('b'), blank, true)).toEqual(['unnamed']);
   });
+
+  it('요소 이름이 거의 없는 창(글 칸 하나와 이름 없는 칸)도 글을 적은 뒤의 누르기와 Enter 는 묻는다', () => {
+    const doc = (focused: boolean) => element('doc', { type: 'Document', name: '', pressable: false, value: '곧 가', focused });
+    const bare = (focused: boolean) => [element('pane', { type: 'Pane', pressable: false }), element('other', { type: 'Pane', pressable: false }), doc(focused)];
+    expect(reasons(press('pane'), bare(false), true)).toEqual(['unnamed']);
+    expect(reasons(key('Enter'), bare(true))).toEqual(['send']);
+    expect(reasons(key('Enter'), bare(false))).toEqual(['send']);
+  });
 });
 
 describe('글을 적은 기억', () => {

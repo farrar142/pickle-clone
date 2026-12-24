@@ -9,7 +9,7 @@ import type { Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, UseLogReader, SecretVault } from '@pickle/vault';
 import type { RoomService, VoiceGateway } from '@pickle/voice';
-import type { Config } from './config.js';
+import { isPcScreenUser, type Config } from './config.js';
 import { createIdpClient, type IdpClient } from './idp.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerCallRoutes } from './routes/calls.js';
@@ -188,7 +188,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     tasks: deps.peer?.tasks ?? { create: async () => {}, cancel: async () => {} },
     changed: deps.peer?.changed,
   };
-  ctx.pcHub = deps.config.pcUserIds.length > 0 ? new PcHub(ctx.db, ctx.redis, ctx.now, deps.pcTimings) : null;
+  ctx.pcHub = deps.config.pcUserIds.length > 0 ? new PcHub(ctx.db, ctx.redis, ctx.now, deps.pcTimings, (userId) => isPcScreenUser(deps.config, userId)) : null;
   app.addHook('onReady', async () => {
     await ctx.pcHub?.ready;
   });
