@@ -71,6 +71,7 @@ import app.pickleclone.protocol.PcItem
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.pairCodeFromQr
 import app.pickleclone.ui.peer.QrScanner
+import app.pickleclone.ui.peer.scanBlockedReason
 import kotlin.coroutines.cancellation.CancellationException
 
 /** 「내 PC」 화면과 상한 확인이 쓰는 것. */
@@ -192,21 +193,22 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
     val addFailed = stringResource(R.string.pc_add_failed)
 
     val scanner = LocalPairScanner.current
-    var scanError by remember { mutableStateOf(false) }
+    /** 보일 글과 거기 끼울 까닭. */
+    var scanError by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
 
     fun scan(with: QrScanner) {
-        scanError = false
+        scanError = null
         codeError = null
         scope.launch {
             try {
                 val text = with.scan() ?: return@launch
                 // 채우기만 한다. 추가는 사람이 누른다.
                 val found = pairCodeFromQr(text)
-                if (found == null) codeError = R.string.pc_code_invalid else code = found
+                if (found == null) scanError = R.string.pc_qr_other to null else code = found
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                scanError = true
+            } catch (e: Exception) {
+                scanError = scanBlockedReason(e)?.let { R.string.pc_scan_unavailable to it }
             }
         }
     }
@@ -245,7 +247,7 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
             )
             scanner?.let { PickleButton(stringResource(R.string.contact_scan), { scan(it) }, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy) }
-            if (scanError) ErrorBox(stringResource(R.string.contact_scan_failed))
+            scanError?.let { (text, why) -> ErrorBox(if (why == null) stringResource(text) else stringResource(text, stringResource(why))) }
             PickleField(name, { name = it; nameError = null }, stringResource(R.string.pc_name), error = nameError?.let { stringResource(it) }, enabled = !busy)
             Text(stringResource(R.string.pc_model_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let { ErrorBox(it) }

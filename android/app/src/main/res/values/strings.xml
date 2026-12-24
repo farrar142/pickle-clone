@@ -120,6 +120,8 @@
     <string name="pc_name">PC 이름</string>
     <string name="pc_model_notice">PC 에서 읽은 파일 내용은 모델 제공자에게 전달돼요</string>
     <string name="pc_code_invalid">코드는 16자예요</string>
+    <string name="pc_qr_other">피클 PC 의 QR 이 아니에요. 다시 찍거나 코드를 넣어 주세요</string>
+    <string name="pc_scan_unavailable">%1$s. 코드를 넣어 주세요</string>
     <string name="pc_name_invalid">이름은 1~20자로 적어 주세요</string>
     <string name="pc_name_taken">같은 이름의 PC 가 있어요</string>
     <string name="pc_not_verified">PC 를 확인하지 못했어요. PC 의 창에서 새 코드를 만들어 주세요</string>
@@ -532,7 +534,11 @@
     <string name="invite_link_failed">초대 링크를 만들지 못했어요</string>
     <string name="error_invite_closed">쓸 수 없는 초대예요</string>
     <string name="contact_scan">QR 찍기</string>
-    <string name="contact_scan_failed">QR 을 찍지 못했어요</string>
+    <string name="contact_scan_unavailable">%1$s. 상대의 ID 를 넣어 주세요</string>
+    <string name="qr_downloading">QR 스캐너를 내려받는 중이에요</string>
+    <string name="qr_play_services_old">Google Play 서비스를 업데이트해야 해요</string>
+    <string name="qr_no_camera">카메라 권한이 없어요</string>
+    <string name="qr_unavailable">QR 스캐너를 쓸 수 없어요</string>
     <string name="contact_their_id">상대 ID</string>
     <string name="contact_id_failed">ID 를 불러오지 못했어요</string>
     <string name="contact_rotate">새 ID 받기</string>
