@@ -657,6 +657,7 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 ```
 
 - `compose.self.yaml`: db, redis, minio, setup(비밀값 생성·마이그레이션·인증서), api, TLS 프록시(8443), worker. 모델 스텁은 `--profile stub` 의 `dev-llm` 서비스(`DEV_LLM_ALLOW=1` 포함)다. 윈도우 Docker Desktop·macOS·Linux 에서 셸 스크립트 없이 돈다.
+- 서비스 정의는 `docker-compose.prod.yml` 을 `include` 해 함께 쓰고 내 컴퓨터에서 다른 값만 `deploy/self/override.yaml` 이 덮는다. 운영에 서비스·환경 이름이 늘면 `deploy/self/prod-names` 에 셀프 서버에서의 처리를 적어야 CI 가 지난다(`scripts/ci/self_coverage.sh`). Docker Compose 2.24 이상이 필요하다.
 - 셀프 로그인: `SELF_LOGIN=1` 일 때만. setup 이 만든 16자 접속 코드를 앱에 넣으면 세션을 받는다(브라우저·OAuth·App Link 없음). 계정은 하나다. 시도는 분당 5번. `SELF_LOGIN` 과 `PICKLE_AUTH_CLIENT_ID` 가 함께 있으면 API 가 시작하지 않는다(OAuth 를 쓰는 배포에서 잘못 켜는 것을 막는다).
 - 인증서: 앱과 PC 프로그램은 처음 붙을 때 지문 앞 16자를 보여 주고, 사용자가 `logs setup` 의 것과 같다고 확인하면 고정한다. 서버를 같은 PC 에 띄우면 PC 프로그램은 `localhost` 로 붙는다. 컨테이너는 호스트의 LAN 주소를 모르므로 인증서에 주소를 넣지 않는다: `self` 앱과 PC 프로그램은 주소 이름 검사 대신 고정한 지문만 본다(지문이 다르면 아무것도 보내지 않음). 사용자는 `ipconfig` 로 본 주소를 앱에 넣는다. 고정은 앱의 모든 HTTP·WebSocket 에 적용하며, `self` 변형에서는 통화와 서버 컴퓨터 직접 하기 화면(LiveKit·WebView)을 빼서 다른 연결 길을 남기지 않는다.
 - 폰은 같은 Wi-Fi 에서 PC 의 주소로 붙는다. 윈도우 방화벽 허용 창이 뜬다. 학교 망이 기기끼리의 접속을 막으면 폰 핫스팟이나 USB(`adb reverse`)를 쓴다. 밖에서 붙는 것(터널·도메인)은 안내만 하고 만들지 않는다.
