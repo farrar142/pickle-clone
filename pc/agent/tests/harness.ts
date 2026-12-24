@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { newBridgeConfig, startBridge } from '../src/bridge.js';
 import { extensionIdOf, registerWindowsHost, unregisterWindowsHost, writeHostFiles } from '../src/nativeHost.js';
 import { connectPickleBrowser } from '../src/pickleBrowser.js';
+import type { RelayOptions } from '../src/relay.js';
 import { launchChrome, type LoadMode } from './chrome.js';
 
 export const EXTENSION_DIR = fileURLToPath(new URL('../../extension', import.meta.url));
@@ -13,7 +14,7 @@ export const OTHER_EXTENSION_DIR = fileURLToPath(new URL('./fixtures/other-exten
 const HOST_SCRIPT = resolve(fileURLToPath(new URL('../dist/host.js', import.meta.url)));
 const TESTING_KEY = 'HKCU\\Software\\Google\\Chrome for Testing\\NativeMessagingHosts\\com.pickle.pc';
 
-export async function startPickle(chrome: { exe: string; mode: LoadMode }, o: { headless: boolean; extensions?: string[] }) {
+export async function startPickle(chrome: { exe: string; mode: LoadMode }, o: { headless: boolean; extensions?: string[]; gate?: RelayOptions["gate"] }) {
   const dir = mkdtempSync(join(tmpdir(), 'pickle-pc-'));
   const config = newBridgeConfig(dir);
   const bridge = await startBridge(config);
@@ -30,7 +31,7 @@ export async function startPickle(chrome: { exe: string; mode: LoadMode }, o: { 
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    const browser = await connectPickleBrowser(bridge, { relay: { onRejected: (m) => rejected.push(m), onDetached: (r) => detached.push(r) } });
+    const browser = await connectPickleBrowser(bridge, { relay: { gate: o.gate, onRejected: (m) => rejected.push(m), onDetached: (r) => detached.push(r) } });
     return {
       ...browser,
       chrome: running,

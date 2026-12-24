@@ -98,6 +98,11 @@ export class PcRuntime {
     for (const r of this.running.values()) if (r.callId === callId) r.abort.abort();
   }
 
+  /** 확장 팝업의 「지금 멈추기」. */
+  cancelAll(): void {
+    for (const r of this.running.values()) r.abort.abort();
+  }
+
   private async run(call: PcCall, key: string, hash: string, fingerprint: string, signal: AbortSignal): Promise<PcResult> {
     const level = effectiveLevel({ cap: this.cap, fixed: this.fixed, server: call.level, now: this.now() });
     const { taskId, tool, input, tainted } = call;

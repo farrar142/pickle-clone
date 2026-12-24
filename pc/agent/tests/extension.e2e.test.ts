@@ -3,6 +3,18 @@ import { ComputerTools, type ComputerFs, type OutputStore } from '@pickle/comput
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { extensionIdOf } from '../src/nativeHost.js';
 import { findChrome } from './chrome.js';
+import { mkdirSync, copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import type { PcLevel } from '@pickle/pc-protocol';
+import { newBridgeConfig, startBridge } from '../src/bridge.js';
+import { launchChrome as launchInstalled } from '../src/chromeLaunch.js';
+import { registerWindowsHost, unregisterWindowsHost, writeHostFiles } from '../src/nativeHost.js';
+import { bindPopup } from '../src/popup.js';
+import { fileURLToPath } from 'node:url';
 import { EXTENSION_DIR, OTHER_EXTENSION_DIR, startPickle } from './harness.js';
 import { startSite } from './site.js';
 
@@ -106,6 +118,17 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
     await expect(pickle.bridge.link.request('send', { tabId: 1, method: 'Runtime.evaluate', params: { expression: '1' } })).rejects.toThrow('피클 탭이 아니다');
   });
 
+  /** 확장의 service worker 에서 돌린다(사용자가 하는 일을 흉내). */
+  const inWorker = async <T>(expression: string): Promise<T> => {
+    const { targetInfos } = await pickle.chrome.cdp<{ targetInfos: Array<{ targetId: string; url: string }> }>('Target.getTargets');
+    const worker = targetInfos.find((t) => t.url.endsWith(`${extensionIdOf(EXTENSION_DIR)}/background.js`))!;
+    const { sessionId } = await pickle.chrome.cdp<{ sessionId: string }>('Target.attachToTarget', { targetId: worker.targetId, flatten: true });
+    const { result } = await pickle.chrome.cdp<{ result: { value: T } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+    await pickle.chrome.cdp('Target.detachFromTarget', { sessionId });
+    return result.value;
+  };
+  const focusedWindow = (): Promise<number | null> => inWorker('chrome.windows.getAll().then((all) => all.find((w) => w.focused)?.id ?? null)');
+
   const window = async (url: string): Promise<{ targetId: string; windowId: number }> => {
     const { targetId } = (await pages()).find((t) => t.url === url)!;
     const { windowId } = await pickle.chrome.cdp<{ windowId: number }>('Browser.getWindowForTarget', { targetId });
@@ -114,14 +137,9 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
 
   it('피클 창 안에서 가려진 탭을 올려 읽고 누르고 찍는다', async () => {
     const own = await window(`${site.origin}/`);
-    // 사용자가 피클 창에 새 탭을 연다(확장의 service worker 로 흉내).
-    const { targetInfos } = await pickle.chrome.cdp<{ targetInfos: Array<{ targetId: string; url: string }> }>('Target.getTargets');
-    const worker = targetInfos.find((t) => t.url.endsWith(`${extensionIdOf(EXTENSION_DIR)}/background.js`))!;
-    const { sessionId } = await pickle.chrome.cdp<{ sessionId: string }>('Target.attachToTarget', { targetId: worker.targetId, flatten: true });
+    // 사용자가 피클 창에 새 탭을 연다.
     const expression = `chrome.storage.session.get('window').then(({ window }) => chrome.tabs.create({ windowId: window, url: '${site.origin}/popup?user=2', active: true })).then((t) => t.windowId)`;
-    const { result } = await pickle.chrome.cdp<{ result: { value: number } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
-    await pickle.chrome.cdp('Target.detachFromTarget', { sessionId });
-    expect(result.value).toBeTypeOf('number');
+    expect(await inWorker(expression)).toBeTypeOf('number');
     expect((await window(`${site.origin}/`)).windowId).toBe(own.windowId);
     await typeAndClick('가려짐');
     await screenshot('hidden');
@@ -142,9 +160,14 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
     await pickle.chrome.cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
     const { bounds } = await pickle.chrome.cdp<{ bounds: { windowState: string } }>('Browser.getWindowBounds', { windowId });
     expect(bounds.windowState).toBe('minimized');
+    // 사용자는 자기 창을 쓰는 중이다.
+    const user = await window(`${site.origin}/popup?user=1`);
+    await inWorker(`chrome.windows.update(${user.windowId}, { focused: true }).then(() => true)`);
+    const before = await focusedWindow();
     await run('browser_open', { url: `${site.origin}/?min=1` });
     await typeAndClick('최소화');
     await screenshot('minimized');
+    expect(await focusedWindow()).toBe(before);
     await pickle.chrome.cdp('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
   });
 
@@ -181,5 +204,153 @@ describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode ==
 
   it('거절한 명령 없이 끝난다', () => {
     expect(pickle.rejected).toEqual([]);
+  });
+});
+
+/** 받은 요청을 세는 사이트. `localhost` 쪽은 다른 출처 프레임. */
+async function startCountingSite() {
+  const hits: string[] = [];
+  const servers: Server[] = [];
+  const listen = async (label: string): Promise<number> => {
+    const server = createServer((req, res) => {
+      hits.push(`${req.method} ${label}${req.url}`);
+      if (req.url === '/redirect') return res.writeHead(302, { location: '/x-redirected' }).end();
+      res.setHeader('content-type', 'text/html; charset=utf-8');
+      if (req.url !== '/') return res.end(`<!doctype html><title>${req.url}</title><p>도착 ${req.url}</p>`);
+      res.end(`<!doctype html><meta charset="utf-8"><title>문</title>
+<a href="/x-link">링크</a>
+<button onclick="location.href = '/x-script'">스크립트</button>
+<form method="post" action="/x-form"><button>보내기</button></form>
+<a href="/redirect">넘기기</a>
+<a href="/x-tab" target="_blank">새 탭</a>
+<button onclick="window.open('/x-window', 'w', 'popup,width=300,height=200')">팝업</button>
+<a href="/open-tab" target="_blank">된 새 탭</a>
+<button onclick="frames[0].location = '/x-frame'">같은 프레임</button>
+<button onclick="frames[1].location = other + '/x-oopif'">다른 프레임</button>
+<iframe src="/frame" title="a"></iframe><iframe id="o" title="b"></iframe>
+<script>const other = location.origin.replace('127.0.0.1', 'localhost').replace(location.port, ${otherPort}); o.src = other + '/frame';</script>`);
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    return (server.address() as AddressInfo).port;
+  };
+  const otherPort = await listen('other');
+  const port = await listen('');
+  return {
+    hits,
+    origin: `http://127.0.0.1:${port}`,
+    stop: () => Promise.all(servers.map((s) => new Promise((resolve) => (s.closeAllConnections(), s.close(resolve))))),
+  };
+}
+
+describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전에 멈춘다', { timeout: 15_000 }, () => {
+  let pickle: Awaited<ReturnType<typeof startPickle>>;
+  let site: Awaited<ReturnType<typeof startCountingSite>>;
+  let tools: ComputerTools;
+  let seq = 0;
+  const asked: string[] = [];
+  const run = async (tool: string, input: object = {}): Promise<string> => (await tools.execute(tool, input, { seq: ++seq })).text;
+  const click = async (role: string, name: string): Promise<void> => void (await run('browser_click', { ref: refOf(await run('browser_read'), role, name) }));
+
+  beforeAll(async () => {
+    site = await startCountingSite();
+    pickle = await startPickle(chrome!, {
+      headless,
+      gate: ({ url }) => {
+        const path = new URL(url).pathname;
+        asked.push(path);
+        return !path.startsWith('/x-');
+      },
+    });
+    tools = new ComputerTools({ taskId: 'task-2', browser: pickle.session, fs: { exec: async () => ({ exitCode: 1, stdout: '', stderr: '' }), writeFile: async () => {} }, outputs: { put: async () => '' } });
+    await run('browser_open', { url: `${site.origin}/` });
+  }, 60_000);
+  afterAll(async () => {
+    await pickle?.stop();
+    await site?.stop();
+  });
+
+  for (const [name, role, label, path] of [
+    ['링크', 'link', '링크', '/x-link'],
+    ['스크립트 이동', 'button', '스크립트', '/x-script'],
+    ['양식 보내기', 'button', '보내기', '/x-form'],
+    ['리다이렉트의 다음 단계', 'link', '넘기기', '/x-redirected'],
+    ['같은 프로세스 프레임', 'button', '같은 프레임', '/x-frame'],
+    ['다른 출처 프레임', 'button', '다른 프레임', '/x-oopif'],
+    ['새 탭', 'link', '새 탭', '/x-tab'],
+    ['팝업 창', 'button', '팝업', '/x-window'],
+  ] as const) {
+    it(`${name}: 거절하면 서버에 닿지 않는다`, async () => {
+      await click(role, label);
+      await expect.poll(() => asked, { timeout: 5000 }).toContain(path);
+      // 막힌 뒤에도 원래 화면에서 일한다.
+      await expect.poll(async () => (await pickle.session.info()).url, { timeout: 5000 }).toBe(`${site.origin}/`);
+      expect(await run('browser_read')).toContain('스크립트');
+      expect(site.hits.filter((h) => h.endsWith(path))).toEqual([]);
+    });
+  }
+
+  it('된다고 한 새 탭은 열린다', async () => {
+    await click('link', '된 새 탭');
+    await expect.poll(async () => (await pickle.session.info()).url, { timeout: 5000 }).toBe(`${site.origin}/open-tab`);
+    expect(await run('browser_read')).toContain('도착 /open-tab');
+  });
+
+  it('확장 팝업에 상태가 보이고, 상한은 낮추기만 되고, 멈추기·끊기가 PC 에 닿는다', async () => {
+    const done: string[] = [];
+    const runtime = { cap: { level: 'ask_when_needed', issuedAt: Date.now() } as Parameters<typeof bindPopup>[1]['cap'], fixed: null as PcLevel | null, cancelAll: () => done.push('stop') };
+    bindPopup(pickle.bridge, runtime, {
+      status: () => ({ pcName: '시험 PC', displayName: '시험 사람', online: true, running: true }),
+      saveFixed: (level) => done.push(level),
+      disconnect: () => done.push('disconnect'),
+    });
+    const { targetId } = await pickle.chrome.cdp<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extensionIdOf(EXTENSION_DIR)}/popup.html` });
+    const { sessionId } = await pickle.chrome.cdp<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+    const evaluate = async (expression: string): Promise<unknown> => (await pickle.chrome.cdp<{ result: { value: unknown } }>('Runtime.evaluate', { expression, returnByValue: true }, sessionId)).result.value;
+
+    await expect.poll(() => evaluate('document.body?.innerText'), { timeout: 5000 }).toContain('시험 사람');
+    await evaluate(`level.value = 'ask_irreversible'; level.dispatchEvent(new Event('change'))`);
+    await expect.poll(() => done, { timeout: 5000 }).toEqual(['ask_irreversible']);
+    await expect.poll(() => evaluate(`[...level.options].filter((o) => o.disabled).map((o) => o.value).join()`), { timeout: 5000 }).toBe('ask_when_needed');
+    await evaluate(`document.getElementById('stop').click(); disconnect.click()`);
+    await expect.poll(() => done, { timeout: 5000 }).toEqual(['ask_irreversible', 'stop']);
+    await evaluate('disconnect.click()');
+    await expect.poll(() => done, { timeout: 5000 }).toEqual(['ask_irreversible', 'stop', 'stop', 'disconnect']);
+  });
+});
+
+// 정식 크롬은 명령줄로 압축해제 확장을 올리지 못한다.
+describe.skipIf(chrome?.mode !== 'flag' || !process.env.PC_E2E)('꺼진 크롬 띄우기', { timeout: 30_000 }, () => {
+  it('창 없이 띄워도 확장이 붙는다', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pickle-off-'));
+    const config = newBridgeConfig(dir);
+    const bridge = await startBridge(config);
+    const hostScript = fileURLToPath(new URL('../dist/host.js', import.meta.url));
+    const { manifestPath } = writeHostFiles({ dir, extensionId: extensionIdOf(EXTENSION_DIR), config, hostScript });
+    const profile = join(dir, 'profile');
+    mkdirSync(join(profile, 'NativeMessagingHosts'), { recursive: true });
+    copyFileSync(manifestPath, join(profile, 'NativeMessagingHosts', 'com.pickle.pc.json'));
+    const key = 'HKCU\\Software\\Google\\Chrome for Testing\\NativeMessagingHosts\\com.pickle.pc';
+    if (process.platform === 'win32') registerWindowsHost(manifestPath, key);
+    const child = launchInstalled(chrome!.exe, [
+      `--user-data-dir=${profile}`,
+      `--load-extension=${EXTENSION_DIR}`,
+      '--no-first-run',
+      '--password-store=basic',
+      '--use-mock-keychain',
+      ...(headless ? ['--headless=new'] : []),
+      ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+    ]);
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    try {
+      await expect(bridge.connected(20_000)).resolves.toMatchObject({ userAgent: expect.stringContaining('Chrome') });
+    } finally {
+      if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+      else process.kill(-child.pid!, 'SIGKILL');
+      await exited;
+      await bridge.close();
+      if (process.platform === 'win32') unregisterWindowsHost(key);
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   });
 });

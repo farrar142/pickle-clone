@@ -177,7 +177,7 @@ sequenceDiagram
 
 - 크롬은 host 를 새 프로세스로 띄운다. host 는 판정을 하지 않는 중계이고, named pipe 로 도는 PC 프로그램에 잇는다. pipe 는 설치 때 만든 난수 토큰을 먼저 보내야 열린다(named pipe 의 [기본 권한](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights)은 다른 계정의 읽기를 허용한다).
 - host → 확장 메시지는 1MB, 반대는 64MiB 까지([문서](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)). 넘는 것은 나눠 보낸다.
-- `connectNative` 연결이 있으면 확장의 service worker 가 살아 있다([수명](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)). 끊기면 `chrome.alarms` 30초로 다시 붙는다.
+- `connectNative` 연결이 있으면 확장의 service worker 가 살아 있다([수명](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle)). PC 프로그램이 없으면 host 는 끝나지 않고 pipe 를 다시 두드린다. host 가 끝나면 확장이 바로 새로 띄우고, 띄우지 못하면 `chrome.alarms` 30초로 다시 붙는다.
 - **같은 윈도우 계정으로 도는 악성 프로그램은 막지 못한다.** 그 프로그램은 이미 사용자의 파일과 크롬 프로필에 닿는다.
 
 ### `chrome.debugger` 로 지금 도구를 이어 쓸 수 있는가
@@ -208,6 +208,9 @@ sequenceDiagram
 
 피클 탭의 문서 요청(주 화면과 프레임)은 `browser_open`, 클릭, 입력 뒤 보내기, 넘겨짚기 가운데 어느 길이든 보내기 전에 PC 프로그램이 멈춰 세워 본다(CDP [`Fetch`](https://chromedevtools.github.io/devtools-protocol/tot/Fetch/)). 넘겨짚기는 단계마다 다시 본다.
 
+- `chrome.debugger` 의 `Fetch` 는 링크·스크립트 이동·폼 보내기·같은 프로세스와 다른 출처의 프레임 이동·리다이렉트의 다음 단계를 보내기 전에 멈춘다.
+- **새 탭·팝업의 첫 요청은 디버거가 붙기 전에 나간다.** 확장이 [`declarativeNetRequest`](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest) 세션 규칙으로 피클 탭의 호스트가 새로 연 탭의 집 안 꼴 주소를 막아 두고, PC 프로그램이 허락하면 다시 연다. 이름을 풀어야 아는 주소의 새 탭 첫 요청은 이 규칙에 걸리지 않는다.
+
 | 묻는 때 | 뜻 |
 |---|---|
 | 집 안 주소 | `localhost`·`*.localhost`·`*.local`·점 없는 이름, `127.0.0.0/8`·`0.0.0.0`·`::1`·`::`, `10.0.0.0/8`·`172.16.0.0/12`·`192.168.0.0/16`·`169.254.0.0/16`·[RFC 6598](https://www.rfc-editor.org/rfc/rfc6598) 공유 대역, `fc00::/7`·`fe80::/10`, IPv4 를 품은 IPv6. 표준 URL 해석기로 정리한 뒤 본다 |
@@ -231,7 +234,7 @@ sequenceDiagram
 | 확장 ID | `manifest.json` 의 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 에 공개 열쇠를 넣어 고정한다. native host 의 `allowed_origins` 가 이 ID 다. 직접 만든 열쇠 쌍의 공개 열쇠로 된다 |
 | 디버깅 알림 띠 | 붙어 있는 동안 모든 창에 띠가 뜬다([문서](https://developer.chrome.com/docs/extensions/reference/api/debugger)). 사용자가 「취소」를 누르면 「PC 에서 멈췄어요」로 일을 멈춘다. 띠를 숨기지 않는다 |
 | 개발자 모드 | 끄면 압축해제 확장이 꺼질 수 있고, 시작할 때 경고 창이 뜨는지는 크롬 버전에 따라 다를 수 있다(미확인). 안내에 「끄지 마세요」 |
-| 크롬이 꺼진 때 | PC 프로그램이 크롬을 연다(확장을 넣은 프로필). 20초 안에 확장이 붙지 않으면 「크롬과 피클 확장을 확인해 주세요」. 파일·명령 일은 크롬 없이 된다 |
+| 크롬이 꺼진 때 | PC 프로그램이 크롬을 창 없이(`--no-startup-window`) 연다(확장을 넣은 프로필). 20초 안에 확장이 붙지 않으면 「크롬과 피클 확장을 확인해 주세요」. 파일·명령 일은 크롬 없이 된다 |
 | 회사 정책 | 정책이 개발자 모드나 `debugger` 를 막으면 브라우저 일은 못 한다 |
 
 ## 7. PC 에 시키는 도구
@@ -556,7 +559,7 @@ docker compose -f compose.self.yaml logs setup   # 인증서 지문, 접속 코�
 - 윈도우 잡은 `pc/**`·`server/packages/{computer,pc-protocol}/**` 가 바뀐 PR 에서만, 10분 한도. 공개 저장소의 표준 러너는 [무료](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)다. 실제 걸리는 시간은 재기 전이라 미확인. Chrome for Testing 의 native host 등록 위치는 [정식 크롬과 다를 수 있다](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging).
 - 대표의 윈도우 기계에서는 시험을 돌리지 않는다.
 
-러너로 안 되는 것: 러너는 [관리자 권한이고 UAC 가 꺼져 있다](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). 정식 크롬의 끌어다 놓기 설치, SmartScreen, 절전, 로그인 때 자동 시작, 비관리자 동작도 볼 수 없다.
+러너로 안 되는 것: 러너는 [관리자 권한이고 UAC 가 꺼져 있다](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). 정식 크롬의 끌어다 놓기 설치, SmartScreen, 절전, 로그인 때 자동 시작, 비관리자 동작도 볼 수 없다. 디버깅 알림 띠의 「취소」, 도구 모음에서 여는 확장 팝업, 끈 정식 크롬을 PC 프로그램이 띄우는 것, 크롬이 아닌 앱을 쓰는 중에 피클 창을 열거나 되살려도 포커스가 옮겨 가지 않는 것도 볼 수 없다.
 
 위 항목은 릴리스 전에 실제 윈도우에서 손으로 확인한다. 돈이 들지 않는 방법을 먼저 찾고, 비용이 필요하면 그때 따로 승인받는다(§20).
 
