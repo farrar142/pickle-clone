@@ -2,6 +2,8 @@
 export const PC_TOOLS = [
   'pc_list', 'pc_read', 'pc_search', 'pc_info', 'pc_write', 'pc_delete', 'pc_send_file', 'pc_run',
   'browser_open', 'browser_click', 'browser_type', 'browser_read', 'browser_screenshot',
+  /** 「직접 하기」: 피클 창을 앞으로 올리고 다음 호출까지 주소를 묻지 않는다. 모델에는 `request_takeover` 로 보인다. */
+  'browser_takeover',
 ] as const;
 export type PcToolName = (typeof PC_TOOLS)[number];
 export const isPcTool = (name: unknown): name is PcToolName => (PC_TOOLS as readonly unknown[]).includes(name);
@@ -52,6 +54,7 @@ export const PC_TOOL_FIELDS: Record<PcToolName, Record<string, Field>> = {
   browser_type: { ref: { type: 'string', required: true, max: 64 }, text: { type: 'string', required: true, max: 20_000 }, submit: { type: 'boolean' } },
   browser_read: { scope: { type: 'string', max: 64 } },
   browser_screenshot: {},
+  browser_takeover: {},
 };
 
 export type PcInput = Record<string, string | number | boolean>;

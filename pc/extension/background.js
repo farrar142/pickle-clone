@@ -118,6 +118,14 @@ const ops = {
     await chrome.tabs.remove(tabId);
     return {};
   },
+  /** 「직접 하기」: 여기서만 피클 창이 포커스를 가져온다. */
+  async raise() {
+    await windowReady;
+    if (ownWindow === undefined) return {};
+    const window = await chrome.windows.get(ownWindow);
+    await chrome.windows.update(ownWindow, { focused: true, ...(window.state === 'minimized' ? { state: 'normal' } : {}) });
+    return {};
+  },
   async send({ tabId, sessionId, method, params }) {
     const target = { ...owned(tabId), ...(sessionId ? { sessionId } : {}) };
     if (NEEDS_SCREEN.test(method)) await surface(tabId);

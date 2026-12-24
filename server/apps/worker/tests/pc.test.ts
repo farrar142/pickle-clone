@@ -210,3 +210,49 @@ describe('PC 에서 하는 일', () => {
     expect((await commands(taskId)).map((c) => c.tool)).toEqual(['pc_list']);
   });
 });
+
+describe('PC 의 피클 탭', () => {
+  const OPEN = { id: 'o1', name: 'browser_open', input: { url: 'http://localhost/' } };
+  const HAND = { id: 'h1', name: 'request_takeover', input: { reason: '사람인지 확인을 눌러 주세요' } };
+
+  /** 브라우저 도구를 받아 적는 PC. */
+  function browser() {
+    const ran: string[] = [];
+    const execute: Execute = async (call) => {
+      ran.push(call.tool);
+      return { ok: true, tainted: true, output: { text: '열었다', pageUrl: 'https://shop.example/cart' } };
+    };
+    const judged = createJudge({
+      places: { home: 'C:\\Users\\fake', pickle: PICKLE, program: 'C:\\Users\\fake\\AppData\\Local\\Pickle' },
+      lookup: async (path) => ({ kind: 'facts', facts: { real: path, kind: 'missing', links: 1 } }),
+      addresses: async ({ input }) => ({ kind: 'ask', reasons: ['local_address'], folder: String(input.url) }),
+    });
+    return { ran, pc: new FakePc({ judge: judged, execute }) };
+  }
+
+  it('집 안 주소는 주소를 보이는 카드로 묻는다', async () => {
+    script([USE, OPEN]);
+    const { pc: fake } = browser();
+    const { userId, taskId } = await start(USE, (u, p) => add(u, p, { pc: fake }));
+    await runTask(deps(), taskId);
+    const request = await lastRequest(taskId);
+    expect(request).toMatchObject({ title: '거실 PC 에서 이 주소를 열까요?' });
+    expect(request.rows).toContainEqual({ label: '주소', value: 'http://localhost/' });
+    await resumeTask(deps(), taskId, await answer(userId, taskId, 'deny', true));
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('직접 하기는 PC 에서 하라는 카드가 되고 「다 했어요」로 이어 간다', async () => {
+    script([USE, HAND]);
+    const { ran, pc: fake } = browser();
+    const { userId, taskId } = await start(USE, (u, p) => add(u, p, { pc: fake }));
+    await runTask(deps(), taskId);
+    const request = await lastRequest(taskId);
+    expect(request).toMatchObject({ kind: 'pc', title: '거실 PC 에서 직접 해 주세요', options: [{ id: 'done' }, { id: 'stop' }] });
+    expect(request.rows).toEqual([{ label: '사이트', value: 'shop.example' }, { label: '할 일', value: '사람인지 확인을 눌러 주세요' }]);
+    await resumeTask(deps(), taskId, await answer(userId, taskId, 'done'));
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
+    expect(scripted.seen.at(-1)!.json).toContain('「다 했어요」');
+    expect(ran).toEqual(['browser_takeover']);
+  });
+});

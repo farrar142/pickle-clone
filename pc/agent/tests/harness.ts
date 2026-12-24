@@ -24,7 +24,7 @@ export function registerHost(manifestPath: string): () => void {
   };
 }
 
-export async function startPickle(chrome: { exe: string; mode: LoadMode }, o: { headless: boolean; extensions?: string[]; gate?: RelayOptions["gate"] }) {
+export async function startPickle(chrome: { exe: string; mode: LoadMode }, o: { headless: boolean; extensions?: string[]; gate?: RelayOptions["gate"]; arrived?: RelayOptions["arrived"] }) {
   const dir = mkdtempSync(join(tmpdir(), 'pickle-pc-'));
   const config = newBridgeConfig(dir);
   const bridge = await startBridge(config);
@@ -40,7 +40,7 @@ export async function startPickle(chrome: { exe: string; mode: LoadMode }, o: { 
     rmSync(dir, { recursive: true, force: true });
   };
   try {
-    const browser = await connectPickleBrowser(bridge, { relay: { gate: o.gate, onRejected: (m) => rejected.push(m), onDetached: (r) => detached.push(r) } });
+    const browser = await connectPickleBrowser(bridge, { relay: { gate: o.gate, arrived: o.arrived, onRejected: (m) => rejected.push(m), onDetached: (r) => detached.push(r) } });
     return {
       ...browser,
       chrome: running,

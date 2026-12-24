@@ -251,6 +251,7 @@ export const TAKEOVER_LOST_ERROR = 'takeover_lost';
 export type PcWaitData =
   | { type: 'pick'; choices: Array<{ optionId: string; pcId: string }> }
   | { type: 'offline'; pcId: string }
+  | { type: 'takeover'; pcId: string }
   | {
       type: 'approve';
       /** 앱의 고정 화면이 그리고 서명하는 값(`PcApprovalRequest`). 원문 그대로 두고, 답이 오면 가린 값으로 바꾼다. */
