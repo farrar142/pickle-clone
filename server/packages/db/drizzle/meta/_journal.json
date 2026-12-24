@@ -120,6 +120,13 @@
       "when": 1798043346722,
       "tag": "0016_fuzzy_scarecrow",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798081122436,
+      "tag": "0017_past_rawhide_kid",
+      "breakpoints": true
     }
   ]
 }

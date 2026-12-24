@@ -2,7 +2,7 @@ import type { CallEndReason, CallStatus, PhoneCallStatus } from './calls.js';
 import { validateEventSchema } from './schemas.js';
 
 export const SERVER_EVENT_TYPES = [
-  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line',
+  'hello', 'message.created', 'message.ack', 'status.changed', 'pickle.ready', 'card.created', 'card.patch', 'artifact.created', 'autonomy.changed', 'contacts.changed', 'peer.changed', 'connection.updated', 'connection.failed', 'schedule.updated', 'memory.updated', 'call.changed', 'phone.changed', 'phone.line', 'pc.status',
 ] as const;
 export const CLIENT_EVENT_TYPES = ['message.send', 'choice.select', 'permission.answer'] as const;
 
@@ -63,7 +63,9 @@ export type ServerEvent =
   // 통화·연습 전화가 바뀌었다(명세 07 §13). 전화의 말은 싣지 않고 앱이 API 로 읽는다.
   | Envelope<'call.changed', { callId: string; status: CallStatus; endReason: CallEndReason | null }>
   | Envelope<'phone.changed', { phoneCallId: string; status: PhoneCallStatus }>
-  | Envelope<'phone.line', { phoneCallId: string; seq: number }>;
+  | Envelope<'phone.line', { phoneCallId: string; seq: number }>
+  // PC 가 붙거나 떨어졌다(명세 08 §14). 번호 없이 보내고 앱은 `GET /v1/pcs` 로 다시 읽는다.
+  | Envelope<'pc.status', { pcId: string; online: boolean }>;
 
 export type ClientEvent =
   | { type: 'message.send'; payload: { clientId: string; text: string } }
