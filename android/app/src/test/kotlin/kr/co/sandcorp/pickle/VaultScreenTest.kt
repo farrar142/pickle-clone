@@ -560,8 +560,9 @@ class VaultScreenTest {
     fun 결제_수단_화면에서_카드를_더한다() {
         makeKey()
         openPage("연결된 결제 수단", unlock = true)
+        // 빈 목록 글과 「카드 추가」는 따로 뜬다. 둘 다 기다린다.
+        awaitText("연결된 결제 수단이 없어요")
         awaitText("카드 추가")
-        rule.onNodeWithText("연결된 결제 수단이 없어요").assertExists()
         assertEquals(true, secured())
         click("카드 추가")
         awaitField("카드 번호")
@@ -570,7 +571,7 @@ class VaultScreenTest {
         type("CVC", "000")
         type("카드 명의자", "FAKE HOLDER")
         click("저장")
-        awaitText("카드 추가")
+        rule.waitUntil(5_000) { server.requests.any { it.method == "POST" && it.path == "/v1/vault/items" } }
         assertEquals(1, server.requests.count { it.method == "POST" && it.path == "/v1/vault/items" })
     }
 
