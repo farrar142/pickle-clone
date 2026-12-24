@@ -105,7 +105,7 @@ describe('새 사이트', () => {
   it('새 사이트로 승인한 주소가 나중에 집 안으로 풀리면 집 안 주소로 묻는다', async () => {
     const h = gated();
     await h.run('browser_open', { url: 'https://example.com/' }, 'https://example.com/', BOTH, ['new_site']);
-    h.resolveTo('192.168.0.9'); // leak-guard:allow 가짜 사설 주소
+    h.resolveTo('127.0.0.1');
     expect(await h.run('browser_open', { url: 'https://example.com/' }, undefined, BOTH)).toMatchObject({ held: { reasons: ['local_address'] } });
     expect(await h.run('browser_open', { url: 'https://example.com/' }, 'https://example.com/', BOTH, ['local_address'])).toMatchObject({ ok: true });
     expect(await h.gate('https://example.com/next')).toBe(true);
