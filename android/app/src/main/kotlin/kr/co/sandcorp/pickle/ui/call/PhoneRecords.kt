@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kr.co.sandcorp.pickle.R
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.EmptyView
 import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.LoadFailed
