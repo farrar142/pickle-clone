@@ -146,7 +146,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 불러오기 실패 | `LoadFailed(message, onRetry)` | |
 | 빈 화면 | `EmptyView(title, hint, pickle)` | |
 | 화면 단위 오류 | `ErrorBox(text)` | |
-| 입력 칸 | `PickleField(value, onValueChange, label?, error, help, enabled, singleLine, keyboardOptions, keyboardActions)` | 이름은 칸 위(위에 `SectionTitle` 이 있으면 null). 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
+| 입력 칸 | `PickleField(value, onValueChange, label, error, help, enabled, singleLine, keyboardOptions, keyboardActions, showLabel)` | 이름은 칸 위(위에 `SectionTitle` 이 있으면 `showLabel = false`). 칸 오류는 `error`: 빨간 테두리 + 아래 빨간 글 |
 | 피클 그림 | `PickleDisc(size)` | |
 | 이름 아바타 | `InitialAvatar(name)` | |
 
