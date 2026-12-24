@@ -31,6 +31,8 @@ export interface PcCall {
   /** 서버가 말한 수준(전화에서 온 일의 낮춤이 들어간 값). */
   level: PcLevel;
   tainted: boolean;
+  /** 서버가 아는 「PC 파일 읽음」(§10). */
+  pcRead?: boolean;
   /** 물음에 대한 폰의 서명. */
   approval?: PcApproval;
 }
@@ -65,8 +67,8 @@ export interface PcOutput {
 export const REJECT_CODES = ['bad_signature', 'expired', 'unknown_nonce', 'seq_mismatch', 'stopped'] as const;
 export type RejectCode = (typeof REJECT_CODES)[number];
 
-/** PC 의 답. 모든 답이 `tainted` 를 싣고, worker 는 켜진 것을 `tasks.tainted` 에 저장한다. */
-export type PcResult = { tainted: boolean } & (
+/** PC 의 답. 모든 답이 `tainted`·`pcRead` 를 싣고, worker 는 켜진 것을 `tasks.tainted`·`tasks.pc_read` 에 저장한다. */
+export type PcResult = { tainted: boolean; pcRead?: boolean } & (
   | { status: 'done'; ok: boolean; output: PcOutput }
   | { status: 'ask'; ask: PcAsk }
   | { status: 'blocked'; code: BlockCode; reason: string }
@@ -103,8 +105,8 @@ export function isPcResult(v: unknown): v is PcResult {
 
 /** `request` 프레임의 `PcCall` 칸만. */
 export function toCall(frame: PcCall): PcCall {
-  const { id, taskId, seq, tool, input, level, tainted, approval } = frame;
-  return { id, taskId, seq, tool, input, level, tainted, ...(approval ? { approval } : {}) };
+  const { id, taskId, seq, tool, input, level, tainted, pcRead, approval } = frame;
+  return { id, taskId, seq, tool, input, level, tainted, ...(pcRead ? { pcRead } : {}), ...(approval ? { approval } : {}) };
 }
 
 /** 점으로 나눈 판 번호 비교. `version` 이 `min` 보다 낮으면 true. `min` 이 비면 늘 false. */
