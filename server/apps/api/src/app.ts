@@ -30,6 +30,8 @@ import { registerAppTicketRoutes } from './routes/appTicket.js';
 import { CoturnRelay } from './liveRelay.js';
 import { sessionReauth, type ReauthVerifier } from './reauth.js';
 import { registerLoginRoutes } from './login/adapters.js';
+import { SmtpMailSender, type MailSender } from './mail/sender.js';
+import { MailService } from './mail/service.js';
 import { registerLiveRoutes } from './routes/live.js';
 import { registerMessageRoutes } from './routes/messages.js';
 import { registerOnboardingRoutes } from './routes/onboarding.js';
@@ -75,6 +77,8 @@ export interface AppDeps {
   config: Config;
   /** 이벤트 발행·상태 줄용 Redis 연결. 앱이 닫아 주지 않는다. */
   redis: Redis;
+  /** 자체 로그인의 메일. 기본은 설정의 SMTP. */
+  mailSender?: MailSender;
   /** 시험에서 시각을 당기려고 바꿀 수 있다. */
   now?: () => number;
   /** 시험에서 가짜로 바꿀 수 있다. 기본은 외부 OIDC 를 부른다. */
@@ -118,6 +122,8 @@ export interface AppContext {
   subscriber: Subscriber;
   now: () => number;
   idp: IdpClient;
+  /** `password` 를 끄면 null. */
+  mail: MailService | null;
   setupQueue: SetupQueue;
   chatQueue: ChatQueue;
   computerQueue: ComputerQueue;
@@ -169,6 +175,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },
     phoneQueue: deps.phoneQueue ?? { add: async () => undefined as never },
   } as AppContext;
+  const mail = deps.config.password?.mail;
+  ctx.mail = mail
+    ? new MailService({ sender: deps.mailSender ?? new SmtpMailSender(mail), redis: deps.redis, dailyCap: mail.dailyCap, now: ctx.now })
+    : null;
+  // 메일이 고장 나도 api 는 뜬다(다른 방식은 된다).
+  app.addHook('onReady', async () => void ctx.mail?.start());
+  app.addHook('onClose', async () => ctx.mail?.stop());
   ctx.peer = {
     db: ctx.db,
     redis: ctx.redis,

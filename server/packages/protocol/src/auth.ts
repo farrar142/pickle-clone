@@ -17,3 +17,56 @@ export type AuthMethodInfo =
 export interface AuthMethodsResponse {
   methods: AuthMethodInfo[];
 }
+
+/** 자체 로그인(`/v1/auth/password/…`, 명세 09 §5·§10). `device` 는 티켓 교환과 같은 꼴이다. */
+export interface LoginDevice {
+  id: string;
+  model?: string;
+  appVersion?: string;
+}
+
+export interface SignupStartRequest {
+  email: string;
+  /** 초대가 필요한 서버에서만. `/v1/invites/check` 가 준다. */
+  inviteToken?: string;
+  device: LoginDevice;
+}
+export interface CodeFlowResponse {
+  flowId: string;
+}
+export interface SignupVerifyRequest {
+  flowId: string;
+  code: string;
+  device: LoginDevice;
+}
+export interface SignupVerifyResponse {
+  signupToken: string;
+}
+export interface SignupCompleteRequest {
+  signupToken: string;
+  password: string;
+  device: LoginDevice;
+}
+
+export interface PasswordLoginRequest {
+  email: string;
+  password: string;
+  device: LoginDevice;
+  /** 이 서버에서 전에 받은 믿는 기기 토큰. */
+  trustToken?: string;
+}
+/** 새 기기다. `mail` 이 false 면 코드를 보내지 못했다(복구 코드는 쓸 수 있다). */
+export interface DeviceCodeRequired {
+  status: 'device_code_required';
+  flowId: string;
+  mail: boolean;
+  /** 보내기 한도에 걸렸을 때 다시 보낼 수 있기까지의 초. */
+  retryAfterSeconds?: number;
+}
+/** `code`(메일)와 `recoveryCode` 가운데 하나. */
+export interface LoginVerifyRequest {
+  flowId: string;
+  code?: string;
+  recoveryCode?: string;
+  device: LoginDevice;
+}
