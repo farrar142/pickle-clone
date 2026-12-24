@@ -1,0 +1,484 @@
+package app.pickleclone
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import app.pickleclone.live.Takeovers
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.AppVerifier
+import app.pickleclone.protocol.ArchiveEngine
+import app.pickleclone.protocol.BundleStore
+import app.pickleclone.protocol.StoreArchiveCache
+import app.pickleclone.protocol.AuthLink
+import app.pickleclone.protocol.AuthLinkResult
+import app.pickleclone.protocol.ChatEngine
+import app.pickleclone.protocol.ChatEvent
+import app.pickleclone.protocol.ConnectFlow
+import app.pickleclone.protocol.ContactLink
+import app.pickleclone.protocol.JoinLink
+import app.pickleclone.protocol.Device
+import app.pickleclone.protocol.LoggedInDevice
+import app.pickleclone.protocol.MeResponse
+import app.pickleclone.protocol.OnboardingStep
+import app.pickleclone.protocol.PeerTalk
+import app.pickleclone.protocol.PickleApi
+import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.Provider
+import app.pickleclone.protocol.RedeemRequest
+import app.pickleclone.protocol.ServerPeerTalk
+import app.pickleclone.protocol.SessionManager
+import app.pickleclone.protocol.SessionStore
+
+data class InstallInfo(val deviceId: String, val model: String, val appVersion: String)
+
+/** 화면에 띄울 오류. 문구는 UI 가 strings.xml 에서 고른다. */
+enum class UiError {
+    InviteInvalid,
+    InviteUsed,
+    InviteClosed,
+    CodeInvalid,
+    RateLimited,
+    Network,
+    InviteRequired,
+    AccessDenied,
+    LoginExpired,
+    LoginFailed,
+    InvalidProfile,
+    InvalidPickleName,
+    SaveFailed,
+}
+
+sealed interface Screen {
+    data object Loading : Screen
+
+    /** `code` 는 초대 링크로 받아 칸에 채울 코드. */
+    data class Invite(val error: UiError? = null, val busy: Boolean = false, val code: String? = null) : Screen
+
+    /** `inviteToken` 이 없으면 「이미 가입했어요」로 들어온 로그인. */
+    data class Login(val inviteToken: String?, val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class Terms(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class Profile(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    data class PickleName(val error: UiError? = null, val busy: Boolean = false) : Screen
+
+    /** 「○○를 세팅하는 중이에요」. 서버가 끝나면(pickle.ready 또는 /v1/me 의 pickle.readyAt) 채팅으로 넘어간다. */
+    data class Setting(val pickleName: String) : Screen
+
+    /** 세션은 있는데 서버에 닿지 못했다. 실시간 연결이 붙으면(또는 「다시 시도」) 서버 단계로 이어 간다. */
+    data object Offline : Screen
+
+    /** 온보딩이 끝났다(세팅 이후). */
+    data class Chat(val pickleName: String?) : Screen
+}
+
+sealed interface Effect {
+    /** Custom Tabs 로 연다. */
+    data class OpenUrl(val url: String) : Effect
+}
+
+/** 초대 코드 → 로그인 → 세션 저장까지의 흐름. 안드로이드에 기대지 않아 JVM 에서 시험한다. */
+class AppController(
+    private val api: PickleApi,
+    private val sessions: SessionManager,
+    private val store: SessionStore,
+    private val install: InstallInfo,
+    private val serverBaseUrl: String,
+    private val scope: CoroutineScope,
+    private val newVerifier: () -> String = AppVerifier::newVerifier,
+    /** 세팅 이후(채팅) 실시간 연결. 세팅 중 화면은 이 연결의 `hello`·`pickle.ready` 로 끝난 것을 안다. */
+    val chat: ChatEngine,
+    /** 보관함 목록·md 보기. `artifact.created` 가 오면 목록 맨 위에 붙는다. */
+    val archive: ArchiveEngine = ArchiveEngine(api, sessions, scope, StoreArchiveCache(store)),
+    val bundles: BundleStore = BundleStore(api, store),
+    /** 브라우저 직접 조작. live 주소가 없으면 카드의 「직접 하기」가 열리지 않는다. */
+    val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
+    /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
+    private val pushToken: suspend () -> String? = { null },
+    private val now: () -> Long = System::currentTimeMillis,
+    /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
+    private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+) {
+    /** 세팅 화면에 들어온 시각. 세팅이 일찍 끝나도 이 화면을 [SETTING_MIN_MS] 는 보인다. */
+    private var settingSince: Long? = null
+
+    private var pickleName: String? = null
+
+    /** 피클끼리 대화 화면·카드가 쓰는 서버. */
+    val peerTalk: PeerTalk = ServerPeerTalk(api, sessions, chat)
+
+    /** 연결·예약·기억·둘러보기 화면이 쓰는 서버. */
+    val proactive = ProactiveServer(api, sessions, chat.proactive, ConnectFlow(api, sessions, store, serverBaseUrl, newVerifier))
+
+    private val _screen = MutableStateFlow<Screen>(Screen.Loading)
+    val screen: StateFlow<Screen> = _screen
+
+    private val _effects = Channel<Effect>(Channel.BUFFERED)
+    val effects = _effects.receiveAsFlow()
+
+    private val _chatRequests = MutableStateFlow(0)
+
+    /** 알림을 눌러 들어올 때마다 1씩 커진다. 채팅 화면이 보고 채팅 탭으로 돌아간다. */
+    val chatRequests: StateFlow<Int> = _chatRequests
+
+    private val _focusCard = MutableStateFlow<String?>(null)
+
+    /** 알림에서 가야 할 카드. 채팅 화면이 그 말풍선으로 옮긴 뒤 [cardFocused] 로 비운다. */
+    val focusCard: StateFlow<String?> = _focusCard
+
+    private val _pendingContact = MutableStateFlow(store.pendingContact())
+
+    /** 링크로 받은 피클 ID. 채팅에 들어와 있으면 연락처 탭이 「추가 확인」을 띄우고 [contactLinkShown] 으로 비운다. */
+    val pendingContact: StateFlow<String?> = _pendingContact
+
+    fun contactLinkShown() {
+        setPendingContact(null)
+    }
+
+    private fun setPendingContact(contactId: String?) {
+        store.setPendingContact(contactId)
+        _pendingContact.value = contactId
+    }
+
+    fun showChat(cardId: String? = null) {
+        _focusCard.value = cardId
+        _chatRequests.value += 1
+    }
+
+    fun cardFocused() {
+        _focusCard.value = null
+    }
+
+    /** 토큰을 서버에 등록한다(로그인 상태일 때만). 토큰이 갱신됐으면 `token` 으로 부른다. 실패해도 앱은 계속 돈다. */
+    suspend fun syncPushToken(token: String? = null) {
+        if (sessions.current() == null) return
+        val t = token ?: pushToken() ?: return
+        sessions.authorized { api.registerPushToken(it, t) }
+    }
+
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { chat.artifacts.collect { archive.onCreated(it) } }
+        // 구독이 먼저 걸려야 첫 `hello` 를 놓치지 않는다.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            chat.events.collect { ev ->
+                when (ev) {
+                    // 붙기 전에 끝났을 수도 있어 한 번 /v1/me 로 확인한다.
+                    ChatEvent.Connected, ChatEvent.PickleReady -> if (_screen.value is Screen.Setting || _screen.value == Screen.Offline) enterSignedIn()
+                    ChatEvent.SignedOut -> {
+                        chat.stop()
+                        archive.clear()
+                        _screen.value = if (sessions.current() == null) Screen.Invite() else Screen.Login(null, UiError.LoginFailed)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * 화면이 (다시) 만들어질 때 부른다. 프로세스가 죽었다 복원되면 컨트롤러는 새로 만들어져 Loading 인 채라서,
+     * 복원 여부와 상관없이 Loading 이면 시작한다. 링크는 새로 열린 경우에만 처리한다(회전으로 다시 만들어질 때 같은 링크를 또 쓰지 않게).
+     */
+    suspend fun open(link: String?, restored: Boolean) {
+        if (!restored && link != null) onLink(link)
+        if (_screen.value == Screen.Loading) start()
+    }
+
+    /** 앱을 열 때. 저장된 세션이 있으면 서버 단계에서 이어 가고, 없으면 초대 코드 화면. */
+    suspend fun start() {
+        if (sessions.current() == null) {
+            _screen.value = Screen.Invite(code = store.pendingInvite())
+            return
+        }
+        _screen.value = Screen.Loading
+        enterSignedIn()
+    }
+
+    suspend fun submitInvite(code: String) {
+        _screen.value = Screen.Invite(busy = true)
+        _screen.value = when (val r = api.checkInvite(code.trim(), install.deviceId)) {
+            is ApiResult.Ok -> {
+                // 만든 사람은 가입을 마치고 들어온 채팅에서 「추가 확인」으로 묻는다. 자동으로 추가하지 않는다.
+                r.value.inviterContactId?.let(::setPendingContact)
+                Screen.Login(inviteToken = r.value.inviteToken)
+            }
+            is ApiResult.Failure -> Screen.Invite(error = inviteError(r.error?.code))
+            is ApiResult.NetworkError -> Screen.Invite(error = UiError.Network)
+        }
+    }
+
+    /** 셀프 서버(`self` 빌드): 접속 코드로 바로 세션을 받는다. 브라우저·초대 코드를 거치지 않는다. */
+    suspend fun signInWithCode(code: String) {
+        if ((_screen.value as? Screen.Login)?.busy == true) return
+        _screen.value = Screen.Login(null, busy = true)
+        when (val r = api.selfLogin(code.trim(), Device(install.deviceId, install.model, install.appVersion))) {
+            is ApiResult.Ok -> {
+                sessions.signIn(r.value)
+                enterSignedIn()
+            }
+            is ApiResult.Failure -> _screen.value = Screen.Login(null, when (r.status) { 401 -> UiError.CodeInvalid; 429 -> UiError.RateLimited; else -> UiError.LoginFailed })
+            is ApiResult.NetworkError -> _screen.value = Screen.Login(null, UiError.Network)
+        }
+    }
+
+    /** 「이미 가입했어요」: 코드 없이 로그인 화면으로. */
+    fun haveAccount() {
+        _screen.value = Screen.Login(inviteToken = null)
+    }
+
+    /** 로그인된 기기 목록. 못 받으면 null. */
+    suspend fun devices(): List<LoggedInDevice>? = (sessions.authorized { api.devices(it) } as? ApiResult.Ok)?.value?.items
+
+    /** 「작업 끝」 알림이 켜져 있는가. 못 받으면 null. */
+    suspend fun notifyTaskDone(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyTaskDone
+
+    /** 「작업 끝」 알림을 저장한다. 저장됐으면 true. */
+    suspend fun setNotifyTaskDone(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, on) } is ApiResult.Ok
+
+    /** 「피클 대화」 알림이 켜져 있는가. 못 받았거나 서버에 없으면 null. */
+    suspend fun notifyPeer(): Boolean? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.settings?.notifyPeer
+
+    suspend fun setNotifyPeer(on: Boolean): Boolean = sessions.authorized { api.saveNotificationSettings(it, peer = on) } is ApiResult.Ok
+
+    /** 권한 설정의 지금 값. 못 받으면 null. 비었으면 서버가 쓰는 기본(`ask_always`). */
+    suspend fun autonomy(): String? = (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.pickle?.let { it.autonomy ?: "ask_always" }
+
+    suspend fun applyAutonomy(level: String): Boolean = sessions.authorized { api.setAutonomy(it, level) } is ApiResult.Ok
+
+    /** 로그아웃: 서버 세션을 폐기하고(실패해도) 저장소를 비운 뒤 `next` 화면으로. */
+    suspend fun signOut(next: Screen = Screen.Invite()) {
+        chat.stop()
+        takeovers.close()
+        archive.clear()
+        _focusCard.value = null
+        setPendingContact(null)
+        sessions.signOut()
+        store.setPendingVerifier(null)
+        proactive.connect.clear()
+        pickleName = null
+        _screen.value = next
+    }
+
+    fun backToInvite() {
+        _screen.value = Screen.Invite()
+    }
+
+    fun chooseProvider(provider: Provider) {
+        val cur = _screen.value as? Screen.Login ?: return
+        val verifier = newVerifier()
+        store.setPendingVerifier(verifier)
+        _effects.trySend(Effect.OpenUrl(api.startUrl(provider, AppVerifier.challenge(verifier), cur.inviteToken)))
+    }
+
+    /** App Link 로 돌아왔을 때(또는 `/app/ticket` 페이지의 「앱에서 열기」). 로그인 복귀 주소가 아니면 무시한다. */
+    suspend fun onLink(url: String?) {
+        if (proactive.connect.onLink(url)) return
+        ContactLink.parse(url, serverBaseUrl)?.let { return setPendingContact(it) }
+        JoinLink.parse(url, serverBaseUrl)?.let { return onJoinLink(it) }
+        when (val link = AuthLink.parse(url, serverBaseUrl)) {
+            AuthLinkResult.NotAuthLink -> Unit
+            AuthLinkResult.MissingTicket -> failLogin(UiError.LoginFailed)
+            is AuthLinkResult.Error -> {
+                store.setPendingVerifier(null)
+                if (link.code == "invite_required") {
+                    _screen.value = Screen.Invite(error = UiError.InviteRequired)
+                } else {
+                    failLogin(loginError(link.code))
+                }
+            }
+            is AuthLinkResult.Ticket -> redeem(link.ticket)
+        }
+    }
+
+    /** 로그인 전이면 코드를 칸에 채운다. 이미 가입한 사람에게는 아직 안 쓴 초대를 만든 사람을 「추가 확인」으로 띄운다. */
+    private suspend fun onJoinLink(code: String) {
+        if (sessions.current() == null) {
+            store.setPendingInvite(code)
+            _screen.value = Screen.Invite(code = code)
+            return
+        }
+        (api.checkInvite(code, install.deviceId) as? ApiResult.Ok)?.value?.inviterContactId?.let(::setPendingContact)
+    }
+
+    private suspend fun redeem(ticket: String) {
+        val verifier = store.pendingVerifier()
+        if (verifier == null) {
+            // 로그인 중이 아니고 이미 세션이 있으면 지난 링크(쓴 티켓)다. 화면을 그대로 둔다.
+            if (sessions.current() == null) failLogin(UiError.LoginExpired)
+            return
+        }
+        val previous = _screen.value as? Screen.Login
+        _screen.value = (previous ?: Screen.Login(null)).copy(busy = true, error = null)
+        val res = api.redeem(RedeemRequest(ticket, verifier, Device(install.deviceId, install.model, install.appVersion)))
+        when (res) {
+            is ApiResult.Ok -> {
+                store.setPendingVerifier(null)
+                store.setPendingInvite(null)
+                sessions.signIn(res.value)
+                // 로그인 응답에는 피클 이름이 없다. /v1/me 로 이름과 단계를 함께 받는다(F7).
+                enterSignedIn()
+            }
+            is ApiResult.Failure -> {
+                store.setPendingVerifier(null)
+                failLogin(UiError.LoginExpired)
+            }
+            is ApiResult.NetworkError -> failLogin(UiError.Network, keepVerifier = true)
+        }
+    }
+
+    /** 서버의 현재 단계를 받아 그 화면으로. 앱을 껐다 켜거나 단계가 어긋났을 때 여기로 돌아온다. */
+    suspend fun enterSignedIn() {
+        when (val me = sessions.authorized { api.me(it) }) {
+            is ApiResult.Ok -> {
+                routeMe(me.value)
+                syncPushToken()
+            }
+            is ApiResult.Failure -> {
+                // 세션이 더는 안 된다(갱신 토큰이 거부돼 저장소가 비었다).
+                if (sessions.current() == null) _screen.value = Screen.Invite() else _screen.value = Screen.Login(null, UiError.LoginFailed)
+            }
+            is ApiResult.NetworkError -> {
+                // 세션은 그대로다. 로그인 화면이 아니라 연결을 기다리는 곳에 두고, 실시간 연결의 재접속으로 깨어난다(F8).
+                // 이미 채팅까지 들어온 적이 있으면 연결 대기 화면에 가두지 않고 채팅·보관함으로 들여보낸다. 보관함은 지난 목록이 보인다(S20).
+                val ready = store.readyPickleName()
+                if (ready != null) {
+                    pickleName = ready.ifEmpty { null }
+                    _screen.value = Screen.Chat(pickleName)
+                } else {
+                    _screen.value = Screen.Offline
+                }
+                chat.start()
+            }
+        }
+    }
+
+    /** 연결 대기 화면의 「다시 시도」. */
+    suspend fun retryConnect() {
+        if (_screen.value != Screen.Offline) return
+        _screen.value = Screen.Loading
+        enterSignedIn()
+    }
+
+    private suspend fun routeMe(me: MeResponse) {
+        pickleName = me.pickle?.name ?: pickleName
+        // 이벤트를 놓쳐 단계가 setting 에 머물러도 readyAt 이 있으면 끝난 것이다.
+        val step = if (me.onboardingStep == OnboardingStep.SETTING && me.pickle?.readyAt != null) OnboardingStep.AUTONOMY else me.onboardingStep
+        route(step)
+    }
+
+    private suspend fun route(step: String) {
+        val next = when (step) {
+            OnboardingStep.TERMS -> Screen.Terms()
+            OnboardingStep.PROFILE -> Screen.Profile()
+            OnboardingStep.PICKLE_NAME -> Screen.PickleName()
+            OnboardingStep.SETTING -> Screen.Setting(pickleName.orEmpty())
+            else -> Screen.Chat(pickleName)
+        }
+        if (next is Screen.Setting) {
+            if (_screen.value !is Screen.Setting) settingSince = now()
+        } else if (_screen.value is Screen.Setting) {
+            // 세팅이 곧바로 끝나도 「…세팅하는 중이에요」를 지나치지 않게, 들어온 뒤 지난 만큼을 빼고 기다린다.
+            val left = settingSince?.let { SETTING_MIN_MS - (now() - it) } ?: 0
+            if (left > 0) pause(left)
+            // 기다리는 동안 로그아웃 등으로 화면이 바뀌었으면 덮지 않는다.
+            if (_screen.value !is Screen.Setting) return
+            settingSince = null
+        }
+        _screen.value = next
+        if (next is Screen.Chat) store.setReadyPickleName(next.pickleName.orEmpty())
+        // 세팅부터는 실시간 연결을 둔다(여러 번 불러도 한 번만 시작).
+        if (step == OnboardingStep.SETTING || _screen.value is Screen.Chat) chat.start()
+    }
+
+    suspend fun agreeTerms(version: String) = submit({ Screen.Terms(it, busy = false) }, { Screen.Terms(busy = true) }) { t -> api.agreeTerms(t, version) }
+
+    suspend fun saveProfile(name: String, birthDate: String) {
+        val n = name.trim()
+        val birth = normalizeBirthDate(birthDate)
+        if (n.isEmpty() || n.length > 50 || !isValidBirthDate(birth)) {
+            _screen.value = Screen.Profile(error = UiError.InvalidProfile)
+            return
+        }
+        submit({ Screen.Profile(it) }, { Screen.Profile(busy = true) }) { t -> api.saveProfile(t, n, birth) }
+    }
+
+    suspend fun namePickle(name: String) {
+        val n = name.trim()
+        if (n.isEmpty() || n.length > 20) {
+            _screen.value = Screen.PickleName(error = UiError.InvalidPickleName)
+            return
+        }
+        pickleName = n
+        submit({ Screen.PickleName(it) }, { Screen.PickleName(busy = true) }) { t -> api.namePickle(t, n) }
+    }
+
+    /** 온보딩 호출 하나. 서버가 409(단계 어긋남)로 답하면 서버의 현재 단계 화면으로 맞춘다. */
+    private suspend fun submit(
+        onError: (UiError) -> Screen,
+        busy: () -> Screen,
+        call: suspend (String) -> ApiResult<app.pickleclone.protocol.StepResponse>,
+    ) {
+        _screen.value = busy()
+        when (val r = sessions.authorized(call)) {
+            is ApiResult.Ok -> route(r.value.onboardingStep)
+            is ApiResult.Failure -> when {
+                r.status == 409 && r.error?.currentStep != null -> route(r.error?.currentStep.orEmpty())
+                r.status == 401 -> enterSignedIn()
+                r.status == 400 -> _screen.value = onError(errorFor400())
+                else -> _screen.value = onError(UiError.SaveFailed)
+            }
+            is ApiResult.NetworkError -> _screen.value = onError(UiError.Network)
+        }
+    }
+
+    // 400 은 화면에서 이미 걸렀어야 할 입력 오류다. 어느 화면이든 같은 문구로 알린다.
+    private fun errorFor400() = when (_screen.value) {
+        is Screen.Profile -> UiError.InvalidProfile
+        is Screen.PickleName -> UiError.InvalidPickleName
+        else -> UiError.SaveFailed
+    }
+
+    /** 숫자 8자리(19900131)도 받아 서버가 쓰는 YYYY-MM-DD 로 맞춘다. */
+    private fun normalizeBirthDate(v: String): String {
+        val t = v.trim()
+        return if (t.length == 8 && t.all { it.isDigit() }) "${t.take(4)}-${t.substring(4, 6)}-${t.substring(6)}" else t
+    }
+
+    private fun isValidBirthDate(v: String): Boolean = try {
+        val d = java.time.LocalDate.parse(v)
+        d.year >= 1900 && !d.isAfter(java.time.LocalDate.now())
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun failLogin(error: UiError, keepVerifier: Boolean = false) {
+        if (!keepVerifier) store.setPendingVerifier(null)
+        val prev = _screen.value as? Screen.Login
+        _screen.value = Screen.Login(prev?.inviteToken, error)
+    }
+
+    private fun inviteError(code: String?) = when (code) {
+        "invite_used" -> UiError.InviteUsed
+        "invite_closed" -> UiError.InviteClosed
+        "rate_limited" -> UiError.RateLimited
+        else -> UiError.InviteInvalid
+    }
+
+    private fun loginError(code: String) = when (code) {
+        "access_denied" -> UiError.AccessDenied
+        "state_expired" -> UiError.LoginExpired
+        else -> UiError.LoginFailed
+    }
+
+    /** UI 가 코루틴 범위 없이 부를 때 쓰는 편의. */
+    fun launch(block: suspend AppController.() -> Unit) {
+        scope.launch { block() }
+    }
+}
+
+/** 세팅 화면을 보이는 최소 시간. */
+const val SETTING_MIN_MS = 1_500L

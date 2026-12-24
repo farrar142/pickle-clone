@@ -36,10 +36,6 @@
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|fontScale|density"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
             <!-- 로그인이 끝나면 서버가 이 주소로 보낸다. assetlinks.json 지문이 맞으면 브라우저 없이 앱이 바로 열린다. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
@@ -66,6 +62,16 @@
                     android:pathPrefix="/join/" />
             </intent-filter>
         </activity>
+        <!-- 런처 진입점. 이름은 코드 패키지와 따로 고정한다: 이름이 바뀌면 업데이트 때 홈 화면 아이콘이 사라진다. -->
+        <activity-alias
+            android:name="${basePackage}.MainActivity"
+            android:targetActivity=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <service
             android:name=".call.CallService"
             android:exported="false"

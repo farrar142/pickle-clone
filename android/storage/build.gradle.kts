@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "kr.co.sandcorp.pickle.storage"
+    namespace = "app.pickleclone.storage"
     compileSdk = 36
 
     defaultConfig {
