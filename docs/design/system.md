@@ -133,7 +133,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | 피클 머리 | `PickleHeader(name, status, ask, onClick)` | `ask = true` 면 상태를 겨자 배지로 |
 | 답 필요 배지 | `AskBadge(text)` | |
 | 아래 탭 | `BottomTabs(listOf(BottomTab(label, icon)), selected, onSelect)` | 고른 칸 위 3dp 막대 |
-| 위 탭 | `TopTabs(labels, selected, onSelect)` | |
+| 위 탭 | `TopTabs(labels, selected, onSelect, marked, mark)` | `marked` 탭 아래 작은 글(지금 적용된 곳) |
 | 구역 제목 | `SectionTitle(text)` | 2dp 선 |
 | 목록 줄 | `ListRow(title, detail, onClick, enabled, leading, trailing)` | 상자 없음. 다음 화면으로 가면 `trailing = { Chevron() }` |
 | 토글 줄 | `SwitchRow(title, checked, onCheckedChange, detail, enabled)` | 줄 전체가 누르는 자리 |
