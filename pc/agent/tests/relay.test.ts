@@ -52,7 +52,7 @@ describe('CDP 중계', () => {
   const setup = async (o: Partial<RelayOptions> = {}) => {
     const ext = fakeExtension();
     const rejected: string[] = [];
-    relay = await startRelay(ext.link, { userAgent: 'Mozilla/5.0 Chrome/140.0.0.0', onRejected: (m) => rejected.push(m), ...o });
+    relay = await startRelay(ext.link, { userAgent: 'Mozilla/5.0 Chrome/140', onRejected: (m) => rejected.push(m), ...o });
     const c = client(relay.url);
     clients.push(c.ws);
     expect(await c.open).toBe(true);

@@ -20,7 +20,8 @@ const refOf = (text: string, role: string, name: string): string => {
   return ref!;
 };
 
-describe.skipIf(!chrome)(`확장 중계(${chrome?.mode === 'pipe' ? '정식 Chrome' : 'Chrome for Testing'}, ${headless ? 'headless' : '창'})`, () => {
+// 크롬을 띄우는 흐름은 pc-windows 검사와 손으로 돌릴 때만. 다른 PR 의 서버 검사를 늘리지 않는다.
+describe.skipIf(!chrome || !process.env.PC_E2E)(`확장 중계(${chrome?.mode === 'pipe' ? '정식 Chrome' : 'Chrome for Testing'}, ${headless ? 'headless' : '창'})`, () => {
   let pickle: Awaited<ReturnType<typeof startPickle>>;
   let site: Awaited<ReturnType<typeof startSite>>;
   let tools: ComputerTools;
