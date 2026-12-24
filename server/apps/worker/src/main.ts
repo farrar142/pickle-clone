@@ -47,7 +47,7 @@ const store = minio ? new MinioStore(minio) : undefined;
 if (!store) console.warn('[worker] MINIO_ENDPOINT 가 없다 — 결과 md 를 보관하지 않는다');
 // launcher 가 있으면 작업마다 컴퓨터를 띄운다. 없으면 컴퓨터 도구를 모델에 보이지 않고 대화만 한다.
 const launcher = config.launcherUrl ? new HttpLauncher({ baseUrl: config.launcherUrl, timeoutMs: 120_000 }) : undefined;
-if (!launcher) console.warn('[worker] LAUNCHER_URL 이 없다 — 컴퓨터 작업 없이 대화만 한다');
+if (!launcher) console.warn('[worker] 작업 컴퓨터가 꺼져 있다(COMPUTER_ENABLED=0 이거나 LAUNCHER_URL 이 없다) — 컴퓨터 작업 없이 대화만 한다');
 // `VAULT_GATE_URL` 이 없는 배포는 비밀 도구를 끈다.
 const secrets = secretVaultFromEnv('worker');
 const vault = secrets ? withinAccess(secrets, handle.db) : undefined;

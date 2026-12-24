@@ -27,11 +27,14 @@ function positive(env: NodeJS.ProcessEnv, key: string, fallback: number): number
   return n;
 }
 
+/** 작업 컴퓨터의 launcher 주소. `COMPUTER_ENABLED=0` 이면 주소가 있어도 없는 것으로 본다(compose 는 늘 주소를 준다). */
+export const launcherUrlOf = (env: NodeJS.ProcessEnv): string | null => (env.COMPUTER_ENABLED?.trim() === '0' ? null : env.LAUNCHER_URL?.trim() || null);
+
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const c = Number(env.CHAT_CONCURRENCY ?? 4);
   if (!Number.isInteger(c) || c < 1) throw new Error(`CHAT_CONCURRENCY 는 양의 정수여야 한다: ${env.CHAT_CONCURRENCY}`);
-  return { redisUrl: required(env, 'REDIS_URL'), chatConcurrency: c, launcherUrl: env.LAUNCHER_URL || null,
-    live: env[LIVE_ENV.publicUrl] && env.LAUNCHER_URL
+  return { redisUrl: required(env, 'REDIS_URL'), chatConcurrency: c, launcherUrl: launcherUrlOf(env),
+    live: env[LIVE_ENV.publicUrl] && launcherUrlOf(env)
       ? {
           holdSeconds: positive(env, LIVE_ENV.holdSeconds, TAKEOVER_DEFAULTS.holdSeconds),
           driveSeconds: positive(env, LIVE_ENV.driveSeconds, TAKEOVER_DEFAULTS.driveSeconds),

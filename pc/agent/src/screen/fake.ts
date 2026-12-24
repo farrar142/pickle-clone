@@ -1,5 +1,5 @@
 // 가짜 화면: 창과 요소를 데이터로 주고, 한 일을 적고, 사용자 입력·잠금을 사건으로 넣는다.
-import type { ScreenDriver, ScreenElement, ScreenEvent, ScreenRect, ScreenWindow } from './driver.js';
+import type { ScreenDriver, ScreenElement, ScreenEvent, ScreenRect, ScreenShot, ScreenWindow } from './driver.js';
 
 export interface FakeWindow extends ScreenWindow {
   elements: ScreenElement[];
@@ -40,10 +40,10 @@ export class FakeScreen implements ScreenDriver {
     this.done.push(['key', window, key]);
   }
 
-  async capture(window: number, masked: ScreenRect[]): Promise<{ width: number; height: number; png: Buffer }> {
+  async capture(window: number, masked: ScreenRect[]): Promise<ScreenShot> {
     this.find(window);
     this.done.push(['capture', window, masked]);
-    return { width: 800, height: 600, png: Buffer.from(`window-${window}`) };
+    return { width: 800, height: 600, left: 0, top: 0, scale: 1, mediaType: 'image/png', data: Buffer.from(`window-${window}`) };
   }
 
   async click(window: number, x: number, y: number, count: 1 | 2): Promise<void> {

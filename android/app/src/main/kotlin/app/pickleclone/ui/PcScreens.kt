@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -64,6 +65,7 @@ import app.pickleclone.designsystem.breakAtSeparators
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PC_LEVELS
 import app.pickleclone.protocol.PcAdd
+import app.pickleclone.protocol.ScreenPreview
 import app.pickleclone.protocol.PcCommand
 import app.pickleclone.protocol.PcItem
 import app.pickleclone.protocol.PcLinks
@@ -81,12 +83,19 @@ class PcUi(
     /** 승인을 보낸 상태. 카드가 화면 밖으로 나갔다 와도 남는다. */
     internal val approvals = mutableStateMapOf<String, PcApproval>()
 
-    internal fun approve(requestId: String, request: PcRequest) {
+    /** 확인한 창 그림. 카드가 화면 밖으로 나갔다 와도 다시 받지 않는다(서버는 10분만 둔다). */
+    internal val previews = mutableStateMapOf<ScreenPreview, ImageBitmap>()
+
+    // 서명할 수 없는 입력(정수가 아닌 수 등)은 보내지 못한 것으로 둔다.
+    internal fun approve(requestId: String, request: PcRequest) = send(requestId) { links.approve(requestId, request.statement, request.input) }
+
+    internal fun approve(requestId: String, request: PcScreenRequest) = send(requestId) { links.approveScreen(requestId, request.nonce, request.message) }
+
+    private fun send(requestId: String, approval: suspend () -> ApiResult<Unit>) {
         if (approvals[requestId] == PcApproval.Sending) return
         approvals[requestId] = PcApproval.Sending
         scope.launch {
-            // 서명할 수 없는 입력(정수가 아닌 수 등)은 보내지 못한 것으로 둔다.
-            val result = runCatching { links.approve(requestId, request.statement, request.input) }
+            val result = runCatching { approval() }
             approvals[requestId] = result.fold(::approvalAfter) { PcApproval.Failed(R.string.permission_answer_failed) }
         }
     }
@@ -266,6 +275,7 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
         ListRow(connectionText(pc))
         if (record != null) ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)), onClick = onLevel, trailing = { Chevron() })
         error?.let { Box(side) { ErrorBox(stringResource(it)) } }
+        PcAppSection(ui, pc)
         PcCommandHistory(ui, pc.view.id)
         Box(side) {
             PickleButton(stringResource(R.string.pc_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)

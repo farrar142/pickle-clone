@@ -96,7 +96,20 @@ interface PcsService {
     /** 작업 카드의 작업 id. */
     suspend fun taskOf(cardId: String): ApiResult<String>
     suspend fun stop(taskId: String): ApiResult<Unit>
+
+    // 화면 조작(명세 10 §12). 모르는 서버는 404 다.
+    suspend fun apps(id: String): ApiResult<PcAppList> = ApiResult.Failure(404, null)
+    suspend fun revokeApp(id: String, appId: String, nonce: String): ApiResult<PcRevokeReply> = ApiResult.Failure(404, null)
+
+    /** 보내기 전 카드의 창 그림. */
+    suspend fun preview(id: String): ApiResult<ByteArray> = ApiResult.Failure(404, null)
 }
+
+/** 서버가 준 값을 경로에 넣기 전에 본다(`..`·`/` 로 다른 자리를 부르지 않게). */
+private val PATH_ID = Regex("[A-Za-z0-9_-]+")
+
+/** 창 그림은 2MB(base64) 안이다(명세 10 §9). 넉넉히 넘으면 받지 않는다. */
+private const val MAX_PREVIEW_BYTES = 4L * 1024 * 1024
 
 class PcsApi(
     baseUrl: String,
@@ -128,6 +141,37 @@ class PcsApi(
     override suspend fun taskOf(cardId: String) = call("GET", "v1/cards/$cardId", null) { decode(CardTask.serializer(), it).taskId }
 
     override suspend fun stop(taskId: String) = call("POST", "v1/pc/tasks/$taskId/stop", "{}") { }
+
+    override suspend fun apps(id: String) = call("GET", "v1/pcs/$id/apps", null) { decode(PcAppList.serializer(), it) }
+
+    override suspend fun revokeApp(id: String, appId: String, nonce: String): ApiResult<PcRevokeReply> {
+        if (!PATH_ID.matches(appId)) return ApiResult.Failure(400, null)
+        val body = JsonObject(mapOf("nonce" to JsonPrimitive(nonce))).toString()
+        return call("DELETE", "v1/pcs/$id/apps/$appId", body) { decode(PcRevokeReply.serializer(), it) }
+    }
+
+    override suspend fun preview(id: String): ApiResult<ByteArray> {
+        if (!PATH_ID.matches(id)) return ApiResult.Failure(400, null)
+        return sessions.authorized { token ->
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder()
+                    .url(base.newBuilder().addPathSegments("v1/pc/previews/$id").build())
+                    .header("Authorization", "Bearer $token")
+                    .build()
+                try {
+                    http.newCall(request).execute().use { res ->
+                        when {
+                            !res.isSuccessful -> ApiResult.Failure(res.code, null)
+                            res.body.source().request(MAX_PREVIEW_BYTES + 1) -> ApiResult.Failure(413, null)
+                            else -> ApiResult.Ok(res.body.bytes())
+                        }
+                    }
+                } catch (e: IOException) {
+                    ApiResult.NetworkError(e)
+                }
+            }
+        }
+    }
 
     // 서버는 값이 없는 칸을 「안 바꿈」으로 읽으므로 null 은 싣지 않는다.
     private suspend fun patch(id: String, body: PcPatch) =
