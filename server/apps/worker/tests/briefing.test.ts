@@ -4,7 +4,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys } from '@pickle/db';
 import { removeSchedule, updateSchedule } from '@pickle/events';
-import { loadConnectSettings, type BriefingCardState, type NoticePushData } from '@pickle/protocol';
+import { loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { linkFeature } from '../src/connect/link.js';
@@ -223,4 +223,22 @@ it('브리핑이 켜진 사람의 따라잡기는 준비 때로 옮기고, 끈 �
   const next = async (userId: string) => (await e.t.db.select({ at: connections.nextSyncAt }).from(connections).where(eq(connections.userId, userId)))[0]!.at;
   expect(await next(on)).toEqual((await briefings(on))[0]!.nextAt);
   expect(await next(off)).toEqual(dawn);
+});
+
+it('매주 브리핑은 담을 것을 지키고, 준비가 하루 넘게 남으면 따라잡기는 새벽 그대로다', async () => {
+  const userId = await connected();
+  await sweep();
+  const [s] = await briefings(userId);
+  const today = wallTime(clock, dawnZone()).getUTCDay();
+  const weekly = (rule: object) => updateSchedule(e.t.db, e.redis, { userId, id: s!.id, rule: { every: 'weekly', weekday: (today + 3) % 7, time: '08:00', ...rule } as never }, clock);
+  await weekly({ include: { mail: false } });
+  // 담을 것을 보내지 않는 고치기(옛 앱)는 있던 것을 지킨다.
+  const saved = await weekly({ time: '09:00' });
+  expect(saved.rule).toEqual({ every: 'weekly', weekday: (today + 3) % 7, time: '09:00', include: { mail: false } });
+  expect(saved.nextAt!.getTime() - clock.getTime()).toBeGreaterThan(24 * HOUR);
+  const dawn = new Date(clock.getTime() + 2 * HOUR);
+  await e.t.db.update(connections).set({ nextSyncAt: dawn }).where(eq(connections.userId, userId));
+  await sweep();
+  const [conn] = await e.t.db.select({ at: connections.nextSyncAt }).from(connections).where(eq(connections.userId, userId));
+  expect(conn!.at).toEqual(dawn);
 });

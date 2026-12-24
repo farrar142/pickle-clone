@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -115,6 +118,16 @@ fun ErrorBox(text: String, modifier: Modifier = Modifier) {
             Icon(painterResource(R.drawable.ic_task_failed), null, Modifier.size(PickleTheme.sizes.iconMd))
             Text(text, style = MaterialTheme.typography.bodyMedium)
         }
+    }
+}
+
+/**
+ * 아래 탭까지 덮는 화면. 바탕은 끝까지 칠하고 내용은 시스템 막대(상태 표시줄·탐색 막대) 안쪽에 둔다.
+ */
+@Composable
+fun OverlayScreen(content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Box(Modifier.windowInsetsPadding(WindowInsets.systemBars)) { content() }
     }
 }
 

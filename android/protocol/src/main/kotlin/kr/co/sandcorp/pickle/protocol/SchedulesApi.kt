@@ -86,7 +86,7 @@ fun draftRule(every: String, time: String, date: String, weekday: Int, day: Stri
     return when (every) {
         "once" -> runCatching { LocalDate.parse(date.trim()) }.getOrNull()?.let { ScheduleRule(every, at, date = it.toString()) }
         "daily" -> ScheduleRule(every, at, include = include)
-        "weekly" -> if (weekday in 0..6) ScheduleRule(every, at, weekday = weekday) else null
+        "weekly" -> if (weekday in 0..6) ScheduleRule(every, at, weekday = weekday, include = include) else null
         "monthly" -> day.trim().toIntOrNull()?.takeIf { it in 1..31 }?.let { ScheduleRule(every, at, day = it) }
         else -> null
     }

@@ -25,6 +25,8 @@ import kr.co.sandcorp.pickle.ui.MY_CHEVRON_TAG
 import kr.co.sandcorp.pickle.ui.NotificationSetting
 import kr.co.sandcorp.pickle.ui.PermissionUi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import org.robolectric.annotation.GraphicsMode
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -105,6 +107,15 @@ class MyScreenTest {
         rule.onNodeWithText("앱 0.1.7 · 지금 사용 중").assertExists()
         rule.onNodeWithText("앱 0.1.3 · 마지막 접속 ", substring = true).assertExists()
         assertEquals(1, rule.onAllNodesWithText("이 기기").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp", fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun 큰_글씨_좁은_화면에서_이_기기_표시는_한_줄이다() {
+        openDevices { listOf(LoggedInDevice("d1", "sdk_gphone64_arm64 긴 기기 이름", current = true)) }
+        val size = rule.onNodeWithText("이 기기").fetchSemanticsNode().size
+        assertTrue("$size", size.width > size.height)
     }
 
     @Test

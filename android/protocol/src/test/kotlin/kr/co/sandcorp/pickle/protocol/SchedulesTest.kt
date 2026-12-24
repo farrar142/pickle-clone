@@ -27,6 +27,8 @@ class SchedulesTest {
         assertEquals(ScheduleRule("once", "09:05", date = "2027-01-02"), draftRule("once", "9:05", "2027-01-02", 0, "", null))
         assertEquals(ScheduleRule("monthly", "23:59", day = 31), draftRule("monthly", "23:59", "", 0, "31", null))
         assertNull(draftRule("daily", "24:00", "", 0, "", null))
+        // 매주 브리핑도 담을 것을 함께 보낸다.
+        assertEquals(ScheduleRule("weekly", "08:00", weekday = 1, include = BriefingInclude(mail = false)), draftRule("weekly", "08:00", "", 1, "", BriefingInclude(mail = false)))
         assertNull(draftRule("once", "09:00", "2027-02-29", 0, "", null))
         assertNull(draftRule("monthly", "09:00", "", 0, "32", null))
     }
