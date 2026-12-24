@@ -1,7 +1,7 @@
 import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { pcCommands, pcPairings, pcs, tasks, users } from '@pickle/db';
+import { pcCommands, pcPairings, pcs, sessions, tasks, users } from '@pickle/db';
 import { listPcs } from '@pickle/events';
 import {
   capMessage, isOlderVersion, isSignedCap, MAX_PC_NAME, MAX_PCS, pairMessage, PAIR_TTL_MS, pairPollMessage, parsePublicKey, UPLOAD_LIMIT, verifyByPc, verifyByPhone,
@@ -166,7 +166,7 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
 
   app.post('/v1/pcs/pair/confirm', { preHandler: mine }, (req, reply) =>
     run(reply, async () => {
-      const { userId } = req.auth!;
+      const { userId, sessionId } = req.auth!;
       limit(confirmLimiter, userId);
       const b = (req.body ?? {}) as Partial<PairConfirmRequest>;
       const { pcId, codeHash, displayName, phonePublicKey, phoneMac, cap } = b;
@@ -178,6 +178,9 @@ export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
       await db.transaction(async (tx) => {
         // 한도·이름 검사가 동시 요청에 새지 않게 사용자 행을 잠근다.
         await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+        // 잠그기를 기다리는 사이에 계정의 권한이 끊겼을 수 있다.
+        const [live] = await tx.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt))).limit(1);
+        if (!live) throw new ApiError(401, 'unauthorized', '로그인이 필요해요.');
         const [pairing] = await tx
           .select()
           .from(pcPairings)
