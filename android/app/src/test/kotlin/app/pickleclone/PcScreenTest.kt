@@ -38,7 +38,9 @@ import app.pickleclone.protocol.pairCodeHash
 import app.pickleclone.protocol.pairMac
 import app.pickleclone.protocol.pairPcMacMessage
 import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.LocalPairScanner
 import app.pickleclone.ui.LocalPcs
+import app.pickleclone.ui.peer.QrScanner
 import app.pickleclone.ui.PcCapHost
 import app.pickleclone.ui.PcUi
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
@@ -129,10 +131,12 @@ class PcScreenTest {
     private var level = "ask_always"
     private val ui = PcUi(PcLinks(server, key, store, { "시험 사용자" }), level = { level })
 
+    private var scanner: QrScanner? = null
+
     private fun show(capHost: Boolean = false) {
         rule.setContent {
             PickleTheme {
-                CompositionLocalProvider(LocalPcs provides ui) {
+                CompositionLocalProvider(LocalPcs provides ui, LocalPairScanner provides scanner) {
                     ChatHomeScreen("콩이", ChatState(), {}, { _, _ -> }, {})
                     if (capHost) PcCapHost(ui)
                 }
@@ -219,6 +223,20 @@ class PcScreenTest {
     @Test
     @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
     fun 어두운_큰_글씨_좁은_화면() = walk("-large-dark")
+
+    @Test
+    fun QR_을_찍으면_코드_칸이_채워지고_추가는_사람이_누른다() {
+        scanner = QrScanner { "PICKLE:$CODE" }
+        show()
+        openPcs()
+        tap("PC 추가")
+        tap("QR 찍기")
+        await(CODE)
+        assertEquals(emptyList<PcView>(), server.pcs)
+        type("PC 이름", "거실")
+        rule.onAllNodes(hasText("PC 추가"))[1].performClick()
+        await("켜짐")
+    }
 
     @Test
     fun 코드가_틀리면_서버의_말을_보인다() {

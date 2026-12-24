@@ -69,6 +69,9 @@ import app.pickleclone.protocol.ScreenPreview
 import app.pickleclone.protocol.PcCommand
 import app.pickleclone.protocol.PcItem
 import app.pickleclone.protocol.PcLinks
+import app.pickleclone.protocol.pairCodeFromQr
+import app.pickleclone.ui.peer.QrScanner
+import kotlin.coroutines.cancellation.CancellationException
 
 /** 「내 PC」 화면과 상한 확인이 쓰는 것. */
 class PcUi(
@@ -102,6 +105,9 @@ class PcUi(
 }
 
 val LocalPcs = staticCompositionLocalOf<PcUi?> { null }
+
+/** PC 창의 QR 을 읽는 것. 없으면 코드는 손으로만 넣는다. */
+val LocalPairScanner = staticCompositionLocalOf<QrScanner?> { null }
 
 internal const val PC_NEW = "new"
 
@@ -185,6 +191,26 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
     val notVerified = stringResource(R.string.pc_not_verified)
     val addFailed = stringResource(R.string.pc_add_failed)
 
+    val scanner = LocalPairScanner.current
+    var scanError by remember { mutableStateOf(false) }
+
+    fun scan(with: QrScanner) {
+        scanError = false
+        codeError = null
+        scope.launch {
+            try {
+                val text = with.scan() ?: return@launch
+                // 채우기만 한다. 추가는 사람이 누른다.
+                val found = pairCodeFromQr(text)
+                if (found == null) codeError = R.string.pc_code_invalid else code = found
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                scanError = true
+            }
+        }
+    }
+
     fun add() {
         val trimmed = name.trim()
         codeError = null
@@ -218,6 +244,8 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
                 error = codeError?.let { stringResource(it) }, enabled = !busy,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
             )
+            scanner?.let { PickleButton(stringResource(R.string.contact_scan), { scan(it) }, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy) }
+            if (scanError) ErrorBox(stringResource(R.string.contact_scan_failed))
             PickleField(name, { name = it; nameError = null }, stringResource(R.string.pc_name), error = nameError?.let { stringResource(it) }, enabled = !busy)
             Text(stringResource(R.string.pc_model_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let { ErrorBox(it) }
