@@ -26,7 +26,7 @@ describe('카드 조회', () => {
     await patchCard(h.t.db, h.redis, { userId: a.user.id, cardId: c.cardId, ops: [{ op: 'replace', path: '/status', value: 'running' }] });
     const r = await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}`, headers: bearer(a) });
     expect(r.statusCode).toBe(200);
-    expect(r.json()).toMatchObject({ taskId: c.taskId, bundleRef: 'task-card@4', state: { status: 'running' }, eventSeq: c.eventSeq + 1 });
+    expect(r.json()).toMatchObject({ taskId: c.taskId, bundleRef: 'task-card@5', state: { status: 'running' }, eventSeq: c.eventSeq + 1 });
     expect((await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}`, headers: bearer(b) })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: '/v1/cards/nope', headers: bearer(a) })).statusCode).toBe(404);
     expect((await h.app.inject({ method: 'GET', url: `/v1/cards/${c.cardId}` })).statusCode).toBe(401);
@@ -55,7 +55,7 @@ describe('카드 조회', () => {
     await patchCard(h.t.db, h.redis, { userId: s.user.id, cardId: c.cardId, ops: [{ op: 'replace', path: '/status', value: 'provisioning' }] });
     const r = (await h.app.inject({ method: 'GET', url: '/v1/messages', headers: bearer(s) })).json() as { messages: Array<{ kind: string; body: Record<string, unknown> }> };
     const m = r.messages.find((x) => x.kind === 'card')!;
-    expect(m.body).toMatchObject({ cardId: c.cardId, bundleRef: 'task-card@4', state: { status: 'provisioning' }, eventSeq: c.eventSeq + 1 });
+    expect(m.body).toMatchObject({ cardId: c.cardId, bundleRef: 'task-card@5', state: { status: 'provisioning' }, eventSeq: c.eventSeq + 1 });
   });
 });
 

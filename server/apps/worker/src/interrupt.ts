@@ -9,7 +9,7 @@ import { logFailure, type RunningTask } from '@pickle/agent';
 import { cards, messages, permissionRequests, taskSteps, tasks, type Db, type DbExecutor } from '@pickle/db';
 import { announcePermissionAnswer, applyPermissionAnswerTx, declinesOption, patchCardTx, postMessageTx, publishEnvelope, reportPeerTask, type Envelope, type TaskCardState } from '@pickle/events';
 import { transitionTask } from './taskState.js';
-import { pcStopOf } from './pc.js';
+import { pcEndedText, pcStopOf } from './pc.js';
 import { stoppedText } from './texts.js';
 
 export type InterruptKind = 'cancel' | 'change';
@@ -61,6 +61,8 @@ async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: strin
   const actions = o.collect && of?.peerErrandId ? [] : await actionsDone(tx, o.taskId);
   if (!(await transitionTask(tx, o.taskId, 'succeeded', { finishedAt: o.at }))) return [];
   const envs: Envelope[] = [];
+  const pc = await pcStopOf(tx, o.taskId);
+  const declinedText = await pcEndedText(tx, o.taskId, true, actions.length > 0);
   const [card] = await tx.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, o.taskId), isNull(cards.requestId)));
   if (card) {
     const patched = await patchCardTx(tx, {
@@ -68,19 +70,20 @@ async function closeStoppedTx(tx: DbExecutor, o: { userId: string; taskId: strin
       cardId: card.id,
       ops: [
         { op: 'add', path: '/declined', value: true },
+        ...(declinedText ? [{ op: 'add' as const, path: '/declinedText', value: declinedText }] : []),
         { op: 'replace', path: '/status', value: 'succeeded' },
         { op: 'replace', path: '/finishedAt', value: o.at.toISOString() },
       ],
     });
     envs.push(patched.env);
   }
-  const stopped: Stopped = { title: o.title, actions, unsent: o.unsent === true };
+  const stopped: Stopped = { title: o.title, actions, unsent: o.unsent === true, ...(pc ? { pc } : {}) };
   // 여러 일을 함께 닫을 때는 말풍선을 모아 하나로 낸다.
   if (o.collect) {
     o.collect.push(stopped);
     return envs;
   }
-  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions, false, stopped.unsent, await pcStopOf(tx, o.taskId)) }, clientId: `task-final:${o.taskId}` });
+  const notice = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: stoppedText(o.title, actions, false, stopped.unsent, pc) }, clientId: `task-final:${o.taskId}` });
   if (notice.env) envs.push(notice.env);
   return envs;
 }

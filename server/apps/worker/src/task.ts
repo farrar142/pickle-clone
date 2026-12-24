@@ -24,7 +24,7 @@ import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor,
 import { redactDeep } from './redact.js';
 import { openCardView } from '@pickle/protocol';
 import type { PcApproval } from '@pickle/pc-protocol';
-import { isPcModeTool, isPcUser, recordPcCommand, pcStopOf, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
+import { isPcModeTool, isPcUser, recordPcCommand, pcEndedText, pcStopOf, redactPcInput, runPcTool, type PcDeps, type PcRan, type PcWait } from './pc.js';
 import { discardOneTime, vaultFill, type VaultFillOutcome } from './vaultFill.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, vaultSecrets, type InputRequest, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, accessState, codeFilled, loginBlocked, inputRefused, wrongPassword, UNATTENDED_TEXT } from './vaultInput.js';
 import { reportPeerTask, PEER_TASK_DONE_TEXT, PEER_TASK_NOT_DONE_TEXT, isConnected } from '@pickle/events';
@@ -370,9 +370,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (deps.store) await saveResultFiles({ db, redis, store: deps.store, userId, taskId, files: resultFiles.list() }).catch((e) => logFailure('task_files_not_kept', { taskId }, e));
     const finishedAt = now();
     if (!(await transitionTask(db, taskId, 'succeeded', { finishedAt }))) return;
+    const declinedText = declined ? await pcEndedText(db, taskId, true, actions.length > 0) : undefined;
     await patch([
       ...(await finalTitle([])),
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
+      ...(declinedText ? [{ op: 'add' as const, path: '/declinedText', value: declinedText }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
@@ -1112,15 +1114,17 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     // 하지 않고 끝난 일의 제목은 마지막 부탁 그대로 둔다.
     const retitled = declined ? [] : await retitle(answer);
     await transitionTask(db, taskId, 'succeeded', { finishedAt });
+    const declinedText = declined && !unable ? await pcEndedText(db, taskId, false) : undefined;
     await patch([
       ...(await finalTitle(retitled)),
       // 작업 상태는 `succeeded` 그대로다(옛 앱도 읽는다). 거절로 끝난 것은 카드 상태의 `declined` 로 가른다.
       ...(declined ? [{ op: 'add' as const, path: '/declined', value: true }] : []),
       ...(unable ? [{ op: 'add' as const, path: '/unable', value: true }] : []),
+      ...(declinedText ? [{ op: 'add' as const, path: '/declinedText', value: declinedText }] : []),
       { op: 'replace', path: '/status', value: 'succeeded' },
       { op: 'replace', path: '/finishedAt', value: finishedAt.toISOString() },
     ]);
-    await notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : DECLINED_TEXT} · ${answer}` : answer), declined);
+    await notify(true, oneLine(declined ? `${unable ? UNABLE_TEXT : (declinedText ?? DECLINED_TEXT)} · ${answer}` : answer), declined);
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {

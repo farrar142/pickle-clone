@@ -334,7 +334,7 @@ const EMOJI_RE = /^\p{Extended_Pictographic}\uFE0F?/u;
 const TRAILING_PARTICLE = /(?:에서|부터|까지|으로|에게|이랑|하고|과|와|을|를|은|는|이|가|의|에|로|도)$/;
 
 /**
- * 제목 모델이 끝내 빈 글을 낼 때 쓰는 제목: 하려던 일의 이모지 + 사용자 첫 문장의 앞 낱말들(낱말을 자르지 않고 18자 안쪽).
+ * 제목 모델이 끝내 빈 글을 낼 때 쓰는 제목: 하려던 일의 이모지 + 사용자 첫 문장의 앞 낱말들(낱말을 자르지 않고 18자 안쪽, 뺀 낱말이 있으면 말줄임표).
  * 사용자 말이 없거나 낱말이 안 나오면 정해 둔 대체 제목(`fallbackTitle`)이다(리뷰 F15).
  */
 export function keywordTitle(userText: string, calls: Array<{ name: string; input: unknown }>): string {
@@ -343,16 +343,20 @@ export function keywordTitle(userText: string, calls: Array<{ name: string; inpu
   const sentence = userText.replace(/\s+/g, ' ').trim().split(/(?<=[.!?。])\s/)[0] ?? '';
   const words: string[] = [];
   let len = 0;
+  let cut = false;
   for (const raw of sentence.split(' ')) {
     const w = raw.replace(/[「」"'“”‘’`,，.。]/g, '');
     if (!w) continue;
     const next = len + w.length + (words.length ? 1 : 0);
-    if (next > 18) break;
+    if (next > 18) {
+      cut = true;
+      break;
+    }
     words.push(w);
     len = next;
   }
   const last = words.at(-1);
   if (last) words[words.length - 1] = last.replace(TRAILING_PARTICLE, '') || last;
   const phrase = words.join(' ');
-  return /[\p{L}\p{N}]/u.test(phrase) ? `${emoji} ${phrase}` : base;
+  return /[\p{L}\p{N}]/u.test(phrase) ? `${emoji} ${phrase}${cut ? '…' : ''}` : base;
 }
