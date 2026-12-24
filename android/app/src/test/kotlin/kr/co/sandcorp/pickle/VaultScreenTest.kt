@@ -24,6 +24,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import android.view.ViewGroup
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -235,7 +237,7 @@ class VaultScreenTest {
         rule.onNodeWithText("암호화 키 만들기").assertDoesNotExist()
         rule.onNodeWithText("새 키 만들기").performClick()
         rule.onNodeWithText("새 키를 만들까요?").assertExists()
-        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
+        rule.onNodeWithText("저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 연결한 구글·네이버도 다시 연결해야 해요. 다시 로그인한 뒤 새 키를 만들어요.").assertExists()
         assertEquals(0, signedOut)
         rule.onAllNodes(hasText("새 키 만들기"))[1].performClick()
         rule.waitForIdle()
@@ -809,6 +811,18 @@ class VaultScreenTest {
         scrollTo("유지 기간을 7일로 바꿨어요")
         scrollTo("접근을 켰어요 · 30일")
         rule.onAllNodesWithText("접근을 켰어요 · 30일")[0].assertHasNoClickAction()
+    }
+
+    @Test
+    fun 유지_기간_슬라이더는_뒤로_가기_제스처에서_빼_달라고_알린다() {
+        makeKey()
+        runBlocking { assertNull(vault.turnOn()) }
+        openLog()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag(ACCESS_DAYS_TAG))
+        rule.waitForIdle()
+        val view = (rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+        val excluded = view.systemGestureExclusionRects
+        assertEquals("$excluded", true, excluded.any { it.left <= 0 && it.right >= view.width && it.height() > 0 })
     }
 
     @Test

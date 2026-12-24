@@ -1,0 +1,20 @@
+import type { PcCall, PcResult } from './messages.js';
+
+/** worker 가 PC 를 보는 이음새. 구현은 `WsPcDirectory`(`@pickle/events`, api 를 거친다)와 `FakePcDirectory`(시험). */
+export interface PcDirectory {
+  list(userId: string): Promise<PcSummary[]>;
+  /** 답이 올 때까지 기다린다. PC 가 꺼져 있으면 바로 `offline`, `timeoutMs` 를 넘기면 `timeout`(PC 는 계속 돌 수 있다). */
+  send(userId: string, pcId: string, call: PcCall, options: { timeoutMs: number }): Promise<PcReply>;
+  /** 멈추기: PC 가 프로세스 나무를 끝낸다. 기다리던 `send` 는 PC 의 답으로 끝난다. */
+  cancel(userId: string, pcId: string, callId: string): Promise<void>;
+}
+
+export interface PcSummary {
+  id: string;
+  name: string;
+  online: boolean;
+  lastSeenAt: Date | null;
+  version: string;
+}
+
+export type PcReply = PcResult | { status: 'offline' } | { status: 'timeout' };

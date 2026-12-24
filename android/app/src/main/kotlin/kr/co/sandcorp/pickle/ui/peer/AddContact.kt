@@ -51,6 +51,7 @@ import androidx.compose.ui.text.TextStyle
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.InitialAvatar
+import kr.co.sandcorp.pickle.designsystem.OneLineText
 import kr.co.sandcorp.pickle.designsystem.PickleButton
 import kr.co.sandcorp.pickle.designsystem.PickleConfirmDialog
 import kr.co.sandcorp.pickle.designsystem.PickleField
@@ -82,7 +83,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
             Row(wide, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.contact_my_id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(id, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    OneLineText(id, MaterialTheme.typography.titleLarge, MaterialTheme.colorScheme.onSurface)
                 }
                 PickleButton(stringResource(R.string.contact_copy), { copy(context, id) }, kind = ButtonKind.Text)
             }

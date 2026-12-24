@@ -166,6 +166,16 @@ class VaultScreenshotTest {
     }
 
     @Test
+    fun 카드_상세() {
+        secret()
+        node.items = "[${item("card", """"card":{"last4":"3456","exp":"12/99","holder":"KIM HANEUL"}""")}]"
+        page("연결된 결제 수단")
+        open("끝 3456")
+        await("카드 삭제")
+        save("vault-card-detail")
+    }
+
+    @Test
     fun 접근_기록() {
         secret()
         node.event(System.currentTimeMillis(), "totp_code", """{"t":"totp_code","name":"LOGIN_FAKE","record_id":"gone","context":"가짜 메모"}""")

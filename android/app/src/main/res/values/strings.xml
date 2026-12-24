@@ -201,14 +201,14 @@
     <string name="vault_create_key">암호화 키 만들기</string>
     <string name="vault_key_mismatch">이 휴대폰의 암호화 키가 달라요</string>
     <string name="vault_key_mismatch_title">이 휴대폰의 암호화 키가\n달라요</string>
-    <string name="vault_key_mismatch_detail">새 키를 만들면 저장한 로그인·카드·비밀 정보가 지워져요.</string>
+    <string name="vault_key_mismatch_detail">새 키를 만들면 저장한 로그인·카드·비밀 정보가 지워지고, 구글·네이버는 다시 연결해야 해요.</string>
     <string name="vault_protect">로그인 정보를\n암호화해서 저장해요</string>
     <string name="vault_protect_card">카드 정보를\n암호화해서 저장해요</string>
     <string name="vault_protect_secret">비밀 정보를\n암호화해서 저장해요</string>
     <string name="vault_key_searching">암호화 키를 찾고 있어요</string>
     <string name="vault_new_key">새 키 만들기</string>
     <string name="vault_new_key_confirm">새 키를 만들까요?</string>
-    <string name="vault_new_key_warning">저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 다시 로그인한 뒤 새 키를 만들어요.</string>
+    <string name="vault_new_key_warning">저장한 로그인·카드·비밀 정보가 모두 지워지고 예전 기록을 읽을 수 없어요. 연결한 구글·네이버도 다시 연결해야 해요. 다시 로그인한 뒤 새 키를 만들어요.</string>
     <string name="vault_key_needed">넣는 값을 암호화하려면 이 휴대폰에 키가 있어야 해요</string>
     <string name="vault_new_key_done">새 키를 만들었어요</string>
     <string name="vault_wrong_password">저장한 비밀번호가 맞지 않아요</string>

@@ -193,7 +193,8 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
         ) {
             Text(s.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
-            Text(listOfNotNull(whenText(s), by).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val paused = if (s.state == "paused") stringResource(R.string.schedules_paused) else null
+            Text(listOfNotNull(paused, whenText(s), by).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (s.instruction.isNotBlank() && s.instruction != s.title) {
                 Text(s.instruction, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
