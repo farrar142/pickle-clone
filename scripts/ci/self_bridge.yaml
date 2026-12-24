@@ -1,0 +1,7 @@
+# self_smoke.sh 의 SELF_BRIDGE=1 만 겹친다: 다리의 `claude` 를 가짜로 바꾼다. 학생이 쓰는 구성이 아니다.
+services:
+  claude-bridge:
+    environment:
+      BRIDGE_CLAUDE_BIN: /fake/fake_claude.mjs
+    volumes:
+      - ./scripts/ci/fake_claude.mjs:/fake/fake_claude.mjs:ro

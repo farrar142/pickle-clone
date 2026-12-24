@@ -8,6 +8,8 @@ if [ -n "${SELF_ENV_FILE:-}" ]; then
   . "$SELF_ENV_FILE"
   set +a
 fi
+# compose 는 안 적은 값도 빈 문자열로 넘긴다. Anthropic SDK 는 빈 주소를 만나면 불러오는 순간 죽는다.
+[ -n "${ANTHROPIC_BASE_URL:-}" ] || unset ANTHROPIC_BASE_URL
 role="${1:-api}"
 case "$role" in
   api) exec node /app/server/apps/api/dist/main.js ;;

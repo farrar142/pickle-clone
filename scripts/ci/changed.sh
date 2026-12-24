@@ -21,8 +21,9 @@ if [ -n "$files" ]; then
     if is_doc "$file"; then continue; fi
     docs_only=false
     case "$file" in
-      compose.self.yaml | deploy/self/* | scripts/ci/self_smoke.* | server/Dockerfile | server/entrypoint.sh | server/self-setup.sh | \
-        server/apps/api/src/app.ts | server/apps/api/src/config.ts | server/apps/api/src/routes/selfAuth.ts | server/apps/api/src/routes/session.ts) self=true ;;
+      compose.self.yaml | docker-compose.prod.yml | deploy/self/* | scripts/ci/self_smoke.* | server/Dockerfile | server/entrypoint.sh | server/self-setup.sh | \
+        server/apps/api/src/app.ts | server/apps/api/src/config.ts | server/apps/api/src/routes/selfAuth.ts | server/apps/api/src/routes/session.ts | \
+        server/apps/claude-bridge/* | server/packages/db/src/self* | scripts/ci/self_bridge.yaml | scripts/ci/fake_claude.mjs) self=true ;;
     esac
     case "$(lane_of "$file")" in
       server) server=true ;;
