@@ -291,6 +291,29 @@ describe('내 탭', () => {
     expect(await runtime.handle({ ...close, approval: phone.approve(PC, close, r.ask) })).toMatchObject({ status: 'done' });
   });
 
+  it('물은 뒤에 그 탭이 다른 출처로 갔으면 그 승인으로 읽지 않는다', async () => {
+    let now = targets;
+    const got: unknown[] = [];
+    const { phone, runtime } = runtimeWith(
+      () => ({ kind: 'ask', reasons: ['use_tab'], folder: '', targets: now }),
+      async (_, context) => (got.push(context.approvedTargets), { ok: true, output: { text: '' } }),
+    );
+    const read = (seq: number) => call({ seq, tool: 'browser_read', input: {} });
+    const asked = async (seq: number) => {
+      now = targets;
+      const r = await runtime.handle(read(seq));
+      if (r.status !== 'ask') throw new Error(r.status);
+      return phone.approve(PC, read(seq), r.ask);
+    };
+    const first = await asked(1);
+    now = [{ ...targets[0]!, url: 'https://bank.example.com/' }];
+    expect(await runtime.handle({ ...read(1), approval: first })).toMatchObject({ code: 'unknown_nonce' });
+    const second = await asked(2);
+    now = [{ ...targets[0]!, title: '새 메일 1', url: 'https://mail.example.com/sent' }];
+    expect(await runtime.handle({ ...read(2), approval: second })).toMatchObject({ status: 'done' });
+    expect(got).toEqual([targets]);
+  });
+
   it('제목·주소만 본 일은 그 일에서 묻고, 다음 일은 번호 0 이면 묻지 않는다', async () => {
     const seen: boolean[] = [];
     const { runtime } = runtimeWith(

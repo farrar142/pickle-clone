@@ -127,6 +127,8 @@
     <string name="pc_reason_executable">실행 파일</string>
     <string name="pc_reason_new_site">파일을 읽은 뒤 새 사이트</string>
     <string name="pc_reason_local_address">이 PC 나 집 안 주소</string>
+    <string name="pc_reason_use_tab">열어 둔 탭</string>
+    <string name="pc_reason_close_tabs">탭 닫기</string>
     <string name="pc_reason_other">확인이 필요해요</string>
     <string name="pc_card_run">%1$s에서 실행할까요?</string>
     <string name="pc_card_write">%1$s에 파일을 쓸까요?</string>
@@ -137,6 +139,10 @@
     <string name="pc_card_search">%1$s에서 파일을 찾을까요?</string>
     <string name="pc_card_info">%1$s의 상태 정보를 볼까요?</string>
     <string name="pc_card_send">%1$s의 파일을 밖으로 꺼내 보관함에 보낼까요?</string>
+    <string name="pc_card_use_tab">%1$s에 열어 둔 탭을 다뤄도 될까요?</string>
+    <string name="pc_card_close_tabs">%1$s의 탭을 닫을까요?</string>
+    <string name="pc_card_close_lost">적던 글이 사라질 수 있어요</string>
+    <string name="pc_tab_untitled">(제목 없음)</string>
     <string name="pc_card_other">%1$s에서 할까요?</string>
     <string name="pc_card_approve">실행</string>
     <string name="pc_card_deny">하지 않기</string>

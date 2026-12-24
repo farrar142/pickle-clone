@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyChild
@@ -111,10 +112,10 @@ class PcCardTest {
         rule.waitForIdle()
     }
 
-    private fun card(input: String, pcId: String = "pc-1", tool: String = "pc_run", more: String = "", reasons: String = "\"install\",\"tainted\",\"새 까닭\"", pcMore: String = "") = show(
+    private fun card(input: String, pcId: String = "pc-1", tool: String = "pc_run", more: String = "", reasons: String = "\"install\",\"tainted\",\"새 까닭\"", pcMore: String = "", folder: String = "C:\\\\Users\\\\fake\\\\피클") = show(
         "permission-card@2",
         """{"requestId":"req-1","status":"open","title":"서버가 준 제목","rows":[],"options":[{"id":"deny","label":"거절"}],
-            "pc":{"pcId":"$pcId","taskId":"task-1","seq":3,"tool":"$tool","input":$input,"folder":"C:\\Users\\fake\\피클","reasons":[$reasons],"nonce":"fake-nonce","expiresAt":$LATER$pcMore}$more}""",
+            "pc":{"pcId":"$pcId","taskId":"task-1","seq":3,"tool":"$tool","input":$input,"folder":"$folder","reasons":[$reasons],"nonce":"fake-nonce","expiresAt":$LATER$pcMore}$more}""",
         "permission-card",
     )
 
@@ -259,6 +260,49 @@ class PcCardTest {
     fun 모르는_도구는_허락할_수_없다() {
         card("""{"path":"메모.txt"}""", tool = "pc_format")
         rule.onNodeWithText("앱을 업데이트해 주세요").assertExists()
+        approveButton().assertDoesNotExist()
+        rule.onNodeWithText("하지 않기").assertExists()
+    }
+
+    private val longAddress = "https://docs.example.com/projects/quarterly-planning/documents/meeting-notes-and-follow-up-actions/edit"
+
+    private fun closeCard(targets: String? = """[{"tab":1,"title":"받은 편지함 (12) - 아주 긴 제목이라 여러 줄로 이어져도 끝까지 읽혀야 하는 메일","url":"https://mail.example.com/inbox"},{"tab":2,"title":"회의록\n\n가짜 줄","url":"$longAddress"},{"tab":3,"title":"","url":""}]""") = card(
+        """{"tabs":[{"tab":1,"title":"모델이 쓴 제목"},{"tab":2},{"tab":3}]}""",
+        tool = "browser_close_tabs", reasons = "\"close_tabs\"", folder = "", pcMore = targets?.let { ""","targets":$it""" }.orEmpty(),
+    )
+
+    private fun walkTabs(suffix: String) {
+        closeCard()
+        rule.onNodeWithText("「거실」의 탭을 닫을까요?").assertExists()
+        rule.onNodeWithText("모델이 쓴 제목", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("작업 폴더").assertDoesNotExist()
+        rule.onNodeWithText("회의록 가짜 줄").assertExists()
+        rule.onNodeWithText("(제목 없음)").assertExists()
+        save("pccard-08-tabs-top$suffix")
+        rule.onNodeWithText(longAddress).performScrollTo().assertIsDisplayed()
+        save("pccard-09-tabs-address$suffix")
+        rule.onNodeWithText("하지 않기").performScrollTo()
+        rule.onNodeWithText("적던 글이 사라질 수 있어요").assertExists()
+        save("pccard-10-tabs-bottom$suffix")
+    }
+
+    @Test
+    fun 탭_닫기_카드는_PC_가_본_제목과_주소를_그대로_서명한다() {
+        walkTabs("")
+        approveButton().assertIsEnabled().performClick()
+        rule.waitUntil(5_000) { server.approved.size == 1 }
+        val signed = server.approved.single()
+        assertTrue(signed.startsWith("pickle.pc.v1.approve-tabs\n"))
+        assertTrue(signed.contains("""[2,"회의록\n\n가짜 줄","$longAddress"]"""))
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-night-xhdpi", fontScale = 2f)
+    fun 탭_카드는_어두운_큰_글씨_좁은_화면에서도_다_읽힌다() = walkTabs("-large-dark")
+
+    @Test
+    fun 탭_대상이_없거나_꼴이_다르면_허락할_수_없다() {
+        closeCard(targets = null)
         approveButton().assertDoesNotExist()
         rule.onNodeWithText("하지 않기").assertExists()
     }

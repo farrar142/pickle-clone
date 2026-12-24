@@ -7,6 +7,7 @@ import { createRunExecutor } from '../command/execute.js';
 import { createCommandJudge } from '../command/judge.js';
 import { parseCommand, windowsPowerShell } from '../command/powershell.js';
 import { createAddressJudge } from '../policy/addresses.js';
+import { createTabApprovals, type UserTabs } from '../policy/tabs.js';
 import { createJudge, resolveTarget, type AddressJudge } from '../policy/judge.js';
 import { protectedPath, type PolicyPlaces } from '../policy/rules.js';
 import { AgentState, type SiteStore } from '../state/agentState.js';
@@ -36,16 +37,19 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
   onRunning?: (running: boolean) => void;
   /** `browser_*` 의 실행(`createBrowserExecutor`). 없으면 아직 할 수 없는 일이다. */
   browser?: (sites: SiteStore) => Execute;
+  /** 사용자가 열어 둔 탭. 없으면 내 탭 도구는 할 수 없는 일이다. */
+  tabs?: UserTabs;
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsRuntime({ places, stateDir, addresses, browser, onRunning, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
+export function createWindowsRuntime({ places, stateDir, addresses, browser, tabs, onRunning, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), ...options }: WindowsAgentOptions): PcRuntime {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
   const exe = windowsPowerShell(systemRoot);
   const commands = { places, lookup, systemRoot, parse: (command: string) => parseCommand(command, { exe }) };
   const pages = browser?.(state.sites);
   const judged = addresses ?? (pages ? createAddressJudge({ sites: state.sites }) : undefined);
+  const approvals = createTabApprovals(state.sites);
   const files = createFileExecutor({
     resolve: (input) => resolveTarget(input, places, lookup),
     isProtected: (path) => protectedPath(path, places) !== null,
@@ -59,9 +63,10 @@ export function createWindowsRuntime({ places, stateDir, addresses, browser, onR
   let running = 0;
   return new PcRuntime({
     ...options,
-    judge: createJudge({ places, lookup, commands: createCommandJudge(commands), ...(judged ? { addresses: judged } : {}) }),
+    judge: createJudge({ places, lookup, commands: createCommandJudge(commands), ...(judged ? { addresses: judged } : {}), ...(tabs ? { tabs: { tabs, approvals } } : {}) }),
     execute: async (call, context) => {
       if (running++ === 0) onRunning?.(true);
+      if (context.approvedTargets) approvals.remember(call.taskId, context.approvedTargets, context.approvedFor ?? []);
       try {
         return await pick(call.tool)(call, context);
       } finally {

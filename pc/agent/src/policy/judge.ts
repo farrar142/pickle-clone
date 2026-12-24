@@ -1,7 +1,9 @@
 // §8 판정 표. 표를 가르는 함수는 순수하고, 파일 시스템 사실·명령·주소는 밖에서 끼워 넣는다.
 import { win32 } from 'node:path';
 import { PC_LIMITS, type AskReason, type Judge, type JudgeQuery, type PcToolName, type Verdict } from '@pickle/pc-protocol';
+import { isHome } from './addresses.js';
 import { isExecutablePath, makesHwp, protectedPath, type PolicyPlaces } from './rules.js';
+import { tabTarget, type TabApprovals, type TabFacts, type UserTabs } from './tabs.js';
 import { blocked, expandPath, type Blocked } from './winPath.js';
 
 /** 경로 하나의 파일 시스템 사실. */
@@ -110,12 +112,64 @@ export interface JudgeDeps {
   commands?: CommandJudge;
   /** 없으면 `browser_*` 는 아직 할 수 없는 일이다. */
   addresses?: AddressJudge;
+  /** 없으면 내 탭 도구는 아직 할 수 없는 일이다. */
+  tabs?: { tabs: UserTabs; approvals: TabApprovals; resolve?: (host: string) => Promise<string[]> };
+}
+
+const TAB_TOOLS: readonly PcToolName[] = ['browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs'];
+
+const unavailableTab = (reason = '그 탭은 다룰 수 없어요. 목록을 다시 확인해 주세요.'): Verdict => ({ kind: 'block', code: 'tab_unavailable', reason });
+
+/** 판정 표의 내 탭에 붙기·다루기. 붙어 있어도 호출마다 지금 주소를 본다. */
+async function judgeTab(query: JudgeQuery, facts: TabFacts, { approvals, resolve }: NonNullable<JudgeDeps['tabs']>): Promise<Verdict> {
+  if (facts.unusable) return unavailableTab('이 화면은 읽거나 누를 수 없어요.');
+  const { taskId, level } = query;
+  const reasons: AskReason[] = [];
+  if (level === 'ask_always' && !approvals.attached(taskId, facts.tab, facts.url)) reasons.push('use_tab', ...(unreleased(query) ? (['tainted'] as const) : []));
+  if (!approvals.home(taskId, facts.url)) {
+    for (const url of [facts.url, ...facts.frames]) {
+      if (!(await isHome(url, resolve))) continue;
+      reasons.push('local_address');
+      break;
+    }
+  }
+  return reasons.length ? { kind: 'ask', reasons, folder: '', targets: [tabTarget(facts)] } : { kind: 'run' };
+}
+
+/** 판정 표의 내 탭 줄. 피클 탭의 일이면 null. */
+async function judgeTabs(query: JudgeQuery, deps: NonNullable<JudgeDeps['tabs']>): Promise<Verdict | null> {
+  const { tool, input, taskId } = query;
+  const { tabs } = deps;
+  const off: Verdict = { kind: 'block', code: 'tabs_off', reason: '이 PC 에서 「내 탭 다루기」를 꺼 두었어요.' };
+  if (TAB_TOOLS.includes(tool)) {
+    if (!tabs.enabled()) return off;
+    if (tool === 'browser_tabs') return { kind: 'run' };
+    if (tool === 'browser_close_tabs') {
+      const found: TabFacts[] = [];
+      for (const { tab } of input.tabs as { tab: number }[]) {
+        const facts = await tabs.find(tab);
+        if (!facts) return unavailableTab();
+        found.push(facts);
+      }
+      if (found.every((t) => t.pickle)) return { kind: 'run' };
+      return { kind: 'ask', reasons: ['close_tabs', ...(unreleased(query) ? (['tainted'] as const) : [])], folder: '', targets: found.map(tabTarget) };
+    }
+    const facts = await tabs.find(Number(input.tab));
+    if (!facts) return unavailableTab();
+    return tool === 'browser_show_tab' || facts.pickle ? { kind: 'run' } : judgeTab(query, facts, deps);
+  }
+  // `browser_open` 은 늘 피클 탭에서 연다.
+  if (tool === 'browser_open') return null;
+  const current = await tabs.current(taskId);
+  if (current === null) return null;
+  if (!tabs.enabled()) return off;
+  return current === 'gone' ? unavailableTab('그 탭이 닫혔어요.') : judgeTab(query, current, deps);
 }
 
 const unavailable = (): Verdict => blocked('bad_input', '이 PC 프로그램은 아직 할 수 없는 일이에요.');
 
 /** PC 프로그램의 판정. 모르면 막거나 묻는다. */
-export function createJudge({ places, lookup, commands, addresses }: JudgeDeps): Judge {
+export function createJudge({ places, lookup, commands, addresses, tabs }: JudgeDeps): Judge {
   return async (query) => {
     const { tool, input } = query;
     if (isFileTool(tool)) {
@@ -132,6 +186,10 @@ export function createJudge({ places, lookup, commands, addresses }: JudgeDeps):
       return ask([...floor, ...found.reasons], found.folder);
     }
     if (!addresses) return unavailable();
+    if (tabs) {
+      const found = await judgeTabs(query, tabs);
+      if (found) return found;
+    } else if (TAB_TOOLS.includes(tool)) return unavailable();
     // 주문·보내기는 지금의 `ask_permission` 이 묻는다.
     return tool === 'browser_open' ? addresses(query) : { kind: 'run' };
   };
