@@ -353,5 +353,168 @@
     ],
     "nonce": "fake-nonce-1",
     "expiresAt": 1798070400000
+  },
+  "screen": {
+    "appGrants": [
+      {
+        "name": "서명 있는 exe",
+        "statement": {
+          "pcId": "00000000-0000-4000-8000-0000000000c1",
+          "nonce": "fake-nonce-1",
+          "expiresAt": 1798070400000,
+          "card": {
+            "kind": "app-grant",
+            "app": {
+              "kind": "signed",
+              "signer": "CN=Example Software, O=Example",
+              "path": "C:\\Program Files\\Example\\memo.exe"
+            },
+            "name": "메모 \"앱\"",
+            "publisher": "Example",
+            "location": "C:\\Program Files\\Example\\memo.exe"
+          }
+        },
+        "message": "pickle.pc.v1.app-grant\n[\"00000000-0000-4000-8000-0000000000c1\",[\"signed\",\"CN=Example Software, O=Example\",\"C:\\\\Program Files\\\\Example\\\\memo.exe\"],\"메모 \\\"앱\\\"\",\"Example\",\"C:\\\\Program Files\\\\Example\\\\memo.exe\",\"fake-nonce-1\",1798070400000]",
+        "signature": "MEQCIBc2djZ6mMJxixcCDd7r0o83E6MSo7t4XQt5MdF_o7c_AiAI5l1J_gkvKs-c3vq98Fu9HO56ZsLTJJbLYR9R-uHIuw",
+        "appId": "cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw"
+      },
+      {
+        "name": "꾸러미 앱",
+        "statement": {
+          "pcId": "00000000-0000-4000-8000-0000000000c1",
+          "nonce": "fake-nonce-1",
+          "expiresAt": 1798070400000,
+          "card": {
+            "kind": "app-grant",
+            "app": {
+              "kind": "package",
+              "family": "Example.Notes_abc123"
+            },
+            "name": "메모 \"앱\"",
+            "publisher": "Example",
+            "location": ""
+          }
+        },
+        "message": "pickle.pc.v1.app-grant\n[\"00000000-0000-4000-8000-0000000000c1\",[\"package\",\"Example.Notes_abc123\"],\"메모 \\\"앱\\\"\",\"Example\",\"\",\"fake-nonce-1\",1798070400000]",
+        "signature": "MEUCIAplXmLU4XuPTMPZSEQcJJdwfLvD_i6vq21SDYoSi0owAiEAigSspH2BbUi41dQOxBkmJft2RV_fCgtHERxCWVjIA50",
+        "appId": "hgzSMN79mpL73sLd8dBdduZO_6wk73ebRiiwpkTZaJQ"
+      },
+      {
+        "name": "서명 없는 exe",
+        "statement": {
+          "pcId": "00000000-0000-4000-8000-0000000000c1",
+          "nonce": "fake-nonce-1",
+          "expiresAt": 1798070400000,
+          "card": {
+            "kind": "app-grant",
+            "app": {
+              "kind": "file",
+              "path": "C:\\도구\\memo.exe",
+              "sha256": "v93m9WUaxeTmcR88KDbV-MXEs4GlDrh8UdmQt-s2UBs"
+            },
+            "name": "메모 \"앱\"",
+            "publisher": "",
+            "location": "C:\\도구\\memo.exe"
+          }
+        },
+        "message": "pickle.pc.v1.app-grant\n[\"00000000-0000-4000-8000-0000000000c1\",[\"file\",\"C:\\\\도구\\\\memo.exe\",\"v93m9WUaxeTmcR88KDbV-MXEs4GlDrh8UdmQt-s2UBs\"],\"메모 \\\"앱\\\"\",\"\",\"C:\\\\도구\\\\memo.exe\",\"fake-nonce-1\",1798070400000]",
+        "signature": "MEYCIQDw8HLA_KWscTAsvFvBLDFSXdbghGBLfstZJFhow1os_QIhAMzy7552DgC5h0RtsstsY8wR_nSLpTiY0Not7OtKEAx3",
+        "appId": "O3wariPkDvT_pAKz3xg-YwLvKdl5wYwrzNgQi0BMOhM"
+      }
+    ],
+    "acts": [
+      {
+        "name": "그림 있음",
+        "statement": {
+          "pcId": "00000000-0000-4000-8000-0000000000c1",
+          "taskId": "00000000-0000-4000-8000-0000000000a1",
+          "seq": 3,
+          "tool": "screen_press",
+          "inputHash": "uYgOb41ZnHXnCOA9nNxz-LhIxK0VNoPKN81UQEBeMHk",
+          "reasons": [
+            "send",
+            "tainted"
+          ],
+          "card": {
+            "kind": "screen-act",
+            "appId": "cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw",
+            "program": "메모",
+            "windowTitle": "회의 / 메모",
+            "target": "보내기",
+            "fields": [
+              {
+                "name": "받는 사람",
+                "value": "가나다"
+              },
+              {
+                "name": "",
+                "value": "첫 줄\n둘째 줄"
+              }
+            ],
+            "selected": [
+              "첫 항목"
+            ],
+            "typed": "안녕 😀",
+            "preview": {
+              "id": "p1",
+              "sha256": "ZVZph6Og0_OKkfyAN5bkZYUTwPA97I3KUBaeEnJ7Uho",
+              "rect": [
+                10,
+                20,
+                80,
+                24
+              ]
+            }
+          },
+          "nonce": "fake-nonce-1",
+          "expiresAt": 1798070400000
+        },
+        "message": "pickle.pc.v1.screen-act\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",3,\"screen_press\",\"uYgOb41ZnHXnCOA9nNxz-LhIxK0VNoPKN81UQEBeMHk\",[\"send\",\"tainted\"],\"cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw\",\"메모\",\"회의 / 메모\",\"보내기\",[[\"받는 사람\",\"가나다\"],[\"\",\"첫 줄\\n둘째 줄\"]],[\"첫 항목\"],\"안녕 😀\",[\"ZVZph6Og0_OKkfyAN5bkZYUTwPA97I3KUBaeEnJ7Uho\",10,20,80,24],\"fake-nonce-1\",1798070400000]",
+        "signature": "MEUCIQCtVyQjbuBQNQcgi9pr8ZxOO_371aAeoj5n7AP9EjEydQIgSfL6PHjUVfXPIiSCo0fcq1rFLQE0-G9To-T9fuqOZNM",
+        "input": {
+          "ref": "e3",
+          "effect": "send"
+        }
+      },
+      {
+        "name": "그림 없음",
+        "statement": {
+          "pcId": "00000000-0000-4000-8000-0000000000c1",
+          "taskId": "00000000-0000-4000-8000-0000000000a1",
+          "seq": 3,
+          "tool": "screen_press",
+          "inputHash": "uYgOb41ZnHXnCOA9nNxz-LhIxK0VNoPKN81UQEBeMHk",
+          "reasons": [
+            "send",
+            "tainted"
+          ],
+          "card": {
+            "kind": "screen-act",
+            "appId": "cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw",
+            "program": "메모",
+            "windowTitle": "회의 / 메모",
+            "target": "",
+            "fields": [],
+            "selected": [],
+            "typed": ""
+          },
+          "nonce": "fake-nonce-1",
+          "expiresAt": 1798070400000
+        },
+        "message": "pickle.pc.v1.screen-act\n[\"00000000-0000-4000-8000-0000000000c1\",\"00000000-0000-4000-8000-0000000000a1\",3,\"screen_press\",\"uYgOb41ZnHXnCOA9nNxz-LhIxK0VNoPKN81UQEBeMHk\",[\"send\",\"tainted\"],\"cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw\",\"메모\",\"회의 / 메모\",\"\",[],[],\"\",null,\"fake-nonce-1\",1798070400000]",
+        "signature": "MEQCIGbEQ6y7ZDs7ucfxo3CuT_F17rCMKvFZ4cgpKq0TIq2CAiBmOqx8V-6c-VZoWjQRRWoLgOQlJxsFj3y7qn4hIBEtMg",
+        "input": {
+          "ref": "e3",
+          "effect": "send"
+        }
+      }
+    ],
+    "revoke": {
+      "pcId": "00000000-0000-4000-8000-0000000000c1",
+      "appId": "cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw",
+      "nonce": "fake-nonce-1",
+      "message": "pickle.pc.v1.app-revoke\n[\"00000000-0000-4000-8000-0000000000c1\",\"cjkTQ5Tdk-Og5pD3QjMAj7YGV60_qL6DMt9vWSM0lVw\",\"fake-nonce-1\"]",
+      "signature": "LXVQh9A_qMd8mzE4PWJ58RvKbRARs6IYP9bkDvA6L9h9GGfaNzpOBpK2pYHVQ5A18KpgYj_wi1poUzz_gY2sCw"
+    }
   }
 }

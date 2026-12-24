@@ -1,4 +1,5 @@
 import type { AskReason, PcTab } from './judgment.js';
+import type { PcAppView, ScreenCard } from './screen.js';
 import type { Cap, SignedCap } from './signing.js';
 import type { PcInput, PcToolName } from './tools.js';
 
@@ -99,6 +100,8 @@ export interface PcApprovalRequest {
   targets?: PcTab[];
   nonce: string;
   expiresAt: number;
+  /** 화면 도구의 카드(명세 10). 있으면 앱은 이것으로 카드를 그리고 `appGrantMessage`·`screenActMessage` 를 서명한다. */
+  screen?: ScreenCard;
 }
 
 /** `POST /v1/pc/approvals/{requestId}`: 명령 카드의 「실행」. */
@@ -111,3 +114,17 @@ export interface PcApproveRequest {
 export interface PcCommandListResponse {
   items: Array<{ taskId: string | null; seq: number; tool: string; detail: string; outcome: 'ran' | 'approved' | 'rejected' | 'blocked' | 'failed'; end?: 'stopped' | 'unknown'; statusText?: string; exitCode: number | null; createdAt: string }>;
 }
+
+/** `GET /v1/pcs/{id}/apps`. PC 가 꺼져 있으면 `online` 이 false 이고 목록은 비어 있다. */
+export interface PcAppListResponse {
+  online: boolean;
+  items: PcAppView[];
+}
+
+/** `DELETE /v1/pcs/{id}/apps/{appId}`. */
+export interface PcAppRevokeRequest {
+  nonce: string;
+}
+
+/** `revoked` 는 PC 가 서명해 답했다(앱이 `appRevokeMessage` 로 확인한다). `pending` 은 PC 가 다음에 켜지면 끈다. */
+export type PcAppRevokeResponse = { status: 'revoked'; signature: string } | { status: 'pending' };
