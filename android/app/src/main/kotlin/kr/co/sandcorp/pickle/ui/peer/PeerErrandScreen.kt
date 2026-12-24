@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import kr.co.sandcorp.pickle.designsystem.BottomDock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -308,7 +309,7 @@ private fun QuestionAnswer(errand: PeerErrand, busy: Boolean, onAnswer: (String?
                 singleLine = false,
             )
         }
-        Column(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)) {
+        BottomDock {
             PickleButton(stringResource(R.string.peer_answer), { onAnswer(text.trim()) }, Modifier.fillMaxWidth(), enabled = !busy && text.isNotBlank())
             PickleButton(stringResource(R.string.peer_skip), { onAnswer(null) }, Modifier.fillMaxWidth(), ButtonKind.Text, !busy)
         }

@@ -210,7 +210,7 @@ class ContactsScreenTest {
         tap("민지")
     }
 
-    private fun type(current: String, next: String) = rule.onNodeWithText(current).performTextReplacement(next)
+    private fun type(field: String, next: String) = rule.onNodeWithContentDescription(field).performTextReplacement(next)
 
     private fun back() = rule.onNodeWithContentDescription("뒤로").performClick()
 
@@ -229,7 +229,7 @@ class ContactsScreenTest {
     fun 탭을_옮겨도_당부_문구가_저장된다() {
         val service = FakeContacts(two)
         openDetail(service)
-        rule.onNodeWithContentDescription("당부 문구").performTextReplacement("존댓말")
+        type("당부 문구", "존댓말")
         tap("나의 피클")
         assertEquals(listOf("update c1 존댓말"), service.calls)
     }

@@ -1,5 +1,6 @@
 package kr.co.sandcorp.pickle.ui.peer
 
+import kr.co.sandcorp.pickle.designsystem.BottomDock
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -157,8 +158,10 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
     // 400 `self_contact`: 내 ID 를 넣었다.
     val failedText = if ((found.state as? Load.Failed)?.status == 400) R.string.contact_self else R.string.contact_lookup_failed
     LoadContent(found, failedText, missing = R.string.contact_not_found) { person ->
-        Column(Modifier.fillMaxSize().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg)) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
+        Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg),
+                verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md)) {
                 InitialAvatar(person.ownerName)
                 Named(R.string.contact_pickle, person.pickleName, MaterialTheme.typography.titleLarge)
                 Named(R.string.contact_person, person.ownerName, MaterialTheme.typography.bodyLarge)
@@ -168,19 +171,21 @@ internal fun ConfirmContact(ui: ContactsUi, contactId: String, onAdded: () -> Un
                 }
                 if (failed) ErrorBox(stringResource(R.string.contact_add_failed))
             }
-            PickleButton(
-                stringResource(R.string.contact_add),
-                {
-                    adding = true
-                    failed = false
-                    scope.launch {
-                        if (ui.service.add(contactId) is ApiResult.Ok) onAdded() else failed = true
-                        adding = false
-                    }
-                },
-                Modifier.fillMaxWidth(),
-                enabled = !adding,
-            )
+            BottomDock {
+                PickleButton(
+                  stringResource(R.string.contact_add),
+                  {
+                      adding = true
+                      failed = false
+                      scope.launch {
+                          if (ui.service.add(contactId) is ApiResult.Ok) onAdded() else failed = true
+                          adding = false
+                      }
+                  },
+                  Modifier.fillMaxWidth(),
+                  enabled = !adding,
+                )
+            }
         }
     }
 }
