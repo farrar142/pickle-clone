@@ -53,6 +53,11 @@ class PcSigningTest {
             val statement = ApprovalStatement(
                 s.text("pcId"), s.text("taskId"), s.getValue("seq").jsonPrimitive.long, s.text("tool"), inputHash(input),
                 s.text("folder"), s.text("nonce"), s.getValue("expiresAt").jsonPrimitive.long,
+                s["outside"]?.jsonPrimitive?.long,
+                s["targets"]?.jsonArray?.map { t ->
+                    val tab = t.jsonObject
+                    PcTab(tab.getValue("tab").jsonPrimitive.long, tab.text("title"), tab.text("url"))
+                },
             )
             val message = approvalMessage(statement)
             assertEquals(o.text("message"), message)
