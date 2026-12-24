@@ -163,6 +163,7 @@ export const messages = pgTable(
     body: jsonb('body').notNull(),
     // 명세 08 §10: 이 말을 모델에 다시 실으면 그 일에 켜는 표시. 앱에는 보내지 않는다.
     tainted: boolean('tainted').notNull().default(false),
+    // 쓰지 않는다(「PC 파일 읽음」은 넘기지 않는다). 배포 중 앞 이미지가 읽어 열은 남긴다.
     pcRead: boolean('pc_read').notNull().default(false),
     /** 실린 바깥 글 가운데 가장 새것을 읽은 때(ms). 폰이 어디까지 풀었는지 센다(명세 08 §10). */
     outsideAt: bigint('outside_at', { mode: 'number' }),
@@ -203,7 +204,7 @@ export const tasks = pgTable(
     pcId: uuid('pc_id').references((): AnyPgColumn => pcs.id, { onDelete: 'set null' }),
     /** PC 가 바깥 글을 읽었다고 답한 적이 있다. */
     tainted: boolean('tainted').notNull().default(false),
-    /** 「PC 파일 읽음」(명세 08 §10): `pc_list`·`pc_read`·`pc_search`·`pc_run` 의 결과를 받았다. */
+    /** 「PC 파일 읽음」(명세 08 §10): 이 일이 `pc_list`·`pc_read`·`pc_search`·`pc_run` 의 결과나 창의 내용을 받았다. */
     pcRead: boolean('pc_read').notNull().default(false),
     outsideAt: bigint('outside_at', { mode: 'number' }),
     queuedAt: ts('queued_at').notNull().defaultNow(),
@@ -244,6 +245,7 @@ export const permissionRules = pgTable(
     text: text('text').notNull(),
     /** 명세 08 §10. 켜기만 한다. */
     tainted: boolean('tainted').notNull().default(false),
+    // 쓰지 않는다(「PC 파일 읽음」은 넘기지 않는다). 배포 중 앞 이미지가 읽어 열은 남긴다.
     pcRead: boolean('pc_read').notNull().default(false),
     outsideAt: bigint('outside_at', { mode: 'number' }),
     createdAt: createdAt(),
@@ -760,6 +762,7 @@ export const schedules = pgTable(
     failures: integer('failures').notNull().default(0),
     /** 만든 쪽의 표시(명세 08 §10). 이 예약이 만든 작업이 물려받는다. */
     tainted: boolean('tainted').notNull().default(false),
+    // 쓰지 않는다(「PC 파일 읽음」은 넘기지 않는다). 배포 중 앞 이미지가 읽어 열은 남긴다.
     pcRead: boolean('pc_read').notNull().default(false),
     outsideAt: bigint('outside_at', { mode: 'number' }),
     deletedAt: ts('deleted_at'),

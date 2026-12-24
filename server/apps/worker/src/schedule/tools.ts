@@ -98,7 +98,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
   const rows = await deps.db.select().from(schedules).where(and(eq(schedules.userId, ctx.userId), eq(schedules.kind, input.kind), eq(schedules.instruction, input.instruction), eq(schedules.state, 'on'), isNull(schedules.deletedAt)));
   const same = rows.find((s) => JSON.stringify(parseScheduleRule(s.rule)) === JSON.stringify(rule));
   // 다시 시킨 쪽의 표시는 있던 예약에도 남긴다.
-  if (same && ctx.marks && (ctx.marks.tainted || ctx.marks.pcRead)) await deps.db.update(schedules).set(markUpdate(schedules.outsideAt, ctx.marks)).where(eq(schedules.id, same.id));
+  if (same && ctx.marks?.tainted) await deps.db.update(schedules).set(markUpdate(schedules.outsideAt, ctx.marks)).where(eq(schedules.id, same.id));
   if (same) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
   const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: input.instruction, ...ctx.marks }, deps.now());
   await postMessage(deps.db, deps.redis, {

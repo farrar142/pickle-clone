@@ -425,7 +425,7 @@ async function memoryGuides(deps: FeatureDeps, userId: string): Promise<{ guides
   ];
   // 글이 바뀌면 새 행이 되므로(§10) 알게 된 때가 그 글의 번호다.
   const unseen = rows.filter((r) => !shownWhole(r.text, MEMORY_TEXT_MAX)).map((r) => r.outsideAt ?? r.observedAt.getTime());
-  return { guides, marks: { tainted: unseen.length > 0, pcRead: false, outsideAt: unseen.length > 0 ? Math.max(...unseen) : null } };
+  return { guides, marks: { tainted: unseen.length > 0, outsideAt: unseen.length > 0 ? Math.max(...unseen) : null } };
 }
 
 const tools = async (deps: FeatureDeps, userId: string) => {
