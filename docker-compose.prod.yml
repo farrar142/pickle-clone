@@ -243,6 +243,8 @@ services:
     mem_limit: 64m
     environment:
       COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
+      # 있으면 직접 조작의 규칙까지 건다(deploy/egress/egress.sh).
+      LIVE_TURN_IP: ${LIVE_TURN_IP:-}
     volumes:
       - ./deploy/live-firewall.sh:/fw.sh:ro
       - ./deploy/egress/egress.sh:/egress.sh:ro

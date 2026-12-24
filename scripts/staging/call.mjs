@@ -73,7 +73,9 @@ export async function disposeRtc() {
 }
 
 /** 서버의 LiveKit 에 닿아 방에 들어가고, 받는 소리를 `heard` 에 모은다. */
-export async function join({ rtc, room, heard, url, token, signal }) {
+export async function join({ rtc, room, heard, url: given, token, signal }) {
+  // 시험용 인증서는 rtc-node 가 받지 않는다. 그런 서버는 신호 주소를 STAGING_LIVEKIT_URL 로 준다.
+  const url = process.env.STAGING_LIVEKIT_URL || given;
   await within('신호 연결', fetch(url.replace(/^ws/, 'http'), { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) }), 'LIVEKIT_PUBLIC_URL 에 닿기');
   room.on(rtc.RoomEvent.TrackSubscribed, (track) => {
     if (track.kind !== rtc.TrackKind.KIND_AUDIO) return;
@@ -85,7 +87,7 @@ export async function join({ rtc, room, heard, url, token, signal }) {
 }
 
 /** 통화가 꺼진 서버면 `{ skip }`, 아니면 단계별 걸린 시간 한 줄. */
-export async function voiceCall({ client: c, signal }) {
+export async function voiceCall({ client: c, signal, say = true }) {
   const availability = await c.call('GET', '/v1/calls/availability');
   if (!availability.enabled) return { skip: '서버의 통화가 꺼져 있다' };
   if (availability.blocked === 'voice_unavailable') throw broken('게이트웨이', 'api 가 음성 게이트웨이에 닿지 않는다');
@@ -132,19 +134,22 @@ export async function voiceCall({ client: c, signal }) {
     await join({ rtc, room, heard, url, token, signal });
     await event('음성 에이전트(voice)', start, status('active'), '통화 active');
 
-    // 마이크 없이: 인식을 뺀 길(에이전트·모델·합성·받는 소리).
-    let from = c.frames.length;
-    let typed = null;
-    for (let attempt = 1; !typed; attempt += 1) {
-      await within('api', c.call('POST', `/__dev/calls/${callId}/say`, { text: '제 말 들려요?' }), 'say(404 면 DEV_VOICE_ALLOW 가 꺼져 있다)');
-      // 에이전트가 듣기 시작하기 전에 낸 글은 버려진다. 말풍선이 안 오면 다시 낸다.
-      typed = await bubble('음성 에이전트(say 받기)', from, 'user', 'say 의 말풍선', 5000).catch((e) => {
-        if (ended || attempt === 3) throw e;
-        return null;
-      });
+    let from;
+    // 마이크 없이: 인식을 뺀 길(에이전트·모델·합성·받는 소리). `say` 를 열지 않은 서버에서는 건너뛴다.
+    if (say) {
+      from = c.frames.length;
+      let typed = null;
+      for (let attempt = 1; !typed; attempt += 1) {
+        await within('api', c.call('POST', `/__dev/calls/${callId}/say`, { text: '제 말 들려요?' }), 'say(404 면 DEV_VOICE_ALLOW 가 꺼져 있다)');
+        // 에이전트가 듣기 시작하기 전에 낸 글은 버려진다. 말풍선이 안 오면 다시 낸다.
+        typed = await bubble('음성 에이전트(say 받기)', from, 'user', 'say 의 말풍선', 5000).catch((e) => {
+          if (ended || attempt === 3) throw e;
+          return null;
+        });
+      }
+      await answered(typed.next);
+      await sound('합성·소리 포트(받기)');
     }
-    await answered(typed.next);
-    await sound('합성·소리 포트(받기)');
 
     // 소리 파일: 마이크 → 인식 → 모델 → 합성.
     source = new rtc.AudioSource(RATE, 1, 100);
