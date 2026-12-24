@@ -6,6 +6,7 @@ import { and, desc, eq, gt, isNull, max, sql } from 'drizzle-orm';
 import { permissionRequests, taskSteps, vaultItems, type Db } from '@pickle/db';
 import type { VaultRequestData } from '@pickle/vault';
 import { payLabels, paysFor } from '@pickle/protocol';
+import type { PreviousPayment } from '@pickle/agent';
 
 export interface PurchaseApproval {
   id: string;
@@ -25,33 +26,60 @@ export function covered(approval: PurchaseApproval, asked: string[]): boolean {
 
 export { paysFor, payLabels };
 
-/** 이 작업에서 마지막으로 답한 허락·구매 확인이 승인이면 그 내용. 그 뒤의 거절이나 바꾸는 말([after])이 있으면 없다. */
-export async function purchaseApproval(db: Db, taskId: string, after?: Date | null): Promise<PurchaseApproval | null> {
-  const rows = await db
+/** 앞의 결제를 알리는 카드 줄의 이름. worker 만 적는다. */
+export const PREVIOUS_LABEL = '앞의 결제';
+
+/** 답한 구매 확인·허락 행이 승인한 것. 승인이 아니면 null. */
+function approvalOf(r: typeof permissionRequests.$inferSelect): PurchaseApproval | null {
+  if (r.kind === 'vault') {
+    const v = r.vault as VaultRequestData;
+    return v.form === 'card_site' && v.result === 'confirmed' && v.purchase ? { id: r.id, title: v.purchase.title, lines: v.purchase.lines } : null;
+  }
+  if (r.kind !== 'permission') return null;
+  const option = (r.options as Array<{ id: string; label: string; declines?: boolean }>).find((o) => o.id === r.optionId);
+  if (!option || option.declines || !paysFor([r.title, option.label])) return null;
+  const rows = (r.rows as Array<{ label: string; value: string }>).filter((row) => row.label !== PREVIOUS_LABEL);
+  return { id: r.id, title: r.title, lines: rows.map((row) => `${row.label} ${row.value}`) };
+}
+
+const answeredOf = (db: Db, taskId: string) =>
+  db
     .select()
     .from(permissionRequests)
     .where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'answered')))
     .orderBy(desc(permissionRequests.answeredAt));
-  for (const r of rows) {
+
+/** 이 작업에서 마지막으로 답한 허락·구매 확인이 승인이면 그 내용. 그 뒤의 거절이나 바꾸는 말([after])이 있으면 없다. */
+export async function purchaseApproval(db: Db, taskId: string, after?: Date | null): Promise<PurchaseApproval | null> {
+  for (const r of await answeredOf(db, taskId)) {
     // 화면을 넘겨받았으면 그 앞의 승인은 없다: 사용자가 이미 눌렀을 수 있다. 넘겨받지 않은 넘기기는 답이 아니다.
     if (r.kind === 'takeover') {
       if (r.takeover?.openedAt) return null;
       continue;
     }
     if (r.spentAt || (after && (!r.answeredAt || r.answeredAt <= after))) return null;
-    if (r.kind === 'vault') {
-      const v = r.vault as VaultRequestData;
-      if (v.form !== 'card_site') continue;
-      if (v.result === 'confirmed' && v.purchase) return { id: r.id, title: v.purchase.title, lines: v.purchase.lines };
-      if (v.result === 'confirmed') continue;
-      return null;
-    }
-    const option = (r.options as Array<{ id: string; label: string; declines?: boolean }>).find((o) => o.id === r.optionId);
-    if (!option || option.declines || !paysFor([r.title, option.label])) return null;
-    return { id: r.id, title: r.title, lines: (r.rows as Array<{ label: string; value: string }>).map((row) => `${row.label} ${row.value}`) };
+    // 구매를 싣지 않은 카드 확인은 답이 아니다.
+    const v = r.kind === 'vault' ? (r.vault as VaultRequestData) : null;
+    if (v && (v.form !== 'card_site' || (v.result === 'confirmed' && !v.purchase))) continue;
+    return approvalOf(r);
   }
   return null;
 }
+
+/**
+ * 결제 단추를 이미 누른 뒤의 다시 묻기(셋째 조각 명세 §5). 결제가 됐는지는 worker 가 모르므로, 무엇인지 적지 않은
+ * 같은 금액의 물음은 카드를 띄우지 않고, 띄우는 카드에는 앞의 결제를 적는다.
+ */
+export async function previousPayment(db: Db, taskId: string, asked: string[], previous: PreviousPayment | undefined): Promise<{ error: string } | { row: { label: string; value: string } } | null> {
+  const paid = (await answeredOf(db, taskId)).flatMap((r) => (r.spentAt ? (approvalOf(r) ?? []) : []));
+  const same = paid.some((a) => covered(a, asked));
+  if (same && !previous) return { error: PAID_ONCE_TEXT };
+  if (previous?.result === 'failed' && paid.length > 0) return { row: { label: PREVIOUS_LABEL, value: `앞의 결제가 실패했어요: ${previous.reason}` } };
+  return same ? { row: { label: PREVIOUS_LABEL, value: '같은 금액의 결제 단추를 이미 한 번 눌렀어요' } } : null;
+}
+
+export const PAID_ONCE_TEXT =
+  '카드를 띄우지 않았다. 이 작업에서 같은 금액의 결제 단추를 이미 한 번 눌렀다. 화면이나 주문 내역에서 결과를 먼저 본다. 결제가 됐는지 모르면 다시 부르지 말고, 다시 결제하지 않은 채 모른다고 알린다. 화면에 실패가 보였으면 previous 를 failed 로, failure 에 화면의 까닭을 적어 다시 부른다. 다른 것을 한 번 더 사는 것이거나 앞의 누름이 다음 화면으로 넘어가기만 했으면 previous 를 another 로 적는다.';
 
 /** 누르면 결제가 나갈 수 있는 것의 이름. */
 const PAY_BUTTON = /결제|주문|구매|예약|신청|pay|buy|order|checkout/i;

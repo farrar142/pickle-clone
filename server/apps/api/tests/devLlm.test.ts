@@ -210,10 +210,58 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     expect(pay(use('a', 'ask_permission', '허락 카드를 띄우지 않았다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.', true))).toMatchObject({ name: 'request_access' });
   });
 
+  it('가게가 카드를 거절하면 실패와 까닭을 적은 허락 카드를 한 번 더 띄우고, 또 거절되면 말하고 멈춘다', () => {
+    const use = (id: string, name: string, content: string, input: object = {}) => [
+      { role: 'assistant' as const, content: [{ type: 'tool_use', id, name, input }] },
+      { role: 'user' as const, content: [{ type: 'tool_result', tool_use_id: id, content }] },
+    ];
+    const form = `결제 — ${ctx.shopUrl}/checkout\n${[1, 2, 3, 4].map((n) => `textbox "카드 번호 ${n}번째 칸" [ref=e${n}]`).join('\n')}\ntextbox "CVC" [ref=f0]\ntextbox "유효기간 (MM/YY)" [ref=f1]\ntextbox "카드 명의자" [ref=f2]\nbutton "결제하기" [ref=b1]`;
+    const rejected = `${form}\ntext: 카드 정보가 맞지 않아요`;
+    const pay = (...more: ReturnType<typeof use>[]) =>
+      reply(
+        {
+          system: '(ask_always)\n- [v1] 카드 끝 1111, 12/30, 명의 「TEST」',
+          tools: [...CHAT, { name: 'vault_fill' }, { name: 'end_declined' }],
+          messages: [{ role: 'user', content: '결제해 줘' }, ...use('o', 'browser_open', '열었다'), ...use('r', 'browser_read', form), ...use('c', 'browser_click', '눌렀다', { ref: 'b1' }), ...use('r2', 'browser_read', rejected), ...more.flat()],
+        },
+        ctx,
+      );
+    const again = pay()[0];
+    expect(again).toMatchObject({ name: 'ask_permission', input: { previous: 'failed', failure: '카드 정보가 맞지 않아요' } });
+    const asked = use('a', 'ask_permission', '사용자가 「결제하기」 버튼을 눌렀다', (again as { input: object }).input);
+    expect(pay(asked)[0]).toMatchObject({ name: 'vault_fill', input: { field: 'card_number' } });
+    expect(pay(asked)[0]).not.toHaveProperty('input.purchase');
+    const twice = pay(asked, use('c2', 'browser_click', '눌렀다', { ref: 'b1' }), use('r3', 'browser_read', rejected));
+    expect(twice).toMatchObject([{ name: 'end_declined', input: { unable: true } }, { type: 'text', text: expect.stringContaining('카드 정보가 맞지 않아요') }]);
+  });
+
   it('틀리기 표시는 대화 차례의 말에만 건다', () => {
     expect(markerOf(said('안녕 [오류]'))).toBe('오류');
     expect(markerOf({ ...said('안녕 [오류]'), tools: tools('set_permission_rule') })).toBeNull();
     expect(markerOf({ ...said('안녕 [오류]'), tools: [...CHAT, { name: 'end_declined' }] })).toBeNull();
+  });
+});
+
+describe('가짜 모델 서버 — 예약', () => {
+  const tools = [...CHAT, { name: 'create_schedule' }, { name: 'delete_schedule' }, { name: 'pause_schedule' }];
+  const answer = (name: string, result: string) =>
+    reply({ tools, messages: [{ role: 'user', content: '예약 지워' }, { role: 'assistant', content: [{ type: 'tool_use', id: 's', name, input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 's', content: result }] }] }, ctx);
+  const ONE = '[예약 s1] 「오늘 날씨 알려 줘」 · 매일 09:00';
+  const TWO = `${ONE}\n[예약 s2] 「오늘 날씨 알려 줘」 · 매일 18:00\n[예약 s3] 「메일 요약해 줘」 · 매주 월요일 09:00`;
+  const say = (said: string, system: string) => reply({ system, tools, messages: [{ role: 'user', content: said }] }, ctx)[0];
+
+  it('이미 있는 예약, 지운 것, 멈춘 것을 말한다', () => {
+    expect(answer('create_schedule', '같은 예약이 이미 있어 새로 만들지 않았다.')).toEqual([{ type: 'text', text: '이미 예약해 둔 일이에요.' }]);
+    expect(answer('delete_schedule', '{"ok":true,"deleted":"메일 요약해 줘"}')).toEqual([{ type: 'text', text: '「메일 요약해 줘」 예약을 지웠어요.' }]);
+    expect(answer('pause_schedule', '{"ok":true,"title":"메일 요약해 줘","state":"paused","next":null}')).toEqual([{ type: 'text', text: '「메일 요약해 줘」 예약을 멈췄어요.' }]);
+  });
+
+  it('예약이 여럿이면 어느 것인지 묻고, 제목과 시각으로 고른다', () => {
+    expect(say('예약 지워', ONE)).toMatchObject({ name: 'delete_schedule', input: { id: 's1' } });
+    expect(say('예약 지워', TWO)).toMatchObject({ type: 'text', text: expect.stringMatching(/어느 예약을 지울까요[\s\S]*날씨[\s\S]*18:00[\s\S]*메일 요약해 줘/) });
+    expect(say('메일 요약해 줘 예약 지워', TWO)).toMatchObject({ name: 'delete_schedule', input: { id: 's3' } });
+    expect(say('오늘 날씨 알려 줘 저녁 6시 예약 멈춰', TWO)).toMatchObject({ name: 'pause_schedule', input: { id: 's2' } });
+    expect(say('오늘 날씨 알려 줘 예약 지워', TWO)).toMatchObject({ type: 'text' });
   });
 });
 
