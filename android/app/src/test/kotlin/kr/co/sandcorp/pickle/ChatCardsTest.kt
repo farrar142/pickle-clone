@@ -104,6 +104,19 @@ class ChatCardsTest {
     }
 
     @Test
+    fun 답한_허락_카드가_아래에_있으면_작업_카드는_제목_없이_상태만_남는다() {
+        val permission = ChatItem("m:m10", "m10", null, "pickle", "card", obj("""{"cardId":"p1","bundleRef":"permission-card@1"}"""), 4)
+        taskBundle = parseBundle(File(System.getProperty("pickle.fixtures")!!, "bundles/task-card-4.bundle.json").readText())!!
+        show(
+            listOf(cardItem(), permission),
+            snap("""{"title":"🛒 머그컵 2개 주문","status":"awaiting_permission","currentLabel":"답을 받았어요","steps":[]}""") +
+                ("p1" to CardSnapshot(Json.parseToJsonElement("""{"status":"answered","title":"머그컵 2개 주문"}"""), 1)),
+        )
+        rule.onNodeWithText("답을 받았어요").assertExists()
+        rule.onNodeWithText("머그컵 2개 주문", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun 직접_하기만_기다리면_배지가_직접_해_달라고_한다() {
         val takeover = ChatItem("m:m11", "m11", null, "pickle", "card", obj("""{"cardId":"t1","bundleRef":"takeover-card@1"}"""), 4)
         show(listOf(takeover), mapOf("t1" to CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)))

@@ -139,7 +139,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         val task = taskCardText(node)
         if (task != null) {
             val decision = state.items.any { it.isDecisionCard(state) }
-            TaskStatusCard(task, snapshot.state, decision)
+            TaskStatusCard(task, snapshot.state, decision, state.answeredBelow(item, task.title))
             return
         }
     }
@@ -171,6 +171,15 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
         }
     }
 }
+
+/** 이 작업 카드 아래에 같은 제목의 답한 허락 카드가 있다. 작업 제목은 카드 제목 앞에 이모지가 붙은 것이다. */
+private fun ChatState.answeredBelow(taskItem: ChatItem, taskTitle: String): Boolean =
+    items.dropWhile { it.key != taskItem.key }.any { item ->
+        if (item.bundleRef?.startsWith("$PERMISSION_CARD@") != true) return@any false
+        val card = item.cardId?.let { cards[it] }?.state as? JsonObject ?: return@any false
+        val title = (card["title"] as? JsonPrimitive)?.content ?: return@any false
+        (card["status"] as? JsonPrimitive)?.content == "answered" && (taskTitle == title || taskTitle.endsWith(" $title"))
+    }
 
 /** 허락 카드. 답을 보낸 뒤 확정될 때까지는 버튼 대신 「내 답」과 진행을 보인다. */
 @Composable

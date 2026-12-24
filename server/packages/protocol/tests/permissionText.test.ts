@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerView, openCardView } from '../src/index.js';
+import { answerBubbleText, answerView, openCardView } from '../src/index.js';
 
 const order = { title: '「가람마트」 주문', options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '주문하지 않기', declines: true }] };
 const button = (optionId: string, card = order) => answerView({ ...card, optionId, answerText: card.options.find((o) => o.id === optionId)!.label, answeredBy: 'button', declined: card.options.find((o) => o.id === optionId)!.declines });
@@ -44,5 +44,18 @@ describe('열린 허락 카드의 상태', () => {
       { id: 'o1', label: '주문하기', myAnswer: '내 답: 주문하기', unconfirmedText: '주문됐는지 아직 몰라요. 다시 주문하지 말고 가게의 주문 내역을 확인해 주세요.' },
       { id: 'o2', label: '주문하지 않기', myAnswer: '내 답: 주문하지 않기' },
     ]);
+  });
+});
+
+describe('답한 내 말풍선의 글', () => {
+  it('요청의 물건 줄을 붙이고, 줄이 없으면 새로 내는 카드의 제목을 붙인다', () => {
+    const rows = [{ label: '가게', value: '가람마트' }, { label: '상품', value: '머그컵 2개' }];
+    expect(answerBubbleText({ ...order, rows }, '주문하지 않기')).toBe('주문하지 않기 · 머그컵 2개');
+    expect(answerBubbleText({ ...order, rows: [] }, '주문하기')).toBe('주문하기 · 「가람마트」 주문');
+    expect(answerBubbleText({ ...order, rows: [{ label: '상품', value: '컵'.repeat(40) }] }, '주문하기')).toBe(`주문하기 · ${'컵'.repeat(30)}…`);
+  });
+
+  it('주문도 물건 줄도 없는 카드는 버튼 글 그대로다', () => {
+    expect(answerBubbleText({ title: '계속할까요?', rows: [], options: [{ id: 'o1', label: '계속하기' }] }, '계속하기')).toBe('계속하기');
   });
 });

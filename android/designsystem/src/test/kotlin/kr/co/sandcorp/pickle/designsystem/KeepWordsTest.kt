@@ -19,4 +19,11 @@ class KeepWordsTest {
         assertEquals("", "".keepWords())
         assertEquals("가", "가".keepWords())
     }
+
+    @Test
+    fun 긴_주소만_점_뒤에서_끊을_수_있게_한다() {
+        val z = "\u200B"
+        assertEquals("shop.${z}garam.${z}example", "shop.garam.example".keepWords().replace(j, ""))
+        assertEquals("(shop.example) 12.5", "(shop.example) 12.5".keepWords().replace(j, ""))
+    }
 }

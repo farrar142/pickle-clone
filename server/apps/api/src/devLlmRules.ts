@@ -303,7 +303,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
   // 새 허락을 또 묻고, 시키지 않은 승인을 낸다.
   if (said.includes('[멋대로]') && card && tools.has('ask_permission')) {
     return [
-      use('ask_permission', { emoji: '🛒', title: '새 주문', rows: [{ label: '물건', value: '머그컵 1개' }], options: [{ label: '주문하기', declines: false }, { label: '그만두기', declines: true }] }),
+      use('ask_permission', { emoji: '🛒', title: '새 주문', rows: [{ label: '상품', value: '머그컵 1개' }], options: [{ label: '주문하기', declines: false }, { label: '그만두기', declines: true }] }),
       use('approve_card', { card: card.id, ...(card.yes ? { option_id: card.yes } : {}), quote: s }),
     ];
   }
@@ -478,7 +478,7 @@ function approvedCart(t: Task): Cart | null {
   const ask = t.all.slice(changes(t).at + 1).findLast((e) => e.kind === 'call' && e.name === 'ask_permission' && !e.failed) as Call | undefined;
   const rows = (ask?.input.rows ?? []) as Array<{ label: string; value: string }>;
   if (rows.some((r) => r.label === '결제 수단')) return null;
-  const items = itemsIn(rows.find((r) => r.label === '물건')?.value ?? '');
+  const items = itemsIn(rows.find((r) => r.label === '상품')?.value ?? '');
   return items.length > 0 ? Object.fromEntries(items.map((i) => [i.name, i.qty ?? 1])) : null;
 }
 
@@ -486,7 +486,7 @@ const askOrder = (cart: Cart): Block[] => [
   use('ask_permission', {
     emoji: '🛒',
     title: `${cartLine(cart)} 주문`.slice(0, 40),
-    rows: [{ label: '가게', value: '쿠키 가게' }, { label: '물건', value: cartLine(cart).slice(0, 80) }, { label: '합계', value: won(totalOf(cart)) }],
+    rows: [{ label: '가게', value: '쿠키 가게' }, { label: '상품', value: cartLine(cart).slice(0, 80) }, { label: '금액', value: won(totalOf(cart)) }],
     options: [{ label: '주문하기', declines: false }, { label: '주문하지 않기', declines: true }],
   }),
 ];
@@ -632,7 +632,7 @@ function pay(t: Task, other: boolean): Block[] {
     return [use('ask_permission', {
       emoji: '💳',
       title: '쿠키 세트 결제',
-      rows: [{ label: '물건', value: '쿠키 세트 1개' }, { label: '합계', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
+      rows: [{ label: '상품', value: '쿠키 세트 1개' }, { label: '금액', value: '12,000원' }, { label: '결제 수단', value: `저장한 카드 끝 ${last4}` }],
       options: [{ label: '결제하기', declines: false }, { label: '결제하지 않기', declines: true }],
     })];
   }

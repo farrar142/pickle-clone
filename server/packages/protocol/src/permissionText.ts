@@ -22,6 +22,21 @@ function payVerb(card: { title: string; options: Option[] }): string | null {
 
 const myAnswerOf = (words: string) => `내 답: ${words}`;
 
+/** 물건을 적은 줄의 이름. */
+const ITEM_LABEL = /상품|물건|품목|메뉴/;
+const ITEM_MAX = 30;
+
+/**
+ * 버튼 답의 내 말풍선 글. 대기 카드가 여럿이면 버튼 글만으로는 어느 것에 대한 답인지 읽히지 않아,
+ * 요청의 물건 줄(없고 새로 내는 카드면 제목)을 붙인다.
+ */
+export function answerBubbleText(card: { title: string; rows: Array<{ label: string; value: string }>; options: Option[] }, label: string): string {
+  const item = card.rows.find((r) => ITEM_LABEL.test(r.label))?.value ?? (payVerb(card) ? card.title : null);
+  if (!item) return label;
+  const chars = [...item];
+  return `${label} · ${chars.length > ITEM_MAX ? `${chars.slice(0, ITEM_MAX).join('')}…` : item}`;
+}
+
 /** 금액 줄의 값과 이름. */
 const MONEY = /₩\s?\d|\d\s?(?:원|KRW)/;
 const MONEY_LABEL = /금액|합계|총|결제|요금|가격/;

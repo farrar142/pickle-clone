@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,7 +142,11 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
         "Row" -> {
             val amount = node.children?.any { it.str("style") == "amount" } == true
             if (frame?.ask == true && amount) Rule()
-            Row(
+            val pair = frame != null && node.children?.firstOrNull()?.str("style") == "caption"
+            // 큰 글씨에서는 이름을 값 위에 놓는다: 옆에 두면 값의 폭이 좁아 낱말 가운데에서 줄이 바뀐다.
+            if (pair && !amount && LocalDensity.current.fontScale >= STACK_FONT_SCALE) {
+                Column(modifier) { CompositionLocalProvider(LocalPair provides true) { Children(node, onAction) } }
+            } else Row(
                 if (amount) modifier.fillMaxWidth() else modifier,
                 horizontalArrangement = Arrangement.spacedBy(if (frame == null) spacing else PickleTheme.spacing.lg),
                 verticalAlignment = when (node.str("align")) {
@@ -150,7 +155,6 @@ fun RenderNode(node: ResolvedNode, onAction: (BundleAction) -> Unit, modifier: M
                     else -> Alignment.CenterVertically
                 },
             ) {
-                val pair = frame != null && node.children?.firstOrNull()?.str("style") == "caption"
                 CompositionLocalProvider(LocalPair provides pair) { RowChildren(node, onAction) }
             }
         }
@@ -290,14 +294,18 @@ private fun RowScope.RowChildren(node: ResolvedNode, onAction: (BundleAction) ->
     val children = node.children ?: return
     val longest = children.indices.maxByOrNull { children[it].str("text").length } ?: return
     children.forEachIndexed { i, child ->
-        val modifier = when {
+        // 이름은 값의 첫 줄에 맞춘다.
+        val baseline = if (LocalPair.current && node.str("align") == "" && children.none { it.str("style") == "amount" }) Modifier.alignByBaseline() else Modifier
+        val modifier = baseline.then(when {
             child.str("style") == "amount" -> Modifier.weight(1f)
             i == longest && children.none { it.str("style") == "amount" } -> Modifier.weight(1f, fill = false)
             else -> Modifier.atMostHalf()
-        }
+        })
         RenderNode(child, onAction, modifier)
     }
 }
+
+private const val STACK_FONT_SCALE = 1.5f
 
 private fun Modifier.atMostHalf() = layout { measurable, constraints ->
     val max = if (constraints.hasBoundedWidth) (constraints.maxWidth / 2).coerceAtLeast(constraints.minWidth) else constraints.maxWidth

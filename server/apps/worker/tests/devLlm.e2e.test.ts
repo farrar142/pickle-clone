@@ -104,7 +104,7 @@ describe.skipIf(!exe)('가짜 모델 서버로 도는 주문 흐름', { timeout:
     const done = s.run(s.queued[0]!);
     const request = await s.card(done);
     expect(request.title).toBe('머그컵 2개 주문');
-    expect(request.rows).toContainEqual({ label: '합계', value: '30,000원' });
+    expect(request.rows).toContainEqual({ label: '금액', value: '30,000원' });
     await s.press(request.id, 'o1');
     await done;
     expect((await shop.hits())['/done']).toBe(1);
