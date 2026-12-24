@@ -306,6 +306,7 @@ export async function createStack(o: StackOptions = {}) {
       PICKLE_AUTH_CLIENT_ID: 'fake-client',
       PICKLE_AUTH_CLIENT_SECRET: 'fake-client-secret',
       PICKLE_AUTH_REDIRECT_URI: 'https://pickle.test/auth/callback',
+      ANDROID_PACKAGE: 'app.pickleclone.test',
       SESSION_JWT_SECRET: SESSION_SECRET,
       VAULT_GATE_API_TOKEN: TOKENS.api,
       VAULT_LOG_NAME: env.VAULT_LOG_NAME!,

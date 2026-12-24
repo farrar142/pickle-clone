@@ -77,6 +77,9 @@ const OAUTH_KEYS = ['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_ID', 'PICKLE_AUTH_
 /** 셀프 로그인에는 브라우저 주소가 없다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
 export const SELF_PUBLIC_BASE_URL = 'https://self.invalid';
 
+/** 셀프 서버는 App Link 를 쓰지 않는다. */
+const SELF_ANDROID_PACKAGE = 'app.pickleclone.android';
+
 /** 접속 코드는 빈칸·줄표·대소문자를 가리지 않는다. */
 export const normalizeAccessCode = (raw: string): string => raw.replace(/[\s-]/g, '').toUpperCase();
 
@@ -141,7 +144,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     inviteCheckWindowSeconds: int(env, 'INVITE_CHECK_WINDOW_SECONDS', 600),
     assetlinksFingerprints: [...new Set([RELEASE_SHA256, DEBUG_SHA256, ...extra])],
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
-    androidPackage: env.ANDROID_PACKAGE || 'kr.co.sandcorp.pickle',
+    // App Link(assetlinks·intent)가 가리키는 앱. 틀린 값으로 뜨면 로그인 복귀가 조용히 깨지므로 OAuth 배포에서는 꼭 받는다.
+    androidPackage: selfLogin ? env.ANDROID_PACKAGE || SELF_ANDROID_PACKAGE : required(env, 'ANDROID_PACKAGE'),
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
