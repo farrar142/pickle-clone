@@ -321,7 +321,7 @@ describe.skipIf(!chrome || !process.env.PC_E2E)('문서 요청을 보내기 전�
 
 // 정식 크롬은 명령줄로 압축해제 확장을 올리지 못한다.
 describe.skipIf(chrome?.mode !== 'flag' || !process.env.PC_E2E)('꺼진 크롬 띄우기', { timeout: 30_000 }, () => {
-  it('창 없이 띄워도 확장이 붙는다', async () => {
+  it('PC 프로그램이 띄운 크롬에 확장이 붙는다', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pickle-off-'));
     const config = newBridgeConfig(dir);
     const bridge = await startBridge(config);
@@ -342,7 +342,10 @@ describe.skipIf(chrome?.mode !== 'flag' || !process.env.PC_E2E)('꺼진 크롬 �
     ]);
     const exited = new Promise((resolve) => child.once('exit', resolve));
     try {
-      await expect(bridge.connected(20_000)).resolves.toMatchObject({ userAgent: expect.stringContaining('Chrome') });
+      const hello = await bridge.connected(20_000).catch((e: Error) => {
+        throw new Error(`${e.message} (크롬 종료 코드: ${child.exitCode})`);
+      });
+      expect(hello.userAgent).toContain('Chrome');
     } finally {
       if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
       else process.kill(-child.pid!, 'SIGKILL');

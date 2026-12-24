@@ -234,7 +234,7 @@ sequenceDiagram
 | 확장 ID | `manifest.json` 의 [`key`](https://developer.chrome.com/docs/extensions/reference/manifest/key) 에 공개 열쇠를 넣어 고정한다. native host 의 `allowed_origins` 가 이 ID 다. 직접 만든 열쇠 쌍의 공개 열쇠로 된다 |
 | 디버깅 알림 띠 | 붙어 있는 동안 모든 창에 띠가 뜬다([문서](https://developer.chrome.com/docs/extensions/reference/api/debugger)). 사용자가 「취소」를 누르면 「PC 에서 멈췄어요」로 일을 멈춘다. 띠를 숨기지 않는다 |
 | 개발자 모드 | 끄면 압축해제 확장이 꺼질 수 있고, 시작할 때 경고 창이 뜨는지는 크롬 버전에 따라 다를 수 있다(미확인). 안내에 「끄지 마세요」 |
-| 크롬이 꺼진 때 | PC 프로그램이 크롬을 창 없이(`--no-startup-window`) 연다(확장을 넣은 프로필). 20초 안에 확장이 붙지 않으면 「크롬과 피클 확장을 확인해 주세요」. 파일·명령 일은 크롬 없이 된다 |
+| 크롬이 꺼진 때 | PC 프로그램이 크롬을 평소처럼 연다(확장을 넣은 프로필). 창 없이(`--no-startup-window`) 띄우면 윈도우에서는 확장이 붙지 않는다. 20초 안에 확장이 붙지 않으면 「크롬과 피클 확장을 확인해 주세요」. 파일·명령 일은 크롬 없이 된다 |
 | 회사 정책 | 정책이 개발자 모드나 `debugger` 를 막으면 브라우저 일은 못 한다 |
 
 ## 7. PC 에 시키는 도구
