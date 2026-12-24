@@ -361,6 +361,8 @@ async function send(ctx: PcContext, pcId: string, call: PcCall, timeoutMs: numbe
   }
 }
 
+const TAB_TOOLS: ReadonlySet<PcToolName> = new Set(['browser_tabs', 'browser_use_tab', 'browser_show_tab', 'browser_close_tabs']);
+
 /** PC 도구 하나. `seq` 는 PC 가 같은 일을 두 번 하지 않게 하는 순번이라 다시 보낼 때도 같은 값이다. */
 export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, answer: PcAnswer = {}): Promise<PcRan> {
   if (call.name === USE_PC) return choose(ctx, call);
@@ -403,12 +405,13 @@ export async function runPcTool(ctx: PcContext, call: AgentCall, seq: number, an
     return failed(tool, input, UNKNOWN_TEXT);
   }
   // 한번 켜진 표시는 그 일에서 꺼지지 않는다. 번호는 새로 읽었을 때만 올린다(옛 PC 는 `read` 가 없어 늘 새로 읽은 것으로 친다).
-  // 새로 읽지 않은 표시(탭 제목·주소만 본 일)는 번호 0 이다: PC 가 그 뒤 읽은 것이 없으면 다음 일에서 묻지 않는다(명세 08 §10).
+  // 탭 도구가 새로 읽지 않고 켠 표시(제목·주소만 봄)는 번호 0 이다: PC 가 그 뒤 읽은 것이 없으면 다음 일에서 묻지 않는다(명세 08 §10).
+  // 다른 도구의 `read: false` 는 PC 만 알던 표시라, 그 카드를 푼 번호로 남긴다.
   const read = reply.read ?? reply.tainted;
   await markTask(ctx.db, ctx.taskId, {
     tainted: read || (reply.tainted && !task.tainted),
     pcRead: !!reply.pcRead && !task.pcRead,
-    outsideAt: read ? await nextOutside(ctx.db) : task.tainted ? null : 0,
+    outsideAt: read ? await nextOutside(ctx.db) : task.tainted ? null : TAB_TOOLS.has(tool) ? 0 : (outside ?? (await nextOutside(ctx.db))),
   });
   switch (reply.status) {
     case 'ask': {

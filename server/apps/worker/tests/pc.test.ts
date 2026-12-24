@@ -55,7 +55,7 @@ const judge = createJudge({
 });
 
 /** `fakeExecute` 에 PC 파일 읽기의 표시를 더한 것. */
-const execute: Execute = async (call, context) => ({ ...(await fakeExecute(call, context)), ...(call.tool === 'pc_list' ? { pcRead: true } : {}), ...(String(call.input.path).includes('web') ? { tainted: true } : {}), ...(String(call.input.path).includes('glance') ? { tainted: true, read: false } : {}) });
+const execute: Execute = async (call, context) => ({ ...(await fakeExecute(call, context)), ...(call.tool === 'pc_list' ? { pcRead: true } : {}), ...(String(call.input.path).includes('web') ? { tainted: true } : {}) });
 
 type Added = Parameters<FakePcDirectory['add']>[2];
 
@@ -179,10 +179,12 @@ describe('PC 에서 하는 일', () => {
   });
 
   it('제목·주소만 본 일은 오염만 켜고 번호는 0 이며, 일이 끝나면 그 PC 에 release 를 보낸다', async () => {
-    const glance = { id: 'g1', name: 'pc_list', input: { path: 'C:\\Users\\fake\\Downloads\\glance' } };
+    const glance = { id: 'g1', name: 'browser_tabs', input: {} };
+    // 탭 판정은 PC 쪽 시험의 몫이라 여기서는 바로 돌리고, 제목·주소만 본 결과를 돌려준다.
+    const tabs = new FakePc({ judge: async () => ({ kind: 'run' }), execute: async () => ({ ok: true, output: { text: '탭 1' }, tainted: true, read: false }) });
     let pcId = '';
     const { taskId } = await start(USE, async (userId, phone) => {
-      ({ pcId } = await add(userId, phone));
+      ({ pcId } = await add(userId, phone, { pc: tabs }));
     });
     script([USE, glance]);
     await runTask(deps(), taskId);
