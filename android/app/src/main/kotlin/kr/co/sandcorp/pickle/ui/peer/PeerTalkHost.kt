@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.launch
+import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.PeerTalk
 import kr.co.sandcorp.pickle.ui.call.LocalOpenPhoneRecord
 import kr.co.sandcorp.pickle.ui.call.PhoneRecordScreen
@@ -75,6 +76,13 @@ fun PeerTalkHost(
         PeerTalkScreens(
             inbox = { onBack -> PeerInboxScreen(talk, onBack) },
             errand = { errandId, onBack -> PeerErrandScreen(talk, errandId, onBack) },
+            requests = {
+                when (val r = talk.inbox()) {
+                    is ApiResult.Ok -> ApiResult.Ok(r.value.map { it.errandId })
+                    is ApiResult.Failure -> r
+                    is ApiResult.NetworkError -> r
+                }
+            },
         )
     }
     val actions = PeerCardActions(

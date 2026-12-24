@@ -3,14 +3,15 @@ package kr.co.sandcorp.pickle.ui.peer
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
@@ -69,6 +71,9 @@ internal fun PeerInboxScreen(talk: PeerTalk, onBack: () -> Unit) {
         PhoneRecordScreen(id, close)
         return
     }
+    // 목록에 상대 이름과 첫 말이 다 보이므로 열면 본 것이다.
+    val context = LocalContext.current
+    LaunchedEffect(inbox.value) { inbox.value?.let { items -> SeenRecords.add(context, items.map { it.errandId }) } }
     PeerPage(stringResource(R.string.peer_inbox), onBack) {
         val items = inbox.value
         when {
