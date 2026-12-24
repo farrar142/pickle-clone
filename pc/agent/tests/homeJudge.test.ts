@@ -4,7 +4,8 @@ import { homeArrival } from '../src/homeGate.js';
 import { createAddressJudge } from '../src/policy/addresses.js';
 
 const judge = createAddressJudge({
-  sites: { has: (taskId, origin) => taskId === '허락한 일' && origin === 'http://nas.local' },
+  // 「허락한 일」은 집 안 주소로, 「새 사이트만」은 새 사이트로 물어 승인받았다.
+  sites: { has: (taskId, origin, reason) => origin === 'http://nas.local' && (taskId === '허락한 일' || (taskId === '새 사이트만' && reason === 'new_site')) },
   resolve: async (host) => (host === 'inside.example' ? ['192.168.0.9'] : ['93.184.216.34']),
 });
 const open = (url: string, taskId = 't') => judge({ taskId, tool: 'browser_open', input: { url }, level: 'ask_when_needed', tainted: false, pcRead: false } as JudgeQuery);
@@ -21,6 +22,10 @@ describe('주소 판정', () => {
     expect(await open('http://nas.local/b', '허락한 일')).toEqual({ kind: 'run' });
     expect(await open('http://nas.local:8080/', '허락한 일')).toMatchObject({ kind: 'ask' });
     expect(await open('http://nas.local/b')).toMatchObject({ kind: 'ask' });
+  });
+
+  it('새 사이트 승인은 집 안 주소 물음을 대신하지 않는다', async () => {
+    expect(await open('http://nas.local/b', '새 사이트만')).toMatchObject({ kind: 'ask', reasons: ['local_address'] });
   });
 });
 

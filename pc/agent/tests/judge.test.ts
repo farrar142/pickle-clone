@@ -183,7 +183,14 @@ describe('실행·설정 파일', () => {
     'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp\\a.txt',
   ])('%s', (path) => expect(isExecutablePath(path, p)).toBe(true));
 
-  it.each([`${p}\\a.txt`, `${p}\\보고서 (1).xlsx`, `${p}\\ps1`, `${p}\\sub\\a.md`, 'D:\\data\\a.csv'])('보통: %s', (path) => expect(isExecutablePath(path, p)).toBe(false));
+  it('열면 돌거나 설정이 바뀌는 꼴', () => {
+    const kinds = 'wsb ppkg msu appcontent-ms rdp vsix ws xnk shb psc2 ps2 msh ade adp accde bas crt cer xls doc ppt diagcfg iqy one ovpn vsto';
+    expect(kinds.split(' ').filter((e) => !isExecutablePath(`${HOME}\\Desktop\\a.${e}`, p))).toEqual([]);
+  });
+
+  it.each(['a.ps1.', 'a.exe . .', 'a.BAT ', 'a.exe::$DATA', 'a.txt:run.ps1', '.git.\\config', 'WindowsPowerShell \\a.txt'])('표기 차이: %s', (n) => expect(isExecutablePath(`${p}\\${n}`, p)).toBe(true));
+
+  it.each([`${p}\\a.docx`, `${p}\\a.txt.`, `${p}\\a.txt`, `${p}\\보고서 (1).xlsx`, `${p}\\ps1`, `${p}\\sub\\a.md`, 'D:\\data\\a.csv'])('보통: %s', (path) => expect(isExecutablePath(path, p)).toBe(false));
 
   it('`..` 은 편 뒤에 본다', () => {
     expect(expandPath('sub\\..\\..\\a.txt', places)).toEqual({ kind: 'path', path: `${HOME}\\a.txt` });

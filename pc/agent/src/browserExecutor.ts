@@ -44,20 +44,20 @@ export function createBrowserExecutor(o: {
     await (await open?.catch(() => null))?.close();
   };
 
-  const approvedSite = (url: string): boolean => !!tools && !!o.sites?.has(tools.taskId, new URL(url).origin);
+  const approvedSite = (url: string, reason: 'local_address' | 'new_site'): boolean => !!tools && !!o.sites?.has(tools.taskId, new URL(url).origin, reason);
   // 안쪽 프레임은 말없이 막는다. 물어서 열면 주 화면이 그 주소로 바뀐다.
   const hold = (url: string, reason: 'local_address' | 'new_site', frame: boolean): void => {
     if (!frame) held = { url, reason };
   };
   const guard: HomeGateOptions = {
     ...o.home,
-    allowed: (url) => handsOn || !!o.home?.allowed?.(url) || approvedSite(url),
+    allowed: (url) => handsOn || !!o.home?.allowed?.(url) || approvedSite(url, 'local_address'),
     onHeld: (url, _reason, frame) => hold(url, 'local_address', frame),
   };
   const home = homeGate(guard);
   const gate = async (request: { url: string; frame?: boolean }): Promise<boolean> => {
     if (!(await home(request))) return false;
-    if (!strict || handsOn || !/^https?:/i.test(request.url) || approvedSite(request.url)) return true;
+    if (!strict || handsOn || !/^https?:/i.test(request.url) || approvedSite(request.url, 'new_site')) return true;
     hold(request.url, 'new_site', !!request.frame);
     return false;
   };
@@ -71,7 +71,7 @@ export function createBrowserExecutor(o: {
   const stopped = (): PcExecution => ({ ok: false, output: { text: STOPPED_ON_PC }, tainted: true });
 
   return {
-    async execute(call, { signal, approved, tainted, pcRead }) {
+    async execute(call, { signal, approved, approvedFor = [], tainted, pcRead }) {
       const stop = new Promise<PcExecution>((resolve) => {
         // 도는 도구를 끊는다. 다음 호출이 다시 붙는다.
         stopRunning = () => {
@@ -99,7 +99,7 @@ export function createBrowserExecutor(o: {
         }
         if (tools?.taskId !== call.taskId) tools = { taskId: call.taskId, tools: new ComputerTools({ taskId: call.taskId, browser: session, fs: NO_FILES, outputs: { put: async () => '' } }) };
         held = null;
-        if (approved) o.sites?.allow(call.taskId, new URL(approved).origin);
+        if (approved) o.sites?.allow(call.taskId, new URL(approved).origin, approvedFor);
         const r = await tools.tools.execute(approved ? 'browser_open' : call.tool, approved ? { url: approved } : call.input, { seq: call.seq });
         // `run` 안에서 바뀐 값이라 좁혀진 타입을 되돌린다.
         const stoppedAt = held as { url: string; reason: 'local_address' | 'new_site' } | null;

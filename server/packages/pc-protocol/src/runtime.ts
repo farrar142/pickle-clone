@@ -15,8 +15,8 @@ export interface PcExecution {
   held?: { folder: string; reasons: AskReason[] };
 }
 
-/** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. */
-export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; pcRead?: boolean; approved?: string }) => Promise<PcExecution>;
+/** `tainted`·`pcRead` 는 서버가 말한 것과 PC 가 본 것을 합친 값이다. `approvedFor` 는 `approved` 를 받을 때 보인 까닭. */
+export type Execute = (call: PcCall, context: { signal: AbortSignal; tainted: boolean; pcRead?: boolean; approved?: string; approvedFor?: AskReason[] }) => Promise<PcExecution>;
 
 /** 일마다의 표시(§10). 한번 켜지면 꺼지지 않는다. PC 프로그램은 디스크에 둔다. */
 export interface TaskMarks {
@@ -57,6 +57,7 @@ interface Issued {
   key: string;
   fingerprint: string;
   folder: string;
+  reasons: AskReason[];
   expiresAt: number;
 }
 
@@ -140,21 +141,23 @@ export class PcRuntime {
       return { status: 'blocked', code: 'bad_input', reason: '이 요청을 확인하지 못했어요.', ...marked };
     }
     if (verdict.kind === 'block') return { status: 'blocked', code: verdict.code, reason: verdict.reason, ...marked };
-    let approved: string | undefined;
+    let approved: { approved: string; approvedFor: AskReason[] } | undefined;
     if (verdict.kind === 'ask' && !call.approval) return { status: 'ask', ask: this.issue(key, fingerprint, verdict), ...marked };
     if (resumed || verdict.kind === 'ask') {
       // 실행하다 물은 것은 판정이 아니라 물을 때의 대상과 맞춘다. PC 가 다시 켜져 잊었으면 거절한다.
-      const folder = !resumed && verdict.kind === 'ask' ? verdict.folder : (this.issued.get(call.approval!.nonce)?.folder ?? '');
+      const issued = this.issued.get(call.approval!.nonce);
+      const folder = !resumed && verdict.kind === 'ask' ? verdict.folder : (issued?.folder ?? '');
       const refused = this.verify(call, key, hash, fingerprint, folder);
       if (refused) return { status: 'rejected', ...refused, ...marked };
-      approved = folder;
+      // 다시 가른 까닭이 아니라 카드에 보인 까닭만 승인받았다.
+      approved = { approved: folder, approvedFor: issued!.reasons };
     }
     const stopped: PcResult = { status: 'rejected', code: 'stopped', reason: '멈췄어요.', ...marked };
     if (signal.aborted) return stopped;
     this.journal.put(key, { fingerprint });
     let result: PcResult;
     try {
-      const done = await this.options.execute(call, { signal, tainted, pcRead, ...(approved === undefined ? {} : { approved }) });
+      const done = await this.options.execute(call, { signal, tainted, pcRead, ...approved });
       const marks = { tainted: tainted || !!done.tainted, pcRead: pcRead || !!done.pcRead };
       this.marks.add(taskId, marks);
       const carried = { tainted: marks.tainted, ...(marks.pcRead ? { pcRead: true } : {}) };
@@ -171,7 +174,7 @@ export class PcRuntime {
     for (const [nonce, i] of this.issued) if (i.expiresAt <= this.now()) this.issued.delete(nonce);
     const nonce = randomBytes(24).toString('base64url');
     const expiresAt = this.now() + APPROVAL_TTL_MS;
-    this.issued.set(nonce, { key, fingerprint, folder, expiresAt });
+    this.issued.set(nonce, { key, fingerprint, folder, reasons, expiresAt });
     return { nonce, expiresAt, folder, reasons };
   }
 
