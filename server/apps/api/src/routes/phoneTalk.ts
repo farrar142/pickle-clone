@@ -15,6 +15,7 @@ const DISCLOSE_ITEM_MAX = 40;
 const SCRIPT_TTL_SECONDS = 10 * 60;
 export const RECALL_BODY = '연습 전화는 끝났어요. 이 답으로 연습 전화를 다시 걸까요?';
 const ANSWERED_TEXT = '답했어요';
+const UNDELIVERED_TEXT = '상대에게 전하지 못했어요';
 
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
@@ -73,8 +74,9 @@ export function registerPhoneTalkRoutes(app: FastifyInstance, ctx: AppContext): 
       const inTime = question.status === 'open' && phone.status === 'waiting_owner';
       await tx.update(phoneQuestions).set({ status: 'answered', answer: text, answeredAt: at }).where(eq(phoneQuestions.id, questionId));
       const ops: PatchOp[] = [
-        { op: 'replace', path: '/status', value: 'answered' },
-        { op: 'replace', path: '/doneText', value: `${ANSWERED_TEXT}\n내 답: ${text}` },
+        // 늦은 답은 상대에게 간 것처럼 보이지 않게 한다.
+        { op: 'replace', path: '/status', value: inTime ? 'answered' : 'expired' },
+        { op: 'replace', path: '/doneText', value: `${inTime ? ANSWERED_TEXT : UNDELIVERED_TEXT}\n내 답: ${text}` },
       ];
       const envs: Envelope[] = await patchPhoneQuestionCard(tx, { userId, questionId, ops });
       if (inTime) {

@@ -1,10 +1,11 @@
 // 통화의 상태 전이와 시한(명세 07 §5). 통화를 여는 api 와 음성 에이전트가 함께 쓴다.
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { calls, phoneCalls, phoneQuestions, type DbExecutor } from '@pickle/db';
+import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
 import { CALL_LIMITS, type CallEndReason, type CallKind, type CallStatus } from '@pickle/protocol';
-import { publishEnvelope, publishEvent } from './bus.js';
+import { publishEnvelope, publishEvent, type Envelope } from './bus.js';
 import { postMessageTx } from './messages.js';
+import { expirePhoneQuestions } from './phone.js';
 
 /** 통화 자리를 세고 만드는 트랜잭션은 모두 이것을 먼저 부른다(READ COMMITTED 에서는 트랜잭션만으로 막히지 않는다). */
 export async function lockCallSlots(tx: DbExecutor): Promise<void> {
@@ -103,6 +104,7 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
       .where(and(eq(phoneCalls.callId, callId), inArray(phoneCalls.status, ['queued', 'calling', 'active', 'waiting_owner'])))
       .for('update');
     const phones: Array<{ id: string; status: 'completed' | 'failed' }> = [];
+    const cards: Envelope[] = [];
     for (const phone of open) {
       const talking = phone.status === 'active' || phone.status === 'waiting_owner';
       const status = talking && !BROKEN.has(reason) ? 'completed' : 'failed';
@@ -110,13 +112,14 @@ export async function closeCall({ db, redis, rooms }: CallDeps, callId: string, 
         .update(phoneCalls)
         .set({ status, endedAt: at, ...(status === 'completed' ? { outcome: 'cut' as const, result: { outcome: 'cut' as const, agreed: 'unclear' as const } } : {}) })
         .where(eq(phoneCalls.id, phone.id));
-      await tx.update(phoneQuestions).set({ status: 'expired' }).where(and(eq(phoneQuestions.phoneCallId, phone.id), eq(phoneQuestions.status, 'open')));
+      cards.push(...(await expirePhoneQuestions(tx, { userId: row.userId, phoneCallId: phone.id })).envs);
       phones.push({ id: phone.id, status });
     }
-    return { userId: row.userId, phones, line };
+    return { userId: row.userId, phones, line, cards };
   });
   if (!closed) return false;
   if (closed.line?.env) await publishEnvelope(redis, closed.userId, closed.line.env);
+  for (const env of closed.cards) await publishEnvelope(redis, closed.userId, env);
   await publishEvent(db, redis, closed.userId, 'call.changed', { callId, status: 'ended', endReason: reason });
   for (const phone of closed.phones) await publishEvent(db, redis, closed.userId, 'phone.changed', { phoneCallId: phone.id, status: phone.status });
   // 방을 못 지워도 통화는 닫혔다(빈 방은 LiveKit 이 스스로 치운다).

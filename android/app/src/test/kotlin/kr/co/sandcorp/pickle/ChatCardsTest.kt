@@ -102,4 +102,12 @@ class ChatCardsTest {
         rule.onNodeWithText("장보기 · 허락을 기다리는 중").assertExists()
         rule.onNodeWithText("내 허락이 필요해요").assertExists()
     }
+
+    @Test
+    fun 직접_하기만_기다리면_배지가_직접_해_달라고_한다() {
+        val takeover = ChatItem("m:m11", "m11", null, "pickle", "card", obj("""{"cardId":"t1","bundleRef":"takeover-card@1"}"""), 4)
+        show(listOf(takeover), mapOf("t1" to CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)))
+        rule.onNodeWithText("직접 해 주세요").assertExists()
+        rule.onNodeWithText("내 허락이 필요해요").assertDoesNotExist()
+    }
 }

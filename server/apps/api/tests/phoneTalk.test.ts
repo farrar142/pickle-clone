@@ -62,13 +62,14 @@ describe('연습 전화의 대본과 주인 답', () => {
     expect((await me.post(url, { questionId, text: '아니' })).statusCode).toBe(409);
   });
 
-  it('늦게 온 답은 「다시 걸까요?」 카드가 된다. 지우면 질문 카드의 글도 지운다', async () => {
+  it('늦게 온 답은 전해진 것처럼 보이지 않고 「다시 걸까요?」 카드가 된다. 지우면 질문 카드의 글도 지운다', async () => {
     const me = await user();
     const p = await phone(me.id, 'completed');
     const questionId = await ask(me.id, p.id, 'expired');
     expect((await me.post(`/v1/phone-calls/${p.id}/answer`, { questionId, text: '필요 없어요' })).statusCode).toBe(204);
     const again = (await h.t.db.select().from(phoneCalls).where(eq(phoneCalls.userId, me.id))).find((r) => r.id !== p.id);
     expect(again).toMatchObject({ status: 'awaiting_approval', purpose: '묻기', terms: { people: 2 }, disclose: ['필요 없어요'] });
+    expect((await states(me.id)).find((c) => c.ref === 'phone-question-card@1')!.state).toMatchObject({ status: 'expired', doneText: '상대에게 전하지 못했어요\n내 답: 필요 없어요' });
     expect((await states(me.id)).find((c) => c.ref === 'phone-call-card@2')).toMatchObject({ state: { title: '연습 전화를 걸까요?', body: RECALL_BODY, approveLabel: '연습 전화 걸기', status: 'open' } });
 
     expect((await me.remove(`/v1/phone-calls/${p.id}`)).statusCode).toBe(204);

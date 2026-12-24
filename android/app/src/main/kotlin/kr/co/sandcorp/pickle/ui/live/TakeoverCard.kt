@@ -95,7 +95,7 @@ internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCard
     }
 }
 
-/** 「남은 시간」 한 줄. 상한에 걸리면 이름이 「최대」. 5분 아래면 강조. */
+/** 「남은 시간」 한 줄. 상한에 걸리면 이름이 「최대」. 1분 아래면 강조. */
 @Composable
 private fun TimeRow(seconds: Long, capped: Boolean) {
     val color = if (seconds < SOON_SECONDS) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface

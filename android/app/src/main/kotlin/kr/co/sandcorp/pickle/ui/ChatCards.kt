@@ -112,7 +112,8 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val hold = rememberCardHold(ui.holdMillis)
     if (ui.vault != null && bundle.root?.type == SECRET_FORM) {
         val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
-        Box(Modifier.widthIn(max = PickleTheme.sizes.bubbleMaxWidth).then(hold.modifier)) {
+        // 금고 카드는 허락 카드와 같이 화면 좌우 여백만 둔다.
+        Box(hold.modifier) {
             CompositionLocalProvider(LocalCardArmed provides { hold.armed }) { SecretFormCard(node, ui.vault) }
         }
         return

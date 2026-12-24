@@ -63,8 +63,8 @@ internal fun CardFields(state: CardFieldsState, vault: Vault, enabled: Boolean) 
     @Composable
     fun error(field: CardField) = problems[field]?.let { stringResource(message(field, it)) }
 
-    SecureField(state.number, { state.number = it }, stringResource(R.string.vault_card_number), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.NUMBER) ?: if (state.existing == state.number to state.expiry) stringResource(R.string.vault_card_exists) else null)
-    SecureField(state.expiry, { state.expiry = it }, stringResource(R.string.vault_card_expiry), keyboardType = KeyboardType.Number, enabled = enabled, error = error(CardField.EXPIRY))
+    SecureField(state.number, { state.number = it }, stringResource(R.string.vault_card_number), keyboardType = KeyboardType.Number, shownAs = CARD_NUMBER_GROUPS, enabled = enabled, error = error(CardField.NUMBER) ?: if (state.existing == state.number to state.expiry) stringResource(R.string.vault_card_exists) else null)
+    SecureField(state.expiry, { state.expiry = it }, stringResource(R.string.vault_card_expiry), keyboardType = KeyboardType.Number, shownAs = CARD_EXPIRY_GROUPS, enabled = enabled, error = error(CardField.EXPIRY))
     SecureField(state.cvc, { state.cvc = it }, stringResource(R.string.vault_card_cvc), secret = true, keyboardType = KeyboardType.NumberPassword, enabled = enabled, error = error(CardField.CVC))
     SecureField(state.holder, { state.holder = it }, stringResource(R.string.vault_card_holder), enabled = enabled, error = error(CardField.HOLDER))
 }
