@@ -106,6 +106,16 @@ class SchedulesScreenTest {
     }
 
     @Test
+    fun 일시정지한_예약은_상세에도_상태가_보인다() {
+        routes()
+        show { SchedulesScreen {} }
+        await("약 먹기")
+        rule.onNodeWithText("약 먹기").performClick()
+        await("다시 시작")
+        rule.onNodeWithText("일시정지됨", substring = true).assertExists()
+    }
+
+    @Test
     fun 시각만_고치면_규칙만_보낸다() {
         routes()
         show { SchedulesScreen {} }
