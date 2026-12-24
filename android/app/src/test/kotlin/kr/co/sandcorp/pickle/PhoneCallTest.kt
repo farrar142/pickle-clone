@@ -402,15 +402,13 @@ class PhoneCallCardTest {
     @org.junit.After
     fun down() = server.shutdown()
 
-    @Test
-    fun 카드에_연습_전화와_내용이_보이고_걸기를_승인한다() {
+    private fun show(status: String, statusText: String? = null, file: String = "phone-call-card-2") {
         harness.store.save(StoredSession("access", "refresh", "u1"))
-        server.on("POST", "/v1/actions/a1/approve", "", 204)
-        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/phone-call-card.bundle.json").readText())!!
+        val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/$file.bundle.json").readText())!!
         val state = buildJsonObject {
-            put("actionId", "a1"); put("version", 0); put("title", "연습 전화"); put("body", "실제로 전화가 가지 않아요. 내 앱에서 내가 받아요")
+            put("actionId", "a1"); put("version", 0); put("title", "연습 전화를 걸까요?"); put("body", "실제로 전화가 가지 않아요. 내 앱에서 내가 받아요")
             putJsonArray("rows") { addJsonObject { put("label", "상대"); put("value", "한식당") } }
-            put("approveLabel", "연습 전화 걸기"); put("status", "open"); put("statusText", null as String?)
+            put("approveLabel", "연습 전화 걸기"); put("status", status); put("statusText", statusText)
         }.toValue()
         rule.setContent {
             PickleTheme {
@@ -419,13 +417,48 @@ class PhoneCallCardTest {
                 }
             }
         }
-        rule.onNodeWithText("연습 전화").assertExists()
-        rule.onNodeWithText("한식당").assertExists()
-        rule.onNodeWithText("취소").assertExists()
-        rule.onNodeWithText("연습 전화 걸기").performClick()
+    }
+
+    private fun tap(text: String, path: String) {
+        rule.onNodeWithText(text).performClick()
         rule.waitUntil(5_000) {
             rule.waitForIdle()
-            server.count("/v1/actions/a1/approve") == 1
+            server.count(path) == 1
         }
+    }
+
+    private fun top(text: String) = rule.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun 카드에_머리띠와_내용이_보이고_걸기를_승인한다() {
+        server.on("POST", "/v1/actions/a1/approve", "", 204)
+        show("open")
+        rule.onNodeWithText("허락이 필요해요").assertExists()
+        rule.onNodeWithText("연습 전화를 걸까요?").assertExists()
+        rule.onNodeWithText("한식당").assertExists()
+        assertTrue(top("연습 전화 걸기") < top("걸지 않기"))
+        tap("연습 전화 걸기", "/v1/actions/a1/approve")
+    }
+
+    @Test
+    fun 걸지_않기를_누르면_거절한다() {
+        server.on("POST", "/v1/actions/a1/dismiss", "", 204)
+        show("open")
+        tap("걸지 않기", "/v1/actions/a1/dismiss")
+    }
+
+    @Test
+    fun 실패한_카드는_머리띠와_버튼_없이_결과만_보인다() {
+        show("failed", "오늘 걸 수 있는 횟수를 다 썼어요")
+        rule.onNodeWithText("오늘 걸 수 있는 횟수를 다 썼어요").assertExists()
+        rule.onNodeWithText("허락이 필요해요").assertDoesNotExist()
+        rule.onNodeWithText("연습 전화 걸기").assertDoesNotExist()
+    }
+
+    @Test
+    fun 이미_올라온_옛_판_카드도_거절한다() {
+        server.on("POST", "/v1/actions/a1/dismiss", "", 204)
+        show("open", file = "phone-call-card")
+        tap("취소", "/v1/actions/a1/dismiss")
     }
 }

@@ -1,6 +1,5 @@
 package kr.co.sandcorp.pickle.ui.call
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,10 +15,12 @@ import kr.co.sandcorp.pickle.interpreter.BundleAction
 import kr.co.sandcorp.pickle.interpreter.BundleView
 import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.answerAction
+import kr.co.sandcorp.pickle.ui.BundleCardFrame
+import kr.co.sandcorp.pickle.ui.cardStatus
 import kr.co.sandcorp.pickle.ui.proactive.LocalProactive
 import kr.co.sandcorp.pickle.ui.proactive.ProactiveCard
 
-/** `phone-call-card@1`: 연습 전화 허락 카드(명세 07 §8). */
+/** `phone-call-card`: 연습 전화 허락 카드(명세 07 §8). */
 @Composable
 internal fun PhoneCallCard(card: ProactiveCard) {
     val ui = LocalProactive.current
@@ -37,7 +38,9 @@ internal fun PhoneCallCard(card: ProactiveCard) {
             busy = false
         }
     }
-    Column {
+    // 실패(하루 횟수)는 다시 고를 것이 없어 끝난 카드다.
+    val status = if (card.state.cardStatus() == "open") "open" else "done"
+    BundleCardFrame(status, R.string.card_band_permission) { frame ->
         BundleView(
             card.bundle,
             card.state,
@@ -49,6 +52,7 @@ internal fun PhoneCallCard(card: ProactiveCard) {
                     else -> Unit
                 }
             },
+            frame = frame,
         )
         failed?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     }

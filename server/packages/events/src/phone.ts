@@ -18,6 +18,7 @@ import type { Envelope } from './bus.js';
 import { insertCard, patchCardTx } from './cards.js';
 
 export const PHONE_TITLE = '연습 전화';
+const PHONE_CARD_TITLE = `${PHONE_TITLE}를 걸까요?`;
 export const PHONE_LIMIT_TEXT = '오늘 걸 수 있는 횟수를 다 썼어요';
 
 const HOUR = 60 * 60_000;
@@ -116,13 +117,13 @@ export function phoneCardRows(v: PhoneCardValues): PhoneCallCardState['rows'] {
   ];
 }
 
-/** 허락을 기다리는 전화의 `phone-call-card@1`. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
+/** 허락을 기다리는 전화의 `phone-call-card@2`. 트랜잭션 안에서 부르고 발행은 커밋 뒤. */
 export async function insertPhoneCallCard(tx: DbExecutor, o: { userId: string; phoneCallId: string; values: PhoneCardValues; now: Date; body?: string }): Promise<Envelope[]> {
   const [action] = await tx
     .insert(pendingActions)
     .values({ userId: o.userId, kind: 'phone_call', payload: { phoneCallId: o.phoneCallId }, expiresAt: new Date(o.now.getTime() + PHONE_CARD_TTL_MS) })
     .returning({ id: pendingActions.id });
-  const state: PhoneCallCardState = { actionId: action!.id, version: 0, title: PHONE_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: phoneCardRows(o.values), approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
+  const state: PhoneCallCardState = { actionId: action!.id, version: 0, title: PHONE_CARD_TITLE, body: o.body ?? PHONE_CARD_BODY, rows: phoneCardRows(o.values), approveLabel: PHONE_APPROVE_LABEL, status: 'open', statusText: null };
   return (await insertCard(tx, { userId: o.userId, actionId: action!.id, bundleRef: PHONE_CALL_CARD_REF, state })).envs;
 }
 

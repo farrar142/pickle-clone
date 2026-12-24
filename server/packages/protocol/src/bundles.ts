@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Bundle } from './bundle.js';
-import { PHONE_CALL_CARD_BUNDLE, PHONE_QUESTION_CARD_BUNDLE } from './callBundles.js';
+import { PHONE_CALL_CARD_BUNDLE, PHONE_CALL_CARD_V2_BUNDLE, PHONE_QUESTION_CARD_BUNDLE } from './callBundles.js';
 import { PEER_CARD_BUNDLE, PEER_RESULT_BUNDLE, PEER_CARD_V2_BUNDLE, PEER_RESULT_V2_BUNDLE } from './peerBundles.js';
 import { BRIEFING_CARD_BUNDLE, CALENDAR_ADD_CARD_BUNDLE, CONNECT_CARD_BUNDLE, CONNECT_CARD_V2_BUNDLE, CALENDAR_ADD_CARD_V2_BUNDLE, BRIEFING_CARD_V2_BUNDLE } from './proactiveBundles.js';
 
@@ -632,6 +632,7 @@ export const SERVER_BUNDLES: Readonly<Record<string, Bundle>> = {
   'briefing-card@1': BRIEFING_CARD_BUNDLE,
   'briefing-card@2': BRIEFING_CARD_V2_BUNDLE,
   'phone-call-card@1': PHONE_CALL_CARD_BUNDLE,
+  'phone-call-card@2': PHONE_CALL_CARD_V2_BUNDLE,
   'phone-question-card@1': PHONE_QUESTION_CARD_BUNDLE,
 };
 

@@ -165,7 +165,7 @@ export interface PhoneCallDetail {
   lines: WirePhoneLine[];
 }
 
-/** `phone-call-card@1` 의 상태. */
+/** `phone-call-card@2`(옛 카드는 `@1`)의 상태. */
 export interface PhoneCallCardState {
   actionId: string;
   version: number;
