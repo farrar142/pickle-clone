@@ -145,7 +145,7 @@ flowchart LR
 |---|---|---|
 | 도메인 | 꼭 필요 | DNS 레코드를 직접 넣을 수 있는 것 |
 | 모델 키 | 꼭 필요 | [키와 계정](docs/keys.md#모델). 연습만 하려면 [연습용 모델](#연습용-모델) |
-| 메일 발송 계정(SMTP) | 꼭 필요 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES |
+| 메일 발송 계정(SMTP) | 꼭 필요 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
 | 서버 | 꼭 필요 | 공인 IP 가 있는 리눅스 한 대. Docker(Compose 2.24 이상), Git, `openssl` |
 | 디스크·메모리 | | 서버 이미지와 작업 컴퓨터 이미지로 10GB 안팎. 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB |
 | 앱 빌드 | | JDK 17 이상, Android SDK |
