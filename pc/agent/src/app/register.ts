@@ -2,7 +2,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PairingError, startPairing, type Pairing } from '@pickle/pc-protocol/agent';
 import { serverUrl, type Config } from './config.js';
-import { pinServer, probeCertificate, showFingerprint } from './pin.js';
 
 const POLL_MS = 2000;
 
@@ -16,8 +15,6 @@ export interface RegisterOptions {
   server?: string;
   now?: () => number;
   wait?: (ms: number) => Promise<unknown>;
-  probe?: typeof probeCertificate;
-  pin?: typeof pinServer;
   start?: typeof startPairing;
 }
 
@@ -26,14 +23,6 @@ export async function register(terminal: Terminal, o: RegisterOptions): Promise<
   const wait = o.wait ?? sleep;
   let baseUrl = o.server ? serverUrl(o.server) : null;
   while (!baseUrl) baseUrl = serverUrl(await terminal.ask('서버 주소: '));
-
-  const fingerprint = await (o.probe ?? probeCertificate)(baseUrl);
-  if (fingerprint) {
-    terminal.print(`인증서 지문  ${showFingerprint(fingerprint)}`);
-    const answer = await terminal.ask('서버의 `logs setup` 에 나온 지문과 같나요? (y/n) ');
-    if (answer.trim().toLowerCase() !== 'y') throw new Error('지문이 달라 등록하지 않았어요.');
-    (o.pin ?? pinServer)(fingerprint);
-  }
 
   const start = o.start ?? startPairing;
   for (;;) {
@@ -45,7 +34,7 @@ export async function register(terminal: Terminal, o: RegisterOptions): Promise<
       await wait(POLL_MS);
       try {
         const registration = await pairing.poll();
-        if (registration) return { ...registration, ...(fingerprint ? { pin: fingerprint } : {}) };
+        if (registration) return registration;
       } catch (e) {
         // 연결이 잠깐 끊긴 것은 다시 묻는다. 증명이 틀린 것은 끝낸다.
         if (e instanceof PairingError && /^bad_/.test(e.code)) throw e;
