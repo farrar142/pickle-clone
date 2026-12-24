@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,7 +24,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import app.pickleclone.AccountLogin
@@ -39,6 +37,7 @@ import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
+import app.pickleclone.designsystem.RecoveryCodes
 import kotlinx.coroutines.launch
 
 /** 「로그인」 화면과 「다시 로그인」(로그아웃). null 이면 줄이 없다. */
@@ -140,9 +139,7 @@ fun AccountLoginPage(ui: AccountLoginUi) {
                 is AccountStep.Codes -> {
                     Text(stringResource(R.string.email_codes_title), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.email_codes_warning), style = MaterialTheme.typography.bodyMedium)
-                    SelectionContainer {
-                        Text(step.codes.joinToString("\n"), style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace))
-                    }
+                    RecoveryCodes(step.codes)
                     confirm(R.string.email_saved, true) { login.open(AccountStep.Menu) }
                 }
                 AccountStep.Menu -> Unit
