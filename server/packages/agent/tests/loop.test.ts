@@ -151,8 +151,8 @@ describe('제목: 먼저 한 줄 말한 뒤 작업(F15)', () => {
     expect(got).toEqual([{ finishReason: 'length', text: '' }, { finishReason: 'length', text: '' }]);
   });
   it('끝내 비면 하려던 일의 이모지와 사용자 말의 앞 낱말로 짓는다(고정 「🔎 웹 조사」로 떨어지지 않는다)', () => {
-    expect(keywordTitle(LONG, SEARCH_CALL)).toBe('🔎 2027년 한국 공휴일');
-    expect(keywordTitle('2027년 서울 벚꽃 개화 예상 시기와 명소를 조사해서 문서 하나로 써 줘.', SEARCH_CALL)).toBe('🔎 2027년 서울 벚꽃 개화 예상');
+    expect(keywordTitle(LONG, SEARCH_CALL)).toBe('🔎 2027년 한국 공휴일…');
+    expect(keywordTitle('2027년 서울 벚꽃 개화 예상 시기와 명소를 조사해서 문서 하나로 써 줘.', SEARCH_CALL)).toBe('🔎 2027년 서울 벚꽃 개화 예상…');
     expect(keywordTitle('', SEARCH_CALL)).toBe('🔎 웹 조사');
     expect(keywordTitle('!!!', [{ name: 'file_write', input: { path: 'a.md' } }])).toBe('📄 문서 정리');
   });

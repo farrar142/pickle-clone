@@ -146,14 +146,11 @@ fun MyTab(
     var peerPages by remember { mutableStateOf(emptySet<MyPage>()) }
     val pcs = LocalPcs.current
     var pcsServed by remember { mutableStateOf(false) }
-    /** 「허락」 화면을 연 PC. 뒤로 가면 그 PC 로 돌아간다. */
-    var levelFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val back = {
-        if (page == MyPage.Permission && levelFrom != null) {
-            page = MyPage.Pcs
-            editing = levelFrom
-            levelFrom = null
-        } else if (editing != null) {
+        val open = editing
+        if (page == MyPage.Pcs && open?.startsWith(PC_LEVEL) == true) {
+            editing = open.removePrefix(PC_LEVEL)
+        } else if (open != null) {
             editing = null
         } else {
             page = page?.parent
@@ -189,6 +186,7 @@ fun MyTab(
         else -> SubPage(
             when {
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(R.string.pc_add)
+                p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(R.string.pc_level_title)
                 p == MyPage.Pcs && editing != null -> stringResource(R.string.pc_settings)
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(R.string.vault_card_add)
@@ -214,11 +212,7 @@ fun MyTab(
                 MyPage.Never -> if (contacts != null) NeverPage(contacts)
                 MyPage.Facts -> if (contacts != null) KnownByPickle({ (contacts.service.facts() as? ApiResult.Ok)?.value?.isEmpty() == true }) { FactsPage(contacts) }
                 MyPage.Blocked -> if (contacts != null) BlockedPage(contacts)
-                MyPage.Pcs -> if (pcs != null) PcPages(pcs, editing, { editing = it }) {
-                    levelFrom = editing
-                    editing = null
-                    page = MyPage.Permission
-                }
+                MyPage.Pcs -> if (pcs != null) PcPages(pcs, editing) { editing = it }
                 MyPage.Secrets -> if (vault != null) DeviceLocked(stringResource(p.title), onDenied = { back() }) { SecretItems(vault, editing) { editing = it } }
                 else -> Unit
             }

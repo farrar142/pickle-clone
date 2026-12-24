@@ -18,6 +18,8 @@ export interface TaskCardState {
   declined?: boolean;
   /** `declined` 가운데 사용자가 거절·중단한 것이 아니라 피클이 하지 못하고 끝냈다. */
   unable?: boolean;
+  /** `declined` 일 때 「그만뒀어요」 대신 보이는 말(내 PC 작업). */
+  declinedText?: string;
   /** 완료 화면에서 읽은 주문·예약·신청 번호. */
   receipts?: string[];
   /** PC 에서 명령이 도는 동안 그 PC(「멈추기」를 보인다). */

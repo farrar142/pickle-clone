@@ -1,3 +1,4 @@
+import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 /** 내 PC 에서 하는 도구(명세 08 §7·§12): PC 고르기, 꺼짐 기다림, 명령 승인, 명령 기록, 파일 보관. */
 import { randomUUID } from 'node:crypto';
 import { and, count, eq, lt, sql } from 'drizzle-orm';
@@ -253,6 +254,16 @@ export async function pcStopOf(db: DbExecutor, taskId: string): Promise<PcStop |
   if (rows.some((r) => r.outcome === 'stopped')) return 'stopped';
   if (rows.some((r) => r.outcome === 'unknown')) return 'unknown';
   return rows.some((r) => r.outcome === 'ran' || r.outcome === 'approved' || r.outcome === 'failed') ? 'ran' : 'none';
+}
+
+/**
+ * 내 PC 작업이 하지 않고 끝날 때 카드·푸시가 쓰는 말. PC 작업이 아니면 undefined(「그만뒀어요」 그대로).
+ * [stoppedByUser] 는 「멈추기」로 끝낸 것: 이미 돌았으면 「멈췄어요」, 허락하지 않아 끝났으면 「하지 않았어요」.
+ */
+export async function pcEndedText(db: DbExecutor, taskId: string, stoppedByUser: boolean, acted = false): Promise<string | undefined> {
+  const stop = await pcStopOf(db, taskId);
+  if (stop === undefined) return undefined;
+  return stop === 'stopped' || stop === 'unknown' || (stoppedByUser && (acted || stop === 'ran')) ? PC_STOPPED_TEXT : PC_NOT_DONE_TEXT;
 }
 
 /** 「켜지기를 기다림」 카드를 PC 가 켜졌으면 잇고, 하루가 지났으면 만료한다. */

@@ -1,5 +1,5 @@
 import { autonomyName } from '@pickle/agent';
-import { isAutonomyLevel } from '@pickle/protocol';
+import { isAutonomyLevel, PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 import type { PermissionCardState, TaskCardState } from '@pickle/events';
 import type { VaultCardState, VaultForm } from '@pickle/vault';
 import type { WireMessage } from '@pickle/protocol';
@@ -227,17 +227,20 @@ const PC_STOP_TEXT: Record<PcStop, string> = {
   none: 'PC 에서 실행한 것은 없어요.',
 };
 
+/** 답 문장의 주어. 말줄임표로 잘린 제목은 넣지 않는다. */
+const taskSubject = (title: string): string => (title.endsWith('…') ? '그 일은' : `「${title}」 일은`);
+
 export const stoppedText = (title: string, all: readonly string[], unsure = false, unsent = false, pc?: PcStop): string => {
   const actions = all.filter((a) => !VAGUE_ACTIONS.has(a));
-  if (pc) return `「${title}」 일은 ${pc === 'none' && actions.length === 0 ? '그만뒀어요' : '여기서 멈췄어요'}. ${PC_STOP_TEXT[pc]}${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`;
+  if (pc) return `${taskSubject(title)} ${pc === 'none' && actions.length === 0 ? PC_NOT_DONE_TEXT : PC_STOPPED_TEXT}. ${PC_STOP_TEXT[pc]}${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`;
   // 승인 전에 그만뒀으면 주문됐을 수도 있게 읽히지 않게 분명히 말한다.
-  if (unsent && !unsure) return `「${title}」 일은 그만뒀어요. 주문하지 않았어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`;
-  if (!unsure && all.length > 0 && actions.length === 0) return `「${title}」 일은 여기서 멈췄어요. 주문이 들어간 것은 확인되지 않았어요.`;
+  if (unsent && !unsure) return `${taskSubject(title)} 그만뒀어요. 주문하지 않았어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`;
+  if (!unsure && all.length > 0 && actions.length === 0) return `${taskSubject(title)} 여기서 멈췄어요. 주문이 들어간 것은 확인되지 않았어요.`;
   return unsure
-    ? `「${title}」 일은 여기서 멈췄어요. 마지막으로 누르거나 입력한 것이 됐는지는 확인하지 못했어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`
+    ? `${taskSubject(title)} 여기서 멈췄어요. 마지막으로 누르거나 입력한 것이 됐는지는 확인하지 못했어요.${actions.length ? `\n그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}` : ''}`
     : actions.length === 0
-    ? `「${title}」 일은 그만뒀어요. 사이트에서 누르거나 입력한 것은 없어요.`
-    : `「${title}」 일은 여기서 멈췄어요. 그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}`;
+    ? `${taskSubject(title)} 그만뒀어요. 사이트에서 누르거나 입력한 것은 없어요.`
+    : `${taskSubject(title)} 여기서 멈췄어요. 그 전에 이미 한 것은 이래요.\n${actions.map((a) => `- ${a}`).join('\n')}`;
 };
 
 export const INTERRUPTED_CALL_TEXT = '사용자가 그만두거나 바꾸라고 말해 실행하지 않았다.';
@@ -252,13 +255,14 @@ export const STOP_NOTICE =
   '[그만둠] 사용자가 그만두라고 했다. 더 실행하지 않는다. 지금까지 실제로 한 일과 하지 않은 일을 사실대로 짧게 말한다. 되돌릴 수 없는 일(주문·전송 등)이 이미 됐으면 됐다고 말하고 end_declined 를 부르지 않는다. 아니면 end_declined 를 부른다.';
 
 /** 「전부 취소해」로 함께 닫은 일들의 안내 하나. */
-export const allStoppedText = (stopped: ReadonlyArray<{ title: string; actions: readonly string[]; unsent: boolean }>): string => {
-  if (stopped.length === 1) return stoppedText(stopped[0]!.title, stopped[0]!.actions, false, stopped[0]!.unsent);
+export const allStoppedText = (stopped: ReadonlyArray<{ title: string; actions: readonly string[]; unsent: boolean; pc?: PcStop }>): string => {
+  if (stopped.length === 1) return stoppedText(stopped[0]!.title, stopped[0]!.actions, false, stopped[0]!.unsent, stopped[0]!.pc);
   // 누르거나 입력한 것이 없는 일은 제목만 모으고, 있는 일은 그 내역을 따로 적는다. 같은 줄은 수를 적어 한 번만 쓴다.
-  const clean = stopped.filter((s) => s.actions.length === 0);
-  const rest = counted(stopped.filter((s) => s.actions.length > 0).map((s) => stoppedText(s.title, s.actions, false, s.unsent))).map(([text, n]) => (n > 1 ? `${text}\n(같은 일 ${n}건)` : text));
+  const clean = stopped.filter((s) => s.actions.length === 0 && !s.pc);
+  const rest = counted(stopped.filter((s) => s.actions.length > 0 || s.pc).map((s) => stoppedText(s.title, s.actions, false, s.unsent, s.pc))).map(([text, n]) => (n > 1 ? `${text}\n(같은 일 ${n}건)` : text));
   const titles = counted(clean.map((s) => s.title)).map(([title, n]) => `「${title}」${n > 1 ? ` ${n}건` : ''}`);
-  const head = clean.length > 0 ? [`${titles.join(', ')} 일은 그만뒀어요. ${clean.every((s) => s.unsent) ? '주문하지 않았어요.' : '사이트에서 누르거나 입력한 것은 없어요.'}`] : [];
+  const subject = clean.some((s) => s.title.endsWith('…')) ? `맡긴 일 ${clean.length}건은` : `${titles.join(', ')} 일은`;
+  const head = clean.length > 0 ? [`${subject} 그만뒀어요. ${clean.every((s) => s.unsent) ? '주문하지 않았어요.' : '사이트에서 누르거나 입력한 것은 없어요.'}`] : [];
   return [...head, ...rest].join('\n');
 };
 

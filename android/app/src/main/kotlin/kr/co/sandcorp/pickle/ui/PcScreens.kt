@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -26,6 +28,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -44,7 +47,6 @@ import kr.co.sandcorp.pickle.designsystem.AddButton
 import kr.co.sandcorp.pickle.designsystem.BottomDock
 import kr.co.sandcorp.pickle.designsystem.ButtonKind
 import kr.co.sandcorp.pickle.designsystem.Chevron
-import kr.co.sandcorp.pickle.designsystem.EmptyView
 import kr.co.sandcorp.pickle.designsystem.ErrorBox
 import kr.co.sandcorp.pickle.designsystem.ListRow
 import kr.co.sandcorp.pickle.designsystem.ResultKind
@@ -60,6 +62,7 @@ import kr.co.sandcorp.pickle.designsystem.SectionTitle
 import kr.co.sandcorp.pickle.designsystem.Text
 import kr.co.sandcorp.pickle.designsystem.breakAtSeparators
 import kr.co.sandcorp.pickle.protocol.ApiResult
+import kr.co.sandcorp.pickle.protocol.PC_LEVELS
 import kr.co.sandcorp.pickle.protocol.PcAdd
 import kr.co.sandcorp.pickle.protocol.PcCommand
 import kr.co.sandcorp.pickle.protocol.PcItem
@@ -93,6 +96,9 @@ val LocalPcs = staticCompositionLocalOf<PcUi?> { null }
 
 internal const val PC_NEW = "new"
 
+/** 이 뒤에 PC 의 id 를 붙이면 그 PC 의 허락 수준을 고르는 화면. */
+internal const val PC_LEVEL = "level/"
+
 private const val MAX_PC_NAME = 20
 
 private fun levelName(level: String): Int = when (level) {
@@ -101,9 +107,9 @@ private fun levelName(level: String): Int = when (level) {
     else -> R.string.permission_always
 }
 
-/** 목록·추가·상세. [open] 은 [PC_NEW] 이거나 연 PC 의 id. */
+/** 목록·추가·상세·허락 수준. [open] 은 [PC_NEW], [PC_LEVEL] 이 붙은 id, 연 PC 의 id 중 하나. */
 @Composable
-internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit, onLevel: () -> Unit) {
+internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
     var items by remember { mutableStateOf<List<PcItem>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -120,16 +126,26 @@ internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit, onLevel
             else Progress(Modifier.align(Alignment.Center))
         }
         open == PC_NEW -> AddPc(ui, list.map { it.name }) { onOpen(null) }
+        open?.startsWith(PC_LEVEL) == true -> {
+            val item = list.firstOrNull { it.view.id == open.removePrefix(PC_LEVEL) }
+            val record = item?.record
+            if (item != null && record != null) PcLevel(ui, item, record.level) { onOpen(item.view.id) }
+        }
         open != null -> {
             val item = list.firstOrNull { it.view.id == open }
             // 방금 추가했거나 끊은 것은 다시 읽기 전의 목록에 없을 수 있다.
-            if (item != null) PcDetail(ui, item, list, { attempt++ }, onLevel) { onOpen(null) }
-        }
-        list.isEmpty() -> Column(Modifier.fillMaxSize()) {
-            EmptyView(stringResource(R.string.pc_empty), Modifier.weight(1f))
-            AddButton(stringResource(R.string.pc_add), { onOpen(PC_NEW) })
+            if (item != null) PcDetail(ui, item, list, { attempt++ }, { onOpen(PC_LEVEL + item.view.id) }) { onOpen(null) }
         }
         else -> LazyColumn(Modifier.fillMaxSize()) {
+            // 「연결된 앱」의 연결 구역과 같은 배치: 구역 제목, 빈 상태 한 줄, 바로 아래 추가 버튼.
+            item { SectionTitle(stringResource(R.string.pc_linked)) }
+            if (list.isEmpty()) item {
+                Text(
+                    stringResource(R.string.pc_empty),
+                    Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             items(list, key = { it.view.id }) { pc ->
                 ListRow(pc.name, detail = connectionText(pc), onClick = { onOpen(pc.view.id) }, trailing = { Chevron() })
             }
@@ -210,9 +226,6 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
     var nameError by remember { mutableStateOf<Int?>(null) }
     var error by remember { mutableStateOf<Int?>(null) }
     var confirming by remember { mutableStateOf(false) }
-    var level by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(ui) { level = ui.level() }
-    LaunchedEffect(ui) { ui.levelChanges.collect { level = it } }
     val scope = rememberCoroutineScope()
     val record = pc.record
 
@@ -251,22 +264,7 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
         }
         SectionTitle(stringResource(R.string.pc_status))
         ListRow(connectionText(pc))
-        if (record != null) {
-            // 상한은 자율 수준을 따른다(명세 08 §8): 바꾸는 곳은 「허락」 화면이다.
-            ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)), onClick = onLevel, trailing = { Chevron() })
-            val target = level
-            if (target != null && ui.links.isRaise(record, target)) {
-                ListRow(stringResource(R.string.pc_level_mine), detail = stringResource(levelName(target)), onClick = onLevel, trailing = { Chevron() })
-                Box(side) {
-                    PickleButton(
-                        stringResource(R.string.pc_apply_level),
-                        { run { if (ui.links.raise(listOf(pc), target)) reload() else error = R.string.pc_save_failed } },
-                        Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                    )
-                }
-            }
-        }
+        if (record != null) ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)), onClick = onLevel, trailing = { Chevron() })
         error?.let { Box(side) { ErrorBox(stringResource(it)) } }
         PcCommandHistory(ui, pc.view.id)
         Box(side) {
@@ -285,6 +283,77 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
             message = stringResource(R.string.pc_disconnect_message),
             dismiss = stringResource(R.string.cancel),
             danger = true,
+        )
+    }
+}
+
+/**
+ * 이 PC 의 허락 수준(명세 08 §8). 고르면 서명해 보내고 [onDone]. 피클 전체의 수준보다 높은 것은 PC 에서 효과가 없어 고를 수 없다.
+ */
+@Composable
+private fun PcLevel(ui: PcUi, pc: PcItem, current: String, onDone: () -> Unit) {
+    var overall by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(ui, attempt) {
+        val level = ui.level()
+        overall = level
+        failed = level == null
+    }
+    LaunchedEffect(ui) { ui.levelChanges.collect { overall = it; failed = false } }
+    val scope = rememberCoroutineScope()
+    val ceiling = overall
+    if (ceiling == null) {
+        Box(Modifier.fillMaxSize()) {
+            if (failed) LoadFailed(stringResource(R.string.permission_load_error), { failed = false; attempt++ })
+            else Progress(Modifier.align(Alignment.Center))
+        }
+        return
+    }
+
+    fun choose(level: String) {
+        busy = true
+        saveFailed = false
+        scope.launch {
+            if (ui.links.choose(pc, level, ceiling)) onDone() else saveFailed = true
+            busy = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        for (level in PC_LEVELS) {
+            val selected = level == current
+            val allowed = PC_LEVELS.indexOf(level) <= PC_LEVELS.indexOf(ceiling)
+            ListRow(
+                stringResource(levelName(level)),
+                Modifier.selectable(selected = selected, enabled = allowed && !busy, role = Role.RadioButton) {
+                    when {
+                        selected -> onDone()
+                        PC_LEVELS.indexOf(level) > PC_LEVELS.indexOf(current) -> confirming = level
+                        else -> choose(level)
+                    }
+                },
+                detail = if (allowed) null else stringResource(R.string.pc_level_above),
+                enabled = allowed,
+                trailing = { RadioButton(selected = selected, onClick = null, enabled = allowed) },
+            )
+        }
+        if (saveFailed) ErrorBox(stringResource(R.string.pc_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
+    }
+    confirming?.let { level ->
+        PickleConfirmDialog(
+            title = stringResource(R.string.pc_level_raise_title, pc.name),
+            confirm = stringResource(R.string.pc_level_raise),
+            onConfirm = {
+                confirming = null
+                choose(level)
+            },
+            onDismiss = { confirming = null },
+            message = stringResource(R.string.pc_apply_message, stringResource(levelName(level))),
+            dismiss = stringResource(R.string.cancel),
         )
     }
 }
@@ -316,7 +385,7 @@ private fun PcCommandHistory(ui: PcUi, pcId: String) {
         val exit = command.exitCode?.takeIf { it != 0 }?.let { stringResource(R.string.pc_exit_code, it) }
         val whenText = createdLabel(command.createdAt)
         Column(side, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
-            ResultLine(kind, listOfNotNull(stringResource(outcome), exit, whenText).joinToString(" · "))
+            ResultLine(kind, listOfNotNull(command.statusText ?: stringResource(outcome), exit, whenText).joinToString(" · "))
             val detail = revealText(command.detail)
             Text(breakAtSeparators(detail).text, Modifier.clearAndSetSemantics { text = AnnotatedString(detail.text) }, style = MaterialTheme.typography.bodyMedium)
         }

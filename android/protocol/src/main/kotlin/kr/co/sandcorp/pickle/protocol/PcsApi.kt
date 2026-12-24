@@ -52,6 +52,8 @@ data class PcCommand(
     val createdAt: String,
     /** `failed` 의 갈래: `stopped`(멈춤)·`unknown`(결과 모름). */
     val end: String? = null,
+    /** 하지 않았거나 멈춘 명령의 상태 말. 서버가 카드·답과 같은 말을 준다. */
+    val statusText: String? = null,
 )
 
 @Serializable

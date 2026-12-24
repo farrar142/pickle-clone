@@ -1,3 +1,4 @@
+import { PC_NOT_DONE_TEXT, PC_STOPPED_TEXT } from '@pickle/protocol';
 import { and, desc, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { pcCommands, pcPairings, pcs, tasks, users } from '@pickle/db';
@@ -52,8 +53,11 @@ function pcName(raw: unknown): string {
 
 /** 등록 API(명세 08 §5·§14). `PC_USER_IDS` 가 비면 모두 404. */
 /** 멈춤·결과 모름은 `end` 로 말한다: 모르는 앱은 `failed` 로 보인다(성공으로 보이면 안 된다). */
-const commandOutcome = (outcome: string): Pick<PcCommandListResponse['items'][number], 'outcome' | 'end'> =>
-  outcome === 'stopped' || outcome === 'unknown' ? { outcome: 'failed', end: outcome } : { outcome: outcome as PcCommandListResponse['items'][number]['outcome'] };
+const commandOutcome = (outcome: string): Pick<PcCommandListResponse['items'][number], 'outcome' | 'end' | 'statusText'> => {
+  if (outcome === 'unknown') return { outcome: 'failed', end: outcome };
+  if (outcome === 'stopped') return { outcome: 'failed', end: outcome, statusText: PC_STOPPED_TEXT };
+  return { outcome: outcome as PcCommandListResponse['items'][number]['outcome'], ...(outcome === 'rejected' ? { statusText: PC_NOT_DONE_TEXT } : {}) };
+};
 
 export function registerPcRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, config, now } = ctx;

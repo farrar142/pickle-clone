@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -178,14 +180,13 @@ class PcScreenTest {
         await("PC 프로그램을 새로 받아 주세요")
         save("pc-04-unknown$suffix")
         rule.onNodeWithContentDescription("뒤로").performClick()
-        level = "ask_when_needed"
         tap("거실")
-        await("PC 에도 적용")
+        await("허락 수준")
         save("pc-05-detail$suffix")
         await("종료 코드 1", substring = true)
-        rule.onNodeWithText("하지 않기", substring = true).performScrollTo()
+        rule.onNodeWithText("하지 않았어요", substring = true).performScrollTo()
         save("pc-08-history$suffix")
-        rule.onNodeWithText("멈춤", substring = true).assertExists()
+        rule.onNodeWithText("멈췄어요", substring = true).assertExists()
         tap("연결 끊기")
         await("「거실」 연결을 끊을까요?")
         save("pc-06-disconnect$suffix")
@@ -236,16 +237,43 @@ class PcScreenTest {
         rule.waitUntil(5_000) { server.caps.singleOrNull()?.cap?.level == "ask_irreversible" }
     }
 
-    @Test
-    fun 허락_수준_줄은_허락_화면으로_가고_뒤로_오면_그_PC_다() {
+    private fun openLevel(overall: String, record: String) {
+        level = overall
         known("pc-1", "거실", online = true)
+        store.put(store.map.getValue("pc-1").copy(level = record))
         show()
         openPcs()
         tap("거실")
         tap("허락 수준")
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText("PC 설정")).fetchSemanticsNodes().isEmpty() }
-        rule.onNodeWithContentDescription("뒤로").performClick()
+        await("이 PC 의 허락 수준")
+        await("필요할 때만 허락 받기")
+    }
+
+    @Test
+    fun 허락_수준은_이_PC_의_것을_고르고_올릴_때_한_번_묻는다() {
+        openLevel(overall = "ask_irreversible", record = "ask_always")
+        rule.onNodeWithText("매번 허락 받기").assertIsSelected()
+        rule.onNodeWithText("필요할 때만 허락 받기").assertIsNotEnabled()
+        rule.onNodeWithText("전체 허락 수준보다 높아요", substring = true).assertExists()
+        save("pc-09-level")
+        tap("되돌리기 힘든 일만 허락 받기")
+        await("「거실」의 허락 수준을 올릴까요?")
+        save("pc-10-level-raise")
+        assertEquals(0, server.caps.size)
+        tap("올리기")
         await("PC 설정")
-        await("연결 끊기")
+        await("되돌리기 힘든 일만 허락 받기")
+        assertEquals("ask_irreversible", server.caps.single().cap.level)
+    }
+
+    @Test
+    fun 낮추면_바로_서명하고_앱을_열_때_다시_묻지_않는다() {
+        openLevel(overall = "ask_when_needed", record = "ask_irreversible")
+        tap("매번 허락 받기")
+        await("PC 설정")
+        assertEquals("ask_always", server.caps.single().cap.level)
+        assertEquals("ask_when_needed", store.map.getValue("pc-1").declined)
+        rule.onNodeWithContentDescription("뒤로").performClick()
+        await("연결한 PC")
     }
 }

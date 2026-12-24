@@ -158,6 +158,7 @@ describe('PC 에서 하는 일', () => {
     await resumeTask(deps(), taskId, await answer(userId, taskId, 'deny', true));
     expect((await commands(taskId)).map((c) => [c.tool, c.outcome])).toEqual([['pc_run', 'rejected']]);
     expect(scripted.seen.at(-1)!.json).not.toContain('가짜 PC 에서 실행');
+    expect(await taskCard(taskId)).toMatchObject({ declinedText: '하지 않았어요' });
   });
 
   it('켜진 PC 가 여럿이면 고르게 하고, 고른 PC 에서 한다', async () => {
@@ -224,7 +225,7 @@ describe('PC 에서 하는 일', () => {
     await runTask(deps(), taskId);
     expect(aborted).toBe(true);
     expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded' });
-    expect(await taskCard(taskId)).toMatchObject({ declined: true });
+    expect(await taskCard(taskId)).toMatchObject({ declined: true, declinedText: '멈췄어요' });
   });
 
   it('멈춘 명령도 기록에 남는다', async () => {
