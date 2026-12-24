@@ -123,6 +123,9 @@ jobs:
       - name: APK 빌드
         working-directory: android
         env:
+          PICKLE_REQUIRE_IDENTITY: "true"
+          PICKLE_APPLICATION_ID: ${{ secrets.PICKLE_APPLICATION_ID }}
+          PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL }}
           PICKLE_VERSION_CODE: ${{ github.run_number }}
           PICKLE_STAGING_URL: ${{ secrets.STAGING_SERVER_URL }}
           PICKLE_LIVE_URL: ${{ secrets.LIVE_URL }}
@@ -132,6 +135,21 @@ jobs:
           PICKLE_KEY_ALIAS: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
           PICKLE_KEY_PASSWORD: ${{ steps.secrets.outputs.signed == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: ./gradlew --no-daemon assembleProdRelease assembleStagingRelease assembleSelfRelease
+      # 비밀에 오타가 있어도 다른 앱이 나가지 않게, 올리기 전에 마지막 릴리스의 APK 와 같은 앱인지 본다.
+      - name: 직전 릴리스와 같은 앱인지
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PICKLE_SERVER_URL: ${{ secrets.PICKLE_SERVER_URL }}
+          STAGING_SERVER_URL: ${{ secrets.STAGING_SERVER_URL }}
+        run: |
+          last="$(gh release list --limit 100 --json tagName -q '.[].tagName' | sed -n 's/^android-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
+          if [ -z "$last" ]; then echo "직전 릴리스가 없어 비교하지 않는다"; exit 0; fi
+          mkdir "$RUNNER_TEMP/previous"
+          gh release download "android-$last" --dir "$RUNNER_TEMP/previous" --pattern '*.apk'
+          out=android/app/build/outputs/apk
+          bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-0.1.$last.apk" "$out/prod/release/app-prod-release.apk" "$PICKLE_SERVER_URL"
+          bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-staging-0.1.$last.apk" "$out/staging/release/app-staging-release.apk" "$STAGING_SERVER_URL"
+          bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-self-0.1.$last.apk" "$out/self/release/app-self-release.apk"
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

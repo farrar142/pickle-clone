@@ -18,8 +18,17 @@ val envKeyAlias = providers.environmentVariable("PICKLE_KEY_ALIAS").orNull
 val envKeyPassword = providers.environmentVariable("PICKLE_KEY_PASSWORD").orNull
 val hasReleaseKey = listOf(keystoreFile, keystorePassword, envKeyAlias, envKeyPassword).all { !it.isNullOrBlank() }
 
-// 서버 주소는 빌드 설정으로 바꾼다: -Ppickle.serverUrl=http://127.0.0.1:8080 또는 환경 변수 PICKLE_SERVER_URL.
-val serverUrl = (providers.gradleProperty("pickle.serverUrl").orNull ?: providers.environmentVariable("PICKLE_SERVER_URL").orNull ?: "https://pickle.sandcorp.co.kr").trimEnd('/')
+// 설치 ID 와 서버 주소는 저장소에 중립 값만 둔다. 배포하는 값은 -Ppickle.applicationId·-Ppickle.serverUrl 또는 환경 변수
+// PICKLE_APPLICATION_ID·PICKLE_SERVER_URL 로 넣는다(google-services.json 을 쓰면 그 패키지 이름과 같아야 한다).
+// 릴리스 워크플로는 PICKLE_REQUIRE_IDENTITY=true 로 돌려, 값이 비면 중립 기본값의 다른 앱을 내지 않고 실패한다.
+val requireIdentity = providers.environmentVariable("PICKLE_REQUIRE_IDENTITY").orNull == "true"
+fun identity(property: String, variable: String, fallback: String): String =
+    (providers.gradleProperty(property).orNull ?: providers.environmentVariable(variable).orNull)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: if (requireIdentity) throw GradleException("$variable 가 비어 있다") else fallback
+// 설치된 앱의 기준 ID. 업데이트 전에 만든 홈 화면 아이콘·알림이 가리키는 이름을 여기서 만든다(.staging·.self 접미사는 붙지 않는다).
+// 코드 패키지(namespace)와 달라야 런처 alias 이름이 화면 클래스와 겹치지 않는다.
+val baseApplicationId = identity("pickle.applicationId", "PICKLE_APPLICATION_ID", "app.pickleclone.android")
+val serverUrl = identity("pickle.serverUrl", "PICKLE_SERVER_URL", "https://pickle.example.com").trimEnd('/')
 val serverUri = URI(serverUrl)
 // 스테이징 주소는 저장소에 두지 않는다: 환경 변수 PICKLE_STAGING_URL(CI 는 Secret STAGING_SERVER_URL) 또는 -Ppickle.stagingUrl.
 val stagingServerUrl = (providers.gradleProperty("pickle.stagingUrl").orNull ?: providers.environmentVariable("PICKLE_STAGING_URL").orNull ?: "http://staging.example.test:55400").trimEnd('/')
@@ -41,9 +50,6 @@ File(stagingResDir, "xml").apply { mkdirs() }.resolve("network_security_config.x
 </network-security-config>
 """,
 )
-
-// 설치된 앱의 기준 ID. 업데이트 전에 만든 홈 화면 아이콘·알림이 가리키는 이름을 여기서 만든다(.staging·.self 접미사는 붙지 않는다).
-val baseApplicationId = "kr.co.sandcorp.pickle"
 
 android {
     namespace = "app.pickleclone"
