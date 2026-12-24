@@ -32,6 +32,13 @@ import kr.co.sandcorp.pickle.protocol.ApiResult
 import kr.co.sandcorp.pickle.protocol.BlockedPerson
 import kr.co.sandcorp.pickle.protocol.Fact
 import kr.co.sandcorp.pickle.protocol.NeverItem
+import androidx.compose.foundation.layout.Arrangement
+import kr.co.sandcorp.pickle.designsystem.ButtonKind
+import kr.co.sandcorp.pickle.designsystem.EmptyView
+import kr.co.sandcorp.pickle.designsystem.ErrorBox
+import kr.co.sandcorp.pickle.designsystem.ListRow
+import kr.co.sandcorp.pickle.designsystem.PickleButton
+import kr.co.sandcorp.pickle.designsystem.PickleField
 
 private const val NEVER_MAX = 100
 
@@ -67,28 +74,25 @@ internal fun NeverPage(ui: ContactsUi) {
     var removed by remember { mutableStateOf(listOf<NeverItem>()) }
     Column(Modifier.fillMaxSize().imePadding()) {
         LoadContent(loader, R.string.list_failed) { items ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(input, { input = it.take(NEVER_MAX) }, singleLine = true, modifier = Modifier.weight(1f))
-                TextButton(onClick = { change({ ui.service.addNever(input.trim()) }) { input = "" } }, enabled = input.isNotBlank()) {
-                    Text(stringResource(R.string.contact_add))
-                }
-            }
-            if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
-            for (item in removed) {
-                PeerRow(item.text, stringResource(R.string.never_removed)) {
-                    TextButton(onClick = { change({ ui.service.addNever(item.text) }) { removed = removed - item } }) {
-                        Text(stringResource(R.string.never_undo))
-                    }
-                }
+            val inset = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)
+            Column(inset.padding(top = PickleTheme.spacing.sm), verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
+                PickleField(input, { input = it.take(NEVER_MAX) }, label = stringResource(R.string.my_never), showLabel = false)
+                PickleButton(stringResource(R.string.contact_add), { change({ ui.service.addNever(input.trim()) }) { input = "" } }, Modifier.fillMaxWidth(), enabled = input.isNotBlank())
+                if (change.failed) ErrorBox(stringResource(R.string.error_save_failed))
             }
             if (items.isEmpty() && removed.isEmpty()) {
-                Centered(stringResource(R.string.never_empty))
+                EmptyView(stringResource(R.string.never_empty))
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     items(items, key = { it.id }) { item ->
-                        PeerRow(item.text) {
-                            TextButton(onClick = { change({ ui.service.deleteNever(item.id) }) { removed = removed + item } }) { Text(stringResource(R.string.contact_delete)) }
-                        }
+                        ListRow(item.text, trailing = {
+                            PickleButton(stringResource(R.string.contact_delete), { change({ ui.service.deleteNever(item.id) }) { removed = removed + item } }, kind = ButtonKind.TextDanger)
+                        })
+                    }
+                    items(removed, key = { "removed:${it.id}" }) { item ->
+                        ListRow(item.text, detail = stringResource(R.string.never_removed), trailing = {
+                            PickleButton(stringResource(R.string.never_undo), { change({ ui.service.addNever(item.text) }) { removed = removed - item } }, kind = ButtonKind.Text)
+                        })
                     }
                 }
             }
@@ -102,14 +106,14 @@ internal fun BlockedPage(ui: ContactsUi) {
     val loader = rememberLoad<List<BlockedPerson>>(Unit) { ui.service.blocks() }
     val change = rememberChanges(loader.reload)
     Column(Modifier.fillMaxSize()) {
-        if (change.failed) ErrorText(stringResource(R.string.error_save_failed))
+        if (change.failed) ErrorBox(stringResource(R.string.error_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
         LoadContent(loader, R.string.list_failed) { people ->
-            if (people.isEmpty()) return@LoadContent Centered(stringResource(R.string.blocked_empty))
+            if (people.isEmpty()) return@LoadContent EmptyView(stringResource(R.string.blocked_empty))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(people, key = { it.id }) { p ->
-                    PeerRow(p.name) {
-                        TextButton(onClick = { change({ ui.service.unblock(p.id) }) {} }) { Text(stringResource(R.string.blocked_unblock)) }
-                    }
+                    ListRow(p.name, trailing = {
+                        PickleButton(stringResource(R.string.blocked_unblock), { change({ ui.service.unblock(p.id) }) {} }, kind = ButtonKind.Text)
+                    })
                 }
             }
         }
