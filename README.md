@@ -133,7 +133,22 @@ sequenceDiagram
 | 메모리 | 서버 컨테이너가 약 400MB. Docker Desktop, 로컬 모델, 작업 컴퓨터(일 하나에 최대 1.5GB)는 따로 |
 | 디스크 | 서버 이미지 약 1.5GB와 빌드 중간 파일. 작업 컴퓨터를 켜면 약 4GB 더 |
 | 폰 | 안드로이드 8 이상 폰이나 에뮬레이터 |
-| 모델 | 아래 넷 중 하나 |
+| 모델 | 아래 [키와 계정](#준비할-키와-계정) 가운데 모델 하나 |
+
+### 준비할 키와 계정
+
+**키 없이** 연습용 모델이나 로컬 모델로 띄워 대화하고, 내 PC 를 잇는 데까지 된다. 발급 순서는 [키와 계정 만들기](docs/keys.md), 넣은 값 확인은 `docker compose -f compose.self.yaml run --rm worker keys-check`.
+
+| 이름 | 무엇에 | 꼭 필요한가 | 비용·카드 | `.env` 의 이름 | 안내 |
+|---|---|---|---|---|---|
+| Anthropic API 키 | 모델 | 모델 넷 중 하나면 된다 | 유료, 결제 등록 | `ANTHROPIC_API_KEY` | [발급](docs/keys.md#anthropic-api-키) |
+| 내 Claude 구독 | 모델 | 〃 | 구독료 안, 구독 한도를 쓴다 | `CLAUDE_CODE_OAUTH_TOKEN` | [발급](docs/keys.md#내-claude-구독) |
+| Gemini API 키 | 모델 | 〃 | 무료 한도 있음 | `GEMINI_API_KEY`, `GEMINI_USER_IDS` | [발급](docs/keys.md#gemini-api-키) |
+| 로컬 모델(Ollama) | 모델 | 〃 | 무료, 키 없음 | `LOCAL_MODEL_URL` 등 | [설정](docs/keys.md#로컬-모델ollama) |
+| Google Cloud OAuth | 구글 메일·일정 | 셀프 서버에서는 아직 안 켜짐 | API 기본 한도 무료 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | [발급](docs/keys.md#google-cloud구글-메일일정-연결) |
+| Firebase | 푸시 알림 | 〃 (없으면 앱을 열어야 보인다) | 무료, 카드 없음 | `FCM_SERVICE_ACCOUNT_JSON` | [발급](docs/keys.md#firebase푸시-알림) |
+| 네이버 애플리케이션 비밀번호 | 네이버 메일 | 〃 | 무료 | (앱 화면에서 넣는다) | [발급](docs/keys.md#네이버-메일애플리케이션-비밀번호) |
+| SMTP·외부 OIDC | 가입 메일·로그인 | 만드는 중 | | | [자리](docs/keys.md#메일-보내기smtp와-외부-로그인oidc) |
 
 ### 1. 받기
 

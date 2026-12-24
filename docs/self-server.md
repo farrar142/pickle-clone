@@ -63,7 +63,7 @@ ANTHROPIC_API_KEY=fake-dev-llm-key
 DEV_LLM_ALLOW=1
 ```
 
-`.env` 는 남에게 보내지 않는다.
+`.env` 는 남에게 보내지 않는다. 키 발급 순서와 넣은 값 확인은 [키와 계정 만들기](keys.md).
 
 ## 3. 띄우기
 

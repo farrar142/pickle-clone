@@ -1,0 +1,103 @@
+# 키와 계정 만들기
+
+`.env`(`pickle-clone` 폴더)에 넣은 값이 맞는지는 서버를 띄운 뒤 확인한다. 값은 찍지 않는다.
+
+```sh
+docker compose -f compose.self.yaml run --rm worker keys-check
+```
+
+```
+됨       Anthropic API 키
+안 넣음  내 Claude 구독(모델 다리)
+안 넣음  로컬 모델(Ollama)
+안 넣음  Gemini API 키
+```
+
+지금은 모델 열쇠를 본다.
+
+## 새 나가지 않게
+
+- `.env`, 서비스 계정 열쇠 파일, `google-services.json` 은 커밋하지 않는다(`.gitignore` 에 있다). 저장소 폴더 밖에 두는 것이 가장 안전하다.
+- 열쇠를 커밋·채팅·화면 공유로 내보냈으면 **지우는 것으로 끝내지 말고 바로 발급한 곳에서 폐기하고 새로 만든다.** Git 기록과 남이 받아 간 사본에는 남는다.
+- 이 문서의 `…-fake-…`, `<…>` 는 가짜 자리값이다.
+
+## 모델
+
+아래 가운데 하나면 된다.
+
+### Anthropic API 키
+
+1. [Claude Console](https://console.anthropic.com/) 에 가입하고 결제 수단(크레딧)을 등록한다. 유료다([요금](https://www.anthropic.com/pricing#api)).
+2. 「API Keys」에서 「Create Key」. 값은 한 번만 보인다.
+3. `.env`:
+
+```
+ANTHROPIC_API_KEY=sk-ant-fake-0000
+```
+
+`ANTHROPIC_BASE_URL` 은 같은 꼴의 다른 주소(프록시)를 쓸 때만 넣는다. 조직의 워크로드 신원 연동(`AI_IDENTITY_*`, `AI_FEDERATION_RULE_ID` 등)은 셀프 서버에서 쓰지 않는다.
+
+### 내 Claude 구독
+
+[모델 다리](model-bridge.md#켜기)의 순서대로 `claude setup-token` 의 값을 `CLAUDE_CODE_OAUTH_TOKEN` 에 넣는다. [쓰기 전에](model-bridge.md#쓰기-전에)를 먼저 읽는다.
+
+### 로컬 모델(Ollama)
+
+키가 없다. [Ollama](https://ollama.com/download) 를 깔고 `ollama pull <모델 이름>` 뒤 적는다.
+
+```
+LOCAL_MODEL_URL=http://ollama-host:11434
+LOCAL_MODEL_MAIN=<모델 이름>
+LOCAL_MODEL_LIGHT=<모델 이름>
+```
+
+### Gemini API 키
+
+1. [Google AI Studio](https://aistudio.google.com/apikey) 에서 키를 만든다. 무료 한도와 데이터 사용 조건은 [요금표](https://ai.google.dev/gemini-api/docs/pricing)에서 확인한다.
+2. `.env`(`GEMINI_USER_IDS=*` 는 이 서버의 모든 계정):
+
+```
+GEMINI_API_KEY=AIza-fake-0000
+GEMINI_USER_IDS=*
+```
+
+## 아직 셀프 서버에서 켜지지 않는 것
+
+아래 열쇠는 코드가 읽지만 `compose.self.yaml` 에 그 기능의 구성이 아직 없다. 넣어도 켜지지 않는다. 운영 배포에서 쓰는 법은 [운영 문서](operations.md)에 있다. 발급은 미리 해 둘 수 있다. 메뉴 이름은 2026-12-24 에 본 것이고, 이 절의 절차는 **처음부터 끝까지 직접 해 보지 못했다.**
+
+### Google Cloud(구글 메일·일정 연결)
+
+비밀번호 보관소도 함께 필요하다. Gmail·Calendar API 의 [기본 한도](https://developers.google.com/workspace/gmail/api/reference/quota)는 무료다.
+
+1. [Google Cloud 콘솔](https://console.cloud.google.com/)에서 프로젝트를 만든다. API 를 켤 때 결제를 물으면 결제 계정이 필요하다(필요 여부는 확인하지 못했다).
+2. [API 라이브러리](https://console.cloud.google.com/apis/library)에서 「Gmail API」와 「Google Calendar API」를 각각 「Enable」.
+3. 「Google Auth Platform」 → 「Branding」에서 앱 이름과 연락 메일을 적는다(「Get started」).
+4. 「Audience」: 「External」. 게시 상태가 「Testing」이면 「Test users」에 적은 계정만 연결되고, **연결이 7일 뒤 끊긴다**([문서](https://support.google.com/cloud/answer/15549945)). 게시(In production)하고 검증을 받지 않으면 경고 화면이 뜨고 새 사용자 수가 100명까지다.
+5. 「Data Access」에서 범위를 더한다: `openid`, `email`, `https://www.googleapis.com/auth/gmail.readonly`, `https://www.googleapis.com/auth/calendar.events.owned`. 메일 읽기 범위를 여럿에게 열려면 구글의 검증이 필요하다.
+6. 「Clients」 → 「Create client」 → 「Web application」. 「Authorized redirect URIs」에 `<서버의 https 주소>/connect/google/callback` 을 넣는다. `http` 와 숫자 IP 주소는 `localhost` 만 된다([문서](https://support.google.com/cloud/answer/15549257)).
+7. 「Client secret」은 만들 때 한 번만 전부 보인다. `.env` 의 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` 에 넣는다.
+
+### Firebase(푸시 알림)
+
+FCM 은 무료(Spark) 요금제에서 결제 수단 없이 된다([요금](https://firebase.google.com/pricing)).
+
+1. [Firebase 콘솔](https://console.firebase.google.com/)에서 프로젝트를 만든다.
+2. 「Add app」 → Android. 패키지 이름을 넣고 「Register app」(나중에 바꿀 수 없다). `google-services.json` 을 받는다([문서](https://firebase.google.com/docs/android/setup)).
+3. 「Project settings」 → 「Service accounts」 → 「Generate new private key」([문서](https://firebase.google.com/docs/admin/setup)). 이 JSON 파일은 **비밀**이다. 서버는 그 내용을 `FCM_SERVICE_ACCOUNT_JSON` 으로 받는다.
+4. 앱 쪽 값(`google-services.json`)의 API 키는 [공개해도 되는 식별자](https://firebase.google.com/docs/projects/api-keys)다. 지금 앱은 이 파일을 빌드에 넣기 때문에 자기 Firebase 를 쓰려면 앱을 직접 빌드해야 한다.
+
+### 네이버 메일(애플리케이션 비밀번호)
+
+서버에 넣는 값은 없다. 사용자가 앱의 연결 화면에서 메일 주소와 애플리케이션 비밀번호를 넣는다(비밀번호 보관소 필요).
+
+1. [2단계 인증](https://help.naver.com/service/5640/contents/19238)을 켠다.
+2. 애플리케이션 비밀번호를 만든다.
+3. 네이버 메일 설정에서 IMAP 사용을 켠다.
+
+### 메일 보내기(SMTP)와 외부 로그인(OIDC)
+
+가입·로그인 메일과 로그인 방식 고르기는 만드는 중이다([명세 09](spec/09-login.md)). 셀프 서버에 들어오면 이 절에 적는다. 코드가 읽는 이름은 `MAIL_PRESET`·`MAIL_USER`·`MAIL_PASSWORD`·`MAIL_FROM`, `PICKLE_AUTH_ISSUER`·`PICKLE_AUTH_CLIENT_ID`·`PICKLE_AUTH_CLIENT_SECRET`·`PICKLE_AUTH_REDIRECT_URI` 다.
+
+### 통화의 LiveKit·TURN·내부 토큰, 보관소 열쇠
+
+바깥에서 발급받는 것이 아니다. 셀프 서버에 그 기능이 들어오면 `setup` 이 만든다.

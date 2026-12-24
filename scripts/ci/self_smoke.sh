@@ -42,4 +42,10 @@ served="$(openssl s_client -connect "127.0.0.1:$port" -servername localhost </de
   | openssl x509 -noout -fingerprint -sha256 | sed 's/.*=//' | tr -d ':' | cut -c1-16)"
 [ "$served" = "$print" ] || { echo "지문이 다르다: 화면 $print, 프록시 $served" >&2; exit 1; }
 
+# 넣은 모델 열쇠 확인(docs/keys.md)이 지금 고른 모델을 「됨」으로 본다. 값은 찍지 않는다.
+keys="$(compose run --rm --no-deps worker keys-check)"
+echo "$keys"
+grep -q '^됨' <<<"$keys" || { echo "keys-check 가 됨을 내지 않았다" >&2; exit 1; }
+! grep -q 'fake-' <<<"$keys" || { echo "keys-check 가 값을 찍었다" >&2; exit 1; }
+
 NODE_EXTRA_CA_CERTS="$tmp/cert.pem" node scripts/ci/self_smoke.mjs "https://localhost:$port" "$code" "$expect"
