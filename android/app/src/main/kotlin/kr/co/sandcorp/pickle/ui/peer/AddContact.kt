@@ -119,6 +119,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
             stringResource(R.string.contact_their_id),
             side,
             showLabel = false,
+            placeholder = stringResource(R.string.contact_their_id),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
         )

@@ -1,5 +1,9 @@
 package kr.co.sandcorp.pickle
 
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsOff
 import kr.co.sandcorp.pickle.protocol.PeerRow
 import androidx.compose.runtime.CompositionLocalProvider
@@ -109,6 +113,24 @@ class ContactsScreenTest {
         rule.onNodeWithText("말하지 않는 것").assertDoesNotExist()
         rule.onNodeWithText("피클이 아는 것").assertDoesNotExist()
         rule.onNodeWithText("차단한 사람").assertIsNotEnabled()
+    }
+
+    @Test
+    fun 빈_목록의_안내와_추가_버튼은_위쪽에_모인다() {
+        show(FakeContacts())
+        tap("연락처")
+        val text = rule.onNodeWithText("아직 연락처가 없어요").getUnclippedBoundsInRoot()
+        val add = rule.onNodeWithText("연락처 추가").getUnclippedBoundsInRoot()
+        val gap = add.top - text.bottom
+        assertTrue("안내와 버튼 사이 $gap", gap < 64.dp)
+    }
+
+    @Test
+    fun 빈_상대_ID_칸에_안내_글이_있다() {
+        show(FakeContacts())
+        tap("연락처")
+        tap("연락처 추가")
+        rule.onNodeWithContentDescription("상대 ID").assertTextContains("상대 ID")
     }
 
     @Test
