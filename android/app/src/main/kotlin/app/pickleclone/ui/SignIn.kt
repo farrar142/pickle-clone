@@ -22,14 +22,12 @@ import app.pickleclone.LoginWays
 import app.pickleclone.R
 import app.pickleclone.Screen
 import app.pickleclone.SignInView
-import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.LoadFailed
-import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.signInView
 
-/** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. `onChangeServer` 는 `self` 빌드에만 있다. */
+/** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. */
 @Composable
-fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Unit)?) {
+fun SignIn(screen: Screen, controller: AppController) {
     val ways by controller.loginWays.collectAsState()
     var useCode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { controller.loadLoginWays() }
@@ -57,15 +55,14 @@ fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Uni
     val busy = invite?.busy == true || login?.busy == true
     val submitCode: (String) -> Unit = { code -> controller.launch { signInWithCode(code) } }
 
-    when (signInView(ways, invite != null, useCode, self = onChangeServer != null)) {
+    when (signInView(ways, invite != null, useCode)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 LoadFailed(stringResource(R.string.login_ways_failed), { controller.launch { loadLoginWays() } })
-                if (onChangeServer != null) PickleButton(stringResource(R.string.self_change_server), onChangeServer, kind = ButtonKind.Text)
             }
         }
-        SignInView.CodeOnly -> SelfCodeScreen(error, busy, submitCode, onChangeServer)
-        SignInView.Code -> SelfCodeScreen(error, busy, submitCode, onChangeServer = null, onBack = {
+        SignInView.CodeOnly -> AccessCodeScreen(error, busy, submitCode)
+        SignInView.Code -> AccessCodeScreen(error, busy, submitCode, onBack = {
             useCode = false
             controller.backToInvite()
         })
@@ -76,7 +73,6 @@ fun SignIn(screen: Screen, controller: AppController, onChangeServer: (() -> Uni
             onHaveAccount = controller::haveAccount,
             linkCode = invite?.code,
             onUseCode = if (known?.code == true) ({ useCode = true }) else null,
-            onChangeServer = onChangeServer,
         )
         SignInView.Login -> if (known?.password == true) EmailLoginScreen(
             error = login?.emailError?.let { emailErrorText(it) } ?: error?.let { errorText(it) },

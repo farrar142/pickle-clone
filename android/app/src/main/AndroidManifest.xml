@@ -26,10 +26,6 @@
         android:theme="@style/Theme.Pickle"
         android:usesCleartextTraffic="${cleartext}">
         <!-- singleTask: 로그인 복귀 App Link 가 Custom Tab 위에 새 화면을 쌓지 않고 이 화면으로 돌아와 Custom Tab 을 닫는다 -->
-        <!-- `self` 빌드의 서버 주소·지문 화면. -->
-        <activity
-            android:name=".SelfServerActivity"
-            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

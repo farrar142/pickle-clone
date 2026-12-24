@@ -225,7 +225,7 @@ cd android
 ./gradlew assembleProdDebug -Ppickle.serverUrl=https://api.<도메인> -Ppickle.liveUrl=https://live.<도메인> -Ppickle.applicationId=<내 것.앱 이름>
 ```
 
-내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다(`docs/own-app.md`). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
+내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다([자기 앱 짓기](docs/own-app.md) — 포크의 GitHub Actions 로 릴리스 APK 를 내는 길도 여기 있다). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
 
 ```
 ANDROID_PACKAGE=<내 것.앱 이름>

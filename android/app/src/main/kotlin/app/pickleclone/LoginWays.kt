@@ -33,13 +33,12 @@ sealed interface LoginWays {
 enum class SignInView { Failed, CodeOnly, Code, Invite, Login }
 
 /**
- * `invite` 는 초대 코드 단계인가, `useCode` 는 「접속 코드로 들어가기」를 눌렀는가, `self` 는 접속 코드가 원래 화면인 빌드인가.
+ * `invite` 는 초대 코드 단계인가, `useCode` 는 「접속 코드로 들어가기」를 눌렀는가.
  */
-fun signInView(ways: LoginWays, invite: Boolean, useCode: Boolean, self: Boolean): SignInView {
+fun signInView(ways: LoginWays, invite: Boolean, useCode: Boolean): SignInView {
     val known = ways as? LoginWays.Known
     return when {
         ways == LoginWays.Unreadable -> SignInView.Failed
-        known == null && self -> SignInView.CodeOnly
         known != null && known.code && !known.password && known.buttons.isEmpty() -> SignInView.CodeOnly
         useCode && known?.code == true -> SignInView.Code
         invite -> SignInView.Invite
