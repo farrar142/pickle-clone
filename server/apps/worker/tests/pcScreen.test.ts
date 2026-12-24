@@ -110,7 +110,7 @@ describe('화면 도구', () => {
 
     expect(await asked(taskId)).toMatchObject({ tool: 'screen_use', reasons: ['screen_app'], screen: { kind: 'app-grant', name: '채팅' } });
     expect(await lastRequest(taskId)).toMatchObject({ title: '「거실」의 채팅 창을 다뤄도 될까요?', options: [{ id: 'deny' }] });
-    expect(scripted.seen.at(-1)!.tools).toEqual(expect.arrayContaining(['screen_read', 'screen_capture']));
+    expect(scripted.seen.at(-1)!.tools).toEqual(expect.arrayContaining(['screen_read', 'screen_capture', 'screen_click', 'screen_scroll']));
     expect(scripted.seen.at(-1)!.system).not.toContain('키보드·마우스 입력은 하지 못합니다');
 
     await resumeTask(deps(), taskId, await approve(userId, phone, taskId));
@@ -156,8 +156,9 @@ describe('화면 도구', () => {
     script([USE]);
     await runTask({ ...deps(), router: { ...scripted.router, seesImages: () => false } }, taskId);
     const last = scripted.seen.at(-1)!;
-    expect(last.tools).toContain('screen_read');
+    expect(last.tools).toEqual(expect.arrayContaining(['screen_read', 'screen_scroll']));
     expect(last.tools).not.toContain('screen_capture');
+    expect(last.tools).not.toContain('screen_click');
   });
 
   it('모델에게는 최근 창 그림 두 장만 다시 싣는다', () => {

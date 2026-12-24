@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { commandEnv, killTree } from '../command/powershell.js';
 import type { ScreenKey, ScreenTypeMode } from '@pickle/pc-protocol';
-import { CaptureRefused, InputRefused, SHOT_EDGE, type InputRefusal, type PressResult, type ScreenElement, type ScreenEvent, type ScreenInput, type ScreenReader, type TypeResult, type ScreenRect, type ScreenShot, type ScreenWindow } from './driver.js';
+import { CaptureRefused, InputRefused, SHOT_EDGE, type InputRefusal, type PressResult, type ScreenElement, type ScreenEvent, type ScreenInput, type ScreenReader, type ScreenPoint, type TypeResult, type ScreenRect, type ScreenShot, type ScreenWindow } from './driver.js';
 import { HELPER_SCRIPT } from './helperScript.js';
 
 /** 첫 컴파일이 느린 PC 를 기다린다. */
@@ -20,7 +20,7 @@ interface Line {
   id?: number;
   result?: unknown;
   error?: string;
-  event?: 'input' | 'desktop';
+  event?: 'input' | 'desktop' | 'stop';
   available?: boolean;
 }
 
@@ -59,8 +59,8 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
     if (shot.why) throw new InputRefused(shot.why);
     if (shot.refused === 'gone') throw new Error('그 창이 없어요.');
     if (shot.refused) throw new CaptureRefused(shot.refused);
-    const { width, height, left, top, scale, mediaType } = shot;
-    return { width, height, left, top, scale, mediaType, data: Buffer.from(shot.data, 'base64') };
+    const { id, width, height, left, top, scale, mediaType } = shot;
+    return { id, width, height, left, top, scale, mediaType, data: Buffer.from(shot.data, 'base64') };
   }
 
   async restore(window: number): Promise<void> {
@@ -78,6 +78,19 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
 
   async key(window: number, key: ScreenKey): Promise<void> {
     await this.act({ op: 'key', window, key });
+  }
+
+  async click(window: number, at: ScreenPoint, count: 1 | 2): Promise<void> {
+    await this.act({ op: 'click', window, ...at, count });
+  }
+
+  async scroll(window: number, at: { ref: string } | ScreenPoint, amount: number): Promise<void> {
+    await this.act({ op: 'scroll', window, ...at, amount });
+  }
+
+  /** 띠는 못 띄워도 일은 이어 간다. 도우미를 띄우려고 부르지는 않는다. */
+  banner(program: string | null): void {
+    if (this.helper) void this.call({ op: 'banner', program }).catch(() => {});
   }
 
   /** 아무것도 넣지 못했으면 던지고, 도중에 멈췄으면 `why` 로 돌려준다. */
@@ -135,7 +148,7 @@ export class PowerShellScreen implements ScreenReader, ScreenInput {
         up = true;
         started();
       } else if (line.event) {
-        const event: ScreenEvent = line.event === 'input' ? { type: 'userInput' } : { type: 'desktop', available: line.available === true };
+        const event: ScreenEvent = line.event === 'input' ? { type: 'userInput' } : line.event === 'stop' ? { type: 'stopPressed' } : { type: 'desktop', available: line.available === true };
         for (const listener of this.listeners) listener(event);
       } else waiting.get(line.id!)?.(line);
     });

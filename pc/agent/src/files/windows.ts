@@ -53,7 +53,7 @@ export interface WindowsAgentOptions extends Pick<PcRuntimeOptions, 'pcId' | 'us
 }
 
 /** PC 프로그램의 요청 처리기: 중복 → 입력 → 판정 → 폰 서명 → 실행. */
-export function createWindowsAgent({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), screen: driver, onRelease, ...options }: WindowsAgentOptions): { runtime: PcRuntime; screen: PcScreenHost } {
+export function createWindowsAgent({ places, stateDir, addresses, browser, tabs, onRunning, onTool, systemRoot = process.env.SystemRoot ?? win32.join('C:\\', 'Windows'), screen: driver, onRelease, ...options }: WindowsAgentOptions): { runtime: PcRuntime; screen: PcScreenHost; stopScreen: () => void } {
   const lookup = createLookup(windowsDrives(options.now));
   const state = new AgentState(stateDir, options.now);
   const exe = windowsPowerShell(systemRoot);
@@ -96,7 +96,7 @@ export function createWindowsAgent({ places, stateDir, addresses, browser, tabs,
     marks: state.marks,
     release: state.release,
   });
-  return { runtime, screen: service.host };
+  return { runtime, screen: service.host, stopScreen: () => service.stop() };
 }
 
 export const createWindowsRuntime = (options: WindowsAgentOptions): PcRuntime => createWindowsAgent(options).runtime;

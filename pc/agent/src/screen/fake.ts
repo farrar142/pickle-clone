@@ -1,5 +1,5 @@
 // 가짜 화면: 창과 요소를 데이터로 주고, 한 일을 적고, 사용자 입력·잠금을 사건으로 넣는다.
-import type { PressResult, TypeResult, ScreenDriver, ScreenElement, ScreenEvent, ScreenRect, ScreenShot, ScreenWindow } from './driver.js';
+import { InputRefused, type PressResult, TypeResult, ScreenDriver, ScreenElement, ScreenEvent, ScreenRect, ScreenShot, ScreenWindow, ScreenPoint } from './driver.js';
 
 export interface FakeWindow extends ScreenWindow {
   elements: ScreenElement[];
@@ -9,6 +9,12 @@ export class FakeScreen implements ScreenDriver {
   /** 누르기·적기·키·찍기를 한 순서대로. */
   readonly done: unknown[][] = [];
   private readonly listeners = new Set<(event: ScreenEvent) => void>();
+  /** 그림의 자리와 비율. */
+  shot = { left: 0, top: 0, scale: 1 };
+  /** 참이면 좌표 누르기가 「화면이 바뀌었다」로 거절된다. */
+  stale = false;
+  bannerText: string | null = null;
+  private shots = 0;
 
   constructor(readonly open: FakeWindow[] = []) {}
 
@@ -50,17 +56,22 @@ export class FakeScreen implements ScreenDriver {
   async capture(window: number, masked: ScreenRect[]): Promise<ScreenShot> {
     this.find(window);
     this.done.push(['capture', window, masked]);
-    return { width: 800, height: 600, left: 0, top: 0, scale: 1, mediaType: 'image/png', data: Buffer.from(`window-${window}`) };
+    return { id: ++this.shots, width: 800, height: 600, ...this.shot, mediaType: 'image/png', data: Buffer.from(`window-${window}`) };
   }
 
-  async click(window: number, x: number, y: number, count: 1 | 2): Promise<void> {
+  async click(window: number, { x, y }: ScreenPoint, count: 1 | 2): Promise<void> {
     this.find(window);
+    if (this.stale) throw new InputRefused('stale');
     this.done.push(['click', window, x, y, count]);
   }
 
-  async scroll(window: number, at: { ref: string } | { x: number; y: number }, amount: number): Promise<void> {
+  async scroll(window: number, at: { ref: string } | ScreenPoint, amount: number): Promise<void> {
     this.find(window);
     this.done.push(['scroll', window, at, amount]);
+  }
+
+  banner(program: string | null): void {
+    this.bannerText = program;
   }
 
   watch(listener: (event: ScreenEvent) => void): () => void {

@@ -17,11 +17,11 @@ const chat = (): FakeWindow => ({
   elements: [element('box', { type: 'Edit', name: '메시지', pressable: false, value: '' }), element('send', { name: '보내기' })],
 });
 
-function pc() {
+function pc(now?: () => number) {
   const dir = mkdtempSync(join(root, 'pc-'));
   const screen = new FakeScreen([chat()]);
   const places = { pickle: 'C:\\Users\\a\\피클' } as never;
-  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), places, lookup: {} as never });
+  const service = new ScreenService({ screen, grants: new AppGrants(dir), typed: new TypedMemory(dir), places, lookup: {} as never, ...(now ? { now } : {}) });
   const phone = new FakePhone();
   const journal = new Map<string, unknown>();
   const runtime = new PcRuntime({
@@ -189,5 +189,107 @@ describe('만지면 멈추고, 잠기면 멈춘다', () => {
     service.stop();
     expect(signals).toEqual([['screen_stopped', 't']]);
     expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'blocked' });
+  });
+});
+
+describe('좌표 누르기와 굴리기', () => {
+  /** 요소가 거의 없는 창: 글 칸 하나와 이름 없는 판. 나머지는 그림으로만 보인다. */
+  const bare = () => {
+    const made = pc();
+    made.screen.open[0]!.elements = [
+      element('pane', { type: 'Pane', pressable: false, rect: [0, 0, 800, 600] }),
+      element('box', { type: 'Document', pressable: false, value: '', depth: 2, rect: [0, 500, 700, 100] }),
+    ];
+    return made;
+  };
+  const shoot = async ({ runtime, call }: ReturnType<typeof pc>): Promise<string> => {
+    const result = await runtime.handle(call('screen_capture'));
+    if (result.status !== 'done') throw new Error(JSON.stringify(result));
+    return /번호 (c\d+)/.exec(result.output.text)![1]!;
+  };
+  const clicks = (screen: FakeScreen) => screen.done.filter(([what]) => what === 'click');
+  const at = (capture: string, x: number, y: number) => ({ capture, x, y, effect: 'none' });
+
+  it('그림 좌표를 화면 좌표로 되돌려 누른다', async () => {
+    const made = bare();
+    made.screen.shot = { left: 100, top: 50, scale: 0.5 };
+    await made.use();
+    const capture = await shoot(made);
+    expect(await made.runtime.handle(made.call('screen_click', { ...at(capture, 10, 20), count: 2 }))).toMatchObject({ status: 'done', ok: true });
+    expect(clicks(made.screen)).toEqual([['click', 7, 120, 90, 2]]);
+  });
+
+  it('없는 그림 번호와 그림 밖의 점은 누르지 않는다', async () => {
+    const made = bare();
+    await made.use();
+    const first = await shoot(made);
+    const second = await shoot(made);
+    for (const input of [at(first, 1, 1), at('c99', 1, 1), at(second, 800, 1), at(second, 1, 600)]) {
+      expect(await made.runtime.handle(made.call('screen_click', input))).toMatchObject({ status: 'blocked' });
+    }
+    expect(clicks(made.screen)).toEqual([]);
+  });
+
+  it('좌표 아래의 이름 있는 자리는 그 이름으로 묻고, 서명하면 한 번 누른다', async () => {
+    const made = pc();
+    made.screen.open[0]!.elements[0]!.rect = [100, 100, 40, 20];
+    await made.use();
+    const request = made.call('screen_click', at(await shoot(made), 110, 210));
+    const asked = await made.runtime.handle(request);
+    expect(askOf(asked)).toMatchObject({ reasons: ['send'], screen: { target: '보내기', preview: { rect: [100, 200, 40, 20] } } });
+    expect(await made.approve(request, asked)).toMatchObject({ status: 'done', ok: true });
+    expect(clicks(made.screen)).toEqual([['click', 7, 110, 210, 1]]);
+  });
+
+  it('글을 적은 뒤의 이름 없는 자리 누르기는 묻고, 그 점을 그림에 표시한다', async () => {
+    const made = bare();
+    await made.use();
+    const capture = await shoot(made);
+    expect(await made.runtime.handle(made.call('screen_click', at(capture, 750, 550)))).toMatchObject({ status: 'done' });
+    await made.runtime.handle(made.call('screen_type', { ref: 'box', text: '곧 가', mode: 'insert', effect: 'none' }));
+    const asked = await made.runtime.handle(made.call('screen_click', at(await shoot(made), 750, 550)));
+    expect(askOf(asked)).toMatchObject({ reasons: ['unnamed'], screen: { target: '', preview: { rect: [738, 538, 24, 24] } } });
+    expect(clicks(made.screen)).toHaveLength(1);
+  });
+
+  it('누를 자리 둘레가 달라졌으면 누르지 않고 다시 찍으라고 한다', async () => {
+    const made = bare();
+    await made.use();
+    const capture = await shoot(made);
+    made.screen.stale = true;
+    expect(await made.runtime.handle(made.call('screen_click', at(capture, 5, 5)))).toMatchObject({ status: 'done', ok: false, output: { text: expect.stringContaining('다시') } });
+  });
+
+  it('굴리기는 ref 나 좌표로 묻지 않고, 사용자가 만지면 멈춘다', async () => {
+    const made = pc();
+    await made.use();
+    const capture = await shoot(made);
+    expect(await made.runtime.handle(made.call('screen_scroll', { ref: 'send', amount: 3 }))).toMatchObject({ status: 'done', ok: true });
+    expect(await made.runtime.handle(made.call('screen_scroll', { capture, x: 5, y: 6, amount: -2 }))).toMatchObject({ status: 'done', ok: true });
+    expect(made.screen.done.filter(([what]) => what === 'scroll')).toEqual([['scroll', 7, { ref: 'send' }, 3], ['scroll', 7, { x: 5, y: 6, capture: 1 }, -2]]);
+    made.screen.emit({ type: 'userInput' });
+    expect(await made.runtime.handle(made.call('screen_scroll', { ref: 'send', amount: 1 }))).toMatchObject({ status: 'paused', why: 'user' });
+  });
+});
+
+describe('PC 쪽 장치', () => {
+  it('다루는 동안 띠를 띄우고 작업이 끝나면 내린다. 띠의 「멈추기」는 그 작업을 멈춘다', async () => {
+    const { screen, runtime, call, use, service } = pc();
+    await use();
+    expect(screen.bannerText).toBe('채팅');
+    screen.emit({ type: 'stopPressed' });
+    expect(await runtime.handle(call('screen_read'))).toMatchObject({ status: 'blocked' });
+    service.release('t');
+    expect(screen.bannerText).toBeNull();
+  });
+
+  it('창 그림은 1시간에 120장까지만 만든다', async () => {
+    let now = 1_000_000;
+    const { runtime, call, use } = pc(() => now);
+    await use();
+    for (let i = 0; i < 120; i++) await runtime.handle(call('screen_capture'));
+    expect(await runtime.handle(call('screen_capture'))).toMatchObject({ ok: false, output: { text: expect.stringContaining('120') } });
+    now += 60 * 60 * 1000;
+    expect(await runtime.handle(call('screen_capture'))).toMatchObject({ ok: true });
   });
 });
