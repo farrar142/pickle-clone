@@ -118,7 +118,7 @@ Pretendard Variable 1.3.9 (`res/font/pretendard_variable.ttf`, 라이선스 `ass
 | floating | 3 | 떠 있는 버튼 |
 | overlay | 6 | 시트, 메뉴 |
 
-## 공통 부품 (`kr.co.sandcorp.pickle.designsystem`)
+## 공통 부품 (`app.pickleclone.designsystem`)
 
 | 부품 | 쓰는 법 | 규칙 |
 |---|---|---|
