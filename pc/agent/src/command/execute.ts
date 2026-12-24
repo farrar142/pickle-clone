@@ -37,8 +37,13 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
     if (direct && found.reasons.length) return fail('확인한 뒤에 대상이 달라졌어요.');
 
     // 읽는 파일의 표시는 실행하기 전에 본다(명령이 지우거나 옮길 수 있다).
-    let outside = found.unknownOutput;
-    for (const path of found.reads) outside ||= deps.state.isTainted(path, await content(path)) || (await deps.downloaded(path));
+    const fromOutside = async (paths: string[]): Promise<boolean> => {
+      for (const path of paths) if (deps.state.isTainted(path, await content(path)) || (await deps.downloaded(path))) return true;
+      return false;
+    };
+    const outside = found.unknownOutput || (await fromOutside(found.reads));
+    // 복사·옮기기의 원본은 일을 오염시키지 않지만, 새 이름에는 기록이 따라간다.
+    const carried = await fromOutside(found.carries);
 
     const timeout = Number(call.input.timeout ?? PC_LIMITS.defaultTimeoutSeconds);
     const ran = await run(direct ? rewrite(command, found.rewrites, deps.systemRoot) : command, {
@@ -49,7 +54,8 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
       locked: direct,
       modules: MODULES,
     });
-    if (tainted) for (const path of found.creates) deps.state.recordTainted(path, await content(path));
+    // 바깥 글을 이번에 읽었으면 그 일이 쓴 파일도 기록한다(§10).
+    if (tainted || outside || carried) for (const path of found.creates) deps.state.recordTainted(path, await content(path));
 
     return {
       ok: ran.code === 0,

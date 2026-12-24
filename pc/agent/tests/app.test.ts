@@ -99,7 +99,7 @@ describe('등록 창', () => {
 
 describe('접속', () => {
   const link = (code: number, revoked = false): PcLink => ({ ready: Promise.resolve(), closed: Promise.resolve({ code, revoked }), close: () => {} });
-  const runtime = { acceptCap: () => true } as unknown as PcRuntime;
+  const runtime = { acceptCap: () => true, cancelAll: () => {} } as unknown as PcRuntime;
 
   it('끊기면 점점 늦춰 다시 붙고, 앱에서 끊으면 열쇠를 지우고 끝낸다', async () => {
     const dir = folder();
@@ -111,6 +111,20 @@ describe('접속', () => {
     expect(connect).toHaveBeenCalledTimes(3);
     expect(waits).toEqual([1000, 60_000]);
     expect(loadConfig(dir)).toBeNull();
+  });
+
+  it('앱에서 끊거나 등록을 놓으면 돌던 일을 멈추고, 통신이 끊긴 것만으로는 멈추지 않는다', async () => {
+    const cancelAll = vi.fn();
+    const serving = (links: PcLink[], signal = new AbortController().signal, wait = async (): Promise<void> => {}) =>
+      serve({ dir: folder(), config: config(), runtime: { acceptCap: () => true, cancelAll } as unknown as PcRuntime, version: '0.1.0', signal, connect: () => links.shift()!, wait });
+
+    await serving([link(1006), link(4401, true)], undefined, async () => expect(cancelAll).not.toHaveBeenCalled());
+    expect(cancelAll).toHaveBeenCalledTimes(1);
+
+    // 다시 붙기를 기다리는 동안 PC 에서 끊었다.
+    const abort = new AbortController();
+    await serving([link(1006)], abort.signal, async () => abort.abort());
+    expect(cancelAll).toHaveBeenCalledTimes(2);
   });
 
   it('등록이 생기면 붙고, 바뀌면 다시 읽는다', async () => {
