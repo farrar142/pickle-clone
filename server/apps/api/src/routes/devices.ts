@@ -25,6 +25,15 @@ export function registerDeviceRoutes(app: FastifyInstance, ctx: AppContext): voi
     return { items: rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt?.toISOString() ?? null, current: d.id === mine?.deviceId })) };
   });
 
+  // 빌드할 때 google-services.json 을 넣지 않은 앱(`self`)이 실행 중에 FCM 을 시작할 값. 없으면 null.
+  app.get('/v1/push/config', { preHandler: auth }, async (req) => {
+    const packageName = (req.query as { package?: string }).package;
+    const found = ctx.config.firebaseClients.find((c) => c.packageName === packageName);
+    if (!found) return { firebase: null };
+    const { projectId, appId, apiKey, senderId } = found;
+    return { firebase: { projectId, appId, apiKey, senderId } };
+  });
+
   // 이 세션의 기기에 FCM 토큰을 등록·갱신한다. 같은 토큰이 다른 기기에 남아 있으면 그쪽에서 지운다(토큰 하나는 기기 하나).
   app.post('/v1/devices/push-token', { preHandler: auth }, async (req, reply) => {
     const token = (req.body as { fcmToken?: unknown } | null)?.fcmToken;

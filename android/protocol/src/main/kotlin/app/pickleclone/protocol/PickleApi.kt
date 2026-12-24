@@ -61,6 +61,10 @@ class PickleApi(
     suspend fun registerPushToken(accessToken: String, fcmToken: String): ApiResult<Unit> =
         send(post("v1/devices/push-token", WireJson.encodeToString(PushTokenRequest(fcmToken)), accessToken)) { }
 
+    /** 이 앱이 FCM 을 시작할 값. 서버가 FCM 을 쓰지 않으면 `firebase` 가 null. */
+    suspend fun pushConfig(accessToken: String, packageName: String): ApiResult<PushConfig> =
+        send(authorizedGet("v1/push/config?package=$packageName", accessToken)) { WireJson.decodeFromString<PushConfig>(it) }
+
     suspend fun logout(accessToken: String): ApiResult<Unit> = send(post("v1/auth/logout", "{}", accessToken)) { }
 
     suspend fun devices(accessToken: String): ApiResult<DevicesResponse> =

@@ -117,3 +117,9 @@ data class Artifact(
 
 @Serializable
 data class ArtifactsPage(val items: List<Artifact>, val next: String? = null)
+
+@Serializable
+data class PushConfig(val firebase: FirebaseValues? = null)
+
+@Serializable
+data class FirebaseValues(val projectId: String, val appId: String, val apiKey: String, val senderId: String)

@@ -56,7 +56,11 @@ class PickleApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // 클라이언트(lazy)를 만들기 전에 저장한 주소와 지문을 넣는다. 저장 전이면 빈 지문이라 아무 데도 붙지 않는다.
-        if (BuildConfig.SELF_SERVER) SelfServer.load(this)
+        if (BuildConfig.SELF_SERVER) {
+            SelfServer.load(this)
+            // 앞서 받은 값으로 시작해야 뒤에서 온 FCM 메시지를 받는다.
+            SelfFirebase.load(this)
+        }
     }
 
     private val store by lazy { SharedPrefsSessionStore(this) }

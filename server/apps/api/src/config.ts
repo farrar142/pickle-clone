@@ -1,5 +1,6 @@
 import { loadMailConfig, type MailConfig } from './mail/config.js';
 import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
+import { parseFirebaseClients, type FirebaseClient } from './firebaseApp.js';
 
 export interface Config {
   publicBaseUrl: string;
@@ -29,6 +30,8 @@ export interface Config {
   /** 이 주소에서 온 연결만 프록시로 믿어 X-Forwarded-For 를 따른다(쉼표 목록, loopback·uniquelocal 같은 이름 가능). */
   trustedProxies: string[];
   androidPackage: string;
+  /** `self` 앱이 실행 중에 받는 Firebase 값. 서버가 FCM 으로 보낼 수 있을 때만 채운다. */
+  firebaseClients: FirebaseClient[];
   /** `/join` 페이지의 APK 받는 곳. */
   appDownloadUrl: string;
   redisUrl: string;
@@ -165,6 +168,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
     // App Link(assetlinks·intent)가 가리키는 앱. 틀린 값으로 뜨면 로그인 복귀가 조용히 깨지므로 OAuth 배포에서는 꼭 받는다.
     androidPackage: hasOidc ? required(env, 'ANDROID_PACKAGE') : env.ANDROID_PACKAGE || SELF_ANDROID_PACKAGE,
+    firebaseClients: env.FCM_SERVICE_ACCOUNT_JSON?.trim() ? parseFirebaseClients(env.FIREBASE_APP_CONFIG_JSON) : [],
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),
