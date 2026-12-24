@@ -133,12 +133,14 @@ flowchart LR
 
 | 일 | 방법 |
 |---|---|
-| 받기 | 공개 저장소 GitHub Releases 의 zip 하나(`node.exe`, 프로그램, 확장 폴더, `install.cmd`, 해시 목록). 서버가 내려주지 않는다: 서버가 뚫리면 PC 의 방어까지 바뀐다 |
-| 설치 | `install.cmd` → 끝에 등록 창. `%LOCALAPPDATA%\Pickle\` 에 복사, 서버 주소를 묻고, native host 를 `HKCU` 에 등록([문서](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)), 확장 폴더를 탐색기로 연다. 관리자 권한이 필요 없다 |
+| 받기 | 공개 저장소 GitHub Releases 의 설치 파일 하나(`pickle-setup.exe`, [Inno Setup](https://jrsoftware.org/isinfo.php)). 윈도우 러너가 `node.exe`·프로그램·확장 폴더를 싸서 만들고, 포크는 자기 릴리스에 나온다. 서버가 내려주지 않는다: 서버가 뚫리면 PC 의 방어까지 바뀐다 |
+| 설치 | 관리자 권한 없이 `%LOCALAPPDATA%\Pickle\` 에 복사, native host 를 `HKCU` 에 등록([문서](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)), 「설치된 앱」 목록에 올린다. 마법사를 마치면 등록 창 하나가 뜬다(마법사 안에서 QR 을 그리고 서버를 기다리지 않는다) |
+| 등록 창 | 단계 번호와 함께 ② 확장 ③ 등록. ②는 크롬 창과 확장 폴더 하나만 든 창을 나란히 열고(창 배치는 되는 만큼), `chrome://extensions` 를 복사해 둔다(크롬은 명령줄의 `chrome://` 주소를 버린다). 창에는 「개발자 모드 켜기 → 폴더 끌어다 놓기」를 글자 그림으로 보인다. 확장이 PC 프로그램에 붙으면 스스로 넘어가고, 덮어 깔아 이미 넣어 둔 것이면 다시 붙기를 먼저 기다린다. Enter 로 건너뛸 수 있다(브라우저 일만 못 한다). 시작 메뉴의 「피클 PC 등록」도 같은 순서다 |
+| 덮어 깔기 | 새 `pickle-setup.exe` 를 실행한다. 등록(`config.json`)·서버 주소는 남는다. 옛 zip 설치 위에도 깔린다 |
 | 자동 시작 | `HKCU\...\Run`([문서](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys)). 로그인한 사용자 세션에서 돈다(윈도우 서비스 아님). `conhost.exe --headless` 로 띄워 창을 만들지 않는다(로그인 때 깜빡임이 없는지는 실제 윈도우에서 확인한다) |
-| 갱신 | 자동으로 받지 않는다. 서버가 「이 버전부터 받는다」를 알리면 앱과 확장에 「PC 프로그램을 새로 받아 주세요」가 뜬다. 새 zip 의 `install.cmd` 가 열쇠·설정을 둔 채 덮어쓴다. 확장은 버전이 다르면 `chrome.runtime.reload()` 로 다시 읽는다 |
-| 지우기 | 시작 메뉴의 「피클 지우기」: 프로세스 멈춤, `Run`·native host 등록 삭제, 확장에 `chrome.management.uninstallSelf()` 요청, 프로그램 폴더 삭제. 「피클」 폴더는 남긴다. 서버의 등록은 앱에서 끊는다 |
-| 윈도우 경고 | 내려받은 `install.cmd` 에는 실행 경고가 뜬다. 서명 없는 파일은 [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) 에서 「실행」을 눌러야 한다. 「스마트 앱 컨트롤」이 켜진 PC 는 파일별 예외가 없어 설치가 막힐 수 있다(스크립트까지 막히는지 미확인). 안내 문서에 적는다 |
+| 갱신 | 자동으로 받지 않는다. 서버가 「이 버전부터 받는다」를 알리면 앱과 확장에 「PC 프로그램을 새로 받아 주세요」가 뜬다. 새 설치 파일이 열쇠·설정을 둔 채 덮어쓴다. 확장은 버전이 다르면 `chrome.runtime.reload()` 로 다시 읽는다 |
+| 지우기 | 「설치된 앱」의 「피클 PC」 또는 시작 메뉴의 「피클 지우기」: 프로세스 멈춤, `Run`·native host 등록 삭제, 확장에 `chrome.management.uninstallSelf()` 요청, 프로그램 폴더 삭제. 「피클」 폴더는 남긴다. 서버의 등록은 앱에서 끊는다 |
+| 윈도우 경고 | 서명하지 않는다. 내려받은 설치 파일에는 [SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) 의 「Windows의 PC 보호」가 뜨고 「실행」을 눌러야 한다. 「스마트 앱 컨트롤」이 켜진 PC 는 파일별 예외가 없어 설치가 막힐 수 있다(미확인). 안내 문서에 적는다 |
 
 ## 5. 등록·열쇠·끊기
 

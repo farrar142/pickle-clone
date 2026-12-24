@@ -17,12 +17,13 @@
 
 ## 릴리스에 묶여 나가는 것
 
-### PC 프로그램(`pickle-pc.zip`)
+### PC 프로그램(`pickle-setup.exe`)
 
 | 것 | 라이선스 | 고지 |
 |---|---|---|
-| Node.js(`node.exe`) | MIT 외 | zip 의 `node-LICENSE.txt` |
-| playwright-core | Apache 2.0 | zip 의 `app/node_modules/playwright-core` 안 |
+| Node.js(`node.exe`) | MIT 외 | 설치 폴더의 `node-LICENSE.txt` |
+| Inno Setup(설치·제거 프로그램) | [Inno Setup License](https://jrsoftware.org/files/is/license.txt) | 링크 |
+| playwright-core | Apache 2.0 | 설치 폴더의 `app/node_modules/playwright-core` 안 |
 | ws, undici(llhttp 포함), iconv-lite, safer-buffer, tldts | MIT | 아래 |
 
 ### 안드로이드 앱(APK)

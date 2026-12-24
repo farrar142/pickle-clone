@@ -50,6 +50,19 @@ export function serverUrl(input: string): string | null {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
+const SERVER = 'server';
+
+/** 처음에 물은 서버 주소. 등록을 다시 해도 묻지 않는다. */
+export function loadServer(dir: string): string | null {
+  try {
+    return serverUrl(readFileSync(join(dir, SERVER), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export const saveServer = (dir: string, server: string): void => writeFileSync(join(dir, SERVER), server);
+
 const LOWERED = 'lowered-level';
 
 /** 확장 팝업에서 낮춘 상한. 등록 파일과 따로 둔다(바뀌어도 다시 붙지 않는다). */

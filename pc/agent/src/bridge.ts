@@ -49,6 +49,8 @@ export interface Bridge {
   userTabs(): boolean;
   /** 붙어 있는 확장의 판. */
   extensionVersion(): string | undefined;
+  /** 확장이 붙으면 그 판, 끊기면 null. */
+  onConnection(listener: (version: string | null) => void): void;
   close(): Promise<void>;
 }
 
@@ -68,6 +70,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
   let status: PopupStatus | null = null;
   let userTabs = true;
   let extensionVersion: string | undefined;
+  let onConnection: (version: string | null) => void = () => {};
   const sockets = new Set<Socket>();
 
   const drop = (reason: string): void => {
@@ -79,6 +82,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
       p.reject(new Error(reason));
     }
     pending.clear();
+    onConnection(null);
     onEvent({ type: 'gone' });
   };
 
@@ -107,6 +111,7 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
       userTabs = m.userTabs !== false;
       for (const w of waiting) w(hello);
       waiting.clear();
+      onConnection(m.version ?? '');
       sendStatus();
       return;
     }
@@ -194,6 +199,9 @@ export async function startBridge(config: BridgeConfig): Promise<Bridge> {
       onEvent(listener) {
         onEvent = listener;
       },
+    },
+    onConnection(listener) {
+      onConnection = listener;
     },
     connected(timeoutMs) {
       if (hello) return Promise.resolve(hello);

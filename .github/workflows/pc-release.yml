@@ -1,4 +1,4 @@
-# PC 프로그램 설치 zip 을 GitHub Releases 에 올린다(명세 08 §4). 서버는 내려주지 않는다.
+# PC 프로그램 설치 파일을 GitHub Releases 에 올린다(명세 08 §4). 서버는 내려주지 않는다.
 name: pc-release
 
 on:
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  zip:
+  setup:
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -41,7 +41,6 @@ jobs:
           SHA: ${{ github.sha }}
           RUN: ${{ github.run_number }}
         run: |
-          node pc/agent/installer/pack.mjs "$env:RUNNER_TEMP\pickle-pc"
-          Compress-Archive -Path "$env:RUNNER_TEMP\pickle-pc\*" -DestinationPath "$env:RUNNER_TEMP\pickle-pc.zip"
+          pc\agent\installer\build-setup.ps1 "$env:RUNNER_TEMP\pickle-pc" -Version "0.$env:RUN"
           # 앱 내려받기 주소(releases/latest)를 가로채지 않는다.
-          gh release create "pc-$env:RUN" "$env:RUNNER_TEMP\pickle-pc.zip" --target $env:SHA --title "PC $env:RUN" --notes "윈도우용 PC 프로그램. 압축을 풀고 install.cmd 를 실행한다. 커밋 $env:SHA" --prerelease --latest=false
+          gh release create "pc-$env:RUN" "$env:RUNNER_TEMP\pickle-pc\pickle-setup.exe" --target $env:SHA --title "PC $env:RUN" --notes "윈도우용 PC 프로그램. pickle-setup.exe 를 실행한다. 커밋 $env:SHA" --prerelease --latest=false

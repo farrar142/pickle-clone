@@ -1,12 +1,14 @@
-// PC 프로그램의 시작점. `run`: 백그라운드, `register`: 등록 창, `setup`: 설치 때 크롬에 알리기.
-import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+// PC 프로그램의 시작점. `run`: 백그라운드, `guide`: 설치 창, `register`: 다시 등록, `setup`: 설치 때 크롬에 알리기.
+import { appendFileSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { claimSingle, followConfig, onUninstallRequest, serve } from './app/agent.js';
-import { forgetConfig, loadConfig, loadLowered, saveConfig, saveLowered, type Config } from './app/config.js';
+import { forgetConfig, loadConfig, loadLowered, loadServer, saveConfig, saveLowered, saveServer, type Config } from './app/config.js';
+import { CONNECTED, extensionStep, SEEN } from './app/guide.js';
 import { register } from './app/register.js';
 import { newBridgeConfig, startBridge, type Bridge } from './bridge.js';
 import { createBrowserExecutor, type BrowserExecutor } from './browserExecutor.js';
@@ -20,6 +22,7 @@ import { connectPickleBrowser } from './pickleBrowser.js';
 import { bindPopup } from './popup.js';
 
 const LOG_LIMIT = 1024 * 1024;
+const DRAG_DIR = '크롬에 넣을 것';
 
 // 설치 폴더의 모양: `<root>\app\main.js`(묶은 것), `<root>\extension`.
 const root = resolve(fileURLToPath(import.meta.url), '..', '..');
@@ -112,21 +115,49 @@ async function run(): Promise<void> {
   if (!(await claimSingle(pipe))) return;
   const { config: bridgeConfig } = hostFiles();
   const bridge = await startBridge(bridgeConfig);
+  const connected = join(dir, CONNECTED);
+  rmSync(connected, { force: true });
+  bridge.onConnection((v) => {
+    if (v === null) return rmSync(connected, { force: true });
+    writeFileSync(connected, v);
+    writeFileSync(join(dir, SEEN), '');
+  });
   onUninstallRequest(dir, bridge);
   log(`시작 ${version}`);
   await followConfig(dir, new AbortController().signal, (config, signal) => work(config, places, bridge, signal));
 }
 
-async function registerHere(): Promise<void> {
+/** 설치 창: 확장 → 등록. `again` 이면 등록이 있어도 다시 할지 묻는다(시작 메뉴). */
+async function setupWindow(again: boolean): Promise<void> {
   await loadPlaces({ home: os.homedir(), localAppData });
   const lines = createInterface({ input: process.stdin, output: process.stdout });
-  const terminal = { print: (line: string) => void process.stdout.write(`${line}\n`), ask: (question: string) => lines.question(question) };
+  const terminal = {
+    print: (line: string) => void process.stdout.write(`${line}\n`),
+    ask: (question: string, signal?: AbortSignal) => lines.question(question, signal ? { signal } : {}),
+  };
   try {
+    terminal.print('[1/3] 설치 — 됨');
+    const chrome = findInstalledChrome();
+    await extensionStep(terminal, {
+      dir,
+      // 끌어다 놓을 폴더 하나만 든 곳. 설치가 `install.ps1` 에서 만든다.
+      open: () => {
+        execFileSync('clip.exe', { input: 'chrome://extensions' });
+        const script = join(root, 'arrange.ps1');
+        const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Folder', join(root, DRAG_DIR), ...(chrome ? ['-Chrome', chrome] : [])];
+        spawn('powershell.exe', args, { stdio: 'ignore' }).on('error', () => {});
+      },
+    });
     const old = loadConfig(dir);
-    if (old && (await terminal.ask(`${old.baseUrl} 에 「${old.name}」(으)로 등록돼 있어요. 다시 등록할까요? (y/n) `)).trim().toLowerCase() !== 'y') return;
-    const config = await register(terminal, { version, ...(process.argv[3] ? { server: process.argv[3] } : {}) });
+    if (old && (!again || (await terminal.ask(`${old.baseUrl} 에 「${old.name}」(으)로 등록돼 있어요. 다시 등록할까요? (y/n) `)).trim().toLowerCase() !== 'y')) {
+      terminal.print(`[3/3] 등록 — ${old.name}`);
+      return;
+    }
+    terminal.print('[3/3] 등록');
+    const server = process.argv[3] ?? loadServer(dir) ?? old?.baseUrl;
+    const config = await register(terminal, { version, ...(server ? { server } : {}), remember: (url) => saveServer(dir, url) });
     saveConfig(dir, config);
-    terminal.print(`등록했어요: ${config.name} — ${config.displayName}`);
+    terminal.print(`연결됨: ${config.name} — ${config.displayName}`);
   } catch (e) {
     terminal.print((e as Error).message);
     process.exitCode = 1;
@@ -137,7 +168,7 @@ async function registerHere(): Promise<void> {
 }
 
 const command = process.argv[2];
-if (command === 'register') await registerHere();
+if (command === 'register' || command === 'guide') await setupWindow(command === 'register');
 else if (command === 'setup') {
   await loadPlaces({ home: os.homedir(), localAppData });
   registerWindowsHost(hostFiles().manifestPath);
@@ -148,6 +179,6 @@ else if (command === 'setup') {
   });
   await run();
 } else {
-  process.stderr.write('run | register | setup\n');
+  process.stderr.write('run | guide | register | setup\n');
   process.exitCode = 2;
 }

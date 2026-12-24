@@ -7,12 +7,14 @@ const POLL_MS = 2000;
 
 export interface Terminal {
   print(line: string): void;
-  ask(question: string): Promise<string>;
+  ask(question: string, signal?: AbortSignal): Promise<string>;
 }
 
 export interface RegisterOptions {
   version: string;
   server?: string;
+  /** 서버가 코드를 받은 주소. 다음에는 묻지 않게 적어 둔다. */
+  remember?: (server: string) => void;
   now?: () => number;
   wait?: (ms: number) => Promise<unknown>;
   start?: typeof startPairing;
@@ -26,7 +28,17 @@ export async function register(terminal: Terminal, o: RegisterOptions): Promise<
 
   const start = o.start ?? startPairing;
   for (;;) {
-    const pairing: Pairing = await start({ baseUrl, version: o.version, now });
+    let pairing: Pairing;
+    try {
+      pairing = await start({ baseUrl, version: o.version, now });
+    } catch (e) {
+      // 주소가 틀렸거나 바뀌었으면 다시 묻는다.
+      terminal.print((e as Error).message);
+      baseUrl = null;
+      while (!baseUrl) baseUrl = serverUrl(await terminal.ask('서버 주소: '));
+      continue;
+    }
+    o.remember?.(baseUrl);
     terminal.print('');
     terminal.print(`앱의 「PC 추가」에 넣을 코드  ${pairing.code.match(/.{4}/g)!.join('-')}`);
     terminal.print('');

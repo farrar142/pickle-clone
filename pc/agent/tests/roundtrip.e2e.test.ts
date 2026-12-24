@@ -1,4 +1,4 @@
-// 윈도우 러너에서만: 설치 zip → `install.cmd` → 등록 → 자동 시작 → 가짜 서버가 시키는 일 한 바퀴.
+// 윈도우 러너에서만: `install.ps1` → 등록 → 자동 시작 → 가짜 서버가 시키는 일 한 바퀴.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -115,20 +115,21 @@ describe.skipIf(process.platform !== 'win32' || !process.env.PC_E2E)('설치한 
     server = await fakeServer();
     mkdirSync(work, { recursive: true });
     const folder = join(unzipped, 'folder');
-    const zip = join(unzipped, 'pickle-pc.zip');
     execFileSync(process.execPath, [fileURLToPath(new URL('../installer/pack.mjs', import.meta.url)), folder], { stdio: 'inherit' });
-    ps(`Compress-Archive -Path '${folder}\\*' -DestinationPath '${zip}'; Expand-Archive -Path '${zip}' -DestinationPath '${join(unzipped, '풀기')}'`);
-    const cmd = spawnSync('cmd.exe', ['/d', '/s', '/c', `""${join(unzipped, '풀기', 'install.cmd')}" -NoRegister -NoOpen"`], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 90_000, windowsVerbatimArguments: true });
-    expect(cmd.status).toBe(0);
+    const installed = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(folder, 'install.ps1'), '-NoRegister', '-NoOpen'], { stdio: ['ignore', 'inherit', 'inherit'], timeout: 90_000 });
+    expect(installed.status).toBe(0);
 
     // 등록 창: 시작 메뉴의 바로 가기가 부르는 것.
     const register = spawn(join(program, 'node.exe'), [join(program, 'app', 'main.js'), 'register', server.origin], { stdio: ['pipe', 'pipe', 'inherit'] });
     let shown = '';
     register.stdout.setEncoding('utf8').on('data', (chunk: string) => (shown += chunk));
     const exited = new Promise((resolve) => register.once('exit', resolve));
+    // 확장을 아직 넣지 않았으니 확장 단계에서 건너뛴다.
+    await vi.waitFor(() => expect(shown).toContain('건너뛰기'), { timeout: 30_000, interval: 100 });
+    register.stdin.write('\n');
     const code = await vi.waitFor(() => /[0-9A-Z]{4}(-[0-9A-Z]{4}){3}/.exec(shown)![0].replaceAll('-', ''), { timeout: 30_000, interval: 100 });
     server.approvePairing(code);
-    await vi.waitFor(() => expect(shown).toContain('Enter'), { timeout: 30_000, interval: 100 });
+    await vi.waitFor(() => expect(shown).toContain('창을 닫아요'), { timeout: 30_000, interval: 100 });
     register.stdin.end('\n');
     expect(await exited).toBe(0);
 
