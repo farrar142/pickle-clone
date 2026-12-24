@@ -163,7 +163,7 @@ export class PcHub {
     if (p?.userId !== userId || p.pcId !== pcId) return;
     const set = this.cancelled.get(pcId) ?? new Set<string>();
     this.cancelled.set(pcId, set.add(callId));
-    this.settle(callId, { status: 'rejected', code: 'stopped', reason: '멈췄어요.', tainted: p.call.tainted });
+    this.settle(callId, { status: 'rejected', code: 'stopped', reason: '멈췄어요.', tainted: p.call.tainted, read: false });
   }
 
   private disconnect(connection: Connection): void {

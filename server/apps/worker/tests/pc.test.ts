@@ -99,6 +99,33 @@ async function approve(userId: string, phone: FakePhone, taskId: string) {
 }
 
 describe('PC 에서 하는 일', () => {
+  it('PC 만 아는 바깥 글도 첫 카드의 「실행」으로 풀린다', async () => {
+    const userId = await newUser();
+    const phone = new FakePhone();
+    const { pc: fake } = await add(userId, phone, { level: 'ask_when_needed' });
+    const read = (file: string) => ({ id: `read-${file}`, name: 'pc_read', input: { path: `C:\\Users\\fake\\Downloads\\${file}` } });
+    const prepare = async (values: Partial<typeof tasks.$inferInsert> = {}) => {
+      const { taskId } = await seedTask(e, userId, [USE]);
+      await e.t.db.update(tasks).set({ pcTask: true, ...values }).where(eq(tasks.id, taskId));
+      return taskId;
+    };
+    const taskId = await prepare();
+    // 서버에 답이 닿지 않은 읽기. 표시는 PC 에만 남는다.
+    await fake.runtime!.handle({ id: 'lost', taskId, seq: 99, tool: 'pc_read', input: { path: 'C:\\Users\\fake\\Downloads\\web.txt' }, level: 'ask_when_needed', tainted: false });
+    script([USE, read('a.txt')]);
+    await runTask(deps(), taskId);
+    const asked = (await lastRequest(taskId)).pc as Extract<PcWaitData, { type: 'approve' }>;
+    expect(asked.request).toMatchObject({ reasons: ['tainted'], outside: expect.any(Number) });
+
+    await resumeTask(deps(), taskId, await approve(userId, phone, taskId));
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', tainted: true, outsideAt: asked.request.outside });
+
+    const next = await prepare({ tainted: true, outsideAt: asked.request.outside! });
+    script([USE, read('b.txt')]);
+    await runTask(deps(), next);
+    expect((await taskRow(next)).status).toBe('succeeded');
+  });
+
   it('바깥 글은 한 번 묻고, 다음 일은 새로 읽은 것이 있을 때만 다시 묻는다', async () => {
     const read = (file: string) => ({ id: `read-${file}`, name: 'pc_read', input: { path: `C:\\Users\\fake\\Downloads\\${file}` } });
     const userId = await newUser();

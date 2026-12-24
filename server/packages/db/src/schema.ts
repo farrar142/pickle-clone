@@ -8,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -16,6 +17,9 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+/** 바깥 글 번호(명세 08 §10). `next_outside()` 가 쓴다(함수는 0023 마이그레이션). */
+export const outsideSeq = pgSequence('outside_seq');
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -698,6 +702,8 @@ export const memories = pgTable(
     lastSeenAt: ts('last_seen_at').notNull().defaultNow(),
     expiresAt: ts('expires_at'),
     confirmedAt: ts('confirmed_at'),
+    /** 이 글이 들어온 바깥 글 번호. 글이 바뀌면 새 행이라 새 번호다. */
+    outsideAt: bigint('outside_at', { mode: 'number' }).default(sql`next_outside()`),
     /** 지우면 `text` 를 비운다. */
     deletedAt: ts('deleted_at'),
   },

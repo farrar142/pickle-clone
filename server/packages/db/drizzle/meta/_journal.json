@@ -162,6 +162,13 @@
       "when": 1798091312768,
       "tag": "0022_nifty_madame_web",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798093202555,
+      "tag": "0023_damp_scrambler",
+      "breakpoints": true
     }
   ]
 }

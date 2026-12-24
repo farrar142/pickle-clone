@@ -986,7 +986,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           }
           const outcome = ran;
           // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
-          if (!cut && !held && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, readNow());
+          if (!cut && !held && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
           if (cut) logFailure('tool_call_truncated', { taskId, seq: callSeq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
           const input = await redactDeep(call.input, redact);
           resultFiles.record({ ...call, input }, outcome);

@@ -209,7 +209,9 @@ export async function answerLookUp(deps: FeatureDeps, o: LookUpRequest): Promise
       priority: 'urgent',
     });
     const { text, mark } = takeReplyMark(reply.text);
-    await say({ text: stripLinks(text).slice(0, ANSWER_LIMIT) || FAILED_TEXT, external: true });
+    const answer = stripLinks(text).slice(0, ANSWER_LIMIT);
+    // 고정 문구는 바깥 글이 아니다(명세 08 §10).
+    await say(answer ? { text: answer, external: true } : { text: FAILED_TEXT });
     // 답은 이미 나갔다: 예약을 못 잡아도 「찾지 못했어요」를 덧붙이지 않는다.
     if (mark && o.mayCheckReply) await planReplyCheck(deps, { userId: o.userId, mark, mails, timeZone, since }).catch((e) => console.warn('[worker] 답장 확인 예약 실패', { error: (e as Error).name }));
     return true;

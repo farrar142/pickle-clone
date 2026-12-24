@@ -22,14 +22,14 @@ export interface RunExecutorDeps extends CommandDeps {
 export function createRunExecutor(deps: RunExecutorDeps): Execute {
   const run = deps.run ?? runCommand;
 
-  return async (call, { signal, tainted }) => {
+  return async (call, { signal, tainted, approved }) => {
     const command = String(call.input.command);
     const cwd = call.input.cwd === undefined ? undefined : String(call.input.cwd);
     const found = await analyzeCommand(command, cwd, deps);
     const fail = (text: string) => ({ ok: false, output: { text } });
     if (found.kind === 'block') return fail(found.reason);
-    // 승인이 없으면 판정이 「바로」였던 것이다. 그 사이에 달라졌으면 하지 않는다.
-    const direct = !call.approval;
+    // 확인한 승인이 없으면 판정이 「바로」였던 것이다. 그 사이에 달라졌으면 하지 않는다.
+    const direct = approved === undefined;
     if (direct && found.reasons.length) return fail('확인한 뒤에 대상이 달라졌어요.');
 
     // 읽는 파일의 표시는 실행하기 전에 본다(명령이 지우거나 옮길 수 있다).
@@ -43,13 +43,20 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
     // 바깥 글을 이번에 읽었으면 그 일이 쓴 파일도 기록한다(§10).
     const written = tainted || outside || carried ? [...found.creates] : [];
     for (const move of found.moves) written.push(...(await movedFiles(deps.state, move, tainted || outside)));
+    // 가르는 동안 멈췄으면 띄우지 않는다.
+    const stopped = () => fail('멈췄어요.');
+    if (signal.aborted) return stopped();
     // 도는 중에 프로그램이 죽어도 남게 경로를 먼저 적고, 끝난 뒤 내용을 더한다.
     for (const path of written) deps.state.recordTainted(path, Buffer.alloc(0));
-    const compare = found.unknownOutput ? await watchFolder(deps.state, found.folder) : null;
-    // 가르는 동안 멈췄으면 띄우지 않는다.
-    if (signal.aborted) return fail('멈췄어요.');
+    const watch = found.unknownOutput ? await watchFolder(deps.state, found.folder) : null;
+    // 띄우지 않고 나가면 감시를 거둔다. 남기면 뒤에 사용자가 만든 파일까지 바깥 글이 된다.
+    if (signal.aborted) {
+      watch?.cancel();
+      return stopped();
+    }
 
     const timeout = Number(call.input.timeout ?? PC_LIMITS.defaultTimeoutSeconds);
+    // 던지는 것은 띄우지 못한 때뿐이다.
     const ran = await run(direct ? rewrite(command, found.rewrites, deps.systemRoot) : command, {
       exe: deps.exe ?? windowsPowerShell(deps.systemRoot),
       cwd: found.folder,
@@ -57,9 +64,12 @@ export function createRunExecutor(deps: RunExecutorDeps): Execute {
       signal,
       locked: direct,
       modules: MODULES,
+    }).catch((e: unknown) => {
+      watch?.cancel();
+      throw e;
     });
     await record(deps.state, written);
-    await compare?.();
+    await watch?.compare();
 
     return {
       ok: ran.code === 0,

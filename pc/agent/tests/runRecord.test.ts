@@ -77,7 +77,7 @@ describe('분류하지 못한 명령·옮기기의 기록(실제 폴더)', () =>
       run: async () => (await run(), { code: 0, stdout: Buffer.alloc(0), output: Buffer.alloc(0), truncated: false, timedOut: false }),
     });
   const call = { taskId: 't', seq: 1, tool: 'pc_run', input: { command: 'x' }, approval: { nonce: 'n', signature: 's' } } as unknown as PcCall;
-  const context = (signal = new AbortController().signal) => ({ signal, tainted: false });
+  const context = (signal = new AbortController().signal) => ({ signal, tainted: false, approved: 'ok' });
 
   it('새로 생기거나 바뀐 파일만 기록한다', async () => {
     const work = temp();
@@ -136,6 +136,34 @@ describe('분류하지 못한 명령·옮기기의 기록(실제 폴더)', () =>
       const found = await analyzeCommand('x', undefined, { places, lookup: dirLookup, systemRoot: 'C:\\Windows', parse: async () => pipeline(command(name, str('from'), str('to'))) });
       expect(found).toMatchObject({ moves: [{ from: `${places.pickle}\\from`, to: `${places.pickle}\\to` }], reasons: ['unclassified'] });
     }
+  });
+
+  it('띄우지 않고 나가거나 띄우지 못하면 뒤에 만든 파일은 바깥 글이 아니다', async () => {
+    const work = temp();
+    const abort = new AbortController();
+    class Stopping extends AgentState {
+      override recordTaintedTree(folder: string, since: number) {
+        abort.abort();
+        return super.recordTaintedTree(folder, since);
+      }
+    }
+    const stopped = new Stopping(temp());
+    expect(await executor(work, stopped, unknown, async () => {})(call, context(abort.signal))).toMatchObject({ ok: false });
+    writeFileSync(join(work, 'mine.txt'), 'x');
+    expect(stopped.isTainted(join(work, 'mine.txt'), Buffer.alloc(0))).toBe(false);
+
+    const failed = new AgentState(temp());
+    await expect(executor(work, failed, unknown, async () => Promise.reject(new Error('spawn')))(call, context())).rejects.toThrow('spawn');
+    writeFileSync(join(work, 'later.txt'), 'x');
+    expect(failed.isTainted(join(work, 'later.txt'), Buffer.alloc(0))).toBe(false);
+  });
+
+  it('확인한 승인이 없으면 승인 자리가 채워져 와도 띄우지 않는다', async () => {
+    let spawned = 0;
+    const work = temp();
+    const execute = executor(work, new AgentState(temp()), unknown, async () => void spawned++);
+    expect(await execute(call, { signal: new AbortController().signal, tainted: false })).toMatchObject({ ok: false });
+    expect(spawned).toBe(0);
   });
 
   it('가르는 동안 멈췄으면 띄우지 않는다', async () => {
