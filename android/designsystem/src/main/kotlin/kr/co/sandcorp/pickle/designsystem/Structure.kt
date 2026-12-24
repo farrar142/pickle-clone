@@ -222,6 +222,8 @@ fun ListRow(
     enabled: Boolean = true,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
+    /** 제목 아래에 글 대신(또는 글에 더해) 둘 것. 배지처럼. */
+    below: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickableButton(enabled, onClick) else Modifier).padding(horizontal = PickleTheme.spacing.screenHorizontal)) {
         Row(
@@ -235,6 +237,7 @@ fun ListRow(
                 if (detail != null) {
                     Text(detail, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else PickleTheme.colors.textOff, style = MaterialTheme.typography.bodySmall)
                 }
+                below?.invoke()
             }
             trailing?.invoke()
         }
