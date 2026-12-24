@@ -14,7 +14,7 @@ flowchart LR
 
 ## 2. PC 프로그램
 
-1. [PC 프로그램 릴리스](https://github.com/farrar142/pickle-clone/releases?q=PC&expanded=true)에서 가장 위의 `PC 숫자` 에 있는 `pickle-pc.zip` 을 받는다.
+1. [PC 프로그램 릴리스](https://github.com/farrar142/pickle-clone/releases?q=PC&expanded=true)에서 `PC 숫자` 릴리스 가운데 숫자가 가장 큰 것의 `pickle-pc.zip` 을 받는다.
 2. 마우스 오른쪽 → 「압축 풀기」. 압축 파일 안에서 바로 실행하지 않는다.
 3. 푼 폴더의 `install.cmd` 를 더블 클릭한다.
 

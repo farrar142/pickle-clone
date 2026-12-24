@@ -29,20 +29,30 @@ curl -H "Authorization: Bearer <VOICE_API_TOKEN>" http://<VOICE_HOST>:11437/v1/h
 
 ## 로그인 때 다시 뜨기
 
+다른 라벨로 깔아 둔 Mac 은 다시 깔 때 그것을 먼저 내린다(같은 포트를 쓴다).
+
+```sh
+launchctl list | grep pickle-voice                       # 깔린 라벨 확인
+launchctl bootout "gui/$(id -u)/<옛 라벨>"
+rm "$HOME/Library/LaunchAgents/<옛 라벨>.plist"
+```
+
+그다음 새 라벨로 깐다.
+
 ```sh
 mkdir -p "$HOME/Library/Logs/pickle-voice"
 sed -e "s|__GATEWAY_DIR__|$PWD|g" -e "s|__LOG_FILE__|$HOME/Library/Logs/pickle-voice/gateway.log|g" \
-  launchd/kr.sandcorp.pickle-voice.plist > "$HOME/Library/LaunchAgents/kr.sandcorp.pickle-voice.plist"
-launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/kr.sandcorp.pickle-voice.plist"
+  launchd/app.pickleclone.voice.plist > "$HOME/Library/LaunchAgents/app.pickleclone.voice.plist"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/app.pickleclone.voice.plist"
 ```
 
 `KeepAlive` 로 죽으면 다시 뜬다. 내릴 때:
 
 ```sh
-launchctl bootout "gui/$(id -u)/kr.sandcorp.pickle-voice"
+launchctl bootout "gui/$(id -u)/app.pickleclone.voice"
 ```
 
-저장소를 새로 받은 뒤에는 `VIRTUAL_ENV=.venv uv pip install -r requirements-mac.txt` 를 돌리고 `launchctl kickstart -k "gui/$(id -u)/kr.sandcorp.pickle-voice"`.
+저장소를 새로 받은 뒤에는 `VIRTUAL_ENV=.venv uv pip install -r requirements-mac.txt` 를 돌리고 `launchctl kickstart -k "gui/$(id -u)/app.pickleclone.voice"`.
 
 ## API
 

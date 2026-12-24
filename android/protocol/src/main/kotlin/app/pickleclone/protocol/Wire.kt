@@ -1,0 +1,119 @@
+package app.pickleclone.protocol
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** 서버가 새 필드를 더해도 깨지지 않게 모르는 키는 버린다. */
+val WireJson = Json {
+    ignoreUnknownKeys = true
+    explicitNulls = false
+    encodeDefaults = true
+}
+
+@Serializable
+data class Device(val id: String, val model: String, val appVersion: String)
+
+@Serializable
+data class InviteCheckRequest(val code: String)
+
+@Serializable
+data class InviteCheckResponse(val inviteToken: String, val inviterContactId: String? = null)
+
+@Serializable
+data class SelfLoginRequest(val code: String, val device: Device)
+
+@Serializable
+data class RedeemRequest(val ticket: String, val appVerifier: String, val device: Device)
+
+@Serializable
+data class RefreshRequest(val refreshToken: String)
+
+@Serializable
+data class PushTokenRequest(val fcmToken: String)
+
+@Serializable
+data class UserSummary(val id: String, val name: String? = null, val onboardingStep: String)
+
+@Serializable
+data class RedeemResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresIn: Int = 0,
+    val user: UserSummary,
+)
+
+@Serializable
+data class TokenPair(val accessToken: String, val refreshToken: String, val expiresIn: Int = 0)
+
+@Serializable
+data class ApiErrorBody(val code: String, val message: String = "", val currentStep: String? = null)
+
+@Serializable
+data class ErrorEnvelope(val error: ApiErrorBody)
+
+@Serializable
+data class MeUser(val id: String, val name: String? = null, val birthDate: String? = null)
+
+@Serializable
+data class MePickle(val name: String? = null, val autonomy: String? = null, val readyAt: String? = null)
+
+@Serializable
+data class MeSettings(val notifyTaskDone: Boolean = true, val notifyPeer: Boolean? = null)
+
+@Serializable
+data class MeResponse(val user: MeUser, val pickle: MePickle? = null, val onboardingStep: String, val settings: MeSettings = MeSettings())
+
+@Serializable
+data class NotificationSettings(val taskDone: Boolean? = null, val peer: Boolean? = null)
+
+@Serializable
+data class AutonomyRequest(val autonomy: String)
+
+@Serializable
+data class TermsRequest(val termsVersion: String)
+
+@Serializable
+data class ProfileRequest(val name: String, val birthDate: String)
+
+@Serializable
+data class PickleNameRequest(val name: String)
+
+@Serializable
+data class StepResponse(val onboardingStep: String)
+
+/** `users.onboarding_step` 값과 순서. */
+object OnboardingStep {
+    const val TERMS = "terms"
+    const val PROFILE = "profile"
+    const val PICKLE_NAME = "pickle_name"
+    const val SETTING = "setting"
+    const val AUTONOMY = "autonomy"
+    const val DONE = "done"
+}
+
+/** 로그인된 기기 한 줄(`GET /v1/devices`). */
+@Serializable
+data class LoggedInDevice(
+    val id: String,
+    val model: String? = null,
+    val appVersion: String? = null,
+    val lastSeenAt: String? = null,
+    val current: Boolean = false,
+)
+
+@Serializable
+data class DevicesResponse(val items: List<LoggedInDevice>)
+
+/** 보관함 파일 한 줄(`/v1/artifacts`, `artifact.created`). */
+@Serializable
+data class Artifact(
+    val id: String,
+    val taskId: String? = null,
+    val name: String,
+    val mime: String = "text/markdown",
+    val size: Long = 0,
+    val createdAt: String = "",
+)
+
+@Serializable
+data class ArtifactsPage(val items: List<Artifact>, val next: String? = null)

@@ -1,5 +1,6 @@
 {
   "name": "@pickle/pc-agent",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "main": "dist/index.js",

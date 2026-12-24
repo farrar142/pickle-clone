@@ -1,4 +1,4 @@
-import { TAKEOVER_DEFAULTS } from '@pickle/protocol';
+import { LOGIN_METHODS, TAKEOVER_DEFAULTS, type LoginMethod } from '@pickle/protocol';
 
 export interface Config {
   publicBaseUrl: string;
@@ -33,7 +33,9 @@ export interface Config {
   redisUrl: string;
   /** 브라우저 직접 조작(넷째 조각). `null` 이면 꺼진다. */
   live: LiveConfig | null;
-  /** 셀프 서버의 접속 코드 로그인(명세 08 §16). `null` 이면 꺼지고 OAuth 로그인을 쓴다. */
+  /** 켠 로그인 방식(명세 09 §3). */
+  loginMethods: LoginMethod[];
+  /** 접속 코드 로그인(명세 08 §16). `code` 를 끄면 `null`. */
   selfLogin: { accessCode: string } | null;
   /** 내 PC(명세 08 §17)를 쓰는 사용자 id. `*` 는 모두, 비면 꺼짐(PC API 는 404). */
   pcUserIds: string[];
@@ -77,17 +79,29 @@ const OAUTH_KEYS = ['PICKLE_AUTH_ISSUER', 'PICKLE_AUTH_CLIENT_ID', 'PICKLE_AUTH_
 /** 셀프 로그인에는 브라우저 주소가 없다. 링크를 만드는 코드가 빈 값을 받지 않게 두는 자리값. */
 export const SELF_PUBLIC_BASE_URL = 'https://self.invalid';
 
+/** 셀프 서버는 App Link 를 쓰지 않는다. */
+const SELF_ANDROID_PACKAGE = 'app.pickleclone.android';
+
 /** 접속 코드는 빈칸·줄표·대소문자를 가리지 않는다. */
 export const normalizeAccessCode = (raw: string): string => raw.replace(/[\s-]/g, '').toUpperCase();
 
 /**
- * `SELF_LOGIN` 은 정확히 `1` 일 때만 켜진다. OAuth 설정이 하나라도 있으면 시작하지 않는다 —
- * OAuth 를 쓰는 배포(운영·스테이징)에서 잘못 켜면 누구든 접속 코드로 들어오는 길이 생긴다.
+ * `LOGIN_METHODS` 를 비우면 `SELF_LOGIN=1` 인 서버는 `code`, 아니면 `oidc` 다(명세 09 §3). `SELF_LOGIN` 만 둔 서버에
+ * OAuth 설정이 하나라도 있으면 시작하지 않는다 — 운영·스테이징에서 잘못 켜면 누구든 접속 코드로 들어오는 길이 생긴다.
+ * `code` 를 다른 방식과 함께 켜려면 `LOGIN_METHODS` 에 직접 적는다.
  */
-function loadSelfLogin(env: NodeJS.ProcessEnv): Config['selfLogin'] {
-  if (env.SELF_LOGIN !== '1') return null;
+function loadLoginMethods(env: NodeJS.ProcessEnv): LoginMethod[] {
+  const named = list(env.LOGIN_METHODS);
+  const unknown = named.filter((m) => !(LOGIN_METHODS as readonly string[]).includes(m));
+  if (unknown.length > 0) throw new Error(`LOGIN_METHODS 는 ${LOGIN_METHODS.join(',')} 가운데서 고른다: ${unknown.join(', ')}`);
+  if (named.length > 0) return LOGIN_METHODS.filter((m) => named.includes(m));
+  if (env.SELF_LOGIN !== '1') return ['oidc'];
   const oauth = OAUTH_KEYS.filter((k) => env[k]);
   if (oauth.length > 0) throw new Error(`SELF_LOGIN 은 OAuth 설정과 함께 켤 수 없다: ${oauth.join(', ')}`);
+  return ['code'];
+}
+
+function loadSelfLogin(env: NodeJS.ProcessEnv): NonNullable<Config['selfLogin']> {
   const accessCode = normalizeAccessCode(required(env, 'SELF_ACCESS_CODE'));
   if (accessCode.length < 16) throw new Error('SELF_ACCESS_CODE 는 16자 이상이어야 한다');
   return { accessCode };
@@ -117,11 +131,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     .split(',')
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
-  const selfLogin = loadSelfLogin(env);
-  const oauth = (key: string) => (selfLogin ? '' : required(env, key));
+  const loginMethods = loadLoginMethods(env);
+  const hasOidc = loginMethods.includes('oidc');
+  const oauth = (key: string) => (hasOidc ? required(env, key) : '');
+  // `oidc` 가 없으면 주소는 필수가 아니다. 방식을 적지 않은 셀프 서버는 전처럼 자리값만 쓴다.
+  const optionalBaseUrl = env.LOGIN_METHODS ? env.PUBLIC_BASE_URL : undefined;
   return {
-    selfLogin,
-    publicBaseUrl: selfLogin ? SELF_PUBLIC_BASE_URL : required(env, 'PUBLIC_BASE_URL').replace(/\/+$/, ''),
+    loginMethods,
+    selfLogin: loginMethods.includes('code') ? loadSelfLogin(env) : null,
+    publicBaseUrl: (hasOidc ? required(env, 'PUBLIC_BASE_URL') : optionalBaseUrl || SELF_PUBLIC_BASE_URL).replace(/\/+$/, ''),
     authIssuer: oauth('PICKLE_AUTH_ISSUER').replace(/\/+$/, ''),
     authClientId: oauth('PICKLE_AUTH_CLIENT_ID'),
     authClientSecret: oauth('PICKLE_AUTH_CLIENT_SECRET'),
@@ -141,7 +159,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     inviteCheckWindowSeconds: int(env, 'INVITE_CHECK_WINDOW_SECONDS', 600),
     assetlinksFingerprints: [...new Set([RELEASE_SHA256, DEBUG_SHA256, ...extra])],
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
-    androidPackage: env.ANDROID_PACKAGE || 'kr.co.sandcorp.pickle',
+    // App Link(assetlinks·intent)가 가리키는 앱. 틀린 값으로 뜨면 로그인 복귀가 조용히 깨지므로 OAuth 배포에서는 꼭 받는다.
+    androidPackage: selfLogin ? env.ANDROID_PACKAGE || SELF_ANDROID_PACKAGE : required(env, 'ANDROID_PACKAGE'),
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),

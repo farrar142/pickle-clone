@@ -5,7 +5,7 @@
 ## 1. 사용자 이야기
 
 1. 초대받은 사용자가 Android 앱에서 초대 코드를 입력한다. 이미 가입한 사람은 「이미 가입했어요」로 코드 없이 로그인한다.
-2. Google 또는 Kakao 버튼을 고르면 Sandcorp-Auth 로그인으로 넘어간다. 로그인은 서버가 중개하고, 앱은 일회용 티켓으로 세션을 받는다.
+2. Google 또는 Kakao 버튼을 고르면 외부 OIDC 로그인으로 넘어간다. 로그인은 서버가 중개하고, 앱은 일회용 티켓으로 세션을 받는다.
 3. 약관에 동의하고 이름·생년월일을 입력한다.
 4. 피클 이름을 짓는다.
 5. 「○○를 세팅하는 중이에요」 화면 뒤에 채팅 첫 화면이 열리고, 피클이 자기소개를 하며 자율 수준 3택을 묻는다. 고른 값은 저장만 한다.
@@ -21,7 +21,7 @@
 ```mermaid
 flowchart LR
   A[초대 코드<br/>또는 「이미 가입했어요」] --> B[로그인 버튼<br/>Google · Kakao]
-  B --> B2[Sandcorp-Auth<br/>Custom Tabs]
+  B --> B2[외부 OIDC<br/>Custom Tabs]
   B2 --> C[약관]
   C --> D[이름·생년월일]
   D --> E[피클 이름]
@@ -41,7 +41,7 @@ flowchart LR
 | 화면 | 내용 |
 |---|---|
 | 초대 코드 | 코드 입력 칸, 확인 버튼, 아래에 「이미 가입했어요」 버튼. 틀린 코드·쓴 코드는 오류 문구 |
-| 로그인 | Google·Kakao 버튼(네이티브). 누르면 Custom Tabs 로 Sandcorp-Auth 를 연다. 끝나면 App Link 로 앱에 돌아온다. 티켓 없이 돌아오거나 오류 코드가 오면 이 화면으로 되돌리고 오류 문구(`invite_required` 는 초대 코드 화면으로) |
+| 로그인 | Google·Kakao 버튼(네이티브). 누르면 Custom Tabs 로 외부 OIDC 를 연다. 끝나면 App Link 로 앱에 돌아온다. 티켓 없이 돌아오거나 오류 코드가 오면 이 화면으로 되돌리고 오류 문구(`invite_required` 는 초대 코드 화면으로) |
 | 약관 | 약관 본문과 동의 체크, 다음 |
 | 이름·생년월일 | 이름, 생년월일 입력 |
 | 피클 이름 | 피클 이름 입력 |
@@ -82,7 +82,7 @@ flowchart TB
   end
 
   subgraph oracle[oracle 호스트 arm64]
-    npm[NPMplus<br/>pickle.sandcorp.co.kr]
+    npm[NPMplus<br/>pickle.example.com]
     subgraph compose[docker compose pickle-clone]
       api[api<br/>HTTP + WebSocket]
       worker[worker<br/>대화 차례 · 컴퓨터 작업<br/>Vercel AI SDK 루프]
@@ -95,7 +95,7 @@ flowchart TB
   end
 
   fcm[FCM]
-  auth[Sandcorp-Auth<br/>auth.sandcorp.co.kr]
+  auth[외부 OIDC<br/>auth.example.com]
   llm[Anthropic API]
 
   phone -- HTTPS·WSS --> npm --> api
@@ -122,7 +122,7 @@ sequenceDiagram
   participant App as 앱
   participant CT as Custom Tabs
   participant S as 서버(기밀 클라이언트)
-  participant A as Sandcorp-Auth
+  participant A as 외부 OIDC
   opt 처음 가입
     App->>S: POST /v1/invites/check {code}
     S-->>App: {inviteToken}
@@ -130,14 +130,14 @@ sequenceDiagram
   Note over App: app_verifier 를 만들고 SHA-256 을 app_challenge 로
   App->>CT: GET /auth/start?provider&app_challenge[&invite_token]
   CT->>S: /auth/start
-  S-->>CT: 302 → auth.sandcorp.co.kr/login/{provider}?next=/authorize?… (state·PKCE·nonce 와 app_challenge 를 서버 보관)
+  S-->>CT: 302 → auth.example.com/login/{provider}?next=/authorize?… (state·PKCE·nonce 와 app_challenge 를 서버 보관)
   CT->>A: 로그인(Google·Kakao)
   A-->>CT: 302 → /auth/callback?code&state
   CT->>S: /auth/callback
   S->>A: 코드 교환(client_secret)
   A-->>S: id_token (EdDSA)
   Note over S: jose 로 JWKS 검증. 아는 신원 → 로그인 / 모르는 신원 + 초대 → 가입·초대 소모 / 모르는 신원 + 초대 없음 → error=invite_required
-  S-->>CT: 302 → https://pickle.sandcorp.co.kr/app/ticket?t=티켓 (또는 ?error=코드)
+  S-->>CT: 302 → https://pickle.example.com/app/ticket?t=티켓 (또는 ?error=코드)
   CT-->>App: App Link 로 앱 열림 (안 잡히면 /app/ticket 페이지의 「앱에서 열기」)
   App->>S: POST /v1/auth/ticket/redeem {ticket, app_verifier, device}
   S-->>App: {accessToken, refreshToken, user}
@@ -224,20 +224,20 @@ pickle-clone/
 ```
 
 - 서버는 Fastify, pnpm 워크스페이스, WebSocket 은 `ws`.
-- Android `applicationId` 는 `kr.co.sandcorp.pickle`.
+- Android `applicationId` 는 릴리스에서 Actions 비밀 `PICKLE_APPLICATION_ID` 로 넣는다(저장소 기본값 `app.pickleclone.android`).
 - 앱 패키지는 피클 앱의 `app · protocol · storage · interpreter(bundle·binding·expression·vocabulary)` 갈래(조사 §4.2)를 따른다.
 - `schema/` 가 서버·앱의 공통 계약이다. 서버는 이 스키마로 번들을 만들 때 검증하고, 앱은 같은 `fixtures/` 로 해석기를 시험한다.
 
 ## 5. 서버 API
 
-기본 주소 `https://pickle.sandcorp.co.kr`. JSON, UTF-8. 인증이 필요한 요청은 `Authorization: Bearer <accessToken>`. 오류는 `{ "error": { "code": "...", "message": "..." } }` 꼴. 사용자 소유 자원(`cards`·`artifacts`·`messages`)은 항상 요청한 사용자의 `user_id` 와 맞는지 확인하고, 아니면 404 를 준다.
+기본 주소 `https://pickle.example.com`. JSON, UTF-8. 인증이 필요한 요청은 `Authorization: Bearer <accessToken>`. 오류는 `{ "error": { "code": "...", "message": "..." } }` 꼴. 사용자 소유 자원(`cards`·`artifacts`·`messages`)은 항상 요청한 사용자의 `user_id` 와 맞는지 확인하고, 아니면 404 를 준다.
 
 ### 인증
 
 | 메서드·경로 | 요청 | 응답 | 비고 |
 |---|---|---|---|
 | `POST /v1/invites/check` | `{code}` | `{inviteToken}` | 인증 없음. IP·기기당 시도 횟수를 제한한다. 토큰은 일회성·짧은 수명 |
-| `GET /auth/start` | 쿼리 `provider`(`google`\|`kakao`), `app_challenge`, `invite_token?` | 302 | `https://auth.sandcorp.co.kr/login/{google\|kakao}?next=<URL 인코딩한 /authorize?…>` 로. `next` 는 같은 출처만 받는다(Sandcorp-Auth 에 공급자 지정 인자가 없어 로그인 경로로 공급자를 고른다). state·PKCE·nonce·`app_challenge` 는 서버가 보관 |
+| `GET /auth/start` | 쿼리 `provider`(`google`\|`kakao`), `app_challenge`, `invite_token?` | 302 | `https://auth.example.com/login/{google\|kakao}?next=<URL 인코딩한 /authorize?…>` 로. `next` 는 같은 출처만 받는다(외부 OIDC 에 공급자 지정 인자가 없어 로그인 경로로 공급자를 고른다). state·PKCE·nonce·`app_challenge` 는 서버가 보관 |
 | `GET /auth/callback` | 쿼리 `code`, `state` | 302 | 코드 교환·id_token 검증 뒤 신원으로 분기: 아는 신원 → 로그인(초대 소모 안 함) / 모르는 신원 + 유효한 초대 → 가입·초대 소모 / 모르는 신원 + 초대 없음 → `error=invite_required`. 가입했지만 세션을 한 번도 받지 못한 계정의 초대 코드는 확인·시작을 다시 받고, 그 계정만 들어온다. 성공이면 `/app/ticket?t=` , 실패(`access_denied`·`state_expired`·`invite_required`·`server_error`)는 `/app/ticket?error=` 로 보낸다 |
 | `GET /app/ticket` | 쿼리 `t` 또는 `error` | HTML | App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. 티켓을 쓰지 않고 「앱에서 열기」(intent URI) 버튼만 둔다 |
 | `GET /.well-known/assetlinks.json` | — | JSON | App Link 검증 |
@@ -324,7 +324,7 @@ pickle-clone/
 | 표 | 주요 열 | 설명 |
 |---|---|---|
 | `users` | id, name, birth_date, terms_version, terms_agreed_at, onboarding_step, last_event_seq, created_at | 사용자 |
-| `auth_identities` | id, user_id, provider, subject, email | Sandcorp-Auth `sub` 와 연결 |
+| `auth_identities` | id, user_id, provider, subject, email | 외부 OIDC 의 `sub` 와 연결 |
 | `invites` | id, code_hash, created_by, used_by, used_at, created_at | 초대 코드. 소모는 `UPDATE … SET used_by=… WHERE id=… AND used_by IS NULL` 조건부로 |
 | `auth_flows` | state, nonce, code_verifier, app_challenge, invite_id, expires_at | 로그인 진행 중 값 |
 | `auth_tickets` | id, user_id, app_challenge, expires_at, used_at | App Link 일회용 티켓(5분) |
@@ -567,10 +567,10 @@ string   = "'" { char | "\\'" | "\\\\" } "'"
 | `minio` | MinIO | 512m | 볼륨 `miniodata`. 바깥에 열지 않는다 |
 | (작업마다) 컴퓨터 | `onkernel/kernel-images` | 1.5g | 동시 2개 = 3g. launcher 가 만들고 지운다. 목록 밖 |
 
-- 바깥에 열리는 것은 `127.0.0.1:18420` 하나다. 0.0.0.0 에 바인드하지 않는다. NPMplus 가 `pickle.sandcorp.co.kr` 을 여기로 보낸다(WebSocket 지원 켬).
+- 바깥에 열리는 것은 `127.0.0.1:18420` 하나다. 0.0.0.0 에 바인드하지 않는다. NPMplus 가 `pickle.example.com` 을 여기로 보낸다(WebSocket 지원 켬).
 - 이미지는 GitHub Actions 가 arm64(와 amd64)로 구워 `ghcr.io/farrar142/pickle-clone` 으로 올린다. oracle 에서는 빌드하지 않고 받아서 띄우기만 한다.
 - kernel-images 이미지도 배포 스크립트가 미리 받아 둔다(작업 시작 때 받지 않는다).
-- 배포 순서(`deploy/deploy.sh`): `pull` → `db`·`redis`·`minio` 올림 → 마이그레이션 → `api`·`worker`·`launcher` 교체 → 헬스. 종료 코드 규약은 sandcorp-ax 와 같다(1 교체 전 실패, 2 교체 중·뒤 실패). 교체된 worker 는 시작 때 §8 정리를 한다.
+- 배포 순서(`deploy/deploy.sh`): `pull` → `db`·`redis`·`minio` 올림 → 마이그레이션 → `api`·`worker`·`launcher` 교체 → 헬스. 종료 코드는 1 교체 전 실패, 2 교체 중·뒤 실패다. 교체된 worker 는 시작 때 §8 정리를 한다.
 
 ### `.env.example` 키 이름(값 없음)
 
@@ -579,6 +579,9 @@ string   = "'" { char | "\\'" | "\\\\" } "'"
 APP_IMAGE=
 PUBLIC_BASE_URL=
 API_BIND_PORT=18420
+
+# App Link 가 가리키는 앱의 applicationId. SELF_LOGIN 이 아니면 비워 두고는 API 가 뜨지 않는다
+ANDROID_PACKAGE=
 
 # 로그인·세션
 PICKLE_AUTH_ISSUER=
@@ -650,7 +653,7 @@ DEV_MINIO_CONSOLE_PORT=49001
 DEV_IDP_PORT=8090
 ```
 
-Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENTITY_CLIENT_SECRET`(Sandcorp-Auth 기계 클라이언트, `AI_IDENTITY_TOKEN_URL` 기본 `<PICKLE_AUTH_ISSUER>/token`·`AI_IDENTITY_SCOPE` 기본 `inference`·`AI_IDENTITY_RESOURCE` 기본 `https://api.anthropic.com` 은 선택)·`AI_FEDERATION_RULE_ID`·`AI_ORGANIZATION_ID`(필수, `AI_SERVICE_ACCOUNT_ID`·`AI_WORKSPACE_ID` 는 선택)와 (`AI_IDENTITY_TOKEN_URL` 또는 `PICKLE_AUTH_ISSUER`)가 모두 있으면 워크로드 신원 연동이다: 발급자 `/token`(`AI_IDENTITY_TOKEN_URL` 이 있으면 그 주소)에 `client_credentials`(`resource=https://api.anthropic.com`)로 JWT 를 받아 `https://api.anthropic.com/v1/oauth/token` 에서 액세스 토큰으로 교환하고(교환마다 새 JWT), `Authorization: Bearer` 로 부르며 401 이면 한 번 다시 교환한다. 일부만 있으면 자격 없음으로 보고 안내 말풍선이 나간다. 없으면 `ANTHROPIC_API_KEY`(`x-api-key`). `ANTHROPIC_API_KEY`·`AI_IDENTITY_CLIENT_SECRET`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
+Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENTITY_CLIENT_SECRET`(외부 OIDC 기계 클라이언트, `AI_IDENTITY_TOKEN_URL` 기본 `<PICKLE_AUTH_ISSUER>/token`·`AI_IDENTITY_SCOPE` 기본 `inference`·`AI_IDENTITY_RESOURCE` 기본 `https://api.anthropic.com` 은 선택)·`AI_FEDERATION_RULE_ID`·`AI_ORGANIZATION_ID`(필수, `AI_SERVICE_ACCOUNT_ID`·`AI_WORKSPACE_ID` 는 선택)와 (`AI_IDENTITY_TOKEN_URL` 또는 `PICKLE_AUTH_ISSUER`)가 모두 있으면 워크로드 신원 연동이다: 발급자 `/token`(`AI_IDENTITY_TOKEN_URL` 이 있으면 그 주소)에 `client_credentials`(`resource=https://api.anthropic.com`)로 JWT 를 받아 `https://api.anthropic.com/v1/oauth/token` 에서 액세스 토큰으로 교환하고(교환마다 새 JWT), `Authorization: Bearer` 로 부르며 401 이면 한 번 다시 교환한다. 일부만 있으면 자격 없음으로 보고 안내 말풍선이 나간다. 없으면 `ANTHROPIC_API_KEY`(`x-api-key`). `ANTHROPIC_API_KEY`·`AI_IDENTITY_CLIENT_SECRET`·`PICKLE_AUTH_CLIENT_SECRET` 등 비밀은 컴퓨터 컨테이너에 넘기지 않는다.
 
 ### CI/CD 파일
 
@@ -658,15 +661,15 @@ Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENT
 |---|---|
 | `.github/workflows/pr-check.yml` | PR(→main) 검사 10분 안. 문서만 바뀌면 건너뜀. `changed.sh` 로 서버 잡·앱 잡을 나눠 바뀐 쪽만 돌린다. 서버 린트·타입·시험, 앱 린트·JVM 시험, 공개 저장소 검사 |
 | `.github/workflows/release.yml` | main push → 검사 ∥ 이미지(amd64·arm64 `ubuntu-24.04-arm` 나란히 → 한 태그로 묶기) ∥ APK 서명·GitHub Release(Secrets `ANDROID_KEYSTORE_BASE64`·`ANDROID_KEYSTORE_PASSWORD`·`ANDROID_KEY_ALIAS`·`ANDROID_KEY_PASSWORD`, `GOOGLE_SERVICES_JSON_BASE64` 를 풀어 `google-services.json` 으로 씀) → production 승격(fast-forward) |
-| `scripts/ci/*.sh` | `changed.sh`(바뀐 부분 판단) · `image_inputs.sh`(같은 입력 이미지 재사용) · `promote.sh` · `check_public.sh` 등 sandcorp-ax 에서 가져와 맞춘다 |
+| `scripts/ci/*.sh` | `changed.sh`(바뀐 부분 판단) · `image_inputs.sh`(같은 입력 이미지 재사용) · `promote.sh` · `check_public.sh` 등 |
 | `server/Dockerfile` | api·worker·launcher 공용 이미지(arm64 포함) |
 | `docker-compose.prod.yml` | §11 표 |
 | `compose.yaml` | 로컬 개발용 Postgres·Redis·MinIO |
-| `Jenkinsfile` | production 브랜치 push 로만 돈다. `sandcorpDeploy` 로 `deploy/deploy.sh` 호출 |
+| `Jenkinsfile` | production 브랜치 push 로만 돈다. `deployFromBranch` 로 `deploy/deploy.sh` 호출 |
 | `deploy/deploy.sh` | 이미지 받기·마이그레이션·교체·헬스 |
 | `.env.example` | 위 키 이름 |
 
-우리 쪽 몫은 위 파일들이고, Jenkins 잡·웹훅·ruleset·운영 `.env`(`env-set.sh`)는 대장 몫이다. oracle 호스트 규칙(`DOCKER-USER` 송신 차단)과 APK 서명 키스토어 보관, GitHub Secrets 등록도 대장 몫이다. 저장소가 공개라 `google-services.json` 은 커밋하지 않고 `.gitignore` 에 넣는다. 개발 빌드는 FCM 없이 돈다. 서버의 FCM 은 운영 `.env` 의 `FCM_SERVICE_ACCOUNT_JSON` 을 쓴다. `assetlinks.json` 의 SHA-256 지문은 대장이 키를 만든 뒤 알려 주며, 그때까지 자리표시자로 둔다. 스테이징은 두지 않는다(필요하면 oracle-tokyo, `pickle-staging.sandcorp.co.kr`).
+우리 쪽 몫은 위 파일들이고, Jenkins 잡·웹훅·ruleset·운영 `.env`(`env-set.sh`)는 대장 몫이다. oracle 호스트 규칙(`DOCKER-USER` 송신 차단)과 APK 서명 키스토어 보관, GitHub Secrets 등록도 대장 몫이다. 저장소가 공개라 `google-services.json` 은 커밋하지 않고 `.gitignore` 에 넣는다. 개발 빌드는 FCM 없이 돈다. 서버의 FCM 은 운영 `.env` 의 `FCM_SERVICE_ACCOUNT_JSON` 을 쓴다. `assetlinks.json` 의 SHA-256 지문은 대장이 키를 만든 뒤 알려 주며, 그때까지 자리표시자로 둔다. 스테이징은 두지 않는다(필요하면 oracle-tokyo, `pickle-staging.example.com`).
 
 ### 푸시(FCM)
 
@@ -692,7 +695,7 @@ Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENT
 | 기기 | 폰에 APK 를 깔아 초대 코드·Google·Kakao 버튼을 실제로 눌러 로그인(`/login/{google\|kakao}?next=` 경로 확인)·로그아웃 뒤 재로그인·FCM 알림까지 | 손으로, 배포 뒤 |
 
 - 시험 하나마다 시간 한도를 건다. 고정 sleep 대신 사건(이벤트·상태)을 기다린다.
-- 실제 LLM·실제 Sandcorp-Auth·FCM 은 PR 검사에서 부르지 않는다.
+- 실제 LLM·실제 외부 OIDC·FCM 은 PR 검사에서 부르지 않는다.
 
 ## 13. 범위 밖(뒤 조각)
 
@@ -714,7 +717,7 @@ Anthropic 자격은 두 방식 중 하나다. `AI_IDENTITY_CLIENT_ID`·`AI_IDENT
 
 결정 목록에 없던 곳에 피클클론이 정한 값이다.
 
-- Android `applicationId` 는 `kr.co.sandcorp.pickle`.
+- Android `applicationId` 는 릴리스에서 Actions 비밀 `PICKLE_APPLICATION_ID` 로 넣는다(저장소 기본값 `app.pickleclone.android`).
 - 서버는 Fastify, pnpm 워크스페이스, WebSocket 은 `ws`.
 - 컴퓨터 이미지는 `computer-image/` 로 구운 것을 다이제스트로 고정한다(`COMPUTER_IMAGE` 기본값).
 - 「유휴 5분」: 작업이 끝나면 바로 내리고, 단계가 5분 없으면 멈춘 것으로 보고 실패 처리한다.

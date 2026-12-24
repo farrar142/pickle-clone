@@ -48,7 +48,7 @@ const STYLE =
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
- * 로컬 개발 전용 가짜 Sandcorp-Auth. 로그인·인가·토큰·JWKS 만 흉내 낸다.
+ * 로컬 개발 전용 가짜 외부 OIDC. 로그인·인가·토큰·JWKS 만 흉내 낸다.
  * api 서버와 별개 프로세스(`pnpm dev:idp`)라서 운영에서는 아무도 띄우지 않는다.
  */
 export async function startDevIdp(o: DevIdpOptions) {

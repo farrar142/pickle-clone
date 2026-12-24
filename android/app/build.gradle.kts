@@ -42,17 +42,22 @@ File(stagingResDir, "xml").apply { mkdirs() }.resolve("network_security_config.x
 """,
 )
 
+// 설치된 앱의 기준 ID. 업데이트 전에 만든 홈 화면 아이콘·알림이 가리키는 이름을 여기서 만든다(.staging·.self 접미사는 붙지 않는다).
+val baseApplicationId = "kr.co.sandcorp.pickle"
+
 android {
-    namespace = "kr.co.sandcorp.pickle"
+    namespace = "app.pickleclone"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "kr.co.sandcorp.pickle"
+        applicationId = baseApplicationId
         minSdk = 26
         targetSdk = 36
         versionCode = providers.environmentVariable("PICKLE_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = "0.1.${versionCode}"
 
+        buildConfigField("String", "BASE_APPLICATION_ID", "\"$baseApplicationId\"")
+        manifestPlaceholders["basePackage"] = baseApplicationId
         buildConfigField("String", "SERVER_BASE_URL", "\"$serverUrl\"")
         buildConfigField("String", "LIVE_URL", "\"$liveUrl\"")
         // 앱이 받는 금고 노드의 플랫폼. 서버 응답으로 바뀌지 않는다(명세 03 §4).

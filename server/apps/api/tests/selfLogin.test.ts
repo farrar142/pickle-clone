@@ -39,8 +39,8 @@ describe('POST /v1/auth/self', () => {
   let h: Harness;
   beforeAll(async () => {
     // 셀프 설정이 실제로 만드는 값(OAuth 칸이 빈 것)으로 앱이 서야 한다.
-    const { authIssuer, authClientId, authClientSecret, authRedirectUri, publicBaseUrl, selfLogin } = loadConfig(SELF_ENV);
-    h = await createHarness({ authIssuer, authClientId, authClientSecret, authRedirectUri, publicBaseUrl, selfLogin }, { idp: undefined });
+    const { authIssuer, authClientId, authClientSecret, authRedirectUri, publicBaseUrl, loginMethods, selfLogin } = loadConfig(SELF_ENV);
+    h = await createHarness({ authIssuer, authClientId, authClientSecret, authRedirectUri, publicBaseUrl, loginMethods, selfLogin }, { idp: undefined });
   });
   afterAll(() => h.close());
 
@@ -69,7 +69,8 @@ describe('POST /v1/auth/self', () => {
     expect((await signIn(CODE, '192.0.2.3')).statusCode).toBe(200);
   });
 
-  it('브라우저 로그인 길은 없다', async () => {
+  it('methods 는 code 만 말하고 브라우저 로그인 길은 없다', async () => {
+    expect((await h.app.inject({ method: 'GET', url: '/v1/auth/methods' })).json()).toEqual({ methods: [{ type: 'code' }] });
     expect((await h.app.inject({ method: 'GET', url: '/auth/start?provider=google' })).statusCode).toBe(404);
   });
 });

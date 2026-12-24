@@ -68,7 +68,7 @@ describe('start·callback·complete', () => {
   it('Android 브라우저는 intent 로 바로 앱에 보내고, 열지 못하면 「앱에서 열기」 페이지로 남는다', async () => {
     const { state } = await started(await newUser());
     const res = await h.app.inject({ method: 'GET', url: `/connect/google/callback?${new URLSearchParams({ state, code: 'c' })}`, headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
-    const [, ticket, fallback] = /^intent:\/\/pickle\.test\/app\/connect\?t=([^#]+)#Intent;scheme=https;package=kr\.co\.sandcorp\.pickle;S\.browser_fallback_url=([^;]+);end$/.exec(res.headers.location as string)!;
+    const [, ticket, fallback] = /^intent:\/\/pickle\.test\/app\/connect\?t=([^#]+)#Intent;scheme=https;package=app\.pickleclone\.test;S\.browser_fallback_url=([^;]+);end$/.exec(res.headers.location as string)!;
     expect(res.statusCode).toBe(302);
     expect(decodeURIComponent(fallback!)).toBe(`https://pickle.test/app/connect?t=${ticket}`);
   });
