@@ -1,6 +1,5 @@
 package kr.co.sandcorp.pickle.ui.proactive
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -12,6 +11,8 @@ import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import kr.co.sandcorp.pickle.R
 import kr.co.sandcorp.pickle.designsystem.Text
+import kr.co.sandcorp.pickle.ui.BundleCardFrame
+import kr.co.sandcorp.pickle.ui.cardStatus
 import kr.co.sandcorp.pickle.interpreter.BundleAction
 import kr.co.sandcorp.pickle.interpreter.BundleView
 import kr.co.sandcorp.pickle.interpreter.Value
@@ -29,7 +30,7 @@ internal fun ConnectCard(card: ProactiveCard, ready: Boolean = CONNECT_CARD_READ
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    Column {
+    BundleCardFrame(card.state.cardStatus()) { frame ->
         BundleView(
             card.bundle,
             card.state,
@@ -49,6 +50,7 @@ internal fun ConnectCard(card: ProactiveCard, ready: Boolean = CONNECT_CARD_READ
                     else -> Unit
                 }
             },
+            frame = frame,
             types = cardTypes(ready && (naverReady || !naver)),
         )
         if (failed) Text(stringResource(R.string.connect_dismiss_failed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
