@@ -13,7 +13,7 @@
 | Archify 가 만든 그림의 틀과 스크립트 | `docs/diagrams/*.html` | Apache 2.0 | Copyright (c) 2026 tt-a1i (Archify), Copyright (c) 2025 Cocoon AI |
 | JetBrains Mono 글꼴 | `docs/diagrams/*.html` 안 | SIL OFL 1.1 (파일 안에 전문) | Copyright 2020 The JetBrains Mono Project Authors |
 | Excalifont 글꼴 | `docs/diagrams/*.html` 안 | SIL OFL 1.1 | Copyright 2024 Excalidraw |
-| 통화 확인용 소리 `call.wav` | `scripts/staging` | **MIT 대상이 아니다** | Microsoft Edge TTS 로 만든 합성음. 다시 쓸 권리를 보장하지 않는다 |
+| 통화 확인용 소리 `call.wav` | `scripts/staging` | MIT | [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) 로 만든 합성음(만드는 법 `make_call_wav.py`). 모델 라이선스는 만든 소리의 권리를 주장하지 않는다 |
 
 ## 릴리스에 묶여 나가는 것
 
