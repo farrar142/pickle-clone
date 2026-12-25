@@ -57,6 +57,11 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 
 스테이징 compose 에 새 서비스를 더하면 쓰는 쪽(api·worker)의 `depends_on` 에 건다. 갱신은 서비스를 골라 띄워, 걸리지 않은 것은 뜨지 않는다.
 
+## fetcher
+
+- 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 송신 차단 한 벌이 둘 다 덮는다([운영](operations.md#fetcher)).
+- 가짜 가게를 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 송신 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다.
+
 ## 직접 조작
 
 `-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml` 로 띄운다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.
