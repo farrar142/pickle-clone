@@ -136,4 +136,21 @@ class ChatCardsTest {
         rule.onNodeWithText("직접 해 주세요").assertExists()
         rule.onNodeWithText("내 허락이 필요해요").assertDoesNotExist()
     }
+
+    @Test
+    fun 입력_카드만_기다리면_배지가_입력이_필요하다고_한다() {
+        val input = ChatItem("m:m10", "m10", null, "pickle", "card", obj("""{"cardId":"v1","bundleRef":"vault-card@1"}"""), 4)
+        show(listOf(input), mapOf("v1" to CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)))
+        rule.onNodeWithText("입력이 필요해요").assertExists()
+        rule.onNodeWithText("내 허락이 필요해요").assertDoesNotExist()
+    }
+
+    @Test
+    fun 허락_카드가_함께_있으면_배지는_허락이다() {
+        val input = ChatItem("m:m10", "m10", null, "pickle", "card", obj("""{"cardId":"v1","bundleRef":"vault-card@1"}"""), 4)
+        val permission = ChatItem("m:m11", "m11", null, "pickle", "card", obj("""{"cardId":"p1","bundleRef":"permission-card@1"}"""), 5)
+        val open = CardSnapshot(Json.parseToJsonElement("""{"status":"open"}"""), 1)
+        show(listOf(input, permission), mapOf("v1" to open, "p1" to open))
+        rule.onNodeWithText("내 허락이 필요해요").assertExists()
+    }
 }
