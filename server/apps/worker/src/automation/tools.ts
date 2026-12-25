@@ -300,7 +300,7 @@ export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContex
     tools: automationToolSet({ kinds, existing: rows.length > 0 }),
     guides: [
       AUTOMATION_GUIDE,
-      ...(rows.length > 0 ? ['- 지금 있는 자동화(앞 대화와 다르면 이 목록이 맞다):', ...rows.map((a) => listedLine(a, timeZone, deps.now()))] : ['- 지금 있는 자동화: 없음(앞 대화와 다르면 이 말이 맞다. 다시 해 달라면 새로 만든다).']),
+      ...(rows.length > 0 ? ['- 지금 있는 자동화:', ...rows.map((a) => listedLine(a, timeZone, deps.now()))] : ['- 지금 있는 자동화: 없음']),
     ],
     marks: rows.reduce(joinMarks, NO_MARKS),
     async run(calls) {

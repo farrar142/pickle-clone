@@ -1,5 +1,5 @@
 // 「뭐 켜 놨지?」는 서버가 답한다(명세 11 §4). 앞 대화의 목록을 옮겨 적으면 지운 것을 있다고 한다.
-import { SCHEDULED_LIST_GUIDE, scheduledListToolSet, type AgentCall } from '@pickle/agent';
+import { CREATE_AUTOMATION, CREATE_SCHEDULE, DELETE_AUTOMATION, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULED_LIST_GUIDE, scheduledListToolSet, SHOW_SCHEDULED, UPDATE_AUTOMATION, UPDATE_SCHEDULE, type AgentCall } from '@pickle/agent';
 import { users } from '@pickle/db';
 import { conditionText, listAutomations, postMessage } from '@pickle/events';
 import { DEFAULT_TIME_ZONE, instantOf, parseScheduleRule } from '@pickle/protocol';
@@ -48,7 +48,18 @@ function runningNames(items: readonly Item[]): string[] {
 
 /** 목록을 묻는 말 하나뿐인지. 아니면 모델을 다시 불러 남은 부탁을 잇는다(틀려도 한 번 더 부를 뿐이다). */
 export const onlyAsksList = (text: string): boolean =>
-  text.split(/[.?!~\n]+/).filter((s) => s.trim()).length <= 1 && !/그리고|,|면서|아니면|고\s+(?!있)|(?:알려|켜|꺼|만들어|지워|찾아)\s*주고/.test(text.trim());
+  text.split(/[.?!~\n]+/).filter((s) => s.trim()).length <= 1 && !/그리고|,|면서|아니면|(?<!말)고\s+(?!있)|(?:알려|켜|꺼|만들어|지워|찾아)\s*주고/.test(text.trim());
+
+const CHANGES = new Set([CREATE_SCHEDULE, REMIND_LATER, UPDATE_SCHEDULE, PAUSE_SCHEDULE, DELETE_SCHEDULE, CREATE_AUTOMATION, UPDATE_AUTOMATION, DELETE_AUTOMATION]);
+const ASKS_LIST = /목록|뭐|뭘|무엇|어떤|몇\s*(개|가지)|켜\s*(둔|놓은|져\s*있|진)|해\s*(둔|놓은)|남(았|아|은)|보여|(예약|자동화|알림)[^.?!]{0,8}(있|확인)/;
+
+export const asksList = (said: string): boolean => ASKS_LIST.test(said);
+
+/** 만들고 고친 답이 나간 차례에, 묻지 않았는데 부른 목록. 내지도 돌려주지도 않는다. */
+export function unaskedList(calls: readonly AgentCall[], said: string, results: ReadonlyArray<Pick<ChatToolResult, 'call' | 'ok'>>): AgentCall[] {
+  if (asksList(said) || !results.some((r) => r.ok && CHANGES.has(r.call.name))) return [];
+  return calls.filter((c) => c.name === SHOW_SCHEDULED);
+}
 
 export const scheduledListFeature: WorkerFeature = {
   name: 'scheduled-list',
