@@ -1,0 +1,111 @@
+// 「뭐 켜 놨지?」와 「[지금]」 줄, 켠 뒤의 헛답, 빈 답(명세 11 §4). 모델은 목 모델.
+import { MockLanguageModelV4 } from 'ai/test';
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { automations, connections, messages, schedules, users } from '@pickle/db';
+import { postMessage, removeAutomation, removeSchedule } from '@pickle/events';
+import { loadConnectSettings } from '@pickle/protocol';
+import { automationFeature } from '../src/automation/feature.js';
+import { mailWatcher } from '../src/automation/mail.js';
+import type { Features } from '../src/feature.js';
+import { NONE_TEXT, onlyAsksList, scheduledListFeature } from '../src/scheduledList.js';
+import { scheduleToolsFeature } from '../src/schedule/tools.js';
+import { createTurnRunner } from '../src/turn.js';
+import { scriptedRouter, textReply, toolReply } from './computerHelpers.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+type Calls = Array<{ id: string; name: string; input: unknown }>;
+/** 모델이 차례로 낼 것. 다 쓰면 빈 답이다. */
+let replies: Array<Calls | string> = [];
+const scripted = scriptedRouter(() => {
+  const r = replies.shift() ?? '';
+  return typeof r === 'string' ? textReply(r) : toolReply(r);
+});
+
+let e: Env;
+let features: Features;
+const now = new Date('2026-12-22T23:00:00Z'); // 서울 12-23 08:00
+
+beforeAll(async () => {
+  e = await createEnv();
+  features = { list: [scheduleToolsFeature, automationFeature({ enabled: true, watchers: [mailWatcher] }), scheduledListFeature], deps: { db: e.t.db, redis: e.redis, now: () => now, router: scripted.router, push: undefined as never, connect: loadConnectSettings({}), queues: e.queues } };
+});
+afterAll(() => e.close());
+
+async function newUser(): Promise<string> {
+  const userId = await newSettingUser(e);
+  await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+  await e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: `google:${userId}`, mailOn: true, calendarOn: true, granted: [], keyRecord: 'CONN_x' });
+  return userId;
+}
+async function say(userId: string, text: string, ...script: Array<Calls | string>) {
+  replies = script;
+  scripted.seen.length = 0;
+  const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: crypto.randomUUID() });
+  await createTurnRunner(scripted.router, { features, now: () => now })({ db: e.t.db, redis: e.redis }, userId, message.id);
+}
+const bubbles = async (userId: string) =>
+  (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text);
+/** 첫 호출의 「[지금]」 줄(`seen` 은 이 줄을 뺀다). */
+const nowSent = (): string => {
+  const sent = (scripted.router.model('main') as MockLanguageModelV4).doGenerateCalls.at(-scripted.seen.length)!.prompt;
+  return /\[지금\] \d[^"\\]*/.exec(JSON.stringify(sent))![0];
+};
+
+const NEWS = '상영 시간표 찾아 줘';
+const PARCEL = '택배 메일 2시간 동안 오면 알려줘';
+const schedule: Calls = [{ id: 's1', name: 'create_schedule', input: { quotes: [NEWS], rule: { every: 'daily', time: '09:00' } } }];
+const watch: Calls = [{ id: 'a1', name: 'create_automation', input: { quotes: [PARCEL], trigger: { type: 'mail', from: ['택배'] }, action: 'notify', options: { period: '2시간 동안' } } }];
+const show: Calls = [{ id: 'l1', name: 'show_scheduled', input: {} }];
+const look: Calls = [{ id: 'k1', name: 'look_up', input: { kind: 'mail', query: '택배' } }];
+
+describe('켜 둔 것', () => {
+  it('목록은 서버가 말풍선 하나로 답하고, 지운 뒤의 모델은 마지막 글에서 「없음」을 받는다', async () => {
+    const userId = await newUser();
+    await say(userId, `매일 9시에 ${NEWS}`, schedule);
+    await say(userId, PARCEL, watch, '');
+    const [a] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    await e.t.db.update(automations).set({ state: 'paused' }).where(eq(automations.id, a!.id));
+
+    await say(userId, '뭐 켜 놨지?', show, '이 글은 나가지 않는다');
+    expect(scripted.seen).toHaveLength(1);
+    expect(nowSent()).toBe(`[지금] 2026년 12월 23일 (수) 08:00 (한국 시간) · 켜 둔 것: 「${NEWS}」, 「${a!.title}」(멈춤)`);
+    expect((await bubbles(userId)).at(-1)).toBe(`예약·자동화 2개예요.\n· ${NEWS} · 매일 09:00\n· ${a!.title} · 오전 10:00까지 · 멈춤`);
+
+    const [s] = await e.t.db.select().from(schedules).where(eq(schedules.userId, userId));
+    await removeSchedule(e.t.db, e.redis, { userId, id: s!.id }, now);
+    await removeAutomation(e.t.db, e.redis, { userId, id: a!.id }, now);
+    await say(userId, '뭐 켜 놨지?', show);
+    expect(nowSent()).toContain('켜 둔 것: 없음');
+    expect((await bubbles(userId)).at(-1)).toBe(NONE_TEXT);
+  });
+
+  it('다른 부탁이 함께 있으면 목록 뒤에 모델을 다시 부른다', async () => {
+    const userId = await newUser();
+    await say(userId, '뭐 켜 놨지? 그리고 인사해 줘', show, '안녕하세요');
+    expect((await bubbles(userId)).slice(-2)).toEqual([NONE_TEXT, '안녕하세요']);
+    expect(['뭐 켜 놨지?', '켜 놓고 있는 거 뭐야', '자동화 목록 보여줘'].every(onlyAsksList)).toBe(true);
+    expect(['메일 알림 지우고 뭐 남았는지 보여줘', '뭐 켜 놨지? 다 지워'].some(onlyAsksList)).toBe(false);
+  });
+
+  it('켠 뒤에 부탁하지 않은 look_up 만 부르면 모델을 더 부르지 않는다', async () => {
+    const userId = await newUser();
+    await say(userId, PARCEL, watch, look, '해당 없음.');
+    expect(scripted.seen).toHaveLength(2);
+    expect(await bubbles(userId)).toHaveLength(1);
+  });
+
+  it('첫 호출이 비면 한 번만 다시 부른다', async () => {
+    const userId = await newUser();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await say(userId, '안녕', '', '반가워요');
+    expect((await bubbles(userId)).at(-1)).toBe('반가워요');
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('turn_empty_retry'))).toHaveLength(1);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await say(userId, '거기 있어?', '', '');
+    expect(scripted.seen).toHaveLength(2);
+    expect((await bubbles(userId)).at(-1)).toContain('문제가 생겼어요');
+    warn.mockRestore();
+    error.mockRestore();
+  });
+});

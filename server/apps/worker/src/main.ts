@@ -8,6 +8,7 @@ import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from './artifacts.js';
 import type { Features } from './feature.js';
+import { scheduledListFeature } from './scheduledList.js';
 import { automationFeature } from './automation/feature.js';
 import { FEATURES } from './features.js';
 import { unavailableComputer } from './computer.js';
@@ -71,7 +72,8 @@ const connect = loadConnectSettings(process.env);
 const calls = loadCallSettings(process.env);
 // 자동화는 연결과 같은 배포에만 올린다. 끈 채로도 올려야 안 끝난 실행을 닫는다(명세 11 §14).
 const automations = connect.enabled ? [automationFeature({ enabled: process.env.AUTOMATIONS_ENABLED === '1', watchers: FEATURES.flatMap((f) => f.watchers ?? []) })] : [];
-const featureList = [...(connect.enabled ? FEATURES : []), ...automations, ...(calls.enabled ? callFeatures({ settings: calls, queues }) : [])];
+// 목록은 예약·자동화 뒤에 둔다: 같은 응답에서 만들고 지운 것이 담긴다.
+const featureList = [...(connect.enabled ? [...FEATURES, ...automations, scheduledListFeature] : []), ...(calls.enabled ? callFeatures({ settings: calls, queues }) : [])];
 const features: Features | undefined = featureList.length > 0
   ? { list: featureList, deps: { db: handle.db, redis, now: () => new Date(), router, push, connect, queues, ...(vault ? { vault } : {}) } }
   : undefined;

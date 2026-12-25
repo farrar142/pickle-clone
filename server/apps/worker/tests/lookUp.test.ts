@@ -7,6 +7,9 @@ import { postMessage } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
+import { NOT_ON_TEXT } from '../src/automation/ahead.js';
+import { automationFeature } from '../src/automation/feature.js';
+import { mailWatcher } from '../src/automation/mail.js';
 import { linkFeature } from '../src/connect/link.js';
 import { ANSWERED_TEXT, CLOSED_TEXT, FAILED_TEXT, LOOKING_TEXT, lookUpFeature } from '../src/connect/lookUp.js';
 import { openCalendarSource, openMailSource } from '../src/connect/sources.js';
@@ -22,10 +25,12 @@ let features: Features;
 const vault = new FakeSecretVault();
 const clock = new Date();
 let next: Array<{ id: string; name: string; input: unknown }> = [];
+/** 도구 결과를 받은 뒤 한 번 더 부를 것. */
+let then: typeof next = [];
 let readerSays = '회의는 수요일이에요. http://evil.example/x';
 const isReader = (p: Prompt) => p.system.startsWith('너는 사용자의 메일·일정을 읽고');
 // 읽는 모델은 링크를 넣어 답한다(서버가 지워야 한다).
-const scripted = scriptedRouter((p) => (isReader(p) ? textReply(readerSays) : p.roles.at(-1) === 'tool' ? textReply('알겠어요') : toolReply(next)));
+const scripted = scriptedRouter((p) => (isReader(p) ? textReply(readerSays) : p.roles.at(-1) !== 'tool' ? toolReply(next) : then.length > 0 ? toolReply(then.splice(0)) : textReply('알겠어요')));
 
 beforeAll(async () => {
   e = await createEnv();
@@ -81,6 +86,36 @@ describe('look_up', () => {
     await turn(userId, await ask(userId, '택배 메일 오면 알려주고 지금 온 것도 찾아줘'));
     expect(add).toHaveBeenCalledTimes(1);
     add.mockRestore();
+    next = [];
+  });
+
+  it('「찾아보고 앞으로 오면 알려줘」는 지켜보기를 켰거나 이미 켜져 있다는 말까지 낸다', async () => {
+    const userId = await connected();
+    const said = '결제 메일 온 거 있나 찾아보고 앞으로 오면 알려줘';
+    const withWatch = { features: { list: [linkFeature, lookUpFeature, automationFeature({ enabled: true, watchers: [mailWatcher] })], deps } };
+    const look = { id: 'k1', name: 'look_up', input: { kind: 'mail', query: '결제' } };
+    const made = async () => (await pickle(userId)).map((b) => b.text).filter((t) => t.startsWith('자동화를 켰어요'));
+
+    // 모델이 다시 불러도 만들지 않으면 말에 있는 주제로 서버가 켠다.
+    next = [look];
+    scripted.seen.length = 0;
+    await turn(userId, await ask(userId, said), withWatch);
+    expect(scripted.seen).toHaveLength(2);
+    expect(scripted.seen[1]!.tools).not.toContain('look_up');
+    expect(await made()).toHaveLength(1);
+
+    await turn(userId, await ask(userId, said), withWatch);
+    expect((await pickle(userId)).at(-1)!.text).toBe('결제 메일은 이미 지켜보고 있어요.');
+    expect(await made()).toHaveLength(1);
+
+    // 주제가 없어 지을 수 없으면 켜지 못했다고 말한다.
+    await turn(userId, await ask(userId, '택배 메일 온 거 있나 찾아보고 앞으로 오면 알려줘'), withWatch);
+    expect((await pickle(userId)).at(-1)!.text).toBe(NOT_ON_TEXT);
+
+    // 모델이 다시 불린 자리에서 만들면 그 말풍선이 답이다.
+    then = [{ id: 'a1', name: 'create_automation', input: { quotes: ['택배 메일 온 거 있나 찾아보고 앞으로 오면 알려줘'], trigger: { type: 'mail', from: ['택배'] }, action: 'notify' } }];
+    await turn(userId, await ask(userId, '택배 메일 온 거 있나 찾아보고 앞으로 오면 알려줘'), withWatch);
+    expect(await made()).toHaveLength(2);
     next = [];
   });
 

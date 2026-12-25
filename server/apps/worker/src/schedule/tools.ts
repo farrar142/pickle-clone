@@ -31,7 +31,7 @@ export function ruleText(rule: ScheduleRule): string {
   }
 }
 
-function whenText(at: Date, timeZone: string): string {
+export function whenText(at: Date, timeZone: string): string {
   const w = wallTime(at, timeZone);
   return `${w.getUTCMonth() + 1}월 ${w.getUTCDate()}일 (${WEEKDAYS[w.getUTCDay()]}) ${two(w.getUTCHours())}:${two(w.getUTCMinutes())}`;
 }
@@ -79,7 +79,7 @@ export async function saidRecently(deps: FeatureDeps, ctx: ChatToolContext): Pro
   return rows.reverse().map((r) => quotableText(r.body)).filter(Boolean);
 }
 
-const listed = (deps: FeatureDeps, userId: string): Promise<ScheduleRow[]> =>
+export const listed = (deps: FeatureDeps, userId: string): Promise<ScheduleRow[]> =>
   deps.db.select().from(schedules).where(and(eq(schedules.userId, userId), isNull(schedules.deletedAt), ne(schedules.state, 'ended'))).orderBy(asc(schedules.createdAt)).limit(LISTED);
 
 const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> => (await deps.db.select({ tz: users.timezone }).from(users).where(eq(users.id, userId)))[0]?.tz ?? DEFAULT_TIME_ZONE;
