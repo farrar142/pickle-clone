@@ -100,7 +100,9 @@ const workers = startWorkers({
 const peerSweeper = setInterval(() => void workers.sweepPeer().catch((e) => console.error('[worker] 용건 정리 실패', e)), 60_000);
 peerSweeper.unref();
 
-const featureSweeper = features ? setInterval(() => void workers.sweepFeatures(), 30_000) : undefined;
+// 시험 시계(DEV_CLOCK_ALLOW)를 켠 곳은 당긴 예약을 바로 집게 간격을 줄일 수 있다.
+const sweepMs = (process.env.DEV_CLOCK_ALLOW === '1' && Number(process.env.FEATURE_SWEEP_MS)) || 30_000;
+const featureSweeper = features ? setInterval(() => void workers.sweepFeatures(), sweepMs) : undefined;
 featureSweeper?.unref();
 
 // 세팅 단계에서 멈춘 사용자를 다시 줄 세운다(jobId 가 같아 이미 줄 서 있으면 겹치지 않는다).
