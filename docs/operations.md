@@ -164,7 +164,7 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 |---|---|
 | `AUTOMATIONS_ENABLED` | `1` 이면 켠다(api·worker). 기본 꺼짐. `CONNECTIONS_ENABLED=1` 이어야 한다. 끄면 만들기·확인을 하지 않고 안 끝난 자동화 실행·작업을 닫는다 |
 | `PAGE_FETCHER_URL` | 운영 compose 가 정한다. 없으면 웹 지켜보기를 만들지 않는다 |
-| `FETCH_ALLOW_HOSTS` · `DEV_FETCH_ALLOW` | 스테이징의 가짜 가게만. 운영에는 넣지 않는다 |
+| `FETCH_ALLOW_HOSTS` · `DEV_FETCH_ALLOW` | fetcher 와 worker 가 읽는다. 스테이징의 가짜 가게만. 운영에는 넣지 않는다 |
 
 켜는 순서:
 

@@ -394,7 +394,7 @@ async function item(name, work) {
 }
 
 // 초대 코드가 모자라면 항목을 돌리기 전에 몇 개가 필요한지 말하고 멈춘다.
-const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'pro-a', 'pro-b', 'pro-c', 'pc', 'call', 'auto', 'auto-mail', 'auto-web', ...(LIVE ? ['takeover'] : [])];
+const users = FPS ? ['takeover', 'takeover-busy'] : ['order', 'own-way', 'late', 'pay', 'pay-2', 'pay-other', 'pay-other-2', 'totp', 'sms', 'peer-a', 'peer-b', 'peer-c', 'peer-d', 'peer-e', 'connect', 'pro-a', 'pro-b', 'pro-c', 'pc', 'call', 'auto', 'auto-mail', 'auto-web', 'auto-computer', ...(LIVE ? ['takeover'] : [])];
 if (invites.length < users.length) {
   const fresh = await Promise.all(users.map((name) => needsInvite({ api: API, sub: `${PREFIX}-${name}`, signal })));
   const need = fresh.filter(Boolean).length;
@@ -435,7 +435,7 @@ await Promise.all(
         item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
         item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
-        item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, run })),
+        item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
         voice(),
         ...(LIVE ? [live()] : []),
       ],

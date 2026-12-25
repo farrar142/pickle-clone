@@ -33,6 +33,18 @@ const domainOf = (url: string): string => registrableDomain(hostOf(url));
 export const loginsFor = async (db: Db, userId: string, host: string) =>
   (await db.select().from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.kind, 'login')))).filter((i) => i.site && covers(i.site, host));
 
+/**
+ * 컴퓨터가 열 주소. 지켜보기는 `https` 주소만 만드는데 스테이징의 가짜 가게에는 인증서가 없어, fetcher 와 같은 값
+ * (`DEV_FETCH_ALLOW=1` 의 `FETCH_ALLOW_HOSTS`)에 적힌 호스트만 `http` 로 연다. 로그인 값을 넣는 데에는 `VAULT_ALLOW_HTTP_HOSTS` 도 있어야 한다.
+ */
+export function opened(url: string, env: NodeJS.ProcessEnv = process.env): string {
+  const fake = env.DEV_FETCH_ALLOW === '1' ? (env.FETCH_ALLOW_HOSTS ?? '').split(',').map((h) => h.trim().toLowerCase()) : [];
+  const u = new URL(url);
+  if (u.protocol !== 'https:' || !fake.includes(u.host)) return url;
+  u.protocol = 'http:';
+  return u.href;
+}
+
 type Failure = Extract<PageRead, { ok: false }>;
 const SKIPPED: Failure = { ok: false, skipped: true };
 const WAIT: Failure = { ok: false, waiting: 'access' };
@@ -186,7 +198,7 @@ export function computerReader(): ComputerReader {
         if (saved && ctx.loginStates && vault) {
           keeping = await keepLoginState({ store: ctx.loginStates, vault: onlyDomain(vault, domainOf(url)), db: deps.db, redis: deps.redis, userId, title: automation.title, now: deps.now });
         }
-        const v: Visit = { deps, ctx, automation, url, probe, vault, opened: false, loggedIn: false };
+        const v: Visit = { deps, ctx, automation, url: opened(url), probe, vault, opened: false, loggedIn: false };
         ctx.used = true;
         let good = false;
         const work = use(async () => {
