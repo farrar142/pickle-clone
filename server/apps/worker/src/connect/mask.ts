@@ -57,6 +57,8 @@ const ASKED: Record<MailTopic, RegExp> = {
   money: /결제|카드|은행|뱅크|출금|입금|이체|송금|대금|청구|명세서|증권|보험|계좌|금융|bank|\bcard\b|payment/i,
   health: /병원|(?<!국회)의원|진료|검진|처방|약국|검사\s*결과|clinic|hospital/i,
 };
+/** 그 주제를 말한 낱말. */
+export const askedWordsIn = (text: string): string[] => TOPICS.flatMap((t) => ASKED[t].exec(text)?.[0] ?? []);
 /** 「카드 광고 빼고」는 그 주제를 부탁한 것이 아니다. */
 const EXCLUDING = /(빼고|제외(하고)?|말고)$/;
 

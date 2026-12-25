@@ -1,4 +1,4 @@
-import type { ModelMessage } from 'ai';
+import type { ModelMessage, ToolSet } from 'ai';
 import { fallbackOf, type RoundResult } from './retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
 import { automations, cards, messages, permissionRequests, schedules, tasks, users, type Db } from '@pickle/db';
@@ -54,6 +54,7 @@ import { doneWork, promptState } from './promptState.js';
 import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
+import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from './automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from './feature.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
@@ -223,6 +224,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         let said = '';
         let settingsRun = false;
         let watching = false;
+        /** 찾기만 부른 응답 뒤: 지켜보기를 마저 켠다. */
+        let ahead = false;
+        let askedAgain = false;
+        const answered = () => db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
         let released = false;
@@ -242,12 +247,20 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             router,
             system: buildSystemPrompt({ ...(opts.peer ? { peer } : {}), appointments, userName: u.name ?? '사용자', pickleName: state.pickleName, activeTasks: active, computer: opts.computerQueue !== undefined, autonomy: state.autonomy, rules: state.rules, records: state.records, addresses: state.addresses, done: await doneWork(db, userId), settingTools: true, waiting: state.waiting, running, lateAnswers, connected: feature.connected, guides: feature.guides, ...(opts.vault ? { vault: { secrets: await vaultSecrets(db, userId), turn: opts.computerQueue !== undefined } } : {}) }),
             messages: modelMessages,
-            tools: { ...baseTools, ...peerTools, ...feature.tools, ...(movable ? cardToolSet() : {}) },
+            tools: { ...baseTools, ...peerTools, ...(ahead ? without(feature.tools, LOOK_UP) : feature.tools), ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
             nowAfterSaid: true,
+            ...(feature.running ? { nowNote: `켜 둔 것: ${feature.running.join(', ') || '없음'}` } : {}),
             urgent: true,
           });
+          // 아무것도 하기 전의 빈 답은 같은 호출을 한 번만 다시 한다.
+          if (!askedAgain && n === 1 && step.calls.length === 0 && !step.text) {
+            askedAgain = true;
+            console.warn(JSON.stringify({ level: 'warn', event: 'turn_empty_retry', messageId, retries: 1 }));
+            n -= 1;
+            continue;
+          }
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
           const cardCalls = movable ? step.calls.filter((c) => isCardToolName(c.name)) : [];
           const cardOutcome = await runCardCalls(deps, cardTurn(), cardCalls);
@@ -266,6 +279,8 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
           watching ||= step.calls.some(createsMailWatch);
           const unasked = watching && !LOOK_NOW.test(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
+          // 켠 뒤에 부탁하지 않은 찾기만 부르면 그 결과에 덧붙일 말이 없다(「해당 없음.」).
+          if (unasked.length > 0 && unasked.length === step.calls.length && spokenFor.some((r) => r.call.name === CREATE_AUTOMATION && r.ok)) break;
           const featureResults: ChatToolResult[] = [
             ...(await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c) && !unasked.includes(c)))),
             ...unasked.map((call) => ({ call, ok: false, text: '지금 있는 것을 찾아 달라는 말이 없어 찾지 않았다. 찾았다거나 없다고 말하지 않는다.' })),
@@ -280,6 +295,11 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             await clearPending(redis, 'judging', userId, messageId);
             if (hasTargets) await waitNonePending(redis, 'held', userId, HELD_ANSWER_WAIT_MS);
           }
+          if (ahead) {
+            await answerAhead({ ...opts.features!.deps, run: feature.run }, { userId, messageId, said: quotable, results: featureResults });
+            await answered();
+            return;
+          }
           // 주지 않은 도구를 부르면 SDK 가 오류 결과를 붙인다. 결과는 우리가 붙이므로 겹치지 않게 뺀다.
           const responses = withoutResults(step.responseMessages, results.map((r) => r.call.id));
           // 카드를 움직였으면 작업이 말한다. 서버 알림 말풍선이 나간 응답의 말도 같은 안내다(#192).
@@ -293,7 +313,16 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
           // 도구가 말풍선을 내고 차례를 끝냈다(답은 뒤의 job 이 낸다). 이 말에는 처리 표식을 남긴다.
           if (featureResults.some((r) => r.endsTurn)) {
-            await db.update(messages).set({ body: sql`${messages.body} || ${JSON.stringify({ answered: { settings: true } })}::jsonb` }).where(eq(messages.id, messageId));
+            if (n < MAX_TURN_CALLS && feature.has(CREATE_AUTOMATION) && leftOutWatch(step.calls, quotable)) {
+              const watched = await alreadyWatching(opts.features!.deps, userId, quotable);
+              if (watched) await postMessage(db, redis, { userId, role: 'pickle', kind: 'text', body: { text: watched }, clientId: `watch:${messageId}`, ...marks });
+              else {
+                ahead = true;
+                modelMessages = [...modelMessages, ...responses, toolResultMessage(results.map((r) => (r.call.name === LOOK_UP ? { ...r, text: AHEAD_TEXT } : r)))];
+                continue;
+              }
+            }
+            await answered();
             return;
           }
           // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
@@ -301,7 +330,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           said = withoutInternalMarks(spoken, pendingText, settingsRun || !!said) || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
+          if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.every((r) => r.answersAll) && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId, undefined, { originsOnly });
           marks = joinMarks(marks, state.marks);
@@ -343,6 +372,7 @@ type MessageRow = typeof messages.$inferSelect;
 const LOOK_NOW = /지금|이미|찾아|검색|왔(?:어|나|니|는지|던)|있었|있(?:어|나|니)\s*(?:\?|$)|있는지 (?:봐|확인)|최근|어제|지난|보여/;
 const createsMailWatch = (c: AgentCall): boolean => c.name === CREATE_AUTOMATION && (c.input as { trigger?: { type?: unknown } } | null)?.trigger?.type === 'mail';
 
+const without = (tools: ToolSet, name: string): ToolSet => Object.fromEntries(Object.entries(tools).filter(([k]) => k !== name));
 const isCallBubble = (r: MessageRow): boolean => !!r.clientId?.startsWith('call:');
 
 /** 메일·일정의 글을 옮긴 말풍선(`body.external`)은 모델에 원문을 싣지 않는다(명세 06 §7). */

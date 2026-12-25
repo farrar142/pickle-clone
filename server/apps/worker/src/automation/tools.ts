@@ -125,6 +125,8 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
 }
 
+export const ALREADY_ON_FALLBACK = '이미 켜 둔 일이에요.';
+
 const PERIOD_UNKNOWN_TEXT = '끝나는 때를 알아듣지 못했어요. 「2시간 동안」「금요일까지」처럼 말해 주세요.';
 
 /**
@@ -197,7 +199,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     await connectCard(deps, ctx.userId, provider, { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() });
     return { call, ok: true, noticed: true, endsTurn: true, text: '연결이 없어 자동화를 아직 만들지 않고 연결 카드를 띄웠다. 연결하면 서버가 만든다.' };
   }
-  if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: `같은 자동화가 이미 있어 새로 만들지 않았다.${period ? ' 끝나는 때는 update_automation 의 period 로 바꾼다.' : ''}`, fallback: '이미 켜 둔 일이에요.' };
+  if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: `같은 자동화가 이미 있어 새로 만들지 않았다.${period ? ' 끝나는 때는 update_automation 의 period 로 바꾼다.' : ''}`, fallback: ALREADY_ON_FALLBACK };
 
   // 주제 없이 켜 둔 같은 부탁은 결제·병원 메일을 알리지 않는다. 둘이 함께 알리지 않게 새것으로 바꾼다.
   for (const old of await withoutTopics(deps, ctx.userId, request)) await removeAutomation(deps.db, deps.redis, { userId: ctx.userId, id: old.id }, deps.now());

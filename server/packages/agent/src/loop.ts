@@ -39,6 +39,8 @@ export interface AgentStepInput {
   now?: Date;
   /** `now` 의 줄을 맨 끝이 아니라 마지막 사용자 말 뒤에 둔다(대화의 차례). */
   nowAfterSaid?: boolean;
+  /** `now` 의 줄에 덧붙일 말(지금 켜 둔 것). 같은 줄이어야 내부 표시 거름에 함께 걸린다. */
+  nowNote?: string;
   /** 사람이 기다리는 대화의 호출. 동시 처리 줄이 있는 공급자에서 작업보다 먼저 나간다. */
   urgent?: boolean;
   /** 줄의 단을 직접 정한다(`back`: 읽기·정리). 있으면 `urgent` 보다 앞선다. */
@@ -54,7 +56,7 @@ function pickleOptions(i: AgentStepInput): { providerOptions?: { pickle: Record<
 const stepOptions = (i: AgentStepInput) => ({
   model: i.router.model(i.role ?? 'main'),
   system: i.system,
-  messages: i.now ? withNow(i.messages, i.now, i.nowAfterSaid) : i.messages,
+  messages: i.now ? withNow(i.messages, i.now, i.nowAfterSaid, i.nowNote) : i.messages,
   tools: i.tools,
   maxOutputTokens: i.maxOutputTokens ?? AGENT_MAX_OUTPUT_TOKENS,
   abortSignal: i.abortSignal,
