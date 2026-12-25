@@ -19,7 +19,7 @@ export function apiFailed(api: 'gmail' | 'calendar', status: number): void {
   if (status !== 404) console.warn('[worker] 구글 API 실패', { api, status });
 }
 
-async function get<T>(url: URL, accessToken: string): Promise<T> {
+export async function get<T>(url: URL, accessToken: string): Promise<T> {
   const api = url.pathname.includes('calendar') ? 'calendar' : 'gmail';
   let res: Response;
   try {
@@ -35,20 +35,20 @@ async function get<T>(url: URL, accessToken: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-const withQuery = (base: string, query: Array<[string, string]>): URL => {
+export const withQuery = (base: string, query: Array<[string, string]>): URL => {
   const url = new URL(base);
   for (const [k, v] of query) url.searchParams.append(k, v);
   return url;
 };
 
-interface Part {
+export interface Part {
   mimeType?: string;
   filename?: string;
   headers?: Array<{ name: string; value: string }>;
   body?: { data?: string };
   parts?: Part[];
 }
-interface GmailMessage {
+export interface GmailMessage {
   id: string;
   threadId: string;
   labelIds?: string[];
@@ -58,12 +58,12 @@ interface GmailMessage {
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ', '#39': "'" };
-const unescape = (s: string): string => s.replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, k: string) => ENTITIES[k]!);
+export const unescape = (s: string): string => s.replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, k: string) => ENTITIES[k]!);
 const htmlText = (html: string): string =>
   unescape(html.replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]*>/g, ' ')).replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n');
 
 /** 첨부가 아닌 첫 글 조각. 글 조각이 없으면 HTML 을 글로 바꾼다. */
-function bodyOf(payload: Part | undefined): string {
+export function bodyOf(payload: Part | undefined): string {
   const all: Part[] = [];
   const walk = (p: Part) => (all.push(p), p.parts?.forEach(walk));
   if (payload) walk(payload);
@@ -75,7 +75,7 @@ function bodyOf(payload: Part | undefined): string {
   return (plain ? text : htmlText(text)).trim();
 }
 
-const header = (m: GmailMessage, name: string): string => m.payload?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
+export const header = (m: GmailMessage, name: string): string => m.payload?.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
 
 const summaryOf = (m: GmailMessage): MailSummary => ({
   id: m.id,

@@ -194,12 +194,12 @@ stateDiagram-v2
 
 ### 결과
 
-- `notify`: external 말풍선 `「{자동화 이름}」 새 메일 — 「{보낸이}」 「{제목}」`. 보낸이·제목은 지금의 `outsideLine`·`maskOutside` 를 거친다(링크·인증 코드·카드 번호 가림). 모델을 부르지 않는다.
+- `notify`: external 말풍선. 첫 줄은 신호가 함께 쓰는 머리말 `자동화 「{자동화 이름}」`, 다음 줄은 `새 메일 — 「{보낸이}」 「{제목}」`. 보낸이·제목은 지금의 `outsideLine`·`maskOutside` 를 거친다(링크·인증 코드·카드 번호 가림). 모델을 부르지 않는다.
 - `event_card`: 06 의 `add_event` 길(`MAIL_EVENT_SYSTEM`, `calendar-add-card@1`). 일정을 뽑지 못하면 `notify` 로 남긴다. 캘린더가 연결돼 있지 않으면 만들 때 연결 카드를 띄운다.
 
 ### 할당량
 
-Gmail 은 사용자당 분당 6,000, 프로젝트당 분당 1,200,000 quota unit 이고 `history.list` 2, `messages.get` 20 이다([Gmail usage limits](https://developers.google.com/workspace/gmail/api/reference/quota)). 5분 확인은 사용자당 하루 `history.list` 576 unit 에 새 메일당 20 unit 이라 분당 한도에 닿지 않는다. 403·429 는 지수로 물러난다. `historyId` 는 보통 일주일 이상 쓸 수 있고 벗어나면 404 다([sync guide](https://developers.google.com/workspace/gmail/api/guides/sync)). 네이버 IMAP 의 접속 한도는 확인한 공식 수치가 없다. 연결당 5분에 한 번, 동시 접속 하나로 두고 로그인 거절이면 간격을 1시간까지 늘린다.
+Gmail 은 사용자당 분당 6,000, 프로젝트당 분당 1,200,000 quota unit 이고 `history.list` 2, `messages.get` 20 이다([Gmail usage limits](https://developers.google.com/workspace/gmail/api/reference/quota)). 5분 확인은 사용자당 하루 `history.list` 576 unit 에 새 메일당 20 unit 이라 분당 한도에 닿지 않는다. 403·429 는 지수로 물러난다. `historyId` 는 보통 일주일 이상 쓸 수 있고 벗어나면 404 다([sync guide](https://developers.google.com/workspace/gmail/api/guides/sync)). 네이버 IMAP 의 접속 한도는 확인한 공식 수치가 없다. 연결당 5분에 한 번, 동시 접속 하나로 두고 접속하지 못하면 간격을 1시간까지 늘린다. 로그인이 거절되면 06 처럼 「다시 연결 필요」가 되어 확인을 멈춘다(거절된 비밀번호를 되풀이해 보내지 않는다).
 
 ## 8. 일정
 

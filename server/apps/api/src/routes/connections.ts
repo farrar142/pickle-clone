@@ -1,5 +1,5 @@
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendEvent, connectFlows, connections, pendingActions, syncJobs, vaultKeys } from '@pickle/db';
 import { publishEnvelope, type Envelope } from '@pickle/events';
@@ -267,7 +267,11 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     if ((body.mailOn === true && !granted?.mail) || (body.calendarOn === true && !granted?.calendar)) throw new ApiError(409, 'not_granted', '허용하지 않은 항목이에요. 다시 연결해 주세요.');
     const mailOn = (body.mailOn as boolean | undefined) ?? row.mailOn;
     const calendarOn = (body.calendarOn as boolean | undefined) ?? row.calendarOn;
-    const [next] = await db.update(connections).set({ mailOn, calendarOn }).where(eq(connections.id, row.id)).returning();
+    // 읽기를 끄면 자동화의 확인 위치를 버린다. 다시 켜면 그때부터 본다(명세 11 §7).
+    let cursors = sql`${connections.cursors}`;
+    if (row.mailOn && !mailOn) cursors = sql`${cursors} #- '{watch,mail}'`;
+    if (row.calendarOn && !calendarOn) cursors = sql`${cursors} #- '{watch,calendar}'`;
+    const [next] = await db.update(connections).set({ mailOn, calendarOn, cursors }).where(eq(connections.id, row.id)).returning();
     const stopped = row.mailOn && !mailOn
       ? await db.update(syncJobs).set({ status: 'cancelled', pendingIds: null }).where(and(eq(syncJobs.connectionId, row.id), inArray(syncJobs.status, ['queued', 'reading', 'stopped']))).returning({ id: syncJobs.id })
       : [];

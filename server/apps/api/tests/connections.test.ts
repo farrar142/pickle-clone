@@ -115,7 +115,11 @@ describe('연결 바꾸기·끊기', () => {
     const patch = (who: Session, payload: object) => h.app.inject({ method: 'PATCH', url: `/v1/connections/${id}`, headers: bearer(who), payload });
     expect((await patch(await newUser(), { mailOn: false })).statusCode).toBe(404);
     expect((await patch(s, { calendarOn: true })).statusCode).toBe(409);
+    await h.t.db.update(connections).set({ cursors: { keep: 1, watch: { mail: { position: { h: '1' } }, calendar: { t: 1 } } } }).where(eq(connections.id, id));
     expect((await patch(s, { mailOn: false })).json()).toMatchObject({ mailOn: false, granted: { mail: true, calendar: false }, sync: { status: 'cancelled' } });
+    // 자동화의 메일 확인 위치만 버린다(명세 11 §7).
+    const [after] = await h.t.db.select({ cursors: connections.cursors }).from(connections).where(eq(connections.id, id));
+    expect(after!.cursors).toEqual({ keep: 1, watch: { calendar: { t: 1 } } });
     expect((await patch(s, { mailOn: true })).json()).toMatchObject({ sync: { status: 'queued' } });
   });
 
