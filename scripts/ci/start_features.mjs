@@ -1,5 +1,5 @@
 // start_smoke.sh — 자율 수준 정하기, PC 등록과 명령 하나(가짜 PC), 예약한 작업, 켜져 있는 앱의 알림. api 컨테이너 안에서 돈다.
-// 예약은 `/__dev/schedules/{id}/due`(start_vault.yaml 의 DEV_CLOCK_ALLOW)로 당기고 worker 의 30초 정리를 기다린다.
+// 예약은 `/__dev/schedules/{id}/due`(start_vault.yaml 의 DEV_CLOCK_ALLOW)로 당기고 worker 의 다음 정리를 기다린다.
 //   node scripts/ci/start_features.mjs <api 주소> <로그인 응답 JSON>
 import { pairCodeHash } from '../../server/packages/pc-protocol/dist/index.js';
 import { FakePc, FakePhone } from '../../server/packages/pc-protocol/dist/testing.js';
