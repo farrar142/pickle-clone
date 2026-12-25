@@ -129,6 +129,8 @@ export interface NewAutomation {
   userId: string;
   /** 안 주면 신호와 지시에서 짧은 이름을 짓는다. */
   title?: string;
+  /** 모델이 지은 짧은 이름(걸러진 것). 겹치면 번호를 붙인다. */
+  spokenTitle?: string;
   instruction: string;
   trigger: AutomationTrigger;
   action: AutomationAction;
@@ -175,7 +177,7 @@ export async function createAutomation(db: Db, redis: Redis, input: NewAutomatio
       .insert(automations)
       .values({
         userId: input.userId,
-        title: given ?? (await freeTitle(tx, input.userId, automationTitle(input.trigger, instruction))),
+        title: given ?? (await freeTitle(tx, input.userId, input.spokenTitle ?? automationTitle(input.trigger, instruction))),
         instruction,
         trigger: input.trigger,
         action: input.action,
@@ -249,7 +251,8 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
     if (before.type === 'cycle' && trigger.type === 'cycle') instruction = withoutStaleSchedule(instruction, before, trigger);
     if (instruction !== row.instruction) {
       set.instruction = instruction;
-      set.title = await freeTitle(tx, o.userId, automationTitle(trigger, instruction), row.id);
+      // 할 일을 새로 말한 것이 아니면 지어 둔 이름은 남긴다.
+      if (o.instruction !== undefined || row.title.startsWith(automationTitle(before, row.instruction))) set.title = await freeTitle(tx, o.userId, automationTitle(trigger, instruction), row.id);
     }
     const options: AutomationOptions = { ...optionsOf(row), ...(o.ringAtNight !== undefined ? { ringAtNight: o.ringAtNight } : {}) };
     // 기한을 고치거나 다시 켜면 마감 중이던 것을 처음부터 다시 본다.

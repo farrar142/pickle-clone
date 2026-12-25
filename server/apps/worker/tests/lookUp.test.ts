@@ -71,6 +71,19 @@ const turn = (userId: string, messageId: string, o: Partial<Parameters<typeof cr
   createTurnRunner(scripted.router, { features, ...o })({ db: e.t.db, redis: e.redis }, userId, messageId);
 
 describe('look_up', () => {
+  it('메일 자동화를 만드는 말에 함께 부른 look_up 은, 지금 것을 찾아 달라는 말이 없으면 돌리지 않는다', async () => {
+    const userId = await connected();
+    const add = vi.spyOn(e.queues.read, 'add');
+    next = [{ id: 'a1', name: 'create_automation', input: { trigger: { type: 'mail' } } }, { id: 'k1', name: 'look_up', input: { kind: 'mail', query: '택배' } }];
+    await turn(userId, await ask(userId, '택배 메일 오면 알려줘'));
+    expect(add).not.toHaveBeenCalled();
+    expect((await pickle(userId)).map((b) => b.text)).not.toContain(LOOKING_TEXT);
+    await turn(userId, await ask(userId, '택배 메일 오면 알려주고 지금 온 것도 찾아줘'));
+    expect(add).toHaveBeenCalledTimes(1);
+    add.mockRestore();
+    next = [];
+  });
+
   it('대화는 「찾아볼게요」로 차례를 끝내고, read 작업이 링크 없는 바깥 내용 말풍선을 낸다. 일하는 모델은 내용을 보지 않는다', async () => {
     const userId = await connected();
     const add = vi.spyOn(e.queues.read, 'add');

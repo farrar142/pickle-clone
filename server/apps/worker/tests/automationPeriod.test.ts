@@ -1,5 +1,5 @@
 // 끝나는 때와 확인 간격 안내(명세 11 §4·§6).
-import { saidPeriod, withoutWhen } from '@pickle/protocol';
+import { saidPeriod, spokenTitle, withoutWhen } from '@pickle/protocol';
 import { and, asc, eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -132,7 +132,7 @@ describe('자동화의 끝나는 때', () => {
     expect((await only(invented.userId)).options).toMatchObject({ endsAt: '2026-12-24T01:00:00.000Z' });
 
     const past = await connected({ ...ASKED, quotes: ['결제 관련 메일 있으면 알려줘'], options: { period: '오전 7시까지' }, trigger: ASKED.trigger }, '오늘 오전 7시까지 결제 관련 메일 있으면 알려줘');
-    expect(await texts(past.userId)).toEqual(['자동화를 만들지 못했어요. 끝나는 때가 이미 지났어요. 언제까지 볼지 다시 말해 주세요.']);
+    expect(await texts(past.userId)).toEqual(['자동화를 만들지 못했어요. 끝나는 때(오늘 오전 7:00)가 이미 지났어요. 언제까지 볼지 다시 말해 주세요.']);
 
     const vague = await connected({ ...ASKED, quotes: ['결제 관련 메일 있으면 알려줘'], options: { period: '이번 달까지' } }, '이번 달까지 결제 관련 메일 있으면 알려줘');
     expect((await texts(vague.userId))[0]).toContain('끝나는 때를 알아듣지 못했어요');
@@ -150,6 +150,20 @@ describe('자동화의 끝나는 때', () => {
     const other = await connected({ quotes: [vague], trigger: { type: 'mail', from: ['답장'] }, action: 'notify' }, vague);
     expect(other.out).toMatchObject({ ok: false, fallback: '「6시까지」가 그때까지만 켜 두라는 말인지 알려 주세요.' });
     expect(await only(other.userId)).toBeUndefined();
+  });
+
+  it('주기 자동화는 모델이 지은 이름을 쓰고, 할 일은 사용자의 말 그대로다', async () => {
+    const words = '메일 있으면 알려줘 2시간마다로 해줘';
+    const input = { quotes: [words], title: '메일 확인', trigger: { type: 'cycle', every: 'hours', hours: 2 }, action: 'task' };
+    const { userId, out } = await connected(input, words);
+    expect(await only(userId)).toMatchObject({ title: '메일 확인', instruction: words });
+    // 메일 확인은 컴퓨터를 쓰지 않아 횟수 한도를 말하지 않는다.
+    expect((await texts(userId))[0]).toBe('자동화를 켰어요: 메일 확인 · 2시간마다');
+    expect(out.text).not.toContain('5번');
+
+    const site = '2시간마다 공지 사이트 새 글 정리해줘';
+    const other = await connected({ ...input, quotes: [site], title: '공지 정리' }, site);
+    expect((await texts(other.userId))[0]).toContain('하루 5번까지');
   });
 
   it('연결 카드에 맡긴 부탁의 기간은 켜진 때부터 센다', async () => {
@@ -306,6 +320,13 @@ describe('말에서 읽는 끝나는 때', () => {
     expect(saidPeriod('오후 6시까지 5분마다 메일 확인해')).toEqual({ phrase: '오후 6시까지', clear: true });
     expect(saidPeriod('6시까지 답장 온 메일 알려줘')).toEqual({ phrase: '6시까지', clear: false });
     for (const t of ['본문까지 요약해 줘', '2시간마다 알려줘', '3일 만에 온 답장']) expect(saidPeriod(t)).toBeNull();
+  });
+
+  it('할 일에 없는 말이나 조건을 붙인 이름은 쓰지 않는다', () => {
+    const asked = '회의 자료 챙기라고 알려줘';
+    expect(spokenTitle('회의 자료 챙기기', asked)).toBe('회의 자료 챙기기');
+    for (const t of ['안 읽은 회의 자료', '회의 자료 3개', '회의 자료\n챙기기', 'https://a.example 회의', '「회의」', '회', '회의 자료 '.repeat(5), 3]) expect(spokenTitle(t, asked)).toBeUndefined();
+    expect(spokenTitle('광고 메일', '광고 메일 빼고 알려줘')).toBeUndefined();
   });
 
   it('이름에서 때를 뺀다', () => {

@@ -1,9 +1,12 @@
 import type { ModelMessage } from 'ai';
 import { fallbackOf, type RoundResult } from './retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
-import { cards, messages, permissionRequests, tasks, users, type Db } from '@pickle/db';
+import { automations, cards, messages, permissionRequests, schedules, tasks, users, type Db } from '@pickle/db';
 import {
   ASK_PERMISSION,
+  CREATE_AUTOMATION,
+  LOOK_UP,
+  type AgentCall,
   buildSystemPrompt,
   permissionToolSet,
   USE_PC, usePcToolSet, computerToolSet,
@@ -51,7 +54,7 @@ import { doneWork, promptState } from './promptState.js';
 import { runningTasks } from './interrupt.js';
 import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
-import { loadChatTools, type Features } from './feature.js';
+import { loadChatTools, type ChatToolResult, type Features } from './feature.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
@@ -219,6 +222,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet() };
         let said = '';
         let settingsRun = false;
+        let watching = false;
         /** 그만둔 것이 있다: 함께 시킨 새 일의 제목은 앞의 부탁까지 본다. */
         let cancelled = false;
         let released = false;
@@ -259,7 +263,13 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const calls = smallTalk || cardOutcome.changing ? [] : step.calls.filter((c) => isComputerToolName(c.name) || (c.name === USE_PC && c.name in baseTools) || c.name === ASK_PERMISSION || (opts.vault && c.name === REQUEST_ACCESS) || (opts.vault && c.name === REQUEST_CARD));
           // 컴퓨터 도구와 함께 부른 것 가운데 작업 안에서 돌 것은 그대로 넘긴다.
           const toTask = calls.length > 0 && opts.computerQueue ? step.calls.filter((c) => feature.runsInTask.includes(c.name)) : [];
-          const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c)));
+          // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
+          watching ||= step.calls.some(createsMailWatch);
+          const unasked = watching && !LOOK_NOW.test(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
+          const featureResults: ChatToolResult[] = [
+            ...(await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c) && !unasked.includes(c)))),
+            ...unasked.map((call) => ({ call, ok: false, text: '지금 있는 것을 찾아 달라는 말이 없어 찾지 않았다. 찾았다거나 없다고 말하지 않는다.' })),
+          ];
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
           spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
@@ -329,6 +339,10 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
 
 type MessageRow = typeof messages.$inferSelect;
 
+/** 지금 이미 있는 것을 묻는 말. */
+const LOOK_NOW = /지금|이미|찾아|검색|왔(?:어|나|니|는지|던)|있었|있(?:어|나|니)\s*(?:\?|$)|있는지 (?:봐|확인)|최근|어제|지난|보여/;
+const createsMailWatch = (c: AgentCall): boolean => c.name === CREATE_AUTOMATION && (c.input as { trigger?: { type?: unknown } } | null)?.trigger?.type === 'mail';
+
 const isCallBubble = (r: MessageRow): boolean => !!r.clientId?.startsWith('call:');
 
 /** 메일·일정의 글을 옮긴 말풍선(`body.external`)은 모델에 원문을 싣지 않는다(명세 06 §7). */
@@ -361,6 +375,26 @@ export async function answeringView(db: Db, m: MessageRow): Promise<{ rows: Mess
   return { rows: [...rest, ...pending], pending };
 }
 
+/** 말풍선이 가리키는 예약·자동화 가운데 지금은 켜져 있지 않은 것(id → 상태). */
+async function goneStates(db: Db, userId: string, rows: MessageRow[]): Promise<Map<string, string>> {
+  const ids = (key: 'scheduleId' | 'automationId') => [...new Set(rows.flatMap((r) => (r.role === 'pickle' ? ((r.body as Record<string, unknown>)[key] as string | undefined) ?? [] : [])))];
+  const [s, a] = [ids('scheduleId'), ids('automationId')];
+  const found = [
+    ...(s.length > 0 ? await db.select({ id: schedules.id, state: schedules.state, deletedAt: schedules.deletedAt }).from(schedules).where(and(eq(schedules.userId, userId), inArray(schedules.id, s))) : []),
+    ...(a.length > 0 ? await db.select({ id: automations.id, state: automations.state, deletedAt: automations.deletedAt }).from(automations).where(and(eq(automations.userId, userId), inArray(automations.id, a))) : []),
+  ];
+  return new Map(found.flatMap((f) => {
+    const state = f.deletedAt ? '지워졌다' : f.state === 'ended' ? '끝났다' : f.state === 'paused' ? '멈춰 있다' : null;
+    return state ? [[f.id, state] as const] : [];
+  }));
+}
+
+/** 「[기록]」으로 시작해, 모델이 옮겨 적어도 답에서 걸러진다. */
+function withState(text: string, body: Record<string, unknown>, gone: Map<string, string>): string {
+  const state = gone.get(String(body.scheduleId ?? body.automationId ?? ''));
+  return state && !text.startsWith('[기록]') ? `[기록] (여기서 말한 것은 지금 ${state}) ${text}` : text;
+}
+
 /**
  * 말풍선을 모델 이력으로 바꾼다. 사용자에게 보인 안내(실패·오류)는 원문 대신 짧은 기록으로 넣고, 작업 카드는 제목·상태·한 일(카드 단계) 한 줄로 넣는다.
  * 실패를 이력에서 통째로 빼면 모델은 맡은 일이 아직 안 끝난 줄 알고 「안녕」에도 그 일을 다시 시작했다(리뷰 F12).
@@ -383,12 +417,13 @@ export async function historyOf(deps: Pick<ChatDeps, 'db'>, rows: Array<typeof m
   const answeredAt = new Map(requestRows.map((q) => [q.id, q.answeredAt]));
   const userId = rows[0]?.userId;
   const records = userId ? await peerRecords(deps.db, userId, [...new Set(cardRows.flatMap((c) => c.peerErrandId ?? []))]) : new Map<string, string>();
+  const gone = userId ? await goneStates(deps.db, userId, rows) : new Map<string, string>();
   const out: HistoryItem[] = [];
   for (const r of rows) {
     const body = r.body as Record<string, unknown>;
     if (peerBubbles.has(r.id) || ofPeerTask(r.clientId) || peerRequestIds.has((body.permission as { requestId?: string } | undefined)?.requestId ?? '')) continue;
     if (r.kind === 'text' && typeof body.text === 'string') {
-      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidText(body) : modelTextOf(body) });
+      if (!body[SYSTEM_BODY_FLAG]) out.push({ role: r.role as 'user' | 'pickle', text: r.role === 'user' ? saidText(body) : withState(modelTextOf(body), body, gone) });
       else if (r.clientId?.startsWith('turn:')) out.push({ role: 'pickle', text: '[기록] 이 말에는 오류로 답하지 못했다.' });
       else if (r.clientId?.startsWith('task-failed:')) out.push({ role: 'pickle', text: `[기록] 작업이 끝나지 못했다: ${body.text}` });
     } else if (r.kind === 'choice' && typeof body.text === 'string' && Array.isArray(body.options)) {

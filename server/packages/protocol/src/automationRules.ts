@@ -45,6 +45,25 @@ export function withoutWhen(instruction: string): string {
   return what || instruction;
 }
 
+const SPOKEN_TITLE_MAX = 20;
+/** 말에 없어도 이름에 붙일 수 있는 낱말. */
+const PLAIN_WORDS = new Set(['확인', '알림', '알려주기', '챙기기', '정리', '하기', '보기']);
+/** 빼거나 뒤집는 말. 할 일에 있는데 이름에서 빠지면 뜻이 반대가 된다. */
+const NEGATIONS = ['빼고', '제외', '말고', '않'];
+
+/**
+ * 모델이 낸 이름. 보이는 데만 쓴다. 길거나 여러 줄이거나 주소가 있거나, 할 일에 없는 말(없는 조건)을 붙였으면 쓰지 않는다.
+ */
+export function spokenTitle(title: unknown, instruction: string): string | undefined {
+  if (typeof title !== 'string' || /[\r\n「」[\]<>·]|https?:|www\.|\.[a-z]{2,}/i.test(title)) return undefined;
+  const name = withoutWhen(title.replace(/\s+/g, ' ').trim());
+  if ([...name].length < 2 || [...name].length > SPOKEN_TITLE_MAX) return undefined;
+  const said = instruction.replace(/\s+/g, '');
+  if ((name.match(/\d+/g) ?? []).some((n) => !said.includes(n))) return undefined;
+  if (NEGATIONS.some((n) => said.includes(n) && !name.includes(n))) return undefined;
+  return name.split(' ').every((w) => PLAIN_WORDS.has(w) || said.includes([...w].slice(0, 2).join(''))) ? name : undefined;
+}
+
 /**
  * 말로 가리키는 짧은 이름. 주소와 조건 숫자를 넣지 않아 기준·시각을 고쳐도 어긋나지 않는다.
  * 부탁한 말 전체는 `instruction` 에 있다.

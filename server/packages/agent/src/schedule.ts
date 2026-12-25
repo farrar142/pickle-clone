@@ -25,6 +25,7 @@ const quotes = {
   items: { type: 'string' },
   description: '할 일. 최근 사용자 말에서 그대로 옮긴 조각 1~3개(조각마다 4자 이상, 합쳐 200자 이하). 새로 쓰지 않는다',
 };
+const title = { type: 'string', description: '목록에 보일 짧은 이름(20자 이내, 사용자의 낱말로: 「회의 자료 챙기기」). 때·간격과 말에 없는 조건은 넣지 않는다' };
 const quote = { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' };
 const id = { type: 'string', description: '시스템 프롬프트의 「[예약 id]」' };
 
@@ -33,7 +34,7 @@ export function scheduleToolSet(o: { existing: boolean }): ToolSet {
   return {
     [CREATE_SCHEDULE]: tool({
       description: '사용자가 때를 정해(또는 반복해서) 해 달라고 한 일을 예약한다. 지금 하지 않는다.',
-      inputSchema: obj({ quotes, rule }, ['quotes', 'rule']),
+      inputSchema: obj({ quotes, rule, title }, ['quotes', 'rule']),
     }),
     [REMIND_LATER]: tool({
       description: '정한 때에 글 한 줄을 말풍선으로 알려 준다. 그때 할 일이 없는 알림에만 쓴다.',
