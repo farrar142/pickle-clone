@@ -1,6 +1,6 @@
 // 지켜보기를 자동화의 확인 엔진에 이은 흐름(명세 11 §5·§9). 페이지는 가짜 `PageFetcher`, 모델은 목 모델.
 import { asc, eq, ne } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { automationEvents, automations, automationUsage, messages, scheduleRuns, tasks } from '@pickle/db';
 import { createAutomation, toWireAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
@@ -192,6 +192,37 @@ describe('지켜보기 — 엔진', () => {
     const paused = (await said(userId)).at(-1)!.body;
     expect(paused).toMatchObject({ text: `사이트가 막아 멈췄어요: 「할 일」\n${name}\n다른 주소로 다시 부탁해 주세요` });
     expect(modelTextOf(paused)).toBe('사이트가 막아 멈췄어요: 「할 일」\n다른 주소로 다시 부탁해 주세요');
+  });
+
+  it('기준 값을 고치면 바로 다시 확인하고, 도는 확인의 결과는 버린다. 멈춘 것은 그대로다', async () => {
+    const userId = await newSettingUser(e);
+    show(60_000);
+    const a = await make(userId, { action: 'notify', trigger: { type: 'web', url: URL, watch: 'price', below: 50_000 } });
+    await only(a.id);
+    await check(60_000);
+    const edit = (below: number) => updateAutomation(e.t.db, e.redis, { userId, id: a.id, below }, deps.now());
+
+    // 앞 기준(50,000원 아래)이라면 알릴 값을 읽는 사이에 기준을 고친다.
+    show(49_000);
+    const fetch = fetcher.fetch.bind(fetcher);
+    const during = vi.spyOn(fetcher, 'fetch').mockImplementationOnce(async (url, client) => {
+      await edit(40_000);
+      return fetch(url, client);
+    });
+    const before = await texts(userId);
+    await check(2 * 3_600_000);
+    during.mockRestore();
+    expect(await row(a.id)).toMatchObject({ baselineAt: null, nextCheckAt: new Date(now), leaseUntil: null });
+    expect(await texts(userId)).toEqual(before);
+
+    await check(0);
+    expect(await row(a.id)).toMatchObject({ baselineAt: new Date(now) });
+    expect((await row(a.id)).nextCheckAt!.getTime()).toBeGreaterThan(now);
+    expect(await texts(userId)).toEqual(before);
+
+    await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'paused' }, deps.now());
+    await edit(30_000);
+    expect(await row(a.id)).toMatchObject({ state: 'paused', nextCheckAt: null, baselineAt: null });
   });
 
   it('PAGE_FETCHER_URL 이 없으면 확인하는 쪽이 없다', () => {

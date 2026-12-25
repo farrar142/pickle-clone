@@ -522,6 +522,7 @@ stateDiagram-v2
 | `GET /v1/explore` · `POST /v1/explore/refresh` · `POST /{id}/start` · `DELETE /v1/explore/{id}` · `POST /{id}/restore` | 둘러보기 |
 
 - `X-Time-Zone`(IANA 이름) 머리말을 세션 요청에서 받아 `users.timezone` 에 적는다. 없으면 `Asia/Seoul`.
+- 앱은 시간대가 바뀌면(`ACTION_TIMEZONE_CHANGED`, 꺼져 있어도) 로그인한 때에만 `GET /v1/me` 하나를 보낸다. 오프라인이면 연결될 때 한 번 보낸다(플랫폼 `JobScheduler`).
 - 이벤트: `connection.updated`, `connection.failed`, `schedule.updated`, `memory.updated`, 카드는 지금의 `card.*`.
 
 ### DB (마이그레이션 0013)

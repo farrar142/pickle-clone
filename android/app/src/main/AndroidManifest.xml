@@ -7,6 +7,9 @@
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 시간대를 알리는 일감이 다시 켠 뒤에도 남는다. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- 통화(명세 07 §12). MODIFY_AUDIO_SETTINGS 가 없으면 스피커 전환이 안 된다. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -75,6 +78,18 @@
         <service
             android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
             tools:node="remove" />
+        <!-- 시간대가 바뀌면 앱이 꺼져 있어도 서버에 알린다(명세 06 §11) -->
+        <receiver
+            android:name=".TimeZoneReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".TimeZoneJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- QR 스캐너 모듈을 설치할 때 함께 받는다 -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
