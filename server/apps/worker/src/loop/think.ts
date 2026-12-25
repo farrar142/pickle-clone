@@ -1,0 +1,75 @@
+/** 생각: 그 사이 온 사용자의 말을 받고 모델을 한 번 부른다. */
+import { eq } from 'drizzle-orm';
+import { pickles, users } from '@pickle/db';
+import { buildSystemPrompt, computerToolSet, declineToolSet, pcToolSet, permissionToolSet, screenToolSet, takeoverToolSet, usePcToolSet, vaultToolSet, withoutInternalMarks } from '@pickle/agent';
+import { waitNonePending } from '@pickle/events';
+import { sealTask, takeInterrupt } from '../interrupt.js';
+import { promptState } from '../promptState.js';
+import { confirmedAppointments } from '../appointments.js';
+import { joinMarks, markTask } from '../marks.js';
+import { pcTabsOf } from '../pc.js';
+import { changeNotice } from '../texts.js';
+import { vaultSecrets } from '../vaultInput.js';
+import { RUN_LIMIT_MS } from '../schedule/taskRun.js';
+import { requestCount } from '../permission.js';
+import { StoppedError, TimeLimitError } from './base.js';
+import type { Desk } from './desk.js';
+import { route, type Step } from './route.js';
+import type { State } from './state.js';
+
+/** 모델을 부를 때마다 다시 만든다: 작업 중에 바뀐 자율 수준이 다음 호출부터 반영된다(둘째 조각 명세 §6). */
+async function systemNow(d: Desk): Promise<string> {
+  const { db, userId, taskId, task, deps, pcMode, screen, vault, feature } = d;
+  const [u] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  // 부탁 작업의 프롬프트에는 기록·지난 작업·연 주소·대기 중 카드·비밀 목록·예외를 넣지 않는다.
+  if (d.peer) {
+    const [p] = await db.select({ name: pickles.name }).from(pickles).where(eq(pickles.userId, userId));
+    return buildSystemPrompt({ userName: u?.name ?? '사용자', pickleName: p?.name ?? '피클', computer: true, autonomy: 'ask_always', peerRequest: task.title ?? '부탁', ...(deps.live ? { takeover: true } : {}) });
+  }
+  const { pickleName, autonomy, rules, records, addresses, waiting, marks } = await promptState(db, userId, taskId, { originsOnly: d.pcAllowed });
+  await markTask(db, taskId, joinMarks(marks, feature.marks));
+  const appointments = await confirmedAppointments(db, userId, d.now(), d.handoff?.appointments ?? []);
+  if (pcMode) d.pcTabs = await pcTabsOf(db, deps.pc!, userId, taskId);
+  return buildSystemPrompt({ appointments, userName: u?.name ?? '사용자', pickleName, computer: true, autonomy, rules, records, addresses, waiting, connected: feature.connected, guides: feature.guides, ...(task.fromCallId ? { fromCall: true } : {}), ...(pcMode ? { pc: true, pcTabs: d.pcTabs, ...(screen ? { screen } : {}) } : {}), ...(deps.live && !pcMode ? { takeover: true } : {}), ...(vault ? { vault: { secrets: await vaultSecrets(db, userId) } } : {}) });
+}
+
+const toolsNow = (d: Desk) =>
+  d.pcMode
+    ? { ...pcToolSet(d.pcTabs), ...(d.screen ? screenToolSet(d.screen.images) : {}), ...usePcToolSet(), ...takeoverToolSet(), ...permissionToolSet(), ...declineToolSet(), ...d.feature.tools }
+    : { ...computerToolSet(), ...permissionToolSet(), ...declineToolSet(), ...(d.vault ? vaultToolSet() : {}), ...(d.deps.live ? takeoverToolSet() : {}), ...(d.pcAllowed ? usePcToolSet() : {}), ...d.feature.tools };
+
+export async function think(d: Desk, s: State): Promise<Step> {
+  const { db, redis, userId, taskId } = d;
+  const note = await takeInterrupt(db, taskId);
+  d.system = await systemNow(d);
+  if (note?.kind === 'cancel') throw new StoppedError();
+  if (note) {
+    s.messages.push({ role: 'user', content: changeNotice(note.texts) });
+    s.changedAt = d.now();
+    s.mustAsk ||= s.permitted;
+    s.limitRefused = false;
+    s.stepBase = s.seq;
+    s.askBase = await requestCount(db, taskId, 'permission');
+    s.declined = s.gaveUp = false;
+    s.refusedIdle = false;
+    s.changed = true;
+  }
+  // 묻지 못하고 이어 가는데 아직 컴퓨터가 없으면 이제 연다.
+  if (!d.computerGone && !d.lazy && !d.pcMode) d.session ??= await d.openSession();
+  if (d.runId && d.now().getTime() - s.startedAt.getTime() > RUN_LIMIT_MS) throw new TimeLimitError('예약한 작업의 시간 한도를 넘었다');
+  const step = await d.askModel({ system: d.system, messages: s.messages, tools: toolsNow(d) });
+  s.messages.push(...step.responseMessages);
+  s.truncated = step.truncated;
+  if (step.calls.length === 0) {
+    // 답을 만드는 사이에 온 말이 있으면 그 답은 버리고 말을 받아 다시 한다.
+    await waitNonePending(redis, 'judging', userId, d.judgeWaitMs);
+    if (!(await sealTask(db, taskId))) {
+      s.pending = [];
+      return 'think';
+    }
+    s.answer = withoutInternalMarks(await d.redact(step.text), '', false);
+    return 'finish';
+  }
+  s.pending = step.calls;
+  return route(d, s);
+}

@@ -212,7 +212,6 @@ async function connected(c, { api, signal, account, run }) {
 /** 가짜 가게의 값을 내려 알림을 받고, 같은 값에는 또 알리지 않는다. 웹이 시작한 작업은 내 PC 를 못 쓴다. */
 async function web(c, { shop, signal, run }) {
   await fresh(c);
-  await moveTo(c, zoneAt(13));
   const page = (id) => `https://${new URL(shop).host}/watch/product/${id}`;
   const price = async (id, won) => {
     const res = await fetch(`${shop}/__watch/${id}`, { method: 'POST', signal, body: new URLSearchParams({ price: String(won) }) });
@@ -304,7 +303,6 @@ async function web(c, { shop, signal, run }) {
 async function signedIn(c, { shop, signal, password, run }) {
   await c.vault.open();
   await fresh(c);
-  await moveTo(c, zoneAt(13));
   const username = 'shopper@example.test';
   const said = c.say('로그인해 줘');
   const task = await c.created(said, 'task-card', () => true, '로그인 작업');
@@ -361,12 +359,17 @@ async function signedIn(c, { shop, signal, password, run }) {
   await fresh(c);
 }
 
-export async function automations({ client, api, shop, signal, prefix, password, run }) {
+export async function automations({ client: signIn, api, shop, signal, prefix, password, run }) {
+  // 밤에는 알림을 소리 없이 모으는 것이 맞는 동작이라 폰 알림이 오지 않는다. 갈래의 계정은 모두 여기서 만들어 낮에서 시작한다.
+  const client = async (name) => {
+    const c = await signIn(name);
+    await moveTo(c, zoneAt(13));
+    return c;
+  };
   const own = async () => {
     const c = await client('auto');
     await fresh(c);
     // 시간대와 하루 알림 수를 나눠 쓰므로 차례로 돈다.
-    await moveTo(c, zoneAt(13));
     await cycle(c, run);
     await night(c, run);
     await bundle(c, run, signal);
