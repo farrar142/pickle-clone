@@ -34,12 +34,12 @@ export interface ExtractInput {
 }
 
 export function extractPrompt(o: ExtractInput): { system: string; prompt: string } {
-  const { watch: _, ...previous } = o.previous ?? {};
+  const previous = o.previous && { ...o.previous, watch: undefined };
   return {
     system: `${PAGE_SYSTEM}\n${SHAPE[o.watch]}`,
     prompt: [
       ...(o.about ? [`사용자가 보려는 것: ${o.about}`] : []),
-      ...(o.previous ? [`앞에서 뽑은 값: ${material(JSON.stringify(previous))}`] : []),
+      ...(previous ? [`앞에서 뽑은 값: ${material(JSON.stringify(previous))}`] : []),
       `페이지 글:\n${material(maskKeepingValues(o.text).slice(0, PAGE_TEXT_MAX))}`,
     ].join('\n\n'),
   };

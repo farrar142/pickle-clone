@@ -288,6 +288,6 @@ describe('가짜 가게 — 지켜보는 쪽', () => {
     const robots = await page('/robots.txt');
     expect(robots.type).toContain('text/plain');
     expect(robots.html).toContain('Disallow: /watch/private/');
-    expect((await page('/watch/private/a')).status).toBe(200);
+    expect((await page('/watch/private/z')).status).toBe(200);
   });
 });
