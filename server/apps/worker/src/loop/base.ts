@@ -47,6 +47,8 @@ export const errorCodeOf = (e: unknown): string =>
 export class EngineUnsupportedError extends Error {}
 /** graph 엔진이 저장한 상태를 이 코드가 이을 수 없다. */
 export class EngineMismatchError extends Error {}
+/** 시작하거나 이어 가기 전에 읽지 못했다. 작업 상태를 옮기지 않았으니 job 을 미뤄 다시 한다. */
+export class ReadDeferred extends Error {}
 export class StepLimitError extends Error {}
 /** 예약한 작업이 대기를 뺀 시간 한도를 넘겼다. */
 export class TimeLimitError extends Error {}

@@ -41,6 +41,8 @@ export class TaskSaver extends MemorySaver {
   /** 아직 DB 에 없는 저장, 부른 차례대로. */
   private readonly log: Array<(to: PostgresSaver) => Promise<unknown>> = [];
   private written = 0;
+  /** DB 에서 처음 읽은 자리. `load` 가 읽은 것을 잇는 실행도 쓴다: 그 사이에 다시 읽지 않는다. */
+  private readonly read = new Map<string, () => Promise<unknown>>();
 
   constructor(private readonly stored: PostgresSaver) {
     super();
@@ -51,8 +53,16 @@ export class TaskSaver extends MemorySaver {
     return this.stored.getNextVersion(current);
   }
 
-  override async getTuple(config: Config) {
-    return (await super.getTuple(config)) ?? (await this.stored.getTuple(config));
+  override async getTuple(config: Config): ReturnType<MemorySaver['getTuple']> {
+    const mine = await super.getTuple(config);
+    if (mine) return mine;
+    const key = JSON.stringify(place(config));
+    const kept = this.read.get(key);
+    // 단계가 이력을 그 자리에서 늘리므로 부를 때마다 새 사본을 낸다.
+    if (kept) return kept() as ReturnType<MemorySaver['getTuple']>;
+    const tuple = await this.stored.getTuple(config);
+    if (tuple) this.read.set(key, this.freeze(tuple));
+    return tuple;
   }
 
   /** 부른 때의 값을 떠 둔다: 단계가 이력을 그 자리에서 늘린다. 직렬화는 부르는 즉시 끝난다. */

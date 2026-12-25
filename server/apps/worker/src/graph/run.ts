@@ -4,7 +4,7 @@ import { logFailure } from '@pickle/agent';
 import { withConnection } from '@pickle/db';
 import { EngineMismatchError } from '../loop/base.js';
 import type { Desk } from '../loop/desk.js';
-import { CHANNELS, channelsOf, fromChannels, type State } from '../loop/state.js';
+import { CHANNELS, channelsOf, FIRST_CHANNELS, fromChannels, type State } from '../loop/state.js';
 import type { ResumeState } from '../permission.js';
 import { buildGraph, type Job } from './graph.js';
 import { storedSaver, TaskSaver } from './saver.js';
@@ -45,7 +45,9 @@ export function graphRun(d: Desk, s: State) {
       if (!tuple) throw mismatch(d.taskId, 'no_checkpoint');
       values = tuple.checkpoint.channel_values;
       if (Object.keys(values).some((c) => !(c in graph.channels))) throw mismatch(d.taskId, 'unknown_channel');
-      if (CHANNELS.some((c) => values[c] === undefined)) throw mismatch(d.taskId, 'missing_value');
+      // 저장한 때의 채널을 기준으로 본다: 그 뒤에 더한 채널은 처음 값으로 잇는다.
+      const then = tuple.checkpoint.channel_versions;
+      if (CHANNELS.some((c) => (FIRST_CHANNELS.includes(c) || c in then) && values[c] === undefined)) throw mismatch(d.taskId, 'missing_value');
       const state = await graph.getState(config);
       next = state.next;
       callId = (state.tasks[0]?.interrupts[0]?.value as { callId?: unknown } | undefined)?.callId;

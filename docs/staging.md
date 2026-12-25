@@ -178,21 +178,27 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 
 ```bash
 pnpm build
-STAGING_URL=https://<STAGING_HOST> STAGING_INVITES=<초대 코드>,… node scripts/staging/waits.mjs make
-# 스테이징을 새로 배포한다
-STAGING_URL=https://<STAGING_HOST> node scripts/staging/waits.mjs answer
+export STAGING_URL=https://<STAGING_HOST> STAGING_INVITES=<초대 코드>,…
+node scripts/staging/waits.mjs make \
+  && docker compose <스테이징 compose 인자> restart worker \
+  && node scripts/staging/waits.mjs answer
 ```
+
+새 배포본으로 잇는 것을 볼 때는 `make` 앞에 이미지를 받아 두고 `restart worker` 자리에 `up -d worker` 를 둔다. 직접 조작 카드는 `TAKEOVER_HOLD_SECONDS`(스테이징 기본 180초) 안에 worker 가 내려가야 해서 세 줄을 한 명령으로 돌린다.
 
 | 대기 | `answer` 가 보는 것 |
 | --- | --- |
 | 허락 카드 둘 | 승인한 주문의 영수증 하나, 거절한 작업은 주문 없이 완료 |
 | 로그인 입력 카드 | 인증번호 카드를 거쳐 완료, api 의 답에 비밀 값 없음 |
 | 내 PC 꺼짐 카드 | PC 를 켜면 명령 카드, 승인하면 완료 |
-| 직접 조작 | 작업이 실패(`takeover_lost`)로 끝남 |
+| 직접 조작 | 작업이 실패로 끝나고 넘김 카드가 「화면이 닫혔어요」(`takeover_lost`) |
 
+- 어느 엔진으로 돌았는지는 스크립트가 알 수 없다. `make` 뒤에 스테이징 DB 에서 `select engine, count(*) from tasks where status = 'awaiting_permission' group by engine` 로 본다.
+- 직접 조작이 컴퓨터를 쥔 동안에는 인증번호 카드를 받지 않는다. worker 를 다시 띄우지 않고 `answer` 를 돌리면 직접 조작과 로그인이 함께 떨어진다.
+- `answer` 는 `make` 의 로그인을 다시 쓴다. 새 비밀 보관 키를 올리는 로그인 확인만 새로 로그인한다.
 - graph 엔진을 볼 때는 스테이징 worker 의 `TASK_GRAPH_USER_IDS=*` 로 두고 `make` 부터 돌린다. 쥔 채 답·내렸다 답·직접 조작 「다 했어요」는 `check.mjs` 가 본다.
 - 처음 돌릴 때 초대 코드 4개가 든다. `STAGING_USER_PREFIX`·`STAGING_DEADLINE_SECONDS`(기본 150)를 쓴다.
-- `make` 가 낸 값은 `STAGING_WAITS_FILE`(기본 임시 폴더)에 적고 `answer` 가 성공하면 지운다.
+- `make` 가 낸 값은 `STAGING_WAITS_FILE`(기본 임시 폴더)에 적고 `answer` 가 성공하면 지운다. 로그인 토큰은 실패해도 `answer` 가 끝나면 지운다.
 
 ## 채팅 말 확인
 

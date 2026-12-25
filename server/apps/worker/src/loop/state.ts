@@ -190,6 +190,8 @@ const savedKeys = entries.filter(([, field]) => field.keep).map(([key]) => key);
 
 /** graph 엔진의 채널: `saved` 값과, 대기를 건너야 하는 `resume.results`·`resume.pc`·`resume.state.vaultMark`. */
 export const CHANNELS: string[] = [...savedKeys, 'results', 'pc', 'vaultMark'];
+/** graph 엔진이 처음 저장할 때부터 있던 채널. 어느 저장에도 값이 있어야 한다. 채널을 더해도 여기에는 넣지 않는다. */
+export const FIRST_CHANNELS: string[] = ['messages', 'seq', 'files', 'fileWriteTried', 'fileWritten', 'lastToolOk', 'acted', 'touchedAfterAnswer', 'everTouched', 'permitted', 'refusedIdle', 'mustAsk', 'limitRefused', 'stepBase', 'askBase', 'changedAt', 'askedHosts', 'results', 'pc', 'vaultMark'];
 
 export function channelsOf(s: State, o: { others: ToolResults; vaultMark?: VaultMark; pc?: ResumeState['pc'] }): Record<string, unknown> {
   const out: Record<string, unknown> = { results: o.others, pc: o.pc ?? null, vaultMark: o.vaultMark ?? null };
@@ -200,7 +202,8 @@ export function channelsOf(s: State, o: { others: ToolResults; vaultMark?: Vault
 /** 채널 값을 `tasks.resume` 과 같은 꼴로 되돌린다: 복원 코드(`restore.ts`)를 두 엔진이 같이 쓴다. */
 export function fromChannels(values: Record<string, unknown>, o: { peer: boolean; onPc: boolean }): ResumeState {
   const s = freshState() as Record<keyof Fields, unknown>;
-  for (const key of savedKeys) s[key] = CODECS[key] ? CODECS[key].from(values[key] as never) : values[key];
+  // 저장할 때 없던 채널은 처음 값을 둔다.
+  for (const key of savedKeys) if (values[key] !== undefined) s[key] = CODECS[key] ? CODECS[key].from(values[key] as never) : values[key];
   return snapshot(s as State, { ...o, others: (values.results as ToolResults | null) ?? [], vaultMark: (values.vaultMark as VaultMark | null) ?? undefined, pc: (values.pc as ResumeState['pc']) ?? undefined });
 }
 
