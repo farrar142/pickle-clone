@@ -1,0 +1,20 @@
+/** 도구를 실행하기 앞의 검사. 막으면 모델이 받을 말을 낸다. 새 검사는 여기에 한 줄로 들어간다. */
+import type { AgentCall } from '@pickle/agent';
+import { allowPeerPress, peerPress, PEER_BLOCKED_TEXT } from '../peerTask.js';
+import { ASK_FIRST_TEXT, LIMIT_BLOCKED_TEXT, pressesPayButton } from '../purchase.js';
+import type { Desk } from './desk.js';
+import type { State } from './state.js';
+
+/** 부탁 작업의 승인이 묶이는 지금 호스트. 모르면 빈 글. */
+export async function currentHost(d: Desk, s: State): Promise<string> {
+  if (!d.session) return '';
+  return d.session.vault ? d.session.vault.currentSite().then((site) => site.host, () => '') : s.lastHost;
+}
+
+export async function guard(d: Desk, s: State, call: AgentCall, isAction: boolean): Promise<{ text: string; overLimit: boolean } | null> {
+  if (s.limitRefused && isAction) return { text: LIMIT_BLOCKED_TEXT, overLimit: true };
+  if (s.mustAsk && call.name === 'browser_click' && pressesPayButton(call.input, s.messages)) return { text: ASK_FIRST_TEXT, overLimit: false };
+  const press = d.peer ? peerPress(call.name, call.input, s.messages) : 'free';
+  if (press !== 'free' && !(await allowPeerPress(d.db, { taskId: d.taskId, press, host: await currentHost(d, s), askedHosts: s.askedHosts, after: s.changedAt, at: d.now() }))) return { text: PEER_BLOCKED_TEXT, overLimit: false };
+  return null;
+}

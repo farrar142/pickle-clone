@@ -1,0 +1,110 @@
+/** 이 job 이 시작할 자리: 대화 차례가 넘긴 것이거나, 대기에 남긴 `tasks.resume` 이거나. */
+import { asc, eq } from 'drizzle-orm';
+import { cards, permissionRequests, tasks, taskSteps } from '@pickle/db';
+import { PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, toolResultMessage } from '@pickle/agent';
+import { declinesOption, patchCard } from '@pickle/events';
+import { asOfHandoff, resumeNotice } from '../history.js';
+import { recordPcCommand, redactPcRequest, screenProgram } from '../pc.js';
+import { PcOfflineError, StoppedError } from './base.js';
+import type { Desk } from './desk.js';
+import { isAsk } from './route.js';
+import { restore, type State } from './state.js';
+import { afterAnswer, applyAnswer } from './wait.js';
+
+/** 사용자가 거절해 PC 에서 실행하지 않았다. */
+const PC_REFUSED_TEXT = '사용자가 거절해 실행하지 않았다. 같은 일을 다른 방법으로 시도하지 않는다.';
+const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
+const pcPausedText = ({ type, typed }: { type: 'busy' | 'locked'; typed?: number }): string =>
+  `${type === 'locked' ? 'PC 가 잠겨서' : '사용자가 PC 를 만져서'} 멈췄다.${typed === undefined ? '' : ` ${typed}자까지 적었다.`} 화면을 다시 읽은 뒤 남은 일만 이어 간다.`;
+
+/** 컴퓨터를 열기 전에 되살린다: 여는 도중 실패하거나 그만둬도 결과 파일과 안전 표시는 남는다. */
+export function restoreEarly(d: Desk, s: State): void {
+  if (d.resume) restore(s, d.resume, (_, keep) => keep.early === true);
+  s.permitted ||= d.request?.kind === 'permission';
+  s.freeAnswer = d.request?.answeredBy === 'chat' && !d.request.optionId;
+}
+
+const stepRows = (d: Desk) => d.db.select().from(taskSteps).where(eq(taskSteps.taskId, d.taskId)).orderBy(asc(taskSteps.seq));
+
+export async function restoreRest(d: Desk, s: State): Promise<void> {
+  const { request, resume } = d;
+  if (request && resume && request.kind === 'pc') return fromPcWait(d, s);
+  if (request && resume) return fromAnswer(d, s);
+  return fromHandoff(d, s);
+}
+
+/** 내려놓은 PC 호출을 답에 맞춰 다시 건다. */
+async function fromPcWait(d: Desk, s: State): Promise<void> {
+  const { db, redis, userId, taskId } = d;
+  const request = d.request!;
+  const saved = d.resume!;
+  const data = request.pc!;
+  const held = saved.pc!;
+  const paused = data.type === 'busy' || data.type === 'locked';
+  if (request.answeredBy === 'expired' && paused) throw new StoppedError();
+  if (request.answeredBy === 'expired' && data.type !== 'approve' && data.type !== 'takeover') throw new PcOfflineError('꺼진 PC 를 하루 동안 기다렸다');
+  const declinedByButton = request.answeredBy === 'button' && declinesOption(request.options, request.optionId);
+  if (declinedByButton && data.type !== 'approve' && data.type !== 'takeover') throw new StoppedError();
+  const steps = await stepRows(d);
+  restore(s, saved, (key, keep) => !keep.early && key !== 'touchedAfterAnswer');
+  s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);
+  const pcResume: NonNullable<State['pcResume']> = { callId: held.call.id, seq: held.seq };
+  s.pcResume = pcResume;
+  if (data.type === 'pick') {
+    const picked = data.choices.find((c) => c.optionId === request.optionId)?.pcId;
+    if (picked) await db.update(tasks).set({ pcId: picked }).where(eq(tasks.id, taskId));
+  }
+  // 멈춘 행동은 다시 하지 않는다. 모델이 지금 화면을 보고 정한다.
+  if (data.type === 'busy' || data.type === 'locked') pcResume.refused = pcPausedText(data);
+  if (data.type === 'takeover') {
+    if (declinedByButton) pcResume.refused = PC_TAKEOVER_DISMISSED_TEXT;
+    else if (request.answeredBy === 'expired') pcResume.refused = PC_TAKEOVER_TIMEOUT_TEXT;
+    else if (request.answeredBy === 'button') pcResume.handedBack = PC_TAKEOVER_DONE_TEXT;
+  }
+  if (data.type === 'approve') {
+    if (declinedByButton) {
+      pcResume.refused = PC_REFUSED_TEXT;
+      s.declined = true;
+      await recordPcCommand(db, { userId, pcId: data.request.pcId, taskId, seq: held.seq, tool: data.request.tool, input: data.request.input, program: screenProgram(data.request.screen), outcome: 'rejected' });
+    } else if (request.answeredBy === 'button' && data.signature) pcResume.approval = { nonce: data.request.nonce, signature: data.signature };
+    // 답이 온 뒤에는 원문을 남기지 않는다.
+    // 화면 카드는 답을 적는 자리에서 이미 가렸다(`applyPermissionAnswerTx`).
+    const hidden = data.request.screen ? data.request : redactPcRequest(data.request);
+    await db.update(permissionRequests).set({ pc: { ...data, request: hidden } }).where(eq(permissionRequests.id, request.id));
+    const [asked] = await db.select({ id: cards.id }).from(cards).where(eq(cards.requestId, request.id));
+    if (asked) await patchCard(db, redis, { userId, cardId: asked.id, ops: [{ op: 'replace', path: '/pc/input', value: hidden.input }, ...(hidden.targets ? [{ op: 'replace' as const, path: '/pc/targets', value: hidden.targets }] : [])] });
+  }
+  const instruction = await afterAnswer(d, s, request.id);
+  if (request.answeredBy === 'chat' && !request.optionId) pcResume.refused = PC_CHANGED_TEXT + instruction;
+  s.pending = [held.call, ...held.rest];
+  s.carried = saved.results ?? [];
+}
+
+/** 허락·입력 카드의 답을 도구 결과로 붙인다. */
+async function fromAnswer(d: Desk, s: State): Promise<void> {
+  const request = d.request!;
+  const saved = d.resume!;
+  const steps = await stepRows(d);
+  restore(s, saved, (_, keep) => !keep.early);
+  s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);
+  s.everTouched ||= s.touchedAfterAnswer;
+  const result = await applyAnswer(d, s, request, { resumed: true });
+  s.messages = [
+    ...saved.messages,
+    toolResultMessage([...(saved.results ?? []), { call: { id: request.callId, name: result.name, input: {} }, ok: true, text: result.text }]),
+    { role: 'user', content: resumeNotice(steps.filter((step) => !isAsk(d, step.tool) && step.tool !== 'vault_confirm'), { input: request.kind === 'vault' }) },
+  ];
+}
+
+async function fromHandoff(d: Desk, s: State): Promise<void> {
+  const handoff = d.handoff!;
+  // 이어지는 도구 결과와 한 덩이로 합쳐져 그 응답의 모든 tool_use 에 결과가 대응한다.
+  s.messages = [...asOfHandoff(handoff.messages), ...(handoff.doneResults?.length ? [toolResultMessage(handoff.doneResults)] : [])];
+  s.pending = handoff.calls;
+  s.truncated = handoff.truncated === true;
+  if (handoff.moved) {
+    const steps = await stepRows(d);
+    restore(s, { messages: [], state: handoff.moved }, (_, keep) => keep.moved === true);
+    s.seq = steps.at(-1)?.seq ?? 0;
+  }
+}
