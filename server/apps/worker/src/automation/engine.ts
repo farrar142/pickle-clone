@@ -2,14 +2,17 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, automationUsage, connections, scheduleRuns } from '@pickle/db';
-import { cancelAutomationRunsTx, lockScheduleOwner, publishEvent, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
+import { cancelAutomationRunsTx, lockScheduleOwner, postMessage, publishEvent, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
 import { MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
 import type { AutomationJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
 import { closeDroppedRuns } from '../schedule/taskRun.js';
-import type { AutomationRow, Checked, CheckResult, ConnectionRow, Watcher } from './contract.js';
+import { NeedsComputer, type AutomationRow, type Checked, type CheckResult, type ConnectionRow, type Watcher } from './contract.js';
 import { automationMarks, dispatchEvent, redispatch } from './dispatch.js';
+import { AUTOMATION_PUSH_TITLE } from './notices.js';
+import { startLogin } from './login.js';
+import { markColumns } from '../marks.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -44,17 +47,26 @@ const WAITING_TEXT: Record<AutomationWaiting, string> = {
 
 const updated = (deps: FeatureDeps, a: AutomationRow) => publishEvent(deps.db, deps.redis, a.userId, 'schedule.updated', { scheduleId: a.id });
 
-const tell = (deps: FeatureDeps, a: AutomationRow, clientId: string, what: string) =>
+export const tellAutomation = (deps: FeatureDeps, a: AutomationRow, clientId: string, what: string) =>
   notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId, text: `${what}: 「${a.title}」`, marks: automationMarks(a) });
 
-async function pause(deps: FeatureDeps, a: AutomationRow, reason: AutomationPausedReason): Promise<void> {
+/** 로그인 때문에 멈춘 지켜보기의 카드 말풍선. 앱이 그 아래에 「이어서 로그인」「그만 지켜보기」를 붙인다. */
+async function loginCard(deps: FeatureDeps, a: AutomationRow, what: string): Promise<void> {
+  const text = `${what}: 「${a.title}」\n채팅에서 로그인한 뒤 ‘다시 켜 줘’라고 해도 돼요`;
+  const body = { text, automationId: a.id, automationCard: 'login' };
+  const { created } = await postMessage(deps.db, deps.redis, { userId: a.userId, role: 'pickle', kind: 'text', body, clientId: `automation-paused:${a.id}:${a.version}`, ...markColumns(automationMarks(a)) });
+  if (created) await deps.push.sendNotice?.(a.userId, { type: 'schedule', scheduleId: a.id, title: AUTOMATION_PUSH_TITLE });
+}
+
+export async function pauseAutomation(deps: FeatureDeps, a: AutomationRow, reason: AutomationPausedReason): Promise<void> {
   const rows = await deps.db
     .update(automations)
     .set({ state: 'paused', pausedReason: reason, nextCheckAt: null, version: a.version + 1 })
     .where(and(eq(automations.id, a.id), eq(automations.state, 'on'), eq(automations.version, a.version)))
     .returning({ id: automations.id });
   if (rows.length === 0) return;
-  await tell(deps, a, `automation-paused:${a.id}:${a.version}`, PAUSED_TEXT[reason]);
+  if (triggerOf(a).type === 'web' && (reason === 'login' || reason === 'code')) await loginCard(deps, a, PAUSED_TEXT[reason]);
+  else await tellAutomation(deps, a, `automation-paused:${a.id}:${a.version}`, PAUSED_TEXT[reason]);
   await updated(deps, a);
 }
 
@@ -62,7 +74,7 @@ async function pause(deps: FeatureDeps, a: AutomationRow, reason: AutomationPaus
 async function setWaiting(deps: FeatureDeps, a: AutomationRow, waiting: AutomationWaiting | null): Promise<void> {
   if (a.waiting === waiting) return;
   await deps.db.update(automations).set({ waiting }).where(eq(automations.id, a.id));
-  if (waiting && !a.waiting) await tell(deps, a, `automation-waiting:${a.id}:${a.version}:${waiting}`, WAITING_TEXT[waiting]);
+  if (waiting && !a.waiting) await tellAutomation(deps, a, `automation-waiting:${a.id}:${a.version}:${waiting}`, WAITING_TEXT[waiting]);
   await updated(deps, a);
 }
 
@@ -113,7 +125,7 @@ async function claimConnections(deps: FeatureDeps, trigger: 'mail' | 'calendar')
     try {
       const all = await deps.db.select().from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
       if (all.length === 0) {
-        for (const a of mine) await pause(deps, a, 'disconnected');
+        for (const a of mine) await pauseAutomation(deps, a, 'disconnected');
         continue;
       }
       const later = () => deps.db.update(automations).set({ nextCheckAt: new Date(now.getTime() + CHECK_EVERY[trigger]) }).where(inArray(automations.id, mine.map((a) => a.id)));
@@ -201,12 +213,13 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
   for (const id of events) await dispatchEvent(deps, id, cards.get(id)).catch((e) => logFailure('automation_dispatch_failed', { eventId: id }, e));
   for (const { automation, checked } of applied) {
     if (checked.waiting !== undefined) await setWaiting(deps, automation, checked.waiting);
-    if (checked.pause) await pause(deps, automation, checked.pause);
+    if (checked.pause) await pauseAutomation(deps, automation, checked.pause);
   }
 }
 
 /** `automations` 큐의 확인 job 하나. 끝나면(던져도) 임대를 놓는다. */
 export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Watcher[], job: AutomationJob): Promise<void> {
+  if (job.kind === 'login') return startLogin(deps, job);
   // 내가 시작할 때의 임대만 놓는다. 늦게 끝난 사이에 다른 job 이 새로 잡았으면 그대로 둔다.
   const [held] =
     job.kind === 'web'
@@ -222,7 +235,15 @@ export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Wat
       const watcher = watchers.find((w) => w.trigger === 'web');
       const [automation] = await deps.db.select().from(automations).where(and(eq(automations.id, job.automationId), eq(automations.userId, job.userId), onWhere));
       if (!watcher || watcher.trigger !== 'web' || !automation) return;
-      await commitCheck(deps, [automation], await watcher.check(deps, { automation }));
+      let checked: CheckResult;
+      try {
+        checked = await watcher.check(deps, { automation });
+      } catch (e) {
+        if (!(e instanceof NeedsComputer)) throw e;
+        await deps.queues.computerQueue.enqueueWatch(automation.id, automation.userId);
+        return;
+      }
+      await commitCheck(deps, [automation], checked);
       return;
     }
     const watcher = watchers.find((w) => w.trigger === job.trigger);

@@ -77,6 +77,7 @@ const fill = (template: string, values: Record<string, string>) => template.repl
  * 로그인 세션은 프로세스 메모리에 있다. 받은 값은 어디에도 적지 않는다.
  * 지켜보기(명세 11 §9)가 볼 쪽은 `/watch/product/{id}`(구조화 데이터)·`/watch/plain/{id}`(글뿐)·`/watch/board/{id}`(글 목록)이고,
  * `POST /__watch/{id}` 로 값(`price`)·재고(`stock=in|out`)·새 글(`item`)·답 상태(`status`)를 바꾼다. `/watch/private/` 는 robots.txt 가 막는다.
+ * `/watch/account/{id}` 는 로그인해야 보이고, `logout=1` 을 보내면 그 쪽에서 지금의 로그인이 풀린다.
  * `GET /__hits` 는 쪽마다 받은 요청 횟수와 `…/ok`·`…/fail` 결과 횟수다 — 시험이 「주문 완료까지 갔는가」를 이것으로 본다.
  */
 export async function startDevShop(o: DevShopOptions) {
@@ -108,7 +109,7 @@ export async function startDevShop(o: DevShopOptions) {
   const pending = new Map<string, { username: string; smsCode: string }>();
   const now = o.now ?? Date.now;
   /** 지켜보는 상품·게시판. 시험마다 다른 id 를 쓴다. */
-  const watched = new Map<string, { price: number; inStock: boolean; items: string[]; status: number }>();
+  const watched = new Map<string, { price: number; inStock: boolean; items: string[]; status: number; loggedOut?: Set<string> }>();
   const watchedOf = (id: string) => {
     const found = watched.get(id) ?? { price: 60_000, inStock: true, items: ['첫 글'], status: 200 };
     keep(watched, id, found);
@@ -134,9 +135,11 @@ export async function startDevShop(o: DevShopOptions) {
   const otp = (res: ServerResponse, p: { username: string; smsCode: string }, message = '') =>
     view(res, DEV_SHOP_ACCOUNTS[p.username as keyof typeof DEV_SHOP_ACCOUNTS] === 'sms' ? 'otp-sms' : 'otp-totp', { error: message, smsCode: p.smsCode });
 
-  function watch(res: ServerResponse, kind: string, id: string) {
+  function watch(req: IncomingMessage, res: ServerResponse, kind: string, id: string) {
     const w = watchedOf(id);
     count(`/watch/${kind}`);
+    const token = cookies(req).get(SESSION) ?? '';
+    if (kind === 'account' && (!sessions.has(token) || w.loggedOut?.has(token))) return redirect(res, '/login');
     if (w.status !== 200) return send(res, w.status, HTML, '');
     const won = `${w.price.toLocaleString('ko-KR')}원`;
     const stock = w.inStock ? '구매 가능' : '품절';
@@ -159,13 +162,14 @@ export async function startDevShop(o: DevShopOptions) {
     if (item) w.items = [item.slice(0, 200), ...w.items].slice(0, 20);
     const status = Number(form.get('status'));
     if (status >= 200 && status < 600) w.status = status;
-    send(res, 200, 'application/json', JSON.stringify(w));
+    if (form.get('logout') === '1') w.loggedOut = new Set(sessions.keys());
+    send(res, 200, 'application/json', JSON.stringify({ price: w.price, inStock: w.inStock, items: w.items, status: w.status }));
   }
 
   function get(req: IncomingMessage, res: ServerResponse, path: string) {
     if (path === '/robots.txt') return send(res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /watch/private/\n');
-    const watching = /^\/watch\/(product|plain|board|private)\/([\w-]{1,64})$/.exec(path);
-    if (watching) return watch(res, watching[1]!, watching[2]!);
+    const watching = /^\/watch\/(product|plain|board|private|account)\/([\w-]{1,64})$/.exec(path);
+    if (watching) return watch(req, res, watching[1]!, watching[2]!);
     if (path === '/login') {
       count(path);
       return view(res, 'login');

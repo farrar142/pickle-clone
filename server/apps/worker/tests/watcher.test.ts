@@ -202,7 +202,7 @@ describe('지켜보기 — 물러나기', () => {
     let loads = 0;
     const reader: PageReader = {
       hasLogin: async () => true,
-      visit: (_, use) => {
+      visit: (_, __, use) => {
         opens++;
         return use(async (): Promise<PageRead> => {
           loads++;

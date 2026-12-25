@@ -284,6 +284,16 @@ describe('가짜 가게 — 지켜보는 쪽', () => {
     expect((await page('/watch/product/a')).status).toBe(429);
   });
 
+  it('/watch/account/ 는 로그인해야 보이고, 로그인을 풀 수 있다', async () => {
+    const as = (cookie: string) => fetch(`${shop.url}/watch/account/l`, { headers: { cookie }, redirect: 'manual' });
+    expect((await as('')).headers.get('location')).toBe('/login');
+    const res = await fetch(`${shop.url}/login`, { method: 'POST', body: new URLSearchParams({ username: 'shopper@example.test', password: DEV_SHOP_PASSWORD }), redirect: 'manual' });
+    const session = res.headers.getSetCookie().find((c) => c.startsWith('shop_session='))!.split(';')[0]!;
+    expect(await (await as(session)).text()).toContain('60,000원');
+    await change('l', { logout: '1' });
+    expect((await as(session)).headers.get('location')).toBe('/login');
+  });
+
   it('robots.txt 가 /watch/private/ 를 막는다', async () => {
     const robots = await page('/robots.txt');
     expect(robots.type).toContain('text/plain');

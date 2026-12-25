@@ -1,0 +1,76 @@
+// `computer` 큐의 지켜보기 확인 job(명세 11 §9 「컴퓨터」). 예약 몫의 자리를 쓰고 사용자의 일 뒤에 선다.
+// 못 들어가면 기다리지 않고 버린다: 다음 차례에 다시 본다.
+import { automations, automationUsage, users } from '@pickle/db';
+import { DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { CHECK_EVERY, pauseAutomation, tellAutomation } from '../automation/engine.js';
+import { takeUsage } from '../automation/usage.js';
+import type { FeatureDeps, Features } from '../feature.js';
+import { runAutomationJob } from '../feature.js';
+import type { ScheduleSeat } from '../slots.js';
+import { LockBusy, type UserLock } from '../userLock.js';
+import { pageReader, type ComputerContext } from './computerReader.js';
+
+/** 사람당 하루에 컴퓨터로 보는 횟수. */
+export const WATCH_RUNS_PER_DAY = 8;
+/** 확인하는 동안의 임대. 고아 정리는 임대가 살아 있는 컴퓨터를 지우지 않는다. */
+const LEASE_MS = 10 * 60_000;
+
+export const COMPUTER_EVERY_TEXT = '이 페이지는 작업 컴퓨터로 봐야 해서 3시간마다 확인해요';
+
+async function usedToday(deps: FeatureDeps, userId: string): Promise<number> {
+  const [u] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+  const day = wallTime(deps.now(), u?.timezone ?? DEFAULT_TIME_ZONE).toISOString().slice(0, 10);
+  const [row] = await deps.db
+    .select({ n: sql<number>`coalesce(sum(${automationUsage.count}), 0)::int` })
+    .from(automationUsage)
+    .where(and(eq(automationUsage.userId, userId), isNull(automationUsage.automationId), eq(automationUsage.day, day), eq(automationUsage.kind, 'computer')));
+  return row!.n;
+}
+
+export async function runWatchJob(
+  features: Features,
+  o: Omit<ComputerContext, 'used'> & { seat: ScheduleSeat; lock: UserLock; job: { automationId: string; userId: string } },
+): Promise<void> {
+  const { deps } = features;
+  const { automationId, userId } = o.job;
+  // 기능을 끈 배포에서는 남은 job 을 버린다.
+  if (!features.list.some((m) => m.automationJob) || (await o.userBusy())) return;
+  const release = await o.seat.take(automationId);
+  if (!release) return;
+  try {
+    await o.lock.run(userId, async () => {
+      const where = and(eq(automations.id, automationId), eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt));
+      const [automation] = await deps.db.update(automations).set({ leaseUntil: new Date(deps.now().getTime() + LEASE_MS) }).where(where).returning();
+      if (!automation) return;
+      const done = () => deps.db.update(automations).set({ leaseUntil: null }).where(eq(automations.id, automationId));
+      if (automation.method !== 'computer') {
+        const [other] = await deps.db
+          .select({ id: automations.id })
+          .from(automations)
+          .where(and(eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt), eq(automations.method, 'computer'), ne(automations.id, automationId)))
+          .limit(1);
+        if (other) {
+          await done();
+          return pauseAutomation(deps, automation, 'computer_limit');
+        }
+      }
+      if ((await usedToday(deps, userId)) >= WATCH_RUNS_PER_DAY) return void (await done());
+      const ctx: ComputerContext = { computer: o.computer, ...(o.loginStates ? { loginStates: o.loginStates } : {}), userBusy: o.userBusy, ...(o.limitMs ? { limitMs: o.limitMs } : {}) };
+      try {
+        await pageReader.inside(automationId, ctx, () => runAutomationJob(features, { kind: 'web', userId, automationId }));
+      } finally {
+        if (ctx.used) await takeUsage(deps.db, { userId, automationId: null, kind: 'computer', max: WATCH_RUNS_PER_DAY, now: deps.now() });
+      }
+      if (!ctx.used) return;
+      const [after] = await deps.db.select().from(automations).where(where);
+      if (after?.method !== 'computer') return;
+      await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(eq(automations.id, automationId));
+      if (automation.method !== 'computer') await tellAutomation(deps, after, `automation-computer:${automationId}`, COMPUTER_EVERY_TEXT);
+    });
+  } catch (e) {
+    if (!(e instanceof LockBusy)) throw e;
+  } finally {
+    await release();
+  }
+}

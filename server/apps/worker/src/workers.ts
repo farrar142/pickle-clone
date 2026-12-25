@@ -17,6 +17,7 @@ import { handleChatJob, type ChatDeps } from './chat.js';
 import { runSetup, type SetupDeps } from './setup.js';
 import { scheduleSeat, SLOT_QUEUED_LABEL, slotKeeper } from './slots.js';
 import { followRun, missIfLate, scheduledTaskIds } from './schedule/taskRun.js';
+import { runWatchJob } from './watch/computerCheck.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { reclaimStalledTask } from './recovery.js';
@@ -202,7 +203,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     // 예약 작업은 자리를 기다릴 수 있다: 사용자의 재개가 그 뒤에 서지 않는다.
     const scheduled = await scheduledTaskIds(o.db, jobs.map((j) => j.data.taskId));
     for (const { data } of jobs) {
-      if (data.userId !== userId || data.taskId === taskId || scheduled.has(data.taskId)) continue;
+      if (data.kind === 'watch' || data.userId !== userId || data.taskId === taskId || scheduled.has(data.taskId)) continue;
       if (data.kind !== 'resume') return true;
       if ((await isResumable(o.db, data.taskId, data.requestId!)) && !(await isYielded(o.db, data.requestId!))) return true;
     }
@@ -217,6 +218,18 @@ export function startWorkers(o: WorkersOptions): Workers {
     QUEUE_COMPUTER,
     counted(async (job: Job<Waiting>, token?: string) => {
       const { taskId, requestId } = job.data;
+      // 지켜보기의 확인: 작업이 아니라 칸 비키기의 셈에 넣지 않고, 기다리지 않는다.
+      if (job.data.kind === 'watch') {
+        if (!o.features) return;
+        return runWatchJob(o.features, {
+          computer: taskDeps.computer,
+          ...(o.loginStates ? { loginStates: o.loginStates } : {}),
+          seat,
+          lock: computerLock,
+          userBusy: async () => (await queue.getJobs(['waiting', 'delayed'], 0, 49, true)).some((j) => j.data.kind !== 'watch'),
+          job: { automationId: taskId, userId: job.data.userId },
+        });
+      }
       const postpone = async (): Promise<never> => {
         const n = busyCount.get(job.data.taskId) ?? 0;
         busyCount.set(job.data.taskId, n + 1);

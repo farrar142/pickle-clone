@@ -57,6 +57,14 @@ export interface ConnectionWatcher {
   check(deps: FeatureDeps, o: { connection: ConnectionRow; automations: AutomationRow[] }): Promise<CheckResult>;
 }
 
+/** 이 확인은 작업 컴퓨터가 필요하다: `computer` 큐의 확인 job 에 넘긴다(명세 11 §9). */
+export class NeedsComputer extends Error {
+  constructor() {
+    super('작업 컴퓨터가 필요하다');
+    this.name = 'NeedsComputer';
+  }
+}
+
 /** 지켜보기 하나를 확인한다. 던지면 다음 간격에 다시 한다. */
 export interface WebWatcher {
   trigger: 'web';

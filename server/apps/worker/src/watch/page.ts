@@ -139,6 +139,9 @@ const LOGIN_PATH = /(^|[/._-])(login|log-in|signin|sign-in|nidlogin)([/._-]|$)/i
 /** 로그인 창을 숨겨 둔 보통 페이지와 가르는 글 길이. */
 const LOGIN_TEXT_MAX = 1_500;
 
+/** 로그인 칸이 있다면 그것이 화면의 일인 페이지. */
+export const loginLike = (page: Page, finalUrl: string): boolean => LOGIN_PATH.test(URL.parse(finalUrl)?.pathname ?? '') || page.text.length < LOGIN_TEXT_MAX;
+
 export function looksLikeLogin(page: Page, finalUrl: string): boolean {
-  return page.passwordField && (LOGIN_PATH.test(URL.parse(finalUrl)?.pathname ?? '') || page.text.length < LOGIN_TEXT_MAX);
+  return page.passwordField && loginLike(page, finalUrl);
 }

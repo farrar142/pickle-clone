@@ -36,7 +36,7 @@ const canRead = (userId: string) => readerProviders(routing, userId, connect.per
 const calls = loadCallSettings(process.env);
 // 통화가 꺼져 있으면 방·게이트웨이를 넘기지 않는다(`livekit`·`gateway` 는 켜졌을 때만 있다).
 const voice = calls.livekit && calls.gateway ? { rooms: new LiveKitRooms(calls.livekit), voiceGateway: new HttpVoiceGateway(calls.gateway) } : {};
-const app = buildApp({ calls, ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, voiceQueue: queues.voice, phoneQueue: queues.phone, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
+const app = buildApp({ calls, ...voice, connect, canRead,  db: handle.db, config, redis, ...(store ? { store } : {}), ...(vault ? { vault } : {}), setupQueue: queues.setupQueue, chatQueue: queues.chatQueue, computerQueue: queues.computerQueue, connectQueue: queues.connect, scheduleQueue: queues.schedule, automationQueue: queues.automations, voiceQueue: queues.voice, phoneQueue: queues.phone, peer: { transport: queues.peerTransport, tasks: createPeerTasks({ computerQueue: queues.computerQueue }), changed: queues.peerChanged } });
 await assertSubjectKeys(handle.db, config);
 await app.listen({ host, port });
 void countLockedOutUsers(handle.db, config.loginMethods)

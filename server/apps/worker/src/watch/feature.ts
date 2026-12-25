@@ -3,6 +3,8 @@ import { DEFAULT_PROVIDER } from '@pickle/agent';
 import { users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
 import { eq } from 'drizzle-orm';
+import { launcherUrlOf } from '../config.js';
+import { pageReader } from './computerReader.js';
 import { automationMarks } from '../automation/dispatch.js';
 import { takeUsage } from '../automation/usage.js';
 import type { WorkerFeature } from '../feature.js';
@@ -32,5 +34,7 @@ export const takeExtract: WatcherOptions['takeExtract'] = async (deps, automatio
 
 export function webWatchFeature(env: NodeJS.ProcessEnv): WorkerFeature {
   const fetcher = pageFetcherOf(env);
-  return { name: 'webWatch', watchers: fetcher ? [webWatcher({ fetcher, takeExtract })] : [] };
+  // 작업 컴퓨터가 없는 배포는 글만 받아 지켜본다.
+  const reader = launcherUrlOf(env) ? { reader: pageReader } : {};
+  return { name: 'webWatch', watchers: fetcher ? [webWatcher({ fetcher, takeExtract, ...reader })] : [] };
 }
