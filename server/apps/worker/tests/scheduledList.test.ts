@@ -8,7 +8,7 @@ import { loadConnectSettings } from '@pickle/protocol';
 import { automationFeature } from '../src/automation/feature.js';
 import { mailWatcher } from '../src/automation/mail.js';
 import type { Features } from '../src/feature.js';
-import { NONE_TEXT, onlyAsksList, scheduledListFeature } from '../src/scheduledList.js';
+import { asksList, NONE_TEXT, onlyAsksList, scheduledListFeature } from '../src/scheduledList.js';
 import { scheduleToolsFeature } from '../src/schedule/tools.js';
 import { createTurnRunner } from '../src/turn.js';
 import { scriptedRouter, textReply, toolReply } from './computerHelpers.js';
@@ -93,6 +93,37 @@ describe('켜 둔 것', () => {
     await say(userId, PARCEL, watch, look, '해당 없음.');
     expect(scripted.seen).toHaveLength(2);
     expect(await bubbles(userId)).toHaveLength(1);
+  });
+
+  it('켠 뒤에 묻지 않은 목록은 내지 않고 차례를 끝낸다', async () => {
+    const userId = await newUser();
+    await say(userId, PARCEL, watch, show, '해당 없음.');
+    expect(scripted.seen).toHaveLength(2);
+    expect(await bubbles(userId)).toHaveLength(1);
+    // 같은 응답에 함께 불러도 내지 않는다. 이미 있다는 답 뒤에도 같다.
+    await say(userId, PARCEL, [...watch, ...show], show);
+    expect(await bubbles(userId)).toHaveLength(2);
+    expect((await bubbles(userId)).at(-1)).toBe('이미 켜 둔 일이에요.');
+    // 목록도 물었으면 둘 다 한다.
+    const [a] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    const words = '뭐 켜 놨는지 보여주고 택배 메일 알림은 꺼줘';
+    await say(userId, words, [{ id: 'd1', name: 'delete_automation', input: { id: a!.id, quote: '택배 메일 알림은 꺼줘' } }, ...show], '');
+    expect((await bubbles(userId)).slice(-2)).toEqual([NONE_TEXT, '자동화를 지웠어요.']);
+    expect(['뭐 켜 놨지?', '그거 말고 켜 둔 거', '자동화 몇 개 있어?'].every(asksList)).toBe(true);
+    expect([PARCEL, `매일 9시에 ${NEWS}`, '결제 메일 온 거 있나 찾아보고 앞으로 오면 알려줘'].some(asksList)).toBe(false);
+  });
+
+  it('글자·숫자·그림 문자가 없는 답은 빈 답이다', async () => {
+    const userId = await newUser();
+    await say(userId, '그거 말고 켜 둔 거', show, '.');
+    expect((await bubbles(userId)).at(-1)).toBe(NONE_TEXT);
+    await say(userId, '고마워 잘 했어', '👍');
+    expect((await bubbles(userId)).at(-1)).toBe('👍');
+    // 첫 호출의 「…」는 빈 답이라 한 번 더 부른다.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await say(userId, '거기 있어?', ' … ', '네, 있어요');
+    expect((await bubbles(userId)).at(-1)).toBe('네, 있어요');
+    warn.mockRestore();
   });
 
   it('첫 호출이 비면 한 번만 다시 부른다', async () => {

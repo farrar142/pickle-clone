@@ -91,7 +91,7 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
     const when = rule ? (rule.every === 'once' ? `한 번 ${rule.date} ${rule.time}` : ruleText(rule)) : '';
     return `[예약 ${s.id}] 「${s.title}」 · ${when}${s.state === 'paused' ? ' · 멈춤' : ''}${s.madeBy === 'pickle' ? ' · 스스로 만든 것' : ''}`;
   });
-  const list = lines.length > 0 ? ['- 지금 있는 예약(앞 대화와 다르면 이 목록이 맞다):', ...lines] : ['- 지금 있는 예약: 없음(앞 대화와 다르면 이 말이 맞다. 다시 해 달라면 새로 만든다).'];
+  const list = lines.length > 0 ? ['- 지금 있는 예약:', ...lines] : ['- 지금 있는 예약: 없음'];
   return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...list];
 }
 

@@ -63,8 +63,11 @@ const stepOptions = (i: AgentStepInput) => ({
   ...pickleOptions(i),
 });
 
+/** 「.」처럼 글자·숫자·그림 문자가 하나도 없는 답은 빈 답이다. */
+const says = (text: string): boolean => /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(text);
+
 const stepOf = (text: string, calls: ReadonlyArray<{ toolCallId: string; toolName: string; input: unknown }>, responseMessages: unknown, finishReason: string): AgentStep => ({
-  text: text.trim(),
+  text: says(text) ? text.trim() : '',
   calls: calls.map((c) => ({ id: c.toolCallId, name: c.toolName, input: c.input })),
   responseMessages: responseMessages as ModelMessage[],
   truncated: finishReason === 'length',

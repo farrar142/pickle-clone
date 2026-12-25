@@ -5,7 +5,7 @@ import { automations, cards, messages, permissionRequests, schedules, tasks, use
 import {
   ASK_PERMISSION,
   CREATE_AUTOMATION,
-  LOOK_UP,
+  LOOK_UP, SHOW_SCHEDULED,
   type AgentCall,
   buildSystemPrompt,
   permissionToolSet,
@@ -56,6 +56,7 @@ import { optionLabelOf } from './permission.js';
 import { runSettingTools } from './settings.js';
 import { alreadyWatching, AHEAD_TEXT, answerAhead, leftOutWatch } from './automation/ahead.js';
 import { loadChatTools, type ChatToolResult, type Features } from './feature.js';
+import { asksList, unaskedList } from './scheduledList.js';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
 import type { Handoff } from './task.js';
 import { INPUT_WAITING_LABEL, vaultSecrets } from './vaultInput.js';
@@ -279,11 +280,21 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           // 메일 자동화를 만드는 말은 지금 있는 것을 찾아 달라는 말이 아니면 찾지 않는다.
           watching ||= step.calls.some(createsMailWatch);
           const unasked = watching && !LOOK_NOW.test(quotable) ? step.calls.filter((c) => c.name === LOOK_UP) : [];
-          // 켠 뒤에 부탁하지 않은 찾기만 부르면 그 결과에 덧붙일 말이 없다(「해당 없음.」).
-          if (unasked.length > 0 && unasked.length === step.calls.length && spokenFor.some((r) => r.call.name === CREATE_AUTOMATION && r.ok)) break;
+          const made = await feature.run(step.calls.filter((c) => feature.has(c.name) && c.name !== SHOW_SCHEDULED && !toTask.includes(c) && !unasked.includes(c)));
+          // 만들고 고친 답이 나갔거나 지켜보기의 답이 나갈 차례다: 묻지 않은 목록은 내지 않는다.
+          const answersWatch = ahead || leftOutWatch(step.calls, quotable);
+          const unlisted = answersWatch ? step.calls.filter((c) => c.name === SHOW_SCHEDULED && !asksList(quotable)) : unaskedList(step.calls, quotable, [...spokenFor, ...made]);
+          // 켠 뒤에 부탁하지 않은 찾기·목록만 부르면 그 결과에 덧붙일 말이 없다(「해당 없음.」).
+          const extra = [...unasked, ...unlisted];
+          if (!ahead && extra.length > 0 && extra.length === step.calls.length && spokenFor.some((r) => r.ok)) {
+            if (!settingsRun) said = withoutInternalMarks(step.text, pendingText, !!said) || said;
+            break;
+          }
           const featureResults: ChatToolResult[] = [
-            ...(await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c) && !unasked.includes(c)))),
+            ...made,
+            ...(await feature.run(step.calls.filter((c) => c.name === SHOW_SCHEDULED && feature.has(c.name) && !unlisted.includes(c)))),
             ...unasked.map((call) => ({ call, ok: false, text: '지금 있는 것을 찾아 달라는 말이 없어 찾지 않았다. 찾았다거나 없다고 말하지 않는다.' })),
+            ...unlisted.map((call) => ({ call, ok: true, answersAll: true, text: '목록을 묻지 않아 내지 않았다.' })),
           ];
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
