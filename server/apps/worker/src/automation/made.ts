@@ -3,9 +3,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { connections, pendingActions, users } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
-import { automationCondition, CHECK_EVERY, checkEveryText, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
+import { automationCondition, CHECK_EVERY, checkEveryText, cycleRunsPerDay, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
 import { askedTopics } from '../connect/mask.js';
 import type { FeatureDeps } from '../feature.js';
+import { COMPUTER_RUNS_PER_DAY } from '../schedule/taskRun.js';
 import { logFailure } from '@pickle/agent';
 
 /** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
@@ -51,6 +52,21 @@ function everyPart(type: AutomationTrigger['type'], saidMs: number | undefined):
   return [`${said}마다는 못 정해서 ${every}해요`];
 }
 
+/** 메일·일정 확인(look_up)만으로 끝나는 할 일. 컴퓨터를 쓰지 않는다. */
+async function lookUpOnly(deps: FeatureDeps, userId: string, instruction: string): Promise<boolean> {
+  const mail = /메일/.test(instruction);
+  const calendar = /일정|캘린더/.test(instruction);
+  if ((!mail && !calendar) || /https?:|사이트|페이지|검색|뉴스|가격|재고|주문|예약|구매|결제해/.test(instruction)) return false;
+  const rows = await deps.db.select({ mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
+  return (!mail || rows.some((r) => r.mailOn)) && (!calendar || rows.some((r) => r.calendarOn));
+}
+
+/** 하루에 도는 횟수가 컴퓨터 한도보다 많으면 처음부터 말한다. */
+async function computerPart(deps: FeatureDeps, input: NewAutomation): Promise<string[]> {
+  if (input.action !== 'task' || cycleRunsPerDay(input.trigger) <= COMPUTER_RUNS_PER_DAY || (await lookUpOnly(deps, input.userId, input.instruction))) return [];
+  return [`컴퓨터를 쓰게 되면 예약한 작업과 합쳐 하루 ${COMPUTER_RUNS_PER_DAY}번까지이고, 그 뒤에는 컴퓨터 없이 마무리해요`];
+}
+
 export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation & { saidEveryMs?: number }): Promise<AutomationRecord> {
   const made = await createAutomation(deps.db, deps.redis, input, deps.now());
   // 목록과 같은 이름으로 부른다. 이름과 조건이 같은 말이면 한 번만 적는다.
@@ -61,7 +77,7 @@ export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation 
   // 메일·일정·페이지가 바뀌면 할 일은 이름에 없다.
   const work = input.action === 'task' && input.trigger.type !== 'cycle' ? [`할 일: 「${made.instruction}」`] : input.action === 'event_card' ? ['일정 카드로 물어봐요'] : [];
   const once = input.options.repeat === 'once' ? [input.action === 'task' ? '한 번 하면 끝나요' : '한 번 알리면 끝나요'] : [];
-  const parts = [...named, ...work, ...privateText(input), ...once, ...everyPart(input.trigger.type, input.saidEveryMs), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
+  const parts = [...named, ...work, ...privateText(input), ...once, ...everyPart(input.trigger.type, input.saidEveryMs), ...(await computerPart(deps, input)), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
   await postMessage(deps.db, deps.redis, {
     userId: input.userId,
     role: 'pickle',

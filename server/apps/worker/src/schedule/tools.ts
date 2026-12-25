@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
 import { messages, schedules, users } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
-import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, wallTime, withoutWhen, type ScheduleRule } from '@pickle/protocol';
+import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, spokenTitle, wallTime, withoutWhen, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
 import { saidQuotes, type Subject } from '../retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../marks.js';
@@ -91,11 +91,13 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
     const when = rule ? (rule.every === 'once' ? `한 번 ${rule.date} ${rule.time}` : ruleText(rule)) : '';
     return `[예약 ${s.id}] 「${s.title}」 · ${when}${s.state === 'paused' ? ' · 멈춤' : ''}${s.madeBy === 'pickle' ? ' · 스스로 만든 것' : ''}`;
   });
-  return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...(lines.length > 0 ? ['- 지금 있는 예약:', ...lines] : [])];
+  const list = lines.length > 0 ? ['- 지금 있는 예약(앞 대화와 다르면 이 목록이 맞다):', ...lines] : ['- 지금 있는 예약: 없음(앞 대화와 다르면 이 말이 맞다. 다시 해 달라면 새로 만든다).'];
+  return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...list];
 }
 
-/** 목록과 말풍선의 이름. 사용자의 말에서는 바로 뒤에 다시 적는 때를 뺀다. */
-const titleOf = (input: { madeBy: string; instruction: string }): string => (input.madeBy === 'user' ? withoutWhen(input.instruction) : input.instruction);
+/** 목록과 말풍선의 이름. 모델이 지은 것을 못 쓰면, 사용자의 말에서는 바로 뒤에 다시 적는 때를 뺀다. */
+const titleOf = (input: { madeBy: string; instruction: string }, named: unknown): string =>
+  spokenTitle(named, input.instruction) ?? (input.madeBy === 'user' ? withoutWhen(input.instruction) : input.instruction);
 
 /** 만들고 「예약 지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
@@ -105,7 +107,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
   // 다시 시킨 쪽의 표시는 있던 예약에도 남긴다.
   if (same && ctx.marks?.tainted) await deps.db.update(schedules).set(markUpdate(schedules.outsideAt, ctx.marks)).where(eq(schedules.id, same.id));
   if (same) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
-  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: titleOf(input), ...ctx.marks }, deps.now());
+  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: titleOf(input, ctx.marks?.tainted ? undefined : (call.input as { title?: unknown }).title), ...ctx.marks }, deps.now());
   await postMessage(deps.db, deps.redis, {
     userId: ctx.userId,
     role: 'pickle',

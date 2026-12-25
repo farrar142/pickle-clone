@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { messages, schedules, users } from '@pickle/db';
-import { postMessage } from '@pickle/events';
+import { postMessage, removeSchedule } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Features } from '../src/feature.js';
 import { instructionOf, scheduleToolsFeature } from '../src/schedule/tools.js';
@@ -155,5 +155,20 @@ describe('대화의 예약 도구', () => {
     const words = '내일 아침 9시에 한 번만 회의 자료 챙기라고 알려줘';
     const once = { id: 'a', name: 'create_schedule', input: { quotes: [words], rule: { every: 'once', date: '2026-12-24', time: '09:00' } } };
     expect(await run(words, [once])).toEqual(['예약했어요: 회의 자료 챙기라고 알려줘']);
+  });
+
+  it('지운 예약은 모델에게 「없음」과 지워짐 표시로 보이고, 보이는 말풍선은 그대로다', async () => {
+    const userId = await newUser();
+    await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily, title: '상영 시간표' });
+    const [s] = await mine(userId);
+    expect(s).toMatchObject({ title: '상영 시간표', instruction: NEWS });
+    await removeSchedule(e.t.db, e.redis, { userId, id: s!.id }, now);
+    scripted.seen.length = 0;
+    await say(userId, { text: `매일 9시에 ${NEWS}` }, 'create_schedule', { quotes: [NEWS], rule: daily });
+    const seen = scripted.seen[0]!;
+    expect(seen.system).toContain('지금 있는 예약: 없음');
+    expect(seen.json).toContain('[기록] (여기서 말한 것은 지금 지워졌다) 예약했어요: 상영 시간표');
+    expect((await bubbles(userId))[0]!.text).toMatch(/^예약했어요: 상영 시간표/);
+    expect(await mine(userId)).toHaveLength(1);
   });
 });

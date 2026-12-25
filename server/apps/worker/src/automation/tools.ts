@@ -12,12 +12,11 @@ import {
   ScheduleError,
   triggerOf,
   UNUSED_INSTRUCTION_TEXT,
-  PAST_PERIOD_TEXT,
   updateAutomation,
   type AutomationRecord,
   type ScheduleErrorCode,
 } from '@pickle/events';
-import { addsOtherSchedule, saidPeriod, checkEveryText, conditionWords, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, endsText, saidPeriod, spokenTitle, checkEveryText, conditionWords, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from '../connect/link.js';
 import { askedTopics } from '../connect/mask.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
@@ -183,14 +182,16 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     return { call, ok: false, text: `「${until.phrase}」가 지켜보기를 끝내는 때인지 다른 뜻(받은 때 등)인지 알 수 없어 아직 만들지 않았다. 사용자에게 묻는다. 끝내는 때라고 하면 options.period 에 그 말을 옮긴다.`, fallback: `「${until.phrase}」가 그때까지만 켜 두라는 말인지 알려 주세요.` };
   }
   if (period === null) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
-  if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PAST_PERIOD_TEXT}`);
+  if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${pastText(period.at, timeZone, deps.now())}`);
   if (trigger.type === 'mail' && action !== 'event_card' && NEEDS_MAIL_TEXT.test(what.text)) return fail(NEEDS_MAIL_ERROR);
   // 아래쪽 기준(below)만 있다. 기준을 버린 「바뀌면」·글 지켜보기는 다른 때에 알린다.
   if (trigger.type === 'web' && trigger.below === undefined && !trigger.dropOnly && (trigger.watch === 'text' || trigger.watch === 'price') && AMOUNT_BOUND.test(asked)) {
     return fail('금액 기준은 watch=price 의 below(아래로 내려가면)만 된다. 위로 넘으면 알리는 것은 아직 못 한다. 글 지켜보기로 바꿔 만들지 말고 못 한다고 말한다.');
   }
   const saidEveryMs = saidInterval(asked);
-  const request = { instruction: what.text, trigger, action, options, ...(period ? { period } : {}), ...(saidEveryMs ? { saidEveryMs } : {}), ...ctx.marks };
+  // 메일·일정·페이지는 조건에서 짓는 이름이 읽기 좋다.
+  const named = trigger.type === 'cycle' && !ctx.marks?.tainted ? spokenTitle(i.title, what.text) : undefined;
+  const request = { instruction: what.text, ...(named ? { spokenTitle: named } : {}), trigger, action, options, ...(period ? { period } : {}), ...(saidEveryMs ? { saidEveryMs } : {}), ...ctx.marks };
   const provider = await missingConnection(deps.db, ctx.userId, trigger, action);
   if (provider) {
     await connectCard(deps, ctx.userId, provider, { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() });
@@ -201,7 +202,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   // 주제 없이 켜 둔 같은 부탁은 결제·병원 메일을 알리지 않는다. 둘이 함께 알리지 않게 새것으로 바꾼다.
   for (const old of await withoutTopics(deps, ctx.userId, request)) await removeAutomation(deps.db, deps.redis, { userId: ctx.userId, id: old.id }, deps.now());
   const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
-  const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
+  const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터 사용 횟수는 필요하면 말풍선이 말한다. 횟수 한도를 말하지 않는다.' : '';
   const every = checkEveryText(trigger.type);
   // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
   const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' ? ' (매일, 주말에도)' : '';
@@ -240,6 +241,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     // 기한은 가장 최근 말에 있는 것만 받는다.
     const period = i.noEnd === true ? null : periodFrom(i.period, [ctx.userText], timeZone, deps.now());
     if (i.noEnd !== true && period === null) return refuse(deps, ctx, call, `바꾸지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
+    if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `바꾸지 못했어요. ${pastText(period.at, timeZone, deps.now())}`);
     const trigger = triggerOf(row);
     // 쓰이지 않는 할 일 글은 바꾸지 않고, 함께 온 조건만 고친다.
     if (patch.instruction !== undefined && !usesInstruction(trigger.type, row.action)) {
@@ -279,6 +281,12 @@ function subjectOf(call: AgentCall, userText: string): Subject {
   return { op: 'create', tool: `automation:${String(t.type)}`, words, quotes: saidQuotes(i.quotes, userText) };
 }
 
+/** 어느 시각으로 봤는지 말한다. */
+function pastText(at: string, timeZone: string, now: Date): string {
+  const when = endsText(new Date(at), timeZone, now).replace(/까지$/, '');
+  return `끝나는 때(${when.includes('일') ? when : `오늘 ${when}`})가 이미 지났어요. 언제까지 볼지 다시 말해 주세요.`;
+}
+
 const listedLine = (a: AutomationRecord, timeZone: string, now: Date): string => `[자동화 ${a.id}] 「${a.title}」 · ${conditionText(a, timeZone, now)}${a.state === 'paused' ? ' · 멈춤' : ''}`;
 
 export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContext, kinds: readonly AutomationKind[]): Promise<ChatTools | null> {
@@ -288,7 +296,10 @@ export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContex
   const timeZone = rows.length > 0 ? await timeZoneOf(deps, ctx.userId) : '';
   return {
     tools: automationToolSet({ kinds, existing: rows.length > 0 }),
-    guides: [AUTOMATION_GUIDE, ...(rows.length > 0 ? ['- 지금 있는 자동화:', ...rows.map((a) => listedLine(a, timeZone, deps.now()))] : [])],
+    guides: [
+      AUTOMATION_GUIDE,
+      ...(rows.length > 0 ? ['- 지금 있는 자동화(앞 대화와 다르면 이 목록이 맞다):', ...rows.map((a) => listedLine(a, timeZone, deps.now()))] : ['- 지금 있는 자동화: 없음(앞 대화와 다르면 이 말이 맞다. 다시 해 달라면 새로 만든다).']),
+    ],
     marks: rows.reduce(joinMarks, NO_MARKS),
     async run(calls) {
       const out: ChatToolResult[] = [];
