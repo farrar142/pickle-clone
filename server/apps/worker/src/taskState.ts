@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { tasks, type DbExecutor } from '@pickle/db';
 
 export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'awaiting_permission' | 'succeeded' | 'failed';
@@ -45,7 +45,7 @@ export async function transitionTask(db: DbExecutor, taskId: string, to: TaskSta
       ...(extra.errorCode !== undefined ? { errorCode: extra.errorCode } : {}),
       ...(extra.startedAt ? { startedAt: extra.startedAt } : {}),
       ...(extra.finishedAt ? { finishedAt: extra.finishedAt } : {}),
-      ...(extra.engine ? { engine: sql`coalesce(${tasks.engine}, ${extra.engine})` } : {}),
+      ...(extra.engine ? { engine: extra.engine } : {}),
       heartbeatAt: new Date(),
       ...(isTerminal(to) ? { handoff: null, resume: null, interrupt: null } : {}),
     })

@@ -25,9 +25,7 @@ tenth_keys="$(grep -oE '\bPC_SCREEN_[A-Z_]+' docs/spec/10-computer-use.md | sort
 [ -n "$first_keys" ] && [ -n "$tenth_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 eleventh_keys="$(grep -oE '\bAUTOMATIONS_[A-Z_]+' docs/spec/11-automations.md | sort -u)"
 [ -n "$eleventh_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-twelfth_keys="$(grep -oE '\bTASK_GRAPH_[A-Z_]+' docs/spec/12-task-engine.md | sort -u)"
-[ -n "$twelfth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$twelfth_keys" | sort -u)"
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then

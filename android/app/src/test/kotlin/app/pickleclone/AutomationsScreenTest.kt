@@ -39,7 +39,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class AutomationsScreenTest {
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createComposeRule(screenEffects())
 
     private val fake = FakeServer()
     private val events = MutableSharedFlow<ServerEvent.Proactive>(extraBufferCapacity = 4)

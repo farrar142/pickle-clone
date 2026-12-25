@@ -13,8 +13,6 @@ export interface WorkerConfig {
   computerSlots: number;
   /** 내 PC 를 쓸 수 있는 사용자 id(`PC_USER_IDS`, `*` 는 모두). 비면 PC 도구가 없다. */
   pcUserIds: string[];
-  /** 새 작업을 graph 엔진으로 돌릴 사용자 id(`TASK_GRAPH_USER_IDS`, `*` 는 모두, `off` 는 아무도). 비면 모두 graph. */
-  taskGraphUserIds: string[];
   /** 화면 조작을 켠 사용자(`PC_SCREEN_USER_IDS`, `pcUserIds` 안에서). 비면 화면 도구가 없다. */
   pcScreenUserIds: string[];
 }
@@ -47,7 +45,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       : null,
     computerSlots: positive(env, 'COMPUTER_MAX_CONCURRENT', 2),
     pcUserIds: (env.PC_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
-    taskGraphUserIds: (env.TASK_GRAPH_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     pcScreenUserIds: (env.PC_SCREEN_USER_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     permission: {
       holdSeconds: positive(env, 'PERMISSION_HOLD_SECONDS', 600),

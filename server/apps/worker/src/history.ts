@@ -1,7 +1,7 @@
 import type { ModelMessage } from 'ai';
 import { isScreenTool } from '@pickle/pc-protocol';
 
-/** 이어갈 이력(`tasks.resume.messages`)의 크기 상한. */
+/** 이어갈 이력(`ResumeState.messages`)의 크기 상한. */
 export const RESUME_LIMIT_BYTES = 200 * 1024;
 const LONG_RESULT = 2_000;
 const KEEP_RECENT = 2;

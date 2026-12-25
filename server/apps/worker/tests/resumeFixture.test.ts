@@ -39,15 +39,18 @@ const press = async (userId: string, taskId: string, optionId: string) => {
 
 const left = async (table: string, taskId: string) => (await e.t.db.execute(sql.raw(`select 1 from ${table} where thread_id = '${taskId}'`))).rows.length;
 
-// `null` 은 앞 버전이 돌리던 작업(loop), `graph` 는 체크포인트 없이 `tasks.resume` 만 있는 작업이다.
-describe.each([null, 'graph'])('`tasks.resume` 에서 멈춘 작업 잇기: engine %s', (engine) => {
+/** 앞 버전이 남긴 꼴로: 체크포인트 없이 `tasks.resume` 만 둔다. */
+const asLoopLeft = async (taskId: string) => void (await e.t.db.execute(sql`delete from checkpoints where thread_id = ${taskId}`));
+
+// `null` 과 `loop` 는 지운 루프 엔진이 돌리던 작업, `graph` 는 되돌렸다 올린 작업이다.
+describe.each([null, 'loop', 'graph'])('`tasks.resume` 에서 멈춘 작업 잇기: engine %s', (engine) => {
   it('허락 대기: 저장한 이력·다른 호출 결과·답을 붙여 잇는다', async () => {
     const userId = await newSettingUser(e);
     const ask = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '차 주문', rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } };
     const { taskId } = await seedTask(e, userId, [ask]);
     handler = () => textReply('주문했어요');
-    await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
+    await asLoopLeft(taskId);
     await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange, engine }).where(eq(tasks.id, taskId));
 
     await resumeTask(deps(), taskId, await press(userId, taskId, 'o1'));
@@ -63,8 +66,8 @@ describe.each([null, 'graph'])('`tasks.resume` 에서 멈춘 작업 잇기: engi
     const userId = await newSettingUser(e);
     const ask = (id: string) => ({ id, name: 'ask_permission', input: { emoji: '🛒', title: '차 주문', rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } });
     const { taskId } = await seedTask(e, userId, [ask('p1')]);
-    await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
+    await asLoopLeft(taskId);
     await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange, engine }).where(eq(tasks.id, taskId));
     handler = () => toolReply([ask('p2')]);
     const first = await press(userId, taskId, 'o1');
@@ -73,7 +76,7 @@ describe.each([null, 'graph'])('`tasks.resume` 에서 멈춘 작업 잇기: engi
 
     const task = await taskRow(taskId);
     expect(task.status).toBe('awaiting_permission');
-    expect([task.resume === null, await left('checkpoints', taskId)]).toEqual(engine === 'graph' ? [true, 1] : [false, 0]);
+    expect([task.resume === null, await left('checkpoints', taskId)]).toEqual([true, 1]);
 
     handler = () => textReply('주문했어요');
     const second = (await e.t.db.select().from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))))[0]!;
@@ -99,12 +102,12 @@ describe.each([null, 'graph'])('`tasks.resume` 에서 멈춘 작업 잇기: engi
     const { taskId } = await seedTask(e, userId, [use]);
     await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, taskId));
     handler = (p) => (p.json.includes('"r1"') ? textReply('끝냈어요') : toolReply([run]));
-    await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
 
     const request = await requestOf(taskId);
     const data = request.pc as Extract<PcWaitData, { type: 'approve' }>;
     const { seq, nonce, expiresAt, folder, reasons, outside, targets } = data.request;
+    await asLoopLeft(taskId);
     const fixture = fixtures.pcCall!;
     await e.t.db.update(tasks).set({ resume: { ...fixture, pc: { ...fixture.pc!, seq } }, engine }).where(eq(tasks.id, taskId));
     const signed = phone.approve(made.pcId, { taskId, seq, tool: 'pc_run', input: data.request.input as never }, { nonce, expiresAt, folder, reasons: reasons as never, ...(outside !== undefined ? { outside } : {}), ...(targets ? { targets } : {}) });

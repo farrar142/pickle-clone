@@ -37,7 +37,7 @@ export const ASKED_AGAIN_LABEL = '바꾼 내용으로 다시 여쭤봤어요';
 
 export const answeredCardOf = (r: { title: string; rows: unknown }): AnsweredCard => ({ title: r.title, rows: r.rows as AnsweredCard['rows'] });
 
-/** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
+/** 컨테이너를 내렸다가 이어 갈 때 되살릴 것: 체크포인트의 채널이거나, 앞 버전이 남긴 `tasks.resume`. */
 export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
@@ -53,12 +53,13 @@ export interface WaitInput {
   taskId: string;
   taskCardId: string;
   callId: string;
-  resume: ResumeState;
+  /** 카드를 연 단계의 순번(`task_steps`). */
+  seq: number;
   now: Date;
   /** 컨테이너를 열지 않고 물었다: 내린 채로 시작한다. */
   noContainer?: boolean;
-  /** 대기에 남길 것을 같은 트랜잭션에 적는 법(graph 엔진). 없으면 `resume` 을 `tasks.resume` 에 적는다. */
-  keep?: () => Promise<void>;
+  /** 대기에 남길 것(체크포인트)을 같은 트랜잭션에 적는 법. */
+  keep: () => Promise<void>;
 }
 
 export interface AskInput extends WaitInput {
@@ -128,9 +129,9 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       if (t?.interrupt) return { refused: INTERRUPTED_CALL_TEXT };
       throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     }
-    await a.keep?.();
-    // 체크포인트에 남기면 앞서 쓴 `tasks.resume` 은 비운다.
-    await tx.update(tasks).set({ resume: a.keep ? null : a.resume }).where(eq(tasks.id, a.taskId));
+    await a.keep();
+    // 앞 버전이 `tasks.resume` 에 남긴 것은 비운다.
+    await tx.update(tasks).set({ resume: null }).where(eq(tasks.id, a.taskId));
     // 「왜 허락 받았어?」에 답할 수 있게 물을 때의 수준을 남긴다(#274).
     const [p] = await tx.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, a.userId));
     const [request] = await tx
@@ -139,7 +140,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
     const { card, envs } = await spec.createCard(tx, requestId);
-    const seq = a.resume.state.seq;
+    const { seq } = a;
     await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: spec.step.tool, label, input: spec.step.input, startedAt: a.now, endedAt: a.now });
     const patched = await patchCardTx(tx, {
       userId: a.userId,

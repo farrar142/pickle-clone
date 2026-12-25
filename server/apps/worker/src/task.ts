@@ -21,16 +21,12 @@ import { followRun, usedComputer } from './schedule/taskRun.js';
 import type { LiveDeps } from './takeover.js';
 import type { TaskCardState } from '@pickle/events';
 import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, StoppedError } from './loop/base.js';
-import { engineFor, GRAPH_ENGINE, LOOP_ENGINE } from './graph/engine.js';
+import { engineFor, GRAPH_ENGINE } from './graph/engine.js';
 import { graphRun } from './graph/run.js';
 import { openDesk, type Desk } from './loop/desk.js';
-import { fail, finish, finishStopped } from './loop/finish.js';
-import { restoreEarly, restoreRest } from './loop/restore.js';
-import { route, type Step } from './loop/route.js';
-import { freshState, type State } from './loop/state.js';
-import { think } from './loop/think.js';
-import { tools } from './loop/tool.js';
-import { ask, takeover } from './loop/wait.js';
+import { fail, finishStopped } from './loop/finish.js';
+import { restoreEarly } from './loop/restore.js';
+import { freshState } from './loop/state.js';
 
 export { DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, StalledError } from './loop/base.js';
 
@@ -94,8 +90,6 @@ export interface TaskDeps {
   pc?: PcDeps;
   /** 서버 작업을 `pc-task` 큐로 옮긴다. */
   pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
-  /** 새 작업을 graph 엔진으로 돌릴 사용자(`TASK_GRAPH_USER_IDS`). 비면 모두 graph. */
-  graphUsers?: readonly string[];
 }
 
 /**
@@ -137,16 +131,6 @@ async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId:
   return out;
 }
 
-/** 단계 하나를 돌고 다음 단계를 낸다. */
-const STEPS: Record<Exclude<Step, 'pause' | 'finish' | 'end'>, (d: Desk, s: State) => Promise<Step>> = { think, tool: tools, ask, takeover };
-
-async function runLoop(d: Desk, s: State): Promise<void> {
-  await restoreRest(d, s);
-  let step: Step = route(d, s);
-  while (step !== 'finish' && step !== 'end') step = await STEPS[step as keyof typeof STEPS](d, s);
-  if (step === 'finish') await finish(d, s);
-}
-
 /** 첫 호출이 허락 요청 하나면 컨테이너를 열지 않고 묻는다(명세 §6). */
 function asksFirst(d: Desk): boolean {
   const { handoff, resumeRequestId, vault } = d;
@@ -165,9 +149,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   if (request) await markReleased(db, request.id, now());
   let graph: ReturnType<typeof graphRun> | undefined;
   let broken: { e: unknown } | undefined;
-  let engine = LOOP_ENGINE;
+  const engine = engineFor(task.engine);
   try {
-    engine = await engineFor(db, deps.graphUsers ?? [], task);
     if (engine === GRAPH_ENGINE) {
       graph = graphRun(d, s);
       // 컴퓨터를 열기 전에 되살릴 값이 여기 있다. 읽지 못한 까닭은 상태를 옮긴 뒤에 낸다.
@@ -186,7 +169,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
     if (!(await transitionTask(db, taskId, 'provisioning', { engine }))) return;
     if (!busy?.waiting) await d.patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
     // 다른 엔진의 작업은 도구를 하나도 부르지 않고 닫는다.
-    if (engine !== LOOP_ENGINE && engine !== GRAPH_ENGINE) {
+    if (engine !== GRAPH_ENGINE) {
       logFailure('task_engine_unsupported', { taskId, engine }, new EngineUnsupportedError());
       throw new EngineUnsupportedError();
     }
@@ -225,8 +208,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
     d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId });
-    if (graph) await graph.run();
-    else await runLoop(d, s);
+    await graph!.run();
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {

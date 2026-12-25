@@ -76,10 +76,10 @@ async function answerInput(requestId: string, result: string) {
 }
 
 describe('값을 넣은 뒤 내렸다 잇기', () => {
-  it.each(['loop', 'graph'])('%s 엔진: 새 컴퓨터에서도 화면은 가려지고 값은 저장에도 모델에게도 없다', async (engine) => {
+  it('새 컴퓨터에서도 화면은 가려지고 값은 저장에도 모델에게도 없다', async () => {
     const { userId, fill } = await userWithLogin();
     const { taskId } = await seedTask(e, userId, [SEARCH]);
-    await e.t.db.update(tasks).set({ engine }).where(eq(tasks.id, taskId));
+    await e.t.db.update(tasks).set({ engine: 'graph' }).where(eq(tasks.id, taskId));
     script([fill, { id: 's1', name: 'request_secret', input: { label: '결제 비밀번호' } }]);
     const paused = { vault, vaultRetryMs: 0, permission: { maxHolding: 0 } };
     const first = new Computer();
@@ -94,7 +94,7 @@ describe('값을 넣은 뒤 내렸다 잇기', () => {
     const next = new Computer();
     await resumeTask(deps({ ...paused, computer: next }), taskId, request.id);
     expect(next.screen.mark()).toEqual({ screenshotBlocked: true, filledHosts: ['shop.example'] });
-    expect(await rowOf(taskId)).toMatchObject({ status: 'succeeded', engine });
+    expect(await rowOf(taskId)).toMatchObject({ status: 'succeeded', engine: 'graph' });
     expect(scripted.seen.map((p) => p.json).join()).not.toContain(VALUE);
   });
 });

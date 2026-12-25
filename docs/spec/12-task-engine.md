@@ -15,7 +15,7 @@
 
 DB 변화는 모두 더하기다. 칸, 표, 트리거를 지우는 되돌리기는 하지 않는다.
 
-graph 작업이 하나라도 끝나지 않은 동안에는 그래프 코드를 되돌리지 않는다. 설정을 `off` 로 해 새 작업만 막고, 아래가 0 이 된 뒤 되돌린다.
+graph 작업이 하나라도 끝나지 않은 동안에는 그래프 코드가 없는 버전으로 되돌리지 않는다. 되돌리기 전에 아래가 0 인지 본다.
 
 ```sql
 select count(*) from tasks where engine = 'graph' and status not in ('succeeded', 'failed');
@@ -25,24 +25,13 @@ select count(*) from tasks where engine = 'graph' and status not in ('succeeded'
 
 ## 2. 엔진 칸과 설정
 
-`tasks.engine` 은 `text` 이고 비어 있을 수 있다. 값은 `loop`, `graph` 다.
+`tasks.engine` 은 `text` 이고 비어 있을 수 있다. 엔진은 `graph` 하나다.
 
-- 작업을 처음 집는 job 이 `queued → provisioning` 으로 바꾸는 같은 문장에서 `engine = coalesce(engine, 고른 값)` 으로 적는다. 작업을 만드는 곳(대화, 예약, 자동화, 부탁)은 고치지 않는다.
-- 비어 있는데 `resume` 이 있거나 `task_steps` 가 있으면 앞 버전이 돌리던 작업이므로 `loop` 다.
-- 한 번 적은 값은 바꾸지 않는다. 내 PC 로 옮겨 `pc-task` 큐에 다시 서도 같다. 예외는 5단계 코드가 `loop` 작업을 이어받을 때 하나다(§11).
+- 작업을 처음 집는 job 이 `queued → provisioning` 으로 바꾸는 같은 문장에서 `engine = graph` 로 적는다. 작업을 만드는 곳(대화, 예약, 자동화, 부탁)은 고치지 않는다.
+- 빈 값과 `loop`(지운 루프 엔진이 돌리던 작업)도 `graph` 로 이어받는다(§11).
+- 그 밖의 값이면 도구를 하나도 부르지 않고 `failed` 로 닫고 `task_engine_unsupported` 를 기록한다.
 
-설정은 `TASK_GRAPH_USER_IDS` 하나다. `PC_USER_IDS` 와 같은 쉼표 목록이다.
-
-| 값 | 새 작업의 엔진 |
-|---|---|
-| 없음·빈 값 | 코드의 기본값. 2·3단계는 loop, 4단계부터 graph |
-| `off` | loop |
-| 사용자 id 목록 | 목록의 사용자만 graph |
-| `*` | 모두 graph |
-
-`.env` 를 고치지 않은 설치는 코드의 기본값을 따른다.
-
-0단계의 worker 는 `loop` 와 빈 값만 돌린다. 다른 값이면 도구를 하나도 부르지 않고 `failed` 로 닫고 `task_engine_unsupported` 를 기록한다.
+`TASK_GRAPH_USER_IDS` 는 읽지 않는다.
 
 ## 3. 그래프
 
@@ -216,11 +205,9 @@ create trigger tasks_delete_drop_checkpoints after delete on tasks
 | 읽지 못하거나 값이 빠지는 옛 체크포인트 | 대기 종류마다 네 표의 행을 고정 자료로 남긴다. 읽은 채널 값 전체를 기대값과 비교하고, 이어 간 뒤의 모델 입력·단계 순번·결과 파일을 단언한다. 고정 자료는 다시 만들지 않고 더하기만 한다. 직접 조작은 컴퓨터를 내려놓지 않아 저장에서 잇는 길이 없으므로 읽은 값과 쥔 job 의 마무리만 본다 |
 | 옮기며 빠진 채널 | `channel_versions` 의 값 채널마다 blob 행이 있는지 옮긴 직후와 재개 전에 확인한다 |
 | 시간 초과 | PC 만료, 인증번호 만료, 직접 조작 시간 넘김마다 graph 시험을 둔다 |
-| 값 가리기 | 「입력 뒤 내렸다 이어도 값이 가려진다」를 두 엔진에서 시험한다 |
+| 값 가리기 | 「입력 뒤 내렸다 이어도 값이 가려진다」를 시험한다 |
 
 채널은 기본값이 있는 것을 더할 수만 있다. 재개 전 검사는 저장한 때의 채널(`channel_versions`)을 기준으로 하고, 처음부터 있던 채널(`FIRST_CHANNELS`)은 늘 있어야 한다. 더한 채널은 처음 값으로 잇는다. 옛 worker 는 새 채널이 실린 체크포인트를 실패로 닫으므로, 채널을 처음 더해 배포할 때는 옛 worker 를 모두 내린 뒤 새것을 띄운다. 모양이 맞지 않게 바꿔야 하면 새 엔진 값(`graph2`)을 만들고 옛 그래프를 그 작업이 끝날 때까지 둔다.
-
-2단계부터 CI 는 작업 루프 시험 파일을 두 번 돌린다. 시험 템플릿 DB 의 `tasks.engine` 기본값은 첫 번째가 `loop`, `TEST_TASK_ENGINE=graph` 인 두 번째가 `graph` 다(채팅이 만드는 작업도 그 엔진으로 돈다).
 
 ### 엔진을 잘못 탄 작업
 
@@ -251,11 +238,11 @@ create trigger tasks_delete_drop_checkpoints after delete on tasks
 - graph 작업이 처음 생기는 3단계는 설정만 바꾼다. 2단계 버전이 모든 worker 에 올라간 뒤에 한다.
 - 4단계에서 새 worker 가 만든 graph 작업을 3단계 worker 가 집어도 그래프 코드가 있어 돌릴 수 있다.
 
-## 11. 옛 루프를 지우는 조건
+## 11. 옛 루프 지우기
 
 1. 스테이징: 대기 종류마다 쥔 채 답, 내렸다 답, 카드 거절 뒤 계속, **멈춘 상태에서 새로 배포한 뒤** 답. 입력 대기는 값 가리기까지 본다. 직접 조작은 「쥔 채 끝냄」과 「내려가면 `takeover_lost`」다. 명령은 `scripts/staging/` 에 둔다.
-2. 운영: graph 로 끝난 작업 20건 가운데 카드로 멈췄다 이어 끝난 것이 5건 이상이고, 엔진 때문의 실패와 `task_engine_mismatch` 가 0 이다(대기 중인 작업 포함).
-3. 지우기 직전: 아래가 0 이다. 2·3 은 `deploy/check-task-engine.sh` 가 본다.
+2. 스테이징의 확인(graph 로 끝난 작업 122건, 엔진 실패 0)과 운영의 엔진 실패 0 으로 지웠다.
+3. 지우기 직전: 아래가 0 이다.
 
 ```sql
 select count(*) from tasks t
@@ -275,6 +262,6 @@ graph 경로는 이어 갈 것을 **체크포인트 → `tasks.resume` → `hand
 
 `git pull` 뒤 `./start.sh` 만 다시 실행하면 된다.
 
-- 새 환경변수를 적지 않아도 된다. `.env.example` 의 `TASK_GRAPH_USER_IDS` 는 비워 둔다.
+- 새 환경변수를 적지 않아도 된다. `.env` 에 남은 `TASK_GRAPH_USER_IDS` 는 읽지 않는다.
 - 표와 트리거는 `migrate` 가 만든다.
 - 단계를 건너뛰고 올려도 마이그레이션이 차례로 적용되고, 멈춰 있던 작업은 §2 의 규칙과 §11 의 읽는 순서로 이어진다.

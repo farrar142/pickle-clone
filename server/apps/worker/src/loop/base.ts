@@ -45,7 +45,7 @@ export const errorCodeOf = (e: unknown): string =>
 
 /** 작업에 적힌 엔진을 이 worker 가 돌리지 못한다. */
 export class EngineUnsupportedError extends Error {}
-/** graph 엔진이 저장한 상태를 이 코드가 이을 수 없다. */
+/** 저장한 상태를 이 코드가 이을 수 없다. */
 export class EngineMismatchError extends Error {}
 /** 시작하거나 이어 가기 전에 읽지 못했다. 작업 상태를 옮기지 않았으니 job 을 미뤄 다시 한다. */
 export class ReadDeferred extends Error {}

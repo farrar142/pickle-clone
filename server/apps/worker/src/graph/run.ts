@@ -1,4 +1,4 @@
-/** graph 엔진의 job. 대기는 노드 밖에서 열고 기다린 뒤 `Command({ resume })` 로 `pause` 노드를 잇는다. */
+/** 그래프를 돌리는 job. 대기는 노드 밖에서 열고 기다린 뒤 `Command({ resume })` 로 `pause` 노드를 잇는다. */
 import { Command, isInterrupted } from '@langchain/langgraph';
 import { logFailure } from '@pickle/agent';
 import { withConnection } from '@pickle/db';

@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pcs, permissionRequests, pickles, tasks, taskSteps, type PcWaitData } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
@@ -137,13 +137,13 @@ describe('PC 대기를 이을 때', () => {
     ['`onPc` 를 갖고 남긴 `tasks.resume` 을 잇는다', false, PRESSED],
   ])('%s', async (_, old, label) => {
     const { userId, phone, taskId } = await setup([USE, RUN, PAY], { onPc: true });
-    // `onPc` 없는 `tasks.resume` 은 loop 엔진만 남겼다.
-    if (old) await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
+    // `onPc` 없는 `tasks.resume` 은 지운 loop 엔진만 남겼다: 체크포인트를 그 꼴로 옮겨 놓는다.
     if (old) {
       const resume = await resumeOf(taskId);
       delete resume.state.onPc;
-      await e.t.db.update(tasks).set({ resume }).where(eq(tasks.id, taskId));
+      await e.t.db.execute(sql`delete from checkpoints where thread_id = ${taskId}`);
+      await e.t.db.update(tasks).set({ resume, engine: 'loop' }).where(eq(tasks.id, taskId));
     }
     await approveRun(userId, phone, taskId);
     expect(await steps(taskId)).toContainEqual(label);

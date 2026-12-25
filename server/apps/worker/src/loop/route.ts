@@ -6,7 +6,7 @@ import { StepLimitError } from './base.js';
 import type { Desk } from './desk.js';
 import type { State } from './state.js';
 
-/** `end` 는 job 을 끝낸다(대기에 남았거나 다른 큐로 갔거나 닫혔다). `finish` 는 답을 마무리한다. `pause` 는 graph 엔진만 낸다. */
+/** `end` 는 job 을 끝낸다(대기에 남았거나 다른 큐로 갔거나 닫혔다). `finish` 는 답을 마무리한다. `pause` 는 사람을 기다리려 멈출 때다. */
 export type Step = 'think' | 'tool' | 'ask' | 'takeover' | 'pause' | 'finish' | 'end';
 
 /** 입력·허락을 여쭌 단계(재개 알림의 「한 일」에서도 뺀다). */
