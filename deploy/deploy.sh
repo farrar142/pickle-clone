@@ -5,7 +5,7 @@
 # compose 파일은 저장소의 docker-compose.prod.yml, 프로젝트 폴더는 PICKLE_DEPLOY_DIR 이다.
 # .env 에 LIVE_PUBLIC_URL 이 있으면 docker-compose.live.yml 을 겹쳐 live·coturn 도 올린다(직접 조작). 없으면 겹치지 않는다.
 # .env 에 LIVEKIT_PUBLIC_URL 이 있으면 docker-compose.voice.yml 을 겹쳐 livekit·voice 도 올린다(통화). 없으면 겹치지 않는다.
-# 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault·api·worker·launcher 교체 → 헬스.
+# 순서: pull(컴퓨터 이미지 포함) → db·redis·minio 올림 → 기록 버킷·계정 → 마이그레이션 → fetcher(와 그 망) → worker 내림 → vault·api·worker·launcher 교체 → 헬스.
 # 이미지 받기는 모두 3번까지 다시 한다(교체 전이라 서비스는 그대로다). 이미지가 없음·권한 없음은 바로 끝낸다.
 # 다시 받기에 더 쓰는 시간은 두 받기를 합쳐 PICKLE_PULL_RETRY_SECONDS(기본 600초)까지다.
 # vault-node 는 이미지·설정이 같으면 다시 만들어지지 않는다(다시 만들면 켜 둔 접근이 사라진다).
@@ -95,6 +95,8 @@ compose up -d --wait db redis minio || exit 1
 compose run --rm -T vault-setup <"$repo/deploy/vault-node/setup.sh" || exit 1
 compose run --rm api migrate || exit 1
 # `up` 은 바뀐 서비스를 모두 내린 뒤에야 새것을 띄운다. worker 를 여기서 먼저 내려, 그 종료 유예(최대 60초) 동안 옛 api 가 응답하게 한다.
+# worker 가 붙는 fetcher 망은 worker 를 내리기 전에 만든다 — 서브넷이 겹쳐 못 만들면 살아 있는 서비스를 그대로 두고 끝난다.
+compose up -d --wait fetcher || exit 1
 compose stop worker || exit 2
 # worker·launcher 는 api 와 같은 이미지다. 교체된 worker 는 시작 때 남은 작업·컨테이너를 정리한다(§8).
 compose up -d --wait vault-gate vault-node api worker launcher ${bridge[@]+"${bridge[@]}"} ${mail[@]+"${mail[@]}"} ${live[@]+"${live[@]}"} ${voice[@]+"${voice[@]}"} || exit 2

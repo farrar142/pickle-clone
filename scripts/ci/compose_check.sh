@@ -230,6 +230,40 @@ for (const n of ["worker", "voice"]) {
   if (!s[n].depends_on["dev-llm"]) fail(`스테이징 ${n} 가 dev-llm 에 걸려 있지 않다`);
 }
 ' "$staging_cfg"
+# fetcher(11 §9): 비밀값·볼륨 없이 두 고정 대역에만 있고, 두 대역은 송신 차단이 덮는다. 스테이징 겹침은 다른 대역을 쓴다.
+pool="$(sed -n 's/^fetch_pool="${FETCHER_SUBNET_POOL:-\([0-9./]*\)}"$/\1/p' deploy/live-firewall.sh)"
+node -e '
+const [prod, staging] = process.argv.slice(1, 3).map((v) => JSON.parse(v));
+const pool = process.argv[3];
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+const num = (ip) => ip.split(".").reduce((n, p) => n * 256 + Number(p), 0);
+const range = (cidr) => { const [ip, bits] = cidr.split("/"); return [num(ip), num(ip) + 2 ** (32 - Number(bits)) - 1]; };
+const [lo, hi] = range(pool);
+const s = prod.services;
+const f = s.fetcher;
+if (f.env_file || f.volumes || f.environment || f.ports || f.network_mode) fail("fetcher 는 env·볼륨·포트 없이 뜬다");
+if (Object.keys(f.networks).sort().join() !== "fetch-link,fetch-out") fail("fetcher 는 제 두 망에만 있어야 한다");
+if (!f.read_only || f.cap_drop?.join() !== "ALL") fail("fetcher 는 읽기 전용에 capability 없이 돈다");
+const members = (net) => Object.entries(s).filter(([, v]) => net in (v.networks ?? {})).map(([n]) => n).sort().join();
+if (members("fetch-link") !== "fetcher,worker") fail("fetch-link 에는 worker 와 fetcher 만: " + members("fetch-link"));
+if (members("fetch-out") !== "fetcher") fail("fetch-out 에는 fetcher 만: " + members("fetch-out"));
+if (prod.networks["fetch-link"].internal !== true) fail("fetch-link 는 internal 이어야 한다");
+if (s.worker.environment.PAGE_FETCHER_URL !== "http://fetcher:8095") fail("worker 의 PAGE_FETCHER_URL 이 다르다");
+const subnets = [];
+for (const c of [prod, staging]) for (const n of ["fetch-link", "fetch-out"]) {
+  const net = c.networks[n];
+  if (net.enable_ipv6 !== false) fail(n + " 는 IPv6 를 끈다");
+  const cfg = net.ipam?.config ?? [];
+  if (cfg.length !== 1) fail(n + " 의 서브넷은 하나다");
+  const [a, b] = range(cfg[0].subnet);
+  if (a < lo || b > hi) fail(n + " 의 서브넷이 송신 차단 대역 밖이다: " + cfg[0].subnet);
+  subnets.push(cfg[0].subnet);
+}
+if (!staging.services.worker.depends_on.fetcher) fail("스테이징 worker 가 fetcher 에 걸려 있지 않다");
+if (new Set(subnets).size !== 4) fail("운영과 스테이징의 fetcher 서브넷이 겹친다: " + subnets);
+if (s["egress-guard"] && s["egress-guard"].environment.FETCHER_SUBNET_POOL !== pool) fail("egress-guard 의 대역 기본값이 방화벽 스크립트와 다르다");
+' "$cfg" "$staging_cfg" "$pool"
+
 # voice 파일 없이 겹쳐도 해석된다(갱신 스크립트가 아직 voice 파일을 모를 때).
 LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.staging.yml --project-directory "$tmp" config --quiet
 # 스테이징에 새 필수 값을 두지 않는다.
@@ -255,6 +289,7 @@ const fail = (m) => { console.error("✗ " + m); process.exit(1); };
 const s = JSON.parse(process.argv[1]).services;
 const ports = (s.devshop?.ports ?? []).map((p) => `${p.host_ip}:${p.published}`);
 if (ports.join() !== "192.0.2.1:8091") fail("가짜 가게는 받은 주소에만 연다: " + ports);
+if (s["egress-guard"].environment.FETCHER_SUBNET_POOL !== "10.241.0.0/22") fail("송신 차단이 fetcher 대역을 받지 않는다");
 if (s["egress-guard"].environment.LIVE_FW_ALLOW !== "192.0.2.1") fail("송신 차단의 예외는 가게 주소 하나다");
 ' "$stubbed"
 ! grep -q 'docker-compose.stub.yml' deploy/deploy.sh || { echo "✗ 운영 배포가 가짜 가게를 겹친다" >&2; exit 1; }

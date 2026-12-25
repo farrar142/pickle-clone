@@ -23,6 +23,19 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 - `<서버 주소>/healthz` 가 200
 - `production` 브랜치 머리가 배포하려던 main 커밋과 같다: `git ls-remote origin refs/heads/production`
 
+## fetcher
+
+`fetcher` 는 사용자가 적은 페이지 주소를 받는다. env 파일·볼륨·DB·Redis 가 없고, 송신 차단이 덮는 두 망에만 붙는다.
+
+| 망 | 붙는 것 | 서브넷(env) | 기본값 |
+|---|---|---|---|
+| `fetch-link`(internal) | worker·fetcher | `FETCHER_LINK_SUBNET` | `10.241.0.0/24` |
+| `fetch-out` | fetcher | `FETCHER_SUBNET` | `10.241.1.0/24` |
+
+- 두 서브넷은 `FETCHER_SUBNET_POOL`(기본 `10.241.0.0/22`) 안에 둔다. 컴퓨터에 이미 있는 망과 겹치면 배포가 worker 를 내리기 전에 실패한다.
+- 방화벽을 손으로 거는 컴퓨터는 배포 뒤 `deploy/live-firewall.sh apply` 를 다시 건다. `egress-guard` 를 켠 컴퓨터는 다시 떠서 건다.
+- 확인: `bash deploy/check-automations.sh`. 통과하기 전에는 `AUTOMATIONS_ENABLED` 를 켜지 않는다.
+
 ## 되돌리기
 
 `production` 은 앞으로만 간다(강제 push·삭제 금지). 되돌리려면 main 에 revert PR 을 병합한다. 새 커밋이 같은 흐름으로 승격·배포된다.
