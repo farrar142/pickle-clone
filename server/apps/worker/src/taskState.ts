@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { tasks, type DbExecutor } from '@pickle/db';
 
 export type TaskStatus = 'queued' | 'provisioning' | 'running' | 'awaiting_permission' | 'succeeded' | 'failed';
@@ -28,6 +28,8 @@ export interface TransitionExtra {
   finishedAt?: Date;
   /** 취소·변경 말이 와 있으면 바꾸지 않는다(허락 카드를 띄우는 전이). */
   unlessInterrupted?: boolean;
+  /** 엔진이 비어 있을 때만 적는다. */
+  engine?: string;
 }
 
 /**
@@ -43,6 +45,7 @@ export async function transitionTask(db: DbExecutor, taskId: string, to: TaskSta
       ...(extra.errorCode !== undefined ? { errorCode: extra.errorCode } : {}),
       ...(extra.startedAt ? { startedAt: extra.startedAt } : {}),
       ...(extra.finishedAt ? { finishedAt: extra.finishedAt } : {}),
+      ...(extra.engine ? { engine: sql`coalesce(${tasks.engine}, ${extra.engine})` } : {}),
       heartbeatAt: new Date(),
       ...(isTerminal(to) ? { handoff: null, resume: null, interrupt: null } : {}),
     })

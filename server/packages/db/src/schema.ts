@@ -202,6 +202,8 @@ export const tasks = pgTable(
     interrupt: jsonb('interrupt').$type<{ kind: 'cancel' | 'change'; texts: string[] } | { kind: 'sealed' }>(),
     /** `pc-task` 큐에서 도는 작업(명세 08 §14). 서버 컴퓨터 칸을 쓰지 않는다. */
     pcTask: boolean('pc_task').notNull().default(false),
+    /** 이 작업을 끝까지 잇는 작업 엔진(명세 12 §2). 처음 집는 job 이 적는다. 비면 아직 집지 않았거나 앞 버전이 돌린 `loop` 다. */
+    engine: text('engine'),
     /** 이 작업이 쓰기로 한 PC. 한 번 정하면 바꾸지 않는다(명세 08 §12). */
     pcId: uuid('pc_id').references((): AnyPgColumn => pcs.id, { onDelete: 'set null' }),
     /** PC 가 바깥 글을 읽었다고 답한 적이 있다. */
