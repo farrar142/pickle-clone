@@ -1,7 +1,7 @@
 // 예약한 작업(`kind='task'`)의 실행: 작업·카드 만들기, 작업 상태 따라가기, 놓침·만료·취소로 닫기(명세 06 §4·§5).
 import { and, asc, count, eq, gte, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { DEFAULT_PROVIDER, logFailure, computerToolSet } from '@pickle/agent';
-import { cards, permissionRequests, scheduleRuns, schedules, taskSteps, tasks, users, type Db, type DbExecutor } from '@pickle/db';
+import { automations, cards, permissionRequests, scheduleRuns, schedules, taskSteps, tasks, users, type Db, type DbExecutor } from '@pickle/db';
 import {
   announcePermissionAnswer,
   applyPermissionAnswerTx,
@@ -11,13 +11,16 @@ import {
   postMessageTx,
   publishEnvelope,
   publishEvent,
+  triggerOf,
   UNFINISHED_RUNS,
   type Envelope,
   type ScheduleRow,
   type ScheduleRunRow,
   type TaskCardState,
 } from '@pickle/events';
-import { instantOf, isMissed, parseScheduleRule } from '@pickle/protocol';
+import { instantOf, isMissed, MISS_AFTER_MS, parseScheduleRule } from '@pickle/protocol';
+import type { AutomationRow } from '../automation/contract.js';
+import { automationMarks } from '../automation/dispatch.js';
 import { isQuiet, quietEnd } from '../automation/quiet.js';
 import type { FeatureDeps } from '../feature.js';
 import { actionsDone } from '../interrupt.js';
@@ -44,6 +47,13 @@ export const LOOK_UP_LIMIT_TEXT = `look_up 은 실행 하나에 ${LOOK_UPS_PER_R
 
 /** 결과 말풍선 앞에 붙는 한 줄. */
 export const runHeading = (title: string): string => `예약한 작업 「${title}」`;
+export const automationHeading = (title: string): string => `자동화 「${title}」`;
+
+/** 실행이 자동화의 것이면 그 자동화의 ID 와 바깥 신호가 시작했는지. */
+export async function runOrigin(db: DbExecutor, runId: string): Promise<{ automationId: string; outside: boolean } | null> {
+  const [row] = await db.select({ id: automations.id, trigger: automations.trigger }).from(scheduleRuns).innerJoin(automations, eq(automations.id, scheduleRuns.automationId)).where(eq(scheduleRuns.id, runId));
+  return row ? { automationId: row.id, outside: triggerOf(row).type !== 'cycle' } : null;
+}
 
 /** 실행 행과 같은 트랜잭션에서 작업을 만든다. 넘겨받는 이력은 `instruction` 한 마디뿐이다. */
 export async function createRunTaskTx(tx: DbExecutor, deps: FeatureDeps, o: { userId: string; runId: string; title: string; instruction: string; marks: Marks }): Promise<string> {
@@ -103,10 +113,9 @@ const openRequestOf = (db: DbExecutor, taskId: string) =>
 /** 실행의 상태를 작업에 맞춘다. 끝난 실행은 건드리지 않는다. */
 export async function followRun(deps: FeatureDeps, taskId: string): Promise<void> {
   const [found] = await deps.db
-    .select({ status: tasks.status, errorCode: tasks.errorCode, runId: scheduleRuns.id, run: scheduleRuns.status, scheduleId: schedules.id, userId: schedules.userId })
+    .select({ status: tasks.status, errorCode: tasks.errorCode, runId: scheduleRuns.id, run: scheduleRuns.status, scheduleId: scheduleRuns.scheduleId, automationId: scheduleRuns.automationId, userId: tasks.userId })
     .from(tasks)
     .innerJoin(scheduleRuns, eq(scheduleRuns.id, tasks.scheduleRunId))
-    .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
     .where(eq(tasks.id, taskId));
   if (!found || !UNFINISHED_RUNS.includes(found.run)) return;
   if (found.status === 'succeeded') return void (await finishRun(deps, found.runId, 'succeeded'));
@@ -122,27 +131,39 @@ export async function followRun(deps: FeatureDeps, taskId: string): Promise<void
     .set({ status: next, heartbeatAt: now, ...(found.run === 'queued' ? { startedAt: now } : {}) })
     .where(and(eq(scheduleRuns.id, found.runId), eq(scheduleRuns.status, found.run)))
     .returning({ id: scheduleRuns.id });
-  if (rows.length > 0) await publishEvent(deps.db, deps.redis, found.userId, 'schedule.updated', { scheduleId: found.scheduleId });
+  if (rows.length > 0) await publishEvent(deps.db, deps.redis, found.userId, 'schedule.updated', { scheduleId: (found.scheduleId ?? found.automationId)! });
 }
 
+/** 실행의 임자: 예약이거나 자동화다. */
 interface TaskRun {
   run: ScheduleRunRow;
-  schedule: ScheduleRow;
+  owner: { id: string; userId: string; title: string; marks: Marks; schedule: ScheduleRow | null };
   timezone: string;
   status: string;
 }
 
-const lateToStart = (r: Pick<TaskRun, 'run' | 'schedule' | 'timezone'>, now: Date): boolean => isMissed('task', parseScheduleRule(r.schedule.rule)!, instantOf(r.run.slot, r.timezone), now);
+const lateToStart = (r: TaskRun, now: Date): boolean => {
+  const due = instantOf(r.run.slot, r.timezone);
+  return r.owner.schedule ? isMissed('task', parseScheduleRule(r.owner.schedule.rule)!, due, now) : now.getTime() - due.getTime() > MISS_AFTER_MS.repeating;
+};
 
-const taskRunsWhere = (db: Db, ...where: Parameters<typeof and>) =>
-  db
-    .select({ run: scheduleRuns, schedule: schedules, timezone: users.timezone, status: tasks.status })
+const headingOf = (r: TaskRun): string => (r.owner.schedule ? runHeading(r.owner.title) : automationHeading(r.owner.title));
+
+async function taskRunsWhere(db: Db, ...where: Parameters<typeof and>): Promise<TaskRun[]> {
+  const rows = await db
+    .select({ run: scheduleRuns, schedule: schedules, automation: automations, timezone: users.timezone, status: tasks.status })
     .from(scheduleRuns)
     .innerJoin(tasks, eq(tasks.id, scheduleRuns.taskId))
-    .innerJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
-    .innerJoin(users, eq(users.id, schedules.userId))
+    .innerJoin(users, eq(users.id, tasks.userId))
+    .leftJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
+    .leftJoin(automations, eq(automations.id, scheduleRuns.automationId))
     .where(and(...where))
     .orderBy(asc(scheduleRuns.slot));
+  return rows.map(({ run, schedule, automation, timezone, status }) => {
+    const of = (schedule ?? automation)!;
+    return { run, timezone, status, owner: { id: of.id, userId: of.userId, title: of.title, marks: schedule ?? automationMarks(automation as AutomationRow), schedule } };
+  });
+}
 
 /**
  * 한 번도 시작하지 않은 작업이 때를 넘겼으면 `failed(missed)` 로 닫는다. 닫았으면 true.
@@ -161,7 +182,7 @@ export async function missIfLate(deps: FeatureDeps, taskId: string): Promise<boo
   const [card] = await deps.db.select({ id: cards.id }).from(cards).where(and(eq(cards.taskId, taskId), isNull(cards.requestId)));
   if (card) {
     await patchCard(deps.db, deps.redis, {
-      userId: r.schedule.userId,
+      userId: r.owner.userId,
       cardId: card.id,
       ops: [
         { op: 'replace', path: '/currentLabel', value: null },
@@ -171,8 +192,8 @@ export async function missIfLate(deps: FeatureDeps, taskId: string): Promise<boo
     });
   }
   if (!(await finishRun(deps, r.run.id, 'missed'))) return true;
-  if (parseScheduleRule(r.schedule.rule)!.every === 'once') {
-    await notifySchedule(deps, { userId: r.schedule.userId, scheduleId: r.schedule.id, clientId: `schedule-missed:${r.run.id}`, text: `제때 하지 못했어요: 「${r.schedule.title}」`, marks: r.schedule });
+  if (r.owner.schedule && parseScheduleRule(r.owner.schedule.rule)!.every === 'once') {
+    await notifySchedule(deps, { userId: r.owner.userId, scheduleId: r.owner.id, clientId: `schedule-missed:${r.run.id}`, text: `제때 하지 못했어요: 「${r.owner.title}」`, marks: r.owner.marks });
   }
   return true;
 }
@@ -181,7 +202,7 @@ export async function missIfLate(deps: FeatureDeps, taskId: string): Promise<boo
 export async function sweepTaskRuns(deps: FeatureDeps): Promise<void> {
   const rows = await taskRunsWhere(deps.db, inArray(scheduleRuns.status, UNFINISHED_RUNS));
   for (const r of rows) {
-    const { run, schedule } = r;
+    const { run, owner } = r;
     const taskId = run.taskId!;
     try {
       const now = deps.now();
@@ -189,7 +210,7 @@ export async function sweepTaskRuns(deps: FeatureDeps): Promise<void> {
         if (await missIfLate(deps, taskId)) continue;
         if (now.getTime() - (run.heartbeatAt?.getTime() ?? 0) <= REQUEUE_AFTER_MS) continue;
         await deps.db.update(scheduleRuns).set({ heartbeatAt: now }).where(eq(scheduleRuns.id, run.id));
-        await openRunTask(deps, { userId: schedule.userId, taskId, title: schedule.title });
+        await openRunTask(deps, { userId: owner.userId, taskId, title: owner.title });
         continue;
       }
       if (r.status === 'awaiting_permission') {
@@ -213,11 +234,11 @@ export async function sweepTaskRuns(deps: FeatureDeps): Promise<void> {
 export async function closeDroppedRuns(deps: FeatureDeps): Promise<void> {
   const rows = await taskRunsWhere(deps.db, inArray(scheduleRuns.status, ['expired', 'cancelled']), inArray(tasks.status, [...ACTIVE_STATUSES]));
   for (const r of rows) {
-    await stopRunTask(deps, { userId: r.schedule.userId, taskId: r.run.taskId!, title: r.schedule.title, expired: r.run.status === 'expired' }).catch((e) => logFailure('schedule_task_not_closed', { runId: r.run.id }, e));
+    await stopRunTask(deps, { userId: r.owner.userId, taskId: r.run.taskId!, title: r.owner.title, heading: headingOf(r), expired: r.run.status === 'expired' }).catch((e) => logFailure('schedule_task_not_closed', { runId: r.run.id }, e));
   }
 }
 
-async function stopRunTask(deps: FeatureDeps, o: { userId: string; taskId: string; title: string; expired: boolean }): Promise<void> {
+async function stopRunTask(deps: FeatureDeps, o: { userId: string; taskId: string; title: string; heading: string; expired: boolean }): Promise<void> {
   const { userId, taskId } = o;
   const now = deps.now();
   const out = await deps.db.transaction(async (tx) => {
@@ -254,7 +275,7 @@ async function stopRunTask(deps: FeatureDeps, o: { userId: string; taskId: strin
         ).env,
       );
     }
-    const text = o.expired ? `${runHeading(o.title)}\n${EXPIRED_TEXT}` : stoppedText(o.title, actions);
+    const text = o.expired ? `${o.heading}\n${EXPIRED_TEXT}` : stoppedText(o.title, actions);
     const notice = await postMessageTx(tx, { userId, role: 'pickle', kind: 'text', body: { text, ...(card ? { taskCardId: card.id } : {}) }, clientId: `task-final:${taskId}` });
     if (notice.env) envs.push(notice.env);
     return { envs, answered };

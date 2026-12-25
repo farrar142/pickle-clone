@@ -1,0 +1,249 @@
+// 자동화를 만들고 고치고 지우는 곳(명세 11 §4·§6·§14). api(`/v1/automations`)와 worker(대화의 도구)가 함께 쓴다.
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import { automationEvents, automations, scheduleRuns, schedules, type Db, type DbExecutor } from '@pickle/db';
+import {
+  automationCondition,
+  cycleRunsPerDay,
+  nextCycleAt,
+  type AutomationAction,
+  type AutomationOptions,
+  type AutomationPatch,
+  type AutomationTrigger,
+  type WireAutomation,
+  type WireAutomationRun,
+} from '@pickle/protocol';
+import { publishEvent } from './bus.js';
+import { INSTRUCTION_MAX, lockScheduleOwner, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './schedules.js';
+
+export type AutomationRecord = typeof automations.$inferSelect;
+
+/** 주기 자동화와 예약의 하루 합의 상한(명세 11 §4). */
+export const CYCLE_DAILY_MAX = 20;
+export const AUTOMATION_RUNS_MAX = 30;
+const CYCLE_HOURS = { min: 2, max: 12 };
+const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const DAY = 24 * 60 * 60_000;
+
+export const triggerOf = (a: Pick<AutomationRecord, 'trigger'>): AutomationTrigger => a.trigger as AutomationTrigger;
+export const optionsOf = (a: AutomationRecord): AutomationOptions => a.options as AutomationOptions;
+
+export function toWireAutomation(a: AutomationRecord): WireAutomation {
+  const t = triggerOf(a);
+  const on = a.state === 'on';
+  return {
+    id: a.id,
+    title: a.title,
+    triggerType: t.type,
+    condition: automationCondition(t),
+    action: a.action,
+    instruction: a.instruction,
+    state: a.state,
+    ...(a.state === 'paused' && a.pausedReason ? { pausedReason: a.pausedReason } : {}),
+    ...(on && a.waiting ? { waiting: a.waiting } : {}),
+    // 주기는 바깥을 보지 않아 확인할 것이 없다.
+    ...(on && !a.baselineAt && t.type !== 'cycle' ? { checking: true as const } : {}),
+    nextCheckAt: on && a.nextCheckAt ? a.nextCheckAt.toISOString() : null,
+    version: a.version,
+    ringAtNight: optionsOf(a).ringAtNight,
+    ...(t.type === 'cycle' ? { cycle: t.every === 'weekdays' ? { every: t.every, time: t.time } : { every: t.every, hours: t.hours } } : {}),
+    ...(t.type === 'web' ? { url: t.url, ...(t.below !== undefined ? { below: t.below } : {}) } : {}),
+  };
+}
+
+/** 켠 것(예약 + 자동화, 브리핑 제외)과 주기의 하루 합을 본다. 같은 사용자 잠금 안에서 부른다. `adding` 은 새로 켜는 것의 하루 횟수. */
+export async function assertOnRoom(tx: DbExecutor, userId: string, adding: { cyclePerDay: number; schedule: boolean }, except?: string): Promise<void> {
+  const [plain] = await tx
+    .select({ n: count() })
+    .from(schedules)
+    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), ...(except ? [ne(schedules.id, except)] : [])));
+  const own = await tx
+    .select({ trigger: automations.trigger })
+    .from(automations)
+    .where(and(eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt), ...(except ? [ne(automations.id, except)] : [])));
+  if (plain!.n + own.length >= SCHEDULE_LIMITS.on) throw new ScheduleError('limit');
+  const cycles = own.reduce((n, a) => n + cycleRunsPerDay(a.trigger as AutomationTrigger), adding.cyclePerDay);
+  // 주기가 없으면 예약은 지금처럼 켠 개수만 본다.
+  if (cycles > 0 && cycles + plain!.n + (adding.schedule ? 1 : 0) > CYCLE_DAILY_MAX) throw new ScheduleError('limit');
+}
+
+/** 그날(`slot` 의 날짜) 돌았거나 도는 실행의 수. 예약과 자동화를 합친다. */
+export async function runsOfDay(tx: DbExecutor, userId: string, slot: Date): Promise<number> {
+  const day = new Date(Math.floor(slot.getTime() / DAY) * DAY);
+  const [row] = await tx
+    .select({ n: count() })
+    .from(scheduleRuns)
+    .leftJoin(schedules, eq(schedules.id, scheduleRuns.scheduleId))
+    .leftJoin(automations, eq(automations.id, scheduleRuns.automationId))
+    .where(and(or(eq(schedules.userId, userId), eq(automations.userId, userId)), gte(scheduleRuns.slot, day), lt(scheduleRuns.slot, new Date(day.getTime() + DAY)), notInArray(scheduleRuns.status, ['skipped', 'missed', 'cancelled'])));
+  return row!.n;
+}
+
+/** 안 끝난 실행을 취소한다. `running` 은 지울 때와 기능을 끌 때만. 작업을 닫는 것은 실행 쪽이 한다. */
+export async function cancelAutomationRunsTx(tx: DbExecutor, automationId: string, now: Date, o: { running: boolean }): Promise<void> {
+  await tx
+    .update(scheduleRuns)
+    .set({ status: 'cancelled', summary: null, finishedAt: now })
+    .where(and(eq(scheduleRuns.automationId, automationId), inArray(scheduleRuns.status, o.running ? UNFINISHED_RUNS : ['queued', 'delivering', 'waiting'])));
+}
+
+/** 아직 잇지 않은 신호를 버린다. */
+const skipNewEventsTx = (tx: DbExecutor, automationId: string) => tx.update(automationEvents).set({ status: 'skipped' }).where(and(eq(automationEvents.automationId, automationId), eq(automationEvents.status, 'new')));
+
+export interface NewAutomation {
+  userId: string;
+  title: string;
+  instruction: string;
+  trigger: AutomationTrigger;
+  action: AutomationAction;
+  options: AutomationOptions;
+  tainted?: boolean;
+  outsideAt?: number | null;
+}
+
+/** 첫 확인·회차의 때. 바깥을 보는 것은 바로 확인한다. */
+const firstCheckAt = (trigger: AutomationTrigger, timeZone: string, now: Date): Date => (trigger.type === 'cycle' ? nextCycleAt(trigger, timeZone, now) : now);
+
+export async function createAutomation(db: Db, redis: Redis, input: NewAutomation, now: Date): Promise<AutomationRecord> {
+  const title = input.title.trim().slice(0, INSTRUCTION_MAX);
+  const instruction = input.instruction.trim();
+  if (!title || !instruction || instruction.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
+  const row = await db.transaction(async (tx) => {
+    const user = await lockScheduleOwner(tx, input.userId);
+    if (!user) throw new ScheduleError('not_found');
+    await assertOnRoom(tx, input.userId, { cyclePerDay: cycleRunsPerDay(input.trigger), schedule: false });
+    const [made] = await tx
+      .insert(automations)
+      .values({
+        userId: input.userId,
+        title,
+        instruction,
+        trigger: input.trigger,
+        action: input.action,
+        options: input.options,
+        tainted: input.tainted ?? false,
+        outsideAt: input.tainted ? (input.outsideAt ?? null) : null,
+        nextCheckAt: firstCheckAt(input.trigger, user.timezone, now),
+        createdAt: now,
+      })
+      .returning();
+    return made!;
+  });
+  await publishEvent(db, redis, input.userId, 'schedule.updated', { scheduleId: row.id });
+  return row;
+}
+
+async function lockMine(tx: DbExecutor, userId: string, id: string): Promise<{ row: AutomationRecord; timezone: string }> {
+  const user = await lockScheduleOwner(tx, userId);
+  const [row] = await tx
+    .select()
+    .from(automations)
+    .where(and(eq(automations.id, id), eq(automations.userId, userId), isNull(automations.deletedAt)))
+    .for('update');
+  if (!user || !row) throw new ScheduleError('not_found');
+  return { row, timezone: user.timezone };
+}
+
+/** 고치기·멈추기·다시 켜기. 다시 켜면 기준을 새로 잡는다. 멈추면 아직 돌지 않는 실행을 취소한다. */
+export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationPatch, 'version'> & { userId: string; id: string; version?: number }, now: Date): Promise<AutomationRecord> {
+  const saved = await db.transaction(async (tx) => {
+    const { row, timezone } = await lockMine(tx, o.userId, o.id);
+    if (o.version !== undefined && o.version !== row.version) throw new ScheduleError('version');
+    const set: Partial<typeof automations.$inferInsert> = { version: row.version + 1 };
+    let trigger = triggerOf(row);
+    if (o.cycle !== undefined) {
+      if (trigger.type !== 'cycle') throw new ScheduleError('invalid');
+      if (trigger.every === 'weekdays') {
+        if (!('time' in o.cycle) || !TIME.test(o.cycle.time)) throw new ScheduleError('invalid');
+        trigger = { ...trigger, time: o.cycle.time };
+      } else {
+        if (!('hours' in o.cycle) || !Number.isInteger(o.cycle.hours) || o.cycle.hours < CYCLE_HOURS.min || o.cycle.hours > CYCLE_HOURS.max) throw new ScheduleError('invalid');
+        trigger = { ...trigger, hours: o.cycle.hours };
+      }
+      set.trigger = trigger;
+    }
+    if (o.below !== undefined) {
+      if (trigger.type !== 'web' || trigger.watch !== 'price' || !(o.below > 0)) throw new ScheduleError('invalid');
+      trigger = { ...trigger, below: o.below };
+      set.trigger = trigger;
+    }
+    if (o.instruction !== undefined) {
+      const text = o.instruction.trim();
+      if (!text || text.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
+      set.instruction = text;
+      set.title = text;
+    }
+    if (o.ringAtNight !== undefined) set.options = { ...optionsOf(row), ringAtNight: o.ringAtNight };
+    const state = o.state ?? row.state;
+    const resumed = state === 'on' && row.state !== 'on';
+    if (state === 'on' && (resumed || o.cycle !== undefined)) {
+      await assertOnRoom(tx, o.userId, { cyclePerDay: cycleRunsPerDay(trigger), schedule: false }, row.id);
+      set.nextCheckAt = firstCheckAt(trigger, timezone, now);
+    }
+    if (resumed) Object.assign(set, { state: 'on', pausedReason: null, waiting: null, failures: 0, baselineAt: null, watchState: null, leaseUntil: null });
+    if (o.state === 'paused') {
+      if (row.state === 'ended') throw new ScheduleError('invalid');
+      Object.assign(set, { state: 'paused', pausedReason: 'user', nextCheckAt: null });
+      await cancelAutomationRunsTx(tx, row.id, now, { running: false });
+      await skipNewEventsTx(tx, row.id);
+    }
+    // 값을 새로 정하면 지금 조건부터 다시 본다.
+    if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: null });
+    const [updated] = await tx.update(automations).set(set).where(eq(automations.id, row.id)).returning();
+    return updated!;
+  });
+  await publishEvent(db, redis, o.userId, 'schedule.updated', { scheduleId: saved.id });
+  return saved;
+}
+
+/** 지운다. 신호와 값은 바로 지우고, 도는 실행까지 취소한다. */
+export async function removeAutomation(db: Db, redis: Redis, o: { userId: string; id: string }, now: Date): Promise<void> {
+  await db.transaction(async (tx) => {
+    const { row } = await lockMine(tx, o.userId, o.id);
+    await tx
+      .update(automations)
+      .set({ deletedAt: now, instruction: '', trigger: { type: triggerOf(row).type }, watchState: null, nextCheckAt: null, version: row.version + 1 })
+      .where(eq(automations.id, row.id));
+    await cancelAutomationRunsTx(tx, row.id, now, { running: true });
+    await tx.delete(automationEvents).where(eq(automationEvents.automationId, row.id));
+  });
+  await publishEvent(db, redis, o.userId, 'schedule.updated', { scheduleId: o.id });
+}
+
+export async function listAutomations(db: DbExecutor, userId: string): Promise<AutomationRecord[]> {
+  return db
+    .select()
+    .from(automations)
+    .where(and(eq(automations.userId, userId), isNull(automations.deletedAt), ne(automations.state, 'ended')))
+    .orderBy(sql`${automations.nextCheckAt} ASC NULLS LAST`, asc(automations.createdAt), asc(automations.id));
+}
+
+/** 내 자동화의 신호·실행 이력(새것부터). 남의 것이면 null. */
+export async function automationHistory(db: DbExecutor, userId: string, id: string): Promise<WireAutomationRun[] | null> {
+  const [mine] = await db.select({ id: automations.id }).from(automations).where(and(eq(automations.id, id), eq(automations.userId, userId), isNull(automations.deletedAt)));
+  if (!mine) return null;
+  const rows = await db
+    .select({ event: automationEvents, run: scheduleRuns })
+    .from(automationEvents)
+    .leftJoin(scheduleRuns, eq(scheduleRuns.id, automationEvents.runId))
+    .where(eq(automationEvents.automationId, id))
+    .orderBy(desc(automationEvents.createdAt), desc(automationEvents.id))
+    .limit(AUTOMATION_RUNS_MAX);
+  return rows.map(({ event, run }) => ({
+    id: event.id,
+    at: event.createdAt.toISOString(),
+    status: run?.status ?? event.status,
+    startedAt: run?.startedAt?.toISOString() ?? null,
+    finishedAt: run?.finishedAt?.toISOString() ?? null,
+  }));
+}
+
+/** 시험용: 다음 확인을 지금으로 당긴다. */
+export async function pullAutomation(db: DbExecutor, userId: string, id: string, now: Date): Promise<void> {
+  const rows = await db
+    .update(automations)
+    .set({ nextCheckAt: now, leaseUntil: null })
+    .where(and(eq(automations.id, id), eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt)))
+    .returning({ id: automations.id });
+  if (rows.length === 0) throw new ScheduleError('not_found');
+}

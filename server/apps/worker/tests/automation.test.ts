@@ -1,0 +1,201 @@
+import { and, asc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { automationEvents, automations, connections, messages, scheduleRuns, tasks } from '@pickle/db';
+import { createAutomation, postMessage, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
+import { loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
+import type { Watcher } from '../src/automation/contract.js';
+import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
+import { automationChatTools, saidUrls, triggerFrom } from '../src/automation/tools.js';
+import type { FeatureDeps } from '../src/feature.js';
+import { finishRun, sweepSchedules } from '../src/schedule/engine.js';
+import { createEnv, newSettingUser, type Env } from './helpers.js';
+
+const at = (iso: string) => new Date(iso);
+/** 서울 2026-12-24(목) 08:00. */
+const START = '2026-12-23T23:00:00Z';
+
+describe('자동화', () => {
+  let e: Env;
+  let clock = at(START);
+  let pushes: Array<{ userId: string } & NoticePushData>;
+  let deps: FeatureDeps;
+  /** 가짜 메일 확인이 다음에 낼 신호. */
+  let mails: Array<{ dedupeKey: string; threadKey?: string; summary: string }>;
+
+  const mail: Watcher = {
+    trigger: 'mail',
+    check: async (_deps, { automations: list }) => ({ automations: list.map((a) => ({ automationId: a.id, signals: a.baselineAt ? mails : [] })) }),
+  };
+  const sweep = () => sweepAutomations(deps, { enabled: true, watchers: [mail] });
+  /** 훑고, 넣은 확인 job 을 돌린다. */
+  const check = async (after: string) => {
+    clock = at(after);
+    await sweep();
+    for (const job of await e.queues.automations.getJobs(['waiting', 'delayed'])) {
+      await job.remove();
+      await runAutomationJob(deps, [mail], job.data);
+    }
+  };
+
+  beforeAll(async () => {
+    e = await createEnv();
+    const push = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {}, sendNotice: async (userId: string, data: NoticePushData) => void pushes.push({ userId, ...data }) };
+    deps = { db: e.t.db, redis: e.redis, now: () => clock, router: undefined as never, push, connect: loadConnectSettings({}), queues: e.queues };
+  });
+  afterAll(async () => {
+    await e.close();
+  });
+  beforeEach(async () => {
+    clock = at(START);
+    pushes = [];
+    mails = [];
+    await e.t.db.delete(automations);
+  });
+
+  const make = async (userId: string, trigger: AutomationTrigger, over: Partial<NewAutomation> = {}) =>
+    createAutomation(e.t.db, e.redis, { userId, title: '할 일', instruction: '할 일', trigger, action: 'task', options: { repeat: 'every', ringAtNight: false }, ...over }, clock);
+  const connect = (userId: string, mailOn = true) =>
+    e.t.db.insert(connections).values({ userId, provider: 'google', accountEmail: 'a@example.com', accountKey: `google:${userId}`, mailOn, calendarOn: true, granted: [], keyRecord: 'CONN_x' });
+  const row = async (id: string) => (await e.t.db.select().from(automations).where(eq(automations.id, id)))[0]!;
+  const runs = (id: string) => e.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.automationId, id)).orderBy(asc(scheduleRuns.slot));
+  const texts = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.kind, 'text'))).orderBy(asc(messages.seq))).map((m) => (m.body as { text: string }).text);
+  const task = async (id: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, id)))[0]!;
+
+  it('평일 주기는 때가 되면 작업 하나를 만들고 주말을 건너뛴다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await make(userId, { type: 'cycle', every: 'weekdays', time: '09:00' });
+    expect(a.nextCheckAt).toEqual(at('2026-12-24T00:00:00Z'));
+    clock = at('2026-12-24T00:00:10Z');
+    await sweep();
+    await sweep();
+    const [run] = await runs(a.id);
+    expect(await runs(a.id)).toHaveLength(1);
+    expect(await task(run!.taskId!)).toMatchObject({ title: '할 일', scheduleRunId: run!.id, tainted: false });
+    // 성탄절(금)도 평일이고, 다음은 월요일이다.
+    expect((await row(a.id)).nextCheckAt).toEqual(at('2026-12-25T00:00:00Z'));
+    await finishRun(deps, run!.id, 'succeeded');
+    clock = at('2026-12-25T00:00:10Z');
+    await sweep();
+    expect((await row(a.id)).nextCheckAt).toEqual(at('2026-12-28T00:00:00Z'));
+  });
+
+  it('잇따라 다섯 번 실패하면 멈추고 알리고, 끈 배포는 남은 실행을 닫는다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await make(userId, { type: 'cycle', every: 'hours', hours: 2 });
+    await e.t.db.update(automations).set({ failures: 4 }).where(eq(automations.id, a.id));
+    clock = at('2026-12-24T01:00:10Z');
+    await sweep();
+    await finishRun(deps, (await runs(a.id))[0]!.id, 'failed');
+    expect(await row(a.id)).toMatchObject({ state: 'paused', pausedReason: 'failures' });
+    expect(await texts(userId)).toEqual(['잇따라 실패해 멈췄어요: 「할 일」']);
+
+    const b = await make(userId, { type: 'cycle', every: 'hours', hours: 2 });
+    clock = at('2026-12-24T03:00:20Z');
+    await sweep();
+    await sweepAutomations(deps, { enabled: false, watchers: [] });
+    const [run] = await runs(b.id);
+    expect(run).toMatchObject({ status: 'cancelled' });
+    expect(await task(run!.taskId!)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('메일은 첫 확인이 기준이고, 같은 신호·같은 대화는 한 번만 시작하며 앞 작업이 끝나길 기다린다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    const a = await make(userId, { type: 'mail', from: ['면접'] });
+    mails = [{ dedupeKey: 'm1', threadKey: 't1', summary: '면접 안내' }];
+    await check('2026-12-23T23:00:30Z');
+    expect(await runs(a.id)).toEqual([]);
+    expect((await row(a.id)).baselineAt).not.toBeNull();
+
+    await check('2026-12-23T23:06:00Z');
+    mails = [
+      { dedupeKey: 'm1', threadKey: 't1', summary: '면접 안내' },
+      { dedupeKey: 'm2', threadKey: 't1', summary: '면접 안내(답장)' },
+      { dedupeKey: 'm3', threadKey: 't2', summary: '다른 면접' },
+    ];
+    await check('2026-12-23T23:12:00Z');
+    expect(await runs(a.id)).toHaveLength(1);
+    const [first] = await runs(a.id);
+    expect(await task(first!.taskId!)).toMatchObject({ tainted: true });
+    await finishRun(deps, first!.id, 'succeeded');
+    clock = at('2026-12-23T23:14:00Z');
+    await sweep();
+    // m2 는 같은 대화라 건너뛰고 m3 만 시작한다.
+    expect(await runs(a.id)).toHaveLength(2);
+    const events = await e.t.db.select({ key: automationEvents.dedupeKey, status: automationEvents.status }).from(automationEvents).where(eq(automationEvents.automationId, a.id)).orderBy(asc(automationEvents.dedupeKey));
+    expect(events).toEqual([{ key: 'm1', status: 'delivered' }, { key: 'm2', status: 'skipped' }, { key: 'm3', status: 'delivered' }]);
+  });
+
+  it('알림은 말풍선과 폰 하나고 한 번만 알리는 것은 끝난다. 확인하는 동안 고친 것은 버린다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    const once = await make(userId, { type: 'mail', from: [] }, { action: 'notify', options: { repeat: 'once', ringAtNight: false } });
+    await check('2026-12-23T23:00:30Z');
+    mails = [{ dedupeKey: 'm1', summary: '새 메일' }];
+    await check('2026-12-23T23:06:00Z');
+    expect(await texts(userId)).toEqual(['자동화 「할 일」\n새 메일']);
+    expect(pushes).toHaveLength(1);
+    expect(await row(once.id)).toMatchObject({ state: 'ended' });
+
+    const edited = await make(userId, { type: 'mail', from: [] }, { action: 'notify' });
+    const slow: Watcher = {
+      trigger: 'mail',
+      check: async () => {
+        await updateAutomation(e.t.db, e.redis, { userId, id: edited.id, instruction: '바꾼 일' }, clock);
+        return { automations: [{ automationId: edited.id, signals: [{ dedupeKey: 'm9', summary: '버릴 것' }] }] };
+      },
+    };
+    const [c] = await e.t.db.select({ id: connections.id }).from(connections).where(eq(connections.userId, userId));
+    await runAutomationJob(deps, [slow], { kind: 'connection', userId, connectionId: c!.id, trigger: 'mail' });
+    expect(await texts(userId)).toHaveLength(1);
+  });
+
+  it('읽기가 꺼지면 한 번 알리고 기다리며, 연결이 없으면 멈춘다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId, false);
+    const a = await make(userId, { type: 'mail', from: [] });
+    await check('2026-12-23T23:00:30Z');
+    await check('2026-12-23T23:06:00Z');
+    expect(await row(a.id)).toMatchObject({ state: 'on', waiting: 'reading_off', baselineAt: null });
+    expect(await texts(userId)).toHaveLength(1);
+    await e.t.db.delete(connections).where(eq(connections.userId, userId));
+    await check('2026-12-23T23:12:00Z');
+    expect(await row(a.id)).toMatchObject({ state: 'paused', pausedReason: 'disconnected' });
+  });
+
+  it('지우면 도는 실행을 취소하고 예약의 정리가 작업을 닫는다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await make(userId, { type: 'cycle', every: 'hours', hours: 2 });
+    clock = at('2026-12-24T01:00:10Z');
+    await sweep();
+    await removeAutomation(e.t.db, e.redis, { userId, id: a.id }, clock);
+    await sweepSchedules(deps);
+    const [run] = await runs(a.id);
+    expect(run).toMatchObject({ status: 'cancelled' });
+    expect(await task(run!.taskId!)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('채팅에서 만들면 automationCard 가 made 인 말풍선을 내고, 알림 말풍선에는 넣지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const text = '평일 아침마다 뉴스 정리해 줘';
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: `said-${userId}` });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: text }, ['cycle']))!;
+    const call = { id: 'c1', name: 'create_automation', input: { quotes: ['뉴스 정리해 줘'], trigger: { type: 'cycle', every: 'weekdays', time: '09:00' }, action: 'notify' } };
+    const [made] = await chat.run([call]);
+    expect(made).toMatchObject({ ok: true, noticed: true });
+    clock = at('2026-12-24T00:00:10Z');
+    await sweep();
+    const bodies = (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => m.body as { automationId?: string; automationCard?: string });
+    const [a] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    expect(bodies.map((b) => [b.automationId, b.automationCard])).toEqual([[a!.id, 'made'], [a!.id, undefined]]);
+  });
+
+  it('주소는 사용자가 적은 전체만, 조건은 옮긴 말 안의 것만 받는다', () => {
+    const said = ['https://shop.example.com/item/1?a=b에서 3만원 아래로 내려가면 알려줘', '(https://example.com/x) 도 봐줘'];
+    expect([...saidUrls(said)]).toEqual(['https://shop.example.com/item/1?a=b에서', 'https://shop.example.com/item/1?a=b', 'https://example.com/x']);
+    const web = (url: string) => triggerFrom({ type: 'web', url, watch: 'price', below: 30000 }, ['web'], said.join(' '), said).ok;
+    expect([web('https://shop.example.com/item/1?a=b'), web('https://shop.example.com/item/1'), web('https://example.com/x/y')]).toEqual([true, false, false]);
+    expect(triggerFrom({ type: 'mail', from: ['채용'] }, ['mail'], '면접 메일 오면 알려줘', []).ok).toBe(false);
+    expect(triggerFrom({ type: 'mail', from: ['면접'] }, ['cycle'], '면접 메일 오면 알려줘', []).ok).toBe(false);
+  });
+});

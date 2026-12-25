@@ -1,0 +1,257 @@
+// 자동화의 30초 훑기와 확인 job(명세 11 §5·§6). 주기는 훑기가 바로 신호를 적고, 바깥을 보는 것은 큐에 넣는다.
+import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
+import { logFailure } from '@pickle/agent';
+import { automationEvents, automations, automationUsage, connections, scheduleRuns } from '@pickle/db';
+import { cancelAutomationRunsTx, lockScheduleOwner, publishEvent, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
+import { MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
+import type { AutomationJob } from '@pickle/queues';
+import type { FeatureDeps } from '../feature.js';
+import { notifySchedule } from '../schedule/engine.js';
+import { closeDroppedRuns } from '../schedule/taskRun.js';
+import type { AutomationRow, Checked, CheckResult, ConnectionRow, Watcher } from './contract.js';
+import { automationMarks, dispatchEvent, redispatch } from './dispatch.js';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** 확인 간격(명세 11 §7·§9). */
+export const CHECK_EVERY = { mail: 5 * MINUTE, calendar: 5 * MINUTE, fetch: HOUR, computer: 3 * HOUR };
+const LEASE = { connection: 4 * MINUTE, web: 10 * MINUTE };
+/** 이만큼 지난 새 신호는 잇기가 끊긴 것으로 보고 다시 잇는다. */
+const REDISPATCH_AFTER_MS = MINUTE;
+const EVENT_KEEP_MS = 30 * DAY;
+const DELETED_KEEP_MS = 90 * DAY;
+const CLAIM_BATCH = 200;
+
+const PAUSED_TEXT: Record<AutomationPausedReason, string> = {
+  user: '멈췄어요',
+  login: '로그인하지 못해 멈췄어요',
+  code: '인증이 필요해 멈췄어요',
+  blocked: '사이트가 막아 멈췄어요',
+  robots: '사이트가 자동 확인을 허락하지 않아 멈췄어요',
+  gone: '페이지가 없어져 멈췄어요',
+  unreadable: '읽을 수 없어 멈췄어요',
+  computer_limit: '컴퓨터가 필요한 지켜보기는 하나만 돼서 멈췄어요',
+  failures: '잇따라 실패해 멈췄어요',
+  disconnected: '연결이 끊겨 멈췄어요',
+};
+
+const WAITING_TEXT: Record<AutomationWaiting, string> = {
+  access: '접근 유지 기간이 지나 기다리고 있어요. 앱을 열면 이어 갑니다',
+  reauth: '다시 연결해 주시면 이어 갑니다',
+  reading_off: '읽기가 꺼져 있어 기다리고 있어요',
+};
+
+const updated = (deps: FeatureDeps, a: AutomationRow) => publishEvent(deps.db, deps.redis, a.userId, 'schedule.updated', { scheduleId: a.id });
+
+const tell = (deps: FeatureDeps, a: AutomationRow, clientId: string, what: string) =>
+  notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId, text: `${what}: 「${a.title}」`, marks: automationMarks(a) });
+
+async function pause(deps: FeatureDeps, a: AutomationRow, reason: AutomationPausedReason): Promise<void> {
+  const rows = await deps.db
+    .update(automations)
+    .set({ state: 'paused', pausedReason: reason, nextCheckAt: null, version: a.version + 1 })
+    .where(and(eq(automations.id, a.id), eq(automations.state, 'on'), eq(automations.version, a.version)))
+    .returning({ id: automations.id });
+  if (rows.length === 0) return;
+  await tell(deps, a, `automation-paused:${a.id}:${a.version}`, PAUSED_TEXT[reason]);
+  await updated(deps, a);
+}
+
+/** 기다리기 시작할 때 한 번만 알린다. */
+async function setWaiting(deps: FeatureDeps, a: AutomationRow, waiting: AutomationWaiting | null): Promise<void> {
+  if (a.waiting === waiting) return;
+  await deps.db.update(automations).set({ waiting }).where(eq(automations.id, a.id));
+  if (waiting && !a.waiting) await tell(deps, a, `automation-waiting:${a.id}:${a.version}:${waiting}`, WAITING_TEXT[waiting]);
+  await updated(deps, a);
+}
+
+const onWhere = and(eq(automations.state, 'on'), isNull(automations.deletedAt));
+const triggerType = sql<string>`${automations.trigger}->>'type'`;
+
+/** 때가 된 주기: 회차를 신호로 적고 다음 때로 옮긴다. */
+async function claimCycles(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const due = await deps.db
+    .select({ id: automations.id, userId: automations.userId })
+    .from(automations)
+    .where(and(onWhere, eq(triggerType, 'cycle'), lte(automations.nextCheckAt, now)))
+    .orderBy(asc(automations.nextCheckAt))
+    .limit(CLAIM_BATCH);
+  for (const d of due) {
+    try {
+      const made = await deps.db.transaction(async (tx) => {
+        const user = await lockScheduleOwner(tx, d.userId);
+        const [a] = await tx.select().from(automations).where(and(eq(automations.id, d.id), onWhere, lte(automations.nextCheckAt, now))).for('update', { skipLocked: true });
+        if (!user || !a) return null;
+        const trigger = triggerOf(a);
+        if (trigger.type !== 'cycle') return null;
+        const at = a.nextCheckAt!;
+        await tx.update(automations).set({ nextCheckAt: nextCycleAt(trigger, user.timezone, now, at) }).where(eq(automations.id, a.id));
+        // 서버가 꺼져 놓친 회차는 적기만 한다.
+        const missed = now.getTime() - at.getTime() > MISS_AFTER_MS.repeating;
+        const [event] = await tx
+          .insert(automationEvents)
+          .values({ automationId: a.id, dedupeKey: `cycle:${at.toISOString()}`, summary: a.instruction, status: missed ? 'skipped' : 'new', createdAt: now })
+          .onConflictDoNothing()
+          .returning({ id: automationEvents.id });
+        return event ?? null;
+      });
+      if (made) await dispatchEvent(deps, made.id);
+    } catch (e) {
+      logFailure('automation_cycle_failed', { automationId: d.id }, e);
+    }
+  }
+}
+
+/** 메일·일정: 때가 된 자동화의 사용자마다 연결 하나에 job 하나. 연결이 없거나 읽기가 꺼졌으면 확인하지 않는다. */
+async function claimConnections(deps: FeatureDeps, trigger: 'mail' | 'calendar'): Promise<void> {
+  const now = deps.now();
+  const due = await deps.db.select().from(automations).where(and(onWhere, eq(triggerType, trigger), lte(automations.nextCheckAt, now))).orderBy(asc(automations.nextCheckAt)).limit(CLAIM_BATCH);
+  for (const userId of new Set(due.map((a) => a.userId))) {
+    const mine = due.filter((a) => a.userId === userId);
+    try {
+      const all = await deps.db.select().from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
+      if (all.length === 0) {
+        for (const a of mine) await pause(deps, a, 'disconnected');
+        continue;
+      }
+      await deps.db.update(automations).set({ nextCheckAt: new Date(now.getTime() + CHECK_EVERY[trigger]) }).where(inArray(automations.id, mine.map((a) => a.id)));
+      const reading = all.filter((c) => (trigger === 'mail' ? c.mailOn : c.calendarOn));
+      const usable = reading.filter((c) => c.status === 'connected');
+      if (usable.length === 0) {
+        for (const a of mine) await setWaiting(deps, a, reading.length === 0 ? 'reading_off' : 'reauth');
+        continue;
+      }
+      for (const c of usable) {
+        const free = await deps.db
+          .update(connections)
+          .set({ watchLeaseUntil: new Date(now.getTime() + LEASE.connection) })
+          .where(and(eq(connections.id, c.id), or(isNull(connections.watchLeaseUntil), lte(connections.watchLeaseUntil, now))))
+          .returning({ id: connections.id });
+        if (free.length > 0) await deps.queues.automations.add('check', { kind: 'connection', userId, connectionId: c.id, trigger }, { jobId: `watch-${c.id}-${trigger}` });
+      }
+    } catch (e) {
+      logFailure('automation_claim_failed', { userId, trigger }, e);
+    }
+  }
+}
+
+async function claimWeb(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const due = await deps.db
+    .select()
+    .from(automations)
+    .where(and(onWhere, eq(triggerType, 'web'), lte(automations.nextCheckAt, now), or(isNull(automations.leaseUntil), lte(automations.leaseUntil, now))))
+    .orderBy(asc(automations.nextCheckAt))
+    .limit(CLAIM_BATCH);
+  for (const a of due) {
+    try {
+      const claimed = await deps.db
+        .update(automations)
+        .set({ leaseUntil: new Date(now.getTime() + LEASE.web), nextCheckAt: new Date(now.getTime() + CHECK_EVERY[a.method ?? 'fetch']) })
+        .where(and(eq(automations.id, a.id), onWhere, lte(automations.nextCheckAt, now)))
+        .returning({ id: automations.id });
+      if (claimed.length > 0) await deps.queues.automations.add('check', { kind: 'web', userId: a.userId, automationId: a.id }, { jobId: `web-${a.id}` });
+    } catch (e) {
+      logFailure('automation_claim_failed', { automationId: a.id }, e);
+    }
+  }
+}
+
+/** 확인 결과를 적는다: 커서·값·기준·신호를 한 트랜잭션에. 확인하는 동안 멈췄거나 고친 것은 버린다. */
+export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], result: CheckResult): Promise<void> {
+  const now = deps.now();
+  const cards = new Map<string, () => Promise<void>>();
+  const applied: { automation: AutomationRow; checked: Checked }[] = [];
+  const events: string[] = [];
+  await deps.db.transaction(async (tx) => {
+    const rows = loaded.length > 0 ? await tx.select().from(automations).where(inArray(automations.id, loaded.map((a) => a.id))).for('update') : [];
+    await result.commit?.(tx);
+    for (const checked of result.automations) {
+      const before = loaded.find((a) => a.id === checked.automationId);
+      const row = rows.find((a) => a.id === checked.automationId);
+      if (!before || !row || row.deletedAt || row.state !== 'on' || row.version !== before.version) continue;
+      applied.push({ automation: row, checked });
+      const set = {
+        ...(checked.watchState !== undefined ? { watchState: checked.watchState } : {}),
+        ...(checked.method ? { method: checked.method } : {}),
+        ...(checked.nextCheckAt ? { nextCheckAt: checked.nextCheckAt } : {}),
+        ...(!checked.notChecked && !checked.pause && !checked.waiting && !row.baselineAt ? { baselineAt: now } : {}),
+      };
+      if (Object.keys(set).length > 0) await tx.update(automations).set(set).where(eq(automations.id, row.id));
+      for (const s of checked.signals) {
+        const [event] = await tx
+          .insert(automationEvents)
+          .values({ automationId: row.id, dedupeKey: s.dedupeKey, threadKey: s.threadKey ?? null, summary: s.summary, eventAt: s.eventAt ?? null, createdAt: now })
+          .onConflictDoNothing()
+          .returning({ id: automationEvents.id });
+        if (!event) continue;
+        events.push(event.id);
+        if (s.card) cards.set(event.id, s.card);
+      }
+    }
+  });
+  for (const id of events) await dispatchEvent(deps, id, cards.get(id)).catch((e) => logFailure('automation_dispatch_failed', { eventId: id }, e));
+  for (const { automation, checked } of applied) {
+    if (checked.waiting !== undefined) await setWaiting(deps, automation, checked.waiting);
+    if (checked.pause) await pause(deps, automation, checked.pause);
+  }
+}
+
+/** `automations` 큐의 확인 job 하나. 끝나면(던져도) 임대를 놓는다. */
+export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Watcher[], job: AutomationJob): Promise<void> {
+  const release = async () => {
+    if (job.kind === 'web') await deps.db.update(automations).set({ leaseUntil: null }).where(eq(automations.id, job.automationId));
+    else await deps.db.update(connections).set({ watchLeaseUntil: null }).where(eq(connections.id, job.connectionId));
+  };
+  try {
+    if (job.kind === 'web') {
+      const watcher = watchers.find((w) => w.trigger === 'web');
+      const [automation] = await deps.db.select().from(automations).where(and(eq(automations.id, job.automationId), eq(automations.userId, job.userId), onWhere));
+      if (!watcher || watcher.trigger !== 'web' || !automation) return;
+      await commitCheck(deps, [automation], await watcher.check(deps, { automation }));
+      return;
+    }
+    const watcher = watchers.find((w) => w.trigger === job.trigger);
+    const [connection] = await deps.db.select().from(connections).where(and(eq(connections.id, job.connectionId), eq(connections.userId, job.userId), eq(connections.status, 'connected')));
+    if (!watcher || watcher.trigger === 'web' || !connection) return;
+    const list = await deps.db.select().from(automations).where(and(eq(automations.userId, job.userId), eq(triggerType, job.trigger), onWhere));
+    if (list.length === 0 || !(job.trigger === 'mail' ? connection.mailOn : connection.calendarOn)) return;
+    await commitCheck(deps, list, await watcher.check(deps, { connection: connection as ConnectionRow, automations: list }));
+  } finally {
+    await release();
+  }
+}
+
+/** 30일 지난 신호·셈과 오래전에 지운 자동화를 치운다. */
+async function retire(deps: FeatureDeps): Promise<void> {
+  const now = deps.now().getTime();
+  await deps.db.delete(automationEvents).where(and(ne(automationEvents.status, 'new'), lt(automationEvents.createdAt, new Date(now - EVENT_KEEP_MS))));
+  await deps.db.delete(automationUsage).where(lt(automationUsage.day, new Date(now - EVENT_KEEP_MS).toISOString().slice(0, 10)));
+  await deps.db.delete(automations).where(
+    and(
+      lt(automations.deletedAt, new Date(now - DELETED_KEEP_MS)),
+      notExists(deps.db.select({ x: sql`1` }).from(scheduleRuns).where(and(eq(scheduleRuns.automationId, automations.id), inArray(scheduleRuns.status, UNFINISHED_RUNS)))),
+    ),
+  );
+}
+
+/** 기능을 끈 배포: 만들기·확인을 하지 않고, 안 끝난 자동화 실행과 작업을 닫는다(명세 11 §14 되돌리기). */
+async function shutOff(deps: FeatureDeps): Promise<void> {
+  const open = await deps.db.selectDistinct({ id: scheduleRuns.automationId }).from(scheduleRuns).where(and(isNotNull(scheduleRuns.automationId), inArray(scheduleRuns.status, UNFINISHED_RUNS)));
+  for (const { id } of open) await deps.db.transaction((tx) => cancelAutomationRunsTx(tx, id!, deps.now(), { running: true }));
+  if (open.length > 0) await closeDroppedRuns(deps);
+}
+
+export async function sweepAutomations(deps: FeatureDeps, o: { enabled: boolean; watchers: readonly Watcher[] }): Promise<void> {
+  if (!o.enabled) return shutOff(deps);
+  await retire(deps);
+  await claimCycles(deps);
+  for (const w of o.watchers) {
+    if (w.trigger === 'web') await claimWeb(deps);
+    else await claimConnections(deps, w.trigger);
+  }
+  await redispatch(deps, new Date(deps.now().getTime() - REDISPATCH_AFTER_MS));
+  await closeDroppedRuns(deps);
+}

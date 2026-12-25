@@ -25,3 +25,4 @@ export * from './peer.js';
 export * from './ownerPeer.js';
 export * from './schedule.js';
 export * from './pc.js';
+export * from './automation.js';
