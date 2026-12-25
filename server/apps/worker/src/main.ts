@@ -3,7 +3,7 @@ import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, load
 import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
-import { HttpLauncher, NekoLiveStream } from '@pickle/computer';
+import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
 import { MinioStore, minioConfigFromEnv } from '@pickle/storage';
 import { dbLoginStateRows, NodeLoginStateStore, secretVaultFromEnv } from '@pickle/vault';
 import { storeOutputs } from './artifacts.js';
@@ -54,7 +54,7 @@ const secrets = secretVaultFromEnv('worker');
 const vault = secrets ? withinAccess(secrets, handle.db) : undefined;
 const loginStates = vault && store ? new NodeLoginStateStore({ rows: dbLoginStateRows(handle.db), objects: store, vault }) : undefined;
 // `LIVE_PUBLIC_URL` 이 없는 배포는 직접 조작 도구를 끈다.
-const live = launcher && config.live ? { ...config.live, host: launcher, stream: new NekoLiveStream() } : undefined;
+const live = launcher && config.live ? { ...config.live, host: launcher, stream: new NekoLiveStream({ fs: (ep) => new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}`, ...(ep.id ? { fetch: whileMine(() => stillThere(launcher, ep.id!)) } : {}) }) }) } : undefined;
 // 큐를 받기 전에: 끊긴 작업을 닫고 주인 없는 컨테이너·네트워크를 지운다.
 const recovery = await recoverInterruptedTasks({ db: handle.db, redis, launcher });
 if (recovery.interrupted.length + recovery.removed.length > 0) console.log(`[worker] 정리 — 중단 ${recovery.interrupted.length}건, 컴퓨터 ${recovery.removed.length}개 지움`);

@@ -196,7 +196,7 @@ async function web(c, { shop, signal, run }) {
   await Promise.all(all.map((a) => due(c, a.id)));
   await Promise.all(all.map((a) => checked(c, a.id, signal)));
 
-  /** 확인이 겹치면 당긴 것이 앞 확인의 다음 시각에 덮일 수 있어, 될 때까지 다시 당긴다. */
+  /** 당긴 것은 다음 훑기가 집으므로 될 때까지 다시 당긴다. */
   const pull = (ids, what, done) =>
     eventually(signal, what, async () => {
       // 한 번 알리고 끝난 것은 당길 수 없다(404).
@@ -257,7 +257,10 @@ async function signedIn(c, { shop, signal, password, run }) {
   };
   const a = await make(c, `${url} 값이 바뀌면 알려 줘`, 'web');
   const now = async () => (await list(c)).find((x) => x.id === a.id);
-  /** 앞 확인이 끝나는 중이거나 컴퓨터 칸이 없으면 당긴 것이 버려져 5초 뒤 다시 당긴다. 돌지 못한 당김은 하루 횟수를 쓰지 않는다. */
+  /**
+   * 컴퓨터 확인은 5초보다 오래 걸릴 수 있다. 도는 동안 당긴 것은 겹쳐 돌지 않고 끝난 뒤 한 번 돈다.
+   * 컴퓨터 칸이 없어 버려진 당김이 있어 5초마다 다시 당긴다. 돌지 못한 당김은 하루 횟수를 쓰지 않는다.
+   */
   const nudge = async (what, done) => {
     let pulled = 0;
     await eventually(signal, what, async () => {

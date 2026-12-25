@@ -29,6 +29,7 @@ export class LauncherService implements Launcher, ComputerHost {
   private readonly selfId: string;
   /** create 끼리 직렬화한다: 칸 수 확인과 서브넷 고르기가 서로 밟지 않게. */
   private createChain: Promise<unknown> = Promise.resolve();
+  private lastSubnet: string | undefined;
 
   constructor(o: LauncherServiceOptions) {
     this.docker = o.docker;
@@ -103,10 +104,11 @@ export class LauncherService implements Launcher, ComputerHost {
   private async createNetwork(taskId: string): Promise<NetworkInfo> {
     const name = networkName(taskId);
     for (let attempt = 0; attempt < 5; attempt++) {
-      const picked = pickSubnet(this.cfg.subnetPool, await this.docker.allSubnets());
+      const picked = pickSubnet(this.cfg.subnetPool, await this.docker.allSubnets(), this.lastSubnet);
       if (!picked) throw new LauncherError('busy', '작업 네트워크 대역이 모자란다');
       try {
         const id = await this.docker.createNetwork({ name, subnet: picked.subnet, gateway: picked.gateway, labels: { [LABEL_TASK]: taskId } });
+        this.lastSubnet = picked.subnet;
         return { id, name, labels: { [LABEL_TASK]: taskId }, subnets: [picked.subnet], containerIds: [] };
       } catch (e) {
         if (e instanceof DockerError && /overlap|already in use/i.test(e.message)) continue;
@@ -120,7 +122,7 @@ export class LauncherService implements Launcher, ComputerHost {
     const host = c.ips[net.name];
     if (!host) throw new LauncherError('docker', '컴퓨터 컨테이너의 주소를 알 수 없다');
     const expiresAt = new Date(c.createdMs + this.cfg.maxAgeSeconds * 1000).toISOString();
-    return { host, cdpPort: CDP_PORT, apiPort: API_PORT, ...(neko ? { neko } : {}), expiresAt };
+    return { id: c.id, host, cdpPort: CDP_PORT, apiPort: API_PORT, ...(neko ? { neko } : {}), expiresAt };
   }
 
   /** worker 컨테이너: 설정으로 지정했으면 그것, 아니면 자기와 같은 compose 프로젝트의 `worker` 서비스. */

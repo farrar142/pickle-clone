@@ -1,5 +1,6 @@
 import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Locator, type Page, type Request } from 'playwright-core';
 import { BrowserToolError, PageStalledError } from './errors.js';
+import { ComputerGoneError } from './launcher.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
 import { BrowserProbe, type PageProbe } from './probe.js';
 import { BrowserTakeover, type TakeoverScreen } from './takeover.js';
@@ -9,6 +10,8 @@ import { TIMED_OUT, within } from './within.js';
 export { BrowserToolError, PageStalledError };
 
 export interface BrowserOptions {
+  /** 붙을 주소의 컴퓨터가 아직 이 작업의 것인지. 거짓이면 붙지 않고, 붙었으면 아무것도 하지 않고 끊는다. */
+  mine?: () => Promise<boolean>;
   /** 한 동작의 제한(ms). 열기는 더 길게 본다. */
   actionTimeoutMs?: number;
   navigationTimeoutMs?: number;
@@ -130,11 +133,16 @@ function windowTarget(el: ElementHandle | Locator, submit = false): Promise<stri
  * 클릭으로 새 탭이 열리면 가장 나중 탭을 따라가고, 그 탭이 닫히면 연 탭(없으면 남은 가장 나중 탭)으로 돌아간다.
  */
 /** WebSocket 은 이어졌는데 브라우저가 답하지 않는 일이 있다. 같은 연결을 끝까지 기다리지 않고 새로 잇는다. */
-async function connectCdp(cdpUrl: string, totalMs: number, attemptMs: number) {
+async function connectCdp(cdpUrl: string, totalMs: number, attemptMs: number, mine: () => Promise<boolean>) {
   const deadline = Date.now() + totalMs;
   for (let attempt = 1; ; attempt++) {
+    // 주소는 컴퓨터를 지우면 다른 컴퓨터가 이어받는다: 시도 전마다, 붙은 뒤에도 확인한다.
+    if (!(await mine())) throw new ComputerGoneError();
     try {
-      return await chromium.connectOverCDP(cdpUrl, { timeout: Math.max(1, Math.min(attemptMs, deadline - Date.now())) });
+      const browser = await chromium.connectOverCDP(cdpUrl, { timeout: Math.max(1, Math.min(attemptMs, deadline - Date.now())) });
+      if (await mine()) return browser;
+      await browser.close().catch(() => {});
+      throw new ComputerGoneError();
     } catch (e) {
       if (!(e instanceof errors.TimeoutError) || Date.now() >= deadline) throw e;
       console.warn(`[computer] CDP 붙기 시간 초과, 새로 잇는다(${attempt}번째)`);
@@ -383,7 +391,8 @@ export class BrowserSession {
     const opts = { actionTimeoutMs: o.actionTimeoutMs ?? 10_000, navigationTimeoutMs: o.navigationTimeoutMs ?? 30_000, frameWaitMs: o.frameWaitMs ?? 2_000, askTimeoutMs: o.askTimeoutMs ?? 5_000 };
     const wait = o.onWait ?? (() => {});
     wait('cdp_connect');
-    const browser = await connectCdp(cdpUrl, opts.navigationTimeoutMs, o.connectAttemptMs ?? 10_000);
+    const mine = o.mine ?? (() => Promise.resolve(true));
+    const browser = await connectCdp(cdpUrl, opts.navigationTimeoutMs, o.connectAttemptMs ?? 10_000, mine);
     const context = browser.contexts()[0] ?? (await browser.newContext());
     wait('page');
     const page = context.pages()[0] ?? (await context.newPage());
@@ -394,21 +403,27 @@ export class BrowserSession {
     context.setDefaultTimeout(opts.actionTimeoutMs);
     const session = new BrowserSession(browser, context, page, opts, o);
     if (o.guard) {
-      const blocked = localTargets(o.guard);
-      wait('guard');
-      // `Fetch` 는 WebSocket 을 멈추지 않는다.
-      await context.routeWebSocket(/.*/, async (ws) => {
-        if (await blocked(ws.url())) await ws.close();
-        else ws.connectToServer();
-      });
-      session.guardConnection = await startGuard({
-        cdpUrl,
-        blocked,
-        beforeNavigate: async (url) => {
-          if (!session.ownTabs) await session.vault.beforeNavigate(url);
-        },
-        timeoutMs: opts.navigationTimeoutMs,
-      });
+      try {
+        const blocked = localTargets(o.guard);
+        wait('guard');
+        // `Fetch` 는 WebSocket 을 멈추지 않는다.
+        await context.routeWebSocket(/.*/, async (ws) => {
+          if (await blocked(ws.url())) await ws.close();
+          else ws.connectToServer();
+        });
+        session.guardConnection = await startGuard({
+          cdpUrl,
+          mine,
+          blocked,
+          beforeNavigate: async (url) => {
+            if (!session.ownTabs) await session.vault.beforeNavigate(url);
+          },
+          timeoutMs: opts.navigationTimeoutMs,
+        });
+      } catch (e) {
+        await session.close();
+        throw e;
+      }
     }
     return session;
   }

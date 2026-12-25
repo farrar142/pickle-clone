@@ -23,6 +23,7 @@ describe('create', () => {
   it('고정 옵션으로 전용 네트워크와 컨테이너를 만들고 worker 를 붙인다', async () => {
     const ep = await svc.create('task-a', U1);
     expect(ep).toEqual({
+      id: expect.any(String),
       host: expect.stringMatching(/^10\.240\.0\.\d+$/),
       cdpPort: 9222,
       apiPort: 10001,

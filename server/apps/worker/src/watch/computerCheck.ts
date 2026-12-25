@@ -2,7 +2,7 @@
 // 못 들어가면 기다리지 않고 버린다: 다음 차례에 다시 본다.
 import { automations, automationUsage, users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
-import { and, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { CHECK_EVERY, pauseAutomation, tellAutomation } from '../automation/engine.js';
 import { takeUsage } from '../automation/usage.js';
 import type { FeatureDeps, Features } from '../feature.js';
@@ -41,7 +41,8 @@ export async function runWatchJob(
   try {
     await o.lock.run(userId, async () => {
       const where = and(eq(automations.id, automationId), eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt));
-      const [automation] = await deps.db.update(automations).set({ leaseUntil: new Date(deps.now().getTime() + LEASE_MS) }).where(where).returning();
+      const free = or(isNull(automations.leaseUntil), lte(automations.leaseUntil, deps.now()));
+      const [automation] = await deps.db.update(automations).set({ leaseUntil: new Date(deps.now().getTime() + LEASE_MS) }).where(and(where, free)).returning();
       if (!automation) return;
       const done = () => deps.db.update(automations).set({ leaseUntil: null }).where(eq(automations.id, automationId));
       if (automation.method !== 'computer') {
@@ -65,7 +66,9 @@ export async function runWatchJob(
       if (!ctx.used) return;
       const [after] = await deps.db.select().from(automations).where(where);
       if (after?.method !== 'computer') return;
-      await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(eq(automations.id, automationId));
+      // 확인하는 사이에 당긴 것(지난 시각으로 바뀐 것)은 남긴다.
+      const notPulled = or(automation.nextCheckAt ? eq(automations.nextCheckAt, automation.nextCheckAt) : undefined, gt(automations.nextCheckAt, deps.now()));
+      await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(and(eq(automations.id, automationId), notPulled));
       if (automation.method !== 'computer') await tellAutomation(deps, after, `automation-computer:${automationId}`, COMPUTER_EVERY_TEXT);
     });
   } catch (e) {

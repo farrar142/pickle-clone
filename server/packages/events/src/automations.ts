@@ -188,7 +188,7 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       await assertOnRoom(tx, o.userId, { cyclePerDay: cycleRunsPerDay(trigger), schedule: false }, row.id);
       set.nextCheckAt = firstCheckAt(trigger, timezone, now);
     }
-    if (resumed) Object.assign(set, { state: 'on', pausedReason: null, waiting: null, failures: 0, baselineAt: null, watchState: null, leaseUntil: null });
+    if (resumed) Object.assign(set, { state: 'on', pausedReason: null, waiting: null, failures: 0, baselineAt: null, watchState: null });
     if (o.state === 'paused') {
       if (row.state === 'ended') throw new ScheduleError('invalid');
       Object.assign(set, { state: 'paused', pausedReason: 'user', nextCheckAt: null });
@@ -248,11 +248,11 @@ export async function automationHistory(db: DbExecutor, userId: string, id: stri
   }));
 }
 
-/** 시험용: 다음 확인을 지금으로 당긴다. */
+/** 시험용: 다음 확인을 지금으로 당긴다. 도는 확인의 임대는 두어, 끝난 뒤에 돈다. */
 export async function pullAutomation(db: DbExecutor, userId: string, id: string, now: Date): Promise<void> {
   const rows = await db
     .update(automations)
-    .set({ nextCheckAt: now, leaseUntil: null })
+    .set({ nextCheckAt: now })
     .where(and(eq(automations.id, id), eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt)))
     .returning({ id: automations.id });
   if (rows.length === 0) throw new ScheduleError('not_found');

@@ -168,7 +168,7 @@ async function claimWeb(deps: FeatureDeps): Promise<void> {
       const claimed = await deps.db
         .update(automations)
         .set({ leaseUntil: new Date(now.getTime() + LEASE.web), nextCheckAt: new Date(now.getTime() + CHECK_EVERY[a.method ?? 'fetch']) })
-        .where(and(eq(automations.id, a.id), onWhere, lte(automations.nextCheckAt, now)))
+        .where(and(eq(automations.id, a.id), onWhere, lte(automations.nextCheckAt, now), or(isNull(automations.leaseUntil), lte(automations.leaseUntil, now))))
         .returning({ id: automations.id });
       if (claimed.length > 0) await deps.queues.automations.add('check', { kind: 'web', userId: a.userId, automationId: a.id }, { jobId: `web-${a.id}` });
     } catch (e) {
@@ -194,7 +194,8 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
       const set = {
         ...(checked.watchState !== undefined ? { watchState: checked.watchState } : {}),
         ...(checked.method ? { method: checked.method } : {}),
-        ...(checked.nextCheckAt ? { nextCheckAt: checked.nextCheckAt } : {}),
+        // 확인하는 사이에 당긴 것은 덮지 않는다.
+        ...(checked.nextCheckAt && row.nextCheckAt?.getTime() === before.nextCheckAt?.getTime() ? { nextCheckAt: checked.nextCheckAt } : {}),
         ...(!checked.notChecked && !checked.pause && !checked.waiting && !row.baselineAt ? { baselineAt: now } : {}),
       };
       if (Object.keys(set).length > 0) await tx.update(automations).set(set).where(eq(automations.id, row.id));
@@ -225,8 +226,10 @@ export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Wat
     job.kind === 'web'
       ? await deps.db.select({ until: automations.leaseUntil }).from(automations).where(eq(automations.id, job.automationId))
       : await deps.db.select({ until: connections.watchLeaseUntil }).from(connections).where(eq(connections.id, job.connectionId));
+  let released = false;
   const release = async () => {
-    if (!held?.until) return;
+    if (released || !held?.until) return;
+    released = true;
     if (job.kind === 'web') await deps.db.update(automations).set({ leaseUntil: null }).where(and(eq(automations.id, job.automationId), eq(automations.leaseUntil, held.until)));
     else await deps.db.update(connections).set({ watchLeaseUntil: null }).where(and(eq(connections.id, job.connectionId), eq(connections.watchLeaseUntil, held.until)));
   };
@@ -240,6 +243,8 @@ export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Wat
         checked = await watcher.check(deps, { automation });
       } catch (e) {
         if (!(e instanceof NeedsComputer)) throw e;
+        // 임대를 먼저 놓는다: computer 큐가 곧바로 집으면 도는 확인으로 보고 버린다.
+        await release();
         await deps.queues.computerQueue.enqueueWatch(automation.id, automation.userId);
         return;
       }

@@ -25,7 +25,7 @@ export function parseCidr(cidr: string): Cidr {
 const overlaps = (a: Cidr, b: Cidr): boolean => a.start <= b.end && b.start <= a.end;
 
 /** 풀에서 /24 하나를 고른다. 이미 쓰는 서브넷(어떤 도커 네트워크든)과 겹치지 않는 가장 앞의 것. 없으면 null. */
-export function pickSubnet(pool: string, used: string[]): { subnet: string; gateway: string } | null {
+export function pickSubnet(pool: string, used: string[], after?: string): { subnet: string; gateway: string } | null {
   const p = parseCidr(pool);
   if (p.prefix > 24) throw new Error(`풀이 /24 보다 작다: ${pool}`);
   const usedCidrs = used.flatMap((u) => {
@@ -35,7 +35,11 @@ export function pickSubnet(pool: string, used: string[]): { subnet: string; gate
       return []; // IPv6 등은 풀(IPv4)과 겹칠 수 없다
     }
   });
-  for (let s = p.start; s + 255 <= p.end; s += 256) {
+  // 방금 쓴 대역은 되도록 늦게 다시 쓴다: 앞서 준 것의 다음부터 돌며 고른다.
+  const count = Math.floor((p.end - p.start + 1) / 256);
+  const from = after ? Math.floor((parseCidr(after).start - p.start) / 256) + 1 : 0;
+  for (let k = 0; k < count; k++) {
+    const s = p.start + ((from + k) % count) * 256;
     const cand: Cidr = { start: s, end: s + 255, prefix: 24 };
     if (!usedCidrs.some((u) => overlaps(cand, u))) return { subnet: `${intToIp(s)}/24`, gateway: intToIp(s + 1) };
   }
