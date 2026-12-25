@@ -1,4 +1,5 @@
 import type { ModelMessage } from 'ai';
+import { fallbackOf, type RoundResult } from './retried.js';
 import { and, desc, eq, gt, inArray, isNotNull, isNull, like, notLike, or, lte, max, sql } from 'drizzle-orm';
 import { cards, messages, permissionRequests, tasks, users, type Db } from '@pickle/db';
 import {
@@ -212,7 +213,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
         /** 이번 말보다 앞의 주인 말(받는 사람 검사가 함께 본다). */
         const before = view.rows.findLast((r) => r.role === 'user' && r.kind === 'text' && !saidIds.includes(r.id) && !r.clientId?.startsWith('perm:') && !r.clientId?.startsWith('choice:') && !isCallBubble(r));
         /** 알림 말풍선 없이 답이 끝나도 되는 용건 도구의 대답. */
-        let peerFallback = '';
+        const spokenFor: RoundResult[] = [];
         // 인사·감사로는 새 작업을 만들지 않는다(#299).
         const smallTalk = isSmallTalk(pendingText);
         const baseTools = { ...(opts.computerQueue && !smallTalk ? { ...computerToolSet(), ...permissionToolSet(), ...(opts.vault ? vaultTurnToolSet() : {}), ...(opts.isPcUser?.(userId) ? usePcToolSet() : {}) } : {}), ...settingToolSet() };
@@ -261,7 +262,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           const featureResults = await feature.run(step.calls.filter((c) => feature.has(c.name) && !toTask.includes(c)));
           settingsRun ||= settingCalls.length > 0 || [...peerResults, ...featureResults].some((r) => r.noticed);
           invite ||= peerResults.some((r) => r.invite);
-          peerFallback = [...peerResults, ...featureResults].findLast((r) => r.fallback)?.fallback ?? peerFallback;
+          spokenFor.push(...[...peerResults, ...featureResults].map((r) => ({ ...r, round: n })));
           const results = [...cardOutcome.results, ...settingResults, ...peerResults, ...featureResults];
           // 첫 응답의 처리가 끝났다: 잡아 둔 버튼 답을 놓아 주고, 그 답이 확정된 뒤의 상태를 본다.
           if (!released) {
@@ -296,7 +297,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           marks = joinMarks(marks, state.marks);
           running = idle();
         }
-        text = said || peerFallback;
+        text = said || (fallbackOf(spokenFor) ?? '');
         if (!text && moved) return;
         if (!text && smallTalk && !settingsRun) text = '별말씀을요.';
         // `set_*` 를 실행한 차례는 빈 답이 정상이다(말풍선 없음).

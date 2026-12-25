@@ -1,4 +1,5 @@
 // 끝나는 때와 확인 간격 안내(명세 11 §4·§6).
+import { saidPeriod, withoutWhen } from '@pickle/protocol';
 import { and, asc, eq } from 'drizzle-orm';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -86,7 +87,7 @@ describe('자동화의 끝나는 때', () => {
 
   it('만든 말풍선이 확인 간격과 끝나는 때를 말하고 「메일」을 겹치지 않는다', async () => {
     const { userId, out } = await connected();
-    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${SAID} · 오전 10:00까지 · 결제·금융 메일은 보낸이와 제목으로 가려요 · 5분마다 확인`]);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: 결제 관련 메일 · 오전 10:00까지 · 결제·금융 메일은 보낸이와 제목으로 가려요 · 5분마다 확인`]);
     expect(out.text).toContain('"checks":"5분마다 확인"');
     const made = await only(userId);
     expect(made.title).toBe('결제 관련 메일');
@@ -127,7 +128,8 @@ describe('자동화의 끝나는 때', () => {
 
   it('말에 없는 기한은 거르고, 지난 시각과 못 알아듣는 기한은 만들지 않는다', async () => {
     const invented = await connected({ ...ASKED, options: { period: '3일 동안' } });
-    expect((await only(invented.userId)).options).not.toHaveProperty('endsAt');
+    // 지어낸 기간 대신 말에 있는 「2시간동안」을 쓴다.
+    expect((await only(invented.userId)).options).toMatchObject({ endsAt: '2026-12-24T01:00:00.000Z' });
 
     const past = await connected({ ...ASKED, quotes: ['결제 관련 메일 있으면 알려줘'], options: { period: '오전 7시까지' }, trigger: ASKED.trigger }, '오늘 오전 7시까지 결제 관련 메일 있으면 알려줘');
     expect(await texts(past.userId)).toEqual(['자동화를 만들지 못했어요. 끝나는 때가 이미 지났어요. 언제까지 볼지 다시 말해 주세요.']);
@@ -135,6 +137,19 @@ describe('자동화의 끝나는 때', () => {
     const vague = await connected({ ...ASKED, quotes: ['결제 관련 메일 있으면 알려줘'], options: { period: '이번 달까지' } }, '이번 달까지 결제 관련 메일 있으면 알려줘');
     expect((await texts(vague.userId))[0]).toContain('끝나는 때를 알아듣지 못했어요');
     for (const u of [past.userId, vague.userId]) expect(await only(u)).toBeUndefined();
+  });
+
+  it('모델이 끝나는 때를 빠뜨리면 말에서 읽고, 끝나는 때인지 모르면 만들지 않는다', async () => {
+    const words = '내일 6시까지만 30분마다 메일 확인해서 면접 관련 오면 알려';
+    const asked = { quotes: [words], trigger: { type: 'mail', from: ['면접'] }, action: 'notify' };
+    const { userId } = await connected(asked, words);
+    expect((await only(userId)).options).toMatchObject({ endsAt: '2026-12-24T21:00:00.000Z' });
+    expect((await texts(userId))[0]).toContain('오전 6:00까지');
+
+    const vague = '6시까지 답장 온 메일 있으면 알려줘';
+    const other = await connected({ quotes: [vague], trigger: { type: 'mail', from: ['답장'] }, action: 'notify' }, vague);
+    expect(other.out).toMatchObject({ ok: false, fallback: '「6시까지」가 그때까지만 켜 두라는 말인지 알려 주세요.' });
+    expect(await only(other.userId)).toBeUndefined();
   });
 
   it('연결 카드에 맡긴 부탁의 기간은 켜진 때부터 센다', async () => {
@@ -209,7 +224,7 @@ describe('자동화의 끝나는 때', () => {
   it('한 번 알리고 끝나는 것은 말풍선과 도구 결과가 말한다', async () => {
     const words = '배송출발 메일 오면 한 번만 알려줘';
     const { userId, out } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['배송출발'] }, action: 'notify', options: { repeat: 'once' } }, words);
-    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${words} · 한 번 알리면 끝나요 · 5분마다 확인`]);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: 배송출발 메일 · 한 번 알리면 끝나요 · 5분마다 확인`]);
     expect(out.text).toContain('"repeat":"once"');
   });
 
@@ -229,7 +244,7 @@ describe('자동화의 끝나는 때', () => {
   it('말한 간격이 실제와 다르면 실제 간격을 밝히고, 이름은 조건에서 짓는다', async () => {
     const words = '오늘 6시까지만 30분마다 메일 확인해서 면접 관련 오면 알려';
     const { userId } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['면접', '면접 관련 오면 알려'], about: '면접 관련 오면 알려' }, action: 'notify', options: { period: '오늘 6시까지' } }, words);
-    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${words} · 면접 메일 · 오후 6:00까지 · 30분마다는 못 정해서 5분마다 확인해요`]);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: 면접 메일 · 오후 6:00까지 · 30분마다는 못 정해서 5분마다 확인해요`]);
     expect(await only(userId)).toMatchObject({ title: '면접 메일', trigger: { type: 'mail', from: ['면접'] } });
   });
 
@@ -281,5 +296,21 @@ describe('자동화의 끝나는 때', () => {
     expect(said[1]).toBe(missing);
     expect(await turn('')).toHaveLength(1);
     expect(await turn('[지금] 표시는 서버가 붙인 시각이에요. 따로 답할 내용은 없어요.')).toHaveLength(1);
+  });
+});
+
+describe('말에서 읽는 끝나는 때', () => {
+  it('지켜보는 말이 뒤따르는 때만 분명하다', () => {
+    expect(saidPeriod('내일 6시까지만 알려')).toEqual({ phrase: '내일 6시까지', clear: true });
+    expect(saidPeriod('3분 동안만 확인해')).toEqual({ phrase: '3분 동안', clear: true });
+    expect(saidPeriod('오후 6시까지 5분마다 메일 확인해')).toEqual({ phrase: '오후 6시까지', clear: true });
+    expect(saidPeriod('6시까지 답장 온 메일 알려줘')).toEqual({ phrase: '6시까지', clear: false });
+    for (const t of ['본문까지 요약해 줘', '2시간마다 알려줘', '3일 만에 온 답장']) expect(saidPeriod(t)).toBeNull();
+  });
+
+  it('이름에서 때를 뺀다', () => {
+    expect(withoutWhen('매주 월요일 9시에 주간 보고 쓰라고 알려줘')).toBe('주간 보고 쓰라고 알려줘');
+    expect(withoutWhen('내일의 날씨 알려줘')).toBe('내일의 날씨 알려줘');
+    expect(withoutWhen('매일 9시에')).toBe('매일 9시에');
   });
 });

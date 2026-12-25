@@ -375,7 +375,7 @@ export const briefingFeature: WorkerFeature = {
       guides: ['- 아침 브리핑은 지금 꺼져 있습니다. 사용자가 켜 달라고 말하면 turn_on_briefing 을 씁니다(create_schedule 이 아닙니다). 사용자가 말하기 전에는 켜지 않습니다.'],
       async run(calls) {
         const out: ChatToolResult[] = [];
-        for (const call of calls) if (call.name === TURN_ON_BRIEFING) out.push(await runTurnOn(deps, ctx, call));
+        for (const call of calls) if (call.name === TURN_ON_BRIEFING) out.push({ ...(await runTurnOn(deps, ctx, call)), about: { op: 'create', tool: 'briefing', words: [], quotes: null } });
         return out;
       },
     };

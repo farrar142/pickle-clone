@@ -96,3 +96,23 @@ export function endsText(endsAt: Date, timeZone: string, now: Date): string {
   const sameDay = end.getUTCFullYear() === today.getUTCFullYear() && end.getUTCMonth() === today.getUTCMonth() && end.getUTCDate() === today.getUTCDate();
   return `${sameDay ? time : `${date} ${time}`}까지`;
 }
+
+const UNTIL_ALL = new RegExp(UNTIL.source, 'g');
+/** 「까지」 뒤가 지켜보는 일이면 끝나는 때다. 「6시까지 온 메일」의 「까지」는 아니다. */
+const WATCHING = /^(?:만| ?(?:\d+ ?(?:분|시간)마다 ?)?(?:(?:새 )?(?:메일|일정)(?:을|를)? ?)?(?:확인|체크|지켜|감시|봐))/;
+const CLEAR_SPAN = new RegExp(`${NUM} ?(?:분|시간|일|주일|주)(?: ?반)? ?(?:동안|뒤 ?까지|후 ?까지)|(?:하루|이틀|사흘|나흘|일주일|한 ?주) ?동안`);
+
+/** 말에 든 끝나는 때. [clear] 가 아니면 끝내는 때인지 다른 뜻인지 알 수 없다. 없으면 null. */
+export function saidPeriod(text: string): { phrase: string; clear: boolean } | null {
+  const span = CLEAR_SPAN.exec(text);
+  if (span) return { phrase: span[0], clear: true };
+  let unclear: string | null = null;
+  for (const m of text.matchAll(UNTIL_ALL)) {
+    // 날도 시각도 없는 「까지」(「본문까지」)는 때가 아니다.
+    if (m.slice(1).every((g) => g === undefined)) continue;
+    const phrase = m[0].trim();
+    if (WATCHING.test(text.slice(m.index + m[0].length))) return { phrase, clear: true };
+    unclear ??= phrase;
+  }
+  return unclear ? { phrase: unclear, clear: false } : null;
+}
