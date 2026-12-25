@@ -1,4 +1,4 @@
-// 자동화의 확인(명세 11 §17). 가짜 Google·가짜 가게·가짜 모델 앞에서만 돈다. 시각은 `/__dev/automations/{id}/due` 로 당긴다.
+// 자동화의 확인(명세 11 §17). 가짜 Google·가짜 가게·가짜 모델 앞에서만 돈다. 지켜보기는 fetcher 의 `FETCH_ALLOW_HOSTS` 가 가짜 가게여야 한다. 시각은 `/__dev/automations/{id}/due` 로 당긴다.
 import { disconnect, google } from './connect.mjs';
 
 const check = (ok, message) => {
@@ -177,7 +177,64 @@ async function connected(c, { api, signal, account, run }) {
   await disconnect(c);
 }
 
-export async function automations({ client, api, signal, prefix, run }) {
+/** 가짜 가게의 값을 내려 알림을 받고, 같은 값에는 또 알리지 않는다. 웹이 시작한 작업은 내 PC 를 못 쓴다. */
+async function web(c, { shop, signal, run }) {
+  await fresh(c);
+  await moveTo(c, zoneAt(13));
+  const page = (id) => `https://${new URL(shop).host}/watch/product/${id}`;
+  const price = async (id, won) => {
+    const res = await fetch(`${shop}/__watch/${id}`, { method: 'POST', signal, body: new URLSearchParams({ price: String(won) }) });
+    check(res.ok, `가짜 가게 값 바꾸기: ${res.status}`);
+  };
+  const hits = async () => (await (await fetch(`${shop}/__hits`, { signal })).json())['/watch/product'] ?? 0;
+  const [every, once, task] = [
+    await make(c, `${page(run)} 값이 50,000원 아래로 내려갈 때마다 알려 줘`, 'web'),
+    await make(c, `${page(run)} 값이 55,000원 아래로 내려가면 알려 줘`, 'web'),
+    await make(c, `${page(`${run}-t`)} 값이 50,000원 아래로 내려가면 PC에서 \`ls\` 실행해`, 'web'),
+  ];
+  const all = [every, once, task];
+  await Promise.all(all.map((a) => due(c, a.id)));
+  await Promise.all(all.map((a) => checked(c, a.id, signal)));
+
+  /** 확인이 겹치면 당긴 것이 앞 확인의 다음 시각에 덮일 수 있어, 될 때까지 다시 당긴다. */
+  const pull = (ids, what, done) =>
+    eventually(signal, what, async () => {
+      // 한 번 알리고 끝난 것은 당길 수 없다(404).
+      await Promise.all(ids.map((id) => due(c, id).catch(() => {})));
+      return done();
+    });
+  const reread = async (what) => {
+    const before = await hits();
+    // 두 번 받았으면 앞의 확인은 끝났다.
+    await pull([every.id], what, async () => (await hits()) >= before + 2);
+  };
+  const signals = async () => (await runsOf(c, every.id)).length;
+
+  const from = c.frames.length;
+  await price(run, 49_000);
+  await price(`${run}-t`, 49_000);
+  await pull(all.map((a) => a.id), '값이 내려간 신호', async () => (await Promise.all(all.map((a) => runsOf(c, a.id)))).every((r) => r.length >= 1));
+  await Promise.all([
+    bubble(c, from, (b) => b.automationId === every.id, '값 알림'),
+    pushOf(c, from, every.id, '값 폰 알림'),
+    bubble(c, from, (b) => b.automationId === once.id, '한 번만 알림'),
+    withoutPc(c, from, '웹'),
+  ]);
+  // 끝난 자동화는 목록에서 빠진다.
+  await eventually(signal, '한 번 알리고 끝남', async () => !(await list(c)).some((a) => a.id === once.id));
+
+  await reread('같은 값 다시 확인');
+  check((await signals()) === 1, '같은 값에 또 알렸다');
+  await price(run, 60_000);
+  await reread('오른 값 확인');
+  await price(run, 48_000);
+  await pull([every.id], '다시 내려간 신호', async () => (await signals()) >= 2);
+  await eventually(signal, '두 번째 말풍선', () => noticesOf(c, from, every.id).length === 2);
+  check((await signals()) === 2, '한 번 내려갔는데 여러 번 알렸다');
+  await fresh(c);
+}
+
+export async function automations({ client, api, shop, signal, prefix, run }) {
   const own = async () => {
     const c = await client('auto');
     await fresh(c);
@@ -188,7 +245,9 @@ export async function automations({ client, api, signal, prefix, run }) {
     await bundle(c, run, signal);
   };
   const outside = async () => connected(await client('auto-mail'), { api, signal, account: `${prefix}-auto@example.com`, run });
-  const results = await Promise.allSettled([own(), outside()]);
+  const watching = async () => web(await client('auto-web'), { shop, signal, run });
+  // 작업 컴퓨터로 보기와 다시 로그인(#891)의 확인은 여기에 더한다.
+  const results = await Promise.allSettled([own(), outside(), watching()]);
   const failed = results.filter((r) => r.status === 'rejected');
   check(failed.length === 0, failed.map((r) => r.reason.message).join(' / '));
 }
