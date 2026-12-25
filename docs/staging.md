@@ -57,6 +57,8 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 
 스테이징 compose 에 새 서비스를 더하면 쓰는 쪽(api·worker)의 `depends_on` 에 건다. 갱신은 서비스를 골라 띄워, 걸리지 않은 것은 뜨지 않는다.
 
+스테이징 compose 는 worker·voice 에 `PUSH_OVER_SOCKET=1` 을 기본으로 준다: `.env` 에 `FCM_SERVICE_ACCOUNT_JSON` 이 있어도 알림이 WebSocket 에 함께 실려 확인 스크립트가 받는다.
+
 ## fetcher
 
 - 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 송신 차단 한 벌이 둘 다 덮는다([운영](operations.md#fetcher)).
