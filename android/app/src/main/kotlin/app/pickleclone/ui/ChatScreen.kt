@@ -256,9 +256,15 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
     // 내가 답해야 할 카드가 있으면 머스터드 배지가 상태 줄을 대신한다.
     val waiting = if (offline) emptyList() else state.items.filter { it.isDecisionCard(state) }
     val ask = waiting.isNotEmpty()
-    // 기다리는 것이 직접 하기뿐이면 허락이 아니라 직접 해 달라고 한다.
-    val takeover = ask && waiting.all { it.bundleRef?.startsWith("takeover-card@") == true }
-    val line = if (ask) stringResource(if (takeover) R.string.chat_takeover_needed else R.string.chat_ask_needed) else state.status ?: if (offline) stringResource(R.string.chat_offline) else null
+    // 허락을 물은 카드가 하나라도 있으면 허락이다. 직접 하기뿐이면 해 달라고, 남은 입력 카드는 카드처럼 입력이라고 한다.
+    val takeover = waiting.all { it.bundleRef?.startsWith("takeover-card@") == true }
+    val input = waiting.all { it.isInputCard || it.bundleRef?.startsWith("takeover-card@") == true }
+    val asked = when {
+        takeover -> R.string.chat_takeover_needed
+        input -> R.string.vault_input_needed
+        else -> R.string.chat_ask_needed
+    }
+    val line = if (ask) stringResource(asked) else state.status ?: if (offline) stringResource(R.string.chat_offline) else null
     PickleHeader(pickleName ?: stringResource(R.string.app_name), status = line, ask = ask, onClick = onProfile)
 }
 
