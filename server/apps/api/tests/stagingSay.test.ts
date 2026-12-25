@@ -44,8 +44,9 @@ async function stub(o: { signupStatus?: number } = {}) {
     if (text === '찾아 줘') {
       bubble(send, '찾아볼게요');
       status(send, null);
-      // 찾은 결과는 차례가 끝난 뒤에 따로 온다.
-      setTimeout(() => bubble(send, '메일 2건이 있어요'), 20);
+      bubble(send, '결제 메일은 이미 지켜보고 있어요.');
+      // 찾은 결과는 차례가 끝난 뒤에 따로 온다. 다른 말풍선이 앞서 올 수 있다.
+      setTimeout(() => bubble(send, '메일 2건이 있어요', { external: true }), 20);
       return;
     }
     if (text === '주문해 줘') {
@@ -143,7 +144,7 @@ describe('say.mjs', () => {
     const api = await stub();
     const { code, out } = await say(api.url, ['찾아 줘', '', '주문해 줘', '매일 알려 줘', '#목록'], ['--model', 'haiku']);
     api.close();
-    expect(out).toMatch(/> 찾아 줘\n {2}\[글\] 찾아볼게요\n {2}\[글\] 메일 2건이 있어요\n {2}\(\d+\.\d초\)/);
+    expect(out).toMatch(/> 찾아 줘\n {2}\[글\] 찾아볼게요\n {2}\[글\] 결제 메일은 이미 지켜보고 있어요\.\n {2}\[글\] 메일 2건이 있어요\n {2}\(\d+\.\d초\)/);
     expect(out).toMatch(/> 주문해 줘\n {2}\[글\] 주문했어요\n/);
     expect(out).toContain('#목록\n  [예약] 아침 알림 · on');
     expect(out).not.toMatch(/secret/i);
