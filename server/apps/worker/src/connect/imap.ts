@@ -49,6 +49,8 @@ export interface MailMessage {
   messageId: string;
   /** `In-Reply-To`·`References` 의 id. */
   replyTo: string[];
+  /** 대화의 첫 메일: `References` 의 첫 id, 없으면 `In-Reply-To`, 없으면 자기 것. */
+  threadRoot: string;
 }
 
 export type MailHeaders = Pick<MailMessage, 'uid' | 'messageId' | 'replyTo'>;
@@ -214,6 +216,7 @@ async function parse(uid: number, date: Date, raw: Buffer): Promise<MailMessage>
     text: mail?.text?.trim() || plain(mail?.html ?? ''),
     messageId: messageIds(mail?.messageId)[0] ?? '',
     replyTo: [...new Set([...messageIds(mail?.inReplyTo), ...messageIds(mail?.references)])],
+    threadRoot: messageIds(mail?.references)[0] ?? messageIds(mail?.inReplyTo)[0] ?? messageIds(mail?.messageId)[0] ?? '',
   };
 }
 
@@ -327,10 +330,10 @@ export async function openAppPassword(deps: PasswordDeps, o: { userId: string; r
 type OpenDeps = Pick<FeatureDeps, 'db' | 'redis' | 'push' | 'connect' | 'vault'>;
 
 /**
- * 연결의 메일을 연다(`openGoogleAccess` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
- * 실패는 `ConnectionClosed`. 로그인 거절과 바뀐 암호화 키는 「다시 연결 필요」로 바꾼다.
+ * 연결의 계정과 애플리케이션 비밀번호를 연다(접근 기록이 남는다). 실패는 `ConnectionClosed`.
+ * 바뀐 암호화 키는 「다시 연결 필요」로 바꾼다.
  */
-export async function openNaverMail(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NaverMail> {
+export async function openNaverPassword(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<{ email: string; password: string }> {
   const [row] = await deps.db.select().from(connections).where(and(eq(connections.id, o.connectionId), eq(connections.userId, o.userId), eq(connections.provider, 'naver'))).limit(1);
   if (!row || row.status === 'disconnecting') throw new ConnectionClosed('gone');
   if (row.status === 'reconnect' || !row.keyRecord || !row.bind) throw new ConnectionClosed('reconnect');
@@ -338,12 +341,33 @@ export async function openNaverMail(deps: OpenDeps, o: { userId: string; connect
   try {
     if (!key) throw new ConnectionClosed('reconnect');
     const password = await openAppPassword(deps, { userId: o.userId, record: row.keyRecord as VaultRecord, bind: row.bind, signPk: key.signPk, keyId: key.keyId, context: o.context });
-    return await imapLogin(deps.connect.naverImap, row.accountEmail, password);
+    return { email: row.accountEmail, password };
   } catch (e) {
-    if ((e instanceof ImapError && e.code === 'auth') || (e instanceof ConnectionClosed && e.reason === 'reconnect')) {
-      await markReconnect(deps, o);
-      throw new ConnectionClosed('reconnect');
-    }
+    if (e instanceof ConnectionClosed && e.reason === 'reconnect') await markReconnect(deps, o);
+    throw e instanceof ConnectionClosed ? e : new ConnectionClosed('error');
+  }
+}
+
+/** 연 비밀번호로 로그인한다. 로그인 거절은 「다시 연결 필요」로 바꾼다. 실패는 `ImapError` 또는 `ConnectionClosed('reconnect')`. */
+export async function loginNaver(deps: OpenDeps, o: { userId: string; connectionId: string }, secret: { email: string; password: string }): Promise<NaverMail> {
+  try {
+    return await imapLogin(deps.connect.naverImap, secret.email, secret.password);
+  } catch (e) {
+    if (!(e instanceof ImapError && e.code === 'auth')) throw e;
+    await markReconnect(deps, o);
+    throw new ConnectionClosed('reconnect');
+  }
+}
+
+/**
+ * 연결의 메일을 연다(`openGoogleAccess` 의 네이버 짝). 일 하나를 시작할 때 부르고 끝나면 `close` 한다.
+ * 실패는 `ConnectionClosed`.
+ */
+export async function openNaverMail(deps: OpenDeps, o: { userId: string; connectionId: string; context: string }): Promise<NaverMail> {
+  const secret = await openNaverPassword(deps, o);
+  try {
+    return await loginNaver(deps, o, secret);
+  } catch (e) {
     throw e instanceof ConnectionClosed ? e : new ConnectionClosed('error');
   }
 }
