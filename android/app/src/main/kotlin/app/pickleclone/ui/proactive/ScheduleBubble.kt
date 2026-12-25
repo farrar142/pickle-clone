@@ -40,6 +40,7 @@ internal fun BubbleExtras(item: ChatItem) {
         Text(stringResource(R.string.external_content), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     PhoneRecordLink(item)
+    AutomationBubble(item)
     val id = item.scheduleId ?: return
     val ui = LocalProactive.current
     val server = ui.server?.takeIf { ui.ready.schedules } ?: return

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="automations_watching">지켜보는 것</string>
+    <string name="automations_checking">확인 중</string>
+    <string name="automations_next_check">%1$s 확인</string>
+    <string name="automations_reason_login">로그인이 필요해요</string>
+    <string name="automations_reason_code">본인 확인이 필요해요</string>
+    <string name="automations_reason_blocked">사이트가 막았어요</string>
+    <string name="automations_reason_robots">자동 확인을 막은 사이트예요</string>
+    <string name="automations_reason_gone">페이지가 없어졌어요</string>
+    <string name="automations_reason_unreadable">페이지를 볼 수 없어요</string>
+    <string name="automations_reason_computer_limit">컴퓨터로 지켜보기는 하나만 돼요</string>
+    <string name="automations_reason_failures">잇따라 실패했어요</string>
+    <string name="automations_reason_disconnected">연결이 끊겼어요</string>
+    <string name="automations_waiting_access">접근을 기다려요</string>
+    <string name="automations_waiting_reauth">다시 인증이 필요해요</string>
+    <string name="automations_waiting_reading_off">읽기가 꺼져 있어요</string>
+    <string name="automations_action_notify">알림</string>
+    <string name="automations_action_event_card">일정 카드</string>
+    <string name="automations_action_task">작업</string>
+    <string name="automations_hours">몇 시간마다</string>
+    <string name="automations_hours_hint">2~12</string>
+    <string name="automations_hours_error">2에서 12 사이로 적어 주세요</string>
+    <string name="automations_below">이 값 아래</string>
+    <string name="automations_below_error">숫자로 적어 주세요</string>
+    <string name="automations_ring_at_night">밤에도 알림</string>
+    <string name="automations_delete_title">「%1$s」 자동화를 삭제할까요?</string>
+    <string name="automations_delete_confirm">자동화를 삭제할까요?</string>
+    <string name="automations_remove">지우기</string>
+    <string name="automations_login">이어서 로그인</string>
+    <string name="automations_login_failed">시작하지 못했어요</string>
+    <string name="automations_stop">그만 지켜보기</string>
+    <string name="automations_run_new">대기 중</string>
+    <string name="automations_run_delivered">알렸어요</string>
+    <string name="automations_run_held">모아 뒀어요</string>
+</resources>

@@ -43,6 +43,12 @@ export function registerMessageRoutes(app: FastifyInstance, ctx: AppContext): vo
     return { messages: wire, ...(openCards ? { openCards } : {}), lastEventId: u?.last ?? 0, serverTime: new Date(now()).toISOString() };
   });
 
+  // 앱이 채팅을 화면에 띄웠다. 밤사이 모은 알림은 이 때 전의 것을 보내지 않는다(명세 11 §11).
+  app.post('/v1/chat/seen', { preHandler: requireAuth(ctx) }, async (req, reply) => {
+    await db.update(users).set({ chatSeenAt: new Date(now()) }).where(eq(users.id, req.auth!.userId));
+    return reply.code(204).send();
+  });
+
   app.get('/v1/cards/:cardId', { preHandler: requireAuth(ctx) }, async (req, reply) => {
     const { cardId } = req.params as { cardId: string };
     // 남의 카드·없는 카드·꼴이 틀린 id 는 모두 404.

@@ -5,6 +5,8 @@ import { briefingToolSet, material, nowLine, runReader, TURN_ON_BRIEFING, type A
 import { cards, connections, memories, pendingActions, peerErrands, peerProposals, peerQuestions, permissionRequests, scheduleRuns, schedules, users } from '@pickle/db';
 import { BRIEFING_DEFAULT_TIME, BRIEFING_TITLE, briefingOffer, closeSettledOffers, createSchedule, insertCard, makeOffers, lockScheduleOwner, peerNameOf, postMessage, publishEnvelope, UNFINISHED_RUNS } from '@pickle/events';
 import { BRIEFING_CARD_REF, DEFAULT_TIME_ZONE, instantOf, parseScheduleRule, wallTime, type BriefingCardState, type BriefingInclude } from '@pickle/protocol';
+import { heldBriefingLine, takeHeld } from '../automation/notices.js';
+import { inBriefingWindow } from '../automation/quiet.js';
 import type { CalendarAddPayload } from '../connect/addEvent.js';
 import { ConnectionClosed } from '../connect/google.js';
 import type { CalendarEvent, MailSummary } from '../connect/mail.js';
@@ -290,7 +292,10 @@ export async function deliverBriefing(deps: FeatureDeps, runId: string): Promise
       if (today.length > 0) sections.push({ title: '오늘 일정', lines: today.slice(0, EVENT_SHOWN).map((ev) => eventLine(ev, timeZone)), external: true });
     }
     if (decisions.length > 0) sections.push({ title: '결정할 일', lines: decisions });
-    const note = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 ? EMPTY_NOTE : null;
+    // 08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 알림을 대신한다(명세 11 §11).
+    const held = inBriefingWindow(deps.now(), timeZone) ? (await takeHeld(tx, userId)).count : 0;
+    const read = locked ? LOCKED_NOTE : mails?.failed || events?.failed ? UNREAD_NOTE : sections.length === 0 && held === 0 ? EMPTY_NOTE : null;
+    const note = held > 0 ? [read, heldBriefingLine(held)].filter(Boolean).join('\n') : read;
     const state: BriefingCardState = { runId, title: BRIEFING_TITLE, sections, note };
     const { envs } = await insertCard(tx, { userId, bundleRef: BRIEFING_CARD_REF, state, briefingRunId: runId });
     return { envs, sent: true };

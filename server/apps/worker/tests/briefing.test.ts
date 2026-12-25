@@ -2,11 +2,13 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys } from '@pickle/db';
+import { cards, connectFlows, connections, messages, pendingActions, permissionRequests, scheduleRuns, schedules, tasks, users, vaultKeys, heldNotices } from '@pickle/db';
 import { answerOffer, briefingOfferText, removeSchedule, updateSchedule, type OfferChoice } from '@pickle/events';
 import { loadConnectSettings, wallTime, type BriefingCardState, type NoticePushData, type OfferCardState } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
+import { heldBriefingLine } from '../src/automation/notices.js';
+import { quietEnd } from '../src/automation/quiet.js';
 import { linkFeature } from '../src/connect/link.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { briefingFeature, BRIEFING_SYSTEM, deliverBriefing, LOCKED_NOTE, READY_PUSH_TITLE } from '../src/schedule/briefing.js';
@@ -235,6 +237,21 @@ describe('준비와 보내기', () => {
     await deliverBriefing(deps, run.id);
     expect(await cardsOf(userId)).toEqual([expect.objectContaining({ sections: [], note: LOCKED_NOTE })]);
     log.mockRestore();
+  });
+
+  it('08:00~08:10 에 가는 브리핑은 밤사이 모은 것의 수를 끝에 붙이고 모음을 비운다', async () => {
+    const userId = await connected();
+    await accept(userId);
+    const { run } = await queuedRun(userId);
+    await prepare(run.id, userId);
+    const [u] = await e.t.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+    await e.t.db.insert(heldNotices).values({ userId, kind: 'event', refId: crypto.randomUUID(), createdAt: clock });
+    clock = quietEnd(clock, u!.timezone);
+    await e.t.db.update(scheduleRuns).set({ deliverAt: clock }).where(eq(scheduleRuns.id, run.id));
+    await deliverBriefing(deps, run.id);
+    expect((await cardsOf(userId))[0]!.note).toContain(heldBriefingLine(1));
+    expect(await e.t.db.select().from(heldNotices).where(eq(heldNotices.userId, userId))).toEqual([]);
+    clock = new Date();
   });
 
   it('멈춘 브리핑은 보내지 않는다', async () => {
