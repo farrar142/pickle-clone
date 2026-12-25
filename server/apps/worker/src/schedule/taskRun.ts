@@ -18,6 +18,7 @@ import {
   type TaskCardState,
 } from '@pickle/events';
 import { instantOf, isMissed, parseScheduleRule } from '@pickle/protocol';
+import { isQuiet, quietEnd } from '../automation/quiet.js';
 import type { FeatureDeps } from '../feature.js';
 import { actionsDone } from '../interrupt.js';
 import { ACTIVE_STATUSES, transitionTask } from '../taskState.js';
@@ -33,6 +34,11 @@ export const RUN_LIMIT_MS = 15 * 60_000;
 export const COMPUTER_RUNS_PER_DAY = 5;
 export const LOOK_UPS_PER_RUN = 3;
 export const EXPIRED_TEXT = '시간이 지나 하지 않았어요';
+/** 대기가 만료하는 때. 조용한 시간에 뜬 자동화의 카드는 08:00 부터 센다(명세 11 §11). */
+export function waitDeadline(askedAt: Date, o: { automation: boolean; timeZone: string }): Date {
+  const from = o.automation && isQuiet(askedAt, o.timeZone) ? quietEnd(askedAt, o.timeZone) : askedAt;
+  return new Date(from.getTime() + WAIT_EXPIRE_MS);
+}
 export const COMPUTER_LIMIT_TEXT = `오늘 예약한 작업이 컴퓨터를 쓸 수 있는 횟수(${COMPUTER_RUNS_PER_DAY}번)를 다 썼다. 컴퓨터를 쓰지 않고 지금까지의 결과로 마무리한다.`;
 export const LOOK_UP_LIMIT_TEXT = `look_up 은 실행 하나에 ${LOOK_UPS_PER_RUN}번까지다. 지금까지의 결과로 마무리한다.`;
 
@@ -188,7 +194,7 @@ export async function sweepTaskRuns(deps: FeatureDeps): Promise<void> {
       }
       if (r.status === 'awaiting_permission') {
         const [open] = await openRequestOf(deps.db, taskId);
-        if (open && now.getTime() - open.createdAt.getTime() >= WAIT_EXPIRE_MS) {
+        if (open && now >= waitDeadline(open.createdAt, { automation: !!run.automationId, timeZone: r.timezone })) {
           await finishRun(deps, run.id, 'expired');
           continue;
         }

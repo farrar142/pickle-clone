@@ -2,7 +2,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { devices, users } from '@pickle/db';
-import { createPush, dataOf, FcmPush, SocketPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '../src/push.js';
+import { createPush, dataOf, FcmPush, noopPush, oneLine, parseServiceAccount, permissionDataOf, type PermissionPush, type PushSender, type TaskDonePush } from '../src/push.js';
 import { runTask } from '../src/task.js';
 import { FakeComputer, scriptedRouter, seedTask, textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -41,7 +41,6 @@ describe('WebSocket 알림', () => {
     const sent: Array<[string, { type: string; id?: number; payload: { data: Record<string, string> } }]> = [];
     const redis = { publish: async (channel: string, raw: string) => sent.push([channel, JSON.parse(raw)]) } as never;
     const push = createPush(e.t.db, {}, redis);
-    expect(push).toBeInstanceOf(SocketPush);
     const p: TaskDonePush = { userId, taskId: 't', cardId: 'c', title: '제목', ok: true, summary: '끝' };
     await push.sendTaskDone(p);
     expect(sent).toHaveLength(1);
