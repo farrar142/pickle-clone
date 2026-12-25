@@ -13,7 +13,12 @@ x-fake-model: &fake_model
   AI_ORGANIZATION_ID: ""
   GEMINI_API_KEY: ""
   LOCAL_MODEL_URL: ""
-  MODEL_BRIDGE_TOKEN: ""
+  # 리뷰용 「진짜 모델」(docs/staging.md): `.env` 의 `STAGING_BRIDGE_TOKEN` 이 있을 때만 다리를 가리킨다. 비면 모두 가짜 모델이다.
+  # 다리는 계정이 스스로 켠 선택만 따른다(정해 둔 계정 목록은 쓰지 않는다).
+  MODEL_BRIDGE_URL: ${STAGING_BRIDGE_TOKEN:+http://claude-bridge:8093}
+  MODEL_BRIDGE_TOKEN: ${STAGING_BRIDGE_TOKEN:-}
+  MODEL_BRIDGE_USER_IDS: ""
+  STAGING_REAL_MODEL_DAILY_CALLS: ${STAGING_REAL_MODEL_DAILY_CALLS:-300}
   CLAUDE_CODE_OAUTH_TOKEN: ""
 
 # 메일·일정 연결(가짜 구글·가짜 IMAP). 연결 설정을 읽는 서비스(api·worker·voice)가 여기 한 곳에서 같은 값을 받는다(같은 검사).
@@ -31,6 +36,8 @@ x-fake-connections: &fake_connections
   NAVER_IMAP_HOST: ${NAVER_IMAP_HOST:-dev-imap}
   NAVER_IMAP_PORT: ${NAVER_IMAP_PORT:-8143}
   DEV_IMAP_ALLOW: ${DEV_IMAP_ALLOW:-1}
+  # 운영과 같이 다리도 읽는 모델이 된다. 진짜 모델을 켠 계정의 메일 읽기가 운영의 구독 주인과 같은 길이다.
+  PERSONAL_DATA_PROVIDERS: bridge,local
 
 services:
   api:
@@ -95,6 +102,10 @@ services:
       # 갱신은 서비스를 골라 띄운다 — 걸어 두지 않으면 fetcher 가 뜨지 않는다.
       fetcher:
         condition: service_started
+      # profile claude-bridge 를 켠 때만 뜬다.
+      claude-bridge:
+        condition: service_started
+        required: false
 
   # 스테이징의 가짜 가게만 `http`·사설 주소로 받는다. 둘 다 비면 운영과 같다. 방화벽의 LIVE_FW_ALLOW 에도 그 주소가 있어야 닿는다.
   fetcher:
@@ -143,11 +154,10 @@ services:
       retries: 6
       start_period: 5s
 
-  # 모델 다리를 켠 .env 여도 스테이징에는 실제 자격을 주지 않는다.
+  # 구독 토큰(`.env.claude-bridge`)은 운영처럼 이 컨테이너만 받는다. `.env` 의 값은 쓰지 않는다.
   claude-bridge:
     environment:
-      MODEL_BRIDGE_TOKEN: ""
-      CLAUDE_CODE_OAUTH_TOKEN: ""
+      MODEL_BRIDGE_TOKEN: ${STAGING_BRIDGE_TOKEN:-}
 
   # 운영과 같은 docker 에서 돌아도 이름이 겹치지 않게 한다.
   launcher:
@@ -184,6 +194,7 @@ services:
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
       PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
+      DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-pickle-staging}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-pickle-staging-not-a-secret-0000}
 
