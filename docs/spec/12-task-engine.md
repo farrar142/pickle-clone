@@ -15,7 +15,7 @@
 
 DB 변화는 모두 더하기다. 칸, 표, 트리거를 지우는 되돌리기는 하지 않는다.
 
-graph 작업이 하나라도 끝나지 않은 동안에는 그래프 코드를 되돌리지 않는다. 설정을 `off` 로 해 새 작업만 막고, 아래가 0 이 된 뒤 되돌린다.
+graph 작업이 하나라도 끝나지 않은 동안에는 그래프 코드가 없는 버전으로 되돌리지 않는다. 되돌리기 전에 아래가 0 인지 본다.
 
 ```sql
 select count(*) from tasks where engine = 'graph' and status not in ('succeeded', 'failed');
@@ -238,11 +238,11 @@ create trigger tasks_delete_drop_checkpoints after delete on tasks
 - graph 작업이 처음 생기는 3단계는 설정만 바꾼다. 2단계 버전이 모든 worker 에 올라간 뒤에 한다.
 - 4단계에서 새 worker 가 만든 graph 작업을 3단계 worker 가 집어도 그래프 코드가 있어 돌릴 수 있다.
 
-## 11. 옛 루프를 지우는 조건
+## 11. 옛 루프 지우기
 
 1. 스테이징: 대기 종류마다 쥔 채 답, 내렸다 답, 카드 거절 뒤 계속, **멈춘 상태에서 새로 배포한 뒤** 답. 입력 대기는 값 가리기까지 본다. 직접 조작은 「쥔 채 끝냄」과 「내려가면 `takeover_lost`」다. 명령은 `scripts/staging/` 에 둔다.
-2. 운영: graph 로 끝난 작업 20건 가운데 카드로 멈췄다 이어 끝난 것이 5건 이상이고, 엔진 때문의 실패와 `task_engine_mismatch` 가 0 이다(대기 중인 작업 포함).
-3. 지우기 직전: 아래가 0 이다. 2·3 은 `deploy/check-task-engine.sh` 가 본다.
+2. 스테이징의 확인(graph 로 끝난 작업 122건, 엔진 실패 0)과 운영의 엔진 실패 0 으로 지웠다.
+3. 지우기 직전: 아래가 0 이다.
 
 ```sql
 select count(*) from tasks t

@@ -25,7 +25,7 @@ import { TakeoverLostError } from './base.js';
 import type { Desk } from './desk.js';
 import { currentHost } from './guard.js';
 import { checkStepLimit, handOverOf, type Step } from './route.js';
-import { snapshot, type State, type ToolResults } from './state.js';
+import type { State, ToolResults } from './state.js';
 
 const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
@@ -191,7 +191,7 @@ export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared
         taskId,
         taskCardId: d.card.id,
         callId: call.id,
-        resume: snapshot(s, { peer: d.peer, others, vaultMark: d.vaultMark(), onPc: d.pcMode }),
+        seq: s.seq,
         keep: io.keep,
         now: askedAt,
         noContainer: !d.session,
@@ -293,7 +293,7 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
     refused: async (error) => answered(false, error),
     open: async (io) => {
       const askedAt = now();
-      const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, resume: snapshot(s, { peer, others, vaultMark: d.vaultMark() }), keep: io.keep, now: askedAt });
+      const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, seq: s.seq, keep: io.keep, now: askedAt });
       if (!asked) return { refused: TAKEOVER_REFUSED_TEXT };
       return {
         requestId: asked.requestId,

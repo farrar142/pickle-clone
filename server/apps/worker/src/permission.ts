@@ -37,7 +37,7 @@ export const ASKED_AGAIN_LABEL = '바꾼 내용으로 다시 여쭤봤어요';
 
 export const answeredCardOf = (r: { title: string; rows: unknown }): AnsweredCard => ({ title: r.title, rows: r.rows as AnsweredCard['rows'] });
 
-/** `tasks.resume`: 컨테이너를 내렸다가 이어 갈 때 되살릴 것. */
+/** 컨테이너를 내렸다가 이어 갈 때 되살릴 것: 체크포인트의 채널이거나, 앞 버전이 남긴 `tasks.resume`. */
 export interface ResumeState {
   messages: ModelMessage[];
   /** 확인 카드를 띄운 응답의 다른 호출 결과. 답과 함께 붙인다. */
@@ -53,7 +53,8 @@ export interface WaitInput {
   taskId: string;
   taskCardId: string;
   callId: string;
-  resume: ResumeState;
+  /** 카드를 연 단계의 순번(`task_steps`). */
+  seq: number;
   now: Date;
   /** 컨테이너를 열지 않고 물었다: 내린 채로 시작한다. */
   noContainer?: boolean;
@@ -139,7 +140,7 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       .returning({ id: permissionRequests.id });
     const requestId = request!.id;
     const { card, envs } = await spec.createCard(tx, requestId);
-    const seq = a.resume.state.seq;
+    const { seq } = a;
     await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: spec.step.tool, label, input: spec.step.input, startedAt: a.now, endedAt: a.now });
     const patched = await patchCardTx(tx, {
       userId: a.userId,

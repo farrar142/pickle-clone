@@ -257,11 +257,10 @@ describe('넘기기 거절과 자리', () => {
     await e.t.db.update(tasks).set({ status: 'running' }).where(eq(tasks.id, taskId));
     return { userId, taskId, cardId };
   };
-  const resume = { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } };
   const open = async (t: Awaited<ReturnType<typeof running>>, lifeMs = 60 * 60_000) =>
-    openTakeover({ db: e.t.db, redis: e.redis }, live(), limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'c', reason: '확인', target: { endpoint: { host: 'c', cdpPort: 1, apiPort: 2, expiresAt: new Date(Date.now() + lifeMs).toISOString() }, screen: computer.screen }, resume, keep: async () => {}, now: new Date() });
+    openTakeover({ db: e.t.db, redis: e.redis }, live(), limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'c', reason: '확인', target: { endpoint: { host: 'c', cdpPort: 1, apiPort: 2, expiresAt: new Date(Date.now() + lifeMs).toISOString() }, screen: computer.screen }, seq: 1, keep: async () => {}, now: new Date() });
   const wait = async (t: Awaited<ReturnType<typeof running>>, codeSlot: boolean) =>
-    openWait({ db: e.t.db, redis: e.redis }, limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'w', resume, keep: async () => {}, now: new Date() }, {
+    openWait({ db: e.t.db, redis: e.redis }, limits(), { userId: t.userId, taskId: t.taskId, taskCardId: t.cardId, callId: 'w', seq: 1, keep: async () => {}, now: new Date() }, {
       request: { emoji: '🛒', title: '허락', rows: [], options: [], ...(codeSlot ? { kind: 'vault' as const, vault: { form: 'code' } as never } : {}) },
       createCard: async () => ({ card: { cardId: t.cardId }, envs: [] }),
       step: { tool: 'ask_permission', label: '여쭤봤어요', input: {} },

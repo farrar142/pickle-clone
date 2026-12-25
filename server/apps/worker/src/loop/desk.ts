@@ -85,8 +85,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
     pcTabs: 'none' as PcTabsSupport,
     feature: null as unknown as Awaited<ReturnType<typeof loadTaskTools>>,
-    /** 사람을 기다리려 멈춘다. graph 엔진은 바꿔 끼운다. */
-    // 그래프가 돌 때 job 이 바꿔 끼운다(`graph/run.ts`).
+    /** 사람을 기다리려 멈춘다. 그래프를 돌리는 job 이 바꿔 끼운다. */
     suspend: (() => Promise.reject(new Error('대기를 받을 그래프가 없다'))) as (p: Pause) => Promise<Step>,
 
     patch: (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops }),

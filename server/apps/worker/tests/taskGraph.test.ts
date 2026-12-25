@@ -1,4 +1,4 @@
-/** graph 엔진만의 약속: 그래프 모양, 저장이 카드와 함께 가는 것, 이어 갈 수 없는 체크포인트, 표 모양, 바깥 추적. */
+/** 그래프의 약속: 그래프 모양, 저장이 카드와 함께 가는 것, 이어 갈 수 없는 체크포인트, 표 모양, 바깥 추적. */
 import { createServer } from 'node:http';
 import { awaitAllCallbacks } from '@langchain/core/callbacks/promises';
 import { Annotation, Command, END, START, StateGraph, interrupt } from '@langchain/langgraph';

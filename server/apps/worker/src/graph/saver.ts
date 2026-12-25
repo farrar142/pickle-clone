@@ -1,5 +1,5 @@
 /**
- * graph 엔진의 체크포인터. 저장은 메모리에 모았다가 대기 카드를 여는 트랜잭션에 옮겨 적는다: 카드와 이어 갈 자리가
+ * 그래프의 체크포인터. 저장은 메모리에 모았다가 대기 카드를 여는 트랜잭션에 옮겨 적는다: 카드와 이어 갈 자리가
  * 함께 생기거나 함께 없다. 화면에서 읽은 글은 옮길 때 가린다.
  */
 import { MemorySaver, type BaseCheckpointSaver } from '@langchain/langgraph-checkpoint';

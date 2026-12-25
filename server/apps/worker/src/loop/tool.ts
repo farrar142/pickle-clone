@@ -97,7 +97,7 @@ async function moveToPc(d: Desk, s: State, index: number, results: ToolResults):
   const moved: Handoff = { provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(results.length > 0 ? { doneResults: results } : {}), moved: state };
   await db.transaction(async (tx) => {
     await tx.update(tasks).set({ pcTask: true, handoff: moved, resume: null }).where(eq(tasks.id, taskId));
-    // graph 엔진의 이어 갈 자리도 옮기기 전의 것이다.
+    // 체크포인트에 남은 자리도 옮기기 전의 것이다.
     await dropCheckpoints(tx, taskId);
   });
   if (await transitionTask(db, taskId, 'queued')) {
@@ -211,8 +211,7 @@ function waitForPc(d: Desk, s: State, held: { call: AgentCall; seq: number; rest
     },
     open: async (io) => {
       const limits = { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission, holdSeconds: wait.holdSeconds };
-      const resume = snapshot(s, { peer: d.peer, others: results, vaultMark: d.vaultMark(), pc: held, onPc: d.pcMode });
-      const asked = await openWait({ db: io.db, redis }, limits, { userId, taskId, taskCardId: d.card.id, callId: held.call.id, resume, keep: io.keep, now: d.now(), noContainer: true }, {
+      const asked = await openWait({ db: io.db, redis }, limits, { userId, taskId, taskCardId: d.card.id, callId: held.call.id, seq: s.seq, keep: io.keep, now: d.now(), noContainer: true }, {
         request: { kind: 'pc', pc: wait.data, emoji: '💻', title: wait.title, rows: wait.rows, options: wait.options },
         createCard: (tx, requestId) => {
           const state: PermissionCardState = { requestId, emoji: '💻', title: wait.title, ...openCardView(wait), status: 'open', answerText: null, answeredBy: null };

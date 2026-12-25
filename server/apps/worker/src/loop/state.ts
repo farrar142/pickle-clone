@@ -1,5 +1,5 @@
 /**
- * 작업 루프의 상태는 여기 한곳에서 선언한다. 상태를 더할 때는 `saved`(`tasks.resume` 에 남는다)나 `job`(이번 job 에서만 산다) 가운데
+ * 작업 루프의 상태는 여기 한곳에서 선언한다. 상태를 더할 때는 `saved`(대기에 남는다)나 `job`(이번 job 에서만 산다) 가운데
  * 하나를 골라야 하고, `saved` 는 내 PC 로 옮길 때 가져갈지(`moved`)도 정한다. 저장(`snapshot`)과 복원(`restore`)은 둘 다 이 선언을 돈다.
  */
 import type { ModelMessage } from 'ai';
@@ -158,7 +158,7 @@ const entries = Object.entries(FIELDS) as Array<[keyof Fields, { initial: () => 
 
 export const freshState = (): State => Object.fromEntries(entries.map(([k, f]) => [k, f.initial()])) as State;
 
-/** 대기에 남길 `tasks.resume`. `others` 는 같은 응답의 다른 호출 결과다. */
+/** 대기를 건너는 값을 `ResumeState` 꼴로. `others` 는 같은 응답의 다른 호출 결과다. */
 export function snapshot(s: State, o: { peer: boolean; others: ToolResults; vaultMark?: VaultMark; pc?: ResumeState['pc']; onPc?: boolean }): ResumeState {
   const out = { messages: [], state: { seq: 0, resultFiles: [], flags: {}, stepCount: 0 } } as unknown as ResumeState;
   for (const [key, field] of entries) field.keep?.write(out, s[key], o);
@@ -188,9 +188,9 @@ const CODECS: Partial<Record<keyof Fields, { to: (v: never) => unknown; from: (v
 
 const savedKeys = entries.filter(([, field]) => field.keep).map(([key]) => key);
 
-/** graph 엔진의 채널: `saved` 값과, 대기를 건너야 하는 `resume.results`·`resume.pc`·`resume.state.vaultMark`. */
+/** 체크포인트의 채널: `saved` 값과, 대기를 건너야 하는 `resume.results`·`resume.pc`·`resume.state.vaultMark`. */
 export const CHANNELS: string[] = [...savedKeys, 'results', 'pc', 'vaultMark'];
-/** graph 엔진이 처음 저장할 때부터 있던 채널. 어느 저장에도 값이 있어야 한다. 채널을 더해도 여기에는 넣지 않는다. */
+/** 처음 저장할 때부터 있던 채널. 어느 저장에도 값이 있어야 한다. 채널을 더해도 여기에는 넣지 않는다. */
 export const FIRST_CHANNELS: string[] = ['messages', 'seq', 'files', 'fileWriteTried', 'fileWritten', 'lastToolOk', 'acted', 'touchedAfterAnswer', 'everTouched', 'permitted', 'refusedIdle', 'mustAsk', 'limitRefused', 'stepBase', 'askBase', 'changedAt', 'askedHosts', 'results', 'pc', 'vaultMark'];
 
 export function channelsOf(s: State, o: { others: ToolResults; vaultMark?: VaultMark; pc?: ResumeState['pc'] }): Record<string, unknown> {
@@ -199,7 +199,7 @@ export function channelsOf(s: State, o: { others: ToolResults; vaultMark?: Vault
   return out;
 }
 
-/** 채널 값을 `tasks.resume` 과 같은 꼴로 되돌린다: 복원 코드(`restore.ts`)를 두 엔진이 같이 쓴다. */
+/** 채널 값을 `ResumeState` 꼴로 되돌린다: 앞 버전의 `tasks.resume` 과 같은 복원 코드(`restore.ts`)가 읽는다. */
 export function fromChannels(values: Record<string, unknown>, o: { peer: boolean; onPc: boolean }): ResumeState {
   const s = freshState() as Record<keyof Fields, unknown>;
   // 저장할 때 없던 채널은 처음 값을 둔다.
