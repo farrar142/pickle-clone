@@ -20,6 +20,8 @@ export interface WebTrigger {
   watch: 'price' | 'stock' | 'text' | 'items';
   /** `price` 만: 이 값 아래로 내려가면. */
   below?: number;
+  /** `price` 이고 `below` 가 없을 때만: 내려갈 때만 알린다. 없으면 「바뀌면」(오를 때도). */
+  dropOnly?: boolean;
   about?: string;
 }
 

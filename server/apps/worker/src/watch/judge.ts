@@ -22,7 +22,7 @@ export interface Memory {
 }
 
 export type Change =
-  | { watch: 'price'; price: number; currency: string }
+  | { watch: 'price'; price: number; currency: string; from?: number }
   | { watch: 'stock' }
   | { watch: 'text'; value: string }
   | { watch: 'items'; items: string[] };
@@ -43,7 +43,7 @@ export const sameText = (a: string, b: string): boolean => a.normalize('NFKC').r
 const has = (list: readonly string[], title: string) => list.some((t) => sameText(t, title));
 
 /** `memory` 가 없으면 첫 확인이다. 첫 확인에서도 `below`·`stock` 은 지금 조건이 맞으면 알린다(§6). */
-export function judge(trigger: Pick<WebTrigger, 'watch' | 'below'>, memory: Memory | undefined, found: Found): Judged {
+export function judge(trigger: Pick<WebTrigger, 'watch' | 'below' | 'dropOnly'>, memory: Memory | undefined, found: Found): Judged {
   const { pending, ...prev } = memory ?? {};
   const first = !prev.base && !prev.seen;
   switch (found.watch) {
@@ -52,6 +52,12 @@ export function judge(trigger: Pick<WebTrigger, 'watch' | 'below'>, memory: Memo
       if (base ? base.currency !== found.currency : trigger.below !== undefined && found.currency !== 'KRW') return { kind: 'mismatch' };
       if (pending && !(pending.watch === 'price' && pending.price === found.price && pending.currency === found.currency)) return { kind: 'done', memory: prev };
       if (!pending && prev.last !== undefined && found.price < prev.last * (1 - BIG_DROP)) return { kind: 'confirm', memory: { ...prev, pending: found } };
+      // 금액도 방향도 없으면 「바뀌면」: 앞에 본 값과 다르면 알린다. 알릴 때마다 last 가 따라가 알린 값이 다음 기준이 된다.
+      if (trigger.below === undefined && !trigger.dropOnly) {
+        const from = prev.last;
+        const change = from !== undefined && from !== found.price ? { watch: 'price' as const, price: found.price, currency: found.currency, from } : undefined;
+        return { kind: 'done', memory: { base: base ?? found, last: found.price }, ...(change ? { change } : {}) };
+      }
       const met = trigger.below !== undefined ? found.price < trigger.below : !!base && found.price < base.price;
       const change = met && !prev.met ? { watch: 'price' as const, price: found.price, currency: found.currency } : undefined;
       return { kind: 'done', memory: { base: base ?? found, last: found.price, met }, ...(change ? { change } : {}) };

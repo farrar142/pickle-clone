@@ -102,13 +102,18 @@ describe('비교', () => {
     expect(told(run({ watch: 'price', below: 50_000 }, [won(40_000)]))).toEqual([price(40_000)]);
   });
 
-  it('below 가 없으면 기준값보다 내려갈 때', () => {
-    expect(told(run({ watch: 'price' }, [won(100), won(100), won(90), won(80), won(120), won(99)]))).toEqual([null, null, price(90), null, null, price(99)]);
+  it('「바뀌면」: 오를 때와 내릴 때 모두 전과 뒤를 알리고, 알린 값이 다음 기준', () => {
+    const moved = (from: number, to: number) => ({ ...price(to), from });
+    expect(told(run({ watch: 'price' }, [won(100), won(100), won(90), won(120), won(120), won(100)]))).toEqual([null, null, moved(100, 90), moved(90, 120), null, moved(120, 100)]);
+  });
+
+  it('「내려가면」(dropOnly): 첫 값보다 내려갈 때만, 오른 값에는 조용하다', () => {
+    expect(told(run({ watch: 'price', dropOnly: true }, [won(100), won(120), won(90), won(80), won(120), won(99)]))).toEqual([null, null, price(90), null, null, price(99)]);
   });
 
   it('70% 넘게 떨어지면 한 번 더 받아 같을 때만', () => {
-    expect(told(run({ watch: 'price' }, [won(100_000), won(1_000), won(1_000)]))).toEqual([null, 'confirm', price(1_000)]);
-    expect(told(run({ watch: 'price' }, [won(100_000), won(1_000), won(100_000), won(90_000)]))).toEqual([null, 'confirm', null, price(90_000)]);
+    expect(told(run({ watch: 'price' }, [won(100_000), won(1_000), won(1_000)]))).toEqual([null, 'confirm', { ...price(1_000), from: 100_000 }]);
+    expect(told(run({ watch: 'price' }, [won(100_000), won(1_000), won(100_000), won(90_000)]))).toEqual([null, 'confirm', null, { ...price(90_000), from: 100_000 }]);
   });
 
   it('통화가 다르면 실패', () => {

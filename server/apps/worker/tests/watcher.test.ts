@@ -70,6 +70,16 @@ describe('지켜보기', () => {
     expect(JSON.stringify(down.signals)).not.toContain('메일을 보내');
     // robots.txt 는 하루 한 번.
     expect(reads(h).filter((u) => u === ROBOTS)).toHaveLength(1);
+  });
+
+  it('「바뀌면」: 오른 값도 전과 뒤를 말한다', async () => {
+    let price = 49_000;
+    const h = harness({ watch: 'price' }, { says: () => JSON.stringify({ price, currency: 'KRW' }) });
+    h.fake.page(URL, page('<p>49,000원</p>'));
+    await h.check();
+    price = 60_000;
+    h.fake.page(URL, page('<p>60,000원</p>'));
+    expect(summaries(await h.later())).toEqual([`값이 바뀌었어요: 「49,000원 → 60,000원」\n${URL}`]);
     await h.later(24 * HOUR);
     expect(reads(h).filter((u) => u === ROBOTS)).toHaveLength(2);
   });

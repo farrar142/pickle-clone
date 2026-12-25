@@ -167,7 +167,7 @@ export function changeText(change: Change, url: string): string {
   const what = (): string => {
     switch (change.watch) {
       case 'price':
-        return `지금 값: ${shown(wonOf(change))}`;
+        return change.from === undefined ? `지금 값: ${shown(wonOf(change))}` : `값이 바뀌었어요: ${shown(`${wonOf({ price: change.from, currency: change.currency })} → ${wonOf(change)}`)}`;
       case 'stock':
         return '지금 살 수 있어요';
       case 'text':

@@ -68,7 +68,7 @@ export function automationCondition(t: AutomationTrigger): string {
       return t.when === 'before' ? `${what} ${minutesText(t.minutes)} 전` : `${what}이 새로 잡히거나 바뀌면`;
     }
     case 'web': {
-      const what = t.watch === 'price' ? (t.below ? `${t.below.toLocaleString('ko-KR')}원 아래로 내려가면` : '값이 바뀌면') : t.watch === 'stock' ? '재고가 들어오면' : t.watch === 'items' ? '새 글이 올라오면' : '글이 바뀌면';
+      const what = t.watch === 'price' ? (t.below ? `${t.below.toLocaleString('ko-KR')}원 아래로 내려가면` : t.dropOnly ? '값이 내려가면' : '값이 바뀌면') : t.watch === 'stock' ? '재고가 들어오면' : t.watch === 'items' ? '새 글이 올라오면' : '글이 바뀌면';
       return `${hostOf(t.url)} · ${what}`;
     }
   }

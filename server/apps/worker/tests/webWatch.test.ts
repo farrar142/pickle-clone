@@ -74,7 +74,7 @@ describe('지켜보기 — 엔진', () => {
     await check(60_000);
     show(48_000);
     await check(2 * 3_600_000);
-    expect((await said(userId)).at(-1)!.body).toMatchObject({ text: `자동화 「할 일」\n지금 값: 「48,000원」\n${URL}`, external: true });
+    expect((await said(userId)).at(-1)!.body).toMatchObject({ text: `자동화 「할 일」\n값이 바뀌었어요: 「60,000원 → 48,000원」\n${URL}`, external: true });
   });
 
   it('볼 수 없는 페이지는 첫 확인에서 멈추고 알린다', async () => {

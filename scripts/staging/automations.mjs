@@ -300,9 +300,9 @@ async function signedIn(c, { shop, signal, password, run }) {
   check((await c.finished(task.cardId)).status === 'succeeded', '로그인 작업이 끝나지 않았다');
 
   // 로그인 상태는 적은 주소의 호스트에서만 쓰니 로그인한 사이트의 쪽을 본다.
-  const url = `https://${form.site}:${new URL(shop).port}/watch/account/${run}`;
+  const url = `https://${form.site}:${new URL(shop).port}/watch/account/${run}-c`;
   const change = async (fields) => {
-    const res = await fetch(`${shop}/__watch/${run}`, { method: 'POST', signal, body: new URLSearchParams(fields) });
+    const res = await fetch(`${shop}/__watch/${run}-c`, { method: 'POST', signal, body: new URLSearchParams(fields) });
     check(res.ok, `가짜 가게 바꾸기: ${res.status}`);
   };
   const a = await make(c, `${url} 값이 바뀌면 알려 줘`, 'web');
@@ -325,7 +325,7 @@ async function signedIn(c, { shop, signal, password, run }) {
   };
 
   await nudge('첫 확인', async () => !(await now()).checking);
-  await bubble(c, a.since, (b) => b.automationId === a.id && /지금 값 .*작업 컴퓨터로 봐야 해서 3시간마다/.test(b.text), '첫 확인 말풍선');
+  await bubble(c, a.since, (b) => b.automationId === a.id && /지금 값 「60,000원」.*작업 컴퓨터로 봐야 해서 3시간마다/.test(b.text), '첫 확인 말풍선');
 
   const from = c.frames.length;
   await change({ price: '49000', logout: '1' });
