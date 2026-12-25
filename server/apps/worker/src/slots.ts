@@ -72,7 +72,8 @@ export function slotKeeper(o: {
     if (active.size < o.slots) return;
     const running = [...active];
     if (yielding && running.some((j) => j.taskId === yielding)) return;
-    const queued = await o.queue.getJobs(['waiting', 'delayed'], 0, 49, true);
+    // 지켜보기의 확인 때문에는 남의 대기를 내리지 않는다(명세 11 §9).
+    const queued = (await o.queue.getJobs(['waiting', 'delayed'], 0, 49, true)).filter((j) => j.data.kind !== 'watch');
     const scheduled = await scheduledTaskIds(o.db, queued.map((j) => j.data.taskId));
     const holder = scheduled.size > 0 ? await o.seat?.holder() : null;
     // 자리를 못 얻는 예약 job 때문에는 남의 대기를 내리지 않는다. 같은 사용자의 것도 예약 job 은 비키게 하지 않는다.

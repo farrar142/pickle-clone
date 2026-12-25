@@ -1,4 +1,4 @@
-import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type TakeoverScreen, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type PageProbe, type TakeoverScreen, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
@@ -13,6 +13,7 @@ export interface Connection {
   close(): Promise<void>;
   waitingAt?(): string;
   vault?: VaultComputer;
+  probe?: PageProbe;
   takeover?: TakeoverScreen;
 }
 
@@ -31,7 +32,7 @@ export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
       const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
       const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait, onEmptyFrame: (r) => console.warn('[worker] 빈 프레임', JSON.stringify({ taskId, ...r })) });
       const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
-      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault, takeover: browser.takeover };
+      return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault, probe: browser.probe, takeover: browser.takeover };
     },
   };
 }
@@ -106,6 +107,7 @@ export class LauncherComputer implements ComputerProvider {
       return {
         run: (tool, input, ctx) => conn.execute(tool, input, ctx),
         ...(conn.vault ? { vault: conn.vault } : {}),
+        ...(conn.probe ? { probe: conn.probe } : {}),
         ...(conn.takeover ? { takeover: { endpoint: ep, screen: conn.takeover } } : {}),
         ...(conn.waitingAt ? { waitingAt: () => conn.waitingAt!() } : {}),
         // launcher 가 안 닿으면 살아 있다고 본다: 정말 죽었으면 다음 도구가 실패로 드러낸다.

@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, lt, max, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, max, sql, gt } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { Launcher } from '@pickle/computer';
-import { cards, permissionRequests, tasks, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
+import { cards, permissionRequests, tasks, TAKEOVER_LOST_ERROR, type Db, automations } from '@pickle/db';
 import { logFailure, SYSTEM_BODY_FLAG } from '@pickle/agent';
 import { closeTakeover, patchCard, postMessage, reportPeerTask } from '@pickle/events';
 import { ACTIVE_STATUSES, transitionTask } from './taskState.js';
@@ -192,6 +192,8 @@ export async function sweepOrphanComputers(deps: { db: Db; launcher: Launcher; n
     const listing = await deps.launcher.list();
     const active = new Set((await deps.db.select({ id: tasks.id }).from(tasks).where(inArray(tasks.status, [...ACTIVE_STATUSES]))).map((t) => t.id));
     for (const id of await releaseExpiredHolds(deps.db, deps.now?.() ?? new Date())) active.delete(id);
+    // 지켜보기를 확인 중인 컴퓨터(id 가 자동화 id)는 임대가 살아 있는 동안 고아가 아니다.
+    for (const a of await deps.db.select({ id: automations.id }).from(automations).where(gt(automations.leaseUntil, deps.now?.() ?? new Date()))) active.add(a.id);
     const orphans = new Set([...listing.containers.map((c) => c.taskId), ...listing.networks.map((n) => n.taskId)].filter((id) => !active.has(id)));
     for (const taskId of orphans) {
       try {

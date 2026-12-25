@@ -58,6 +58,8 @@ export interface VaultFillDeps {
   userId: string;
   taskId: string;
   title: string;
+  /** 접근 기록의 말. 없으면 작업 제목과 사이트로 만든다. */
+  context?: string;
   retryMs?: number;
   /** 사용자가 마지막으로 바꿔 말한 때: 그 앞의 구매 승인은 쓰지 않는다. */
   changedAt?: Date | null;
@@ -137,7 +139,7 @@ export async function vaultFill(d: VaultFillDeps, input: VaultFillInput): Promis
         }
         if (input.purchase && !approved) return { ok: true, label: '구매 허락은 따로 여쭤야 해요', text: NEEDS_PERMISSION_TEXT };
       }
-      const context = contextText(await d.computer.redact(d.title), `${filledAt(held.site)}에 저장한 값을 넣음`, target.oneTime?.code ? CODE_MARK : '');
+      const context = d.context ? await d.computer.redact(d.context) : contextText(await d.computer.redact(d.title), `${filledAt(held.site)}에 저장한 값을 넣음`, target.oneTime?.code ? CODE_MARK : '');
       const release = () => d.vault.release({ userId: d.userId, source: target.source, field: target.field, origin: held.site.origin, context });
       const { value } = await release().catch(async (e) => {
         if (!(e instanceof VaultError) || !e.retryable) throw e;

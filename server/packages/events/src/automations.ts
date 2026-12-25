@@ -1,7 +1,7 @@
 // 자동화를 만들고 고치고 지우는 곳(명세 11 §4·§6·§14). api(`/v1/automations`)와 worker(대화의 도구)가 함께 쓴다.
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { automationEvents, automations, scheduleRuns, schedules, type Db, type DbExecutor } from '@pickle/db';
+import { automationEvents, automations, scheduleRuns, schedules, type Db, type DbExecutor, loginBlocks, vaultItems } from '@pickle/db';
 import {
   automationCondition,
   cycleRunsPerDay,
@@ -145,6 +145,14 @@ async function lockMine(tx: DbExecutor, userId: string, id: string): Promise<{ r
 }
 
 /** 고치기·멈추기·다시 켜기. 다시 켜면 기준을 새로 잡는다. 멈추면 아직 돌지 않는 실행을 취소한다. */
+/** 그 주소를 덮는 저장 로그인의 「한 번 실패하면 멈춤」 표시를 지운다. */
+async function unblockLoginsTx(tx: DbExecutor, userId: string, url: string): Promise<void> {
+  const host = new URL(url).hostname;
+  const items = await tx.select({ id: vaultItems.id, site: vaultItems.site }).from(vaultItems).where(and(eq(vaultItems.userId, userId), eq(vaultItems.kind, 'login')));
+  const ids = items.filter((i) => i.site && (host === i.site || host.endsWith(`.${i.site}`))).map((i) => i.id);
+  if (ids.length > 0) await tx.delete(loginBlocks).where(and(eq(loginBlocks.userId, userId), inArray(loginBlocks.itemId, ids)));
+}
+
 export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationPatch, 'version'> & { userId: string; id: string; version?: number }, now: Date): Promise<AutomationRecord> {
   const saved = await db.transaction(async (tx) => {
     const { row, timezone } = await lockMine(tx, o.userId, o.id);
@@ -189,6 +197,8 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
     }
     // 값을 새로 정하면 지금 조건부터 다시 본다.
     if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: null });
+    // 로그인 때문에 멈춘 지켜보기를 사용자가 다시 켜면 한 번 더 로그인해 볼 수 있다.
+    if (resumed && trigger.type === 'web' && (row.pausedReason === 'login' || row.pausedReason === 'code')) await unblockLoginsTx(tx, o.userId, trigger.url);
     const [updated] = await tx.update(automations).set(set).where(eq(automations.id, row.id)).returning();
     return updated!;
   });

@@ -1,6 +1,7 @@
 import { chromium, errors, type Browser, type BrowserContext, type ElementHandle, type Frame, type Locator, type Page, type Request } from 'playwright-core';
 import { BrowserToolError, PageStalledError } from './errors.js';
 import { localTargets, startGuard, withoutUrls, type Guard, type GuardOptions, type GuardStats } from './guard.js';
+import { BrowserProbe, type PageProbe } from './probe.js';
 import { BrowserTakeover, type TakeoverScreen } from './takeover.js';
 import { BrowserVault, locateRef, resolveRef } from './vaultBrowser.js';
 import { TIMED_OUT, within } from './within.js';
@@ -151,6 +152,7 @@ export class BrowserSession {
   private moved = false;
   /** 옮긴 뒤 다시 읽지 않았다. 닫힌 창에서 읽은 ref 는 지금 창의 다른 요소를 가리킬 수 있다. */
   private staleRefs = false;
+  private probing: PageProbe | null = null;
   /** 지금 기다리는 자리(고정 이름). 돌아오지 않을 때 로그에 남긴다. */
   waitingAt = 'idle';
   private guardConnection: Guard | null = null;
@@ -409,6 +411,18 @@ export class BrowserSession {
       });
     }
     return session;
+  }
+
+  /** 코드가 여는 확인(명세 11 §9). */
+  get probe(): PageProbe {
+    return (this.probing ??= new BrowserProbe({
+      page: () => this.current,
+      open: async (url) => ({ status: (await this.open(url)).status }),
+      redact: (text) => this.vault.redact(text),
+      register: (h) => this.vault.register(h),
+      lookup: (ref) => this.vault.probedRef(ref),
+      navigationTimeoutMs: this.opts.navigationTimeoutMs,
+    }));
   }
 
   /** 연결을 끊는다(브라우저 프로세스는 컨테이너가 내려갈 때 같이 간다). */

@@ -80,6 +80,18 @@ export class BrowserVault implements VaultComputer {
   private readonly filledHosts = new Set<string>();
   private hook: ((url: string) => Promise<void>) | null = null;
   private readonly trails = new WeakMap<Page, TabTrail>();
+  /** 코드가 잡은 칸(`PageProbe`). 모델의 ref(`e12`)와 겹치지 않게 `p` 로 시작한다. */
+  private readonly probed = new Map<string, ElementHandle>();
+
+  register(handle: ElementHandle): string {
+    const ref = `p${this.probed.size + 1}`;
+    this.probed.set(ref, handle);
+    return ref;
+  }
+
+  probedRef(ref: string): ElementHandle | undefined {
+    return this.probed.get(ref);
+  }
 
   constructor(private readonly o: BrowserVaultOptions) {}
 
@@ -176,11 +188,12 @@ export class BrowserVault implements VaultComputer {
     const page = this.o.page();
     const handles: ElementHandle[] = [];
     const dispose = async (): Promise<void> => {
-      for (const h of handles) if (!this.filled.includes(h)) await h.dispose().catch(() => {});
+      const kept = new Set([...this.filled, ...this.probed.values()]);
+      for (const h of handles) if (!kept.has(h)) await h.dispose().catch(() => {});
     };
     try {
       if (target.refs.length === 0) throw new BrowserToolError('refs 가 비었다');
-      for (const ref of target.refs) handles.push(await resolveRef(page, ref));
+      for (const ref of target.refs) handles.push(this.probed.get(ref) ?? (await resolveRef(page, ref)));
       const frames = await Promise.all(handles.map((h) => h.ownerFrame()));
       const frame = frames[0];
       if (!frame || frames.some((f) => f !== frame)) throw new BrowserToolError('나뉜 칸은 모두 같은 프레임이어야 한다');

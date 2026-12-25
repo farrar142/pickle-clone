@@ -1,6 +1,6 @@
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { inArray } from 'drizzle-orm';
-import { automationUsage } from '@pickle/db';
+import { automations, automationUsage, loginBlocks, vaultItems, vaultKeys } from '@pickle/db';
 import { createAutomation, createSchedule, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -18,9 +18,10 @@ const setup = async (h: Harness) => {
 
 describe('자동화 API', () => {
   let h: Harness;
+  const jobs: unknown[] = [];
   beforeAll(async () => {
     process.env.DEV_CLOCK_ALLOW = '1';
-    h = await createHarness({}, { connect: on });
+    h = await createHarness({}, { connect: on, automationQueue: { add: async (_name, job) => void jobs.push(job) as never } });
   });
   afterAll(async () => {
     delete process.env.DEV_CLOCK_ALLOW;
@@ -63,6 +64,21 @@ describe('자동화 API', () => {
     expect((await mine.call('POST', '/__dev/automations/forget')).statusCode).toBe(204);
     const left = await h.t.db.select().from(automationUsage).where(inArray(automationUsage.userId, [mine.me, other.me]));
     expect(left.map((r) => r.userId)).toEqual([other.me]);
+  });
+
+  it('「이어서 로그인」은 로그인 때문에 멈춘 것만 worker 에 넘기고, 다시 켜면 그 사이트의 실패 표시를 지운다', async () => {
+    const { me, call, make } = await setup(h);
+    const a = await make({ type: 'web', url: 'https://shop.example/my', watch: 'text' });
+    expect((await call('POST', `/v1/automations/${a.id}/login`, {})).statusCode).toBe(409);
+    await h.t.db.update(automations).set({ state: 'paused', pausedReason: 'login' }).where(eq(automations.id, a.id));
+    await h.t.db.insert(vaultKeys).values({ userId: me, keyId: 'fake-key', signPk: 's', logPk: 'l' });
+    const [item] = await h.t.db.insert(vaultItems).values({ userId: me, keyId: 'fake-key', kind: 'login', site: 'shop.example', record: {}, bind: 'b' }).returning();
+    await h.t.db.insert(loginBlocks).values({ userId: me, itemId: item!.id });
+    expect((await (await setup(h)).call('POST', `/v1/automations/${a.id}/login`, {})).statusCode).toBe(404);
+    expect((await call('POST', `/v1/automations/${a.id}/login`, {})).statusCode).toBe(204);
+    expect(jobs).toEqual([{ kind: 'login', userId: me, automationId: a.id }]);
+    expect((await call('PATCH', `/v1/automations/${a.id}`, { version: 0, state: 'on' })).statusCode).toBe(200);
+    expect(await h.t.db.select().from(loginBlocks).where(eq(loginBlocks.userId, me))).toEqual([]);
   });
 
   it('켜진 것은 예약과 합쳐 10개, 주기는 하루 합쳐 20번까지다', async () => {
