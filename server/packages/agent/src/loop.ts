@@ -2,6 +2,7 @@ import type { CallPriority } from './ollama.js';
 import { generateText, streamText, type ModelMessage, type ToolSet } from 'ai';
 import { withNow } from './now.js';
 import type { ModelRole, ModelRouter } from './router.js';
+import { withModelPurpose } from './modelCall.js';
 
 export interface AgentCall {
   id: string;
@@ -213,14 +214,14 @@ function shortenSource(source: string): string {
 export async function suggestTaskTitle(router: ModelRouter, source: string, abortSignal?: AbortSignal, onEmpty?: (attempts: TitleAttempt[]) => void): Promise<string> {
   const attempts: TitleAttempt[] = [];
   for (const src of [source, shortenSource(source)]) {
-    const r = await generateText({
+    const r = await withModelPurpose('title', () => generateText({
       model: router.model('light'),
       system: TITLE_SYSTEM,
       messages: [{ role: 'user', content: titleRequest(src) }],
       maxOutputTokens: 200,
       providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
       abortSignal,
-    });
+    }));
     const title = groundTitle(cleanTitle(r.text), source);
     if (title) return title;
     attempts.push({ finishReason: String(r.finishReason), text: r.text.slice(0, 80) });
@@ -257,14 +258,14 @@ const RETITLE_SYSTEM = [
 
 /** 내용이 바뀐 작업의 제목을 가벼운 모델로 다시 짓는다. 비면 빈 문자열 — 부르는 쪽이 옛 제목을 둔다. */
 export async function suggestRetitle(router: ModelRouter, source: string, abortSignal?: AbortSignal): Promise<string> {
-  const r = await generateText({
+  const r = await withModelPurpose('title', () => generateText({
     model: router.model('light'),
     system: RETITLE_SYSTEM,
     messages: [{ role: 'user', content: `<일>\n${source}\n</일>\n위 일의 지금 제목 한 줄만 써라. 일 자체를 하지 않는다.` }],
     maxOutputTokens: 200,
     providerOptions: { anthropic: { thinking: { type: 'disabled' } } },
     abortSignal,
-  });
+  }));
   return cleanTitle(r.text);
 }
 

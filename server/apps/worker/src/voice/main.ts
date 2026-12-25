@@ -1,6 +1,6 @@
 // 음성 에이전트(`voice` 명령, 명세 07 §3). `voice` 큐의 통화마다 방에 들어가 듣고 말한다.
 import { Worker } from 'bullmq';
-import { createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
+import { createModelRouter, loadLlmConfig, loadModelProviders, withModelPurpose } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
 import { callSayChannel, createRedis, Subscriber, subscriberConnection, openStagingModels } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
@@ -67,7 +67,7 @@ if (!settings.enabled) {
   };
 
   const stopping = new AbortController();
-  const worker = new Worker<VoiceJob>(QUEUE_VOICE, (job) => runCall(deps, job.data, stopping.signal), {
+  const worker = new Worker<VoiceJob>(QUEUE_VOICE, (job) => withModelPurpose('call', () => runCall(deps, job.data, stopping.signal)), {
     connection: redis.duplicate(),
     prefix: DEFAULT_PREFIX,
     concurrency: settings.maxConcurrent,

@@ -75,6 +75,9 @@ function notConnected(ctx: PromptContext): string {
   return [c.mail ? null : '메일', c.calendar ? null : '일정·캘린더', c.reminder ? null : '알림', c.phone ? null : '전화', ctx.vault ? null : '결제·예약'].filter(Boolean).join('·');
 }
 
+/** 시스템 프롬프트에서 사용자·설정이 같으면 바뀌지 않는 앞부분의 마지막 줄. 프롬프트 캐시가 여기서 나눈다. */
+export const STATIC_PROMPT_END = '- 허락·확인을 어느 카드나 단계에서 받았는지 같은 절차는 묻지 않으면 말하지 않습니다.';
+
 /**
  * 시스템 프롬프트(명세 §9 요지): 사용자 대신 일하는 피클, 결과는 `/workspace/tasks/{taskId}/` 아래 md 로,
  * 결제 수단은 다루지 않음, 자율 수준에 따른 허락 지침, 입력 언어를 따라 답함.
@@ -124,7 +127,7 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     '- 한 일(주문·신청·전송 등)이 기록에 안 보인다고 「하지 않았다」·「부탁받은 적 없다」·「없었던 것으로 해 달라」고 단정하지 않습니다. 확인하지 못했으면 모른다고 말하고 확인할 길(사이트의 주문 내역을 열어 보는 것 등)을 말합니다.',
     '- 허락을 거절받은 뒤의 답은 거절한 그 일만 말합니다.',
     '- 묻지 않은 합계(「오늘 결제한 금액」 등)는 말하지 않고, 이번 일의 금액은 이번 일의 것으로 말합니다. 합계를 물으면 「한 일」 목록의 결제를 빠짐없이 세어 더하고, 셀 수 없으면 모른다고 말합니다.',
-    '- 허락·확인을 어느 카드나 단계에서 받았는지 같은 절차는 묻지 않으면 말하지 않습니다.',
+    STATIC_PROMPT_END,
   );
   if (ctx.call) lines.push(...CALL_GUIDES);
   if (ctx.settingTools) lines.push(SETTING_GUIDE);
