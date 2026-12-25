@@ -10,7 +10,7 @@ import { notifySchedule } from '../schedule/engine.js';
 import { pageFetcherOf } from './pageFetcher.js';
 import { webWatcher, type WatcherOptions } from './watcher.js';
 
-/** 값 뽑기의 사람당 하루 호출(명세 11 §6). 대표 계정은 다리(`bridge`)를 쓴다. */
+/** 값 뽑기의 사람당 하루 호출(명세 11 §6). 다리(`bridge`)를 쓰는 계정은 더 많다. */
 export const EXTRACTS_PER_DAY = { owner: 200, invited: 60 };
 const DAY = 24 * 60 * 60_000;
 
