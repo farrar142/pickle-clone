@@ -13,5 +13,11 @@ export function nowLine(now: Date): string {
   return `[지금] ${k.getUTCFullYear()}년 ${k.getUTCMonth() + 1}월 ${k.getUTCDate()}일 (${WEEKDAYS[k.getUTCDay()]}) ${two(k.getUTCHours())}:${two(k.getUTCMinutes())} (한국 시간)`;
 }
 
-/** 모델 호출 하나에만 쓰는 메시지. 이력에는 남기지 않고 맨 끝에 둔다. */
-export const withNow = (messages: ModelMessage[], now: Date): ModelMessage[] => [...messages, { role: 'user', content: nowLine(now) }];
+/**
+ * 모델 호출 하나에만 쓰는 메시지. 이력에는 남기지 않고 맨 끝에 둔다.
+ * [afterSaid] 면 마지막 사용자 말 바로 뒤다: 도구를 부른 뒤의 호출에서 맨 끝에 두면 새로 온 말처럼 보여 모델이 그 줄에 답한다.
+ */
+export function withNow(messages: ModelMessage[], now: Date, afterSaid = false): ModelMessage[] {
+  const at = afterSaid ? messages.findLastIndex((m) => m.role === 'user') + 1 || messages.length : messages.length;
+  return [...messages.slice(0, at), { role: 'user', content: nowLine(now) }, ...messages.slice(at)];
+}

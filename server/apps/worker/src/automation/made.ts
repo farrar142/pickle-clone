@@ -3,13 +3,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { connections, pendingActions, users } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
-import { checkEveryText, type ConnectProvider, type MailTopic } from '@pickle/protocol';
+import { automationCondition, CHECK_EVERY, checkEveryText, type AutomationTrigger, type ConnectProvider, type MailTopic } from '@pickle/protocol';
 import { askedTopics } from '../connect/mask.js';
 import type { FeatureDeps } from '../feature.js';
 import { logFailure } from '@pickle/agent';
 
 /** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
-export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string };
+export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string; saidEveryMs?: number };
 export const PENDING_KEEP_MS = 24 * 60 * 60_000;
 
 export const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> =>
@@ -41,12 +41,24 @@ function privateText({ trigger, action }: NewAutomation): string[] {
   return asked.length > 0 ? [`${asked.map((t) => TOPIC_NAMES[t]).join('·')} 메일에는 알림만 돼요`] : [];
 }
 
-export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation): Promise<AutomationRecord> {
+/** 「5분마다 확인」. 말한 간격이 실제와 다르면 그 간격은 못 정한다고 함께 말한다. */
+function everyPart(type: AutomationTrigger['type'], saidMs: number | undefined): string[] {
+  const every = checkEveryText(type);
+  if (!every) return [];
+  const actual = type === 'web' ? CHECK_EVERY.fetch : CHECK_EVERY[type as 'mail' | 'calendar'];
+  if (!saidMs || saidMs === actual) return [every];
+  const said = saidMs % 3_600_000 === 0 ? `${saidMs / 3_600_000}시간` : `${saidMs / 60_000}분`;
+  return [`${said}마다는 못 정해서 ${every}해요`];
+}
+
+export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation & { saidEveryMs?: number }): Promise<AutomationRecord> {
   const made = await createAutomation(deps.db, deps.redis, input, deps.now());
-  const condition = conditionText(made, await timeZoneOf(deps, input.userId), deps.now());
-  const every = checkEveryText(input.trigger.type);
+  // 부탁한 말에 이미 있는 조건은 되풀이하지 않고 끝나는 때만 붙인다.
+  const full = conditionText(made, await timeZoneOf(deps, input.userId), deps.now());
+  const bare = automationCondition(triggerOf(made));
+  const condition = made.instruction.includes(bare) ? full.slice(bare.length + ' · '.length) : full;
   const once = input.options.repeat === 'once' ? [input.action === 'task' ? '한 번 하면 끝나요' : '한 번 알리면 끝나요'] : [];
-  const parts = [made.instruction, condition, ...privateText(input), ...once, ...(every ? [every] : []), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
+  const parts = [made.instruction, ...(condition ? [condition] : []), ...privateText(input), ...once, ...everyPart(input.trigger.type, input.saidEveryMs), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
   await postMessage(deps.db, deps.redis, {
     userId: input.userId,
     role: 'pickle',

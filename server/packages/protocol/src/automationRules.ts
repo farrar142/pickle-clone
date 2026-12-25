@@ -57,6 +57,34 @@ export function automationTitle(t: AutomationTrigger, instruction: string): stri
   }
 }
 
+/** 낱말 앞의 기간·확인 말(「3분 동안만 메일 확인해서 」). */
+const LEAD = /^.*(?:동안만?|메일 ?(?:을 ?)?(?:확인|체크)(?:해서|하고)?) +/;
+/** 낱말 뒤의 부탁 말(「메일 오는데」「오면 알려」). */
+const ASK_TAIL = /(?: ?메일)?(?:이|가|도)? ?(?<![가-힣])(?:오면|오는데|오거든|왔는지|있으면|도착하면|알려).*$/;
+const SOURCE = /^(\S{2,})에서 +(?=\S)/;
+const keyOf = (w: string): string => w.replace(/ ?(?:관련(?:된| 있는)?|쪽)?(?: ?메일)?$/, '') || w;
+
+/**
+ * 모델이 낸 낱말을 조건으로 쓸 꼴로 줄인다: 부탁 말을 떼고, 겹치는 것은 짧은 하나만 남기고,
+ * 「은행에서 출금」의 「은행」처럼 어디서 오는지만 말한 낱말은 뺀다. 남는 글은 모두 받은 글의 한 부분이다.
+ */
+export function conditionWords(words: readonly string[]): string[] {
+  const sources = new Set<string>();
+  const cleaned = words.map((w) => {
+    const said = w.trim().replace(LEAD, '').replace(ASK_TAIL, '').trim();
+    const source = SOURCE.exec(said)?.[1];
+    if (source) sources.add(source);
+    return said.replace(SOURCE, '');
+  });
+  const byKey = new Map<string, string>();
+  for (const w of cleaned) {
+    if ([...w].length < 2 || sources.has(keyOf(w))) continue;
+    const had = byKey.get(keyOf(w));
+    if (had === undefined || w.length < had.length) byKey.set(keyOf(w), w);
+  }
+  return [...byKey.values()];
+}
+
 /** 낱말이 이미 그 말로 끝나면 겹쳐 붙이지 않는다(「결제 관련 메일」). */
 const withNoun = (what: string, noun: '메일' | '일정'): string => (what.endsWith(noun) ? what : `${what} ${noun}`);
 /** 낱말이 아니라 조건을 말한 구(「광고메일 빼고」「10만원 넘는것만」). */

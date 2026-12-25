@@ -44,6 +44,8 @@ export interface ChatToolContext {
 export interface ChatToolResult extends SettingResult {
   /** 이어서 모델을 부르지 않고 차례를 끝낸다. 말풍선은 도구가 이미 냈다(「찾아볼게요」). */
   endsTurn?: boolean;
+  /** 알림 말풍선이 이 말의 답 전부다(다른 부탁·질문이 없다). 모델을 다시 부르지 않는다. */
+  answersAll?: boolean;
   /** 모델이 아무 말도 하지 않으면 낼 글. */
   fallback?: string;
 }

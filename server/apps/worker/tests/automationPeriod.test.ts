@@ -1,16 +1,19 @@
 // 끝나는 때와 확인 간격 안내(명세 11 §4·§6).
 import { and, asc, eq } from 'drizzle-orm';
+import { MockLanguageModelV4 } from 'ai/test';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { automations, connections, events, messages } from '@pickle/db';
+import { automations, connections, events, messages, users } from '@pickle/db';
 import { toWireAutomation, updateAutomation } from '@pickle/events';
 import { loadConnectSettings } from '@pickle/protocol';
 import type { Watcher } from '../src/automation/contract.js';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
 import { gatedPush } from '../src/automation/gate.js';
+import { automationFeature } from '../src/automation/feature.js';
 import { makePending, takePending } from '../src/automation/made.js';
 import { automationChatTools } from '../src/automation/tools.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { NO_MARKS } from '../src/marks.js';
+import { createTurnRunner } from '../src/turn.js';
 import { postMessage } from '@pickle/events';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -83,7 +86,7 @@ describe('자동화의 끝나는 때', () => {
 
   it('만든 말풍선이 확인 간격과 끝나는 때를 말하고 「메일」을 겹치지 않는다', async () => {
     const { userId, out } = await connected();
-    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${SAID} · 결제 관련 메일 · 오전 10:00까지 · 결제·금융 메일은 보낸이와 제목으로 가려요 · 5분마다 확인`]);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${SAID} · 오전 10:00까지 · 결제·금융 메일은 보낸이와 제목으로 가려요 · 5분마다 확인`]);
     expect(out.text).toContain('"checks":"5분마다 확인"');
     const made = await only(userId);
     expect(made.title).toBe('결제 관련 메일');
@@ -206,7 +209,77 @@ describe('자동화의 끝나는 때', () => {
   it('한 번 알리고 끝나는 것은 말풍선과 도구 결과가 말한다', async () => {
     const words = '배송출발 메일 오면 한 번만 알려줘';
     const { userId, out } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['배송출발'] }, action: 'notify', options: { repeat: 'once' } }, words);
-    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${words} · 배송출발 메일 · 한 번 알리면 끝나요 · 5분마다 확인`]);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${words} · 한 번 알리면 끝나요 · 5분마다 확인`]);
     expect(out.text).toContain('"repeat":"once"');
   });
+
+  // 약한 모델이 낼 법한 입력을 그대로 넣는다.
+  it('금액 조건은 모델이 quotes 에서 빠뜨려도 말에서 보고 거절하고, 함께 있는 다른 부탁의 금액은 보지 않는다', async () => {
+    const words = '은행에서 출금 메일 오는데 10만원 넘는것만 알려줘';
+    const { userId } = await connected({ quotes: ['은행에서 출금 메일 오는데'], trigger: { type: 'mail', from: ['은행', '출금', '은행에서 출금 메일'] }, action: 'notify' }, words);
+    expect(await texts(userId)).toEqual(['자동화를 만들지 못했어요. 결제·병원 메일은 보낸이와 제목만 보고 알려서 금액이나 본문 조건은 걸 수 없어요.']);
+    expect(await only(userId)).toBeUndefined();
+
+    const both = 'https://shop.example/ipad 3만원 밑이면 알려주고 은행 출금 메일 오면 알려줘';
+    const other = await connected({ quotes: [both], trigger: { type: 'mail', from: ['은행 출금'] }, action: 'notify' }, both);
+    expect(other.out.ok).toBe(true);
+    expect(await only(other.userId)).toBeDefined();
+  });
+
+  it('말한 간격이 실제와 다르면 실제 간격을 밝히고, 이름은 조건에서 짓는다', async () => {
+    const words = '오늘 6시까지만 30분마다 메일 확인해서 면접 관련 오면 알려';
+    const { userId, out } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['면접', '면접 관련 오면 알려'], about: '면접 관련 오면 알려' }, action: 'notify', options: { period: '오늘 6시까지' } }, words);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${words} · 면접 메일 · 오후 6:00까지 · 30분마다는 못 정해서 5분마다 확인해요`]);
+    expect(await only(userId)).toMatchObject({ title: '면접 메일', trigger: { type: 'mail', from: ['면접'] } });
+    expect(out.answersAll).toBe(true);
+  });
+
+  it('한 번이라는 말이 없으면 모델의 once 를 받지 않는다', async () => {
+    const words = '지금부터 3분 동안만 메일 확인해서 택배 메일 오면 알려줘';
+    const { userId } = await connected({ quotes: [words], trigger: { type: 'mail', from: [], about: '3분 동안만 메일 확인해서 택배 메일 오면 알려줘' }, action: 'notify', options: { repeat: 'once', period: '3분 동안만' } }, words);
+    expect(await only(userId)).toMatchObject({ title: '택배 메일', options: { repeat: 'every' } });
+    expect((await texts(userId))[0]).not.toContain('한 번 알리면');
+  });
+
+  it('은행·출금처럼 겹치는 낱말은 하나로 줄인다', async () => {
+    const words = '은행에서 출금 메일 오는데 알려줘';
+    const { userId } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['은행', '출금', '은행에서 출금 메일'] }, action: 'notify' }, words);
+    expect(await only(userId)).toMatchObject({ title: '출금 메일', trigger: { from: ['출금'] } });
+  });
+
+  it('말 전체가 그 부탁이면 말풍선 뒤에 모델을 다시 부르지 않고, 남으면 내부 표시로 시작하는 글은 내지 않는다', async () => {
+    const turn = async (words: string, quote: string) => {
+      const userId = await newSettingUser(e);
+      await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+      await connect(userId);
+      const prompts: Array<Array<{ role: string; content: unknown }>> = [];
+      const model = new MockLanguageModelV4({
+        doGenerate: async (o) => {
+          prompts.push(o.prompt as never);
+          const first = prompts.length === 1;
+          return {
+            content: first
+              ? [{ type: 'tool-call' as const, toolCallId: 'c1', toolName: 'create_automation', input: JSON.stringify({ quotes: [quote], trigger: { type: 'mail', from: ['면접'] }, action: 'notify' }) }]
+              : [{ type: 'text' as const, text: '[지금] 표시는 서버가 붙인 시각이에요. 따로 답할 내용은 없어요.' }],
+            finishReason: { unified: first ? ('tool-calls' as const) : ('stop' as const), raw: undefined },
+            usage: { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } },
+            warnings: [],
+          } as never;
+        },
+      });
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words } });
+      await createTurnRunner({ model: () => model }, { features: { list: [automationFeature({ enabled: true, watchers: [mail] })], deps }, now: () => clock })(deps, userId, message.id);
+      return { said: await texts(userId), prompts };
+    };
+    const all = await turn('면접 메일 오면 알려줘', '면접 메일 오면 알려줘');
+    expect(all.prompts).toHaveLength(1);
+    expect(all.said).toHaveLength(1);
+
+    const more = await turn('면접 메일 오면 알려줘 그리고 고마워', '면접 메일 오면 알려줘');
+    expect(more.prompts).toHaveLength(2);
+    expect(more.said).toHaveLength(1);
+    // 도구 결과 뒤에 새로 온 말처럼 보이지 않게 「[지금]」 줄은 사용자 말 바로 뒤다.
+    expect(more.prompts[1]!.at(-1)!.role).toBe('tool');
+  });
 });
+
