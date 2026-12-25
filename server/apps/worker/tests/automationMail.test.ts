@@ -2,7 +2,7 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { automationEvents, automations, automationUsage, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
+import { automationEvents, automations, automationUsage, connectFlows, connections, events, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
 import { updateAutomation } from '@pickle/events';
 import { loadConnectSettings, NAVER_FLOW, type MailTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
@@ -124,6 +124,21 @@ describe('코드 거르기', () => {
 });
 
 describe('지메일', () => {
+  it('첫 확인이 끝나면 schedule.updated 를 한 번 보내고, 다음 확인에서는 보내지 않는다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, {}, { baselineAt: null });
+    const updates = async () =>
+      (await e.t.db.select().from(events).where(and(eq(events.userId, userId), eq(events.type, 'schedule.updated')))).filter((ev) => (ev.payload as { scheduleId: string }).scheduleId === a.id).length;
+    const run = async () => {
+      const list = await e.t.db.select().from(automations).where(eq(automations.id, a.id));
+      await commitCheck(deps, list, await mailWatcher.check(deps, { connection: await connectionOf(userId), automations: list }));
+    };
+    await run();
+    expect(await updates()).toBe(1);
+    await run();
+    expect(await updates()).toBe(1);
+  });
+
   it('첫 확인은 기준만 잡고, 새 메일 가운데 거르기를 넘은 것만 가린 신호가 된다. 위치는 신호와 같은 트랜잭션에서 나간다', async () => {
     const userId = await googleUser();
     const a = await automation(userId, { from: ['학교'] }, { baselineAt: null });

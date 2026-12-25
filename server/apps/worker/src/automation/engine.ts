@@ -210,6 +210,7 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
   const cards = new Map<string, () => Promise<void>>();
   const applied: { automation: AutomationRow; checked: Checked }[] = [];
   const events: string[] = [];
+  const baselined: AutomationRow[] = [];
   await deps.db.transaction(async (tx) => {
     const rows = loaded.length > 0 ? await tx.select().from(automations).where(inArray(automations.id, loaded.map((a) => a.id))).for('update') : [];
     await result.commit?.(tx);
@@ -227,6 +228,8 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
         ...(!checked.notChecked && !checked.pause && !checked.waiting && !row.baselineAt ? { baselineAt: now } : {}),
       };
       if (Object.keys(set).length > 0) await tx.update(automations).set(set).where(eq(automations.id, row.id));
+      // 컴퓨터로 보는 것은 다음 확인을 다시 적은 뒤에 `computerCheck` 가 알린다.
+      if (set.baselineAt && (checked.method ?? row.method) !== 'computer') baselined.push(row);
       for (const s of checked.signals) {
         const [event] = await tx
           .insert(automationEvents)
@@ -239,6 +242,8 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
       }
     }
   });
+  // 「확인 중」이 끝난 것을 열린 화면이 다시 읽는다.
+  for (const a of baselined) await updated(deps, a);
   for (const { automation, checked } of applied) {
     if (checked.first && !automation.baselineAt) await sayFirst(deps, automation, checked.first);
   }
