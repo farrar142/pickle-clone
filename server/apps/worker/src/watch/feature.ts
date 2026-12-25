@@ -1,0 +1,36 @@
+// 웹 지켜보기의 worker 모듈. `PAGE_FETCHER_URL` 이 없으면 확인하는 쪽이 없어 지켜보기를 만들지 않는다(명세 11 §16).
+import { DEFAULT_PROVIDER } from '@pickle/agent';
+import { users } from '@pickle/db';
+import { DEFAULT_TIME_ZONE, instantOf, wallTime } from '@pickle/protocol';
+import { eq } from 'drizzle-orm';
+import { automationMarks } from '../automation/dispatch.js';
+import { takeUsage } from '../automation/usage.js';
+import type { WorkerFeature } from '../feature.js';
+import { notifySchedule } from '../schedule/engine.js';
+import { pageFetcherOf } from './pageFetcher.js';
+import { webWatcher, type WatcherOptions } from './watcher.js';
+
+/** 값 뽑기의 사람당 하루 호출(명세 11 §6). 대표 계정은 다리(`bridge`)를 쓴다. */
+export const EXTRACTS_PER_DAY = { owner: 200, invited: 60 };
+const DAY = 24 * 60 * 60_000;
+
+export const EXTRACT_LIMIT_TEXT = '오늘 페이지를 읽을 수 있는 횟수를 다 써서 지켜보기를 내일까지 쉬어요';
+
+export const takeExtract: WatcherOptions['takeExtract'] = async (deps, automation) => {
+  const { userId } = automation;
+  const owner = (deps.router.providerFor?.(userId) ?? DEFAULT_PROVIDER) === 'bridge';
+  const now = deps.now();
+  if (await takeUsage(deps.db, { userId, automationId: null, kind: 'extract', max: owner ? EXTRACTS_PER_DAY.owner : EXTRACTS_PER_DAY.invited, now })) return { ok: true };
+  const [user] = await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
+  const timezone = user?.timezone ?? DEFAULT_TIME_ZONE;
+  const today = Math.floor(wallTime(now, timezone).getTime() / DAY) * DAY;
+  // 사람마다 하루 한 번만 알린다.
+  const clientId = `automation-extract-limit:${userId}:${new Date(today).toISOString().slice(0, 10)}`;
+  await notifySchedule(deps, { userId, scheduleId: automation.id, clientId, text: EXTRACT_LIMIT_TEXT, marks: automationMarks(automation) });
+  return { ok: false, resumeAt: instantOf(new Date(today + DAY), timezone) };
+};
+
+export function webWatchFeature(env: NodeJS.ProcessEnv): WorkerFeature {
+  const fetcher = pageFetcherOf(env);
+  return { name: 'webWatch', watchers: fetcher ? [webWatcher({ fetcher, takeExtract })] : [] };
+}

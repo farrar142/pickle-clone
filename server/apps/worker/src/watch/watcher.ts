@@ -1,7 +1,8 @@
 // 지켜보기 하나를 확인한다(명세 11 §9). 받기(`PageFetcher`)·열기(`PageReader`)는 어댑터고, 페이지 글은 읽는 모델에만 간다.
 // 앞 값·실패 수·robots 는 `watch_state` 에 적는다. 신호를 적고 알리는 것은 부르는 쪽이 한다.
-import type { PageFetchResult, WebTrigger } from '@pickle/protocol';
 import { material } from '@pickle/agent';
+import { triggerOf } from '@pickle/events';
+import type { PageFetchResult, WebTrigger } from '@pickle/protocol';
 import type { AutomationRow, Checked, Signal, WebWatcher } from '../automation/contract.js';
 import { maskKeepingValues } from '../connect/mask.js';
 import type { FeatureDeps } from '../feature.js';
@@ -226,7 +227,7 @@ export function webWatcher(o: WatcherOptions): WebWatcher {
         deps,
         o,
         automation,
-        trigger: automation.trigger as WebTrigger,
+        trigger: triggerOf(automation) as WebTrigger,
         state: structuredClone((automation.watchState ?? {}) as WatchState),
         first: !automation.baselineAt,
       };
