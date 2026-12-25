@@ -131,7 +131,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     userId: ctx.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}`, automationId: made.id, automationCard: 'made' },
+    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 1시간마다 확인해요' : ''}`, automationId: made.id, automationCard: 'made' },
     clientId: `automation:${made.id}`,
   });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';

@@ -256,3 +256,38 @@ describe.skipIf(!exe)('가짜 가게 — 실제 Chromium 에서', () => {
     await frame.getByRole('heading', { name: '결제 완료' }).waitFor();
   });
 });
+
+describe('가짜 가게 — 지켜보는 쪽', () => {
+  let shop: Awaited<ReturnType<typeof startDevShop>>;
+  beforeAll(async () => {
+    shop = await startDevShop({ port: 0 });
+  });
+  afterAll(() => shop.close());
+
+  const page = async (path: string) => {
+    const res = await fetch(shop.url + path);
+    return { status: res.status, type: res.headers.get('content-type'), html: await res.text() };
+  };
+  const change = (id: string, form: Record<string, string>) => fetch(`${shop.url}/__watch/${id}`, { method: 'POST', body: new URLSearchParams(form) });
+
+  it('값·재고·목록·답 상태를 id 마다 바꾼다', async () => {
+    expect((await page('/watch/product/a')).html).toContain('"price":60000');
+    await change('a', { price: '49000', stock: 'out' });
+    expect((await page('/watch/product/a')).html).toContain('OutOfStock');
+    const plain = await page('/watch/plain/a');
+    expect(plain.html).toContain('49,000원');
+    expect(plain.html).not.toContain('ld+json');
+    expect((await page('/watch/plain/b')).html).toContain('60,000원');
+    await change('a', { item: '<새 글>' });
+    expect((await page('/watch/board/a')).html).toContain('<li>&lt;새 글&gt;</li><li>첫 글</li>');
+    await change('a', { status: '429' });
+    expect((await page('/watch/product/a')).status).toBe(429);
+  });
+
+  it('robots.txt 가 /watch/private/ 를 막는다', async () => {
+    const robots = await page('/robots.txt');
+    expect(robots.type).toContain('text/plain');
+    expect(robots.html).toContain('Disallow: /watch/private/');
+    expect((await page('/watch/private/z')).status).toBe(200);
+  });
+});

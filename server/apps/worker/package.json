@@ -24,6 +24,7 @@
     "ai": "^7.1.16",
     "bullmq": "^5.58.0",
     "drizzle-orm": "^0.45.4",
+    "htmlparser2": "^12.0.0",
     "ioredis": "^5.6.1",
     "livekit-server-sdk": "^2.21.0",
     "mpg123-decoder": "^1.0.3",
