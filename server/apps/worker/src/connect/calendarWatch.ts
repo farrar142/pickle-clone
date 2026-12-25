@@ -13,6 +13,8 @@ export interface WatchedEvent {
   end: Date | null;
   allDay: boolean;
   updated: Date;
+  /** 일정이 생긴 때. 지운 일정에는 없을 수 있다(그러면 0). */
+  created: Date;
   /** 되풀이 묶음 자체다. 시각은 첫 회차의 것이다. */
   recurring: boolean;
   cancelled: boolean;
@@ -35,6 +37,7 @@ interface Item {
   start?: { date?: string; dateTime?: string };
   end?: { date?: string; dateTime?: string };
   updated?: string;
+  created?: string;
   recurringEventId?: string;
   recurrence?: string[];
   attendees?: Array<{ self?: boolean; responseStatus?: string }>;
@@ -46,7 +49,7 @@ interface Page {
   nextSyncToken?: string;
 }
 
-const ITEM = 'id,status,summary,start,end,updated,recurringEventId,recurrence,attendees(self,responseStatus)';
+const ITEM = 'id,status,summary,start,end,created,updated,recurringEventId,recurrence,attendees(self,responseStatus)';
 const PAGE = '2500';
 
 export function googleCalendarWatch(baseUrl: string, token: string, timeZone: string): CalendarWatch {
@@ -60,6 +63,7 @@ export function googleCalendarWatch(baseUrl: string, token: string, timeZone: st
     end: at(i.end),
     allDay: !!i.start?.date,
     updated: new Date(i.updated ?? 0),
+    created: new Date(i.created ?? 0),
     recurring: !!i.recurrence,
     cancelled: i.status === 'cancelled',
     declined: !!i.attendees?.some((a) => a.self && a.responseStatus === 'declined'),

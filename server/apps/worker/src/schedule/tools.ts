@@ -62,6 +62,7 @@ const ERRORS: Record<ScheduleErrorCode, string> = {
   version: '그새 바뀌었다. 다시 한다.',
   limit: `예약 한도를 넘어 하지 않았다(켜진 것 ${SCHEDULE_LIMITS.on}개, 스스로 만드는 것은 동시에 ${SCHEDULE_LIMITS.pickleOn}개·하루 ${SCHEDULE_LIMITS.pickleNewPerDay}개). 사용자에게 알린다.`,
   past: '지난 시각이라 하지 않았다. 새 시각을 사용자에게 묻는다.',
+  disconnected: '연결이 없어 하지 않았다.',
   revived: '사용자가 지웠거나 멈춘 것과 같아 만들지 않았다. 사용자가 다시 해 달라고 말했으면 create_schedule 로 사용자의 말을 옮겨 만든다.',
 };
 

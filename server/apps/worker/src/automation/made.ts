@@ -1,0 +1,79 @@
+// 자동화를 만들고 「만든 말풍선」을 내는 곳. 대화의 도구와, 연결 카드로 연결을 마친 뒤(명세 11 §4)가 함께 쓴다.
+import { and, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { connections, pendingActions } from '@pickle/db';
+import { createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
+import { automationCondition, type ConnectProvider } from '@pickle/protocol';
+import type { FeatureDeps } from '../feature.js';
+import { logFailure } from '@pickle/agent';
+
+/** 연결 카드에 맡겨 둔 부탁. 사용자의 말에서 이미 확인한 것만 담고 `until` 이 지나면 버린다. */
+export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string };
+export const PENDING_KEEP_MS = 24 * 60 * 60_000;
+
+export const sameAutomation = async (deps: FeatureDeps, userId: string, o: Pick<NewAutomation, 'instruction' | 'trigger' | 'action'>): Promise<boolean> =>
+  (await listAutomations(deps.db, userId)).some((a) => a.state === 'on' && a.instruction === o.instruction && a.action === o.action && JSON.stringify(triggerOf(a)) === JSON.stringify(o.trigger));
+
+export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation): Promise<AutomationRecord> {
+  const made = await createAutomation(deps.db, deps.redis, input, deps.now());
+  const trigger = input.trigger;
+  await postMessage(deps.db, deps.redis, {
+    userId: input.userId,
+    role: 'pickle',
+    kind: 'text',
+    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 1시간마다 확인해요' : ''}`, automationId: made.id, automationCard: 'made' },
+    clientId: `automation:${made.id}`,
+  });
+  return made;
+}
+
+const pendingOf = sql`${pendingActions.payload} ? 'automation'`;
+const without = sql`${pendingActions.payload} - 'automation'`;
+
+/** [provider] 의 열린 연결 카드에 맡긴 부탁을 꺼낸다. 꺼낸 것은 카드에서 지워 한 번만 만든다. */
+export async function takePending(deps: FeatureDeps, userId: string, provider: ConnectProvider): Promise<PendingAutomation[]> {
+  return deps.db.transaction(async (tx) => {
+    const rows = await tx
+      .select({ id: pendingActions.id, payload: pendingActions.payload })
+      .from(pendingActions)
+      .where(and(eq(pendingActions.userId, userId), eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${provider}`, pendingOf))
+      .orderBy(pendingActions.createdAt)
+      .for('update');
+    if (rows.length === 0) return [];
+    await tx.update(pendingActions).set({ payload: without }).where(inArray(pendingActions.id, rows.map((r) => r.id)));
+    return rows.map((r) => (r.payload as { automation: PendingAutomation }).automation).filter((p) => Date.parse(p.until) > deps.now().getTime());
+  });
+}
+
+/** 닫았거나 하루가 지난 카드의 부탁을 버린다. */
+export async function dropStalePending(deps: FeatureDeps): Promise<void> {
+  await deps.db
+    .update(pendingActions)
+    .set({ payload: without })
+    .where(and(eq(pendingActions.kind, 'connect'), pendingOf, or(ne(pendingActions.state, 'open'), lte(sql`(${pendingActions.payload}->'automation'->>'until')::timestamptz`, deps.now().toISOString()))));
+}
+
+async function makeOne(deps: FeatureDeps, userId: string, p: PendingAutomation): Promise<void> {
+  const { until: _until, ...request } = p;
+  const rows = await deps.db.select({ provider: connections.provider, mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
+  const unread = p.trigger.type === 'mail' && !rows.some((r) => r.mailOn) ? '메일' : (p.trigger.type === 'calendar' || p.action === 'event_card') && !rows.some((r) => r.provider === 'google' && r.calendarOn) ? '일정' : null;
+  const say = (text: string) => postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `automation-pending:${p.until}` });
+  if (unread) return void (await say(`${unread} 읽기를 허용하지 않아 자동화는 만들지 않았어요: ${p.instruction}`));
+  if (await sameAutomation(deps, userId, p)) return;
+  try {
+    await createAndAnnounce(deps, { ...request, userId, title: p.instruction });
+  } catch (e) {
+    if (!(e instanceof ScheduleError)) throw e;
+    await say(`자동화를 만들지 못했어요. ${e.said ?? e.message}`);
+  }
+}
+
+/** 연결을 마친 뒤 부른다. 실패해도 연결의 마무리는 이어 간다. */
+export async function makePending(deps: FeatureDeps, userId: string, pending: readonly PendingAutomation[]): Promise<void> {
+  for (const p of pending) {
+    try {
+      await makeOne(deps, userId, p);
+    } catch (e) {
+      logFailure('automation_pending_failed', { userId }, e);
+    }
+  }
+}

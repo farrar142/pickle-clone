@@ -29,6 +29,8 @@ interface Told {
 
 interface CalendarState {
   token?: string;
+  /** `token` 을 받은 확인의 때. 이 뒤에 생긴 일정은 새로 잡힌 것이다. */
+  checkedAt?: string;
   /** 자동화마다 알린 일정. */
   told?: Record<string, Told[]>;
   refused?: number;
@@ -72,7 +74,18 @@ async function addedByPickle(deps: FeatureDeps, userId: string, ids: string[]): 
 }
 
 /** `changed` 의 신호. 되풀이 일정은 묶음 하나에 한 번이다. */
-function changedSignals(connectionId: string, a: AutomationRow, events: WatchedEvent[], timeZone: string): Signal[] {
+function changedSignals(connectionId: string, a: AutomationRow, events: WatchedEvent[], o: { timeZone: string; since?: string; told: Told[] }): Signal[] {
+  const { timeZone } = o;
+  /** 앞 확인 뒤에 생긴 일정. 자동화의 기준보다 먼저 있던 것은 새 것이 아니다. */
+  const fresh = (e: WatchedEvent) => e.created.getTime() > Math.max(a.baselineAt!.getTime(), Date.parse(o.since ?? '') || 0);
+  const said = (e: WatchedEvent): string => {
+    if (e.cancelled) return `일정이 취소됐어요 — ${titleText(e.title)}`;
+    const when = e.start && !e.recurring ? eventWhen(e.start, e.allDay, timeZone) : null;
+    // 앞 시각은 미리 알림이 적어 둔 것만 있다.
+    const was = o.told.find((t) => t.id === e.id);
+    if (was && when && Date.parse(was.start) !== e.start!.getTime()) return `일정이 옮겨졌어요 — ${titleText(e.title)} ${eventWhen(new Date(was.start), was.allDay, timeZone)} → ${when}`;
+    return `${fresh(e) ? '새 일정이 잡혔어요' : '일정이 바뀌었어요'} — ${titleText(e.title)}${when ? ` ${when}` : ''}`;
+  };
   const series = new Map<string, WatchedEvent>();
   for (const e of events) {
     if (!a.baselineAt || e.declined || e.updated < a.baselineAt || !named(e.title, triggerOfCalendar(a).words)) continue;
@@ -82,9 +95,7 @@ function changedSignals(connectionId: string, a: AutomationRow, events: WatchedE
   }
   return [...series].map(([key, e]) => ({
     dedupeKey: `calendar:${connectionId}:${key}:${e.updated.toISOString()}`,
-    summary: e.cancelled
-      ? `일정이 취소됐어요 — ${titleText(e.title)}`
-      : `일정이 바뀌었어요 — ${titleText(e.title)}${e.start && !e.recurring ? ` ${eventWhen(e.start, e.allDay, timeZone)}` : ''}`,
+    summary: said(e),
     ...(e.start && !e.recurring ? { eventAt: e.start } : {}),
   }));
 }
@@ -120,7 +131,7 @@ async function beforeSignals(
     if (!e || e.cancelled || e.declined || !e.start) {
       await tell(`calendar-cancel:${connectionId}:${t.id}:${t.start}`, `${e?.title ? `${titleText(e.title)} 일정이` : '알려 드린 일정이'} 취소됐어요`, was);
     } else if (e.start.getTime() !== was.getTime()) {
-      await tell(`calendar-moved:${connectionId}:${t.id}:${e.start.toISOString()}`, `${titleText(e.title)} 일정이 옮겨졌어요 — ${eventWhen(e.start, e.allDay, timeZone)}`, e.start);
+      await tell(`calendar-moved:${connectionId}:${t.id}:${e.start.toISOString()}`, `${titleText(e.title)} 일정이 옮겨졌어요 — ${eventWhen(was, t.allDay, timeZone)} → ${eventWhen(e.start, e.allDay, timeZone)}`, e.start);
       // 새 때가 벌써 알릴 때 안쪽이면 이것으로 알린 것이다. 아니면 그때 다시 알린다.
       if (alertAt(e.start, e.allDay, trigger.minutes, timeZone).getTime() <= now) told.set(t.id, { id: t.id, start: e.start.toISOString(), allDay: e.allDay });
     } else {
@@ -169,6 +180,7 @@ export const calendarWatcher: ConnectionWatcher = {
         // 보고 있던 자동화가 하나도 없으면 남은 위치를 잇지 않고 지금부터 본다.
         const got = await watch.changes(changed.some((a) => a.baselineAt) ? (state.token ?? null) : null);
         next.token = got.token;
+        next.checkedAt = now.toISOString();
         const mine = await addedByPickle(deps, connection.userId, got.events.map((e) => e.id));
         events = got.events.filter((e) => !mine.has(e.id));
       }
@@ -176,7 +188,7 @@ export const calendarWatcher: ConnectionWatcher = {
       const coming = before.length > 0 ? await watch.list(now, new Date(now.getTime() + furthest * MINUTE + DAY)) : [];
 
       const results = [];
-      for (const a of changed) results.push({ automationId: a.id, signals: changedSignals(connection.id, a, events, timeZone), waiting: null });
+      for (const a of changed) results.push({ automationId: a.id, signals: changedSignals(connection.id, a, events, { timeZone, since: state.checkedAt, told: Object.values(state.told ?? {}).flat() }), waiting: null });
       for (const a of before) {
         // 첫 확인은 기준만 잡는다. 벌써 알릴 때가 지난 것은 다음 확인에서 알린다.
         if (!a.baselineAt) {
@@ -195,7 +207,7 @@ export const calendarWatcher: ConnectionWatcher = {
           delete value.told![a.id];
           if (state.told?.[a.id]) value.told![a.id] = state.told[a.id]!;
         }
-        if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) value.token = state.token;
+        if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) Object.assign(value, { token: state.token, checkedAt: state.checkedAt });
         await save(value)(tx);
         // 미리 알림은 시작이 지나면 못 보내므로 다음 간격을 기다리지 않는다.
         const again = dropped.filter((d) => d.on).map((d) => d.before.id);

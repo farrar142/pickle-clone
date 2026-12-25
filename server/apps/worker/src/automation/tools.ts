@@ -1,10 +1,9 @@
 // 대화의 자동화 도구(명세 11 §4). 모델이 낸 조건은 사용자의 말에 있는 것만 받는다.
-import { and, eq, ne } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import { AUTOMATION_GUIDE, automationToolSet, CREATE_AUTOMATION, DELETE_AUTOMATION, type AgentCall, type AutomationKind } from '@pickle/agent';
-import { connections } from '@pickle/db';
 import {
-  createAutomation,
   listAutomations,
+  missingConnection,
   optionsOf,
   postMessage,
   publishEnvelope,
@@ -20,6 +19,7 @@ import { CARD } from '../connect/link.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import { joinMarks, NO_MARKS } from '../marks.js';
+import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, type PendingAutomation } from './made.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
@@ -35,7 +35,15 @@ const ERRORS: Record<ScheduleErrorCode, string> = {
   limit: '자동화 한도를 넘어 하지 않았다(예약과 합쳐 켜진 것 10개, 주기 자동화는 하루 합쳐 20번). 사용자에게 알린다.',
   past: '지난 시각이라 하지 않았다.',
   revived: '사용자가 지운 것과 같아 만들지 않았다.',
+  disconnected: '연결이 없어 켜지 않았다.',
 };
+
+/** 모델이 고쳐 다시 부를 수 없는 거절. 서버가 그대로 말한다. */
+const HOURS_TEXT = '몇 시간마다는 2~12시간 간격만 돼요.';
+const MINUTES_TEXT = '일정 알림은 5분 전부터 7일 전까지만 돼요.';
+const KIND_TEXT = '지금은 그 종류의 자동화를 만들 수 없어요.';
+const KNOWN_KINDS = ['cycle', 'mail', 'calendar', 'web'];
+const badHours = (h: unknown): boolean => Number.isInteger(h) && ((h as number) < 2 || (h as number) > 12);
 
 /** 사용자 말에 통째로 적힌 https 주소. */
 export function saidUrls(said: readonly string[]): Set<string> {
@@ -57,11 +65,11 @@ const words = (value: unknown, quoted: string): string[] | null => {
 };
 
 /** 모델이 낸 `trigger` 를 사용자의 말과 맞춘다. 틀리면 모델에 돌려줄 까닭. */
-export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], quoted: string, said: readonly string[]): { ok: true; trigger: AutomationTrigger } | { ok: false; error: string } {
-  const bad = (error: string) => ({ ok: false as const, error });
+export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], quoted: string, said: readonly string[]): { ok: true; trigger: AutomationTrigger } | { ok: false; error: string; say?: string } {
+  const bad = (error: string, say?: string) => ({ ok: false as const, error, ...(say ? { say } : {}) });
   const t = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const type = kinds.find((k) => k === t.type);
-  if (!type) return bad('그 종류의 자동화는 만들 수 없다.');
+  if (!type) return bad('그 종류의 자동화는 만들 수 없다.', KNOWN_KINDS.includes(t.type as string) ? KIND_TEXT : undefined);
   const about = typeof t.about === 'string' && t.about.trim() ? t.about.trim() : undefined;
   if (about && !quoted.includes(about)) return bad('about 은 quotes 안의 글이어야 한다.');
   const meaning = about ? { about } : {};
@@ -69,7 +77,7 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   if (type === 'cycle') {
     if (t.every === 'weekdays') return typeof t.time === 'string' && TIME.test(t.time) ? { ok: true, trigger: { type, every: 'weekdays', time: t.time } } : bad('time(HH:MM)이 필요하다. 말에 없으면 사용자에게 묻는다.');
     if (t.every === 'hours' && Number.isInteger(t.hours) && (t.hours as number) >= 2 && (t.hours as number) <= 12) return { ok: true, trigger: { type, every: 'hours', hours: t.hours as number } };
-    return bad('cycle 은 every=weekdays(time) 또는 every=hours(hours 2~12)다.');
+    return bad('cycle 은 every=weekdays(time) 또는 every=hours(hours 2~12)다.', t.every === 'hours' && badHours(t.hours) ? HOURS_TEXT : undefined);
   }
   if (type === 'mail') {
     const from = words(t.from, quoted);
@@ -82,7 +90,7 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
     const minutes = t.minutes;
     return t.when === 'before' && Number.isInteger(minutes) && (minutes as number) >= 5 && (minutes as number) <= 10_080
       ? { ok: true, trigger: { type, when: 'before', minutes: minutes as number, words: list } }
-      : bad('calendar 는 when=before(minutes 5~10080) 또는 when=changed 다.');
+      : bad('calendar 는 when=before(minutes 5~10080) 또는 when=changed 다.', t.when === 'before' && Number.isInteger(minutes) ? MINUTES_TEXT : undefined);
   }
   const url = typeof t.url === 'string' ? t.url.trim() : '';
   if (!url || !URL.canParse(url) || !saidUrls(said).has(url)) return bad('url 은 사용자가 직접 적은 https 주소 전체여야 한다. 없으면 사용자에게 주소를 묻는다.');
@@ -93,13 +101,16 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...meaning } };
 }
 
-/** 메일·일정을 볼 연결이 없으면 띄울 연결. 일정은 구글에만 있다. */
-async function missingProvider(deps: FeatureDeps, userId: string, trigger: AutomationTrigger, action: AutomationAction): Promise<ConnectProvider | null> {
-  const needsCalendar = trigger.type === 'calendar' || action === 'event_card';
-  if (trigger.type !== 'mail' && !needsCalendar) return null;
-  const rows = await deps.db.select({ provider: connections.provider }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
-  if (needsCalendar && !rows.some((r) => r.provider === 'google')) return 'google';
-  return rows.length === 0 ? 'google' : null;
+/** 서버가 직접 말하고 차례를 끝낸다: 모델의 말이 만든 것·켠 것처럼 읽히지 않게. */
+async function refuse(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, text: string): Promise<ChatToolResult> {
+  const clientId = `automation-refused:${ctx.messageId}:${createHash('sha256').update(text).digest('hex').slice(0, 8)}`;
+  await postMessage(deps.db, deps.redis, { userId: ctx.userId, role: 'pickle', kind: 'text', body: { text }, clientId });
+  return { call, ok: false, noticed: true, endsTurn: true, text };
+}
+
+async function connectCard(deps: FeatureDeps, userId: string, provider: ConnectProvider, automation?: PendingAutomation): Promise<void> {
+  const envs = await deps.db.transaction((tx) => createConnectCardTx(tx, { userId, payload: { provider, ...(automation ? { automation } : {}) }, ...CARD[provider] }));
+  for (const env of envs) await publishEnvelope(deps.redis, userId, env);
 }
 
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i: Record<string, unknown>, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
@@ -108,32 +119,24 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   const what = instructionOf(i.quotes, said);
   if (!what.ok) return fail(what.error);
   const found = triggerFrom(i.trigger, kinds, what.text, said);
-  if (!found.ok) return fail(found.error);
+  if (!found.ok) return found.say ? refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${found.say}`) : fail(found.error);
   const trigger = found.trigger;
   const action: AutomationAction = i.action === 'task' ? 'task' : i.action === 'event_card' && trigger.type === 'mail' ? 'event_card' : 'notify';
-  const provider = await missingProvider(deps, ctx.userId, trigger, action);
-  if (provider) {
-    const envs = await deps.db.transaction((tx) => createConnectCardTx(tx, { userId: ctx.userId, payload: { provider }, ...CARD[provider] }));
-    for (const env of envs) await publishEnvelope(deps.redis, ctx.userId, env);
-    return { call, ok: true, noticed: true, endsTurn: true, text: '연결이 없어 자동화를 만들지 않고 연결 카드를 띄웠다.' };
-  }
-  const same = (await listAutomations(deps.db, ctx.userId)).find((a) => a.state === 'on' && a.instruction === what.text && a.action === action && JSON.stringify(triggerOf(a)) === JSON.stringify(trigger));
-  if (same) return { call, ok: true, text: '같은 자동화가 이미 있어 새로 만들지 않았다.', fallback: '이미 켜 둔 일이에요.' };
-
   const o = (i.options && typeof i.options === 'object' ? i.options : {}) as Record<string, unknown>;
   const onceByDefault = trigger.type === 'web' && (trigger.watch === 'stock' || (trigger.watch === 'price' && trigger.below !== undefined));
   const options = {
     repeat: o.repeat === 'once' || o.repeat === 'every' ? (o.repeat as 'once' | 'every') : onceByDefault ? ('once' as const) : ('every' as const),
     ringAtNight: o.ringAtNight === true && NIGHT.test(what.text),
   };
-  const made = await createAutomation(deps.db, deps.redis, { userId: ctx.userId, title: what.text, instruction: what.text, trigger, action, options, ...ctx.marks }, deps.now());
-  await postMessage(deps.db, deps.redis, {
-    userId: ctx.userId,
-    role: 'pickle',
-    kind: 'text',
-    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 1시간마다 확인해요' : ''}`, automationId: made.id, automationCard: 'made' },
-    clientId: `automation:${made.id}`,
-  });
+  const request = { instruction: what.text, trigger, action, options, ...ctx.marks };
+  const provider = await missingConnection(deps.db, ctx.userId, trigger, action);
+  if (provider) {
+    await connectCard(deps, ctx.userId, provider, { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() });
+    return { call, ok: true, noticed: true, endsTurn: true, text: '연결이 없어 자동화를 아직 만들지 않고 연결 카드를 띄웠다. 연결하면 서버가 만든다.' };
+  }
+  if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: '같은 자동화가 이미 있어 새로 만들지 않았다.', fallback: '이미 켜 둔 일이에요.' };
+
+  const made = await createAndAnnounce(deps, { userId: ctx.userId, title: what.text, ...request });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id })}\n${NOTICE_SENT_TEXT}${computer}` };
 }
@@ -141,6 +144,8 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
   const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '자동화는 바꾸지 못했어요. 다시 말해 주세요.' });
+  // 다시 켜기·고치기에서 거절되면 그 자동화의 것을 적어 둔다.
+  let changing: { row: AutomationRecord; patch: Omit<AutomationPatch, 'version'> } | undefined;
   try {
     if (call.name === CREATE_AUTOMATION) return await make(deps, ctx, call, i, kinds);
     const quote = typeof i.quote === 'string' ? i.quote.trim() : '';
@@ -164,6 +169,8 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     else if (typeof i.hours === 'number') patch.cycle = { hours: i.hours };
     if (typeof i.below === 'number') patch.below = i.below;
     if (Object.keys(patch).length === 0) return fail('바꿀 것이 없다. state·quotes·time·hours·below 가운데 하나를 준다.');
+    if (patch.cycle && 'hours' in patch.cycle && badHours(patch.cycle.hours)) return refuse(deps, ctx, call, `바꾸지 못했어요. ${HOURS_TEXT}`);
+    changing = { row, patch };
     const saved = await updateAutomation(deps.db, deps.redis, { ...mine, ...patch }, deps.now());
     return {
       call,
@@ -172,8 +179,15 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
       fallback: patch.state === 'paused' ? '자동화를 멈췄어요.' : '자동화를 고쳤어요.',
     };
   } catch (e) {
-    if (e instanceof ScheduleError) return fail(ERRORS[e.code]);
-    throw e;
+    if (!(e instanceof ScheduleError)) throw e;
+    if (e.code !== 'limit' && e.code !== 'disconnected') return fail(ERRORS[e.code]);
+    const what = !changing ? '자동화를 만들지 못했어요.' : changing.patch.state === 'on' ? '다시 켜지 못했어요.' : '바꾸지 못했어요.';
+    const out = await refuse(deps, ctx, call, `${what} ${e.message}`);
+    if (e.code === 'disconnected' && changing) {
+      const provider = await missingConnection(deps.db, ctx.userId, triggerOf(changing.row), changing.row.action);
+      if (provider) await connectCard(deps, ctx.userId, provider);
+    }
+    return out;
   }
 }
 

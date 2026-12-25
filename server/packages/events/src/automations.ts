@@ -1,7 +1,7 @@
 // 자동화를 만들고 고치고 지우는 곳(명세 11 §4·§6·§14). api(`/v1/automations`)와 worker(대화의 도구)가 함께 쓴다.
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
-import { automationEvents, automations, scheduleRuns, schedules, type Db, type DbExecutor, loginBlocks, vaultItems } from '@pickle/db';
+import { automationEvents, automations, connections, scheduleRuns, schedules, type Db, type DbExecutor, loginBlocks, vaultItems } from '@pickle/db';
 import {
   automationCondition,
   cycleRunsPerDay,
@@ -10,16 +10,15 @@ import {
   type AutomationOptions,
   type AutomationPatch,
   type AutomationTrigger,
+  type ConnectProvider,
   type WireAutomation,
   type WireAutomationRun,
 } from '@pickle/protocol';
 import { publishEvent } from './bus.js';
-import { INSTRUCTION_MAX, lockScheduleOwner, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './schedules.js';
+import { CYCLE_DAILY_MAX, CYCLE_LIMIT_TEXT, INSTRUCTION_MAX, lockScheduleOwner, ON_LIMIT_TEXT, ScheduleError, SCHEDULE_LIMITS, UNFINISHED_RUNS } from './schedules.js';
 
 export type AutomationRecord = typeof automations.$inferSelect;
 
-/** 주기 자동화와 예약의 하루 합의 상한(명세 11 §4). */
-export const CYCLE_DAILY_MAX = 20;
 export const AUTOMATION_RUNS_MAX = 30;
 const CYCLE_HOURS = { min: 2, max: 12 };
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -51,6 +50,15 @@ export function toWireAutomation(a: AutomationRecord): WireAutomation {
   };
 }
 
+/** 메일·일정을 볼 연결이 없으면 필요한 연결. 일정은 구글에만 있다. 끊는 중인 것은 없는 것이다. */
+export async function missingConnection(tx: DbExecutor, userId: string, trigger: AutomationTrigger, action: AutomationAction): Promise<ConnectProvider | null> {
+  const needsCalendar = trigger.type === 'calendar' || action === 'event_card';
+  if (trigger.type !== 'mail' && !needsCalendar) return null;
+  const rows = await tx.select({ provider: connections.provider }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
+  if (needsCalendar && !rows.some((r) => r.provider === 'google')) return 'google';
+  return rows.length === 0 ? 'google' : null;
+}
+
 /** 켠 것(예약 + 자동화, 브리핑 제외)과 주기의 하루 합을 본다. 같은 사용자 잠금 안에서 부른다. `adding` 은 새로 켜는 것의 하루 횟수. */
 export async function assertOnRoom(tx: DbExecutor, userId: string, adding: { cyclePerDay: number; schedule: boolean }, except?: string): Promise<void> {
   const [plain] = await tx
@@ -61,10 +69,10 @@ export async function assertOnRoom(tx: DbExecutor, userId: string, adding: { cyc
     .select({ trigger: automations.trigger })
     .from(automations)
     .where(and(eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt), ...(except ? [ne(automations.id, except)] : [])));
-  if (plain!.n + own.length >= SCHEDULE_LIMITS.on) throw new ScheduleError('limit');
+  if (plain!.n + own.length >= SCHEDULE_LIMITS.on) throw new ScheduleError('limit', ON_LIMIT_TEXT);
   const cycles = own.reduce((n, a) => n + cycleRunsPerDay(a.trigger as AutomationTrigger), adding.cyclePerDay);
   // 주기가 없으면 예약은 지금처럼 켠 개수만 본다.
-  if (cycles > 0 && cycles + plain!.n + (adding.schedule ? 1 : 0) > CYCLE_DAILY_MAX) throw new ScheduleError('limit');
+  if (cycles > 0 && cycles + plain!.n + (adding.schedule ? 1 : 0) > CYCLE_DAILY_MAX) throw new ScheduleError('limit', CYCLE_LIMIT_TEXT);
 }
 
 /** 그날(`slot` 의 날짜) 돌았거나 도는 실행의 수. 예약과 자동화를 합친다. */
@@ -184,6 +192,8 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
     if (o.ringAtNight !== undefined) set.options = { ...optionsOf(row), ringAtNight: o.ringAtNight };
     const state = o.state ?? row.state;
     const resumed = state === 'on' && row.state !== 'on';
+    // 연결이 없으면 켜도 다음 확인에서 다시 멈춘다.
+    if (resumed && (await missingConnection(tx, o.userId, trigger, row.action))) throw new ScheduleError('disconnected');
     if (state === 'on' && (resumed || o.cycle !== undefined)) {
       await assertOnRoom(tx, o.userId, { cyclePerDay: cycleRunsPerDay(trigger), schedule: false }, row.id);
       set.nextCheckAt = firstCheckAt(trigger, timezone, now);

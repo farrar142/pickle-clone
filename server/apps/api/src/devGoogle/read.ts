@@ -86,6 +86,7 @@ async function addMail(req: IncomingMessage, res: ServerResponse): Promise<void>
 
 /** 켜진 뒤에 넣거나 바꾼 일정. 그 계정에만 보인다. */
 interface AddedEvent {
+  created?: string;
   id: string;
   status: string;
   summary?: string;
@@ -109,7 +110,8 @@ async function putEvent(req: IncomingMessage, res: ServerResponse): Promise<void
   for await (const chunk of req) text += String(chunk);
   const i = JSON.parse(text) as Partial<AddedEvent> & { account: string; id: string };
   const key = `${i.account}:${i.id}`;
-  events.set(key, { status: 'confirmed', ...events.get(key), ...i, updated: new Date().toISOString(), seq: ++eventSeq });
+  const now = new Date().toISOString();
+  events.set(key, { status: 'confirmed', created: now, ...events.get(key), ...i, updated: now, seq: ++eventSeq });
   json(res, 200, { id: i.id });
 }
 

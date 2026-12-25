@@ -12,7 +12,7 @@ import { verifyAccessToken } from '../session.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const RUNS_MAX = 30;
 
-const STATUS: Record<ScheduleError['code'], number> = { invalid: 400, past: 400, not_found: 404, version: 409, limit: 409, revived: 409 };
+const STATUS: Record<ScheduleError['code'], number> = { invalid: 400, past: 400, not_found: 404, version: 409, limit: 409, revived: 409, disconnected: 409 };
 const notFound = () => new ApiError(404, 'not_found', '찾을 수 없어요.');
 const invalid = () => new ApiError(400, 'invalid_request', '요청이 올바르지 않아요.');
 

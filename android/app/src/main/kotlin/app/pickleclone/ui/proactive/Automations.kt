@@ -42,6 +42,7 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Automation
 import app.pickleclone.protocol.AutomationRun
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.automationLogin
 import app.pickleclone.protocol.automationRuns
@@ -109,6 +110,7 @@ private fun actionText(action: String): String? = when (action) {
 internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: Int, reload: () -> Unit, onEdit: () -> Unit, onDeleted: () -> Unit) {
     val scope = rememberCoroutineScope()
     var error by remember { mutableStateOf<String?>(null) }
+    var needsConnection by remember(a.id) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var runs by remember(a.id) { mutableStateOf<List<AutomationRun>?>(null) }
@@ -125,9 +127,11 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
         if (busy) return
         busy = true
         error = null
+        needsConnection = false
         scope.launch {
             val r = server.sessions.authorized(call)
             busy = false
+            needsConnection = (r as? ApiResult.Failure)?.error?.code == "disconnected"
             if (r is ApiResult.Ok) {
                 done()
             } else {
@@ -150,6 +154,13 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
                 Text(a.instruction, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             error?.let { ErrorBox(it) }
+            if (needsConnection) {
+                // 일정은 구글에만 있다.
+                val mailOnly = a.triggerType == "mail" && a.action != "event_card"
+                for (provider in listOfNotNull(ConnectRequest.GOOGLE, ConnectRequest.NAVER.takeIf { mailOnly && NAVER_CONNECT_READY })) {
+                    PickleButton(stringResource(R.string.connect_consent_title, stringResource(providerName(provider))), { server.connect.open(ConnectRequest(provider)) }, Modifier.fillMaxWidth(), ButtonKind.Outline)
+                }
+            }
             val toggle = when (a.state) {
                 "on" -> R.string.schedules_pause to "paused"
                 "paused" -> R.string.schedules_resume to "on"
