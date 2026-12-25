@@ -1,0 +1,245 @@
+// 지켜보기 하나를 확인한다(명세 11 §9). 받기(`PageFetcher`)·열기(`PageReader`)는 어댑터고, 페이지 글은 읽는 모델에만 간다.
+// 앞 값·실패 수·robots 는 `watch_state` 에 적는다. 신호를 적고 알리는 것은 부르는 쪽이 한다.
+import type { PageFetchResult, WebTrigger } from '@pickle/protocol';
+import { material } from '@pickle/agent';
+import type { AutomationRow, Checked, Signal, WebWatcher } from '../automation/contract.js';
+import { maskKeepingValues } from '../connect/mask.js';
+import type { FeatureDeps } from '../feature.js';
+import { extractWithReader } from './extract.js';
+import { judge, type Change, type Found, type Memory } from './judge.js';
+import { looksLikeLogin, pageHash, readPage, type Page } from './page.js';
+import type { PageFetcher } from './pageFetcher.js';
+import type { PageRead, PageReader } from './pageReader.js';
+import { robotsAllow, robotsRules, type RobotsRule } from './robots.js';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** 글만 1시간, 컴퓨터 3시간. */
+export const WATCH_EVERY = { fetch: HOUR, computer: 3 * HOUR };
+const CONFIRM_AFTER = MINUTE;
+/** 우리 쪽이 바빠 못 본 것은 곧 다시 본다. */
+const RETRY_AFTER = 5 * MINUTE;
+const STRIKES_MAX = 5;
+const FIRST_STRIKES_MAX = 3;
+const GONE_MAX = 2;
+const JITTER = 10 * MINUTE;
+
+export interface WatchState {
+  memory?: Memory;
+  /** 판정을 끝낸 페이지의 해시. 같으면 모델을 부르지 않는다. */
+  hash?: string;
+  pendingHash?: string;
+  strikes?: number;
+  gone?: number;
+  /** 429 로 벌린 간격. */
+  backoffMs?: number;
+  /** origin 마다 하루. */
+  robots?: Record<string, { at: number; rules: RobotsRule[] }>;
+}
+
+export interface WatcherOptions {
+  fetcher: PageFetcher;
+  /** 작업 컴퓨터로 열기(#891). */
+  reader?: PageReader;
+  /** 값 뽑기 하루 한도(§6). 다 썼으면 알리고 다시 볼 때를 준다. */
+  takeExtract(deps: FeatureDeps, automation: AutomationRow): Promise<{ ok: true } | { ok: false; resumeAt: Date }>;
+}
+
+type Result = Omit<Checked, 'automationId' | 'watchState'>;
+/** 이번 확인은 여기서 끝난다. */
+type Stop = { stop: Result };
+
+interface Run {
+  deps: FeatureDeps;
+  o: WatcherOptions;
+  automation: AutomationRow;
+  trigger: WebTrigger;
+  state: WatchState;
+  first: boolean;
+}
+
+const after = (run: Run, ms: number) => new Date(run.deps.now().getTime() + ms);
+
+/** 실패 1회. 첫 확인은 세 번, 그 뒤는 다섯 번 이어지면 멈춘다. */
+function strike(run: Run): Result {
+  run.state.strikes = (run.state.strikes ?? 0) + 1;
+  const max = run.first ? FIRST_STRIKES_MAX : STRIKES_MAX;
+  return { signals: [], notChecked: true, ...(run.state.strikes >= max ? { pause: run.first ? ('unreadable' as const) : ('failures' as const) } : {}) };
+}
+
+const paused = (pause: NonNullable<Result['pause']>): Result => ({ signals: [], notChecked: true, pause });
+const later = (run: Run, ms: number): Result => ({ signals: [], notChecked: true, nextCheckAt: after(run, ms) });
+
+/** 받지 못했거나 2xx 가 아닌 답. */
+function refused(run: Run, res: PageFetchResult): Result {
+  if (!res.ok) {
+    if (res.reason === 'rate' || res.reason === 'busy' || res.reason === 'unavailable') return later(run, Math.max((res.retryAfterSeconds ?? 0) * 1000, RETRY_AFTER));
+    if (res.reason === 'url' || res.reason === 'blocked') return paused('blocked');
+    return strike(run);
+  }
+  if (res.status === 429) {
+    const wait = res.retryAfterSeconds ? res.retryAfterSeconds * 1000 : (run.state.backoffMs ?? WATCH_EVERY.fetch) * 2;
+    run.state.backoffMs = Math.min(wait, DAY);
+    return later(run, run.state.backoffMs);
+  }
+  if (res.status === 404 || res.status === 410) {
+    run.state.gone = (run.state.gone ?? 0) + 1;
+    return run.state.gone >= GONE_MAX ? paused('gone') : { signals: [], notChecked: true };
+  }
+  if (res.status === 403) return paused('blocked');
+  return strike(run);
+}
+
+/** 그 주소를 robots.txt 가 허락하는가. `robots.txt` 가 없으면(4xx) 허락, 받지 못하면 이번에는 보지 않는다(RFC 9309). */
+async function robots(run: Run, url: string): Promise<{ allowed: boolean } | Stop> {
+  const { origin } = new URL(url);
+  const now = run.deps.now().getTime();
+  let found = run.state.robots?.[origin];
+  if (!found || now - found.at >= DAY) {
+    const res = await run.o.fetcher.fetch(`${origin}/robots.txt`, run.automation.userId);
+    const none = res.ok ? res.status >= 400 && res.status < 500 && res.status !== 429 : res.reason === 'type' || res.reason === 'size';
+    if (!none && !(res.ok && res.status >= 200 && res.status < 300)) return { stop: refused(run, res) };
+    found = { at: now, rules: res.ok && !none ? robotsRules(res.text) : [] };
+    // 넘겨짚기로 다녀온 곳까지 두 곳만 둔다.
+    run.state.robots = Object.fromEntries([...Object.entries(run.state.robots ?? {}).filter(([o]) => o !== origin).slice(-1), [origin, found]]);
+  }
+  return { allowed: robotsAllow(found.rules, url) };
+}
+
+type Fetched = { page: Page } | Stop | 'computer';
+
+/** 글만 받는다. 컴퓨터로 봐야 하는 페이지면 `computer`. */
+async function fetched(run: Run): Promise<Fetched> {
+  const url = run.trigger.url;
+  // 로그인해서 보는 페이지는 robots 를 따르지 않고 컴퓨터로 본다. 막힌 공개 페이지는 컴퓨터로도 보지 않는다.
+  const blocked = async (): Promise<Fetched> => ((await run.o.reader?.hasLogin({ automation: run.automation, url })) ? 'computer' : { stop: paused('robots') });
+  const before = await robots(run, url);
+  if ('stop' in before) return before;
+  if (!before.allowed) return blocked();
+  const res = await run.o.fetcher.fetch(url, run.automation.userId);
+  if (!res.ok || res.status < 200 || res.status >= 300) {
+    if (res.ok && res.status === 403 && run.o.reader) return 'computer';
+    return { stop: refused(run, res) };
+  }
+  if (res.url !== url) {
+    const there = await robots(run, res.url);
+    if ('stop' in there) return there;
+    if (!there.allowed) return blocked();
+  }
+  const page = readPage(res.text, res.contentType);
+  if (looksLikeLogin(page, res.url) || (!page.text && !page.product)) {
+    if (run.o.reader) return 'computer';
+    return { stop: run.first ? paused('unreadable') : strike(run) };
+  }
+  return { page };
+}
+
+/** 구조화 데이터에 있으면 그것, 아니면 읽는 모델. */
+async function extract(run: Run, page: Page): Promise<Found | null | Stop> {
+  const { watch, about } = run.trigger;
+  const data = page.product;
+  if (watch === 'price' && data?.price !== undefined && data.currency) return { watch, price: data.price, currency: data.currency };
+  if (watch === 'stock' && data?.inStock !== undefined) return { watch, inStock: data.inStock };
+  const quota = await run.o.takeExtract(run.deps, run.automation);
+  if (!quota.ok) return { stop: { signals: [], notChecked: true, nextCheckAt: quota.resumeAt } };
+  const memory = run.state.memory;
+  let previous = memory?.base;
+  if (memory?.base?.watch === 'price' && memory.last !== undefined) previous = { ...memory.base, price: memory.last };
+  if (watch === 'items' && memory?.seen) previous = { watch, items: memory.seen.slice(0, 20) };
+  return extractWithReader({ router: run.deps.router, userId: run.automation.userId, allowed: run.deps.connect.personalDataProviders, watch, about, previous, text: page.text });
+}
+
+const shown = (text: string) => material(maskKeepingValues(text).replace(/\s+/g, ' ').trim());
+
+/** 말풍선 글. 뽑은 것은 바깥 글이라 「」 안에만 두고, 주소는 사용자가 적은 것만 붙인다. */
+export function changeText(change: Change, url: string): string {
+  const what = (): string => {
+    switch (change.watch) {
+      case 'price':
+        return `지금 값: ${shown(change.currency === 'KRW' ? `${change.price.toLocaleString('ko-KR')}원` : `${change.price.toLocaleString('ko-KR')} ${change.currency}`)}`;
+      case 'stock':
+        return '지금 살 수 있어요';
+      case 'text':
+        return `바뀌었어요: ${shown(change.value)}`;
+      case 'items':
+        return `새 글: ${change.items.slice(0, 5).map(shown).join(', ')}${change.items.length > 5 ? ` 외 ${change.items.length - 5}개` : ''}`;
+    }
+  };
+  return `${what()}\n${url}`;
+}
+
+/** 페이지 하나를 앞과 견준다. `confirm` 이면 한 번 더 받아야 한다. */
+async function compare(run: Run, page: Page): Promise<Result | 'confirm'> {
+  const { state } = run;
+  const hash = pageHash(page);
+  const pending = state.memory?.pending;
+  const done = (signals: Signal[]): Result => {
+    delete state.strikes;
+    delete state.gone;
+    delete state.backoffMs;
+    delete state.pendingHash;
+    return { signals };
+  };
+  if (!pending && hash === state.hash) return done([]);
+  const found = pending && hash === state.pendingHash ? pending : await extract(run, page);
+  if (found && 'stop' in found) return found.stop;
+  const judged = found ? judge(run.trigger, state.memory, found) : null;
+  if (!judged || judged.kind === 'mismatch') return strike(run);
+  state.memory = judged.memory;
+  if (judged.kind === 'confirm') {
+    state.pendingHash = hash;
+    delete state.strikes;
+    return 'confirm';
+  }
+  // 확인에서 버린 페이지의 해시는 적지 않는다. 다음 차례에 다시 견준다.
+  if (!pending || judged.change) state.hash = hash;
+  if (!judged.change) return done([]);
+  return done([{ dedupeKey: `web:${run.deps.now().toISOString()}`, summary: changeText(judged.change, run.trigger.url) }]);
+}
+
+/** 컴퓨터로 한 번 열어 본다. 확인할 것이 있으면 같은 열기에서 새로 고친다. */
+function computer(run: Run): Promise<Result> {
+  const reader = run.o.reader;
+  if (!reader) return Promise.resolve(paused('unreadable'));
+  return reader.visit({ automation: run.automation, url: run.trigger.url }, async (load) => {
+    for (let again = false; ; again = true) {
+      const read: PageRead = await load();
+      if (!read.ok) return read.skipped ? { signals: [], notChecked: true as const } : paused(read.pause);
+      const page = readPage(read.body, read.contentType);
+      if (!page.text && !page.product) return run.first ? paused('unreadable') : strike(run);
+      const result = await compare(run, page);
+      if (result !== 'confirm') return { ...result, method: 'computer' as const };
+      if (again) return { signals: [], notChecked: true as const };
+    }
+  });
+}
+
+/** 처음 잡은 확인 시각은 자동화마다 흩뜨린다. */
+const jitter = (id: string) => (parseInt(id.replace(/-/g, '').slice(-8), 16) || 0) % JITTER;
+
+export function webWatcher(o: WatcherOptions): WebWatcher {
+  return {
+    trigger: 'web',
+    async check(deps, { automation }) {
+      const run: Run = {
+        deps,
+        o,
+        automation,
+        trigger: automation.trigger as WebTrigger,
+        state: structuredClone((automation.watchState ?? {}) as WatchState),
+        first: !automation.baselineAt,
+      };
+      const got = automation.method === 'computer' ? 'computer' : await fetched(run);
+      let result: Result;
+      if (got === 'computer') result = await computer(run);
+      else if ('stop' in got) result = got.stop;
+      else {
+        const compared = await compare(run, got.page);
+        result = compared === 'confirm' ? { signals: [], method: 'fetch', nextCheckAt: after(run, CONFIRM_AFTER) } : { ...compared, method: 'fetch' };
+      }
+      if (run.first && !result.notChecked && !result.nextCheckAt) result.nextCheckAt = after(run, WATCH_EVERY[result.method ?? 'fetch'] + jitter(automation.id));
+      return { automations: [{ automationId: automation.id, watchState: run.state, ...result }] };
+    },
+  };
+}

@@ -11,6 +11,11 @@ export type PageRead =
   | { ok: false; skipped?: false; pause: AutomationPausedReason };
 
 export interface PageReader {
-  /** 누르거나 적지 않는다(다시 로그인은 구현의 몫). 던지면 실패로 센다. */
-  open(o: { automation: AutomationRow; url: string }): Promise<PageRead>;
+  /** 그 주소를 덮는 저장 로그인이 있다. 로그인해서 보는 페이지는 `robots.txt` 를 따르지 않는다. */
+  hasLogin(o: { automation: AutomationRow; url: string }): Promise<boolean>;
+  /**
+   * 한 번 열어 쓴다. `load` 를 다시 부르면 같은 열기에서 새로 고친다. 누르거나 적지 않는다(다시 로그인은 구현의 몫).
+   * 던지면 다음 차례에 다시 한다.
+   */
+  visit<T>(o: { automation: AutomationRow; url: string }, use: (load: () => Promise<PageRead>) => Promise<T>): Promise<T>;
 }
