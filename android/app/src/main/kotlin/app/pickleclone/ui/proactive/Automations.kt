@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ import app.pickleclone.protocol.draftBelow
 import app.pickleclone.protocol.draftCycle
 import app.pickleclone.protocol.needsLogin
 import app.pickleclone.protocol.updateAutomation
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -138,6 +140,15 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
                 error = serverMessage(r) ?: failedText
                 reload()
             }
+        }
+    }
+
+    // 안내를 보고 연결을 마치고 돌아오면 「다시 시작」을 이어서 한다. 켜지지 않으면 `act` 가 안내를 치우고 지금 상태를 다시 읽는다.
+    val resume by rememberUpdatedState { act({ server.api.updateAutomation(it, a.id, a.version, state = "on") }, reload) }
+    if (needsConnection) {
+        LaunchedEffect(server, a.id) {
+            server.events.first { it.type == "connection.updated" && it.payload["linked"] != null }
+            resume()
         }
     }
 

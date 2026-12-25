@@ -227,7 +227,7 @@ describe('changed', () => {
     await put(userId, 'new', { summary: '점심', ...at(later(DAY)) });
     await put(userId, 'far', at(later(2 * DAY)));
     await put(userId, 'near', { summary: '약속 장소 바뀜' });
-    expect(summaries(await check(userId, [based])).sort()).toEqual([expect.stringMatching(/^새 일정이 잡혔어요 — 「점심」 /), expect.stringMatching(/^일정이 바뀌었어요 — 「약속 장소 바뀜」 /), expect.stringMatching(/^일정이 바뀌었어요 — 「회의」 [^→]+$/)]);
+    expect(summaries(await check(userId, [based])).sort()).toEqual([expect.stringMatching(/^새 일정이 잡혔어요 — 「점심」 /), expect.stringMatching(/^일정이 바뀌었어요 — 「약속 장소 바뀜」 /), expect.stringMatching(/^일정이 옮겨졌어요 — 「회의」 .+ → .+$/)]);
 
     // 위의 확인은 미리 알림 없이 돌아 적어 둔 것이 없다. 다시 알려 적는다.
     await check(userId, [based, before]);
@@ -236,6 +236,29 @@ describe('changed', () => {
       expect.stringMatching(/^일정이 옮겨졌어요 — 「약속 장소 바뀜」 .+ → .+$/),
       expect.stringMatching(/^「약속 장소 바뀜」 일정이 옮겨졌어요 — .+ → .+$/),
     ]);
+  });
+
+  it('일정만 보고 있어도 처음 동기와 확인에서 본 일정은 옮기면 전 시각을 말한다. 남기는 것은 앞으로의 일정의 시각뿐이다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, { when: 'changed', words: [] }, { baselineAt: null });
+    await put(userId, 'first', { summary: '처음부터', ...at(later(DAY)) });
+    await put(userId, 'gone', { summary: '지난 일', ...at(later(-DAY)) });
+    await check(userId, [a]);
+    const based = { ...a, baselineAt: clock };
+    await put(userId, 'check', { summary: '정기 점검', ...at(later(2 * DAY)) });
+    expect(summaries(await check(userId, [based]))).toEqual([expect.stringMatching(/^새 일정이 잡혔어요/)]);
+
+    await put(userId, 'first', at(later(DAY + HOUR)));
+    await put(userId, 'check', at(later(2 * DAY + HOUR)));
+    expect(summaries(await check(userId, [based])).sort()).toEqual([
+      expect.stringMatching(/^일정이 옮겨졌어요 — 「정기 점검」 .+ → .+$/),
+      expect.stringMatching(/^일정이 옮겨졌어요 — 「처음부터」 .+ → .+$/),
+    ]);
+    const [connection] = await e.t.db.select().from(connections).where(eq(connections.userId, userId));
+    const { seen } = (connection!.cursors as { watch: { calendar: { seen: Record<string, object> } } }).watch.calendar;
+    expect(seen).toMatchObject({ first: { start: later(DAY + HOUR).toISOString(), allDay: false }, check: { start: later(2 * DAY + HOUR).toISOString(), allDay: false } });
+    expect(seen).not.toHaveProperty('gone');
+    expect(new Set(Object.values(seen).map((s) => Object.keys(s).sort().join()))).toEqual(new Set(['allDay,start']));
   });
 
   it('words 가 있으면 제목에 그 말이 있는 것만이고, 접근이 꺼지면 기다린다', async () => {

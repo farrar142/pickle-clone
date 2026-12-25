@@ -177,7 +177,7 @@ describe('자동화', () => {
     await check('2026-12-23T23:00:30Z');
     mails = [{ dedupeKey: 'b1', summary: '넘친 메일' }];
     await check('2026-12-23T23:06:00Z');
-    expect(await texts(userId)).toEqual([]);
+    expect(await texts(userId)).toEqual([expect.stringContaining('20번을 넘었어요')]);
     expect(pushes).toEqual([]);
     expect(await e.t.db.select({ status: automationEvents.status }).from(automationEvents).where(eq(automationEvents.automationId, a.id))).toEqual([{ status: 'held' }]);
   });

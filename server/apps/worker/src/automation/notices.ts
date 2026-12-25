@@ -10,6 +10,7 @@ import { inBriefingWindow, isQuiet, isTimed, ringsAtNight } from './quiet.js';
 
 export const DAILY_NOTICE_MAX = 20;
 export const BUNDLE_LINES = 10;
+export const BUNDLING_TEXT = `오늘 자동화 알림이 ${DAILY_NOTICE_MAX}번을 넘었어요. 다음 알림부터는 한 시간에 한 번 모아 알려 드려요.`;
 export const AUTOMATION_PUSH_TITLE = '자동화 알림이 있어요';
 export const heldPushTitle = (n: number) => `밤사이 알려 드릴 일이 ${n}건 있어요`;
 export const heldBriefingLine = (n: number) => `밤사이 자동화가 알려 드린 것 ${n}건이 위에 있어요`;
@@ -41,11 +42,17 @@ export async function noticeSignal(
       .returning({ count: automationUsage.count });
     const bundled = used!.count > DAILY_NOTICE_MAX && !isTimed(row.trigger as AutomationTrigger);
     await tx.update(automationEvents).set({ status: bundled ? 'held' : 'delivered' }).where(eq(automationEvents.id, o.eventId));
-    if (bundled) return null;
-    return postMessageTx(tx, { ...o.message, userId: o.userId, clientId: `automation-event:${o.eventId}` });
+    // 그날 처음 묶을 때만 남는다(clientId). 알림으로 세지 않고 폰도 울리지 않는다.
+    if (bundled) {
+      const note = await postMessageTx(tx, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: BUNDLING_TEXT }, clientId: `automation-bundling:${localDay(deps.now(), user.timezone)}` });
+      return { env: note.env, ring: false };
+    }
+    const posted = await postMessageTx(tx, { ...o.message, userId: o.userId, clientId: `automation-event:${o.eventId}` });
+    return { env: posted.env, ring: true };
   });
   if (!out?.env) return;
   await publishEnvelope(deps.redis, o.userId, out.env);
+  if (!out.ring) return;
   await deps.push.sendNotice?.(o.userId, { type: 'schedule', scheduleId: o.automationId, title: o.pushTitle ?? AUTOMATION_PUSH_TITLE });
 }
 

@@ -22,8 +22,8 @@ export interface WatchedEvent {
 }
 
 export interface CalendarWatch {
-  /** [token] 뒤에 바뀐 것(지운 것 포함)과 다음 token. [token] 이 없거나 못 쓰게 됐으면 `reset` 이고 일정은 비어 있다. */
-  changes(token: string | null): Promise<{ events: WatchedEvent[]; token: string; reset?: true }>;
+  /** [token] 뒤에 바뀐 것(지운 것 포함)과 다음 token. [token] 이 없거나 못 쓰게 됐으면 `events` 는 비고, 전체를 읽은 것이 `all` 에 온다. */
+  changes(token: string | null): Promise<{ events: WatchedEvent[]; token: string; all?: WatchedEvent[] }>;
   /** [from, to) 에 걸친 일정. 되풀이는 회차마다. */
   list(from: Date, to: Date): Promise<WatchedEvent[]>;
   /** 지워져 없으면 null. */
@@ -93,7 +93,7 @@ export function googleCalendarWatch(baseUrl: string, token: string, timeZone: st
       }
       const full = await pages([]);
       if (!full.next) throw new Error('calendar_sync_token_missing');
-      return { events: [], token: full.next, reset: true };
+      return { events: [], token: full.next, all: full.events };
     },
     async list(from, to) {
       return (await pages([['timeMin', from.toISOString()], ['timeMax', to.toISOString()], ['singleEvents', 'true']])).events;

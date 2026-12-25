@@ -19,6 +19,8 @@ const DAY = DAY_MINUTES * MINUTE;
 /** 훑기의 기본 간격. 이보다 먼저 알릴 것이 있으면 그때 다시 본다. */
 const CHECK_EVERY_MS = 5 * MINUTE;
 const ALL_DAY_HOUR = 8;
+/** `changed` 가 시작 시각을 기억하는 일정의 수. 가까운 것부터 남긴다. */
+const SEEN_MAX = 500;
 
 /** 이 시작 시각으로 알린 일정. */
 interface Told {
@@ -27,12 +29,16 @@ interface Told {
   allDay: boolean;
 }
 
+type Seen = Pick<Told, 'start' | 'allDay'>;
+
 interface CalendarState {
   token?: string;
   /** `token` 을 받은 확인의 때. 이 뒤에 생긴 일정은 새로 잡힌 것이다. */
   checkedAt?: string;
   /** 자동화마다 알린 일정. */
   told?: Record<string, Told[]>;
+  /** `changed` 가 옮김의 앞 시각을 알도록 둔, 본 적 있는 앞으로의 일정(id 마다 시각만). */
+  seen?: Record<string, Seen>;
   refused?: number;
 }
 
@@ -73,16 +79,31 @@ async function addedByPickle(deps: FeatureDeps, userId: string, ids: string[]): 
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * 기억할 일정의 시작 시각. [changed] 는 바뀌었다고 온 것이라 덮어쓰고, [listed] 는 모르는 것만 더한다:
+ * 두 읽기 사이에 옮긴 것은 다음 확인에서 앞 시각과 함께 말해야 한다. 시작한 것과 지운 것은 버린다.
+ */
+function remember(known: Record<string, Seen>, listed: WatchedEvent[], changed: WatchedEvent[], now: number): Record<string, Seen> {
+  const seen = new Map(Object.entries(known));
+  const put = (e: WatchedEvent) => {
+    if (e.cancelled || !e.start || e.recurring) seen.delete(e.id);
+    else seen.set(e.id, { start: e.start.toISOString(), allDay: e.allDay });
+  };
+  for (const e of listed) if (!seen.has(e.id)) put(e);
+  changed.forEach(put);
+  const coming = [...seen].filter(([, s]) => overAt(new Date(s.start), s.allDay) > now);
+  return Object.fromEntries(coming.sort(([, a], [, b]) => Date.parse(a.start) - Date.parse(b.start)).slice(0, SEEN_MAX));
+}
+
 /** `changed` 의 신호. 되풀이 일정은 묶음 하나에 한 번이다. */
-function changedSignals(connectionId: string, a: AutomationRow, events: WatchedEvent[], o: { timeZone: string; since?: string; told: Told[] }): Signal[] {
+function changedSignals(connectionId: string, a: AutomationRow, events: WatchedEvent[], o: { timeZone: string; since?: string; seen: Record<string, Seen>; told: Told[] }): Signal[] {
   const { timeZone } = o;
   /** 앞 확인 뒤에 생긴 일정. 자동화의 기준보다 먼저 있던 것은 새 것이 아니다. */
   const fresh = (e: WatchedEvent) => e.created.getTime() > Math.max(a.baselineAt!.getTime(), Date.parse(o.since ?? '') || 0);
   const said = (e: WatchedEvent): string => {
     if (e.cancelled) return `일정이 취소됐어요 — ${titleText(e.title)}`;
     const when = e.start && !e.recurring ? eventWhen(e.start, e.allDay, timeZone) : null;
-    // 앞 시각은 미리 알림이 적어 둔 것만 있다.
-    const was = o.told.find((t) => t.id === e.id);
+    const was = o.seen[e.id] ?? o.told.find((t) => t.id === e.id);
     if (was && when && Date.parse(was.start) !== e.start!.getTime()) return `일정이 옮겨졌어요 — ${titleText(e.title)} ${eventWhen(new Date(was.start), was.allDay, timeZone)} → ${when}`;
     return `${fresh(e) ? '새 일정이 잡혔어요' : '일정이 바뀌었어요'} — ${titleText(e.title)}${when ? ` ${when}` : ''}`;
   };
@@ -176,19 +197,26 @@ export const calendarWatcher: ConnectionWatcher = {
       const before = automations.filter((a) => triggerOfCalendar(a).when === 'before');
       const next: CalendarState = {};
       let events: WatchedEvent[] = [];
+      let all: WatchedEvent[] | undefined;
+      let updated: WatchedEvent[] = [];
       if (changed.length > 0) {
         // 보고 있던 자동화가 하나도 없으면 남은 위치를 잇지 않고 지금부터 본다.
         const got = await watch.changes(changed.some((a) => a.baselineAt) ? (state.token ?? null) : null);
         next.token = got.token;
         next.checkedAt = now.toISOString();
+        all = got.all;
+        updated = got.events;
         const mine = await addedByPickle(deps, connection.userId, got.events.map((e) => e.id));
         events = got.events.filter((e) => !mine.has(e.id));
       }
       const furthest = Math.max(0, ...before.map((a) => (triggerOfCalendar(a) as { minutes: number }).minutes));
       const coming = before.length > 0 ? await watch.list(now, new Date(now.getTime() + furthest * MINUTE + DAY)) : [];
 
+      // 전체를 다시 읽었으면 앞의 기억은 버린다.
+      if (changed.length > 0) next.seen = remember(all ? {} : (state.seen ?? {}), [...(all ?? []), ...coming], updated, now.getTime());
+
       const results = [];
-      for (const a of changed) results.push({ automationId: a.id, signals: changedSignals(connection.id, a, events, { timeZone, since: state.checkedAt, told: Object.values(state.told ?? {}).flat() }), waiting: null });
+      for (const a of changed) results.push({ automationId: a.id, signals: changedSignals(connection.id, a, events, { timeZone, since: state.checkedAt, seen: state.seen ?? {}, told: Object.values(state.told ?? {}).flat() }), waiting: null });
       for (const a of before) {
         // 첫 확인은 기준만 잡는다. 벌써 알릴 때가 지난 것은 다음 확인에서 알린다.
         if (!a.baselineAt) {
@@ -207,7 +235,7 @@ export const calendarWatcher: ConnectionWatcher = {
           delete value.told![a.id];
           if (state.told?.[a.id]) value.told![a.id] = state.told[a.id]!;
         }
-        if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) Object.assign(value, { token: state.token, checkedAt: state.checkedAt });
+        if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) Object.assign(value, { token: state.token, checkedAt: state.checkedAt, seen: state.seen });
         await save(value)(tx);
         // 미리 알림은 시작이 지나면 못 보내므로 다음 간격을 기다리지 않는다.
         const again = dropped.filter((d) => d.on).map((d) => d.before.id);
