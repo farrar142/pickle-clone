@@ -54,8 +54,8 @@ import app.pickleclone.vault.nodeVerifier
 /** 화면이 돌아가도(회전 등) 로그인 진행 상태가 남도록 컨트롤러를 앱 수명에 둔다. */
 class PickleApp : Application() {
     private val store by lazy { SharedPrefsSessionStore(this) }
-    private val api by lazy { PickleApi(ServerConfig.BASE_URL) }
-    private val sessions by lazy { SessionManager(api, store) }
+    internal val api by lazy { PickleApi(ServerConfig.BASE_URL) }
+    internal val sessions by lazy { SessionManager(api, store) }
 
     val vault: Vault by lazy {
         Vault(

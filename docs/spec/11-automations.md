@@ -150,6 +150,7 @@ stateDiagram-v2
 - 멈춤 까닭(`paused_reason`): `user` · `login` · `code` · `blocked` · `robots` · `gone` · `unreadable` · `computer_limit` · `failures` · `disconnected`. 화면에 까닭을 보인다. 지켜보기가 멈춘 말에는 사용자가 할 수 있는 일을 한 줄 붙인다(볼 수 없으면 다른 주소로, 없는 주소면 맞는 주소로 다시 부탁).
 - 연속 5번 실패하면 멈추고 알린다(06 §5).
 - 다시 켜면 `baseline_at` 을 새로 잡는다. 그 앞의 메일·일정·값 변화는 신호가 아니다. 단 `below`·`stock` 은 지금 조건이 맞으면 알린다.
+- `below` 를 고쳐도 `baseline_at` 을 새로 잡는다. 켜져 있으면 바로 확인하고(`next_check_at` 을 지금으로), 그때 돌던 확인의 결과는 버린다.
 - 그 자동화에 필요한 연결이 없으면 다시 켜지 않는다(API 409 `disconnected`, 말로 켜면 까닭과 연결 카드). 연결을 끊으면 다음 확인을 기다리지 않고 바로 멈춤이 된다.
 
 ### 한도

@@ -250,8 +250,8 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       await cancelAutomationRunsTx(tx, row.id, now, { running: false });
       await skipNewEventsTx(tx, row.id);
     }
-    // 값을 새로 정하면 지금 조건부터 다시 본다.
-    if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: kept });
+    // 값을 새로 정하면 지금 조건부터 다시 본다. 켜져 있으면 다음 확인을 기다리지 않는다.
+    if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: kept, ...(state === 'on' ? { nextCheckAt: now } : {}) });
     // 로그인 때문에 멈춘 지켜보기를 사용자가 다시 켜면 한 번 더 로그인해 볼 수 있다.
     if (resumed && trigger.type === 'web' && (row.pausedReason === 'login' || row.pausedReason === 'code')) await unblockLoginsTx(tx, o.userId, trigger.url);
     const [updated] = await tx.update(automations).set(set).where(eq(automations.id, row.id)).returning();
