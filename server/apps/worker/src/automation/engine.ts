@@ -9,7 +9,8 @@ import type { FeatureDeps } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
 import { closeDroppedRuns } from '../schedule/taskRun.js';
 import { NeedsComputer, type AutomationRow, type Checked, type CheckResult, type ConnectionRow, type Watcher } from './contract.js';
-import { AUTOMATION_PUSH_TITLE, automationMarks, dispatchEvent, redispatch } from './dispatch.js';
+import { automationMarks, dispatchEvent, redispatch } from './dispatch.js';
+import { AUTOMATION_PUSH_TITLE } from './notices.js';
 import { startLogin } from './login.js';
 import { markColumns } from '../marks.js';
 
