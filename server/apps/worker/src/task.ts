@@ -20,7 +20,7 @@ import type { PushSender } from './push.js';
 import { followRun, usedComputer } from './schedule/taskRun.js';
 import type { LiveDeps } from './takeover.js';
 import type { TaskCardState } from '@pickle/events';
-import { ComputerOpenError, StoppedError } from './loop/base.js';
+import { ComputerOpenError, EngineUnsupportedError, LOOP_ENGINE, StoppedError } from './loop/base.js';
 import { openDesk, type Desk } from './loop/desk.js';
 import { fail, finish, finishStopped } from './loop/finish.js';
 import { restoreEarly, restoreRest } from './loop/restore.js';
@@ -154,8 +154,13 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   if (request) await markReleased(db, request.id, now());
   restoreEarly(d, s);
   try {
-    if (!(await transitionTask(db, taskId, 'provisioning'))) return;
+    if (!(await transitionTask(db, taskId, 'provisioning', { engine: LOOP_ENGINE }))) return;
     if (!busy?.waiting) await d.patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
+    // 다른 엔진의 작업은 도구를 하나도 부르지 않고 닫는다.
+    if (task.engine && task.engine !== LOOP_ENGINE) {
+      logFailure('task_engine_unsupported', { taskId, engine: task.engine }, new EngineUnsupportedError());
+      throw new EngineUnsupportedError();
+    }
     if (resumeRequestId ? !resume : !d.handoff) throw new Error('넘겨받은 이력이 없다');
     // 컴퓨터를 열기 전에 온 그만두라는 말.
     if (await takeCancel(db, taskId)) throw new StoppedError();

@@ -41,8 +41,12 @@ export async function withStall<T>(ms: number, at: string | (() => string), fn: 
 }
 
 export const errorCodeOf = (e: unknown): string =>
-  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : e instanceof PcOfflineError ? 'pc_offline' : 'error';
+  e instanceof StalledError || e instanceof PageStalledError ? 'stalled' : e instanceof ModelTimeoutError ? 'model_timeout' : e instanceof LlmNotConfiguredError ? 'model_unavailable' : e instanceof StorageError ? 'storage_failed' : e instanceof StepLimitError ? 'step_limit' : e instanceof TimeLimitError ? 'time_limit' : e instanceof FileNotSavedError ? 'file_not_saved' : e instanceof NoResultError ? 'no_result' : e instanceof TakeoverLostError ? TAKEOVER_LOST_ERROR : e instanceof PcOfflineError ? 'pc_offline' : e instanceof EngineUnsupportedError ? 'engine_unsupported' : 'error';
 
+/** 이 worker 가 돌리는 작업 엔진(`tasks.engine`). */
+export const LOOP_ENGINE = 'loop';
+/** 작업에 적힌 엔진을 이 worker 가 돌리지 못한다. */
+export class EngineUnsupportedError extends Error {}
 export class StepLimitError extends Error {}
 /** 예약한 작업이 대기를 뺀 시간 한도를 넘겼다. */
 export class TimeLimitError extends Error {}
