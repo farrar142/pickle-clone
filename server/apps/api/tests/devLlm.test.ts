@@ -416,3 +416,34 @@ describe('가짜 모델 서버 — 일정 넣기', () => {
     expect(ask('그 예약 메일 일정에 넣어 줘', 'look_up', 'add_event')).toMatchObject({ name: 'look_up', input: { kind: 'mail', purpose: 'add_event' } });
   });
 });
+
+describe('가짜 모델 서버 — 자동화', () => {
+  const ask = (text: string, system = '', ...more: string[]) => reply({ system, tools: tools('set_autonomy_level', 'create_schedule', 'create_automation', ...more), messages: [{ role: 'user', content: text }] }, ctx)[0];
+
+  it('말에서 신호 종류와 조건을 옮긴다', () => {
+    const trigger = (text: string) => (ask(text) as { input?: { trigger?: unknown } }).input?.trigger;
+    expect(ask('평일마다 저녁 7시에 오늘 할 일 알려 줘')).toMatchObject({ name: 'create_automation', input: { action: 'notify', trigger: { every: 'weekdays', time: '19:00' } } });
+    expect(trigger('두 시간마다 물 마시라고 알려 줘')).toEqual({ type: 'cycle', every: 'hours', hours: 2 });
+    expect(trigger('택배 메일이 오면 알려 줘')).toEqual({ type: 'mail', from: ['택배'] });
+    expect(trigger('면접 결과 내용의 메일이 오면 알려 줘')).toEqual({ type: 'mail', from: [], about: '면접 결과' });
+    expect(ask('예약 메일이 오면 일정에 넣어 줘')).toMatchObject({ input: { action: 'event_card' } });
+    expect(trigger('회의 일정 한 시간 전에 알려 줘')).toEqual({ type: 'calendar', when: 'before', minutes: 60, words: ['회의'] });
+    expect(trigger('일정이 바뀌면 알려 줘')).toEqual({ type: 'calendar', when: 'changed', words: [] });
+    expect(trigger('https://shop.test/p/1 값이 50,000원 아래로 내려가면 알려 줘')).toEqual({ type: 'web', url: 'https://shop.test/p/1', watch: 'price', below: 50000 });
+  });
+
+  it('목록의 자동화를 멈추고 고치고 지운다', () => {
+    const system = '[자동화 a1] 「두 시간마다 물 알려 줘」 · 2시간마다\n[자동화 b2] 「택배 메일이 오면 알려 줘」 · 새 메일';
+    const change = (text: string) => ask(text, system, 'update_automation', 'delete_automation');
+    expect(change('「택배 메일이 오면 알려 줘」 자동화 멈춰')).toMatchObject({ name: 'update_automation', input: { id: 'b2', state: 'paused' } });
+    expect(change('「두 시간마다 물 알려 줘」 자동화를 세 시간마다로 바꿔')).toMatchObject({ input: { id: 'a1', hours: 3 } });
+    expect(change('「택배 메일이 오면 알려 줘」 자동화 지워')).toMatchObject({ name: 'delete_automation', input: { id: 'b2' } });
+    expect(change('자동화 지워')).toMatchObject({ type: 'text' });
+  });
+
+  it('메일의 뜻 조건은 낱말이 겹치는 짝만 고른다', () => {
+    const system = '너는 새 메일이 사용자가 말한 조건에 맞는지 가려내는 피클이다. 도구는 없다.';
+    const content = '[조건]\n1. 「면접 결과」\n\n[메일]\n1. 「보낸이: a@x.test\n제목: 면접 안내」\n2. 「보낸이: b@x.test\n제목: 영수증」';
+    expect(reply({ system, messages: [{ role: 'user', content }] }, ctx)).toEqual([{ type: 'text', text: '{"matches":[[1,1]]}' }]);
+  });
+});
