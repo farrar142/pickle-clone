@@ -60,7 +60,7 @@
 | `trigger.cycle` | `weekdays`(시각) · `hours`(2~12시간마다) | 시각·간격 범위 |
 | `trigger.mail` | `from[]`, `about`(뜻 조건) | `from` 의 낱말(2자 이상)과 `about` 은 `quotes` 안의 글이어야 한다 |
 | `trigger.calendar` | `before`(분) · `changed`, `words[]` | `words` 는 `quotes` 안의 글. `before` 는 5분~7일 |
-| `trigger.web` | `url`, `watch`(`price`·`stock`·`text`·`items`), `below`, `about` | `url` 은 사용자가 최근 말에 **직접 적은** `https` 주소 토큰 **전체**와 같아야 한다. 잘랐거나 덧붙였거나 모델이 지어낸 주소는 거절한다 |
+| `trigger.web` | `url`, `watch`(`price`·`stock`·`text`·`items`), `below`, `dropOnly`, `about` | `url` 은 사용자가 최근 말에 **직접 적은** `https` 주소 토큰 **전체**와 같아야 한다. 잘랐거나 덧붙였거나 모델이 지어낸 주소는 거절한다 |
 | `action` | `notify` · `event_card`(메일만) · `task` | `task` 의 지시는 `quotes` 뿐이다 |
 | `options` | `repeat`(`once`·`every`), `ringAtNight` | `ringAtNight` 는 `quotes` 에 밤에도 알려 달라는 말이 있을 때만 |
 
@@ -295,7 +295,7 @@ flowchart TD
 
 | `watch` | 뽑는 것 | 신호 |
 |---|---|---|
-| `price` | 값, 통화 | `below` 가 있으면 그 아래가 될 때, 없으면 기준값보다 내려갈 때. 통화가 다르면 실패 |
+| `price` | 값, 통화 | `below` 가 있으면 그 아래가 될 때. 없으면 「바뀌면」: 오르든 내리든 달라질 때 전과 뒤의 값을 알리고, 알린 값이 다음 기준이 된다. `dropOnly`(금액 없이 「내려가면」)면 기준값보다 내려갈 때. 통화가 다르면 실패 |
 | `stock` | 살 수 있음/품절 | 품절 → 살 수 있음 |
 | `text` | `about` 이 가리키는 한 값(200자) | 값이 달라질 때 |
 | `items` | 목록의 제목(20개까지) | 앞에 없던 제목이 생길 때 |
@@ -304,7 +304,7 @@ flowchart TD
 - 못 뽑음(`null`)은 값이 아니다. 품절이나 0원으로 읽지 않는다.
 - `text`·`items` 는 달라지면 1분 뒤(컴퓨터 방식은 같은 열기에서 곧바로 새로 고쳐) 한 번 더 받아 같은 결과일 때만 신호다. 광고·시각 때문의 헛알림을 거른다. 값이 70% 넘게 떨어진 것도 같다.
 - 한 번 더 받은 결과가 다르면 버리고 평소 간격으로 돌아간다(1분 확인을 되풀이하지 않는다). `items` 는 두 번 다 보인 새 제목만 알리고, 본 적 있는 제목(100개까지)은 다시 새것으로 치지 않는다. `below` 는 원화 값에만 쓴다.
-- `every` 인 `price`·`stock` 은 조건을 벗어났다가 다시 맞을 때만 또 알린다.
+- `every` 인 `stock` 과 `below`·`dropOnly` 인 `price` 는 조건을 벗어났다가 다시 맞을 때만 또 알린다.
 - 뽑은 글은 바깥 글이다. external 말풍선에 「」 로만 보이고 도구를 가진 모델·작업 지시에 넣지 않는다. 주소 링크는 사용자가 적은 주소만 붙인다.
 
 ## 10. 다시 로그인

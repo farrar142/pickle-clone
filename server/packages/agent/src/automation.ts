@@ -35,6 +35,7 @@ const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
     url: { type: 'string', description: 'web: 사용자가 직접 적은 https 주소 전체. 없으면 만들지 말고 묻는다' },
     watch: { type: 'string', enum: ['price', 'stock', 'text', 'items'], description: 'web: 값·재고·글·새 글' },
     below: { type: 'number', description: 'web price: 이 값 아래로 내려가면' },
+    dropOnly: { type: 'boolean', description: 'web price: 금액 없이 「내려가면」이라고 했을 때만 true. 「바뀌면」이면(오를 때도 알림) 넣지 않는다' },
     about: { type: 'string', description: 'mail·web: 뜻 조건(quotes 안의 글)' },
   },
 };

@@ -98,7 +98,8 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   if (!watch) return bad('watch 는 price·stock·text·items 가운데 하나다.');
   const below = watch === 'price' && t.below !== undefined ? t.below : undefined;
   if (below !== undefined && !(typeof below === 'number' && below > 0)) return bad('below 는 0보다 큰 수다.');
-  return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...meaning } };
+  const dropOnly = watch === 'price' && below === undefined && t.dropOnly === true;
+  return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
 }
 
 /** 서버가 직접 말하고 차례를 끝낸다: 모델의 말이 만든 것·켠 것처럼 읽히지 않게. */

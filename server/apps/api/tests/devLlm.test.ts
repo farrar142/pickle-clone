@@ -433,6 +433,8 @@ describe('가짜 모델 서버 — 자동화', () => {
     expect(trigger('회의 일정 한 시간 전에 알려 줘')).toEqual({ type: 'calendar', when: 'before', minutes: 60, words: ['회의'] });
     expect(trigger('일정이 바뀌면 알려 줘')).toEqual({ type: 'calendar', when: 'changed', words: [] });
     expect(trigger('https://shop.test/p/1 값이 50,000원 아래로 내려가면 알려 줘')).toEqual({ type: 'web', url: 'https://shop.test/p/1', watch: 'price', below: 50000 });
+    expect(trigger('https://shop.test/p/1 값이 내려가면 알려 줘')).toEqual({ type: 'web', url: 'https://shop.test/p/1', watch: 'price', dropOnly: true });
+    expect(trigger('https://shop.test/p/1 값이 바뀌면 알려 줘')).toEqual({ type: 'web', url: 'https://shop.test/p/1', watch: 'price' });
   });
 
   it('목록의 자동화를 멈추고 고치고 지운다', () => {

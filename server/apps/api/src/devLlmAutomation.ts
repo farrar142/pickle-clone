@@ -17,13 +17,14 @@ const HOURS = new RegExp(`${NUM} ?시간마다`);
 const BEFORE = new RegExp(`일정 ${NUM} ?(분|시간) 전`);
 const URL_SAID = /https:\/\/[^\s「」]+/;
 const BELOW = /([\d,]+) ?원 (?:아래|밑)/;
+const DROP = /내려가|내리면|떨어지/;
 
 function triggerOf(said: string): Record<string, unknown> | null {
   const url = URL_SAID.exec(said)?.[0];
   if (url) {
     const below = BELOW.exec(said)?.[1];
     const watch = /값|가격/.test(said) ? 'price' : /재고|들어오면|품절/.test(said) ? 'stock' : /새 글/.test(said) ? 'items' : /바뀌면/.test(said) ? 'text' : null;
-    return watch && { type: 'web', url, watch, ...(below ? { below: Number(below.replace(/,/g, '')) } : {}) };
+    return watch && { type: 'web', url, watch, ...(below ? { below: Number(below.replace(/,/g, '')) } : watch === 'price' && DROP.test(said) ? { dropOnly: true } : {}) };
   }
   const weekdays = WEEKDAYS.exec(said);
   if (weekdays) return { type: 'cycle', every: 'weekdays', time: `${two(hourOf(weekdays[1], Number(weekdays[2])))}:00` };

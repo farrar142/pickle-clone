@@ -2,7 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks, users } from '@pickle/db';
 import { createAutomation, postMessage, CYCLE_LIMIT_TEXT, ON_LIMIT_TEXT, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
-import { loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
+import { automationCondition, loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
 import type { Watcher } from '../src/automation/contract.js';
 import { dispatchEvent } from '../src/automation/dispatch.js';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
@@ -316,6 +316,18 @@ describe('자동화', () => {
       expect(await last()).toBe(`바꾸지 못했어요. ${CYCLE_LIMIT_TEXT}`);
       expect((await row(a.id)).trigger).toMatchObject({ hours: 3 });
     });
+  });
+
+  it('값 지켜보기: 금액 없는 「내려가면」만 dropOnly 로 남고, 조건 글이 갈린다', () => {
+    const url = 'https://shop.example.com/p';
+    const made = (extra: object) => {
+      const r = triggerFrom({ type: 'web', url, watch: 'price', ...extra }, ['web'], url, [url]);
+      if (!r.ok || r.trigger.type !== 'web') throw new Error('거절');
+      return [r.trigger.dropOnly, automationCondition(r.trigger)];
+    };
+    expect(made({})).toEqual([undefined, 'shop.example.com · 값이 바뀌면']);
+    expect(made({ dropOnly: true })).toEqual([true, 'shop.example.com · 값이 내려가면']);
+    expect(made({ dropOnly: true, below: 30_000 })).toEqual([undefined, 'shop.example.com · 30,000원 아래로 내려가면']);
   });
 
   it('주소는 사용자가 적은 전체만, 조건은 옮긴 말 안의 것만 받는다', () => {
