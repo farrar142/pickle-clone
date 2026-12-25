@@ -65,6 +65,7 @@ services:
   worker:
     environment:
       <<: [*fake_model, *fake_connections]
+      AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
       PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
@@ -86,6 +87,15 @@ services:
         condition: service_started
       dev-llm:
         condition: service_started
+      # 갱신은 서비스를 골라 띄운다 — 걸어 두지 않으면 fetcher 가 뜨지 않는다.
+      fetcher:
+        condition: service_started
+
+  # 스테이징의 가짜 가게만 `http`·사설 주소로 받는다. 둘 다 비면 운영과 같다. 방화벽의 LIVE_FW_ALLOW 에도 그 주소가 있어야 닿는다.
+  fetcher:
+    environment:
+      FETCH_ALLOW_HOSTS: ${FETCH_ALLOW_HOSTS:-}
+      DEV_FETCH_ALLOW: ${DEV_FETCH_ALLOW:-}
 
   # 가짜 Google(명세 06 §15). 운영 compose 에는 없다.
   dev-google:
@@ -183,3 +193,14 @@ services:
       - "${LIVEKIT_BIND_IP:-${LIVE_BIND_IP:-127.0.0.1}}:${LIVEKIT_BIND_PORT:-55405}:7880"
       - "${LIVEKIT_TCP_PORT:-55406}:${LIVEKIT_TCP_PORT:-55406}/tcp"
       - "${LIVEKIT_UDP_PORT:-55407}:${LIVEKIT_UDP_PORT:-55407}/udp"
+
+# 운영과 같은 docker 에서 돌아도 fetcher 의 서브넷이 겹치지 않게 한다. 둘 다 FETCHER_SUBNET_POOL 기본값 안이라 방화벽은 한 벌로 덮인다.
+networks:
+  fetch-link:
+    ipam: !override
+      config:
+        - subnet: ${FETCHER_LINK_SUBNET:-10.241.2.0/24}
+  fetch-out:
+    ipam: !override
+      config:
+        - subnet: ${FETCHER_SUBNET:-10.241.3.0/24}

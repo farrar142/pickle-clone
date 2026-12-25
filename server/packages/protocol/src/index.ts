@@ -22,3 +22,5 @@ export * from './push.js';
 export * from './proactiveBundles.js';
 export * from './auth.js';
 export * from './automations.js';
+export * from './automationRules.js';
+export * from './pageFetch.js';

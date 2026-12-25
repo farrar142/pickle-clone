@@ -23,6 +23,7 @@ import { registerMemoryRoutes } from './routes/memories.js';
 import { registerRuleRoutes } from './routes/rules.js';
 import { registerScheduleRoutes } from './routes/schedules.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
+import { registerAutomationRoutes } from './routes/automations.js';
 import { registerContactRoutes } from './routes/contacts.js';
 import { registerFactRoutes } from './routes/facts.js';
 import { registerPeerRoutes } from './routes/peer.js';
@@ -219,6 +220,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerMemoryRoutes(app, ctx);
   registerRuleRoutes(app, ctx);
   registerScheduleRoutes(app, ctx);
+  registerAutomationRoutes(app, ctx);
   registerExploreRoutes(app, ctx);
   registerCallRoutes(app, ctx);
   registerDevCallRoutes(app, ctx);
