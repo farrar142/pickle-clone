@@ -50,7 +50,8 @@ private data class SchedulesResponse(val schedules: List<Schedule>, val disabled
 @Serializable
 private data class ScheduleRunsResponse(val runs: List<ScheduleRun>)
 
-enum class ScheduleGroup { Once, Repeating, Paused }
+/** [Watching] 은 자동화만(메일·일정·웹). */
+enum class ScheduleGroup { Once, Repeating, Watching, Paused }
 
 val Schedule.group: ScheduleGroup
     get() = when {
