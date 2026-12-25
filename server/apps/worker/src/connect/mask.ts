@@ -27,6 +27,9 @@ export const stripLinks = (text: string, to = MASKED_LINK): string => text.repla
 export const maskOutside = (text: string): string =>
   maskCardNumbers(stripLinks(text).replace(NEAR_CODE, `$1$2${MASKED_NUMBER}`)).replace(CODE, MASKED_NUMBER);
 
+/** 값이 남아야 하는 바깥 글(지켜보는 페이지): 링크·카드 번호·인증 코드만 가리고 다른 숫자는 둔다. */
+export const maskKeepingValues = (text: string): string => maskCardNumbers(stripLinks(text).replace(NEAR_CODE, `$1$2${MASKED_NUMBER}`));
+
 /** 서버가 그대로 보여 주는 바깥 값(일정 제목, 보낸이): 가리고, 한 줄로, 길이를 자른다. */
 export function outsideLine(text: string, max: number): string {
   const line = maskOutside(text).replace(/\s+/g, ' ').trim();

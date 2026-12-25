@@ -11,6 +11,7 @@ import { briefingFeature } from './schedule/briefing.js';
 import { checkReplyFeature } from './schedule/checkReply.js';
 import { scheduleEngineFeature } from './schedule/engine.js';
 import { scheduleToolsFeature } from './schedule/tools.js';
+import { webWatchFeature } from './watch/feature.js';
 
 /** 여섯째 조각의 기능. 서버 설정(`CONNECTIONS_ENABLED`)이 꺼져 있으면 worker 에 하나도 올리지 않는다. */
 export const FEATURES: readonly WorkerFeature[] = [
@@ -26,4 +27,5 @@ export const FEATURES: readonly WorkerFeature[] = [
   exploreFeature,
   mailWatchFeature,
   calendarWatchFeature,
+  webWatchFeature(process.env),
 ];
