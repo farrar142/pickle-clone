@@ -30,9 +30,3 @@ export function saidInterval(text: string): number | undefined {
 /** 한 번만 알려 달라는 뜻의 말. */
 const ONCE = /(한|1) ?번(만| 알려 ?주?면| 오면)|딱 (한|1) ?번|일회|처음 (것|한 ?번)만|(알려 ?주?면|오면) ?(끝|그만)/;
 export const saidOnce = (text: string): boolean => ONCE.test(text);
-
-/** [quotes] 를 빼면 [userText] 에 남는 말이 없다: 다른 부탁이나 질문이 없다. */
-export function quotesCover(quotes: unknown, userText: string): boolean {
-  const list = (Array.isArray(quotes) ? quotes : []).filter((q): q is string => typeof q === 'string' && q.trim() !== '');
-  return list.reduce((rest, q) => rest.replace(q.trim(), ''), userText).replace(/[\s.,!?~。…ㅋㅎ]+/g, '') === '';
-}

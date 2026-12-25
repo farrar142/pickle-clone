@@ -290,7 +290,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           said = withoutInternalMarks(spoken, pendingText, settingsRun || !!said) || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
-          if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.every((r) => r.answersAll) && settingResults.every((r) => r.answersAll)) break;
+          if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
           modelMessages = [...modelMessages, ...responses, toolResultMessage(results)];
           state = await promptState(db, userId, undefined, { originsOnly });
           marks = joinMarks(marks, state.marks);

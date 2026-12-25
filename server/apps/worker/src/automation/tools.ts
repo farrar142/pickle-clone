@@ -24,9 +24,9 @@ import { createConnectCardTx } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import { joinMarks, NO_MARKS } from '../marks.js';
 import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
-import { quotesCover, requestText, saidInterval, saidOnce } from './said.js';
+import { requestText, saidInterval, saidOnce } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
-import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
+import { QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 const NIGHT = /밤|새벽|자는|잠|언제든|아무\s?때|몇\s?시든|시간\s?(상관|관계)/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -37,6 +37,8 @@ const NEEDS_MAIL_ERROR = '메일이 시작한 일은 메일 내용을 받지 않
 const AMOUNT_BOUND = /\d[\d,.]*\s*(천|만|억)?\s*(원|달러|엔)?\s*(을|를|이|가)?\s*(넘|이상|초과|위로|아래|밑|이하|미만)/;
 /** 메일이 아닌 부탁의 말(물건 값·지켜보기). */
 const OTHER_THAN_MAIL = /https:|가격|값|재고|환율|시세|일정|떨어지|내려가/;
+/** 켠 뒤의 호출: 말한 것 가운데 빠진 것만 말하게 한다. */
+const MADE_TEXT = '만든 말풍선은 서버가 이미 냈다. 실제로 켠 것은 on·checks·repeat 이 전부이고, 거기 없는 조건(「~ 빼고」 등)은 켜지지 않았다. 사용자가 말한 것 가운데 거기 없는 것이 있으면 「…은 못 해요」라고 한 문장만 쓴다. 다른 부탁·질문이 있으면 그것에 답한다. 둘 다 없으면 아무 글도 쓰지 않는다. 켰다·알려 주겠다는 말은 하지 않는다.';
 /** 본문까지 봐야 하는 조건. */
 const BODY_BOUND = /본문|내용에/;
 const PRIVATE_BOUND_TEXT = '자동화를 만들지 못했어요. 결제·병원 메일은 보낸이와 제목만 보고 알려서 금액이나 본문 조건은 걸 수 없어요.';
@@ -193,7 +195,9 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
   const every = checkEveryText(trigger.type);
-  return { call, ok: true, noticed: true, answersAll: !computer && quotesCover(i.quotes, ctx.userText), text: `${JSON.stringify({ ok: true, id: made.id, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${NOTICE_SENT_TEXT}${computer}` };
+  // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
+  const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' ? ' (매일, 주말에도)' : '';
+  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, on: `${conditionText(made, await timeZoneOf(deps, ctx.userId), deps.now())}${everyDay}`, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${MADE_TEXT}${computer}` };
 }
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
