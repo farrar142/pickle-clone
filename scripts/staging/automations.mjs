@@ -38,13 +38,13 @@ const bubble = (c, from, match, what) => c.next(from, (f) => bubbleOf(f) && matc
 const noticesOf = (c, from, id) => c.frames.slice(from).map(bubbleOf).filter((b) => b && b.automationId === id && !b.automationCard);
 const pushOf = (c, from, id, what) => c.next(from, (f) => f.type === 'push' && f.payload.data.scheduleId === id && f.payload.data, what);
 
-/** 채팅으로 만들고 「만든 말풍선」을 받는다. */
+/** 채팅으로 만들고 「만든 말풍선」을 받는다. `since` 는 부탁하기 전 위치다. 첫 확인의 말은 만들자마자 올 수 있어 여기서부터 찾는다. */
 async function make(c, line, kind) {
-  const from = c.say(line);
-  const made = await bubble(c, from, (b) => b.automationCard === 'made' && b.text.includes(line), `「${line}」 만든 말풍선`);
+  const since = c.say(line);
+  const made = await bubble(c, since, (b) => b.automationCard === 'made' && b.text.includes(line), `「${line}」 만든 말풍선`);
   const found = (await list(c)).find((a) => a.id === made.automationId);
   check(found && found.triggerType === kind && found.state === 'on', `「${line}」 이 ${kind} 자동화가 아니다: ${found?.triggerType} ${found?.state}`);
-  return found;
+  return { ...found, since };
 }
 
 const checked = (c, id, signal) => eventually(signal, '첫 확인', async () => (await list(c)).some((a) => a.id === id && !a.checking));
@@ -213,10 +213,9 @@ async function web(c, { shop, signal, run }) {
   ];
   const all = [every, once, task];
   // 첫 확인의 말풍선(읽은 값과 주기)까지 받고 나서 센다.
-  const firstSaid = (at, a, pattern) => bubble(c, at, (b) => b.automationId === a.id && pattern.test(b.text), `「${a.title}」 첫 확인 말풍선`);
-  const begun = c.frames.length;
+  const firstSaid = (a, pattern) => bubble(c, a.since, (b) => b.automationId === a.id && pattern.test(b.text), `「${a.title}」 첫 확인 말풍선`);
   await Promise.all(all.map((a) => due(c, a.id)));
-  await Promise.all(all.map((a) => firstSaid(begun, a, /지금 값 「60,000원」, 1시간마다 확인해요/)));
+  await Promise.all(all.map((a) => firstSaid(a, /지금 값 「60,000원」, 1시간마다 확인해요/)));
 
   /** 당긴 것은 다음 훑기가 집으므로 될 때까지 다시 당긴다. */
   const pull = (ids, what, done) =>
@@ -266,12 +265,11 @@ async function web(c, { shop, signal, run }) {
   const posts = await make(c, `https://${host}/watch/board/${board} 새 글이 올라올 때마다 알려 줘`, 'web');
   const stock = await make(c, `https://${host}/watch/product/${sold} 재고가 들어오면 알려 줘`, 'web');
   const missing = await make(c, `https://${host}/watch/nothing/${run} 값이 바뀌면 알려 줘`, 'web');
-  const start = c.frames.length;
   await pull([posts.id, stock.id], '글 목록·재고의 첫 확인', async () => (await list(c)).every((a) => (a.id !== posts.id && a.id !== stock.id) || !a.checking));
-  await Promise.all([firstSaid(start, posts, /지금 첫 글 「첫 글」/), firstSaid(start, stock, /지금은 품절이에요/)]);
+  await Promise.all([firstSaid(posts, /지금 첫 글 「첫 글」/), firstSaid(stock, /지금은 품절이에요/)]);
   // 첫 확인의 404 는 곧 다시 보아 두 번째에 멈춘다.
   await pull([missing.id], '없는 주소에서 멈춤', async () => (await list(c)).find((a) => a.id === missing.id)?.state === 'paused');
-  await bubble(c, start, (b) => /페이지가 없어져 멈췄어요/.test(b.text) && /다시 부탁해 주세요/.test(b.text), '없는 주소의 안내');
+  await bubble(c, missing.since, (b) => /페이지가 없어져 멈췄어요/.test(b.text) && /다시 부탁해 주세요/.test(b.text), '없는 주소의 안내');
 
   for (const [n, item] of [[1, `새 글 하나 ${run}`], [2, `새 글 둘 ${run}`]]) {
     const at = c.frames.length;
@@ -326,9 +324,8 @@ async function signedIn(c, { shop, signal, password, run }) {
     });
   };
 
-  const start = c.frames.length;
   await nudge('첫 확인', async () => !(await now()).checking);
-  await bubble(c, start, (b) => b.automationId === a.id && /지금 값 .*작업 컴퓨터로 봐야 해서 3시간마다/.test(b.text), '첫 확인 말풍선');
+  await bubble(c, a.since, (b) => b.automationId === a.id && /지금 값 .*작업 컴퓨터로 봐야 해서 3시간마다/.test(b.text), '첫 확인 말풍선');
 
   const from = c.frames.length;
   await change({ price: '49000', logout: '1' });
