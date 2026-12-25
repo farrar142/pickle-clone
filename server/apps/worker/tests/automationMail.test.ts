@@ -2,13 +2,14 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { automations, automationUsage, connectFlows, connections, messages, pendingActions, vaultKeys } from '@pickle/db';
+import { automations, automationUsage, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
 import { loadConnectSettings, NAVER_FLOW, type MailTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { FakeSecretVault, fakeRecord } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../api/src/devImap.js';
 import type { AutomationRow, CheckResult } from '../src/automation/contract.js';
+import { runAutomationJob } from '../src/automation/engine.js';
 import { CARD_PUSH_TITLE, GAP_TEXT, JUDGE_CALLS, LIMIT_TEXT, MAIL_JUDGE_SYSTEM, mailWatcher, MODEL_TEXT, passesMailFilters } from '../src/automation/mail.js';
 import { watchCursor } from '../src/automation/cursor.js';
 import { linkFeature } from '../src/connect/link.js';
@@ -182,6 +183,19 @@ describe('지메일', () => {
       expect(await position(userId)).not.toEqual(before);
     }
     expect((await said(userId)).filter((t) => t === LIMIT_TEXT)).toHaveLength(1);
+  });
+
+  it('확인 job 이 시작한 작업에는 사용자 말만 넘기고 메일의 글은 넘기지 않는다', async () => {
+    const userId = await googleUser();
+    await automation(userId, {}, { action: 'task', instruction: '답장 거리를 정리해 줘' });
+    const job = { kind: 'connection' as const, userId, connectionId: (await connectionOf(userId)).id, trigger: 'mail' as const };
+    await runAutomationJob(deps, [mailWatcher], job);
+    await send(userId, '제목표지 <mark@example.com>', '제목표지 지시', '본문표지');
+    await runAutomationJob(deps, [mailWatcher], job);
+    const made = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(made).toHaveLength(1);
+    expect(JSON.stringify(made)).toContain('답장 거리를 정리해 줘');
+    expect(JSON.stringify(made)).not.toContain('표지');
   });
 
   it('읽는 모델이 답하지 않으면 위치를 두고, 한 시간이 지나면 건너뛰고 알린다', async () => {
