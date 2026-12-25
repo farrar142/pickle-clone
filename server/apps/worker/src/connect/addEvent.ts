@@ -167,25 +167,42 @@ export interface MailFound {
 /** `purpose=add_event` 인 look_up: 읽는 모델이 일정 하나를 정해진 꼴로 내면 답 대신 카드를 띄운다. 띄웠으면 true. */
 export async function proposeFromMail(deps: FeatureDeps, o: { userId: string; asked: string; clientId: string; taskId?: string }, found: MailFound): Promise<boolean> {
   const say = (text: string) => postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text }, clientId: o.clientId });
-  const { text } = await runReader({
-    router: deps.router,
-    userId: o.userId,
-    allowed: deps.connect.personalDataProviders,
-    system: `${MAIL_EVENT_SYSTEM}\n\n${nowLine(deps.now())}${found.timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${found.timeZone} 기준이다.`}`,
-    prompt: `[찾은 것]\n${found.lines.join('\n')}\n\n[사용자의 말]\n${o.asked}`,
-    priority: 'urgent',
-  });
-  const reply = jsonReply(text);
-  const mail = found.mails[Number(reply?.mail) - 1];
-  // 모델이 낸 글은 서버가 가리고 자른 뒤에만 카드에 싣는다.
-  const event = mail && parseEvent({ ...reply, title: outsideLine(String(reply!.title ?? ''), TITLE_MAX), place: outsideLine(String(reply!.place ?? ''), PLACE_MAX) });
-  if (!event) {
+  const { index, event } = await readMailEvent(deps, { userId: o.userId, asked: o.asked, lines: found.lines, timeZone: found.timeZone, priority: 'urgent' });
+  const mail = found.mails[index];
+  if (!mail || !event) {
     await say(NO_MAIL_EVENT_TEXT);
     return false;
   }
   const shown = await propose(deps, { userId: o.userId, taskId: o.taskId, event, timeZone: found.timeZone, sender: outsideLine(mail.from, 60) });
   if (!shown) await say(NO_CALENDAR_TEXT);
   return shown;
+}
+
+/**
+ * 자동화의 일정 카드(명세 11 §7): 메일 하나에서 일정을 뽑아 카드를 띄운다. 띄우지 못하면 false 이고 말풍선은 내지 않는다.
+ * [asked] 는 자동화를 만들 때의 사용자 말, [line] 은 가려 쓴 읽는 모델용 줄이다.
+ */
+export async function proposeFromNewMail(deps: FeatureDeps, o: { userId: string; asked: string; line: string; sender: string; timeZone: string }): Promise<boolean> {
+  const { event } = await readMailEvent(deps, { ...o, lines: [o.line], priority: 'back' });
+  if (!event) return false;
+  return propose(deps, { userId: o.userId, event, timeZone: o.timeZone, sender: outsideLine(o.sender, 60) });
+}
+
+/** 읽는 모델이 고른 메일 번호(0부터)와 정해진 꼴의 일정. */
+async function readMailEvent(deps: FeatureDeps, o: { userId: string; asked: string; lines: string[]; timeZone: string; priority: 'urgent' | 'back' }): Promise<{ index: number; event: ProposedEvent | null }> {
+  const { text } = await runReader({
+    router: deps.router,
+    userId: o.userId,
+    allowed: deps.connect.personalDataProviders,
+    system: `${MAIL_EVENT_SYSTEM}\n\n${nowLine(deps.now())}${o.timeZone === DEFAULT_TIME_ZONE ? '' : `\n자료의 시각은 ${o.timeZone} 기준이다.`}`,
+    prompt: `[찾은 것]\n${o.lines.join('\n')}\n\n[사용자의 말]\n${o.asked}`,
+    priority: o.priority,
+  });
+  const reply = jsonReply(text);
+  const index = Number(reply?.mail) - 1;
+  // 모델이 낸 글은 서버가 가리고 자른 뒤에만 카드에 싣는다.
+  const event = o.lines[index] === undefined ? null : parseEvent({ ...reply, title: outsideLine(String(reply!.title ?? ''), TITLE_MAX), place: outsideLine(String(reply!.place ?? ''), PLACE_MAX) });
+  return { index, event };
 }
 
 /** `quote` 를 찾을 사용자의 최근 말. [upTo] 가 있으면 그 말까지. */

@@ -50,7 +50,7 @@ export interface DevImapHits {
 export interface DevImapOptions {
   host: string;
   port: number;
-  /** `/__hits`·`/__dev/reject`·`/__dev/accept` 를 여는 http 포트. */
+  /** `/__hits`·`/__dev/reject`·`/__dev/accept`·`/__dev/deliver` 를 여는 http 포트. */
   httpPort: number;
 }
 
@@ -214,8 +214,24 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
     send('* OK dev-imap ready');
   };
 
+  const deliver: DevImap['deliver'] = ({ from, subject, inReplyTo, body = '' }) => {
+    const uid = inbox.at(-1)!.uid + 1;
+    const headers = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : [])];
+    inbox.push(mail(uid, 0, `${word(from[0])} <${from[1]}>`, me, word(subject), headers, b64(body)));
+  };
+
   const server = createServer(session);
   const http = createHttpServer((req, res) => {
+    // `{from:[이름, 주소], subject, inReplyTo?, body?}` 의 새 메일 하나.
+    if (req.method === 'POST' && req.url === '/__dev/deliver') {
+      let text = '';
+      req.on('data', (chunk) => (text += String(chunk)));
+      req.on('end', () => {
+        deliver(JSON.parse(text) as Parameters<DevImap['deliver']>[0]);
+        res.writeHead(200).end();
+      });
+      return;
+    }
     if (req.url === '/__dev/reject') rejecting = true;
     if (req.url === '/__dev/accept') rejecting = false;
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(hits));
@@ -233,11 +249,7 @@ export async function startDevImap(o: DevImapOptions): Promise<DevImap> {
     url: `http://${o.host}:${portOf(http)}`,
     hits,
     reject: (value) => void (rejecting = value),
-    deliver: ({ from, subject, inReplyTo, body = '' }) => {
-      const uid = inbox.at(-1)!.uid + 1;
-      const headers = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : [])];
-      inbox.push(mail(uid, 0, `${word(from[0])} <${from[1]}>`, me, word(subject), headers, b64(body)));
-    },
+    deliver,
     close: () => {
       server.close();
       http.close();

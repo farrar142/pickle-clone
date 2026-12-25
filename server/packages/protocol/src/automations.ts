@@ -6,7 +6,7 @@ export type CycleTrigger = { type: 'cycle'; every: 'weekdays'; time: string } | 
 
 export interface MailTrigger {
   type: 'mail';
-  /** 보낸이·제목에서 찾을 낱말. 하나라도 있으면 된다. */
+  /** 보낸이 이름·주소에서 찾을 낱말. 하나라도 있으면 된다. */
   from: string[];
   /** 뜻 조건. 읽는 모델이 판정한다. */
   about?: string;

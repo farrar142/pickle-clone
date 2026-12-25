@@ -1,5 +1,5 @@
 // 가짜 Gmail·Calendar 읽기(명세 06 §15). 메일·일정은 지금 시각에 맞춰 만든 가짜다.
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DevGoogleHandler } from './index.js';
 import { DEV_ACCOUNT, devGoogleAccount } from './oauth.js';
 
@@ -18,6 +18,17 @@ interface DevMail {
   labels: string[];
 }
 
+/** 켜진 뒤에 온 메일(`POST /__dev/mail`). 그 계정에만 보인다. */
+interface AddedMail extends DevMail {
+  account: string;
+  at: number;
+  historyId: number;
+}
+
+const added: AddedMail[] = [];
+const FIRST_HISTORY = 1000;
+const historyNow = () => String(FIRST_HISTORY + added.length);
+
 export const DEV_MAILS: DevMail[] = [
   { id: 'm1', from: '김하늘 <haneul@example.com>', subject: '다음 주 회의 시간', body: '다음 주 수요일 오후 3시에 회의 어때요? 장소는 3층 회의실이에요.', agoHours: 2, labels: ['INBOX'] },
   { id: 'm2', from: '택배 알림 <parcel@example.com>', subject: '택배가 내일 도착해요', body: '주문하신 물건이 내일 도착할 예정입니다. 배송 조회: https://parcel.example.com/track/abc', agoHours: 5, labels: ['INBOX'] },
@@ -35,7 +46,7 @@ const DEV_EVENTS = [
 
 const json = (res: ServerResponse, status: number, body: object) => void res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
 
-const dateOf = (m: DevMail) => Date.now() - m.agoHours * HOUR;
+const dateOf = (m: DevMail) => (m as Partial<AddedMail>).at ?? Date.now() - m.agoHours * HOUR;
 
 /** 지메일 검색 말 가운데 어댑터가 쓰는 것만 안다. */
 function matches(m: DevMail, q: string): boolean {
@@ -61,7 +72,18 @@ function messageOf(m: DevMail, format: string | null) {
   };
 }
 
+/** `{account, from, subject, body?, labels?}` 의 새 메일 하나. */
+async function addMail(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let text = '';
+  for await (const chunk of req) text += String(chunk);
+  const i = JSON.parse(text) as { account: string; from: string; subject: string; body?: string; labels?: string[] };
+  const n = added.length + 1;
+  added.push({ id: `n${n}`, account: i.account, from: i.from, subject: i.subject, body: i.body ?? '', labels: i.labels ?? ['INBOX'], agoHours: 0, at: Date.now(), historyId: FIRST_HISTORY + n });
+  json(res, 200, { id: `n${n}` });
+}
+
 export const handleRead: DevGoogleHandler = async (req, res, url) => {
+  if (req.method === 'POST' && url.pathname === '/__dev/mail') return addMail(req, res).then(() => true);
   if (req.method !== 'GET') return false;
   const gmail = /^\/gmail\/v1\/users\/me\/(profile|history|messages|threads)(?:\/([^/]+))?$/.exec(url.pathname);
   const calendar = url.pathname === '/calendar/v3/calendars/primary/events';
@@ -84,21 +106,26 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
   }
 
   const [, kind, id] = gmail!;
-  if (kind === 'profile') json(res, 200, { emailAddress: account.email, historyId: '1000' });
+  const mine = added.filter((m) => m.account === account.email);
+  const mails = [...DEV_MAILS, ...mine];
+  if (kind === 'profile') json(res, 200, { emailAddress: account.email, historyId: historyNow() });
   else if (kind === 'history') {
     // 2일보다 오래된 위치는 모른다.
     if (Number(q.get('startHistoryId')) < 1000 - (2 * DAY) / HOUR) json(res, 404, { error: 'notFound' });
-    else json(res, 200, { history: [], historyId: '1000' });
+    else {
+      const after = mine.filter((m) => m.historyId > Number(q.get('startHistoryId')) && m.labels.includes(q.get('labelId') ?? 'INBOX'));
+      json(res, 200, { history: after.map((m) => ({ id: String(m.historyId), messagesAdded: [{ message: { id: m.id, threadId: `t-${m.id}` } }] })), historyId: historyNow() });
+    }
   } else if (kind === 'threads') {
-    const found = DEV_MAILS.filter((m) => `t-${m.id}` === id);
+    const found = mails.filter((m) => `t-${m.id}` === id);
     if (found.length === 0) json(res, 404, { error: 'notFound' });
     else json(res, 200, { id, messages: found.map((m) => messageOf(m, 'minimal')) });
   } else if (id) {
-    const m = DEV_MAILS.find((x) => x.id === id);
+    const m = mails.find((x) => x.id === id);
     if (!m) json(res, 404, { error: 'notFound' });
     else json(res, 200, messageOf(m, q.get('format')));
   } else {
-    const found = DEV_MAILS.filter((m) => matches(m, q.get('q') ?? '')).sort((a, b) => a.agoHours - b.agoHours);
+    const found = mails.filter((m) => matches(m, q.get('q') ?? '')).sort((a, b) => dateOf(b) - dateOf(a));
     json(res, 200, { messages: found.slice(0, Number(q.get('maxResults') ?? 100)).map((m) => ({ id: m.id, threadId: `t-${m.id}` })) });
   }
   return true;
