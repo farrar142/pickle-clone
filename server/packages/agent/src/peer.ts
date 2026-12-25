@@ -5,6 +5,7 @@ import { generateText, jsonSchema, Output, tool, type ModelMessage, type ToolSet
 import { levelAtLeast, maskCardNumbers, MEMO_MAX, ROW_LABEL_MAX, ROW_VALUE_MAX, ROWS_MAX, SAY_MAX, type ContactLevel } from '@pickle/protocol';
 import type { ModelRouter } from './router.js';
 import { obj } from './tools.js';
+import { withModelPurpose } from './modelCall.js';
 
 export type PeerToolName = 'reply' | 'ask_owner' | 'propose' | 'request_owner_action';
 
@@ -151,7 +152,7 @@ const GUARD_SYSTEM = [
 export async function checkOutbound(router: ModelRouter, i: OutboundInput, abortSignal?: AbortSignal): Promise<PeerVerdict> {
   const text = maskCardNumbers(i.text);
   if (hitsNever(text, i.never)) return { ok: false, reason: 'never' };
-  const r = await generateText({
+  const r = await withModelPurpose('peer_check', () => generateText({
     model: router.model('light'),
     system: GUARD_SYSTEM,
     prompt: JSON.stringify({ text, never: i.never, note: i.note, owner: i.owner }),
@@ -164,7 +165,7 @@ export async function checkOutbound(router: ModelRouter, i: OutboundInput, abort
       }),
     }),
     abortSignal,
-  });
+  }));
   const blocked = r.output.blocked;
   if (blocked === 'none') return { ok: true, text };
   if (blocked !== 'never' && blocked !== 'note' && blocked !== 'commit') throw new Error('나가는 검사의 답을 읽지 못했다');

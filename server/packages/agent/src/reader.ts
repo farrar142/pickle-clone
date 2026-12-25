@@ -6,6 +6,7 @@ import { generateText } from 'ai';
 import type { CallPriority } from './ollama.js';
 import { DEFAULT_PROVIDER } from './providers.js';
 import type { ModelRouter } from './router.js';
+import { withModelPurpose } from './modelCall.js';
 
 /** 막혔을 때 옮겨 가는 곳. */
 const FALLBACK = 'local';
@@ -49,14 +50,14 @@ export async function runReader(o: ReaderCall): Promise<{ text: string; provider
   for (const name of names) {
     const router = o.router.use?.(name, o.userId, { noOverflow: true }) ?? o.router;
     try {
-      const r = await generateText({
+      const r = await withModelPurpose('read', () => generateText({
         model: router.model('main'),
         system: o.system,
         messages: [{ role: 'user', content: o.prompt }],
         maxOutputTokens: o.maxOutputTokens ?? 2_000,
         providerOptions: { pickle: { priority: o.priority } },
         abortSignal: o.abortSignal,
-      });
+      }));
       const text = r.text.trim();
       if (text) return { text, provider: name };
       reason = 'empty';

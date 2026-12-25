@@ -3,6 +3,7 @@ import { wrapLanguageModel, type LanguageModel, type LanguageModelMiddleware } f
 import { LlmNotConfiguredError, type LlmConfig } from './config.js';
 import { createFederationSession, federatedFetch } from './federation.js';
 import { modelCallMiddleware, recordingFetch, type ModelCallLimits } from './modelCall.js';
+import { promptCacheMiddleware } from './promptCache.js';
 import { DEFAULT_PROVIDER, type ModelProvider, type Patience } from './providers.js';
 
 export type ModelRole = 'main' | 'light';
@@ -103,7 +104,7 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
     const patience = p?.patience ?? to?.patience;
     return {
       model: (role) => {
-        if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role);
+        if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role, undefined, promptCacheMiddleware);
         if (!p) throw new LlmNotConfiguredError(`공급자 ${name} 가 꺼져 있다`);
         if (p.onlyServed && (userId === undefined || !p.serves(userId))) throw new LlmNotConfiguredError(`공급자 ${name} 는 이 사용자를 맡지 않는다`);
         return to ? overflowing(p, to, role, userId) : from(p, role, userId);
