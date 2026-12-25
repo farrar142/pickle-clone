@@ -143,12 +143,14 @@ describe('죽은 worker 의 job', () => {
     await dead.picked;
     await dead.die();
     const workers = h.start();
-    await h.until(async () => (await row(t.taskId)).status === end);
+    const notice = () => e.t.db.select().from(messages).where(eq(messages.clientId, `task-failed:${t.taskId}`));
+    // 안내 말풍선은 상태를 바꾼 뒤에 남는다. 실패로 끝나는 쪽은 그것까지 기다린다.
+    await h.until(async () => (await row(t.taskId)).status === end && (!errorCode || (await notice()).length > 0));
     expect(await row(t.taskId)).toMatchObject({ errorCode });
     expect(h.computer.cleaned).toContain(t.taskId);
     // 누르기·입력이 나갔을 수 있는 작업은 다시 하지 않는다.
     expect(h.computer.opened).toHaveLength(at === 'running' ? 0 : 1);
-    if (errorCode) expect(await e.t.db.select().from(messages).where(eq(messages.clientId, `task-failed:${t.taskId}`))).toHaveLength(1);
+    if (errorCode) expect(await notice()).toHaveLength(1);
     await workers.close();
   });
 });
