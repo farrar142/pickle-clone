@@ -158,6 +158,21 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
 | `DEV_CLOCK_ALLOW` | `1` 이면 api 에 시험용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
 
+## 자동화
+
+| 키 | 값 |
+|---|---|
+| `AUTOMATIONS_ENABLED` | `1` 이면 켠다(api·worker). 기본 꺼짐. `CONNECTIONS_ENABLED=1` 이어야 한다. 끄면 만들기·확인을 하지 않고 안 끝난 자동화 실행·작업을 닫는다 |
+| `PAGE_FETCHER_URL` | 운영 compose 가 정한다. 없으면 웹 지켜보기를 만들지 않는다 |
+| `FETCH_ALLOW_HOSTS` · `DEV_FETCH_ALLOW` | 스테이징의 가짜 가게만. 운영에는 넣지 않는다 |
+
+켜는 순서:
+
+1. [메일·일정 연결](#메일일정-연결)을 켠다.
+2. 배포한다(마이그레이션과 [`fetcher`](#fetcher) 가 함께 올라간다).
+3. 송신 차단을 다시 걸고 `bash deploy/check-automations.sh` 가 통과하는지 본다.
+4. `.env` 에 `AUTOMATIONS_ENABLED=1` 을 넣고 다시 배포한다.
+
 ## 통화
 
 `.env` 에 `LIVEKIT_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.voice.yml` 을 겹쳐 livekit·voice(`<sha>-voice` 이미지)를 띄운다. 통화는 `CALLS_ENABLED=1` 과 아래 값이 다 있어야 켜진다.

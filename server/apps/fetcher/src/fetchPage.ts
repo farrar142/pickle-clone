@@ -26,7 +26,10 @@ export interface FetchDeps {
   /** 넘겨짚기까지 합친 전체 시간의 끝. */
   deadline: () => AbortSignal;
   now: () => number;
-  /** 스테이징의 가짜 가게(`host[:port]`). 이 호스트만 `http`·다른 포트·사설 주소를 받는다. */
+  /**
+   * 스테이징의 가짜 가게(`host[:port]`). 이 호스트만 `http`·다른 포트·사설 주소를 받는다. 지켜보기는 `https` 주소만
+   * 만들 수 있어 여기의 `https` 는 `http` 로 접속하고, 확인이 시각을 당겨 잇달아 받으므로 잦기를 세지 않는다.
+   */
   allowHosts: ReadonlySet<string>;
 }
 
@@ -115,12 +118,14 @@ export async function fetchPage({ url: raw, client }: PageFetchRequest, deps: Fe
       const to = await address(url, deps, signal);
       // 잦기는 한 번의 확인이 닿는 호스트마다 한 번 센다(같은 호스트 안의 넘겨짚기는 다시 세지 않는다).
       const host = url.hostname.replace(/\.$/, '');
-      if (!counted.has(host)) {
+      const fake = deps.allowHosts.has(url.host);
+      if (!fake && !counted.has(host)) {
         const wait = deps.rate.take(host, client);
         if (wait > 0) throw new Refused('rate', wait);
         counted.add(host);
       }
-      const res = await deps.transport(url, to, HEADERS, signal);
+      const wire = fake ? new URL(url.href.replace(/^https:/, 'http:')) : url;
+      const res = await deps.transport(wire, to, HEADERS, signal);
       try {
         const status = res.statusCode ?? 0;
         const location = res.headers.location;

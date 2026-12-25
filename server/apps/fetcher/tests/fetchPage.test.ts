@@ -158,5 +158,8 @@ describe('페이지 받기', () => {
     const t = setup({ 'http://shop.example.test:8091/a': { body: '가게' } }, { 'shop.example.test': ['10.0.0.9'] }, ['shop.example.test:8091']);
     await expect(t.get('http://shop.example.test:8091/a')).resolves.toMatchObject({ text: '가게' });
     expect(reason(await t.get('http://shop.example.test:9999/a'))).toBe('url');
+    // 지켜보기의 `https` 주소는 `http` 로 접속하고, 잦기를 세지 않는다.
+    for (let k = 0; k < 3; k++) await expect(t.get('https://shop.example.test:8091/a')).resolves.toMatchObject({ text: '가게', url: 'https://shop.example.test:8091/a' });
+    expect(t.sent.at(-1)!.url).toBe('http://shop.example.test:8091/a');
   });
 });

@@ -1,4 +1,4 @@
-// start_smoke.sh — 자율 수준 정하기, PC 등록과 명령 하나(가짜 PC), 예약한 작업, 켜져 있는 앱의 알림. api 컨테이너 안에서 돈다.
+// start_smoke.sh — 자율 수준 정하기, PC 등록과 명령 하나(가짜 PC), 예약한 작업, 켜져 있는 앱의 알림, 자동화 하나. api 컨테이너 안에서 돈다.
 // 예약은 `/__dev/schedules/{id}/due`(start_vault.yaml 의 DEV_CLOCK_ALLOW)로 당기고 worker 의 다음 정리를 기다린다.
 //   node scripts/ci/start_features.mjs <api 주소> <로그인 응답 JSON>
 import { pairCodeHash } from '../../server/packages/pc-protocol/dist/index.js';
@@ -56,5 +56,14 @@ console.log('예약한 작업: 끝남');
 await c.next(from, (f) => f.type === 'push' && f.payload.data.type === 'schedule' && f.payload.data.scheduleId === reminder, '켜져 있는 앱의 알림');
 console.log('알림: 받음');
 for (const id of [job, reminder]) await c.call('DELETE', `/v1/schedules/${id}`).catch(() => {});
+
+// 자동화: 채팅으로 만들고 당기면 그 자동화의 말풍선이 온다. 밤에는 폰 알림을 모으므로 말풍선만 본다.
+from = c.say('2시간마다 물 마시라고 알려 줘');
+const made = await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.automationCard === 'made' && f.payload.message.body, '자동화 만들기');
+from = c.frames.length;
+await c.call('POST', `/__dev/automations/${made.automationId}/due`);
+await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.automationId === made.automationId, '자동화의 알림');
+console.log('자동화: 알림');
+await c.call('DELETE', `/v1/automations/${made.automationId}`);
 c.close();
 process.exit(0);

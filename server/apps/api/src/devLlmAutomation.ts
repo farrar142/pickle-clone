@@ -1,0 +1,107 @@
+// 자동화 도구 규칙(명세 11 §4). `평일마다 9시에 …`·`2시간마다 …`·`택배 메일이 오면 …`·`일정이 바뀌면 …`·`<https 주소> 값이 내려가면 …`,
+// `자동화 멈춰·다시 켜·지워`, 메일의 뜻 조건을 가리는 읽는 모델.
+import type { FeatureRule } from './devLlmFeatures.js';
+import type { Block } from './devLlmRules.js';
+
+const use = (name: string, input: Record<string, unknown>): Block[] => [{ type: 'tool_use', name, input }];
+const two = (n: number) => String(n).padStart(2, '0');
+const COUNT: Record<string, number> = { 한: 1, 두: 2, 세: 3, 네: 4 };
+const count = (s: string) => COUNT[s] ?? Number(s);
+const NUM = '(\\d{1,4}|한|두|세|네)';
+
+/** 「저녁 7시」의 24시간 값. */
+const hourOf = (part: string | undefined, hour: number) => ((part === '오후' || part === '저녁' || part === '밤') && hour < 12 ? hour + 12 : hour);
+
+const WEEKDAYS = /평일마다 (?:(아침|오전|낮|오후|저녁|밤) ?)?(\d{1,2})시/;
+const HOURS = new RegExp(`${NUM} ?시간마다`);
+const BEFORE = new RegExp(`일정 ${NUM} ?(분|시간) 전`);
+const URL_SAID = /https:\/\/[^\s「」]+/;
+const BELOW = /([\d,]+) ?원 (?:아래|밑)/;
+
+function triggerOf(said: string): Record<string, unknown> | null {
+  const url = URL_SAID.exec(said)?.[0];
+  if (url) {
+    const below = BELOW.exec(said)?.[1];
+    const watch = /값|가격/.test(said) ? 'price' : /재고|들어오면|품절/.test(said) ? 'stock' : /새 글/.test(said) ? 'items' : /바뀌면/.test(said) ? 'text' : null;
+    return watch && { type: 'web', url, watch, ...(below ? { below: Number(below.replace(/,/g, '')) } : {}) };
+  }
+  const weekdays = WEEKDAYS.exec(said);
+  if (weekdays) return { type: 'cycle', every: 'weekdays', time: `${two(hourOf(weekdays[1], Number(weekdays[2])))}:00` };
+  const hours = HOURS.exec(said);
+  if (hours && !/바꿔/.test(said)) return { type: 'cycle', every: 'hours', hours: count(hours[1]!) };
+  const meaning = /^(.{2,}?) 내용의 메일이 오면/.exec(said);
+  if (meaning) return { type: 'mail', from: [], about: meaning[1] };
+  const mail = /^(?:(.{2,}?) )?메일이 오면/.exec(said);
+  if (mail) return { type: 'mail', from: mail[1] && mail[1] !== '새' ? [mail[1]] : [] };
+  const word = /^(.{2,}?) 일정(?: |이 )/.exec(said)?.[1];
+  const words = word ? [word] : [];
+  const before = BEFORE.exec(said);
+  if (before) return { type: 'calendar', when: 'before', minutes: count(before[1]!) * (before[2] === '분' ? 1 : 60), words };
+  if (/일정이 (?:새로 )?(?:잡히거나 )?바뀌면/.test(said)) return { type: 'calendar', when: 'changed', words };
+  return null;
+}
+
+/** 서버가 붙인 「[자동화 id] 「제목」 · 조건」 줄들에서 말이 가리키는 것. */
+function change(said: string, system: string): Block[] | null {
+  const verb = /자동화.*(멈춰|다시 켜|지워|바꿔)/.exec(said)?.[1];
+  if (!verb) return null;
+  const rows = [...system.matchAll(/^\[자동화 ([^\]]+)\] 「(.*?)」 · /gm)].map((m) => ({ id: m[1]!, title: m[2]! }));
+  const named = rows.filter((x) => said.includes(x.title));
+  const picked = rows.length === 1 ? rows : named;
+  if (picked.length !== 1) return [{ type: 'text', text: rows.length ? `어느 자동화인가요?\n${rows.map((x) => `- 「${x.title}」`).join('\n')}` : '자동화가 없어요.' }];
+  const base = { id: picked[0]!.id, quote: said };
+  if (verb === '지워') return use('delete_automation', base);
+  if (verb !== '바꿔') return use('update_automation', { ...base, state: verb === '멈춰' ? 'paused' : 'on' });
+  // 제목의 시각·값이 새 값으로 읽히지 않게 뺀다.
+  const rest = said.replace(picked[0]!.title, '');
+  const hours = HOURS.exec(rest);
+  const time = /(?:(아침|오전|낮|오후|저녁|밤) ?)?(\d{1,2})시(?!간)/.exec(rest);
+  const below = BELOW.exec(rest)?.[1];
+  return use('update_automation', {
+    ...base,
+    ...(hours ? { hours: count(hours[1]!) } : time ? { time: `${two(hourOf(time[1], Number(time[2])))}:00` } : {}),
+    ...(below ? { below: Number(below.replace(/,/g, '')) } : {}),
+  });
+}
+
+/** 뜻 조건 판정: 조건의 낱말 하나라도 메일 글에 있으면 맞는 것으로 답한다. */
+function judge(prompt: string): string {
+  const [conditions = '', mails = ''] = prompt.split('[메일]');
+  const numbered = (block: string) => [...block.matchAll(/^(\d+)\. ([\s\S]*?)(?=^\d+\. |(?![\s\S]))/gm)].map((m) => ({ n: Number(m[1]), text: m[2]! }));
+  const matches = numbered(mails.trim()).flatMap((mail) =>
+    numbered(conditions.replace('[조건]', '').trim())
+      .filter((c) => c.text.replace(/[「」]/g, ' ').split(/\s+/).some((w) => w.length >= 2 && mail.text.includes(w)))
+      .map((c) => [mail.n, c.n]),
+  );
+  return JSON.stringify({ matches });
+}
+
+export const automationRules: FeatureRule = (r, said, system, tools) => {
+  if (system.startsWith('너는 새 메일이 사용자가 말한 조건에')) {
+    const content = r.messages.at(-1)?.content;
+    return [{ type: 'text', text: judge(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n')) }];
+  }
+  if (!said || !tools.has('create_automation')) return null;
+  if (tools.has('update_automation')) {
+    const changed = change(said, system);
+    if (changed) return changed;
+  }
+  const trigger = triggerOf(said);
+  if (!trigger) return null;
+  const action = trigger.type === 'mail' && /일정에 .*넣어/.test(said) ? 'event_card' : /알려 ?줘$/.test(said) ? 'notify' : 'task';
+  return use('create_automation', {
+    quotes: [said],
+    trigger,
+    action,
+    options: { ...(/때마다/.test(said) ? { repeat: 'every' } : /한 번만/.test(said) ? { repeat: 'once' } : {}), ...(/밤에도|새벽에도/.test(said) ? { ringAtNight: true } : {}) },
+  });
+};
+
+/** 고치고 지운 도구를 돌려받은 차례의 답. 만들기는 서버가 말풍선을 낸다. */
+export function automationAnswer(name: string | undefined, result: string): string | null {
+  if (result.startsWith('같은 자동화가 이미 있어')) return '이미 켜 둔 일이에요.';
+  if (!result.startsWith('{') || (name !== 'update_automation' && name !== 'delete_automation')) return null;
+  const done = JSON.parse(result) as { title?: string; deleted?: string; state?: string; condition?: string };
+  if (name === 'delete_automation') return `「${done.deleted}」 자동화를 지웠어요.`;
+  return done.state === 'paused' ? `「${done.title}」 자동화를 멈췄어요.` : `「${done.title}」 자동화를 고쳤어요: ${done.condition}`;
+}

@@ -6,6 +6,7 @@
 import { TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_TIMEOUT_TEXT } from '@pickle/agent';
 import { PENDING_FRAMES_NOTE } from '@pickle/computer/notes';
 import { DEV_ORDER_ITEM_LABEL } from './devShopFixtures.js';
+import { automationAnswer } from './devLlmAutomation.js';
 import { scheduleAnswer } from './devLlmSchedule.js';
 import { featureReply } from './devLlmFeatures.js';
 import { guardPass, isGuard, isSpeaker, ownerPeerCalls, speak } from './devLlmPeer.js';
@@ -296,7 +297,7 @@ function chat(r: LlmRequest, c: RuleContext): Block[] {
     const results = events(r).flatMap((e) => (e.kind === 'call' ? [e] : []));
     const last = results.at(-1);
     // 용건을 열었으면 서버의 고정 문구(「…님 피클에게 물어볼게요.」)가 답이다.
-    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? '알겠어요.')];
+    return last?.result.includes('알림 말풍선') || (last?.name === 'talk_to_contact' && !last.failed) ? [] : [text(scheduleAnswer(last?.name, last?.result ?? '') ?? automationAnswer(last?.name, last?.result ?? '') ?? '알겠어요.')];
   }
   const s = unmark(said);
   const targets = tools.has('cancel_work') ? targetsIn(system) : [];

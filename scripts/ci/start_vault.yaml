@@ -2,8 +2,10 @@
 services:
   api:
     environment:
-      DEV_CLOCK_ALLOW: "1" # 예약을 당겨 본다(start_features.mjs)
+      DEV_CLOCK_ALLOW: "1" # 예약·자동화를 당겨 본다(start_features.mjs)
+      AUTOMATIONS_ENABLED: "1"
   worker:
     environment:
       DEV_CLOCK_ALLOW: "1"
       FEATURE_SWEEP_MS: "2000" # 당긴 예약을 30초 정리까지 기다리지 않는다
+      AUTOMATIONS_ENABLED: "1"

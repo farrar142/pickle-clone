@@ -434,7 +434,7 @@ flowchart TD
 |---|---|
 | `AUTOMATIONS_ENABLED` | 끄면 만들기·확인을 하지 않고, 안 끝난 자동화 실행·작업을 닫는다(§14 되돌리기). 기본 꺼짐 |
 | `PAGE_FETCHER_URL` | 없으면 지켜보기를 만들지 않는다 |
-| `FETCH_ALLOW_HOSTS`(fetcher) | 스테이징의 가짜 가게만. `DEV_FETCH_ALLOW=1` 없이는 값이 있으면 기동 실패 |
+| `FETCH_ALLOW_HOSTS`(fetcher) | 스테이징의 가짜 가게만. `DEV_FETCH_ALLOW=1` 없이는 값이 있으면 기동 실패. 여기 적은 호스트는 `https` 주소도 `http` 로 받고 잦기를 세지 않는다 — 지켜보기는 `https` 주소만 만들 수 있고 가짜 가게에는 인증서가 없으며, 확인 스크립트는 시각을 당겨 1분에 여러 번 받는다 |
 
 대장 몫: `fetcher` 서비스와 그 서브넷, 송신 차단 스크립트 적용과 확인, 마이그레이션, env.
 
@@ -444,6 +444,7 @@ flowchart TD
 - 가짜 가게에 값·재고·목록을 바꾸는 시험용 주소와 로그인이 풀리는 페이지를 더한다.
 - 연습용 모델(`docs/dev-llm.md`)에 `create_automation` 낱말과 읽는 모델의 정해진 답을 더한다.
 - 시각은 당긴다: `POST /__dev/automations/{id}/due`(`DEV_CLOCK_ALLOW=1`), 조용한 시간은 `X-Time-Zone` 을 바꿔 본다.
+- `POST /__dev/automations/forget`(`DEV_CLOCK_ALLOW=1`)은 그 사용자의 하루 한도 셈과 모은 알림을 비운다. 같은 시험 사용자로 하루에 여러 번 돌기 때문이다.
 
 ## 17. 시험
 
@@ -463,6 +464,8 @@ vitest 의 CPU 한도는 스킬이 정하지 않았다. 새 시험의 시간을 
 | DB | 같은 신호 두 번, 신호 0건의 커서 전진, 연결 임대, 한도, 모음 한 번, 자동화 실행이 §5 의 길마다 잡힘, 남의 id 404 |
 | worker(가짜) | 읽는 모델 입력에만 바깥 글, 작업 `handoff` 에 지시뿐, 시작 작업에 `use_pc` 없음, 로그인 1회 뒤(중간 죽음 포함) 재시도 0, 다른 도메인에 안 채움, 접근 만료 때 `release` 0, 컴퓨터 비키기·고아 청소에 안 지워짐 |
 | e2e | 가짜 구글 새 메일 → 말풍선, 가짜 가게 값 내림 → 한 번 알리고 끝남 |
+
+e2e 를 따로 두지 않는다. 스테이징 전체 확인(`scripts/staging/automations.mjs`)이 흐름을 보고, 시작 검사(`scripts/ci/start_features.mjs`)가 주기 자동화 하나를 본다. 흐름을 여러 개 이어 보는 것이라 e2e 3초 한도를 두지 않는다.
 
 ## 18. 티켓 덩어리
 

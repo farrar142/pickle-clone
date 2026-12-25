@@ -1,6 +1,6 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { automations, loginBlocks, vaultItems, vaultKeys } from '@pickle/db';
+import { automations, automationUsage, loginBlocks, vaultItems, vaultKeys } from '@pickle/db';
 import { createAutomation, createSchedule, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -55,6 +55,15 @@ describe('자동화 API', () => {
     expect((await call('DELETE', `/v1/automations/${a.id}`)).statusCode).toBe(204);
     expect((await call('DELETE', `/v1/automations/${a.id}`)).statusCode).toBe(404);
     expect((await call('GET', '/v1/automations')).json().automations).toEqual([]);
+  });
+
+  it('시험용 길이 그 사용자의 하루 셈과 모은 알림만 비운다', async () => {
+    const mine = await setup(h);
+    const other = await setup(h);
+    for (const userId of [mine.me, other.me]) await h.t.db.insert(automationUsage).values({ userId, day: '2026-01-01', kind: 'notice' });
+    expect((await mine.call('POST', '/__dev/automations/forget')).statusCode).toBe(204);
+    const left = await h.t.db.select().from(automationUsage).where(inArray(automationUsage.userId, [mine.me, other.me]));
+    expect(left.map((r) => r.userId)).toEqual([other.me]);
   });
 
   it('「이어서 로그인」은 로그인 때문에 멈춘 것만 worker 에 넘기고, 다시 켜면 그 사이트의 실패 표시를 지운다', async () => {
