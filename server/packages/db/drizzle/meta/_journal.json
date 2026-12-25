@@ -232,6 +232,13 @@
       "when": 1798155620698,
       "tag": "0032_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798181847858,
+      "tag": "0033_automation_title_noun",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,11 @@ export interface MailTrigger {
   from: string[];
   /** 뜻 조건. 읽는 모델이 판정한다. */
   about?: string;
+  /** 직접 부탁한 결제·병원 주제(알림만). 그 주제의 민감한 메일은 보낸이·제목의 낱말로만 가려 알린다(§7). */
+  topics?: MailTopic[];
 }
+
+export type MailTopic = 'money' | 'health';
 
 export type CalendarTrigger = { type: 'calendar'; words: string[] } & ({ when: 'before'; minutes: number } | { when: 'changed' });
 
@@ -32,6 +36,12 @@ export type AutomationAction = 'notify' | 'event_card' | 'task';
 export interface AutomationOptions {
   repeat: 'once' | 'every';
   ringAtNight: boolean;
+  /** 끝나는 때. 사용자가 말했을 때만 있다. 연결 카드의 `until`(부탁을 버리는 때)과 다르다. */
+  endsAt?: string;
+  /** 끝나는 때가 지나 마지막 확인을 기다린다. */
+  closing?: true;
+  /** 마지막 확인을 마쳤다. */
+  checkedLast?: true;
 }
 
 export type AutomationState = 'on' | 'paused' | 'ended';
@@ -43,7 +53,7 @@ export interface WireAutomation {
   id: string;
   title: string;
   triggerType: AutomationTriggerType;
-  /** 한 줄 조건(「평일 09:00」 「면접 메일」). */
+  /** 한 줄 조건(「평일 09:00」 「면접 메일」). 끝나는 때가 있으면 뒤에 「 · 오후 5:42까지」. */
   condition: string;
   action: AutomationAction;
   instruction: string;

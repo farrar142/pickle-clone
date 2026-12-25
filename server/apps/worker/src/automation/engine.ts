@@ -1,9 +1,9 @@
 // 자동화의 30초 훑기와 확인 job(명세 11 §5·§6). 주기는 훑기가 바로 신호를 적고, 바깥을 보는 것은 큐에 넣는다.
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
-import { automationEvents, automations, automationUsage, connections, scheduleRuns } from '@pickle/db';
-import { cancelAutomationRunsTx, lockScheduleOwner, postMessage, publishEvent, triggerOf, UNFINISHED_RUNS, watchedPage } from '@pickle/events';
-import { MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
+import { automationEvents, automations, automationUsage, connections, scheduleRuns, users } from '@pickle/db';
+import { cancelAutomationRunsTx, lockScheduleOwner, optionsOf, postMessage, publishEvent, triggerOf, UNFINISHED_RUNS, watchedPage } from '@pickle/events';
+import { CHECK_EVERY, endsText, MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
 import type { AutomationJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
@@ -17,8 +17,8 @@ import { markColumns } from '../marks.js';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** 확인 간격(명세 11 §7·§9). */
-export const CHECK_EVERY = { mail: 5 * MINUTE, calendar: 5 * MINUTE, fetch: HOUR, computer: 3 * HOUR };
+/** 마지막 확인이 이만큼 지나도 안 끝나면 확인 없이 끝낸다. */
+const LAST_CHECK_WAIT_MS = 15 * MINUTE;
 const LEASE = { connection: 4 * MINUTE, web: 10 * MINUTE };
 /** 이만큼 지난 새 신호는 잇기가 끊긴 것으로 보고 다시 잇는다. */
 const REDISPATCH_AFTER_MS = MINUTE;
@@ -126,6 +126,9 @@ async function claimCycles(deps: FeatureDeps): Promise<void> {
         const trigger = triggerOf(a);
         if (trigger.type !== 'cycle') return null;
         const at = a.nextCheckAt!;
+        const { endsAt } = optionsOf(a);
+        // 끝나는 때 뒤의 회차는 돌지 않는다.
+        if (endsAt && at.getTime() > Date.parse(endsAt)) return null;
         await tx.update(automations).set({ nextCheckAt: nextCycleAt(trigger, user.timezone, now, at) }).where(eq(automations.id, a.id));
         // 서버가 꺼져 놓친 회차는 적기만 한다.
         const missed = now.getTime() - at.getTime() > MISS_AFTER_MS.repeating;
@@ -204,6 +207,58 @@ async function claimWeb(deps: FeatureDeps): Promise<void> {
   }
 }
 
+const endsAtSql = sql<string>`(${automations.options}->>'endsAt')::timestamptz`;
+
+/**
+ * 끝나는 때가 된 것은 바로 한 번 더 확인하게 한다. 끝나기 직전에 온 것을 놓치지 않기 위해서다.
+ * 주기는 볼 것이 없어 때가 된 회차만 돌고 끝난다.
+ */
+async function startClosing(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  await deps.db
+    .update(automations)
+    .set({
+      options: sql`${automations.options} || '{"closing": true}'::jsonb`,
+      nextCheckAt: sql`CASE WHEN ${triggerType} = 'cycle' THEN ${automations.nextCheckAt} ELSE ${now.toISOString()}::timestamptz END`,
+    })
+    .where(and(onWhere, lte(endsAtSql, now.toISOString()), sql`NOT ${automations.options} ? 'closing'`));
+}
+
+/** 마지막 확인을 마친(또는 더 기다리지 않는) 것을 끝내고 채팅에 말한다. 폰은 울리지 않고 하루 알림 수에도 세지 않는다. */
+export async function endDue(deps: FeatureDeps): Promise<void> {
+  const now = deps.now();
+  const due = await deps.db
+    .select({ a: automations, timezone: users.timezone })
+    .from(automations)
+    .innerJoin(users, eq(users.id, automations.userId))
+    .where(
+      and(
+        onWhere,
+        sql`${automations.options} ? 'closing'`,
+        or(sql`${automations.options} ? 'checkedLast'`, eq(triggerType, 'cycle'), lte(endsAtSql, new Date(now.getTime() - LAST_CHECK_WAIT_MS).toISOString())),
+        // 찾은 것을 다 전한 뒤에 끝낸다.
+        notExists(deps.db.select({ x: sql`1` }).from(automationEvents).where(and(eq(automationEvents.automationId, automations.id), eq(automationEvents.status, 'new')))),
+      ),
+    )
+    .limit(CLAIM_BATCH);
+  for (const { a, timezone } of due) {
+    try {
+      const ended = await deps.db
+        .update(automations)
+        .set({ state: 'ended', nextCheckAt: null, waiting: null, version: a.version + 1 })
+        .where(and(eq(automations.id, a.id), onWhere, eq(automations.version, a.version)))
+        .returning({ id: automations.id });
+      if (ended.length === 0) continue;
+      const [told] = await deps.db.select({ id: automationEvents.id }).from(automationEvents).where(and(eq(automationEvents.automationId, a.id), inArray(automationEvents.status, ['delivered', 'held']))).limit(1);
+      const text = [`자동화 「${a.title}」`, `${endsText(new Date(optionsOf(a).endsAt!), timezone, now)}라 끝냈어요.${told ? '' : ' 그동안 알린 것은 없었어요.'}`].join('\n');
+      await postMessage(deps.db, deps.redis, { userId: a.userId, role: 'pickle', kind: 'text', body: { text, automationId: a.id }, clientId: `automation-ended:${a.id}:${a.version}`, ...markColumns(automationMarks(a)) });
+      await updated(deps, a);
+    } catch (e) {
+      logFailure('automation_end_failed', { automationId: a.id }, e);
+    }
+  }
+}
+
 /** 확인 결과를 적는다: 커서·값·기준·신호를 한 트랜잭션에. 확인하는 동안 멈췄거나 고친 것은 버린다. */
 export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], result: CheckResult): Promise<void> {
   const now = deps.now();
@@ -226,6 +281,8 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
         // 확인하는 사이에 당긴 것은 덮지 않는다.
         ...(checked.nextCheckAt && row.nextCheckAt?.getTime() === before.nextCheckAt?.getTime() ? { nextCheckAt: checked.nextCheckAt } : {}),
         ...(!checked.notChecked && !checked.pause && !checked.waiting && !row.baselineAt ? { baselineAt: now } : {}),
+        // 마감을 걸기 전에 읽은 확인은 마지막 확인이 아니다. 볼 수 없어 멈출 것도 마지막이면 끝낸다.
+        ...(optionsOf(before).closing && !checked.notChecked && !checked.waiting ? { options: { ...optionsOf(row), checkedLast: true as const } } : {}),
       };
       if (Object.keys(set).length > 0) await tx.update(automations).set(set).where(eq(automations.id, row.id));
       // 컴퓨터로 보는 것은 다음 확인을 다시 적은 뒤에 `computerCheck` 가 알린다.
@@ -250,8 +307,9 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
   for (const id of events) await dispatchEvent(deps, id, cards.get(id)).catch((e) => logFailure('automation_dispatch_failed', { eventId: id }, e));
   for (const { automation, checked } of applied) {
     if (checked.waiting !== undefined) await setWaiting(deps, automation, checked.waiting);
-    if (checked.pause) await pauseAutomation(deps, automation, checked.pause);
+    if (checked.pause && !optionsOf(automation).closing) await pauseAutomation(deps, automation, checked.pause);
   }
+  if (loaded.some((a) => optionsOf(a).closing)) await endDue(deps);
 }
 
 /** `automations` 큐의 확인 job 하나. 끝나면(던져도) 임대를 놓는다. */
@@ -321,11 +379,13 @@ async function shutOff(deps: FeatureDeps): Promise<void> {
 export async function sweepAutomations(deps: FeatureDeps, o: { enabled: boolean; watchers: readonly Watcher[] }): Promise<void> {
   if (!o.enabled) return shutOff(deps);
   await retire(deps);
+  await startClosing(deps);
   await claimCycles(deps);
   for (const w of o.watchers) {
     if (w.trigger === 'web') await claimWeb(deps);
     else await claimConnections(deps, w.trigger);
   }
   await redispatch(deps, new Date(deps.now().getTime() - REDISPATCH_AFTER_MS));
+  await endDue(deps);
   await closeDroppedRuns(deps);
 }

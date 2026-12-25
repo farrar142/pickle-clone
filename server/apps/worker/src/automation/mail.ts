@@ -10,7 +10,7 @@ import { gmailSource } from '../connect/gmail.js';
 import { loginNaver } from '../connect/imap.js';
 import { mailLines } from '../connect/lookUp.js';
 import { gmailWatch, imapWatch, type MailPosition, type MailWatch, type WatchedMail } from '../connect/mailWatch.js';
-import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
+import { isPrivateSubject, isSecretMail, isSensitiveMail, maskOutside, narrowingWords, outsideLine, topicsOfMail } from '../connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from './contract.js';
@@ -57,10 +57,24 @@ const triggerOfMail = (a: AutomationRow) => a.trigger as MailTrigger;
 /** 코드 거르기(명세 11 §7 의 1~4). 뜻 조건은 여기서 보지 않는다. */
 export function passesMailFilters(mail: Pick<WatchedMail, 'skip' | 'bulk' | 'from' | 'subject'>, trigger: Pick<MailTrigger, 'from'>): boolean {
   if (mail.skip || isSensitiveMail(mail)) return false;
-  const sender = mail.from.toLowerCase();
-  const named = trigger.from.some((w) => sender.includes(w.toLowerCase()));
+  // 낱말은 보낸이나 제목 어느 쪽에 있어도 된다.
+  const where = [mail.from.toLowerCase(), mail.subject.toLowerCase()];
+  const named = trigger.from.some((w) => where.some((text) => text.includes(w.toLowerCase())));
   if (mail.bulk && !named) return false;
   return trigger.from.length === 0 || named;
+}
+
+/**
+ * 직접 부탁한 결제·병원 메일(§7). 보낸이·제목의 낱말로만 가리고 본문·미리보기와 읽는 모델은 쓰지 않는다.
+ * 인증번호·비밀번호·로그인 메일은 늘 뺀다.
+ */
+export function passesPrivateFilters(mail: Pick<WatchedMail, 'skip' | 'bulk' | 'from' | 'subject'>, trigger: Pick<MailTrigger, 'from' | 'about' | 'topics'>): boolean {
+  if (mail.skip || isSecretMail(mail) || !topicsOfMail(mail).some((t) => trigger.topics?.includes(t))) return false;
+  const narrow = narrowingWords([...trigger.from, ...(trigger.about ? [trigger.about] : [])]);
+  const where = [mail.from.toLowerCase(), mail.subject.toLowerCase()];
+  const named = narrow.some((w) => where.some((text) => text.includes(w)));
+  if (narrow.length > 0) return named;
+  return !mail.bulk || isPrivateSubject(mail.subject);
 }
 
 const senderName = (from: string): string => /^\s*"?(.*?)"?\s*<[^<>]*>\s*$/.exec(from)?.[1] || from;
@@ -179,9 +193,11 @@ export const mailWatcher: ConnectionWatcher = {
     for (const mail of read.mails) {
       for (const automation of automations) {
         const trigger = triggerOfMail(automation);
-        if (!after(mail, automation) || !passesMailFilters(mail, trigger)) continue;
+        // 두 거르기는 겹치지 않는다: 앞의 것은 민감한 메일만, 뒤의 것은 그 밖의 메일만 넘긴다.
+        const asked = automation.action === 'notify' && passesPrivateFilters(mail, trigger);
+        if (!after(mail, automation) || !(asked || passesMailFilters(mail, trigger))) continue;
         if (stale(mail)) gap = automation;
-        else (trigger.about ? meaning : plain).push({ mail, automation });
+        else (trigger.about && !asked ? meaning : plain).push({ mail, automation });
       }
     }
     // 위치를 못 쓰게 됐고 마지막 확인이 하루를 넘었으면 그 사이의 메일은 찾지도 않았다.

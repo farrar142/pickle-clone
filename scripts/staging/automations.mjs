@@ -13,6 +13,8 @@ const DAILY_NOTICES = 20;
 const list = async (c) => (await c.call('GET', '/v1/automations')).automations;
 const runsOf = async (c, id) => (await c.call('GET', `/v1/automations/${id}/runs`)).runs;
 const due = (c, id) => c.call('POST', `/__dev/automations/${id}/due`);
+/** 끝나는 때를 지금으로 당긴다. */
+const endNow = (c, id) => c.call('POST', `/__dev/automations/${id}/due`, { end: true });
 
 const forget = (c) => c.call('POST', '/__dev/automations/forget');
 
@@ -158,7 +160,11 @@ async function connected(c, { api, signal, account, run }) {
   const changed = await make(c, `점검${run} 일정이 바뀌면 알려 줘`, 'calendar');
   const before = await make(c, `점검${run} 일정 한 시간 전에 알려 줘`, 'calendar');
   check(card.action === 'event_card' && task.action === 'task', `할 일이 다르다: ${card.action}·${task.action}`);
-  const all = [mail, card, task, changed, before];
+  // 기한과 확인 간격. 첫 확인 뒤에 기한을 당겨, 마지막 확인과 끝남의 말을 본다.
+  const timed = await make(c, '2시간동안 5분마다 메일 체크해서 결제 관련 메일 있으면 알려줘', 'mail');
+  check(/^결제 관련 메일 · .*까지$/.test(timed.condition), `조건이 다르다: ${timed.condition}`);
+  await bubble(c, timed.since, (b) => b.automationId === timed.id && /보낸이와 제목으로 가려요 · 5분마다 확인$/.test(b.text), '제목으로 가린다는 것과 확인 간격을 말한 만든 말풍선');
+  const all = [mail, card, task, changed, before, timed];
   // 첫 확인은 기준만 잡는다.
   await Promise.all(all.map((a) => due(c, a.id)));
   await Promise.all(all.map((a) => checked(c, a.id, signal)));
@@ -167,11 +173,13 @@ async function connected(c, { api, signal, account, run }) {
   for (const [who, subject] of [['가게', '새 소식'], ['예약처', '예약 안내'], ['견적처', '견적 요청']]) {
     await put('/__dev/mail', { account, from: `${who}${run} <${run}@example.com>`, subject, body: '내용' });
   }
+  // 직접 부탁한 결제 메일은 보낸이·제목으로 알리고, 인증번호 메일은 알리지 않는다.
+  for (const subject of ['결제 내역 안내', '[인증번호] 결제 승인']) await put('/__dev/mail', { account, from: '청구처 <card@example.com>', subject, body: '내용' });
   const id = `ev${run}`;
   const start = new Date(Date.now() + 30 * 60_000).toISOString();
   const end = new Date(Date.now() + 90 * 60_000).toISOString();
   await put('/__dev/calendar', { account, id, summary: `점검${run} 모임`, start: { dateTime: start }, end: { dateTime: end } });
-  await Promise.all(all.map((a) => due(c, a.id)));
+  await Promise.all(all.map((a) => (a === timed ? endNow(c, a.id) : due(c, a.id))));
   const said = (a, pattern, at, what) => bubble(c, at, (b) => b.automationId === a.id && pattern.test(b.text), what);
   await Promise.all([
     said(mail, /새 소식/, from, '메일 알림'),
@@ -180,7 +188,10 @@ async function connected(c, { api, signal, account, run }) {
     withoutPc(c, from, '메일'),
     said(changed, /새 일정이 잡혔어요/, from, '새 일정'),
     said(before, /일정 — /, from, '한 시간 전 알림'),
+    said(timed, /「결제 내역 안내」/, from, '결제 메일 알림'),
+    said(timed, /까지라 끝냈어요\./, from, '기한이 끝난 말'),
   ]);
+  check(!noticesOf(c, from, timed.id).some((b) => b.text.includes('인증번호')), '인증번호 메일을 알렸다');
 
   const cancel = c.frames.length;
   await put('/__dev/calendar', { account, id, status: 'cancelled' });
@@ -190,7 +201,8 @@ async function connected(c, { api, signal, account, run }) {
   // 끊는 순간 멈추고, 연결이 없으면 다시 켜지 않는다(명세 11 §12).
   await disconnect(c);
   const cut = await list(c);
-  check(cut.length === all.length && cut.every((a) => a.state === 'paused' && a.pausedReason === 'disconnected'), `끊은 뒤 상태: ${cut.map((a) => `${a.state}/${a.pausedReason}`)}`);
+  // 끝난 것은 목록에서 빠진다.
+  check(cut.length === all.length - 1 && cut.every((a) => a.state === 'paused' && a.pausedReason === 'disconnected'), `끊은 뒤 상태: ${cut.map((a) => `${a.state}/${a.pausedReason}`)}`);
   const resumed = cut.find((a) => a.id === mail.id);
   const refused = await c.call('PATCH', `/v1/automations/${resumed.id}`, { version: resumed.version, state: 'on' }).then(() => '', (e) => e.message);
   check(/: 409 .*"disconnected"/.test(refused), `연결 없이 다시 시작: ${refused || '켜졌다'}`);

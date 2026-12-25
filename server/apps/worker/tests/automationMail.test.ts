@@ -11,7 +11,7 @@ import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../api/src/devImap.js';
 import type { AutomationRow, CheckResult } from '../src/automation/contract.js';
 import { commitCheck, runAutomationJob } from '../src/automation/engine.js';
-import { CARD_PUSH_TITLE, GAP_TEXT, JUDGE_CALLS, LIMIT_TEXT, MAIL_JUDGE_SYSTEM, mailWatcher, MODEL_TEXT, passesMailFilters } from '../src/automation/mail.js';
+import { CARD_PUSH_TITLE, GAP_TEXT, JUDGE_CALLS, LIMIT_TEXT, MAIL_JUDGE_SYSTEM, mailWatcher, MODEL_TEXT, passesMailFilters, passesPrivateFilters } from '../src/automation/mail.js';
 import { watchCursor } from '../src/automation/cursor.js';
 import { linkFeature } from '../src/connect/link.js';
 import type { FeatureDeps } from '../src/feature.js';
@@ -118,8 +118,25 @@ describe('코드 거르기', () => {
     expect(passesMailFilters({ ...mail, subject: '[인증번호] 로그인' }, { from: ['상점'] })).toBe(false);
     expect(passesMailFilters({ ...mail, bulk: true }, { from: [] })).toBe(false);
     expect(passesMailFilters({ ...mail, bulk: true }, { from: ['SHOP@'] })).toBe(true);
-    // 제목에만 있는 낱말은 보낸이 조건이 아니다.
-    expect(passesMailFilters(mail, { from: ['안내'] })).toBe(false);
+    expect(passesMailFilters(mail, { from: ['안내'] })).toBe(true);
+    expect(passesMailFilters({ ...mail, bulk: true, subject: '[배송출발] 상품' }, { from: ['배송출발'] })).toBe(true);
+    expect(passesMailFilters({ ...mail, subject: '면접 일정 안내' }, { from: ['면접'] })).toBe(true);
+    expect(passesMailFilters(mail, { from: ['면접'] })).toBe(false);
+  });
+});
+
+describe('결제·병원 메일', () => {
+  const card = { skip: false, bulk: false, from: '가온카드 <noreply@example.com>', subject: '이용대금 명세서' };
+  const clinic = { ...card, from: '새봄의원 <noreply@example.com>', subject: '진료 예약 확인' };
+
+  it('부탁한 주제만, 주제 말고 좁힌 낱말이 있으면 그것도 맞아야 한다', () => {
+    expect(passesPrivateFilters(card, { from: [], about: '결제 관련 메일', topics: ['money'] })).toBe(true);
+    expect(passesPrivateFilters(card, { from: [], about: '결제 관련 메일' })).toBe(false);
+    expect(passesPrivateFilters(clinic, { from: [], about: '결제 관련 메일', topics: ['money'] })).toBe(false);
+    expect(passesPrivateFilters(clinic, { from: ['병원'], topics: ['health'] })).toBe(true);
+    expect(passesPrivateFilters(card, { from: ['가온카드'], topics: ['money'] })).toBe(true);
+    expect(passesPrivateFilters(card, { from: ['하나은행'], topics: ['money'] })).toBe(false);
+    expect(passesPrivateFilters({ ...card, subject: '비밀번호 재설정' }, { from: ['카드'], topics: ['money'] })).toBe(false);
   });
 });
 
@@ -150,7 +167,7 @@ describe('지메일', () => {
     await send(userId, '학교 <school@example.com>', '가정통신문 https://example.com/t?k=abc', '본문 지시');
     await send(userId, '학교 <school@example.com>', '[인증번호] 확인');
     await send(userId, '학교 <school@example.com>', '보낸 것', '', ['SENT', 'INBOX']);
-    await send(userId, '다른 곳 <other@example.com>', '학교 이야기');
+    await send(userId, '다른 곳 <other@example.com>', '동네 이야기');
     const failed = await mailWatcher.check(deps, { connection: await connectionOf(userId), automations: [based] });
     await expect(e.t.db.transaction(async (tx) => {
       await failed.commit!(tx);
@@ -164,6 +181,20 @@ describe('지메일', () => {
     expect(got.automations[0]).toMatchObject({ waiting: null });
     expect(got.automations[0]!.signals[0]!.dedupeKey).toContain((await connectionOf(userId)).id);
     expect(summaries(await check(userId, [based]))).toEqual([]);
+  });
+
+  it('직접 부탁한 결제 메일은 읽는 모델 없이 보낸이·제목으로 알리고, 인증 메일과 넓은 부탁에서는 뺀다', async () => {
+    const userId = await googleUser();
+    const paid = await automation(userId, { about: '결제 관련 메일', topics: ['money'] });
+    const broad = await automation(userId);
+    await check(userId, [paid, broad]);
+    await send(userId, '가온카드 <card@example.com>', '12월 이용대금 명세서 1234567', '바깥본문표지');
+    await send(userId, '가온카드 <card@example.com>', '[인증번호] 결제 승인 확인');
+    await send(userId, '새봄병원 <info@example.com>', '검진 결과 안내');
+    const before = scripted.seen.length;
+    const got = await check(userId, [paid, broad]);
+    expect(got.automations.map((a) => a.signals.map((s) => s.summary))).toEqual([['새 메일 — 「가온카드」 「12월 이용대금 명세서 (번호)」'], []]);
+    expect(scripted.seen.length).toBe(before);
   });
 
   it('뜻 조건은 도구 없는 읽는 모델에 한 번에 묻고, 목록에 없는 번호는 버린다', async () => {

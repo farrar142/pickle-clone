@@ -2,7 +2,7 @@
 // 신호에는 가린 제목과 시각만 싣고, 저장하는 것은 일정 id 와 시각뿐이다.
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { automations as automationRows, pendingActions, users } from '@pickle/db';
-import { DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigger } from '@pickle/protocol';
+import { CHECK_EVERY, DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigger } from '@pickle/protocol';
 import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../connect/calendarWatch.js';
 import { ConnectionClosed } from '../connect/google.js';
 import { outsideLine } from '../connect/mask.js';
@@ -17,7 +17,6 @@ const MINUTE = 60_000;
 const DAY_MINUTES = 24 * 60;
 const DAY = DAY_MINUTES * MINUTE;
 /** 훑기의 기본 간격. 이보다 먼저 알릴 것이 있으면 그때 다시 본다. */
-const CHECK_EVERY_MS = 5 * MINUTE;
 const ALL_DAY_HOUR = 8;
 /** `changed` 가 시작 시각을 기억하는 일정의 수. 가까운 것부터 남긴다. */
 const SEEN_MAX = 500;
@@ -167,7 +166,7 @@ async function beforeSignals(
     if (told.get(id)?.start === start.toISOString()) continue;
     const at = alertAt(start, allDay, trigger.minutes, timeZone).getTime();
     if (at > now) {
-      if (at - now < CHECK_EVERY_MS) next = Math.min(next ?? at, at);
+      if (at - now < CHECK_EVERY.calendar) next = Math.min(next ?? at, at);
       continue;
     }
     // 보내기 직전에 다시 읽어 그 시각 그대로일 때만 알린다.
