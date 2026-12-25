@@ -6,7 +6,7 @@ import type { ObjectStore } from '@pickle/storage';
 import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
 import { NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
-import { LlmNotConfiguredError, type ModelRouter } from '@pickle/agent';
+import { LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
 import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from './voice/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
@@ -139,7 +139,7 @@ export function startWorkers(o: WorkersOptions): Workers {
         await lock.run(job.data.userId, async () => {
           o.onChatJob?.(job.data, 'start');
           try {
-            await handleChatJob(chatDeps, job.data);
+            await withModelPurpose('chat', () => handleChatJob(chatDeps, job.data));
           } finally {
             o.onChatJob?.(job.data, 'end');
           }
@@ -221,14 +221,15 @@ export function startWorkers(o: WorkersOptions): Workers {
       // 지켜보기의 확인: 작업이 아니라 칸 비키기의 셈에 넣지 않고, 기다리지 않는다.
       if (job.data.kind === 'watch') {
         if (!o.features) return;
-        return runWatchJob(o.features, {
+        const features = o.features;
+        return withModelPurpose('automations', () => runWatchJob(features, {
           computer: taskDeps.computer,
           ...(o.loginStates ? { loginStates: o.loginStates } : {}),
           seat,
           lock: computerLock,
           userBusy: async () => (await queue.getJobs(['waiting', 'delayed'], 0, 49, true)).some((j) => j.data.kind !== 'watch'),
           job: { automationId: taskId, userId: job.data.userId },
-        });
+        }));
       }
       const postpone = async (): Promise<never> => {
         const n = busyCount.get(job.data.taskId) ?? 0;
@@ -269,7 +270,7 @@ export function startWorkers(o: WorkersOptions): Workers {
           try {
             busyCount.delete(job.data.taskId);
             if (stalled) await reclaimStalledTask(taskDeps, taskId);
-            slotBusy = (await (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot))) === 'busy';
+            slotBusy = (await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot)))) === 'busy';
           } finally {
             o.onComputerJob?.(job.data, 'end');
           }
@@ -313,7 +314,7 @@ export function startWorkers(o: WorkersOptions): Workers {
           const [e] = await o.db.select({ turn: peerErrands.turnUserId }).from(peerErrands).where(eq(peerErrands.id, job.data.errandId));
           if (!e) return;
           try {
-            await peerLock.run(e.turn, () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn));
+            await peerLock.run(e.turn, () => withModelPurpose('peer', () => runPeerTurn(peerDeps, speaker, job.data.errandId, e.turn)));
           } catch (err) {
             if (!(err instanceof LockBusy)) throw err;
             await job.moveToDelayed(Date.now() + busyRetryMs, token);
@@ -332,7 +333,7 @@ export function startWorkers(o: WorkersOptions): Workers {
 
   const features = o.features;
   const featureWorker = <J>(name: string, concurrency: number, process: (data: J) => Promise<void>): Worker<J> => {
-    const w = new Worker<J>(name, counted(async (job: Job<J>) => process(job.data)), { connection: o.redis.duplicate(), prefix, concurrency });
+    const w = new Worker<J>(name, counted(async (job: Job<J>) => withModelPurpose(name, () => process(job.data))), { connection: o.redis.duplicate(), prefix, concurrency });
     w.on('error', (err) => console.error('[worker]', err));
     w.on('failed', (job, err) => console.error('[worker] 작업 실패', { queue: name, data: job?.data }, err));
     return w;
@@ -362,7 +363,7 @@ export function startWorkers(o: WorkersOptions): Workers {
           try {
             await pcLock.run(userId, async () => {
               if (job.stalledCounter > 0) await reclaimStalledTask(taskDeps, taskId);
-              await (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!) : runTask(taskDeps, taskId));
+              await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!) : runTask(taskDeps, taskId)));
             });
           } catch (e) {
             if (!(e instanceof LockBusy)) throw e;

@@ -37,8 +37,69 @@ export interface AttemptRecord {
   firstChunkMs?: number;
   requestId?: string;
   ms?: number;
+  /** 공급자가 알려 준 토큰 수. 아무것도 못 받았으면 없다. */
+  usage?: TokenUsage;
   /** 끝까지 받지 못한 까닭. */
   failure?: 'first_chunk_timeout' | 'idle_timeout' | 'interrupted' | 'aborted' | 'error';
+}
+
+/** 토큰 수. 공급자가 주지 않은 값은 0 이 아니라 null 이다. `inputTokens` 는 캐시에서 읽고 쓴 것까지 합친 입력이다. */
+export interface TokenUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
+}
+
+const USAGE_KEYS = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'] as const;
+const count = (v: unknown): number | null => (typeof v === 'number' ? v : null);
+
+/** 응답 조각에서 토큰 수를 읽어 시도 기록에 둔다. */
+function noteUsage(record: AttemptRecord, part: unknown): void {
+  const p = part as {
+    type: string;
+    kind?: string;
+    finishReason?: { unified: string };
+    usage?: { inputTokens?: { total?: number; cacheRead?: number; cacheWrite?: number }; outputTokens?: { total?: number }; raw?: Record<string, unknown> };
+    providerMetadata?: { anthropic?: { usage?: Record<string, unknown> } };
+  };
+  if (p.type === 'custom' && p.kind === 'anthropic.message_start') {
+    // 끝까지 받지 못해도 입력은 셈에 들어간다. 이때의 출력 수는 시작 값이라 적지 않는다.
+    const raw = p.providerMetadata?.anthropic?.usage;
+    if (!raw) return;
+    const read = count(raw.cache_read_input_tokens);
+    const write = count(raw.cache_creation_input_tokens);
+    const input = count(raw.input_tokens);
+    record.usage = { inputTokens: input === null ? null : input + (read ?? 0) + (write ?? 0), outputTokens: null, cacheReadTokens: read, cacheWriteTokens: write };
+  }
+  if (p.type !== 'finish' || !p.usage || p.finishReason?.unified === 'interrupted') return;
+  const { inputTokens, outputTokens, raw } = p.usage;
+  // AI SDK 는 원본에 없는 캐시 수를 0 으로 채운다. 원본이 있으면 원본을 본다.
+  record.usage = {
+    inputTokens: count(inputTokens?.total),
+    outputTokens: count(outputTokens?.total),
+    cacheReadTokens: count(raw ? (raw.cache_read_input_tokens ?? raw.cachedContentTokenCount) : inputTokens?.cacheRead),
+    cacheWriteTokens: count(raw ? raw.cache_creation_input_tokens : inputTokens?.cacheWrite),
+  };
+}
+
+/** 시도들의 합(다시 한 호출도 토큰이 든다). 어느 시도에도 없는 값은 null. */
+function totalUsage(tries: AttemptRecord[]): TokenUsage {
+  const total: TokenUsage = { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null };
+  for (const { usage } of tries) {
+    for (const key of USAGE_KEYS) {
+      const v = usage?.[key] ?? null;
+      if (v !== null) total[key] = (total[key] ?? 0) + v;
+    }
+  }
+  return total;
+}
+
+const purposeContext = new AsyncLocalStorage<string>();
+
+/** [run] 안의 모델 호출 기록에 쓰임(채팅·작업 등)을 적는다. 안쪽에서 다시 정하면 안쪽 값이다. */
+export function withModelPurpose<T>(purpose: string, run: () => T): T {
+  return purposeContext.run(purpose, run);
 }
 
 interface AttemptContext {
@@ -217,6 +278,7 @@ async function openStream(model: Model, params: CallOptions, limits: ModelCallLi
       dog.arm(limits.idleMs, 'idle_timeout');
     }
     if (type === 'error') throw (next.value as { error: unknown }).error;
+    noteUsage(record, next.value);
     if (type === 'finish') finished = true;
     return next.value;
   };
@@ -284,6 +346,7 @@ async function attempt(model: Model, params: CallOptions, limits: ModelCallLimit
         dog.arm(limits.idleMs, 'idle_timeout');
       }
       if ((value as { type: string }).type === 'error') throw (value as { error: unknown }).error;
+      noteUsage(record, value);
       out.add(value);
     }
     const result = out.result();
@@ -315,10 +378,12 @@ export function modelCallMiddleware({ role, limits = MODEL_CALL_LIMITS[role], lo
   const retrying = async <T>(modelId: string, once: (record: AttemptRecord, write: (error: unknown) => void) => Promise<T>): Promise<T> => {
     const startedAt = Date.now();
     const tries: AttemptRecord[] = [];
+    // 흘려받는 호출은 끝이 부른 쪽 밖에서 올 수 있어 시작할 때 읽어 둔다.
+    const purpose = purposeContext.getStore() ?? null;
     const write = (error: unknown) => {
       const last = tries.at(-1)!;
       const outcome = error === undefined ? 'ok' : last.failure === 'aborted' ? 'aborted' : last.failure === 'first_chunk_timeout' || last.failure === 'idle_timeout' || last.failure === 'interrupted' ? 'timeout' : 'error';
-      log(JSON.stringify({ level: outcome === 'ok' ? 'info' : 'error', event: 'model_call', role, model: modelId, outcome, attempts: tries.length, elapsedMs: Date.now() - startedAt, firstChunkMs: last.firstChunkMs ?? null, requestId: last.requestId ?? null, tries }));
+      log(JSON.stringify({ level: outcome === 'ok' ? 'info' : 'error', event: 'model_call', role, purpose, model: modelId, ...totalUsage(tries), outcome, attempts: tries.length, elapsedMs: Date.now() - startedAt, firstChunkMs: last.firstChunkMs ?? null, requestId: last.requestId ?? null, tries }));
     };
     for (;;) {
       const record: AttemptRecord = {};
