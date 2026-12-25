@@ -27,7 +27,11 @@ const check = (ok, message) => {
   if (!ok) throw new Error(message);
 };
 
-const client = (name) => createClient({ api: API, sub: `${PREFIX}-wait-${name}`, invites, signal, keep: mode === 'answer' });
+const client = (name, session) => createClient({ api: API, sub: `${PREFIX}-wait-${name}`, invites, signal, keep: mode === 'answer', session });
+
+/** make 의 로그인을 다시 쓴다(로그인 요청 수에 한도가 있다). 그 토큰이 만료됐으면 새로 로그인한다. */
+const resumed = (name, session) =>
+  client(name, session).catch((e) => (session && /: 401 /.test(e.message) ? client(name) : Promise.reject(e)));
 
 /** 카드의 상태가 `wanted` 가운데 하나가 될 때까지. 이 연결 앞에 만든 카드라 patch 를 기다리고 지금 상태를 읽는다. */
 async function settled(c, cardId, wanted = DONE) {
@@ -37,6 +41,22 @@ async function settled(c, cardId, wanted = DONE) {
   if (wanted.has(now.status)) return now;
   await patched;
   return c.card(cardId);
+}
+
+/** 끝난 작업이 왜 끝났는지: 오류 코드와 마지막 말. */
+async function why(c, taskCardId, state) {
+  const { messages } = await c.call('GET', '/v1/messages?limit=100');
+  const said = messages.filter((m) => m.kind === 'text' && m.body.taskCardId === taskCardId).at(-1)?.body.text;
+  return [state.errorCode, said].filter(Boolean).join(' · ') || '까닭 없음';
+}
+
+/** `wanted` 를 기다리되, 작업이 먼저 끝나면 그 까닭으로 바로 떨어진다. */
+function unlessEnded(c, taskCardId, wanted) {
+  const ended = settled(c, taskCardId).then(async (state) => {
+    throw new Error(`작업이 먼저 ${state.status} 로 끝났다: ${await why(c, taskCardId, state)}`);
+  });
+  ended.catch(() => {});
+  return Promise.race([wanted, ended]);
 }
 
 /** 멈춰 있어야 할 카드의 지금 상태. */
@@ -50,7 +70,7 @@ async function open(c, cardId) {
 async function paused(c, line, title, bundle, match = () => true) {
   const from = c.say(line);
   const task = await c.created(from, 'task-card', (s) => s.title.includes(title), `${title} 작업`);
-  const card = await c.own(from, task.cardId, (p) => p.bundleRef.startsWith(`${bundle}@`) && match(p.state), `${title} 의 ${bundle}`);
+  const card = await unlessEnded(c, task.cardId, c.own(from, task.cardId, (p) => p.bundleRef.startsWith(`${bundle}@`) && match(p.state), `${title} 의 ${bundle}`));
   return { taskCardId: task.cardId, cardId: card.cardId, state: card.state };
 }
 
@@ -59,7 +79,7 @@ const order = (c, item) =>
 
 async function succeeded(c, wait) {
   const state = await settled(c, wait.taskCardId);
-  check(state.status === 'succeeded', `작업 ${state.status}`);
+  check(state.status === 'succeeded', `작업 ${state.status}: ${state.status === 'succeeded' ? '' : await why(c, wait.taskCardId, state)}`);
   return state;
 }
 
@@ -82,6 +102,8 @@ const kinds = {
   },
   '입력 카드: 로그인과 값 가리기': {
     name: 'login',
+    // answer 가 올리는 새 비밀 보관 키는 「방금 로그인」을 요구한다.
+    freshLogin: true,
     async make(c) {
       // 새 키를 올리면 저장한 로그인이 지워져 다시 입력 카드가 뜬다.
       await c.vault.open();
@@ -94,7 +116,7 @@ const kinds = {
       await c.vault.open();
       const from = c.frames.length;
       await c.vault.saveLogin(first.requestId, { site: first.site, username: 'totp@example.test', password: DEV_SHOP_PASSWORD });
-      const code = (await c.own(from, wait.taskCardId, (p) => p.bundleRef.startsWith('vault-card@') && p.state.form === 'code', '인증번호 카드')).state;
+      const code = (await unlessEnded(c, wait.taskCardId, c.own(from, wait.taskCardId, (p) => p.bundleRef.startsWith('vault-card@') && p.state.form === 'code', '인증번호 카드'))).state;
       const value = totpCode(DEV_SHOP_TOTP_SECRET, Date.now());
       await c.vault.handOver(code.requestId, first.site, value);
       await succeeded(c, wait);
@@ -131,8 +153,8 @@ const kinds = {
       try {
         const from = c.frames.length;
         await pc.connect();
-        await settled(c, wait.cardId, new Set(['answered']));
-        const card = await c.own(from, wait.taskCardId, (p) => p.bundleRef.startsWith('permission-card@') && p.state.pc?.tool === 'pc_run', '명령 카드');
+        await unlessEnded(c, wait.taskCardId, settled(c, wait.cardId, new Set(['answered'])));
+        const card = await unlessEnded(c, wait.taskCardId, c.own(from, wait.taskCardId, (p) => p.bundleRef.startsWith('permission-card@') && p.state.pc?.tool === 'pc_run', '명령 카드'));
         const { requestId, pc: request } = card.state;
         const { signature } = phone.approve(request.pcId, request, request);
         await c.call('POST', `/v1/pc/approvals/${requestId}`, { nonce: request.nonce, signature });
@@ -148,12 +170,18 @@ const kinds = {
   '직접 조작: 내려가면 takeover_lost': {
     name: 'takeover',
     // 넘김 시간은 카드가 뜬 때부터 센다: 다른 대기를 다 만든 뒤에 연다.
+    // answer 에서는 먼저 본다: 직접 조작이 쥔 동안에는 인증번호 카드를 받지 않는다.
     last: true,
     async make(c) {
       return paused(c, '가짜 캡차 열어', '캡차', 'takeover-card');
     },
     async answer(c, wait) {
-      const task = await settled(c, wait.taskCardId);
+      // 다시 띄운 worker 라면 이미 끝나 있다.
+      const running = AbortSignal.timeout(10_000);
+      const task = await Promise.race([
+        settled(c, wait.taskCardId),
+        new Promise((_, reject) => running.addEventListener('abort', () => reject(new Error('직접 조작이 아직 쥔 채다: worker 를 다시 띄운 뒤 돌린다(쥔 동안에는 로그인 확인도 떨어진다)')))),
+      ]);
       const { status, doneText } = await c.card(wait.cardId);
       check(doneText !== '시간이 지나 닫았어요', '넘김 시간(TAKEOVER_HOLD_SECONDS)이 지난 뒤에 내렸다. make 부터 한 명령으로 다시 돌린다');
       // `takeover_lost` 로 닫힌 것만 넘김 카드에 이 글이 남는다.
@@ -169,8 +197,8 @@ const run = async ([title, kind]) => {
   const spent = () => `${((Date.now() - started) / 1000).toFixed(1)}초`;
   try {
     if (mode === 'answer') check(made[kind.name], 'make 가 만들어 두지 못했다');
-    const c = await client(kind.name);
-    if (mode === 'make') made[kind.name] = await kind.make(c);
+    const c = await resumed(kind.name, kind.freshLogin ? undefined : made[kind.name]?.session);
+    if (mode === 'make') made[kind.name] = { ...(await kind.make(c)), session: c.session };
     else await kind.answer(c, made[kind.name]);
     console.log(`됨    ${title} (${spent()})`);
   } catch (e) {
@@ -179,11 +207,22 @@ const run = async ([title, kind]) => {
   }
 };
 const all = Object.entries(kinds);
-const after = mode === 'make' ? all.filter(([, kind]) => kind.last) : [];
-await Promise.all(all.filter((entry) => !after.includes(entry)).map(run));
-for (const entry of after) await run(entry);
-if (mode === 'make') {
+const alone = all.filter(([, kind]) => kind.last);
+const together = () => Promise.all(all.filter((entry) => !alone.includes(entry)).map(run));
+if (mode === 'make') await together();
+for (const entry of alone) await run(entry);
+if (mode === 'answer') await together();
+// 로그인 토큰이 담겨 본인만 읽게 새로 만든다.
+const save = () => {
+  rmSync(FILE, { force: true });
   writeFileSync(FILE, JSON.stringify(made), { mode: 0o600 });
+};
+if (mode === 'make') {
+  save();
   console.log(`적어 둔 곳: ${FILE}\nworker 를 다시 띄운 뒤 answer 를 돌린다(직접 조작은 넘김 시간 안에)`);
 } else if (!failed) rmSync(FILE);
+else {
+  for (const wait of Object.values(made)) delete wait.session;
+  save();
+}
 process.exit(failed ? 1 : 0);

@@ -265,7 +265,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     signal.addEventListener('abort', wake);
   };
 
-  return { sub, extend, call, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
+  return { sub, session, extend, call, frames, next, say, answer, card, taskOf, own, created, until, finished, vault, received, close: () => {
     closing = true;
     ws.close();
   } };
