@@ -118,7 +118,10 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
+        # 데이터는 메모리에 둔다. 시험마다 데이터베이스를 만들고 지워 checkpoint 가 잇따르는데, 러너 디스크가 멈칫하면
+        # 그동안 모든 커밋이 함께 멈춰 시험이 시간 한도를 넘는다.
         options: >-
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U postgres"
           --health-interval 3s --health-timeout 3s --health-retries 20
       redis:
