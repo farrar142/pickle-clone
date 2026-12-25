@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 가짜 가게의 로그인 칸 채우기·주문·결제, 송신 차단, fetcher 의 갇힘(check-automations.sh),
 # 자율 수준·내 PC(가짜)·예약·알림(start_features.mjs), 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
-# START_MEDIA=1 이면 직접 조작·통화·연습 전화까지 본다(Node 로 server 를 pnpm build 하고 Chromium 을 받아 둔 기계, sudo).
+# START_PART=media 이면 띄우고 가입한 뒤 직접 조작·통화·연습 전화만 본다(Node·pnpm 이 있는 기계, sudo). 그 밖의 확인은 비워 두거나 features 로 돌린다.
+# CI 는 두 쪽을 잡 둘로 함께 돌린다. 새 확인은 직접 조작·통화에 기대지 않으면 아래 features 쪽(start_features.mjs)에 더한다.
 # 연습용 모델이면 결과 문서까지 가는 일(start_computer.mjs), 가짜 Google 연결과 아침 브리핑(start_briefing.mjs), 작업 컴퓨터를 끈 서버도 본다.
 # 이 컴퓨터의 방화벽을 바꾸고 폴더에 환경 파일을 만든다(빈 검사 기계용). 인증서는 공인 기관이 아니라 프록시 안의 것이다.
 #   bash scripts/ci/start_smoke.sh
@@ -28,7 +29,9 @@ PROXY_HTTPS_PORT=$https
 API_BIND_PORT=28420
 ENV
 # 직접 조작·통화의 값은 start.sh 가 만든다. 러너의 브라우저가 여는 live 주소만 검사용 포트를 붙여 적는다.
-[ "${START_MEDIA:-}" != 1 ] || echo "LIVE_PUBLIC_URL=https://live.$domain:$https" >>.env
+part="${START_PART:-features}"
+case "$part" in features | media) ;; *) echo "START_PART 는 features 나 media 다" >&2; exit 1 ;; esac
+[ "$part" != media ] || echo "LIVE_PUBLIC_URL=https://live.$domain:$https" >>.env
 expect=""
 # 메일을 받아 볼 메일함은 compose 의 profile mail 이다.
 profiles=mail
@@ -57,11 +60,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [ "$part" = media ]; then
+  # 러너 쪽 클라이언트(start_media.mjs)의 준비는 이미지를 빌드하는 동안 함께 한다(node_modules·dist 는 빌드에 들어가지 않는다).
+  { pnpm install --frozen-lockfile && pnpm build && pnpm --filter @pickle/api exec playwright-core install --with-deps chromium; } >"$tmp/prepare" 2>&1 &
+  prepare=$!
+fi
+
 ./start.sh | tee "$tmp/out"
 invite="$(sed -n 's/.*초대 코드 *//p' "$tmp/out")"
 [ -n "$invite" ] || { echo "start.sh 가 초대 코드를 찍지 않았다" >&2; exit 1; }
 app() { compose run --rm --no-deps -T -v "$PWD/scripts:/app/scripts:ro" api node "/app/scripts/ci/$1" "${@:2}" </dev/null; }
 session="$(app start_smoke.mjs signup http://api:8080 "$invite" | tail -1)"
+
+if [ "$part" = media ]; then
+  wait "$prepare" || { tail -50 "$tmp/prepare" >&2; echo "러너 쪽 준비에 실패했다" >&2; exit 1; }
+  turn_ip="$(sed -n 's/^LIVE_TURN_IP=//p' .env)"
+  echo "$turn_ip live.$domain" | sudo tee -a /etc/hosts >/dev/null
+  STAGING_LIVEKIT_URL=ws://127.0.0.1:7880 node scripts/ci/start_media.mjs http://127.0.0.1:28420 "$session" "$shop" "https://live.$domain:$https"
+  echo "✓ 확인 통과"
+  exit
+fi
 
 # 다시 돌려도 만든 값은 그대로다. 다리는 이때 가입한 계정을 주인으로 받는다.
 env_files() { cat .env.minio .env.vault-* .env.claude-bridge; grep -v '^MODEL_BRIDGE_USER_IDS=' .env; }
@@ -109,11 +127,6 @@ if [ "${START_BRIDGE:-}" != 1 ]; then
   compose up -d --no-deps --no-recreate --wait worker
 fi
 
-if [ "${START_MEDIA:-}" = 1 ]; then
-  turn_ip="$(sed -n 's/^LIVE_TURN_IP=//p' .env)"
-  echo "$turn_ip live.$domain" | sudo tee -a /etc/hosts >/dev/null
-  STAGING_LIVEKIT_URL=ws://127.0.0.1:7880 node scripts/ci/start_media.mjs http://127.0.0.1:28420 "$session" "$shop" "https://live.$domain:$https"
-fi
 if [ "${START_BRIDGE:-}" != 1 ]; then
   # 작업 컴퓨터를 끄고 다시 띄운다: start.sh 는 값을 되돌리지 않고, 컴퓨터가 필요한 부탁에는 못 한다고 답한다.
   sed -i 's/^COMPUTER_ENABLED=1$/COMPUTER_ENABLED=0/' .env

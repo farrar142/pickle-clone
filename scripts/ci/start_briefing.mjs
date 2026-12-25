@@ -1,5 +1,5 @@
 // start_smoke.sh — 가짜 Google 연결 → 아침 브리핑(start_google.yaml). 브리핑 시각은 `/__dev/schedules/{id}/due` 로 당기고
-// worker 의 30초 정리를 기다린다. api 컨테이너 안에서 돈다.
+// worker 의 다음 정리를 기다린다. api 컨테이너 안에서 돈다.
 //   node scripts/ci/start_briefing.mjs <api 주소> <로그인 응답 JSON>
 import { createClient } from '../staging/client.mjs';
 import { acceptBriefing, disconnect } from '../staging/connect.mjs';
