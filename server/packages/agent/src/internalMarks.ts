@@ -1,0 +1,71 @@
+// 서버가 모델에 붙이는 표시(「[지금]」·「[기록]」)와 그것을 흉내 낸 「[시스템 알림]」은 답으로 내지 않는다(명세 11 §4).
+
+const MARK = /^[\s*_>「"'(]*\[\s*(지금|기록|시스템[^\]\n]{0,10})\s*\]/;
+/** 아직 표시인지 알 수 없는 앞부분. */
+const PARTIAL = /^[\s*_>「"'(]*(\[[^\]\n]{0,14})?$/;
+
+/** 사용자가 스스로 적은 표시는 답에서 지우지 않는다. */
+const leaked = (text: string, said: string): string | null => {
+  const name = MARK.exec(text)?.[1];
+  return name && !said.includes(`[${name}]`) ? name : null;
+};
+
+const bare = (text: string): string => text.replace(MARK, '').trim();
+
+/**
+ * 내부 표시로 시작하는 답을 뺀다. 말풍선이 이미 답했으면([answered]) 통째로, 아니면 표시가 붙은 문단만 뺀다.
+ * 시각을 물은 답처럼 「[지금]」 문단뿐이면 표시만 떼고 낸다.
+ */
+export function withoutInternalMarks(text: string, said: string, answered: boolean): string {
+  const name = leaked(text, said);
+  if (!name) return text;
+  if (answered) return '';
+  const rest = text.split(/\n\s*\n/).filter((p) => !leaked(p, said));
+  if (rest.length > 0) return rest.join('\n\n').trim();
+  return name === '지금' ? bare(text) : '';
+}
+
+/** 흘려 내는 글의 [withoutInternalMarks]: 표시로 시작하는 줄은 내지 않는다. 앞부분은 표시가 아닌 것을 알 때까지 잡아 둔다. */
+export function internalMarkGate(said: string, emit: (chunk: string) => void): { push(delta: string): void; end(): void } {
+  let held = '';
+  let state: 'start' | 'pass' | 'drop' = 'start';
+  let dropped = '';
+  let emitted = false;
+  const out = (chunk: string) => {
+    if (!chunk) return;
+    emitted ||= chunk.trim() !== '';
+    emit(chunk);
+  };
+  const push = (delta: string): void => {
+    const newline = delta.indexOf('\n');
+    if (state === 'pass') {
+      if (newline < 0) return out(delta);
+      out(delta.slice(0, newline + 1));
+      state = 'start';
+      return push(delta.slice(newline + 1));
+    }
+    if (state === 'drop') {
+      dropped += newline < 0 ? delta : delta.slice(0, newline);
+      if (newline < 0) return;
+      state = 'start';
+      return push(delta.slice(newline + 1));
+    }
+    held += delta;
+    if (leaked(held, said)) state = 'drop';
+    else if (held.includes('\n') || !PARTIAL.test(held)) state = 'pass';
+    else return;
+    const chunk = held;
+    held = '';
+    push(chunk);
+  };
+  return {
+    push,
+    end() {
+      out(held);
+      held = '';
+      if (!emitted && MARK.exec(dropped)?.[1] === '지금') out(bare(dropped));
+      dropped = '';
+      state = 'start';
+    },
+  };
+}

@@ -11,6 +11,7 @@ import {
   permissionToolSet,
   pickRouter,
   streamAgentStep,
+  internalMarkGate,
   toModelMessages,
   toolResultMessage,
   vaultTurnToolSet,
@@ -201,10 +202,12 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
     /** 모델이 이미 한 말 뒤에 고정 문구를 이어 말한다. */
     const fixed = (line: string) => say(said ? `\n${line}` : line);
     for (let n = 1; n <= MAX_MODEL_CALLS; n += 1) {
-      const step = await streamAgentStep({ router, system, messages: history, tools, abortSignal: deadline, now: deps.now(), urgent: true }, (delta) => {
-        said ||= delta.trim() !== '';
-        say(delta);
+      const gate = internalMarkGate(text, (chunk) => {
+        said ||= chunk.trim() !== '';
+        say(chunk);
       });
+      const step = await streamAgentStep({ router, system, messages: history, tools, abortSignal: deadline, now: deps.now(), nowAfterSaid: true, urgent: true }, gate.push);
+      gate.end();
       const calls = step.truncated ? [] : step.calls.filter((c) => Object.hasOwn(tools, c.name));
       if (calls.length === 0) {
         if (!said) say(step.calls.length > 0 ? REFUSED_TEXT : '');

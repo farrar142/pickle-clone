@@ -161,9 +161,9 @@ async function connected(c, { api, signal, account, run }) {
   const before = await make(c, `점검${run} 일정 한 시간 전에 알려 줘`, 'calendar');
   check(card.action === 'event_card' && task.action === 'task', `할 일이 다르다: ${card.action}·${task.action}`);
   // 기한과 확인 간격. 첫 확인 뒤에 기한을 당겨, 마지막 확인과 끝남의 말을 본다.
-  const timed = await make(c, '2시간동안 5분마다 메일 체크해서 결제 관련 메일 있으면 알려줘', 'mail');
+  const timed = await make(c, '2시간동안 30분마다 메일 체크해서 결제 관련 메일 있으면 알려줘', 'mail');
   check(/^결제 관련 메일 · .*까지$/.test(timed.condition), `조건이 다르다: ${timed.condition}`);
-  await bubble(c, timed.since, (b) => b.automationId === timed.id && /보낸이와 제목으로 가려요 · 5분마다 확인$/.test(b.text), '제목으로 가린다는 것과 확인 간격을 말한 만든 말풍선');
+  await bubble(c, timed.since, (b) => b.automationId === timed.id && /보낸이와 제목으로 가려요 · 30분마다는 못 정해서 5분마다 확인해요$/.test(b.text), '제목으로 가린다는 것과 실제 확인 간격을 말한 만든 말풍선');
   const all = [mail, card, task, changed, before, timed];
   // 첫 확인은 기준만 잡는다.
   await Promise.all(all.map((a) => due(c, a.id)));

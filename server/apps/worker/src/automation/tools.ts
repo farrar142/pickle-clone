@@ -17,15 +17,16 @@ import {
   type AutomationRecord,
   type ScheduleErrorCode,
 } from '@pickle/events';
-import { addsOtherSchedule, checkEveryText, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, checkEveryText, conditionWords, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from '../connect/link.js';
 import { askedTopics } from '../connect/mask.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import { joinMarks, NO_MARKS } from '../marks.js';
 import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
+import { requestText, saidInterval, saidOnce } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
-import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
+import { QUOTE_MISMATCH_TEXT } from '../settings.js';
 
 const NIGHT = /밤|새벽|자는|잠|언제든|아무\s?때|몇\s?시든|시간\s?(상관|관계)/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -34,6 +35,10 @@ const NEEDS_MAIL_TEXT = /(답장|답신|회신|초안)(을|를|도)?\s?(초안(�
 const NEEDS_MAIL_ERROR = '메일이 시작한 일은 메일 내용을 받지 않아 답장 초안·요약은 할 수 없다. 못 한다고 말하고, 그 부분을 뺀 quotes 와 action=notify 로 다시 부른다.';
 /** 금액을 넘거나 밑돌 때를 말한 것. */
 const AMOUNT_BOUND = /\d[\d,.]*\s*(천|만|억)?\s*(원|달러|엔)?\s*(을|를|이|가)?\s*(넘|이상|초과|위로|아래|밑|이하|미만)/;
+/** 메일이 아닌 부탁의 말(물건 값·지켜보기). */
+const OTHER_THAN_MAIL = /https:|가격|값|재고|환율|시세|일정|떨어지|내려가/;
+/** 켠 뒤의 호출: 말한 것 가운데 빠진 것만 말하게 한다. */
+const MADE_TEXT = '만든 말풍선은 서버가 이미 냈다. 실제로 켠 것은 on·checks·repeat 이 전부이고, 거기 없는 조건(「~ 빼고」 등)은 켜지지 않았다. 사용자가 말한 것 가운데 거기 없는 것이 있으면 「…은 못 해요」라고 한 문장만 쓴다. 다른 부탁·질문이 있으면 그것에 답한다. 둘 다 없으면 아무 글도 쓰지 않는다. 켰다·알려 주겠다는 말은 하지 않는다.';
 /** 본문까지 봐야 하는 조건. */
 const BODY_BOUND = /본문|내용에/;
 const PRIVATE_BOUND_TEXT = '자동화를 만들지 못했어요. 결제·병원 메일은 보낸이와 제목만 보고 알려서 금액이나 본문 조건은 걸 수 없어요.';
@@ -84,7 +89,8 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   if (!type) return bad('그 종류의 자동화는 만들 수 없다.', KNOWN_KINDS.includes(t.type as string) ? KIND_TEXT : undefined);
   const about = typeof t.about === 'string' && t.about.trim() ? t.about.trim() : undefined;
   if (about && !quoted.includes(about)) return bad('about 은 quotes 안의 글이어야 한다.');
-  const meaning = about ? { about } : {};
+  const short = about ? conditionWords([about])[0] : undefined;
+  const meaning = short ? { about: short } : {};
 
   if (type === 'cycle') {
     if (t.every === 'weekdays') return typeof t.time === 'string' && TIME.test(t.time) ? { ok: true, trigger: { type, every: 'weekdays', time: t.time } } : bad('time(HH:MM)이 필요하다. 말에 없으면 사용자에게 묻는다.');
@@ -93,11 +99,16 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   }
   if (type === 'mail') {
     const from = words(t.from, quoted);
-    return from ? { ok: true, trigger: { type, from, ...meaning } } : bad('from 의 낱말은 quotes 안의 2자 이상 글이어야 한다.');
+    if (!from) return bad('from 의 낱말은 quotes 안의 2자 이상 글이어야 한다.');
+    // 낱말과 같은 뜻 조건은 낱말 거르기로 충분하다.
+    const names = conditionWords(from);
+    const repeated = short && names.length > 0 && conditionWords([...names, short]).length === names.length;
+    return { ok: true, trigger: { type, from: names, ...(repeated ? {} : meaning) } };
   }
   if (type === 'calendar') {
-    const list = words(t.words, quoted);
-    if (!list) return bad('words 는 quotes 안의 2자 이상 글이어야 한다.');
+    const raw = words(t.words, quoted);
+    if (!raw) return bad('words 는 quotes 안의 2자 이상 글이어야 한다.');
+    const list = conditionWords(raw);
     if (t.when === 'changed') return { ok: true, trigger: { type, when: 'changed', words: list } };
     const minutes = t.minutes;
     return t.when === 'before' && Number.isInteger(minutes) && (minutes as number) >= 5 && (minutes as number) <= 10_080
@@ -146,18 +157,20 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   if (!found.ok) return found.say ? refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${found.say}`) : fail(found.error);
   let trigger = found.trigger;
   const action: AutomationAction = i.action === 'task' ? 'task' : i.action === 'event_card' && trigger.type === 'mail' ? 'event_card' : 'notify';
+  const about = (mine: RegExp, others: RegExp) => requestText(said, i.quotes, mine, others);
+  // 금액·본문·간격은 모델이 고른 quotes 가 아니라 그 부탁이 든 말에서 본다.
+  const asked = trigger.type === 'mail' ? about(/메일/, OTHER_THAN_MAIL) : trigger.type === 'web' ? about(/https:/, /메일|일정/) : trigger.type === 'calendar' ? about(/일정/, /메일|https:/) : what.text;
   // 주제는 모델에게 받지 않고 사용자의 말에서 온 낱말로 정한다.
   if (trigger.type === 'mail' && action === 'notify') {
     const topics = askedTopics([...trigger.from, ...(trigger.about ? [trigger.about] : [])]);
-    if (topics.length > 0) {
-      if (AMOUNT_BOUND.test(what.text) || BODY_BOUND.test(what.text)) return refuse(deps, ctx, call, PRIVATE_BOUND_TEXT);
-      trigger = { ...trigger, topics };
-    }
+    // 모델이 낱말을 빠뜨려도 말에 주제가 있으면 금액 조건을 말없이 버리지 않는다.
+    if ((topics.length > 0 || askedTopics([asked]).length > 0) && (AMOUNT_BOUND.test(asked) || BODY_BOUND.test(asked))) return refuse(deps, ctx, call, PRIVATE_BOUND_TEXT);
+    if (topics.length > 0) trigger = { ...trigger, topics };
   }
   const o = (i.options && typeof i.options === 'object' ? i.options : {}) as Record<string, unknown>;
   const onceByDefault = trigger.type === 'web' && (trigger.watch === 'stock' || (trigger.watch === 'price' && trigger.below !== undefined));
   const options = {
-    repeat: o.repeat === 'once' || o.repeat === 'every' ? (o.repeat as 'once' | 'every') : onceByDefault ? ('once' as const) : ('every' as const),
+    repeat: o.repeat === 'every' ? ('every' as const) : (o.repeat === 'once' && saidOnce(asked)) || onceByDefault ? ('once' as const) : ('every' as const),
     ringAtNight: o.ringAtNight === true && NIGHT.test(what.text),
   };
   const period = periodFrom(o.period, said, await timeZoneOf(deps, ctx.userId), deps.now());
@@ -165,10 +178,11 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PAST_PERIOD_TEXT}`);
   if (trigger.type === 'mail' && action !== 'event_card' && NEEDS_MAIL_TEXT.test(what.text)) return fail(NEEDS_MAIL_ERROR);
   // 아래쪽 기준(below)만 있다. 기준을 버린 「바뀌면」·글 지켜보기는 다른 때에 알린다.
-  if (trigger.type === 'web' && trigger.below === undefined && !trigger.dropOnly && (trigger.watch === 'text' || trigger.watch === 'price') && AMOUNT_BOUND.test(what.text)) {
+  if (trigger.type === 'web' && trigger.below === undefined && !trigger.dropOnly && (trigger.watch === 'text' || trigger.watch === 'price') && AMOUNT_BOUND.test(asked)) {
     return fail('금액 기준은 watch=price 의 below(아래로 내려가면)만 된다. 위로 넘으면 알리는 것은 아직 못 한다. 글 지켜보기로 바꿔 만들지 말고 못 한다고 말한다.');
   }
-  const request = { instruction: what.text, trigger, action, options, ...(period ? { period } : {}), ...ctx.marks };
+  const saidEveryMs = saidInterval(asked);
+  const request = { instruction: what.text, trigger, action, options, ...(period ? { period } : {}), ...(saidEveryMs ? { saidEveryMs } : {}), ...ctx.marks };
   const provider = await missingConnection(deps.db, ctx.userId, trigger, action);
   if (provider) {
     await connectCard(deps, ctx.userId, provider, { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() });
@@ -181,7 +195,9 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
   const every = checkEveryText(trigger.type);
-  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${NOTICE_SENT_TEXT}${computer}` };
+  // 「주말 빼고」를 담지 못했는데 담았다고 말하지 않게, 도는 날을 적어 준다.
+  const everyDay = trigger.type === 'cycle' && trigger.every !== 'weekdays' ? ' (매일, 주말에도)' : '';
+  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, on: `${conditionText(made, await timeZoneOf(deps, ctx.userId), deps.now())}${everyDay}`, ...(every ? { checks: every } : {}), ...(options.repeat === 'once' ? { repeat: 'once' } : {}) })}\n${MADE_TEXT}${computer}` };
 }
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {

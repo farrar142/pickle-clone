@@ -3,7 +3,7 @@ import type { ModelMessage } from 'ai';
 import type { Redis } from 'ioredis';
 import { BrowserToolError, LauncherError, PageStalledError, stepLabel, type ToolOutcome } from '@pickle/computer';
 import { cards, peerErrands, permissionRequests, pickles, taskSteps, tasks, users, TAKEOVER_LOST_ERROR, type Db } from '@pickle/db';
-import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, screenToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, type PcTabsSupport, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
+import { buildSystemPrompt, strictAutonomy, DEFAULT_PROVIDER, pickRouter, logFailure, TRUNCATED_CALL_TEXT, computerToolSet, isComputerToolName, ASK_PERMISSION, parsePermissionInput, PERMISSION_ALONE_TEXT, permissionResultText, permissionToolSet, declineToolSet, END_DECLINED, END_DECLINED_RESULT, END_UNABLE_RESULT, saysUnable, withoutInternalMarks, LlmNotConfiguredError, ModelTimeoutError, runAgentStep, SYSTEM_BODY_FLAG, toolResultMessage, type AgentCall, type ModelRouter, INPUT_ALONE_TEXT, isVaultRequestName, parseRequestSecretInput, parseVaultFillInput, VAULT_FILL, vaultToolSet, parseRequestCodeInput, USE_PC, usePcToolSet, pcToolSet, screenToolSet, isPcOnlyToolName, REQUEST_TAKEOVER, parseTakeoverInput, takeoverToolSet, type PcTabsSupport, TAKEOVER_ALONE_TEXT, PC_TAKEOVER_DONE_TEXT, PC_TAKEOVER_DISMISSED_TEXT, PC_TAKEOVER_TIMEOUT_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, COMPUTER_CLOSED_TEXT } from '@pickle/agent';
 import type { LoginStateStore, SecretVault, VaultRequestData } from '@pickle/vault';
 import type { ObjectStore } from '@pickle/storage';
 import { closeTakeover, patchCard, postMessage, publishStatus, waitNonePending, declinesOption, createPermissionCardTx, type PermissionCardState, type TaskCardState } from '@pickle/events';
@@ -368,7 +368,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
         const history: ModelMessage[] = [...messages, { role: 'user', content: STOP_NOTICE }];
         for (let n = 0; n < 2 && !text; n += 1) {
           const step = await askModel({ system, messages: history, tools: declineToolSet() });
-          text = step.text;
+          text = withoutInternalMarks(step.text, '', false);
           if (step.calls.length === 0) break;
           declined ||= step.calls.some((c) => c.name === END_DECLINED);
           history.push(...step.responseMessages, toolResultMessage(step.calls.map((call) => ({ call, ok: call.name === END_DECLINED, text: call.name === END_DECLINED ? END_DECLINED_RESULT : INTERRUPTED_CALL_TEXT }))));
@@ -1101,7 +1101,7 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
           pending = [];
           continue;
         }
-        answer = await redact(step.text);
+        answer = withoutInternalMarks(await redact(step.text), '', false);
         break;
       }
       pending = step.calls;

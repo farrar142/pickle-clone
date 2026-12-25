@@ -17,6 +17,7 @@ import {
   NOT_CONFIGURED_TEXT,
   pickRouter,
   runAgentStep,
+  withoutInternalMarks,
   suggestTaskTitle,
   titleSource,
   SYSTEM_BODY_FLAG,
@@ -239,6 +240,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
             tools: { ...baseTools, ...peerTools, ...feature.tools, ...(movable ? cardToolSet() : {}) },
             abortSignal: deadline,
             now: opts.now?.() ?? new Date(),
+            nowAfterSaid: true,
             urgent: true,
           });
           const settingCalls = step.calls.filter((c) => isSettingToolName(c.name));
@@ -274,7 +276,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           if (cardOutcome.refused) await post({ text: cardOutcome.refused });
           if (calls.length > 0 && opts.computerQueue) {
             // 첫 컴퓨터 도구 호출: 대화 차례는 여기서 끝나고 작업이 이어받는다.
-            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: spoken, replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, handoff: { provider, messages: [...modelMessages, ...responses], calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
+            await handOff(deps, opts.computerQueue, router, { userId, messageId, userText, deadline, leadIn: withoutInternalMarks(spoken, pendingText, true), replaced: cancelled, apartFrom: state.open.map((w) => w.requestId), messageSeq: m.seq, marks, handoff: { provider, messages: [...modelMessages, ...responses], calls: step.calls.filter((c) => calls.includes(c) || toTask.includes(c)), ...(appointments.length > 0 ? { appointments: appointments.map((a) => a.id) } : {}), ...(step.truncated ? { truncated: true } : {}), ...(results.length > 0 ? { doneResults: results } : {}) } });
             return;
           }
           if (cardOutcome.refused || (cardOutcome.moved && !cardOutcome.otherRequest)) return;
@@ -285,7 +287,7 @@ function createTurn(shared: ModelRouter, opts: TurnOptions) {
           }
           // 답을 만드는 사이에 눌린 버튼은 그 답이 모른다: 도구를 부르지 않은 답은 버리고 다시 만든다.
           if (step.calls.length === 0 && n < MAX_TURN_CALLS && (await buttonAnswersAfter(deps, userId, m.seq)).length > lateAnswers.length) continue;
-          said = spoken || said;
+          said = withoutInternalMarks(spoken, pendingText, settingsRun || !!said) || said;
           if (results.length === 0 || n >= MAX_TURN_CALLS) break;
           // 알림 말풍선으로 답이 끝난 말은 다시 부르지 않는다: 이어 부른 답은 알림을 다른 말로 되풀이했다(#251).
           if (cardCalls.length === 0 && peerResults.length === 0 && featureResults.length === 0 && settingResults.every((r) => r.answersAll)) break;
