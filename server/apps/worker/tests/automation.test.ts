@@ -163,6 +163,41 @@ describe('자동화', () => {
     expect(await row(a.id)).toMatchObject({ state: 'paused', pausedReason: 'disconnected' });
   });
 
+  it('메일과 일정이 함께 때가 되면 연결 임대를 번갈아 잡아 몇 번의 훑기 안에 둘 다 확인한다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    const m = await make(userId, { type: 'mail', from: [] });
+    const c = await make(userId, { type: 'calendar', when: 'changed', words: [] });
+    const calendar: Watcher = { trigger: 'calendar', check: async (_d, { automations: list }) => ({ automations: list.map((a) => ({ automationId: a.id, signals: [] })) }) };
+    for (const after of ['2026-12-23T23:00:30Z', '2026-12-23T23:01:00Z']) {
+      clock = at(after);
+      await sweepAutomations(deps, { enabled: true, watchers: [mail, calendar] });
+      for (const job of await e.queues.automations.getJobs(['waiting', 'delayed'])) {
+        await job.remove();
+        await runAutomationJob(deps, [mail, calendar], job.data);
+      }
+    }
+    expect([(await row(m.id)).baselineAt, (await row(c.id)).baselineAt]).not.toContain(null);
+  });
+
+  it('늦게 끝난 확인은 그 사이 다른 확인이 잡은 임대를 지우지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    await make(userId, { type: 'mail', from: [] });
+    const lease = async () => (await e.t.db.select().from(connections).where(eq(connections.userId, userId)))[0]!;
+    await e.t.db.update(connections).set({ watchLeaseUntil: at('2026-12-23T23:04:00Z') }).where(eq(connections.userId, userId));
+    const taken = at('2026-12-23T23:09:00Z');
+    const slow: Watcher = {
+      trigger: 'mail',
+      check: async () => {
+        await e.t.db.update(connections).set({ watchLeaseUntil: taken }).where(eq(connections.userId, userId));
+        return { automations: [] };
+      },
+    };
+    await runAutomationJob(deps, [slow], { kind: 'connection', userId, connectionId: (await lease()).id, trigger: 'mail' });
+    expect((await lease()).watchLeaseUntil).toEqual(taken);
+  });
+
   it('지우면 도는 실행을 취소하고 예약의 정리가 작업을 닫는다', async () => {
     const userId = await newSettingUser(e);
     const a = await make(userId, { type: 'cycle', every: 'hours', hours: 2 });
