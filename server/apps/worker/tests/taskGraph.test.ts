@@ -1,21 +1,21 @@
 /** graph 엔진만의 약속: 그래프 모양, 저장이 카드와 함께 가는 것, 이어 갈 수 없는 체크포인트, 표 모양, 바깥 추적. */
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
 import { awaitAllCallbacks } from '@langchain/core/callbacks/promises';
 import { Annotation, Command, END, START, StateGraph, interrupt } from '@langchain/langgraph';
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
-import { eq, sql } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { permissionRequests, tasks, withConnection } from '@pickle/db';
+import { permissionRequests, taskSteps, tasks, withConnection } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
 import { engineOf } from '../src/graph/engine.js';
 import { buildGraph } from '../src/graph/graph.js';
 import { dropCheckpoints, hasCheckpoint } from '../src/graph/rows.js';
 import { storedSaver, TaskSaver } from '../src/graph/saver.js';
 import type { Desk } from '../src/loop/desk.js';
-import { CHANNELS, freshState } from '../src/loop/state.js';
+import { CHANNELS, FIRST_CHANNELS, freshState } from '../src/loop/state.js';
 import { reclaimStalledTask } from '../src/recovery.js';
 import { resumeTask, runTask, type TaskDeps } from '../src/task.js';
+import { fixtureOf, loadFixture } from './checkpointFixtures.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -208,24 +208,24 @@ describe('이어 갈 수 없는 체크포인트', () => {
     expect(await rowOf(taskId)).toMatchObject({ status: 'failed', errorCode: 'engine_mismatch' });
     expect(computer.runs).toEqual([]);
   });
+
+  it('저장한 뒤에 더한 채널이 없는 체크포인트는 처음 값으로 잇는다', async () => {
+    const { userId, taskId } = await paused();
+    const requestId = await press(userId, taskId);
+    handler = () => textReply('주문했어요');
+    // askedHosts 를 나중에 더한 채널로 놓고, 그 전에 저장한 꼴을 만든다.
+    const at = FIRST_CHANNELS.indexOf('askedHosts');
+    FIRST_CHANNELS.splice(at, 1);
+    try {
+      await rows(sql`delete from checkpoint_blobs where thread_id = ${taskId} and channel = 'askedHosts'`);
+      await rows(sql`update checkpoints set checkpoint = checkpoint #- '{channel_versions,askedHosts}' where thread_id = ${taskId}`);
+      await resumeTask(deps(), taskId, requestId);
+    } finally {
+      FIRST_CHANNELS.splice(at, 0, 'askedHosts');
+    }
+    expect(await rowOf(taskId)).toMatchObject({ status: 'succeeded', errorCode: null });
+  });
 });
-
-/** 저장한 체크포인트 세 표의 행. 고정 자료는 다시 만들지 않고 더하기만 한다. */
-interface Fixture {
-  checkpoints: Array<Record<string, unknown>>;
-  blobs: Array<Record<string, string | null>>;
-  writes: Array<Record<string, string | number | null>>;
-  values: Record<string, unknown>;
-}
-
-async function load(thread: string, f: Fixture): Promise<void> {
-  await dropCheckpoints(e.t.db, thread);
-  for (const r of f.checkpoints) await rows(sql`insert into checkpoints (thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) values (${thread}, '', ${r.checkpoint_id}, ${r.parent_checkpoint_id}, ${r.type}, ${JSON.stringify(r.checkpoint)}::jsonb, ${JSON.stringify(r.metadata)}::jsonb)`);
-  for (const r of f.blobs) await rows(sql`insert into checkpoint_blobs (thread_id, checkpoint_ns, channel, version, type, blob) values (${thread}, '', ${r.channel}, ${r.version}, ${r.type}, decode(${r.blob}, 'base64'))`);
-  for (const r of f.writes) await rows(sql`insert into checkpoint_writes (thread_id, checkpoint_ns, checkpoint_id, task_id, idx, channel, type, blob, task_path) values (${thread}, '', ${r.checkpoint_id}, ${r.task_id}, ${r.idx}, ${r.channel}, ${r.type}, decode(${r.blob}, 'base64'), ${r.task_path})`);
-}
-
-const FIXTURES = new URL('./fixtures/taskCheckpoints.json', import.meta.url);
 
 describe('저장해 둔 체크포인트 잇기', () => {
   it('허락 대기: 채널 값 전체를 읽고 모델 입력·단계 순번·결과를 잇는다', async () => {
@@ -236,12 +236,11 @@ describe('저장해 둔 체크포인트 잇기', () => {
     const stop = new AbortController();
     await runTask(deps({ stop: stop.signal, permission: { pollMs: 5 }, onHeld: () => stop.abort() }), taskId);
 
-    const fixture = (JSON.parse(readFileSync(FIXTURES, 'utf8')) as Record<string, Fixture>).permission!;
-    await load(taskId, fixture);
-    expect((await storedSaver(e.t.db).getTuple({ configurable: { thread_id: taskId } }))!.checkpoint.channel_values).toEqual(fixture.values);
+    await loadFixture(e.t.db, taskId, fixtureOf('permission'));
 
     await resumeTask(deps(), taskId, await press(userId, taskId));
     expect(await rowOf(taskId)).toMatchObject({ status: 'succeeded' });
+    expect((await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq))).map((s) => [s.seq, s.tool])).toEqual([[1, 'file_write'], [2, 'ask_permission']]);
     const prompt = scripted.seen.at(-1)!.json;
     expect(prompt).toContain('「주문하기」 버튼을 눌렀다');
     expect(prompt).toContain('메모.md');

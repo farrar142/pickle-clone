@@ -21,6 +21,7 @@ import { runWatchJob } from './watch/computerCheck.js';
 import { TAKEOVER_QUEUED_LABEL, type LiveDeps } from './takeover.js';
 import { LockBusy, UserLock } from './userLock.js';
 import { reclaimStalledTask } from './recovery.js';
+import { ReadDeferred } from './loop/base.js';
 import { wakePcWaits, sweepPcCommands, type PcDeps } from './pc.js';
 import { runPeerTurn, sweepPeer } from './peer/engine.js';
 import { syncPeerCards, type PeerNotifyDeps } from './peer/cards.js';
@@ -105,6 +106,8 @@ export interface Workers {
 
 /** 칸을 기다리는 끝. 죽은 작업을 거두는 `STALE_TASK_MS`(10분)와 정리 간격보다 길어야 그 칸이 비는 것을 본다. */
 export const SLOT_WAIT_MS = 15 * 60_000;
+/** 읽기 오류로 미룬 job 을 다시 하는 간격의 상한. */
+const READ_RETRY_MAX_MS = 60_000;
 
 /** 컴퓨터 작업 하나가 쥐는 사용자 잠금. 정리도 같은 잠금으로 쥔 job 이 없는지 본다. */
 export const computerUserLock = (redis: Redis, prefix: string = DEFAULT_PREFIX): UserLock => new UserLock(redis, { prefix, name: 'computer-lock', ttlMs: 60_000, queue: false });
@@ -215,6 +218,14 @@ export function startWorkers(o: WorkersOptions): Workers {
   const slotWaitMs = o.slotWaitMs ?? SLOT_WAIT_MS;
   /** `slotBusySince`: 칸이 다 차 처음 미룬 때. job 에 남겨 worker 가 다시 떠도 끝이 있다. */
   type Waiting = ComputerJob & { slotBusySince?: number };
+  const readRetries = new Map<string, number>();
+  /** 읽지 못해 시작하지 못한 job 을 점점 늦춰 다시 한다. 상태를 옮기지 않았고, 같은 id 로 남아 있어 겹쳐 쌓이지 않는다. */
+  const deferRead = async (job: Job<ComputerJob>, token?: string): Promise<never> => {
+    const n = readRetries.get(job.data.taskId) ?? 0;
+    readRetries.set(job.data.taskId, n + 1);
+    await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 2 ** n, READ_RETRY_MAX_MS), token);
+    throw new DelayedError();
+  };
   const computer = new Worker<Waiting>(
     QUEUE_COMPUTER,
     counted(async (job: Job<Waiting>, token?: string) => {
@@ -272,6 +283,7 @@ export function startWorkers(o: WorkersOptions): Workers {
             busyCount.delete(job.data.taskId);
             if (stalled) await reclaimStalledTask(taskDeps, taskId);
             slotBusy = (await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!, slot) : runTask(taskDeps, taskId, slot)))) === 'busy';
+            readRetries.delete(job.data.taskId);
           } finally {
             o.onComputerJob?.(job.data, 'end');
           }
@@ -283,6 +295,7 @@ export function startWorkers(o: WorkersOptions): Workers {
           throw new DelayedError();
         }
       } catch (e) {
+        if (e instanceof ReadDeferred) await deferRead(job, token);
         if (!(e instanceof LockBusy)) throw e;
         // 새 일이 먼저다: 락을 쥔 job 이 허락 대기 중이면 비켜 준다. 구독 전에 쏜 신호는 사라지므로 미룰 때마다 다시 알린다.
         // 예약 job 은 남의 대기를 내리지 않고 뒤로 물러난다.
@@ -365,8 +378,10 @@ export function startWorkers(o: WorkersOptions): Workers {
             await pcLock.run(userId, async () => {
               if (job.stalledCounter > 0) await reclaimStalledTask(taskDeps, taskId);
               await withModelPurpose('task', () => (job.data.kind === 'resume' ? resumeTask(taskDeps, taskId, requestId!) : runTask(taskDeps, taskId)));
+              readRetries.delete(taskId);
             });
           } catch (e) {
+            if (e instanceof ReadDeferred) await deferRead(job, token);
             if (!(e instanceof LockBusy)) throw e;
             await job.moveToDelayed(Date.now() + Math.min(busyRetryMs * 4, 5_000), token);
             throw new DelayedError();

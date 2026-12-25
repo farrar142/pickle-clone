@@ -9,7 +9,7 @@ import type { ObjectStore } from '@pickle/storage';
 import { publishStatus, reportPeerTask, isConnected } from '@pickle/events';
 import type { ComputerProvider } from './computer.js';
 import { STARTING_LABEL } from './texts.js';
-import { takeCancel, type ResumeQueue } from './interrupt.js';
+import { pendingInterrupt, takeCancel, type ResumeQueue } from './interrupt.js';
 import { transitionTask } from './taskState.js';
 import { loadTaskTools, type Features } from './feature.js';
 import { isResumable, markReleased, type PermissionLimits, type ResumeState } from './permission.js';
@@ -20,7 +20,7 @@ import type { PushSender } from './push.js';
 import { followRun, usedComputer } from './schedule/taskRun.js';
 import type { LiveDeps } from './takeover.js';
 import type { TaskCardState } from '@pickle/events';
-import { ComputerOpenError, EngineUnsupportedError, StoppedError } from './loop/base.js';
+import { ComputerOpenError, EngineMismatchError, EngineUnsupportedError, ReadDeferred, StoppedError } from './loop/base.js';
 import { engineFor, GRAPH_ENGINE, LOOP_ENGINE } from './graph/engine.js';
 import { graphRun } from './graph/run.js';
 import { openDesk, type Desk } from './loop/desk.js';
@@ -174,6 +174,11 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
       if (resumeRequestId) d.resume = await graph.load();
     }
   } catch (e) {
+    // 이어 갈 수 없는 체크포인트만 실패로 닫는다. 읽기 오류는 상태를 그대로 두고 다시 한다(그만두라는 말이 와 있으면 닫는다).
+    if (!(e instanceof EngineMismatchError) && (await pendingInterrupt(db, taskId).catch(() => null)) !== 'cancel') {
+      logFailure('task_read_deferred', { taskId }, e);
+      throw new ReadDeferred();
+    }
     broken = { e };
   }
   restoreEarly(d, s);

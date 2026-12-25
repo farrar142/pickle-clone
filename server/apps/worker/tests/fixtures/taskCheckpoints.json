@@ -316,5 +316,1253 @@
       "branch:to:pause": "ask",
       "touchedAfterAnswer": false
     }
+  },
+  "input": {
+    "checkpoints": [
+      {
+        "checkpoint_id": "1f20099e-df09-6530-8006-b8626d493db2",
+        "parent_checkpoint_id": null,
+        "type": null,
+        "checkpoint": {
+          "v": 4,
+          "id": "1f20099e-df09-6530-8006-b8626d493db2",
+          "ts": "2026-12-25T19:32:32.388Z",
+          "versions_seen": {
+            "ask": {
+              "branch:to:ask": 7.3421644729868
+            },
+            "tool": {
+              "branch:to:tool": 5.765989668652447
+            },
+            "enter": {
+              "branch:to:enter": 2.261535740963054
+            },
+            "think": {
+              "branch:to:think": 6.289045723055995
+            },
+            "__input__": {},
+            "__start__": {
+              "__start__": 1.6083345090170913
+            }
+          },
+          "channel_versions": {
+            "pc": 8.298002902912545,
+            "seq": 8.298002902912545,
+            "acted": 8.298002902912545,
+            "files": 8.298002902912545,
+            "askBase": 8.298002902912545,
+            "mustAsk": 8.298002902912545,
+            "results": 8.298002902912545,
+            "messages": 8.298002902912545,
+            "stepBase": 8.298002902912545,
+            "__start__": 2.261535740963054,
+            "changedAt": 8.298002902912545,
+            "permitted": 8.298002902912545,
+            "vaultMark": 8.298002902912545,
+            "askedHosts": 8.298002902912545,
+            "lastToolOk": 8.298002902912545,
+            "everTouched": 8.298002902912545,
+            "fileWritten": 8.298002902912545,
+            "refusedIdle": 8.298002902912545,
+            "limitRefused": 8.298002902912545,
+            "branch:to:ask": 8.298002902912545,
+            "branch:to:tool": 6.289045723055995,
+            "fileWriteTried": 8.298002902912545,
+            "branch:to:enter": 3.59722507450495,
+            "branch:to:pause": 8.298002902912545,
+            "branch:to:think": 7.3421644729868,
+            "touchedAfterAnswer": 8.298002902912545
+          }
+        },
+        "metadata": {
+          "step": 6,
+          "source": "loop",
+          "parents": {}
+        }
+      }
+    ],
+    "blobs": [
+      {
+        "channel": "__start__",
+        "version": "2.261535740963054",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "acted",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "askBase",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "askedHosts",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "e30="
+      },
+      {
+        "channel": "branch:to:ask",
+        "version": "8.298002902912545",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:enter",
+        "version": "3.59722507450495",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:pause",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ImFzayI="
+      },
+      {
+        "channel": "branch:to:think",
+        "version": "7.3421644729868",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:tool",
+        "version": "6.289045723055995",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "changedAt",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "everTouched",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "dHJ1ZQ=="
+      },
+      {
+        "channel": "fileWriteTried",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "fileWritten",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "files",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "lastToolOk",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "dHJ1ZQ=="
+      },
+      {
+        "channel": "limitRefused",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "messages",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "W3sicm9sZSI6InVzZXIiLCJjb250ZW50Ijoi7ISc7Jq4IOunm+ynkSDssL7slYTspJgifSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwiaW5wdXQiOnsidXJsIjoiaHR0cHM6Ly9zZWFyY2gubmF2ZXIuY29tL3NlYXJjaC5uYXZlcj9xdWVyeT0lRUMlODQlOUMlRUMlOUElQjgifSwidG9vbE5hbWUiOiJicm93c2VyX29wZW4iLCJ0b29sQ2FsbElkIjoiYzEifV19LHsicm9sZSI6InRvb2wiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1yZXN1bHQiLCJ0b29sQ2FsbElkIjoiYzEiLCJ0b29sTmFtZSI6ImJyb3dzZXJfb3BlbiIsIm91dHB1dCI6eyJ0eXBlIjoidGV4dCIsInZhbHVlIjoi6rKw6rO8IHtcInVybFwiOlwiaHR0cHM6Ly9zZWFyY2gubmF2ZXIuY29tL3NlYXJjaC5uYXZlcj9xdWVyeT0lRUMlODQlOUMlRUMlOUElQjhcIn0ifX1dfSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwidG9vbENhbGxJZCI6ImYxIiwidG9vbE5hbWUiOiJ2YXVsdF9maWxsIiwiaW5wdXQiOnsicmVmcyI6WyJlMiJdLCJpdGVtIjoiZGM1YjI5NGEtZDZmMy00OTZiLTljMDktYTY0YTIyNzIxOWUxIiwiZmllbGQiOiJwYXNzd29yZCJ9LCJwcm92aWRlckV4ZWN1dGVkIjp7ImxjIjoyLCJ0eXBlIjoidW5kZWZpbmVkIn0sInByb3ZpZGVyT3B0aW9ucyI6eyJsYyI6MiwidHlwZSI6InVuZGVmaW5lZCJ9fV19LHsicm9sZSI6InRvb2wiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1yZXN1bHQiLCJ0b29sQ2FsbElkIjoiZjEiLCJ0b29sTmFtZSI6InZhdWx0X2ZpbGwiLCJvdXRwdXQiOnsidHlwZSI6InRleHQiLCJ2YWx1ZSI6IuuEo+yXiOuLpCJ9fV19LHsicm9sZSI6ImFzc2lzdGFudCIsImNvbnRlbnQiOlt7InR5cGUiOiJ0b29sLWNhbGwiLCJ0b29sQ2FsbElkIjoiczEiLCJ0b29sTmFtZSI6InJlcXVlc3Rfc2VjcmV0IiwiaW5wdXQiOnsibGFiZWwiOiLqsrDsoJwg67mE67CA67KI7Zi4In0sInByb3ZpZGVyRXhlY3V0ZWQiOnsibGMiOjIsInR5cGUiOiJ1bmRlZmluZWQifSwicHJvdmlkZXJPcHRpb25zIjp7ImxjIjoyLCJ0eXBlIjoidW5kZWZpbmVkIn19XX1d"
+      },
+      {
+        "channel": "mustAsk",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "pc",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "permitted",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "refusedIdle",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "results",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "seq",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "Mw=="
+      },
+      {
+        "channel": "stepBase",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "touchedAfterAnswer",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "vaultMark",
+        "version": "8.298002902912545",
+        "type": "json",
+        "blob": "eyJzY3JlZW5zaG90QmxvY2tlZCI6dHJ1ZSwiZmlsbGVkSG9zdHMiOlsic2hvcC5leGFtcGxlIl19"
+      }
+    ],
+    "writes": [
+      {
+        "checkpoint_id": "1f20099e-df09-6530-8006-b8626d493db2",
+        "task_id": "ec670f82-23b2-5910-a17f-decd489d8835",
+        "idx": -3,
+        "channel": "__interrupt__",
+        "type": "json",
+        "blob": "W3siaWQiOiIxOTgzZmQwMTZiZTU5ZDAyN2ZlYzdlZjQ3MTJlMzE2ZSIsInZhbHVlIjp7ImtpbmQiOiJjYXJkIiwiY2FsbElkIjoiczEifX1d",
+        "task_path": "~__pregel_pull, pause"
+      }
+    ],
+    "values": {
+      "pc": null,
+      "seq": 3,
+      "acted": false,
+      "files": [],
+      "askBase": 0,
+      "mustAsk": false,
+      "results": [],
+      "messages": [
+        {
+          "role": "user",
+          "content": "서울 맛집 찾아줘"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "input": {
+                "url": "https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8"
+              },
+              "toolName": "browser_open",
+              "toolCallId": "c1"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "c1",
+              "toolName": "browser_open",
+              "output": {
+                "type": "text",
+                "value": "결과 {\"url\":\"https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "toolCallId": "f1",
+              "toolName": "vault_fill",
+              "input": {
+                "refs": [
+                  "e2"
+                ],
+                "item": "dc5b294a-d6f3-496b-9c09-a64a227219e1",
+                "field": "password"
+              }
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "f1",
+              "toolName": "vault_fill",
+              "output": {
+                "type": "text",
+                "value": "넣었다"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "toolCallId": "s1",
+              "toolName": "request_secret",
+              "input": {
+                "label": "결제 비밀번호"
+              }
+            }
+          ]
+        }
+      ],
+      "stepBase": 0,
+      "changedAt": null,
+      "permitted": false,
+      "vaultMark": {
+        "screenshotBlocked": true,
+        "filledHosts": [
+          "shop.example"
+        ]
+      },
+      "askedHosts": {},
+      "lastToolOk": true,
+      "everTouched": true,
+      "fileWritten": false,
+      "refusedIdle": false,
+      "limitRefused": false,
+      "fileWriteTried": false,
+      "branch:to:pause": "ask",
+      "touchedAfterAnswer": false
+    }
+  },
+  "code": {
+    "checkpoints": [
+      {
+        "checkpoint_id": "1f20099e-e05a-63d0-8004-569908c980a5",
+        "parent_checkpoint_id": null,
+        "type": null,
+        "checkpoint": {
+          "v": 4,
+          "id": "1f20099e-e05a-63d0-8004-569908c980a5",
+          "ts": "2026-12-25T19:32:32.526Z",
+          "versions_seen": {
+            "ask": {
+              "branch:to:ask": 5.3788708705391315
+            },
+            "tool": {
+              "branch:to:tool": 3.921642262144098
+            },
+            "enter": {
+              "branch:to:enter": 2.223864041598854
+            },
+            "think": {
+              "branch:to:think": 4.079024034737268
+            },
+            "__input__": {},
+            "__start__": {
+              "__start__": 1.0824298343642913
+            }
+          },
+          "channel_versions": {
+            "pc": 6.260441657327235,
+            "seq": 6.260441657327235,
+            "acted": 6.260441657327235,
+            "files": 6.260441657327235,
+            "askBase": 6.260441657327235,
+            "mustAsk": 6.260441657327235,
+            "results": 6.260441657327235,
+            "messages": 6.260441657327235,
+            "stepBase": 6.260441657327235,
+            "__start__": 2.223864041598854,
+            "changedAt": 6.260441657327235,
+            "permitted": 6.260441657327235,
+            "vaultMark": 6.260441657327235,
+            "askedHosts": 6.260441657327235,
+            "lastToolOk": 6.260441657327235,
+            "everTouched": 6.260441657327235,
+            "fileWritten": 6.260441657327235,
+            "refusedIdle": 6.260441657327235,
+            "limitRefused": 6.260441657327235,
+            "branch:to:ask": 6.260441657327235,
+            "branch:to:tool": 4.079024034737268,
+            "fileWriteTried": 6.260441657327235,
+            "branch:to:enter": 3.921642262144098,
+            "branch:to:pause": 6.260441657327235,
+            "branch:to:think": 5.3788708705391315,
+            "touchedAfterAnswer": 6.260441657327235
+          }
+        },
+        "metadata": {
+          "step": 4,
+          "source": "loop",
+          "parents": {}
+        }
+      }
+    ],
+    "blobs": [
+      {
+        "channel": "__start__",
+        "version": "2.223864041598854",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "acted",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "askBase",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "askedHosts",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "e30="
+      },
+      {
+        "channel": "branch:to:ask",
+        "version": "6.260441657327235",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:enter",
+        "version": "3.921642262144098",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:pause",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ImFzayI="
+      },
+      {
+        "channel": "branch:to:think",
+        "version": "5.3788708705391315",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:tool",
+        "version": "4.079024034737268",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "changedAt",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "everTouched",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "fileWriteTried",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "fileWritten",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "files",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "lastToolOk",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "dHJ1ZQ=="
+      },
+      {
+        "channel": "limitRefused",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "messages",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "W3sicm9sZSI6InVzZXIiLCJjb250ZW50Ijoi7ISc7Jq4IOunm+ynkSDssL7slYTspJgifSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwiaW5wdXQiOnsidXJsIjoiaHR0cHM6Ly9zZWFyY2gubmF2ZXIuY29tL3NlYXJjaC5uYXZlcj9xdWVyeT0lRUMlODQlOUMlRUMlOUElQjgifSwidG9vbE5hbWUiOiJicm93c2VyX29wZW4iLCJ0b29sQ2FsbElkIjoiYzEifV19LHsicm9sZSI6InRvb2wiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1yZXN1bHQiLCJ0b29sQ2FsbElkIjoiYzEiLCJ0b29sTmFtZSI6ImJyb3dzZXJfb3BlbiIsIm91dHB1dCI6eyJ0eXBlIjoidGV4dCIsInZhbHVlIjoi6rKw6rO8IHtcInVybFwiOlwiaHR0cHM6Ly9zZWFyY2gubmF2ZXIuY29tL3NlYXJjaC5uYXZlcj9xdWVyeT0lRUMlODQlOUMlRUMlOUElQjhcIn0ifX1dfSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwidG9vbENhbGxJZCI6ImNvZGUxIiwidG9vbE5hbWUiOiJyZXF1ZXN0X2NvZGUiLCJpbnB1dCI6e30sInByb3ZpZGVyRXhlY3V0ZWQiOnsibGMiOjIsInR5cGUiOiJ1bmRlZmluZWQifSwicHJvdmlkZXJPcHRpb25zIjp7ImxjIjoyLCJ0eXBlIjoidW5kZWZpbmVkIn19XX1d"
+      },
+      {
+        "channel": "mustAsk",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "pc",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "permitted",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "refusedIdle",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "results",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "seq",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "Mg=="
+      },
+      {
+        "channel": "stepBase",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "touchedAfterAnswer",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "vaultMark",
+        "version": "6.260441657327235",
+        "type": "json",
+        "blob": "eyJzY3JlZW5zaG90QmxvY2tlZCI6ZmFsc2UsImZpbGxlZEhvc3RzIjpbXX0="
+      }
+    ],
+    "writes": [
+      {
+        "checkpoint_id": "1f20099e-e05a-63d0-8004-569908c980a5",
+        "task_id": "b953516c-85de-5875-a9e5-327f2ea28416",
+        "idx": -3,
+        "channel": "__interrupt__",
+        "type": "json",
+        "blob": "W3siaWQiOiJjNWNlMjQ2NjY1NGY0N2FlMzY4NmIyNWQ0ODViNzUyNiIsInZhbHVlIjp7ImtpbmQiOiJjYXJkIiwiY2FsbElkIjoiY29kZTEifX1d",
+        "task_path": "~__pregel_pull, pause"
+      }
+    ],
+    "values": {
+      "pc": null,
+      "seq": 2,
+      "acted": false,
+      "files": [],
+      "askBase": 0,
+      "mustAsk": false,
+      "results": [],
+      "messages": [
+        {
+          "role": "user",
+          "content": "서울 맛집 찾아줘"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "input": {
+                "url": "https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8"
+              },
+              "toolName": "browser_open",
+              "toolCallId": "c1"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "c1",
+              "toolName": "browser_open",
+              "output": {
+                "type": "text",
+                "value": "결과 {\"url\":\"https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "toolCallId": "code1",
+              "toolName": "request_code",
+              "input": {}
+            }
+          ]
+        }
+      ],
+      "stepBase": 0,
+      "changedAt": null,
+      "permitted": false,
+      "vaultMark": {
+        "screenshotBlocked": false,
+        "filledHosts": []
+      },
+      "askedHosts": {},
+      "lastToolOk": true,
+      "everTouched": false,
+      "fileWritten": false,
+      "refusedIdle": false,
+      "limitRefused": false,
+      "fileWriteTried": false,
+      "branch:to:pause": "ask",
+      "touchedAfterAnswer": false
+    }
+  },
+  "pc": {
+    "checkpoints": [
+      {
+        "checkpoint_id": "1f20099e-e1a6-6450-8004-243b8f0efd8f",
+        "parent_checkpoint_id": null,
+        "type": null,
+        "checkpoint": {
+          "v": 4,
+          "id": "1f20099e-e1a6-6450-8004-243b8f0efd8f",
+          "ts": "2026-12-25T19:32:32.661Z",
+          "versions_seen": {
+            "tool": {
+              "branch:to:tool": 5.0589264758505434
+            },
+            "enter": {
+              "branch:to:enter": 2.4849303498160698
+            },
+            "think": {
+              "branch:to:think": 4.500238168470939
+            },
+            "__input__": {},
+            "__start__": {
+              "__start__": 1.1647929888306217
+            }
+          },
+          "channel_versions": {
+            "pc": 6.532419430131309,
+            "seq": 6.532419430131309,
+            "acted": 6.532419430131309,
+            "files": 6.532419430131309,
+            "askBase": 6.532419430131309,
+            "mustAsk": 6.532419430131309,
+            "results": 6.532419430131309,
+            "messages": 6.532419430131309,
+            "stepBase": 6.532419430131309,
+            "__start__": 2.4849303498160698,
+            "changedAt": 6.532419430131309,
+            "permitted": 6.532419430131309,
+            "vaultMark": 6.532419430131309,
+            "askedHosts": 6.532419430131309,
+            "lastToolOk": 6.532419430131309,
+            "everTouched": 6.532419430131309,
+            "fileWritten": 6.532419430131309,
+            "refusedIdle": 6.532419430131309,
+            "limitRefused": 6.532419430131309,
+            "branch:to:tool": 6.532419430131309,
+            "fileWriteTried": 6.532419430131309,
+            "branch:to:enter": 3.1446595588425623,
+            "branch:to:pause": 6.532419430131309,
+            "branch:to:think": 5.0589264758505434,
+            "touchedAfterAnswer": 6.532419430131309
+          }
+        },
+        "metadata": {
+          "step": 4,
+          "source": "loop",
+          "parents": {}
+        }
+      }
+    ],
+    "blobs": [
+      {
+        "channel": "__start__",
+        "version": "2.4849303498160698",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "acted",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "askBase",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "askedHosts",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "e30="
+      },
+      {
+        "channel": "branch:to:enter",
+        "version": "3.1446595588425623",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:pause",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "InRvb2wi"
+      },
+      {
+        "channel": "branch:to:think",
+        "version": "5.0589264758505434",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:tool",
+        "version": "6.532419430131309",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "changedAt",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "everTouched",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "dHJ1ZQ=="
+      },
+      {
+        "channel": "fileWriteTried",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "fileWritten",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "files",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "lastToolOk",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "dHJ1ZQ=="
+      },
+      {
+        "channel": "limitRefused",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "messages",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "W3sicm9sZSI6InVzZXIiLCJjb250ZW50Ijoi7ISc7Jq4IOunm+ynkSDssL7slYTspJgifSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwiaW5wdXQiOnt9LCJ0b29sTmFtZSI6InVzZV9wYyIsInRvb2xDYWxsSWQiOiJ1MSJ9XX0seyJyb2xlIjoidG9vbCIsImNvbnRlbnQiOlt7InR5cGUiOiJ0b29sLXJlc3VsdCIsInRvb2xDYWxsSWQiOiJ1MSIsInRvb2xOYW1lIjoidXNlX3BjIiwib3V0cHV0Ijp7InR5cGUiOiJ0ZXh0IiwidmFsdWUiOiLsnbQg7J6R7JeF7J2AIOOAjOqxsOyLpOOAjSBQQyDsl5DshJwg7ZWc64ukLiJ9fV19LHsicm9sZSI6ImFzc2lzdGFudCIsImNvbnRlbnQiOlt7InR5cGUiOiJ0b29sLWNhbGwiLCJ0b29sQ2FsbElkIjoicjEiLCJ0b29sTmFtZSI6InBjX3J1biIsImlucHV0Ijp7ImNvbW1hbmQiOiJkaXIiLCJleHBsYWluIjoi66qp66GdIOuztOq4sCJ9LCJwcm92aWRlckV4ZWN1dGVkIjp7ImxjIjoyLCJ0eXBlIjoidW5kZWZpbmVkIn0sInByb3ZpZGVyT3B0aW9ucyI6eyJsYyI6MiwidHlwZSI6InVuZGVmaW5lZCJ9fV19XQ=="
+      },
+      {
+        "channel": "mustAsk",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "pc",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "eyJjYWxsIjp7ImlkIjoicjEiLCJuYW1lIjoicGNfcnVuIiwiaW5wdXQiOnsiY29tbWFuZCI6ImRpciIsImV4cGxhaW4iOiLrqqnroZ0g67O06riwIn19LCJzZXEiOjIsInJlc3QiOltdfQ=="
+      },
+      {
+        "channel": "permitted",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "refusedIdle",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "results",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "seq",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "Mw=="
+      },
+      {
+        "channel": "stepBase",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "touchedAfterAnswer",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "vaultMark",
+        "version": "6.532419430131309",
+        "type": "json",
+        "blob": "bnVsbA=="
+      }
+    ],
+    "writes": [
+      {
+        "checkpoint_id": "1f20099e-e1a6-6450-8004-243b8f0efd8f",
+        "task_id": "8b495e88-3f54-5f57-ac54-9c8194408d20",
+        "idx": -3,
+        "channel": "__interrupt__",
+        "type": "json",
+        "blob": "W3siaWQiOiJkOGUzNWU4YTFhYzQ3MjlmODcyMDc4NzEyNDAyODJlYiIsInZhbHVlIjp7ImtpbmQiOiJwYyIsImNhbGxJZCI6InIxIn19XQ==",
+        "task_path": "~__pregel_pull, pause"
+      }
+    ],
+    "values": {
+      "pc": {
+        "call": {
+          "id": "r1",
+          "name": "pc_run",
+          "input": {
+            "command": "dir",
+            "explain": "목록 보기"
+          }
+        },
+        "seq": 2,
+        "rest": []
+      },
+      "seq": 3,
+      "acted": false,
+      "files": [],
+      "askBase": 0,
+      "mustAsk": false,
+      "results": [],
+      "messages": [
+        {
+          "role": "user",
+          "content": "서울 맛집 찾아줘"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "input": {},
+              "toolName": "use_pc",
+              "toolCallId": "u1"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "u1",
+              "toolName": "use_pc",
+              "output": {
+                "type": "text",
+                "value": "이 작업은 「거실」 PC 에서 한다."
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "toolCallId": "r1",
+              "toolName": "pc_run",
+              "input": {
+                "command": "dir",
+                "explain": "목록 보기"
+              }
+            }
+          ]
+        }
+      ],
+      "stepBase": 0,
+      "changedAt": null,
+      "permitted": false,
+      "vaultMark": null,
+      "askedHosts": {},
+      "lastToolOk": true,
+      "everTouched": true,
+      "fileWritten": false,
+      "refusedIdle": false,
+      "limitRefused": false,
+      "fileWriteTried": false,
+      "branch:to:pause": "tool",
+      "touchedAfterAnswer": false
+    }
+  },
+  "takeover": {
+    "checkpoints": [
+      {
+        "checkpoint_id": "1f20099e-e2e3-6a70-8004-dbf653102285",
+        "parent_checkpoint_id": null,
+        "type": null,
+        "checkpoint": {
+          "v": 4,
+          "id": "1f20099e-e2e3-6a70-8004-dbf653102285",
+          "ts": "2026-12-25T19:32:32.792Z",
+          "versions_seen": {
+            "tool": {
+              "branch:to:tool": 3.5046331110620192
+            },
+            "enter": {
+              "branch:to:enter": 2.8994946533197368
+            },
+            "think": {
+              "branch:to:think": 4.824807266828717
+            },
+            "takeover": {
+              "branch:to:takeover": 5.364929712141332
+            },
+            "__input__": {},
+            "__start__": {
+              "__start__": 1.8411103578937722
+            }
+          },
+          "channel_versions": {
+            "pc": 6.730803139062118,
+            "seq": 6.730803139062118,
+            "acted": 6.730803139062118,
+            "files": 6.730803139062118,
+            "askBase": 6.730803139062118,
+            "mustAsk": 6.730803139062118,
+            "results": 6.730803139062118,
+            "messages": 6.730803139062118,
+            "stepBase": 6.730803139062118,
+            "__start__": 2.8994946533197368,
+            "changedAt": 6.730803139062118,
+            "permitted": 6.730803139062118,
+            "vaultMark": 6.730803139062118,
+            "askedHosts": 6.730803139062118,
+            "lastToolOk": 6.730803139062118,
+            "everTouched": 6.730803139062118,
+            "fileWritten": 6.730803139062118,
+            "refusedIdle": 6.730803139062118,
+            "limitRefused": 6.730803139062118,
+            "branch:to:tool": 4.824807266828717,
+            "fileWriteTried": 6.730803139062118,
+            "branch:to:enter": 3.5046331110620192,
+            "branch:to:pause": 6.730803139062118,
+            "branch:to:think": 5.364929712141332,
+            "branch:to:takeover": 6.730803139062118,
+            "touchedAfterAnswer": 6.730803139062118
+          }
+        },
+        "metadata": {
+          "step": 4,
+          "source": "loop",
+          "parents": {}
+        }
+      }
+    ],
+    "blobs": [
+      {
+        "channel": "__start__",
+        "version": "2.8994946533197368",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "acted",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "askBase",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "askedHosts",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "e30="
+      },
+      {
+        "channel": "branch:to:enter",
+        "version": "3.5046331110620192",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:pause",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "InRha2VvdmVyIg=="
+      },
+      {
+        "channel": "branch:to:takeover",
+        "version": "6.730803139062118",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:think",
+        "version": "5.364929712141332",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "branch:to:tool",
+        "version": "4.824807266828717",
+        "type": "empty",
+        "blob": null
+      },
+      {
+        "channel": "changedAt",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "everTouched",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "fileWriteTried",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "fileWritten",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "files",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "lastToolOk",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "dHJ1ZQ=="
+      },
+      {
+        "channel": "limitRefused",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "messages",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "W3sicm9sZSI6InVzZXIiLCJjb250ZW50Ijoi7ISc7Jq4IOunm+ynkSDssL7slYTspJgifSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwiaW5wdXQiOnsidXJsIjoiaHR0cHM6Ly9zZWFyY2gubmF2ZXIuY29tL3NlYXJjaC5uYXZlcj9xdWVyeT0lRUMlODQlOUMlRUMlOUElQjgifSwidG9vbE5hbWUiOiJicm93c2VyX29wZW4iLCJ0b29sQ2FsbElkIjoiYzEifV19LHsicm9sZSI6InRvb2wiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1yZXN1bHQiLCJ0b29sQ2FsbElkIjoiYzEiLCJ0b29sTmFtZSI6ImJyb3dzZXJfb3BlbiIsIm91dHB1dCI6eyJ0eXBlIjoidGV4dCIsInZhbHVlIjoi6rKw6rO8IHtcInVybFwiOlwiaHR0cHM6Ly9zZWFyY2gubmF2ZXIuY29tL3NlYXJjaC5uYXZlcj9xdWVyeT0lRUMlODQlOUMlRUMlOUElQjhcIn0ifX1dfSx7InJvbGUiOiJhc3Npc3RhbnQiLCJjb250ZW50IjpbeyJ0eXBlIjoidG9vbC1jYWxsIiwidG9vbENhbGxJZCI6InQxIiwidG9vbE5hbWUiOiJyZXF1ZXN0X3Rha2VvdmVyIiwiaW5wdXQiOnsicmVhc29uIjoi7IKs656M7J247KeAIO2ZleyduO2VmOuKlCDtmZTrqbTsnbTsl5DsmpQifSwicHJvdmlkZXJFeGVjdXRlZCI6eyJsYyI6MiwidHlwZSI6InVuZGVmaW5lZCJ9LCJwcm92aWRlck9wdGlvbnMiOnsibGMiOjIsInR5cGUiOiJ1bmRlZmluZWQifX1dfV0="
+      },
+      {
+        "channel": "mustAsk",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "pc",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "bnVsbA=="
+      },
+      {
+        "channel": "permitted",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "refusedIdle",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "results",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "W10="
+      },
+      {
+        "channel": "seq",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "Mg=="
+      },
+      {
+        "channel": "stepBase",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "MA=="
+      },
+      {
+        "channel": "touchedAfterAnswer",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "ZmFsc2U="
+      },
+      {
+        "channel": "vaultMark",
+        "version": "6.730803139062118",
+        "type": "json",
+        "blob": "eyJzY3JlZW5zaG90QmxvY2tlZCI6dHJ1ZSwiZmlsbGVkSG9zdHMiOltdfQ=="
+      }
+    ],
+    "writes": [
+      {
+        "checkpoint_id": "1f20099e-e2e3-6a70-8004-dbf653102285",
+        "task_id": "fb983368-62d3-5523-a873-251761b09e98",
+        "idx": -3,
+        "channel": "__interrupt__",
+        "type": "json",
+        "blob": "W3siaWQiOiI5MDZkZjQ0ZDNkZDJjNzcwNTZkMDgzMmQzNzBjYjBjNiIsInZhbHVlIjp7ImtpbmQiOiJ0YWtlb3ZlciIsImNhbGxJZCI6InQxIn19XQ==",
+        "task_path": "~__pregel_pull, pause"
+      }
+    ],
+    "values": {
+      "pc": null,
+      "seq": 2,
+      "acted": false,
+      "files": [],
+      "askBase": 0,
+      "mustAsk": false,
+      "results": [],
+      "messages": [
+        {
+          "role": "user",
+          "content": "서울 맛집 찾아줘"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "input": {
+                "url": "https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8"
+              },
+              "toolName": "browser_open",
+              "toolCallId": "c1"
+            }
+          ]
+        },
+        {
+          "role": "tool",
+          "content": [
+            {
+              "type": "tool-result",
+              "toolCallId": "c1",
+              "toolName": "browser_open",
+              "output": {
+                "type": "text",
+                "value": "결과 {\"url\":\"https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\"}"
+              }
+            }
+          ]
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "tool-call",
+              "toolCallId": "t1",
+              "toolName": "request_takeover",
+              "input": {
+                "reason": "사람인지 확인하는 화면이에요"
+              }
+            }
+          ]
+        }
+      ],
+      "stepBase": 0,
+      "changedAt": null,
+      "permitted": false,
+      "vaultMark": {
+        "screenshotBlocked": true,
+        "filledHosts": []
+      },
+      "askedHosts": {},
+      "lastToolOk": true,
+      "everTouched": false,
+      "fileWritten": false,
+      "refusedIdle": false,
+      "limitRefused": false,
+      "fileWriteTried": false,
+      "branch:to:pause": "takeover",
+      "touchedAfterAnswer": false
+    }
   }
 }

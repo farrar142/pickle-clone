@@ -1,7 +1,6 @@
 // 멈춘 작업을 새로 배포한 뒤 잇는지 확인한다(#939, 작업 엔진 설계 §11). 가짜 모델·가짜 가게·가짜 IdP 앞에서만 돈다. 사용법은 docs/staging.md.
 //   pnpm build && STAGING_URL=… STAGING_INVITES=… node scripts/staging/waits.mjs make
-//   (스테이징을 새로 배포한다)
-//   STAGING_URL=… node scripts/staging/waits.mjs answer
+//     && (스테이징 worker 를 다시 띄운다) && STAGING_URL=… node scripts/staging/waits.mjs answer
 import { createPrivateKey } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -148,36 +147,43 @@ const kinds = {
   },
   '직접 조작: 내려가면 takeover_lost': {
     name: 'takeover',
+    // 넘김 시간은 카드가 뜬 때부터 센다: 다른 대기를 다 만든 뒤에 연다.
+    last: true,
     async make(c) {
       return paused(c, '가짜 캡차 열어', '캡차', 'takeover-card');
     },
     async answer(c, wait) {
-      const state = await settled(c, wait.taskCardId);
-      check(state.status === 'failed', `넘긴 화면의 작업이 ${state.status} 다(실패여야 한다)`);
+      const task = await settled(c, wait.taskCardId);
+      const { status, doneText } = await c.card(wait.cardId);
+      check(doneText !== '시간이 지나 닫았어요', '넘김 시간(TAKEOVER_HOLD_SECONDS)이 지난 뒤에 내렸다. make 부터 한 명령으로 다시 돌린다');
+      // `takeover_lost` 로 닫힌 것만 넘김 카드에 이 글이 남는다.
+      check(task.status === 'failed' && doneText === '화면이 닫혔어요', `takeover_lost 가 아니다: 작업 ${task.status}, 넘김 카드 ${status}(${doneText})`);
     },
   },
 };
 
 const made = mode === 'answer' ? JSON.parse(readFileSync(FILE, 'utf8')) : {};
 let failed = false;
-await Promise.all(
-  Object.entries(kinds).map(async ([title, kind]) => {
-    const started = Date.now();
-    const spent = () => `${((Date.now() - started) / 1000).toFixed(1)}초`;
-    try {
-      if (mode === 'answer') check(made[kind.name], 'make 가 만들어 두지 못했다');
-      const c = await client(kind.name);
-      if (mode === 'make') made[kind.name] = await kind.make(c);
-      else await kind.answer(c, made[kind.name]);
-      console.log(`됨    ${title} (${spent()})`);
-    } catch (e) {
-      failed = true;
-      console.log(`안 됨 ${title} (${spent()}) — ${signal.aborted ? `시간 한도: ${e.message}` : e.message}`);
-    }
-  }),
-);
+const run = async ([title, kind]) => {
+  const started = Date.now();
+  const spent = () => `${((Date.now() - started) / 1000).toFixed(1)}초`;
+  try {
+    if (mode === 'answer') check(made[kind.name], 'make 가 만들어 두지 못했다');
+    const c = await client(kind.name);
+    if (mode === 'make') made[kind.name] = await kind.make(c);
+    else await kind.answer(c, made[kind.name]);
+    console.log(`됨    ${title} (${spent()})`);
+  } catch (e) {
+    failed = true;
+    console.log(`안 됨 ${title} (${spent()}) — ${signal.aborted ? `시간 한도: ${e.message}` : e.message}`);
+  }
+};
+const all = Object.entries(kinds);
+const after = mode === 'make' ? all.filter(([, kind]) => kind.last) : [];
+await Promise.all(all.filter((entry) => !after.includes(entry)).map(run));
+for (const entry of after) await run(entry);
 if (mode === 'make') {
   writeFileSync(FILE, JSON.stringify(made), { mode: 0o600 });
-  console.log(`적어 둔 곳: ${FILE}\n스테이징을 새로 배포한 뒤 answer 를 돌린다`);
+  console.log(`적어 둔 곳: ${FILE}\nworker 를 다시 띄운 뒤 answer 를 돌린다(직접 조작은 넘김 시간 안에)`);
 } else if (!failed) rmSync(FILE);
 process.exit(failed ? 1 : 0);
