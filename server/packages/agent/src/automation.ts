@@ -1,4 +1,5 @@
 import { tool, type ToolSet } from 'ai';
+import { checkEveryText } from '@pickle/protocol';
 import { obj } from './tools.js';
 
 export const CREATE_AUTOMATION = 'create_automation';
@@ -15,6 +16,7 @@ const quotes = {
 };
 const quote = { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' };
 const id = { type: 'string', description: '시스템 프롬프트의 「[자동화 id]」' };
+const period = { type: 'string', description: '끝나는 때를 말한 부분을 사용자의 말에서 그대로 옮긴다(「2시간 동안」「오늘까지」「금요일까지」). 말하지 않았으면 넣지 않는다. 시각을 셈하지 않는다' };
 
 const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
   cycle: {
@@ -55,6 +57,7 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
             properties: {
               repeat: { type: 'string', enum: ['once', 'every'], description: '한 번 알리고 끝이면 once' },
               ringAtNight: { type: 'boolean', description: '사용자가 밤에도 알려 달라고 말했을 때만' },
+              period,
             },
           },
         },
@@ -64,7 +67,7 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
     ...(o.existing
       ? {
           [UPDATE_AUTOMATION]: tool({
-            description: '사용자가 말한 대로 자동화를 멈추거나, 다시 켜거나, 할 일·시각·간격·기준 값을 고친다.',
+            description: '사용자가 말한 대로 자동화를 멈추거나, 다시 켜거나, 할 일·시각·간격·기준 값·끝나는 때를 고친다.',
             inputSchema: obj(
               {
                 id,
@@ -74,6 +77,8 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
                 time: { type: 'string', description: '평일 주기의 새 시각 HH:MM' },
                 hours: { type: 'integer', description: '몇 시간마다의 새 간격(2~12)' },
                 below: { type: 'number', description: '값 지켜보기의 새 기준' },
+                period,
+                noEnd: { type: 'boolean', description: '끝나는 때를 없애 달라고 했을 때만 true' },
               },
               ['id', 'quote'],
             ),
@@ -85,4 +90,5 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
 }
 
 export const AUTOMATION_GUIDE =
-  '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다. 메일·일정 연결이 없어도 자동화 부탁이면 request_connection 말고 create_automation 을 부릅니다(연결 카드는 서버가 띄우고, 연결하면 만듭니다).';
+  '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다. 메일·일정 연결이 없어도 자동화 부탁이면 request_connection 말고 create_automation 을 부릅니다(연결 카드는 서버가 띄우고, 연결하면 만듭니다). 「2시간 동안」「금요일까지」처럼 끝나는 때를 말했으면 options.period 에 그 말을 옮깁니다.\n' +
+  `- 확인 간격은 정해져 있습니다: 메일 ${checkEveryText('mail')}, 일정 ${checkEveryText('calendar')}, 웹 ${checkEveryText('web')}. 사용자가 이보다 짧은 간격을 말했을 때만 실제 간격을 알립니다. 같거나 길게 말했으면 못 한다고 말하지 않습니다.`;

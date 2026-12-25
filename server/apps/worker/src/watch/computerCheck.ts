@@ -1,9 +1,9 @@
 // `computer` 큐의 지켜보기 확인 job(명세 11 §9 「컴퓨터」). 예약 몫의 자리를 쓰고 사용자의 일 뒤에 선다.
 // 못 들어가면 기다리지 않고 버린다: 다음 차례에 다시 본다.
 import { automations, automationUsage, messages, users } from '@pickle/db';
-import { DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
+import { CHECK_EVERY, DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
 import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
-import { CHECK_EVERY, firstSaidId, pauseAutomation, tellAutomation } from '../automation/engine.js';
+import { firstSaidId, pauseAutomation, tellAutomation } from '../automation/engine.js';
 import { takeUsage } from '../automation/usage.js';
 import type { FeatureDeps, Features } from '../feature.js';
 import { publishEvent } from '@pickle/events';

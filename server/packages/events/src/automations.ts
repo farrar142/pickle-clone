@@ -6,6 +6,7 @@ import {
   automationCondition,
   addsOtherSchedule,
   automationTitle,
+  endsText,
   cycleRunsPerDay,
   nextCycleAt,
   pageLabel,
@@ -13,6 +14,7 @@ import {
   withoutStaleSchedule,
   type AutomationAction,
   type AutomationOptions,
+  type AutomationPeriod,
   type AutomationPatch,
   type AutomationTrigger,
   type ConnectProvider,
@@ -30,7 +32,7 @@ const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const DAY = 24 * 60 * 60_000;
 
 export const triggerOf = (a: Pick<AutomationRecord, 'trigger'>): AutomationTrigger => a.trigger as AutomationTrigger;
-export const optionsOf = (a: AutomationRecord): AutomationOptions => a.options as AutomationOptions;
+export const optionsOf = (a: Pick<AutomationRecord, 'options'>): AutomationOptions => a.options as AutomationOptions;
 
 /** 첫 확인에서 읽어 둔 페이지 이름. 가리고 자른 것이다. */
 export const pageNameOf = (a: Pick<AutomationRecord, 'watchState'>): string | undefined => (a.watchState as { pageName?: string } | null)?.pageName;
@@ -41,7 +43,13 @@ export function watchedPage(a: Pick<AutomationRecord, 'trigger' | 'watchState'>)
   return t.type === 'web' ? pageLabel(t.url, pageNameOf(a)) : undefined;
 }
 
-export function toWireAutomation(a: AutomationRecord): WireAutomation {
+/** 조건 한 줄. 끝나는 때가 있으면 덧붙인다(앞 앱도 그대로 보인다). */
+export function conditionText(a: Pick<AutomationRecord, 'trigger' | 'options'>, timeZone: string, now: Date): string {
+  const { endsAt } = optionsOf(a);
+  return [automationCondition(triggerOf(a)), ...(endsAt ? [endsText(new Date(endsAt), timeZone, now)] : [])].join(' · ');
+}
+
+export function toWireAutomation(a: AutomationRecord, timeZone: string, now: Date): WireAutomation {
   const t = triggerOf(a);
   const on = a.state === 'on';
   const page = watchedPage(a);
@@ -50,7 +58,7 @@ export function toWireAutomation(a: AutomationRecord): WireAutomation {
     ...(page ? { page } : {}),
     title: a.title,
     triggerType: t.type,
-    condition: automationCondition(t),
+    condition: conditionText(a, timeZone, now),
     action: a.action,
     instruction: a.instruction,
     state: a.state,
@@ -127,6 +135,17 @@ export interface NewAutomation {
   options: AutomationOptions;
   tainted?: boolean;
   outsideAt?: number | null;
+  /** 끝나는 때. 기간은 만드는 때부터 센다. */
+  period?: AutomationPeriod;
+}
+
+export const PAST_PERIOD_TEXT = '끝나는 때가 이미 지났어요. 언제까지 볼지 다시 말해 주세요.';
+
+/** 끝나는 때를 시각으로. 지난 시각이면 거절한다. */
+function endsAtOf(period: AutomationPeriod, now: Date): string {
+  const at = 'forMs' in period ? now.getTime() + period.forMs : Date.parse(period.at);
+  if (!(at > now.getTime())) throw new ScheduleError('past', PAST_PERIOD_TEXT);
+  return new Date(at).toISOString();
 }
 
 /** 말로 가리킬 수 있게 같은 이름에는 번호를 붙인다. 같은 사용자 잠금 안에서 부른다. */
@@ -160,7 +179,7 @@ export async function createAutomation(db: Db, redis: Redis, input: NewAutomatio
         instruction,
         trigger: input.trigger,
         action: input.action,
-        options: input.options,
+        options: { ...input.options, ...(input.period ? { endsAt: endsAtOf(input.period, now) } : {}) },
         tainted: input.tainted ?? false,
         outsideAt: input.tainted ? (input.outsideAt ?? null) : null,
         nextCheckAt: firstCheckAt(input.trigger, user.timezone, now),
@@ -193,7 +212,7 @@ async function unblockLoginsTx(tx: DbExecutor, userId: string, url: string): Pro
   if (ids.length > 0) await tx.delete(loginBlocks).where(and(eq(loginBlocks.userId, userId), inArray(loginBlocks.itemId, ids)));
 }
 
-export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationPatch, 'version'> & { userId: string; id: string; version?: number }, now: Date): Promise<AutomationRecord> {
+export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationPatch, 'version'> & { userId: string; id: string; version?: number; period?: AutomationPeriod | null }, now: Date): Promise<AutomationRecord> {
   const saved = await db.transaction(async (tx) => {
     const { row, timezone } = await lockMine(tx, o.userId, o.id);
     if (o.version !== undefined && o.version !== row.version) throw new ScheduleError('version');
@@ -232,9 +251,18 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       set.instruction = instruction;
       set.title = await freeTitle(tx, o.userId, automationTitle(trigger, instruction), row.id);
     }
-    if (o.ringAtNight !== undefined) set.options = { ...optionsOf(row), ringAtNight: o.ringAtNight };
+    const options: AutomationOptions = { ...optionsOf(row), ...(o.ringAtNight !== undefined ? { ringAtNight: o.ringAtNight } : {}) };
+    // 기한을 고치거나 다시 켜면 마감 중이던 것을 처음부터 다시 본다.
+    if (o.period !== undefined || o.state !== undefined) {
+      delete options.closing;
+      delete options.checkedLast;
+    }
+    if (o.period === null) delete options.endsAt;
+    else if (o.period) options.endsAt = endsAtOf(o.period, now);
+    set.options = options;
     const state = o.state ?? row.state;
     const resumed = state === 'on' && row.state !== 'on';
+    if (resumed && options.endsAt && Date.parse(options.endsAt) <= now.getTime()) throw new ScheduleError('past', PAST_PERIOD_TEXT);
     // 연결이 없으면 켜도 다음 확인에서 다시 멈춘다.
     if (resumed && (await missingConnection(tx, o.userId, trigger, row.action))) throw new ScheduleError('disconnected');
     if (state === 'on' && (resumed || o.cycle !== undefined)) {
@@ -303,11 +331,12 @@ export async function automationHistory(db: DbExecutor, userId: string, id: stri
   }));
 }
 
-/** 시험용: 다음 확인을 지금으로 당긴다. 도는 확인의 임대는 두어, 끝난 뒤에 돈다. */
-export async function pullAutomation(db: DbExecutor, userId: string, id: string, now: Date): Promise<void> {
+/** 시험용: 다음 확인을 지금으로 당긴다. 도는 확인의 임대는 두어, 끝난 뒤에 돈다. `end` 는 끝나는 때가 있는 것의 그 때도 당긴다. */
+export async function pullAutomation(db: DbExecutor, userId: string, id: string, now: Date, o: { end?: boolean } = {}): Promise<void> {
+  const ended = sql`CASE WHEN ${automations.options} ? 'endsAt' THEN jsonb_set(${automations.options}, '{endsAt}', to_jsonb(${now.toISOString()}::text)) ELSE ${automations.options} END`;
   const rows = await db
     .update(automations)
-    .set({ nextCheckAt: now })
+    .set({ nextCheckAt: now, ...(o.end ? { options: ended } : {}) })
     .where(and(eq(automations.id, id), eq(automations.userId, userId), eq(automations.state, 'on'), isNull(automations.deletedAt)))
     .returning({ id: automations.id });
   if (rows.length === 0) throw new ScheduleError('not_found');

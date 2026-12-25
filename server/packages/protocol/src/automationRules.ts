@@ -49,7 +49,7 @@ export function automationTitle(t: AutomationTrigger, instruction: string): stri
     case 'mail':
       return short(automationCondition(t));
     case 'calendar': {
-      const what = t.words.length > 0 ? `${t.words.join(', ')} 일정` : '일정';
+      const what = calendarWhat(t.words);
       return short(t.when === 'before' ? `${what} 미리 알림` : `${what} 변경`);
     }
     case 'web':
@@ -57,14 +57,18 @@ export function automationTitle(t: AutomationTrigger, instruction: string): stri
   }
 }
 
+/** 낱말이 이미 그 말로 끝나면 겹쳐 붙이지 않는다(「결제 관련 메일」). */
+const withNoun = (what: string, noun: '메일' | '일정'): string => (what.endsWith(noun) ? what : `${what} ${noun}`);
+const calendarWhat = (words: readonly string[]): string => (words.length > 0 ? withNoun(words.join(', '), '일정') : '일정');
+
 export function automationCondition(t: AutomationTrigger): string {
   switch (t.type) {
     case 'cycle':
       return t.every === 'weekdays' ? `평일 ${t.time}` : `${t.hours}시간마다`;
     case 'mail':
-      return `${[...t.from, ...(t.about ? [t.about] : [])].join(', ') || '새'} 메일`;
+      return withNoun([...t.from, ...(t.about ? [t.about] : [])].join(', ') || '새', '메일');
     case 'calendar': {
-      const what = t.words.length > 0 ? `${t.words.join(', ')} 일정` : '일정';
+      const what = calendarWhat(t.words);
       return t.when === 'before' ? `${what} ${minutesText(t.minutes)} 전` : `${what}이 새로 잡히거나 바뀌면`;
     }
     case 'web': {

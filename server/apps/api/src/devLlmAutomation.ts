@@ -30,6 +30,9 @@ function triggerOf(said: string): Record<string, unknown> | null {
   if (weekdays) return { type: 'cycle', every: 'weekdays', time: `${two(hourOf(weekdays[1], Number(weekdays[2])))}:00` };
   const hours = HOURS.exec(said);
   if (hours && !/바꿔/.test(said)) return { type: 'cycle', every: 'hours', hours: count(hours[1]!) };
+  // 「…동안 5분마다 메일 체크해서 결제 관련 메일 있으면 알려줘」
+  const checked = /메일 ?(?:체크|확인)해서 (.{2,}?) 있으면/.exec(said);
+  if (checked) return { type: 'mail', from: [], about: checked[1] };
   const meaning = /^(.{2,}?) 내용의 메일이 오면/.exec(said);
   if (meaning) return { type: 'mail', from: [], about: meaning[1] };
   const mail = /^(?:(.{2,}?) )?메일이 오면/.exec(said);
@@ -106,11 +109,12 @@ export const automationRules: FeatureRule = (r, said, system, tools) => {
   const trigger = triggerOf(said);
   if (!trigger) return null;
   const action = trigger.type === 'mail' && /일정에 .*넣어/.test(said) ? 'event_card' : /알려 ?줘$/.test(said) ? 'notify' : 'task';
+  const period = /(\S+ ?(?:분|시간|일) ?동안|(?:오늘|내일|[월화수목금토일]요일)까지)/.exec(said)?.[1];
   return use('create_automation', {
     quotes: [said],
     trigger,
     action,
-    options: { ...(/때마다/.test(said) ? { repeat: 'every' } : /한 번만/.test(said) ? { repeat: 'once' } : {}), ...(/밤에도|새벽에도/.test(said) ? { ringAtNight: true } : {}) },
+    options: { ...(/때마다/.test(said) ? { repeat: 'every' } : /한 번만/.test(said) ? { repeat: 'once' } : {}), ...(/밤에도|새벽에도/.test(said) ? { ringAtNight: true } : {}), ...(period ? { period } : {}) },
   });
 };
 

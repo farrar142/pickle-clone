@@ -175,7 +175,7 @@ describe('지켜보기 — 엔진', () => {
     await only(a.id);
     await check(60_000);
     const name = '「파란 『머그』 컵 (링크)」';
-    expect(toWireAutomation(await row(a.id))).toMatchObject({ title: '할 일', page: name });
+    expect(toWireAutomation(await row(a.id), 'Asia/Seoul', deps.now())).toMatchObject({ title: '할 일', page: name });
     expect((await texts(userId)).at(-1)).toBe(`자동화 「할 일」\n${name}\n지금 값 「60,000원」, 1시간마다 확인해요`);
 
     value = 48_000;
@@ -185,7 +185,7 @@ describe('지켜보기 — 엔진', () => {
 
     // 기준을 새로 잡아도 이름은 남는다.
     await updateAutomation(e.t.db, e.redis, { userId, id: a.id, below: 10_000 }, deps.now());
-    expect(toWireAutomation(await row(a.id)).page).toBe(name);
+    expect(toWireAutomation(await row(a.id), 'Asia/Seoul', deps.now()).page).toBe(name);
 
     fetcher.pages.set(URL, { ok: true, status: 403, url: URL, contentType: 'text/html', text: '' });
     await check(2 * 3_600_000);

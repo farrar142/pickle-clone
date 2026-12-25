@@ -1,8 +1,8 @@
 // 자동화를 만들고 「만든 말풍선」을 내는 곳. 대화의 도구와, 연결 카드로 연결을 마친 뒤(명세 11 §4)가 함께 쓴다.
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
-import { connections, pendingActions } from '@pickle/db';
-import { createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
-import { automationCondition, type ConnectProvider } from '@pickle/protocol';
+import { connections, pendingActions, users } from '@pickle/db';
+import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
+import { checkEveryText, type ConnectProvider } from '@pickle/protocol';
 import type { FeatureDeps } from '../feature.js';
 import { logFailure } from '@pickle/agent';
 
@@ -10,17 +10,22 @@ import { logFailure } from '@pickle/agent';
 export type PendingAutomation = Omit<NewAutomation, 'userId' | 'title'> & { until: string };
 export const PENDING_KEEP_MS = 24 * 60 * 60_000;
 
+export const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> =>
+  (await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)))[0]!.timezone;
+
 export const sameAutomation = async (deps: FeatureDeps, userId: string, o: Pick<NewAutomation, 'instruction' | 'trigger' | 'action'>): Promise<boolean> =>
   (await listAutomations(deps.db, userId)).some((a) => a.state === 'on' && a.instruction === o.instruction && a.action === o.action && JSON.stringify(triggerOf(a)) === JSON.stringify(o.trigger));
 
 export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation): Promise<AutomationRecord> {
   const made = await createAutomation(deps.db, deps.redis, input, deps.now());
-  const trigger = input.trigger;
+  const condition = conditionText(made, await timeZoneOf(deps, input.userId), deps.now());
+  const every = checkEveryText(input.trigger.type);
+  const parts = [made.instruction, condition, ...(every ? [every] : []), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
   await postMessage(deps.db, deps.redis, {
     userId: input.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 지금 한 번 확인할게요' : ''}`, automationId: made.id, automationCard: 'made' },
+    body: { text: `자동화를 켰어요: ${parts.join(' · ')}`, automationId: made.id, automationCard: 'made' },
     clientId: `automation:${made.id}`,
   });
   return made;

@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { AUTOMATION_GUIDE, automationToolSet, CREATE_AUTOMATION, DELETE_AUTOMATION, type AgentCall, type AutomationKind } from '@pickle/agent';
 import {
+  conditionText,
   listAutomations,
   missingConnection,
   optionsOf,
@@ -11,16 +12,17 @@ import {
   ScheduleError,
   triggerOf,
   UNUSED_INSTRUCTION_TEXT,
+  PAST_PERIOD_TEXT,
   updateAutomation,
   type AutomationRecord,
   type ScheduleErrorCode,
 } from '@pickle/events';
-import { addsOtherSchedule, automationCondition, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, checkEveryText, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from '../connect/link.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import { joinMarks, NO_MARKS } from '../marks.js';
-import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, type PendingAutomation } from './made.js';
+import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, timeZoneOf, type PendingAutomation } from './made.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
@@ -103,6 +105,17 @@ export function triggerFrom(input: unknown, kinds: readonly AutomationKind[], qu
   return { ok: true, trigger: { type, url, watch, ...(below !== undefined ? { below } : {}), ...(dropOnly ? { dropOnly } : {}), ...meaning } };
 }
 
+const PERIOD_UNKNOWN_TEXT = '끝나는 때를 알아듣지 못했어요. 「2시간 동안」「금요일까지」처럼 말해 주세요.';
+
+/**
+ * 모델이 옮긴 끝나는 때. 사용자의 말에 없는 것은 거르고(없는 것), 말에 있는데 읽지 못하면 null.
+ * 말에 있는 기한을 빼고 만들면 끝나지 않는 자동화가 된다.
+ */
+export function periodFrom(input: unknown, said: readonly string[], timeZone: string, now: Date): AutomationPeriod | undefined | null {
+  const text = typeof input === 'string' ? input.trim() : '';
+  return text && said.some((s) => s.includes(text)) ? parsePeriod(text, timeZone, now) : undefined;
+}
+
 /** 서버가 직접 말하고 차례를 끝낸다: 모델의 말이 만든 것·켠 것처럼 읽히지 않게. */
 async function refuse(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, text: string): Promise<ChatToolResult> {
   const clientId = `automation-refused:${ctx.messageId}:${createHash('sha256').update(text).digest('hex').slice(0, 8)}`;
@@ -130,17 +143,21 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     repeat: o.repeat === 'once' || o.repeat === 'every' ? (o.repeat as 'once' | 'every') : onceByDefault ? ('once' as const) : ('every' as const),
     ringAtNight: o.ringAtNight === true && NIGHT.test(what.text),
   };
-  const request = { instruction: what.text, trigger, action, options, ...ctx.marks };
+  const period = periodFrom(o.period, said, await timeZoneOf(deps, ctx.userId), deps.now());
+  if (period === null) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
+  if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PAST_PERIOD_TEXT}`);
+  const request = { instruction: what.text, trigger, action, options, ...(period ? { period } : {}), ...ctx.marks };
   const provider = await missingConnection(deps.db, ctx.userId, trigger, action);
   if (provider) {
     await connectCard(deps, ctx.userId, provider, { ...request, until: new Date(deps.now().getTime() + PENDING_KEEP_MS).toISOString() });
     return { call, ok: true, noticed: true, endsTurn: true, text: '연결이 없어 자동화를 아직 만들지 않고 연결 카드를 띄웠다. 연결하면 서버가 만든다.' };
   }
-  if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: '같은 자동화가 이미 있어 새로 만들지 않았다.', fallback: '이미 켜 둔 일이에요.' };
+  if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: `같은 자동화가 이미 있어 새로 만들지 않았다.${period ? ' 끝나는 때는 update_automation 의 period 로 바꾼다.' : ''}`, fallback: '이미 켜 둔 일이에요.' };
 
   const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
-  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id })}\n${NOTICE_SENT_TEXT}${computer}` };
+  const every = checkEveryText(trigger.type);
+  return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id, ...(every ? { checks: every } : {}) })}\n${NOTICE_SENT_TEXT}${computer}` };
 }
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
@@ -170,22 +187,26 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     if (typeof i.time === 'string') patch.cycle = { time: i.time };
     else if (typeof i.hours === 'number') patch.cycle = { hours: i.hours };
     if (typeof i.below === 'number') patch.below = i.below;
+    const timeZone = await timeZoneOf(deps, ctx.userId);
+    // 기한은 가장 최근 말에 있는 것만 받는다.
+    const period = i.noEnd === true ? null : periodFrom(i.period, [ctx.userText], timeZone, deps.now());
+    if (i.noEnd !== true && period === null) return refuse(deps, ctx, call, `바꾸지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
     const trigger = triggerOf(row);
     // 쓰이지 않는 할 일 글은 바꾸지 않고, 함께 온 조건만 고친다.
     if (patch.instruction !== undefined && !usesInstruction(trigger.type, row.action)) {
       delete patch.instruction;
-      if (Object.keys(patch).length === 0) return refuse(deps, ctx, call, `바꾸지 못했어요. ${UNUSED_INSTRUCTION_TEXT}`);
+      if (Object.keys(patch).length === 0 && period === undefined) return refuse(deps, ctx, call, `바꾸지 못했어요. ${UNUSED_INSTRUCTION_TEXT}`);
     }
     // 「9시 말고 10시」처럼 주기를 고치는 말은 글로 넣지 않는다.
     if (patch.instruction !== undefined && patch.cycle && trigger.type === 'cycle' && addsOtherSchedule({ ...trigger, ...patch.cycle } as typeof trigger, row.instruction, patch.instruction)) delete patch.instruction;
-    if (Object.keys(patch).length === 0) return fail('바꿀 것이 없다. state·quotes·time·hours·below 가운데 하나를 준다.');
+    if (Object.keys(patch).length === 0 && period === undefined) return fail('바꿀 것이 없다. state·quotes·time·hours·below·period·noEnd 가운데 하나를 준다.');
     if (patch.cycle && 'hours' in patch.cycle && badHours(patch.cycle.hours)) return refuse(deps, ctx, call, `바꾸지 못했어요. ${HOURS_TEXT}`);
     changing = { row, patch };
-    const saved = await updateAutomation(deps.db, deps.redis, { ...mine, ...patch }, deps.now());
+    const saved = await updateAutomation(deps.db, deps.redis, { ...mine, ...patch, ...(period !== undefined ? { period } : {}) }, deps.now());
     return {
       call,
       ok: true,
-      text: JSON.stringify({ ok: true, title: saved.title, state: saved.state, condition: automationCondition(triggerOf(saved)), ringAtNight: optionsOf(saved).ringAtNight }),
+      text: JSON.stringify({ ok: true, title: saved.title, state: saved.state, condition: conditionText(saved, timeZone, deps.now()), ringAtNight: optionsOf(saved).ringAtNight }),
       fallback: patch.state === 'paused' ? '자동화를 멈췄어요.' : '자동화를 고쳤어요.',
     };
   } catch (e) {
@@ -201,15 +222,16 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
   }
 }
 
-const listedLine = (a: AutomationRecord): string => `[자동화 ${a.id}] 「${a.title}」 · ${automationCondition(triggerOf(a))}${a.state === 'paused' ? ' · 멈춤' : ''}`;
+const listedLine = (a: AutomationRecord, timeZone: string, now: Date): string => `[자동화 ${a.id}] 「${a.title}」 · ${conditionText(a, timeZone, now)}${a.state === 'paused' ? ' · 멈춤' : ''}`;
 
 export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContext, kinds: readonly AutomationKind[]): Promise<ChatTools | null> {
   // 사용자의 말이 없는 차례(통화·둘러보기)에는 주지 않는다.
   if (!ctx.userText) return null;
   const rows = await listAutomations(deps.db, ctx.userId);
+  const timeZone = rows.length > 0 ? await timeZoneOf(deps, ctx.userId) : '';
   return {
     tools: automationToolSet({ kinds, existing: rows.length > 0 }),
-    guides: [AUTOMATION_GUIDE, ...(rows.length > 0 ? ['- 지금 있는 자동화:', ...rows.map(listedLine)] : [])],
+    guides: [AUTOMATION_GUIDE, ...(rows.length > 0 ? ['- 지금 있는 자동화:', ...rows.map((a) => listedLine(a, timeZone, deps.now()))] : [])],
     marks: rows.reduce(joinMarks, NO_MARKS),
     async run(calls) {
       const out: ChatToolResult[] = [];

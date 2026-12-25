@@ -429,6 +429,7 @@ describe('가짜 모델 서버 — 자동화', () => {
     expect(trigger('두 시간마다 물 마시라고 알려 줘')).toEqual({ type: 'cycle', every: 'hours', hours: 2 });
     expect(trigger('택배 메일이 오면 알려 줘')).toEqual({ type: 'mail', from: ['택배'] });
     expect(trigger('면접 결과 내용의 메일이 오면 알려 줘')).toEqual({ type: 'mail', from: [], about: '면접 결과' });
+    expect(ask('2시간동안 5분마다 메일 체크해서 결제 관련 메일 있으면 알려줘')).toMatchObject({ input: { action: 'notify', trigger: { type: 'mail', about: '결제 관련 메일' }, options: { period: '2시간동안' } } });
     expect(ask('예약 메일이 오면 일정에 넣어 줘')).toMatchObject({ input: { action: 'event_card' } });
     expect(trigger('회의 일정 한 시간 전에 알려 줘')).toEqual({ type: 'calendar', when: 'before', minutes: 60, words: ['회의'] });
     expect(trigger('일정이 바뀌면 알려 줘')).toEqual({ type: 'calendar', when: 'changed', words: [] });
