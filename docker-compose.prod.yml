@@ -101,6 +101,8 @@ services:
       DB_PORT: "5432"
       MINIO_ENDPOINT: minio:9000
       LAUNCHER_URL: http://launcher:8090
+      # 브라우저 없이 페이지 글을 받는 곳(열한째 조각). worker 는 바깥 페이지를 직접 받지 않는다.
+      PAGE_FETCHER_URL: http://fetcher:8095
       # 실제 회선이 없고 개발용 길은 운영에서 켜지 않는다. .env 에 무엇을 적어도 이 값이 이긴다(명세 07 §8).
       PHONE_LINE: practice
       PHONE_STUB_ALLOW: ""
@@ -115,7 +117,7 @@ services:
         condition: service_started
       launcher:
         condition: service_healthy
-    networks: [default, launcher, claude-bridge]
+    networks: [default, launcher, claude-bridge, fetch-link]
     mem_limit: 768m
     restart: unless-stopped
     # 배포 때 SIGTERM 을 받으면 새 작업을 받지 않고 진행 중인 것을 마무리한다(§8).
@@ -178,6 +180,26 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  # 브라우저 없이 페이지 글만 받는다(열한째 조각 명세 §9). 사용자가 적은 주소로 나가는 서비스라 DB·Redis·비밀값을 주지 않는다(env_file 없음).
+  # fetch-link: worker 와 둘만 있는 안쪽 망. fetch-out: 밖으로 나가는 망(fetcher 만). 두 대역에서 사설망·서버로 가는 것은 egress-guard 가 막는다.
+  fetcher:
+    image: ${APP_IMAGE:?APP_IMAGE 가 없다}
+    command: ["fetcher"]
+    networks: [fetch-link, fetch-out]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8095/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -248,6 +270,8 @@ services:
     mem_limit: 64m
     environment:
       COMPUTER_NETWORK_SUBNET_POOL: ${COMPUTER_NETWORK_SUBNET_POOL:-10.240.0.0/16}
+      # fetcher 의 두 망(아래 networks)을 덮는 대역.
+      FETCHER_SUBNET_POOL: ${FETCHER_SUBNET_POOL:-10.241.0.0/22}
       # 있으면 직접 조작의 규칙까지 건다(deploy/egress/egress.sh).
       LIVE_TURN_IP: ${LIVE_TURN_IP:-}
     volumes:
@@ -297,6 +321,18 @@ networks:
     internal: true
   # 밖(모델 API)으로 나가야 해서 internal 이 아니다.
   claude-bridge:
+  # 대역을 바꾸면 FETCHER_SUBNET_POOL 안에 두거나 그 값도 함께 바꾼다.
+  fetch-link:
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: ${FETCHER_LINK_SUBNET:-10.241.0.0/24}
+  fetch-out:
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: ${FETCHER_SUBNET:-10.241.1.0/24}
 
 volumes:
   pgdata:

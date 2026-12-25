@@ -21,7 +21,7 @@ if [ -n "$files" ]; then
     if is_doc "$file"; then continue; fi
     docs_only=false
     case "$file" in
-      start.sh | docker-compose.prod.yml | docker-compose.stub.yml | deploy/egress/* | deploy/proxy/* | deploy/live-firewall.sh | deploy/vault-node/setup.sh | scripts/ci/start_* | \
+      start.sh | server/apps/fetcher/* | deploy/check-automations.sh | docker-compose.prod.yml | docker-compose.stub.yml | deploy/egress/* | deploy/proxy/* | deploy/live-firewall.sh | deploy/vault-node/setup.sh | scripts/ci/start_* | \
         server/Dockerfile | server/entrypoint.sh | server/apps/api/src/app.ts | server/apps/api/src/config.ts | server/apps/api/src/routes/session.ts | \
         server/apps/api/src/password/* | server/apps/claude-bridge/* | scripts/ci/fake_claude.mjs | scripts/staging/client.mjs | \
         docker-compose.live.yml | docker-compose.voice.yml | voice-gateway/Dockerfile* | voice-gateway/requirements-cpu.txt | scripts/staging/call.* | scripts/staging/phone.mjs | scripts/staging/takeover.mjs) start=true ;;
