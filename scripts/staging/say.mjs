@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+// 말 파일의 말을 스테이징 채팅에 차례로 치고 답을 찍는다(docs/staging.md). 먼저 `pnpm build`.
+//   STAGING_URL=<api 주소> STAGING_INVITES=<코드,…> node scripts/staging/say.mjs <말 파일> [--model sonnet|haiku|off] [--google]
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { TURN_UNAVAILABLE_TEXT } from '../../server/packages/agent/dist/config.js';
+import { createClient } from './client.mjs';
+import { disconnect, google } from './connect.mjs';
+import { setRealModel } from './real-model.mjs';
+
+/** worker 의 `LOOKING_TEXT`. 이 말풍선 뒤에는 찾은 결과가 따로 온다. */
+const LOOKING = '찾아볼게요';
+const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '새 계정'];
+const RUNNING = new Set(['queued', 'provisioning', 'running']);
+const ENDED = new Set(['succeeded', 'failed']);
+const PARALLEL = 3;
+
+const die = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+const USAGE = '쓰는 법: STAGING_URL=<api 주소> STAGING_INVITES=<코드,…> node scripts/staging/say.mjs <말 파일> [--model sonnet|haiku|off] [--google]';
+let args;
+try {
+  args = parseArgs({ allowPositionals: true, options: { model: { type: 'string' }, google: { type: 'boolean' } } });
+} catch {
+  die(USAGE);
+}
+const { model, google: useGoogle } = args.values;
+const [file] = args.positionals;
+const env = process.env;
+const api = (env.STAGING_URL ?? '').replace(/\/+$/, '');
+if (!api || !file || (model && !['sonnet', 'haiku', 'off'].includes(model))) die(USAGE);
+const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const prefix = env.STAGING_USER_PREFIX || 'say';
+const LINE_MS = Number(env.STAGING_LINE_SECONDS || 180) * 1000;
+const real = model === 'sonnet' || model === 'haiku';
+
+/** `#새 계정` 마다 나눈 묶음. 첫 묶음은 늘 같은 계정, 그 뒤는 새로 가입한 계정이다. */
+function blocksOf(text) {
+  const blocks = [{ fresh: false, lines: [] }];
+  for (const [n, raw] of text.split('\n').entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (!line.startsWith('#')) blocks.at(-1).lines.push({ say: line });
+    else {
+      const action = line.slice(1).trim().replace(/\s+/g, ' ');
+      if (!ACTIONS.includes(action)) die(`${n + 1}번째 줄: 모르는 동작이다(${ACTIONS.map((a) => `#${a}`).join(', ')})`);
+      if (action === '새 계정') blocks.push({ fresh: true, lines: [] });
+      else blocks.at(-1).lines.push({ action });
+    }
+  }
+  return blocks.filter((b) => b.lines.length);
+}
+const blocks = blocksOf(readFileSync(file, 'utf8'));
+const run = Date.now().toString(36);
+
+/** 모든 묶음을 멈춘다(상한·속도 제한·Ctrl-C). 정리는 그래도 돈다. */
+const stop = new AbortController();
+let stopped = null;
+function halt(why) {
+  if (stopped) return;
+  stopped = why;
+  console.log(`멈춤: ${why}`);
+  stop.abort();
+}
+process.once('SIGINT', () => halt('사용자가 끊었다'));
+let failed = false;
+
+const limited = (e) => / 429( |$)/.test(e.message);
+
+/** 다음 분까지(채팅 한도는 분 단위 창이다). */
+const nextMinute = () =>
+  new Promise((resolve) => {
+    const done = () => (clearTimeout(timer), resolve());
+    const timer = setTimeout(done, 60_000 - (Date.now() % 60_000) + 500);
+    stop.signal.addEventListener('abort', done, { once: true });
+  });
+
+async function lists(c) {
+  // 연결·자동화를 끈 배포에는 그 경로가 없다.
+  const get = (path, key) => c.call('GET', path).then((r) => r[key], (e) => (/ 404 /.test(e.message) ? [] : Promise.reject(e)));
+  const [automations, schedules] = await Promise.all([get('/v1/automations', 'automations'), get('/v1/schedules', 'schedules')]);
+  return [...schedules.map((s) => ({ ...s, path: `/v1/schedules/${s.id}`, label: `[예약] ${s.title} · ${s.state}${s.nextAt ? ` · 다음 ${new Date(s.nextAt).toLocaleString('ko-KR')}` : ''}` })), ...automations.map((a) => ({ ...a, path: `/v1/automations/${a.id}`, label: `[자동화] ${a.title} · ${a.condition} · ${a.state}` }))];
+}
+
+const listText = (items) => (items.length ? items.map((i) => `  ${i.label}`).join('\n') : '  (없음)');
+
+async function account(block, index) {
+  const tag = blocks.length > 1 ? `[계정 ${index + 1}] ` : '';
+  const print = (head, body = []) => console.log([`${tag}${head}`, ...body].join('\n'));
+  const sub = block.fresh ? `${prefix}-${run}-${index + 1}` : `${prefix}-1`;
+  const setup = () => AbortSignal.any([stop.signal, AbortSignal.timeout(LINE_MS)]);
+  let c;
+  let modelOn = false;
+
+  /** 작업 카드의 지금 상태. `resumed` 는 답을 받았고 아직 이어 돌지 않은 것. */
+  const tasks = new Map();
+  let seen = 0;
+  const track = (f) => {
+    if (f.type === 'card.created' && f.payload.bundleRef.startsWith('task-card@')) tasks.set(f.payload.cardId, { status: f.payload.state.status, resumed: false });
+    const task = f.type === 'card.patch' && tasks.get(f.payload.cardId);
+    if (!task) return;
+    const status = f.payload.ops.find((o) => o.path === '/status');
+    if (status) Object.assign(task, { status: status.value, resumed: false });
+    else if (task.status === 'awaiting_permission' && f.payload.ops.some((o) => o.path === '/currentLabel')) task.resumed = true;
+  };
+  const trackTo = (end) => {
+    while (seen < end) track(c.frames[seen++]);
+  };
+  const busy = () => [...tasks.values()].some((t) => RUNNING.has(t.status) || t.resumed);
+
+  /** 친 말에 딸린 일이 모두 끝날 때까지 사건으로 기다린다. `'rate_limited'` 면 받지 않은 것이다. */
+  async function settle(from) {
+    const waiting = [...tasks.values()].some((t) => t.status === 'awaiting_permission');
+    let acked = false;
+    let idle = false;
+    let spoke = false;
+    let moved = false;
+    let looking = false;
+    return c.next(from, (f, i) => {
+      trackTo(i + 1);
+      if (f.type === 'error' && f.payload.clientId) return f.payload.code;
+      if (f.type === 'message.ack') acked = true;
+      if (f.type === 'status.changed') idle = acked && f.payload.text === null;
+      if (f.type === 'card.patch' && tasks.has(f.payload.cardId)) moved = true;
+      if (f.type === 'message.created' && f.payload.message.role === 'pickle') {
+        spoke = true;
+        looking = f.payload.message.body.text === LOOKING;
+      }
+      // 허락을 기다리던 작업이 있으면 말 없이 버튼만 누른 것일 수 있다: 작업 카드가 움직일 때까지 본다.
+      return idle && !looking && !busy() && (!waiting || spoke || moved) && 'done';
+    }, '답');
+  }
+
+  const bubbles = (from) => c.frames.slice(from).filter((f) => f.type === 'message.created' && f.payload.message.role === 'pickle').map((f) => f.payload.message);
+
+  async function show({ kind, body }) {
+    if (kind === 'card') {
+      const { state } = await c.call('GET', `/v1/cards/${body.cardId}`);
+      const rows = (state.rows ?? []).map((r) => `${r.label}: ${r.value}`);
+      const options = state.options ? [`단추: ${state.options.map((o) => o.label).join(' / ')}`] : [];
+      return `  [카드 ${body.bundleRef.split('@')[0]}] ${[state.title, ...rows, ...options, state.currentLabel, state.status].filter(Boolean).join(' · ')}`;
+    }
+    const choices = kind === 'choice' ? ` (${body.options.map((o) => o.label).join(' / ')})` : '';
+    return `  [${{ text: '글', choice: '고르기', file: '파일' }[kind] ?? kind}] ${String(body.text ?? body.name ?? '').replaceAll('\n', '\n      ')}${choices}`;
+  }
+
+  /** 웹 지켜보기의 첫 확인 말풍선은 차례가 끝난 뒤에 따로 온다. */
+  async function firstChecks(from) {
+    const made = bubbles(from).filter((m) => m.body.automationCard === 'made');
+    if (!made.length) return;
+    const web = (await lists(c)).filter((a) => a.triggerType === 'web' && a.state === 'on' && made.some((m) => m.body.automationId === a.id));
+    for (const { id } of web) await c.next(from, (f) => f.type === 'message.created' && f.payload.message.body.automationId === id && !f.payload.message.body.automationCard, '첫 확인 말풍선');
+  }
+
+  async function sayLine(line) {
+    const startedAt = Date.now();
+    let from;
+    let late = null;
+    for (;;) {
+      c.extend(setup());
+      trackTo(c.frames.length);
+      from = c.say(line);
+      try {
+        const result = await settle(from);
+        if (result === 'done') {
+          await firstChecks(from);
+          break;
+        }
+        if (result !== 'rate_limited') throw new Error(`말이 거절됐다: ${result}`);
+        print('  분당 채팅 한도에 걸려 다음 분에 다시 보낸다');
+        await nextMinute();
+        if (stopped) return;
+      } catch (e) {
+        if (stopped) return;
+        if (!e.message.startsWith('시간 안에')) throw e;
+        late = e.message;
+        failed = true;
+        break;
+      }
+    }
+    c.extend(setup());
+    const said = bubbles(from);
+    const out = [];
+    for (const m of said) out.push(await show(m));
+    print(`> ${line}`, [...out, ...(late ? [`  ${late}`] : []), `  (${((Date.now() - startedAt) / 1000).toFixed(1)}초)`]);
+    if (real && said.some((m) => m.body.system && String(m.body.text).startsWith(TURN_UNAVAILABLE_TEXT))) halt('진짜 모델이 답하지 못한다. 하루 모델 호출 상한에 걸렸거나 모델 다리를 쓸 수 없다');
+  }
+
+  /** 만든 차례대로의 id. 「마지막」이 가리키는 것. */
+  const order = [];
+  const refresh = async () => {
+    const items = await lists(c);
+    for (const { id } of items) if (!order.includes(id)) order.push(id);
+    return items;
+  };
+
+  async function act(action) {
+    c.extend(setup());
+    const items = await refresh();
+    if (action === '목록') return print('#목록', [listText(items)]);
+    if (action === '지우기 전부') {
+      for (const i of items) await c.call('DELETE', i.path);
+      return print(`#지우기 전부: ${items.length}개`);
+    }
+    const last = order.map((id) => items.find((i) => i.id === id)).filter(Boolean).at(-1);
+    if (!last) return print(`#${action}: 없음`);
+    if (action === '지우기 마지막') await c.call('DELETE', last.path);
+    else await c.call('PATCH', last.path, { version: last.version, state: 'paused' });
+    print(`#${action}: ${last.label}`);
+  }
+
+  async function clear() {
+    for (const i of await lists(c)) await c.call('DELETE', i.path);
+    await c.call('DELETE', '/v1/memories');
+    await disconnect(c);
+  }
+
+  /** 하나가 안 돼도 나머지는 한다. */
+  async function cleanup() {
+    c.extend(AbortSignal.timeout(60_000));
+    const tried = async (what, work) => {
+      try {
+        await work();
+      } catch (e) {
+        failed = true;
+        print(`정리 못 함(${what}): ${e.message}`);
+      }
+    };
+    await tried('모델 끄기', async () => modelOn && setRealModel(c.call, 'off'));
+    await tried('남은 작업', async () => {
+      trackTo(c.frames.length);
+      const left = () => [...tasks.values()].some((t) => !ENDED.has(t.status));
+      if (!left()) return;
+      const from = c.say('전부 취소해');
+      await c.next(from, (_f, i) => (trackTo(i + 1), !left()), '작업 그만두기');
+    });
+    await tried('만든 것 지우기', clear);
+  }
+
+  try {
+    c = await createClient({ api, sub, invites, signal: setup() });
+    // 앞 실행이 남긴 것이 있으면 지우고 시작한다.
+    await clear();
+    if (model) {
+      await setRealModel(c.call, model);
+      modelOn = real;
+    }
+    if (useGoogle) await google(c, { api, signal: setup(), account: `${sub}@example.com` });
+    for (const line of block.lines) {
+      if (stopped) break;
+      if (line.say) await sayLine(line.say);
+      else await act(line.action);
+      await refresh();
+    }
+    if (!stopped) {
+      c.extend(setup());
+      print('끝 목록', [listText(await lists(c))]);
+    }
+  } catch (e) {
+    failed = true;
+    if (!c && limited(e)) halt('로그인·가입 속도 제한에 걸렸다(429). 잠시 뒤에 다시 돌린다');
+    else if (!stopped) print(`안 됨: ${e.message}`);
+  } finally {
+    if (c) {
+      await cleanup();
+      c.close();
+    }
+  }
+}
+
+const queue = blocks.map((block, index) => () => account(block, index));
+await Promise.all(
+  Array.from({ length: Math.min(PARALLEL, queue.length) }, async () => {
+    while (queue.length && !stopped) await queue.shift()();
+  }),
+);
+process.exit(failed || stopped ? 1 : 0);

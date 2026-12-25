@@ -1,0 +1,137 @@
+// `scripts/staging/say.mjs` 를 스텁 api 앞에서 돌린다: 답을 사건으로 끝까지 받고, 만든 것을 지우고, 상한에 걸리면 멈춘다.
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { WebSocketServer, type WebSocket } from 'ws';
+
+const SCRIPT = fileURLToPath(new URL('../../../../scripts/staging/say.mjs', import.meta.url));
+const dir = mkdtempSync(join(tmpdir(), 'say-'));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+type Send = (type: string, payload: unknown) => void;
+
+async function stub(o: { signupStatus?: number } = {}) {
+  const calls: string[] = [];
+  const schedules: Array<{ id: string; title: string; state: string; version: number; nextAt: null }> = [];
+  const bubble = (send: Send, text: string, extra: object = {}) => send('message.created', { message: { role: 'pickle', kind: 'text', body: { text, ...extra } } });
+  const status = (send: Send, text: string | null) => send('status.changed', { text });
+
+  /** 친 말마다 서버가 내는 사건. */
+  const turn = (send: Send, text: string) => {
+    status(send, '생각 중');
+    if (text === '찾아 줘') {
+      bubble(send, '찾아볼게요');
+      status(send, null);
+      // 찾은 결과는 차례가 끝난 뒤에 따로 온다.
+      setTimeout(() => bubble(send, '메일 2건이 있어요'), 20);
+      return;
+    }
+    if (text === '주문해 줘') {
+      send('card.created', { cardId: 'task-1', bundleRef: 'task-card@1', state: { title: '주문', status: 'running' } });
+      status(send, null);
+      setTimeout(() => {
+        bubble(send, '주문했어요');
+        send('card.patch', { cardId: 'task-1', ops: [{ op: 'replace', path: '/status', value: 'succeeded' }] });
+      }, 20);
+      return;
+    }
+    if (text === '막힌 말') bubble(send, '지금은 답할 수 없어요. 고쳐질 때까지 답을 드리기 어려워요.', { system: true });
+    else {
+      if (text === '매일 알려 줘') schedules.push({ id: randomUUID(), title: '아침 알림', state: 'on', version: 1, nextAt: null });
+      bubble(send, `알겠어요: ${text}`);
+    }
+    status(send, null);
+  };
+
+  const json = (res: ServerResponse, body: unknown, code = 200) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  const server = createServer((req: IncomingMessage, res) => {
+    const { pathname } = new URL(req.url!, 'http://stub');
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const key = `${req.method} ${pathname}`;
+      calls.push(raw ? `${key} ${raw}` : key);
+      if (pathname === '/auth/start') return o.signupStatus ? json(res, { error: 'rate_limited' }, o.signupStatus) : res.writeHead(302, { location: '/app/ticket?t=secret-ticket' }).end();
+      if (key === 'POST /v1/auth/ticket/redeem') return json(res, { accessToken: 'secret-token', user: { id: 'u1' } });
+      if (key === 'GET /v1/messages') return json(res, { lastEventId: 0, messages: [], openCards: [] });
+      if (key === 'GET /v1/me') return json(res, { onboardingStep: 'done' });
+      if (key === 'GET /v1/automations') return json(res, { automations: [] });
+      if (key === 'GET /v1/schedules') return json(res, { schedules });
+      if (key === 'GET /v1/connections') return json(res, { connections: [] });
+      if (req.method === 'DELETE' && pathname.startsWith('/v1/schedules/')) {
+        schedules.splice(schedules.findIndex((s) => pathname.endsWith(s.id)), 1);
+        return json(res, {});
+      }
+      json(res, {});
+    });
+  });
+  const sockets = new WebSocketServer({ server });
+  sockets.on('connection', (ws: WebSocket) => {
+    const send: Send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
+    send('hello', {});
+    ws.on('message', (data) => {
+      const { type, payload } = JSON.parse(String(data));
+      if (type !== 'message.send') return;
+      calls.push(`say ${payload.text}`);
+      send('message.ack', { clientId: payload.clientId });
+      turn(send, payload.text);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const close = () => {
+    for (const ws of sockets.clients) ws.terminate();
+    server.close();
+  };
+  return { url, calls, schedules, close };
+}
+
+async function say(url: string, lines: string[], args: string[] = []) {
+  const file = join(dir, `${randomUUID()}.txt`);
+  writeFileSync(file, lines.join('\n'));
+  const child = spawn(process.execPath, [SCRIPT, file, ...args], { env: { ...process.env, STAGING_URL: url, STAGING_INVITES: 'SECRETINVITE', STAGING_LINE_SECONDS: '3' } });
+  let out = '';
+  child.stdout.on('data', (d) => (out += d));
+  child.stderr.on('data', (d) => (out += d));
+  const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+  return { code, out };
+}
+
+describe('say.mjs', () => {
+  it('뒤늦게 오는 답까지 받고, 목록을 찍고, 만든 것을 지우고, 모델을 끈다', async () => {
+    const api = await stub();
+    const { code, out } = await say(api.url, ['찾아 줘', '', '주문해 줘', '매일 알려 줘', '#목록'], ['--model', 'haiku']);
+    api.close();
+    expect(out).toMatch(/> 찾아 줘\n {2}\[글\] 찾아볼게요\n {2}\[글\] 메일 2건이 있어요\n {2}\(\d+\.\d초\)/);
+    expect(out).toMatch(/> 주문해 줘\n {2}\[글\] 주문했어요\n/);
+    expect(out).toContain('#목록\n  [예약] 아침 알림 · on');
+    expect(out).not.toMatch(/secret/i);
+    expect(api.schedules).toEqual([]);
+    expect(api.calls.filter((c) => c.startsWith('PUT /__dev/real-model'))).toEqual(['PUT /__dev/real-model {"model":"haiku"}', 'PUT /__dev/real-model {"model":"off"}']);
+    expect(code).toBe(0);
+  });
+
+  it('진짜 모델을 부를 수 없으면 다음 말을 보내지 않고 모델을 끈다', async () => {
+    const api = await stub();
+    const { code, out } = await say(api.url, ['막힌 말', '다음 말'], ['--model', 'sonnet']);
+    api.close();
+    expect(out).toContain('멈춤: 진짜 모델이 답하지 못한다');
+    expect(api.calls).not.toContain('say 다음 말');
+    expect(api.calls).toContain('PUT /__dev/real-model {"model":"off"}');
+    expect(code).toBe(1);
+  });
+
+  it('가입 속도 제한이면 그렇다고 말한다', async () => {
+    const api = await stub({ signupStatus: 429 });
+    const { code, out } = await say(api.url, ['안녕']);
+    api.close();
+    expect(out).toContain('멈춤: 로그인·가입 속도 제한');
+    expect(code).toBe(1);
+  });
+});

@@ -137,7 +137,8 @@ describe.skipIf(!exe)('늦게 뜨는 안쪽 프레임(#337)', () => {
     expect(first.read.text).toContain(PENDING_FRAMES_NOTE);
     const second = await timed();
     expect(second.read.text).toContain(PENDING_FRAMES_NOTE);
-    expect(second.ms).toBeLessThan(WAIT / 2);
+    // 러너가 붐비면 읽기 자체가 0.3초를 넘는다(CI 312ms). 첫 읽기와 견줘 기다림만 본다.
+    expect(second.ms).toBeLessThan(first.ms - WAIT / 2);
   });
 
   it('끝내 안 뜨는 프레임은 한도 뒤에 빼고 읽고, 다음 읽기에서는 다시 기다리지 않는다', async () => {
