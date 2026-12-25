@@ -1,5 +1,5 @@
 // 자동화를 만들고 「만든 말풍선」을 내는 곳. 대화의 도구와, 연결 카드로 연결을 마친 뒤(명세 11 §4)가 함께 쓴다.
-import { and, eq, gt, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { connections, pendingActions } from '@pickle/db';
 import { createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
 import { automationCondition, type ConnectProvider } from '@pickle/protocol';
@@ -53,7 +53,8 @@ export async function dropStalePending(deps: FeatureDeps): Promise<void> {
 }
 
 async function makeOne(deps: FeatureDeps, userId: string, p: PendingAutomation): Promise<void> {
-  const { until: _until, ...request } = p;
+  const request: Omit<PendingAutomation, 'until'> & { until?: string } = { ...p };
+  delete request.until;
   const rows = await deps.db.select({ provider: connections.provider, mailOn: connections.mailOn, calendarOn: connections.calendarOn }).from(connections).where(and(eq(connections.userId, userId), ne(connections.status, 'disconnecting')));
   const unread = p.trigger.type === 'mail' && !rows.some((r) => r.mailOn) ? '메일' : (p.trigger.type === 'calendar' || p.action === 'event_card') && !rows.some((r) => r.provider === 'google' && r.calendarOn) ? '일정' : null;
   const say = (text: string) => postMessage(deps.db, deps.redis, { userId, role: 'pickle', kind: 'text', body: { text }, clientId: `automation-pending:${p.until}` });
