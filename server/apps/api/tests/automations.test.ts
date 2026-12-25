@@ -81,6 +81,19 @@ describe('자동화 API', () => {
     expect(await h.t.db.select().from(loginBlocks).where(eq(loginBlocks.userId, me))).toEqual([]);
   });
 
+  it('쓰이지 않는 할 일 글과 주기에 어긋나는 시각은 까닭과 함께 거절하고, 주기를 고치면 글의 앞 시각을 뺀다', async () => {
+    const { call, make } = await setup(h);
+    const web = await make({ type: 'web', url: 'https://shop.example/p/1', watch: 'price', below: 50_000 }, { instruction: '50,000원 아래면 알려 줘', action: 'notify' });
+    const refused = await call('PATCH', `/v1/automations/${web.id}`, { version: 0, instruction: '55,000원 아래면 알려 줘' });
+    expect([refused.statusCode, refused.json().error.message]).toEqual([400, expect.stringContaining('조건 칸')]);
+    expect((await call('GET', '/v1/automations')).json().automations).toMatchObject([{ instruction: '50,000원 아래면 알려 줘', version: 0, page: 'p/1' }]);
+
+    const cycle = await make(undefined, { instruction: '평일 9시에 물 마시라고 알려 줘', action: 'notify' });
+    const other = await call('PATCH', `/v1/automations/${cycle.id}`, { version: 0, instruction: '평일 10시에 물 마시라고 알려 줘' });
+    expect([other.statusCode, other.json().error.message]).toEqual([400, expect.stringContaining('시각·간격 칸')]);
+    expect((await call('PATCH', `/v1/automations/${cycle.id}`, { version: 0, cycle: { time: '10:00' } })).json()).toMatchObject({ condition: '평일 10:00', instruction: '평일 물 마시라고 알려 줘' });
+  });
+
   it('켜진 것은 예약과 합쳐 10개, 주기는 하루 합쳐 20번까지다', async () => {
     const { me, make } = await setup(h);
     await make({ type: 'cycle', every: 'hours', hours: 2 });

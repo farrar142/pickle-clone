@@ -53,6 +53,7 @@ import app.pickleclone.protocol.draftBelow
 import app.pickleclone.protocol.draftCycle
 import app.pickleclone.protocol.needsLogin
 import app.pickleclone.protocol.updateAutomation
+import app.pickleclone.protocol.usesInstruction
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
@@ -149,8 +150,10 @@ internal fun AutomationDetail(server: ProactiveServer, a: Automation, version: I
             Text(a.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             val paused = if (a.state == "paused") stringResource(R.string.schedules_paused) else null
             Text(listOfNotNull(paused, automationText(a), actionText(a.action)).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // 주소의 뒷부분은 아래 주소에 있다. 페이지 이름만 따로 보인다.
+            a.page?.takeIf { it.startsWith("「") }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
             a.url?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            if (a.instruction.isNotBlank() && a.instruction != a.title) {
+            if (a.usesInstruction && a.instruction.isNotBlank() && a.instruction != a.title) {
                 Text(a.instruction, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
             }
             error?.let { ErrorBox(it) }
@@ -218,7 +221,7 @@ private fun DeleteAutomationDialog(title: String?, confirm: Int, onDismiss: () -
     )
 }
 
-/** 명세 11 §14 가 받는 것만 고친다: 할 일 글, 밤에도 알림, 주기의 시각·간격, 값의 기준. */
+/** 명세 11 §14 가 받는 것만 고친다: 쓰이는 할 일 글, 밤에도 알림, 주기의 시각·간격, 값의 기준. */
 @Composable
 internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -234,11 +237,11 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
     val cycle = a.cycle?.let { draftCycle(it.every, time, hours) }
     val price = a.below?.let { draftBelow(below) }
     val text = instruction.trim()
-    val valid = text.isNotEmpty() && (a.cycle == null || cycle != null) && (a.below == null || price != null)
+    val valid = (!a.usesInstruction || text.isNotEmpty()) && (a.cycle == null || cycle != null) && (a.below == null || price != null)
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal)
 
     val save: () -> Unit = save@{
-        val newText = text.takeIf { it != a.instruction }
+        val newText = text.takeIf { a.usesInstruction && it != a.instruction }
         val newRing = ring.takeIf { it != a.ringAtNight }
         val newCycle = cycle?.takeIf { it != a.cycle }
         val newBelow = price?.takeIf { it != a.below }
@@ -257,8 +260,24 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = PickleTheme.spacing.sm), Arrangement.spacedBy(PickleTheme.spacing.md)) {
-            // 만든 말이 긴 것은 잘라 버리지 않는다.
-            PickleField(instruction, { instruction = it.take(maxOf(INSTRUCTION_MAX, a.instruction.length)) }, stringResource(R.string.schedules_instruction), side, singleLine = false)
+            if (a.usesInstruction) {
+                // 만든 말이 긴 것은 잘라 버리지 않는다.
+                PickleField(
+                    instruction,
+                    { instruction = it.take(maxOf(INSTRUCTION_MAX, a.instruction.length)) },
+                    stringResource(R.string.schedules_instruction),
+                    side,
+                    singleLine = false,
+                    placeholder = stringResource(instructionExample(a)),
+                )
+            }
+            // 주소는 여기서 바꾸지 못한다(§14).
+            a.url?.let {
+                Column(side, Arrangement.spacedBy(PickleTheme.spacing.xs)) {
+                    Text(stringResource(R.string.automations_url), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
             if (a.cycle?.every == "weekdays") TimeRow(time) { time = it }
             if (a.cycle?.every == "hours") {
                 PickleField(
@@ -290,6 +309,12 @@ internal fun EditAutomation(server: ProactiveServer, a: Automation, onSaved: () 
             PickleButton(stringResource(R.string.schedules_save), save, Modifier.fillMaxWidth(), enabled = valid && !busy)
         }
     }
+}
+
+private fun instructionExample(a: Automation): Int = when {
+    a.action != "task" -> R.string.automations_example_notify
+    a.triggerType == "mail" -> R.string.automations_example_mail
+    else -> R.string.automations_example_task
 }
 
 private fun ChatItem.text(key: String): String? = (body[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }

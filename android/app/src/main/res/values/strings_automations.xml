@@ -33,4 +33,8 @@
     <string name="automations_run_new">대기 중</string>
     <string name="automations_run_delivered">알렸어요</string>
     <string name="automations_run_held">모아 뒀어요</string>
+    <string name="automations_url">주소</string>
+    <string name="automations_example_mail">도착한 메일의 첨부를 정리해 줘</string>
+    <string name="automations_example_task">오늘 뉴스를 요약해 줘</string>
+    <string name="automations_example_notify">물 마실 시간이라고 알려 줘</string>
 </resources>

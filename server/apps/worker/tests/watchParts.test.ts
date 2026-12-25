@@ -25,6 +25,13 @@ describe('페이지 글', () => {
     expect(pageHash(offer(1))).not.toBe(pageHash(offer(2)));
   });
 
+  it('페이지 이름은 머리의 title 이고 그림 안의 것은 아니다. 해시에는 넣지 않는다', () => {
+    const page = html('<svg><title>화살표</title></svg><p>글</p>');
+    expect(page.title).toBe('제목');
+    expect(readPage('<svg><title>화살표</title></svg><p>글</p>', 'text/html').title).toBeUndefined();
+    expect(pageHash(page)).toBe(pageHash(readPage('<p>글</p>', 'text/html')));
+  });
+
   it('상품 구조화 데이터의 값·재고를 쓴다. 품절인 옵션의 값은 세지 않는다', () => {
     const data = {
       '@graph': [

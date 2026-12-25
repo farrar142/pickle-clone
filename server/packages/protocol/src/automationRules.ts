@@ -1,5 +1,5 @@
 // 자동화의 주기 계산과 한 줄 조건(명세 11 §4). 순수 함수만 둔다.
-import type { AutomationTrigger, CycleTrigger } from './automations.js';
+import type { AutomationAction, AutomationTrigger, AutomationTriggerType, CycleTrigger } from './automations.js';
 import { nextOccurrence, wallTime } from './scheduleRule.js';
 
 const HOUR = 60 * 60_000;
@@ -72,4 +72,68 @@ export function automationCondition(t: AutomationTrigger): string {
       return `${hostOf(t.url)} · ${what}`;
     }
   }
+}
+
+/** 할 일 글이 쓰이는가: 작업에 지시로 넘기거나, 주기 알림의 말풍선에 그대로 낸다. 그 밖에는 고쳐도 하는 일이 없다. */
+export const usesInstruction = (triggerType: AutomationTriggerType | string, action: AutomationAction | string): boolean => action === 'task' || triggerType === 'cycle';
+
+const COUNT_WORDS = ['한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열', '열한', '열두'];
+const COUNT = `\\d{1,2}|${[...COUNT_WORDS].reverse().join('|')}`;
+const countOf = (text: string): number => (COUNT_WORDS.includes(text) ? COUNT_WORDS.indexOf(text) + 1 : Number(text));
+/** 「두 시간마다」「30분마다」. */
+const EVERY_IN_TEXT = new RegExp(`(?<![\\d가-힣])(${COUNT}) ?(시간|분) ?마다`, 'g');
+/** 「평일 아침 9시에」. 앞에 평일·매일이 있거나 뒤에 에·마다가 붙은 시각만 주기를 말한 것으로 본다(「3시 회의」는 할 일의 내용이다). */
+const CLOCK_IN_TEXT = new RegExp(`(?<![\\d가-힣])((?:평일|매일)(?:마다)? ?)?(?:(아침|새벽|오전|낮|점심|오후|저녁|밤) ?)?(${COUNT}) ?시(?!간)(?: ?(\\d{1,2})분| ?(반))?(에|마다)?`, 'g');
+
+interface ScheduleWords {
+  text: string;
+  /** 지울 때 남기는 「평일」「매일」. */
+  keep: string;
+  fits(t: CycleTrigger): boolean;
+}
+
+function scheduleWords(text: string): ScheduleWords[] {
+  const every = [...text.matchAll(EVERY_IN_TEXT)].map((m) => ({ text: m[0], keep: '', fits: (t: CycleTrigger) => m[2] === '시간' && t.every === 'hours' && t.hours === countOf(m[1]!) }));
+  const clock = [...text.matchAll(CLOCK_IN_TEXT)].flatMap((m) => {
+    const [all, day = '', part, hourText, minuteText, half, particle] = m;
+    if (!day && !particle) return [];
+    const hour = countOf(hourText!);
+    const minute = half ? 30 : Number(minuteText ?? 0);
+    const hours = part === '아침' || part === '새벽' || part === '오전' ? [hour % 12] : part === '오후' || part === '저녁' || part === '밤' ? [(hour % 12) + 12] : [hour, (hour + 12) % 24];
+    const fits = (t: CycleTrigger) => t.every === 'weekdays' && hours.some((h) => `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}` === t.time);
+    return [{ text: all, keep: day, fits }];
+  });
+  return [...every, ...clock];
+}
+
+/** 새로 적어 넣은 시각·간격이 주기와 어긋난다. 글을 고쳐서는 주기가 바뀌지 않는다. */
+export function addsOtherSchedule(t: CycleTrigger, before: string, after: string): boolean {
+  const had = new Set(scheduleWords(before).map((w) => w.text));
+  return scheduleWords(after).some((w) => !had.has(w.text) && !w.fits(t));
+}
+
+/** 주기를 고치면 앞 주기를 말하던 시각·간격을 글에서 뺀다. 남는 것이 없으면 그대로 둔다. */
+export function withoutStaleSchedule(text: string, before: CycleTrigger, after: CycleTrigger): string {
+  const stale = scheduleWords(text).filter((w) => w.fits(before) && !w.fits(after));
+  if (stale.length === 0) return text;
+  const left = stale.reduce((out, w) => out.replace(w.text, w.keep), text).replace(/\s+/g, ' ').trim();
+  return left || text;
+}
+
+const TAIL_MAX = 30;
+
+/** 지켜보는 페이지를 가려 보는 이름: 읽은 페이지 이름(바깥 글이라 「」 안), 없으면 주소의 뒷부분. */
+export function pageLabel(url: string, name?: string): string | undefined {
+  if (name) return `「${name}」`;
+  const parsed = URL.parse(url);
+  if (!parsed) return undefined;
+  let tail = `${parsed.pathname}${parsed.search}${parsed.hash}`.replace(/^\/+|\/+$/g, '');
+  try {
+    tail = decodeURIComponent(tail);
+  } catch {
+    // 깨진 글자는 적힌 그대로 보인다.
+  }
+  const chars = [...tail];
+  if (chars.length === 0) return undefined;
+  return chars.length > TAIL_MAX ? `…${chars.slice(1 - TAIL_MAX).join('')}` : tail;
 }

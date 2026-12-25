@@ -33,6 +33,8 @@ data class Automation(
     val cycle: AutomationCycle? = null,
     val below: Double? = null,
     val url: String? = null,
+    /** 지켜보기만. 페이지 이름(「」 안), 없으면 주소의 뒷부분. */
+    val page: String? = null,
 )
 
 /** [status] 는 작업 실행의 상태거나 신호의 상태(`new`·`delivered`·`held`·`skipped`). */
@@ -53,6 +55,10 @@ val Automation.group: ScheduleGroup?
         triggerType == "cycle" -> ScheduleGroup.Repeating
         else -> ScheduleGroup.Watching
     }
+
+/** 할 일 글이 쓰이는 것: 작업의 지시, 주기 알림의 말. 그 밖에는 보이지도 고치지도 않는다. */
+val Automation.usesInstruction: Boolean
+    get() = action == "task" || triggerType == "cycle"
 
 /** 로그인 카드의 단추를 낼 때: 로그인이나 본인 확인에서 멈췄다. */
 val Automation.needsLogin: Boolean

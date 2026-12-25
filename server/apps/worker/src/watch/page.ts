@@ -11,6 +11,8 @@ export interface ProductData {
 
 export interface Page {
   text: string;
+  /** `<title>`. 바깥 글이라 가린 뒤에만 쓴다. 해시에는 넣지 않는다. */
+  title?: string;
   product?: ProductData;
   /** 비밀번호 칸이 있다. 로그인 화면인지는 `looksLikeLogin` 이 본다. */
   passwordField: boolean;
@@ -39,6 +41,9 @@ export function readPage(body: string, contentType: string): Page {
   const data: string[] = [];
   let passwordField = false;
   let inData = false;
+  let title = '';
+  let inTitle = false;
+  let titled = false;
   /** 열린 태그마다 그 아래를 버리는가, 본문 안인가. */
   const open: { name: string; dropped: boolean; main: boolean }[] = [];
   const parser = new Parser(
@@ -49,6 +54,8 @@ export function readPage(body: string, contentType: string): Page {
           inData = true;
           data.push('');
         }
+        // 그림 안의 `title` 은 페이지 이름이 아니다.
+        if (name === 'title' && !titled && !open.some((o) => o.name === 'svg')) inTitle = true;
         if (BLOCK.has(name)) out.push('\n');
         if (VOID.has(name)) return;
         const parent = open.at(-1);
@@ -57,11 +64,16 @@ export function readPage(body: string, contentType: string): Page {
         open.push({ name, main, dropped: (parent?.dropped ?? false) || DROPPED.has(name) || (FRAME.has(name) && !main) || ad });
       },
       ontext(text) {
+        if (inTitle) title += text;
         if (inData) data[data.length - 1] += text;
         else if (!open.at(-1)?.dropped) out.push(text);
       },
       onclosetag(name) {
         if (name === 'script') inData = false;
+        if (name === 'title' && inTitle) {
+          inTitle = false;
+          titled = true;
+        }
         if (BLOCK.has(name)) out.push('\n');
         if (!VOID.has(name)) open.pop();
       },
@@ -71,7 +83,8 @@ export function readPage(body: string, contentType: string): Page {
   parser.write(body);
   parser.end();
   const product = productOf(data);
-  return { text: normalizeText(out.join('')), passwordField, ...(product ? { product } : {}) };
+  const name = normalizeText(title).replace(/\n/g, ' ');
+  return { text: normalizeText(out.join('')), passwordField, ...(name ? { title: name } : {}), ...(product ? { product } : {}) };
 }
 
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);

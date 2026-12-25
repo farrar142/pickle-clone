@@ -2,9 +2,9 @@
 // 앞 값·실패 수·robots 는 `watch_state` 에 적는다. 신호를 적고 알리는 것은 부르는 쪽이 한다.
 import { material } from '@pickle/agent';
 import { optionsOf, triggerOf } from '@pickle/events';
-import type { PageFetchResult, WebTrigger } from '@pickle/protocol';
+import { pageLabel, type PageFetchResult, type WebTrigger } from '@pickle/protocol';
 import { NeedsComputer, type AutomationRow, type Checked, type Signal, type WebWatcher } from '../automation/contract.js';
-import { maskKeepingValues } from '../connect/mask.js';
+import { maskKeepingValues, outsideLine } from '../connect/mask.js';
 import type { FeatureDeps } from '../feature.js';
 import { extractWithReader } from './extract.js';
 import { judge, type Change, type Found, type Memory } from './judge.js';
@@ -27,6 +27,8 @@ const GONE_MAX = 2;
 const JITTER = 10 * MINUTE;
 
 export interface WatchState {
+  /** 읽은 페이지 이름(가리고 자른 것). */
+  pageName?: string;
   memory?: Memory;
   /** 판정을 끝낸 페이지의 해시. 같으면 모델을 부르지 않는다. */
   hash?: string;
@@ -160,10 +162,14 @@ async function extract(run: Run, page: Page): Promise<Found | null | Stop> {
 
 const shown = (text: string) => material(maskKeepingValues(text).replace(/\s+/g, ' ').trim());
 
+const PAGE_NAME_MAX = 40;
+/** 「」 안에 두므로 안의 낫표는 겹낫표로 바꾼다. */
+const nameOfPage = (title: string): string => outsideLine(title, PAGE_NAME_MAX).replace(/「/g, '『').replace(/」/g, '』');
+
 const wonOf = (o: { price: number; currency: string }) => (o.currency === 'KRW' ? `${o.price.toLocaleString('ko-KR')}원` : `${o.price.toLocaleString('ko-KR')} ${o.currency}`);
 
 /** 말풍선 글. 뽑은 것은 바깥 글이라 「」 안에만 두고, 주소는 사용자가 적은 것만 붙인다. */
-export function changeText(change: Change, url: string): string {
+export function changeText(change: Change, url: string, pageName?: string): string {
   const what = (): string => {
     switch (change.watch) {
       case 'price':
@@ -176,7 +182,7 @@ export function changeText(change: Change, url: string): string {
         return `새 글: ${change.items.slice(0, 5).map(shown).join(', ')}${change.items.length > 5 ? ` 외 ${change.items.length - 5}개` : ''}`;
     }
   };
-  return `${what()}\n${url}`;
+  return [...(pageName ? [`「${pageName}」`] : []), what(), url].join('\n');
 }
 
 const everyText = (method: 'fetch' | 'computer') => (method === 'computer' ? '작업 컴퓨터로 봐야 해서 3시간마다 확인해요' : '1시간마다 확인해요');
@@ -202,7 +208,8 @@ function sayFirst(run: Run, result: Compared): Result {
   const { found, ...rest } = result;
   if (!run.first || rest.notChecked || rest.nextCheckAt || !found) return rest;
   const every = everyText(rest.method ?? 'fetch');
-  if (rest.signals.length === 0) return { ...rest, first: `${readText(found)}, ${every}` };
+  const page = pageLabel(run.trigger.url, run.state.pageName);
+  if (rest.signals.length === 0) return { ...rest, first: [...(page ? [page] : []), `${readText(found)}, ${every}`].join('\n') };
   if (optionsOf(run.automation).repeat === 'once') return rest;
   return { ...rest, signals: rest.signals.map((s) => ({ ...s, summary: `${s.summary}\n${every}` })) };
 }
@@ -211,6 +218,8 @@ function sayFirst(run: Run, result: Compared): Result {
 async function compare(run: Run, page: Page): Promise<Compared | 'confirm'> {
   const { state } = run;
   const hash = pageHash(page);
+  const name = page.title ? nameOfPage(page.title) : '';
+  if (name) state.pageName = name;
   const pending = state.memory?.pending;
   const done = (signals: Signal[]): Result => {
     delete state.strikes;
@@ -233,7 +242,7 @@ async function compare(run: Run, page: Page): Promise<Compared | 'confirm'> {
   // 확인에서 버린 페이지의 해시는 적지 않는다. 다음 차례에 다시 견준다.
   if (!pending || judged.change) state.hash = hash;
   if (!judged.change) return { ...done([]), found: found! };
-  return { ...done([{ dedupeKey: `web:${run.deps.now().toISOString()}`, summary: changeText(judged.change, run.trigger.url) }]), found: found! };
+  return { ...done([{ dedupeKey: `web:${run.deps.now().toISOString()}`, summary: changeText(judged.change, run.trigger.url, state.pageName) }]), found: found! };
 }
 
 /** 컴퓨터로 한 번 열어 본다. 확인할 것이 있으면 같은 열기에서 새로 고친다. */

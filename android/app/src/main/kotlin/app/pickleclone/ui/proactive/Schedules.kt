@@ -170,7 +170,7 @@ private fun ScheduleList(list: List<Schedule>, automations: List<Automation>, on
                 val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
                 ListRow(s.title, detail = listOfNotNull(whenText(s), by).joinToString(" · "), onClick = { onOpen(s.id) }, trailing = { Chevron() })
             }
-            for (a in watchers) ListRow(a.title, detail = automationText(a), onClick = { onOpen(a.id) }, trailing = { Chevron() })
+            for (a in watchers) ListRow(a.title, detail = listOfNotNull(a.page, automationText(a)).joinToString("\n"), onClick = { onOpen(a.id) }, trailing = { Chevron() })
         }
     }
 }
