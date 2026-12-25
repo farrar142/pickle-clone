@@ -1,11 +1,11 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, connections, messages, scheduleRuns, tasks } from '@pickle/db';
-import { createAutomation, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
+import { createAutomation, postMessage, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
 import type { Watcher } from '../src/automation/contract.js';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
-import { saidUrls, triggerFrom } from '../src/automation/tools.js';
+import { automationChatTools, saidUrls, triggerFrom } from '../src/automation/tools.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { finishRun, sweepSchedules } from '../src/schedule/engine.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
@@ -173,6 +173,21 @@ describe('자동화', () => {
     const [run] = await runs(a.id);
     expect(run).toMatchObject({ status: 'cancelled' });
     expect(await task(run!.taskId!)).toMatchObject({ status: 'succeeded' });
+  });
+
+  it('채팅에서 만들면 automationCard 가 made 인 말풍선을 내고, 알림 말풍선에는 넣지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    const text = '평일 아침마다 뉴스 정리해 줘';
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: `said-${userId}` });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: text }, ['cycle']))!;
+    const call = { id: 'c1', name: 'create_automation', input: { quotes: ['뉴스 정리해 줘'], trigger: { type: 'cycle', every: 'weekdays', time: '09:00' }, action: 'notify' } };
+    const [made] = await chat.run([call]);
+    expect(made).toMatchObject({ ok: true, noticed: true });
+    clock = at('2026-12-24T00:00:10Z');
+    await sweep();
+    const bodies = (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => m.body as { automationId?: string; automationCard?: string });
+    const [a] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    expect(bodies.map((b) => [b.automationId, b.automationCard])).toEqual([[a!.id, 'made'], [a!.id, undefined]]);
   });
 
   it('주소는 사용자가 적은 전체만, 조건은 옮긴 말 안의 것만 받는다', () => {
