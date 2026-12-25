@@ -1,7 +1,7 @@
 // 지켜보기를 자동화의 확인 엔진에 이은 흐름(명세 11 §5·§9). 페이지는 가짜 `PageFetcher`, 모델은 목 모델.
-import { asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { automationEvents, automations, automationUsage, messages, scheduleRuns, tasks } from '@pickle/db';
+import { automationEvents, automations, automationUsage, events, messages, scheduleRuns, tasks } from '@pickle/db';
 import { createAutomation, toWireAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
@@ -223,6 +223,20 @@ describe('지켜보기 — 엔진', () => {
     await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'paused' }, deps.now());
     await edit(30_000);
     expect(await row(a.id)).toMatchObject({ state: 'paused', nextCheckAt: null, baselineAt: null });
+  });
+
+  it('첫 확인이 끝나면 schedule.updated 를 한 번 보내고, 다음 확인에서는 보내지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    show(60_000);
+    const a = await make(userId);
+    await only(a.id);
+    const updates = async () =>
+      (await e.t.db.select().from(events).where(and(eq(events.userId, userId), eq(events.type, 'schedule.updated')))).filter((ev) => (ev.payload as { scheduleId: string }).scheduleId === a.id).length;
+    const made = await updates();
+    await check(60_000);
+    expect(await updates()).toBe(made + 1);
+    await check(2 * 3_600_000);
+    expect(await updates()).toBe(made + 1);
   });
 
   it('PAGE_FETCHER_URL 이 없으면 확인하는 쪽이 없다', () => {

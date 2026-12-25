@@ -6,6 +6,7 @@ import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { CHECK_EVERY, firstSaidId, pauseAutomation, tellAutomation } from '../automation/engine.js';
 import { takeUsage } from '../automation/usage.js';
 import type { FeatureDeps, Features } from '../feature.js';
+import { publishEvent } from '@pickle/events';
 import { runAutomationJob } from '../feature.js';
 import type { ScheduleSeat } from '../slots.js';
 import { LockBusy, type UserLock } from '../userLock.js';
@@ -74,6 +75,8 @@ export async function runWatchJob(
       // 첫 확인이 실패해 곧 다시 보기로 한 것은 늦추지 않는다.
       const retrying = !after.baselineAt && after.nextCheckAt !== null && after.nextCheckAt.getTime() <= deps.now().getTime() + FIRST_RETRY_AFTER;
       if (!retrying) await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(and(eq(automations.id, automationId), notPulled));
+      // 첫 확인이 끝났거나 주기가 한 시간에서 바뀌었을 때만 화면이 다시 읽는다.
+      if (after.baselineAt && (!automation.baselineAt || automation.method !== 'computer')) await publishEvent(deps.db, deps.redis, userId, 'schedule.updated', { scheduleId: automationId });
       // 첫 확인의 말풍선이 주기를 함께 말한다. 그 뒤에 컴퓨터로 넘어간 것만 따로 알린다.
       if (automation.method === 'computer') return;
       if (automation.baselineAt || said) await tellAutomation(deps, after, `automation-computer:${automationId}`, COMPUTER_EVERY_TEXT);

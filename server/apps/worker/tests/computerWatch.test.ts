@@ -4,7 +4,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LauncherError, type LoginScreen, type PageProbe } from '@pickle/computer';
 import { FakeVaultComputer } from '@pickle/computer/testing';
-import { automations, automationUsage, loginBlocks, messages, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
+import { automations, automationUsage, events, loginBlocks, messages, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
 import { createAutomation, pullAutomation, updateAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
@@ -154,6 +154,8 @@ async function user(o: { login?: boolean; access?: boolean } = {}) {
   }
   return { userId, itemId };
 }
+const updates = async (userId: string, id: string) =>
+  (await e.t.db.select().from(events).where(and(eq(events.userId, userId), eq(events.type, 'schedule.updated')))).filter((ev) => (ev.payload as { scheduleId: string }).scheduleId === id).length;
 const released = () => vault.calls.filter((c) => c.method === 'release').length;
 const make = (userId: string, title = '내 값') =>
   createAutomation(e.t.db, e.redis, { userId, title, instruction: '바뀌면 알려 줘', trigger: { type: 'web', url: URL, watch: 'text' } satisfies WebTrigger, action: 'notify', options: { repeat: 'every', ringAtNight: false } }, new Date(now));
@@ -194,12 +196,18 @@ describe('작업 컴퓨터로 지켜보기', () => {
     expect(jobs.map((j) => [j.id, j.data])).toContainEqual([`watch-${a.id}`, { taskId: a.id, userId, kind: 'watch' }]);
     expect(computer.opened).toEqual([]);
 
+    const before = await updates(userId, a.id);
     await watch(userId, a.id);
+    // 첫 확인이 끝났다는 사건 하나. 그때 다음 확인은 벌써 세 시간 뒤다.
+    expect(await updates(userId, a.id)).toBe(before + 1);
     expect(await row(a.id)).toMatchObject({ state: 'on', method: 'computer', leaseUntil: null, nextCheckAt: new Date(now + 3 * HOUR) });
     expect([computer.opened, computer.closed, computer.site.submits]).toEqual([[a.id], [a.id], 1]);
     expect(await blocks(userId)).toEqual([]);
     // 첫 확인의 말풍선 하나가 읽은 값과 컴퓨터의 주기를 함께 말한다.
     expect(await said(userId)).toEqual([{ text: '자동화 「내 값」\nmy\n지금 글 「a」, 작업 컴퓨터로 봐야 해서 3시간마다 확인해요', automationId: a.id, external: true }]);
+
+    await round(userId, a.id);
+    expect(await updates(userId, a.id)).toBe(before + 1);
 
     computer.site.value = 'b';
     await round(userId, a.id);
