@@ -1,7 +1,7 @@
 // 일정으로 시작하는 자동화의 확인(명세 11 §8). `changed` 는 증분 동기, `before` 는 앞으로의 일정을 읽고 때가 된 것만 다시 읽어 알린다.
 // 신호에는 가린 제목과 시각만 싣고, 저장하는 것은 일정 id 와 시각뿐이다.
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { pendingActions, users } from '@pickle/db';
+import { automations as automationRows, pendingActions, users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, instantOf, wallTime, type CalendarTrigger } from '@pickle/protocol';
 import { googleCalendarWatch, type CalendarWatch, type WatchedEvent } from '../connect/calendarWatch.js';
 import { ConnectionClosed } from '../connect/google.js';
@@ -9,7 +9,7 @@ import { outsideLine } from '../connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
 import type { AutomationRow, ConnectionWatcher, Signal } from './contract.js';
-import { saveWatchCursor, watchCursor } from './cursor.js';
+import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';
 
@@ -187,7 +187,21 @@ export const calendarWatcher: ConnectionWatcher = {
         if (got.told.length > 0) (next.told ??= {})[a.id] = got.told;
         results.push({ automationId: a.id, signals: got.signals, waiting: null, ...(got.nextCheckAt ? { nextCheckAt: got.nextCheckAt } : {}) });
       }
-      return { automations: results, commit: save(next) };
+      const commit = async (tx: Parameters<typeof saveWatchCursor>[0]) => {
+        const dropped = await droppedSince(tx, automations);
+        const value: CalendarState = { ...next, told: { ...next.told } };
+        // 버려진 결과의 일정은 알린 것으로 적지 않는다. 다음 확인에서 다시 알린다.
+        for (const { before: a } of dropped) {
+          delete value.told![a.id];
+          if (state.told?.[a.id]) value.told![a.id] = state.told[a.id]!;
+        }
+        if (dropped.some(({ before: a, on }) => on && a.baselineAt && triggerOfCalendar(a).when === 'changed')) value.token = state.token;
+        await save(value)(tx);
+        // 미리 알림은 시작이 지나면 못 보내므로 다음 간격을 기다리지 않는다.
+        const again = dropped.filter((d) => d.on).map((d) => d.before.id);
+        if (again.length > 0) await tx.update(automationRows).set({ nextCheckAt: now }).where(inArray(automationRows.id, again));
+      };
+      return { automations: results, commit };
     } catch (e) {
       return readFailed(e, { connectionId: connection.id, automations, now, refused: state.refused ?? 0, saveRefused: (refused) => save({ ...state, refused }) });
     }
