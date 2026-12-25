@@ -291,7 +291,7 @@ describe('확인하는 사이에 고친 자동화', () => {
     await put(userId, 'talk', { summary: '면담', ...at(later(20 * MINUTE)) });
     await checkWhile(userId, [a], async () => {});
     await put(userId, 'talk', { status: 'cancelled' });
-    await checkWhile(userId, [a], () => edit(a, { instruction: '면담 알려 줘' }));
+    await checkWhile(userId, [a], () => edit(a, { ringAtNight: true }));
     await checkWhile(userId, [await rowOf(a)], async () => {});
     expect(await recorded(a)).toContain('「면담」 일정이 취소됐어요');
   });

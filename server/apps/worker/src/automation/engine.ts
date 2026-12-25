@@ -2,7 +2,7 @@
 import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, notExists, or, sql } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, automationUsage, connections, scheduleRuns } from '@pickle/db';
-import { cancelAutomationRunsTx, lockScheduleOwner, postMessage, publishEvent, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
+import { cancelAutomationRunsTx, lockScheduleOwner, postMessage, publishEvent, triggerOf, UNFINISHED_RUNS, watchedPage } from '@pickle/events';
 import { MISS_AFTER_MS, nextCycleAt, type AutomationPausedReason, type AutomationWaiting } from '@pickle/protocol';
 import type { AutomationJob } from '@pickle/queues';
 import type { FeatureDeps } from '../feature.js';
@@ -67,13 +67,20 @@ async function sayFirst(deps: FeatureDeps, a: AutomationRow, text: string): Prom
 
 const updated = (deps: FeatureDeps, a: AutomationRow) => publishEvent(deps.db, deps.redis, a.userId, 'schedule.updated', { scheduleId: a.id });
 
+/** 멈춤·기다림의 말. 지켜보기는 페이지 이름 줄을 더하되, 바깥 글이라 모델에 싣는 글에서는 뺀다. */
+function saidOf(a: AutomationRow, what: string, hint?: string): { text: string; modelText?: string } {
+  const head = `${what}: 「${a.title}」`;
+  const plain = [head, ...(hint ? [hint] : [])].join('\n');
+  const page = watchedPage(a);
+  return page ? { text: [head, page, ...(hint ? [hint] : [])].join('\n'), modelText: plain } : { text: plain };
+}
+
 export const tellAutomation = (deps: FeatureDeps, a: AutomationRow, clientId: string, what: string, hint?: string) =>
-  notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId, text: `${what}: 「${a.title}」${hint ? `\n${hint}` : ''}`, marks: automationMarks(a) });
+  notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId, ...saidOf(a, what, hint), marks: automationMarks(a) });
 
 /** 로그인 때문에 멈춘 지켜보기의 카드 말풍선. 앱이 그 아래에 「이어서 로그인」「그만 지켜보기」를 붙인다. */
 async function loginCard(deps: FeatureDeps, a: AutomationRow, what: string): Promise<void> {
-  const text = `${what}: 「${a.title}」\n채팅에서 로그인한 뒤 ‘다시 켜 줘’라고 해도 돼요`;
-  const body = { text, automationId: a.id, automationCard: 'login' };
+  const body = { ...saidOf(a, what, '채팅에서 로그인한 뒤 ‘다시 켜 줘’라고 해도 돼요'), automationId: a.id, automationCard: 'login' };
   const { created } = await postMessage(deps.db, deps.redis, { userId: a.userId, role: 'pickle', kind: 'text', body, clientId: `automation-paused:${a.id}:${a.version}`, ...markColumns(automationMarks(a)) });
   if (created) await deps.push.sendNotice?.(a.userId, { type: 'schedule', scheduleId: a.id, title: AUTOMATION_PUSH_TITLE });
 }
@@ -210,7 +217,8 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
       const before = loaded.find((a) => a.id === checked.automationId);
       const row = rows.find((a) => a.id === checked.automationId);
       if (!before || !row || row.deletedAt || row.state !== 'on' || row.version !== before.version) continue;
-      applied.push({ automation: row, checked });
+      // 이번에 읽은 페이지 이름을 멈춤 말풍선이 쓴다.
+      applied.push({ automation: checked.watchState === undefined ? row : { ...row, watchState: checked.watchState }, checked });
       const set = {
         ...(checked.watchState !== undefined ? { watchState: checked.watchState } : {}),
         ...(checked.method ? { method: checked.method } : {}),

@@ -10,11 +10,12 @@ import {
   removeAutomation,
   ScheduleError,
   triggerOf,
+  UNUSED_INSTRUCTION_TEXT,
   updateAutomation,
   type AutomationRecord,
   type ScheduleErrorCode,
 } from '@pickle/events';
-import { automationCondition, type AutomationAction, type AutomationPatch, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, automationCondition, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from '../connect/link.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
@@ -169,6 +170,14 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     if (typeof i.time === 'string') patch.cycle = { time: i.time };
     else if (typeof i.hours === 'number') patch.cycle = { hours: i.hours };
     if (typeof i.below === 'number') patch.below = i.below;
+    const trigger = triggerOf(row);
+    // 쓰이지 않는 할 일 글은 바꾸지 않고, 함께 온 조건만 고친다.
+    if (patch.instruction !== undefined && !usesInstruction(trigger.type, row.action)) {
+      delete patch.instruction;
+      if (Object.keys(patch).length === 0) return refuse(deps, ctx, call, `바꾸지 못했어요. ${UNUSED_INSTRUCTION_TEXT}`);
+    }
+    // 「9시 말고 10시」처럼 주기를 고치는 말은 글로 넣지 않는다.
+    if (patch.instruction !== undefined && patch.cycle && trigger.type === 'cycle' && addsOtherSchedule({ ...trigger, ...patch.cycle } as typeof trigger, row.instruction, patch.instruction)) delete patch.instruction;
     if (Object.keys(patch).length === 0) return fail('바꿀 것이 없다. state·quotes·time·hours·below 가운데 하나를 준다.');
     if (patch.cycle && 'hours' in patch.cycle && badHours(patch.cycle.hours)) return refuse(deps, ctx, call, `바꾸지 못했어요. ${HOURS_TEXT}`);
     changing = { row, patch };
@@ -181,7 +190,7 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
     };
   } catch (e) {
     if (!(e instanceof ScheduleError)) throw e;
-    if (e.code !== 'limit' && e.code !== 'disconnected') return fail(ERRORS[e.code]);
+    if (e.code !== 'limit' && e.code !== 'disconnected' && !e.said) return fail(ERRORS[e.code]);
     const what = !changing ? '자동화를 만들지 못했어요.' : changing.patch.state === 'on' ? '다시 켜지 못했어요.' : '바꾸지 못했어요.';
     const out = await refuse(deps, ctx, call, `${what} ${e.message}`);
     if (e.code === 'disconnected' && changing) {

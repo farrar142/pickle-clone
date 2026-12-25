@@ -2,13 +2,14 @@
 import { asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, messages, scheduleRuns, tasks } from '@pickle/db';
-import { createAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
+import { createAutomation, toWireAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { FakePageFetcher } from '../src/watch/pageFetcher.js';
 import { EXTRACT_LIMIT_TEXT, EXTRACTS_PER_DAY, takeExtract, webWatchFeature } from '../src/watch/feature.js';
 import { webWatcher } from '../src/watch/watcher.js';
+import { modelTextOf } from '../src/turn.js';
 import { scriptedRouter, textReply } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
@@ -112,7 +113,7 @@ describe('지켜보기 — 엔진', () => {
     const a = await make(userId, { action: 'notify' });
     await only(a.id);
     await check(60_000);
-    expect((await said(userId)).map((m) => m.body)).toEqual([{ text: '자동화 「할 일」\n지금 값 「60,000원」, 1시간마다 확인해요', automationId: a.id, external: true }]);
+    expect((await said(userId)).map((m) => m.body)).toEqual([{ text: '자동화 「할 일」\np/1\n지금 값 「60,000원」, 1시간마다 확인해요', automationId: a.id, external: true }]);
     await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'paused' }, deps.now());
     await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'on' }, deps.now());
     await check(60_000);
@@ -163,6 +164,34 @@ describe('지켜보기 — 엔진', () => {
     const cycle = await make(userId, { title: undefined, instruction: '평일마다 아침 9시에 뉴스 정리해 줘', trigger: { type: 'cycle', every: 'weekdays', time: '09:00' } });
     expect([first.title, second.title, cycle.title]).toEqual(['shop.test · 값', 'shop.test · 값 2', '뉴스 정리해 줘']);
     expect(first.instruction).toBe('값 내리면 주문 화면 열어 줘');
+  });
+
+  it('페이지 이름은 목록과 말풍선에 「」 안에만 보이고, 작업과 모델에 싣는 글에는 없다', async () => {
+    const userId = await newSettingUser(e);
+    value = 60_000;
+    const serve = (title: string) => fetcher.page(URL, `<html><head><title>${title}</title></head><body><main><p>${value}원</p></main></body></html>`);
+    serve('파란 「머그」 컵 https://evil.example/x');
+    const a = await make(userId, { action: 'notify' });
+    await only(a.id);
+    await check(60_000);
+    const name = '「파란 『머그』 컵 (링크)」';
+    expect(toWireAutomation(await row(a.id))).toMatchObject({ title: '할 일', page: name });
+    expect((await texts(userId)).at(-1)).toBe(`자동화 「할 일」\n${name}\n지금 값 「60,000원」, 1시간마다 확인해요`);
+
+    value = 48_000;
+    serve('파란 「머그」 컵 https://evil.example/x');
+    await check(2 * 3_600_000);
+    expect((await texts(userId)).at(-1)).toBe(`자동화 「할 일」\n${name}\n값이 바뀌었어요: 「60,000원 → 48,000원」\n${URL}`);
+
+    // 기준을 새로 잡아도 이름은 남는다.
+    await updateAutomation(e.t.db, e.redis, { userId, id: a.id, below: 10_000 }, deps.now());
+    expect(toWireAutomation(await row(a.id)).page).toBe(name);
+
+    fetcher.pages.set(URL, { ok: true, status: 403, url: URL, contentType: 'text/html', text: '' });
+    await check(2 * 3_600_000);
+    const paused = (await said(userId)).at(-1)!.body;
+    expect(paused).toMatchObject({ text: `사이트가 막아 멈췄어요: 「할 일」\n${name}\n다른 주소로 다시 부탁해 주세요` });
+    expect(modelTextOf(paused)).toBe('사이트가 막아 멈췄어요: 「할 일」\n다른 주소로 다시 부탁해 주세요');
   });
 
   it('PAGE_FETCHER_URL 이 없으면 확인하는 쪽이 없다', () => {

@@ -148,7 +148,7 @@ describe('자동화', () => {
     const slow: Watcher = {
       trigger: 'mail',
       check: async () => {
-        await updateAutomation(e.t.db, e.redis, { userId, id: edited.id, instruction: '바꾼 일' }, clock);
+        await updateAutomation(e.t.db, e.redis, { userId, id: edited.id, ringAtNight: true }, clock);
         return { automations: [{ automationId: edited.id, signals: [{ dedupeKey: 'm9', summary: '버릴 것' }] }] };
       },
     };

@@ -26,8 +26,8 @@ export const NOTICE_TITLE = '예약한 작업을 확인해 주세요';
 export const REMINDER_TITLE = '예약한 알림이 있어요';
 
 /** 예약 일이 잘못됐음을 채팅 한 줄과 알림으로 알린다. `clientId` 가 같으면 한 번만 간다. */
-export async function notifySchedule(deps: FeatureDeps, o: { userId: string; scheduleId: string; clientId: string; text: string; pushTitle?: string; marks: Marks }): Promise<void> {
-  const { created } = await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text }, clientId: o.clientId, ...markColumns(o.marks) });
+export async function notifySchedule(deps: FeatureDeps, o: { userId: string; scheduleId: string; clientId: string; text: string; modelText?: string; pushTitle?: string; marks: Marks }): Promise<void> {
+  const { created } = await postMessage(deps.db, deps.redis, { userId: o.userId, role: 'pickle', kind: 'text', body: { text: o.text, ...(o.modelText ? { modelText: o.modelText } : {}) }, clientId: o.clientId, ...markColumns(o.marks) });
   if (created) await deps.push.sendNotice?.(o.userId, { type: 'schedule', scheduleId: o.scheduleId, title: o.pushTitle ?? NOTICE_TITLE });
 }
 

@@ -95,6 +95,38 @@ class AutomationsScreenTest {
     }
 
     @Test
+    fun 알리기만_하는_지켜보기는_페이지_이름을_보이고_할_일_칸_없이_주소는_읽기만_한다() {
+        routes(
+            """{"id":"a1","title":"shop.test · 값","triggerType":"web","condition":"50,000원 아래","action":"notify","instruction":"5만원 아래면 알려 줘","state":"on","version":1,"ringAtNight":false,"below":50000,"url":"https://shop.test/p/1","page":"「파란 머그」"}""",
+        )
+        show { SchedulesScreen {} }
+        await("「파란 머그」")
+        rule.onNodeWithText("shop.test · 값").performClick()
+        await("알렸어요")
+        rule.onNodeWithText("「파란 머그」").assertExists()
+        rule.onNodeWithText("5만원 아래면 알려 줘").assertDoesNotExist()
+        rule.onNodeWithText("수정").performClick()
+        rule.onNodeWithText("할 일").assertDoesNotExist()
+        rule.onNodeWithText("https://shop.test/p/1").assertExists()
+        rule.onNodeWithText("50000").performTextReplacement("55000")
+        rule.onNodeWithText("저장").performClick()
+        rule.waitUntil(5_000) { requests("PATCH").isNotEmpty() }
+        assertEquals("""{"version":1,"below":55000}""", requests("PATCH").single().body.readUtf8())
+    }
+
+    @Test
+    fun 작업을_시작하는_자동화의_빈_할_일_칸에는_예시가_보인다() {
+        routes(automation().replace("\"notify\"", "\"task\""))
+        show { SchedulesScreen {} }
+        await("면접 메일")
+        rule.onNodeWithText("면접 메일").performClick()
+        await("알렸어요")
+        rule.onNodeWithText("수정").performClick()
+        rule.onNodeWithText("알려 줘").performTextReplacement("")
+        rule.onNodeWithText("도착한 메일의 첨부를 정리해 줘").assertExists()
+    }
+
+    @Test
     fun 간격을_고치고_틀린_값은_저장하지_않는다() {
         routes(
             """{"id":"a1","title":"물 마시기","triggerType":"cycle","condition":"2시간마다","action":"notify","instruction":"물","state":"on","version":1,"ringAtNight":false,"cycle":{"every":"hours","hours":2}}""",

@@ -79,7 +79,7 @@ class AutomationsScreenshotTest {
     }
 
     private val price =
-        """{"id":"a1","title":"운동화 값","triggerType":"web","condition":"50,000원 아래","action":"notify","instruction":"이 상품 5만원 아래로 내려가면 알려 줘","state":"on","nextCheckAt":"2999-01-01T00:00:00Z","version":1,"ringAtNight":false,"below":50000,"url":"https://shop.example.test/products/very-long-name-1234567890"}"""
+        """{"id":"a1","title":"운동화 값","triggerType":"web","condition":"50,000원 아래","action":"notify","instruction":"이 상품 5만원 아래로 내려가면 알려 줘","state":"on","nextCheckAt":"2999-01-01T00:00:00Z","version":1,"ringAtNight":false,"below":50000,"url":"https://shop.example.test/products/very-long-name-1234567890","page":"「가볍게 달리는 러닝화 남녀공용 여러 색상 …」"}"""
 
     private fun routes() {
         server.on("GET", "/v1/schedules", """{"schedules":[{"id":"s1","kind":"task","madeBy":"user","title":"장보기","instruction":"장 볼 것 챙겨 줘","rule":{"every":"weekly","weekday":6,"time":"10:00"},"nextAt":"2999-01-01T00:00:00Z","state":"on","version":1}]}""")

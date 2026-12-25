@@ -4,9 +4,13 @@ import type { Redis } from 'ioredis';
 import { automationEvents, automations, connections, scheduleRuns, schedules, type Db, type DbExecutor, loginBlocks, vaultItems } from '@pickle/db';
 import {
   automationCondition,
+  addsOtherSchedule,
   automationTitle,
   cycleRunsPerDay,
   nextCycleAt,
+  pageLabel,
+  usesInstruction,
+  withoutStaleSchedule,
   type AutomationAction,
   type AutomationOptions,
   type AutomationPatch,
@@ -28,11 +32,22 @@ const DAY = 24 * 60 * 60_000;
 export const triggerOf = (a: Pick<AutomationRecord, 'trigger'>): AutomationTrigger => a.trigger as AutomationTrigger;
 export const optionsOf = (a: AutomationRecord): AutomationOptions => a.options as AutomationOptions;
 
+/** 첫 확인에서 읽어 둔 페이지 이름. 가리고 자른 것이다. */
+export const pageNameOf = (a: Pick<AutomationRecord, 'watchState'>): string | undefined => (a.watchState as { pageName?: string } | null)?.pageName;
+
+/** 지켜보기를 가려 보는 한 줄. 지켜보기가 아니면 없다. */
+export function watchedPage(a: Pick<AutomationRecord, 'trigger' | 'watchState'>): string | undefined {
+  const t = triggerOf(a);
+  return t.type === 'web' ? pageLabel(t.url, pageNameOf(a)) : undefined;
+}
+
 export function toWireAutomation(a: AutomationRecord): WireAutomation {
   const t = triggerOf(a);
   const on = a.state === 'on';
+  const page = watchedPage(a);
   return {
     id: a.id,
+    ...(page ? { page } : {}),
     title: a.title,
     triggerType: t.type,
     condition: automationCondition(t),
@@ -98,6 +113,9 @@ export async function cancelAutomationRunsTx(tx: DbExecutor, automationId: strin
 
 /** 아직 잇지 않은 신호를 버린다. */
 const skipNewEventsTx = (tx: DbExecutor, automationId: string) => tx.update(automationEvents).set({ status: 'skipped' }).where(and(eq(automationEvents.automationId, automationId), eq(automationEvents.status, 'new')));
+
+export const UNUSED_INSTRUCTION_TEXT = '이 자동화는 알리기만 해서 할 일 글을 바꿔도 달라지지 않아요. 조건은 조건 칸에서 고치고, 주소나 보낸이를 바꾸려면 지우고 다시 부탁해 주세요.';
+export const SCHEDULE_IN_TEXT = '글에 적은 시각·간격으로는 주기가 바뀌지 않아요. 시각·간격 칸에서 고쳐 주세요.';
 
 export interface NewAutomation {
   userId: string;
@@ -197,11 +215,22 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       trigger = { ...trigger, below: o.below };
       set.trigger = trigger;
     }
+    const before = triggerOf(row);
+    let instruction = row.instruction;
     if (o.instruction !== undefined) {
       const text = o.instruction.trim();
       if (!text || text.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
-      set.instruction = text;
-      set.title = await freeTitle(tx, o.userId, automationTitle(trigger, text), row.id);
+      if (text !== row.instruction) {
+        if (!usesInstruction(trigger.type, row.action)) throw new ScheduleError('invalid', UNUSED_INSTRUCTION_TEXT);
+        if (trigger.type === 'cycle' && addsOtherSchedule(trigger, row.instruction, text)) throw new ScheduleError('invalid', SCHEDULE_IN_TEXT);
+      }
+      instruction = text;
+    }
+    // 앞 시각이 남은 글이 말풍선과 작업에 그대로 나가지 않게 한다.
+    if (before.type === 'cycle' && trigger.type === 'cycle') instruction = withoutStaleSchedule(instruction, before, trigger);
+    if (instruction !== row.instruction) {
+      set.instruction = instruction;
+      set.title = await freeTitle(tx, o.userId, automationTitle(trigger, instruction), row.id);
     }
     if (o.ringAtNight !== undefined) set.options = { ...optionsOf(row), ringAtNight: o.ringAtNight };
     const state = o.state ?? row.state;
@@ -212,7 +241,9 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       await assertOnRoom(tx, o.userId, { cyclePerDay: cycleRunsPerDay(trigger), schedule: false }, row.id);
       set.nextCheckAt = firstCheckAt(trigger, timezone, now);
     }
-    if (resumed) Object.assign(set, { state: 'on', pausedReason: null, waiting: null, failures: 0, baselineAt: null, watchState: null });
+    // 기준을 새로 잡아도 읽어 둔 페이지 이름은 둔다.
+    const kept = pageNameOf(row) ? { pageName: pageNameOf(row) } : null;
+    if (resumed) Object.assign(set, { state: 'on', pausedReason: null, waiting: null, failures: 0, baselineAt: null, watchState: kept });
     if (o.state === 'paused') {
       if (row.state === 'ended') throw new ScheduleError('invalid');
       Object.assign(set, { state: 'paused', pausedReason: 'user', nextCheckAt: null });
@@ -220,7 +251,7 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       await skipNewEventsTx(tx, row.id);
     }
     // 값을 새로 정하면 지금 조건부터 다시 본다.
-    if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: null });
+    if (o.below !== undefined) Object.assign(set, { baselineAt: null, watchState: kept });
     // 로그인 때문에 멈춘 지켜보기를 사용자가 다시 켜면 한 번 더 로그인해 볼 수 있다.
     if (resumed && trigger.type === 'web' && (row.pausedReason === 'login' || row.pausedReason === 'code')) await unblockLoginsTx(tx, o.userId, trigger.url);
     const [updated] = await tx.update(automations).set(set).where(eq(automations.id, row.id)).returning();

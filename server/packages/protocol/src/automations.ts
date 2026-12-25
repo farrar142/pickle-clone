@@ -61,6 +61,8 @@ export interface WireAutomation {
   below?: number;
   /** 지켜보기만. */
   url?: string;
+  /** 지켜보기만. 첫 확인에서 읽은 페이지 이름(「」 안), 없으면 주소의 뒷부분. 바깥 글이라 모델에 넣지 않는다. */
+  page?: string;
 }
 
 /** `GET /v1/automations`. */
