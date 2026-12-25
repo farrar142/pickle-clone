@@ -117,7 +117,9 @@ async function load(v: Visit): Promise<PageRead> {
   const { status } = v.opened ? await v.probe.reload() : await v.probe.open(v.url);
   v.opened = true;
   if (status !== null && status !== 401 && (status < 200 || status >= 300)) return { ok: false, status };
-  let { read, screen } = await gate(v);
+  const first = await gate(v);
+  const { screen } = first;
+  let { read } = first;
   // 저장한 로그인 상태는 적은 주소의 등록 도메인에서만 쓴다.
   if (domainOf(read.url) !== domainOf(v.url)) return pause('login');
   if (screen.kind !== 'none') {
