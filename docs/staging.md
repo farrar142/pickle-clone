@@ -60,8 +60,8 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 ## fetcher
 
 - 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 송신 차단 한 벌이 둘 다 덮는다([운영](operations.md#fetcher)).
-- 가짜 가게를 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 송신 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다. 여기 적은 호스트의 `https` 주소는 `http` 로 받고 잦기를 세지 않는다.
-- 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host) 이 있어야 통과한다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
+- 가짜 가게를 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 송신 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다. 여기 적은 호스트의 `https` 주소는 `http` 로 받고 잦기를 세지 않는다(지켜보기의 작업 컴퓨터도 `http` 로 연다). 채팅으로 만드는 지켜보기 주소는 `https` 만 받아서 두는 길이다.
+- 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091,<SHOP_SITE_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host, 그리고 로그인 상태를 두는 가게 host) 이 있어야 통과한다. 작업 컴퓨터는 `FETCH_ALLOW_HOSTS` 를 worker 의 `.env` 에서 읽어 같은 host 를 `http` 로 연다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
 
 ## 직접 조작
 
@@ -157,7 +157,7 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_LIVE_URL` | live 의 공개 주소. 없으면 직접 조작 항목을 건너뛴다 |
 | `STAGING_FPS` | `1` 이면 직접 조작만 돌며 30초씩 받은 fps 를 혼자일 때·다른 작업 컴퓨터가 돌 때 잰다(사용자 하나 더) |
 | `STAGING_LIVE_TCP` | `1` 이면 TCP 중계만 남기고 본다 |
-| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 24개(`STAGING_LIVE_URL` 이 없으면 23개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
+| `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 25개(`STAGING_LIVE_URL` 이 없으면 24개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
 | `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 240). 마지막 25초는 비밀 값 뒤지기의 몫이다 |

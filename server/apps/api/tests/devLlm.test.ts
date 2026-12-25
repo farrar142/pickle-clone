@@ -63,6 +63,9 @@ describe('가짜 모델 서버 — 말 알아듣기', () => {
     const asked = { role: 'user', content: 'PC 에서 `echo hi` 실행해' };
     const chat = (...messages: LlmRequest['messages']) => reply({ system: '', tools: [...CHAT, ...tools('use_pc')], messages }, ctx)[0];
     expect(chat(asked)).toMatchObject({ name: 'use_pc' });
+    // 자동화를 만든 차례에는 그 명령을 지금 실행하지 않는다.
+    const made = { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'create_automation', input: {} }] };
+    expect(chat(asked, made as never, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', content: '{}' }] } as never)?.type).not.toBe('tool_use');
     expect(chat(asked, { role: 'assistant', content: 'PC 의 답: hi' }, { role: 'user', content: '매번 허락받아' })).toMatchObject({ name: 'set_autonomy_level' });
   });
 
@@ -445,5 +448,12 @@ describe('가짜 모델 서버 — 자동화', () => {
     const system = '너는 새 메일이 사용자가 말한 조건에 맞는지 가려내는 피클이다. 도구는 없다.';
     const content = '[조건]\n1. 「면접 결과」\n\n[메일]\n1. 「보낸이: a@x.test\n제목: 면접 안내」\n2. 「보낸이: b@x.test\n제목: 영수증」';
     expect(reply({ system, messages: [{ role: 'user', content }] }, ctx)).toEqual([{ type: 'text', text: '{"matches":[[1,1]]}' }]);
+  });
+
+  it('웹 페이지의 값은 글의 「…원」에서 뽑는다', () => {
+    const system = '너는 웹 페이지 글에서 정해진 값만 뽑는다. 도구는 없다.';
+    const read = (text: string) => reply({ system, messages: [{ role: 'user', content: `페이지 글:\n「${text}」` }] }, ctx);
+    expect(read('머그\n49,000원')).toEqual([{ type: 'text', text: '{"price":49000,"currency":"KRW"}' }]);
+    expect(read('머그')).toEqual([{ type: 'text', text: '{"price":null}' }]);
   });
 });

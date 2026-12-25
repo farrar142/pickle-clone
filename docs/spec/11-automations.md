@@ -434,7 +434,7 @@ flowchart TD
 |---|---|
 | `AUTOMATIONS_ENABLED` | 끄면 만들기·확인을 하지 않고, 안 끝난 자동화 실행·작업을 닫는다(§14 되돌리기). 기본 꺼짐 |
 | `PAGE_FETCHER_URL` | 없으면 지켜보기를 만들지 않는다 |
-| `FETCH_ALLOW_HOSTS`(fetcher) | 스테이징의 가짜 가게만. `DEV_FETCH_ALLOW=1` 없이는 값이 있으면 기동 실패. 여기 적은 호스트는 `https` 주소도 `http` 로 받고 잦기를 세지 않는다 — 지켜보기는 `https` 주소만 만들 수 있고 가짜 가게에는 인증서가 없으며, 확인 스크립트는 시각을 당겨 1분에 여러 번 받는다 |
+| `FETCH_ALLOW_HOSTS`(fetcher) | 스테이징의 가짜 가게만. `DEV_FETCH_ALLOW=1` 없이는 값이 있으면 기동 실패. 여기 적은 호스트는 `https` 주소도 `http` 로 받고 잦기를 세지 않는다 — 지켜보기는 `https` 주소만 만들 수 있고 가짜 가게에는 인증서가 없으며, 확인 스크립트는 시각을 당겨 1분에 여러 번 받는다. worker 도 같은 env 를 읽어 작업 컴퓨터로 볼 때 그 호스트를 `http` 로 연다. 주소와 저장은 `https` 그대로이고, 저장한 비밀번호를 넣으려면 `VAULT_ALLOW_HTTP_HOSTS` 에도 있어야 한다 |
 
 대장 몫: `fetcher` 서비스와 그 서브넷, 송신 차단 스크립트 적용과 확인, 마이그레이션, env.
 

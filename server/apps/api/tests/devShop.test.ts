@@ -292,6 +292,12 @@ describe('가짜 가게 — 지켜보는 쪽', () => {
     expect(await (await as(session)).text()).toContain('60,000원');
     await change('l', { logout: '1' });
     expect((await as(session)).headers.get('location')).toBe('/login');
+    const again = await fetch(`${shop.url}/login`, { method: 'POST', body: new URLSearchParams({ username: 'shopper@example.test', password: DEV_SHOP_PASSWORD }), redirect: 'manual' });
+    const next = again.headers.getSetCookie().find((c) => c.startsWith('shop_session='))!.split(';')[0]!;
+    await change('l', { code: '1' });
+    expect(await (await as(next)).text()).toContain('one-time-code');
+    await change('l', { code: '0' });
+    expect(await (await as(next)).text()).toContain('60,000원');
   });
 
   it('robots.txt 가 /watch/private/ 를 막는다', async () => {

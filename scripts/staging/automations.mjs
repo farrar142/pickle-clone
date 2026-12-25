@@ -234,7 +234,69 @@ async function web(c, { shop, signal, run }) {
   await fresh(c);
 }
 
-export async function automations({ client, api, shop, signal, prefix, run }) {
+/**
+ * 로그인해야 보이는 쪽을 작업 컴퓨터로 본다(명세 11 §10): 저장한 로그인으로 보기, 풀리면 한 번 다시 로그인해 알림,
+ * 인증번호 화면이면 멈춤과 로그인 카드, 「이어서 로그인」 뒤 다시 켜짐.
+ */
+async function signedIn(c, { shop, signal, password, run }) {
+  await c.vault.open();
+  await fresh(c);
+  await moveTo(c, zoneAt(13));
+  const username = 'shopper@example.test';
+  const said = c.say('로그인해 줘');
+  const task = await c.created(said, 'task-card', () => true, '로그인 작업');
+  const form = (await c.own(said, task.cardId, (p) => p.bundleRef.startsWith('vault-card@') && p.state.form === 'login', '로그인 카드')).state;
+  await c.vault.saveLogin(form.requestId, { site: form.site, username, password });
+  check((await c.finished(task.cardId)).status === 'succeeded', '로그인 작업이 끝나지 않았다');
+
+  // 로그인 상태는 적은 주소의 호스트에서만 쓰니 로그인한 사이트의 쪽을 본다.
+  const url = `https://${form.site}:${new URL(shop).port}/watch/account/${run}`;
+  const change = async (fields) => {
+    const res = await fetch(`${shop}/__watch/${run}`, { method: 'POST', signal, body: new URLSearchParams(fields) });
+    check(res.ok, `가짜 가게 바꾸기: ${res.status}`);
+  };
+  const a = await make(c, `${url} 값이 바뀌면 알려 줘`, 'web');
+  const now = async () => (await list(c)).find((x) => x.id === a.id);
+  /** 앞 확인이 끝나는 중이거나 컴퓨터 칸이 없으면 당긴 것이 버려져 5초 뒤 다시 당긴다. 돌지 못한 당김은 하루 횟수를 쓰지 않는다. */
+  const nudge = async (what, done) => {
+    let pulled = 0;
+    await eventually(signal, what, async () => {
+      if (await done()) return true;
+      if (Date.now() - pulled > 5_000) {
+        pulled = Date.now();
+        // 그사이 멈췄으면 당길 수 없다(404). 다음 읽기가 본다.
+        await due(c, a.id).catch(() => {});
+      }
+      return false;
+    });
+  };
+
+  const start = c.frames.length;
+  await nudge('첫 확인', async () => !(await now()).checking);
+  await bubble(c, start, (b) => /작업 컴퓨터로 봐야/.test(b.text) && b.text.includes(url), '작업 컴퓨터로 본다는 말풍선');
+
+  const from = c.frames.length;
+  await change({ price: '49000', logout: '1' });
+  await nudge('다시 로그인해 읽은 값', async () => (await runsOf(c, a.id)).length >= 1);
+  await Promise.all([bubble(c, from, (b) => b.automationId === a.id && !b.automationCard, '로그인 뒤의 값 알림'), pushOf(c, from, a.id, '로그인 뒤의 폰 알림')]);
+
+  await forget(c);
+  const stopped = c.frames.length;
+  await change({ code: '1' });
+  await nudge('인증번호 화면에서 멈춤', async () => (await now())?.state === 'paused');
+  check((await now()).pausedReason === 'code', `인증번호가 아니라 ${(await now()).pausedReason} 로 멈췄다`);
+  await bubble(c, stopped, (b) => b.automationId === a.id && b.automationCard === 'login', '로그인 카드');
+
+  await change({ code: '0' });
+  const again = c.frames.length;
+  await c.call('POST', `/v1/automations/${a.id}/login`);
+  const retry = await c.created(again, 'task-card', () => true, '이어서 로그인 작업');
+  check((await c.finished(retry.cardId)).status === 'succeeded', '이어서 로그인 작업이 끝나지 않았다');
+  await eventually(signal, '로그인 뒤 다시 켜짐', async () => (await now())?.state === 'on');
+  await fresh(c);
+}
+
+export async function automations({ client, api, shop, signal, prefix, password, run }) {
   const own = async () => {
     const c = await client('auto');
     await fresh(c);
@@ -246,8 +308,8 @@ export async function automations({ client, api, shop, signal, prefix, run }) {
   };
   const outside = async () => connected(await client('auto-mail'), { api, signal, account: `${prefix}-auto@example.com`, run });
   const watching = async () => web(await client('auto-web'), { shop, signal, run });
-  // 작업 컴퓨터로 보기와 다시 로그인(#891)의 확인은 여기에 더한다.
-  const results = await Promise.allSettled([own(), outside(), watching()]);
+  const computer = async () => signedIn(await client('auto-computer'), { shop, signal, password, run });
+  const results = await Promise.allSettled([own(), outside(), watching(), computer()]);
   const failed = results.filter((r) => r.status === 'rejected');
   check(failed.length === 0, failed.map((r) => r.reason.message).join(' / '));
 }

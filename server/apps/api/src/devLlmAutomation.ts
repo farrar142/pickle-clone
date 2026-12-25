@@ -76,10 +76,17 @@ function judge(prompt: string): string {
   return JSON.stringify({ matches });
 }
 
+/** 구조화 데이터가 없는 페이지의 값 뽑기: 글에 있는 첫 「…원」. 값 말고는 뽑지 않는다. */
+function extract(prompt: string): string {
+  const won = /([\d,]+)원/.exec(prompt.split('페이지 글:')[1] ?? '')?.[1];
+  return JSON.stringify(won ? { price: Number(won.replace(/,/g, '')), currency: 'KRW' } : { price: null });
+}
+
 export const automationRules: FeatureRule = (r, said, system, tools) => {
-  if (system.startsWith('너는 새 메일이 사용자가 말한 조건에')) {
+  const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
+  if (reads) {
     const content = r.messages.at(-1)?.content;
-    return [{ type: 'text', text: judge(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n')) }];
+    return [{ type: 'text', text: reads(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n')) }];
   }
   if (!said || !tools.has('create_automation')) return null;
   if (tools.has('update_automation')) {

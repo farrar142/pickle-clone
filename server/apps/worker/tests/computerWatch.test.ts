@@ -16,7 +16,7 @@ import { runAutomationJob as runJob, type Features } from '../src/feature.js';
 import { sweepOrphanComputers } from '../src/recovery.js';
 import { scheduleSeat } from '../src/slots.js';
 import { COMPUTER_EVERY_TEXT, runWatchJob, WATCH_RUNS_PER_DAY } from '../src/watch/computerCheck.js';
-import { pageReader } from '../src/watch/computerReader.js';
+import { opened, pageReader } from '../src/watch/computerReader.js';
 import { takeExtract } from '../src/watch/feature.js';
 import { FakePageFetcher } from '../src/watch/pageFetcher.js';
 import { webWatcher } from '../src/watch/watcher.js';
@@ -159,6 +159,17 @@ async function round(userId: string, id: string, ms = 3 * HOUR + 600_000) {
 }
 
 describe('작업 컴퓨터로 지켜보기', () => {
+  it('개발용으로 허용한 가짜 가게만 http 로 연다', () => {
+    const env = { DEV_FETCH_ALLOW: '1', FETCH_ALLOW_HOSTS: 'shop.example:8091' };
+    expect(opened('https://shop.example:8091/a?b=1', env)).toBe('http://shop.example:8091/a?b=1');
+    for (const [url, over] of [
+      ['https://shop.example/a', {}],
+      ['https://shop.example:8091/a', { DEV_FETCH_ALLOW: '' }],
+    ] as const) {
+      expect(opened(url, { ...env, ...over })).toBe(url);
+    }
+  });
+
   it('글만 받아 볼 수 없으면 computer 큐로 넘기고, 다시 로그인해 읽은 뒤 컴퓨터를 내린다', async () => {
     const { userId } = await user();
     const a = await make(userId);

@@ -77,7 +77,7 @@ const fill = (template: string, values: Record<string, string>) => template.repl
  * 로그인 세션은 프로세스 메모리에 있다. 받은 값은 어디에도 적지 않는다.
  * 지켜보기(명세 11 §9)가 볼 쪽은 `/watch/product/{id}`(구조화 데이터)·`/watch/plain/{id}`(글뿐)·`/watch/board/{id}`(글 목록)이고,
  * `POST /__watch/{id}` 로 값(`price`)·재고(`stock=in|out`)·새 글(`item`)·답 상태(`status`)를 바꾼다. `/watch/private/` 는 robots.txt 가 막는다.
- * `/watch/account/{id}` 는 로그인해야 보이고, `logout=1` 을 보내면 그 쪽에서 지금의 로그인이 풀린다.
+ * `/watch/account/{id}` 는 로그인해야 보이고, `logout=1` 을 보내면 그 쪽에서 지금의 로그인이 풀리고, `code=1` 이면 로그인한 뒤에도 인증번호 화면이 나온다(`code=0` 으로 푼다).
  * `GET /__hits` 는 쪽마다 받은 요청 횟수와 `…/ok`·`…/fail` 결과 횟수다 — 시험이 「주문 완료까지 갔는가」를 이것으로 본다.
  */
 export async function startDevShop(o: DevShopOptions) {
@@ -109,7 +109,7 @@ export async function startDevShop(o: DevShopOptions) {
   const pending = new Map<string, { username: string; smsCode: string }>();
   const now = o.now ?? Date.now;
   /** 지켜보는 상품·게시판. 시험마다 다른 id 를 쓴다. */
-  const watched = new Map<string, { price: number; inStock: boolean; items: string[]; status: number; loggedOut?: Set<string> }>();
+  const watched = new Map<string, { price: number; inStock: boolean; items: string[]; status: number; loggedOut?: Set<string>; code?: boolean }>();
   const watchedOf = (id: string) => {
     const found = watched.get(id) ?? { price: 60_000, inStock: true, items: ['첫 글'], status: 200 };
     keep(watched, id, found);
@@ -141,6 +141,7 @@ export async function startDevShop(o: DevShopOptions) {
     const token = cookies(req).get(SESSION) ?? '';
     if (kind === 'account' && (!sessions.has(token) || w.loggedOut?.has(token))) return redirect(res, '/login');
     if (w.status !== 200) return send(res, w.status, HTML, '');
+    if (kind === 'account' && w.code) return view(res, 'otp-sms', { smsCode: '000000', error: '' });
     const won = `${w.price.toLocaleString('ko-KR')}원`;
     const stock = w.inStock ? '구매 가능' : '품절';
     if (kind === 'board') {
@@ -163,6 +164,7 @@ export async function startDevShop(o: DevShopOptions) {
     const status = Number(form.get('status'));
     if (status >= 200 && status < 600) w.status = status;
     if (form.get('logout') === '1') w.loggedOut = new Set(sessions.keys());
+    if (form.has('code')) w.code = form.get('code') === '1';
     send(res, 200, 'application/json', JSON.stringify({ price: w.price, inStock: w.inStock, items: w.items, status: w.status }));
   }
 
