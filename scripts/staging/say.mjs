@@ -10,6 +10,22 @@ import { setRealModel } from './real-model.mjs';
 
 /** worker 의 `LOOKING_TEXT`. 이 말풍선 뒤에는 찾은 결과가 따로 온다. */
 const LOOKING = '찾아볼게요';
+/** 찾은 결과 자리에 오는 worker 의 고정 문구(`connect/lookUp.ts`·`addEvent.ts`). */
+const NOT_FOUND = [
+  '찾아봤지만 해당하는 것이 없어요.',
+  '찾지 못했어요. 잠시 뒤에 다시 물어봐 주세요.',
+  '접근이 꺼져 있어 지금은 읽지 못해요. 앱을 연 뒤 다시 물어봐 주세요.',
+  '연결이 끊겨 읽지 못했어요. 다시 연결한 뒤 물어봐 주세요.',
+  '연결돼 있지 않아 읽지 못했어요.',
+  '메일에서 일정으로 넣을 내용을 찾지 못했어요.',
+  '캘린더가 연결돼 있지 않아 넣지 못해요.',
+];
+/**
+ * 「찾아볼게요」 뒤의 찾은 결과인가. 말풍선에 `clientId` 는 실려 오지 않는다:
+ * 읽은 답은 바깥 글(`external`)이고 자동화·예약의 id 가 없다. 그 밖은 고정 문구나 일정 추가 카드다.
+ */
+const found = ({ kind, body }) =>
+  kind === 'card' ? String(body.bundleRef).startsWith('calendar-add-card@') : NOT_FOUND.includes(body.text) || Boolean(body.external && !body.automationId && !body.scheduleId);
 const ACTIONS = ['지우기 전부', '지우기 마지막', '멈추기 마지막', '목록', '새 계정'];
 const RUNNING = new Set(['queued', 'provisioning', 'running']);
 const ENDED = new Set(['succeeded', 'failed']);
@@ -126,7 +142,9 @@ async function account(block, index) {
       if (f.type === 'card.patch' && tasks.has(f.payload.cardId)) moved = true;
       if (f.type === 'message.created' && f.payload.message.role === 'pickle') {
         spoke = true;
-        looking = f.payload.message.body.text === LOOKING;
+        // 그 사이에 다른 말풍선이 먼저 올 수 있다: 찾은 결과가 올 때까지 기다린다.
+        if (f.payload.message.body.text === LOOKING) looking = true;
+        else if (found(f.payload.message)) looking = false;
       }
       // 허락을 기다리던 작업이 있으면 말 없이 버튼만 누른 것일 수 있다: 작업 카드가 움직일 때까지 본다.
       return idle && !looking && !busy() && (!waiting || spoke || moved) && 'done';
@@ -237,6 +255,7 @@ async function account(block, index) {
       await c.next(from, (_f, i) => (trackTo(i + 1), !left()), '작업 그만두기');
     });
     await tried('만든 것 지우기', clear);
+    await tried('접근 끄기', () => c.vault.off());
   }
 
   try {
@@ -247,7 +266,11 @@ async function account(block, index) {
       await setRealModel(c.call, model);
       modelOn = real;
     }
-    if (useGoogle) await google(c, { api, signal: setup(), account: `${sub}@example.com` });
+    if (useGoogle) {
+      // 연결은 암호화 키가 있어야 받는다(없으면 409 key_required).
+      await c.vault.open();
+      await google(c, { api, signal: setup(), account: `${sub}@example.com` });
+    }
     for (const line of block.lines) {
       if (stopped) break;
       if (line.say) await sayLine(line.say);

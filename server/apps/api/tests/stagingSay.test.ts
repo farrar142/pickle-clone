@@ -1,12 +1,13 @@
 // `scripts/staging/say.mjs` 를 스텁 api 앞에서 돌린다: 답을 사건으로 끝까지 받고, 만든 것을 지우고, 상한에 걸리면 멈춘다.
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { b64u, deviceKeys, hpkeOpen, signed, unb64u, x25519PublicOf } from '@pickle/vault/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -19,6 +20,21 @@ type Send = (type: string, payload: unknown) => void;
 async function stub(o: { signupStatus?: number } = {}) {
   const calls: string[] = [];
   const schedules: Array<{ id: string; title: string; state: string; version: number; nextAt: null }> = [];
+  const connections: Array<{ id: string; provider: string; status: string }> = [];
+  // 가짜 vault 노드. 키를 올리기 전에는 서버처럼 연결을 받지 않는다.
+  const nodeKeys = deviceKeys(randomBytes(32));
+  const sealKey = randomBytes(32);
+  const node = b64u(nodeKeys.signPk);
+  const binding = b64u(Buffer.from(JSON.stringify({ sign: node, seal: b64u(x25519PublicOf(sealKey)) })));
+  let hasKey = false;
+  let push: Send = () => {};
+
+  /** 노드가 받은 명령을 풀어 종류를 적고 서명한 답을 낸다. */
+  const command = ({ enc, ct }: { enc: string; ct: string }) => {
+    const { payload } = JSON.parse(String(hpkeOpen(sealKey, unb64u(enc), 'pickle.secure.v4.command', node, unb64u(ct)))) as { payload: string };
+    calls.push(`vault ${(JSON.parse(String(unb64u(payload))) as { type: string }).type}`);
+    return { reply: signed(nodeKeys, 'pickle.secure.v4.reply\n', Buffer.from(JSON.stringify({ ok: true, setting: 1 }))) };
+  };
   const bubble = (send: Send, text: string, extra: object = {}) => send('message.created', { message: { role: 'pickle', kind: 'text', body: { text, ...extra } } });
   const status = (send: Send, text: string | null) => send('status.changed', { text });
 
@@ -28,8 +44,9 @@ async function stub(o: { signupStatus?: number } = {}) {
     if (text === '찾아 줘') {
       bubble(send, '찾아볼게요');
       status(send, null);
-      // 찾은 결과는 차례가 끝난 뒤에 따로 온다.
-      setTimeout(() => bubble(send, '메일 2건이 있어요'), 20);
+      bubble(send, '결제 메일은 이미 지켜보고 있어요.');
+      // 찾은 결과는 차례가 끝난 뒤에 따로 온다. 다른 말풍선이 앞서 올 수 있다.
+      setTimeout(() => bubble(send, '메일 2건이 있어요', { external: true }), 20);
       return;
     }
     if (text === '주문해 줘') {
@@ -63,7 +80,25 @@ async function stub(o: { signupStatus?: number } = {}) {
       if (key === 'GET /v1/me') return json(res, { onboardingStep: 'done' });
       if (key === 'GET /v1/automations') return json(res, { automations: [] });
       if (key === 'GET /v1/schedules') return json(res, { schedules });
-      if (key === 'GET /v1/connections') return json(res, { connections: [] });
+      if (key === 'GET /v1/connections') return json(res, { connections });
+      if (key === 'POST /v1/vault/key') hasKey = true;
+      if (key === 'GET /v1/vault/nodes') return json(res, { nodes: [{ document: b64u(Buffer.from(JSON.stringify({ binding }))) }] });
+      if (key === `POST /v1/vault/nodes/${node}/commands`) return json(res, command((JSON.parse(raw) as { envelope: { enc: string; ct: string } }).envelope));
+      if (key === 'POST /v1/connections/google/start') {
+        if (!hasKey) return json(res, { error: 'key_required' }, 409);
+        return json(res, { url: `http://${req.headers.host}/o/oauth2/auth` });
+      }
+      if (pathname === '/o/oauth2/approve') return res.writeHead(302, { location: '/v1/connections/google/callback?code=c' }).end();
+      if (pathname === '/v1/connections/google/callback') return res.writeHead(302, { location: '/app/connections?t=secret-ticket' }).end();
+      if (key === 'POST /v1/connections/google/complete') {
+        connections.push({ id: 'conn-1', provider: 'google', status: 'connected' });
+        push('connection.updated', { connectionId: 'conn-1' });
+        return json(res, {});
+      }
+      if (req.method === 'DELETE' && pathname.startsWith('/v1/connections/')) {
+        connections.splice(0);
+        return json(res, {});
+      }
       if (req.method === 'DELETE' && pathname.startsWith('/v1/schedules/')) {
         schedules.splice(schedules.findIndex((s) => pathname.endsWith(s.id)), 1);
         return json(res, {});
@@ -74,6 +109,7 @@ async function stub(o: { signupStatus?: number } = {}) {
   const sockets = new WebSocketServer({ server });
   sockets.on('connection', (ws: WebSocket) => {
     const send: Send = (type, payload) => ws.send(JSON.stringify({ type, payload }));
+    push = send;
     send('hello', {});
     ws.on('message', (data) => {
       const { type, payload } = JSON.parse(String(data));
@@ -89,7 +125,7 @@ async function stub(o: { signupStatus?: number } = {}) {
     for (const ws of sockets.clients) ws.terminate();
     server.close();
   };
-  return { url, calls, schedules, close };
+  return { url, calls, schedules, connections, close };
 }
 
 async function say(url: string, lines: string[], args: string[] = []) {
@@ -108,12 +144,23 @@ describe('say.mjs', () => {
     const api = await stub();
     const { code, out } = await say(api.url, ['찾아 줘', '', '주문해 줘', '매일 알려 줘', '#목록'], ['--model', 'haiku']);
     api.close();
-    expect(out).toMatch(/> 찾아 줘\n {2}\[글\] 찾아볼게요\n {2}\[글\] 메일 2건이 있어요\n {2}\(\d+\.\d초\)/);
+    expect(out).toMatch(/> 찾아 줘\n {2}\[글\] 찾아볼게요\n {2}\[글\] 결제 메일은 이미 지켜보고 있어요\.\n {2}\[글\] 메일 2건이 있어요\n {2}\(\d+\.\d초\)/);
     expect(out).toMatch(/> 주문해 줘\n {2}\[글\] 주문했어요\n/);
     expect(out).toContain('#목록\n  [예약] 아침 알림 · on');
     expect(out).not.toMatch(/secret/i);
     expect(api.schedules).toEqual([]);
     expect(api.calls.filter((c) => c.startsWith('PUT /__dev/real-model'))).toEqual(['PUT /__dev/real-model {"model":"haiku"}', 'PUT /__dev/real-model {"model":"off"}']);
+    expect(code).toBe(0);
+  });
+
+  it('--google 은 접근을 켜고 연결하고, 정리 때 연결을 끊고 접근을 끈다', async () => {
+    const api = await stub();
+    const { code, out } = await say(api.url, ['안녕'], ['--google']);
+    api.close();
+    expect(out).toContain('> 안녕');
+    expect(api.calls.filter((c) => c.startsWith('vault '))).toEqual(['vault set', 'vault off']);
+    expect(api.connections).toEqual([]);
+    expect(out).not.toMatch(/secret/i);
     expect(code).toBe(0);
   });
 
