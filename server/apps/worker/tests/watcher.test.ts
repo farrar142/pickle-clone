@@ -252,7 +252,7 @@ describe('지켜보기 — 가짜 가게', () => {
     const h = harness({ watch: 'price', below: 50_000, url: `${shop.url}/watch/product/w1` }, { fetcher: direct });
     expect((await h.check()).signals).toEqual([]);
     await fetch(`${shop.url}/__watch/w1`, { method: 'POST', body: new URLSearchParams({ price: '45000' }) });
-    expect(summaries(await h.later())).toEqual([`지금 값: 「45,000원」\n${shop.url}/watch/product/w1`]);
+    expect(summaries(await h.later())).toEqual([`「상품」\n지금 값: 「45,000원」\n${shop.url}/watch/product/w1`]);
     const blocked = harness({ watch: 'price', url: `${shop.url}/watch/private/w1` }, { fetcher: direct });
     expect((await blocked.check()).pause).toBe('robots');
   });

@@ -122,6 +122,7 @@ async function bundle(c, run, signal) {
   }
   const held = all.filter((r) => r.status === 'held').length;
   check(held === all.length - DAILY_NOTICES, `신호 ${all.length}개 가운데 묶인 것이 ${held}개다`);
+  await bubble(c, from, (b) => !b.automationId && /20번을 넘었어요/.test(b.text), '묶기 시작 말풍선');
   await eventually(signal, `말풍선 ${DAILY_NOTICES}개`, () => made.flatMap((a) => noticesOf(c, from, a.id)).length === DAILY_NOTICES);
   await fresh(c);
 }

@@ -173,6 +173,26 @@ class AutomationsScreenTest {
     }
 
     @Test
+    fun 연결하고_돌아오면_이어서_켠다() {
+        routes(automation("paused", ""","pausedReason":"disconnected""""))
+        fake.on("PATCH", "/v1/automations/a1", """{"error":{"code":"disconnected","message":"연결이 없어요."}}""", 409)
+        show { SchedulesScreen {} }
+        await("면접 메일")
+        rule.onNodeWithText("면접 메일").performClick()
+        await("다시 시작")
+        rule.onNodeWithText("다시 시작").performClick()
+        await("연결이 없어요.")
+        rule.waitForIdle()
+
+        routes(automation())
+        events.tryEmit(ServerEvent.Proactive(2, "connection.updated", JsonObject(mapOf("linked" to JsonPrimitive("google")))))
+        await("일시정지")
+        rule.onNodeWithText("연결이 없어요.").assertDoesNotExist()
+        rule.onNodeWithText("구글 연결").assertDoesNotExist()
+        assertEquals(2, requests("PATCH").size)
+    }
+
+    @Test
     fun 앞_서버에서는_예약만_보인다() {
         fake.on("GET", "/v1/schedules", """{"schedules":[{"id":"s1","kind":"task","madeBy":"user","title":"장보기","instruction":"장보기","rule":{"every":"daily","time":"09:00"},"nextAt":null,"state":"on","version":1}]}""")
         show { SchedulesScreen {} }

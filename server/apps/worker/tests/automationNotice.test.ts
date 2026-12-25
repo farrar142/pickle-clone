@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { automationEvents, automations, heldNotices, messages, permissionRequests, scheduleRuns, schedules, tasks, users } from '@pickle/db';
 import type { AutomationTrigger } from '@pickle/protocol';
 import { gatedPush } from '../src/automation/gate.js';
-import { automationNoticeFeature, DAILY_NOTICE_MAX, noticeSignal, takeHeld } from '../src/automation/notices.js';
+import { automationNoticeFeature, BUNDLING_TEXT, DAILY_NOTICE_MAX, noticeSignal, takeHeld } from '../src/automation/notices.js';
 import { inBriefingWindow, isQuiet, quietEnd } from '../src/automation/quiet.js';
 import type { FeatureDeps } from '../src/feature.js';
 import type { PushSender } from '../src/push.js';
@@ -187,14 +187,16 @@ describe('알림 관문·모음·묶기', () => {
     const userId = await user();
     const id = await automation(userId);
     for (let n = 1; n <= DAILY_NOTICE_MAX + 12; n++) await signal(userId, id, n);
-    expect(await bubbles(userId)).toHaveLength(DAILY_NOTICE_MAX);
+    // 처음 묶일 때 까닭을 한 번 말한다. 세지 않고 울리지 않는다.
+    expect(await bubbles(userId)).toHaveLength(DAILY_NOTICE_MAX + 1);
+    expect((await bubbles(userId)).at(-1)).toBe(BUNDLING_TEXT);
     expect(sent).toHaveLength(DAILY_NOTICE_MAX);
     await sweep();
     expect(sent).toHaveLength(DAILY_NOTICE_MAX);
 
     clock = seoul('11:00:00');
     await Promise.all([sweep(), sweep()]);
-    const bundle = (await bubbles(userId)).slice(DAILY_NOTICE_MAX);
+    const bundle = (await bubbles(userId)).slice(DAILY_NOTICE_MAX + 1);
     expect(bundle).toHaveLength(1);
     expect(bundle[0]!.split('\n')).toEqual(['자동화 알림 12건', ...Array<string>(10).fill(expect.stringMatching(/^메일 /) as unknown as string)]);
     expect(sent).toHaveLength(DAILY_NOTICE_MAX + 1);

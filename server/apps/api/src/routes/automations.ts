@@ -1,8 +1,8 @@
 // 자동화 `/v1/automations`(명세 11 §14)와 시험용 `/__dev/automations/{id}/due`. 만들기는 채팅에서만 한다.
-import { eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { automationHistory, listAutomations, pullAutomation, removeAutomation, ScheduleError, toWireAutomation, updateAutomation } from '@pickle/events';
-import { automationUsage, heldNotices } from '@pickle/db';
+import { automationUsage, heldNotices, messages } from '@pickle/db';
 import type { AutomationRunsResponse, AutomationsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -94,6 +94,8 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
     route('POST', '/__dev/automations/forget', async (_req, reply, userId) => {
       await db.delete(automationUsage).where(eq(automationUsage.userId, userId));
       await db.delete(heldNotices).where(eq(heldNotices.userId, userId));
+      // 하루 한 번인 「묶기 시작」 말풍선도 다시 나오게 한다.
+      await db.update(messages).set({ clientId: null }).where(and(eq(messages.userId, userId), like(messages.clientId, 'automation-bundling:%')));
       return reply.status(204).send();
     });
   }
