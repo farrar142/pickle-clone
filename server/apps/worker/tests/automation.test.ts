@@ -1,10 +1,13 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { automationEvents, automations, connections, messages, scheduleRuns, tasks } from '@pickle/db';
+import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks } from '@pickle/db';
 import { createAutomation, postMessage, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
 import type { Watcher } from '../src/automation/contract.js';
+import { dispatchEvent } from '../src/automation/dispatch.js';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
+import { gatedPush } from '../src/automation/gate.js';
+import { DAILY_NOTICE_MAX } from '../src/automation/notices.js';
 import { automationChatTools, saidUrls, triggerFrom } from '../src/automation/tools.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { finishRun, sweepSchedules } from '../src/schedule/engine.js';
@@ -40,7 +43,7 @@ describe('자동화', () => {
   beforeAll(async () => {
     e = await createEnv();
     const push = { sendTaskDone: async () => {}, sendPermissionRequest: async () => {}, sendNotice: async (userId: string, data: NoticePushData) => void pushes.push({ userId, ...data }) };
-    deps = { db: e.t.db, redis: e.redis, now: () => clock, router: undefined as never, push, connect: loadConnectSettings({}), queues: e.queues };
+    deps = { db: e.t.db, redis: e.redis, now: () => clock, router: undefined as never, push: gatedPush(e.t.db, push, () => clock), connect: loadConnectSettings({}), queues: e.queues };
   });
   afterAll(async () => {
     await e.close();
@@ -148,6 +151,44 @@ describe('자동화', () => {
     const [c] = await e.t.db.select({ id: connections.id }).from(connections).where(eq(connections.userId, userId));
     await runAutomationJob(deps, [slow], { kind: 'connection', userId, connectionId: c!.id, trigger: 'mail' });
     expect(await texts(userId)).toHaveLength(1);
+  });
+
+  it('밤의 신호 알림은 말풍선만 내고 폰은 모은다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    await make(userId, { type: 'mail', from: [] }, { action: 'notify' });
+    await check('2026-12-24T13:50:00Z');
+    mails = [{ dedupeKey: 'n1', summary: '밤 메일' }];
+    await check('2026-12-24T14:06:00Z');
+    expect(await texts(userId)).toEqual(['자동화 「할 일」\n밤 메일']);
+    expect(pushes).toEqual([]);
+    expect(await e.t.db.select().from(heldNotices).where(eq(heldNotices.userId, userId))).toHaveLength(1);
+  });
+
+  it('하루 한도를 넘은 신호는 말풍선 없이 묶음을 기다린다', async () => {
+    const userId = await newSettingUser(e);
+    await connect(userId);
+    const a = await make(userId, { type: 'mail', from: [] }, { action: 'notify' });
+    await e.t.db.insert(automationUsage).values({ userId, automationId: null, day: '2026-12-24', kind: 'notice', count: DAILY_NOTICE_MAX });
+    await check('2026-12-23T23:00:30Z');
+    mails = [{ dedupeKey: 'b1', summary: '넘친 메일' }];
+    await check('2026-12-23T23:06:00Z');
+    expect(await texts(userId)).toEqual([]);
+    expect(pushes).toEqual([]);
+    expect(await e.t.db.select({ status: automationEvents.status }).from(automationEvents).where(eq(automationEvents.automationId, a.id))).toEqual([{ status: 'held' }]);
+  });
+
+  it('일정 카드가 실패해 알림으로 바뀌어도 밤에는 폰을 모은다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await make(userId, { type: 'mail', from: [] }, { action: 'event_card' });
+    clock = at('2026-12-24T14:00:00Z');
+    const [event] = await e.t.db.insert(automationEvents).values({ automationId: a.id, dedupeKey: 'c1', summary: '회의 초대', status: 'new', createdAt: clock }).returning();
+    await dispatchEvent(deps, event!.id, async () => {
+      throw new Error('카드 실패');
+    });
+    expect(await texts(userId)).toEqual(['자동화 「할 일」\n회의 초대']);
+    expect(pushes).toEqual([]);
+    expect(await e.t.db.select().from(heldNotices).where(eq(heldNotices.userId, userId))).toHaveLength(1);
   });
 
   it('읽기가 꺼지면 한 번 알리고 기다리며, 연결이 없으면 멈춘다', async () => {
