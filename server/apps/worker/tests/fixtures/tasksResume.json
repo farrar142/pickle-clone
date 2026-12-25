@@ -1,0 +1,628 @@
+{
+ "permissionAfterChange": {
+  "messages": [
+   {
+    "role": "user",
+    "content": "서울 맛집 찾아줘"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "input": {
+       "url": "https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8"
+      },
+      "toolName": "browser_open",
+      "toolCallId": "c1"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c1",
+      "toolName": "browser_open",
+      "output": {
+       "type": "text",
+       "value": "결과 {\"url\":\"https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\"}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": "[바꿔 말함] 일하는 중에 사용자가 말했다: 「아니 차로 해 줘 (아니 차로 해 줘)」\n앞서 받은 허락은 바꾼 내용에 쓰지 않는다. 이전 내용으로는 실행하지 않는다. 바꾼 내용이 허락이 필요하면 바꾼 내용으로 ask_permission 을 부른다. 이미 되돌릴 수 없게 한 일이 있으면 끝맺는 답에 그대로 말한다. 바꾼 결과 할 일이 없으면 end_declined 를 부른다."
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "m1",
+      "toolName": "memory_search",
+      "input": {
+       "query": "차"
+      }
+     },
+     {
+      "type": "tool-call",
+      "toolCallId": "p1",
+      "toolName": "ask_permission",
+      "input": {
+       "emoji": "🛒",
+       "title": "차 주문",
+       "rows": [
+        {
+         "label": "수량",
+         "value": "1"
+        }
+       ],
+       "options": [
+        {
+         "label": "주문하기"
+        },
+        {
+         "label": "그만두기",
+         "declines": true
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "state": {
+   "seq": 2,
+   "resultFiles": [
+    {
+     "path": "/workspace/조사.md",
+     "content": "# 조사\n"
+    }
+   ],
+   "flags": {
+    "fileWriteTried": false,
+    "fileWritten": false,
+    "lastToolOk": true,
+    "acted": false,
+    "touched": false,
+    "everTouched": false,
+    "permitted": false,
+    "stepBase": 1,
+    "askBase": 0,
+    "changedAt": "2026-12-25T17:55:13.938Z"
+   },
+   "stepCount": 2
+  },
+  "results": [
+   {
+    "call": {
+     "id": "m1",
+     "name": "memory_search",
+     "input": {
+      "query": "차"
+     }
+    },
+    "ok": true,
+    "text": "저장해 둔 것: 녹차를 좋아한다"
+   }
+  ]
+ },
+ "vaultFillBesideOtherCall": {
+  "messages": [
+   {
+    "role": "user",
+    "content": "서울 맛집 찾아줘"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "input": {
+       "url": "https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8"
+      },
+      "toolName": "browser_open",
+      "toolCallId": "c1"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c1",
+      "toolName": "browser_open",
+      "output": {
+       "type": "text",
+       "value": "결과 {\"url\":\"https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\"}"
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "f1",
+      "toolName": "vault_fill",
+      "input": {
+       "refs": [
+        "e2"
+       ],
+       "item": "916e4b3c-7dcb-4b73-9434-8cfde8c0cb49",
+       "field": "card_number",
+       "purchase": {
+        "title": "가짜 상품",
+        "lines": [
+         "1,000원"
+        ]
+       }
+      }
+     },
+     {
+      "type": "tool-call",
+      "toolCallId": "f2",
+      "toolName": "vault_fill",
+      "input": {
+       "refs": [
+        "e2"
+       ],
+       "item": "916e4b3c-7dcb-4b73-9434-8cfde8c0cb49",
+       "field": "card_cvc"
+      }
+     }
+    ]
+   }
+  ],
+  "results": [
+   {
+    "call": {
+     "id": "f2",
+     "name": "vault_fill",
+     "input": {
+      "refs": [
+       "e2"
+      ],
+      "item": "916e4b3c-7dcb-4b73-9434-8cfde8c0cb49",
+      "field": "card_cvc"
+     }
+    },
+    "ok": false,
+    "text": "카드를 넣는 곳의 확인을 먼저 받느라 실행하지 않았다."
+   }
+  ],
+  "state": {
+   "seq": 2,
+   "resultFiles": [],
+   "flags": {
+    "fileWriteTried": false,
+    "fileWritten": false,
+    "lastToolOk": true,
+    "acted": false,
+    "touched": false,
+    "everTouched": true,
+    "permitted": false,
+    "stepBase": 0,
+    "askBase": 0
+   },
+   "stepCount": 2,
+   "vaultMark": {
+    "screenshotBlocked": false,
+    "filledHosts": []
+   }
+  }
+ },
+ "secretAfterResume": {
+  "messages": [
+   {
+    "role": "user",
+    "content": "서울 맛집 찾아줘"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "input": {
+       "url": "https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8"
+      },
+      "toolName": "browser_open",
+      "toolCallId": "c1"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "output": {
+       "type": "text",
+       "value": "결과 {\"url\":\"https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\"}"
+      },
+      "toolName": "browser_open",
+      "toolCallId": "c1"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "input": {},
+      "toolName": "request_card",
+      "toolCallId": "c1"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c1",
+      "toolName": "request_card",
+      "output": {
+       "type": "text",
+       "value": "saved: 6e2a4093-4544-471d-93f9-86d6fb370e81, 끝 네 자리 0000 · 유효기간 01/99 · 명의자 「FAKE」"
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": "[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 장바구니·입력 중인 내용 같은 페이지 상태는 사라졌고, 로그인은 다시 해야 할 수 있다. /workspace 의 파일은 그대로 남아 있다.\n지금까지 한 일: browser_open 했어요 (https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8)\n마지막으로 보던 주소: https://search.naver.com/search.naver?query=%EC%84%9C%EC%9A%B8\n입력하던 화면까지 다시 간다. 앞에서 읽은 ref 는 쓸 수 없으니 browser_read 로 다시 읽는다.\n컴퓨터가 새로 켜진 것과 장바구니가 비어 다시 담은 것은 내부 사정이다. 결과가 달라지지 않으면 답에서 말하지 않고, 품절·가격 변화·못 한 일처럼 결과에 영향이 있을 때만 말한다.\n사용자의 답은 위 도구 결과와 같다. 그 답에 맞게 필요한 화면까지 다시 가서 이어 간다. 같은 허락을 다시 묻지 않는다. 답이 거절이면 그 동작은 하지 않는다."
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "s1",
+      "toolName": "request_secret",
+      "input": {
+       "label": "결제 비밀번호"
+      }
+     }
+    ]
+   }
+  ],
+  "state": {
+   "seq": 3,
+   "resultFiles": [],
+   "flags": {
+    "fileWriteTried": false,
+    "fileWritten": false,
+    "lastToolOk": true,
+    "acted": false,
+    "touched": false,
+    "everTouched": false,
+    "permitted": false,
+    "stepBase": 0,
+    "askBase": 0
+   },
+   "stepCount": 3,
+   "vaultMark": {
+    "filledHosts": [],
+    "screenshotBlocked": true
+   }
+  }
+ },
+ "pcCall": {
+  "messages": [
+   {
+    "role": "user",
+    "content": "서울 맛집 찾아줘"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "input": {},
+      "toolName": "use_pc",
+      "toolCallId": "u1"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "u1",
+      "toolName": "use_pc",
+      "output": {
+       "type": "text",
+       "value": "이 작업은 「거실」 PC 에서 한다."
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "r1",
+      "toolName": "pc_run",
+      "input": {
+       "command": "dir",
+       "explain": "목록 보기"
+      }
+     }
+    ]
+   }
+  ],
+  "state": {
+   "seq": 3,
+   "resultFiles": [],
+   "flags": {
+    "fileWriteTried": false,
+    "fileWritten": false,
+    "lastToolOk": true,
+    "acted": false,
+    "touched": false,
+    "everTouched": false,
+    "permitted": false,
+    "stepBase": 0,
+    "askBase": 0
+   },
+   "stepCount": 3
+  },
+  "pc": {
+   "call": {
+    "id": "r1",
+    "name": "pc_run",
+    "input": {
+     "command": "dir",
+     "explain": "목록 보기"
+    }
+   },
+   "seq": 4,
+   "rest": []
+  }
+ },
+ "permissionMustAsk": {
+  "messages": [
+   {
+    "role": "user",
+    "content": "서울 맛집 찾아줘"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "input": {
+       "rows": [
+        {
+         "label": "상품",
+         "value": "귤 1상자"
+        }
+       ],
+       "emoji": "🛒",
+       "title": "귤을 주문할까요?",
+       "options": [
+        {
+         "label": "주문하기"
+        },
+        {
+         "label": "그만두기"
+        }
+       ]
+      },
+      "toolName": "ask_permission",
+      "toolCallId": "p0"
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "p0",
+      "toolName": "ask_permission",
+      "output": {
+       "type": "text",
+       "value": "사용자가 채팅으로 답했다: 「차 말고 귤로」\n카드에 적힌 그대로의 허락이 아니다. 내용을 바꾸는 말이면 이전 내용으로는 실행하지 않고, 바꾼 내용으로 ask_permission 을 다시 불러 새로 허락을 받은 뒤에 한다. 조건은 지킨다. 하지 않고 끝내거나 되묻고 끝내면 end_declined 를 부른다.\n답한 카드: 「귤을 주문할까요?」(상품: 귤 1상자). 이 답은 이 카드에만 해당한다. 앞선 부탁이나 다른 열린 카드와 내용이 다르면 이 카드에 적힌 것을 따른다."
+      }
+     }
+    ]
+   },
+   {
+    "role": "user",
+    "content": "[재개] 컴퓨터가 새로 켜졌다. 브라우저는 빈 상태이고 장바구니·입력 중인 내용 같은 페이지 상태는 사라졌고, 로그인은 다시 해야 할 수 있다. /workspace 의 파일은 그대로 남아 있다.\n지금까지 한 일: 없음\n컴퓨터가 새로 켜진 것과 장바구니가 비어 다시 담은 것은 내부 사정이다. 결과가 달라지지 않으면 답에서 말하지 않고, 품절·가격 변화·못 한 일처럼 결과에 영향이 있을 때만 말한다.\n사용자의 답은 위 도구 결과와 같다. 그 답에 맞게 필요한 화면까지 다시 가서 이어 간다. 같은 허락을 다시 묻지 않는다. 답이 거절이면 그 동작은 하지 않는다."
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "p4",
+      "toolName": "ask_permission",
+      "input": {
+       "emoji": "🛒",
+       "title": "귤을 주문할까요?",
+       "rows": [
+        {
+         "label": "상품",
+         "value": "귤 1상자"
+        }
+       ],
+       "options": [
+        {
+         "label": "주문하기"
+        },
+        {
+         "label": "그만두기"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "state": {
+   "seq": 2,
+   "resultFiles": [],
+   "flags": {
+    "fileWriteTried": false,
+    "fileWritten": false,
+    "lastToolOk": true,
+    "acted": false,
+    "touched": false,
+    "everTouched": false,
+    "permitted": true,
+    "mustAsk": true,
+    "stepBase": 1,
+    "askBase": 1
+   },
+   "stepCount": 2
+  }
+ },
+ "peerAskedHosts": {
+  "messages": [
+   {
+    "role": "user",
+    "content": "상품: 비밀스러운 귤"
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "o",
+      "toolName": "browser_open",
+      "input": {
+       "url": "http://shop.test/cart"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "o",
+      "toolName": "browser_open",
+      "output": {
+       "type": "text",
+       "value": "- button \"주문하기\" [ref=e1]\n- link \"상품 보기\" [ref=e2]"
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "c0",
+      "toolName": "browser_click",
+      "input": {
+       "ref": "e1"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "c0",
+      "toolName": "browser_click",
+      "output": {
+       "type": "error-text",
+       "value": "실행하지 않았다. 이 일은 누르거나 보내기 전에 허락이 필요하다. 누를 것이 보이는 페이지를 연 채로 ask_permission 을 불러 승인을 받은 뒤에 누른다. 결제·삭제·해지·탈퇴·송금·이체는 누를 때마다 새로 승인받는다."
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "l",
+      "toolName": "browser_click",
+      "input": {
+       "ref": "e2"
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": [
+     {
+      "type": "tool-result",
+      "toolCallId": "l",
+      "toolName": "browser_click",
+      "output": {
+       "type": "text",
+       "value": "- button \"주문하기\" [ref=e1]\n- link \"상품 보기\" [ref=e2]"
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": [
+     {
+      "type": "tool-call",
+      "toolCallId": "p",
+      "toolName": "ask_permission",
+      "input": {
+       "emoji": "🛒",
+       "title": "귤을 주문할까요?",
+       "rows": [
+        {
+         "label": "부탁",
+         "value": "모델이 바꾼 값"
+        }
+       ],
+       "options": [
+        {
+         "label": "주문하기"
+        },
+        {
+         "label": "그만두기",
+         "declines": true
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ],
+  "state": {
+   "seq": 4,
+   "resultFiles": [],
+   "flags": {
+    "fileWriteTried": false,
+    "fileWritten": false,
+    "lastToolOk": true,
+    "acted": false,
+    "touched": false,
+    "everTouched": true,
+    "permitted": false,
+    "askedHosts": {
+     "p": "shop.test"
+    },
+    "stepBase": 0,
+    "askBase": 0
+   },
+   "stepCount": 4
+  }
+ }
+}
