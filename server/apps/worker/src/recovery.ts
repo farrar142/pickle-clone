@@ -12,6 +12,7 @@ import { expireCode } from './vaultInput.js';
 import { LockBusy, type UserLock } from './userLock.js';
 import { forgetLive } from './takeover.js';
 import type { ComputerProvider } from './computer.js';
+import { hasCheckpoint } from './graph/rows.js';
 
 export interface RecoveryResult {
   /** `interrupted` 로 닫은 작업 id */
@@ -60,7 +61,7 @@ export async function reclaimStalledTask(deps: { db: Db; redis: Redis; computer:
   await deps.computer.cleanup?.({ taskId });
   if (t.status === 'provisioning') {
     // 이어 갈 이력이 있으면 재개하던 것이다. 답은 확정돼 있어 재개 job(없으면 [requeueResumes])이 잇는다.
-    await transitionTask(deps.db, taskId, t.resume ? 'awaiting_permission' : 'queued');
+    await transitionTask(deps.db, taskId, t.resume || (await hasCheckpoint(deps.db, taskId)) ? 'awaiting_permission' : 'queued');
     return;
   }
   const finishedAt = deps.now?.() ?? new Date();

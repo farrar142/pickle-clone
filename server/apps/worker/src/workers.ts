@@ -63,6 +63,7 @@ export interface WorkersOptions {
   live?: LiveDeps;
   /** 내 PC 작업. 있으면 `pc-task` 큐를 돌리고 PC 가 켜지는 것을 듣는다. */
   pc?: PcDeps;
+  graphUsers?: readonly string[];
   /** 서버 작업을 `pc-task` 큐로 옮기는 쪽. */
   pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
   /** 작업 끝 푸시 발송기. 없으면 보내지 않는다. */
@@ -194,7 +195,7 @@ export function startWorkers(o: WorkersOptions): Workers {
   events.on('error', (err) => console.error('[worker]', err));
   // SIGTERM(close) 에서 허락을 기다리는 job 을 깨워 내린다.
   const stopping = new AbortController();
-  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}), ...(o.pc ? { pc: o.pc } : {}), ...(o.pcQueue ? { pcQueue: o.pcQueue } : {}) };
+  const taskDeps = { stop: stopping.signal, db: o.db, redis: o.redis, router, computer: o.computer ?? unavailableComputer, ...(o.store ? { store: o.store } : {}), stallMs: o.stallMs, loginStateSaveMs: o.loginStateSaveMs, maxSteps: o.maxSteps, permission: { ...o.permission, slots }, onHeld: keeper.check, ...(o.push ? { push: o.push } : {}), ...(o.vault ? { vault: o.vault, vaultRetryMs: o.vaultRetryMs } : {}), ...(o.loginStates ? { loginStates: o.loginStates } : {}), ...(o.resumeQueue ? { resumeQueue: o.resumeQueue } : {}), ...(o.live ? { live: o.live } : {}), ...(o.features ? { features: o.features } : {}), ...(o.pc ? { pc: o.pc } : {}), ...(o.pcQueue ? { pcQueue: o.pcQueue } : {}), ...(o.graphUsers ? { graphUsers: o.graphUsers } : {}) };
   // 같은 사용자의 둘째 작업이 250ms 마다 되돌아오지 않게 미룰수록 간격을 두 배씩 늘린다(상한 5초).
   const busyCount = new Map<string, number>();
   /** 같은 사용자의 새 일이나 답을 받은 다른 재개가 줄에 있다: 비킨 작업은 그 뒤에 잇는다. */

@@ -5,9 +5,8 @@ import { applyPermissionAnswerTx } from '@pickle/events';
 import { createAddressJudge, createJudge } from '@pickle/pc-agent';
 import { FakePc, FakePcDirectory, FakePhone, fakeExecute } from '@pickle/pc-protocol/testing';
 import { FIELDS } from '../src/loop/state.js';
-import type { ResumeState } from '../src/permission.js';
 import { resumeTask, runTask } from '../src/task.js';
-import { FakeComputer, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { FakeComputer, savedState, scriptedRouter, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 /** 내 PC 로 옮기거나 PC 대기를 이을 때 작업 상태를 빠짐없이 가져간다. */
@@ -66,7 +65,7 @@ async function setup(calls: Array<{ id: string; name: string; input: unknown }>,
 
 const lastRequest = async (taskId: string) => (await e.t.db.select().from(permissionRequests).where(eq(permissionRequests.taskId, taskId)).orderBy(asc(permissionRequests.createdAt))).at(-1)!;
 const steps = async (taskId: string) => (await e.t.db.select().from(taskSteps).where(eq(taskSteps.taskId, taskId)).orderBy(asc(taskSteps.seq))).map((s) => `${s.tool}:${s.label}`);
-const resumeOf = async (taskId: string) => (await e.t.db.select().from(tasks).where(eq(tasks.id, taskId)))[0]!.resume as ResumeState;
+const resumeOf = (taskId: string) => savedState(e.t.db, taskId);
 
 async function answer(userId: string, taskId: string, optionId: string | null, text: string, by: 'chat' | 'button') {
   const r = await lastRequest(taskId);
@@ -138,6 +137,8 @@ describe('PC 대기를 이을 때', () => {
     ['`onPc` 를 갖고 남긴 `tasks.resume` 을 잇는다', false, PRESSED],
   ])('%s', async (_, old, label) => {
     const { userId, phone, taskId } = await setup([USE, RUN, PAY], { onPc: true });
+    // `onPc` 없는 `tasks.resume` 은 loop 엔진만 남겼다.
+    if (old) await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
     if (old) {
       const resume = await resumeOf(taskId);

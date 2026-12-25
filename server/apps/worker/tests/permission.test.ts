@@ -9,7 +9,7 @@ import { isResumable, releaseContainer, type PermissionLimits } from '../src/per
 import { startWorkers } from '../src/workers.js';
 import { noopPush, type PermissionPush } from '../src/push.js';
 import { LIMIT_BLOCKED_TEXT, LIMIT_STOPPED_TEXT } from '../src/purchase.js';
-import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt } from './computerHelpers.js';
+import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply, type Prompt, savedState } from './computerHelpers.js';
 import { collectEvents, createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
@@ -75,7 +75,7 @@ describe('허락 요청', () => {
     const w = await startAndWaitForCard();
 
     expect(await taskRow(w.taskId)).toMatchObject({ status: 'awaiting_permission' });
-    expect((await taskRow(w.taskId)).resume).toMatchObject({ state: { seq: 2 } });
+    expect(await savedState(e.t.db, w.taskId)).toMatchObject({ state: { seq: 2 } });
     const waitingCards = await cardsOf(w.taskId);
     expect(waitingCards.task).toMatchObject({ status: 'awaiting_permission', currentLabel: '허락을 기다리는 중' });
     expect(waitingCards.permission!.state).toMatchObject({ status: 'open', options: [{ id: 'o1', label: '주문하기' }, { id: 'o2', label: '그만두기' }] });

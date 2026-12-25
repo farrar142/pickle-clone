@@ -57,6 +57,8 @@ export interface WaitInput {
   now: Date;
   /** 컨테이너를 열지 않고 물었다: 내린 채로 시작한다. */
   noContainer?: boolean;
+  /** 대기에 남길 것을 같은 트랜잭션에 적는 법(graph 엔진). 없으면 `resume` 을 `tasks.resume` 에 적는다. */
+  keep?: () => Promise<void>;
 }
 
 export interface AskInput extends WaitInput {
@@ -126,7 +128,8 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       if (t?.interrupt) return { refused: INTERRUPTED_CALL_TEXT };
       throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     }
-    await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
+    if (a.keep) await a.keep();
+    else await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
     // 「왜 허락 받았어?」에 답할 수 있게 물을 때의 수준을 남긴다(#274).
     const [p] = await tx.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, a.userId));
     const [request] = await tx

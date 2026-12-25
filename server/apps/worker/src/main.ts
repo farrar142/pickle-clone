@@ -18,6 +18,7 @@ import { sweepLoginStates } from './loginState.js';
 import { createPush } from './push.js';
 import { closeOrphanCodeWaits, closeOrphanTakeovers, closeStaleTasks, recoverInterruptedTasks, requeueResumes, sweepOrphanComputers } from './recovery.js';
 import { loadWorkerConfig } from './config.js';
+import { silenceTracing } from './graph/run.js';
 import { isPcUser } from './pc.js';
 import { callFeatures } from './voice/features.js';
 import { recoverSetups } from './setup.js';
@@ -33,6 +34,8 @@ if (!llmBase.ok) {
   process.exit(1);
 }
 if (llmBase.line) console.log(`[worker] ${llmBase.line}`);
+// 그래프 라이브러리를 쓰기 전에 지운다.
+silenceTracing();
 const config = loadWorkerConfig();
 const handle = createDb(databaseUrlFromEnv());
 const redis = createRedis(config.redisUrl);
@@ -94,6 +97,7 @@ const workers = startWorkers({
   ...(loginStates ? { loginStates } : {}),
   resumeQueue: queues.computerQueue,
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
+  graphUsers: config.taskGraphUserIds,
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
   runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),

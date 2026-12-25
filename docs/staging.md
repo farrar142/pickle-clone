@@ -174,6 +174,26 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 
 항목마다 됨/안 됨과 걸린 시간을 찍고, 하나라도 안 되면 0 이 아닌 값으로 끝난다. 주문은 영수증의 번호(`/__orders/<번호>`), 결제는 카드 명의자 뒤에 붙인 실행 표시(`/__paid?holder=`)로 제 것만 센다. 피클끼리 대화 항목의 사용자(`peer-a`~`peer-e`)는 한 번에 용건을 하나씩 연다 — 가입 7일 안의 계정은 하루 3개라, 첫 주에는 하루 세 번까지 돈다. 문자 인증번호(`/__code`)는 가게에 하나뿐이라, 다른 문자 로그인과 겹치면 그 항목만 안 될 수 있다.
 
+## 작업 엔진: 멈춘 작업 잇기 확인
+
+```bash
+pnpm build
+STAGING_URL=https://<STAGING_HOST> STAGING_INVITES=<초대 코드>,… node scripts/staging/waits.mjs make
+# 스테이징을 새로 배포한다
+STAGING_URL=https://<STAGING_HOST> node scripts/staging/waits.mjs answer
+```
+
+| 대기 | `answer` 가 보는 것 |
+| --- | --- |
+| 허락 카드 둘 | 승인한 주문의 영수증 하나, 거절한 작업은 주문 없이 완료 |
+| 로그인 입력 카드 | 인증번호 카드를 거쳐 완료, api 의 답에 비밀 값 없음 |
+| 내 PC 꺼짐 카드 | PC 를 켜면 명령 카드, 승인하면 완료 |
+| 직접 조작 | 작업이 실패(`takeover_lost`)로 끝남 |
+
+- graph 엔진을 볼 때는 스테이징 worker 의 `TASK_GRAPH_USER_IDS=*` 로 두고 `make` 부터 돌린다. 쥔 채 답·내렸다 답·직접 조작 「다 했어요」는 `check.mjs` 가 본다.
+- 처음 돌릴 때 초대 코드 4개가 든다. `STAGING_USER_PREFIX`·`STAGING_DEADLINE_SECONDS`(기본 150)를 쓴다.
+- `make` 가 낸 값은 `STAGING_WAITS_FILE`(기본 임시 폴더)에 적고 `answer` 가 성공하면 지운다.
+
 ## 채팅 말 확인
 
 화면 없이 말 파일의 말을 차례로 치고 답 말풍선과 걸린 초를 찍는다. 앞 답이 끝나면(뒤에 오는 찾기 결과·첫 확인 말풍선까지) 다음 줄을 보낸다. 자동 확인(`check.mjs`)에는 들지 않는다.

@@ -44,7 +44,7 @@ describe('이전 루프에서 멈춘 작업 잇기', () => {
     const { taskId } = await seedTask(e, userId, [ask]);
     handler = () => textReply('주문했어요');
     await runTask(deps(), taskId);
-    await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange }).where(eq(tasks.id, taskId));
+    await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange, engine: null }).where(eq(tasks.id, taskId));
 
     await resumeTask(deps(), taskId, await press(userId, taskId, 'o1'));
 
@@ -78,7 +78,7 @@ describe('이전 루프에서 멈춘 작업 잇기', () => {
     const data = request.pc as Extract<PcWaitData, { type: 'approve' }>;
     const { seq, nonce, expiresAt, folder, reasons, outside, targets } = data.request;
     const fixture = fixtures.pcCall!;
-    await e.t.db.update(tasks).set({ resume: { ...fixture, pc: { ...fixture.pc!, seq } } }).where(eq(tasks.id, taskId));
+    await e.t.db.update(tasks).set({ resume: { ...fixture, pc: { ...fixture.pc!, seq } }, engine: null }).where(eq(tasks.id, taskId));
     const signed = phone.approve(made.pcId, { taskId, seq, tool: 'pc_run', input: data.request.input as never }, { nonce, expiresAt, folder, reasons: reasons as never, ...(outside !== undefined ? { outside } : {}), ...(targets ? { targets } : {}) });
     await e.t.db.update(permissionRequests).set({ pc: { ...data, signature: signed.signature } }).where(eq(permissionRequests.id, request.id));
 

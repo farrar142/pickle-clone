@@ -1,7 +1,11 @@
 import { MockLanguageModelV4 } from 'ai/test';
 import { LauncherError, type ToolOutcome } from '@pickle/computer';
 import type { ModelRouter } from '@pickle/agent';
-import { tasks } from '@pickle/db';
+import { eq } from 'drizzle-orm';
+import { tasks, type Db } from '@pickle/db';
+import { storedSaver } from '../src/graph/saver.js';
+import { fromChannels } from '../src/loop/state.js';
+import type { ResumeState } from '../src/permission.js';
 import { createTaskCard, type TaskCardState } from '@pickle/events';
 import type { Handoff } from '../src/task.js';
 import { withoutNow, type Env } from './helpers.js';
@@ -122,4 +126,12 @@ export async function seedTask(e: Env, userId: string, calls: Array<{ id: string
   const state: TaskCardState = { title: '맛집 조사', status: 'queued', currentLabel: null, startedAt: null, finishedAt: null, steps: [] };
   const c = await createTaskCard(e.t.db, e.redis, { userId, taskId: t!.id, state });
   return { taskId: t!.id, cardId: c.cardId };
+}
+
+/** 멈춘 작업에 남은 것: loop 는 `tasks.resume`, graph 는 체크포인트를 같은 꼴로 읽는다. */
+export async function savedState(db: Db, taskId: string): Promise<ResumeState> {
+  const [t] = await db.select({ resume: tasks.resume }).from(tasks).where(eq(tasks.id, taskId));
+  if (t!.resume) return t!.resume as ResumeState;
+  const tuple = await storedSaver(db).getTuple({ configurable: { thread_id: taskId } });
+  return fromChannels(tuple!.checkpoint.channel_values, { peer: false, onPc: false });
 }
