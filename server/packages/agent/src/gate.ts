@@ -51,27 +51,126 @@ const taskTarget = (t: RunningTask): Target => ({ id: t.taskId, items: itemsOf([
 const sameItem = (word: string, item: string): boolean => word === item || (item.length > 1 && word.startsWith(item)) || (word.length > 1 && item.startsWith(word));
 const mentions = (text: string, t: Target): boolean => tokens(text).map(stem).some((w) => t.items.some((i) => sameItem(w, i)));
 
-/** 카드의 낱말. 하지 않는 쪽 선택지의 글은 넣지 않는다. */
-const cardWords = (r: OpenPermission): Set<string> => wordsOf([r.title, ...(r.rows ?? []).flatMap((x) => [x.label, x.value]), ...approvingLabels(r)]);
 const approvingLabels = (r: OpenPermission): string[] => r.options.filter((o) => !o.declines).map((o) => o.label);
+
+/**
+ * 승인하는 말에 카드의 어느 칸 낱말이 들 수 있는가. 칸 이름으로 가르며 앞의 것이 이긴다.
+ * `content` 는 그대로 말해도 된다. 나머지는 물건이 아니라서 `markers` 를 붙여 짚거나(「네이버에서」), `whole` 이면 이름을 다 불러야 한다.
+ */
+interface RowKind {
+  label: RegExp;
+  use: 'content' | 'marked' | 'amount' | 'never';
+  markers?: RegExp;
+  whole?: boolean;
+}
+const ROW_KINDS: RowKind[] = [
+  { label: /시각|시간|일시|날짜|수량|인원|조건/, use: 'content' },
+  { label: /금액|합계|가격|요금|비$/, use: 'amount' },
+  { label: /가게|사이트|쇼핑/, use: 'marked', markers: /(에서|에)$/ },
+  { label: /장소|상대|^PC$/, use: 'marked', markers: /(에서|에게|한테|에)$/, whole: true },
+  { label: /주소|받는|배송/, use: 'marked', markers: /(에서|에게|한테|으로|로|에|께)$/ },
+  { label: /결제|방법/, use: 'marked', markers: /(으로|로)$/ },
+  { label: /참고|메모|알려 줄/, use: 'never' },
+];
+const rowKind = (label: string): RowKind => ROW_KINDS.find((k) => k.label.test(label)) ?? { label: /(?:)/, use: 'content' };
+
+/** 표시를 붙여야 말할 수 있는 칸 하나. */
+interface Marked {
+  words: Set<string>;
+  name: string[];
+  markers: RegExp;
+  whole: boolean;
+}
+
+/** 카드 한 장(「둘 다」면 여러 장)에 대고 말할 수 있는 것. */
+interface Vocab {
+  words: Set<string>;
+  marked: Marked[];
+  counts: Set<number>;
+  amounts: Set<string>;
+}
+
+const NUMERALS: Record<string, number> = { 한: 1, 하나: 1, 두: 2, 둘: 2, 세: 3, 셋: 3, 네: 4, 넷: 4, 다섯: 5, 여섯: 6, 일곱: 7, 여덟: 8, 아홉: 9, 열: 10 };
+const UNIT = '(?:개|잔|병|장|마리|박스|세트|팩|판|권|벌|켤레|인분|명|봉지|봉|통|줄|매|쌍)';
+const TAIL = '(?:은|는|이|가|을|를|만|으로|로|요)?(?![가-힣])';
+const COUNT = new RegExp(`(?:(\\d+)|(?<![가-힣])(한|두|세|네|다섯|여섯|일곱|여덟|아홉|열))\\s*${UNIT}${TAIL}`, 'g');
+/** 단위 없이 센 말. 「둘 다」의 「둘」은 수량이 아니다. */
+const BARE_COUNT = /(?<![가-힣])(하나|둘(?!\s*다)|셋|넷)(?:만|요)?(?![가-힣])/g;
+const AMOUNT = /(\d[\d,]*)\s*원(?:으로|에|을|은|이)?(?![가-힣])/g;
+
+const countsIn = (s: string): number[] => [...s.matchAll(COUNT), ...s.matchAll(BARE_COUNT)].map((m) => NUMERALS[m[2] ?? m[1]!] ?? Number(m[1]));
+const amountsIn = (s: string): string[] => [...s.matchAll(AMOUNT)].map((m) => m[1]!.replaceAll(',', ''));
+const has = (words: Set<string>, t: string): boolean => words.has(t) || words.has(stem(t));
+
+function vocabOf(cards: OpenPermission[]): Vocab {
+  const v: Vocab = { words: new Set(), marked: [], counts: new Set(), amounts: new Set() };
+  for (const r of cards) {
+    const rows = (r.rows ?? []).map((x) => ({ ...x, kind: rowKind(x.label) }));
+    const content = rows.filter((x) => x.kind.use === 'content');
+    // 가게·상대의 이름은 제목에 들어 있어도 물건의 낱말이 아니다.
+    const names = wordsOf(rows.filter((x) => x.kind.use === 'marked' && x.kind.markers!.test('에')).map((x) => x.value));
+    const title = tokens(r.title).filter((t) => !has(names, t) && !has(names, t.replace(/(에서|에게|한테)$/, '')));
+    for (const w of wordsOf([...title, ...content.map((x) => x.value), ...rows.map((x) => x.label), ...approvingLabels(r)])) v.words.add(w);
+    for (const x of rows) {
+      if (x.kind.use === 'marked') v.marked.push({ words: wordsOf([x.label, x.value]), name: tokens(x.value), markers: x.kind.markers!, whole: x.kind.whole ?? false });
+      if (x.kind.use === 'amount' && /^[\d,]+$/.test(x.value.trim())) v.amounts.add(x.value.trim().replaceAll(',', ''));
+      if (/수량|인원/.test(x.label) && /^\d+$/.test(x.value.trim())) v.counts.add(Number(x.value.trim()));
+    }
+    const said = [r.title, ...content.map((x) => x.value)];
+    for (const n of said.flatMap(countsIn)) v.counts.add(n);
+    for (const a of [...said, ...rows.filter((x) => x.kind.use === 'amount').map((x) => x.value)].flatMap(amountsIn)) v.amounts.add(a);
+  }
+  return v;
+}
+
+/** 마디의 낱말 가운데, 표시를 붙여 짚었거나 이름을 다 부른 칸의 것. */
+function pointed(ts: string[], marked: Marked[]): Set<number> {
+  const out = new Set<number>();
+  for (const m of marked) {
+    ts.forEach((t, end) => {
+      const base = t.replace(m.markers, '');
+      if (base === t || !has(m.words, base)) return;
+      out.add(end);
+      for (let i = end - 1; i >= 0 && has(m.words, ts[i]!); i--) out.add(i);
+    });
+    if (!m.whole || m.name.length === 0) continue;
+    for (let at = 0; at + m.name.length <= ts.length; at++) {
+      if (m.name.every((n, i) => ts[at + i] === n || stem(ts[at + i]!) === n)) m.name.forEach((_, i) => out.add(at + i));
+    }
+  }
+  return out;
+}
+
+/** 말의 낱말이 모두 설명되면 마디별 낱말을, 하나라도 모르면 null. 수량과 금액은 카드의 것과 같아야 한다. */
+function covered(text: string, v: Vocab): string[][] | null {
+  const counts = countsIn(text);
+  if (counts.length > 0 && (v.counts.size !== 1 || !counts.every((n) => v.counts.has(n)))) return null;
+  if (!amountsIn(text).every((a) => v.amounts.has(a))) return null;
+  const all = ALL.test(text);
+  const rest = text.replace(AMOUNT, ' ').replace(COUNT, ' ').replace(BARE_COUNT, ' ');
+  const out: string[][] = [];
+  for (const clause of rest.split(/[.!,~…\n]+/)) {
+    const ts = tokens(clause);
+    if (ts.length === 0 || RULE.test(clause)) continue;
+    const at = pointed(ts, v.marked);
+    const known = (t: string, i: number) => plain(t) || at.has(i) || has(v.words, t) || (all && ALL_WORD.test(t)) || (/^\d+$/.test(t) && v.counts.has(Number(t)));
+    if (!ts.every(known)) return null;
+    out.push(ts);
+  }
+  return out;
+}
 
 /** 감탄·승인·실행·감사의 말. */
 const plain = (t: string): boolean => YES.test(t) || DO.test(t) || FILLER.test(t) || THANKS.test(t);
 
 /** 글 전체가 승인으로만 읽힌다. 모르는 낱말이 하나라도 있으면 아니다. */
-function approves(text: string, words: Set<string>, labels: string[]): boolean {
+function approves(text: string, v: Vocab, labels: string[]): boolean {
   if (text.includes('?')) return false;
   const squash = (s: string) => tokens(s).join('');
   if (labels.some((l) => squash(l) === squash(text))) return true;
-  const all = ALL.test(text);
-  let yes = false;
-  for (const clause of text.split(/[.!,~…\n]+/).filter((c) => tokens(c).length > 0)) {
-    if (RULE.test(clause)) continue;
-    const ts = tokens(clause);
-    if (!ts.every((t) => plain(t) || words.has(t) || words.has(stem(t)) || (all && ALL_WORD.test(t)))) return false;
-    yes ||= ts.some((t) => YES.test(t) || DO.test(t));
-  }
-  return yes;
+  const clauses = covered(text, v);
+  // 수량만 말한 마디도 실행의 말은 따로 있어야 한다.
+  return clauses !== null && clauses.some((ts) => ts.some((t) => YES.test(t) || DO.test(t)));
 }
 
 /** 앞으로의 규칙을 정하는 말이 섞였다. 그런 말은 `set_*` 도 살펴야 해서 모델 없이 처리하지 않는다. */
@@ -84,15 +183,13 @@ export const hasRuleTalk = (text: string): boolean => RULE.test(text);
 export function canApprove(text: string, card: OpenPermission, open: OpenPermission[], repliedAfter: boolean): boolean {
   const all = ALL.test(text);
   const others = open.filter((r) => r.requestId !== card.requestId);
-  const words = all ? new Set(open.flatMap((r) => [...cardWords(r)])) : cardWords(card);
-  if (!approves(text, words, approvingLabels(card))) return false;
+  if (!approves(text, vocabOf(all ? open : [card]), approvingLabels(card))) return false;
   const allOrder = all && tokens(text).some((t) => DO.test(t));
   const points = mentions(text, cardTarget(card));
   // 피클이 다른 말을 한 뒤의 「응」「맞아」는 그 말에 대한 답일 수 있다.
   if (repliedAfter && !points && !allOrder) return false;
   if (others.length === 0 || allOrder) return true;
-  const content = tokens(text).filter((t) => !plain(t));
-  const fits = (r: OpenPermission) => content.every((w) => cardWords(r).has(w) || cardWords(r).has(stem(w)));
+  const fits = (r: OpenPermission) => covered(text, vocabOf([r])) !== null;
   return points && !others.some((r) => mentions(text, cardTarget(r)) && fits(r));
 }
 
