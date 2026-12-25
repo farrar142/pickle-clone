@@ -116,21 +116,27 @@ async function claimConnections(deps: FeatureDeps, trigger: 'mail' | 'calendar')
         for (const a of mine) await pause(deps, a, 'disconnected');
         continue;
       }
-      await deps.db.update(automations).set({ nextCheckAt: new Date(now.getTime() + CHECK_EVERY[trigger]) }).where(inArray(automations.id, mine.map((a) => a.id)));
+      const later = () => deps.db.update(automations).set({ nextCheckAt: new Date(now.getTime() + CHECK_EVERY[trigger]) }).where(inArray(automations.id, mine.map((a) => a.id)));
       const reading = all.filter((c) => (trigger === 'mail' ? c.mailOn : c.calendarOn));
       const usable = reading.filter((c) => c.status === 'connected');
       if (usable.length === 0) {
+        await later();
         for (const a of mine) await setWaiting(deps, a, reading.length === 0 ? 'reading_off' : 'reauth');
         continue;
       }
+      // 메일과 일정은 연결의 임대 하나를 나눠 쓴다. 다른 쪽이 쥐고 있으면 때를 옮기지 않고 다음 훑기에서 다시 한다.
+      let covered = true;
       for (const c of usable) {
+        const jobId = `watch-${c.id}-${trigger}`;
         const free = await deps.db
           .update(connections)
           .set({ watchLeaseUntil: new Date(now.getTime() + LEASE.connection) })
           .where(and(eq(connections.id, c.id), or(isNull(connections.watchLeaseUntil), lte(connections.watchLeaseUntil, now))))
           .returning({ id: connections.id });
-        if (free.length > 0) await deps.queues.automations.add('check', { kind: 'connection', userId, connectionId: c.id, trigger }, { jobId: `watch-${c.id}-${trigger}` });
+        if (free.length > 0) await deps.queues.automations.add('check', { kind: 'connection', userId, connectionId: c.id, trigger }, { jobId });
+        else if (!(await deps.queues.automations.getJob(jobId))) covered = false;
       }
+      if (covered) await later();
     } catch (e) {
       logFailure('automation_claim_failed', { userId, trigger }, e);
     }
@@ -201,9 +207,15 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
 
 /** `automations` 큐의 확인 job 하나. 끝나면(던져도) 임대를 놓는다. */
 export async function runAutomationJob(deps: FeatureDeps, watchers: readonly Watcher[], job: AutomationJob): Promise<void> {
+  // 내가 시작할 때의 임대만 놓는다. 늦게 끝난 사이에 다른 job 이 새로 잡았으면 그대로 둔다.
+  const [held] =
+    job.kind === 'web'
+      ? await deps.db.select({ until: automations.leaseUntil }).from(automations).where(eq(automations.id, job.automationId))
+      : await deps.db.select({ until: connections.watchLeaseUntil }).from(connections).where(eq(connections.id, job.connectionId));
   const release = async () => {
-    if (job.kind === 'web') await deps.db.update(automations).set({ leaseUntil: null }).where(eq(automations.id, job.automationId));
-    else await deps.db.update(connections).set({ watchLeaseUntil: null }).where(eq(connections.id, job.connectionId));
+    if (!held?.until) return;
+    if (job.kind === 'web') await deps.db.update(automations).set({ leaseUntil: null }).where(and(eq(automations.id, job.automationId), eq(automations.leaseUntil, held.until)));
+    else await deps.db.update(connections).set({ watchLeaseUntil: null }).where(and(eq(connections.id, job.connectionId), eq(connections.watchLeaseUntil, held.until)));
   };
   try {
     if (job.kind === 'web') {
