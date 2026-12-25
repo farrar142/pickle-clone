@@ -27,7 +27,8 @@ interface AddedMail extends DevMail {
 
 const added: AddedMail[] = [];
 const FIRST_HISTORY = 1000;
-const historyNow = () => String(FIRST_HISTORY + added.length);
+// 위치는 계정마다 따로 센다.
+const ofAccount = (account: string) => added.filter((m) => m.account === account);
 
 export const DEV_MAILS: DevMail[] = [
   { id: 'm1', from: '김하늘 <haneul@example.com>', subject: '다음 주 회의 시간', body: '다음 주 수요일 오후 3시에 회의 어때요? 장소는 3층 회의실이에요.', agoHours: 2, labels: ['INBOX'] },
@@ -77,8 +78,9 @@ async function addMail(req: IncomingMessage, res: ServerResponse): Promise<void>
   let text = '';
   for await (const chunk of req) text += String(chunk);
   const i = JSON.parse(text) as { account: string; from: string; subject: string; body?: string; labels?: string[] };
+  const nth = ofAccount(i.account).length + 1;
   const n = added.length + 1;
-  added.push({ id: `n${n}`, account: i.account, from: i.from, subject: i.subject, body: i.body ?? '', labels: i.labels ?? ['INBOX'], agoHours: 0, at: Date.now(), historyId: FIRST_HISTORY + n });
+  added.push({ id: `n${n}`, account: i.account, from: i.from, subject: i.subject, body: i.body ?? '', labels: i.labels ?? ['INBOX'], agoHours: 0, at: Date.now(), historyId: FIRST_HISTORY + nth });
   json(res, 200, { id: `n${n}` });
 }
 
@@ -106,15 +108,16 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
   }
 
   const [, kind, id] = gmail!;
-  const mine = added.filter((m) => m.account === account.email);
+  const mine = ofAccount(account.email);
+  const historyNow = String(FIRST_HISTORY + mine.length);
   const mails = [...DEV_MAILS, ...mine];
-  if (kind === 'profile') json(res, 200, { emailAddress: account.email, historyId: historyNow() });
+  if (kind === 'profile') json(res, 200, { emailAddress: account.email, historyId: historyNow });
   else if (kind === 'history') {
     // 2일보다 오래된 위치는 모른다.
     if (Number(q.get('startHistoryId')) < 1000 - (2 * DAY) / HOUR) json(res, 404, { error: 'notFound' });
     else {
       const after = mine.filter((m) => m.historyId > Number(q.get('startHistoryId')) && m.labels.includes(q.get('labelId') ?? 'INBOX'));
-      json(res, 200, { history: after.map((m) => ({ id: String(m.historyId), messagesAdded: [{ message: { id: m.id, threadId: `t-${m.id}` } }] })), historyId: historyNow() });
+      json(res, 200, { history: after.map((m) => ({ id: String(m.historyId), messagesAdded: [{ message: { id: m.id, threadId: `t-${m.id}` } }] })), historyId: historyNow });
     }
   } else if (kind === 'threads') {
     const found = mails.filter((m) => `t-${m.id}` === id);
