@@ -17,9 +17,21 @@ const PC_CHANGED_TEXT = '사용자가 바꿔 말해 실행하지 않았다.';
 const pcPausedText = ({ type, typed }: { type: 'busy' | 'locked'; typed?: number }): string =>
   `${type === 'locked' ? 'PC 가 잠겨서' : '사용자가 PC 를 만져서'} 멈췄다.${typed === undefined ? '' : ` ${typed}자까지 적었다.`} 화면을 다시 읽은 뒤 남은 일만 이어 간다.`;
 
+/**
+ * 내 PC 에서 `onPc` 없이 남긴 `tasks.resume` 은 옮길 때의 상태가 빠져 있을 수 있어, 모르는 값은 보수적으로 채운다.
+ */
+const lacksState = (d: Desk): boolean => d.pcMode && d.resume !== null && !d.resume.state.onPc;
+
 /** 컴퓨터를 열기 전에 되살린다: 여는 도중 실패하거나 그만둬도 결과 파일과 안전 표시는 남는다. */
 export function restoreEarly(d: Desk, s: State): void {
+  const moved = d.handoff?.moved;
   if (d.resume) restore(s, d.resume, (_, keep) => keep.early === true);
+  else if (moved) restore(s, { messages: [], state: moved }, (_, keep) => keep.moved === true);
+  if (lacksState(d)) {
+    s.mustAsk = true;
+    s.changedAt ??= d.request?.createdAt ?? d.now();
+    s.permitted ||= moved?.flags.permitted === true;
+  }
   s.permitted ||= d.request?.kind === 'permission';
   s.freeAnswer = d.request?.answeredBy === 'chat' && !d.request.optionId;
 }
@@ -28,9 +40,14 @@ const stepRows = (d: Desk) => d.db.select().from(taskSteps).where(eq(taskSteps.t
 
 export async function restoreRest(d: Desk, s: State): Promise<void> {
   const { request, resume } = d;
-  if (request && resume && request.kind === 'pc') return fromPcWait(d, s);
-  if (request && resume) return fromAnswer(d, s);
-  return fromHandoff(d, s);
+  if (request && resume && request.kind === 'pc') await fromPcWait(d, s);
+  else if (request && resume) await fromAnswer(d, s);
+  else return fromHandoff(d, s);
+  // 옮길 때의 값을 합친다.
+  if (lacksState(d) && d.handoff?.moved) {
+    s.everTouched ||= d.handoff.moved.flags.everTouched === true;
+    s.touchedAfterAnswer ||= d.handoff.moved.flags.touched === true;
+  }
 }
 
 /** 내려놓은 PC 호출을 답에 맞춰 다시 건다. */
@@ -46,7 +63,7 @@ async function fromPcWait(d: Desk, s: State): Promise<void> {
   const declinedByButton = request.answeredBy === 'button' && declinesOption(request.options, request.optionId);
   if (declinedByButton && data.type !== 'approve' && data.type !== 'takeover') throw new StoppedError();
   const steps = await stepRows(d);
-  restore(s, saved, (key, keep) => !keep.early && key !== 'touchedAfterAnswer');
+  restore(s, saved, (_, keep) => !keep.early);
   s.seq = Math.max(s.seq, steps.at(-1)?.seq ?? 0);
   const pcResume: NonNullable<State['pcResume']> = { callId: held.call.id, seq: held.seq };
   s.pcResume = pcResume;
@@ -102,9 +119,6 @@ async function fromHandoff(d: Desk, s: State): Promise<void> {
   s.messages = [...asOfHandoff(handoff.messages), ...(handoff.doneResults?.length ? [toolResultMessage(handoff.doneResults)] : [])];
   s.pending = handoff.calls;
   s.truncated = handoff.truncated === true;
-  if (handoff.moved) {
-    const steps = await stepRows(d);
-    restore(s, { messages: [], state: handoff.moved }, (_, keep) => keep.moved === true);
-    s.seq = steps.at(-1)?.seq ?? 0;
-  }
+  // 옮긴 상태는 `restoreEarly` 가 되살렸다. 순번은 마지막 단계보다 뒤에서 잇는다.
+  if (handoff.moved) s.seq = Math.max(s.seq, (await stepRows(d)).at(-1)?.seq ?? 0);
 }

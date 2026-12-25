@@ -39,13 +39,22 @@ function heardInput(s: State, result: VaultRequestData['result']): void {
   else if (result !== 'forgot' && result !== 'expired') s.refusedIdle = false;
 }
 
+/** `mustAsk`·`limitRefused` 를 거두는 답인가. */
+function approves(r: typeof permissionRequests.$inferSelect): boolean {
+  if (r.kind === 'vault') {
+    const v = r.vault as VaultRequestData;
+    return v.result === 'confirmed' && v.purchase !== undefined;
+  }
+  return r.kind === 'permission' && r.optionId !== null && !declinesOption(r.options, r.optionId);
+}
+
 /** 답 [requestId] 를 반영해 `mustAsk` 를 고치고, 바꾸는 답이면 모델에 덧붙일 글을 낸다. */
 export async function afterAnswer(d: Desk, s: State, requestId: string): Promise<string> {
   const [r] = await d.db.select().from(permissionRequests).where(eq(permissionRequests.id, requestId));
   if (r?.answeredBy === 'chat' && !r.optionId) {
     s.mustAsk = true;
     s.limitRefused = false;
-  } else if (r?.kind === 'vault' ? (r.vault as VaultRequestData).result === 'confirmed' : r?.optionId && !declinesOption(r.options, r.optionId)) s.mustAsk = s.limitRefused = false;
+  } else if (r && approves(r)) s.mustAsk = s.limitRefused = false;
   const instruction = await changeInstruction(d.db, d.userId, requestId);
   return instruction ? `\n바꾼 뒤에 할 일: 「${instruction}」` : '';
 }
@@ -170,7 +179,7 @@ export async function waitFor(d: Desk, s: State, call: AgentCall, prepared: Prep
     taskId,
     taskCardId: d.card.id,
     callId: call.id,
-    resume: snapshot(s, { peer: d.peer, others, vaultMark: d.vaultMark() }),
+    resume: snapshot(s, { peer: d.peer, others, vaultMark: d.vaultMark(), onPc: d.pcMode }),
     now: askedAt,
     noContainer: !d.session,
   });
