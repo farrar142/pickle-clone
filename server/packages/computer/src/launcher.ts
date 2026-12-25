@@ -3,6 +3,8 @@ import { TASK_ID_PATTERN } from './paths.js';
 
 /** 작업 컴퓨터에 닿는 곳(launcher 가 알려 준다). 같은 작업 네트워크 안의 주소다. */
 export interface ComputerEndpoint {
+  /** 컨테이너 id. 주소는 컴퓨터를 지우면 다른 컴퓨터가 이어받으므로, 붙는 쪽이 이것으로 확인한다. */
+  id?: string;
   host: string;
   cdpPort: number;
   apiPort: number;
@@ -35,6 +37,31 @@ export interface LauncherListing {
   containers: ListedContainer[];
   networks: ListedNetwork[];
 }
+
+/**
+ * 그 컨테이너가 아직 돌고 있으면 참: 도는 동안에는 주소가 바뀌지 않는다. 지웠거나 launcher 가 답하지 않으면 거짓.
+ */
+export const stillThere = (launcher: Pick<Launcher, 'list'>, id: string): Promise<boolean> =>
+  launcher.list().then(
+    (l) => l.containers.some((c) => c.id === id && c.state === 'running'),
+    () => false,
+  );
+
+/** 붙으려는 컴퓨터가 이미 없다. */
+export class ComputerGoneError extends Error {
+  constructor() {
+    super('붙으려던 컴퓨터가 이미 내려갔다');
+    this.name = 'ComputerGoneError';
+  }
+}
+
+/** 요청마다 `mine` 을 확인하고 보내는 `fetch`. 거짓이면 아무것도 보내지 않는다. */
+export const whileMine =
+  (mine: () => Promise<boolean>, base: typeof globalThis.fetch = computerFetch): typeof globalThis.fetch =>
+  async (input, init) => {
+    if (!(await mine())) throw new ComputerGoneError();
+    return base(input, init);
+  };
 
 /** launcher 에 거는 호출 넷(명세 §9). 입력은 id 뿐이다. */
 export interface Launcher {

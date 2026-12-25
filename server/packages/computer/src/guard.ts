@@ -1,6 +1,7 @@
 // 모든 요청을 보내기 전에 멈춰 보는 CDP 연결(명세 §9). Playwright 의 `route` 는 리다이렉트의 다음 요청과
 // 새 탭의 첫 요청을 놓칠 수 있어, 새 대상(탭·프레임·worker)을 멈춰 세운 채 `Fetch` 를 켜는 연결을 따로 둔다.
 import { lookup } from 'node:dns/promises';
+import { ComputerGoneError } from './launcher.js';
 import { isLocalName, isLoopbackAddress } from './site.js';
 
 export interface GuardOptions {
@@ -98,6 +99,8 @@ export const withoutUrls = (message: string): string => message.replace(/[a-z][a
 
 export async function startGuard(o: {
   cdpUrl: string;
+  /** 주소로 새로 잇는 연결이라 붙은 뒤에 다시 확인한다. */
+  mine: () => Promise<boolean>;
   blocked: (url: string) => Promise<boolean>;
   /** 최상위 문서 요청(리다이렉트 포함)을 보내기 직전. 끝난 뒤에 보낸다. */
   beforeNavigate: (url: string) => Promise<void>;
@@ -112,6 +115,10 @@ export async function startGuard(o: {
     ws.addEventListener('open', () => resolve(), { once: true });
     ws.addEventListener('error', () => reject(new Error('CDP 에 붙지 못했다')), { once: true });
   });
+  if (!(await o.mine())) {
+    ws.close();
+    throw new ComputerGoneError();
+  }
 
   let nextId = 0;
   const pending = new Map<number, { method: string; at: number; done: (m: CdpMessage) => void }>();

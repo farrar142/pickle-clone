@@ -29,8 +29,11 @@ class FakeLauncher implements Launcher {
   async delete(taskId: string) {
     this.calls.push(`delete:${taskId}`);
   }
-  async list() {
-    return this.listing;
+  async list(): Promise<LauncherListing> {
+    // 만든 컴퓨터는 목록에 보인다(붙기 전에 확인한다).
+    const made = this.calls.filter((c) => c.startsWith('create:')).map((c) => c.split(':')[1]!);
+    const containers = made.map((taskId) => ({ taskId, id: taskId, state: 'running', createdAt: new Date().toISOString() }));
+    return this.listing.containers.length > 0 ? this.listing : { containers, networks: [] };
   }
   async ensureVolume(userId: string) {
     this.calls.push(`volume:${userId}`);

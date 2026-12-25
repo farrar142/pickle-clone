@@ -1,11 +1,11 @@
 // 작업 컴퓨터로 지켜보기와 다시 로그인(명세 11 §9·§10). 컴퓨터·화면·보관함은 가짜, 시계는 주입.
 import { randomBytes } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LauncherError, type LoginScreen, type PageProbe } from '@pickle/computer';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { automations, automationUsage, loginBlocks, messages, tasks, users, vaultItems, vaultKeys } from '@pickle/db';
-import { createAutomation, updateAutomation } from '@pickle/events';
+import { createAutomation, pullAutomation, updateAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { deviceKeys, fakeRecord, FakeSecretVault, signed } from '@pickle/vault/testing';
@@ -89,10 +89,25 @@ class Computers implements ComputerProvider {
   opened: string[] = [];
   closed: string[] = [];
   full = false;
-  async cleanup() {}
+  cleanups = 0;
+  private held?: { entered: () => void; go: Promise<void> };
+  async cleanup() {
+    this.cleanups++;
+  }
+  /** 다음에 여는 컴퓨터를 놓아 줄 때까지 잡아 둔다. */
+  hold() {
+    let release!: () => void;
+    const go = new Promise<void>((r) => (release = r));
+    const entered = new Promise<void>((r) => (this.held = { entered: r, go }));
+    return { entered, release };
+  }
   async open(o: { taskId: string }): Promise<ComputerSession> {
     if (this.full) throw new LauncherError('busy', '컴퓨터 칸이 다 찼다');
     this.opened.push(o.taskId);
+    const held = this.held;
+    this.held = undefined;
+    held?.entered();
+    await held?.go;
     return { run: async () => ({ ok: true, label: '', text: '' }), close: async () => void this.closed.push(o.taskId), vault: this.screen, probe: this.site };
   }
 }
@@ -315,5 +330,60 @@ describe('작업 컴퓨터로 지켜보기', () => {
     await resumeAfterLogin(deps, { userId, taskId: made[0]!.id, domain: 'shop.example' });
     expect(await row(a.id)).toMatchObject({ state: 'on', pausedReason: null, baselineAt: null, nextCheckAt: new Date(now) });
     expect(await blocks(userId)).toEqual([]);
+  });
+
+  it('지켜보기 확인이 도는 동안 밖에서 부른 확인은 도는 컴퓨터를 건드리지 않고 computer 큐로 넘긴다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    const held = computer.hold();
+    const running = watch(userId, a.id);
+    await held.entered;
+    await runJob(features, { kind: 'web', userId, automationId: a.id });
+    expect([computer.cleanups, computer.opened]).toEqual([1, [a.id]]);
+    held.release();
+    await running;
+  });
+
+  it('확인이 도는 동안 당기거나 다시 켜도 겹쳐 돌지 않고, 끝난 뒤에 돈다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    const claimed = async () => {
+      await sweepAutomations(features.deps, { enabled: true, watchers: [watcher] });
+      const jobs = await e.queues.automations.getJobs(['waiting', 'delayed']);
+      await e.queues.automations.obliterate({ force: true });
+      return jobs.filter((j) => j.data.kind === 'web' && j.data.automationId === a.id).length;
+    };
+    for (const pull of [
+      () => pullAutomation(e.t.db, userId, a.id, new Date(now)),
+      async () => {
+        await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'paused' }, new Date(now));
+        await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'on' }, new Date(now));
+      },
+    ]) {
+      const held = computer.hold();
+      const running = watch(userId, a.id);
+      await held.entered;
+      now += 1_000;
+      await pull();
+      expect(await claimed()).toBe(0);
+      held.release();
+      await running;
+      expect(await row(a.id)).toMatchObject({ leaseUntil: null, nextCheckAt: new Date(now) });
+      expect(await claimed()).toBe(1);
+      // 당겨 잡은 job 은 버렸다: 임대를 비우고 다음 차례를 만든다.
+      await e.t.db.update(automations).set({ leaseUntil: null }).where(eq(automations.id, a.id));
+    }
+  });
+
+  it('computer 큐가 넘긴 확인을 곧바로 집어도 버리지 않는다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    now += 60_000;
+    await sweepAutomations(features.deps, { enabled: true, watchers: [watcher] });
+    await e.queues.automations.obliterate({ force: true });
+    const spy = vi.spyOn(e.queues.computerQueue, 'enqueueWatch').mockImplementationOnce(() => watch(userId, a.id));
+    await runJob(features, { kind: 'web', userId, automationId: a.id });
+    spy.mockRestore();
+    expect(computer.opened).toEqual([a.id]);
   });
 });

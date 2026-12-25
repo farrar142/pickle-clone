@@ -24,4 +24,9 @@ describe('pickSubnet', () => {
     expect(() => pickSubnet('10.240.0.0/25', [])).toThrow();
     expect(() => parseCidr('nope')).toThrow();
   });
+
+  it('방금 준 대역의 다음부터 고르고 끝에서는 처음으로 돌아온다', () => {
+    expect(pickSubnet(pool, [], '10.240.0.0/24')?.subnet).toBe('10.240.1.0/24');
+    expect(pickSubnet(pool, [], '10.240.255.0/24')?.subnet).toBe('10.240.0.0/24');
+  });
 });

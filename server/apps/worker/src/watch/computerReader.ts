@@ -1,5 +1,6 @@
 // 작업 컴퓨터로 페이지를 연다(명세 11 §9·§10). 모델 없이 열고 읽고 닫으며, 누르고 적는 것은 로그인 칸뿐이다.
 // `computer` 큐의 확인 job 안(`inside`)에서만 열고, 밖에서 부르면 `NeedsComputer` 로 그 큐에 넘긴다.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { LauncherError, registrableDomain, TIMED_OUT, within, type LoginScreen, type PageProbe, type VaultComputer } from '@pickle/computer';
 import { loginBlocks, vaultItems, type Db } from '@pickle/db';
 import type { LoginStateStore } from '@pickle/vault';
@@ -159,23 +160,18 @@ export interface ComputerReader extends PageReader {
 }
 
 export function computerReader(): ComputerReader {
-  const running = new Map<string, ComputerContext>();
+  // 「안」은 `inside` 로 감싼 그 호출 흐름에서만 참이다. 같은 자동화를 다른 흐름이 확인하면 밖이다.
+  const running = new AsyncLocalStorage<{ automationId: string; ctx: ComputerContext }>();
   return {
-    async inside(automationId, ctx, run) {
-      running.set(automationId, ctx);
-      try {
-        return await run();
-      } finally {
-        running.delete(automationId);
-      }
-    },
+    inside: (automationId, ctx, run) => running.run({ automationId, ctx }, run),
 
     async hasLogin(deps, { automation, url }) {
       return (await loginsFor(deps.db, automation.userId, hostOf(url))).length > 0;
     },
 
     async visit(deps, { automation, url }, use) {
-      const ctx = running.get(automation.id);
+      const here = running.getStore();
+      const ctx = here?.automationId === automation.id ? here.ctx : undefined;
       if (!ctx) throw new NeedsComputer();
       const { userId, id: taskId } = automation;
       const only = (failure: Failure) => use(async () => failure);

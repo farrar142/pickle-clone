@@ -1,11 +1,12 @@
-import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type PageProbe, type TakeoverScreen, type ToolOutcome, type VaultComputer } from '@pickle/computer';
+import { LauncherError, TIMED_OUT, within, BrowserSession, ComputerTools, KernelFs, waitForComputer, stillThere, whileMine, type ComputerEndpoint, type Launcher, type OutputStore, type GuardOptions, type PageProbe, type TakeoverScreen, type ToolOutcome, type VaultComputer } from '@pickle/computer';
 import { VAULT_ENV } from '@pickle/vault';
 import { ComputerStuckError, type ComputerProvider, type ComputerSession } from './computer.js';
 import type { WorkspaceProvisioner } from './workspace.js';
 
 /** launcher 가 띄운 컴퓨터에 붙어 도구를 실행하는 쪽. 시험에서 가짜를 끼운다. */
 export interface ComputerBackend {
-  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore, onWait?: (at: string) => void): Promise<Connection>;
+  /** `mine` 이 거짓이면 그 주소의 컴퓨터는 이 작업의 것이 아니다: 붙지도 보내지도 않는다. */
+  connect(ep: ComputerEndpoint, taskId: string, outputs: OutputStore, onWait?: (at: string) => void, mine?: () => Promise<boolean>): Promise<Connection>;
 }
 
 export interface Connection {
@@ -28,10 +29,10 @@ export const unstoredOutputs: OutputStore = {
  */
 export function cdpBackend(guard: GuardOptions = {}): ComputerBackend {
   return {
-    async connect(ep, taskId, outputs, onWait) {
+    async connect(ep, taskId, outputs, onWait, mine) {
       const allowHttpHosts = (process.env[VAULT_ENV.allowHttpHosts] ?? '').split(',').map((h) => h.trim()).filter(Boolean);
-      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait, onEmptyFrame: (r) => console.warn('[worker] 빈 프레임', JSON.stringify({ taskId, ...r })) });
-      const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}` }), outputs });
+      const browser = await BrowserSession.connect(`http://${ep.host}:${ep.cdpPort}`, { guard: { ownHosts: [ep.host], ...guard }, allowHttpHosts, onWait, mine, onEmptyFrame: (r) => console.warn('[worker] 빈 프레임', JSON.stringify({ taskId, ...r })) });
+      const tools = new ComputerTools({ taskId, browser, fs: new KernelFs({ baseUrl: `http://${ep.host}:${ep.apiPort}`, ...(mine ? { fetch: whileMine(mine) } : {}) }), outputs });
       return { execute: (tool, input, ctx) => tools.execute(tool, input, ctx), close: () => browser.close(), waitingAt: () => browser.waitingAt, vault: browser.vault, probe: browser.probe, takeover: browser.takeover };
     },
   };
@@ -86,12 +87,23 @@ export class LauncherComputer implements ComputerProvider {
     }
   }
 
-  /** 붙기가 돌아오지 않으면 놓아 준다. 늦게 붙은 연결은 닫는다. */
+  /** 방금 만든 컨테이너의 id. 옛 launcher 는 endpoint 에 싣지 않아 목록에서 찾는다. */
+  private async containerOf(taskId: string, ep: ComputerEndpoint): Promise<string> {
+    const id = ep.id ?? (await this.o.launcher.list()).containers.find((c) => c.taskId === taskId && c.state === 'running')?.id;
+    if (!id) throw new LauncherError('docker', '만든 컴퓨터가 목록에 없다');
+    return id;
+  }
+
+  /** 붙기가 돌아오지 않으면 놓아 준다: 다시 잇기를 멈추고, 늦게 붙은 연결은 닫는다. */
   private async connectWithin(ep: ComputerEndpoint, taskId: string, userId: string): Promise<Connection> {
+    const id = await this.containerOf(taskId, ep);
     let at = 'connect';
-    const connecting = this.backend.connect(ep, taskId, this.o.outputsFor?.(userId) ?? unstoredOutputs, (next) => (at = next));
+    let dropped = false;
+    const mine = async () => !dropped && (await stillThere(this.o.launcher, id));
+    const connecting = this.backend.connect(ep, taskId, this.o.outputsFor?.(userId) ?? unstoredOutputs, (next) => (at = next), mine);
     const conn = await within(this.o.connectTimeoutMs ?? 60_000, connecting);
     if (conn !== TIMED_OUT) return conn;
+    dropped = true;
     void connecting.then((late) => late.close()).catch(() => {});
     throw new ComputerStuckError(`open:${at}`);
   }
