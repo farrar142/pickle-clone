@@ -2,13 +2,14 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { automations, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
+import { automationEvents, automations, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
+import { updateAutomation } from '@pickle/events';
 import { loadConnectSettings, type CalendarTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { alertAt, calendarWatcher } from '../src/automation/calendar.js';
 import type { AutomationRow, CheckResult } from '../src/automation/contract.js';
-import { runAutomationJob } from '../src/automation/engine.js';
+import { commitCheck, runAutomationJob } from '../src/automation/engine.js';
 import { linkFeature } from '../src/connect/link.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { scriptedRouter, textReply } from './computerHelpers.js';
@@ -71,6 +72,16 @@ async function check(userId: string, list: AutomationRow[]): Promise<CheckResult
   await e.t.db.transaction(async (tx) => result.commit?.(tx));
   return result;
 }
+/** 확인하는 사이에 [meanwhile] 이 일어난 확인 하나를 엔진의 적기까지 돌린다. */
+async function checkWhile(userId: string, list: AutomationRow[], meanwhile: () => Promise<unknown>): Promise<void> {
+  const [connection] = await e.t.db.select().from(connections).where(eq(connections.userId, userId));
+  const result = await calendarWatcher.check(deps, { connection: connection!, automations: list });
+  await meanwhile();
+  await commitCheck(deps, list, result);
+}
+const rowOf = async (a: AutomationRow) => (await e.t.db.select().from(automations).where(eq(automations.id, a.id)))[0]!;
+const recorded = async (a: AutomationRow) => (await e.t.db.select().from(automationEvents).where(eq(automationEvents.automationId, a.id))).map((ev) => ev.summary);
+const edit = (a: AutomationRow, patch: { instruction?: string; ringAtNight?: boolean }) => updateAutomation(e.t.db, e.redis, { ...patch, userId: a.userId, id: a.id }, clock);
 const summaries = (r: CheckResult) => r.automations.flatMap((a) => a.signals.map((s) => s.summary));
 const put = (userId: string, id: string, event: Record<string, unknown>) => fetch(`${google.url}/__dev/calendar`, { method: 'POST', body: JSON.stringify({ account: `${userId}@example.com`, id, ...event }) });
 /** 지금에서 [ms] 뒤의 시각(분 단위). */
@@ -212,5 +223,41 @@ describe('changed', () => {
     expect(summaries(await check(userId, [a]))).toEqual([expect.stringContaining('「면접 안내」')]);
     await e.t.db.update(vaultKeys).set({ accessUntil: null }).where(eq(vaultKeys.userId, userId));
     expect((await check(userId, [a])).automations).toEqual([{ automationId: a.id, signals: [], notChecked: true, waiting: 'access' }]);
+  });
+});
+
+describe('확인하는 사이에 고친 자동화', () => {
+  it('미리 알림은 다음 확인에서 다시 알린다. 다음 확인을 지금으로 당긴다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, { when: 'before', minutes: 30, words: ['치과'] }, { nextCheckAt: new Date(clock.getTime() + 5 * MINUTE) });
+    await put(userId, 'dentist', { summary: '치과', ...at(later(20 * MINUTE)) });
+    await checkWhile(userId, [a], () => edit(a, { ringAtNight: true }));
+    expect(await recorded(a)).toEqual([]);
+    expect((await rowOf(a)).nextCheckAt).toEqual(clock);
+    await checkWhile(userId, [await rowOf(a)], async () => {});
+    expect(await recorded(a)).toEqual([expect.stringContaining('「치과」')]);
+  });
+
+  it('알린 일정의 취소도 확인하는 사이에 고치면 다음 확인에서 알린다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, { when: 'before', minutes: 30, words: ['면담'] });
+    await put(userId, 'talk', { summary: '면담', ...at(later(20 * MINUTE)) });
+    await checkWhile(userId, [a], async () => {});
+    await put(userId, 'talk', { status: 'cancelled' });
+    await checkWhile(userId, [a], () => edit(a, { instruction: '면담 알려 줘' }));
+    await checkWhile(userId, [await rowOf(a)], async () => {});
+    expect(await recorded(a)).toContain('「면담」 일정이 취소됐어요');
+  });
+
+  it('바뀐 일정도 잃지 않는다. 같이 본 자동화에 두 번 알리지 않는다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId, { when: 'changed', words: [] });
+    const b = await automation(userId, { when: 'changed', words: [] });
+    await checkWhile(userId, [a, b], async () => {});
+    await put(userId, 'x', { summary: '모임', ...at(later(DAY)) });
+    await checkWhile(userId, [a, b], () => edit(a, { ringAtNight: true }));
+    await checkWhile(userId, [await rowOf(a), b], async () => {});
+    expect(await recorded(a)).toHaveLength(1);
+    expect(await recorded(b)).toHaveLength(1);
   });
 });

@@ -14,7 +14,7 @@ import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
 import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from './contract.js';
-import { saveWatchCursor, watchCursor } from './cursor.js';
+import { droppedSince, saveWatchCursor, watchCursor } from './cursor.js';
 import { readFailed } from './failure.js';
 import { watchSecret } from './secrets.js';
 import { takeUsage } from './usage.js';
@@ -218,7 +218,11 @@ export const mailWatcher: ConnectionWatcher = {
     const signals = [...plain, ...judged];
     return {
       automations: automations.map((a) => ({ automationId: a.id, signals: signals.filter((c) => c.automation === a).map((c) => signalOf(deps, connection, c)), waiting: null })),
-      commit: save(next),
+      // 고친 자동화의 신호는 버려지므로 위치를 두고 다시 읽는다. 적힌 신호와 카드는 다시 나가지 않는다.
+      commit: async (tx) => {
+        if ((await droppedSince(tx, automations)).some((d) => d.on && d.before.baselineAt)) return;
+        await save(next)(tx);
+      },
     };
   },
 };
