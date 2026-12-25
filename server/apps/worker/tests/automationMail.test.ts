@@ -2,14 +2,15 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { automations, automationUsage, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
+import { automationEvents, automations, automationUsage, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
+import { updateAutomation } from '@pickle/events';
 import { loadConnectSettings, NAVER_FLOW, type MailTrigger } from '@pickle/protocol';
 import { itemBindBytes } from '@pickle/vault';
 import { FakeSecretVault, fakeRecord } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { DEV_IMAP_ACCOUNT, startDevImap, type DevImap } from '../../api/src/devImap.js';
 import type { AutomationRow, CheckResult } from '../src/automation/contract.js';
-import { runAutomationJob } from '../src/automation/engine.js';
+import { commitCheck, runAutomationJob } from '../src/automation/engine.js';
 import { CARD_PUSH_TITLE, GAP_TEXT, JUDGE_CALLS, LIMIT_TEXT, MAIL_JUDGE_SYSTEM, mailWatcher, MODEL_TEXT, passesMailFilters } from '../src/automation/mail.js';
 import { watchCursor } from '../src/automation/cursor.js';
 import { linkFeature } from '../src/connect/link.js';
@@ -183,6 +184,20 @@ describe('지메일', () => {
       expect(await position(userId)).not.toEqual(before);
     }
     expect((await said(userId)).filter((t) => t === LIMIT_TEXT)).toHaveLength(1);
+  });
+
+  it('확인하는 사이에 고친 자동화의 메일은 위치를 두고 다음 확인에서 알린다', async () => {
+    const userId = await googleUser();
+    const a = await automation(userId);
+    const b = await automation(userId);
+    await check(userId, [a, b]);
+    await send(userId, '김 <kim@example.com>', '고치는 사이');
+    const result = await mailWatcher.check(deps, { connection: await connectionOf(userId), automations: [a, b] });
+    await updateAutomation(e.t.db, e.redis, { userId, id: a.id, ringAtNight: true }, clock);
+    await commitCheck(deps, [a, b], result);
+    const list = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    await commitCheck(deps, list, await mailWatcher.check(deps, { connection: await connectionOf(userId), automations: list }));
+    for (const { id } of [a, b]) expect(await e.t.db.select().from(automationEvents).where(eq(automationEvents.automationId, id))).toHaveLength(1);
   });
 
   it('확인 job 이 시작한 작업에는 사용자 말만 넘기고 메일의 글은 넘기지 않는다', async () => {
