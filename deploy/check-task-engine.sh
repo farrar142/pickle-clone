@@ -52,7 +52,7 @@ while read -r key a b n; do
   esac
 done <<<"$rows"
 
-# TASK_GRAPH_USER_IDS 는 갈래만 찍는다. 읽는 순서는 worker 의 engineOf 와 같다.
+# TASK_GRAPH_USER_IDS 는 갈래만 찍는다(루프 엔진이 남아 있는 버전의 설정). off 가 있으면 off 가 먼저다.
 ids="$(printf '%s' "$graph_ids" | tr ',' '\n' | tr -d ' \t\r' | sed '/^$/d' | sort -u)"
 if [ -z "$ids" ]; then kind='빔'
 elif grep -qx 'off' <<<"$ids"; then kind='off'

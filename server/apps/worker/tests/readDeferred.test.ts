@@ -2,7 +2,7 @@
 import { PostgresSaver } from '@langchain/langgraph-checkpoint-postgres';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { permissionRequests, taskSteps, tasks, type Db } from '@pickle/db';
+import { permissionRequests, tasks } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
 import { hasCheckpoint } from '../src/graph/rows.js';
 import { ReadDeferred } from '../src/loop/base.js';
@@ -40,24 +40,6 @@ async function answered() {
   return { userId, taskId, requestId: r!.id };
 }
 
-/** `task_steps` 읽기(엔진 고르기)를 `times` 번 실패시키는 연결. */
-function failingEngineRead(times: number): Db {
-  let left = times;
-  return new Proxy(e.t.db, {
-    get(target, key) {
-      const value = Reflect.get(target, key) as unknown;
-      if (typeof value !== 'function') return value;
-      return (...args: unknown[]) => {
-        if (key === 'select' && left > 0 && (args[0] as { seq?: unknown } | undefined)?.seq === taskSteps.seq) {
-          left -= 1;
-          throw dbError();
-        }
-        return (value as (...a: unknown[]) => unknown).apply(target, args);
-      };
-    },
-  });
-}
-
 describe('읽기 오류', () => {
   it('체크포인트를 한 번 못 읽으면 상태와 저장을 그대로 두고, 다시 부르면 이어 간다', async () => {
     const { taskId, requestId } = await answered();
@@ -83,19 +65,15 @@ describe('읽기 오류', () => {
     expect((await rowOf(taskId)).errorCode).not.toBe('engine_mismatch');
   });
 
-  it('새 작업의 엔진을 못 정하면 queued 로 두고 worker 가 다시 한다', async () => {
-    const userId = await newSettingUser(e);
-    const { taskId } = await seedTask(e, userId);
-    await e.t.db.update(tasks).set({ engine: null }).where(eq(tasks.id, taskId));
-    handler = () => textReply('끝');
-    await expect(runTask(deps({ db: failingEngineRead(1) }), taskId)).rejects.toThrow(ReadDeferred);
-    expect(await rowOf(taskId)).toMatchObject({ status: 'queued', engine: null });
+  it('worker 는 읽지 못한 job 을 읽힐 때까지 미뤄 다시 한다', async () => {
+    const { userId, taskId, requestId } = await answered();
+    const read = vi.spyOn(PostgresSaver.prototype, 'getTuple').mockRejectedValueOnce(dbError()).mockRejectedValueOnce(dbError());
 
     let done!: () => void;
     const finished = new Promise<void>((r) => (done = r));
     let ends = 0;
     const workers = startWorkers({
-      db: failingEngineRead(2),
+      db: e.t.db,
       redis: e.redis,
       prefix: e.prefix,
       router: scripted.router,
@@ -105,9 +83,10 @@ describe('읽기 오류', () => {
         if (phase === 'end' && ++ends === 3) done();
       },
     });
-    await e.queues.computerQueue.enqueue(taskId, userId);
+    await e.queues.computerQueue.enqueueResume(taskId, userId, requestId);
     await finished;
     await workers.close();
+    read.mockRestore();
     expect(await rowOf(taskId)).toMatchObject({ status: 'succeeded' });
   });
 });

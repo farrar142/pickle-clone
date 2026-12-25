@@ -88,7 +88,7 @@ async function userWithCards(...titles: string[]) {
       callId: 'p1',
       input: { emoji: '🛒', title, rows: [{ label: '수량', value: /\d+개/.exec(title)?.[0] ?? '1개' }], options: [{ label: '주문하기' }, { label: '주문하지 않기', declines: true }] },
       resume: { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } },
-      now: new Date(),
+      keep: async () => {}, now: new Date(),
     });
     if ('error' in asked) throw new Error(asked.error);
     ids.set(title, asked.requestId);
@@ -142,7 +142,7 @@ describe('입력 카드를 채팅으로 닫기(#324)', () => {
       callId: 'l1',
       request: { form: 'login', site: 'shop.example' },
       resume: { messages: [], state: { seq: 1, resultFiles: [], flags: { fileWriteTried: false, fileWritten: false, lastToolOk: true }, stepCount: 1 } },
-      now: new Date(),
+      keep: async () => {}, now: new Date(),
     });
     if ('error' in asked) throw new Error(asked.error);
     ids.set(LOGIN, asked.requestId);

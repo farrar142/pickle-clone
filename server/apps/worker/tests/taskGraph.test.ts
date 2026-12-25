@@ -7,7 +7,7 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { permissionRequests, taskSteps, tasks, withConnection } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
-import { engineOf } from '../src/graph/engine.js';
+import { engineFor } from '../src/graph/engine.js';
 import { buildGraph } from '../src/graph/graph.js';
 import { dropCheckpoints, hasCheckpoint } from '../src/graph/rows.js';
 import { storedSaver, TaskSaver } from '../src/graph/saver.js';
@@ -62,23 +62,22 @@ async function paused() {
 
 describe('엔진 고르기', () => {
   it.each([
-    [[], 'graph'],
-    [['off', 'u'], 'loop'],
-    [['other'], 'loop'],
-    [['other', 'u'], 'graph'],
-    [['*'], 'graph'],
-  ])('%j → %s', (users, engine) => {
-    expect(engineOf(users, 'u')).toBe(engine);
+    [null, 'graph'],
+    ['loop', 'graph'],
+    ['graph', 'graph'],
+    ['graph2', 'graph2'],
+  ])('%s → %s', (stored, engine) => {
+    expect(engineFor(stored)).toBe(engine);
   });
 
-  it('처음 집을 때 적고, 이어 갈 때는 설정이 바뀌어도 그대로다', async () => {
+  it.each([null, 'loop'])('%s 인 작업은 집을 때 graph 로 적고 끝까지 간다', async (stored) => {
     const userId = await newSettingUser(e);
     const { taskId } = await seedTask(e, userId, [ask('p1')]);
-    await e.t.db.update(tasks).set({ engine: null }).where(eq(tasks.id, taskId));
+    await e.t.db.update(tasks).set({ engine: stored }).where(eq(tasks.id, taskId));
     handler = () => textReply('주문했어요');
-    await runTask(deps({ graphUsers: [userId] }), taskId);
+    await runTask(deps(), taskId);
     expect(await rowOf(taskId)).toMatchObject({ engine: 'graph' });
-    await resumeTask(deps({ graphUsers: ['off'] }), taskId, await press(userId, taskId));
+    await resumeTask(deps(), taskId, await press(userId, taskId));
     expect(await rowOf(taskId)).toMatchObject({ status: 'succeeded', engine: 'graph' });
     expect(await countOf('checkpoints', taskId)).toBe(0);
     expect(await countOf('checkpoint_blobs', taskId)).toBe(0);

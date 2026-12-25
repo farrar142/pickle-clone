@@ -1,5 +1,5 @@
 /**
- * 작업 루프의 그래프. 노드는 loop 엔진의 단계 함수를 그대로 부르고, 단계가 낸 다음 단계로 간다.
+ * 작업 루프의 그래프. 노드는 `loop/` 의 단계 함수를 부르고, 단계가 낸 다음 단계로 간다.
  * 사람을 기다리는 길은 단계(카드 준비) → pause(`interrupt()` 뒤 답을 잇는다)로 나눈다: 노드는 처음부터 다시 돈다.
  */
 import { Annotation, Command, END, START, StateGraph, interrupt, type BaseCheckpointSaver } from '@langchain/langgraph';

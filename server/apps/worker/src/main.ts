@@ -97,7 +97,6 @@ const workers = startWorkers({
   ...(loginStates ? { loginStates } : {}),
   resumeQueue: queues.computerQueue,
   ...(pc ? { pc, pcQueue: queues.pcQueue } : {}),
-  graphUsers: config.taskGraphUserIds,
   computer: launcher ? new LauncherComputer({ launcher, ...(store ? { outputsFor: (u) => storeOutputs(store, u) } : {}) }) : unavailableComputer,
   ...(launcher ? { workspace: launcherWorkspace(launcher) } : {}),
   runTurn: createTurnRunner(router, { peer, vault: !!vault, ...(features ? { features } : {}), ...(launcher ? { computerQueue: queues.computerQueue } : {}), ...(pc ? { isPcUser: (userId: string) => isPcUser(pc, userId) } : {}) }),

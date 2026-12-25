@@ -55,7 +55,7 @@ export interface OpenInput {
   target: TakeoverTarget;
   resume: ResumeState;
   /** `permission.ts` 의 `WaitInput.keep` 과 같다. */
-  keep?: () => Promise<void>;
+  keep: () => Promise<void>;
   now: Date;
 }
 
@@ -98,8 +98,8 @@ export async function openTakeover(deps: { db: Db; redis: Redis }, live: LiveDep
       await tx.select({ id: cards.id }).from(cards).where(eq(cards.id, a.taskCardId)).for('update');
       // 그만두거나 바꾸라는 말이 와 있으면 카드를 만들지 않는다.
       if (!(await transitionTask(tx, a.taskId, 'awaiting_permission', { unlessInterrupted: true }))) return null;
-      await a.keep?.();
-      await tx.update(tasks).set({ resume: a.keep ? null : a.resume }).where(eq(tasks.id, a.taskId));
+      await a.keep();
+      await tx.update(tasks).set({ resume: null }).where(eq(tasks.id, a.taskId));
       const created = await createTakeoverTx(tx, { userId: a.userId, taskId: a.taskId, callId: a.callId, host, reason: a.reason, capAt, holdSeconds: live.holdSeconds });
       const { seq } = a.resume.state;
       await tx.insert(taskSteps).values({ taskId: a.taskId, seq, tool: 'request_takeover', label: TAKEOVER_WAITING_LABEL, input: { reason: a.reason }, startedAt: a.now, endedAt: a.now });
