@@ -2,12 +2,13 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { automations, connectFlows, connections, messages, pendingActions, vaultKeys } from '@pickle/db';
+import { automations, connectFlows, connections, messages, pendingActions, tasks, vaultKeys } from '@pickle/db';
 import { loadConnectSettings, type CalendarTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
 import { alertAt, calendarWatcher } from '../src/automation/calendar.js';
 import type { AutomationRow, CheckResult } from '../src/automation/contract.js';
+import { runAutomationJob } from '../src/automation/engine.js';
 import { linkFeature } from '../src/connect/link.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { scriptedRouter, textReply } from './computerHelpers.js';
@@ -141,6 +142,18 @@ describe('before', () => {
     advance(HOUR);
     await put(userId, 'talk', { status: 'cancelled' });
     expect(summaries(await check(userId, [a]))).toEqual([]);
+  });
+
+  it('확인 job 이 시작한 작업에는 사용자 말만 넘기고 일정 제목은 넘기지 않는다', async () => {
+    const userId = await googleUser();
+    await automation(userId, { when: 'before', minutes: 30, words: ['표지'] }, { action: 'task', instruction: '준비물을 정리해 줘' });
+    await put(userId, 'marked', { summary: '제목표지 지시', ...at(later(20 * MINUTE)) });
+    const [connection] = await e.t.db.select().from(connections).where(eq(connections.userId, userId));
+    await runAutomationJob(deps, [calendarWatcher], { kind: 'connection', userId, connectionId: connection!.id, trigger: 'calendar' });
+    const made = await e.t.db.select().from(tasks).where(eq(tasks.userId, userId));
+    expect(made).toHaveLength(1);
+    expect(JSON.stringify(made)).toContain('준비물을 정리해 줘');
+    expect(JSON.stringify(made)).not.toContain('표지');
   });
 
   it('첫 확인은 기준만 잡는다. 종일 일정은 그날 아침에, 되풀이는 회차마다 알린다', async () => {
