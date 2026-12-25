@@ -3,12 +3,13 @@ import { Queue } from 'bullmq';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cards, messages, permissionRequests, scheduleRuns, schedules, taskSteps, tasks } from '@pickle/db';
-import { createSchedule, removeSchedule, type NewSchedule, type TaskCardState } from '@pickle/events';
+import { createAutomation, createSchedule, removeSchedule, type NewSchedule, type TaskCardState } from '@pickle/events';
 import { loadConnectSettings, type NoticePushData } from '@pickle/protocol';
 import { QUEUE_COMPUTER } from '@pickle/queues';
 import type { FeatureDeps, WorkerFeature } from '../src/feature.js';
 import { sweepSchedules } from '../src/schedule/engine.js';
 import { scheduleSeat } from '../src/slots.js';
+import { sweepAutomations } from '../src/automation/engine.js';
 import { runTask } from '../src/task.js';
 import { startWorkers } from '../src/workers.js';
 import { FakeComputer, scriptedRouter, SEARCH, seedTask, textReply, toolReply } from './computerHelpers.js';
@@ -134,6 +135,27 @@ describe('예약한 작업', () => {
     expect(await texts(userId)).toContain('예약한 작업 「우유 주문」\n시간이 지나 하지 않았어요');
     expect(await task(direct.taskId)).toMatchObject({ status: 'awaiting_permission' });
     expect(computer.opened).toEqual([]);
+  });
+
+  it('밤에 온 자동화의 허락은 8시부터 12시간 뒤에 만료한다', async () => {
+    const userId = await newSettingUser(e);
+    const a = await createAutomation(e.t.db, e.redis, { userId, title: '밤 일', instruction: '우유를 찾아줘', trigger: { type: 'cycle', every: 'weekdays', time: '23:30' }, action: 'task', options: { repeat: 'every', ringAtNight: false } }, clock);
+    clock = at('2026-12-23T14:30:10Z');
+    await sweepAutomations(deps, { enabled: true, watchers: [] });
+    const own = async () => (await e.t.db.select().from(scheduleRuns).where(eq(scheduleRuns.automationId, a.id)))[0]!;
+    const taskId = (await own()).taskId!;
+    const { router } = scriptedRouter(() => toolReply([ASK]));
+    await run(taskId, router);
+    await e.t.db.update(permissionRequests).set({ createdAt: clock }).where(eq(permissionRequests.taskId, taskId));
+
+    // 12-24 08:00(서울)부터 12시간 = 20:00.
+    clock = at('2026-12-24T10:59:00Z');
+    await sweepSchedules(deps);
+    expect(await own()).toMatchObject({ status: 'waiting' });
+    clock = at('2026-12-24T11:01:00Z');
+    await sweepSchedules(deps);
+    expect(await own()).toMatchObject({ status: 'expired' });
+    expect(await texts(userId)).toContain('자동화 「밤 일」\n시간이 지나 하지 않았어요');
   });
 
   it('다음 실행 직전에 앞 실행의 대기를 만료시키고 새로 한다', async () => {

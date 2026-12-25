@@ -2,19 +2,18 @@
 import { and, asc, count, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import { logFailure } from '@pickle/agent';
 import { automationEvents, automations, scheduleRuns, users, type DbExecutor } from '@pickle/db';
-import { lockScheduleOwner, optionsOf, postMessage, publishEvent, runsOfDay, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
+import { lockScheduleOwner, optionsOf, publishEvent, runsOfDay, triggerOf, UNFINISHED_RUNS } from '@pickle/events';
 import { MISS_AFTER_MS, wallTime } from '@pickle/protocol';
 import type { FeatureDeps } from '../feature.js';
 import { markColumns, type Marks } from '../marks.js';
 import { DAILY_RUN_MAX, notifySchedule } from '../schedule/engine.js';
 import { createRunTaskTx, openRunTask } from '../schedule/taskRun.js';
 import type { AutomationRow } from './contract.js';
+import { noticeSignal } from './notices.js';
 
 /** 메일·일정·웹이 시작한 작업의 자동화마다 하루 횟수(명세 11 §6). */
 export const TRIGGERED_RUNS_PER_DAY = 5;
 const DAY = 24 * 60 * 60_000;
-
-export const AUTOMATION_PUSH_TITLE = '자동화가 알려 드릴 일이 있어요';
 
 /** 바깥 신호(메일·일정·웹)가 시작시키는가. 그 일은 오염이고 PC 로 옮기지 않는다. */
 export const isOutsideTriggered = (a: AutomationRow): boolean => triggerOf(a).type !== 'cycle';
@@ -29,18 +28,20 @@ async function endOnce(db: DbExecutor, a: AutomationRow): Promise<void> {
 const settle = async (db: DbExecutor, eventId: string, status: 'delivered' | 'skipped'): Promise<boolean> =>
   (await db.update(automationEvents).set({ status }).where(and(eq(automationEvents.id, eventId), eq(automationEvents.status, 'new'))).returning({ id: automationEvents.id })).length > 0;
 
-/** 알림 말풍선 하나와 폰. 바깥 신호의 글은 `external` 로 남긴다. */
+/** 알림 말풍선 하나와 폰. 바깥 신호의 글은 `external` 로 남긴다. 하루 한도·묶기는 `noticeSignal` 이 정한다. */
 async function notify(deps: FeatureDeps, a: AutomationRow, event: { id: string; summary: string | null }): Promise<void> {
   const outside = isOutsideTriggered(a);
-  const { created } = await postMessage(deps.db, deps.redis, {
+  await noticeSignal(deps, {
     userId: a.userId,
-    role: 'pickle',
-    kind: 'text',
-    body: { text: `자동화 「${a.title}」\n${event.summary ?? a.instruction}`, automationId: a.id, ...(outside ? { external: true } : {}) },
-    clientId: `automation-event:${event.id}`,
-    ...markColumns(automationMarks(a)),
+    automationId: a.id,
+    eventId: event.id,
+    message: {
+      role: 'pickle',
+      kind: 'text',
+      body: { text: `자동화 「${a.title}」\n${event.summary ?? a.instruction}`, automationId: a.id, ...(outside ? { external: true } : {}) },
+      ...markColumns(automationMarks(a)),
+    },
   });
-  if (created) await deps.push.sendNotice?.(a.userId, { type: 'schedule', scheduleId: a.id, title: AUTOMATION_PUSH_TITLE });
 }
 
 type Start = { kind: 'wait' } | { kind: 'skip'; limit: boolean } | { kind: 'run'; taskId: string };
