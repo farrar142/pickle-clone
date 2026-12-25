@@ -6,16 +6,17 @@ import { users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, wallTime, type MailTrigger } from '@pickle/protocol';
 import { proposeFromNewMail } from '../connect/addEvent.js';
 import { ConnectionClosed } from '../connect/google.js';
-import { GoogleApiError, gmailSource } from '../connect/gmail.js';
-import { ImapError, loginNaver } from '../connect/imap.js';
+import { gmailSource } from '../connect/gmail.js';
+import { loginNaver } from '../connect/imap.js';
 import { mailLines } from '../connect/lookUp.js';
 import { gmailWatch, imapWatch, type MailPosition, type MailWatch, type WatchedMail } from '../connect/mailWatch.js';
 import { isSensitiveMail, maskOutside, outsideLine } from '../connect/mask.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { notifySchedule } from '../schedule/engine.js';
-import type { AutomationRow, Checked, ConnectionRow, ConnectionWatcher, Signal } from './contract.js';
+import type { AutomationRow, ConnectionRow, ConnectionWatcher, Signal } from './contract.js';
 import { saveWatchCursor, watchCursor } from './cursor.js';
-import { forgetSecret, watchSecret } from './secrets.js';
+import { readFailed } from './failure.js';
+import { watchSecret } from './secrets.js';
 import { takeUsage } from './usage.js';
 
 const MINUTE = 60_000;
@@ -29,7 +30,6 @@ export const JUDGED_MAILS_PER_DAY = 100;
 export const CARDS_PER_DAY = 5;
 /** 읽는 모델이 이만큼 답하지 않으면 그 묶음을 건너뛴다. */
 const MODEL_GIVE_UP_MS = HOUR;
-const BACKOFF_MS = { first: 5 * MINUTE, max: HOUR };
 
 export const CARD_PUSH_TITLE = '일정에 넣을지 확인해 주세요';
 export const GAP_TEXT = '끊긴 동안의 메일은 보지 않았어요.';
@@ -149,9 +149,6 @@ const signalOf = (deps: FeatureDeps, connection: ConnectionRow, c: Candidate): S
   ...(c.automation.action === 'event_card' ? { card: cardOf(deps, connection, c) } : {}),
 });
 
-/** 이번에는 보지 못했다. */
-const untouched = (automations: AutomationRow[], more: Partial<Checked> = {}): Checked[] => automations.map((a) => ({ automationId: a.id, signals: [], notChecked: true, ...more }));
-
 export const mailWatcher: ConnectionWatcher = {
   trigger: 'mail',
   async check(deps, { connection, automations }) {
@@ -171,19 +168,7 @@ export const mailWatcher: ConnectionWatcher = {
         await watch.close();
       }
     } catch (e) {
-      if (e instanceof ConnectionClosed) {
-        if (e.reason === 'locked') return { automations: untouched(automations, { waiting: 'access' }) };
-        // 다시 연결·끊기는 연결 쪽이 알린다.
-        if (e.reason !== 'error') return { automations: [] };
-        throw e;
-      }
-      // 거절당한 token 은 버리고 다음에 새로 연다.
-      if (e instanceof GoogleApiError && e.status === 401) forgetSecret(connection.id);
-      const backOff = (e instanceof GoogleApiError && (e.status === 403 || e.status === 429)) || (e instanceof ImapError && e.code === 'unreachable');
-      if (!backOff) throw e;
-      const refused = (state.refused ?? 0) + 1;
-      const wait = Math.min(BACKOFF_MS.first * 2 ** refused, BACKOFF_MS.max);
-      return { automations: untouched(automations, { nextCheckAt: new Date(now.getTime() + wait) }), commit: save({ ...state, refused }) };
+      return readFailed(e, { connectionId: connection.id, automations, now, refused: state.refused ?? 0, saveRefused: (refused) => save({ ...state, refused }) });
     }
 
     const after = (mail: WatchedMail, a: AutomationRow) => !!a.baselineAt && mail.date >= a.baselineAt;
