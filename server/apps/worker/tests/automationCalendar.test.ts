@@ -134,7 +134,7 @@ describe('before', () => {
     // 알릴 때 안쪽인 새 일정은 바로 알린다.
     expect(summaries(await check(userId, [a]))).toHaveLength(1);
     await put(userId, 'dinner', at(later(25 * MINUTE)));
-    expect(summaries(await check(userId, [a]))).toEqual([expect.stringMatching(/^「회식」 일정이 옮겨졌어요 — /)]);
+    expect(summaries(await check(userId, [a]))).toEqual([expect.stringMatching(/^「회식」 일정이 옮겨졌어요 — .+ \d\d:\d\d → .+ \d\d:\d\d$/)]);
     expect(summaries(await check(userId, [a]))).toEqual([]);
     await put(userId, 'dinner', { status: 'cancelled' });
     expect(summaries(await check(userId, [a]))).toEqual(['「회식」 일정이 취소됐어요']);
@@ -204,7 +204,7 @@ describe('changed', () => {
     await put(userId, 's_2', { summary: '모임', recurringEventId: 's', ...at(later(8 * DAY)) });
     await put(userId, 'old', { status: 'cancelled' });
     const got = await check(userId, [based]);
-    expect(summaries(got).sort()).toEqual([expect.stringMatching(/^일정이 바뀌었어요 — 「모임」 /), '일정이 취소됐어요 — 「앞의 일정」']);
+    expect(summaries(got).sort()).toEqual([expect.stringMatching(/^새 일정이 잡혔어요 — 「모임」 /), '일정이 취소됐어요 — 「앞의 일정」']);
     expect(summaries(await check(userId, [based]))).toEqual([]);
 
     await put(userId, 's_1', { summary: '모임 바뀜' });
@@ -212,6 +212,30 @@ describe('changed', () => {
     expect(summaries(await check(userId, [based]))).toEqual([]);
     await put(userId, 's_1', { summary: '모임 또 바뀜' });
     expect(summaries(await check(userId, [based]))).toEqual([expect.stringContaining('「모임 또 바뀜」')]);
+  });
+
+  it('새로 잡힌 것과 바뀐 것을 나누고, 앞 시각을 아는 옮김만 「앞 → 뒤」로 말한다', async () => {
+    const userId = await googleUser();
+    const changed = await automation(userId, { when: 'changed', words: [] }, { baselineAt: null });
+    const before = await automation(userId, { when: 'before', minutes: 30, words: ['약속'] });
+    const old = { created: new Date(clock.getTime() - DAY).toISOString() };
+    await put(userId, 'near', { summary: '약속', ...at(later(20 * MINUTE)), ...old });
+    await put(userId, 'far', { summary: '회의', ...at(later(DAY)), ...old });
+    expect(summaries(await check(userId, [changed, before]))).toHaveLength(1);
+    const based = { ...changed, baselineAt: clock };
+
+    await put(userId, 'new', { summary: '점심', ...at(later(DAY)) });
+    await put(userId, 'far', at(later(2 * DAY)));
+    await put(userId, 'near', { summary: '약속 장소 바뀜' });
+    expect(summaries(await check(userId, [based])).sort()).toEqual([expect.stringMatching(/^새 일정이 잡혔어요 — 「점심」 /), expect.stringMatching(/^일정이 바뀌었어요 — 「약속 장소 바뀜」 /), expect.stringMatching(/^일정이 바뀌었어요 — 「회의」 [^→]+$/)]);
+
+    // 위의 확인은 미리 알림 없이 돌아 적어 둔 것이 없다. 다시 알려 적는다.
+    await check(userId, [based, before]);
+    await put(userId, 'near', at(later(25 * MINUTE)));
+    expect(summaries(await check(userId, [based, before]))).toEqual([
+      expect.stringMatching(/^일정이 옮겨졌어요 — 「약속 장소 바뀜」 .+ → .+$/),
+      expect.stringMatching(/^「약속 장소 바뀜」 일정이 옮겨졌어요 — .+ → .+$/),
+    ]);
   });
 
   it('words 가 있으면 제목에 그 말이 있는 것만이고, 접근이 꺼지면 기다린다', async () => {

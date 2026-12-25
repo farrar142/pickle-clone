@@ -1,12 +1,14 @@
 // 연결 마무리(connect.complete)·끊기(connect.disconnect)·request_connection 도구·정리(명세 06 §4·§5).
 import { randomInt } from 'node:crypto';
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
-import { connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys } from '@pickle/db';
+import { automations, connectFlows, connections, memories, pendingActions, cards, schedules, syncJobs, vaultKeys } from '@pickle/db';
 import { connectionToolSet, readerProviders, type AgentCall } from '@pickle/agent';
-import { patchCardTx, postMessage, publishEnvelope, type Envelope } from '@pickle/events';
+import { missingConnection, patchCardTx, postMessage, publishEnvelope, triggerOf, type Envelope } from '@pickle/events';
 import { GOOGLE_CALENDAR_SCOPE, GOOGLE_MAIL_SCOPE, NAVER_FLOW, readScopes, unreadScopes, type ConnectionFailedReason, type ConnectProvider, type NaverFlowPayload, type PatchOp } from '@pickle/protocol';
 import { VaultError, type VaultRecord } from '@pickle/vault';
 import type { ConnectJob } from '@pickle/queues';
+import { pauseAutomation } from '../automation/engine.js';
+import { dropStalePending, makePending, takePending } from '../automation/made.js';
 import type { FeatureDeps, WorkerFeature } from '../feature.js';
 import { emit } from './events.js';
 import { accountOf, ConnectionClosed, exchangeCode, GOOGLE_SITE, openRefreshToken, revokeToken, type TokenAnswer } from './google.js';
@@ -224,7 +226,10 @@ async function complete(deps: FeatureDeps, job: Job<'complete'>): Promise<void> 
     // `linked` 는 연결 흐름이 끝났다는 뜻이다. 앱은 이것으로 다른 `connection.updated` 와 가른다.
     await emit(deps, job.userId, 'connection.updated', { connectionId: row.id, linked: provider });
     await say(deps, job.userId, connectedText(row), `connect:${flow.state}`);
+    const pending = await takePending(deps, job.userId, provider);
     await closeActions(deps, job.userId, and(eq(pendingActions.kind, 'connect'), eq(pendingActions.state, 'open'), sql`${pendingActions.payload}->>'provider' = ${provider}`), { state: 'done', statusText: '연결했어요' });
+    // 첫 읽기 앞에서 만든다: 읽기를 마치고 나오는 브리핑 제안이 그 뒤에 온다.
+    await makePending(deps, job.userId, pending);
     await queueRead(deps, job.userId, row);
   } catch (e) {
     const reason = e instanceof Rejected ? e.reason : 'failed';
@@ -239,6 +244,9 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
   const where = and(eq(connections.id, job.connectionId), eq(connections.userId, job.userId), eq(connections.status, 'disconnecting'));
   const [row] = await deps.db.select().from(connections).where(where).limit(1);
   if (!row) return;
+  // 이 연결이 필요했던 자동화는 다음 확인을 기다리지 않고 멈춘다.
+  const on = await deps.db.select().from(automations).where(and(eq(automations.userId, job.userId), eq(automations.state, 'on'), isNull(automations.deletedAt)));
+  for (const a of on) if (await missingConnection(deps.db, job.userId, triggerOf(a), a.action)) await pauseAutomation(deps, a, 'disconnected');
   let revoked = false;
   if (row.provider === 'google' && deps.connect.google && row.keyRecord) {
     const token = await openRefreshToken(deps, row, '구글 연결 끊기').catch(() => null);
@@ -277,6 +285,7 @@ async function disconnect(deps: FeatureDeps, job: Job<'disconnect'>): Promise<vo
 
 async function sweep(deps: FeatureDeps): Promise<void> {
   const now = deps.now();
+  await dropStalePending(deps);
   const closing = await deps.db.select().from(connections).where(eq(connections.status, 'disconnecting'));
   for (const row of closing) {
     const asked = (row.cursors as { disconnect?: { at: string; deleteMemories: boolean } } | null)?.disconnect;

@@ -1,15 +1,18 @@
 // 구글 연결의 worker 쪽: 교환·보관·끊기·다시 연결 필요(명세 06 §4·§5). 구글은 가짜 구글 서버, 비밀 보관은 가짜.
 import { createHash } from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cards, connectFlows, connections, events, facts, memories, messages, pendingActions, schedules, syncJobs, vaultKeys } from '@pickle/db';
-import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings } from '@pickle/protocol';
+import { createAutomation, listAutomations, postMessage, updateAutomation } from '@pickle/events';
+import { GOOGLE_CALENDAR_SCOPE, loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { FakeSecretVault } from '@pickle/vault/testing';
 import { startDevGoogle } from '../../api/src/devGoogle/index.js';
+import { automationChatTools } from '../src/automation/tools.js';
 import { ConnectionClosed, openGoogleAccess } from '../src/connect/google.js';
 import { linkFeature } from '../src/connect/link.js';
 import { mergeMemories } from '../src/connect/memory.js';
 import type { FeatureDeps } from '../src/feature.js';
+import { NO_MARKS } from '../src/marks.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 let e: Env;
@@ -248,5 +251,80 @@ describe('request_connection', () => {
     expect(await run({ service: 'mail', provider: 'naver' })).toMatchObject([{ ok: true }]);
     const [naver] = await e.t.db.select({ state: cards.state }).from(cards).innerJoin(pendingActions, eq(cards.actionId, pendingActions.id)).where(and(eq(pendingActions.userId, c.userId), eq(pendingActions.state, 'open')));
     expect(naver!.state).toMatchObject({ provider: 'naver', buttonLabel: '네이버 메일 연결' });
+  });
+});
+
+describe('자동화와 연결', () => {
+  const trigger = { type: 'mail' as const, from: [] };
+  const bodies = async (userId: string) => (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.kind, 'text'), eq(messages.role, 'pickle'))).orderBy(messages.seq)).map((m) => (m.body as { text: string }).text);
+  const list = (userId: string) => listAutomations(e.t.db, userId);
+  /** 연결이 없는 채로 채팅에서 부탁해 연결 카드를 띄운다. */
+  async function ask(userId: string, words: string, input: Record<string, unknown>): Promise<void> {
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words } });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: words, marks: NO_MARKS }, ['cycle', 'mail', 'calendar']))!;
+    const [out] = await chat.run([{ id: 'c1', name: 'create_automation', input: { quotes: [words], ...input } }]);
+    expect(out).toMatchObject({ endsTurn: true });
+  }
+  const mailAsk = (userId: string) => ask(userId, '새 메일이 오면 알려 줘', { trigger, action: 'notify' });
+
+  it('연결 전에 한 부탁은 그 카드로 연결을 마치면 한 번만 만든다', async () => {
+    const userId = await newUser();
+    await mailAsk(userId);
+    expect(await list(userId)).toEqual([]);
+    await complete(userId, await consent(userId, 'auto1@example.com'));
+    expect(await list(userId)).toMatchObject([{ instruction: '새 메일이 오면 알려 줘', state: 'on' }]);
+    const said = await bodies(userId);
+    expect(said).toHaveLength(2);
+    expect(said[1]).toMatch(/^자동화를 켰어요: 새 메일이 오면 알려 줘/);
+    await complete(userId, await consent(userId, 'auto1@example.com', { connectionId: (await rows(userId))[0]!.id }));
+    expect(await list(userId)).toHaveLength(1);
+  });
+
+  it('닫은 카드와 하루가 지난 카드의 부탁은 버린다', async () => {
+    const closed = await newUser();
+    const late = await newUser();
+    await mailAsk(closed);
+    await mailAsk(late);
+    await e.t.db.update(pendingActions).set({ state: 'dismissed' }).where(eq(pendingActions.userId, closed));
+    const before = clock;
+    clock = new Date(before.getTime() + 24 * 60 * 60_000 + 1);
+    await linkFeature.sweep!(deps);
+    const payloads = await e.t.db.select({ payload: pendingActions.payload }).from(pendingActions).where(inArray(pendingActions.userId, [closed, late]));
+    expect(payloads.map((p) => p.payload)).toEqual([{ provider: 'google' }, { provider: 'google' }]);
+    await complete(late, await consent(late, 'auto2@example.com'));
+    clock = before;
+    await complete(closed, await consent(closed, 'auto3@example.com'));
+    expect([...(await list(late)), ...(await list(closed))]).toEqual([]);
+  });
+
+  it('필요한 읽기에 동의하지 않았으면 만들지 않고 말한다', async () => {
+    const userId = await newUser();
+    await mailAsk(userId);
+    await complete(userId, await consent(userId, 'auto4@example.com', { grant: ['calendar'] }));
+    expect(await list(userId)).toEqual([]);
+    expect((await bodies(userId)).at(-1)).toBe('메일 읽기를 허용하지 않아 자동화는 만들지 않았어요: 새 메일이 오면 알려 줘');
+  });
+
+  it('끊는 순간 필요한 자동화가 멈추고, 연결이 없으면 다시 켜지 않는다', async () => {
+    const userId = await newUser();
+    await complete(userId, await consent(userId, 'auto5@example.com'));
+    const id = (await rows(userId))[0]!.id;
+    const make = (t: AutomationTrigger) => createAutomation(e.t.db, e.redis, { userId, title: '할 일', instruction: '할 일', trigger: t, action: 'notify', options: { repeat: 'every', ringAtNight: false } }, clock);
+    const mail = await make(trigger);
+    const cycle = await make({ type: 'cycle', every: 'hours', hours: 4 });
+    await e.t.db.update(connections).set({ status: 'disconnecting' }).where(eq(connections.id, id));
+    await linkFeature.connectJobs!.disconnect!(deps, { kind: 'disconnect', userId, connectionId: id, deleteMemories: false });
+    const paused = (await list(userId)).find((a) => a.id === mail.id)!;
+    expect(paused).toMatchObject({ state: 'paused', pausedReason: 'disconnected' });
+    expect((await list(userId)).find((a) => a.id === cycle.id)).toMatchObject({ state: 'on' });
+    await expect(updateAutomation(e.t.db, e.redis, { userId, id: mail.id, state: 'on' }, clock)).rejects.toMatchObject({ code: 'disconnected' });
+
+    const words = `「할 일」 자동화 다시 켜`;
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: words } });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: words, marks: NO_MARKS }, ['cycle', 'mail']))!;
+    const [out] = await chat.run([{ id: 'c1', name: 'update_automation', input: { id: mail.id, quote: words, state: 'on' } }]);
+    expect(out).toMatchObject({ ok: false, endsTurn: true });
+    expect((await bodies(userId)).at(-1)).toBe('다시 켜지 못했어요. 연결이 없어요. 「연결된 앱 및 서비스」에서 연결한 뒤 다시 켜 주세요.');
+    expect((await list(userId)).find((a) => a.id === mail.id)).toMatchObject({ state: 'paused' });
   });
 });

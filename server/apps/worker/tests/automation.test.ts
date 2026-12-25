@@ -1,7 +1,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks } from '@pickle/db';
-import { createAutomation, postMessage, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
+import { automationEvents, automations, automationUsage, connections, heldNotices, messages, scheduleRuns, tasks, users } from '@pickle/db';
+import { createAutomation, postMessage, CYCLE_LIMIT_TEXT, ON_LIMIT_TEXT, removeAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type AutomationTrigger, type NoticePushData } from '@pickle/protocol';
 import type { Watcher } from '../src/automation/contract.js';
 import { dispatchEvent } from '../src/automation/dispatch.js';
@@ -11,6 +11,10 @@ import { DAILY_NOTICE_MAX } from '../src/automation/notices.js';
 import { automationChatTools, saidUrls, triggerFrom } from '../src/automation/tools.js';
 import type { FeatureDeps } from '../src/feature.js';
 import { finishRun, sweepSchedules } from '../src/schedule/engine.js';
+import { createModelRouter, loadLlmConfig, type ModelRouter } from '@pickle/agent';
+import { DEV_LLM_API_KEY, startDevLlm } from '../../api/src/devLlm.js';
+import { automationFeature } from '../src/automation/feature.js';
+import { createTurnRunner } from '../src/turn.js';
 import { createEnv, newSettingUser, type Env } from './helpers.js';
 
 const at = (iso: string) => new Date(iso);
@@ -264,6 +268,54 @@ describe('자동화', () => {
     const bodies = (await e.t.db.select({ body: messages.body }).from(messages).where(and(eq(messages.userId, userId), eq(messages.role, 'pickle'))).orderBy(asc(messages.seq))).map((m) => m.body as { automationId?: string; automationCard?: string });
     const [a] = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
     expect(bodies.map((b) => [b.automationId, b.automationCard])).toEqual([[a!.id, 'made'], [a!.id, undefined]]);
+  });
+
+  describe('한도에 걸린 부탁', () => {
+    let llm: Awaited<ReturnType<typeof startDevLlm>>;
+    let router: ModelRouter;
+    beforeAll(async () => {
+      llm = await startDevLlm({ port: 0, shopUrl: 'http://127.0.0.1:1', otherShopUrl: 'http://127.0.0.1:1', longStepMs: 0 });
+      router = createModelRouter(loadLlmConfig({ ANTHROPIC_API_KEY: DEV_LLM_API_KEY, ANTHROPIC_BASE_URL: llm.url }), { log: () => {} });
+    });
+    afterAll(async () => {
+      await llm.close();
+    });
+    const say = async (userId: string, text: string) => {
+      const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text } });
+      await createTurnRunner(router, { features: { list: [automationFeature({ enabled: true, watchers: [] })], deps }, now: () => clock })(deps, userId, message.id);
+    };
+
+    it('하루 20번을 넘는 주기 부탁에는 서버가 어느 한도인지와 할 일을 말한다', async () => {
+      const userId = await newSettingUser(e);
+      await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+      await make(userId, { type: 'cycle', every: 'hours', hours: 2 });
+      await make(userId, { type: 'cycle', every: 'hours', hours: 3 });
+      await say(userId, '4시간마다 물 마시라고 알려 줘');
+      expect((await texts(userId)).slice(1)).toEqual([`자동화를 만들지 못했어요. ${CYCLE_LIMIT_TEXT}`]);
+    });
+
+    it('켠 것 10개, 간격 밖의 부탁, 말로 다시 켜기와 간격 바꾸기의 거절도 서버가 까닭을 말한다', async () => {
+      const userId = await newSettingUser(e);
+      await e.t.db.update(users).set({ onboardingStep: 'done' }).where(eq(users.id, userId));
+      const last = async () => (await texts(userId)).at(-1);
+      await say(userId, '1시간마다 물 마시라고 알려 줘');
+      expect(await last()).toBe('자동화를 만들지 못했어요. 몇 시간마다는 2~12시간 간격만 돼요.');
+
+      const off = await make(userId, { type: 'cycle', every: 'hours', hours: 12 }, { title: '쉬는 일' });
+      await updateAutomation(e.t.db, e.redis, { userId, id: off.id, state: 'paused' }, clock);
+      for (let k = 0; k < 10; k++) await make(userId, { type: 'mail', from: [] });
+      await say(userId, '4시간마다 물 마시라고 알려 줘');
+      expect(await last()).toBe(`자동화를 만들지 못했어요. ${ON_LIMIT_TEXT}`);
+      await say(userId, '「쉬는 일」 자동화 다시 켜');
+      expect(await last()).toBe(`다시 켜지 못했어요. ${ON_LIMIT_TEXT}`);
+
+      await e.t.db.delete(automations);
+      const a = await make(userId, { type: 'cycle', every: 'hours', hours: 3 }, { title: '물' });
+      await make(userId, { type: 'cycle', every: 'hours', hours: 2 });
+      await say(userId, '「물」 자동화를 2시간마다로 바꿔');
+      expect(await last()).toBe(`바꾸지 못했어요. ${CYCLE_LIMIT_TEXT}`);
+      expect((await row(a.id)).trigger).toMatchObject({ hours: 3 });
+    });
   });
 
   it('주소는 사용자가 적은 전체만, 조건은 옮긴 말 안의 것만 받는다', () => {

@@ -84,4 +84,4 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
 }
 
 export const AUTOMATION_GUIDE =
-  '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다.';
+  '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다. 메일·일정 연결이 없어도 자동화 부탁이면 request_connection 말고 create_automation 을 부릅니다(연결 카드는 서버가 띄우고, 연결하면 만듭니다).';

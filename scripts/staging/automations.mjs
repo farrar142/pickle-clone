@@ -60,6 +60,11 @@ async function cycle(c, run) {
     await Promise.all([bubble(c, from, (b) => b.automationId === a.id, `「${a.title}」 알림`), pushOf(c, from, a.id, `「${a.title}」 폰 알림`)]);
   }
 
+  // 평일 1번 + 2시간마다 12번 위의 3시간마다 8번은 하루 20번을 넘는다. 서버가 까닭을 말한다(명세 11 §6).
+  const over = c.say(`3시간마다 ${run} 눈 쉬라고 알려 줘`);
+  await bubble(c, over, (b) => !b.automationId && /하루 20번까지예요/.test(b.text), '주기 한도의 말');
+  check((await list(c)).length === 2, '한도를 넘은 자동화가 만들어졌다');
+
   const now = async () => (await list(c)).find((a) => a.id === hourly.id);
   const told = async (line, match) => {
     const from = c.say(`「${hourly.title}」 ${line}`);
@@ -133,13 +138,20 @@ async function connected(c, { api, signal, account, run }) {
   await c.vault.open();
   await disconnect(c);
   await fresh(c);
+  // 연결 전에 한 부탁은 연결 카드를 띄우고, 연결하면 만든다(명세 11 §4).
+  const line = `가게${run} 메일이 오면 알려 줘`;
+  const asked = c.say(line);
+  await c.created(asked, 'connect-card', () => true, '연결 카드');
+  check((await list(c)).length === 0, '연결 전에 자동화가 만들어졌다');
   const origin = await google(c, { api, signal, account });
+  const later = await bubble(c, asked, (b) => b.automationCard === 'made' && b.text.includes(line), '연결 뒤의 만든 말풍선');
+  const mail = (await list(c)).find((a) => a.id === later.automationId);
+  check(mail?.triggerType === 'mail' && mail.state === 'on', '연결 뒤의 메일 자동화가 없다');
   const put = async (path, body) => {
     const res = await fetch(`${origin}${path}`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     check(res.ok, `가짜 Google ${path}: ${res.status}`);
   };
 
-  const mail = await make(c, `가게${run} 메일이 오면 알려 줘`, 'mail');
   const card = await make(c, `예약처${run} 메일이 오면 일정에 넣어 줘`, 'mail');
   const task = await make(c, `견적처${run} 메일이 오면 PC에서 \`ls\` 실행해`, 'mail');
   const changed = await make(c, `점검${run} 일정이 바뀌면 알려 줘`, 'calendar');
@@ -165,7 +177,7 @@ async function connected(c, { api, signal, account, run }) {
     pushOf(c, from, mail.id, '메일 폰 알림'),
     c.created(from, 'calendar-add-card', () => true, '메일의 일정 카드'),
     withoutPc(c, from, '메일'),
-    said(changed, /바뀌었어요/, from, '일정 바뀜'),
+    said(changed, /새 일정이 잡혔어요/, from, '새 일정'),
     said(before, /일정 — /, from, '한 시간 전 알림'),
   ]);
 
@@ -173,8 +185,15 @@ async function connected(c, { api, signal, account, run }) {
   await put('/__dev/calendar', { account, id, status: 'cancelled' });
   await Promise.all([changed, before].map((a) => due(c, a.id)));
   await Promise.all([said(changed, /취소됐어요/, cancel, '바뀜의 취소'), said(before, /취소됐어요/, cancel, '알린 일정의 취소')]);
-  await fresh(c);
+
+  // 끊는 순간 멈추고, 연결이 없으면 다시 켜지 않는다(명세 11 §12).
   await disconnect(c);
+  const cut = await list(c);
+  check(cut.length === all.length && cut.every((a) => a.state === 'paused' && a.pausedReason === 'disconnected'), `끊은 뒤 상태: ${cut.map((a) => `${a.state}/${a.pausedReason}`)}`);
+  const resumed = cut.find((a) => a.id === mail.id);
+  const refused = await c.call('PATCH', `/v1/automations/${resumed.id}`, { version: resumed.version, state: 'on' }).then(() => '', (e) => e.message);
+  check(/: 409 .*"disconnected"/.test(refused), `연결 없이 다시 시작: ${refused || '켜졌다'}`);
+  await fresh(c);
 }
 
 /** 가짜 가게의 값을 내려 알림을 받고, 같은 값에는 또 알리지 않는다. 웹이 시작한 작업은 내 PC 를 못 쓴다. */

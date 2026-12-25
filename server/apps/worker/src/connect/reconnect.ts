@@ -3,6 +3,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { connections, pendingActions, syncJobs } from '@pickle/db';
 import { insertCard, publishEnvelope, type Envelope } from '@pickle/events';
 import { CONNECT_CARD_REF, type ConnectCardState, type ConnectProvider } from '@pickle/protocol';
+import type { PendingAutomation } from '../automation/made.js';
 import type { FeatureDeps } from '../feature.js';
 import { emit } from './events.js';
 
@@ -12,6 +13,8 @@ export const PROVIDER_NAMES: Record<ConnectProvider, string> = { google: '구글
 export interface ConnectActionPayload {
   provider: ConnectProvider;
   connectionId?: string;
+  /** 연결을 마치면 만들 자동화(명세 11 §4). */
+  automation?: PendingAutomation;
 }
 
 /** 연결 카드를 만든다. 발행은 부르는 쪽이 커밋 뒤에 한다. */
