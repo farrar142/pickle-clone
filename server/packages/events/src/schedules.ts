@@ -14,6 +14,7 @@ import {
   type WireSchedule,
   type WireScheduleRun,
 } from '@pickle/protocol';
+import { assertOnRoom } from './automations.js';
 import { publishEvent } from './bus.js';
 
 export type ScheduleRow = typeof schedules.$inferSelect;
@@ -83,13 +84,14 @@ export async function lockScheduleOwner(tx: DbExecutor, userId: string): Promise
   return u ?? null;
 }
 
-/** 켜진 예약 한도. `except` 는 다시 켜는 예약 자신. */
+/** 켜진 예약 한도. `except` 는 다시 켜는 예약 자신. 자동화와 합쳐 센다(명세 11 §6). */
 async function assertRoom(tx: DbExecutor, userId: string, madeBy: ScheduleRow['madeBy'], except?: string): Promise<void> {
-  const where = and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), ...(except ? [ne(schedules.id, except)] : []));
-  const [all] = await tx.select({ n: count() }).from(schedules).where(where);
-  if (all!.n >= SCHEDULE_LIMITS.on) throw new ScheduleError('limit');
+  await assertOnRoom(tx, userId, { cyclePerDay: 0, schedule: true }, except);
   if (madeBy !== 'pickle') return;
-  const [own] = await tx.select({ n: count() }).from(schedules).where(and(where, eq(schedules.madeBy, 'pickle')));
+  const [own] = await tx
+    .select({ n: count() })
+    .from(schedules)
+    .where(and(eq(schedules.userId, userId), eq(schedules.state, 'on'), isNull(schedules.deletedAt), ne(schedules.kind, 'briefing'), eq(schedules.madeBy, 'pickle'), ...(except ? [ne(schedules.id, except)] : [])));
   if (own!.n >= SCHEDULE_LIMITS.pickleOn) throw new ScheduleError('limit');
 }
 

@@ -45,7 +45,7 @@ const NAVER_GUIDE_TEXT = '연결은 끊었어요. 네이버에서 만든 애플�
 /** 비밀번호는 카드와 화면으로만 받는다(명세 06 §4). */
 const PASSWORD_GUIDE =
   '사용자가 채팅에 네이버 애플리케이션 비밀번호를 적으면 그 값을 쓰거나 옮겨 적지 않는다. 네이버에서 그 비밀번호를 지우고 새로 만들어, 채팅이 아니라 네이버 메일 연결 칸에 넣으라고 안내한다.';
-const CARD: Record<ConnectProvider, { title: string; body: string; buttonLabel: string }> = {
+export const CARD: Record<ConnectProvider, { title: string; body: string; buttonLabel: string }> = {
   google: { title: '구글 연결이 필요해요', body: '연결하면 메일을 읽고, 승인한 일정을 캘린더에 넣을 수 있어요.', buttonLabel: '구글 연결' },
   naver: { title: '네이버 메일 연결이 필요해요', body: '연결하면 메일을 읽을 수 있어요.', buttonLabel: '네이버 메일 연결' },
 };
