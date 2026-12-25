@@ -220,7 +220,7 @@ create trigger tasks_delete_drop_checkpoints after delete on tasks
 
 채널은 기본값이 있는 것을 더할 수만 있다. 모양이 맞지 않게 바꿔야 하면 새 엔진 값(`graph2`)을 만들고 옛 그래프를 그 작업이 끝날 때까지 둔다.
 
-2단계부터 CI 는 작업 루프 시험 파일을 두 번 돌린다. 두 번째는 `TEST_TASK_ENGINE=graph` 이고 `seedTask` 가 그 값을 `tasks.engine` 에 적는다.
+2단계부터 CI 는 작업 루프 시험 파일을 두 번 돌린다. 두 번째는 `TEST_TASK_ENGINE=graph` 이고 시험 템플릿 DB 의 `tasks.engine` 기본값이 `graph` 다(채팅이 만드는 작업도 graph 로 돈다).
 
 ### 엔진을 잘못 탄 작업
 

@@ -20,7 +20,9 @@ import type { PushSender } from './push.js';
 import { followRun, usedComputer } from './schedule/taskRun.js';
 import type { LiveDeps } from './takeover.js';
 import type { TaskCardState } from '@pickle/events';
-import { ComputerOpenError, EngineUnsupportedError, LOOP_ENGINE, StoppedError } from './loop/base.js';
+import { ComputerOpenError, EngineUnsupportedError, StoppedError } from './loop/base.js';
+import { engineFor, GRAPH_ENGINE, LOOP_ENGINE } from './graph/engine.js';
+import { graphRun } from './graph/run.js';
 import { openDesk, type Desk } from './loop/desk.js';
 import { fail, finish, finishStopped } from './loop/finish.js';
 import { restoreEarly, restoreRest } from './loop/restore.js';
@@ -92,6 +94,8 @@ export interface TaskDeps {
   pc?: PcDeps;
   /** 서버 작업을 `pc-task` 큐로 옮긴다. */
   pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
+  /** 새 작업을 graph 엔진으로 돌릴 사용자(`TASK_GRAPH_USER_IDS`). 비면 loop. */
+  graphUsers?: readonly string[];
 }
 
 /**
@@ -134,7 +138,14 @@ async function executeAndReport(deps: TaskDeps, taskId: string, resumeRequestId:
 }
 
 /** 단계 하나를 돌고 다음 단계를 낸다. */
-const STEPS: Record<Exclude<Step, 'finish' | 'end'>, (d: Desk, s: State) => Promise<Step>> = { think, tool: tools, ask, takeover };
+const STEPS: Record<Exclude<Step, 'pause' | 'finish' | 'end'>, (d: Desk, s: State) => Promise<Step>> = { think, tool: tools, ask, takeover };
+
+async function runLoop(d: Desk, s: State): Promise<void> {
+  await restoreRest(d, s);
+  let step: Step = route(d, s);
+  while (step !== 'finish' && step !== 'end') step = await STEPS[step as keyof typeof STEPS](d, s);
+  if (step === 'finish') await finish(d, s);
+}
 
 /** 첫 호출이 허락 요청 하나면 컨테이너를 열지 않고 묻는다(명세 §6). */
 function asksFirst(d: Desk): boolean {
@@ -149,19 +160,33 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
   const s = freshState();
   const d = await openDesk(deps, taskId, resumeRequestId, s, busy);
   if (!d) return;
-  const { task, userId, request, resume, pcMode, peer, vault, now } = d;
+  const { task, userId, request, pcMode, peer, vault, now } = d;
   // 사용자 락을 얻었다는 것은 이 컨테이너를 쥔 job 이 없다는 증거다(죽은 job 이 남긴 빈 칸을 채운다).
   if (request) await markReleased(db, request.id, now());
+  let graph: ReturnType<typeof graphRun> | undefined;
+  let broken: { e: unknown } | undefined;
+  let engine = LOOP_ENGINE;
+  try {
+    engine = await engineFor(db, deps.graphUsers ?? [], task);
+    if (engine === GRAPH_ENGINE) {
+      graph = graphRun(d, s);
+      // 컴퓨터를 열기 전에 되살릴 값이 여기 있다. 읽지 못한 까닭은 상태를 옮긴 뒤에 낸다.
+      if (resumeRequestId) d.resume = await graph.load();
+    }
+  } catch (e) {
+    broken = { e };
+  }
   restoreEarly(d, s);
   try {
-    if (!(await transitionTask(db, taskId, 'provisioning', { engine: LOOP_ENGINE }))) return;
+    if (!(await transitionTask(db, taskId, 'provisioning', { engine }))) return;
     if (!busy?.waiting) await d.patch([{ op: 'replace', path: '/status', value: 'provisioning' }]);
     // 다른 엔진의 작업은 도구를 하나도 부르지 않고 닫는다.
-    if (task.engine && task.engine !== LOOP_ENGINE) {
-      logFailure('task_engine_unsupported', { taskId, engine: task.engine }, new EngineUnsupportedError());
+    if (engine !== LOOP_ENGINE && engine !== GRAPH_ENGINE) {
+      logFailure('task_engine_unsupported', { taskId, engine }, new EngineUnsupportedError());
       throw new EngineUnsupportedError();
     }
-    if (resumeRequestId ? !resume : !d.handoff) throw new Error('넘겨받은 이력이 없다');
+    if (broken) throw broken.e;
+    if (resumeRequestId ? !d.resume : !d.handoff) throw new Error('넘겨받은 이력이 없다');
     // 컴퓨터를 열기 전에 온 그만두라는 말.
     if (await takeCancel(db, taskId)) throw new StoppedError();
     // 부탁 작업은 시작할 때와 이어 갈 때마다 연결을 확인한다.
@@ -195,11 +220,8 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
 
     // 부탁 작업에는 여섯째 조각의 도구를 주지 않는다(상대가 주인의 메일·일정에 닿지 않게).
     d.feature = await loadTaskTools(peer ? undefined : deps.features, { userId, taskId });
-    await restoreRest(d, s);
-
-    let step: Step = route(d, s);
-    while (step !== 'finish' && step !== 'end') step = await STEPS[step](d, s);
-    if (step === 'finish') await finish(d, s);
+    if (graph) await graph.run();
+    else await runLoop(d, s);
   } catch (e) {
     // 그만두라는 말이 온 작업은 그 뒤 오류가 나도 실패가 아니다.
     if (e instanceof StoppedError || (await takeCancel(db, taskId))) {

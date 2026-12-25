@@ -246,6 +246,13 @@
       "when": 1798223623504,
       "tag": "0034_chief_electro",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798223937031,
+      "tag": "0035_task_checkpoints",
+      "breakpoints": true
     }
   ]
 }

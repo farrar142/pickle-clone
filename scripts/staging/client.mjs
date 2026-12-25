@@ -27,11 +27,11 @@ export async function needsInvite(o) {
 }
 
 /**
- * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void, session?: object }} o
+ * @param {{ api: string, sub: string, invites: string[], signal: AbortSignal, onDrop?: () => void, session?: object, keep?: boolean }} o
  * `session`(로그인 응답)을 주면 가짜 IdP 로 로그인하지 않고 그것을 쓴다.
  * `signal` 이 끊기면 기다리던 것이 모두 던진다(전체 시간 한도). `onDrop` 은 api 가 연결을 끊었을 때.
  */
-export async function createClient({ api, sub, invites, signal: first, onDrop, session: given }) {
+export async function createClient({ api, sub, invites, signal: first, onDrop, session: given, keep = false }) {
   let signal = first;
   /** api 에서 받은 글 전부. 비밀 값이 섞였는지 뒤진다. */
   const received = [];
@@ -167,8 +167,8 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   if (me.onboardingStep === 'setting') await next(0, (f) => f.type === 'pickle.ready', 'pickle.ready');
   await call('PUT', '/v1/pickle/autonomy', { autonomy: 'ask_irreversible' });
 
-  // 앞선 실행이 남긴 작업은 그만두고(되살아나 카드를 띄운다), 남은 카드는 거절하고 시작한다.
-  const { messages: past } = await call('GET', '/v1/messages?limit=100');
+  // 앞선 실행이 남긴 작업은 그만두고(되살아나 카드를 띄운다), 남은 카드는 거절하고 시작한다. `keep` 은 멈춰 둔 작업을 그대로 둔다.
+  const { messages: past } = keep ? { messages: [] } : await call('GET', '/v1/messages?limit=100');
   const left = [];
   for (const m of past) {
     if (m.kind === 'card' && m.body.bundleRef.startsWith('task-card@') && !DONE.has((await card(m.body.cardId)).status)) left.push(m.body.cardId);
@@ -178,7 +178,7 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
     const ended = (cardId) => next(0, (f) => f.type === 'card.patch' && f.payload.cardId === cardId && f.payload.ops.some((o) => o.path === '/status' && DONE.has(o.value)), '남은 작업 그만두기');
     await Promise.all(left.map(ended));
   }
-  const { openCards: still } = await call('GET', '/v1/messages?limit=1');
+  const { openCards: still } = keep ? {} : await call('GET', '/v1/messages?limit=1');
   for (const c of still ?? []) {
     if (c.state.form) await call('POST', `/v1/vault/requests/${c.state.requestId}/dismiss`, { reason: 'closed' });
     else if (c.state.options) answer(c.state.requestId, c.state.options.at(-1).id);

@@ -6,7 +6,7 @@ import type { ModelMessage } from 'ai';
 import type { AgentCall, toolResultMessage } from '@pickle/agent';
 import type { VaultMark } from '@pickle/computer';
 import { isScreenTool } from '@pickle/pc-protocol';
-import { ResultFiles } from '../artifacts.js';
+import { ResultFiles, type ResultFile } from '../artifacts.js';
 import { hideScreen, SCREEN_HIDDEN, shrinkHistory } from '../history.js';
 import type { ResumeState } from '../permission.js';
 import type { PcApproval } from '@pickle/pc-protocol';
@@ -163,11 +163,45 @@ export function snapshot(s: State, o: { peer: boolean; others: ToolResults; vaul
   const out = { messages: [], state: { seq: 0, resultFiles: [], flags: {}, stepCount: 0 } } as unknown as ResumeState;
   for (const [key, field] of entries) field.keep?.write(out, s[key], o);
   // 화면에서 읽은 것은 저장하지 않는다.
-  if (o.others.length > 0) out.results = o.others.map((r) => (isScreenTool(r.call.name) ? { call: r.call, ok: r.ok, text: SCREEN_HIDDEN } : r));
+  if (o.others.length > 0) out.results = hideResults(o.others);
   if (o.vaultMark) out.state.vaultMark = o.vaultMark;
   if (o.pc) out.pc = o.pc;
   if (o.onPc) out.state.onPc = true;
   return out;
+}
+
+/** 저장하는 결과에서 화면에서 읽은 것을 가린다. */
+export const hideResults = (results: ToolResults): ToolResults => results.map((r) => (isScreenTool(r.call.name) ? { call: r.call, ok: r.ok, text: SCREEN_HIDDEN } : r));
+
+/** 채널에 싣는 꼴이 상태와 다른 값: JSON 으로 옮겨지는 꼴로 바꾼다. */
+const CODECS: Partial<Record<keyof Fields, { to: (v: never) => unknown; from: (v: never) => unknown }>> = {
+  files: {
+    to: (v: ResultFiles) => v.list(),
+    from: (v: ResultFile[]) => {
+      const files = new ResultFiles();
+      files.restore(v);
+      return files;
+    },
+  },
+  changedAt: { to: (v: Date | null) => v?.toISOString() ?? null, from: (v: string | null) => (v ? new Date(v) : null) },
+};
+
+const savedKeys = entries.filter(([, field]) => field.keep).map(([key]) => key);
+
+/** graph 엔진의 채널: `saved` 값과, 대기를 건너야 하는 `resume.results`·`resume.pc`·`resume.state.vaultMark`. */
+export const CHANNELS: string[] = [...savedKeys, 'results', 'pc', 'vaultMark'];
+
+export function channelsOf(s: State, o: { others: ToolResults; vaultMark?: VaultMark; pc?: ResumeState['pc'] }): Record<string, unknown> {
+  const out: Record<string, unknown> = { results: o.others, pc: o.pc ?? null, vaultMark: o.vaultMark ?? null };
+  for (const key of savedKeys) out[key] = CODECS[key] ? CODECS[key].to(s[key] as never) : s[key];
+  return out;
+}
+
+/** 채널 값을 `tasks.resume` 과 같은 꼴로 되돌린다: 복원 코드(`restore.ts`)를 두 엔진이 같이 쓴다. */
+export function fromChannels(values: Record<string, unknown>, o: { peer: boolean; onPc: boolean }): ResumeState {
+  const s = freshState() as Record<keyof Fields, unknown>;
+  for (const key of savedKeys) s[key] = CODECS[key] ? CODECS[key].from(values[key] as never) : values[key];
+  return snapshot(s as State, { ...o, others: (values.results as ToolResults | null) ?? [], vaultMark: (values.vaultMark as VaultMark | null) ?? undefined, pc: (values.pc as ResumeState['pc']) ?? undefined });
 }
 
 /** 저장한 값 가운데 `pick` 이 고른 것을 상태에 되살린다. */

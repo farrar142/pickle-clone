@@ -156,6 +156,8 @@ jobs:
           wait "$lint"
       # 이미 지었으니 의존 순서가 필요 없다 — 가장 긴 worker 가 앞 패키지를 기다리지 않는다.
       - run: pnpm -r --no-sort test
+      - name: 작업 루프 — graph 엔진
+        run: pnpm --filter @pickle/worker test:graph
       # 진짜 vault-node 를 띄워 키 생성 → 로그인 저장 → 가짜 사이트 로그인까지 잇는다.
       - name: 로그인 e2e
         run: deploy/vault-node/test.sh pnpm test:vault-e2e

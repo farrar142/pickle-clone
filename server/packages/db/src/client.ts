@@ -35,3 +35,13 @@ export async function isPcTask(db: Db, taskId: string): Promise<boolean> {
   const [t] = await db.select({ pc: tasks.pcTask }).from(tasks).where(eq(tasks.id, taskId));
   return t?.pc === true;
 }
+
+/** 연결 하나를 쥐고, 그 연결에 묶은 Db 를 함께 준다: 그 Db 의 트랜잭션에 `client` 로 보낸 질의가 함께 실린다. */
+export async function withConnection<T>(db: Db, fn: (bound: Db, client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await (db as Db & { $client: pg.Pool }).$client.connect();
+  try {
+    return await fn(drizzle(client, { schema }), client);
+  } finally {
+    client.release();
+  }
+}

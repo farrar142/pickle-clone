@@ -11,6 +11,7 @@ import { isPcModeTool, offerPcResume, PC_BUSY_OFFER_MS, redactPcInput, runPcTool
 import { spendApproval, spendOnPress } from '../purchase.js';
 import { hostOfUrl } from '../peerTask.js';
 import { markTask, readNow, readsOutside } from '../marks.js';
+import { dropCheckpoints } from '../graph/rows.js';
 import { shrinkHistory } from '../history.js';
 import { openWait, DEFAULT_PERMISSION_LIMITS } from '../permission.js';
 import { LOOK_UPS_PER_RUN, LOOK_UP_LIMIT_TEXT, lookUpCount } from '../schedule/taskRun.js';
@@ -26,7 +27,7 @@ import type { Desk } from './desk.js';
 import { guard } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
 import { snapshot, type State, type ToolResults } from './state.js';
-import { inputWait, waitFor } from './wait.js';
+import { cardPause, inputWait } from './wait.js';
 
 /** 확인 카드 때문에 같은 응답에서 실행하지 않은 호출에 주는 글. */
 const AFTER_CONFIRM_TEXT = '카드를 넣는 곳의 확인을 먼저 받느라 실행하지 않았다.';
@@ -80,7 +81,7 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     else results.push(ran.result);
   }
   if (!confirm) s.messages.push(toolResultMessage(results));
-  else if (!(await waitFor(d, s, confirm.call, inputWait(d, confirm.request), results))) return 'end';
+  else return d.suspend(cardPause(d, s, confirm.call, inputWait(d, confirm.request), results, () => afterBatch(d, s)));
   return afterBatch(d, s);
 }
 
@@ -94,7 +95,11 @@ async function moveToPc(d: Desk, s: State, index: number, results: ToolResults):
   const { db, taskId, userId } = d;
   const state = snapshot(s, { peer: d.peer, others: [], vaultMark: d.vaultMark() }).state;
   const moved: Handoff = { provider: d.provider, messages: shrinkHistory(s.messages), calls: s.pending.slice(index), ...(results.length > 0 ? { doneResults: results } : {}), moved: state };
-  await db.update(tasks).set({ pcTask: true, handoff: moved, resume: null }).where(eq(tasks.id, taskId));
+  await db.transaction(async (tx) => {
+    await tx.update(tasks).set({ pcTask: true, handoff: moved, resume: null }).where(eq(tasks.id, taskId));
+    // graph 엔진의 이어 갈 자리도 옮기기 전의 것이다.
+    await dropCheckpoints(tx, taskId);
+  });
   if (await transitionTask(db, taskId, 'queued')) {
     await d.patch([{ op: 'replace', path: '/status', value: 'queued' }]);
     await d.deps.pcQueue!.enqueue(taskId, userId);
@@ -190,30 +195,45 @@ async function fill(d: Desk, s: State, call: AgentCall): Promise<VaultFillOutcom
 }
 
 /** PC 를 기다리며 호출을 내려놓는다. */
-async function waitForPc(d: Desk, s: State, held: { call: AgentCall; seq: number; rest: AgentCall[] }, wait: PcWait, results: ToolResults): Promise<Step> {
-  const { db, redis, userId, taskId } = d;
+function waitForPc(d: Desk, s: State, held: { call: AgentCall; seq: number; rest: AgentCall[] }, wait: PcWait, results: ToolResults): Promise<Step> {
+  const { redis, userId, taskId } = d;
   // 기다림 줄은 따로 센다: 내려놓은 호출의 순번은 PC 가 같은 일인지 보는 값이라 비워 둔다.
   s.seq += 1;
-  const limits = { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission, holdSeconds: wait.holdSeconds };
-  const resume = snapshot(s, { peer: d.peer, others: results, vaultMark: d.vaultMark(), pc: held, onPc: d.pcMode });
-  const asked = await openWait({ db, redis }, limits, { userId, taskId, taskCardId: d.card.id, callId: held.call.id, resume, now: d.now(), noContainer: true }, {
-    request: { kind: 'pc', pc: wait.data, emoji: '💻', title: wait.title, rows: wait.rows, options: wait.options },
-    createCard: (tx, requestId) => {
-      const state: PermissionCardState = { requestId, emoji: '💻', title: wait.title, ...openCardView(wait), status: 'open', answerText: null, answeredBy: null };
-      const pc = wait.data.type === 'approve' ? { ...wait.data.request, ...(wait.data.explain ? { explain: wait.data.explain } : {}) } : undefined;
-      return createPermissionCardTx(tx, { userId, taskId, requestId, state: { ...state, ...(pc ? { pc } : {}) } });
-    },
-    step: { tool: 'pc_wait', label: wait.stepLabel, input: {} },
-    waitingLabel: wait.waitingLabel,
-  });
-  if ('error' in asked) {
+  return d.suspend({
+    kind: 'pc',
+    callId: held.call.id,
+    others: results,
+    pc: held,
     // 그만두거나 바꾸라는 말이 먼저 왔다.
-    s.messages.push(toolResultMessage([...results, ...[held.call, ...held.rest].map((call) => ({ call, ok: false, text: asked.error }))]));
-    return afterBatch(d, s);
-  }
-  await d.follow();
-  await publishStatus(redis, userId, null);
-  if (wait.data.type === 'busy') setTimeout(() => void offerPcResume({ db, redis }, asked.requestId).catch((e) => console.error('[worker] 「지금 이어서」 더하기 실패', e)), d.deps.pc?.busyOfferMs ?? PC_BUSY_OFFER_MS).unref();
-  if (!wait.quiet) void d.push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: wait.title }).catch(() => {});
-  return 'end';
+    refused: async (error) => {
+      s.messages.push(toolResultMessage([...results, ...[held.call, ...held.rest].map((call) => ({ call, ok: false, text: error }))]));
+      return afterBatch(d, s);
+    },
+    open: async (io) => {
+      const limits = { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission, holdSeconds: wait.holdSeconds };
+      const resume = snapshot(s, { peer: d.peer, others: results, vaultMark: d.vaultMark(), pc: held, onPc: d.pcMode });
+      const asked = await openWait({ db: io.db, redis }, limits, { userId, taskId, taskCardId: d.card.id, callId: held.call.id, resume, keep: io.keep, now: d.now(), noContainer: true }, {
+        request: { kind: 'pc', pc: wait.data, emoji: '💻', title: wait.title, rows: wait.rows, options: wait.options },
+        createCard: (tx, requestId) => {
+          const state: PermissionCardState = { requestId, emoji: '💻', title: wait.title, ...openCardView(wait), status: 'open', answerText: null, answeredBy: null };
+          const pc = wait.data.type === 'approve' ? { ...wait.data.request, ...(wait.data.explain ? { explain: wait.data.explain } : {}) } : undefined;
+          return createPermissionCardTx(tx, { userId, taskId, requestId, state: { ...state, ...(pc ? { pc } : {}) } });
+        },
+        step: { tool: 'pc_wait', label: wait.stepLabel, input: {} },
+        waitingLabel: wait.waitingLabel,
+      });
+      if ('error' in asked) return { refused: asked.error };
+      return {
+        requestId: asked.requestId,
+        hold: async () => {
+          const { db } = d;
+          await d.follow();
+          await publishStatus(redis, userId, null);
+          if (wait.data.type === 'busy') setTimeout(() => void offerPcResume({ db, redis }, asked.requestId).catch((e) => console.error('[worker] 「지금 이어서」 더하기 실패', e)), d.deps.pc?.busyOfferMs ?? PC_BUSY_OFFER_MS).unref();
+          if (!wait.quiet) void d.push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: wait.title }).catch(() => {});
+          return null;
+        },
+      };
+    },
+  });
 }

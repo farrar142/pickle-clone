@@ -17,6 +17,8 @@ import { followRun, computerRunsOfDay, automationHeading, runHeading, runOrigin,
 import type { ResumeState } from '../permission.js';
 import type { BusyWait, Handoff, TaskDeps } from '../task.js';
 import { ComputerOpenError, DEFAULT_LOGIN_STATE_SAVE_MS, DEFAULT_MAX_STEPS, DEFAULT_STALL_MS, DEFAULT_START_STALL_MS, JUDGE_WAIT_MS, StalledError, StartStalledError, withStall } from './base.js';
+import { waitHere, type Pause } from './pause.js';
+import type { Step } from './route.js';
 import type { State } from './state.js';
 
 export type Desk = NonNullable<Awaited<ReturnType<typeof openDesk>>>;
@@ -83,6 +85,8 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
     /** 이 PC 가 내 탭을 다룰 수 있는가. 작업 중에 PC 를 고를 수 있어 프롬프트를 만들 때마다 다시 본다. */
     pcTabs: 'none' as PcTabsSupport,
     feature: null as unknown as Awaited<ReturnType<typeof loadTaskTools>>,
+    /** 사람을 기다리려 멈춘다. graph 엔진은 바꿔 끼운다. */
+    suspend: (p: Pause): Promise<Step> => waitHere(d.db, p),
 
     patch: (ops: Parameters<typeof patchCard>[2]['ops']) => patchCard(db, redis, { userId, cardId: card.id, ops }),
     // 부탁 작업의 알림은 고정 문구다: 답·화면의 글을 싣지 않는다.
@@ -113,7 +117,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
       }
     },
     /** 컨테이너를 새로 띄워도 이어지는 값 가리기 표시. */
-    vaultMark: (): VaultMark | undefined => (d.session?.vault ? d.session.vault.mark() : resumeRequestId ? resume?.state.vaultMark : undefined),
+    vaultMark: (): VaultMark | undefined => (d.session?.vault ? d.session.vault.mark() : resumeRequestId ? d.resume?.state.vaultMark : undefined),
     noStepYet: async (): Promise<boolean> => (await db.select({ seq: taskSteps.seq }).from(taskSteps).where(eq(taskSteps.taskId, taskId)).limit(1)).length === 0,
     /** 새 컨테이너로 다시 해도 되면 true. 이미 단계를 했으면 주문이 두 번 나갈 수 있어 하지 않는다. */
     restart: async (at: string): Promise<boolean> => {
@@ -134,7 +138,7 @@ export async function openDesk(deps: TaskDeps, taskId: string, resumeRequestId: 
       try {
         const opened = await withStall(stallMs, 'open', () => deps.computer.open({ taskId, userId, ...(busy && !d.running ? { busyWaitMs: 0 } : {}) }));
         // 컨테이너를 새로 띄워도 값 가리기·화면 사진 거절은 이어진다.
-        if (resume?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(resume.state.vaultMark);
+        if (d.resume?.state.vaultMark && resumeRequestId) opened.vault?.restoreMark(d.resume.state.vaultMark);
         if (request?.kind === 'vault') opened.vault?.blockScreenshot();
         if (!peer && deps.loginStates && opened.vault) {
           // 되살린 로그인은 사이트에서 누른 것과 같이 센다(명세 §7).

@@ -4,7 +4,7 @@
  */
 import { eq } from 'drizzle-orm';
 import { BrowserToolError } from '@pickle/computer';
-import { permissionRequests, pickles } from '@pickle/db';
+import { permissionRequests, pickles, type Db } from '@pickle/db';
 import { ASK_PERMISSION, COMPUTER_CLOSED_TEXT, INPUT_ALONE_TEXT, logFailure, parsePermissionInput, parseRequestCodeInput, parseRequestSecretInput, parseTakeoverInput, PERMISSION_ALONE_TEXT, permissionResultText, strictAutonomy, TAKEOVER_ALONE_TEXT, TAKEOVER_CHANGED_TEXT, TAKEOVER_DISMISSED_TEXT, TAKEOVER_DONE_CLOSING_TEXT, TAKEOVER_DONE_TEXT, TAKEOVER_REFUSED_TEXT, TAKEOVER_TIMEOUT_TEXT, toolResultMessage, TRUNCATED_CALL_TEXT, type AgentCall } from '@pickle/agent';
 import { closeTakeover, declinesOption, publishStatus } from '@pickle/events';
 import type { VaultRequestData } from '@pickle/vault';
@@ -18,7 +18,9 @@ import { redactDeep } from '../redact.js';
 import { withSiteRow } from '../siteRow.js';
 import { INTERRUPTED_CALL_TEXT } from '../texts.js';
 import { transitionTask } from '../taskState.js';
-import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps } from '../takeover.js';
+import { awaitTakeover, CLOSING_MS, endTakeover, forgetLive, openTakeover, type LiveDeps, type OpenedTakeover, type TakeoverTarget } from '../takeover.js';
+import type { ComputerSession } from '../computer.js';
+import type { Pause } from './pause.js';
 import { TakeoverLostError } from './base.js';
 import type { Desk } from './desk.js';
 import { currentHost } from './guard.js';
@@ -29,7 +31,7 @@ const ACCESS_REMINDED = 'access-off';
 const ACCESS_FIRST_TEXT = '허락 카드를 띄우지 않았다. 카드·연결 접근이 꺼져 있어 저장한 카드를 쓸 수 없다. request_access 를 먼저 부르고, 접근이 켜지면 허락을 묻는다.';
 
 /** 대기를 여는 데 필요한 것. */
-export type Prepared = { open: (base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean };
+export type Prepared = { open: (db: Db, base: WaitInput) => Promise<Opened>; opened: () => Promise<void>; title: string; input: boolean; code?: boolean };
 
 const limitsOf = (d: Desk) => ({ ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission });
 
@@ -82,7 +84,7 @@ export async function applyAnswer(d: Desk, s: State, request: typeof permissionR
 
 export function inputWait(d: Desk, request: InputRequest): Prepared {
   return {
-    open: (base) => askInput({ db: d.db, redis: d.redis }, limitsOf(d), { ...base, request }),
+    open: (db, base) => askInput({ db, redis: d.redis }, limitsOf(d), { ...base, request }),
     opened: async () => d.session?.vault?.blockScreenshot(),
     title: inputTitle(request),
     input: true,
@@ -150,10 +152,10 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
   const input = peer ? { ...sited, rows: [{ label: '부탁', value: task.title ?? '부탁' }, ...sited.rows.filter((r) => r.label.trim() !== '부탁')] } : sited;
   if (peer) s.askedHosts[call.id] = await currentHost(d, s);
   return {
-    open: async (base) => {
+    open: async (conn, base) => {
       // 통화에서 시작한 작업은 카드에도 실제로 쓴 수준을 남긴다.
       const [p] = task.fromCallId ? await db.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, userId)) : [];
-      return askPermission({ db, redis }, limitsOf(d), { ...base, input, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
+      return askPermission({ db: conn, redis }, limitsOf(d), { ...base, input, asksBefore: s.askBase, ...(peer ? { autonomy: 'ask_always' } : task.fromCallId ? { autonomy: strictAutonomy(p?.autonomy) } : {}) });
     },
     opened: async () => {
       if (peer || runId) return;
@@ -166,61 +168,78 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
 }
 
 /**
- * 대기를 열고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과).
- * false 면 job 을 끝낸다: 작업은 대기에 남고 답이 오면 재개 job 이 잇는다.
+ * 허락·입력 카드를 띄우고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과). 이은 뒤 `then` 으로 간다.
+ * 컨테이너를 쥐지 못하거나 내렸으면 job 을 끝낸다: 작업은 대기에 남고 답이 오면 재개 job 이 잇는다.
  */
-export async function waitFor(d: Desk, s: State, call: AgentCall, prepared: Prepared, others: ToolResults): Promise<boolean> {
+export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared, others: ToolResults, then: () => Step | Promise<Step>): Pause {
   const { db, redis, userId, taskId, task, deps, now } = d;
   const answered = (ok: boolean, text: string) => s.messages.push(toolResultMessage([...others, { call, ok, text }]));
-  const limits = limitsOf(d);
-  const askedAt = now();
-  const asked = await prepared.open({
-    userId,
-    taskId,
-    taskCardId: d.card.id,
+  return {
+    kind: 'card',
     callId: call.id,
-    resume: snapshot(s, { peer: d.peer, others, vaultMark: d.vaultMark(), onPc: d.pcMode }),
-    now: askedAt,
-    noContainer: !d.session,
-  });
-  if ('error' in asked) {
-    s.limitRefused ||= asked.limit === true;
-    return (answered(false, asked.error), true);
-  }
-  await prepared.opened();
-  await d.follow();
-  await publishStatus(redis, userId, null);
-  // 기다림을 늦추지 않게 발송은 따로 둔다.
-  void d.push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}), ...(prepared.code ? { ttlMs: asked.holdUntil.getTime() - now().getTime() } : {}) }).catch(() => {});
-  // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
-  if (!asked.held) return false;
-  deps.onHeld?.();
-  let closedBy: 'yield' | 'timeout' | undefined;
-  const session = d.session!;
-  const resumed = await awaitAnswer(
-    { db, redis },
-    { userId, taskId, requestId: asked.requestId, startedAt: s.startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session.alive?.bind(session), onRelease: (why) => (closedBy = why) },
-  );
-  // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다. 인증번호 카드는 화면과 함께 만료된다.
-  if (!resumed) {
-    if (prepared.code && (await expireCode({ db, redis }, { userId, taskId, requestId: asked.requestId, now: now(), ...(closedBy ? { closedBy } : {}) }))) {
-      await deps.resumeQueue?.enqueueResume?.(taskId, userId, asked.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId }, e));
-    }
-    return false;
-  }
-  s.startedAt = resumed.startedAt;
-  s.declined = s.gaveUp = false;
-  const [request] = await db.select().from(permissionRequests).where(eq(permissionRequests.id, asked.requestId));
-  const result = await applyAnswer(d, s, request!, { resumed: false });
-  await d.patch([
-    ...(await d.whileOpen(await d.retitle())),
-    { op: 'replace', path: '/status', value: 'running' },
-    { op: 'replace', path: '/startedAt', value: s.startedAt.toISOString() },
-  ]);
-  await d.follow();
-  await publishStatus(redis, userId, task.title ?? null);
-  answered(true, result.text);
-  return true;
+    others,
+    refused: async (error, limit) => {
+      s.limitRefused ||= limit;
+      answered(false, error);
+      return then();
+    },
+    open: async (io) => {
+      const limits = limitsOf(d);
+      const askedAt = now();
+      const asked = await prepared.open(io.db, {
+        userId,
+        taskId,
+        taskCardId: d.card.id,
+        callId: call.id,
+        resume: snapshot(s, { peer: d.peer, others, vaultMark: d.vaultMark(), onPc: d.pcMode }),
+        keep: io.keep,
+        now: askedAt,
+        noContainer: !d.session,
+      });
+      if ('error' in asked) return { refused: asked.error, limit: asked.limit };
+      return {
+        requestId: asked.requestId,
+        hold: async () => {
+          await prepared.opened();
+          await d.follow();
+          await publishStatus(redis, userId, null);
+          // 기다림을 늦추지 않게 발송은 따로 둔다.
+          void d.push.sendPermissionRequest({ userId, requestId: asked.requestId, taskId, cardId: asked.cardId, title: prepared.title, ...(prepared.input ? { input: true } : {}), ...(prepared.code ? { ttlMs: asked.holdUntil.getTime() - now().getTime() } : {}) }).catch(() => {});
+          // 컨테이너를 쥐지 않는 대기: job 을 끝내고 답이 오면 재개 job 이 잇는다.
+          if (!asked.held) return null;
+          deps.onHeld?.();
+          let closedBy: 'yield' | 'timeout' | undefined;
+          const session = d.session!;
+          const resumed = await awaitAnswer(
+            { db, redis },
+            { userId, taskId, requestId: asked.requestId, startedAt: s.startedAt, askedAt, holdUntil: asked.holdUntil, pollMs: limits.pollMs, now, stop: deps.stop, alive: session.alive?.bind(session), onRelease: (why) => (closedBy = why) },
+          );
+          // 이어 갈 수 없다: 작업은 허락 대기에 남고 컴퓨터만 내린다. 인증번호 카드는 화면과 함께 만료된다.
+          if (!resumed) {
+            if (prepared.code && (await expireCode({ db, redis }, { userId, taskId, requestId: asked.requestId, now: now(), ...(closedBy ? { closedBy } : {}) }))) {
+              await deps.resumeQueue?.enqueueResume?.(taskId, userId, asked.requestId).catch((e) => logFailure('resume_enqueue_failed', { userId, taskId }, e));
+            }
+            return null;
+          }
+          return async () => {
+            s.startedAt = resumed.startedAt;
+            s.declined = s.gaveUp = false;
+            const [request] = await db.select().from(permissionRequests).where(eq(permissionRequests.id, asked.requestId));
+            const result = await applyAnswer(d, s, request!, { resumed: false });
+            await d.patch([
+              ...(await d.whileOpen(await d.retitle())),
+              { op: 'replace', path: '/status', value: 'running' },
+              { op: 'replace', path: '/startedAt', value: s.startedAt.toISOString() },
+            ]);
+            await d.follow();
+            await publishStatus(redis, userId, task.title ?? null);
+            answered(true, result.text);
+            return then();
+          };
+        },
+      };
+    },
+  };
 }
 
 /** 묻기 단계: 허락·입력 호출은 혼자여야 연다. */
@@ -235,7 +254,7 @@ export async function ask(d: Desk, s: State): Promise<Step> {
   else {
     const prepared = await prepareWait(d, s, call);
     if ('error' in prepared) refuse(prepared.error);
-    else if (!(await waitFor(d, s, call, prepared, []))) return 'end';
+    else return d.suspend(cardPause(d, s, call, prepared, [], () => 'think'));
   }
   return 'think';
 }
@@ -249,18 +268,15 @@ export async function takeover(d: Desk, s: State): Promise<Step> {
   const refuse = (text: string) => s.messages.push(toolResultMessage([...others, { call: handOver, ok: false, text }]));
   if (await d.heard()) refuse(INTERRUPTED_CALL_TEXT);
   else if (s.truncated) refuse(TRUNCATED_CALL_TEXT);
-  else if (!(await takeOver(d, s, d.deps.live!, handOver, others))) return 'end';
+  else return takeOver(d, s, d.deps.live!, handOver, others);
   return 'think';
 }
 
-/**
- * 화면을 사용자에게 넘기고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과).
- * false 면 job 을 끝낸다: 채팅의 그만두라는 말이 작업을 닫았다.
- */
-async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, others: ToolResults): Promise<boolean> {
-  const { db, redis, userId, taskId, task, deps, peer, now } = d;
+/** 화면을 사용자에게 넘기고 답을 `call` 의 결과로 이력에 붙인다(`others` 는 같은 응답의 다른 호출 결과). */
+async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, others: ToolResults): Promise<Step> {
+  const { redis, userId, taskId, task, peer, now } = d;
   const limits = limitsOf(d);
-  const answered = (ok: boolean, text: string) => (s.messages.push(toolResultMessage([...others, { call, ok, text }])), true);
+  const answered = (ok: boolean, text: string): Step => (s.messages.push(toolResultMessage([...others, { call, ok, text }])), 'think');
   const parsed = parseTakeoverInput(call.input);
   if (!parsed.ok) return answered(false, parsed.error);
   if (d.computerGone) return answered(false, COMPUTER_CLOSED_TEXT);
@@ -269,14 +285,36 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
   if (!current || !target || (current.alive && !(await current.alive()))) return answered(false, TAKEOVER_REFUSED_TEXT);
   // 조작 뒤의 화면은 사진으로 보내지 않는다. 표시는 대기에 앞서 이어 갈 이력에 남긴다.
   current.vault?.blockScreenshot();
-  const askedAt = now();
   const reason = await d.redact(parsed.value.reason);
-  const asked = await openTakeover({ db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, resume: snapshot(s, { peer, others, vaultMark: d.vaultMark() }), now: askedAt });
-  if (!asked) return answered(false, TAKEOVER_REFUSED_TEXT);
-  await d.follow();
-  await publishStatus(redis, userId, null);
-  // 기다림을 늦추지 않게 발송은 따로 둔다.
-  void d.push.sendPermissionRequest({ ...asked.push, ...(peer ? { title: `${task.title} · ${asked.push.title}` } : {}), ttlMs: live.holdSeconds * 1000 }).catch(() => {});
+  return d.suspend({
+    kind: 'takeover',
+    callId: call.id,
+    others,
+    refused: async (error) => answered(false, error),
+    open: async (io) => {
+      const askedAt = now();
+      const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, resume: snapshot(s, { peer, others, vaultMark: d.vaultMark() }), keep: io.keep, now: askedAt });
+      if (!asked) return { refused: TAKEOVER_REFUSED_TEXT };
+      return {
+        requestId: asked.requestId,
+        hold: async () => {
+          await d.follow();
+          await publishStatus(redis, userId, null);
+          // 기다림을 늦추지 않게 발송은 따로 둔다.
+          void d.push.sendPermissionRequest({ ...asked.push, ...(peer ? { title: `${task.title} · ${asked.push.title}` } : {}), ttlMs: live.holdSeconds * 1000 }).catch(() => {});
+          const next = await handedOver(d, s, live, { asked, askedAt, target, current, answered });
+          return async () => next;
+        },
+      };
+    },
+  });
+}
+
+/** 넘긴 화면을 기다리고 끝을 처리한다. `end` 면 job 을 끝낸다: 채팅의 그만두라는 말이 작업을 닫았다. */
+async function handedOver(d: Desk, s: State, live: LiveDeps, o: { asked: OpenedTakeover; askedAt: Date; target: TakeoverTarget; current: ComputerSession; answered: (ok: boolean, text: string) => Step }): Promise<Step> {
+  const { db, redis, userId, taskId, task, deps, now } = d;
+  const { asked, askedAt, target, current, answered } = o;
+  const limits = limitsOf(d);
   deps.onHeld?.();
   const { requestId, run, capAt } = asked;
   const ended = await awaitTakeover({ db, redis }, live, { taskId, requestId, capAt, target, pollMs: limits.pollMs, now, stop: deps.stop, alive: current.alive?.bind(current) });
@@ -303,12 +341,12 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
     await d.dropComputer();
     throw new TakeoverLostError('직접 조작을 기다리던 화면이 닫혔다');
   }
-  if (result === 'cancelled' && !keeps) return false;
+  if (result === 'cancelled' && !keeps) return 'end';
   const closing = result === 'done' && capAt.getTime() - now().getTime() < CLOSING_MS;
   if (failed || closing || result === 'timeout') await d.dropComputer();
   // 기다린 시간은 경과 시간에서 뺀다.
   s.startedAt = new Date(s.startedAt.getTime() + (now().getTime() - askedAt.getTime()));
-  if (!(await transitionTask(db, taskId, 'running', { startedAt: s.startedAt }))) return false;
+  if (!(await transitionTask(db, taskId, 'running', { startedAt: s.startedAt }))) return 'end';
   await d.patch([
     { op: 'replace', path: '/status', value: 'running' },
     { op: 'replace', path: '/startedAt', value: s.startedAt.toISOString() },
