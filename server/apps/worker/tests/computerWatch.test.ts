@@ -15,7 +15,7 @@ import type { ComputerProvider, ComputerSession } from '../src/computer.js';
 import { runAutomationJob as runJob, type Features } from '../src/feature.js';
 import { sweepOrphanComputers } from '../src/recovery.js';
 import { scheduleSeat } from '../src/slots.js';
-import { COMPUTER_EVERY_TEXT, runWatchJob, WATCH_RUNS_PER_DAY } from '../src/watch/computerCheck.js';
+import { runWatchJob, WATCH_RUNS_PER_DAY } from '../src/watch/computerCheck.js';
 import { opened, pageReader } from '../src/watch/computerReader.js';
 import { takeExtract } from '../src/watch/feature.js';
 import { FakePageFetcher } from '../src/watch/pageFetcher.js';
@@ -198,12 +198,21 @@ describe('작업 컴퓨터로 지켜보기', () => {
     expect(await row(a.id)).toMatchObject({ state: 'on', method: 'computer', leaseUntil: null, nextCheckAt: new Date(now + 3 * HOUR) });
     expect([computer.opened, computer.closed, computer.site.submits]).toEqual([[a.id], [a.id], 1]);
     expect(await blocks(userId)).toEqual([]);
-    expect((await said(userId)).at(-1)).toEqual({ text: `${COMPUTER_EVERY_TEXT}: 「내 값」` });
+    // 첫 확인의 말풍선 하나가 읽은 값과 컴퓨터의 주기를 함께 말한다.
+    expect(await said(userId)).toEqual([{ text: '자동화 「내 값」\n지금 글 「a」, 작업 컴퓨터로 봐야 해서 3시간마다 확인해요', automationId: a.id, external: true }]);
 
     computer.site.value = 'b';
     await round(userId, a.id);
     expect((await said(userId)).at(-1)!.text).toContain('「b」');
     expect(JSON.stringify([await said(userId), scripted.seen])).not.toContain(PASSWORD);
+  });
+
+  it('컴퓨터의 첫 확인이 실패하면 3시간이 아니라 1분 뒤 다시 본다', async () => {
+    const { userId } = await user();
+    const a = await make(userId);
+    computer.site.value = '';
+    await round(userId, a.id, 60_000);
+    expect(await row(a.id)).toMatchObject({ state: 'on', baselineAt: null, nextCheckAt: new Date(now + 60_000) });
   });
 
   it('아이디를 먼저 묻는 화면도 로그인한다', async () => {

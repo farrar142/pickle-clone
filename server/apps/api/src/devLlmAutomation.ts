@@ -46,7 +46,8 @@ function change(said: string, system: string): Block[] | null {
   const verb = /자동화.*(멈춰|다시 켜|지워|바꿔)/.exec(said)?.[1];
   if (!verb) return null;
   const rows = [...system.matchAll(/^\[자동화 ([^\]]+)\] 「(.*?)」 · /gm)].map((m) => ({ id: m[1]!, title: m[2]! }));
-  const named = rows.filter((x) => said.includes(x.title));
+  const quoted = rows.filter((x) => said.includes(`「${x.title}」`));
+  const named = quoted.length ? quoted : rows.filter((x) => said.includes(x.title));
   const picked = rows.length === 1 ? rows : named;
   if (picked.length !== 1) return [{ type: 'text', text: rows.length ? `어느 자동화인가요?\n${rows.map((x) => `- 「${x.title}」`).join('\n')}` : '자동화가 없어요.' }];
   const base = { id: picked[0]!.id, quote: said };
@@ -76,9 +77,17 @@ function judge(prompt: string): string {
   return JSON.stringify({ matches });
 }
 
-/** 구조화 데이터가 없는 페이지의 값 뽑기: 글에 있는 첫 「…원」. 값 말고는 뽑지 않는다. */
-function extract(prompt: string): string {
-  const won = /([\d,]+)원/.exec(prompt.split('페이지 글:')[1] ?? '')?.[1];
+/**
+ * 구조화 데이터가 없는 페이지의 값 뽑기. 값은 글의 첫 「…원」, 재고는 「품절」·「구매 가능」·「재고 있음」, 글은 페이지 글 앞 200자,
+ * 목록은 첫 줄(제목)을 뺀 줄들(한 줄뿐이면 그 줄).
+ */
+function extract(prompt: string, system: string): string {
+  const page = (prompt.split('페이지 글:')[1] ?? '').trim().replace(/^「|」$/g, '');
+  const lines = page.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (system.includes('"inStock"')) return JSON.stringify({ inStock: /품절/.test(page) ? false : /구매 가능|재고 있음/.test(page) ? true : null });
+  if (system.includes('"items"')) return JSON.stringify({ items: lines.length > 1 ? lines.slice(1, 21) : lines.length ? lines : null });
+  if (system.includes('"value"')) return JSON.stringify({ value: lines.join(' ').slice(0, 200) || null });
+  const won = /([\d,]+)원/.exec(page)?.[1];
   return JSON.stringify(won ? { price: Number(won.replace(/,/g, '')), currency: 'KRW' } : { price: null });
 }
 
@@ -86,7 +95,7 @@ export const automationRules: FeatureRule = (r, said, system, tools) => {
   const reads = system.startsWith('너는 새 메일이 사용자가 말한 조건에') ? judge : system.startsWith('너는 웹 페이지 글에서 정해진 값만 뽑는다') ? extract : null;
   if (reads) {
     const content = r.messages.at(-1)?.content;
-    return [{ type: 'text', text: reads(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n')) }];
+    return [{ type: 'text', text: reads(typeof content === 'string' ? content : (content ?? []).map((b) => (b as { text?: string }).text ?? '').join('\n'), system) }];
   }
   if (!said || !tools.has('create_automation')) return null;
   if (tools.has('update_automation')) {

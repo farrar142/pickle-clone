@@ -37,6 +37,8 @@ export interface Checked {
   pause?: AutomationPausedReason;
   /** 풀릴 때까지 기다린다. null 이면 풀렸다. */
   waiting?: AutomationWaiting | null;
+  /** 지켜보기의 첫 확인에서 읽은 것과 주기. 자동화마다 한 번만 말한다. */
+  first?: string;
   /** 이번에는 보지 못했다(칸 없음·비킴). 기준값을 잡지 않는다. */
   notChecked?: true;
 }

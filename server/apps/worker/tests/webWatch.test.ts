@@ -2,7 +2,7 @@
 import { asc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { automationEvents, automations, automationUsage, messages, scheduleRuns, tasks } from '@pickle/db';
-import { createAutomation, type NewAutomation } from '@pickle/events';
+import { createAutomation, updateAutomation, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type WebTrigger } from '@pickle/protocol';
 import { runAutomationJob, sweepAutomations } from '../src/automation/engine.js';
 import type { FeatureDeps } from '../src/feature.js';
@@ -101,6 +101,68 @@ describe('지켜보기 — 엔진', () => {
     expect((await row(a.id)).nextCheckAt).toEqual(new Date('2026-03-02T15:00:00Z'));
     await takeExtract(deps, await row(a.id));
     expect((await said(userId)).filter((m) => (m.body as { text: string }).text === EXTRACT_LIMIT_TEXT)).toHaveLength(1);
+  });
+
+  const texts = async (userId: string) => (await said(userId)).map((m) => (m.body as { text: string }).text);
+  const only = async (id: string) => e.t.db.delete(automations).where(ne(automations.id, id));
+
+  it('첫 확인의 결과는 읽은 값과 주기를 담은 말풍선 하나이고, 다시 켠 뒤에는 되풀이하지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    show(60_000);
+    const a = await make(userId, { action: 'notify' });
+    await only(a.id);
+    await check(60_000);
+    expect((await said(userId)).map((m) => m.body)).toEqual([{ text: '자동화 「할 일」\n지금 값 「60,000원」, 1시간마다 확인해요', automationId: a.id, external: true }]);
+    await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'paused' }, deps.now());
+    await updateAutomation(e.t.db, e.redis, { userId, id: a.id, state: 'on' }, deps.now());
+    await check(60_000);
+    expect((await row(a.id)).baselineAt).toEqual(new Date(now));
+    expect(await texts(userId)).toHaveLength(1);
+  });
+
+  it('첫 확인에서 벌써 조건이 맞으면 알림에 주기를 붙인다', async () => {
+    const userId = await newSettingUser(e);
+    show(40_000);
+    const a = await make(userId, { action: 'notify', trigger: { type: 'web', url: URL, watch: 'price', below: 50_000 } });
+    await only(a.id);
+    await check(60_000);
+    expect(await texts(userId)).toEqual([`자동화 「할 일」\n지금 값: 「40,000원」\n${URL}\n1시간마다 확인해요`]);
+  });
+
+  it.each([
+    ['읽을 수 없는 페이지', () => fetcher.page(URL, '<main><p>글</p></main>'), 3, 'unreadable', '다른 주소로 다시 부탁해 주세요'],
+    ['없는 주소', () => void fetcher.pages.delete(URL), 2, 'gone', '맞는 주소로 다시 부탁해 주세요'],
+  ])('%s: 첫 확인은 1분 뒤 다시 하고 멈춘 까닭과 할 일을 말한다', async (_, serve, times, reason, hint) => {
+    const userId = await newSettingUser(e);
+    serve();
+    value = 0; // 읽는 모델이 값을 못 뽑는다.
+    const a = await make(userId, { action: 'notify' });
+    await only(a.id);
+    await check(60_000);
+    for (let n = 1; n < times; n++) {
+      expect(await row(a.id)).toMatchObject({ state: 'on', nextCheckAt: new Date(now + 60_000) });
+      await check(60_000);
+    }
+    expect(await row(a.id)).toMatchObject({ state: 'paused', pausedReason: reason });
+    expect((await texts(userId)).at(-1)).toContain(hint);
+  });
+
+  it('바깥이 바쁘다고 한 첫 확인은 1분으로 당기지 않는다', async () => {
+    const userId = await newSettingUser(e);
+    fetcher.pages.set(URL, { ok: true, status: 429, url: URL, contentType: 'text/html', text: '' });
+    const a = await make(userId);
+    await only(a.id);
+    await check(60_000);
+    expect((await row(a.id)).nextCheckAt!.getTime()).toBeGreaterThan(now + 3_600_000);
+  });
+
+  it('제목은 사이트와 보는 것이고, 같은 이름은 번호로 가른다', async () => {
+    const userId = await newSettingUser(e);
+    const first = await make(userId, { title: undefined });
+    const second = await make(userId, { title: undefined, trigger: { type: 'web', url: `${URL}?b`, watch: 'price', below: 1000 } });
+    const cycle = await make(userId, { title: undefined, instruction: '평일마다 아침 9시에 뉴스 정리해 줘', trigger: { type: 'cycle', every: 'weekdays', time: '09:00' } });
+    expect([first.title, second.title, cycle.title]).toEqual(['shop.test · 값', 'shop.test · 값 2', '뉴스 정리해 줘']);
+    expect(first.instruction).toBe('값 내리면 주문 화면 열어 줘');
   });
 
   it('PAGE_FETCHER_URL 이 없으면 확인하는 쪽이 없다', () => {

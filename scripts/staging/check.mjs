@@ -28,7 +28,7 @@ const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filt
 const PREFIX = env.STAGING_USER_PREFIX || 'check';
 const HOLD_SECONDS = Number(env.STAGING_HOLD_SECONDS || 30);
 // 전체 한도에서 마지막 항목(비밀 값 뒤지기)의 몫을 남긴다. 앞 항목이 한도에 걸려도 뒤지기는 돈다.
-const DEADLINE_SECONDS = Number(env.STAGING_DEADLINE_SECONDS || 240);
+const DEADLINE_SECONDS = Number(env.STAGING_DEADLINE_SECONDS || 300);
 const LEAKS_SECONDS = Math.min(25, DEADLINE_SECONDS / 2);
 let signal = AbortSignal.timeout((DEADLINE_SECONDS - LEAKS_SECONDS) * 1000);
 const run = Date.now().toString(36);
