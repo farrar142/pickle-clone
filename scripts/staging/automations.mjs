@@ -43,7 +43,7 @@ const pushOf = (c, from, id, what) => c.next(from, (f) => f.type === 'push' && f
 /** 채팅으로 만들고 「만든 말풍선」을 받는다. `since` 는 부탁하기 전 위치다. 첫 확인의 말은 만들자마자 올 수 있어 여기서부터 찾는다. */
 async function make(c, line, kind) {
   const since = c.say(line);
-  const made = await bubble(c, since, (b) => b.automationCard === 'made' && b.text.includes(line), `「${line}」 만든 말풍선`);
+  const made = await bubble(c, since, (b) => b.automationCard === 'made', `「${line}」 만든 말풍선`);
   const found = (await list(c)).find((a) => a.id === made.automationId);
   check(found && found.triggerType === kind && found.state === 'on', `「${line}」 이 ${kind} 자동화가 아니다: ${found?.triggerType} ${found?.state}`);
   return { ...found, since };
@@ -147,7 +147,7 @@ async function connected(c, { api, signal, account, run }) {
   await c.created(asked, 'connect-card', () => true, '연결 카드');
   check((await list(c)).length === 0, '연결 전에 자동화가 만들어졌다');
   const origin = await google(c, { api, signal, account });
-  const later = await bubble(c, asked, (b) => b.automationCard === 'made' && b.text.includes(line), '연결 뒤의 만든 말풍선');
+  const later = await bubble(c, asked, (b) => b.automationCard === 'made', '연결 뒤의 만든 말풍선');
   const mail = (await list(c)).find((a) => a.id === later.automationId);
   check(mail?.triggerType === 'mail' && mail.state === 'on', '연결 뒤의 메일 자동화가 없다');
   const put = async (path, body) => {

@@ -275,7 +275,7 @@ describe('자동화와 연결', () => {
     expect(await list(userId)).toMatchObject([{ instruction: '새 메일이 오면 알려 줘', state: 'on' }]);
     const said = await bodies(userId);
     expect(said).toHaveLength(2);
-    expect(said[1]).toMatch(/^자동화를 켰어요: 새 메일이 오면 알려 줘/);
+    expect(said[1]).toMatch(/^자동화를 켰어요: 새 메일 · /);
     await complete(userId, await consent(userId, 'auto1@example.com', { connectionId: (await rows(userId))[0]!.id }));
     expect(await list(userId)).toHaveLength(1);
   });

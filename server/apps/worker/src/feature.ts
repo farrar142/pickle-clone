@@ -1,3 +1,4 @@
+import type { Subject } from './retried.js';
 import type { Redis } from 'ioredis';
 import type { ToolSet } from 'ai';
 import type { AgentCall, ModelRouter } from '@pickle/agent';
@@ -46,6 +47,10 @@ export interface ChatToolResult extends SettingResult {
   endsTurn?: boolean;
   /** 모델이 아무 말도 하지 않으면 낼 글. */
   fallback?: string;
+  /** 함께 부른 다른 것이 됐을 때의 [fallback]. */
+  partialFallback?: string;
+  /** 되풀이해 부른 것을 가리는 데 쓴다. */
+  about?: Subject;
 }
 
 interface ToolsBase {

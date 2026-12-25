@@ -17,12 +17,13 @@ import {
   type AutomationRecord,
   type ScheduleErrorCode,
 } from '@pickle/events';
-import { addsOtherSchedule, checkEveryText, conditionWords, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
+import { addsOtherSchedule, saidPeriod, checkEveryText, conditionWords, parsePeriod, usesInstruction, type AutomationAction, type AutomationPatch, type AutomationPeriod, type AutomationTrigger, type ConnectProvider } from '@pickle/protocol';
 import { CARD } from '../connect/link.js';
 import { askedTopics } from '../connect/mask.js';
 import { createConnectCardTx } from '../connect/reconnect.js';
 import type { ChatTools, ChatToolContext, ChatToolResult, FeatureDeps } from '../feature.js';
 import { joinMarks, NO_MARKS } from '../marks.js';
+import { saidQuotes, type Subject } from '../retried.js';
 import { createAndAnnounce, PENDING_KEEP_MS, sameAutomation, withoutTopics, timeZoneOf, type PendingAutomation } from './made.js';
 import { requestText, saidInterval, saidOnce } from './said.js';
 import { instructionOf, saidRecently } from '../schedule/tools.js';
@@ -149,7 +150,7 @@ async function connectCard(deps: FeatureDeps, userId: string, provider: ConnectP
 }
 
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i: Record<string, unknown>, kinds: readonly AutomationKind[]): Promise<ChatToolResult> {
-  const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '자동화는 만들지 못했어요. 다시 말해 주세요.' });
+  const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '자동화는 만들지 못했어요. 다시 말해 주세요.', partialFallback: '다른 하나는 자동화로 만들지 못했어요. 그것만 다시 말해 주세요.' });
   const said = await saidRecently(deps, ctx);
   const what = instructionOf(i.quotes, said);
   if (!what.ok) return fail(what.error);
@@ -173,7 +174,14 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     repeat: o.repeat === 'every' ? ('every' as const) : (o.repeat === 'once' && saidOnce(asked)) || onceByDefault ? ('once' as const) : ('every' as const),
     ringAtNight: o.ringAtNight === true && NIGHT.test(what.text),
   };
-  const period = periodFrom(o.period, said, await timeZoneOf(deps, ctx.userId), deps.now());
+  const timeZone = await timeZoneOf(deps, ctx.userId);
+  let period = periodFrom(o.period, said, timeZone, deps.now());
+  // 모델이 끝나는 때를 빠뜨리거나 말을 바꿔 옮기면 말에서 읽는다. 끝나는 때인지 알 수 없으면 만들기 전에 묻게 한다.
+  const until = period === undefined ? saidPeriod(asked) : null;
+  if (until?.clear) period = parsePeriod(until.phrase, timeZone, deps.now());
+  else if (until && ctx.userText.includes(until.phrase)) {
+    return { call, ok: false, text: `「${until.phrase}」가 지켜보기를 끝내는 때인지 다른 뜻(받은 때 등)인지 알 수 없어 아직 만들지 않았다. 사용자에게 묻는다. 끝내는 때라고 하면 options.period 에 그 말을 옮긴다.`, fallback: `「${until.phrase}」가 그때까지만 켜 두라는 말인지 알려 주세요.` };
+  }
   if (period === null) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PERIOD_UNKNOWN_TEXT}`);
   if (period && 'at' in period && Date.parse(period.at) <= deps.now().getTime()) return refuse(deps, ctx, call, `자동화를 만들지 못했어요. ${PAST_PERIOD_TEXT}`);
   if (trigger.type === 'mail' && action !== 'event_card' && NEEDS_MAIL_TEXT.test(what.text)) return fail(NEEDS_MAIL_ERROR);
@@ -263,6 +271,14 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, 
   }
 }
 
+function subjectOf(call: AgentCall, userText: string): Subject {
+  const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
+  if (call.name !== CREATE_AUTOMATION) return { op: call.name, tool: 'automation', words: typeof i.id === 'string' ? [i.id] : [], quotes: null };
+  const t = (i.trigger && typeof i.trigger === 'object' ? i.trigger : {}) as Record<string, unknown>;
+  const words = [t.from, t.words, t.about, t.url].flat().filter((w): w is string => typeof w === 'string' && w.trim() !== '');
+  return { op: 'create', tool: `automation:${String(t.type)}`, words, quotes: saidQuotes(i.quotes, userText) };
+}
+
 const listedLine = (a: AutomationRecord, timeZone: string, now: Date): string => `[자동화 ${a.id}] 「${a.title}」 · ${conditionText(a, timeZone, now)}${a.state === 'paused' ? ' · 멈춤' : ''}`;
 
 export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContext, kinds: readonly AutomationKind[]): Promise<ChatTools | null> {
@@ -276,7 +292,7 @@ export async function automationChatTools(deps: FeatureDeps, ctx: ChatToolContex
     marks: rows.reduce(joinMarks, NO_MARKS),
     async run(calls) {
       const out: ChatToolResult[] = [];
-      for (const call of calls) out.push(await runOne(deps, ctx, call, kinds));
+      for (const call of calls) out.push({ ...(await runOne(deps, ctx, call, kinds)), about: subjectOf(call, ctx.userText) });
       return out;
     },
   };

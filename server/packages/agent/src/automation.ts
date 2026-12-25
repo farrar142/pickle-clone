@@ -94,4 +94,4 @@ export const AUTOMATION_GUIDE =
   '- 결제·은행·병원 메일은 사용자가 그 메일을 알려 달라고 할 때만 알리고, 보낸이와 제목으로만 가립니다(주제는 서버가 말에서 정합니다). 금액·본문 조건은 못 걸고, 작업이나 일정 카드에는 쓰지 않고 알림만 됩니다. 인증번호·비밀번호·로그인 메일은 어떤 부탁에서도 알리지 않습니다.\n' +
   '- 메일이 시작한 작업은 메일 내용을 받지 않습니다. 온 메일의 「답장 초안」「요약」은 못 한다고 말하고, 그 부분은 quotes 에서 빼고 알림(notify)만 켭니다.\n' +
   `- ${QUIET_FROM_HOUR}시~${QUIET_TO_HOUR}시에는 원래 폰이 울리지 않고 ${QUIET_TO_HOUR}시에 모아 한 번 알립니다. 시각을 정한 알림(평일 몇 시, 약속 몇 분 전)과 ringAtNight 는 밤에도 울립니다. 이 시간대는 바꿀 수 없습니다.\n` +
-  `- 확인 간격은 정해져 있습니다: 메일 ${checkEveryText('mail')}, 일정 ${checkEveryText('calendar')}, 웹 ${checkEveryText('web')}. 말한 간격이 다르면 서버가 말풍선에 적습니다.`;
+  `- 확인 간격은 정해져 있습니다: 메일 ${checkEveryText('mail')}, 일정 ${checkEveryText('calendar')}, 웹 ${checkEveryText('web')}. 말한 간격이 다르면 서버가 말풍선에 적습니다. 이것은 새 메일 알림의 간격입니다. 「2시간마다 메일 확인해서 알려 줘」는 주기로 하는 일(trigger cycle, action task)이라 그 간격대로 됩니다. 다만 안 읽은 것만 고를 수는 없습니다.`;

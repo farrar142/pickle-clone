@@ -53,12 +53,15 @@ function everyPart(type: AutomationTrigger['type'], saidMs: number | undefined):
 
 export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation & { saidEveryMs?: number }): Promise<AutomationRecord> {
   const made = await createAutomation(deps.db, deps.redis, input, deps.now());
-  // 부탁한 말에 이미 있는 조건은 되풀이하지 않고 끝나는 때만 붙인다.
+  // 목록과 같은 이름으로 부른다. 이름과 조건이 같은 말이면 한 번만 적는다.
   const full = conditionText(made, await timeZoneOf(deps, input.userId), deps.now());
   const bare = automationCondition(triggerOf(made));
-  const condition = made.instruction.includes(bare) ? full.slice(bare.length + ' · '.length) : full;
+  const rest = full.slice(bare.length + ' · '.length);
+  const named = made.title.startsWith(bare) ? [made.title, ...(rest ? [rest] : [])] : bare.startsWith(made.title) ? [full] : [made.title, full];
+  // 메일·일정·페이지가 바뀌면 할 일은 이름에 없다.
+  const work = input.action === 'task' && input.trigger.type !== 'cycle' ? [`할 일: 「${made.instruction}」`] : input.action === 'event_card' ? ['일정 카드로 물어봐요'] : [];
   const once = input.options.repeat === 'once' ? [input.action === 'task' ? '한 번 하면 끝나요' : '한 번 알리면 끝나요'] : [];
-  const parts = [made.instruction, ...(condition ? [condition] : []), ...privateText(input), ...once, ...everyPart(input.trigger.type, input.saidEveryMs), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
+  const parts = [...named, ...work, ...privateText(input), ...once, ...everyPart(input.trigger.type, input.saidEveryMs), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
   await postMessage(deps.db, deps.redis, {
     userId: input.userId,
     role: 'pickle',

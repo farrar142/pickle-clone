@@ -25,8 +25,17 @@ describe('대화의 예약 도구', () => {
   let e: Env;
   const now = new Date('2026-12-22T23:00:00Z'); // 서울 12-23 08:00
   /** 다음 차례에 모델이 부를 도구. */
-  let next: Array<{ id: string; name: string; input: unknown }> = [];
-  const scripted = scriptedRouter((p) => (p.roles.at(-1) === 'tool' ? textReply(p.json.includes('알림 말풍선은 서버가 이미 냈다') ? '' : '알겠어요') : toolReply(next)));
+  type Calls = Array<{ id: string; name: string; input: unknown }>;
+  let next: Calls = [];
+  /** 도구 결과를 받은 뒤 이어서 부를 것. 다 쓰면 글을 낸다. */
+  let again: Calls[] = [];
+  let silent = false;
+  const scripted = scriptedRouter((p) => {
+    if (p.roles.at(-1) !== 'tool') return toolReply(next);
+    const more = again.shift();
+    if (more) return toolReply(more);
+    return textReply(silent || p.json.includes('알림 말풍선은 서버가 이미 냈다') ? '' : '알겠어요');
+  });
   let features: Features;
 
   beforeAll(async () => {
@@ -112,5 +121,39 @@ describe('대화의 예약 도구', () => {
     await say(userId, { text: '예약 지워' }, 'delete_schedule', { id: s!.id, quote: '예약 지워' });
     await say(userId, { text: '아까 그거 말이야' }, 'remind_later', once('2026-12-24'));
     expect(await mine(userId)).toEqual([]);
+  });
+
+  const made = (id: string, what: string, time = '09:00') => ({ id, name: 'create_schedule', input: { quotes: [what], rule: { every: 'daily', time } } });
+  const run = async (text: string, first: Calls, ...rest: Calls[]) => {
+    const userId = await newUser();
+    again = rest;
+    silent = true;
+    next = first;
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text }, clientId: `r${++n}` });
+    await createTurnRunner(scripted.router, { features })({ db: e.t.db, redis: e.redis }, userId, message.id);
+    silent = false;
+    return (await bubbles(userId)).map((b) => b.text.split(' · ')[0]);
+  };
+
+  it('만든 것을 다시 부르고 글이 없어도 「못 했어요」·「이미」를 내지 않는다', async () => {
+    const bad = { id: 'b', name: 'create_schedule', input: { quotes: [NEWS], rule: { every: 'daily' } } };
+    expect(await run(`매일 9시에 ${NEWS}`, [made('a', NEWS)], [made('b', NEWS)])).toEqual([`예약했어요: ${NEWS}`]);
+    expect(await run(`매일 9시에 ${NEWS}`, [made('a', NEWS)], [bad])).toEqual([`예약했어요: ${NEWS}`]);
+    expect(await run(`매일 9시에 ${NEWS}`, [bad], [made('a', NEWS)])).toEqual([`예약했어요: ${NEWS}`]);
+  });
+
+  it('하나는 만들고 다른 하나가 실패하면 실패한 것을 말한다', async () => {
+    const other = '환율 알려 줘';
+    const past = { id: 'b', name: 'create_schedule', input: { quotes: [other], rule: { every: 'once', date: '2020-01-01', time: '09:00' } } };
+    const bad = { id: 'b', name: 'create_schedule', input: { quotes: [other], rule: { every: 'daily' } } };
+    const said = await run(`매일 9시에 ${NEWS} 그리고 ${other}`, [made('a', NEWS)], [bad]);
+    expect(said).toEqual([`예약했어요: ${NEWS}`, '다른 하나는 예약하지 못했어요. 그것만 다시 말해 주세요.']);
+    expect((await run(`매일 9시에 ${NEWS} 그리고 ${other}`, [made('a', NEWS), past])).length).toBeGreaterThan(1);
+  });
+
+  it('이름과 말풍선에서 때를 되풀이하지 않는다', async () => {
+    const words = '내일 아침 9시에 한 번만 회의 자료 챙기라고 알려줘';
+    const once = { id: 'a', name: 'create_schedule', input: { quotes: [words], rule: { every: 'once', date: '2026-12-24', time: '09:00' } } };
+    expect(await run(words, [once])).toEqual(['예약했어요: 회의 자료 챙기라고 알려줘']);
   });
 });

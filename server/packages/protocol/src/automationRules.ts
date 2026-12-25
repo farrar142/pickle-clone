@@ -36,6 +36,15 @@ const short = (text: string): string => ([...text].length > TITLE_MAX ? `${[...t
 const URL_IN_TEXT = /https?:\/\/[^\s「」]+/g;
 const WHEN_IN_TEXT = /(?:평일|매일)(?:마다)?|(?:\d{1,2}|한|두|세|네) ?시간마다|(?:(?:아침|오전|낮|오후|저녁|밤) ?)?\d{1,2}시(?: ?\d{1,2}분)?(?:에|마다)*/g;
 
+/** 반복·날짜·시각을 말한 조각. 바로 뒤에 때를 따로 적는 이름에서 뺀다. */
+const DATE_IN_TEXT = /(?:오늘|내일|모레)(?!의)|(?:매주|이번 ?주|다음 ?주)(?: ?[월화수목금토일]요일)?(?:마다|에)?|[월화수목금토일]요일(?:마다|에)|(?:매월|매달) ?\d{1,2}일(?:마다|에)?|\d{1,2}월 ?\d{1,2}일(?:에)?|(?:딱 )?(?:한|1) ?번(?:만)?/g;
+
+/** 때를 뺀 할 일. 다 빠지면 받은 글 그대로다. */
+export function withoutWhen(instruction: string): string {
+  const what = instruction.replace(DATE_IN_TEXT, ' ').replace(WHEN_IN_TEXT, ' ').replace(/\s+/g, ' ').trim();
+  return what || instruction;
+}
+
 /**
  * 말로 가리키는 짧은 이름. 주소와 조건 숫자를 넣지 않아 기준·시각을 고쳐도 어긋나지 않는다.
  * 부탁한 말 전체는 `instruction` 에 있다.

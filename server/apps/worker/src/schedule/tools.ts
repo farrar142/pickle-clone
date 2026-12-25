@@ -2,8 +2,9 @@ import { and, asc, desc, eq, isNull, lte, ne, notLike, or } from 'drizzle-orm';
 import { CREATE_SCHEDULE, DELETE_SCHEDULE, PAUSE_SCHEDULE, REMIND_LATER, SCHEDULE_GUIDE, scheduleToolSet, type AgentCall } from '@pickle/agent';
 import { messages, schedules, users } from '@pickle/db';
 import { createSchedule, INSTRUCTION_MAX, postMessage, removeSchedule, ScheduleError, SCHEDULE_LIMITS, updateSchedule, type NewSchedule, type ScheduleErrorCode, type ScheduleRow } from '@pickle/events';
-import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, wallTime, type ScheduleRule } from '@pickle/protocol';
+import { briefingLeadMs, DEFAULT_TIME_ZONE, firstNextAt, parseScheduleRule, quotableText, wallTime, withoutWhen, type ScheduleRule } from '@pickle/protocol';
 import type { ChatToolContext, ChatToolResult, FeatureDeps, WorkerFeature } from '../feature.js';
+import { saidQuotes, type Subject } from '../retried.js';
 import { joinMarks, markUpdate, NO_MARKS } from '../marks.js';
 import { NOTICE_SENT_TEXT, QUOTE_MISMATCH_TEXT } from '../settings.js';
 
@@ -93,6 +94,9 @@ function guideLines(rows: ScheduleRow[], timeZone: string, now: Date): string[] 
   return [SCHEDULE_GUIDE, ...(zone ? [zone] : []), ...(lines.length > 0 ? ['- 지금 있는 예약:', ...lines] : [])];
 }
 
+/** 목록과 말풍선의 이름. 사용자의 말에서는 바로 뒤에 다시 적는 때를 뺀다. */
+const titleOf = (input: { madeBy: string; instruction: string }): string => (input.madeBy === 'user' ? withoutWhen(input.instruction) : input.instruction);
+
 /** 만들고 「예약 지우기」가 붙는 말풍선을 낸다(`body.scheduleId`). 같은 것이 이미 켜져 있으면 새로 만들지 않는다. */
 async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, input: Omit<NewSchedule, 'userId' | 'title'> & { instruction: string }, timeZone: string): Promise<ChatToolResult> {
   const rule = input.rule;
@@ -101,12 +105,12 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
   // 다시 시킨 쪽의 표시는 있던 예약에도 남긴다.
   if (same && ctx.marks?.tainted) await deps.db.update(schedules).set(markUpdate(schedules.outsideAt, ctx.marks)).where(eq(schedules.id, same.id));
   if (same) return { call, ok: true, text: '같은 예약이 이미 있어 새로 만들지 않았다.', fallback: '이미 예약해 둔 일이에요.' };
-  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: input.instruction, ...ctx.marks }, deps.now());
+  const { schedule } = await createSchedule(deps.db, deps.redis, { ...input, userId: ctx.userId, title: titleOf(input), ...ctx.marks }, deps.now());
   await postMessage(deps.db, deps.redis, {
     userId: ctx.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `예약했어요: ${schedule.instruction} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id },
+    body: { text: `예약했어요: ${schedule.title} · ${ruleText(rule)} · 다음 ${whenText(schedule.nextAt!, timeZone)}`, scheduleId: schedule.id },
     clientId: `schedule:${schedule.id}`,
   });
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: schedule.id })}\n${NOTICE_SENT_TEXT}` };
@@ -114,7 +118,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, in
 
 async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall): Promise<ChatToolResult> {
   const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
-  const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '예약은 하지 못했어요. 다시 말해 주세요.' });
+  const fail = (text: string): ChatToolResult => ({ call, ok: false, text, fallback: '예약은 하지 못했어요. 다시 말해 주세요.', partialFallback: '다른 하나는 예약하지 못했어요. 그것만 다시 말해 주세요.' });
   const done = (text: string, s: ScheduleRow, timeZone: string): ChatToolResult => {
     const next = arrivesAt(s);
     return { call, ok: true, text: JSON.stringify({ ok: true, title: s.title, state: s.state, next: next ? whenText(next, timeZone) : null }), fallback: text };
@@ -185,6 +189,13 @@ async function runOne(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall):
   }
 }
 
+function subjectOf(call: AgentCall, userText: string): Subject {
+  const i = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>;
+  if (call.name !== CREATE_SCHEDULE && call.name !== REMIND_LATER) return { op: call.name, tool: 'schedule', words: typeof i.id === 'string' ? [i.id] : [], quotes: null };
+  const rule = parseScheduleRule(i.rule);
+  return { op: 'create', tool: 'schedule', words: rule ? [JSON.stringify(rule)] : [], quotes: saidQuotes(i.quotes, userText) };
+}
+
 export const scheduleToolsFeature: WorkerFeature = {
   name: 'schedule-tools',
   async chatTools(deps, ctx) {
@@ -196,7 +207,7 @@ export const scheduleToolsFeature: WorkerFeature = {
       marks: rows.reduce(joinMarks, NO_MARKS),
       async run(calls) {
         const out: ChatToolResult[] = [];
-        for (const call of calls) out.push(await runOne(deps, ctx, call));
+        for (const call of calls) out.push({ ...(await runOne(deps, ctx, call)), about: subjectOf(call, ctx.userText) });
         return out;
       },
     };
