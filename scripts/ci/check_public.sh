@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 공개 저장소 검사 — 추적 파일에 공개 저장소에 둘 수 없는 것이 남지 않았는지 git grep 으로 본다.
 # 걸리면 파일:줄과 종류만 알리고 실패한다(걸린 값은 로그에 다시 찍지 않는다).
+# 도구가 검사를 하지 못하면(PCRE 없는 git, perl 없음) 통과가 아니라 실패다. 시스템 grep -P 는 쓰지 않는다(macOS 에 없다).
 #
 # 막는 것은 「꼴」로 적는다 — 실제 호스트·도메인 값은 이 목록에 넣지 않는다.
 #   ip     IPv4 주소(루프백 127.*, 0.0.0.0, 문서용 192.0.2.*·198.51.100.*·203.0.113.* 와 클라우드 메타데이터 169.254.169.254 는 허용,
@@ -34,10 +35,21 @@ rules=(
 # 구성 그림 html 의 내장 아이콘은 SVG path 좌표(`1.23.82.72` 꼴)가 주소로 보인다. path 데이터 글자만으로 된 `d=` 값만 지우고 ip 규칙을 건다.
 diagrams='docs/diagrams/*.html'
 diagram_hits() {
-  local file
+  local file lines
   while IFS= read -r -d '' file; do
-    sed -E "s/\bd=([\"'])[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9 .,+-]*\1//g" "$root/$file" | grep -n -P -e "$1" | cut -d: -f1 | sed "s|^|\n$file:|"
+    lines="$(PATTERN="$1" perl -ne 's/\bd=(["\x27])[Mm][MmZzLlHhVvCcSsQqTtAaEe0-9 .,+-]*\1//g; print "$.\n" if /$ENV{PATTERN}/' "$root/$file")" || return 1
+    [ -z "$lines" ] || printf '%s\n' "$lines" | sed "s|^|$file:|"
   done < <(git -C "$root" ls-files -z -- "$diagrams")
+}
+
+# git grep 은 1 이 「없음」이고 그보다 크면 검사를 못 한 것이다.
+search() {
+  git -C "$root" -c core.quotepath=false grep -n -I "$@"
+  [ $? -le 1 ]
+}
+cannot() {
+  echo "✗ $1 검사를 할 수 없다(도구가 실패했다)" >&2
+  exit 2
 }
 
 fail=0
@@ -49,8 +61,12 @@ for rule in "${rules[@]}"; do
   case "$kind" in role|path) ex+=(':!docs/') ;; esac
   # 컴퓨터 네트워크 서브넷 풀 기본값(.env.example)과, 사설 대역 계산·차단 확인이 일인 launcher·fetcher 앱·PC 의 집 안 주소 판정만 주소 표기를 허용한다.
   [ "$kind" != ip ] || ex+=(':!.env.example' ':!server/apps/launcher/' ':!server/apps/fetcher/' ':!deploy/check_automations_test.sh' ':!pc/agent/src/homeAddress.ts' ':!pc/agent/tests/home*.test.ts' ':!pc/agent/tests/popupHold.test.ts' ":!$diagrams")
-  hits="$(git -C "$root" grep -n -I -P -e "$pattern" -- . "${ex[@]}" 2>/dev/null | cut -d: -f1,2)"
-  [ "$kind" != ip ] || hits+="$(diagram_hits "$pattern")"
+  found="$(search -P -e "$pattern" -- . "${ex[@]}")" || cannot "$kind"
+  hits="$(printf '%s' "$found" | cut -d: -f1,2)"
+  if [ "$kind" = ip ]; then
+    drawn="$(diagram_hits "$pattern")" || cannot "$kind"
+    [ -z "$drawn" ] || hits="$(printf '%s\n%s' "$hits" "$drawn" | sed '/^$/d')"
+  fi
   if [ -n "$hits" ]; then
     echo "✗ $kind:" >&2
     echo "$hits" | sed 's/^/    /' >&2
@@ -60,10 +76,16 @@ done
 
 words="$(printf '%s\n' "${PUBLIC_DENY_WORDS:-}" | tr ',\r' '\n\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d')"
 if [ -n "$words" ]; then
-  denied() { grep -i -F -f <(printf '%s\n' "$words") "$@"; }
+  denied() {
+    grep -i -F -f <(printf '%s\n' "$words") "$@"
+    [ $? -le 1 ]
+  }
   # 경로에 낱말이 든 파일은 이름을 찍으면 값이 드러나므로 수만 알린다.
-  paths="$(git -C "$root" -c core.quotepath=false ls-files | denied -c)"
-  hits="$(git -C "$root" -c core.quotepath=false grep -n -I -i -F -f <(printf '%s\n' "$words") -- . 2>/dev/null | cut -d: -f1,2 | denied -v)"
+  files="$(git -C "$root" -c core.quotepath=false ls-files)" || cannot word
+  paths="$(printf '%s\n' "$files" | denied -c)" || cannot word
+  found="$(search -i -F -f <(printf '%s\n' "$words") -- .)" || cannot word
+  hits="$(printf '%s' "$found" | cut -d: -f1,2)"
+  [ -z "$hits" ] || hits="$(printf '%s\n' "$hits" | denied -v)" || cannot word
   if [ -n "$hits" ] || [ "$paths" != 0 ]; then
     echo "✗ word:" >&2
     [ -z "$hits" ] || echo "$hits" | sed 's/^/    /' >&2
