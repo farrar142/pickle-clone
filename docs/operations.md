@@ -8,6 +8,8 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 내 PC: 배포 기계에서 `bash deploy/check-pc.sh`.
 
+작업 엔진: 배포 기계에서 `bash deploy/check-task-engine.sh`(명세 12 §11). 종료 코드 0 통과, 1 모자람, 2 나쁨, 3 확인 필요(DB 로 못 가르는 실패), 4 확인 못 함.
+
 ## 배포 흐름
 
 1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리와 음성 에이전트 이미지(arm64)는 같은 패키지에 `<sha>-bridge`·`<sha>-voice` 태그로 나란히 올린다.

@@ -255,7 +255,7 @@ create trigger tasks_delete_drop_checkpoints after delete on tasks
 
 1. 스테이징: 대기 종류마다 쥔 채 답, 내렸다 답, 카드 거절 뒤 계속, **멈춘 상태에서 새로 배포한 뒤** 답. 입력 대기는 값 가리기까지 본다. 직접 조작은 「쥔 채 끝냄」과 「내려가면 `takeover_lost`」다. 명령은 `scripts/staging/` 에 둔다.
 2. 운영: graph 로 끝난 작업 20건 가운데 카드로 멈췄다 이어 끝난 것이 5건 이상이고, 엔진 때문의 실패와 `task_engine_mismatch` 가 0 이다(대기 중인 작업 포함).
-3. 지우기 직전: 아래가 0 이다.
+3. 지우기 직전: 아래가 0 이다. 2·3 은 `deploy/check-task-engine.sh` 가 본다.
 
 ```sql
 select count(*) from tasks t
