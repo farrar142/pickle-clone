@@ -42,8 +42,8 @@ export type ChatJob =
 export interface ComputerJob {
   taskId: string;
   userId: string;
-  /** `resume` 이면 컨테이너를 내린 뒤 답이 온 `requestId` 를 잇는다. */
-  kind?: 'resume';
+  /** `resume` 이면 컨테이너를 내린 뒤 답이 온 `requestId` 를 잇는다. `watch` 는 지켜보기의 확인이고 `taskId` 는 자동화 id 다. */
+  kind?: 'resume' | 'watch';
   requestId?: string;
 }
 
@@ -86,7 +86,9 @@ export interface ScheduleJob {
 /** 확인할 것 하나. 메일·일정은 연결마다(커서가 연결의 것), 지켜보기는 자동화마다. */
 export type AutomationJob =
   | { kind: 'connection'; userId: string; connectionId: string; trigger: 'mail' | 'calendar' }
-  | { kind: 'web'; userId: string; automationId: string };
+  | { kind: 'web'; userId: string; automationId: string }
+  /** 로그인 카드의 「이어서 로그인」. */
+  | { kind: 'login'; userId: string; automationId: string };
 
 export interface PhoneJob {
   phoneCallId: string;
@@ -129,6 +131,8 @@ export interface Queues extends PeerQueues {
     enqueue(taskId: string, userId: string): Promise<void>;
     /** 허락 답 뒤 재개. 같은 요청은 하나만 줄 선다. */
     enqueueResume(taskId: string, userId: string, requestId: string): Promise<void>;
+    /** 지켜보기의 컴퓨터 확인. 사용자의 일 뒤에 서고, 같은 자동화는 하나만 선다. */
+    enqueueWatch(automationId: string, userId: string): Promise<void>;
   };
   pc: Queue<ComputerJob>;
   /** `pc-task` 큐에 넣는 쪽. */
@@ -173,6 +177,8 @@ const routed = (isPc: QueueOptions['isPc'], computer: Producer, pc: Producer): P
     : {
         enqueue: async (taskId, userId) => ((await isPc(taskId)) ? pc : computer).enqueue(taskId, userId),
         enqueueResume: async (taskId, userId, requestId) => ((await isPc(taskId)) ? pc : computer).enqueueResume(taskId, userId, requestId),
+        // 지켜보기는 내 PC 로 가지 않는다.
+        enqueueWatch: (automationId, userId) => computer.enqueueWatch(automationId, userId),
       };
 
 /** 큐 생산자. 연결은 부르는 쪽이 준다(BullMQ 가 필요하면 복제해 쓴다). */
@@ -204,6 +210,8 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     enqueue: async (taskId: string, userId: string) => void (await queue.add('task', { taskId, userId }, { jobId: `task-${taskId}` })),
     // 실패한 job 이 남으면 같은 jobId 의 다시 넣기가 무시되므로 남기지 않는다.
     enqueueResume: async (taskId: string, userId: string, requestId: string) => void (await queue.add('resume', { taskId, userId, kind: 'resume', requestId }, { jobId: `resume-${requestId}`, removeOnFail: true })),
+    // 우선순위를 주면 다른 job 뒤에 선다.
+    enqueueWatch: async (automationId: string, userId: string) => void (await queue.add('watch', { taskId: automationId, userId, kind: 'watch' }, { jobId: `watch-${automationId}`, priority: 1, removeOnComplete: true, removeOnFail: true })),
   });
   // 다시 하기는 DB 상태를 보고 1분 정리가 넣는다(명세 06 §9).
   const once = { connection: conn(redis), prefix, defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: true } };

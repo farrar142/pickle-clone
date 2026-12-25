@@ -14,6 +14,7 @@ import { promptState } from './promptState.js';
 import { confirmedAppointments } from './appointments.js';
 import { changeNotice, DECLINED_TEXT, INTERRUPTED_CALL_TEXT, STARTING_LABEL, STOP_NOTICE, stoppedText, taskFailedText, UNABLE_TEXT, START_STALLED_TEXT, withReceipts } from './texts.js';
 import { ACTION_TOOLS, actionsDone, pendingInterrupt, sealTask, takeCancel, takeInterrupt, type ResumeQueue } from './interrupt.js';
+import { resumeAfterLogin } from './automation/login.js';
 import { keepLoginState, type ComputerLoginState } from './loginState.js';
 import { transitionTask } from './taskState.js';
 import { loadTaskTools, type Features } from './feature.js';
@@ -442,7 +443,9 @@ async function execute(deps: TaskDeps, taskId: string, resumeRequestId: string |
             touched = true;
             if (permissionAnswered) touchedAfterAnswer = acted = true;
           };
-          const keeping = { store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore };
+          // 로그인 카드로 시작한 작업이면 그 지켜보기를 다시 켠다(명세 11 §10).
+          const onSaved = (domain: string) => resumeAfterLogin({ db, redis, now }, { userId, taskId, domain });
+          const keeping = { store: deps.loginStates, vault: opened.vault, db, redis, userId, title: task.title ?? '작업', now, onRestore, onSaved };
           loginState = await withStall(startStallMs, 'login_state_watch', () => keepLoginState(keeping)).catch((le) => (logFailure('login_state_unavailable', { taskId }, le), null));
         }
         return opened;

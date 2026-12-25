@@ -19,6 +19,8 @@ export interface LoginStateDeps {
   now?: () => Date;
   /** 불러오기가 이 시간을 넘기면 로그아웃 상태로 이동을 보낸다. */
   loadTimeoutMs?: number;
+  /** 그 도메인의 상태를 남겼다. */
+  onSaved?: (domain: string) => Promise<void>;
   /** 저장해 둔 상태를 넣었다(02 의 `acted`·`touched` 판정). */
   onRestore?: () => void;
 }
@@ -102,6 +104,7 @@ export async function keepLoginState(d: LoginStateDeps): Promise<ComputerLoginSt
     // 저장하는 사이에 끄거나 지웠으면 거둔다.
     onStep?.('recheck');
     if ((await revokedSinceOpen())(domain)) await d.store.delete({ userId: d.userId, domain });
+    else await d.onSaved?.(domain);
   };
 
   return {

@@ -102,6 +102,7 @@ export interface AppDeps {
   /** `connect`·`schedule` 큐 생산자. 없으면 버린다. */
   connectQueue?: Pick<Queues['connect'], 'add'>;
   scheduleQueue?: Pick<Queues['schedule'], 'add'>;
+  automationQueue?: Pick<Queues['automations'], 'add'>;
   /** 통화 설정(명세 07). 기본은 env. */
   calls?: CallSettings;
   /** 방·게이트웨이. 없으면 통화를 만들 수 없다. */
@@ -136,6 +137,7 @@ export interface AppContext {
   canRead: (userId: string) => boolean;
   connectQueue: Pick<Queues['connect'], 'add'>;
   scheduleQueue: Pick<Queues['schedule'], 'add'>;
+  automationQueue: Pick<Queues['automations'], 'add'>;
   calls: CallSettings;
   rooms: RoomService | null;
   voiceGateway: VoiceGateway | null;
@@ -168,6 +170,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     canRead: deps.canRead ?? (() => true),
     connectQueue: deps.connectQueue ?? { add: async () => undefined as never },
     scheduleQueue: deps.scheduleQueue ?? { add: async () => undefined as never },
+    automationQueue: deps.automationQueue ?? { add: async () => undefined as never },
     calls: deps.calls ?? loadCallSettings(process.env),
     rooms: deps.rooms ?? null,
     voiceGateway: deps.voiceGateway ?? null,

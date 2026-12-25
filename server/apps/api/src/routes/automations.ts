@@ -61,6 +61,16 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
     return toWireAutomation(await updateAutomation(db, redis, { ...patch, userId, id, version }, now()));
   });
 
+  // 로그인 카드의 「이어서 로그인」. 작업은 worker 가 만든다(이미 있으면 그대로다).
+  route('POST', '/v1/automations/:id/login', async (req, reply, userId) => {
+    const id = automationId(req);
+    const found = (await listAutomations(db, userId)).find((a) => a.id === id);
+    if (!found) throw notFound();
+    if (found.state !== 'paused' || (found.pausedReason !== 'login' && found.pausedReason !== 'code')) throw new ApiError(409, 'conflict', '로그인을 기다리는 지켜보기가 아니에요.');
+    await ctx.automationQueue.add('login', { kind: 'login', userId, automationId: id });
+    return reply.status(204).send();
+  });
+
   route('DELETE', '/v1/automations/:id', async (req, reply, userId) => {
     await removeAutomation(db, redis, { userId, id: automationId(req) }, now());
     return reply.status(204).send();

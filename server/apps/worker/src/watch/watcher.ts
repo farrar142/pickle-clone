@@ -3,7 +3,7 @@
 import { material } from '@pickle/agent';
 import { triggerOf } from '@pickle/events';
 import type { PageFetchResult, WebTrigger } from '@pickle/protocol';
-import type { AutomationRow, Checked, Signal, WebWatcher } from '../automation/contract.js';
+import { NeedsComputer, type AutomationRow, type Checked, type Signal, type WebWatcher } from '../automation/contract.js';
 import { maskKeepingValues } from '../connect/mask.js';
 import type { FeatureDeps } from '../feature.js';
 import { extractWithReader } from './extract.js';
@@ -114,7 +114,7 @@ type Fetched = { page: Page } | Stop | 'computer';
 async function fetched(run: Run): Promise<Fetched> {
   const url = run.trigger.url;
   // 로그인해서 보는 페이지는 robots 를 따르지 않고 컴퓨터로 본다. 막힌 공개 페이지는 컴퓨터로도 보지 않는다.
-  const blocked = async (): Promise<Fetched> => ((await run.o.reader?.hasLogin({ automation: run.automation, url })) ? 'computer' : { stop: paused('robots') });
+  const blocked = async (): Promise<Fetched> => ((await run.o.reader?.hasLogin(run.deps, { automation: run.automation, url })) ? 'computer' : { stop: paused('robots') });
   const before = await robots(run, url);
   if ('stop' in before) return before;
   if (!before.allowed) return blocked();
@@ -203,16 +203,26 @@ async function compare(run: Run, page: Page): Promise<Result | 'confirm'> {
 function computer(run: Run): Promise<Result> {
   const reader = run.o.reader;
   if (!reader) return Promise.resolve(paused('unreadable'));
-  return reader.visit({ automation: run.automation, url: run.trigger.url }, async (load) => {
+  return reader.visit(run.deps, { automation: run.automation, url: run.trigger.url }, async (load) => {
     for (let again = false; ; again = true) {
       const read: PageRead = await load();
-      if (!read.ok) return read.skipped ? { signals: [], notChecked: true as const } : paused(read.pause);
+      if (!read.ok) {
+        if (read.skipped) return { signals: [], notChecked: true as const };
+        if ('status' in read) return refused(run, { ok: true, status: read.status, url: run.trigger.url, contentType: 'text/html', text: '' });
+        if ('waiting' in read) return { signals: [], notChecked: true as const, waiting: read.waiting };
+        return paused(read.pause);
+      }
       const page = readPage(read.body, read.contentType);
       if (!page.text && !page.product) return run.first ? paused('unreadable') : strike(run);
       const result = await compare(run, page);
       if (result !== 'confirm') return { ...result, method: 'computer' as const };
       if (again) return { signals: [], notChecked: true as const };
     }
+  }).catch((e: unknown) => {
+    if (e instanceof NeedsComputer) throw e;
+    // 컴퓨터가 뜨지 않거나 시간을 넘긴 것은 실패 1회다.
+    console.error('[worker] 지켜보기 확인 실패', { automationId: run.automation.id }, (e as Error).message);
+    return strike(run);
   });
 }
 
@@ -240,6 +250,8 @@ export function webWatcher(o: WatcherOptions): WebWatcher {
         result = compared === 'confirm' ? { signals: [], method: 'fetch', nextCheckAt: after(run, CONFIRM_AFTER) } : { ...compared, method: 'fetch' };
       }
       if (run.first && !result.notChecked && !result.nextCheckAt) result.nextCheckAt = after(run, WATCH_EVERY[result.method ?? 'fetch'] + jitter(automation.id));
+      // 본 것이 있으면 기다리던 것은 풀린 것이다.
+      if (automation.waiting && !result.notChecked) result.waiting = null;
       return { automations: [{ automationId: automation.id, watchState: run.state, ...result }] };
     },
   };
