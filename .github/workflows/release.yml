@@ -260,6 +260,21 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64
+      # 캐시 쓰기는 이미지를 올린 뒤에 따로 한다. 저장소가 멈춰도 배포는 나간다. 방금 빌드를 같은 builder 에서 되짚어 다시 올리지 않는다.
+      - name: 빌드 캐시 쓰기
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        env:
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64
+          outputs: type=cacheonly
+          provenance: false
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-amd64,mode=max,compression=zstd
 
   image-arm64:
@@ -290,6 +305,21 @@ jobs:
           platforms: linux/arm64
           outputs: type=image,name=ghcr.io/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64
+      # 캐시 쓰기는 이미지를 올린 뒤에 따로 한다. 저장소가 멈춰도 배포는 나간다. 방금 빌드를 같은 builder 에서 되짚어 다시 올리지 않는다.
+      - name: 빌드 캐시 쓰기
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        env:
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/arm64
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64
+          outputs: type=cacheonly
+          provenance: false
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-arm64,mode=max,compression=zstd
 
   # 두 아키텍처를 한 태그로 묶거나(새로 구움), 같은 입력의 이미지에 이 커밋의 태그를 단다.
@@ -350,6 +380,21 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-bridge
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-bridge-arm64
+      # 캐시 쓰기는 이미지를 올린 뒤에 따로 한다. 저장소가 멈춰도 배포는 나간다. 방금 빌드를 같은 builder 에서 되짚어 다시 올리지 않는다.
+      - name: 빌드 캐시 쓰기
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        env:
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: server/apps/claude-bridge/Dockerfile
+          platforms: linux/arm64
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-bridge-arm64
+          outputs: type=cacheonly
+          provenance: false
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-bridge-arm64,mode=max,compression=zstd
 
   # 음성 에이전트 이미지(배포 대상 arm64). 네이티브 모듈이 glibc 를 요구해 server/Dockerfile 의 voice 단계를 `<sha>-voice` 로 올린다.
@@ -379,6 +424,22 @@ jobs:
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }}-voice
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-voice-arm64
+      # 캐시 쓰기는 이미지를 올린 뒤에 따로 한다. 저장소가 멈춰도 배포는 나간다. 방금 빌드를 같은 builder 에서 되짚어 다시 올리지 않는다.
+      - name: 빌드 캐시 쓰기
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        env:
+          DOCKER_BUILD_SUMMARY: false
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: server/Dockerfile
+          target: voice
+          platforms: linux/arm64
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-voice-arm64
+          outputs: type=cacheonly
+          provenance: false
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-voice-arm64,mode=max,compression=zstd
 
   promote:
