@@ -162,7 +162,7 @@ STAGING_INVITES=<초대 코드>,<초대 코드>,… node scripts/staging/check.m
 | `STAGING_INVITES` | 쉼표 목록. 아직 가입하지 않은 시험 사용자 수만큼: 처음 돌릴 때 25개(`STAGING_LIVE_URL` 이 없으면 24개, `STAGING_FPS=1` 이면 2개). 다음부터는 같은 사용자를 다시 써 필요 없다. 모자라면 필요한 수를 말하고 멈춘다 |
 | `STAGING_USER_PREFIX` | 시험 사용자 이름의 앞머리(기본 `check`). 같은 앞머리로 동시에 두 번 돌리지 않는다 |
 | `STAGING_HOLD_SECONDS` | worker 의 `PERMISSION_HOLD_SECONDS`(기본 30) |
-| `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 240). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
+| `STAGING_DEADLINE_SECONDS` | 전체 시간 한도(기본 300). 마지막 25초는 비밀 값 뒤지기의 몫이다 |
 
 통화 항목은 LiveKit 에 직접 붙는다(`LIVEKIT_PUBLIC_URL` 의 신호 포트와 TCP·UDP 소리 포트). `say` 로 한 번, `scripts/staging/call.wav`(합성음)로 한 번 말해 말풍선과 답 소리를 확인하고, 말 끝에서 글·답 글·첫 소리까지의 시간을 찍는다. 안 되면 「끊긴 곳」을 함께 찍고, 통화가 꺼진 서버에서는 건너뛴다.
 

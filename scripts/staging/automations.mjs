@@ -193,8 +193,11 @@ async function web(c, { shop, signal, run }) {
     await make(c, `${page(`${run}-t`)} 값이 50,000원 아래로 내려가면 PC에서 \`ls\` 실행해`, 'web'),
   ];
   const all = [every, once, task];
+  // 첫 확인의 말풍선(읽은 값과 주기)까지 받고 나서 센다.
+  const firstSaid = (at, a, pattern) => bubble(c, at, (b) => b.automationId === a.id && pattern.test(b.text), `「${a.title}」 첫 확인 말풍선`);
+  const begun = c.frames.length;
   await Promise.all(all.map((a) => due(c, a.id)));
-  await Promise.all(all.map((a) => checked(c, a.id, signal)));
+  await Promise.all(all.map((a) => firstSaid(begun, a, /지금 값 「60,000원」, 1시간마다 확인해요/)));
 
   /** 당긴 것은 다음 훑기가 집으므로 될 때까지 다시 당긴다. */
   const pull = (ids, what, done) =>
@@ -231,6 +234,36 @@ async function web(c, { shop, signal, run }) {
   await pull([every.id], '다시 내려간 신호', async () => (await signals()) >= 2);
   await eventually(signal, '두 번째 말풍선', () => noticesOf(c, from, every.id).length === 2);
   check((await signals()) === 2, '한 번 내려갔는데 여러 번 알렸다');
+  await fresh(c);
+
+  const board = `${run}-b`;
+  const sold = `${run}-s`;
+  const change = async (id, fields) => {
+    const res = await fetch(`${shop}/__watch/${id}`, { method: 'POST', signal, body: new URLSearchParams(fields) });
+    check(res.ok, `가짜 가게 바꾸기: ${res.status}`);
+  };
+  await change(sold, { stock: 'out' });
+  const host = new URL(shop).host;
+  const posts = await make(c, `https://${host}/watch/board/${board} 새 글이 올라올 때마다 알려 줘`, 'web');
+  const stock = await make(c, `https://${host}/watch/product/${sold} 재고가 들어오면 알려 줘`, 'web');
+  const missing = await make(c, `https://${host}/watch/nothing/${run} 값이 바뀌면 알려 줘`, 'web');
+  const start = c.frames.length;
+  await pull([posts.id, stock.id], '글 목록·재고의 첫 확인', async () => (await list(c)).every((a) => (a.id !== posts.id && a.id !== stock.id) || !a.checking));
+  await Promise.all([firstSaid(start, posts, /지금 첫 글 「첫 글」/), firstSaid(start, stock, /지금은 품절이에요/)]);
+  // 첫 확인의 404 는 곧 다시 보아 두 번째에 멈춘다.
+  await pull([missing.id], '없는 주소에서 멈춤', async () => (await list(c)).find((a) => a.id === missing.id)?.state === 'paused');
+  await bubble(c, start, (b) => /페이지가 없어져 멈췄어요/.test(b.text) && /다시 부탁해 주세요/.test(b.text), '없는 주소의 안내');
+
+  for (const [n, item] of [[1, `새 글 하나 ${run}`], [2, `새 글 둘 ${run}`]]) {
+    const at = c.frames.length;
+    await change(board, { item });
+    await pull([posts.id], `${n}번째 새 글`, async () => (await runsOf(c, posts.id)).length >= n);
+    await bubble(c, at, (b) => b.automationId === posts.id && b.text.includes(item), `${n}번째 새 글 알림`);
+  }
+  const restocked = c.frames.length;
+  await change(sold, { stock: 'in' });
+  await pull([stock.id], '재고 신호', async () => (await runsOf(c, stock.id)).length >= 1);
+  await bubble(c, restocked, (b) => b.automationId === stock.id && /지금 살 수 있어요/.test(b.text), '재고 알림');
   await fresh(c);
 }
 
@@ -276,7 +309,7 @@ async function signedIn(c, { shop, signal, password, run }) {
 
   const start = c.frames.length;
   await nudge('첫 확인', async () => !(await now()).checking);
-  await bubble(c, start, (b) => /작업 컴퓨터로 봐야/.test(b.text) && b.text.includes(url), '작업 컴퓨터로 본다는 말풍선');
+  await bubble(c, start, (b) => b.automationId === a.id && /지금 값 .*작업 컴퓨터로 봐야 해서 3시간마다/.test(b.text), '첫 확인 말풍선');
 
   const from = c.frames.length;
   await change({ price: '49000', logout: '1' });

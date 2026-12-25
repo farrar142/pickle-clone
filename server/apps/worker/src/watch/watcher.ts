@@ -1,7 +1,7 @@
 // 지켜보기 하나를 확인한다(명세 11 §9). 받기(`PageFetcher`)·열기(`PageReader`)는 어댑터고, 페이지 글은 읽는 모델에만 간다.
 // 앞 값·실패 수·robots 는 `watch_state` 에 적는다. 신호를 적고 알리는 것은 부르는 쪽이 한다.
 import { material } from '@pickle/agent';
-import { triggerOf } from '@pickle/events';
+import { optionsOf, triggerOf } from '@pickle/events';
 import type { PageFetchResult, WebTrigger } from '@pickle/protocol';
 import { NeedsComputer, type AutomationRow, type Checked, type Signal, type WebWatcher } from '../automation/contract.js';
 import { maskKeepingValues } from '../connect/mask.js';
@@ -48,6 +48,7 @@ export interface WatcherOptions {
 }
 
 type Result = Omit<Checked, 'automationId' | 'watchState'>;
+type Compared = Result & { found?: Found };
 /** 이번 확인은 여기서 끝난다. */
 type Stop = { stop: Result };
 
@@ -62,11 +63,17 @@ interface Run {
 
 const after = (run: Run, ms: number) => new Date(run.deps.now().getTime() + ms);
 
+/** 첫 확인이 실패하면 사용자가 까닭을 곧 알 수 있게 평소 간격을 기다리지 않는다. */
+export const FIRST_RETRY_AFTER = MINUTE;
+
+/** 첫 확인의 실패 뒤에는 곧 다시 본다. */
+const retry = (run: Run): Result => ({ signals: [], notChecked: true, ...(run.first ? { nextCheckAt: after(run, FIRST_RETRY_AFTER) } : {}) });
+
 /** 실패 1회. 첫 확인은 세 번, 그 뒤는 다섯 번 이어지면 멈춘다. */
 function strike(run: Run): Result {
   run.state.strikes = (run.state.strikes ?? 0) + 1;
   const max = run.first ? FIRST_STRIKES_MAX : STRIKES_MAX;
-  return { signals: [], notChecked: true, ...(run.state.strikes >= max ? { pause: run.first ? ('unreadable' as const) : ('failures' as const) } : {}) };
+  return run.state.strikes >= max ? paused(run.first ? 'unreadable' : 'failures') : retry(run);
 }
 
 const paused = (pause: NonNullable<Result['pause']>): Result => ({ signals: [], notChecked: true, pause });
@@ -86,7 +93,7 @@ function refused(run: Run, res: PageFetchResult): Result {
   }
   if (res.status === 404 || res.status === 410) {
     run.state.gone = (run.state.gone ?? 0) + 1;
-    return run.state.gone >= GONE_MAX ? paused('gone') : { signals: [], notChecked: true };
+    return run.state.gone >= GONE_MAX ? paused('gone') : retry(run);
   }
   if (res.status === 403) return paused('blocked');
   return strike(run);
@@ -153,12 +160,14 @@ async function extract(run: Run, page: Page): Promise<Found | null | Stop> {
 
 const shown = (text: string) => material(maskKeepingValues(text).replace(/\s+/g, ' ').trim());
 
+const wonOf = (o: { price: number; currency: string }) => (o.currency === 'KRW' ? `${o.price.toLocaleString('ko-KR')}원` : `${o.price.toLocaleString('ko-KR')} ${o.currency}`);
+
 /** 말풍선 글. 뽑은 것은 바깥 글이라 「」 안에만 두고, 주소는 사용자가 적은 것만 붙인다. */
 export function changeText(change: Change, url: string): string {
   const what = (): string => {
     switch (change.watch) {
       case 'price':
-        return `지금 값: ${shown(change.currency === 'KRW' ? `${change.price.toLocaleString('ko-KR')}원` : `${change.price.toLocaleString('ko-KR')} ${change.currency}`)}`;
+        return `지금 값: ${shown(wonOf(change))}`;
       case 'stock':
         return '지금 살 수 있어요';
       case 'text':
@@ -170,8 +179,36 @@ export function changeText(change: Change, url: string): string {
   return `${what()}\n${url}`;
 }
 
+const everyText = (method: 'fetch' | 'computer') => (method === 'computer' ? '작업 컴퓨터로 봐야 해서 3시간마다 확인해요' : '1시간마다 확인해요');
+
+/** 첫 확인에서 읽은 것. 바깥 글은 「」 안에만 둔다. */
+function readText(found: Found): string {
+  switch (found.watch) {
+    case 'price':
+      return `지금 값 ${shown(wonOf(found))}`;
+    case 'stock':
+      return found.inStock ? '지금 살 수 있어요' : '지금은 품절이에요';
+    case 'text':
+      return `지금 글 ${shown(found.value)}`;
+    case 'items':
+      return `지금 첫 글 ${shown(found.items[0]!)}`;
+  }
+}
+
+/**
+ * 첫 확인의 결과를 말한다. 조건이 벌써 맞으면 그 알림에 주기를 붙이고(한 번만 알리는 것은 끝나므로 빼고), 아니면 읽은 것과 주기를 한 말풍선으로 낸다.
+ */
+function sayFirst(run: Run, result: Compared): Result {
+  const { found, ...rest } = result;
+  if (!run.first || rest.notChecked || rest.nextCheckAt || !found) return rest;
+  const every = everyText(rest.method ?? 'fetch');
+  if (rest.signals.length === 0) return { ...rest, first: `${readText(found)}, ${every}` };
+  if (optionsOf(run.automation).repeat === 'once') return rest;
+  return { ...rest, signals: rest.signals.map((s) => ({ ...s, summary: `${s.summary}\n${every}` })) };
+}
+
 /** 페이지 하나를 앞과 견준다. `confirm` 이면 한 번 더 받아야 한다. */
-async function compare(run: Run, page: Page): Promise<Result | 'confirm'> {
+async function compare(run: Run, page: Page): Promise<Compared | 'confirm'> {
   const { state } = run;
   const hash = pageHash(page);
   const pending = state.memory?.pending;
@@ -195,8 +232,8 @@ async function compare(run: Run, page: Page): Promise<Result | 'confirm'> {
   }
   // 확인에서 버린 페이지의 해시는 적지 않는다. 다음 차례에 다시 견준다.
   if (!pending || judged.change) state.hash = hash;
-  if (!judged.change) return done([]);
-  return done([{ dedupeKey: `web:${run.deps.now().toISOString()}`, summary: changeText(judged.change, run.trigger.url) }]);
+  if (!judged.change) return { ...done([]), found: found! };
+  return { ...done([{ dedupeKey: `web:${run.deps.now().toISOString()}`, summary: changeText(judged.change, run.trigger.url) }]), found: found! };
 }
 
 /** 컴퓨터로 한 번 열어 본다. 확인할 것이 있으면 같은 열기에서 새로 고친다. */
@@ -215,7 +252,7 @@ function computer(run: Run): Promise<Result> {
       const page = readPage(read.body, read.contentType);
       if (!page.text && !page.product) return run.first ? paused('unreadable') : strike(run);
       const result = await compare(run, page);
-      if (result !== 'confirm') return { ...result, method: 'computer' as const };
+      if (result !== 'confirm') return sayFirst(run, { ...result, method: 'computer' });
       if (again) return { signals: [], notChecked: true as const };
     }
   }).catch((e: unknown) => {
@@ -247,7 +284,7 @@ export function webWatcher(o: WatcherOptions): WebWatcher {
       else if ('stop' in got) result = got.stop;
       else {
         const compared = await compare(run, got.page);
-        result = compared === 'confirm' ? { signals: [], method: 'fetch', nextCheckAt: after(run, CONFIRM_AFTER) } : { ...compared, method: 'fetch' };
+        result = compared === 'confirm' ? { signals: [], method: 'fetch', nextCheckAt: after(run, CONFIRM_AFTER) } : sayFirst(run, { ...compared, method: 'fetch' });
       }
       if (run.first && !result.notChecked && !result.nextCheckAt) result.nextCheckAt = after(run, WATCH_EVERY[result.method ?? 'fetch'] + jitter(automation.id));
       // 본 것이 있으면 기다리던 것은 풀린 것이다.

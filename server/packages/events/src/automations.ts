@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis';
 import { automationEvents, automations, scheduleRuns, schedules, type Db, type DbExecutor, loginBlocks, vaultItems } from '@pickle/db';
 import {
   automationCondition,
+  automationTitle,
   cycleRunsPerDay,
   nextCycleAt,
   type AutomationAction,
@@ -92,7 +93,8 @@ const skipNewEventsTx = (tx: DbExecutor, automationId: string) => tx.update(auto
 
 export interface NewAutomation {
   userId: string;
-  title: string;
+  /** 안 주면 신호와 지시에서 짧은 이름을 짓는다. */
+  title?: string;
   instruction: string;
   trigger: AutomationTrigger;
   action: AutomationAction;
@@ -101,13 +103,25 @@ export interface NewAutomation {
   outsideAt?: number | null;
 }
 
+/** 말로 가리킬 수 있게 같은 이름에는 번호를 붙인다. 같은 사용자 잠금 안에서 부른다. */
+async function freeTitle(tx: DbExecutor, userId: string, base: string, except?: string): Promise<string> {
+  const rows = await tx
+    .select({ title: automations.title })
+    .from(automations)
+    .where(and(eq(automations.userId, userId), isNull(automations.deletedAt), ...(except ? [ne(automations.id, except)] : [])));
+  const taken = new Set(rows.map((r) => r.title));
+  let title = base;
+  for (let n = 2; taken.has(title); n++) title = `${base} ${n}`;
+  return title;
+}
+
 /** 첫 확인·회차의 때. 바깥을 보는 것은 바로 확인한다. */
 const firstCheckAt = (trigger: AutomationTrigger, timeZone: string, now: Date): Date => (trigger.type === 'cycle' ? nextCycleAt(trigger, timeZone, now) : now);
 
 export async function createAutomation(db: Db, redis: Redis, input: NewAutomation, now: Date): Promise<AutomationRecord> {
-  const title = input.title.trim().slice(0, INSTRUCTION_MAX);
   const instruction = input.instruction.trim();
-  if (!title || !instruction || instruction.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
+  const given = input.title?.trim().slice(0, INSTRUCTION_MAX);
+  if (given === '' || !instruction || instruction.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
   const row = await db.transaction(async (tx) => {
     const user = await lockScheduleOwner(tx, input.userId);
     if (!user) throw new ScheduleError('not_found');
@@ -116,7 +130,7 @@ export async function createAutomation(db: Db, redis: Redis, input: NewAutomatio
       .insert(automations)
       .values({
         userId: input.userId,
-        title,
+        title: given ?? (await freeTitle(tx, input.userId, automationTitle(input.trigger, instruction))),
         instruction,
         trigger: input.trigger,
         action: input.action,
@@ -179,7 +193,7 @@ export async function updateAutomation(db: Db, redis: Redis, o: Omit<AutomationP
       const text = o.instruction.trim();
       if (!text || text.length > INSTRUCTION_MAX) throw new ScheduleError('invalid');
       set.instruction = text;
-      set.title = text;
+      set.title = await freeTitle(tx, o.userId, automationTitle(trigger, text), row.id);
     }
     if (o.ringAtNight !== undefined) set.options = { ...optionsOf(row), ringAtNight: o.ringAtNight };
     const state = o.state ?? row.state;

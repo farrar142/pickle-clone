@@ -126,12 +126,12 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
     repeat: o.repeat === 'once' || o.repeat === 'every' ? (o.repeat as 'once' | 'every') : onceByDefault ? ('once' as const) : ('every' as const),
     ringAtNight: o.ringAtNight === true && NIGHT.test(what.text),
   };
-  const made = await createAutomation(deps.db, deps.redis, { userId: ctx.userId, title: what.text, instruction: what.text, trigger, action, options, ...ctx.marks }, deps.now());
+  const made = await createAutomation(deps.db, deps.redis, { userId: ctx.userId, instruction: what.text, trigger, action, options, ...ctx.marks }, deps.now());
   await postMessage(deps.db, deps.redis, {
     userId: ctx.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 1시간마다 확인해요' : ''}`, automationId: made.id, automationCard: 'made' },
+    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 지금 한 번 확인할게요' : ''}`, automationId: made.id, automationCard: 'made' },
     clientId: `automation:${made.id}`,
   });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
