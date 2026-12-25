@@ -1,4 +1,5 @@
 import { mailWatchFeature } from './automation/mail.js';
+import { automationNoticeFeature } from './automation/notices.js';
 import { addEventFeature } from './connect/addEvent.js';
 import { linkFeature } from './connect/link.js';
 import { lookUpFeature } from './connect/lookUp.js';
@@ -20,6 +21,7 @@ export const FEATURES: readonly WorkerFeature[] = [
   scheduleToolsFeature,
   briefingFeature,
   checkReplyFeature,
+  automationNoticeFeature,
   exploreFeature,
   mailWatchFeature,
 ];

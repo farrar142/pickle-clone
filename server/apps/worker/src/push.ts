@@ -4,6 +4,7 @@ import { eq, isNotNull, and } from 'drizzle-orm';
 import { devices, users, type Db } from '@pickle/db';
 import { eventChannel } from '@pickle/events';
 import type { Redis } from 'ioredis';
+import { gatedPush } from './automation/gate.js';
 
 /** 작업 끝 푸시 하나(명세 §11). 앱이 이 데이터로 알림을 만들고, 누르면 `cardId` 가 있는 채팅으로 간다. */
 export interface TaskDonePush {
@@ -272,14 +273,15 @@ function both(a: PushSender, b: PushSender): PushSender {
 /**
  * 서비스 계정이 있으면 FCM, 없으면 WebSocket(`redis` 가 없으면 아무것도 안 함).
  * `PUSH_OVER_SOCKET=1` 이면 FCM 이 있어도 함께 보낸다: Firebase 없이 빌드한 앱도 켜져 있는 동안은 알림을 받는다.
+ * 보내는 발송기는 모두 조용한 시간 관문(`automation/gate.ts`)을 지난다.
  */
 export function createPush(db: Db, env: NodeJS.ProcessEnv = process.env, redis?: Redis): PushSender {
   const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT_JSON);
   const socket = redis ? new SocketPush(db, redis) : null;
   if (!account) {
     console.warn(`[worker] FCM_SERVICE_ACCOUNT_JSON 이 없다 — ${socket ? '켜져 있는 앱에만 알린다' : '푸시를 보내지 않는다'}`);
-    return socket ?? noopPush;
+    return socket ? gatedPush(db, socket) : noopPush;
   }
   const fcm = new FcmPush({ db, account });
-  return socket && env.PUSH_OVER_SOCKET === '1' ? both(fcm, socket) : fcm;
+  return gatedPush(db, socket && env.PUSH_OVER_SOCKET === '1' ? both(fcm, socket) : fcm);
 }

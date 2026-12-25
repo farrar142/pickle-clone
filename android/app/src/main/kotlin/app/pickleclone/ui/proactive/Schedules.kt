@@ -62,6 +62,8 @@ import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.Automation
+import app.pickleclone.protocol.automations
 import app.pickleclone.protocol.BriefingInclude
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.Remaining
@@ -79,9 +81,9 @@ import app.pickleclone.protocol.updateSchedule
 
 internal const val SCHEDULES_READY = true
 
-private const val INSTRUCTION_MAX = 200
+internal const val INSTRUCTION_MAX = 200
 
-/** 「예약한 작업」: 목록 · 자세히 · 수정. */
+/** 「예약한 작업」: 예약과 자동화의 목록 · 자세히 · 수정. */
 @Composable
 internal fun SchedulesScreen(onBack: () -> Unit) {
     val server = LocalProactive.current.server
@@ -89,6 +91,7 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf<List<Schedule>?>(null) }
+    var automations by remember { mutableStateOf<List<Automation>>(emptyList()) }
     var failed by remember { mutableStateOf(false) }
     val reload: () -> Unit = { version++ }
 
@@ -96,14 +99,20 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
     LaunchedEffect(server, version) {
         if (server == null) return@LaunchedEffect
         val r = server.sessions.authorized { server.api.schedules(it) }
-        failed = r !is ApiResult.Ok
-        if (r is ApiResult.Ok) loaded = r.value
+        val a = server.sessions.authorized { server.api.automations(it) }
+        // 자동화를 모르는 앞 서버(404)에서는 예약만 보인다.
+        val unknown = a is ApiResult.Failure && a.status == 404
+        failed = r !is ApiResult.Ok || (a !is ApiResult.Ok && !unknown)
+        if (a is ApiResult.Ok) automations = a.value else if (unknown) automations = emptyList()
+        // 둘을 한 번에 바꾼다. 처음에 한쪽만 읽혔으면 「다시 시도」를 보인다.
+        if (r is ApiResult.Ok && (a is ApiResult.Ok || unknown)) loaded = r.value
     }
 
     val open = loaded?.firstOrNull { it.id == openId }
+    val openAutomation = automations.firstOrNull { it.id == openId }
     val back = {
         when {
-            editing && open != null -> editing = false
+            editing && (open != null || openAutomation != null) -> editing = false
             openId != null -> openId = null
             else -> onBack()
         }
@@ -123,8 +132,16 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
                 openId = null
                 reload()
             }
-            list.isEmpty() -> EmptyView(stringResource(R.string.schedules_empty))
-            else -> ScheduleList(list) {
+            openAutomation != null && editing -> EditAutomation(server, openAutomation) {
+                editing = false
+                reload()
+            }
+            openAutomation != null -> AutomationDetail(server, openAutomation, version, reload, { editing = true }) {
+                openId = null
+                reload()
+            }
+            list.isEmpty() && automations.all { it.group == null } -> EmptyView(stringResource(R.string.schedules_empty))
+            else -> ScheduleList(list, automations) {
                 openId = it
                 editing = false
             }
@@ -133,16 +150,18 @@ internal fun SchedulesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ScheduleList(list: List<Schedule>, onOpen: (String) -> Unit) {
+private fun ScheduleList(list: List<Schedule>, automations: List<Automation>, onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         for (group in ScheduleGroup.entries) {
             val rows = list.filter { it.group == group }
-            if (rows.isEmpty()) continue
+            val watchers = automations.filter { it.group == group }
+            if (rows.isEmpty() && watchers.isEmpty()) continue
             SectionTitle(
                 stringResource(
                     when (group) {
                         ScheduleGroup.Once -> R.string.schedules_once
                         ScheduleGroup.Repeating -> R.string.schedules_repeating
+                        ScheduleGroup.Watching -> R.string.automations_watching
                         ScheduleGroup.Paused -> R.string.schedules_paused
                     },
                 ),
@@ -151,6 +170,7 @@ private fun ScheduleList(list: List<Schedule>, onOpen: (String) -> Unit) {
                 val by = if (s.madeBy == "pickle") stringResource(R.string.schedules_by_pickle) else null
                 ListRow(s.title, detail = listOfNotNull(whenText(s), by).joinToString(" · "), onClick = { onOpen(s.id) }, trailing = { Chevron() })
             }
+            for (a in watchers) ListRow(a.title, detail = automationText(a), onClick = { onOpen(a.id) }, trailing = { Chevron() })
         }
     }
 }
@@ -222,12 +242,12 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
         val history = runs
         val side = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md)
         when {
-            history == null -> if (runsFailed) Note(stringResource(R.string.schedules_load_failed), side)
-            history.isEmpty() -> Note(stringResource(R.string.schedules_history_empty), side)
+            history == null -> if (runsFailed) ScheduleNote(stringResource(R.string.schedules_load_failed), side)
+            history.isEmpty() -> ScheduleNote(stringResource(R.string.schedules_history_empty), side)
             else -> for (run in history) {
                 Column(side.fillMaxWidth(), Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
                     ResultLine(runKind(run.status), runStatus(run.status))
-                    Note(localTime(run.finishedAt ?: run.startedAt ?: run.scheduledAt))
+                    ScheduleNote(localTime(run.finishedAt ?: run.startedAt ?: run.scheduledAt))
                 }
                 HorizontalDivider(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal), color = MaterialTheme.colorScheme.outlineVariant)
             }
@@ -345,7 +365,7 @@ private fun EditSchedule(server: ProactiveServer, s: Schedule, onSaved: () -> Un
 
 /** 시각 줄(`HH:MM`). 누르면 시각 고르기가 열린다. */
 @Composable
-private fun TimeRow(value: String, onChange: (String) -> Unit) {
+internal fun TimeRow(value: String, onChange: (String) -> Unit) {
     var picking by rememberSaveable { mutableStateOf(false) }
     val label = stringResource(R.string.schedules_time)
     ListRow(label, onClick = { picking = true }, trailing = { Text(value, style = MaterialTheme.typography.titleMedium) })
@@ -400,12 +420,12 @@ private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Note(text: String, modifier: Modifier = Modifier) {
+internal fun ScheduleNote(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** 지난 시각·한도처럼 사용자가 고칠 수 있는 것은 서버의 말을 그대로 보인다. */
-private fun serverMessage(r: ApiResult<*>): String? = (r as? ApiResult.Failure)?.error?.message?.takeIf { it.isNotBlank() }
+internal fun serverMessage(r: ApiResult<*>): String? = (r as? ApiResult.Failure)?.error?.message?.takeIf { it.isNotBlank() }
 
 private fun everyLabel(every: String): Int = when (every) {
     "once" -> R.string.schedules_every_once
@@ -443,7 +463,7 @@ private val MONTH_DAY = DateTimeFormatter.ofPattern("M월 d일")
 private val YEAR_MONTH_DAY = DateTimeFormatter.ofPattern("yyyy년 M월 d일")
 
 @Composable
-private fun untilText(nextAt: String?): String? {
+internal fun untilText(nextAt: String?): String? {
     val at = nextAt?.let { runCatching { Instant.parse(it) }.getOrNull() } ?: return null
     return when (val left = remaining(at.toEpochMilli() - System.currentTimeMillis())) {
         Remaining.Soon -> stringResource(R.string.schedules_soon)
@@ -455,18 +475,18 @@ private fun untilText(nextAt: String?): String? {
 
 private val RUN_TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm")
 
-private fun localTime(iso: String?): String =
+internal fun localTime(iso: String?): String =
     iso?.let { runCatching { RUN_TIME.format(Instant.parse(it).atZone(ZoneId.systemDefault())) }.getOrNull() }.orEmpty()
 
-private fun runKind(status: String): ResultKind = when (status) {
-    "succeeded" -> ResultKind.Succeeded
+internal fun runKind(status: String): ResultKind = when (status) {
+    "succeeded", "delivered" -> ResultKind.Succeeded
     "failed" -> ResultKind.Failed
-    "queued", "running", "delivering", "waiting" -> ResultKind.Waiting
+    "queued", "running", "delivering", "waiting", "new", "held" -> ResultKind.Waiting
     else -> ResultKind.Declined
 }
 
 @Composable
-private fun runStatus(status: String): String = when (status) {
+internal fun runStatus(status: String): String = when (status) {
     "queued" -> stringResource(R.string.schedules_run_queued)
     "running" -> stringResource(R.string.schedules_run_running)
     "delivering" -> stringResource(R.string.schedules_run_delivering)
@@ -477,5 +497,8 @@ private fun runStatus(status: String): String = when (status) {
     "missed" -> stringResource(R.string.schedules_run_missed)
     "cancelled" -> stringResource(R.string.schedules_run_cancelled)
     "expired" -> stringResource(R.string.schedules_run_expired)
+    "new" -> stringResource(R.string.automations_run_new)
+    "delivered" -> stringResource(R.string.automations_run_delivered)
+    "held" -> stringResource(R.string.automations_run_held)
     else -> ""
 }
