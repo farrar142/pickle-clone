@@ -44,7 +44,7 @@ export interface ResumeState {
   results?: Parameters<typeof toolResultMessage>[0];
   /** PC 를 기다리며 내려놓은 호출과 같은 응답의 남은 호출. 답이 오면 이것부터 다시 한다. */
   pc?: { call: AgentCall; seq: number; rest: AgentCall[] };
-  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; askedHosts?: Record<string, string>; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark };
+  state: { seq: number; resultFiles: ResultFile[]; flags: { fileWriteTried: boolean; fileWritten: boolean; lastToolOk: boolean; acted?: boolean; touched?: boolean; everTouched?: boolean; permitted?: boolean; refusedIdle?: boolean; askedHosts?: Record<string, string>; changedAt?: string; mustAsk?: boolean; limitRefused?: boolean; stepBase?: number; askBase?: number }; stepCount: number; vaultMark?: VaultMark; /** 내 PC 작업이 작업 상태를 모두 갖고 남겼다. */ onPc?: boolean };
 }
 
 /** 대기 하나를 여는 데 드는 것(허락·입력 공통). */

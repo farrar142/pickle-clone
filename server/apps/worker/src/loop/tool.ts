@@ -195,7 +195,7 @@ async function waitForPc(d: Desk, s: State, held: { call: AgentCall; seq: number
   // 기다림 줄은 따로 센다: 내려놓은 호출의 순번은 PC 가 같은 일인지 보는 값이라 비워 둔다.
   s.seq += 1;
   const limits = { ...DEFAULT_PERMISSION_LIMITS, ...d.deps.permission, holdSeconds: wait.holdSeconds };
-  const resume = snapshot(s, { peer: d.peer, others: results, vaultMark: d.vaultMark(), pc: held });
+  const resume = snapshot(s, { peer: d.peer, others: results, vaultMark: d.vaultMark(), pc: held, onPc: d.pcMode });
   const asked = await openWait({ db, redis }, limits, { userId, taskId, taskCardId: d.card.id, callId: held.call.id, resume, now: d.now(), noContainer: true }, {
     request: { kind: 'pc', pc: wait.data, emoji: '💻', title: wait.title, rows: wait.rows, options: wait.options },
     createCard: (tx, requestId) => {
