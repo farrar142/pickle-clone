@@ -1,6 +1,6 @@
 import { createDb, databaseUrlFromEnv, isPcTask } from '@pickle/db';
 import { checkLlmBaseUrl, checkLlmConfig, createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
-import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps } from '@pickle/events';
+import { createPeerTasks, createRedis, WsPcDirectory, NO_PEER_TASKS, type PeerDeps, openStagingModels } from '@pickle/events';
 import { createQueues } from '@pickle/queues';
 import { loadCallSettings, loadConnectSettings } from '@pickle/protocol';
 import { HttpLauncher, KernelFs, NekoLiveStream, stillThere, whileMine } from '@pickle/computer';
@@ -40,7 +40,8 @@ const llm = loadLlmConfig();
 const llmCheck = checkLlmConfig();
 console.log(JSON.stringify({ event: 'llm_config', ...llmCheck }));
 if (!llmCheck.ok) console.warn(`[worker] 모델 자격이 없다(${llmCheck.reason}; 빠진 키: ${llmCheck.missing.join(', ')}) — 대화에는 안내 말풍선만 나간다`);
-const extra = loadModelProviders();
+const stagingModels = await openStagingModels(process.env, redis);
+const extra = loadModelProviders(process.env, { staging: stagingModels });
 console.log(`[worker] ${extra.line}`);
 const router = createModelRouter(llm, { providers: extra.providers });
 const minio = minioConfigFromEnv();
@@ -152,6 +153,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
         ['workers', () => workers.close()],
         ['queues', () => queues.close()],
         ['pc', async () => pcDirectory?.close()],
+        ['staging-models', async () => stagingModels?.close()],
         ['redis', () => redis.quit()],
         ['db', () => handle.close()],
       ],

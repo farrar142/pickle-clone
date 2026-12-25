@@ -66,15 +66,15 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
     return wrapLanguageModel({ model, middleware: around ? [around, calls] : calls });
   };
   const anthropic = anthropicModels(config, deps);
-  const from = (p: ModelProvider, role: ModelRole) => wrap(p.model(role), role, p.limits?.[role], p.around?.(role));
+  const from = (p: ModelProvider, role: ModelRole, userId?: string) => wrap(p.model(role, userId), role, p.limits?.[role], p.around?.(role));
   const spare = providers.find((p) => p.takesOverflow);
   const now = deps.now ?? Date.now;
   /** 하루 한도를 넘은 모델과 풀리는 시각. */
   const exhausted = new Map<string, number>();
   /** [p] 의 하루 한도 429 만 [spare] 로 넘긴다. 다른 실패는 그대로 던진다. */
-  const overflowing = (p: ModelProvider, to: ModelProvider, role: ModelRole): LanguageModel => {
-    const own = from(p, role);
-    const other = from(to, role);
+  const overflowing = (p: ModelProvider, to: ModelProvider, role: ModelRole, userId?: string): LanguageModel => {
+    const own = from(p, role, userId);
+    const other = from(to, role, userId);
     const key = `${p.name}:${own.modelId}`;
     const overflow = async <T>(first: () => PromiseLike<T>, spill: () => PromiseLike<T>): Promise<T> => {
       if ((exhausted.get(key) ?? 0) > now()) return spill();
@@ -106,7 +106,7 @@ export function createModelRouter(config: LlmConfig, deps: RouterDeps = {}): Mod
         if (name === DEFAULT_PROVIDER) return wrap(anthropic(role), role);
         if (!p) throw new LlmNotConfiguredError(`공급자 ${name} 가 꺼져 있다`);
         if (p.onlyServed && (userId === undefined || !p.serves(userId))) throw new LlmNotConfiguredError(`공급자 ${name} 는 이 사용자를 맡지 않는다`);
-        return to ? overflowing(p, to, role) : from(p, role);
+        return to ? overflowing(p, to, role, userId) : from(p, role, userId);
       },
       ...(patience ? { patience } : {}),
     };

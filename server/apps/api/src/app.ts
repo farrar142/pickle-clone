@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Redis } from 'ioredis';
 import type { Db } from '@pickle/db';
-import { Subscriber, subscriberConnection, type PeerDeps } from '@pickle/events';
+import { Subscriber, subscriberConnection, type PeerDeps, type StagingModels } from '@pickle/events';
 import { loadCallSettings, loadConnectSettings, type CallSettings, type ConnectSettings, type MediaRelay } from '@pickle/protocol';
 import type { Queues } from '@pickle/queues';
 import type { ObjectStore } from '@pickle/storage';
@@ -14,6 +14,7 @@ import { createIdpClient, type IdpClient } from './idp.js';
 import { registerActionRoutes } from './routes/actions.js';
 import { registerCallRoutes } from './routes/calls.js';
 import { registerDevCallRoutes } from './routes/devCalls.js';
+import { registerDevRealModelRoutes } from './routes/devRealModel.js';
 import { registerDevPhoneRoutes } from './routes/devPhone.js';
 import { registerPhoneCallRoutes } from './routes/phoneCalls.js';
 import { registerPhoneTalkRoutes } from './routes/phoneTalk.js';
@@ -113,6 +114,8 @@ export interface AppDeps {
   phoneQueue?: Pick<Queues['phone'], 'add'>;
   /** PC 연결의 시간값. 시험에서 당긴다. */
   pcTimings?: Partial<PcTimings>;
+  /** 스테이징의 리뷰용 진짜 모델(`openStagingModels`). 운영은 null 이라 경로가 없다. */
+  stagingModels?: StagingModels | null;
 }
 
 export interface AppContext {
@@ -230,6 +233,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   registerPhoneCallRoutes(app, ctx);
   registerPhoneTalkRoutes(app, ctx);
   registerDevPhoneRoutes(app, ctx);
+  if (deps.stagingModels) registerDevRealModelRoutes(app, ctx, deps.stagingModels);
   registerPcRoutes(app, ctx);
   // websocket 플러그인이 올라온 뒤에 등록돼야 라우트의 websocket 옵션이 먹는다.
   void app.register(async (scope) => {

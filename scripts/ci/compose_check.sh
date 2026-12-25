@@ -230,6 +230,28 @@ for (const n of ["worker", "voice"]) {
   if (!s[n].depends_on["dev-llm"]) fail(`스테이징 ${n} 가 dev-llm 에 걸려 있지 않다`);
 }
 ' "$staging_cfg"
+# 스테이징의 리뷰용 「진짜 모델」(docs/staging.md): 내부 토큰이 없으면 가짜 모델뿐이고, 넣으면 다리를 가리키되 구독 토큰은 다리만 받는다.
+printf 'CLAUDE_CODE_OAUTH_TOKEN=marker-oauth\n' >"$tmp/.env.claude-bridge.on"
+cp "$tmp/.env.claude-bridge" "$tmp/.env.claude-bridge.off" 2>/dev/null || :
+cp "$tmp/.env.claude-bridge.on" "$tmp/.env.claude-bridge"
+bridged_staging() { LIVE_BIND_IP=127.0.0.1 docker compose -p pickle-staging -f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml --project-directory "$tmp" "$@" config --format json; }
+node -e '
+const fail = (m) => { console.error("✗ " + m); process.exit(1); };
+const [off, on] = process.argv.slice(1).map((v) => JSON.parse(v).services);
+if (off["claude-bridge"]) fail("스테이징 다리는 profile 을 켠 때만 뜬다");
+for (const n of ["api", "worker", "voice"]) {
+  if (off[n].environment.MODEL_BRIDGE_URL || off[n].environment.MODEL_BRIDGE_TOKEN) fail(`내부 토큰이 없는 스테이징 ${n} 가 다리를 가리킨다`);
+  const e = on[n].environment;
+  if (e.MODEL_BRIDGE_URL !== "http://claude-bridge:8093" || e.MODEL_BRIDGE_TOKEN !== "fake-staging-bridge-token") fail(`스테이징 ${n} 의 다리 설정이 다르다`);
+  if (e.MODEL_BRIDGE_USER_IDS !== "") fail(`스테이징 ${n} 에 정해 둔 계정 목록이 들어간다`);
+  if (e.CLAUDE_CODE_OAUTH_TOKEN) fail(`스테이징 ${n} 가 구독 토큰을 받는다`);
+}
+const bridge = on["claude-bridge"].environment;
+if (bridge.MODEL_BRIDGE_TOKEN !== "fake-staging-bridge-token" || bridge.CLAUDE_CODE_OAUTH_TOKEN !== "marker-oauth") fail("스테이징 다리가 두 토큰을 받지 않는다");
+if (["api", "voice"].some((n) => on[n].environment.DEV_CLOCK_ALLOW !== on.worker.environment.DEV_CLOCK_ALLOW)) fail("스테이징의 시험용 경로 조건이 서비스마다 다르다");
+' "$(bridged_staging)" "$(STAGING_BRIDGE_TOKEN=fake-staging-bridge-token bridged_staging --profile claude-bridge)"
+cp "$tmp/.env.claude-bridge.off" "$tmp/.env.claude-bridge" 2>/dev/null || rm -f "$tmp/.env.claude-bridge"
+
 # fetcher(11 §9): 비밀값·볼륨 없이 두 고정 대역에만 있고, 두 대역은 송신 차단이 덮는다. 스테이징 겹침은 다른 대역을 쓴다.
 pool="$(sed -n 's/^fetch_pool="${FETCHER_SUBNET_POOL:-\([0-9./]*\)}"$/\1/p' deploy/live-firewall.sh)"
 node -e '

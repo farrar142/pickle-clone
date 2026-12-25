@@ -1,5 +1,5 @@
 import type { wrapLanguageModel, LanguageModelMiddleware } from 'ai';
-import { bridgeProvider } from './bridge.js';
+import { bridgeProvider, stagingBridgeProvider, type StagingModelChoices } from './bridge.js';
 import { geminiProvider } from './gemini.js';
 import { localProvider } from './ollama.js';
 import type { ModelCallLimits } from './modelCall.js';
@@ -16,7 +16,7 @@ export interface ModelProvider {
   /** 이름을 적어 둔 작업이라도 `serves` 인 사용자만 쓴다(다른 계정의 요청을 보내면 안 되는 공급자). */
   onlyServed?: boolean;
   /** 감싸지 않은 모델. 무응답 한도·재시도·기록은 라우터가 붙인다. 응답 기록은 `recordingFetch` 를 쓴다. */
-  model(role: ModelRole): Parameters<typeof wrapLanguageModel>[0]['model'];
+  model(role: ModelRole, userId?: string): Parameters<typeof wrapLanguageModel>[0]['model'];
   /** 첫 응답이 늦은 공급자만 둔다. 비우면 `MODEL_CALL_LIMITS`. */
   limits?: Partial<Record<ModelRole, ModelCallLimits>>;
   /** 무응답 한도·재시도 바깥에 두는 감싸개(동시 처리 줄). */
@@ -38,11 +38,18 @@ export interface Patience {
 }
 
 /** 환경 변수에서 공급자를 만든다. 설정이 비면 null(꺼짐). */
-export type ProviderFactory = (env: NodeJS.ProcessEnv, deps: { fetch?: typeof globalThis.fetch }) => ModelProvider | null;
+export type ProviderFactory = (env: NodeJS.ProcessEnv, deps: ProviderDeps) => ModelProvider | null;
+
+export interface ProviderDeps {
+  /** 시험에서 네트워크 대신 끼운다. */
+  fetch?: typeof globalThis.fetch;
+  /** 스테이징에서만 준다: 계정이 스스로 고른 「진짜 모델」. 있으면 다리는 이 선택만 따른다. */
+  staging?: StagingModelChoices | null;
+}
 
 /** 앞선 것이 먼저다: 한 사용자가 두 목록에 있으면 위의 공급자를 쓴다. */
 const PROVIDERS: Readonly<Record<string, ProviderFactory>> = {
-  bridge: bridgeProvider,
+  bridge: (env, deps) => (deps.staging ? stagingBridgeProvider(env, deps.staging, deps) : bridgeProvider(env, deps)),
   gemini: (env, deps) => geminiProvider(env, deps),
   local: (env, deps) => localProvider(env, deps),
 };
@@ -53,7 +60,7 @@ export interface LoadedProviders {
   line: string;
 }
 
-export function loadModelProviders(env: NodeJS.ProcessEnv = process.env, deps: { fetch?: typeof globalThis.fetch } = {}): LoadedProviders {
+export function loadModelProviders(env: NodeJS.ProcessEnv = process.env, deps: ProviderDeps = {}): LoadedProviders {
   const made = Object.entries(PROVIDERS).map(([name, make]) => [name, make(env, deps)] as const);
   return {
     providers: made.flatMap(([, p]) => (p ? [p] : [])),

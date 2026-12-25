@@ -2,7 +2,7 @@
 import { Worker } from 'bullmq';
 import { createModelRouter, loadLlmConfig, loadModelProviders } from '@pickle/agent';
 import { createDb, databaseUrlFromEnv } from '@pickle/db';
-import { callSayChannel, createRedis, Subscriber, subscriberConnection } from '@pickle/events';
+import { callSayChannel, createRedis, Subscriber, subscriberConnection, openStagingModels } from '@pickle/events';
 import { loadCallSettings } from '@pickle/protocol';
 import { createQueues, DEFAULT_PREFIX, QUEUE_VOICE, type VoiceJob } from '@pickle/queues';
 import { loadWorkerConfig } from '../config.js';
@@ -26,7 +26,8 @@ if (!settings.enabled) {
   const redis = createRedis(config.redisUrl);
   const queues = createQueues(redis);
   const subscriber = new Subscriber(subscriberConnection(redis));
-  const router = createModelRouter(loadLlmConfig(), { providers: loadModelProviders().providers });
+  const staging = await openStagingModels(process.env, redis);
+  const router = createModelRouter(loadLlmConfig(), { providers: loadModelProviders(process.env, { staging }).providers });
   const base = { db: handle.db, redis, now: () => new Date(), router, queues };
   const detector = await loadSileroVad();
   const saying = subscriberConnection(redis);
@@ -83,6 +84,7 @@ if (!settings.enabled) {
         await queues.close();
         await subscriber.close();
         saying.disconnect();
+        await staging?.close();
         redis.disconnect();
         await handle.close();
         process.exit(0);

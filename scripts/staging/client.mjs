@@ -1,7 +1,9 @@
 // 시험용 기기 하나: 앱이 하는 호출만 api 에 보낸다. 로그인·온보딩·채팅·카드 답·비밀 보관. 먼저 `pnpm build`.
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { cardSiteBindBytes, itemBindBytes, keyProofBytes } from '../../server/packages/vault/dist/bind.js';
 import { b64u, commandEnvelope, deviceKeys, listRequest, openLogBody, openSigned, sealRecord, secretPlaintext, signed, unb64u } from '../../server/packages/vault/dist/testing/index.js';
+
+import { signIn } from './signIn.mjs';
 
 const DONE = new Set(['succeeded', 'failed']);
 
@@ -17,24 +19,6 @@ function patch(state, ops) {
     } else if (Array.isArray(at) && op === 'add') at.splice(last === '-' ? at.length : Number(last), 0, value);
     else at[last] = value;
   }
-}
-
-/** 가짜 IdP 로 로그인한다. 처음 보는 사용자만 초대 코드를 쓴다. */
-async function signIn({ api, sub, signal, inviteToken }) {
-  const verifier = b64u(randomBytes(32));
-  const challenge = createHash('sha256').update(verifier).digest('base64url');
-  let url = new URL(`${api}/auth/start?provider=google&app_challenge=${challenge}${inviteToken ? `&invite_token=${encodeURIComponent(inviteToken)}` : ''}`);
-  for (let hop = 0; hop < 6; hop++) {
-    const res = await fetch(url, { redirect: 'manual', signal });
-    const location = res.headers.get('location');
-    if (!location) throw new Error(`로그인: ${url.pathname} 가 ${res.status} 로 답했다`);
-    url = new URL(location, url);
-    if (url.pathname.startsWith('/login/')) url.searchParams.set('sub', sub);
-    // 돌아오는 주소는 공개 주소다. 받은 api 주소로 잇는다.
-    if (url.pathname === '/auth/callback') url = new URL(`${api}${url.pathname}${url.search}`);
-    if (url.pathname === '/app/ticket') return { ticket: url.searchParams.get('t'), error: url.searchParams.get('error'), verifier };
-  }
-  throw new Error('로그인: 돌아오지 않는다');
 }
 
 /** 아직 가입하지 않아 초대 코드를 쓸 사용자인가. */
