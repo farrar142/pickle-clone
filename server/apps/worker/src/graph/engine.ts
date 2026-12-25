@@ -5,10 +5,10 @@ import { taskSteps, type Db } from '@pickle/db';
 export const LOOP_ENGINE = 'loop';
 export const GRAPH_ENGINE = 'graph';
 
-/** `TASK_GRAPH_USER_IDS`: 비면 코드의 기본값(loop), `off` 면 모두 loop, `*` 면 모두 graph, 그 밖에는 적힌 사용자만 graph. */
+/** `TASK_GRAPH_USER_IDS`: 비면 코드의 기본값(graph), `off` 면 모두 loop, `*` 면 모두 graph, 그 밖에는 적힌 사용자만 graph. */
 export function engineOf(graphUsers: readonly string[], userId: string): string {
   if (graphUsers.includes('off')) return LOOP_ENGINE;
-  return graphUsers.includes('*') || graphUsers.includes(userId) ? GRAPH_ENGINE : LOOP_ENGINE;
+  return graphUsers.length === 0 || graphUsers.includes('*') || graphUsers.includes(userId) ? GRAPH_ENGINE : LOOP_ENGINE;
 }
 
 /** 엔진이 비어 있는데 이미 돌던 작업은 loop 가 돌던 것이다. */

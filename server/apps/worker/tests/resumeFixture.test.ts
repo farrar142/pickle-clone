@@ -1,6 +1,6 @@
 /** 멈춰 있는 작업의 `tasks.resume`(이전 루프가 남긴 모양, `fixtures/tasksResume.json`)를 지금 루프가 잇는다. */
 import { readFileSync } from 'node:fs';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pcs, permissionRequests, pickles, tasks, taskSteps, type PcWaitData } from '@pickle/db';
 import { applyPermissionAnswerTx } from '@pickle/events';
@@ -37,14 +37,18 @@ const press = async (userId: string, taskId: string, optionId: string) => {
   return r.id;
 };
 
-describe('이전 루프에서 멈춘 작업 잇기', () => {
+const left = async (table: string, taskId: string) => (await e.t.db.execute(sql.raw(`select 1 from ${table} where thread_id = '${taskId}'`))).rows.length;
+
+// `null` 은 앞 버전이 돌리던 작업(loop), `graph` 는 체크포인트 없이 `tasks.resume` 만 있는 작업이다.
+describe.each([null, 'graph'])('`tasks.resume` 에서 멈춘 작업 잇기: engine %s', (engine) => {
   it('허락 대기: 저장한 이력·다른 호출 결과·답을 붙여 잇는다', async () => {
     const userId = await newSettingUser(e);
     const ask = { id: 'p1', name: 'ask_permission', input: { emoji: '🛒', title: '차 주문', rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } };
     const { taskId } = await seedTask(e, userId, [ask]);
     handler = () => textReply('주문했어요');
+    await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
-    await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange, engine: null }).where(eq(tasks.id, taskId));
+    await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange, engine }).where(eq(tasks.id, taskId));
 
     await resumeTask(deps(), taskId, await press(userId, taskId, 'o1'));
 
@@ -53,6 +57,29 @@ describe('이전 루프에서 멈춘 작업 잇기', () => {
     expect(prompt).toContain('[바꿔 말함]');
     expect(prompt).toContain('녹차를 좋아한다');
     expect(prompt).toContain('「주문하기」 버튼을 눌렀다');
+  });
+
+  it('다시 멈추면 이어 갈 자리는 한 곳에만 남는다', async () => {
+    const userId = await newSettingUser(e);
+    const ask = (id: string) => ({ id, name: 'ask_permission', input: { emoji: '🛒', title: '차 주문', rows: [{ label: '수량', value: '1' }], options: [{ label: '주문하기' }, { label: '그만두기' }] } });
+    const { taskId } = await seedTask(e, userId, [ask('p1')]);
+    await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
+    await runTask(deps(), taskId);
+    await e.t.db.update(tasks).set({ resume: fixtures.permissionAfterChange, engine }).where(eq(tasks.id, taskId));
+    handler = () => toolReply([ask('p2')]);
+    const first = await press(userId, taskId, 'o1');
+
+    await resumeTask(deps(), taskId, first);
+
+    const task = await taskRow(taskId);
+    expect(task.status).toBe('awaiting_permission');
+    expect([task.resume === null, await left('checkpoints', taskId)]).toEqual(engine === 'graph' ? [true, 1] : [false, 0]);
+
+    handler = () => textReply('주문했어요');
+    const second = (await e.t.db.select().from(permissionRequests).where(and(eq(permissionRequests.taskId, taskId), eq(permissionRequests.status, 'open'))))[0]!;
+    await e.t.db.transaction((tx) => applyPermissionAnswerTx(tx, { userId, requestId: second.id, taskId, optionId: 'o1', answerText: '주문하기', answeredBy: 'button', declined: false, at: new Date() }, async () => null));
+    await resumeTask(deps(), taskId, second.id);
+    expect(await taskRow(taskId)).toMatchObject({ status: 'succeeded', resume: null });
   });
 
   it('PC 대기: 내려놓은 호출을 저장한 순번으로 다시 한다', async () => {
@@ -72,13 +99,14 @@ describe('이전 루프에서 멈춘 작업 잇기', () => {
     const { taskId } = await seedTask(e, userId, [use]);
     await e.t.db.update(tasks).set({ pcTask: true }).where(eq(tasks.id, taskId));
     handler = (p) => (p.json.includes('"r1"') ? textReply('끝냈어요') : toolReply([run]));
+    await e.t.db.update(tasks).set({ engine: 'loop' }).where(eq(tasks.id, taskId));
     await runTask(deps(), taskId);
 
     const request = await requestOf(taskId);
     const data = request.pc as Extract<PcWaitData, { type: 'approve' }>;
     const { seq, nonce, expiresAt, folder, reasons, outside, targets } = data.request;
     const fixture = fixtures.pcCall!;
-    await e.t.db.update(tasks).set({ resume: { ...fixture, pc: { ...fixture.pc!, seq } }, engine: null }).where(eq(tasks.id, taskId));
+    await e.t.db.update(tasks).set({ resume: { ...fixture, pc: { ...fixture.pc!, seq } }, engine }).where(eq(tasks.id, taskId));
     const signed = phone.approve(made.pcId, { taskId, seq, tool: 'pc_run', input: data.request.input as never }, { nonce, expiresAt, folder, reasons: reasons as never, ...(outside !== undefined ? { outside } : {}), ...(targets ? { targets } : {}) });
     await e.t.db.update(permissionRequests).set({ pc: { ...data, signature: signed.signature } }).where(eq(permissionRequests.id, request.id));
 

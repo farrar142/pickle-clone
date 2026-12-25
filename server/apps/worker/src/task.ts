@@ -94,7 +94,7 @@ export interface TaskDeps {
   pc?: PcDeps;
   /** 서버 작업을 `pc-task` 큐로 옮긴다. */
   pcQueue?: { enqueue(taskId: string, userId: string): Promise<void> };
-  /** 새 작업을 graph 엔진으로 돌릴 사용자(`TASK_GRAPH_USER_IDS`). 비면 loop. */
+  /** 새 작업을 graph 엔진으로 돌릴 사용자(`TASK_GRAPH_USER_IDS`). 비면 모두 graph. */
   graphUsers?: readonly string[];
 }
 
