@@ -1,15 +1,16 @@
 // `computer` 큐의 지켜보기 확인 job(명세 11 §9 「컴퓨터」). 예약 몫의 자리를 쓰고 사용자의 일 뒤에 선다.
 // 못 들어가면 기다리지 않고 버린다: 다음 차례에 다시 본다.
-import { automations, automationUsage, users } from '@pickle/db';
+import { automations, automationUsage, messages, users } from '@pickle/db';
 import { DEFAULT_TIME_ZONE, wallTime } from '@pickle/protocol';
 import { and, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
-import { CHECK_EVERY, pauseAutomation, tellAutomation } from '../automation/engine.js';
+import { CHECK_EVERY, firstSaidId, pauseAutomation, tellAutomation } from '../automation/engine.js';
 import { takeUsage } from '../automation/usage.js';
 import type { FeatureDeps, Features } from '../feature.js';
 import { runAutomationJob } from '../feature.js';
 import type { ScheduleSeat } from '../slots.js';
 import { LockBusy, type UserLock } from '../userLock.js';
 import { pageReader, type ComputerContext } from './computerReader.js';
+import { FIRST_RETRY_AFTER } from './watcher.js';
 
 /** 사람당 하루에 컴퓨터로 보는 횟수. */
 export const WATCH_RUNS_PER_DAY = 8;
@@ -57,6 +58,8 @@ export async function runWatchJob(
         }
       }
       if ((await usedToday(deps, userId)) >= WATCH_RUNS_PER_DAY) return void (await done());
+      // 다시 켠 뒤의 첫 확인은 첫 말풍선을 되풀이하지 않으므로, 컴퓨터로 넘어간 것을 따로 알려야 한다.
+      const [said] = await deps.db.select({ id: messages.id }).from(messages).where(and(eq(messages.userId, userId), eq(messages.clientId, firstSaidId(automationId))));
       const ctx: ComputerContext = { computer: o.computer, ...(o.loginStates ? { loginStates: o.loginStates } : {}), userBusy: o.userBusy, ...(o.limitMs ? { limitMs: o.limitMs } : {}) };
       try {
         await pageReader.inside(automationId, ctx, () => runAutomationJob(features, { kind: 'web', userId, automationId }));
@@ -68,8 +71,12 @@ export async function runWatchJob(
       if (after?.method !== 'computer') return;
       // 확인하는 사이에 당긴 것(지난 시각으로 바뀐 것)은 남긴다.
       const notPulled = or(automation.nextCheckAt ? eq(automations.nextCheckAt, automation.nextCheckAt) : undefined, gt(automations.nextCheckAt, deps.now()));
-      await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(and(eq(automations.id, automationId), notPulled));
-      if (automation.method !== 'computer') await tellAutomation(deps, after, `automation-computer:${automationId}`, COMPUTER_EVERY_TEXT);
+      // 첫 확인이 실패해 곧 다시 보기로 한 것은 늦추지 않는다.
+      const retrying = !after.baselineAt && after.nextCheckAt !== null && after.nextCheckAt.getTime() <= deps.now().getTime() + FIRST_RETRY_AFTER;
+      if (!retrying) await deps.db.update(automations).set({ nextCheckAt: new Date(deps.now().getTime() + CHECK_EVERY.computer) }).where(and(eq(automations.id, automationId), notPulled));
+      // 첫 확인의 말풍선이 주기를 함께 말한다. 그 뒤에 컴퓨터로 넘어간 것만 따로 알린다.
+      if (automation.method === 'computer') return;
+      if (automation.baselineAt || said) await tellAutomation(deps, after, `automation-computer:${automationId}`, COMPUTER_EVERY_TEXT);
     });
   } catch (e) {
     if (!(e instanceof LockBusy)) throw e;

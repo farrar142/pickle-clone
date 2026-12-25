@@ -145,7 +145,7 @@ export async function startDevShop(o: DevShopOptions) {
     const won = `${w.price.toLocaleString('ko-KR')}원`;
     const stock = w.inStock ? '구매 가능' : '품절';
     if (kind === 'board') {
-      return send(res, 200, HTML, `<!doctype html><title>게시판</title><main><h1>공지</h1><ul>${w.items.map((t) => `<li>${escape(t)}</li>`).join('')}</ul></main>`);
+      return send(res, 200, HTML, `<!doctype html><head><title>게시판</title></head><main><h1>공지</h1><ul>${w.items.map((t) => `<li>${escape(t)}</li>`).join('')}</ul></main>`);
     }
     const data =
       kind === 'product'

@@ -136,7 +136,7 @@ async function make(deps: FeatureDeps, ctx: ChatToolContext, call: AgentCall, i:
   }
   if (await sameAutomation(deps, ctx.userId, request)) return { call, ok: true, text: '같은 자동화가 이미 있어 새로 만들지 않았다.', fallback: '이미 켜 둔 일이에요.' };
 
-  const made = await createAndAnnounce(deps, { userId: ctx.userId, title: what.text, ...request });
+  const made = await createAndAnnounce(deps, { userId: ctx.userId, ...request });
   const computer = trigger.type === 'cycle' && action === 'task' ? '\n컴퓨터를 쓰는 작업은 예약한 작업과 합쳐 하루 5번까지라는 것을 알린다.' : '';
   return { call, ok: true, noticed: true, text: `${JSON.stringify({ ok: true, id: made.id })}\n${NOTICE_SENT_TEXT}${computer}` };
 }

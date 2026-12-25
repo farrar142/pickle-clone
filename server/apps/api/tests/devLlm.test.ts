@@ -457,3 +457,16 @@ describe('가짜 모델 서버 — 자동화', () => {
     expect(read('머그')).toEqual([{ type: 'text', text: '{"price":null}' }]);
   });
 });
+
+describe('가짜 모델 서버 — 페이지 값 뽑기', () => {
+  const page = (shape: string, text: string) =>
+    JSON.parse((reply({ system: `너는 웹 페이지 글에서 정해진 값만 뽑는다. 도구는 없다.\n${shape}`, messages: [{ role: 'user', content: `페이지 글:\n「${text}」` }] }, ctx)[0] as { text: string }).text);
+
+  it('값·재고·글·목록을 정해진 규칙으로 뽑는다', () => {
+    expect(page('{"price": 값}', '머그\n60,000원')).toEqual({ price: 60_000, currency: 'KRW' });
+    expect(page('{"inStock": …}', '머그\n60,000원\n품절')).toEqual({ inStock: false });
+    expect(page('{"inStock": …}', '머그\n구매 가능')).toEqual({ inStock: true });
+    expect(page('{"value": …}', '머그\n품절')).toEqual({ value: '머그 품절' });
+    expect(page('{"items": […]}', '공지\n새 글\n첫 글')).toEqual({ items: ['새 글', '첫 글'] });
+  });
+});

@@ -20,7 +20,7 @@ export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation)
     userId: input.userId,
     role: 'pickle',
     kind: 'text',
-    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 1시간마다 확인해요' : ''}`, automationId: made.id, automationCard: 'made' },
+    body: { text: `자동화를 켰어요: ${made.instruction} · ${automationCondition(trigger)}${trigger.type === 'web' ? ' · 지금 한 번 확인할게요' : ''}`, automationId: made.id, automationCard: 'made' },
     clientId: `automation:${made.id}`,
   });
   return made;
@@ -61,7 +61,7 @@ async function makeOne(deps: FeatureDeps, userId: string, p: PendingAutomation):
   if (unread) return void (await say(`${unread} 읽기를 허용하지 않아 자동화는 만들지 않았어요: ${p.instruction}`));
   if (await sameAutomation(deps, userId, p)) return;
   try {
-    await createAndAnnounce(deps, { ...request, userId, title: p.instruction });
+    await createAndAnnounce(deps, { ...request, userId });
   } catch (e) {
     if (!(e instanceof ScheduleError)) throw e;
     await say(`자동화를 만들지 못했어요. ${e.said ?? e.message}`);

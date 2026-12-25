@@ -45,10 +45,30 @@ const WAITING_TEXT: Record<AutomationWaiting, string> = {
   reading_off: '읽기가 꺼져 있어 기다리고 있어요',
 };
 
+/** 지켜보기가 멈춘 뒤 사용자가 할 수 있는 일. 로그인·인증번호는 로그인 카드가 말한다. */
+const OTHER_URL = '다른 주소로 다시 부탁해 주세요';
+const PAUSED_HINT: Partial<Record<AutomationPausedReason, string>> = {
+  blocked: OTHER_URL,
+  robots: OTHER_URL,
+  unreadable: OTHER_URL,
+  gone: '주소를 확인해서 맞는 주소로 다시 부탁해 주세요',
+  failures: '잠시 뒤 ‘다시 켜 줘’라고 해 주세요',
+  computer_limit: '작업 컴퓨터로 보는 다른 지켜보기를 지우고 ‘다시 켜 줘’라고 해 주세요',
+};
+
+/** 첫 확인의 결과 말풍선. 다시 켠 뒤에도 같은 id 라 되풀이하지 않는다. */
+export const firstSaidId = (automationId: string): string => `automation-first:${automationId}`;
+
+/** 폰을 울리지 않고 하루 알림 수에도 세지 않는다. */
+async function sayFirst(deps: FeatureDeps, a: AutomationRow, text: string): Promise<void> {
+  const body = { text: `자동화 「${a.title}」\n${text}`, automationId: a.id, external: true };
+  await postMessage(deps.db, deps.redis, { userId: a.userId, role: 'pickle', kind: 'text', body, clientId: firstSaidId(a.id), ...markColumns(automationMarks(a)) });
+}
+
 const updated = (deps: FeatureDeps, a: AutomationRow) => publishEvent(deps.db, deps.redis, a.userId, 'schedule.updated', { scheduleId: a.id });
 
-export const tellAutomation = (deps: FeatureDeps, a: AutomationRow, clientId: string, what: string) =>
-  notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId, text: `${what}: 「${a.title}」`, marks: automationMarks(a) });
+export const tellAutomation = (deps: FeatureDeps, a: AutomationRow, clientId: string, what: string, hint?: string) =>
+  notifySchedule(deps, { userId: a.userId, scheduleId: a.id, clientId, text: `${what}: 「${a.title}」${hint ? `\n${hint}` : ''}`, marks: automationMarks(a) });
 
 /** 로그인 때문에 멈춘 지켜보기의 카드 말풍선. 앱이 그 아래에 「이어서 로그인」「그만 지켜보기」를 붙인다. */
 async function loginCard(deps: FeatureDeps, a: AutomationRow, what: string): Promise<void> {
@@ -66,7 +86,7 @@ export async function pauseAutomation(deps: FeatureDeps, a: AutomationRow, reaso
     .returning({ id: automations.id });
   if (rows.length === 0) return;
   if (triggerOf(a).type === 'web' && (reason === 'login' || reason === 'code')) await loginCard(deps, a, PAUSED_TEXT[reason]);
-  else await tellAutomation(deps, a, `automation-paused:${a.id}:${a.version}`, PAUSED_TEXT[reason]);
+  else await tellAutomation(deps, a, `automation-paused:${a.id}:${a.version}`, PAUSED_TEXT[reason], triggerOf(a).type === 'web' ? PAUSED_HINT[reason] : undefined);
   await updated(deps, a);
 }
 
@@ -211,6 +231,9 @@ export async function commitCheck(deps: FeatureDeps, loaded: AutomationRow[], re
       }
     }
   });
+  for (const { automation, checked } of applied) {
+    if (checked.first && !automation.baselineAt) await sayFirst(deps, automation, checked.first);
+  }
   for (const id of events) await dispatchEvent(deps, id, cards.get(id)).catch((e) => logFailure('automation_dispatch_failed', { eventId: id }, e));
   for (const { automation, checked } of applied) {
     if (checked.waiting !== undefined) await setWaiting(deps, automation, checked.waiting);
