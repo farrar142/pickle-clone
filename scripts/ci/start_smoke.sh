@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 가짜 가게의 로그인 칸 채우기·주문·결제, 송신 차단,
+# 내 서버 확인 — start.sh 로 띄우고 이메일 가입·채팅까지 한다. 모델은 연습용(stub)이다. 가짜 가게의 로그인 칸 채우기·주문·결제, 송신 차단, fetcher 의 갇힘(check-automations.sh),
 # 자율 수준·내 PC(가짜)·예약·알림(start_features.mjs), 프록시의 막은 길, keys-check, 다시 돌려도 값이 그대로인지 본다. START_BRIDGE=1 이면 모델 값(구독 토큰)만 넣고 다리(가짜 `claude`)를 거친다.
 # START_MEDIA=1 이면 직접 조작·통화·연습 전화까지 본다(Node 로 server 를 pnpm build 하고 Chromium 을 받아 둔 기계, sudo).
 # 연습용 모델이면 결과 문서까지 가는 일(start_computer.mjs), 가짜 Google 연결과 아침 브리핑(start_briefing.mjs), 작업 컴퓨터를 끈 서버도 본다.
@@ -92,6 +92,12 @@ grep -q '^됨' <<<"$keys" || { echo "keys-check 가 됨을 내지 않았다" >&2
 
 if [ "${START_BRIDGE:-}" != 1 ]; then
   [ -z "$(compose exec -T worker printenv MODEL_BRIDGE_URL </dev/null || true)" ] || { echo "다리를 켜지 않았는데 다리 주소가 있다" >&2; exit 1; }
+  # fetcher 는 서버 자신·사설망에 닿지 않고 공인 주소에는 닿는다. 규칙을 걷으면 같은 확인이 떨어진다.
+  bash deploy/check-automations.sh
+  compose stop egress-guard
+  compose run --rm --no-deps egress-guard remove </dev/null
+  ! bash deploy/check-automations.sh || { echo "송신 차단이 없는데 fetcher 확인이 통과했다" >&2; exit 1; }
+  compose up -d --wait egress-guard
   app start_vault.mjs http://api:8080 "$session"
   app start_features.mjs http://api:8080 "$session"
   app start_computer.mjs report http://api:8080 "$session"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | voice | launcher | vault-gate | live | smoke | worker-smoke | migrate | mail-test | invite | account | keys-check).
+# 공용 이미지의 진입점: 첫 인자가 역할이다(api | worker | voice | launcher | vault-gate | live | fetcher | smoke | worker-smoke | migrate | mail-test | invite | account | keys-check).
 # launcher 는 docker.sock 을 쥐고 컴퓨터 컨테이너 수명을 맡는다.
 set -eu
 # compose 는 안 적은 값도 빈 문자열로 넘긴다. Anthropic SDK 는 빈 주소를 만나면 불러오는 순간 죽는다.
@@ -12,6 +12,7 @@ case "$role" in
   voice) exec node /app/server/apps/worker/dist/voice/main.js ;;
   vault-gate) exec node /app/server/apps/vault-gate/dist/main.js ;;
   live) exec node /app/server/apps/live/dist/main.js ;;
+  fetcher) exec node /app/server/apps/fetcher/dist/main.js ;;
   smoke) shift; exec node /app/server/apps/launcher/dist/smoke.js "$@" ;;
   worker-smoke) exec node /app/server/apps/worker/dist/smokeComputer.js ;;
   keys-check) exec node /app/server/packages/agent/dist/keysCheckMain.js ;;
