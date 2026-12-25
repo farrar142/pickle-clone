@@ -34,7 +34,7 @@ const TITLE_MAX = 30;
 const short = (text: string): string => ([...text].length > TITLE_MAX ? `${[...text].slice(0, TITLE_MAX - 1).join('')}…` : text);
 /** 주기 자동화의 말에서 고치면 어긋나는 것: 주소, 「평일마다 9시에」「두 시간마다」. */
 const URL_IN_TEXT = /https?:\/\/[^\s「」]+/g;
-const WHEN_IN_TEXT = /(?:평일|매일)(?:마다)?|(?:\d{1,2}|한|두|세|네) ?시간마다|(?:(?:아침|오전|낮|오후|저녁|밤) ?)?\d{1,2}시(?: ?\d{1,2}분)?(?:에)?/g;
+const WHEN_IN_TEXT = /(?:평일|매일)(?:마다)?|(?:\d{1,2}|한|두|세|네) ?시간마다|(?:(?:아침|오전|낮|오후|저녁|밤) ?)?\d{1,2}시(?: ?\d{1,2}분)?(?:에|마다)*/g;
 
 /**
  * 말로 가리키는 짧은 이름. 주소와 조건 숫자를 넣지 않아 기준·시각을 고쳐도 어긋나지 않는다.
@@ -59,6 +59,15 @@ export function automationTitle(t: AutomationTrigger, instruction: string): stri
 
 /** 낱말이 이미 그 말로 끝나면 겹쳐 붙이지 않는다(「결제 관련 메일」). */
 const withNoun = (what: string, noun: '메일' | '일정'): string => (what.endsWith(noun) ? what : `${what} ${noun}`);
+/** 낱말이 아니라 조건을 말한 구(「광고메일 빼고」「10만원 넘는것만」). */
+const CLAUSE = /(?:빼고|제외(?:하고)?|것만|거만)$|\s\S*만$/;
+
+/** 「택배 메일」「새 메일(광고메일 빼고)」「출금 메일(10만원 넘는것만)」. */
+function mailText(said: readonly string[]): string {
+  const clauses = said.filter((w) => CLAUSE.test(w));
+  const what = withNoun(said.filter((w) => !CLAUSE.test(w)).join(', ') || '새', '메일');
+  return clauses.length > 0 ? `${what}(${clauses.join(', ')})` : what;
+}
 const calendarWhat = (words: readonly string[]): string => (words.length > 0 ? withNoun(words.join(', '), '일정') : '일정');
 
 export function automationCondition(t: AutomationTrigger): string {
@@ -66,14 +75,14 @@ export function automationCondition(t: AutomationTrigger): string {
     case 'cycle':
       return t.every === 'weekdays' ? `평일 ${t.time}` : `${t.hours}시간마다`;
     case 'mail':
-      return withNoun([...t.from, ...(t.about ? [t.about] : [])].join(', ') || '새', '메일');
+      return mailText([...t.from, ...(t.about ? [t.about] : [])]);
     case 'calendar': {
       const what = calendarWhat(t.words);
       return t.when === 'before' ? `${what} ${minutesText(t.minutes)} 전` : `${what}이 새로 잡히거나 바뀌면`;
     }
     case 'web': {
       const what = t.watch === 'price' ? (t.below ? `${t.below.toLocaleString('ko-KR')}원 아래로 내려가면` : t.dropOnly ? '값이 내려가면' : '값이 바뀌면') : t.watch === 'stock' ? '재고가 들어오면' : t.watch === 'items' ? '새 글이 올라오면' : '글이 바뀌면';
-      return `${hostOf(t.url)} · ${what}`;
+      return `${hostOf(t.url)} · ${what}${t.about ? `(${t.about})` : ''}`;
     }
   }
 }

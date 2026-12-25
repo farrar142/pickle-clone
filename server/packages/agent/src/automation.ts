@@ -1,5 +1,5 @@
 import { tool, type ToolSet } from 'ai';
-import { checkEveryText } from '@pickle/protocol';
+import { checkEveryText, QUIET_FROM_HOUR, QUIET_TO_HOUR } from '@pickle/protocol';
 import { obj } from './tools.js';
 
 export const CREATE_AUTOMATION = 'create_automation';
@@ -12,7 +12,7 @@ export type AutomationKind = 'cycle' | 'mail' | 'calendar' | 'web';
 const quotes = {
   type: 'array',
   items: { type: 'string' },
-  description: '할 일과 조건. 최근 사용자 말에서 그대로 옮긴 조각 1~3개(조각마다 4자 이상, 합쳐 200자 이하). 새로 쓰지 않는다',
+  description: '할 일과 조건. 최근 사용자 말에서 그대로 옮긴 조각 1~3개(조각마다 4자 이상, 합쳐 200자 이하). 새로 쓰지 않는다. 할 수 없는 일을 말한 부분은 넣지 않는다',
 };
 const quote = { type: 'string', description: '사용자의 가장 최근 말에서 그대로 옮긴 부분' };
 const id = { type: 'string', description: '시스템 프롬프트의 「[자동화 id]」' };
@@ -36,7 +36,7 @@ const TRIGGER_FIELDS: Record<AutomationKind, Record<string, unknown>> = {
   web: {
     url: { type: 'string', description: 'web: 사용자가 직접 적은 https 주소 전체. 없으면 만들지 말고 묻는다' },
     watch: { type: 'string', enum: ['price', 'stock', 'text', 'items'], description: 'web: 값·재고·글·새 글' },
-    below: { type: 'number', description: 'web price: 이 값 아래로 내려가면' },
+    below: { type: 'number', description: 'web price: 이 값 아래로 내려가면. 「넘으면·이상」 같은 위쪽 기준은 아직 없으니 못 한다고 말한다. 금액 기준을 watch=text 로 바꿔 만들지 않는다' },
     dropOnly: { type: 'boolean', description: 'web price: 금액 없이 「내려가면」이라고 했을 때만 true. 「바뀌면」이면(오를 때도 알림) 넣지 않는다' },
     about: { type: 'string', description: 'mail·web: 뜻 조건(quotes 안의 글)' },
   },
@@ -51,7 +51,7 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
         {
           quotes,
           trigger: { type: 'object', properties: { type: { type: 'string', enum: [...o.kinds] }, ...Object.assign({}, ...o.kinds.map((k) => TRIGGER_FIELDS[k])) }, required: ['type'] },
-          action: { type: 'string', enum: actions, description: `알리기만 하면 notify, 무언가 해 달라면 task${o.kinds.includes('mail') ? ', 메일을 일정에 넣어 달라면 event_card' : ''}` },
+          action: { type: 'string', enum: actions, description: `알리기만 하면 notify, 무언가 해 달라면 task(메일이 시작한 task 는 메일 내용을 받지 않아 답장 초안·요약은 못 한다)${o.kinds.includes('mail') ? ', 메일을 일정에 넣어 달라면 event_card' : ''}` },
           options: {
             type: 'object',
             properties: {
@@ -91,4 +91,7 @@ export function automationToolSet(o: { kinds: readonly AutomationKind[]; existin
 
 export const AUTOMATION_GUIDE =
   '- 새 메일·일정·페이지가 바뀌면, 평일마다, 몇 시간마다 해 달라는 부탁은 create_automation 입니다. 주소나 시각이 필요한데 말에 없으면 지어내지 말고 묻습니다. 만들고 고치고 지웠다고 말하기 전에 도구를 부릅니다. 메일·일정 연결이 없어도 자동화 부탁이면 request_connection 말고 create_automation 을 부릅니다(연결 카드는 서버가 띄우고, 연결하면 만듭니다). 「2시간 동안」「금요일까지」처럼 끝나는 때를 말했으면 options.period 에 그 말을 옮깁니다.\n' +
+  '- 결제·은행·병원 메일은 사용자가 그 메일을 알려 달라고 할 때만 알리고, 보낸이와 제목으로만 가립니다(주제는 서버가 말에서 정합니다). 금액·본문 조건은 못 걸고, 작업이나 일정 카드에는 쓰지 않고 알림만 됩니다. 인증번호·비밀번호·로그인 메일은 어떤 부탁에서도 알리지 않습니다.\n' +
+  '- 메일이 시작한 작업은 메일 내용을 받지 않습니다. 온 메일의 「답장 초안」「요약」은 못 한다고 말하고, 그 부분은 quotes 에서 빼고 알림(notify)만 켭니다.\n' +
+  `- ${QUIET_FROM_HOUR}시~${QUIET_TO_HOUR}시에는 원래 폰이 울리지 않고 ${QUIET_TO_HOUR}시에 모아 한 번 알립니다. 시각을 정한 알림(평일 몇 시, 약속 몇 분 전)과 ringAtNight 는 밤에도 울립니다. 이 시간대는 바꿀 수 없습니다.\n` +
   `- 확인 간격은 정해져 있습니다: 메일 ${checkEveryText('mail')}, 일정 ${checkEveryText('calendar')}, 웹 ${checkEveryText('web')}. 사용자가 이보다 짧은 간격을 말했을 때만 실제 간격을 알립니다. 같거나 길게 말했으면 못 한다고 말하지 않습니다.`;

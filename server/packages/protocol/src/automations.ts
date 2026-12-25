@@ -10,7 +10,11 @@ export interface MailTrigger {
   from: string[];
   /** 뜻 조건. 읽는 모델이 판정한다. */
   about?: string;
+  /** 직접 부탁한 결제·병원 주제(알림만). 그 주제의 민감한 메일은 보낸이·제목의 낱말로만 가려 알린다(§7). */
+  topics?: MailTopic[];
 }
+
+export type MailTopic = 'money' | 'health';
 
 export type CalendarTrigger = { type: 'calendar'; words: string[] } & ({ when: 'before'; minutes: number } | { when: 'changed' });
 

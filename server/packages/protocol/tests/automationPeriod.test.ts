@@ -47,3 +47,18 @@ describe('끝나는 때 읽기', () => {
     expect(text('2026-12-25T14:59:00Z')).toBe('12월 25일까지');
   });
 });
+
+describe('부탁한 말이 그대로 읽히는 조건과 이름', () => {
+  it('조건구는 「메일」 뒤 괄호에 둔다', () => {
+    expect(automationCondition({ type: 'mail', from: [], about: '광고메일 빼고' })).toBe('새 메일(광고메일 빼고)');
+    expect(automationCondition({ type: 'mail', from: ['출금'], about: '10만원 넘는것만' })).toBe('출금 메일(10만원 넘는것만)');
+  });
+
+  it('시각 뒤의 「마다」를 이름에 남기지 않는다', () => {
+    expect(automationTitle({ type: 'cycle', every: 'weekdays', time: '08:00' }, '평일 아침 8시마다 오늘 일정 정리해서 알려줘')).toBe('오늘 일정 정리해서 알려줘');
+  });
+
+  it('지켜보기의 뜻 조건을 보인다', () => {
+    expect(automationCondition({ type: 'web', url: 'https://school.example.com/notice', watch: 'items', about: '장학금 관련만' })).toBe('school.example.com · 새 글이 올라오면(장학금 관련만)');
+  });
+});

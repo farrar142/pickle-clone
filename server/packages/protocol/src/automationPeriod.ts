@@ -7,6 +7,10 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+/** 조용한 시간(명세 11 §11): 사용자 시간대의 시각. */
+export const QUIET_FROM_HOUR = 23;
+export const QUIET_TO_HOUR = 8;
+
 /** 확인 간격(명세 11 §7·§9). */
 export const CHECK_EVERY = { mail: 5 * MINUTE, calendar: 5 * MINUTE, fetch: HOUR, computer: 3 * HOUR };
 

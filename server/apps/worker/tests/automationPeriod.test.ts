@@ -83,7 +83,7 @@ describe('자동화의 끝나는 때', () => {
 
   it('만든 말풍선이 확인 간격과 끝나는 때를 말하고 「메일」을 겹치지 않는다', async () => {
     const { userId, out } = await connected();
-    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${SAID} · 결제 관련 메일 · 오전 10:00까지 · 5분마다 확인`]);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${SAID} · 결제 관련 메일 · 오전 10:00까지 · 결제·금융 메일은 보낸이와 제목으로 가려요 · 5분마다 확인`]);
     expect(out.text).toContain('"checks":"5분마다 확인"');
     const made = await only(userId);
     expect(made.title).toBe('결제 관련 메일');
@@ -169,5 +169,44 @@ describe('자동화의 끝나는 때', () => {
     expect(said).toHaveLength(3);
     expect(said[2]).toContain('까지라 끝냈어요.');
     expect((await only(userId)).state).toBe('ended');
+  });
+
+  it('메일 내용이 있어야 하는 일과 위쪽 금액 기준은 만들지 않는다', async () => {
+    for (const [words, from] of [['팀장님(kim.boss@example.com)한테 메일 오면 알려주고 급한거면 답장 초안도 써놔', ['kim.boss@example.com']], ['광고메일 빼고 메일 오면 요약해줘', []]] as const) {
+      const mailTask = await connected({ quotes: [words], trigger: { type: 'mail', from }, action: 'task' }, words);
+      expect(mailTask.out).toMatchObject({ ok: false, text: expect.stringContaining('답장 초안') });
+      expect(await only(mailTask.userId)).toBeUndefined();
+    }
+
+    const rate = '환율페이지 https://fx.example.com/usd 1400원 넘거나 1300원 밑이면 알려';
+    const userId = await newSettingUser(e);
+    const { message } = await postMessage(e.t.db, e.redis, { userId, role: 'user', kind: 'text', body: { text: rate } });
+    const chat = (await automationChatTools(deps, { userId, messageId: message.id, userText: rate, marks: NO_MARKS }, ['web']))!;
+    const [out] = await chat.run([{ id: 'c1', name: 'create_automation', input: { quotes: [rate], trigger: { type: 'web', url: 'https://fx.example.com/usd', watch: 'text' }, action: 'notify' } }]);
+    expect(out).toMatchObject({ ok: false, text: expect.stringContaining('below') });
+    expect(await only(userId)).toBeUndefined();
+  });
+
+  it('결제 메일은 주제를 붙여 켜고, 금액 조건은 못 건다고 말하고, 주제 없이 켜 둔 같은 부탁은 바꾼다', async () => {
+    const { userId } = await connected();
+    expect((await only(userId)).trigger).toMatchObject({ topics: ['money'] });
+    const old = await only(userId);
+    await e.t.db.update(automations).set({ trigger: { type: 'mail', from: [], about: '결제 관련 메일' } }).where(eq(automations.id, old.id));
+    await call(userId, SAID, 'create_automation', ASKED);
+    const rows = await e.t.db.select().from(automations).where(eq(automations.userId, userId));
+    expect(rows.filter((a) => !a.deletedAt).map((a) => a.trigger)).toEqual([{ type: 'mail', from: [], about: '결제 관련 메일', topics: ['money'] }]);
+    expect((await call(userId, SAID, 'create_automation', ASKED)).text).toContain('같은 자동화가 이미 있어');
+
+    const amount = '은행에서 출금 메일 오는데 10만원 넘는것만 알려줘';
+    const bounded = await connected({ quotes: [amount], trigger: { type: 'mail', from: ['은행'], about: '10만원 넘는것만' }, action: 'notify' }, amount);
+    expect(await texts(bounded.userId)).toEqual(['자동화를 만들지 못했어요. 결제·병원 메일은 보낸이와 제목만 보고 알려서 금액이나 본문 조건은 걸 수 없어요.']);
+    expect(await only(bounded.userId)).toBeUndefined();
+  });
+
+  it('한 번 알리고 끝나는 것은 말풍선과 도구 결과가 말한다', async () => {
+    const words = '배송출발 메일 오면 한 번만 알려줘';
+    const { userId, out } = await connected({ quotes: [words], trigger: { type: 'mail', from: ['배송출발'] }, action: 'notify', options: { repeat: 'once' } }, words);
+    expect(await texts(userId)).toEqual([`자동화를 켰어요: ${words} · 배송출발 메일 · 한 번 알리면 끝나요 · 5분마다 확인`]);
+    expect(out.text).toContain('"repeat":"once"');
   });
 });

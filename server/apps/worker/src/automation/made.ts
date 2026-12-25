@@ -1,8 +1,10 @@
 // 자동화를 만들고 「만든 말풍선」을 내는 곳. 대화의 도구와, 연결 카드로 연결을 마친 뒤(명세 11 §4)가 함께 쓴다.
+import { isDeepStrictEqual } from 'node:util';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import { connections, pendingActions, users } from '@pickle/db';
 import { conditionText, createAutomation, listAutomations, postMessage, ScheduleError, triggerOf, type AutomationRecord, type NewAutomation } from '@pickle/events';
-import { checkEveryText, type ConnectProvider } from '@pickle/protocol';
+import { checkEveryText, type ConnectProvider, type MailTopic } from '@pickle/protocol';
+import { askedTopics } from '../connect/mask.js';
 import type { FeatureDeps } from '../feature.js';
 import { logFailure } from '@pickle/agent';
 
@@ -13,14 +15,38 @@ export const PENDING_KEEP_MS = 24 * 60 * 60_000;
 export const timeZoneOf = async (deps: FeatureDeps, userId: string): Promise<string> =>
   (await deps.db.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId)))[0]!.timezone;
 
-export const sameAutomation = async (deps: FeatureDeps, userId: string, o: Pick<NewAutomation, 'instruction' | 'trigger' | 'action'>): Promise<boolean> =>
-  (await listAutomations(deps.db, userId)).some((a) => a.state === 'on' && a.instruction === o.instruction && a.action === o.action && JSON.stringify(triggerOf(a)) === JSON.stringify(o.trigger));
+type Asked = Pick<NewAutomation, 'instruction' | 'trigger' | 'action'>;
+
+const onWith = async (deps: FeatureDeps, userId: string, o: Asked): Promise<AutomationRecord[]> =>
+  (await listAutomations(deps.db, userId)).filter((a) => a.state === 'on' && a.instruction === o.instruction && a.action === o.action);
+
+export const sameAutomation = async (deps: FeatureDeps, userId: string, o: Asked): Promise<boolean> =>
+  (await onWith(deps, userId, o)).some((a) => isDeepStrictEqual(triggerOf(a), o.trigger));
+
+/** 결제·병원 주제만 빼면 같은, 앞서 켠 것들. */
+export async function withoutTopics(deps: FeatureDeps, userId: string, o: Asked): Promise<AutomationRecord[]> {
+  if (o.trigger.type !== 'mail' || !o.trigger.topics) return [];
+  const rest = { ...o.trigger };
+  delete rest.topics;
+  return (await onWith(deps, userId, o)).filter((a) => isDeepStrictEqual(triggerOf(a), rest));
+}
+
+const TOPIC_NAMES: Record<MailTopic, string> = { money: '결제·금융', health: '병원' };
+
+/** 결제·병원 메일을 어떻게 다루는지. 알림이 아니면 그 메일에는 하지 않는다. */
+function privateText({ trigger, action }: NewAutomation): string[] {
+  if (trigger.type !== 'mail') return [];
+  if (trigger.topics) return [`${trigger.topics.map((t) => TOPIC_NAMES[t]).join('·')} 메일은 보낸이와 제목으로 가려요`];
+  const asked = action === 'notify' ? [] : askedTopics([...trigger.from, ...(trigger.about ? [trigger.about] : [])]);
+  return asked.length > 0 ? [`${asked.map((t) => TOPIC_NAMES[t]).join('·')} 메일에는 알림만 돼요`] : [];
+}
 
 export async function createAndAnnounce(deps: FeatureDeps, input: NewAutomation): Promise<AutomationRecord> {
   const made = await createAutomation(deps.db, deps.redis, input, deps.now());
   const condition = conditionText(made, await timeZoneOf(deps, input.userId), deps.now());
   const every = checkEveryText(input.trigger.type);
-  const parts = [made.instruction, condition, ...(every ? [every] : []), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
+  const once = input.options.repeat === 'once' ? [input.action === 'task' ? '한 번 하면 끝나요' : '한 번 알리면 끝나요'] : [];
+  const parts = [made.instruction, condition, ...privateText(input), ...once, ...(every ? [every] : []), ...(input.trigger.type === 'web' ? ['지금 한 번 확인할게요'] : [])];
   await postMessage(deps.db, deps.redis, {
     userId: input.userId,
     role: 'pickle',

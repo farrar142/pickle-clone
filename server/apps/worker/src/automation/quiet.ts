@@ -1,8 +1,7 @@
 // 조용한 시간(명세 11 §11): 사용자 시간대의 23:00~08:00. 상태를 두지 않고 그때의 시간대로 판정한다.
-import { instantOf, wallTime, type AutomationOptions, type AutomationTrigger } from '@pickle/protocol';
+import { instantOf, QUIET_FROM_HOUR, QUIET_TO_HOUR, wallTime, type AutomationOptions, type AutomationTrigger } from '@pickle/protocol';
 
-export const QUIET_FROM_HOUR = 23;
-export const QUIET_TO_HOUR = 8;
+export { QUIET_FROM_HOUR, QUIET_TO_HOUR };
 /** 아침 8시부터 이만큼 안에 가는 브리핑은 모음 알림을 대신한다. */
 export const BRIEFING_WINDOW_MS = 10 * 60_000;
 const DAY = 24 * 60 * 60_000;
