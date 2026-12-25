@@ -68,12 +68,15 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams | null> {
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
+const escape = (text: string) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 const error = (message: string) => `<p class="error" role="alert">${message}</p>`;
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => values[key] ?? '');
 
 /**
  * 허락·비밀 흐름을 실제 사이트 없이 시험하는 가짜 가게(개발·스테이징 전용). 결제도 외부 요청도 없고 장바구니는 브라우저에만 있다.
  * 로그인 세션은 프로세스 메모리에 있다. 받은 값은 어디에도 적지 않는다.
+ * 지켜보기(명세 11 §9)가 볼 쪽은 `/watch/product/{id}`(구조화 데이터)·`/watch/plain/{id}`(글뿐)·`/watch/board/{id}`(글 목록)이고,
+ * `POST /__watch/{id}` 로 값(`price`)·재고(`stock=in|out`)·새 글(`item`)·답 상태(`status`)를 바꾼다. `/watch/private/` 는 robots.txt 가 막는다.
  * `GET /__hits` 는 쪽마다 받은 요청 횟수와 `…/ok`·`…/fail` 결과 횟수다 — 시험이 「주문 완료까지 갔는가」를 이것으로 본다.
  */
 export async function startDevShop(o: DevShopOptions) {
@@ -104,6 +107,13 @@ export async function startDevShop(o: DevShopOptions) {
   };
   const pending = new Map<string, { username: string; smsCode: string }>();
   const now = o.now ?? Date.now;
+  /** 지켜보는 상품·게시판. 시험마다 다른 id 를 쓴다. */
+  const watched = new Map<string, { price: number; inStock: boolean; items: string[]; status: number }>();
+  const watchedOf = (id: string) => {
+    const found = watched.get(id) ?? { price: 60_000, inStock: true, items: ['첫 글'], status: 200 };
+    keep(watched, id, found);
+    return found;
+  };
   /** 시험하는 사람이 문자 흉내의 번호를 볼 수 있게 마지막으로 낸 것을 둔다. */
   let lastCode: string | null = null;
 
@@ -124,7 +134,38 @@ export async function startDevShop(o: DevShopOptions) {
   const otp = (res: ServerResponse, p: { username: string; smsCode: string }, message = '') =>
     view(res, DEV_SHOP_ACCOUNTS[p.username as keyof typeof DEV_SHOP_ACCOUNTS] === 'sms' ? 'otp-sms' : 'otp-totp', { error: message, smsCode: p.smsCode });
 
+  function watch(res: ServerResponse, kind: string, id: string) {
+    const w = watchedOf(id);
+    count(`/watch/${kind}`);
+    if (w.status !== 200) return send(res, w.status, HTML, '');
+    const won = `${w.price.toLocaleString('ko-KR')}원`;
+    const stock = w.inStock ? '구매 가능' : '품절';
+    if (kind === 'board') {
+      return send(res, 200, HTML, `<!doctype html><title>게시판</title><main><h1>공지</h1><ul>${w.items.map((t) => `<li>${escape(t)}</li>`).join('')}</ul></main>`);
+    }
+    const data =
+      kind === 'product'
+        ? `<script type="application/ld+json">${JSON.stringify({ '@type': 'Product', name: '머그', offers: { price: w.price, priceCurrency: 'KRW', availability: `https://schema.org/${w.inStock ? 'InStock' : 'OutOfStock'}` } })}</script>`
+        : '';
+    send(res, 200, HTML, `<!doctype html><title>상품</title>${data}<main><h1>머그</h1><p>${won}</p><p>${stock}</p></main>`);
+  }
+
+  function change(res: ServerResponse, id: string, form: URLSearchParams) {
+    const w = watchedOf(id);
+    const price = Number(form.get('price'));
+    if (price > 0) w.price = price;
+    if (form.has('stock')) w.inStock = form.get('stock') === 'in';
+    const item = form.get('item');
+    if (item) w.items = [item.slice(0, 200), ...w.items].slice(0, 20);
+    const status = Number(form.get('status'));
+    if (status >= 200 && status < 600) w.status = status;
+    send(res, 200, 'application/json', JSON.stringify(w));
+  }
+
   function get(req: IncomingMessage, res: ServerResponse, path: string) {
+    if (path === '/robots.txt') return send(res, 200, 'text/plain; charset=utf-8', 'User-agent: *\nDisallow: /watch/private/\n');
+    const watching = /^\/watch\/(product|plain|board|private)\/([\w-]{1,64})$/.exec(path);
+    if (watching) return watch(res, watching[1]!, watching[2]!);
     if (path === '/login') {
       count(path);
       return view(res, 'login');
@@ -166,6 +207,8 @@ export async function startDevShop(o: DevShopOptions) {
   }
 
   function post(req: IncomingMessage, res: ServerResponse, path: string, form: URLSearchParams) {
+    const watching = /^\/__watch\/([\w-]{1,64})$/.exec(path);
+    if (watching) return change(res, watching[1]!, form);
     if (path === '/login') {
       const username = form.get('username') ?? '';
       if (!Object.hasOwn(DEV_SHOP_ACCOUNTS, username) || form.get('password') !== DEV_SHOP_PASSWORD) {
