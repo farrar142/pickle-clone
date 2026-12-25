@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { inArray } from 'drizzle-orm';
+import { automationUsage } from '@pickle/db';
 import { createAutomation, createSchedule, type NewAutomation } from '@pickle/events';
 import { loadConnectSettings, type AutomationTrigger } from '@pickle/protocol';
 import { bearer, createHarness, newSession, type Harness } from './helpers.js';
@@ -52,6 +54,15 @@ describe('자동화 API', () => {
     expect((await call('DELETE', `/v1/automations/${a.id}`)).statusCode).toBe(204);
     expect((await call('DELETE', `/v1/automations/${a.id}`)).statusCode).toBe(404);
     expect((await call('GET', '/v1/automations')).json().automations).toEqual([]);
+  });
+
+  it('시험용 길이 그 사용자의 하루 셈과 모은 알림만 비운다', async () => {
+    const mine = await setup(h);
+    const other = await setup(h);
+    for (const userId of [mine.me, other.me]) await h.t.db.insert(automationUsage).values({ userId, day: '2026-01-01', kind: 'notice' });
+    expect((await mine.call('POST', '/__dev/automations/forget')).statusCode).toBe(204);
+    const left = await h.t.db.select().from(automationUsage).where(inArray(automationUsage.userId, [mine.me, other.me]));
+    expect(left.map((r) => r.userId)).toEqual([other.me]);
   });
 
   it('켜진 것은 예약과 합쳐 10개, 주기는 하루 합쳐 20번까지다', async () => {

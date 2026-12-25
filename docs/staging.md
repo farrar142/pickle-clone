@@ -60,7 +60,8 @@ node /app/server/apps/api/dist/devImapMain.js    # 가짜 IMAP(DEV_IMAP_ALLOW=1)
 ## fetcher
 
 - 서브넷 기본값은 `10.241.2.0/24`(`FETCHER_LINK_SUBNET`) · `10.241.3.0/24`(`FETCHER_SUBNET`) 로 운영과 겹치지 않는다. 송신 차단 한 벌이 둘 다 덮는다([운영](operations.md#fetcher)).
-- 가짜 가게를 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 송신 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다.
+- 가짜 가게를 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 송신 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다. 여기 적은 호스트의 `https` 주소는 `http` 로 받고 잦기를 세지 않는다.
+- 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host) 이 있어야 통과한다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
 
 ## 직접 조작
 
