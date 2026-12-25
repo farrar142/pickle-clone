@@ -8,6 +8,7 @@ const check = (ok, message) => {
 const PARTIAL = '일정은 허용하지 않아 메일만 연결했어요.';
 const LOCKED_NOTE = '앱을 열면 메일과 일정을 다시 읽어요';
 const MAIL_SECTIONS = /^(메일 요약|밤사이 메일|오늘 일정)/;
+const STOPPED = /일은 (그만뒀어요|여기서 멈췄어요)/;
 
 /** 가짜 Google 의 시험용 경로. 주소는 동의 화면과 같다. */
 async function dev(origin, signal, path, method = 'GET') {
@@ -93,19 +94,26 @@ async function briefings(c, o) {
   const refused = (s, status) => due(s).then(() => { throw new Error(`${status} 여야 할 당기기가 됐다`); }, (e) => check(e.message.includes(`: ${status} `), e.message));
   const card = (from, what) => c.next(from, (f) => f.type === 'card.created' && f.payload.bundleRef.startsWith('briefing-card@') && f.payload.state, what);
 
-  // 셋을 함께 당기고 둘은 정리 전에 멈추고 지운다. 같은 정리에서 브리핑이 나가면 둘은 안 돈 것이다.
+  // 셋을 함께 당기고 둘은 곧바로 멈추고 지운다. 그 사이에 worker 의 정리가 끼면 둘은 이미 시작한 것이다.
+  // 이미 시작한 일은 그만뒀다는 안내나 결과가 올 수 있고, 그 밖에는 멈춘·지운 예약의 말이 오지 않아야 한다.
+  const runsOf = async (s) => (await c.call('GET', `/v1/schedules/${s.id}/runs`)).runs;
   let from = c.frames.length;
   await Promise.all([due(briefing), due(paused), due(removed)]);
   await c.call('PATCH', `/v1/schedules/${paused.id}`, { version: (await schedulesOf(c)).find((s) => s.id === paused.id).version, state: 'paused' });
+  // 멈춘 뒤에는 새 실행이 생기지 않는다. 지운 예약의 실행은 지운 뒤에 읽을 수 없다.
+  const before = { 멈출: await runsOf(paused), 지울: await runsOf(removed) };
   await c.call('DELETE', `/v1/schedules/${removed.id}`);
   const quiet = await card(from, '모델을 끈 브리핑');
   const titles = quiet.sections.map((s) => s.title);
   check(!titles.includes('메일 요약') && titles.some((t) => t.startsWith('밤사이 메일')), `모델을 끈 브리핑: ${titles}`);
   await refused(paused, 400);
   await refused(removed, 404);
-  const { runs } = await c.call('GET', `/v1/schedules/${paused.id}/runs`);
-  check(runs.length === 0, `멈춘 예약이 돌았다: ${runs.map((r) => r.status)}`);
-  check(!c.frames.slice(from).some((f) => f.type === 'message.created' && /(멈출|지울) 일/.test(JSON.stringify(f.payload))), '멈춘·지운 예약의 알림이 갔다');
+  check(before.멈출.every((r) => r.status !== 'queued'), '멈췄는데 줄 선 실행이 남았다');
+  const late = (await runsOf(paused)).filter((r) => !before.멈출.some((b) => b.id === r.id));
+  check(late.length === 0, `멈춘 예약이 돌았다: ${late.map((r) => r.status)}`);
+  const leaked = c.frames.slice(from).filter((f) => f.type === 'message.created' && Object.entries(before).some(([what, runs]) =>
+    JSON.stringify(f.payload).includes(`${what} 일`) && !STOPPED.test(f.payload.message.body.text) && runs.length === 0));
+  check(leaked.length === 0, `멈춘·지운 예약의 알림이 갔다: ${leaked.map((f) => f.payload.message.body.text)}`);
 
   await c.vault.off();
   from = c.frames.length;
