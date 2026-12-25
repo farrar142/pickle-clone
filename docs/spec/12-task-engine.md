@@ -220,7 +220,7 @@ create trigger tasks_delete_drop_checkpoints after delete on tasks
 
 채널은 기본값이 있는 것을 더할 수만 있다. 재개 전 검사는 저장한 때의 채널(`channel_versions`)을 기준으로 하고, 처음부터 있던 채널(`FIRST_CHANNELS`)은 늘 있어야 한다. 더한 채널은 처음 값으로 잇는다. 옛 worker 는 새 채널이 실린 체크포인트를 실패로 닫으므로, 채널을 처음 더해 배포할 때는 옛 worker 를 모두 내린 뒤 새것을 띄운다. 모양이 맞지 않게 바꿔야 하면 새 엔진 값(`graph2`)을 만들고 옛 그래프를 그 작업이 끝날 때까지 둔다.
 
-2단계부터 CI 는 작업 루프 시험 파일을 두 번 돌린다. 두 번째는 `TEST_TASK_ENGINE=graph` 이고 시험 템플릿 DB 의 `tasks.engine` 기본값이 `graph` 다(채팅이 만드는 작업도 graph 로 돈다).
+2단계부터 CI 는 작업 루프 시험 파일을 두 번 돌린다. 시험 템플릿 DB 의 `tasks.engine` 기본값은 첫 번째가 `loop`, `TEST_TASK_ENGINE=graph` 인 두 번째가 `graph` 다(채팅이 만드는 작업도 그 엔진으로 돈다).
 
 ### 엔진을 잘못 탄 작업
 

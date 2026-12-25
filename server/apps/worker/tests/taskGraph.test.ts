@@ -62,7 +62,7 @@ async function paused() {
 
 describe('엔진 고르기', () => {
   it.each([
-    [[], 'loop'],
+    [[], 'graph'],
     [['off', 'u'], 'loop'],
     [['other'], 'loop'],
     [['other', 'u'], 'graph'],

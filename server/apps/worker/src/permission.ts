@@ -128,8 +128,9 @@ export async function openWait(deps: { db: Db; redis: Redis }, limits: Permissio
       if (t?.interrupt) return { refused: INTERRUPTED_CALL_TEXT };
       throw new Error('작업이 허락을 기다릴 수 있는 상태가 아니다');
     }
-    if (a.keep) await a.keep();
-    else await tx.update(tasks).set({ resume: a.resume }).where(eq(tasks.id, a.taskId));
+    await a.keep?.();
+    // 체크포인트에 남기면 앞서 쓴 `tasks.resume` 은 비운다.
+    await tx.update(tasks).set({ resume: a.keep ? null : a.resume }).where(eq(tasks.id, a.taskId));
     // 「왜 허락 받았어?」에 답할 수 있게 물을 때의 수준을 남긴다(#274).
     const [p] = await tx.select({ autonomy: pickles.autonomy }).from(pickles).where(eq(pickles.userId, a.userId));
     const [request] = await tx

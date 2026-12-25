@@ -35,14 +35,21 @@ export function graphRun(d: Desk, s: State) {
   const graph = buildGraph(d, s, job, saver);
   const config = { configurable: { thread_id: d.taskId }, durability: 'exit' as const, recursionLimit: 10_000 };
 
-  /** 체크포인트를 `tasks.resume` 과 같은 꼴로 읽는다. 이 코드가 이을 수 없는 것이면 던진다. */
+  /** 체크포인트가 없어 `tasks.resume` 에서 잇는다: 그래프는 처음(`enter`)부터 돌고 거기서 되살린다. */
+  let fromTask = false;
+
+  /** 이어 갈 것을 체크포인트, `tasks.resume` 순으로 읽는다(명세 §11). 이 코드가 이을 수 없는 것이면 던진다. */
   const load = async (): Promise<ResumeState> => {
     let values: Record<string, unknown>;
     let next: string[];
     let callId: unknown;
     try {
       const tuple = await saver.getTuple(config);
-      if (!tuple) throw mismatch(d.taskId, 'no_checkpoint');
+      if (!tuple) {
+        if (!d.resume) throw mismatch(d.taskId, 'no_checkpoint');
+        fromTask = true;
+        return d.resume;
+      }
       values = tuple.checkpoint.channel_values;
       if (Object.keys(values).some((c) => !(c in graph.channels))) throw mismatch(d.taskId, 'unknown_channel');
       // 저장한 때의 채널을 기준으로 본다: 그 뒤에 더한 채널은 처음 값으로 잇는다.
@@ -64,7 +71,7 @@ export function graphRun(d: Desk, s: State) {
       job.pause = pause;
       return 'pause';
     };
-    let input: Parameters<typeof graph.invoke>[0] = d.resumeRequestId ? new Command({ resume: { requestId: d.resumeRequestId } }) : channelsOf(s, { others: [] });
+    let input: Parameters<typeof graph.invoke>[0] = d.resumeRequestId && !fromTask ? new Command({ resume: { requestId: d.resumeRequestId } }) : channelsOf(s, { others: [] });
     for (;;) {
       let out: unknown;
       try {
