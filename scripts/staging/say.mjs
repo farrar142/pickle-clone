@@ -237,6 +237,7 @@ async function account(block, index) {
       await c.next(from, (_f, i) => (trackTo(i + 1), !left()), '작업 그만두기');
     });
     await tried('만든 것 지우기', clear);
+    await tried('접근 끄기', () => c.vault.off());
   }
 
   try {
@@ -247,7 +248,11 @@ async function account(block, index) {
       await setRealModel(c.call, model);
       modelOn = real;
     }
-    if (useGoogle) await google(c, { api, signal: setup(), account: `${sub}@example.com` });
+    if (useGoogle) {
+      // 연결은 암호화 키가 있어야 받는다(없으면 409 key_required).
+      await c.vault.open();
+      await google(c, { api, signal: setup(), account: `${sub}@example.com` });
+    }
     for (const line of block.lines) {
       if (stopped) break;
       if (line.say) await sayLine(line.say);
