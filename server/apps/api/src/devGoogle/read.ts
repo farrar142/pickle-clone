@@ -84,11 +84,44 @@ async function addMail(req: IncomingMessage, res: ServerResponse): Promise<void>
   json(res, 200, { id: `n${n}` });
 }
 
+/** 켜진 뒤에 넣거나 바꾼 일정. 그 계정에만 보인다. */
+interface AddedEvent {
+  id: string;
+  status: string;
+  summary?: string;
+  start?: { date?: string; dateTime?: string };
+  end?: { date?: string; dateTime?: string };
+  recurringEventId?: string;
+  attendees?: Array<{ self: boolean; responseStatus: string }>;
+  updated: string;
+  account: string;
+  seq: number;
+}
+
+const events = new Map<string, AddedEvent>();
+let eventSeq = 0;
+/** `syncToken` 의 세대. 넘기면 앞 것은 410 이다. */
+let generation = 1;
+
+/** `{account, id, …바꿀 칸}` 의 일정 하나를 넣거나 바꾼다. 지우기는 `status: 'cancelled'`. */
+async function putEvent(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let text = '';
+  for await (const chunk of req) text += String(chunk);
+  const i = JSON.parse(text) as Partial<AddedEvent> & { account: string; id: string };
+  const key = `${i.account}:${i.id}`;
+  events.set(key, { status: 'confirmed', ...events.get(key), ...i, updated: new Date().toISOString(), seq: ++eventSeq });
+  json(res, 200, { id: i.id });
+}
+
+const instant = (v?: { date?: string; dateTime?: string }) => Date.parse(v?.dateTime ?? v?.date ?? '');
+
 export const handleRead: DevGoogleHandler = async (req, res, url) => {
   if (req.method === 'POST' && url.pathname === '/__dev/mail') return addMail(req, res).then(() => true);
+  if (req.method === 'POST' && url.pathname === '/__dev/calendar') return putEvent(req, res).then(() => true);
+  if (req.method === 'POST' && url.pathname === '/__dev/calendar/expire') return generation++, json(res, 200, {}), true;
   if (req.method !== 'GET') return false;
   const gmail = /^\/gmail\/v1\/users\/me\/(profile|history|messages|threads)(?:\/([^/]+))?$/.exec(url.pathname);
-  const calendar = url.pathname === '/calendar/v3/calendars/primary/events';
+  const calendar = /^\/calendar\/v3\/calendars\/primary\/events(?:\/([^/]+))?$/.exec(url.pathname);
   if (!gmail && !calendar) return false;
   const account = devGoogleAccount(req);
   if (!account) return json(res, 401, { error: 'unauthorized' }), true;
@@ -96,14 +129,28 @@ export const handleRead: DevGoogleHandler = async (req, res, url) => {
   const q = url.searchParams;
 
   if (calendar) {
+    const mine = [...events.values()].filter((e) => e.account === account.email);
+    // 시각은 정시에 맞춘다.
+    const hour = Math.floor(Date.now() / HOUR) * HOUR;
+    const fixed = DEV_EVENTS.map((e) => ({ id: e.id, status: 'confirmed', summary: e.summary, ...(e.location ? { location: e.location } : {}), start: { dateTime: new Date(hour + e.inHours * HOUR).toISOString() }, end: { dateTime: new Date(hour + (e.inHours + e.hours) * HOUR).toISOString() }, updated: new Date(0).toISOString() }));
+    const id = calendar[1];
+    if (id) {
+      const found = [...mine, ...fixed].find((e) => e.id === id);
+      return json(res, found ? 200 : 404, found ?? { error: 'notFound' }), true;
+    }
+    // 기간 없이 부르는 것은 동기다.
+    if (!q.has('timeMin')) {
+      const token = /^g(\d+)-(\d+)$/.exec(q.get('syncToken') ?? '');
+      if (token && Number(token[1]) !== generation) return json(res, 410, { error: 'fullSyncRequired' }), true;
+      const items = token ? mine.filter((e) => e.seq > Number(token[2])) : [...fixed, ...mine.filter((e) => e.status !== 'cancelled')];
+      return json(res, 200, { items, nextSyncToken: `g${generation}-${eventSeq}` }), true;
+    }
     const from = Date.parse(q.get('timeMin') ?? '') || 0;
     const to = Date.parse(q.get('timeMax') ?? '') || Infinity;
     const words = (q.get('q') ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-    // 시각은 정시에 맞춘다.
-    const hour = Math.floor(Date.now() / HOUR) * HOUR;
-    const items = DEV_EVENTS.map((e) => ({ e, start: hour + e.inHours * HOUR }))
-      .filter(({ e, start }) => start + e.hours * HOUR > from && start < to && words.every((w) => `${e.summary} ${e.location ?? ''}`.toLowerCase().includes(w)))
-      .map(({ e, start }) => ({ id: e.id, status: 'confirmed', summary: e.summary, ...(e.location ? { location: e.location } : {}), start: { dateTime: new Date(start).toISOString() }, end: { dateTime: new Date(start + e.hours * HOUR).toISOString() } }));
+    const items = [...fixed, ...mine.filter((e) => e.status !== 'cancelled')]
+      .filter((e) => instant(e.end) > from && instant(e.start) < to && words.every((w) => `${e.summary ?? ''} ${'location' in e ? e.location : ''}`.toLowerCase().includes(w)))
+      .sort((a, b) => instant(a.start) - instant(b.start));
     return json(res, 200, { items: items.slice(0, Number(q.get('maxResults') ?? 250)) }), true;
   }
 
