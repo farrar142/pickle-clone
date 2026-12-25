@@ -1,6 +1,8 @@
 // 자동화 `/v1/automations`(명세 11 §14)와 시험용 `/__dev/automations/{id}/due`. 만들기는 채팅에서만 한다.
+import { eq } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { automationHistory, listAutomations, pullAutomation, removeAutomation, ScheduleError, toWireAutomation, updateAutomation } from '@pickle/events';
+import { automationUsage, heldNotices } from '@pickle/db';
 import type { AutomationRunsResponse, AutomationsResponse } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
@@ -76,6 +78,12 @@ export function registerAutomationRoutes(app: FastifyInstance, ctx: AppContext):
   if (process.env.DEV_CLOCK_ALLOW === '1') {
     route('POST', '/__dev/automations/:id/due', async (req, reply, userId) => {
       await pullAutomation(db, userId, automationId(req), now());
+      return reply.status(204).send();
+    });
+    // 하루 한도의 셈과 밤에 모은 것을 비운다. 확인 스크립트가 같은 사용자로 하루에 여러 번 돈다.
+    route('POST', '/__dev/automations/forget', async (_req, reply, userId) => {
+      await db.delete(automationUsage).where(eq(automationUsage.userId, userId));
+      await db.delete(heldNotices).where(eq(heldNotices.userId, userId));
       return reply.status(204).send();
     });
   }

@@ -1,0 +1,194 @@
+// 자동화의 확인(명세 11 §17). 가짜 Google·가짜 가게·가짜 모델 앞에서만 돈다. 시각은 `/__dev/automations/{id}/due` 로 당긴다.
+import { disconnect, google } from './connect.mjs';
+
+const check = (ok, message) => {
+  if (!ok) throw new Error(message);
+};
+
+const PUSH_TITLE = '자동화 알림이 있어요';
+const HELD_PUSH = /^밤사이 알려 드릴 일이 \d+건 있어요$/;
+/** 하루 알림이 이만큼을 넘으면 묶인다(명세 11 §11). */
+const DAILY_NOTICES = 20;
+
+const list = async (c) => (await c.call('GET', '/v1/automations')).automations;
+const runsOf = async (c, id) => (await c.call('GET', `/v1/automations/${id}/runs`)).runs;
+const due = (c, id) => c.call('POST', `/__dev/automations/${id}/due`);
+
+const forget = (c) => c.call('POST', '/__dev/automations/forget');
+
+/** 앞선 실행이 남긴 자동화와 하루 한도의 셈을 지운다. */
+async function fresh(c) {
+  await forget(c);
+  for (const { id } of await list(c)) await c.call('DELETE', `/v1/automations/${id}`);
+}
+
+/** 사건이 없는 상태(첫 확인 끝·신호 기록)가 맞을 때까지 다시 읽는다. */
+async function eventually(signal, what, look) {
+  for (;;) {
+    const found = await look();
+    if (found) return found;
+    check(!signal.aborted, `시간 안에 되지 않았다: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+}
+
+const bubbleOf = (f) => (f.type === 'message.created' ? f.payload.message.body : null);
+const bubble = (c, from, match, what) => c.next(from, (f) => bubbleOf(f) && match(bubbleOf(f)) && bubbleOf(f), what);
+/** `from` 뒤에 온 그 자동화의 알림 말풍선. */
+const noticesOf = (c, from, id) => c.frames.slice(from).map(bubbleOf).filter((b) => b && b.automationId === id && !b.automationCard);
+const pushOf = (c, from, id, what) => c.next(from, (f) => f.type === 'push' && f.payload.data.scheduleId === id && f.payload.data, what);
+
+/** 채팅으로 만들고 「만든 말풍선」을 받는다. */
+async function make(c, line, kind) {
+  const from = c.say(line);
+  const made = await bubble(c, from, (b) => b.automationCard === 'made' && b.text.includes(line), `「${line}」 만든 말풍선`);
+  const found = (await list(c)).find((a) => a.id === made.automationId);
+  check(found && found.triggerType === kind && found.state === 'on', `「${line}」 이 ${kind} 자동화가 아니다: ${found?.triggerType} ${found?.state}`);
+  return found;
+}
+
+const checked = (c, id, signal) => eventually(signal, '첫 확인', async () => (await list(c)).some((a) => a.id === id && !a.checking));
+
+/** 평일·몇 시간마다를 채팅으로 만들고 당겨 알림을 받고, 말로 멈추고 고치고 지운다. */
+async function cycle(c, run) {
+  const weekly = await make(c, `평일마다 9시에 ${run} 할 일 알려 줘`, 'cycle');
+  check(weekly.cycle.every === 'weekdays' && weekly.cycle.time === '09:00', `평일 9시가 아니다: ${weekly.condition}`);
+  const hourly = await make(c, `2시간마다 ${run} 물 마시라고 알려 줘`, 'cycle');
+  for (const a of [weekly, hourly]) {
+    const from = c.frames.length;
+    await due(c, a.id);
+    await Promise.all([bubble(c, from, (b) => b.automationId === a.id, `「${a.title}」 알림`), pushOf(c, from, a.id, `「${a.title}」 폰 알림`)]);
+  }
+
+  const now = async () => (await list(c)).find((a) => a.id === hourly.id);
+  const told = async (line, match) => {
+    const from = c.say(`「${hourly.title}」 ${line}`);
+    await bubble(c, from, (b) => !b.automationId && match.test(b.text), `「${line}」 답`);
+  };
+  await told('자동화 멈춰', /멈췄어요/);
+  check((await now()).state === 'paused', '멈추지 않았다');
+  await told('자동화 다시 켜', /고쳤어요/);
+  await told('자동화를 3시간마다로 바꿔', /고쳤어요/);
+  const changed = await now();
+  check(changed.state === 'on' && changed.cycle.hours === 3, `3시간마다가 아니다: ${changed.state} ${changed.condition}`);
+  await told('자동화 지워', /지웠어요/);
+  check(!(await now()), '지워지지 않았다');
+  await fresh(c);
+}
+
+/** 지금 [hour] 시인 시간대. `Etc/GMT` 는 부호가 거꾸로다. */
+function zoneAt(hour) {
+  let offset = (hour - new Date().getUTCHours() + 24) % 24;
+  if (offset > 12) offset -= 24;
+  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+}
+const moveTo = (c, zone) => c.call('GET', '/v1/automations', undefined, { 'x-time-zone': zone });
+
+/** 밤이면 말풍선만 내고 모았다가, 낮이 되면 알림 하나로 보낸다. */
+async function night(c, run) {
+  const a = await make(c, `4시간마다 ${run} 밤 확인 알려 줘`, 'cycle');
+  await moveTo(c, zoneAt(2));
+  const from = c.frames.length;
+  await due(c, a.id);
+  await bubble(c, from, (b) => b.automationId === a.id, '밤의 말풍선');
+  const morning = c.frames.length;
+  await moveTo(c, zoneAt(13));
+  await c.next(morning, (f) => f.type === 'push' && HELD_PUSH.test(f.payload.data.title), '아침의 모음 알림');
+  check(!c.frames.slice(from).some((f) => f.type === 'push' && f.payload.data.scheduleId === a.id && f.payload.data.title === PUSH_TITLE), '밤에 폰이 울렸다');
+  await fresh(c);
+}
+
+/** 하루 20번을 넘은 것은 말풍선 없이 묶음을 기다린다. 묶음 말풍선은 다음 시에 나가 여기서 보지 않는다. */
+async function bundle(c, run, signal) {
+  // 앞 단계의 알림은 다른 날짜로 셀 수 있어 여기서부터 센다.
+  await moveTo(c, zoneAt(13));
+  await forget(c);
+  // 채팅은 1분에 20번까지라 자동화를 적게 만들고 여러 번 당긴다.
+  const made = [];
+  for (let k = 1; k <= 6; k++) made.push(await make(c, `12시간마다 ${run} 묶음 ${k} 알려 줘`, 'cycle'));
+  const from = c.frames.length;
+  let all = [];
+  for (let round = 1; round <= 4; round++) {
+    await Promise.all(made.map((a) => due(c, a.id)));
+    all = await eventually(signal, `${round}번째 신호`, async () => {
+      const runs = await Promise.all(made.map((a) => runsOf(c, a.id)));
+      return runs.every((r) => r.length >= round && r.every((x) => x.status !== 'new')) && runs.flat();
+    });
+  }
+  const held = all.filter((r) => r.status === 'held').length;
+  check(held === all.length - DAILY_NOTICES, `신호 ${all.length}개 가운데 묶인 것이 ${held}개다`);
+  await eventually(signal, `말풍선 ${DAILY_NOTICES}개`, () => made.flatMap((a) => noticesOf(c, from, a.id)).length === DAILY_NOTICES);
+  await fresh(c);
+}
+
+/** 바깥 신호가 시작한 작업은 끝나되 내 PC 를 받지 못한다(가짜 모델이 받은 도구를 보고 답한다). */
+async function withoutPc(c, from, what) {
+  const task = await c.created(from, 'task-card', () => true, `${what} 작업`);
+  await c.finished(task.cardId);
+  await c.next(from, (f) => f.type === 'message.created' && JSON.stringify(f.payload).includes('PC 를 쓸 수 없어요'), `${what}이 시작한 작업의 답`);
+}
+
+/** 가짜 메일이 와서 알림·일정 카드·작업, 일정이 생기고 취소되면 알림. */
+async function connected(c, { api, signal, account, run }) {
+  await c.vault.open();
+  await disconnect(c);
+  await fresh(c);
+  const origin = await google(c, { api, signal, account });
+  const put = async (path, body) => {
+    const res = await fetch(`${origin}${path}`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    check(res.ok, `가짜 Google ${path}: ${res.status}`);
+  };
+
+  const mail = await make(c, `가게${run} 메일이 오면 알려 줘`, 'mail');
+  const card = await make(c, `예약처${run} 메일이 오면 일정에 넣어 줘`, 'mail');
+  const task = await make(c, `견적처${run} 메일이 오면 PC에서 \`ls\` 실행해`, 'mail');
+  const changed = await make(c, `점검${run} 일정이 바뀌면 알려 줘`, 'calendar');
+  const before = await make(c, `점검${run} 일정 한 시간 전에 알려 줘`, 'calendar');
+  check(card.action === 'event_card' && task.action === 'task', `할 일이 다르다: ${card.action}·${task.action}`);
+  const all = [mail, card, task, changed, before];
+  // 첫 확인은 기준만 잡는다.
+  await Promise.all(all.map((a) => due(c, a.id)));
+  await Promise.all(all.map((a) => checked(c, a.id, signal)));
+
+  const from = c.frames.length;
+  for (const [who, subject] of [['가게', '새 소식'], ['예약처', '예약 안내'], ['견적처', '견적 요청']]) {
+    await put('/__dev/mail', { account, from: `${who}${run} <${run}@example.com>`, subject, body: '내용' });
+  }
+  const id = `ev${run}`;
+  const start = new Date(Date.now() + 30 * 60_000).toISOString();
+  const end = new Date(Date.now() + 90 * 60_000).toISOString();
+  await put('/__dev/calendar', { account, id, summary: `점검${run} 모임`, start: { dateTime: start }, end: { dateTime: end } });
+  await Promise.all(all.map((a) => due(c, a.id)));
+  const said = (a, pattern, at, what) => bubble(c, at, (b) => b.automationId === a.id && pattern.test(b.text), what);
+  await Promise.all([
+    said(mail, /새 소식/, from, '메일 알림'),
+    pushOf(c, from, mail.id, '메일 폰 알림'),
+    c.created(from, 'calendar-add-card', () => true, '메일의 일정 카드'),
+    withoutPc(c, from, '메일'),
+    said(changed, /바뀌었어요/, from, '일정 바뀜'),
+    said(before, /일정 — /, from, '한 시간 전 알림'),
+  ]);
+
+  const cancel = c.frames.length;
+  await put('/__dev/calendar', { account, id, status: 'cancelled' });
+  await Promise.all([changed, before].map((a) => due(c, a.id)));
+  await Promise.all([said(changed, /취소됐어요/, cancel, '바뀜의 취소'), said(before, /취소됐어요/, cancel, '알린 일정의 취소')]);
+  await fresh(c);
+  await disconnect(c);
+}
+
+export async function automations({ client, api, signal, prefix, run }) {
+  const own = async () => {
+    const c = await client('auto');
+    await fresh(c);
+    // 시간대와 하루 알림 수를 나눠 쓰므로 차례로 돈다.
+    await moveTo(c, zoneAt(13));
+    await cycle(c, run);
+    await night(c, run);
+    await bundle(c, run, signal);
+  };
+  const outside = async () => connected(await client('auto-mail'), { api, signal, account: `${prefix}-auto@example.com`, run });
+  const results = await Promise.allSettled([own(), outside()]);
+  const failed = results.filter((r) => r.status === 'rejected');
+  check(failed.length === 0, failed.map((r) => r.reason.message).join(' / '));
+}

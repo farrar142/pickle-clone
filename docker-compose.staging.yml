@@ -66,6 +66,9 @@ services:
     environment:
       <<: [*fake_model, *fake_connections]
       AUTOMATIONS_ENABLED: ${AUTOMATIONS_ENABLED:-}
+      # 당긴 예약·자동화를 30초 정리까지 기다리지 않는다(scripts/staging/check.mjs). 운영에는 없다.
+      DEV_CLOCK_ALLOW: ${DEV_CLOCK_ALLOW:-1}
+      FEATURE_SWEEP_MS: ${FEATURE_SWEEP_MS:-2000}
       # 연습 전화의 개발용 받는 화면(`/__dev/phone`, 토큰이 있어야 열린다)과 마이크 없는 시험 경로. 운영에는 없다.
       PHONE_LINE: stub
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}

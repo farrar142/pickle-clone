@@ -10,7 +10,9 @@ export const pcRules: FeatureRule = (r, said, _system, tools) => {
   const turn = r.messages.slice(0, firstCall < 0 ? undefined : firstCall).findLast((m) => m.role === 'user');
   const texts = !turn ? [] : Array.isArray(turn.content) ? turn.content.map((c) => String((c as { text?: string }).text ?? '')) : [String(turn.content)];
   const command = ASK.exec(said)?.[1] ?? texts.map((t) => ASK.exec(t)?.[1]).findLast(Boolean);
-  if (!command || !tools.has('use_pc')) return null;
+  if (!command) return null;
+  // PC 를 받지 못한 작업(바깥 신호가 시작한 것)은 그렇게 답한다.
+  if (!tools.has('use_pc')) return tools.has('end_declined') ? [{ type: 'text', text: '이 일에서는 PC 를 쓸 수 없어요.' }] : null;
   const called = (name: string) => blocks.find((b) => b.type === 'tool_use' && b.name === name);
   const ran = called('pc_run');
   if (ran) {

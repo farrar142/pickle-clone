@@ -53,11 +53,11 @@ export async function createClient({ api, sub, invites, signal: first, onDrop, s
   const received = [];
   let token = null;
 
-  async function call(method, path, body) {
+  async function call(method, path, body, extra = {}) {
     const res = await fetch(`${api}${path}`, {
       method,
       signal,
-      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...extra, ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { 'content-type': 'application/json' } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     const text = await res.text();
