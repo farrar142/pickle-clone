@@ -95,6 +95,18 @@ grep -q 'docs/diagrams/a.html:1' "$tmp/out" || {
   FAILS=$((FAILS + 1))
 }
 
+# 검사를 못 하는 도구를 PATH 앞에 끼운다. 첫 인자 중 -P 를 받지 않는 grep(macOS), PCRE 없이 지은 git.
+mkdir -p "$tmp/nop" "$tmp/broken-git" "$tmp/broken-grep" "$tmp/broken-perl"
+printf '#!/bin/sh\nfor a; do [ "$a" = -P ] && exit 2; done\nexec %s "$@"\n' "$(command -v grep)" >"$tmp/nop/grep"
+printf '#!/bin/sh\nfor a; do [ "$a" = grep ] && exit 128; done\nexec %s "$@"\n' "$(command -v git)" >"$tmp/broken-git/git"
+printf '#!/bin/sh\nexit 2\n' >"$tmp/broken-grep/grep"
+printf '#!/bin/sh\nexit 127\n' >"$tmp/broken-perl/perl"
+chmod +x "$tmp"/nop/grep "$tmp"/broken-*/*
+expect 'grep -P 가 없어도 그림의 IP 를 막음' 1 env ROOT="$repo" PATH="$tmp/nop:$PATH" bash "$script"
+expect 'git grep 이 못 하면 실패' 2 env ROOT="$repo" PATH="$tmp/broken-git:$PATH" bash "$script"
+expect 'perl 이 못 하면 실패' 2 env ROOT="$repo" PATH="$tmp/broken-perl:$PATH" bash "$script"
+expect '금지어를 거를 grep 이 못 하면 실패' 2 env ROOT="$repo" PATH="$tmp/broken-grep:$PATH" PUBLIC_DENY_WORDS=zzcorp bash "$script"
+
 # 저장소 밖에서 받는 금지어: 대소문자 없이 내용·경로를 보고, 값은 다시 찍지 않는다. docs/ 도 본다.
 git -C "$repo" rm -q -r -f docs
 deny=$'Zzcorp,\n가나상사'
