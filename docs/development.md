@@ -126,7 +126,7 @@ adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 
 ```sh
 cd android
-./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :storage:iosSimulatorArm64Test
+./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :storage:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test
 xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
 ```
 

@@ -30,7 +30,7 @@ graph TD
 | 모듈 | commonMain | androidMain | iosMain |
 |---|---|---|---|
 | crypto | Ed25519·SHA-256·HMAC·난수 인터페이스 | BouncyCastle, 서명 확인은 Tink | OpenSSL 3 (libcrypto 링크) |
-| protocol | 서버 API·대화 엔진·연결 흐름 | OkHttp 엔진 | Darwin 엔진 |
+| protocol | 서버 API·대화 엔진·연결 흐름 | OkHttp 엔진 | HTTP 는 Darwin 엔진, WebSocket 은 `NSURLSessionWebSocketTask` |
 | vault | 키·기록·명령 | BouncyCastle, Keystore, Block Store | OpenSSL 3, Keychain |
 | storage | 저장소 인터페이스 | 지금 구현 그대로 | Keychain·파일 |
 | designsystem | 토큰·컴포넌트·글꼴·문구 | 글자 속성 | 글자 속성 |
@@ -82,7 +82,7 @@ QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
 
 | 지금 | 바꿀 것 |
 |---|---|
-| OkHttp 5 | Ktor 3.6.3. 안드로이드는 OkHttp 엔진, 아이폰은 Darwin 엔진. Ktor 가 끌어오는 OkHttp 5.5.1 은 compileSdk 37 이 필요해 5.3.2 로 고정한다 |
+| OkHttp 5 | Ktor 3.6.3. 안드로이드는 OkHttp 엔진, 아이폰은 Darwin 엔진(WebSocket 만 `NSURLSessionWebSocketTask` 를 직접 쓴다). Ktor 가 끌어오는 OkHttp 5.5.1 은 compileSdk 37 이 필요해 5.3.2 로 고정한다 |
 | java.time | `kotlin.time` + kotlinx-datetime |
 | java.security·javax.crypto (protocol) | `crypto` 모듈의 암호 어댑터 |
 | org.json (storage) | 안드로이드 구현 안에 남는다 |
@@ -326,10 +326,13 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 - 메시지 크기 상한을 명시한다(Darwin 의 `maximumMessageSize` 기본은 1 MiB).
 - 리다이렉트는 따른다. 연결 10초, 읽기·쓰기는 아무것도 오가지 않는 시간 10초. 입력 카드의 답만 75초.
 - 한 서버에 동시 요청 64개(Ktor OkHttp 엔진의 비동기 호출은 기본이 5개다).
-- `cancel()` 은 닫는 인사 없이 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 닫는 인사를 보내므로 엔진마다 소켓을 직접 버린다.
+- `cancel()` 은 닫는 인사를 주고받지 않고 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 쌓인 말까지 내보내므로 플랫폼마다 소켓을 직접 버린다. 아이폰의 `NSURLSessionWebSocketTask` 는 취소해도 빈 닫기 프레임 하나를 보낸다(답은 기다리지 않는다).
 - 재연결 간격은 1·2·4·8초, 그 뒤 15초.
 - 업그레이드를 포함한 모든 요청에 `X-Time-Zone`.
-- 업그레이드 응답 상태가 401 이면 4401 로 바꾼다. Ktor Darwin 엔진은 401 업그레이드를 실패로 알리지 않는다([KTOR-7363](https://youtrack.jetbrains.com/issue/KTOR-7363)).
+- 업그레이드 응답 상태가 401 이면 4401 로 바꾼다. Ktor Darwin 엔진은 401 업그레이드를 실패로 알리지 않아([KTOR-7363](https://youtrack.jetbrains.com/issue/KTOR-7363)) 아이폰은 task 의 응답 상태를 읽는다.
+- `User-Agent` 는 안드로이드 `okhttp/<버전>`, 아이폰 `pickle-ios`.
+- 아이폰의 `connect` 제한은 따로 없다. 아무것도 오가지 않는 시간 10초가 연결에도 걸린다.
+- 아이폰은 쿠키를 저장하지 않는다.
 - 네트워크 예외를 분류하고 `CancellationException` 은 삼키지 않는다.
 
 ## 테스트
