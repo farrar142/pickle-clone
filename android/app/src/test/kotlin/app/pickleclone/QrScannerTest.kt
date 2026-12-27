@@ -1,6 +1,11 @@
 package app.pickleclone
 
 import app.pickleclone.scan.scanBlockedReason
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.qr_downloading
+import app.pickleclone.ui.resources.qr_no_camera
+import app.pickleclone.ui.resources.qr_play_services_old
+import app.pickleclone.ui.resources.qr_unavailable
 import com.google.mlkit.common.MlKitException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -25,10 +30,10 @@ class QrScannerTest {
 
     @Test
     fun 못_쓰는_때는_까닭이_있다() {
-        assertEquals(R.string.qr_downloading, failed(MlKitException.CODE_SCANNER_UNAVAILABLE))
-        assertEquals(R.string.qr_play_services_old, failed(MlKitException.CODE_SCANNER_GOOGLE_PLAY_SERVICES_VERSION_TOO_OLD))
-        assertEquals(R.string.qr_no_camera, failed(MlKitException.CODE_SCANNER_CAMERA_PERMISSION_NOT_GRANTED))
-        assertEquals(R.string.qr_unavailable, failed(MlKitException.UNAVAILABLE))
+        assertEquals(Res.string.qr_downloading, failed(MlKitException.CODE_SCANNER_UNAVAILABLE))
+        assertEquals(Res.string.qr_play_services_old, failed(MlKitException.CODE_SCANNER_GOOGLE_PLAY_SERVICES_VERSION_TOO_OLD))
+        assertEquals(Res.string.qr_no_camera, failed(MlKitException.CODE_SCANNER_CAMERA_PERMISSION_NOT_GRANTED))
+        assertEquals(Res.string.qr_unavailable, failed(MlKitException.UNAVAILABLE))
         assertNotNull(scanBlockedReason(IllegalStateException()))
     }
 }

@@ -23,10 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.Chevron
@@ -61,7 +59,18 @@ import app.pickleclone.ui.peer.peerResultKind
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.proactiveCardFor
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.artifact_kind_md
+import app.pickleclone.ui.resources.card_band_permission
+import app.pickleclone.ui.resources.peer_check
+import app.pickleclone.ui.resources.peer_detail
+import app.pickleclone.ui.resources.peer_my_request
+import app.pickleclone.ui.resources.peer_needs_answer
+import app.pickleclone.ui.resources.peer_outside
+import app.pickleclone.ui.resources.permission_answer_failed
+import app.pickleclone.ui.resources.permission_answer_sending
+import app.pickleclone.ui.resources.permission_answer_unconfirmed
 import app.pickleclone.ui.resources.permission_answer_waiting
+import app.pickleclone.ui.resources.permission_my_answer
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
@@ -215,7 +224,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
 private fun PeerAskCard(bundle: Bundle, value: Value, now: String, blocked: (BundleAction) -> Boolean, onAction: (BundleAction) -> Unit) {
     val fields = (value as? Value.Obj)?.fields.orEmpty()
     // 확인은 제안 id 가 있고 질문은 없다.
-    val band = if (fields["proposalId"] is Value.Str) R.string.peer_check else R.string.peer_needs_answer
+    val band = if (fields["proposalId"] is Value.Str) Res.string.peer_check else Res.string.peer_needs_answer
     val repeated = (fields["statusText"] as? Value.Str)?.v == stringResource(band)
     val shown = if (repeated) Value.Obj(fields + ("statusText" to Value.Str(""))) else value
     BundleCardFrame("open", band) { frame ->
@@ -241,7 +250,7 @@ private fun PeerTopic(card: Value?) {
     val line = card.field("firstLine")
     if (line.isEmpty()) return
     val external = (card as? Value.Obj)?.fields?.get("firstExternal") == Value.Bool(true)
-    QuoteBlock(stringResource(if (external) R.string.peer_outside else R.string.peer_my_request)) {
+    QuoteBlock(stringResource(if (external) Res.string.peer_outside else Res.string.peer_my_request)) {
         Text(line, style = MaterialTheme.typography.bodyMedium, maxLines = TOPIC_LINES, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -264,7 +273,7 @@ private fun PeerDoneCard(value: Value, asked: Value?, modifier: Modifier, onActi
         if (rows.isEmpty() && said.isNotEmpty()) {
             QuoteBlock(value.field("peerSource")) { Text(said, style = MaterialTheme.typography.bodyMedium) }
         }
-        PickleButton(stringResource(R.string.peer_detail), { onAction(BundleAction.OpenPeer(value.field("errandId"))) }, Modifier.fillMaxWidth(), ButtonKind.Text)
+        PickleButton(stringResource(Res.string.peer_detail), { onAction(BundleAction.OpenPeer(value.field("errandId"))) }, Modifier.fillMaxWidth(), ButtonKind.Text)
     }
 }
 
@@ -324,7 +333,7 @@ private fun PermissionCard(
     fun text(key: String) = (option?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     val shown = if (pending && json != null) JsonObject(json + ("status" to JsonPrimitive(PENDING))) else raw
     val value = remember(shown) { shown.toValue() }
-    BundleCardFrame(value.cardStatus(), R.string.card_band_permission, modifier, quiet = json != null && waitsForPc(json)) { frame ->
+    BundleCardFrame(value.cardStatus(), Res.string.card_band_permission, modifier, quiet = json != null && waitsForPc(json)) { frame ->
         if (open && !pending && !unconfirmed && requestId != null && waitsForPc(json!!)) {
             val stop = BundleAction.AnswerPermission(requestId, "stop")
             PcWaitingCard(json, !blocked(stop)) { onAction(stop) }
@@ -332,19 +341,19 @@ private fun PermissionCard(
             BundleView(bundle, value, now, onAction = onAction, blocked = blocked, frame = frame)
         }
         if (pending || unconfirmed) {
-            val answer = text("myAnswer") ?: text("label")?.let { stringResource(R.string.permission_my_answer, it) }
+            val answer = text("myAnswer") ?: text("label")?.let { stringResource(Res.string.permission_my_answer, it) }
             if (answer != null) Text(answer, style = MaterialTheme.typography.titleMedium)
             if (unconfirmed) {
-                ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_unconfirmed))
+                ResultLine(ResultKind.Failed, stringResource(Res.string.permission_answer_unconfirmed))
                 text("unconfirmedText")?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
             } else {
                 ResultLine(
                     ResultKind.Waiting,
-                    if (requestId in chat.answerReceived) stringResource(Res.string.permission_answer_waiting) else stringResource(R.string.permission_answer_sending),
+                    if (requestId in chat.answerReceived) stringResource(Res.string.permission_answer_waiting) else stringResource(Res.string.permission_answer_sending),
                 )
             }
         } else if (open && requestId != null && requestId in chat.answerFailed) {
-            ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_failed))
+            ResultLine(ResultKind.Failed, stringResource(Res.string.permission_answer_failed))
         }
     }
 }
@@ -360,7 +369,7 @@ internal fun FileRow(item: ChatItem, onOpen: (String, String?) -> Unit) {
     val name = (item.body["name"] as? JsonPrimitive)?.content ?: return
     val mime = (item.body["mime"] as? JsonPrimitive)?.content ?: "text/markdown"
     val size = (item.body["size"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 0L
-    val kind = if (mime.startsWith("text/markdown") || name.endsWith(".md", ignoreCase = true)) stringResource(R.string.artifact_kind_md) else mime
+    val kind = if (mime.startsWith("text/markdown") || name.endsWith(".md", ignoreCase = true)) stringResource(Res.string.artifact_kind_md) else mime
     Row(
         Modifier
             .fillMaxWidth()

@@ -1,12 +1,11 @@
 package app.pickleclone
 
-import androidx.compose.ui.test.assertIsEnabled
-import app.pickleclone.ui.peer.QrScanBlocked
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
@@ -27,8 +26,8 @@ import app.pickleclone.protocol.PcCommand
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcPairConfirm
 import app.pickleclone.protocol.PcPairFound
-import app.pickleclone.protocol.PcRevokeReply
 import app.pickleclone.protocol.PcRecord
+import app.pickleclone.protocol.PcRevokeReply
 import app.pickleclone.protocol.PcStore
 import app.pickleclone.protocol.PcView
 import app.pickleclone.protocol.PcsService
@@ -42,9 +41,12 @@ import app.pickleclone.protocol.pairPcMacMessage
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.LocalPairScanner
 import app.pickleclone.ui.LocalPcs
-import app.pickleclone.ui.peer.QrScanner
 import app.pickleclone.ui.PcCapHost
 import app.pickleclone.ui.PcUi
+import app.pickleclone.ui.peer.QrScanBlocked
+import app.pickleclone.ui.peer.QrScanner
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.qr_play_services_old
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.junit.Assert.assertEquals
@@ -254,7 +256,7 @@ class PcScreenTest {
 
     @Test
     fun 스캐너를_못_쓰면_까닭과_함께_코드를_넣게_한다() {
-        scanner = QrScanner { throw QrScanBlocked(R.string.qr_play_services_old) }
+        scanner = QrScanner { throw QrScanBlocked(Res.string.qr_play_services_old) }
         show()
         openPcs()
         tap("PC 추가")

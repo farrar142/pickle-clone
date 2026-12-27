@@ -1,41 +1,58 @@
 package app.pickleclone.ui
 
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
-import app.pickleclone.designsystem.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import java.time.LocalDate
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
-import app.pickleclone.R
+import app.pickleclone.UiError
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleDisc
 import app.pickleclone.designsystem.PickleField
+import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.ScreenState
 import app.pickleclone.designsystem.ScreenStateKind
-import app.pickleclone.UiError
-import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.Text
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.error_birth_future
+import app.pickleclone.ui.resources.error_birth_invalid
+import app.pickleclone.ui.resources.next
+import app.pickleclone.ui.resources.offline_message
+import app.pickleclone.ui.resources.pickle_name_hint
+import app.pickleclone.ui.resources.pickle_name_title
+import app.pickleclone.ui.resources.profile_birth_day
+import app.pickleclone.ui.resources.profile_birth_month
+import app.pickleclone.ui.resources.profile_birth_year
+import app.pickleclone.ui.resources.profile_name
+import app.pickleclone.ui.resources.profile_title
+import app.pickleclone.ui.resources.setting_in_progress
+import app.pickleclone.ui.resources.sign_out
+import app.pickleclone.ui.resources.terms_agree
+import app.pickleclone.ui.resources.terms_body
+import app.pickleclone.ui.resources.terms_title
+import java.time.LocalDate
+import org.jetbrains.compose.resources.StringResource
 
 @Composable
 private fun Headline(text: String) {
@@ -44,7 +61,7 @@ private fun Headline(text: String) {
 
 @Composable
 private fun NextButton(enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
-    PickleButton(stringResource(R.string.next), onClick, Modifier.fillMaxWidth(), enabled = enabled && !busy)
+    PickleButton(stringResource(Res.string.next), onClick, Modifier.fillMaxWidth(), enabled = enabled && !busy)
 }
 
 @Composable
@@ -60,13 +77,13 @@ fun TermsScreen(error: UiError?, busy: Boolean, onAgree: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
             ) {
                 Checkbox(checked = agreed, onCheckedChange = null)
-                Text(stringResource(R.string.terms_agree), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(Res.string.terms_agree), style = MaterialTheme.typography.bodyLarge)
             }
             NextButton(enabled = agreed, busy = busy, onClick = onAgree)
         },
     ) {
-        Headline(stringResource(R.string.terms_title))
-        Text(stringResource(R.string.terms_body), style = MaterialTheme.typography.bodyMedium)
+        Headline(stringResource(Res.string.terms_title))
+        Text(stringResource(Res.string.terms_body), style = MaterialTheme.typography.bodyMedium)
         ErrorBoxLine(error)
         if (busy) Progress()
     }
@@ -86,21 +103,21 @@ fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birth
         center = false,
         dock = { NextButton(enabled = name.isNotBlank() && iso != null, busy = busy, onClick = { iso?.let { onSubmit(name, it) } }) },
     ) {
-        Headline(stringResource(R.string.profile_title))
-        PickleField(name, { name = it }, stringResource(R.string.profile_name))
+        Headline(stringResource(Res.string.profile_title))
+        PickleField(name, { name = it }, stringResource(Res.string.profile_name))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
-            BirthPartField(year, R.string.profile_birth_year, BirthDateInput.YEAR_LENGTH, Modifier.weight(2f)) {
+            BirthPartField(year, Res.string.profile_birth_year, BirthDateInput.YEAR_LENGTH, Modifier.weight(2f)) {
                 year = it
                 if (it.length == BirthDateInput.YEAR_LENGTH) focus.moveFocus(FocusDirection.Next)
             }
-            BirthPartField(month, R.string.profile_birth_month, BirthDateInput.PART_LENGTH, Modifier.weight(1f)) {
+            BirthPartField(month, Res.string.profile_birth_month, BirthDateInput.PART_LENGTH, Modifier.weight(1f)) {
                 month = it
                 if (it.length == BirthDateInput.PART_LENGTH) focus.moveFocus(FocusDirection.Next)
             }
-            BirthPartField(day, R.string.profile_birth_day, BirthDateInput.PART_LENGTH, Modifier.weight(1f), isError = issue != null) { day = it }
+            BirthPartField(day, Res.string.profile_birth_day, BirthDateInput.PART_LENGTH, Modifier.weight(1f), isError = issue != null) { day = it }
         }
         if (issue != null) {
-            ErrorBox(stringResource(if (issue == BirthIssue.Future) R.string.error_birth_future else R.string.error_birth_invalid))
+            ErrorBox(stringResource(if (issue == BirthIssue.Future) Res.string.error_birth_future else Res.string.error_birth_invalid))
         }
         ErrorBoxLine(error)
         if (busy) Progress()
@@ -108,7 +125,7 @@ fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birth
 }
 
 @Composable
-private fun BirthPartField(value: String, label: Int, maxLength: Int, modifier: Modifier, isError: Boolean = false, onChange: (String) -> Unit) {
+private fun BirthPartField(value: String, label: StringResource, maxLength: Int, modifier: Modifier, isError: Boolean = false, onChange: (String) -> Unit) {
     PickleField(
         value = value,
         onValueChange = { onChange(BirthDateInput.digits(it, maxLength)) },
@@ -125,8 +142,8 @@ fun PickleNameScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit)
     val nameError = error?.takeIf { it == UiError.InvalidPickleName }
     IntroScreen(dock = { NextButton(enabled = name.isNotBlank(), busy = busy, onClick = { onSubmit(name) }) }) {
         PickleDisc(PickleTheme.sizes.pickleIntro)
-        Headline(stringResource(R.string.pickle_name_title))
-        PickleField(name, { name = it }, stringResource(R.string.pickle_name_hint), error = nameError?.let { errorText(it) })
+        Headline(stringResource(Res.string.pickle_name_title))
+        PickleField(name, { name = it }, stringResource(Res.string.pickle_name_hint), error = nameError?.let { errorText(it) })
         ErrorBoxLine(error.takeIf { nameError == null })
         if (busy) Progress()
     }
@@ -134,13 +151,13 @@ fun PickleNameScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit)
 
 @Composable
 fun SettingScreen(pickleName: String, onSignOut: () -> Unit) {
-    IntroFrame(dock = { PickleButton(stringResource(R.string.sign_out), onSignOut, Modifier.fillMaxWidth(), ButtonKind.Text) }) {
-        ScreenState(ScreenStateKind.Waiting, stringResource(R.string.setting_in_progress, pickleName, objectParticle(pickleName)), Modifier.weight(1f))
+    IntroFrame(dock = { PickleButton(stringResource(Res.string.sign_out), onSignOut, Modifier.fillMaxWidth(), ButtonKind.Text) }) {
+        ScreenState(ScreenStateKind.Waiting, stringResource(Res.string.setting_in_progress, pickleName, objectParticle(pickleName)), Modifier.weight(1f))
     }
 }
 
 /** 세션은 있으나 서버에 닿지 못한 시작 화면. 연결이 돌아오면 저절로 넘어간다. */
 @Composable
 fun OfflineScreen(onRetry: () -> Unit) {
-    IntroFrame { LoadFailed(stringResource(R.string.offline_message), onRetry, Modifier.weight(1f)) }
+    IntroFrame { LoadFailed(stringResource(Res.string.offline_message), onRetry, Modifier.weight(1f)) }
 }

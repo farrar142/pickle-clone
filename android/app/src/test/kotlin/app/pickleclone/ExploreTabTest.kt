@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import kotlinx.coroutines.flow.MutableSharedFlow
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.InMemorySessionStore
 import app.pickleclone.protocol.PickleApi
@@ -19,6 +18,9 @@ import app.pickleclone.protocol.StoredSession
 import app.pickleclone.ui.proactive.ExploreTab
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveUi
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.tab_explore
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -51,7 +53,7 @@ class ExploreTabTest {
         rule.setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
-                    ExploreTab(R.string.tab_explore, "삐뺘") { chatOpened++ }
+                    ExploreTab(Res.string.tab_explore, "삐뺘") { chatOpened++ }
                 }
             }
         }

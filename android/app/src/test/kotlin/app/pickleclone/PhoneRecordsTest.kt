@@ -1,41 +1,25 @@
 package app.pickleclone
 
-import app.pickleclone.ui.LocalNotifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.test.core.app.ApplicationProvider
-import app.pickleclone.push.PushNotifier
-import app.pickleclone.push.AppForeground
-import app.pickleclone.ui.peer.LocalContacts
-import app.pickleclone.ui.peer.ContactsUi
-import app.pickleclone.ui.peer.ContactsTab
 import android.app.Application
-import androidx.compose.runtime.getValue
-import org.junit.Assert.assertNull
-import app.pickleclone.ui.call.PhoneHost
-import app.pickleclone.protocol.PhoneCall
-import app.pickleclone.call.PhoneCallController
-import app.pickleclone.call.PhoneBackend
-import androidx.compose.runtime.collectAsState
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
+import androidx.test.core.app.ApplicationProvider
 import app.pickleclone.call.CallBackend
 import app.pickleclone.call.CallController
 import app.pickleclone.call.CallForeground
+import app.pickleclone.call.PhoneBackend
+import app.pickleclone.call.PhoneCallController
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.interpreter.toValue
@@ -47,21 +31,39 @@ import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.PeerErrand
 import app.pickleclone.protocol.PeerInboxItem
 import app.pickleclone.protocol.PeerTalk
+import app.pickleclone.protocol.PhoneCall
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.push.AppForeground
+import app.pickleclone.push.PushNotifier
+import app.pickleclone.ui.LocalNotifier
 import app.pickleclone.ui.call.CallEntry
 import app.pickleclone.ui.call.LocalCall
+import app.pickleclone.ui.call.PhoneHost
 import app.pickleclone.ui.call.PhoneQuestion
 import app.pickleclone.ui.call.PhoneRecordLink
 import app.pickleclone.ui.call.openPhoneQuestions
+import app.pickleclone.ui.peer.ContactsTab
+import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.LocalContacts
 import app.pickleclone.ui.peer.PeerInboxScreen
 import app.pickleclone.ui.peer.PeerTalkHost
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.ProactiveCard
 import app.pickleclone.ui.proactive.ProactiveUi
 import app.pickleclone.ui.proactive.proactiveCardFor
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.tab_contacts
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -335,7 +337,7 @@ class PhoneRecordsTest {
         rule.setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalCall provides entry(true), LocalContacts provides ui) {
-                    PeerTalkHost(talk) { ContactsTab(R.string.tab_contacts) }
+                    PeerTalkHost(talk) { ContactsTab(Res.string.tab_contacts) }
                 }
             }
         }

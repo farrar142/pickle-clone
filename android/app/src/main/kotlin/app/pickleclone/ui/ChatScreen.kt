@@ -22,12 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
-import app.pickleclone.R
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.MarkdownText
 import app.pickleclone.designsystem.PickleHeader
@@ -40,6 +38,16 @@ import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ConnectionState
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.call_start
+import app.pickleclone.ui.resources.chat_ask_needed
+import app.pickleclone.ui.resources.chat_failed
+import app.pickleclone.ui.resources.chat_input_hint
+import app.pickleclone.ui.resources.chat_offline
+import app.pickleclone.ui.resources.chat_pending
+import app.pickleclone.ui.resources.chat_send
+import app.pickleclone.ui.resources.chat_takeover_needed
+import app.pickleclone.ui.resources.choice_picked
+import app.pickleclone.ui.resources.vault_card_in_chat
 import app.pickleclone.ui.resources.vault_input_needed
 import app.pickleclone.vault.containsCardNumber
 import org.jetbrains.compose.resources.painterResource
@@ -67,7 +75,7 @@ internal fun ChatTab(
     bubbleExtras: @Composable (ChatItem) -> Unit,
 ) {
     val focus = LocalFocusManager.current
-    val name = pickleName ?: stringResource(R.string.app_name)
+    val name = pickleName ?: appName()
     Column(Modifier.fillMaxSize()) {
         ChatHeader(pickleName, state, onProfile)
         banner()
@@ -78,7 +86,7 @@ internal fun ChatTab(
         val cardNumber = remember(draft) { containsCardNumber(draft) }
         if (cardNumber) {
             Text(
-                stringResource(R.string.vault_card_in_chat),
+                stringResource(Res.string.vault_card_in_chat),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal),
@@ -108,12 +116,12 @@ private fun ChatHeader(pickleName: String?, state: ChatState, onProfile: (() -> 
     val takeover = waiting.all { it.bundleRef?.startsWith("takeover-card@") == true }
     val input = waiting.all { it.isInputCard || it.bundleRef?.startsWith("takeover-card@") == true }
     val asked = when {
-        takeover -> stringResource(R.string.chat_takeover_needed)
+        takeover -> stringResource(Res.string.chat_takeover_needed)
         input -> stringResource(Res.string.vault_input_needed)
-        else -> stringResource(R.string.chat_ask_needed)
+        else -> stringResource(Res.string.chat_ask_needed)
     }
-    val line = if (ask) asked else state.status ?: if (offline) stringResource(R.string.chat_offline) else null
-    PickleHeader(pickleName ?: stringResource(R.string.app_name), status = line, ask = ask, onClick = onProfile)
+    val line = if (ask) asked else state.status ?: if (offline) stringResource(Res.string.chat_offline) else null
+    PickleHeader(pickleName ?: appName(), status = line, ask = ask, onClick = onProfile)
 }
 
 @Composable
@@ -140,10 +148,10 @@ internal fun MessageRow(item: ChatItem, state: ChatState, cards: CardsUi, onChoo
         if (mine || item.external) Text(item.text.orEmpty(), modifier = bubble, style = MaterialTheme.typography.bodyMedium, color = fg)
         else MarkdownText(item.text.orEmpty(), color = fg, modifier = bubble)
         extras(item)
-        if (item.pending) Text(stringResource(R.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.pending) Text(stringResource(Res.string.chat_pending), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (item.failed) {
             Text(
-                stringResource(R.string.chat_failed),
+                stringResource(Res.string.chat_failed),
                 modifier = Modifier.heightIn(min = PickleTheme.sizes.touchTarget).clickable(role = Role.Button) { item.clientId?.let(onRetry) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.error,
@@ -179,7 +187,7 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
             ) {
                 val label = "${index + 1}. ${o.title}" + if (o.description.isNotEmpty()) ": ${o.description}" else ""
                 Text(
-                    if (picked) stringResource(R.string.choice_picked, label) else label,
+                    if (picked) stringResource(Res.string.choice_picked, label) else label,
                     style = MaterialTheme.typography.labelLarge,
                     color = when {
                         picked -> scheme.primary
@@ -195,11 +203,11 @@ private fun ChoiceCardView(choice: app.pickleclone.protocol.ChoiceCard, onPick: 
 /** [blocked] 면 칸을 오류로 보이고 보내기를 끈다. */
 @Composable
 private fun InputBar(text: String, onText: (String) -> Unit, onCall: (() -> Unit)?, blocked: Boolean, onSend: (String) -> Unit) {
-    val hint = stringResource(R.string.chat_input_hint)
+    val hint = stringResource(Res.string.chat_input_hint)
     // 입력창이 비어 있고 통화가 켜져 있으면 보내기 자리가 통화 버튼이다.
     val call = onCall?.takeIf { text.isBlank() }
     val enabled = !blocked && (call != null || text.isNotBlank())
-    val label = stringResource(if (call != null) R.string.call_start else R.string.chat_send)
+    val label = stringResource(if (call != null) Res.string.call_start else Res.string.chat_send)
     val scheme = MaterialTheme.colorScheme
     Row(
         Modifier

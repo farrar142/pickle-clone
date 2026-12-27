@@ -39,7 +39,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -48,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleIcons
@@ -59,6 +57,10 @@ import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.OlderHistory
 import app.pickleclone.protocol.awaitingReply
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.chat_card_waiting
+import app.pickleclone.ui.resources.chat_older_failed
+import app.pickleclone.ui.resources.chat_older_loading
+import app.pickleclone.ui.resources.chat_older_start
 import app.pickleclone.ui.resources.connect_retry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -182,7 +184,7 @@ internal fun ChatList(
             if (header == 1) {
                 item(key = START_KEY) {
                     Text(
-                        stringResource(R.string.chat_older_start),
+                        stringResource(Res.string.chat_older_start),
                         modifier = Modifier.fillMaxWidth(),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -236,7 +238,7 @@ private val FINISHED = setOf("succeeded", "failed")
 /** 대화를 받기 전의 말풍선 자리. */
 @Composable
 private fun ChatSkeleton() {
-    val label = stringResource(R.string.chat_older_loading)
+    val label = stringResource(Res.string.chat_older_loading)
     Column(
         Modifier.fillMaxSize().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg).testTag(SKELETON_TAG).semantics { contentDescription = label },
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.Bottom),
@@ -258,7 +260,7 @@ private val SKELETON = listOf(0.66f to false, 0.85f to false, 0.6f to true, 0.9f
 
 @Composable
 private fun OlderLoading() {
-    val label = stringResource(R.string.chat_older_loading)
+    val label = stringResource(Res.string.chat_older_loading)
     Row(
         Modifier.padding(PickleTheme.spacing.sm).testTag(OLDER_LOADING_TAG).semantics(mergeDescendants = true) { contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
@@ -277,7 +279,7 @@ private fun OlderFailed(onRetry: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterHorizontally),
     ) {
-        Text(stringResource(R.string.chat_older_failed), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.chat_older_failed), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         PickleButton(stringResource(Res.string.connect_retry), onRetry, kind = ButtonKind.Text)
     }
 }
@@ -294,7 +296,7 @@ private fun WaitingCard(up: Boolean, onClick: () -> Unit) {
         shadowElevation = PickleTheme.elevation.floating,
     ) {
         Row(Modifier.padding(horizontal = PickleTheme.spacing.lg, vertical = PickleTheme.spacing.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {
-            Text(stringResource(R.string.chat_card_waiting), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(Res.string.chat_card_waiting), style = MaterialTheme.typography.labelLarge)
             Icon(painterResource(PickleIcons.ChevronRight), contentDescription = null, modifier = Modifier.size(PickleTheme.sizes.iconSm).rotate(if (up) -90f else 90f))
         }
     }

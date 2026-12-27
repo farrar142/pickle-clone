@@ -22,8 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import app.pickleclone.R
 import app.pickleclone.designsystem.BottomTab
 import app.pickleclone.designsystem.BottomTabs
 import app.pickleclone.designsystem.PickleIcons
@@ -49,14 +47,24 @@ import app.pickleclone.ui.proactive.BubbleExtras
 import app.pickleclone.ui.proactive.ExploreTab
 import app.pickleclone.ui.proactive.LocalProactive
 import app.pickleclone.ui.proactive.PickleProfile
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.empty_explore
+import app.pickleclone.ui.resources.permission_talk_example
+import app.pickleclone.ui.resources.tab_archive
+import app.pickleclone.ui.resources.tab_chat
+import app.pickleclone.ui.resources.tab_contacts
+import app.pickleclone.ui.resources.tab_explore
+import app.pickleclone.ui.resources.tab_my
 import app.pickleclone.vault.Vault
+import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.StringResource
 
-private enum class MainTab(val icon: PickleIcons.Tab, val label: Int) {
-    Chat(PickleIcons.Tab.Chat, R.string.tab_chat),
-    Explore(PickleIcons.Tab.Explore, R.string.tab_explore),
-    Contacts(PickleIcons.Tab.Contacts, R.string.tab_contacts),
-    Archive(PickleIcons.Tab.Archive, R.string.tab_archive),
-    My(PickleIcons.Tab.My, R.string.tab_my),
+private enum class MainTab(val icon: PickleIcons.Tab, val label: StringResource) {
+    Chat(PickleIcons.Tab.Chat, Res.string.tab_chat),
+    Explore(PickleIcons.Tab.Explore, Res.string.tab_explore),
+    Contacts(PickleIcons.Tab.Contacts, Res.string.tab_contacts),
+    Archive(PickleIcons.Tab.Archive, Res.string.tab_archive),
+    My(PickleIcons.Tab.My, Res.string.tab_my),
 }
 
 /** 아래 탭 막대와 탭마다의 화면. 채팅 탭에 다른 기능을 끼우는 곳도 여기다. */
@@ -89,7 +97,7 @@ fun ChatHomeScreen(
     var draft by rememberSaveable { mutableStateOf("") }
     // 저장할 것이 남은 화면이 있으면 탭을 옮기기 전에 묻는다.
     val leaveGuard = remember { LeaveGuard() }
-    val example = stringResource(R.string.permission_talk_example)
+    val example = stringResource(Res.string.permission_talk_example)
     androidx.compose.runtime.LaunchedEffect(chatRequests) {
         if (chatRequests > 0) leaveGuard.tryLeave { tab = MainTab.Chat }
         if (chatRequests > 0 && focusCardId != null) archiveActions.onCloseViewer()
@@ -129,9 +137,9 @@ fun ChatHomeScreen(
                     ChatTab(pickleName, state, draft, { draft = it }, onSend, onChoose, onRetry, cards.copy(onOpenArtifact = archiveActions.onOpen), focusCardId, onCardFocused, onLoadOlder, onProfile = if (ready.schedules) ({ profile = true }) else null, startCall = startCall.takeIf { callsEnabled }, banner = { CollapsedCallCard() }, bubbleExtras = { ChatBubbleExtras(it) })
                 }
                 MainTab.Archive -> ArchiveTab(archive, archiveActions)
-                MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: stringResource(R.string.app_name), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, R.string.empty_explore)
+                MainTab.Explore -> if (ready.explore) ExploreTab(tab.label, pickleName ?: appName(), onOpenChat = { tab = MainTab.Chat }) else EmptyState(tab.label, Res.string.empty_explore)
                 MainTab.Contacts -> CompositionLocalProvider(LocalLeaveGuard provides leaveGuard) { ContactsTab(tab.label) }
-                MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: stringResource(R.string.app_name), permission, vault = cards.vault, onTalk = {
+                MainTab.My -> MyTab(onSignOut, loadDevices, notifications, pickleName ?: appName(), permission, vault = cards.vault, onTalk = {
                     if (draft.isBlank()) draft = example
                     tab = MainTab.Chat
                 })
@@ -140,7 +148,7 @@ fun ChatHomeScreen(
         if (!keyboardOpen) TabBar(tab) { next -> leaveGuard.tryLeave { tab = next } }
     }
     // 피클 프로필과 시트는 탭 막대까지 덮는다.
-    if (profile) PickleProfile(pickleName ?: stringResource(R.string.app_name), onBack = { profile = false })
+    if (profile) PickleProfile(pickleName ?: appName(), onBack = { profile = false })
     if (viewer != null) {
         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) { ArtifactSheet(viewer, archiveActions) }
     }

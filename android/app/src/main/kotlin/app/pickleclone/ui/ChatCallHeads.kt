@@ -5,15 +5,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import app.pickleclone.R
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ChatItem
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.call_group
+import app.pickleclone.ui.resources.call_group_open
+import app.pickleclone.ui.resources.call_group_seconds
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import org.jetbrains.compose.resources.stringResource
 
 private val ChatItem.callId: String? get() = ((body["voice"] as? JsonObject)?.get("callId") as? JsonPrimitive)?.content
 
@@ -32,9 +35,9 @@ internal fun callHeads(items: List<ChatItem>): Map<String, Long?> = items
 internal fun CallHead(seconds: Long?) {
     Text(
         when {
-            seconds == null -> stringResource(R.string.call_group_open)
-            seconds < 60 -> stringResource(R.string.call_group_seconds, seconds.coerceAtLeast(1))
-            else -> stringResource(R.string.call_group, (seconds + 59) / 60)
+            seconds == null -> stringResource(Res.string.call_group_open)
+            seconds < 60 -> stringResource(Res.string.call_group_seconds, seconds.coerceAtLeast(1))
+            else -> stringResource(Res.string.call_group, (seconds + 59) / 60)
         },
         modifier = Modifier.fillMaxWidth().padding(top = PickleTheme.spacing.sm),
         style = MaterialTheme.typography.bodySmall,
