@@ -3,15 +3,16 @@ description: 앱 검사·릴리스가 함께 쓰는 Gradle 캐시
 
 inputs:
   mode:
-    description: "use(받고, 없으면 잡 끝에 저장) · restore(받기만) · fill(정확한 키가 없을 때만 빈 캐시에서 채워 저장)"
+    description: "restore(받기만. PR 검사·릴리스) · fill(정확한 키가 없을 때만 빈 캐시에서 채워 저장. main 의 app-cache)"
     required: true
 
 outputs:
   cache-hit:
-    value: ${{ steps.use.outputs.cache-hit || steps.fill.outputs.cache-hit }}
+    value: ${{ steps.fill.outputs.cache-hit }}
 
-# 키 = 빌드 설정 + 라이브러리 모듈. 빌드 설정이 바뀌면 옛 캐시를 잇지 않는다(이으면 안 쓰는 결과물이 계속 쌓인다).
-# 라이브러리 모듈만 바뀌면 같은 빌드 설정의 캐시를 이어받는다.
+# 키 = 빌드 설정 + 라이브러리 모듈. 저장은 main 의 fill 만 빈 캐시에서 하므로 옛 결과물이 쌓이지 않는다.
+# 받는 쪽은 정확한 키가 없으면 같은 빌드 설정, 그것도 없으면 가장 최근 캐시를 받는다(병합 직후 · 빌드 설정을 바꾼 PR).
+# PR 은 저장하지 않는다. PR 마다 1GB 넘게 쌓이면 저장소 캐시 한도(10GB)에서 main 의 캐시가 밀려난다.
 runs:
   using: composite
   steps:
@@ -23,19 +24,14 @@ runs:
       run: |
         echo "prefix=$PREFIX" >>"$GITHUB_OUTPUT"
         echo "key=$PREFIX$LIBS" >>"$GITHUB_OUTPUT"
-    - id: use
-      if: inputs.mode == 'use'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.gradle/caches
-        key: ${{ steps.key.outputs.key }}
-        restore-keys: ${{ steps.key.outputs.prefix }}
     - if: inputs.mode == 'restore'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/caches
         key: ${{ steps.key.outputs.key }}
-        restore-keys: ${{ steps.key.outputs.prefix }}
+        restore-keys: |
+          ${{ steps.key.outputs.prefix }}
+          check-gradle-v2-${{ runner.os }}-
     - id: fill
       if: inputs.mode == 'fill'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -43,7 +39,7 @@ runs:
         path: ~/.gradle/caches
         key: ${{ steps.key.outputs.key }}
         lookup-only: true
-    - if: inputs.mode != 'restore'
+    - if: inputs.mode == 'fill'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.gradle/wrapper
