@@ -35,7 +35,7 @@ sealed interface VaultResult<out T> {
 class SealedConnection(val record: VaultRecord, val bind: String)
 
 /** 「새 키 만들기」를 확인한 사람. 다시 로그인하고 돌아오면 이어서 만든다. */
-data class PendingKey(val userId: String, val atMs: Long)
+data class PendingKey(val userId: String, val atMs: Long, /** 새 키를 만드는 것이 아니라 다른 기기에서 가져오던 중. */ val receive: Boolean = false)
 
 /** 키를 만들면 무엇을 지키게 되는가. */
 enum class SetupSubject { LOGIN, CARD, SECRET }

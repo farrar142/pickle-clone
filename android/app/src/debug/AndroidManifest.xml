@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <!-- debug 빌드 전용: 카메라·블루투스 없이 키 옮기기(명세 13) -->
+        <activity android:name=".debug.TransferPasteActivity" android:exported="true" />
         <!-- debug 빌드 전용: 서버 주도 UI 번들(fixtures)을 깔린 앱에서 본다 -->
         <activity
             android:name=".debug.BundlePreviewActivity"

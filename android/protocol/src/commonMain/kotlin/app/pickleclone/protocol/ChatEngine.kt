@@ -145,6 +145,11 @@ class ChatEngine(
     /** `contacts.changed`. */
     val contactsChanged: SharedFlow<Unit> = _contactsChanged.asSharedFlow()
 
+    private val _transferChanged = MutableSharedFlow<TransferChange>(extraBufferCapacity = 16)
+
+    /** `transfer.changed`. 놓친 것은 다시 붙을 때 내려받기로 안다. */
+    val transferChanged: SharedFlow<TransferChange> = _transferChanged.asSharedFlow()
+
     private val _pcsChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 16)
 
     /** `pc.status`. */
@@ -582,6 +587,7 @@ class ChatEngine(
             is ServerEvent.ArtifactCreated -> runCatching { WireJson.decodeFromJsonElement(Artifact.serializer(), ev.artifact) }.getOrNull()?.let { _artifacts.tryEmit(it) }
             is ServerEvent.AutonomyChanged -> _autonomy.tryEmit(ev.autonomy)
             is ServerEvent.ContactsChanged -> _contactsChanged.tryEmit(Unit)
+            is ServerEvent.TransferChanged -> _transferChanged.tryEmit(ev.change)
             is ServerEvent.PcStatus -> _pcsChanged.tryEmit(Unit)
             is ServerEvent.PeerChanged -> _peerChanged.tryEmit(ev.errandId)
             is ServerEvent.Proactive -> _proactive.tryEmit(ev)
