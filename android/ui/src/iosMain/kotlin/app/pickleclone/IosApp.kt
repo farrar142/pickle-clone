@@ -1,5 +1,6 @@
 package app.pickleclone
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import app.pickleclone.designsystem.PickleTheme
@@ -18,7 +19,9 @@ import app.pickleclone.storage.IosOutboxStore
 import app.pickleclone.storage.IosPcStore
 import app.pickleclone.storage.IosSessionStore
 import app.pickleclone.storage.SecureEnclavePhoneKey
-import app.pickleclone.ui.IosRoot
+import app.pickleclone.ui.LocalNotYet
+import app.pickleclone.ui.Notifier
+import app.pickleclone.ui.PickleRoot
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +74,7 @@ class IosApp(
         ),
     )
 
-    /** PC 연결. 화면이 `commonMain` 에 오면 잇는다. */
+    /** PC 연결. PC 화면을 켤 때(#992) 잇는다. */
     internal val pcLinks by lazy {
         PcLinks(
             PcsApi(baseUrl, sessions),
@@ -93,7 +96,10 @@ class IosApp(
         // 키보드는 화면의 `imePadding` 이 피한다. 여기서 화면을 또 밀면 두 번 올라간다.
         configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
     ) {
-        PickleTheme { IosRoot(controller) }
+        PickleTheme {
+            // 알림·보관함·연락처·PC·통화는 아직 없다(#992).
+            CompositionLocalProvider(LocalNotYet provides true) { PickleRoot(controller, Notifier.None) }
+        }
     }
 
     /** 개발용 앱 스킴 링크로 열렸을 때. */

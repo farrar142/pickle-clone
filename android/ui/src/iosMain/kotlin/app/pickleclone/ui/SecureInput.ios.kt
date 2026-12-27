@@ -2,7 +2,7 @@ package app.pickleclone.ui
 
 import androidx.compose.runtime.Composable
 
-// 아이폰의 캡처 가리기는 #991 에서 채운다.
+// 아이폰의 캡처 가리기는 #992 에서 채운다.
 @Composable
 actual fun SecureScreen() = Unit
 
