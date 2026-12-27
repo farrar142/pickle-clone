@@ -6,7 +6,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.util.Base64
 
 /*
  * 화면 조작(명세 10)의 카드 값과 서명 글. `server/packages/pc-protocol/src/screen.ts` 와 같은 바이트를 내야 하며
@@ -130,10 +129,10 @@ fun appRevokeMessage(pcId: String, appId: String, nonce: String): String = messa
 
 /** PC 의 Ed25519 서명(SPKI DER 의 base64url 열쇠)을 확인한다. */
 fun verifiedByPc(publicKey: String, text: String, signature: String): Boolean = runCatching {
-    val der = Base64.getUrlDecoder().decode(publicKey)
+    val der = base64UrlBytes(publicKey)
     // Ed25519 SPKI 는 12바이트 머리와 32바이트 열쇠다.
     require(der.size == 44)
-    ed25519Verify(der.copyOfRange(12, 44), text.toByteArray(), Base64.getUrlDecoder().decode(signature))
+    ed25519Verify(der.copyOfRange(12, 44), text.toByteArray(), base64UrlBytes(signature))
 }.getOrDefault(false)
 
 /** 다루는 프로그램 하나. */

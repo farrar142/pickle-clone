@@ -203,7 +203,7 @@ pickle-clone/
 │   └── Dockerfile               # api·worker·launcher 공용 이미지
 ├── android/                     # Kotlin, Jetpack Compose
 │   ├── app/                     # 뼈대: 로그인·온보딩·채팅·보관함·탭
-│   ├── protocol/                # 서버 와이어 타입(kotlinx.serialization), OkHttp WebSocket 클라이언트
+│   ├── protocol/                # 서버 와이어 타입(kotlinx.serialization), Ktor WebSocket 클라이언트
 │   ├── interpreter/             # bundle·binding·expression·vocabulary (QuickJS 자리 포함)
 │   └── storage/                 # 로컬 저장(세션 토큰 등)
 ├── schema/                      # 서버 주도 UI 규약 v1 JSON Schema + 공용 시험 데이터
@@ -276,7 +276,7 @@ pickle-clone/
 
 ## 6. WebSocket
 
-`GET /v1/ws?after=<마지막 이벤트 번호>` 업그레이드. 인증은 `Authorization` 헤더. 앱 OkHttp `pingInterval` 은 20초. NPMplus 는 WebSocket 이 이미 켜져 있고 읽기 제한이 60초라 20초 ping 이면 된다.
+`GET /v1/ws?after=<마지막 이벤트 번호>` 업그레이드. 인증은 `Authorization` 헤더. 앱의 ping 간격은 20초. NPMplus 는 WebSocket 이 이미 켜져 있고 읽기 제한이 60초라 20초 ping 이면 된다.
 
 앱은 처음 열 때 `GET /v1/messages` 를 받고 그 응답의 `lastEventId` 를 `after` 로 쓴다. 그 뒤로는 마지막으로 처리한 이벤트 번호를 쓴다.
 

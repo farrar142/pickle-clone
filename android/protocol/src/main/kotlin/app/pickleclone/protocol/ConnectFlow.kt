@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import kotlin.concurrent.Volatile
 import java.net.URI
 import java.net.URLDecoder
 import kotlinx.coroutines.flow.MutableStateFlow

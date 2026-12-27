@@ -13,14 +13,14 @@ data class MarkedRule(val id: String, val text: String, val confirmable: Boolean
 data class RulesResponse(val rules: List<MarkedRule>, val paused: List<MarkedRule> = emptyList())
 
 suspend fun PickleApi.rules(accessToken: String): ApiResult<RulesResponse> =
-    send(authorizedGet("v1/rules", accessToken)) { WireJson.decodeFromString<RulesResponse>(it) }
+    get("v1/rules", accessToken) { WireJson.decodeFromString<RulesResponse>(it) }
 
 /** 멈춘 것을 다시 켠다. 글 전체가 보이는 것만 된다. */
 suspend fun PickleApi.resumeRule(accessToken: String, id: String): ApiResult<Unit> =
-    send(post("v1/rules/$id/resume", "{}", accessToken)) { }
+    post("v1/rules/$id/resume", "{}", accessToken) { }
 
 suspend fun PickleApi.confirmRule(accessToken: String, id: String): ApiResult<Unit> =
-    send(post("v1/rules/$id/confirm", "{}", accessToken)) { }
+    post("v1/rules/$id/confirm", "{}", accessToken) { }
 
 suspend fun PickleApi.deleteRule(accessToken: String, id: String): ApiResult<Unit> =
-    send(authorizedGet("v1/rules/$id", accessToken).newBuilder().delete().build()) { }
+    delete("v1/rules/$id", accessToken) { }
