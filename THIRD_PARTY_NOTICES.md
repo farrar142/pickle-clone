@@ -32,7 +32,15 @@
 |---|---|
 | AndroidX·Jetpack Compose, Kotlin·kotlinx, OkHttp, ZXing, LiveKit Android SDK, Firebase Android SDK | Apache 2.0 (LiveKit 에 든 WebRTC 는 BSD 3-Clause) |
 | Bouncy Castle | [Bouncy Castle License](https://www.bouncycastle.org/licence.html)(MIT 형식) |
+| Tink | Apache 2.0 |
 | Google Play services(QR 찍기, 키 백업) | 오픈 소스가 아니다. [Android SDK 라이선스 약관](https://developer.android.com/studio/terms) |
+
+### 아이폰 앱
+
+| 것 | 라이선스 | 저작권 |
+|---|---|---|
+| [OpenSSL](https://www.openssl.org) 3.5 `libcrypto`(정적 링크, 빌드 때 공식 소스를 받는다) | Apache 2.0 | The OpenSSL Project Authors |
+| Kotlin·kotlinx | Apache 2.0 | JetBrains 외 |
 
 ### 컨테이너 이미지
 

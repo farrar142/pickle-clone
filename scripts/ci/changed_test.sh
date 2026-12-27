@@ -45,6 +45,7 @@ change docs/dev-llm.md docs/c.md; check '서버 시험이 읽는 dev-llm 문서�
 change server/apps/api/a.ts; check '서버만' 'docs_only=false server=true app=false'; reset
 change server/README.md; check 'server 안 md 는 문서가 아니다' 'docs_only=false server=true app=false'; reset
 change android/app/a.kt; check '앱만' 'docs_only=false server=false app=true'; reset
+change iosApp/README.md docs/c.md; check 'iosApp 은 앱 잡' 'docs_only=false server=false app=true'; reset
 change pc/agent/a.ts; check 'pc 는 서버 잡' 'docs_only=false server=true app=false'; reset
 change voice-gateway/a.py; check '음성 게이트웨이는 scripts 잡만' 'docs_only=false server=false app=false'; reset
 change schema/x.json; check '스키마는 둘 다' 'docs_only=false server=true app=true'; reset

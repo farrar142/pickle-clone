@@ -1,15 +1,15 @@
 package app.pickleclone.protocol
 
+import app.pickleclone.crypto.constantTimeEquals
+import app.pickleclone.crypto.hmacSha256
+import app.pickleclone.crypto.sha256
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.math.BigDecimal
-import java.security.MessageDigest
 import java.util.Base64
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 /*
  * PC 연결의 서명·해시 형식(명세 08 §5·§8). 서버의 `server/packages/pc-protocol` 과 같은 바이트를 내야 하며
@@ -104,10 +104,10 @@ internal fun message(kind: String, vararg fields: Any?): String = "pickle.pc.v1.
     ),
 )
 
-private fun sha256(text: String): String = base64Url(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+private fun sha256Text(text: String): String = base64Url(sha256(text.toByteArray()))
 
 /** 입력 전체의 해시. 앱은 받은 입력에서 스스로 계산한다. */
-fun inputHash(input: JsonElement): String = sha256(canonicalJson(input))
+fun inputHash(input: JsonElement): String = sha256Text(canonicalJson(input))
 
 data class ApprovalStatement(
     val pcId: String,
@@ -158,12 +158,10 @@ fun normalizePairCode(raw: String): String? {
 fun pairCodeFromQr(text: String): String? = if (text.startsWith("PICKLE:")) normalizePairCode(text.removePrefix("PICKLE:")) else null
 
 /** 서버에는 코드 대신 이것만 보낸다. [code] 는 [normalizePairCode] 를 지난 값. */
-fun pairCodeHash(code: String): String = sha256("pickle.pc.v1.code\n$code")
+fun pairCodeHash(code: String): String = sha256Text("pickle.pc.v1.code\n$code")
 
 fun pairMac(code: String, text: String): String {
-    val mac = Mac.getInstance("HmacSHA256")
-    mac.init(SecretKeySpec(code.toByteArray(), "HmacSHA256"))
-    return base64Url(mac.doFinal(text.toByteArray()))
+    return base64Url(hmacSha256(code.toByteArray(), text.toByteArray()))
 }
 
-fun sameMac(a: String, b: String): Boolean = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+fun sameMac(a: String, b: String): Boolean = constantTimeEquals(a.toByteArray(), b.toByteArray())

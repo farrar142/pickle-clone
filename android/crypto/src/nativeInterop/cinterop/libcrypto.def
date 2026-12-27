@@ -1,0 +1,3 @@
+package = libcrypto
+headers = openssl/evp.h openssl/kdf.h openssl/hpke.h openssl/crypto.h openssl/x509.h openssl/opensslv.h
+headerFilter = openssl/*

@@ -29,7 +29,7 @@ graph TD
 
 | 모듈 | commonMain | androidMain | iosMain |
 |---|---|---|---|
-| crypto | Ed25519·SHA-256·HMAC·난수 인터페이스 | BouncyCastle | OpenSSL 3 (libcrypto 링크) |
+| crypto | Ed25519·SHA-256·HMAC·난수 인터페이스 | BouncyCastle, 서명 확인은 Tink | OpenSSL 3 (libcrypto 링크) |
 | protocol | 서버 API·대화 엔진·연결 흐름 | OkHttp 엔진 | Darwin 엔진 |
 | vault | 키·기록·명령 | BouncyCastle, Keystore, Block Store | OpenSSL 3, Keychain |
 | storage | 저장소 인터페이스 | 지금 구현 그대로 | Keychain·파일 |
@@ -78,8 +78,9 @@ QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
 
 ## 보관함 암호
 
-- 안드로이드는 BouncyCastle 그대로, 아이폰은 OpenSSL 3 libcrypto 를 cinterop 으로 직접 부른다. HPKE·ChaCha20-Poly1305·HKDF·Ed25519·X25519·SHA-256·HMAC 가 libcrypto 하나에 있다. 난수와 폰 서명 키는 Apple Security 를 쓴다. 직접 만든 암호 구현은 쓰지 않는다.
+- 안드로이드는 BouncyCastle 그대로(Ed25519 서명 확인만 Tink), 아이폰은 OpenSSL 3 libcrypto 를 cinterop 으로 직접 부른다. HPKE·ChaCha20-Poly1305·HKDF·Ed25519·X25519·SHA-256·HMAC 가 libcrypto 하나에 있다. 난수와 폰 서명 키는 Apple Security 를 쓴다. 직접 만든 암호 구현은 쓰지 않는다.
 - vault 는 `Primitives` 만 `expect`/`actual` 로 나눈다.
+- 어느 입력을 거절하는지는 `commonMain` 에서 정한다. Ed25519 검증식은 BouncyCastle 과 OpenSSL 이 달라, 안드로이드는 OpenSSL 과 같은 식인 Tink 로 확인한다. 차수가 작은 점의 공개 키, 짝 없는 대리 문자가 든 글, HPKE 의 빈 평문은 두 플랫폼 모두 받지 않는다. 받음·거절의 벡터는 `schema/fixtures/vault/verify.json` 이다.
 - libcrypto 링크와 Ed25519·SHA-256·HMAC·난수는 `crypto` 모듈에 둔다. `protocol` 과 `vault` 가 함께 쓰고, `protocol` 은 `vault` 에 의존하지 않는다.
 - libcrypto 는 OpenSSL 3.5 LTS 공식 소스를 SHA-256 으로 고정해 직접 빌드한다(지금 3.5.10). CI 는 빌드 스크립트 해시로 산출물을 캐시한다.
 - 갱신: 3.5.x 의 새 릴리스를 고정한 판과 비교하는 일정 작업을 둔다. 판과 해시를 바꾸고 벡터 테스트를 돌린다.
@@ -237,8 +238,8 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 |---|---|---|---|---|
 | 1 | 버전 올리기: CMP 1.11.1·material3 1.9.0, compileSdk 36 과 지금 `Slider` 유지. KMP 는 넣지 않는다([아래](#버전-올리기)) | 전체 테스트, 에뮬레이터, 스테이징, 덮어 설치 | development | 2′, 6a |
 | 2′ | iOS 암호 확인 (앱 코드는 바꾸지 않는다) | **확인함.** 시뮬레이터에서 기존 보관함·PC 벡터와 바이트가 같다(테스트 47개 통과). 실기기용은 링크까지 | 이 문서 | 1, 2, 6a |
-| 2 | designsystem·interpreter 를 KMP 로. 리소스 이전. 글자 속성 판정을 공통 벡터로 고정. `TokenOnlyTest` 가 `commonMain` 을 보게 한다. 빈 `iosApp` 이 고정 카드 한 장을 띄운다. `ios` CI 잡 | 단위·화면 캡처 테스트, iOS 빈 구현 없음, `ios` 잡이 `xcodebuild` 로 앱까지 빌드, macOS 잡 시간을 재고 상한을 정한다 | README, development, diagrams(구성) | 2′, 6a |
-| 3 | `crypto` 모듈(Ed25519·SHA-256·HMAC·난수)과 vault 를 KMP 로, iOS 암호 구현 | 두 플랫폼 벡터 테스트, 에뮬레이터 보관함, 덮어 설치, `THIRD_PARTY_NOTICES.md` | 03-vault, development, diagrams(비밀번호) | 5, 6a |
+| 2 | designsystem·interpreter 를 KMP 로. 리소스 이전. 글자 속성 판정을 공통 벡터로 고정. `TokenOnlyTest` 가 `commonMain` 을 보게 한다. 빈 `iosApp` 이 고정 카드 한 장을 띄운다. `ios` CI 잡에 앱 빌드 | 단위·화면 캡처 테스트, iOS 빈 구현 없음, `ios` 잡이 `xcodebuild` 로 앱까지 빌드, macOS 잡 시간을 재고 상한을 정한다 | README, development, diagrams(구성) | 2′, 6a |
+| 3 | `crypto` 모듈(Ed25519·SHA-256·HMAC·난수)과 vault 를 KMP 로, iOS 암호 구현. `ios` CI 잡(libcrypto, 시뮬레이터 테스트) | 두 플랫폼 벡터 테스트, 에뮬레이터 보관함, 덮어 설치, `THIRD_PARTY_NOTICES.md` | 03-vault, development, diagrams(비밀번호) | 5, 6a |
 | 4 | protocol 을 Ktor 로 바꾸고(안드로이드만), 이어서 KMP 로 | [전송 계약](#전송-계약) 테스트, 에뮬레이터 로그인·대화, 스테이징 | development | 5, 6a |
 | 5 | storage 인터페이스를 공통으로, iOS 구현 | 단위 테스트, 덮어 설치 | development | 3, 4, 6a |
 | 6a | `app` 안에서 의존을 뒤집는다(대화 화면이 다른 탭·통화·푸시를 인터페이스·슬롯으로 받게. 잎 화면이 `AppController` 를 직접 쓰는 곳은 인터페이스로 끊는다) | 화면 테스트 | development | 1–5 |
@@ -355,6 +356,6 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 ## CI
 
 - `android/build.gradle.kts` 의 `prCheck`·`releaseLint` 는 모듈에 알려진 이름의 lint·테스트 태스크가 없으면 실패한다. KMP 모듈의 태스크 이름(`testAndroidHostTest`, `lintAndroidMain`)을 더한다.
-- `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다. Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
+- `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
 - `pr-check.yml` 의 필요한 잡과 결과 판정, 변경 분류 스크립트, 통과 기록, `release.yml`, `app-cache.yml` 의 경로에 `crypto`·`ui`·`iosApp` 을 더한다.
 - macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계 PR 에서 재고 상한을 정한다. 안드로이드 시간이 얼마나 느는지도 그때 앞뒤를 잰다.

@@ -1,0 +1,21 @@
+name: ios-cache
+description: 아이폰 빌드의 libcrypto 와 Kotlin/Native 도구 캐시
+
+inputs:
+  mode:
+    description: "use(받고, 없으면 잡 끝에 저장) · fill(정확한 키가 없을 때만 받아서 채운다)"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: android/crypto/build/openssl
+        key: libcrypto-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/crypto/build-libcrypto.sh') }}
+        lookup-only: ${{ inputs.mode == 'fill' }}
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.konan
+        key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('android/gradle/libs.versions.toml') }}
+        lookup-only: ${{ inputs.mode == 'fill' }}
