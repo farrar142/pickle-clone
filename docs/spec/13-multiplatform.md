@@ -75,7 +75,10 @@ QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
 | Keychain 오류 | 「항목 없음」만 키가 없는 것으로 본다. 잠금 등 다른 오류는 던지고 저장 값을 지우지 않는다 |
 | 값 파일 | `Application Support/pickle/` 아래. 폴더에 `NSURLIsExcludedFromBackupKey` 를 건다 |
 | 앱을 지웠다 다시 깔 때 | Keychain 항목은 남으므로, 설치 표시 파일(`pickle/installed`)이 없으면 남은 키를 지우고 새로 만든다 |
-| Store | `IosSessionStore`(`pickle_session`)·`IosOutboxStore`(`pickle_outbox`)·`IosPcStore`(`pickle_pcs`). 값 이름과 지우는 범위는 안드로이드와 같다. 대화·보관함·번들 캐시는 `pickle_cache` 로 따로 둔다. `PhoneKey`(Secure Enclave)는 PC 화면을 옮길 때 만든다 |
+| Store | `IosSessionStore`(`pickle_session`)·`IosOutboxStore`(`pickle_outbox`)·`IosPcStore`(`pickle_pcs`). 값 이름과 지우는 범위는 안드로이드와 같다. 대화·보관함·번들 캐시는 `pickle_cache` 로 따로 둔다. |
+| 폰 서명 키 | `SecureEnclavePhoneKey`. 앱을 지웠다 다시 깔면 봉인 키와 함께 지운다 |
+| 기기 잠금 | `DeviceLock`(`LocalAuthentication`) |
+| 로그인 브라우저 | `protocol` 의 `LoginBrowser`. https 콜백, 개발 빌드는 앱 스킴 콜백 |
 | 쓰기 실패 | 세션은 던지고 로그인 실패로 다룬다. 캐시는 파일을 버리고, 보낼 글은 앞의 값을 둔다. 둘 다 앱을 죽이지 않는다 |
 
 시뮬레이터 테스트 실행 파일에서는 Keychain 을 쓸 수 없어(`errSecNotAvailable`) 테스트는 메모리 구현을 쓴다. 실제 Keychain 은 `iosApp` 에 연결한 뒤 확인한다.

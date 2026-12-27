@@ -19,6 +19,7 @@ import platform.Foundation.numberWithBool
 class AppStorage(
     private val directory: String = defaultDirectory(),
     private val keyItem: KeychainItem = GenericPassword("app.pickleclone.storage", "box-key"),
+    private val forgetPhoneKey: () -> Unit = SecureEnclavePhoneKey::forget,
 ) {
     init {
         keyLock.locked { prepare() }
@@ -33,6 +34,7 @@ class AppStorage(
         val installed = "$directory/installed"
         if (!files.fileExistsAtPath(installed)) {
             keyItem.delete()
+            forgetPhoneKey()
             check(files.createFileAtPath(installed, contents = null, attributes = null)) { "설치 표시를 쓰지 못했다" }
         }
     }
