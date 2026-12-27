@@ -7,6 +7,7 @@ import platform.CoreFoundation.*
 import platform.Foundation.CFBridgingRelease
 import platform.Foundation.CFBridgingRetain
 import platform.Foundation.NSData
+import platform.Foundation.NSLock
 import platform.Security.*
 
 /**
@@ -14,7 +15,7 @@ import platform.Security.*
  * 백업·기기 이전으로 옮겨지지 않아 새 폰은 새 키가 된다. Keychain 권한이 있는 앱 번들에서만 동작한다.
  */
 class SecureEnclavePhoneKey internal constructor(private val load: () -> SecKeyRef) : PhoneKey {
-    constructor() : this({ findKey() ?: createKey() })
+    constructor() : this({ keyLock.locked { findKey() ?: createKey() } })
 
     private val key: SecKeyRef by lazy(load)
 
@@ -22,7 +23,8 @@ class SecureEnclavePhoneKey internal constructor(private val load: () -> SecKeyR
         val public = checkNotNull(SecKeyCopyPublicKey(key)) { "공개 키를 얻지 못했다" }
         try {
             // X9.63 의 점(0x04 X Y)을 SPKI 로 감싼다.
-            val point = (CFBridgingRelease(SecKeyCopyExternalRepresentation(public, null)) as NSData).toByteArray()
+            val exported = checkNotNull(SecKeyCopyExternalRepresentation(public, null)) { "공개 키를 내보내지 못했다" }
+            val point = (CFBridgingRelease(exported) as NSData).toByteArray()
             check(point.size == P256_POINT_BYTES) { "P-256 공개 키가 아니다" }
             base64Url(SPKI_PREFIX + point)
         } finally {
@@ -41,6 +43,7 @@ class SecureEnclavePhoneKey internal constructor(private val load: () -> SecKeyR
     }
 
     companion object {
+        private val keyLock = NSLock()
         private const val TAG = "app.pickleclone.storage.pc-phone"
         private const val P256_POINT_BYTES = 65
         private val SPKI_PREFIX = "3059301306072a8648ce3d020106082a8648ce3d030107034200".hexToByteArray()

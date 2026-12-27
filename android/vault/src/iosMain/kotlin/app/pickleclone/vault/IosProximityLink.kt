@@ -60,7 +60,7 @@ class IosProximityLink : ProximityLink {
             delegate.state.await()?.let { throw ProximityException(it) }
             // 연결에 실패한 기기를 다시 시도하려면 같은 광고를 다시 받아야 한다. 앱이 앞에 있을 때만 쓴다.
             manager.scanForPeripheralsWithServices(listOf(uuid), mapOf<Any?, Any>(CBCentralManagerScanOptionAllowDuplicatesKey to NSNumber(bool = true)))
-            exchangeWithFound(delegate.found, { delegate.connect(manager, it, uuid) }, exchange)
+            untilFailure(delegate.failed) { exchangeWithFound(delegate.found, { delegate.connect(manager, it, uuid) }, exchange) }
         } finally {
             if (manager.state == CBManagerStatePoweredOn) manager.stopScan()
             manager.delegate = null
@@ -79,6 +79,12 @@ private fun CompletableDeferred<ProximityException.Reason?>.settle(state: CBMana
     }
 }
 
+/** 처음 상태를 정한 뒤에 블루투스를 쓸 수 없게 되면 [failed] 를 `OFF` 로 채운다. */
+private fun CompletableDeferred<ProximityException.Reason?>.update(state: CBManagerState, failed: CompletableDeferred<ProximityException>) {
+    if (isCompleted && state != CBManagerStatePoweredOn) failed.complete(ProximityException(ProximityException.Reason.OFF))
+    settle(state)
+}
+
 private fun failure() = ProximityException(ProximityException.Reason.FAILED)
 
 private class Peripheral(private val service: ProximityService) : NSObject(), CBPeripheralManagerDelegateProtocol {
@@ -86,7 +92,7 @@ private class Peripheral(private val service: ProximityService) : NSObject(), CB
     val added = CompletableDeferred<Unit>()
     val failed = CompletableDeferred<ProximityException>()
 
-    override fun peripheralManagerDidUpdateState(peripheral: CBPeripheralManager) = state.settle(peripheral.state)
+    override fun peripheralManagerDidUpdateState(peripheral: CBPeripheralManager) = state.update(peripheral.state, failed)
 
     @ObjCSignatureOverride
     override fun peripheralManager(peripheral: CBPeripheralManager, didAddService: CBService, error: NSError?) {
@@ -110,18 +116,22 @@ private class Peripheral(private val service: ProximityService) : NSObject(), CB
         // 한 묶음의 요청에는 한 번만 답한다. 16바이트 한 번이 아니면 거절한다.
         val first = didReceiveWriteRequests.firstOrNull() as? CBATTRequest ?: return
         val value = first.value?.toByteArray()
-        val accepted = didReceiveWriteRequests.size == 1 && first.characteristic.UUID == PROOF && value != null &&
-            service.write(first.offset.toInt(), value)
-        peripheral.respondToRequest(first, if (accepted) CBATTErrorSuccess else CBATTErrorWriteNotPermitted)
+        val respond = { accepted: Boolean -> peripheral.respondToRequest(first, if (accepted) CBATTErrorSuccess else CBATTErrorWriteNotPermitted) }
+        if (didReceiveWriteRequests.size == 1 && first.characteristic.UUID == PROOF && value != null) {
+            service.write(first.offset.toInt(), value, respond)
+        } else {
+            respond(false)
+        }
     }
 }
 
 private class Central : NSObject(), CBCentralManagerDelegateProtocol {
     val state = CompletableDeferred<ProximityException.Reason?>()
     val found = Channel<CBPeripheral>(Channel.CONFLATED)
+    val failed = CompletableDeferred<ProximityException>()
     private var current: Connection? = null
 
-    override fun centralManagerDidUpdateState(central: CBCentralManager) = state.settle(central.state)
+    override fun centralManagerDidUpdateState(central: CBCentralManager) = state.update(central.state, failed)
 
     override fun centralManager(central: CBCentralManager, didDiscoverPeripheral: CBPeripheral, advertisementData: Map<Any?, *>, RSSI: NSNumber) {
         found.trySend(didDiscoverPeripheral)
@@ -159,6 +169,7 @@ private class Connection(private val manager: CBCentralManager, val peripheral: 
     private val callbacks = PeripheralCallbacks()
     private var challenge: CBCharacteristic? = null
     private var proof: CBCharacteristic? = null
+    private val disconnect = CompletableDeferred<Unit>()
 
     suspend fun open(serviceUuid: CBUUID) {
         peripheral.delegate = callbacks
@@ -188,11 +199,17 @@ private class Connection(private val manager: CBCentralManager, val peripheral: 
 
     fun connected() = callbacks.complete(null)
 
-    fun disconnected() = callbacks.fail()
+    fun disconnected() {
+        disconnect.complete(Unit)
+        callbacks.fail()
+    }
 
-    override fun close() {
+    override suspend fun close() {
         peripheral.delegate = null
-        if (manager.state == CBManagerStatePoweredOn) manager.cancelPeripheralConnection(peripheral)
+        if (manager.state != CBManagerStatePoweredOn) return
+        val connected = peripheral.state != CBPeripheralStateDisconnected
+        manager.cancelPeripheralConnection(peripheral)
+        if (connected) awaitDisconnected(disconnect)
     }
 }
 

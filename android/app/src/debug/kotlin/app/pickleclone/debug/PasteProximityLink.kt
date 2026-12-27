@@ -30,7 +30,7 @@ class PasteProximityLink(var failure: ProximityException.Reason? = null) : Proxi
         shownText.value = B64u.encode(checkNotNull(service.read(0)))
         for (text in pasted) {
             val proof = B64u.decode(text) ?: continue
-            if (service.write(0, proof)) break
+            if (service.write(0, proof) {}) break
         }
     }
 
