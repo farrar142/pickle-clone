@@ -61,6 +61,32 @@ export async function publishStatus(redis: Redis, userId: string, text: string |
   await redis.publish(eventChannel(userId), JSON.stringify(env));
 }
 
+/** `transfer.changed`(명세 13): 번호 없이, DB 에 남기지 않고 보낸다. */
+export async function publishTransfer(redis: Redis, userId: string, requestId: string, state: 'claimed' | 'sealed' | 'cancelled', now: Date = new Date()): Promise<void> {
+  const env: Envelope = { type: 'transfer.changed', ts: now.toISOString(), payload: { requestId, state } };
+  await redis.publish(eventChannel(userId), JSON.stringify(env));
+}
+
+/** 보관함 키 옮기기(명세 13)의 요청. 계정마다 하나다. */
+export const transferKey = (userId: string) => `pickle:vault:transfer:${userId}`;
+/** 값을 꺼낸 시각. 알림 job 이 보고 보낼지 정한다. */
+export const transferTakenKey = (requestId: string) => `pickle:vault:transfer-taken:${requestId}`;
+
+// KEYS: 꺼낸 표시, 요청. ARGV: 요청 id. 한 번에 읽어 그 사이의 꺼내기를 놓치지 않는다.
+const TAKEN_AT = `
+local at = redis.call('get', KEYS[1])
+if at then return at end
+local raw = redis.call('get', KEYS[2])
+if raw and cjson.decode(raw).id == ARGV[1] then return 'pending' end
+return false
+`;
+
+/** 값을 꺼냈으면 그 시각, 아직 꺼낼 수 있으면 `pending`, 꺼내지 않고 끝났으면 null. */
+export async function transferTakenAt(redis: Redis, userId: string, requestId: string): Promise<number | 'pending' | null> {
+  const at = (await redis.eval(TAKEN_AT, 2, transferTakenKey(requestId), transferKey(userId), requestId)) as string | null;
+  return at === null || at === 'pending' ? at : Number(at);
+}
+
 export async function currentStatus(redis: Redis, userId: string): Promise<string | null> {
   return redis.get(statusKey(userId));
 }

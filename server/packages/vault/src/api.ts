@@ -9,6 +9,8 @@ export interface VaultKeyView {
   signPk: string;
   logPk: string;
   createdAt: string;
+  /** 지금 키를 가져간 마지막 기기(명세 13). 없으면 null. */
+  takenBy: { model: string; at: string } | null;
 }
 
 export interface CardPublic {

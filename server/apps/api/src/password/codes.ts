@@ -168,6 +168,13 @@ export const removedMail = (to: string, removed: string): Mail => ({
   text: `서버 관리자가 피클 계정에서 ${removed} 주소의 로그인을 지웠어요. 다른 방법으로 계속 로그인할 수 있어요.\n\n요청한 적이 없다면 서버 관리자에게 알려 주세요.`,
 });
 
+/** 로그인 비밀번호를 바꿔도 가져간 키는 그대로라 `noticeMail` 의 꼬리를 쓰지 않는다. */
+export const keyTakenMail = (to: string): Mail => ({
+  to,
+  subject: '새 기기가 보관함 키를 가져갔어요',
+  text: '새 기기가 피클의 보관함 키를 가져갔어요. 그 기기에서 저장한 비밀번호·카드를 볼 수 있어요.\n\n직접 한 것이 아니라면 새 키를 만들고, 저장했던 비밀번호를 사이트에서 바꿔 주세요. 다른 세션을 끊으려면 비밀번호도 새로 정해 주세요.',
+});
+
 export const newDeviceMail = (to: string): Mail => ({
   to,
   subject: '새 기기에서 로그인했어요',

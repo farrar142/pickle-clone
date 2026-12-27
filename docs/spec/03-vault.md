@@ -430,7 +430,7 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 
 | 메서드·경로 | 요청 | 응답·일 |
 |---|---|---|
-| `GET /v1/vault` | | `{ key, access, items[], nodes[] }` |
+| `GET /v1/vault` | | `{ key, access, items[], nodes[] }`. `key.takenBy` = `{ model, at }` 또는 null([키 옮기기](13-multiplatform.md#보관함-키-옮기기)) |
 | `POST /v1/vault/key/challenge` | | 일회용 무작위 값(5분) |
 | `POST /v1/vault/key` | `{ signPk, logPk, challenge, proof }` | `proof` = `"pickle.vault.v1.register\n"` + `user_id`, `challenge`, `signPk`, `logPk` 의 서명. 키를 바꾸려면 로그인한 지 5분 안의 세션이어야 하고(아니면 403 `reauth_required`), 옛 항목·로그인 상태를 지운다 |
 | `POST /v1/vault/items` · `PUT` · `DELETE /v1/vault/items/{id}` | `{ kind, record, totpRecord?, bind?, site?, username?, label?, sites?, allowPlain?, card? }` | `record.user_id`·`key_id` 가 계정·지금 키와 같아야 한다 |
@@ -441,8 +441,13 @@ worker 가 지킨다. 항목이 `kind=card` 면 `field` 가 무엇이든 이 확
 | `POST /v1/vault/nodes/{node}/commands` | `{ envelope }` | 노드에 전달(`user_id` 는 세션에서), 답 반환 |
 | `POST /v1/vault/log/list` | `{ request }` | `sign_pk` 가 계정의 것인지 보고 노드 `log/list` 전달 |
 | `POST /v1/vault/log/records` | `{ family: s \| e, names[≤100] }` | 계정 `key_id` 의 접두어를 서버가 붙여 해시 버킷에서 본문을 읽는다. 이름은 형식을 검사한다 |
+| `POST /v1/vault/transfers` | `{ model }` | `{ requestId, expiresAt }`. 로그인한 지 5분 안(403 `reauth_required`), 키가 있어야 한다(409 `key_required`), 409 `transfer_busy` |
+| `POST /v1/vault/transfers/{id}/claim` | | `{ model, signedInAt, differentNetwork }`. 404 `transfer_not_found`, 409 `transfer_claimed`, 만든 세션이면 403 `not_allowed` |
+| `PUT /v1/vault/transfers/{id}/sealed` | `{ keyId, enc, ct }`(base64url 32·48바이트) | 204. 409 `key_mismatch`·`transfer_claimed`, 404 |
+| `GET /v1/vault/transfers/{id}/sealed` | | 200 `{ keyId, enc, ct }`(한 번), 202 `{ state: waiting \| claimed }`, 404 |
+| `DELETE /v1/vault/transfers/{id}` | | 204, 404. 만든 세션·선점한 세션 |
 
-명령·목록은 분당 60건, 저장은 분당 30건으로 제한한다.
+명령·목록은 분당 60건, 저장은 분당 30건, 키 옮기기의 만들기·선점·올리기는 각각 분당 10건으로 제한한다. 옮기기의 본문은 1KB 까지다.
 
 ### DB(마이그레이션 0006)
 

@@ -3,6 +3,7 @@ import { authCodes, authIdentities, authTickets, devices, passwordCredentials, p
 import { publishSessionCut } from '@pickle/events';
 import type { Redis } from 'ioredis';
 import { cutLive } from '../liveCut.js';
+import { clearTransfer } from '../vaultTransfer.js';
 
 /**
  * 권한을 끊는 일과 새로 주는 일(로그인·비밀번호 확인 뒤의 쓰기·PC 등록)을 계정마다 한 줄로 세운다.
@@ -34,6 +35,7 @@ export async function cutSignIns(tx: DbExecutor, userId: string, at: Date, keepS
 
 export async function announceSignInCut(db: Db, redis: Redis, userId: string, sessionIds: string[]): Promise<void> {
   await publishSessionCut(redis, sessionIds);
+  await clearTransfer(redis, userId);
   await cutLive(db, redis, [userId]);
 }
 

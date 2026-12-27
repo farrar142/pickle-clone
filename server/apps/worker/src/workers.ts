@@ -7,10 +7,11 @@ import type { LoginStateStore, SecretVault } from '@pickle/vault';
 import type { ResumeQueue } from './interrupt.js';
 import { NO_PEER_TASKS, PC_ONLINE_CHANNEL, subscriberConnection, patchCard, preemptChannel, type PeerDeps, type PcOnline, type Speaker, type TaskCardState } from '@pickle/events';
 import { LlmNotConfiguredError, withModelPurpose, type ModelRouter } from '@pickle/agent';
-import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
+import { createPeerQueues, DEFAULT_PREFIX, QUEUE_CHAT, QUEUE_COMPUTER, QUEUE_PC, QUEUE_PEER, QUEUE_NOTICE, QUEUE_PEER_NOTIFY, QUEUE_SETUP, QUEUE_CONNECT, QUEUE_READ, QUEUE_PHONE, QUEUE_SCHEDULE, QUEUE_SYNC, QUEUE_AUTOMATIONS, type AutomationJob, type ConnectJob, type ReadJob, type PhoneJob, type ScheduleJob, type SyncJob, type ChatJob, type ComputerJob, type PeerJob, type NoticeJob, type PeerNotifyJob, type SetupJob } from '@pickle/queues';
 import { runPhoneJob } from './voice/feature.js';
 import { unavailableComputer, type ComputerProvider } from './computer.js';
 import type { PushSender } from './push.js';
+import { runNoticeJob } from './notice.js';
 import { resumeTask, runTask } from './task.js';
 import { isResumable, isYielded, type PermissionLimits } from './permission.js';
 import { handleChatJob, type ChatDeps } from './chat.js';
@@ -89,6 +90,8 @@ export interface Workers {
   /** 말하는 쪽이 없으면 null. */
   peer: Worker<PeerJob> | null;
   peerNotify: Worker<PeerNotifyJob>;
+  /** api 가 맡긴 알림. */
+  notice: Worker<NoticeJob>;
   /** 용건 서비스를 부를 때 넘긴다. */
   peerDeps: PeerDeps;
   /** 용건의 1분 정리. */
@@ -344,6 +347,13 @@ export function startWorkers(o: WorkersOptions): Workers {
     concurrency: 1,
   });
 
+  // api 가 맡긴 알림.
+  const notice = new Worker<NoticeJob>(QUEUE_NOTICE, counted(async (job: Job<NoticeJob>) => runNoticeJob({ db: o.db, redis: o.redis, ...(o.push ? { push: o.push } : {}) }, job.data)), { connection: o.redis.duplicate(), prefix, concurrency: 1 });
+  notice.on('error', (err) => console.error('[worker]', err));
+  notice.on('failed', (job, err) => {
+    if (job && job.attemptsMade >= (job.opts.attempts ?? 1)) console.error('[worker] 알림 실패', job.data.kind, err.name);
+  });
+
   const features = o.features;
   const featureWorker = <J>(name: string, concurrency: number, process: (data: J) => Promise<void>): Worker<J> => {
     const w = new Worker<J>(name, counted(async (job: Job<J>) => withModelPurpose(name, () => process(job.data))), { connection: o.redis.duplicate(), prefix, concurrency });
@@ -409,6 +419,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     computer,
     peer,
     peerNotify,
+    notice,
     peerDeps,
     sweepPeer: () => sweepPeer(peerDeps, { notify: notifyDeps, ...(speaker ? { queue: peerQueues.peer } : {}) }),
     sweepPc: async () => {
@@ -419,7 +430,7 @@ export function startWorkers(o: WorkersOptions): Workers {
     active: () => active,
     close: async () => {
       stopping.abort();
-      await Promise.all([setup.close(), chat.close(), computer.close(), pcWorker?.close(), events.close(), peer?.close(), peerNotify.close(), ...featureWorkers.map((w) => w.close())]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pcWorker?.close(), events.close(), peer?.close(), peerNotify.close(), notice.close(), ...featureWorkers.map((w) => w.close())]);
       await keeper.settled();
       await queue.close();
       await peerQueues.close();

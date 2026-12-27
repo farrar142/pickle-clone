@@ -82,12 +82,14 @@ export class MailService {
   }
 
   /** 던지지 않고 상태도 바꾸지 않는다. 다시 보내기는 사용자가 누른다(코드를 대기열에 남기지 않는다). */
-  async deliver(mail: Mail, meta: MailMeta): Promise<void> {
+  async deliver(mail: Mail, meta: MailMeta): Promise<boolean> {
     try {
       await this.options.sender.send(mail);
       this.log({ event: 'mail', ...meta, stage: 'accepted' });
+      return true;
     } catch (e) {
       this.report(toMailError(e), meta);
+      return false;
     }
   }
 

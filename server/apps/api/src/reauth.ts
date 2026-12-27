@@ -10,8 +10,15 @@ export interface ReauthVerifier {
 const keyOf = (sessionId: string) => `pickle:fresh-login:${sessionId}`;
 
 /** 로그인 티켓을 바꿔 세션을 만들 때 부른다. 갱신은 로그인이 아니다. */
-export async function markFreshLogin(redis: Redis, sessionId: string): Promise<void> {
-  await redis.set(keyOf(sessionId), '1', 'EX', FRESH_LOGIN_SECONDS);
+export async function markFreshLogin(redis: Redis, sessionId: string, at: number): Promise<void> {
+  await redis.set(keyOf(sessionId), String(at), 'EX', FRESH_LOGIN_SECONDS);
+}
+
+/** 5분 안의 로그인이면 그 시각, 아니면 null. */
+export async function freshLoginAt(redis: Redis, sessionId: string): Promise<number | null> {
+  const at = Number(await redis.get(keyOf(sessionId)));
+  // 시각이 아닌 값(이전 판의 `1`)은 모르는 것으로 본다.
+  return at > 1_000_000_000_000 ? at : null;
 }
 
 /**
