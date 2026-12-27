@@ -1,0 +1,163 @@
+package app.pickleclone.vault
+
+import kotlin.test.Test
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+/** 가짜 전송 계층. 플랫폼 구현과 같은 [ProximityService]·[exchangeWithFound] 를 쓰고, 읽기를 ATT 처럼 MTU-1 조각으로 나눈다. */
+private class Air(private val mtu: Int = 23) : ProximityLink {
+    private val advertised = CompletableDeferred<Pair<String, ProximityService>>()
+    var advertising = false
+    var connections = 0
+    var open = 0
+    val offsets = mutableListOf<Int>()
+
+    /** 앞의 몇 번 연결을 어디서 끊을지. */
+    var dropOnRead = 0
+    var dropOnResponse = 0
+    var hangOnRead = 0
+
+    override suspend fun advertise(serviceUuid: String, service: ProximityService) {
+        advertising = true
+        advertised.complete(serviceUuid to service)
+        try {
+            service.awaitVerified()
+        } finally {
+            advertising = false
+        }
+    }
+
+    override suspend fun scan(serviceUuid: String, exchange: suspend (ProximityPeer) -> Boolean) {
+        val (uuid, service) = advertised.await()
+        if (uuid != serviceUuid) awaitCancellation()
+        // 실제 광고처럼 같은 기기가 되풀이해 보인다.
+        val found = Channel<Unit>(Channel.CONFLATED)
+        found.trySend(Unit)
+        exchangeWithFound(found, {
+            connections++
+            open++
+            found.trySend(Unit)
+            object : ProximityConnection {
+                override suspend fun readChallenge(): ByteArray {
+                    if (hangOnRead-- > 0) awaitCancellation()
+                    var value = ByteArray(0)
+                    do {
+                        if (dropOnRead > 0 && value.isNotEmpty()) {
+                            dropOnRead--
+                            throw ProximityException(ProximityException.Reason.FAILED)
+                        }
+                        offsets += value.size
+                        val part = service.read(value.size)!!.let { it.copyOf(minOf(it.size, mtu - 1)) }
+                        value += part
+                    } while (part.size == mtu - 1)
+                    return value
+                }
+
+                override suspend fun writeProof(proof: ByteArray) {
+                    val accepted = advertising && service.write(0, proof)
+                    if (!accepted || dropOnResponse-- > 0) throw ProximityException(ProximityException.Reason.FAILED)
+                }
+
+                override fun close() {
+                    open--
+                }
+            }
+        }, exchange)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProximityTest {
+    private val requestId = "tr-fake-request"
+    private val keys = TransferKeyPair(ByteArray(32) { 5 })
+
+    private fun TestScope.holder(air: Air) = async { air.confirmNearby(keys.publicKey, requestId) }
+
+    @Test
+    fun `작은 MTU 로 나눠 읽어도 두 기기가 같은 r 을 얻는다`() = runTest {
+        val air = Air(mtu = 23)
+        val holder = holder(air)
+        var received: ByteArray? = null
+        air.proveNearby(keys, requestId) { received = it }
+        assertArrayEquals(holder.await()!!, received!!)
+        assertEquals(listOf(0, 22, 44), air.offsets)
+        assertEquals(0, air.open)
+        assertFalse(air.advertising)
+    }
+
+    @Test
+    fun `읽다가 끊기면 다시 연결한다`() = runTest {
+        val air = Air().apply { dropOnRead = 2 }
+        val holder = holder(air)
+        air.proveNearby(keys, requestId) {}
+        assertNotNull(holder.await())
+        assertEquals(3, air.connections)
+        assertEquals(0, air.open)
+    }
+
+    @Test
+    fun `멈춘 연결은 버리고 다시 연결한다`() = runTest {
+        val air = Air().apply { hangOnRead = 1 }
+        val holder = holder(air)
+        air.proveNearby(keys, requestId) {}
+        assertNotNull(holder.await())
+        assertEquals(PROXIMITY_PEER_TIMEOUT_MS, currentTime)
+        assertEquals(2, air.connections)
+    }
+
+    @Test
+    fun `쓰기 응답을 못 받아도 r 은 남는다`() = runTest {
+        val air = Air().apply { dropOnResponse = 1 }
+        val holder = holder(air)
+        var received: ByteArray? = null
+        val scanner = launch { air.proveNearby(keys, requestId) { received = it } }
+        assertArrayEquals(holder.await()!!, received!!)
+        scanner.cancel()
+    }
+
+    @Test
+    fun `30초 안에 확인하지 못하면 광고를 멈춘다`() = runTest {
+        val air = Air()
+        val holder = holder(air)
+        runCurrent()
+        advanceTimeBy(PROXIMITY_TIMEOUT_MS - 1)
+        assertTrue(air.advertising)
+        advanceTimeBy(2)
+        assertNull(holder.await())
+        assertFalse(air.advertising)
+    }
+
+    @Test
+    fun `다른 키의 QR 을 찾는 기기는 연결하지 못한다`() = runTest {
+        val air = Air()
+        val holder = holder(air)
+        val scanner = launch(start = CoroutineStart.UNDISPATCHED) { air.proveNearby(TransferKeyPair(ByteArray(32) { 6 }), requestId) {} }
+        assertNull(holder.await())
+        assertEquals(0, air.connections)
+        scanner.cancel()
+    }
+
+    @Test
+    fun `특성은 offset 읽기와 한 번에 쓴 16바이트만 받는다`() {
+        val service = ProximityService(ByteArray(64) { it.toByte() }) { it.size == 16 }
+        assertEquals(64, service.read(0)!!.size)
+        assertArrayEquals(byteArrayOf(62, 63), service.read(62)!!)
+        assertEquals(0, service.read(64)!!.size)
+        assertNull(service.read(65))
+        assertNull(service.read(-1))
+        assertFalse(service.write(1, ByteArray(16)))
+        assertFalse(service.write(0, ByteArray(15)))
+        assertFalse(service.write(0, ByteArray(17)))
+        assertTrue(service.write(0, ByteArray(16)))
+    }
+}

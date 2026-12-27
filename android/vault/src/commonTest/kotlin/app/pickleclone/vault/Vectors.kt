@@ -8,10 +8,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-/** 업스트림 고정 커밋의 `protocol/vectors.json` 과 서버와 함께 보는 `bind.json`. */
+/** 업스트림 고정 커밋의 `protocol/vectors.json` 과 서버와 함께 보는 `bind.json`, 두 플랫폼이 함께 보는 `transfer.json`. */
 object Vectors {
     val upstream: JsonObject by lazy { read(UPSTREAM_JSON) }
     val bind: JsonObject by lazy { read(BIND_JSON) }
+    val transfer: JsonObject by lazy { read(TRANSFER_JSON) }
 
     private fun read(text: String) = Json.parseToJsonElement(text).jsonObject
 }
