@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.ui.LocalAppVersion
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsEnabled
@@ -52,7 +54,11 @@ class MyScreenTest {
     private val sent = mutableListOf<String>()
 
     private fun open(notifications: NotificationSetting = NotificationSetting(), loadDevices: suspend () -> List<LoggedInDevice>? = { emptyList() }, permission: PermissionUi = PermissionUi()) {
-        rule.setContent { PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) } }
+        rule.setContent {
+            CompositionLocalProvider(LocalAppVersion provides BuildConfig.VERSION_NAME) {
+                PickleTheme { ChatHomeScreen("삐뺘", ChatState(), { sent += it }, { _, _ -> }, { signedOut++ }, loadDevices = loadDevices, notifications = notifications, permission = permission) }
+            }
+        }
         rule.onNodeWithText("나의 피클").performClick()
     }
 

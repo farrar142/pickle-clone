@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.ui.LocalNotifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.test.core.app.ApplicationProvider
 import app.pickleclone.push.PushNotifier
 import app.pickleclone.push.AppForeground
@@ -126,7 +128,11 @@ class PhoneRecordsTest {
 
     private fun inbox(callsOn: Boolean = true) = rule.setContent {
         PickleTheme {
-            CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalCall provides entry(callsOn)) {
+            CompositionLocalProvider(
+                LocalProactive provides ProactiveUi(server = proactive),
+                LocalCall provides entry(callsOn),
+                LocalNotifier provides PushNotifier(LocalContext.current),
+            ) {
                 PeerInboxScreen(talk) {}
             }
         }

@@ -7,12 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import app.pickleclone.AppController
 import app.pickleclone.EmailError
 import app.pickleclone.EmailStep
 import app.pickleclone.LoginWays
@@ -22,11 +19,31 @@ import app.pickleclone.SignInView
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.signInView
 
+/** 로그인 전의 화면이 부르는 동작. 컨트롤러는 루트가 잇는다. */
+class SignInActions(
+    /** 화면에 들어올 때. 화면이 사라지면 함께 취소된다. */
+    val loadLoginWays: suspend () -> Unit,
+    val retryLoginWays: () -> Unit,
+    /** 재설정 화면이면 재설정 번호를, 아니면 가입 번호를 보낸다. null 은 같은 주소로 다시 보낸다. */
+    val sendCode: (reset: Boolean, email: String?) -> Unit,
+    val submitCode: (code: String, recovery: Boolean) -> Unit,
+    val choosePassword: (String) -> Unit,
+    val resetPassword: (code: String, password: String, recovery: Boolean) -> Unit,
+    val recoverySaved: () -> Unit,
+    val leaveEmail: () -> Unit,
+    val submitInvite: (String) -> Unit,
+    val haveAccount: () -> Unit,
+    val passwordLogin: (email: String, password: String) -> Unit,
+    val startReset: () -> Unit,
+    val startSignup: () -> Unit,
+    val chooseProvider: (String) -> Unit,
+    val backToInvite: () -> Unit,
+)
+
 /** 로그인 전의 화면. 서버가 켠 방식에 따라 고른다. */
 @Composable
-fun SignIn(screen: Screen, controller: AppController) {
-    val ways by controller.loginWays.collectAsState()
-    LaunchedEffect(Unit) { controller.loadLoginWays() }
+fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
+    LaunchedEffect(Unit) { actions.loadLoginWays() }
 
     val known = ways as? LoginWays.Known
     if (screen is Screen.Email) {
@@ -34,14 +51,14 @@ fun SignIn(screen: Screen, controller: AppController) {
             step = screen.step,
             error = screen.error?.let { emailErrorText(it) },
             busy = screen.busy,
-            onAddress = { email -> controller.launch { if (screen.step == EmailStep.ResetAddress) sendResetCode(email) else sendSignupCode(email) } },
-            onCode = { code -> controller.launch { submitCode(code) } },
-            onRecoveryCode = { code -> controller.launch { submitCode(code, recovery = true) } },
-            onResend = { controller.launch { if (screen.step is EmailStep.Reset) sendResetCode() else sendSignupCode() } },
-            onPassword = { password -> controller.launch { choosePassword(password) } },
-            onReset = { code, password, recovery -> controller.launch { resetPassword(code, password, recovery) } },
-            onSaved = { controller.launch { recoverySaved() } },
-            onBack = controller::leaveEmail,
+            onAddress = { email -> actions.sendCode(screen.step == EmailStep.ResetAddress, email) },
+            onCode = { code -> actions.submitCode(code, false) },
+            onRecoveryCode = { code -> actions.submitCode(code, true) },
+            onResend = { actions.sendCode(screen.step is EmailStep.Reset, null) },
+            onPassword = actions.choosePassword,
+            onReset = actions.resetPassword,
+            onSaved = actions.recoverySaved,
+            onBack = actions.leaveEmail,
         )
         return
     }
@@ -53,30 +70,30 @@ fun SignIn(screen: Screen, controller: AppController) {
     when (signInView(ways, invite != null)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                LoadFailed(stringResource(R.string.login_ways_failed), { controller.launch { loadLoginWays() } })
+                LoadFailed(stringResource(R.string.login_ways_failed), actions.retryLoginWays)
             }
         }
         SignInView.Invite -> InviteScreen(
             error = error,
             busy = busy,
-            onSubmit = { code -> controller.launch { submitInvite(code) } },
-            onHaveAccount = controller::haveAccount,
+            onSubmit = actions.submitInvite,
+            onHaveAccount = actions.haveAccount,
             linkCode = invite?.code,
         )
         SignInView.Login -> if (known?.password == true) EmailLoginScreen(
             error = login?.emailError?.let { emailErrorText(it) } ?: error?.let { errorText(it) },
             busy = busy,
             buttons = known.buttons,
-            onLogin = { email, password -> controller.launch { passwordLogin(email, password) } },
-            onForgot = controller::startReset,
-            onSignup = if (known.signup && (!known.inviteRequired || login?.inviteToken != null)) controller::startSignup else null,
-            onProvider = controller::chooseProvider,
-            onBack = controller::backToInvite,
+            onLogin = actions.passwordLogin,
+            onForgot = actions.startReset,
+            onSignup = if (known.signup && (!known.inviteRequired || login?.inviteToken != null)) actions.startSignup else null,
+            onProvider = actions.chooseProvider,
+            onBack = actions.backToInvite,
         ) else LoginScreen(
             error = error,
             busy = busy,
-            onProvider = controller::chooseProvider,
-            onBack = controller::backToInvite,
+            onProvider = actions.chooseProvider,
+            onBack = actions.backToInvite,
             buttons = known?.buttons,
         )
     }

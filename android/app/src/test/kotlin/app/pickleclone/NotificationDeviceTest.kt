@@ -1,5 +1,7 @@
 package app.pickleclone
 
+import app.pickleclone.ui.LocalNotifier
+import androidx.compose.runtime.CompositionLocalProvider
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.provider.Settings
@@ -44,8 +46,10 @@ class NotificationDeviceTest {
 
     private fun open() {
         rule.setContent {
-            PickleTheme {
-                ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, notifications = NotificationSetting(load = { true }, loadPeer = { true }))
+            CompositionLocalProvider(LocalNotifier provides PushNotifier(rule.activity)) {
+                PickleTheme {
+                    ChatHomeScreen("삐뺘", ChatState(), {}, { _, _ -> }, {}, notifications = NotificationSetting(load = { true }, loadPeer = { true }))
+                }
             }
         }
         rule.onNodeWithText("나의 피클").performClick()

@@ -35,14 +35,17 @@ import app.pickleclone.vault.Vault
 const val TERMS_VERSION = "2026-12-21"
 
 @Composable
-fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) {
+fun PickleRoot(controller: AppController, notifier: Notifier, vault: Vault? = null, contacts: ContactsUi? = null, onLeaveApp: () -> Unit = rememberLeaveApp(), calls: CallEntry? = null, pcs: PcUi? = null) {
     val screen by controller.screen.collectAsState()
     val keepAccess: suspend () -> Unit = remember(vault) { { vault?.keepAccess() } }
     when (val s = screen) {
         Screen.Loading -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(contentAlignment = Alignment.Center) { Progress() }
         }
-        is Screen.Invite, is Screen.Login, is Screen.Email -> SignIn(s, controller)
+        is Screen.Invite, is Screen.Login, is Screen.Email -> {
+            val ways by controller.loginWays.collectAsState()
+            SignIn(s, ways, remember(controller) { controller.signInActions() })
+        }
         // 온보딩 단계의 뒤로 가기는 앱을 닫지 않고 뒤로 보낸다: 활동이 살아 있어 다시 열면 쓰던 입력이 그대로다(S19).
         // 로그인을 브라우저로 마쳐 뒤로 가기 스택 아래에 Chrome 이 있어도 거기로 끌려가지 않는다.
         is Screen.Terms -> { BackHandler(onBack = onLeaveApp); TermsScreen(s.error, s.busy) { controller.launch { agreeTerms(TERMS_VERSION) } } }
@@ -50,11 +53,11 @@ fun PickleRoot(controller: AppController, vault: Vault? = null, contacts: Contac
         is Screen.PickleName -> { BackHandler(onBack = onLeaveApp); PickleNameScreen(s.error, s.busy) { name -> controller.launch { namePickle(name) } } }
         is Screen.Setting -> { BackHandler(onBack = onLeaveApp); SettingScreen(s.pickleName) { controller.launch { signOut() } } }
         Screen.Offline -> OfflineScreen { controller.launch { retryConnect() } }
-        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalPcs provides pcs, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
+        is Screen.Chat -> CompositionLocalProvider(LocalContacts provides contacts, LocalNotifier provides notifier, LocalAppVersion provides controller.appVersion, LocalProactive provides ProactiveUi(server = controller.proactive, keepAccess = keepAccess), LocalCall provides calls, LocalPcs provides pcs, LocalAccountLogin provides AccountLoginUi(controller.accountLogin) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }) { Box {
             val chatRequests = controller.chatRequests.collectAsState().value
             val phoneRecord = calls?.phone?.record?.collectAsState()?.value
             PeerTalkHost(controller.peerTalk, chatRequests, phoneRecord, { calls?.phone?.recordShown() }) { peer ->
-            ChatScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, peer = peer, chatRequests = chatRequests, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone, controller::notifyPeer, controller::setNotifyPeer), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
+            HomeScreen(s.pickleName, controller.chat, controller.archive, controller.bundles, peer = peer, chatRequests = chatRequests, focusCardId = controller.focusCard.collectAsState().value, onCardFocused = controller::cardFocused, loadDevices = controller::devices, notifications = NotificationSetting(controller::notifyTaskDone, controller::setNotifyTaskDone, controller::notifyPeer, controller::setNotifyPeer), permission = PermissionUi(controller::autonomy, controller::applyAutonomy, controller.chat.autonomy), vault = vault, takeovers = controller.takeovers) { controller.launch { signOut(Screen.Login(inviteToken = null)) } }
             }
             TakeoverHost(controller.takeovers)
             ConnectOverlay(vault)
@@ -82,3 +85,30 @@ fun rememberLeaveApp(): () -> Unit {
         }
     }
 }
+
+private fun AppController.signInActions() = SignInActions(
+    loadLoginWays = { loadLoginWays() },
+    retryLoginWays = { launch { loadLoginWays() } },
+    sendCode = { reset, email ->
+        launch {
+            when {
+                reset && email != null -> sendResetCode(email)
+                reset -> sendResetCode()
+                email != null -> sendSignupCode(email)
+                else -> sendSignupCode()
+            }
+        }
+    },
+    submitCode = { code, recovery -> launch { submitCode(code, recovery = recovery) } },
+    choosePassword = { password -> launch { choosePassword(password) } },
+    resetPassword = { code, password, recovery -> launch { resetPassword(code, password, recovery) } },
+    recoverySaved = { launch { recoverySaved() } },
+    leaveEmail = ::leaveEmail,
+    submitInvite = { code -> launch { submitInvite(code) } },
+    haveAccount = ::haveAccount,
+    passwordLogin = { email, password -> launch { passwordLogin(email, password) } },
+    startReset = ::startReset,
+    startSignup = ::startSignup,
+    chooseProvider = ::chooseProvider,
+    backToInvite = ::backToInvite,
+)

@@ -21,6 +21,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.StoredSession
+import app.pickleclone.ui.NotificationKind
+import app.pickleclone.ui.Notifier
 import app.pickleclone.ui.PickleRoot
 
 @OptIn(ExperimentalTestApi::class)
@@ -33,10 +35,10 @@ class OnboardingScreensTest {
     private lateinit var fake: FakeServer
     private lateinit var h: Harness
 
-    private fun open(step: String, pickle: String = "null") {
+    private fun open(step: String, pickle: String = "null", notifier: Notifier = Notifier.None) {
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":$pickle,"onboardingStep":"$step"}""")
         runBlocking { h.controller.start() }
-        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, notifier) } }
     }
 
     @Before
@@ -129,10 +131,26 @@ class OnboardingScreensTest {
     }
 
     @Test
+    fun 루트가_받은_알림과_앱_버전이_화면까지_이어진다() {
+        val asked = mutableSetOf<NotificationKind>()
+        open("done", notifier = object : Notifier by Notifier.None {
+            override fun unblock(kind: NotificationKind): (() -> Unit)? {
+                asked += kind
+                return null
+            }
+        })
+        fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"done","settings":{"notifyTaskDone":true,"notifyPeer":true}}""")
+        rule.onNodeWithText("나의 피클").performClick()
+        rule.onNodeWithText("0.1.1").assertExists()
+        rule.onNodeWithText("알림 설정").performScrollTo().performClick()
+        rule.waitUntil(3000) { NotificationKind.TaskDone in asked }
+    }
+
+    @Test
     fun 로그인_화면에서_시스템_뒤로_가기는_초대_코드_화면으로() {
         runBlocking { h.controller.start() }
         h.store.clear()
-        rule.setContent { PickleTheme { PickleRoot(h.controller) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None) } }
         h.controller.haveAccount()
         rule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("로그인"), 3000)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -144,7 +162,7 @@ class OnboardingScreensTest {
         fake.on("GET", "/v1/me", """{"user":{"id":"u1"},"pickle":null,"onboardingStep":"profile"}""")
         runBlocking { h.controller.start() }
         var left = 0
-        rule.setContent { PickleTheme { PickleRoot(h.controller, onLeaveApp = { left++ }) } }
+        rule.setContent { PickleTheme { PickleRoot(h.controller, Notifier.None, onLeaveApp = { left++ }) } }
         text("이름").performTextInput("민수")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()

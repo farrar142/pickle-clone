@@ -1,7 +1,9 @@
-package app.pickleclone.ui.peer
+package app.pickleclone.scan
 
 import android.content.Context
 import app.pickleclone.R
+import app.pickleclone.ui.peer.QrScanBlocked
+import app.pickleclone.ui.peer.QrScanner
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
@@ -27,6 +29,9 @@ class GmsQrScanner(private val context: Context) : QrScanner {
         GmsBarcodeScanning.getClient(context, options).startScan()
             .addOnSuccessListener { continuation.resume(it.rawValue) }
             .addOnCanceledListener { continuation.resume(null) }
-            .addOnFailureListener { if (scanBlockedReason(it) == null) continuation.resume(null) else continuation.resumeWithException(it) }
+            .addOnFailureListener {
+                val reason = scanBlockedReason(it)
+                if (reason == null) continuation.resume(null) else continuation.resumeWithException(QrScanBlocked(reason, it))
+            }
     }
 }

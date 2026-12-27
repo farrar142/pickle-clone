@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -19,7 +20,7 @@ import app.pickleclone.push.PushNotifier
 import app.pickleclone.ui.PickleRoot
 import app.pickleclone.ui.matchSystemBarIcons
 import app.pickleclone.ui.repaintSystemBars
-import app.pickleclone.ui.peer.GmsQrScanner
+import app.pickleclone.scan.GmsQrScanner
 import app.pickleclone.ui.LocalPairScanner
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -34,7 +35,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             PickleTheme {
                 CompositionLocalProvider(LocalPairScanner provides scanner) {
-                    PickleRoot(controller, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs)
+                    val notifier = remember { PushNotifier(this@MainActivity) }
+                    PickleRoot(controller, notifier = notifier, vault = (application as PickleApp).vault, contacts = contacts, calls = (application as PickleApp).calls, pcs = (application as PickleApp).pcs)
                 }
             }
         }
