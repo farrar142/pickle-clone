@@ -147,7 +147,7 @@ fun fileSubtitle(a: Artifact): String {
 }
 
 /** 만든 때를 이 기기 시간대로 「12월 3일 09:00」처럼. 이름이 같은 문서를 가른다. 읽지 못하면 뺀다. */
-internal fun createdLabel(iso: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? =
+fun createdLabel(iso: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? =
     runCatching { java.time.Instant.parse(iso).atZone(zone).format(CREATED_FORMAT) }.getOrNull()
 
 private val CREATED_FORMAT = java.time.format.DateTimeFormatter.ofPattern("M월 d일 HH:mm", java.util.Locale.KOREAN)
@@ -297,7 +297,7 @@ fun rememberOpenLink(): (String) -> Unit {
 }
 
 @Composable
-internal fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
+fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
     var sub by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         TabTitle(Res.string.tab_archive)

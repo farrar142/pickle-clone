@@ -490,7 +490,7 @@ private fun PcCommandHistory(ui: PcUi, pcId: String) {
  * 앱을 열 때와 수준이 바뀔 때 PC 의 상한을 맞춘다(명세 08 §8): 낮추기·다시 서명은 조용히, 올리기는 물어본다.
  */
 @Composable
-internal fun PcCapHost(ui: PcUi) {
+fun PcCapHost(ui: PcUi) {
     var attempt by remember { mutableIntStateOf(0) }
     var ask by remember { mutableStateOf<Pair<List<PcItem>, String>?>(null) }
     val scope = rememberCoroutineScope()

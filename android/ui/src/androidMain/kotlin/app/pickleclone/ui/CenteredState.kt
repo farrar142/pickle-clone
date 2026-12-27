@@ -19,7 +19,7 @@ import app.pickleclone.designsystem.Text
 
 /** 화면 가운데의 기다림·실패·끝남: 글 한 줄과 외곽선 버튼 하나까지. */
 @Composable
-internal fun CenteredState(text: String, modifier: Modifier = Modifier, waiting: Boolean = false, action: String? = null, onAction: () -> Unit = {}) {
+fun CenteredState(text: String, modifier: Modifier = Modifier, waiting: Boolean = false, action: String? = null, onAction: () -> Unit = {}) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PickleTheme.spacing.xxl),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md, Alignment.CenterVertically),

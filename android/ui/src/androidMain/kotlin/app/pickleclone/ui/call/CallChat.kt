@@ -22,7 +22,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 접은 통화: 채팅 위쪽의 띠. 이름 자리를 누르면 통화 화면으로 돌아간다. */
 @Composable
-internal fun CollapsedCallCard() {
+fun CollapsedCallCard() {
     val entry = LocalCall.current ?: return
     val ui = entry.calls.state.collectAsState().value ?: return
     if (!ui.collapsed || ui.phase == CallPhase.Ended) return

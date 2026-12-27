@@ -1,7 +1,6 @@
 package app.pickleclone.ui.call
 
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.ui.res.stringResource as androidStringResource
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -37,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import app.pickleclone.R
 import app.pickleclone.call.CallController
 import app.pickleclone.call.CallNotice
 import app.pickleclone.call.CallPhase
@@ -51,6 +49,7 @@ import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.call_end
 import app.pickleclone.ui.resources.call_busy
 import app.pickleclone.ui.resources.call_close
 import app.pickleclone.ui.resources.call_collapse
@@ -103,7 +102,7 @@ fun CallHost(calls: CallController, now: () -> Long = android.os.SystemClock::el
 }
 
 @Composable
-internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMute: () -> Unit, onEnd: () -> Unit, onCollapse: () -> Unit) {
+fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMute: () -> Unit, onEnd: () -> Unit, onCollapse: () -> Unit) {
     // Surface 가 뒤 화면으로 가는 누름을 막는다.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -144,7 +143,7 @@ internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMu
 internal fun CallBar(speaker: Boolean, onSpeaker: () -> Unit, muted: Boolean, onMute: () -> Unit, onEnd: () -> Unit, modifier: Modifier = Modifier) {
     CallControls(
         listOf(speakerToggle(speaker, onSpeaker), muteToggle(muted, onMute)),
-        androidStringResource(R.string.call_end),
+        stringResource(Res.string.call_end),
         PickleIcons.CallEnd,
         onEnd,
         modifier,
@@ -178,7 +177,7 @@ internal fun elapsed(since: Long?, now: () -> Long): String {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun CallEndedLine(line: String, onClose: () -> Unit, onSettings: (() -> Unit)? = null) {
+fun CallEndedLine(line: String, onClose: () -> Unit, onSettings: (() -> Unit)? = null) {
     Box(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = PickleTheme.spacing.md, vertical = PickleTheme.spacing.xs), Alignment.TopCenter) {
         Surface(Modifier.fillMaxWidth(), shape = PickleTheme.shapes.card, color = MaterialTheme.colorScheme.inverseSurface, shadowElevation = PickleTheme.elevation.floating) {
             // 글씨를 키우면 버튼이 아랫줄로 간다.

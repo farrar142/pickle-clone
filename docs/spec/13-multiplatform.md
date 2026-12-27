@@ -38,7 +38,7 @@ graph TD
 | ui | 화면 | protocol 을 쓰는 코드(protocol 이 KMP 가 될 때까지) | |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `ui` 모듈이 생기기 전까지 `PickleShared` 프레임워크는 `interpreter` 가 만든다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `ui` 가 iOS 화면을 갖기 전까지 `PickleShared` 프레임워크는 `interpreter` 가 만든다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 

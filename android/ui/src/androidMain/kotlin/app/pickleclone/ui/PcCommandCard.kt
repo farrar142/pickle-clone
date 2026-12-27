@@ -93,7 +93,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.stringResource
-import java.time.Instant
+import kotlin.time.Instant
 import org.jetbrains.compose.resources.StringResource
 
 /** 카드 상태의 `pc`: 폰이 서명할 값 그대로(명세 08 §8). */
@@ -222,7 +222,7 @@ private fun titleFor(tool: String): StringResource? = when (tool) {
  * 「실행」은 원문을 끝까지 본 뒤에만 켜지고, 말로는 승인되지 않는다.
  */
 @Composable
-internal fun PcCommandCard(
+fun PcCommandCard(
     card: JsonObject,
     requestId: String?,
     chat: ChatState,
@@ -315,7 +315,7 @@ internal fun PcAskCard(
     val unconfirmed = open && requestId != null && requestId in chat.answerUnconfirmed
     val sent = requestId?.let { ui?.approvals?.get(it) }
     val waiting = pending || sent == PcApproval.Sent
-    val expired = expiresAt != null && runCatching { expiresAt <= Instant.parse(now).toEpochMilli() }.getOrDefault(false)
+    val expired = expiresAt != null && runCatching { expiresAt <= Instant.parse(now).toEpochMilliseconds() }.getOrDefault(false)
     val state = when {
         !open -> CardState.Done
         waiting -> CardState.Waiting
@@ -402,7 +402,7 @@ internal fun <T> approvalAfter(result: ApiResult<T>): PcApproval = when {
 
 /** 꺼진 PC 를 기다리는 카드. 그만두기만 있어 채운 버튼이 아니라 보조 버튼이다. */
 @Composable
-internal fun PcWaitingCard(card: JsonObject, enabled: Boolean, onStop: () -> Unit) {
+fun PcWaitingCard(card: JsonObject, enabled: Boolean, onStop: () -> Unit) {
     card.text("title")?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
     val option = (card["options"] as? JsonArray)?.singleOrNull() as? JsonObject
     PickleButton(option?.text("label").orEmpty(), onStop, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = enabled)

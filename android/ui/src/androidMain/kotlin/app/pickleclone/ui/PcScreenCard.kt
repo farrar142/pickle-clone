@@ -274,7 +274,7 @@ private const val MAX_PREVIEW_SIDE = 4096
  * 잠김 카드의 틀(명세 10 §11). 대기 종류의 꼴이 정해지면(조각 9) 채팅의 카드 갈래에 붙인다.
  */
 @Composable
-internal fun PcLockedCard(enabled: Boolean, onResume: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
+fun PcLockedCard(enabled: Boolean, onResume: () -> Unit, onStop: () -> Unit, modifier: Modifier = Modifier) {
     StatusCard(CardState.Ask, modifier) {
         Text(stringResource(Res.string.pc_screen_locked), style = MaterialTheme.typography.titleMedium)
         DecisionButtons(
