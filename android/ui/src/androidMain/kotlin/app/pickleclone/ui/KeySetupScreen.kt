@@ -51,7 +51,7 @@ import app.pickleclone.vault.VaultResult
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
-internal sealed interface SetupState {
+sealed interface SetupState {
     data object Reading : SetupState
     data object Creating : SetupState
     data object Replaced : SetupState
@@ -126,7 +126,7 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
 }
 
 @Composable
-internal fun KeySetupContent(
+fun KeySetupContent(
     state: SetupState,
     subject: SetupSubject,
     onCreate: () -> Unit,
