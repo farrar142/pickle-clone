@@ -2,6 +2,6 @@ package app.pickleclone.ui
 
 import androidx.compose.runtime.Composable
 
-/** 아이폰의 알림 권한은 #991 의 앱에서 채운다. */
+/** 원격 푸시가 없어 알림 권한을 묻지 않고 바로 보낸다. */
 @Composable
 actual fun askingNotificationOnFirstSend(send: (String) -> Unit): (String) -> Unit = send

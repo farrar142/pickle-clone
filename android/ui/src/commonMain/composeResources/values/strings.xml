@@ -160,6 +160,7 @@
     <string name="error_save_failed">저장하지 못했어요. 다시 시도해 주세요.</string>
     <string name="empty_explore">준비 중이에요</string>
     <string name="empty_contacts">준비 중이에요</string>
+    <string name="not_yet_ios">아이폰에서는 아직 쓸 수 없어요</string>
     <string name="my_never">말하지 않는 것</string>
     <string name="card_band_permission">허락이 필요해요</string>
     <string name="card_band_confirm">확인해 주세요</string>

@@ -132,6 +132,10 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
     val requestId = ((snapshot.state as? JsonObject)?.get("requestId") as? JsonPrimitive)?.content
     val hold = rememberCardHold(ui.holdMillis)
+    if (ui.vault == null && LocalNotYet.current && bundle.root?.type == SECRET_FORM) {
+        NotYetNote(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
+        return
+    }
     if (ui.vault != null && bundle.root?.type == SECRET_FORM) {
         val node = remember(bundle, snapshot, ui.now) { resolveBundle(bundle, snapshot.state.toValue(), ui.now) } ?: return
         // 금고 카드는 허락 카드와 같이 화면 좌우 여백만 둔다.
