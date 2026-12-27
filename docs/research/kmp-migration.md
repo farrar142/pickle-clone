@@ -6,7 +6,7 @@
 
 - 컴파일: designsystem·interpreter 를 KMP 로 바꿔 Android·iOS 시뮬레이터로 컴파일해 센 값.
 - 검색: import·플랫폼 API 검색으로 나눈 **추정**. 컴파일하면 「고치면 공통」이 늘 수 있다.
-- 칸은 `파일 / 줄`. 시험은 Robolectric·MockWebServer·파일을 쓰면 안드로이드에 남는 것으로 셌다.
+- 칸은 `파일 / 줄`. 테스트는 Robolectric·MockWebServer·파일을 쓰면 안드로이드에 남는 것으로 셌다.
 
 공통 코드로 갈 수 있는 소스(그대로 + 고치면)는 189개 중 159개(84%), 줄로는 92%다. 그대로 되는 것은 16%(줄)뿐이다.
 
@@ -23,7 +23,7 @@
 | **합계** | | **53 / 4,121** | **106 / 19,737** | **30 / 2,117** | **189 / 25,975** |
 | **비율(파일·줄)** | | 28% · 16% | 56% · 76% | 16% · 8% | |
 
-### 시험
+### 테스트
 
 | 모듈 | 근거 | 그대로 공통 | 고치면 공통 | 플랫폼마다 | 합계 |
 |---|---|---|---|---|---|
@@ -38,11 +38,11 @@
 
 ## 의존성
 
-판 번호는 Maven Central·Google Maven·GitHub 에서 2026-12-27 에 확인했다. iOS 지원은 배포된 아티팩트(`iosSimulatorArm64` 변형)로 봤다.
+버전는 Maven Central·Google Maven·GitHub 에서 2026-12-27 에 확인했다. iOS 지원은 배포된 아티팩트(`iosSimulatorArm64` 변형)로 봤다.
 
-| 것 | 지금 | 최신 안정판 | iOS | 이전 때 |
+| 것 | 지금 | 최신 안정 버전 | iOS | 이전 때 |
 |---|---|---|---|---|
-| Compose Multiplatform | — | 1.13.0 (Kotlin 2.4 이상) | 된다 | 쓴다 |
+| Compose Multiplatform | — | 1.13.0 (Kotlin 2.4 이상) | 된다 | 1.11.1 로 시작한다([확인](#cmp-1111-확인)) |
 | Kotlin | 2.4.21 | 2.5.0 | 된다 | 2.4.21 유지 |
 | Android Gradle Plugin | 9.5.3 | 9.5.3 | — | `com.android.kotlin.multiplatform.library` |
 | OkHttp | 5.3.2 | 5.5.1 | 없다 | Ktor 3.6.3 (`darwin`, WebSocket 있음) |
@@ -52,25 +52,27 @@
 | lifecycle-runtime-compose | androidx | JetBrains 2.11.0 | 된다 | 바꾼다 |
 | 화면 이동·이미지 로더·로컬 DB·QuickJS | 안 씀 | | | 넣지 않는다 |
 | BouncyCastle | 1.87 | | 없다 | 안드로이드에 남김. iOS 는 OpenSSL 3 |
-| cryptography-kotlin | — | 0.6.0 | 된다 | libcrypto 를 가져다 쓴다 |
+| cryptography-kotlin | — | 0.6.0 | 된다 | 쓰지 않는다. libcrypto 를 직접 빌드한다 |
 | zxing | 3.5.3 | | 없다 | 만들기는 qrose 1.3.1, 읽기는 플랫폼 |
 | LiveKit | Android 2.32.0 | Swift 2.21.0 | Swift SDK | Swift 에서 구현 |
 | Firebase Messaging | BOM 35.3.0 | iOS SDK 13.3.0 | Swift SDK | FCM 경유 APNs |
 | Block Store·ML Kit·Custom Tabs·BiometricPrompt | Google·androidx | | 없다 | 어댑터 |
 | WebRTC (직접 조작) | 서버 페이지를 WebView 로 | | WKWebView | 하위 요청 막기 방식이 달라 다시 확인 |
-| Robolectric | 4.18.1 | 4.18.1 | 없다(JVM) | 안드로이드 시험에 남김 |
-| Compose UI 시험 | androidx | `ui-test` 1.13.0 | 된다 | 새 공통 시험만 |
+| Robolectric | 4.18.1 | 4.18.1 | 없다(JVM) | 안드로이드 테스트에 남김 |
+| Compose UI 테스트 | androidx | `ui-test` 1.13.0 | 된다 | 새 공통 테스트만 |
 
 ## 보관함 암호 실험
 
-macOS 에서 upstream 시험 벡터(고정 커밋)로 돌린 결과다. **iOS 에서 돌린 것은 아니다.**
+macOS 에서 upstream 테스트 벡터(고정 커밋)로 돌린 결과다.
 
 | 방법 | 명령 5건의 캡슐·암호문·Ed25519 서명 |
 |---|---|
 | OpenSSL 3 (`OSSL_HPKE_CTX_set1_ikme`) | 5/5 바이트까지 같다 |
 | CryptoKit | 서명은 검증되지만 값이 다르고 매번 바뀐다. HPKE 는 열기만 맞고 씨앗을 못 넣는다 |
 
-openssl3-prebuilt 0.6.0 의 iOS 시뮬레이터 아티팩트에는 OpenSSL 3.6.0 과 위 심볼이 들어 있다. libsodium 은 HPKE 가 없어 조립해야 하므로 쓰지 않는다.
+libsodium 은 HPKE 가 없어 조립해야 하므로 쓰지 않는다.
+
+iOS 시뮬레이터(iosSimulatorArm64)에서는 OpenSSL 3.5.10(공식 소스, SHA-256 고정)으로 기존 보관함·PC 벡터와 바이트가 같다(테스트 47개 통과). ios_arm64 는 링크까지 했고 실행하지 않았다. 직접 빌드한 `libcrypto.a` 는 ios_arm64 8.6 MB, 빌드는 두 타깃에 35초 안팎이다. openssl3-prebuilt 0.6.0 에 든 것은 OpenSSL 3.6.0 이라 뒤의 보안 릴리스가 빠져 있어 쓰지 않는다.
 
 ## 시제품
 
@@ -82,23 +84,42 @@ openssl3-prebuilt 0.6.0 의 iOS 시뮬레이터 아티팩트에는 OpenSSL 3.6.0
 | 입력칸과 키보드 | 키보드가 뜨면 입력칸이 위로 올라간다. 미리 넣은 한글은 보인다 |
 | 한글 자모 조합 입력, 손가락 스크롤 | **못 봤다**(화면 잠금). 스크롤은 코드로 움직였다 |
 | 안드로이드 `assembleProdDebug` | 아래를 고친 뒤 통과 |
-| designsystem·interpreter 시험 | 통과 |
-| protocol·storage·vault 시험 200개 | 통과 (compileSdk 37.2) |
-| app 시험 | **실패**. 힙 부족으로 끝까지 돌지 못했다 |
+| designsystem·interpreter 테스트 | 통과 |
+| protocol·storage·vault 테스트 200개 | 통과 (compileSdk 37.2(설치한 플랫폼)) |
+| app 테스트 | **실패**. 힙 부족으로 끝까지 돌지 못했다 |
 | lint, 화면 캡처 비교, 에뮬레이터 실행 | 하지 않았다 |
 
 안드로이드에서 고쳐야 했던 것:
 
 - CMP 1.13.0 이 androidx Compose 1.13.0·Material3 1.5.0·core 1.19.0 을 끌어온다. compileSdk 37.1 이상이 필요하다.
 - Material3 1.5.0 의 값 방식 `Slider` 에는 `thumb`·`track` 이 없다(사용 기록 화면).
-- 그림 리소스가 `Int` 에서 `DrawableResource` 로 바뀐다(app 화면·시험 여러 곳).
+- 그림 리소스가 `Int` 에서 `DrawableResource` 로 바뀐다(app 화면·테스트 여러 곳).
 
-app 시험 실패: 기본 힙에서 `OutOfMemoryError`, 2 GB 로 늘려도 Full GC 만 돌았다. 힙에는 Compose 스크롤 동작이 띄운 코루틴이 560만 개 쌓여 있었다. `performScrollToNode` 를 쓰는 시험에서 스크롤이 실행되지 않은 채 되풀이되는 것으로 **추정**한다. 어느 시험인지와 main 에서 같은 기계로 도는지는 확인하지 않았다.
+app 테스트 실패: 기본 힙에서 `OutOfMemoryError`, 2 GB 로 늘려도 Full GC 만 돌았다. 힙에는 Compose 스크롤 동작이 띄운 코루틴이 560만 개 쌓여 있었다. `performScrollToNode` 를 쓰는 테스트에서 스크롤이 실행되지 않은 채 되풀이되는 것으로 **추정**한다. 바꾸지 않은 main 에는 이 증상이 없다([아래](#cmp-1111-확인)).
 
 그 밖에 나온 것:
 
 - `TokenOnlyTest` 는 `src/main`·`src/debug` 만 본다. 모듈을 `commonMain` 으로 옮기면 **통과한 채로 검사에서 빠진다.**
-- 숨은 글자를 드러내는 `Code.kt` 는 `java.lang.Character` 에 기댄다. 시제품의 iOS 구현은 빈 껍데기다. 같은 벡터로 판정을 맞춰야 한다.
+- 숨은 글자를 드러내는 `Code.kt` 는 `java.lang.Character` 에 기댄다. 시제품의 iOS 구현은 빈 구현이다. 같은 벡터로 판정을 맞춰야 한다.
+
+## CMP 1.11.1 확인
+
+CMP 1.11.1·material3 1.9.0, compileSdk 36, 지금의 `Slider` 를 그대로 둔 구성이다(시제품의 designsystem·interpreter KMP 위에서).
+
+| 확인(`cd android && ./gradlew --no-daemon …`) | 결과 |
+|---|---|
+| `:app:dependencies --configuration prodDebugRuntimeClasspath` | 해석됨. androidx Compose 1.10.3 → 1.11.2, Material3 1.4.0, core 1.16.0 |
+| `:app:assembleProdDebug` | 통과 (designsystem·interpreter·app 컴파일) |
+| `:designsystem:testAndroidHostTest :interpreter:testAndroidHostTest :protocol:testDebugUnitTest :vault:testDebugUnitTest :storage:testDebugUnitTest` | 통과 |
+| `:app:testProdDebugUnitTest` | **실패** |
+| 같은 태스크, 바꾸지 않은 main | 548개 중 547개 통과, 1개는 `waitUntil` 5초 초과(`TakeoverPhoneScreenshotTest.직접_하기`). 메모리 부족 없음 |
+
+app 테스트에서 막는 것:
+
+- `AccountLoginScreenTest.큰_글씨_화면`(320×480 dp, 글자 2배): 첫 `performScrollTo`·`performClick` 구간에서 `OutOfMemoryError`.
+- 그 테스트를 건너뛰면 `AutomationsScreenTest.연결하고_돌아오면_이어서_켠다` 가 단언에서 실패하고, `ConnectScreenTest` 에서 다시 `OutOfMemoryError` 로 JVM 이 죽는다. 그 뒤의 테스트는 돌지 않았다(548개 중 152개까지).
+
+main 에서는 같은 메모리 부족이 없으므로 androidx Compose 를 1.11 로 올리면서 나타난다. Compose 안에서 무엇이 바뀌어 그런지는 확인하지 않았다.
 
 ## 파일 목록
 
