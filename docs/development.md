@@ -122,7 +122,7 @@ cd android
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
+아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`·`storage`·`protocol`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
 
 ```sh
 cd android
