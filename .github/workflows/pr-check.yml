@@ -257,13 +257,14 @@ jobs:
           retention-days: 30
           overwrite: true
 
-  # 아이폰: libcrypto 를 만들고 공통 코드를 시뮬레이터에서 시험한다. 통과 기록은 app 잡의 것을 함께 쓴다
+  # 아이폰: libcrypto 를 만들고 공통 코드를 시뮬레이터에서 시험한 뒤 앱까지 빌드한다. 통과 기록은 app 잡의 것을 함께 쓴다
   # (기록은 실행 전체가 성공해야 믿는다, checked.sh).
   ios:
     needs: plan
     if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.ios == 'true'
     runs-on: macos-26
-    timeout-minutes: 15
+    # 캐시가 없으면 13분까지 걸린다.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: android
@@ -281,7 +282,8 @@ jobs:
       - uses: ./.github/actions/ios-cache
         with:
           mode: use
-      - run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :vault:linkDebugTestIosArm64
+      - run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64
+      - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
 
   # 내 서버: 빈 기계에서 start.sh 하나로 띄우고 가입·채팅까지. 그 길의 파일을 바꾼 PR 에서만 돈다.
   start:

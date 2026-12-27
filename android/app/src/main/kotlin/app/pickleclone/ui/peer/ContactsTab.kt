@@ -27,13 +27,13 @@ import app.pickleclone.ui.EmptyState
 import app.pickleclone.ui.TabTitle
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.ui.res.painterResource
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
+import org.jetbrains.compose.resources.painterResource
 
 private const val ADD = "add"
 private const val INBOX = "inbox"

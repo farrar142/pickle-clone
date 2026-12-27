@@ -38,6 +38,8 @@ graph TD
 | ui | 화면 | | |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `ui` 모듈이 생기기 전까지 `PickleShared` 프레임워크는 `interpreter` 가 만든다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
+
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
 ## 어댑터
@@ -45,7 +47,7 @@ graph TD
 | 어댑터 | 안드로이드 | 아이폰 | 같아야 하는 동작 |
 |---|---|---|---|
 | SessionStore·OutboxStore·PcStore | SharedPreferences | Keychain·파일 | 열지 못한 로그인 값은 지우고 다시 로그인 |
-| SecretBox | Keystore AES-GCM | Keychain | 기기 밖으로 복사되지 않는다 |
+| SecretBox | Keystore AES-GCM | ChaCha20-Poly1305, 키는 Keychain | 기기 밖으로 복사되지 않는다 |
 | KeyWrapper (보관함 키 감싸기) | Keystore | Keychain + Secure Enclave | 사용자 id 별로 둔다 |
 | BlockStore (기기를 바꿔도 남는 키) | Block Store | iCloud Keychain(계정이 생기면) | 서버 `key_id` 와 다르면 「키가 달라요」 |
 | VaultCrypto | BouncyCastle | OpenSSL 3 | [보관함 암호](#보관함-암호) |
@@ -62,6 +64,18 @@ graph TD
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
 QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
+
+### iOS 저장
+
+| 것 | 정한 것 |
+|---|---|
+| 봉인 키 | 무작위 32바이트. Keychain generic password 하나 |
+| Keychain 접근 조건 | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, iCloud Keychain 동기화 없음. 백업·기기 이전으로 옮겨지지 않는다 |
+| Keychain 오류 | 「항목 없음」만 키가 없는 것으로 본다. 잠금 등 다른 오류는 던지고 저장 값을 지우지 않는다 |
+| 값 파일 | `Application Support/pickle/` 아래. 폴더에 `NSURLIsExcludedFromBackupKey` 를 건다 |
+| 앱을 지웠다 다시 깔 때 | Keychain 항목은 남으므로, 설치 표시 파일(`pickle/installed`)이 없으면 남은 키를 지우고 새로 만든다 |
+
+시뮬레이터 테스트 실행 파일에서는 Keychain 을 쓸 수 없어(`errSecNotAvailable`) 테스트는 메모리 구현을 쓴다. 실제 Keychain 은 `iosApp` 에 연결한 뒤 확인한다.
 
 ## 라이브러리
 
@@ -304,13 +318,15 @@ androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../r
 
 | 지금 | 아이폰 | 단계 |
 |---|---|---|
-| 로그인 시작에 플랫폼이 없다 | `/auth/start` 가 플랫폼을 받아 `authFlows` 에 저장한다(User-Agent 로 판단하지 않는다) | 7 |
+| 로그인 시작에 플랫폼이 없다 | `GET /auth/start` 의 `platform` 과 `POST /v1/connections/google/start` 의 `platform`(`android`·`ios`)을 `auth_flows`·`connect_flows` 에 저장한다. 없으면 안드로이드다. 로그인 시작은 User-Agent 로 판단하지 않는다 | 7 |
 | 앱으로 넘기는 링크가 `intent://` (로그인 표, 연결 콜백, 초대, 연락처) | Universal Link. 개발용 앱 스킴은 환경값으로 켠 서버만 `<스킴>://<서버 호스트>/app/ticket` 꼴로 내준다 | 7 |
-| `/.well-known/assetlinks.json` | `apple-app-site-association` 과 번들 ID·팀 ID 설정 | 7 |
+| `/.well-known/assetlinks.json` | `apple-app-site-association`(`applinks`·`webcredentials`)과 `IOS_TEAM_ID`·`IOS_BUNDLE_ID` | 7 |
 | — | 보관함 키 옮기기 API, 옮긴 알림·메일 | 10 |
 | 기기 등록이 `fcmToken` 뿐, 푸시는 데이터 전용에 `android` 블록만 | [푸시](#푸시) | 마지막 |
 
-개발용 앱 스킴은 운영에서 켜지 않는다. 켜져 있으면 서버가 시작 로그에 경고한다. 켠 스테이징은 시험 계정만 쓴다.
+브라우저에 뜨는 페이지(`/app/ticket`·`/app/connect`·`/join`·`/add`)는 User-Agent 로 안드로이드와 아이폰을 가린다. 안드로이드에는 `intent://` 링크를, 그 밖의 브라우저에는 버튼 없이 「앱이 있는 휴대폰에서 열어 주세요」를 보인다. 아이폰에는 개발용 앱 스킴 링크를 두고, 스킴이 꺼진 서버는 「앱에서 열기」 버튼이 없다. `/join` 은 APK 받는 곳을 빼고 초대 코드만 보인다.
+
+개발용 앱 스킴은 `IOS_DEV_APP_SCHEME` 에 `-dev` 로 끝나는 스킴 이름을 적어 켠다. 다른 값이면 서버가 시작하지 않는다. 스테이징 compose 의 기본값은 `pickleclone-dev` 이고 앱의 개발 빌드가 같은 값을 쓴다. 개발용 앱 스킴은 운영에서 켜지 않으며, 운영 `.env` 에 값이 있으면 배포가 멈춘다. 켜져 있으면 서버가 시작 로그에 경고한다. 켠 스테이징은 시험 계정만 쓴다.
 
 보관함 노드의 플랫폼 값은 폰이 아니라 노드의 실행 환경이다. 아이폰 앱도 `VAULT_NODE_PLATFORM=local` 을 쓰고 서버 보관함은 바뀌지 않는다.
 
@@ -345,8 +361,8 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 | 넣는 값 | 어디에 | 언제 |
 |---|---|---|
 | 번들 ID, 팀 ID, 서버 주소, 앱 이름 | 앱 빌드 설정 | 늘 |
-| 번들 ID, 팀 ID | 서버 `.env` | Universal Links |
-| 개발용 앱 스킴 켜기 | 서버 `.env` | 무료 계정에서 외부 OIDC 를 쓸 때(개발용, 기본 꺼짐) |
+| 번들 ID, 팀 ID | 서버 `.env` 의 `IOS_BUNDLE_ID`·`IOS_TEAM_ID` | Universal Links |
+| 개발용 앱 스킴 켜기 | 서버 `.env` 의 `IOS_DEV_APP_SCHEME` | 무료 계정에서 외부 OIDC 를 쓸 때(개발용, 기본 꺼짐) |
 | `GoogleService-Info.plist`, APNs 키(Firebase) | 앱 빌드, Firebase | 유료 계정, 푸시 |
 
 | | 무료 Apple 계정(개인 팀) | 유료 계정 |
@@ -366,4 +382,4 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 - `android/build.gradle.kts` 의 `prCheck`·`releaseLint` 는 모듈에 알려진 이름의 lint·테스트 태스크가 없으면 실패한다. KMP 모듈의 태스크 이름(`testAndroidHostTest`, `lintAndroidMain`)을 더한다.
 - `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
 - `pr-check.yml` 의 필요한 잡과 결과 판정, 변경 분류 스크립트, 통과 기록, `release.yml`, `app-cache.yml` 의 경로에 `crypto`·`ui`·`iosApp` 을 더한다.
-- macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계 PR 에서 재고 상한을 정한다. 안드로이드 시간이 얼마나 느는지도 그때 앞뒤를 잰다.
+- macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계에서 잰 `ios` 잡은 캐시가 없을 때 13분, 있을 때 4–8분이고 상한은 20분이다. `app` 잡은 캐시 없이 9분으로 2단계 전(6–9분)과 같은 범위다.

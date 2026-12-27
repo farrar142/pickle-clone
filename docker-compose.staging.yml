@@ -50,6 +50,8 @@ services:
       PHONE_STUB_ALLOW: ${PHONE_STUB_ALLOW:-1}
       PHONE_STUB_TOKEN: ${PHONE_STUB_TOKEN:-}
       DEV_VOICE_ALLOW: ${DEV_VOICE_ALLOW:-1}
+      # 아이폰 시뮬레이터의 외부 OIDC 로그인·연결 콜백(명세 13). 빈 값으로 두면 꺼진다. 운영에는 없다.
+      IOS_DEV_APP_SCHEME: ${IOS_DEV_APP_SCHEME-pickleclone-dev}
       # 내 PC: 스테이징은 모든 시험 사용자에게 켠다(운영 기본값은 비어 있다).
       PC_USER_IDS: ${PC_USER_IDS-*}
       PC_SCREEN_USER_IDS: ${PC_SCREEN_USER_IDS-}

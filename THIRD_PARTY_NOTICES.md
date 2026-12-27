@@ -6,8 +6,8 @@
 
 | 것 | 위치 | 라이선스 | 저작권 |
 |---|---|---|---|
-| Pretendard 글꼴(APK 에도 들어간다) | `android/designsystem/src/main/res/font` | SIL OFL 1.1 ([전문](android/designsystem/src/main/assets/licenses/Pretendard-OFL.txt)) | Copyright (c) 2021, Kil Hyung-jin |
-| Material Symbols·Material Icons 벡터(APK 에도 들어간다) | 앱의 `res/drawable/ic_*.xml` | Apache 2.0 | Google |
+| Pretendard 글꼴(APK 에도 들어간다) | `android/designsystem/src/commonMain/composeResources/font` | SIL OFL 1.1 ([전문](android/designsystem/src/commonMain/composeResources/files/licenses/Pretendard-OFL.txt)) | Copyright (c) 2021, Kil Hyung-jin |
+| Material Symbols·Material Icons 벡터(APK 에도 들어간다) | `android/designsystem/src/commonMain/composeResources/drawable/ic_*.xml`, 앱의 `res/drawable/ic_*.xml` | Apache 2.0 | Google |
 | Gradle Wrapper | `android/gradlew`, `android/gradlew.bat`, `android/gradle/wrapper` | Apache 2.0 | the original authors |
 | Silero VAD 모델 | `server/apps/worker/assets/silero_vad.onnx` | MIT | Copyright (c) 2020-present Silero Team |
 | Archify 가 만든 그림의 틀과 스크립트 | `docs/diagrams/*.html` | Apache 2.0 | Copyright (c) 2026 tt-a1i (Archify), Copyright (c) 2025 Cocoon AI |

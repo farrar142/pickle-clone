@@ -120,19 +120,19 @@ internal fun CallBar(speaker: Boolean, onSpeaker: () -> Unit, muted: Boolean, on
     CallControls(
         listOf(speakerToggle(speaker, onSpeaker), muteToggle(muted, onMute)),
         stringResource(R.string.call_end),
-        R.drawable.ic_call_end,
+        PickleIcons.CallEnd,
         onEnd,
         modifier,
     )
 }
 
 @Composable
-internal fun speakerToggle(on: Boolean, onToggle: () -> Unit) = CallToggle(stringResource(R.string.call_speaker), R.drawable.ic_speaker, on, onToggle)
+internal fun speakerToggle(on: Boolean, onToggle: () -> Unit) = CallToggle(stringResource(R.string.call_speaker), PickleIcons.Speaker, on, onToggle)
 
 @Composable
 internal fun muteToggle(muted: Boolean, onToggle: () -> Unit) = CallToggle(
     stringResource(R.string.call_mute),
-    if (muted) R.drawable.ic_mic_off else PickleIcons.Mic,
+    if (muted) PickleIcons.MicOff else PickleIcons.Mic,
     muted,
     onToggle,
     if (muted) stringResource(R.string.call_muted_state) else null,

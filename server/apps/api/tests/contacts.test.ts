@@ -66,7 +66,7 @@ describe('피클 ID', () => {
   });
 
   it('「앱에서 열기」 페이지', async () => {
-    const res = await h.app.inject({ method: 'GET', url: '/add/ABCDEFGHJK' });
+    const res = await h.app.inject({ method: 'GET', url: '/add/ABCDEFGHJK', headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
     expect(res.body).toContain('intent://pickle.test/add/ABCDEFGHJK#Intent;scheme=https;');
     expect((await h.app.inject({ method: 'GET', url: '/add/%22%3E%3Cscript' })).statusCode).toBe(404);
   });

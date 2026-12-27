@@ -102,6 +102,7 @@ flowchart LR
 ### 흐름과 검증
 
 - `GET /auth/start?provider=<버튼 id>` 는 지금과 같은 꼴이다. 옛 앱이 그대로 붙는다.
+- 아이폰 앱은 `platform=ios` 를 더한다. 개발용 앱 스킴(`IOS_DEV_APP_SCHEME`)을 켠 서버는 콜백을 `<스킴>://<서버 호스트>/app/ticket` 으로, 그 밖에는 `https` 주소로 보낸다([13](13-multiplatform.md#서버에-더할-것)).
 - PKCE(S256)·`state`·`nonce` 는 지금처럼 쓴다. 진행 값(`auth_flows`)에 발급자 이름을 더한다. 콜백은 그 발급자의 token 주소로만 코드를 바꾸고, 콜백 경로의 이름이 진행 값과 다르면 거절한다.
 - discovery 문서의 `issuer` 가 설정값과 같아야 한다. 주소는 모두 HTTPS(개발용 가짜 발급자만 `OIDC_<N>_ALLOW_HTTP=1`).
 - `id_token` 은 서명(RS256·PS256·ES256·EdDSA)·`iss`·`aud`(여러 개면 `azp`)·만료·`nonce` 를 확인한다. client 인증 방식은 discovery 를 따른다.
