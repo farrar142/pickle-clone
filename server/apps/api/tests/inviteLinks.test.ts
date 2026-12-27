@@ -29,7 +29,7 @@ describe('초대 링크', () => {
   let ip = 0;
   const nextIp = () => `198.51.100.${++ip}`;
   const check = (code: string) => h.app.inject({ method: 'POST', url: '/v1/invites/check', payload: { code }, headers: { 'x-forwarded-for': nextIp() } });
-  const join = (code: string, from = nextIp()) => h.app.inject({ url: `/join/${code}`, headers: { 'x-forwarded-for': from } });
+  const join = (code: string, from = nextIp()) => h.app.inject({ url: `/join/${code}`, headers: { 'x-forwarded-for': from, 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
   const inviteId = async (code: string) => (await h.t.db.select().from(invites).where(eq(invites.codeHash, hashInviteCode(code))))[0]!.id;
   const newUserId = async () => (await h.t.db.insert(users).values({}).returning())[0]!.id;
 

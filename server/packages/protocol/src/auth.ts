@@ -2,6 +2,10 @@
 export const LOGIN_METHODS = ['oidc', 'password'] as const;
 export type LoginMethod = (typeof LOGIN_METHODS)[number];
 
+/** 앱이 도는 곳(명세 13). `/auth/start?platform=` 과 연결 시작에 싣는다. 없으면 안드로이드다. */
+export const APP_PLATFORMS = ['android', 'ios'] as const;
+export type AppPlatform = (typeof APP_PLATFORMS)[number];
+
 export interface LoginButton {
   /** `GET /auth/start?provider=<id>` 에 그대로 넣는다. */
   id: string;

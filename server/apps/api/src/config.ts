@@ -28,6 +28,10 @@ export interface Config {
   /** 이 주소에서 온 연결만 프록시로 믿어 X-Forwarded-For 를 따른다(쉼표 목록, loopback·uniquelocal 같은 이름 가능). */
   trustedProxies: string[];
   androidPackage: string;
+  /** 아이폰 앱의 `<팀 ID>.<번들 ID>`. 둘 가운데 하나라도 비면 null 이고 `apple-app-site-association` 이 없다. */
+  iosAppId: string | null;
+  /** 개발용 앱 스킴. null 이면 꺼짐(기본). */
+  iosDevAppScheme: string | null;
   /** `/join` 페이지의 APK 받는 곳. */
   appDownloadUrl: string;
   redisUrl: string;
@@ -114,6 +118,21 @@ function loadLive(env: NodeJS.ProcessEnv): LiveConfig | null {
   };
 }
 
+function loadIosAppId(env: NodeJS.ProcessEnv): string | null {
+  const [team, bundle] = [env.IOS_TEAM_ID?.trim(), env.IOS_BUNDLE_ID?.trim()];
+  if (team && bundle) return `${team}.${bundle}`;
+  if (team || bundle) console.warn(`[api] apple-app-site-association 을 끈다 — 빠진 키: ${team ? 'IOS_BUNDLE_ID' : 'IOS_TEAM_ID'}`);
+  return null;
+}
+
+function loadIosDevAppScheme(env: NodeJS.ProcessEnv): string | null {
+  const scheme = env.IOS_DEV_APP_SCHEME?.trim();
+  if (!scheme) return null;
+  if (!/^[a-z][a-z0-9+.-]*-dev$/.test(scheme)) throw new Error(`환경 변수 IOS_DEV_APP_SCHEME 은 -dev 로 끝나는 앱 전용 스킴이어야 한다: ${scheme}`);
+  console.warn(`[api] 경고: 개발용 앱 스킴 콜백이 켜져 있다(IOS_DEV_APP_SCHEME=${scheme}). 운영에서는 비운다.`);
+  return scheme;
+}
+
 export const isPcUser = (config: Config, userId: string): boolean => config.pcUserIds.includes('*') || config.pcUserIds.includes(userId);
 
 export const isPcScreenUser = (config: Config, userId: string): boolean =>
@@ -146,6 +165,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustedProxies: (env.TRUSTED_PROXIES || 'loopback,uniquelocal').split(',').map((s) => s.trim()).filter(Boolean),
     // App Link(assetlinks·intent)가 가리키는 앱. 틀린 값으로 뜨면 로그인 복귀가 조용히 깨지므로 OAuth 배포에서는 꼭 받는다.
     androidPackage: hasOidc ? required(env, 'ANDROID_PACKAGE') : env.ANDROID_PACKAGE || DEFAULT_ANDROID_PACKAGE,
+    iosAppId: loadIosAppId(env),
+    iosDevAppScheme: loadIosDevAppScheme(env),
     appDownloadUrl: env.APP_DOWNLOAD_URL || 'https://github.com/farrar142/pickle-clone/releases/latest',
     redisUrl: required(env, 'REDIS_URL'),
     live: loadLive(env),

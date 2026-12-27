@@ -258,7 +258,7 @@ describe('로그인 중개', () => {
     it('티켓을 쓰지 않고 「앱에서 열기」 intent 링크만 둔다', async () => {
       const inv = await newInvite();
       const r = await login(h, { challenge: appPair().challenge, sub: sub(), inviteToken: inv.token });
-      const res = await h.app.inject({ method: 'GET', url: `/app/ticket?t=${r.ticket}` });
+      const res = await h.app.inject({ method: 'GET', url: `/app/ticket?t=${r.ticket}`, headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' } });
       expect(res.statusCode).toBe(200);
       expect(res.headers['content-type']).toContain('text/html');
       expect(res.body).toContain('앱에서 열기');

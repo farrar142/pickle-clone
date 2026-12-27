@@ -97,6 +97,8 @@ export const authFlows = pgTable('auth_flows', {
   provider: text('provider'),
   appChallenge: text('app_challenge').notNull(),
   inviteId: uuid('invite_id').references(() => invites.id),
+  /** 앱이 알려 준 플랫폼. 없으면 안드로이드다. */
+  platform: text('platform').$type<'android' | 'ios'>(),
   expiresAt: ts('expires_at').notNull(),
 });
 
@@ -660,6 +662,7 @@ export const connectFlows = pgTable('connect_flows', {
   connectionId: uuid('connection_id').references((): AnyPgColumn => connections.id, { onDelete: 'cascade' }),
   codeVerifier: text('code_verifier').notNull(),
   appChallenge: text('app_challenge').notNull(),
+  platform: text('platform').$type<'android' | 'ios'>(),
   code: text('code'),
   ticket: text('ticket').unique(),
   expiresAt: ts('expires_at').notNull(),
