@@ -313,7 +313,7 @@ stateDiagram-v2
 
 ## 통화
 
-- iOS 의 `CallTransport` 는 `ui` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션 설정은 LiveKit SDK 에 맡기되, 마이크를 켜기 전(연습 전화)에도 귀 쪽 스피커를 쓰도록 통화 동안 녹음 겸 재생 세션을 잡아 두고 방에서 나간 뒤 놓는다. 스피커를 켜면 헤드셋이 있어도 큰 스피커로 낸다. SDK 버전은 `Package.resolved` 로 고정한다.
+- iOS 의 `CallTransport` 는 `protocol` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션 설정은 LiveKit SDK 에 맡기되, 마이크를 켜기 전(연습 전화)에도 귀 쪽 스피커를 쓰도록 통화 동안 녹음 겸 재생 세션을 잡아 두고 방에서 나간 뒤 놓는다. 스피커를 켜면 헤드셋이 있어도 큰 스피커로 낸다. SDK 버전은 `Package.resolved` 로 고정한다.
 - 첫 버전: 앱이 떠 있을 때의 통화와 연습 전화. 걸려 온 연습 전화는 지금처럼 서버 사건(`phone.changed`)으로 받는 화면이 열리므로 푸시 없이 된다.
 - 앱이 꺼졌을 때 울리는 것은 「계정이 생기면」이다.
 - 통화 중 앱을 나가도 이어지는 것은 배경 오디오 모드를 넣고, 실기기 확인은 「계정이 생기면」에서 한다.
@@ -489,4 +489,5 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 - `android/build.gradle.kts` 의 `prCheck`·`releaseLint` 는 모듈에 알려진 이름의 lint·테스트 태스크가 없으면 실패한다. KMP 모듈의 태스크 이름(`testAndroidHostTest`, `lintAndroidMain`)을 더한다.
 - `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
 - `pr-check.yml` 의 필요한 잡과 결과 판정, 변경 분류 스크립트, 통과 기록, `release.yml`, `app-cache.yml` 의 경로에 `crypto`·`ui`·`iosApp` 을 더한다.
+- `ui` 의 iOS 테스트는 만들지 않는 것이 기본이다. Compose 까지 묶는 테스트 바이너리의 K/N 링크가 2~4분 든다. 화면이 아닌 로직은 `protocol`·`vault` 같은 아래 모듈에 두고 거기서 테스트한다. `ui/src` 에 공통·iOS 테스트 소스가 없으면 링크와 실행을 건너뛰고, 생기면 다시 돌린다.
 - macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계에서 잰 `ios` 잡은 캐시가 없을 때 13분, 있을 때 4–8분이고 상한은 20분이다. `app` 잡은 캐시 없이 9분으로 2단계 전(6–9분)과 같은 범위다.
