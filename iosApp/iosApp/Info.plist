@@ -20,6 +20,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>공유한 사진·영상을 사진 앱에 저장해요.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>보관함을 열 때 본인인지 확인해요.</string>
 	<key>PickleServerURL</key>

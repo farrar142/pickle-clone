@@ -40,7 +40,10 @@ class AppStorage(
     }
 
     // 처음 봉인하는 둘이 각자 키를 만들면 먼저 봉인한 값을 열 수 없다.
-    val box: SecretBox = ChaChaBox { keyLock.locked { keyItem.read() ?: randomBytes(32).also(keyItem::write) } }
+    val box: SecretBox = ChaChaBox(::boxKey)
+
+    /** [box] 가 쓰는 32바이트 키의 사본. 쓰고 `fill(0)` 한다. */
+    fun boxKey(): ByteArray = keyLock.locked { keyItem.read() ?: randomBytes(32).also(keyItem::write) }
 
     /** 같은 이름은 같은 객체다. 파일 하나에 잠금이 하나여야 한다. */
     fun file(name: String) = FileStore.at("$directory/$name.json")

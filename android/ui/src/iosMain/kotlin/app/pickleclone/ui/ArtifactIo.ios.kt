@@ -28,14 +28,27 @@ import platform.darwin.NSObject
 
 /** 파일 앱의 내보내기 창. 창은 delegate 를 약하게 잡으므로 이 객체를 화면이 들고 있는다. */
 private class Exporter(private val scope: CoroutineScope) : NSObject(), UIDocumentPickerDelegateProtocol {
+    private var exporting: NSURL? = null
+
     override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
+        discard()
         scope.launch { showNotice(getString(Res.string.artifact_saved)) }
+    }
+
+    override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = discard()
+
+    /** 파일 앱이 사본을 만들었거나 그만뒀으니 임시 파일을 지운다. */
+    @OptIn(ExperimentalForeignApi::class)
+    private fun discard() {
+        exporting?.let { NSFileManager.defaultManager.removeItemAtURL(it, null) }
+        exporting = null
     }
 
     fun export(file: NSURL): Boolean {
         val host = topViewController() ?: return false
         val picker = UIDocumentPickerViewController(forExportingURLs = listOf(file), asCopy = true)
         picker.delegate = this
+        exporting = file
         host.presentViewController(picker, animated = true, completion = null)
         return true
     }
