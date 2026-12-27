@@ -33,6 +33,12 @@ export APP_IMAGE
 # .env 에 값(빈 따옴표·주석 제외)이 있는 키인가.
 has_value() { grep -qE "^$1=[\"']?[^\"'[:space:]#]" "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; }
 
+# 개발용 앱 스킴은 운영에서 켜지 않는다. 값은 찍지 않는다.
+if grep -qE "^[[:space:]]*(export[[:space:]]+)?IOS_DEV_APP_SCHEME[[:space:]]*[=:][[:space:]]*[\"']?[[:space:]]*[^\"'[:space:]#]" "$PICKLE_DEPLOY_DIR/.env" 2>/dev/null; then
+  echo ".env 에 IOS_DEV_APP_SCHEME 값이 있다. 그 줄을 지우고 다시 배포한다" >&2
+  exit 1
+fi
+
 files=(-f "$repo/docker-compose.prod.yml")
 live=()
 turn=()

@@ -65,6 +65,8 @@ node /app/server/apps/api/dist/devImapMain.js    # mock IMAP(DEV_IMAP_ALLOW=1). 
 - 테스트용 쇼핑몰을 `http`·사설 주소로 받으려면 `.env` 에 `FETCH_ALLOW_HOSTS`(`host[:port]`, 쉼표 구분)와 `DEV_FETCH_ALLOW=1` 을 넣고, 아웃바운드 차단의 `LIVE_FW_ALLOW` 에 그 주소를 둔다. 여기 적은 호스트의 `https` 주소는 `http` 로 받고 요청 빈도를 제한하지 않는다(지켜보기의 작업 컴퓨터도 `http` 로 연다). 채팅으로 만드는 지켜보기 주소는 `https` 만 받아서 마련한 방법이다.
 - 자동화 확인은 `AUTOMATIONS_ENABLED=1` 과 `FETCH_ALLOW_HOSTS` 의 `<SHOP_HOST>:8091,<SHOP_SITE_HOST>:8091`(`STAGING_SHOP_URL` 과 같은 host, 그리고 로그인 상태를 두는 쇼핑몰 host) 이 있어야 통과한다. 작업 컴퓨터는 `FETCH_ALLOW_HOSTS` 를 worker 의 `.env` 에서 읽어 같은 host 를 `http` 로 연다. worker 의 `DEV_CLOCK_ALLOW`·`FEATURE_SWEEP_MS` 는 스테이징 compose 의 기본값을 쓴다.
 
+아이폰 시뮬레이터용 개발 앱 스킴은 스테이징 compose 가 `IOS_DEV_APP_SCHEME=pickleclone-dev` 로 켠다(api 시작 로그에 경고가 남는다). 끄려면 `.env` 에 `IOS_DEV_APP_SCHEME=` 를 적는다. 켠 스테이징은 시험 계정만 쓴다.
+
 ## 직접 조작
 
 `-f docker-compose.prod.yml -f docker-compose.live.yml -f docker-compose.voice.yml -f docker-compose.staging.yml` 로 실행한다. live 는 프록시 없이 `http` 로 연다. 방화벽·3478 은 [operations.md](operations.md) 「직접 조작」.

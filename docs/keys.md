@@ -125,6 +125,15 @@ OIDC_MAIN_BUTTONS=main:계속하기
 
 `bash deploy/check-login.sh <.env 경로>` 로 올리기 전에 확인한다. 공급자의 discovery·jwks·token·authorization·버튼 주소까지 요청해 본다. 주소나 비밀값이 틀려도 api 는 시작하고 로그인만 실패하므로 통과하지 않으면 올리지 않는다.
 
+### 아이폰 앱
+
+아이폰 앱을 쓸 때만 적는다. 안드로이드만 쓰는 서버는 모두 비운다.
+
+| 키 | 값 |
+|---|---|
+| `IOS_TEAM_ID` · `IOS_BUNDLE_ID` | Apple Developer 의 팀 ID 와 앱의 번들 ID. 둘 다 적으면 `<PUBLIC_BASE_URL>/.well-known/apple-app-site-association` 이 나온다(Universal Links, 유료 계정) |
+| `IOS_DEV_APP_SCHEME` | 개발용 앱 스킴(`-dev` 로 끝나는 이름). 유료 계정 없이 외부 OIDC 로그인·연결을 쓸 때만 적고 앱 빌드에 같은 값을 넣는다. 시험 계정만 쓰는 서버에서 켠다 |
+
 ### 통화의 LiveKit·TURN·내부 토큰
 
 외부에서 발급받는 것이 아니다. 임의 값을 직접 정한다([직접 조작](operations.md#직접-조작), [통화](operations.md#통화)). 보관소 키는 `start.sh` 가 만든다.
