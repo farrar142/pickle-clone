@@ -149,6 +149,15 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:9000/minio/health/live && exit 0; sleep 1; done
           docker logs minio; exit 1
       - run: pnpm install --frozen-lockfile
+      # 타입 검사의 증분 기록(dist 는 담지 않는다). tsc 가 파일 내용 해시로 다시 볼 것을 고르고, 의존성·설정이 바뀌면 처음부터 본다.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            server/*/*/tsconfig.tsbuildinfo
+            pc/agent/tsconfig.tsbuildinfo
+          key: tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json', 'server/*/*/tsconfig*.json', 'pc/agent/tsconfig*.json') }}-${{ github.sha }}
+          restore-keys: |
+            tsc-${{ hashFiles('pnpm-lock.yaml', 'tsconfig.base.json', 'server/*/*/tsconfig*.json', 'pc/agent/tsconfig*.json') }}-
       - name: lint · typecheck
         run: |
           pnpm lint & lint=$!

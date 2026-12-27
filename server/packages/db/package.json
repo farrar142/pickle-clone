@@ -17,7 +17,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit --incremental",
     "generate": "drizzle-kit generate",
     "test": "sh ../../../scripts/build-deps.sh @pickle/db && vitest run",
     "migrate": "node --env-file-if-exists=../../../.env dist/migrate-cli.js",
