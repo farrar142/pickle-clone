@@ -128,7 +128,7 @@ function loadIosAppId(env: NodeJS.ProcessEnv): string | null {
 function loadIosDevAppScheme(env: NodeJS.ProcessEnv): string | null {
   const scheme = env.IOS_DEV_APP_SCHEME?.trim();
   if (!scheme) return null;
-  if (!/^[a-z][a-z0-9+.-]*$/.test(scheme) || ['http', 'https', 'intent'].includes(scheme)) throw new Error(`환경 변수 IOS_DEV_APP_SCHEME 은 앱 전용 스킴이어야 한다: ${scheme}`);
+  if (!/^[a-z][a-z0-9+.-]*-dev$/.test(scheme)) throw new Error(`환경 변수 IOS_DEV_APP_SCHEME 은 -dev 로 끝나는 앱 전용 스킴이어야 한다: ${scheme}`);
   console.warn(`[api] 경고: 개발용 앱 스킴 콜백이 켜져 있다(IOS_DEV_APP_SCHEME=${scheme}). 운영에서는 비운다.`);
   return scheme;
 }

@@ -13,7 +13,7 @@ import { ApiError, sendError } from '../http.js';
 import { randomToken, s256 } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { isObject, onlyKeys, parseRecord } from '../vaultItems.js';
-import { NO_APP_LINK, openAppPage } from './appTicket.js';
+import { noAppLink, openAppPage } from './appTicket.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
@@ -188,13 +188,14 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const params = new URLSearchParams();
     if (q.t) params.set('t', String(q.t).slice(0, 200));
     if (q.error) params.set('error', String(q.error).slice(0, 50));
-    const href = appHref(config, browserPlatform(req), '/app/connect', params);
+    const platform = browserPlatform(req);
+    const href = appHref(config, platform, '/app/connect', params);
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
       .type('text/html; charset=utf-8')
-      .send(openAppPage(href, q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : NO_APP_LINK));
+      .send(openAppPage(href, q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : noAppLink(platform)));
   });
 
   route('POST', '/v1/connections/google/complete', async (req, reply, userId, sessionId) => {

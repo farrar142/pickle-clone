@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../app.js';
+import type { AppPlatform } from '@pickle/protocol';
 import { appHref, browserPlatform } from '../appLinks.js';
 
 export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -11,8 +12,8 @@ const ERROR_TEXT: Record<string, string> = {
   server_error: '로그인 중 문제가 생겼어요.',
 };
 
-/** 아이폰에서 앱으로 넘길 주소가 없는 페이지의 말. */
-export const NO_APP_LINK = '피클 앱에서 다시 시도해 주세요.';
+/** 앱으로 넘길 버튼이 없는 페이지의 말. */
+export const noAppLink = (platform: AppPlatform | null): string => (platform ? '피클 앱에서 다시 시도해 주세요.' : '앱이 있는 휴대폰에서 열어 주세요.');
 
 /** 「앱에서 열기」 페이지. `href` 가 null 이면 버튼이 없다. `extra` 는 버튼 아래에 붙는 이미 안전한 HTML 이다. */
 export function openAppPage(href: string | null, message = '', extra = ''): string {
@@ -31,8 +32,9 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
     const params = new URLSearchParams();
     if (q.t) params.set('t', q.t.slice(0, 200));
     if (q.error) params.set('error', q.error.slice(0, 50));
-    const href = appHref(config, browserPlatform(req), '/app/ticket', params);
-    const message = q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : NO_APP_LINK;
+    const platform = browserPlatform(req);
+    const href = appHref(config, platform, '/app/ticket', params);
+    const message = q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : noAppLink(platform);
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')

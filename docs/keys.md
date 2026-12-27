@@ -132,7 +132,7 @@ OIDC_MAIN_BUTTONS=main:계속하기
 | 키 | 값 |
 |---|---|
 | `IOS_TEAM_ID` · `IOS_BUNDLE_ID` | Apple Developer 의 팀 ID 와 앱의 번들 ID. 둘 다 적으면 `<PUBLIC_BASE_URL>/.well-known/apple-app-site-association` 이 나온다(Universal Links, 유료 계정) |
-| `IOS_DEV_APP_SCHEME` | 개발용 앱 스킴. 유료 계정 없이 외부 OIDC 로그인·연결을 쓸 때만 적고 앱 빌드에 같은 값을 넣는다. 시험 계정만 쓰는 서버에서 켠다 |
+| `IOS_DEV_APP_SCHEME` | 개발용 앱 스킴(`-dev` 로 끝나는 이름). 유료 계정 없이 외부 OIDC 로그인·연결을 쓸 때만 적고 앱 빌드에 같은 값을 넣는다. 시험 계정만 쓰는 서버에서 켠다 |
 
 ### 통화의 LiveKit·TURN·내부 토큰
 

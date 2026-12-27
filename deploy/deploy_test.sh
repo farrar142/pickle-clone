@@ -120,6 +120,17 @@ fi
 printf '%s=x\n' LIVEKIT_PUBLIC_URL LIVEKIT_API_KEY >"$tmp/dir/.env"
 run '통화의 키가 빠지면 아무것도 바꾸지 않는다' 1 0 ''
 # 컴퓨터 이미지: .env 의 옛 headless 값은 버리고 compose 기본값을, 다른 값은 그대로 둔다
+# 개발용 앱 스킴 값이 있으면 아무것도 바꾸지 않고, 값은 찍지 않는다
+for line in 'IOS_DEV_APP_SCHEME=secretname-dev' 'export IOS_DEV_APP_SCHEME="secretname-dev"' "IOS_DEV_APP_SCHEME = ' secretname-dev'"; do
+  echo "$line" >"$tmp/dir/.env"
+  run "개발용 앱 스킴: $line" 1 0 ''
+  check "값을 찍지 않는다: $line" [ "$(grep -c secretname "$tmp/out")" = 0 ]
+done
+for line in 'IOS_DEV_APP_SCHEME=' 'IOS_DEV_APP_SCHEME=""' 'IOS_DEV_APP_SCHEME= # 비움' '# IOS_DEV_APP_SCHEME=secretname-dev'; do
+  echo "$line" >"$tmp/dir/.env"
+  run "빈 개발용 앱 스킴: $line" 0 8 ''
+done
+
 echo 'COMPUTER_IMAGE=docker.io/onkernel/chromium-headless:old' >"$tmp/dir/.env"
 : >"$tmp/calls.image"
 run '옛 headless 값' 0 8 ''

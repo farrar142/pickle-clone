@@ -6,7 +6,7 @@ import { appHref, browserPlatform } from '../appLinks.js';
 import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
 import { signInviteToken } from '../tokens.js';
-import { escapeHtml, openAppPage } from './appTicket.js';
+import { escapeHtml, noAppLink, openAppPage } from './appTicket.js';
 
 const JOIN_MAX = 30;
 const JOIN_WINDOW_MS = 10 * 60 * 1000;
@@ -62,7 +62,7 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: AppContext): voi
       // APK 는 아이폰에 깔 수 없다.
       const download = platform === 'ios' ? '' : `<a href="${escapeHtml(config.appDownloadUrl)}">앱 받기</a>`;
       const shown = code.match(/.{4}/g)!.join('-');
-      page = openAppPage(href, '', `${download}<p>초대 코드<br><code>${shown}</code></p>`);
+      page = openAppPage(href, platform ? '' : noAppLink(platform), `${download}<p>초대 코드<br><code>${shown}</code></p>`);
     } else {
       page = openAppPage(null, '쓸 수 없는 초대예요');
     }

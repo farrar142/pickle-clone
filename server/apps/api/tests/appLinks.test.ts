@@ -10,6 +10,7 @@ import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV,
 const SCHEME = 'pickleclone-dev';
 const ANDROID = { 'user-agent': 'Mozilla/5.0 (Linux; Android 14)' };
 const IPHONE = { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)' };
+const MAC = { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15' };
 const intent = (path: string, extras = '') => `intent://pickle.test${path}#Intent;scheme=https;package=app.pickleclone.test;${extras}end`;
 
 /** `on` 은 개발용 앱 스킴을 켠 서버, `off` 는 기본 서버다. */
@@ -62,6 +63,16 @@ describe('로그인 콜백', () => {
     expect(r.location).toBe(`${SCHEME}://pickle.test/app/ticket?error=invite_required`);
   });
 
+  it('만료된 ios 흐름은 스킴으로, 스킴을 끈 서버의 ios 오류는 https 로 돌아온다', async () => {
+    const start = (h: Harness, extra = '') => h.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${appPair().challenge}&platform=ios${extra}` });
+    const next = new URL((await start(on)).headers.location as string).searchParams.get('next')!;
+    const state = new URL(decodeURIComponent(next), 'http://x').searchParams.get('state')!;
+    on.clock.now += 601_000;
+    const expired = await on.app.inject({ method: 'GET', url: `/auth/callback?code=c&state=${state}` });
+    expect(expired.headers.location).toBe(`${SCHEME}://pickle.test/app/ticket?error=state_expired`);
+    expect((await start(off, '&invite_token=garbage')).headers.location).toBe('https://pickle.test/app/ticket?error=invite_required');
+  });
+
   it('모르는 platform 은 거절한다', async () => {
     const res = await on.app.inject({ method: 'GET', url: `/auth/start?provider=google&app_challenge=${appPair().challenge}&platform=web` });
     expect(res.statusCode).toBe(400);
@@ -93,6 +104,8 @@ describe('연결 콜백', () => {
     expect(denied.headers.location).toBe(`${SCHEME}://pickle.test/app/connect?error=access_denied`);
     const universal = await callback(off, { state: (await started(off, 'ios')).state, code: 'c' }, IPHONE);
     expect(universal.headers.location).toMatch(/^https:\/\/pickle\.test\/app\/connect\?t=/);
+    const refused = await callback(off, { state: (await started(off, 'ios')).state, error: 'access_denied' }, IPHONE);
+    expect(refused.headers.location).toBe('https://pickle.test/app/connect?error=access_denied');
   });
 
   it('모르는 platform 은 거절한다', async () => {
@@ -128,6 +141,15 @@ describe('브라우저 페이지', () => {
       expect(await page(off, url, IPHONE)).not.toContain('앱에서 열기');
     }
   });
+
+  it('휴대폰인지 알 수 없는 브라우저에는 버튼 없이 안내만 둔다', async () => {
+    const [code] = await issueInvites(on.t.db, 1, 'test');
+    for (const url of ['/app/ticket?t=abc', '/app/connect?t=abc', `/join/${code}`, '/add/ABCDEFGHJK']) {
+      const body = await page(on, url, MAC);
+      expect(body).not.toContain('앱에서 열기');
+      expect(body).toContain('앱이 있는 휴대폰에서 열어 주세요.');
+    }
+  });
 });
 
 describe('설정', () => {
@@ -147,7 +169,7 @@ describe('설정', () => {
     expect(warn).not.toHaveBeenCalled();
     expect(loadConfig({ ...TEST_ENV, IOS_DEV_APP_SCHEME: SCHEME, IOS_TEAM_ID: 'T', IOS_BUNDLE_ID: 'b.id' })).toMatchObject({ iosDevAppScheme: SCHEME, iosAppId: 'T.b.id' });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('IOS_DEV_APP_SCHEME'));
-    for (const bad of ['https', 'My Scheme', 'x://']) expect(() => loadConfig({ ...TEST_ENV, IOS_DEV_APP_SCHEME: bad })).toThrow('IOS_DEV_APP_SCHEME');
+    for (const bad of ['https', 'javascript', 'pickleclone', 'My Scheme-dev', 'x://']) expect(() => loadConfig({ ...TEST_ENV, IOS_DEV_APP_SCHEME: bad })).toThrow('IOS_DEV_APP_SCHEME');
     warn.mockRestore();
   });
 });
