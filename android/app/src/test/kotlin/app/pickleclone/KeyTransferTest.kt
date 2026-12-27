@@ -73,6 +73,9 @@ private class FakeTransfers(fake: FakeServer) {
 
     /** 요청이 서버에서 없어졌다(만료·이미 꺼냄). */
     @Volatile var gone: String? = null
+    var onPut: () -> Unit = {}
+
+    @Volatile var noCancel = false
     val signals = MutableSharedFlow<TransferSignal>(extraBufferCapacity = 16)
     private var made = 0
 
@@ -93,6 +96,7 @@ private class FakeTransfers(fake: FakeServer) {
             path.endsWith("/claim") -> json("""{"model":"새 휴대폰","signedInAt":"2026-01-02T03:04:00Z","differentNetwork":true}""")
             method == "PUT" -> {
                 sealed = request.body.clone().readUtf8()
+                onPut()
                 signal(path.split('/')[1], "sealed")
                 if (lostPuts > 0) {
                     lostPuts--
@@ -103,7 +107,7 @@ private class FakeTransfers(fake: FakeServer) {
             }
             gone != null && path.split('/')[1] == gone -> json("""{"error":{"code":"not_found"}}""", 404)
             method == "GET" -> sealed?.let { json(it) } ?: json("""{"state":"waiting"}""", 202)
-            method == "DELETE" -> MockResponse().setResponseCode(204)
+            method == "DELETE" -> MockResponse().setResponseCode(if (noCancel) 404 else 204)
             else -> null
         }
     }
@@ -270,9 +274,14 @@ class KeyTransferTest {
         // 계속 잃어도 취소가 되면 올라간 것이 없다.
         assertEquals(SendState.Failed(SendFailure.NETWORK), send(lost = 100, taken = false))
         assertEquals(1, deleted().size)
-        // 새 기기가 받아 가 다시 올리기와 취소가 모두 404 다.
-        assertEquals(SendState.Failed(SendFailure.UNCONFIRMED), send(lost = 1, taken = true))
-        assertEquals(2, deleted().size)
+        // 다시 올리기가 404 인데 가져간 기기가 그대로면 만료다.
+        assertEquals(SendState.Failed(SendFailure.ENDED), send(lost = 3, taken = true))
+        // 새 기기가 받아 갔으면 보낸 것이다.
+        transfers.onPut = { node.takenBy = """{"model":"새 휴대폰","at":"t"}""" }
+        assertEquals(SendState.Sent, send(lost = 3, taken = true))
+        // 계속 잃고 취소도 404 면 알 수 없다.
+        transfers.noCancel = true
+        assertEquals(SendState.Failed(SendFailure.UNCONFIRMED), send(lost = 100, taken = false))
         keys.close()
     }
 

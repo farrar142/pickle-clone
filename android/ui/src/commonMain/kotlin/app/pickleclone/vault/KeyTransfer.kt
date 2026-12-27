@@ -346,7 +346,7 @@ class KeySender(
                     }
                     if (ended != null) return@coroutineScope ended
                     _state.value = SendState.Confirm(claim, nearby = true, sending = true)
-                    upload(qr, userId, server.keyId, secret!!).also { sent = it == SendState.Sent }.let { result ->
+                    upload(qr, userId, server, secret!!).also { sent = it == SendState.Sent }.let { result ->
                         if (result != SendState.Failed(SendFailure.UNCONFIRMED)) return@let result
                         // 취소되면 올라간 것이 없다. 취소하지 못하면 새 기기가 이미 받았을 수 있다.
                         claimed = false
@@ -385,7 +385,8 @@ class KeySender(
         result
     }
 
-    private suspend fun upload(qr: TransferQr, userId: String, keyId: String, secret: ByteArray): SendState {
+    private suspend fun upload(qr: TransferQr, userId: String, server: VaultKeyView, secret: ByteArray): SendState {
+        val keyId = server.keyId
         val sealed = withContext(vault.io) {
             var master: ByteArray? = null
             try {
@@ -402,11 +403,17 @@ class KeySender(
         var r = put()
         // 서버는 받은 것과 같은 값의 PUT 을 성공으로 답한다.
         if (r is ApiResult.NetworkError) r = put()
+        // 404 는 만료일 수도, 응답을 잃은 사이(HTTP 클라이언트가 스스로 다시 보낸 때 포함) 새 기기가 받아 간 것일 수도 있다.
+        // 받아 갔으면 서버의 「키를 가져간 기기」가 바뀌어 있다.
+        if ((r as? ApiResult.Failure)?.status == 404) {
+            val now = vault.sessions.authorized { vault.api.overview(it) } as? ApiResult.Ok
+                ?: return SendState.Failed(SendFailure.UNCONFIRMED)
+            return if (now.value.key?.takenBy != server.takenBy) SendState.Sent else SendState.Failed(SendFailure.ENDED)
+        }
         return when {
             r is ApiResult.Ok -> SendState.Sent
             r is ApiResult.Failure && r.error?.code == "key_mismatch" -> SendState.Failed(SendFailure.KEY_DIFFERS)
-            // 404 는 응답을 잃은 사이(HTTP 클라이언트가 스스로 다시 보낸 때 포함) 새 기기가 받아 간 것일 수 있다.
-            r is ApiResult.Failure && r.status != 404 -> SendState.Failed(SendFailure.ENDED)
+            r is ApiResult.Failure -> SendState.Failed(SendFailure.ENDED)
             else -> SendState.Failed(SendFailure.UNCONFIRMED)
         }
     }
