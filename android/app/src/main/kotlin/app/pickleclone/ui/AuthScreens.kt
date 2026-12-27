@@ -1,47 +1,67 @@
 package app.pickleclone.ui
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import app.pickleclone.designsystem.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.R
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import app.pickleclone.UiError
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleDisc
 import app.pickleclone.designsystem.PickleField
+import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
-import app.pickleclone.UiError
+import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.LoginButton
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.error_access_denied
+import app.pickleclone.ui.resources.error_invalid_pickle_name
+import app.pickleclone.ui.resources.error_invalid_profile
+import app.pickleclone.ui.resources.error_invite_closed
+import app.pickleclone.ui.resources.error_invite_invalid
+import app.pickleclone.ui.resources.error_invite_required
+import app.pickleclone.ui.resources.error_invite_used
+import app.pickleclone.ui.resources.error_login_expired
+import app.pickleclone.ui.resources.error_login_failed
+import app.pickleclone.ui.resources.error_network
+import app.pickleclone.ui.resources.error_rate_limited
+import app.pickleclone.ui.resources.error_save_failed
+import app.pickleclone.ui.resources.invite_confirm
+import app.pickleclone.ui.resources.invite_have_account
+import app.pickleclone.ui.resources.invite_hint
+import app.pickleclone.ui.resources.invite_title
+import app.pickleclone.ui.resources.login_back
+import app.pickleclone.ui.resources.login_google
+import app.pickleclone.ui.resources.login_kakao
+import app.pickleclone.ui.resources.login_title
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun errorText(error: UiError): String = stringResource(
     when (error) {
-        UiError.InviteInvalid -> R.string.error_invite_invalid
-        UiError.InviteUsed -> R.string.error_invite_used
-        UiError.InviteClosed -> R.string.error_invite_closed
-        UiError.RateLimited -> R.string.error_rate_limited
-        UiError.Network -> R.string.error_network
-        UiError.InviteRequired -> R.string.error_invite_required
-        UiError.AccessDenied -> R.string.error_access_denied
-        UiError.LoginExpired -> R.string.error_login_expired
-        UiError.LoginFailed -> R.string.error_login_failed
-        UiError.InvalidProfile -> R.string.error_invalid_profile
-        UiError.InvalidPickleName -> R.string.error_invalid_pickle_name
-        UiError.SaveFailed -> R.string.error_save_failed
+        UiError.InviteInvalid -> Res.string.error_invite_invalid
+        UiError.InviteUsed -> Res.string.error_invite_used
+        UiError.InviteClosed -> Res.string.error_invite_closed
+        UiError.RateLimited -> Res.string.error_rate_limited
+        UiError.Network -> Res.string.error_network
+        UiError.InviteRequired -> Res.string.error_invite_required
+        UiError.AccessDenied -> Res.string.error_access_denied
+        UiError.LoginExpired -> Res.string.error_login_expired
+        UiError.LoginFailed -> Res.string.error_login_failed
+        UiError.InvalidProfile -> Res.string.error_invalid_profile
+        UiError.InvalidPickleName -> Res.string.error_invalid_pickle_name
+        UiError.SaveFailed -> Res.string.error_save_failed
     },
 )
 
@@ -64,19 +84,19 @@ fun InviteScreen(error: UiError?, busy: Boolean, onSubmit: (String) -> Unit, onH
     val codeError = shownError?.takeIf { it.isAboutCode() }
     IntroScreen(
         dock = {
-            PickleButton(stringResource(R.string.invite_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
-            PickleButton(stringResource(R.string.invite_have_account), onHaveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
+            PickleButton(stringResource(Res.string.invite_confirm), { submit() }, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank())
+            PickleButton(stringResource(Res.string.invite_have_account), onHaveAccount, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {
         PickleDisc(PickleTheme.sizes.pickleIntro)
-        Text(stringResource(R.string.invite_title), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(Res.string.invite_title), style = MaterialTheme.typography.headlineMedium)
         PickleField(
             value = code,
             onValueChange = {
                 code = it
                 shownError = null
             },
-            label = stringResource(R.string.invite_hint),
+            label = stringResource(Res.string.invite_hint),
             error = codeError?.let { errorText(it) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -93,13 +113,13 @@ fun LoginScreen(error: UiError?, busy: Boolean, onProvider: (String) -> Unit, on
     IntroScreen(
         dock = {
             // 서버의 답이 없으면(옛 서버·읽는 중) 지금의 두 버튼.
-            val shown = buttons ?: listOf(LoginButton("google", stringResource(R.string.login_google)), LoginButton("kakao", stringResource(R.string.login_kakao)))
+            val shown = buttons ?: listOf(LoginButton("google", stringResource(Res.string.login_google)), LoginButton("kakao", stringResource(Res.string.login_kakao)))
             shown.forEach { b -> PickleButton(b.label, { onProvider(b.id) }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy) }
-            PickleButton(stringResource(R.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
+            PickleButton(stringResource(Res.string.login_back), onBack, Modifier.fillMaxWidth(), ButtonKind.Text)
         },
     ) {
         PickleDisc(PickleTheme.sizes.pickleIntro)
-        Text(stringResource(R.string.login_title), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(Res.string.login_title), style = MaterialTheme.typography.headlineMedium)
         ErrorBoxLine(error)
         if (busy) Progress()
     }

@@ -34,6 +34,8 @@ kotlin {
             implementation(project(":crypto"))
             implementation(project(":interpreter"))
             implementation(libs.androidx.activity.compose)
+            implementation(libs.zxing.core)
+            implementation(libs.androidx.browser)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

@@ -12,8 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.ErrorBox
@@ -29,6 +27,18 @@ import app.pickleclone.live.TakeoverAnswer
 import app.pickleclone.protocol.LiveCountdown
 import app.pickleclone.ui.LocalCardArmed
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.takeover_band
+import app.pickleclone.ui.resources.takeover_capped_label
+import app.pickleclone.ui.resources.takeover_continue
+import app.pickleclone.ui.resources.takeover_dismiss
+import app.pickleclone.ui.resources.takeover_done
+import app.pickleclone.ui.resources.takeover_open
+import app.pickleclone.ui.resources.takeover_reason
+import app.pickleclone.ui.resources.takeover_retry
+import app.pickleclone.ui.resources.takeover_send_failed
+import app.pickleclone.ui.resources.takeover_time_label
+import app.pickleclone.ui.resources.takeover_unknown_host
+import app.pickleclone.ui.resources.takeover_warning
 import app.pickleclone.ui.resources.vault_update_app
 import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
@@ -62,11 +72,11 @@ internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCard
         return
     }
     val open = status == "open"
-    StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(R.string.takeover_band) else null) {
+    StatusCard(if (open) CardState.Ask else CardState.Done, band = if (open) stringResource(Res.string.takeover_band) else null) {
         val host = text("host").orEmpty()
         Column {
-            Text(host.ifEmpty { stringResource(R.string.takeover_unknown_host) }, style = MaterialTheme.typography.titleLarge)
-            text("reason")?.let { Text(stringResource(R.string.takeover_reason, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(host.ifEmpty { stringResource(Res.string.takeover_unknown_host) }, style = MaterialTheme.typography.titleLarge)
+            text("reason")?.let { Text(stringResource(Res.string.takeover_reason, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (!open) {
             text("doneText")?.let { ResultLine(if (status == "done") ResultKind.Answered else ResultKind.Declined, it) }
@@ -79,20 +89,20 @@ internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCard
         } else {
             secondsBetween(now, holdUntil)?.let { TimeRow(it, capped = false) }
         }
-        ErrorBox(stringResource(R.string.takeover_warning))
+        ErrorBox(stringResource(Res.string.takeover_warning))
         val answer = actions.answers[requestId]
         val idle = answer == null || answer.failed
         Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             val wide = Modifier.fillMaxWidth()
-            if (opened) PickleButton(stringResource(R.string.takeover_done), { if (armed()) actions.onAnswer(requestId, true) }, wide, enabled = idle && armed())
+            if (opened) PickleButton(stringResource(Res.string.takeover_done), { if (armed()) actions.onAnswer(requestId, true) }, wide, enabled = idle && armed())
             PickleButton(
-                stringResource(if (opened) R.string.takeover_continue else R.string.takeover_open),
+                stringResource(if (opened) Res.string.takeover_continue else Res.string.takeover_open),
                 { if (armed()) actions.onOpen(requestId, host) },
                 wide,
                 if (opened) ButtonKind.Outline else ButtonKind.Primary,
                 enabled = actions.canOpen && idle && armed(),
             )
-            PickleButton(stringResource(R.string.takeover_dismiss), { if (armed()) actions.onAnswer(requestId, false) }, wide, ButtonKind.TextDanger, enabled = idle && armed())
+            PickleButton(stringResource(Res.string.takeover_dismiss), { if (armed()) actions.onAnswer(requestId, false) }, wide, ButtonKind.TextDanger, enabled = idle && armed())
         }
         if (answer?.failed == true) SendFailed(answer.done) { actions.onAnswer(requestId, answer.done) }
     }
@@ -106,7 +116,7 @@ private fun TimeRow(seconds: Long, capped: Boolean) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth().padding(vertical = PickleTheme.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                stringResource(if (capped) R.string.takeover_capped_label else R.string.takeover_time_label),
+                stringResource(if (capped) Res.string.takeover_capped_label else Res.string.takeover_time_label),
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -122,8 +132,8 @@ private fun TimeRow(seconds: Long, capped: Boolean) {
 @Composable
 internal fun SendFailed(done: Boolean, modifier: Modifier = Modifier, onRetry: () -> Unit) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
-        ErrorBox(stringResource(R.string.takeover_send_failed, stringResource(if (done) R.string.takeover_done else R.string.takeover_dismiss)))
-        PickleButton(stringResource(R.string.takeover_retry), onRetry, kind = ButtonKind.Text)
+        ErrorBox(stringResource(Res.string.takeover_send_failed, stringResource(if (done) Res.string.takeover_done else Res.string.takeover_dismiss)))
+        PickleButton(stringResource(Res.string.takeover_retry), onRetry, kind = ButtonKind.Text)
     }
 }
 

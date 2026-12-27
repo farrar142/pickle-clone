@@ -38,14 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.viewinterop.AndroidView
-import app.pickleclone.R
 import app.pickleclone.designsystem.EmptyView
 import app.pickleclone.designsystem.FileName
 import app.pickleclone.designsystem.ListRow
@@ -62,6 +58,25 @@ import app.pickleclone.interpreter.formatBytes
 import app.pickleclone.protocol.ArchiveState
 import app.pickleclone.protocol.Artifact
 import app.pickleclone.protocol.ViewerState
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.archive_artifacts
+import app.pickleclone.ui.resources.archive_empty_artifacts
+import app.pickleclone.ui.resources.archive_empty_media
+import app.pickleclone.ui.resources.archive_media
+import app.pickleclone.ui.resources.artifact_close
+import app.pickleclone.ui.resources.artifact_failed
+import app.pickleclone.ui.resources.artifact_kind_md
+import app.pickleclone.ui.resources.artifact_list_error
+import app.pickleclone.ui.resources.artifact_loading
+import app.pickleclone.ui.resources.artifact_more
+import app.pickleclone.ui.resources.artifact_not_found
+import app.pickleclone.ui.resources.artifact_offline
+import app.pickleclone.ui.resources.artifact_save
+import app.pickleclone.ui.resources.artifact_share
+import app.pickleclone.ui.resources.tab_archive
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 import java.io.ByteArrayInputStream
 
 /** 보관함·md 시트가 화면 밖으로 알리는 일. 화면 시험에서는 기록만 하는 것을 끼운다. */
@@ -81,9 +96,9 @@ fun ArtifactList(state: ArchiveState, actions: ArchiveActions) {
     LaunchedEffect(Unit) { actions.onRefresh() }
     Box(Modifier.fillMaxSize()) {
         when {
-            !state.loaded && state.error -> LoadFailed(stringResource(R.string.artifact_list_error), actions.onRefresh)
+            !state.loaded && state.error -> LoadFailed(stringResource(Res.string.artifact_list_error), actions.onRefresh)
             !state.loaded -> Progress(Modifier.align(Alignment.Center))
-            state.items.isEmpty() -> EmptyView(stringResource(R.string.archive_empty_artifacts))
+            state.items.isEmpty() -> EmptyView(stringResource(Res.string.archive_empty_artifacts))
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = PickleTheme.spacing.sm)) {
                 items(state.shown, key = { it.id }) { a -> ArtifactRow(a, actions) }
                 // 맨 끝에 닿으면 다음 쪽을 받는다.
@@ -112,11 +127,11 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
         trailing = {
             Box {
                 IconButton(onClick = { menu = true }) {
-                    Icon(painterResource(PickleIcons.MoreVert), stringResource(R.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(painterResource(PickleIcons.MoreVert), stringResource(Res.string.artifact_more), Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 PickleMenu(menu, { menu = false }) {
-                    PickleMenuItem(stringResource(R.string.artifact_save), { menu = false; actions.onSave(a) })
-                    PickleMenuItem(stringResource(R.string.artifact_share), { menu = false; actions.onShare(a) })
+                    PickleMenuItem(stringResource(Res.string.artifact_save), { menu = false; actions.onSave(a) })
+                    PickleMenuItem(stringResource(Res.string.artifact_share), { menu = false; actions.onShare(a) })
                 }
             }
         },
@@ -126,7 +141,7 @@ fun ArtifactRow(a: Artifact, actions: ArchiveActions) {
 /** 「MD · 1.2 KB」. 채팅 파일 카드도 같은 글을 쓴다. */
 @Composable
 fun fileSubtitle(a: Artifact): String {
-    val kind = if (a.mime.startsWith("text/markdown") || a.name.endsWith(".md", ignoreCase = true)) stringResource(R.string.artifact_kind_md) else a.mime
+    val kind = if (a.mime.startsWith("text/markdown") || a.name.endsWith(".md", ignoreCase = true)) stringResource(Res.string.artifact_kind_md) else a.mime
     val date = createdLabel(a.createdAt)
     return listOfNotNull(kind, formatBytes(a.size), date).joinToString(" · ")
 }
@@ -158,7 +173,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
             Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.header).padding(horizontal = PickleTheme.spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SheetButton(PickleIcons.Close, stringResource(R.string.artifact_close), actions.onCloseViewer)
+            SheetButton(PickleIcons.Close, stringResource(Res.string.artifact_close), actions.onCloseViewer)
             // 큰 글씨는 단추 사이가 좁아 이름을 머리 아래 줄에 온 폭으로 둔다.
             if (large) {
                 Spacer(Modifier.weight(1f))
@@ -167,8 +182,8 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
             }
             // 내용을 받기 전(불러오는 중·실패)에는 저장·공유를 감춘다: 눌러도 아무 일이 없는 단추를 두지 않는다(S18).
             if (ready) {
-                SheetButton(PickleIcons.Download, stringResource(R.string.artifact_save)) { artifact?.let(actions.onSave) }
-                SheetButton(PickleIcons.Share, stringResource(R.string.artifact_share)) { artifact?.let(actions.onShare) }
+                SheetButton(PickleIcons.Download, stringResource(Res.string.artifact_save)) { artifact?.let(actions.onSave) }
+                SheetButton(PickleIcons.Share, stringResource(Res.string.artifact_share)) { artifact?.let(actions.onShare) }
             }
         }
         if (large) {
@@ -183,10 +198,10 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
                     Alignment.CenterHorizontally,
                 ) {
                     Progress()
-                    Text(stringResource(R.string.artifact_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Text(stringResource(Res.string.artifact_loading), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 }
                 is ViewerState.Failed -> {
-                    val message = stringResource(if (viewer.notFound) R.string.artifact_not_found else if (viewer.offline) R.string.artifact_offline else R.string.artifact_failed)
+                    val message = stringResource(if (viewer.notFound) Res.string.artifact_not_found else if (viewer.offline) Res.string.artifact_offline else Res.string.artifact_failed)
                     LoadFailed(message, if (viewer.notFound) null else ({ actions.onOpen(viewer.artifactId, viewer.name) }))
                 }
                 is ViewerState.Ready -> IsolatedHtml(viewer.html, actions.onOpenLink)
@@ -285,10 +300,10 @@ fun rememberOpenLink(): (String) -> Unit {
 internal fun ArchiveTab(archive: ArchiveState, actions: ArchiveActions) {
     var sub by rememberSaveable { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        TabTitle(R.string.tab_archive)
-        TopTabs(listOf(stringResource(R.string.archive_artifacts), stringResource(R.string.archive_media)), sub, { sub = it })
+        TabTitle(Res.string.tab_archive)
+        TopTabs(listOf(stringResource(Res.string.archive_artifacts), stringResource(Res.string.archive_media)), sub, { sub = it })
         Box(Modifier.weight(1f)) {
-            if (sub == 0) ArtifactList(archive, actions) else EmptyView(stringResource(R.string.archive_empty_media))
+            if (sub == 0) ArtifactList(archive, actions) else EmptyView(stringResource(Res.string.archive_empty_media))
         }
     }
 }

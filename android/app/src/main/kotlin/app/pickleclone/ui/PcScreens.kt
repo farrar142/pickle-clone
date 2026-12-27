@@ -28,7 +28,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -37,7 +37,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import app.pickleclone.R
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.BottomDock
 import app.pickleclone.designsystem.ButtonKind
@@ -68,6 +67,57 @@ import app.pickleclone.ui.peer.QrScanBlocked
 import app.pickleclone.ui.peer.QrScanner
 import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.contact_scan
+import app.pickleclone.ui.resources.devices_last_seen
+import app.pickleclone.ui.resources.pc_add
+import app.pickleclone.ui.resources.pc_add_failed
+import app.pickleclone.ui.resources.pc_apply_level
+import app.pickleclone.ui.resources.pc_apply_message
+import app.pickleclone.ui.resources.pc_apply_title
+import app.pickleclone.ui.resources.pc_code
+import app.pickleclone.ui.resources.pc_code_invalid
+import app.pickleclone.ui.resources.pc_disconnect
+import app.pickleclone.ui.resources.pc_disconnect_failed
+import app.pickleclone.ui.resources.pc_disconnect_message
+import app.pickleclone.ui.resources.pc_disconnect_title
+import app.pickleclone.ui.resources.pc_empty
+import app.pickleclone.ui.resources.pc_exit_code
+import app.pickleclone.ui.resources.pc_history
+import app.pickleclone.ui.resources.pc_history_empty
+import app.pickleclone.ui.resources.pc_history_failed
+import app.pickleclone.ui.resources.pc_level
+import app.pickleclone.ui.resources.pc_level_above
+import app.pickleclone.ui.resources.pc_level_raise
+import app.pickleclone.ui.resources.pc_level_raise_title
+import app.pickleclone.ui.resources.pc_linked
+import app.pickleclone.ui.resources.pc_load_failed
+import app.pickleclone.ui.resources.pc_model_notice
+import app.pickleclone.ui.resources.pc_name
+import app.pickleclone.ui.resources.pc_name_invalid
+import app.pickleclone.ui.resources.pc_name_taken
+import app.pickleclone.ui.resources.pc_not_verified
+import app.pickleclone.ui.resources.pc_offline
+import app.pickleclone.ui.resources.pc_online
+import app.pickleclone.ui.resources.pc_outcome_approved
+import app.pickleclone.ui.resources.pc_outcome_blocked
+import app.pickleclone.ui.resources.pc_outcome_failed
+import app.pickleclone.ui.resources.pc_outcome_ran
+import app.pickleclone.ui.resources.pc_outcome_rejected
+import app.pickleclone.ui.resources.pc_outcome_stopped
+import app.pickleclone.ui.resources.pc_outcome_unknown
+import app.pickleclone.ui.resources.pc_outdated
+import app.pickleclone.ui.resources.pc_qr_other
+import app.pickleclone.ui.resources.pc_rename
+import app.pickleclone.ui.resources.pc_save_failed
+import app.pickleclone.ui.resources.pc_scan_unavailable
+import app.pickleclone.ui.resources.pc_status
+import app.pickleclone.ui.resources.pc_unknown
+import app.pickleclone.ui.resources.permission_always
+import app.pickleclone.ui.resources.permission_answer_failed
+import app.pickleclone.ui.resources.permission_irreversible
+import app.pickleclone.ui.resources.permission_load_error
+import app.pickleclone.ui.resources.permission_needed
+import app.pickleclone.ui.resources.qr_unavailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +126,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import kotlin.coroutines.cancellation.CancellationException
+import org.jetbrains.compose.resources.StringResource
 
 /** 「내 PC」 화면과 상한 확인이 쓰는 것. */
 class PcUi(
@@ -103,7 +154,7 @@ class PcUi(
         approvals[requestId] = PcApproval.Sending
         scope.launch {
             val result = runCatching { approval() }
-            approvals[requestId] = result.fold(::approvalAfter) { PcApproval.Failed(R.string.permission_answer_failed) }
+            approvals[requestId] = result.fold(::approvalAfter) { PcApproval.Failed(Res.string.permission_answer_failed) }
         }
     }
 }
@@ -120,10 +171,10 @@ internal const val PC_LEVEL = "level/"
 
 private const val MAX_PC_NAME = 20
 
-private fun levelName(level: String): Int = when (level) {
-    "ask_irreversible" -> R.string.permission_irreversible
-    "ask_when_needed" -> R.string.permission_needed
-    else -> R.string.permission_always
+private fun levelName(level: String): StringResource = when (level) {
+    "ask_irreversible" -> Res.string.permission_irreversible
+    "ask_when_needed" -> Res.string.permission_needed
+    else -> Res.string.permission_always
 }
 
 /** 목록·추가·상세·허락 수준. [open] 은 [PC_NEW], [PC_LEVEL] 이 붙은 id, 연 PC 의 id 중 하나. */
@@ -141,7 +192,7 @@ internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
     val list = items
     when {
         list == null -> Box(Modifier.fillMaxSize()) {
-            if (failed) LoadFailed(stringResource(R.string.pc_load_failed), { failed = false; attempt++ })
+            if (failed) LoadFailed(stringResource(Res.string.pc_load_failed), { failed = false; attempt++ })
             else Progress(Modifier.align(Alignment.Center))
         }
         open == PC_NEW -> AddPc(ui, list.map { it.name }) { onOpen(null) }
@@ -157,10 +208,10 @@ internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
         }
         else -> LazyColumn(Modifier.fillMaxSize()) {
             // 「연결된 앱」의 연결 구역과 같은 배치: 구역 제목, 빈 상태 한 줄, 바로 아래 추가 버튼.
-            item { SectionTitle(stringResource(R.string.pc_linked)) }
+            item { SectionTitle(stringResource(Res.string.pc_linked)) }
             if (list.isEmpty()) item {
                 Text(
-                    stringResource(R.string.pc_empty),
+                    stringResource(Res.string.pc_empty),
                     Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -168,17 +219,17 @@ internal fun PcPages(ui: PcUi, open: String?, onOpen: (String?) -> Unit) {
             items(list, key = { it.view.id }) { pc ->
                 ListRow(pc.name, detail = connectionText(pc), onClick = { onOpen(pc.view.id) }, trailing = { Chevron() })
             }
-            item { AddButton(stringResource(R.string.pc_add), { onOpen(PC_NEW) }) }
+            item { AddButton(stringResource(Res.string.pc_add), { onOpen(PC_NEW) }) }
         }
     }
 }
 
 @Composable
 private fun connectionText(pc: PcItem): String {
-    if (pc.view.online) return stringResource(R.string.pc_online)
-    val off = stringResource(R.string.pc_offline)
+    if (pc.view.online) return stringResource(Res.string.pc_online)
+    val off = stringResource(Res.string.pc_offline)
     val seen = pc.view.lastSeenAt?.let(::createdLabel) ?: return off
-    return "$off · " + stringResource(R.string.devices_last_seen, seen)
+    return "$off · " + stringResource(Res.string.devices_last_seen, seen)
 }
 
 private fun validName(name: String) = name.isNotEmpty() && name.codePointCount(0, name.length) <= MAX_PC_NAME && name.none { it.isISOControl() }
@@ -188,16 +239,16 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
     var code by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var codeError by remember { mutableStateOf<Int?>(null) }
-    var nameError by remember { mutableStateOf<Int?>(null) }
+    var codeError by remember { mutableStateOf<StringResource?>(null) }
+    var nameError by remember { mutableStateOf<StringResource?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val notVerified = stringResource(R.string.pc_not_verified)
-    val addFailed = stringResource(R.string.pc_add_failed)
+    val notVerified = stringResource(Res.string.pc_not_verified)
+    val addFailed = stringResource(Res.string.pc_add_failed)
 
     val scanner = LocalPairScanner.current
     /** 보일 글과 거기 끼울 까닭. */
-    var scanError by remember { mutableStateOf<Pair<Int, Int?>?>(null) }
+    var scanError by remember { mutableStateOf<Pair<StringResource, StringResource?>?>(null) }
 
     fun scan(with: QrScanner) {
         scanError = null
@@ -207,11 +258,11 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
                 val text = with.scan() ?: return@launch
                 // 채우기만 한다. 추가는 사람이 누른다.
                 val found = pairCodeFromQr(text)
-                if (found == null) scanError = R.string.pc_qr_other to null else code = found
+                if (found == null) scanError = Res.string.pc_qr_other to null else code = found
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                scanError = R.string.pc_scan_unavailable to ((e as? QrScanBlocked)?.reason ?: R.string.qr_unavailable)
+                scanError = Res.string.pc_scan_unavailable to ((e as? QrScanBlocked)?.reason ?: Res.string.qr_unavailable)
             }
         }
     }
@@ -221,8 +272,8 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
         codeError = null
         error = null
         nameError = when {
-            !validName(trimmed) -> R.string.pc_name_invalid
-            trimmed in taken -> R.string.pc_name_taken
+            !validName(trimmed) -> Res.string.pc_name_invalid
+            trimmed in taken -> Res.string.pc_name_taken
             else -> null
         }
         if (nameError != null) return
@@ -230,7 +281,7 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
         scope.launch {
             when (val r = ui.links.add(code, trimmed)) {
                 is PcAdd.Added -> onAdded()
-                PcAdd.BadCode -> codeError = R.string.pc_code_invalid
+                PcAdd.BadCode -> codeError = Res.string.pc_code_invalid
                 PcAdd.NotVerified -> error = notVerified
                 is PcAdd.Refused -> error = r.error?.message?.takeIf { it.isNotBlank() } ?: addFailed
                 PcAdd.Offline -> error = addFailed
@@ -245,18 +296,18 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
             PickleField(
-                code, { code = it; codeError = null }, stringResource(R.string.pc_code),
+                code, { code = it; codeError = null }, stringResource(Res.string.pc_code),
                 error = codeError?.let { stringResource(it) }, enabled = !busy,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
             )
-            scanner?.let { PickleButton(stringResource(R.string.contact_scan), { scan(it) }, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy) }
+            scanner?.let { PickleButton(stringResource(Res.string.contact_scan), { scan(it) }, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy) }
             scanError?.let { (text, why) -> ErrorBox(if (why == null) stringResource(text) else stringResource(text, stringResource(why))) }
-            PickleField(name, { name = it; nameError = null }, stringResource(R.string.pc_name), error = nameError?.let { stringResource(it) }, enabled = !busy)
-            Text(stringResource(R.string.pc_model_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PickleField(name, { name = it; nameError = null }, stringResource(Res.string.pc_name), error = nameError?.let { stringResource(it) }, enabled = !busy)
+            Text(stringResource(Res.string.pc_model_notice), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let { ErrorBox(it) }
         }
         BottomDock {
-            PickleButton(stringResource(R.string.pc_add), ::add, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank() && name.isNotBlank())
+            PickleButton(stringResource(Res.string.pc_add), ::add, Modifier.fillMaxWidth(), enabled = !busy && code.isNotBlank() && name.isNotBlank())
         }
     }
 }
@@ -265,8 +316,8 @@ private fun AddPc(ui: PcUi, taken: List<String>, onAdded: () -> Unit) {
 private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit, onLevel: () -> Unit, onGone: () -> Unit) {
     var name by rememberSaveable(pc.view.id) { mutableStateOf(pc.name) }
     var busy by remember { mutableStateOf(false) }
-    var nameError by remember { mutableStateOf<Int?>(null) }
-    var error by remember { mutableStateOf<Int?>(null) }
+    var nameError by remember { mutableStateOf<StringResource?>(null) }
+    var error by remember { mutableStateOf<StringResource?>(null) }
     var confirming by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val record = pc.record
@@ -284,46 +335,46 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
     fun rename() {
         val trimmed = name.trim()
         nameError = when {
-            !validName(trimmed) -> R.string.pc_name_invalid
-            all.any { it.view.id != pc.view.id && it.name == trimmed } -> R.string.pc_name_taken
+            !validName(trimmed) -> Res.string.pc_name_invalid
+            all.any { it.view.id != pc.view.id && it.name == trimmed } -> Res.string.pc_name_taken
             else -> null
         }
         if (nameError != null) return
-        run { if (ui.links.rename(pc.view.id, trimmed) is ApiResult.Ok) reload() else error = R.string.pc_save_failed }
+        run { if (ui.links.rename(pc.view.id, trimmed) is ApiResult.Ok) reload() else error = Res.string.pc_save_failed }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
-        if (pc.view.outdated) Box(side) { ErrorBox(stringResource(R.string.pc_outdated)) }
-        if (record == null) Box(side) { ErrorBox(stringResource(R.string.pc_unknown)) }
-        SectionTitle(stringResource(R.string.pc_name))
+        if (pc.view.outdated) Box(side) { ErrorBox(stringResource(Res.string.pc_outdated)) }
+        if (record == null) Box(side) { ErrorBox(stringResource(Res.string.pc_unknown)) }
+        SectionTitle(stringResource(Res.string.pc_name))
         Column(side, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm)) {
             PickleField(
-                name, { name = it; nameError = null }, stringResource(R.string.pc_name),
+                name, { name = it; nameError = null }, stringResource(Res.string.pc_name),
                 error = nameError?.let { stringResource(it) }, enabled = !busy, showLabel = false,
             )
-            PickleButton(stringResource(R.string.pc_rename), ::rename, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy && name.trim() != pc.name)
+            PickleButton(stringResource(Res.string.pc_rename), ::rename, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy && name.trim() != pc.name)
         }
-        SectionTitle(stringResource(R.string.pc_status))
+        SectionTitle(stringResource(Res.string.pc_status))
         ListRow(connectionText(pc))
-        if (record != null) ListRow(stringResource(R.string.pc_level), detail = stringResource(levelName(record.level)), onClick = onLevel, trailing = { Chevron() })
+        if (record != null) ListRow(stringResource(Res.string.pc_level), detail = stringResource(levelName(record.level)), onClick = onLevel, trailing = { Chevron() })
         error?.let { Box(side) { ErrorBox(stringResource(it)) } }
         PcAppSection(ui, pc)
         PcCommandHistory(ui, pc.view.id)
         Box(side) {
-            PickleButton(stringResource(R.string.pc_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
+            PickleButton(stringResource(Res.string.pc_disconnect), { confirming = true }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, enabled = !busy)
         }
     }
     if (confirming) {
         PickleConfirmDialog(
-            title = stringResource(R.string.pc_disconnect_title, pc.name),
-            confirm = stringResource(R.string.pc_disconnect),
+            title = stringResource(Res.string.pc_disconnect_title, pc.name),
+            confirm = stringResource(Res.string.pc_disconnect),
             onConfirm = {
                 confirming = false
-                run { if (ui.links.delete(pc.view.id) is ApiResult.Ok) onGone() else error = R.string.pc_disconnect_failed }
+                run { if (ui.links.delete(pc.view.id) is ApiResult.Ok) onGone() else error = Res.string.pc_disconnect_failed }
             },
             onDismiss = { confirming = false },
-            message = stringResource(R.string.pc_disconnect_message),
+            message = stringResource(Res.string.pc_disconnect_message),
             dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
@@ -351,7 +402,7 @@ private fun PcLevel(ui: PcUi, pc: PcItem, current: String, onDone: () -> Unit) {
     val ceiling = overall
     if (ceiling == null) {
         Box(Modifier.fillMaxSize()) {
-            if (failed) LoadFailed(stringResource(R.string.permission_load_error), { failed = false; attempt++ })
+            if (failed) LoadFailed(stringResource(Res.string.permission_load_error), { failed = false; attempt++ })
             else Progress(Modifier.align(Alignment.Center))
         }
         return
@@ -379,23 +430,23 @@ private fun PcLevel(ui: PcUi, pc: PcItem, current: String, onDone: () -> Unit) {
                         else -> choose(level)
                     }
                 },
-                detail = if (allowed) null else stringResource(R.string.pc_level_above),
+                detail = if (allowed) null else stringResource(Res.string.pc_level_above),
                 enabled = allowed,
                 trailing = { RadioButton(selected = selected, onClick = null, enabled = allowed) },
             )
         }
-        if (saveFailed) ErrorBox(stringResource(R.string.pc_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
+        if (saveFailed) ErrorBox(stringResource(Res.string.pc_save_failed), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
     }
     confirming?.let { level ->
         PickleConfirmDialog(
-            title = stringResource(R.string.pc_level_raise_title, pc.name),
-            confirm = stringResource(R.string.pc_level_raise),
+            title = stringResource(Res.string.pc_level_raise_title, pc.name),
+            confirm = stringResource(Res.string.pc_level_raise),
             onConfirm = {
                 confirming = null
                 choose(level)
             },
             onDismiss = { confirming = null },
-            message = stringResource(R.string.pc_apply_message, stringResource(levelName(level))),
+            message = stringResource(Res.string.pc_apply_message, stringResource(levelName(level))),
             dismiss = stringResource(Res.string.cancel),
         )
     }
@@ -409,23 +460,23 @@ private fun PcCommandHistory(ui: PcUi, pcId: String) {
     val current = result ?: return
     if (current is ApiResult.Failure && current.status == 404) return
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
-    SectionTitle(stringResource(R.string.pc_history))
+    SectionTitle(stringResource(Res.string.pc_history))
     if (current !is ApiResult.Ok) {
-        Box(side) { ErrorBox(stringResource(R.string.pc_history_failed)) }
+        Box(side) { ErrorBox(stringResource(Res.string.pc_history_failed)) }
         return
     }
-    if (current.value.isEmpty()) Text(stringResource(R.string.pc_history_empty), side, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (current.value.isEmpty()) Text(stringResource(Res.string.pc_history_empty), side, color = MaterialTheme.colorScheme.onSurfaceVariant)
     for (command in current.value) {
         val (kind, outcome) = when (command.end ?: command.outcome) {
-            "stopped" -> ResultKind.Declined to R.string.pc_outcome_stopped
-            "unknown" -> ResultKind.Failed to R.string.pc_outcome_unknown
-            "rejected" -> ResultKind.Declined to R.string.pc_outcome_rejected
-            "blocked" -> ResultKind.Declined to R.string.pc_outcome_blocked
-            "failed" -> ResultKind.Failed to R.string.pc_outcome_failed
-            "approved" -> ResultKind.Succeeded to R.string.pc_outcome_approved
-            else -> ResultKind.Succeeded to R.string.pc_outcome_ran
+            "stopped" -> ResultKind.Declined to Res.string.pc_outcome_stopped
+            "unknown" -> ResultKind.Failed to Res.string.pc_outcome_unknown
+            "rejected" -> ResultKind.Declined to Res.string.pc_outcome_rejected
+            "blocked" -> ResultKind.Declined to Res.string.pc_outcome_blocked
+            "failed" -> ResultKind.Failed to Res.string.pc_outcome_failed
+            "approved" -> ResultKind.Succeeded to Res.string.pc_outcome_approved
+            else -> ResultKind.Succeeded to Res.string.pc_outcome_ran
         }
-        val exit = command.exitCode?.takeIf { it != 0 }?.let { stringResource(R.string.pc_exit_code, it) }
+        val exit = command.exitCode?.takeIf { it != 0 }?.let { stringResource(Res.string.pc_exit_code, it) }
         val whenText = createdLabel(command.createdAt)
         Column(side, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
             ResultLine(kind, listOfNotNull(command.statusText ?: stringResource(outcome), exit, whenText).joinToString(" · "))
@@ -453,8 +504,8 @@ internal fun PcCapHost(ui: PcUi) {
     }
     val (pcs, level) = ask ?: return
     PickleConfirmDialog(
-        title = stringResource(R.string.pc_apply_title, pcs.joinToString(", ") { "「${it.name}」" }),
-        confirm = stringResource(R.string.pc_apply_level),
+        title = stringResource(Res.string.pc_apply_title, pcs.joinToString(", ") { "「${it.name}」" }),
+        confirm = stringResource(Res.string.pc_apply_level),
         onConfirm = {
             ask = null
             // 못 보내면 다음에 앱을 열 때 다시 묻는다.
@@ -464,7 +515,7 @@ internal fun PcCapHost(ui: PcUi) {
             ask = null
             ui.links.decline(pcs, level)
         },
-        message = stringResource(R.string.pc_apply_message, stringResource(levelName(level))),
+        message = stringResource(Res.string.pc_apply_message, stringResource(levelName(level))),
         dismiss = stringResource(Res.string.cancel),
     )
 }

@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +21,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.LoadFailed
@@ -38,6 +34,28 @@ import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.designsystem.TopTabs
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.permission_always
+import app.pickleclone.ui.resources.permission_always_description
+import app.pickleclone.ui.resources.permission_applied
+import app.pickleclone.ui.resources.permission_apply
+import app.pickleclone.ui.resources.permission_apply_error
+import app.pickleclone.ui.resources.permission_in_use
+import app.pickleclone.ui.resources.permission_irreversible
+import app.pickleclone.ui.resources.permission_irreversible_description
+import app.pickleclone.ui.resources.permission_load_error
+import app.pickleclone.ui.resources.permission_needed
+import app.pickleclone.ui.resources.permission_needed_description
+import app.pickleclone.ui.resources.permission_step_high
+import app.pickleclone.ui.resources.permission_step_low
+import app.pickleclone.ui.resources.permission_step_middle
+import app.pickleclone.ui.resources.permission_talk
+import app.pickleclone.ui.resources.permission_talk_note
+import app.pickleclone.ui.resources.permission_talk_title
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.StringResource
 
 /** 권한 설정이 서버와 주고받는 것. */
 class PermissionUi(
@@ -50,10 +68,10 @@ class PermissionUi(
 )
 
 /** 칸 순서와 문구(둘째 조각 명세 §2). */
-private enum class Level(val wire: String, val step: Int, val title: Int, val description: Int) {
-    Low("ask_always", R.string.permission_step_low, R.string.permission_always, R.string.permission_always_description),
-    Middle("ask_irreversible", R.string.permission_step_middle, R.string.permission_irreversible, R.string.permission_irreversible_description),
-    High("ask_when_needed", R.string.permission_step_high, R.string.permission_needed, R.string.permission_needed_description),
+private enum class Level(val wire: String, val step: StringResource, val title: StringResource, val description: StringResource) {
+    Low("ask_always", Res.string.permission_step_low, Res.string.permission_always, Res.string.permission_always_description),
+    Middle("ask_irreversible", Res.string.permission_step_middle, Res.string.permission_irreversible, Res.string.permission_irreversible_description),
+    High("ask_when_needed", Res.string.permission_step_high, Res.string.permission_needed, Res.string.permission_needed_description),
 }
 
 @Composable
@@ -77,7 +95,7 @@ internal fun PermissionScreen(pickleName: String, ui: PermissionUi, onTalk: () -
     val now = current
     if (now == null) {
         if (loadFailed) {
-            LoadFailed(stringResource(R.string.permission_load_error), { attempt++ })
+            LoadFailed(stringResource(Res.string.permission_load_error), { attempt++ })
         } else {
             Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
         }
@@ -95,7 +113,7 @@ internal fun PermissionScreen(pickleName: String, ui: PermissionUi, onTalk: () -
                 applyFailed = false
             },
             marked = saved.ordinal,
-            mark = stringResource(R.string.permission_in_use),
+            mark = stringResource(Res.string.permission_in_use),
         )
         Column(
             Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal),
@@ -103,12 +121,12 @@ internal fun PermissionScreen(pickleName: String, ui: PermissionUi, onTalk: () -
         ) {
             Text(stringResource(level.title), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(stringResource(level.description), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (applyFailed) ErrorBox(stringResource(R.string.permission_apply_error, stringResource(saved.step)))
+            if (applyFailed) ErrorBox(stringResource(Res.string.permission_apply_error, stringResource(saved.step)))
             if (level.wire == now) {
-                ResultLine(ResultKind.Succeeded, stringResource(R.string.permission_applied))
+                ResultLine(ResultKind.Succeeded, stringResource(Res.string.permission_applied))
             } else {
                 PickleButton(
-                    stringResource(R.string.permission_apply, pickleName),
+                    stringResource(Res.string.permission_apply, pickleName),
                     {
                         applying = true
                         applyFailed = false
@@ -127,13 +145,13 @@ internal fun PermissionScreen(pickleName: String, ui: PermissionUi, onTalk: () -
                 )
             }
         }
-        SectionTitle(stringResource(R.string.permission_talk_title))
+        SectionTitle(stringResource(Res.string.permission_talk_title))
         Column(
             Modifier.fillMaxWidth().padding(PickleTheme.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
-            Text(stringResource(R.string.permission_talk_note, pickleName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            PickleButton(stringResource(R.string.permission_talk, pickleName), onTalk, Modifier.fillMaxWidth(), ButtonKind.Outline)
+            Text(stringResource(Res.string.permission_talk_note, pickleName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PickleButton(stringResource(Res.string.permission_talk, pickleName), onTalk, Modifier.fillMaxWidth(), ButtonKind.Outline)
         }
     }
 }

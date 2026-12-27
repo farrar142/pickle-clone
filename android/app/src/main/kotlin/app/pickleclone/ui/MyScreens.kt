@@ -29,12 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.ErrorBox
@@ -57,31 +56,81 @@ import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.KnownByPickle
 import app.pickleclone.ui.proactive.connectPageTitle
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.account_login
 import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.devices_app_version
+import app.pickleclone.ui.resources.devices_current
+import app.pickleclone.ui.resources.devices_error
+import app.pickleclone.ui.resources.devices_in_use
+import app.pickleclone.ui.resources.devices_last_seen
+import app.pickleclone.ui.resources.devices_sign_out
+import app.pickleclone.ui.resources.devices_sign_out_confirm
+import app.pickleclone.ui.resources.devices_sign_out_message
+import app.pickleclone.ui.resources.devices_sign_out_named
+import app.pickleclone.ui.resources.devices_unknown
+import app.pickleclone.ui.resources.my_account
+import app.pickleclone.ui.resources.my_blocked
+import app.pickleclone.ui.resources.my_connected_apps
+import app.pickleclone.ui.resources.my_devices
+import app.pickleclone.ui.resources.my_display
+import app.pickleclone.ui.resources.my_facts
+import app.pickleclone.ui.resources.my_language
+import app.pickleclone.ui.resources.my_limit_reset
+import app.pickleclone.ui.resources.my_never
+import app.pickleclone.ui.resources.my_notifications
+import app.pickleclone.ui.resources.my_payment
+import app.pickleclone.ui.resources.my_pcs
+import app.pickleclone.ui.resources.my_permission
+import app.pickleclone.ui.resources.my_privacy
+import app.pickleclone.ui.resources.my_secrets
+import app.pickleclone.ui.resources.my_section_account
+import app.pickleclone.ui.resources.my_section_connect
+import app.pickleclone.ui.resources.my_section_guard
+import app.pickleclone.ui.resources.my_section_upcoming
+import app.pickleclone.ui.resources.my_support
+import app.pickleclone.ui.resources.my_terms
+import app.pickleclone.ui.resources.my_usage_limit
+import app.pickleclone.ui.resources.my_visibility
+import app.pickleclone.ui.resources.my_widget
+import app.pickleclone.ui.resources.notifications_device_off
+import app.pickleclone.ui.resources.notifications_error
+import app.pickleclone.ui.resources.notifications_peer
+import app.pickleclone.ui.resources.notifications_save_error
+import app.pickleclone.ui.resources.notifications_task_done
+import app.pickleclone.ui.resources.pc_add
+import app.pickleclone.ui.resources.pc_level_title
+import app.pickleclone.ui.resources.pc_settings
+import app.pickleclone.ui.resources.privacy_body
+import app.pickleclone.ui.resources.privacy_title
+import app.pickleclone.ui.resources.sign_out
+import app.pickleclone.ui.resources.tab_my
+import app.pickleclone.ui.resources.terms_body
+import app.pickleclone.ui.resources.vault_apps_title
 import app.pickleclone.ui.resources.vault_card_add
 import app.pickleclone.ui.resources.vault_log_title
 import app.pickleclone.ui.resources.vault_secret_add
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.StringResource
 
 /** 나의 피클에서 들어가는 화면. */
-private enum class MyPage(val title: Int, val parent: MyPage? = null) {
-    Privacy(R.string.my_privacy),
-    Permission(R.string.my_permission),
-    Account(R.string.my_account),
-    Notifications(R.string.my_notifications),
-    Devices(R.string.my_devices, Account),
-    Login(R.string.account_login, Account),
-    Terms(R.string.my_terms, Privacy),
-    PrivacyPolicy(R.string.privacy_title, Privacy),
-    ConnectedApps(R.string.vault_apps_title),
-    Payments(R.string.my_payment),
-    Secrets(R.string.my_secrets),
-    Never(R.string.my_never),
-    Facts(R.string.my_facts),
-    Blocked(R.string.my_blocked),
-    Pcs(R.string.my_pcs),
+private enum class MyPage(val title: StringResource, val parent: MyPage? = null) {
+    Privacy(Res.string.my_privacy),
+    Permission(Res.string.my_permission),
+    Account(Res.string.my_account),
+    Notifications(Res.string.my_notifications),
+    Devices(Res.string.my_devices, Account),
+    Login(Res.string.account_login, Account),
+    Terms(Res.string.my_terms, Privacy),
+    PrivacyPolicy(Res.string.privacy_title, Privacy),
+    ConnectedApps(Res.string.vault_apps_title),
+    Payments(Res.string.my_payment),
+    Secrets(Res.string.my_secrets),
+    Never(Res.string.my_never),
+    Facts(Res.string.my_facts),
+    Blocked(Res.string.my_blocked),
+    Pcs(Res.string.my_pcs),
 }
 
 /** 금고가 있어야 열리는 화면. */
@@ -103,35 +152,35 @@ class NotificationSetting(
 )
 
 /** 구역과 줄 순서는 명세 02 「나의 피클 탭」. */
-private val MY_SECTIONS: List<Pair<Int, List<Pair<Int, MyPage>>>> = listOf(
-    R.string.my_section_connect to listOf(
-        R.string.my_connected_apps to MyPage.ConnectedApps,
-        R.string.my_payment to MyPage.Payments,
-        R.string.my_secrets to MyPage.Secrets,
-        R.string.my_pcs to MyPage.Pcs,
+private val MY_SECTIONS: List<Pair<StringResource, List<Pair<StringResource, MyPage>>>> = listOf(
+    Res.string.my_section_connect to listOf(
+        Res.string.my_connected_apps to MyPage.ConnectedApps,
+        Res.string.my_payment to MyPage.Payments,
+        Res.string.my_secrets to MyPage.Secrets,
+        Res.string.my_pcs to MyPage.Pcs,
     ),
-    R.string.my_section_guard to listOf(
-        R.string.my_permission to MyPage.Permission,
-        R.string.my_facts to MyPage.Facts,
-        R.string.my_never to MyPage.Never,
-        R.string.my_blocked to MyPage.Blocked,
+    Res.string.my_section_guard to listOf(
+        Res.string.my_permission to MyPage.Permission,
+        Res.string.my_facts to MyPage.Facts,
+        Res.string.my_never to MyPage.Never,
+        Res.string.my_blocked to MyPage.Blocked,
     ),
-    R.string.my_section_account to listOf(
-        R.string.my_account to MyPage.Account,
-        R.string.my_notifications to MyPage.Notifications,
-        R.string.my_privacy to MyPage.Privacy,
+    Res.string.my_section_account to listOf(
+        Res.string.my_account to MyPage.Account,
+        Res.string.my_notifications to MyPage.Notifications,
+        Res.string.my_privacy to MyPage.Privacy,
     ),
 )
 
 /** 아직 기능이 없는 것. 줄로 두지 않고 한 문단으로 적는다. */
 private val MY_UPCOMING = listOf(
-    R.string.my_usage_limit,
-    R.string.my_limit_reset,
-    R.string.my_visibility,
-    R.string.my_display,
-    R.string.my_widget,
-    R.string.my_language,
-    R.string.my_support,
+    Res.string.my_usage_limit,
+    Res.string.my_limit_reset,
+    Res.string.my_visibility,
+    Res.string.my_display,
+    Res.string.my_widget,
+    Res.string.my_language,
+    Res.string.my_support,
 )
 
 const val MY_CHEVRON_TAG = "my-chevron"
@@ -192,9 +241,9 @@ fun MyTab(
         }
         else -> SubPage(
             when {
-                p == MyPage.Pcs && editing == PC_NEW -> stringResource(R.string.pc_add)
-                p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(R.string.pc_level_title)
-                p == MyPage.Pcs && editing != null -> stringResource(R.string.pc_settings)
+                p == MyPage.Pcs && editing == PC_NEW -> stringResource(Res.string.pc_add)
+                p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(Res.string.pc_level_title)
+                p == MyPage.Pcs && editing != null -> stringResource(Res.string.pc_settings)
                 p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(Res.string.vault_log_title)
                 p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
                 p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)
@@ -205,14 +254,14 @@ fun MyTab(
             onBack = { back() }) {
             when (p) {
                 MyPage.Account -> {
-                    MyRow(stringResource(R.string.my_devices)) { page = MyPage.Devices }
+                    MyRow(stringResource(Res.string.my_devices)) { page = MyPage.Devices }
                     if (account != null) {
                         val status = account.login.state.collectAsState().value.status
                         LaunchedEffect(account) { account.login.refresh() }
                         if (status != null) {
                             val few = status.email != null && status.recoveryCodesLeft <= FEW_RECOVERY_CODES
                             ListRow(
-                                stringResource(R.string.account_login),
+                                stringResource(Res.string.account_login),
                                 below = if (few) ({ FewCodesBadge(status.recoveryCodesLeft) }) else null,
                                 onClick = { page = MyPage.Login },
                                 trailing = { Chevron() },
@@ -223,11 +272,11 @@ fun MyTab(
                 MyPage.Login -> if (account != null) AccountLoginPage(account)
                 MyPage.Devices -> DeviceList(loadDevices, onSignOut)
                 MyPage.Privacy -> {
-                    MyRow(stringResource(R.string.my_terms)) { page = MyPage.Terms }
-                    MyRow(stringResource(R.string.privacy_title)) { page = MyPage.PrivacyPolicy }
+                    MyRow(stringResource(Res.string.my_terms)) { page = MyPage.Terms }
+                    MyRow(stringResource(Res.string.privacy_title)) { page = MyPage.PrivacyPolicy }
                 }
-                MyPage.Terms -> Document(R.string.terms_body)
-                MyPage.PrivacyPolicy -> Document(R.string.privacy_body)
+                MyPage.Terms -> Document(Res.string.terms_body)
+                MyPage.PrivacyPolicy -> Document(Res.string.privacy_body)
                 MyPage.Notifications -> NotificationPage(notifications)
                 MyPage.Permission -> PermissionScreen(pickleName, permission, onTalk)
                 MyPage.ConnectedApps -> if (vault != null) ConnectedApps(vault, editing) { editing = it }
@@ -246,7 +295,7 @@ fun MyTab(
 @Composable
 private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        TabTitle(R.string.tab_my)
+        TabTitle(Res.string.tab_my)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             for ((section, rows) in MY_SECTIONS) {
                 SectionTitle(stringResource(section))
@@ -256,7 +305,7 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
                     MyRow(stringResource(label), if (open) ({ onOpen(row) }) else null)
                 }
             }
-            SectionTitle(stringResource(R.string.my_section_upcoming))
+            SectionTitle(stringResource(Res.string.my_section_upcoming))
             val upcoming = MY_UPCOMING.map { stringResource(it) }.joinToString(" · ")
             Text(
                 upcoming,
@@ -288,7 +337,7 @@ private fun MyRow(label: String, onClick: (() -> Unit)?) {
 
 /** 앱에 넣어 둔 문서. 서버를 부르지 않아 오프라인에서도 열린다. */
 @Composable
-private fun Document(body: Int) {
+private fun Document(body: StringResource) {
     Text(
         stringResource(body),
         style = MaterialTheme.typography.bodyMedium,
@@ -317,7 +366,7 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
     // 되돌릴 수 없는 동작이라 다른 줄과 떨어뜨린다. 목록을 못 받아도 로그아웃은 할 수 있다.
     val signOut: @Composable () -> Unit = {
         PickleButton(
-            if (current != null) stringResource(R.string.devices_sign_out_named, current) else stringResource(R.string.devices_sign_out),
+            if (current != null) stringResource(Res.string.devices_sign_out_named, current) else stringResource(Res.string.devices_sign_out),
             { confirming = true },
             Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.lg),
             kind = ButtonKind.TextDanger,
@@ -331,7 +380,7 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
         else -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (s == DevicesState.Failed) {
-                    LoadFailed(stringResource(R.string.devices_error), { attempt++ })
+                    LoadFailed(stringResource(Res.string.devices_error), { attempt++ })
                 } else {
                     Progress(Modifier.align(Alignment.Center))
                 }
@@ -341,9 +390,9 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
     }
     if (confirming) {
         PickleConfirmDialog(
-            title = stringResource(R.string.devices_sign_out_confirm),
-            message = stringResource(R.string.devices_sign_out_message),
-            confirm = stringResource(R.string.sign_out),
+            title = stringResource(Res.string.devices_sign_out_confirm),
+            message = stringResource(Res.string.devices_sign_out_message),
+            confirm = stringResource(Res.string.sign_out),
             onConfirm = { confirming = false; onSignOut() },
             onDismiss = { confirming = false },
             dismiss = stringResource(Res.string.cancel),
@@ -359,13 +408,13 @@ private fun DeviceRow(d: LoggedInDevice) {
         Column(Modifier.fillMaxWidth().heightIn(min = PickleTheme.sizes.row).padding(vertical = PickleTheme.spacing.sm)) {
             // 큰 글씨·좁은 화면에서 「이 기기」는 눌려 깨지지 않고 다음 줄로 간다.
             FlowRow(horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm), itemVerticalAlignment = Alignment.CenterVertically) {
-                Text(d.model ?: stringResource(R.string.devices_unknown), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                if (d.current) Text(stringResource(R.string.devices_current), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(d.model ?: stringResource(Res.string.devices_unknown), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                if (d.current) Text(stringResource(Res.string.devices_current), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val details = listOfNotNull(
-                d.appVersion?.let { stringResource(R.string.devices_app_version, it) },
-                if (d.current) stringResource(R.string.devices_in_use)
-                else d.lastSeenAt?.let(::createdLabel)?.let { stringResource(R.string.devices_last_seen, it) },
+                d.appVersion?.let { stringResource(Res.string.devices_app_version, it) },
+                if (d.current) stringResource(Res.string.devices_in_use)
+                else d.lastSeenAt?.let(::createdLabel)?.let { stringResource(Res.string.devices_last_seen, it) },
             )
             if (details.isNotEmpty()) {
                 Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -393,10 +442,10 @@ private fun NotificationPage(setting: NotificationSetting) {
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             SettingState.Loading -> Progress(Modifier.align(Alignment.Center))
-            SettingState.Failed -> LoadFailed(stringResource(R.string.notifications_error), { attempt++ })
+            SettingState.Failed -> LoadFailed(stringResource(Res.string.notifications_error), { attempt++ })
             is SettingState.Loaded -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                NotificationSwitch(R.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save)
-                s.peer?.let { NotificationSwitch(R.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer) }
+                NotificationSwitch(Res.string.notifications_task_done, NotificationKind.TaskDone, s.on, setting.save)
+                s.peer?.let { NotificationSwitch(Res.string.notifications_peer, NotificationKind.Peer, it, setting.savePeer) }
             }
         }
     }
@@ -404,7 +453,7 @@ private fun NotificationPage(setting: NotificationSetting) {
 
 /** 누르면 바로 저장하고, 실패하면 이전 값으로 돌린다. 기기에서 막힌 알림은 누르면 그것을 푸는 설정을 연다. */
 @Composable
-private fun NotificationSwitch(label: Int, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean) {
+private fun NotificationSwitch(label: StringResource, kind: NotificationKind, initial: Boolean, save: suspend (Boolean) -> Boolean) {
     val notifier = LocalNotifier.current
     var block by remember { mutableStateOf(notifier.unblock(kind)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { block = notifier.unblock(kind) }
@@ -415,7 +464,7 @@ private fun NotificationSwitch(label: Int, kind: NotificationKind, initial: Bool
     block?.let { settings ->
         ListRow(
             stringResource(label),
-            detail = stringResource(R.string.notifications_device_off),
+            detail = stringResource(Res.string.notifications_device_off),
             onClick = settings,
             trailing = { Chevron() },
         )
@@ -439,5 +488,5 @@ private fun NotificationSwitch(label: Int, kind: NotificationKind, initial: Bool
         },
         enabled = !saving,
     )
-    if (failed) ErrorBox(stringResource(R.string.notifications_save_error), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
+    if (failed) ErrorBox(stringResource(Res.string.notifications_save_error), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.md))
 }

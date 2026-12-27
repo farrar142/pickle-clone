@@ -9,15 +9,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import app.pickleclone.EmailError
 import app.pickleclone.EmailStep
 import app.pickleclone.LoginWays
-import app.pickleclone.R
 import app.pickleclone.Screen
 import app.pickleclone.SignInView
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.signInView
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.error_login_failed
+import app.pickleclone.ui.resources.error_network
+import app.pickleclone.ui.resources.login_ways_failed
+import org.jetbrains.compose.resources.stringResource
 
 /** 로그인 전의 화면이 부르는 동작. 컨트롤러는 루트가 잇는다. */
 class SignInActions(
@@ -70,7 +73,7 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
     when (signInView(ways, invite != null)) {
         SignInView.Failed -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                LoadFailed(stringResource(R.string.login_ways_failed), actions.retryLoginWays)
+                LoadFailed(stringResource(Res.string.login_ways_failed), actions.retryLoginWays)
             }
         }
         SignInView.Invite -> InviteScreen(
@@ -101,4 +104,4 @@ fun SignIn(screen: Screen, ways: LoginWays, actions: SignInActions) {
 
 @Composable
 private fun emailErrorText(error: EmailError): String =
-    error.message?.ifEmpty { null } ?: stringResource(if (error.message == null) R.string.error_network else R.string.error_login_failed)
+    error.message?.ifEmpty { null } ?: stringResource(if (error.message == null) Res.string.error_network else Res.string.error_login_failed)

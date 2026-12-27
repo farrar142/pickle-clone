@@ -11,8 +11,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.CodeBlock
@@ -32,6 +30,62 @@ import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.PcTab
 import app.pickleclone.protocol.canonicalJson
 import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.card_band_permission
+import app.pickleclone.ui.resources.pc_card_approve
+import app.pickleclone.ui.resources.pc_card_close_lost
+import app.pickleclone.ui.resources.pc_card_close_tabs
+import app.pickleclone.ui.resources.pc_card_closed
+import app.pickleclone.ui.resources.pc_card_delete
+import app.pickleclone.ui.resources.pc_card_deny
+import app.pickleclone.ui.resources.pc_card_expired
+import app.pickleclone.ui.resources.pc_card_info
+import app.pickleclone.ui.resources.pc_card_list
+import app.pickleclone.ui.resources.pc_card_open
+import app.pickleclone.ui.resources.pc_card_other
+import app.pickleclone.ui.resources.pc_card_read
+import app.pickleclone.ui.resources.pc_card_read_all
+import app.pickleclone.ui.resources.pc_card_release
+import app.pickleclone.ui.resources.pc_card_run
+import app.pickleclone.ui.resources.pc_card_search
+import app.pickleclone.ui.resources.pc_card_send
+import app.pickleclone.ui.resources.pc_card_update
+import app.pickleclone.ui.resources.pc_card_use_tab
+import app.pickleclone.ui.resources.pc_card_write
+import app.pickleclone.ui.resources.pc_explain
+import app.pickleclone.ui.resources.pc_field_append
+import app.pickleclone.ui.resources.pc_field_command
+import app.pickleclone.ui.resources.pc_field_content
+import app.pickleclone.ui.resources.pc_field_cwd
+import app.pickleclone.ui.resources.pc_field_folder
+import app.pickleclone.ui.resources.pc_field_path
+import app.pickleclone.ui.resources.pc_field_ref
+import app.pickleclone.ui.resources.pc_field_submit
+import app.pickleclone.ui.resources.pc_field_text
+import app.pickleclone.ui.resources.pc_field_timeout
+import app.pickleclone.ui.resources.pc_field_url
+import app.pickleclone.ui.resources.pc_reason_admin
+import app.pickleclone.ui.resources.pc_reason_close_tabs
+import app.pickleclone.ui.resources.pc_reason_delete
+import app.pickleclone.ui.resources.pc_reason_executable
+import app.pickleclone.ui.resources.pc_reason_install
+import app.pickleclone.ui.resources.pc_reason_link
+import app.pickleclone.ui.resources.pc_reason_local_address
+import app.pickleclone.ui.resources.pc_reason_new_site
+import app.pickleclone.ui.resources.pc_reason_other
+import app.pickleclone.ui.resources.pc_reason_overwrite
+import app.pickleclone.ui.resources.pc_reason_pay
+import app.pickleclone.ui.resources.pc_reason_screen_app
+import app.pickleclone.ui.resources.pc_reason_send
+import app.pickleclone.ui.resources.pc_reason_settings
+import app.pickleclone.ui.resources.pc_reason_tainted
+import app.pickleclone.ui.resources.pc_reason_unclassified
+import app.pickleclone.ui.resources.pc_reason_unnamed
+import app.pickleclone.ui.resources.pc_reason_use_tab
+import app.pickleclone.ui.resources.pc_tab_untitled
+import app.pickleclone.ui.resources.pc_unknown
+import app.pickleclone.ui.resources.permission_answer_failed
+import app.pickleclone.ui.resources.permission_answer_sending
+import app.pickleclone.ui.resources.permission_answer_unconfirmed
 import app.pickleclone.ui.resources.permission_answer_waiting
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,6 +94,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
+import org.jetbrains.compose.resources.StringResource
 
 /** 카드 상태의 `pc`: 폰이 서명할 값 그대로(명세 08 §8). */
 internal data class PcRequest(val statement: ApprovalStatement, val input: JsonObject, val reasons: List<String>, val explain: String?)
@@ -100,46 +155,46 @@ internal fun pcInputFields(input: JsonObject): List<Pair<String, String>> =
             key to (text ?: runCatching { canonicalJson(value) }.getOrDefault(value.toString()))
         }
 
-private fun fieldName(key: String): Int? = when (key) {
-    "command" -> R.string.pc_field_command
-    "path" -> R.string.pc_field_path
-    "url" -> R.string.pc_field_url
-    "ref" -> R.string.pc_field_ref
-    "text" -> R.string.pc_field_text
-    "content" -> R.string.pc_field_content
-    "submit" -> R.string.pc_field_submit
-    "append" -> R.string.pc_field_append
-    "cwd" -> R.string.pc_field_cwd
-    "timeout" -> R.string.pc_field_timeout
+private fun fieldName(key: String): StringResource? = when (key) {
+    "command" -> Res.string.pc_field_command
+    "path" -> Res.string.pc_field_path
+    "url" -> Res.string.pc_field_url
+    "ref" -> Res.string.pc_field_ref
+    "text" -> Res.string.pc_field_text
+    "content" -> Res.string.pc_field_content
+    "submit" -> Res.string.pc_field_submit
+    "append" -> Res.string.pc_field_append
+    "cwd" -> Res.string.pc_field_cwd
+    "timeout" -> Res.string.pc_field_timeout
     else -> null
 }
 
-private fun reasonName(reason: String): Int = when (reason) {
-    "delete" -> R.string.pc_reason_delete
-    "overwrite" -> R.string.pc_reason_overwrite
-    "install" -> R.string.pc_reason_install
-    "settings" -> R.string.pc_reason_settings
-    "admin" -> R.string.pc_reason_admin
-    "tainted" -> R.string.pc_reason_tainted
-    "unclassified" -> R.string.pc_reason_unclassified
-    "executable" -> R.string.pc_reason_executable
-    "new_site" -> R.string.pc_reason_new_site
-    "local_address" -> R.string.pc_reason_local_address
-    "use_tab" -> R.string.pc_reason_use_tab
-    "close_tabs" -> R.string.pc_reason_close_tabs
-    "screen_app" -> R.string.pc_reason_screen_app
-    "send" -> R.string.pc_reason_send
-    "pay" -> R.string.pc_reason_pay
-    "link" -> R.string.pc_reason_link
-    "unnamed" -> R.string.pc_reason_unnamed
-    else -> R.string.pc_reason_other
+private fun reasonName(reason: String): StringResource = when (reason) {
+    "delete" -> Res.string.pc_reason_delete
+    "overwrite" -> Res.string.pc_reason_overwrite
+    "install" -> Res.string.pc_reason_install
+    "settings" -> Res.string.pc_reason_settings
+    "admin" -> Res.string.pc_reason_admin
+    "tainted" -> Res.string.pc_reason_tainted
+    "unclassified" -> Res.string.pc_reason_unclassified
+    "executable" -> Res.string.pc_reason_executable
+    "new_site" -> Res.string.pc_reason_new_site
+    "local_address" -> Res.string.pc_reason_local_address
+    "use_tab" -> Res.string.pc_reason_use_tab
+    "close_tabs" -> Res.string.pc_reason_close_tabs
+    "screen_app" -> Res.string.pc_reason_screen_app
+    "send" -> Res.string.pc_reason_send
+    "pay" -> Res.string.pc_reason_pay
+    "link" -> Res.string.pc_reason_link
+    "unnamed" -> Res.string.pc_reason_unnamed
+    else -> Res.string.pc_reason_other
 }
 
 /** 서명에 묶이는 도구([ApprovalStatement.tool])의 카드 제목. 이 앱이 모르는 도구면 null 이고 허락할 수 없다. */
-private fun titleFor(statement: ApprovalStatement): Int? = if (statement.targets != null) {
+private fun titleFor(statement: ApprovalStatement): StringResource? = if (statement.targets != null) {
     when (statement.tool) {
-        "browser_close_tabs" -> R.string.pc_card_close_tabs
-        "browser_use_tab", "browser_click", "browser_type", "browser_read", "browser_screenshot" -> R.string.pc_card_use_tab
+        "browser_close_tabs" -> Res.string.pc_card_close_tabs
+        "browser_use_tab", "browser_click", "browser_type", "browser_read", "browser_screenshot" -> Res.string.pc_card_use_tab
         else -> null
     }
 } else if (statement.tool in TAB_TOOLS) {
@@ -148,17 +203,17 @@ private fun titleFor(statement: ApprovalStatement): Int? = if (statement.targets
     titleFor(statement.tool)
 }
 
-private fun titleFor(tool: String): Int? = when (tool) {
-    "pc_run" -> R.string.pc_card_run
-    "pc_write" -> R.string.pc_card_write
-    "pc_delete" -> R.string.pc_card_delete
-    "pc_list" -> R.string.pc_card_list
-    "pc_read" -> R.string.pc_card_read
-    "pc_search" -> R.string.pc_card_search
-    "pc_info" -> R.string.pc_card_info
-    "pc_send_file" -> R.string.pc_card_send
+private fun titleFor(tool: String): StringResource? = when (tool) {
+    "pc_run" -> Res.string.pc_card_run
+    "pc_write" -> Res.string.pc_card_write
+    "pc_delete" -> Res.string.pc_card_delete
+    "pc_list" -> Res.string.pc_card_list
+    "pc_read" -> Res.string.pc_card_read
+    "pc_search" -> Res.string.pc_card_search
+    "pc_info" -> Res.string.pc_card_info
+    "pc_send_file" -> Res.string.pc_card_send
     // 브라우저 단계에서 묻는 것은 열려던 주소다.
-    "browser_open", "browser_click", "browser_type", "browser_read", "browser_screenshot" -> R.string.pc_card_open
+    "browser_open", "browser_click", "browser_type", "browser_read", "browser_screenshot" -> Res.string.pc_card_open
     else -> null
 }
 
@@ -193,21 +248,21 @@ internal fun PcCommandCard(
         pcId = request?.statement?.pcId,
         expiresAt = request?.statement?.expiresAt,
         title = request?.let { titleFor(it.statement) },
-        approve = R.string.pc_card_approve,
+        approve = Res.string.pc_card_approve,
         seenAll = fields.all { seen[it.first] == true },
-        notice = R.string.pc_card_release.takeIf { request?.statement?.outside != null },
+        notice = Res.string.pc_card_release.takeIf { request?.statement?.outside != null },
         onApprove = { id -> request?.let { ui?.approve(id, it) } },
     ) { open ->
         // 「level」은 값 없이는 뜻이 없어 보이지 않는다(명세 08 §15 의 까닭 목록에도 없다).
         PcReasons(request?.reasons.orEmpty())
         request?.statement?.targets?.let { PcTabList(it) }
-        if (open && request?.statement?.tool == "browser_close_tabs") Text(stringResource(R.string.pc_card_close_lost), style = MaterialTheme.typography.bodyMedium)
+        if (open && request?.statement?.tool == "browser_close_tabs") Text(stringResource(Res.string.pc_card_close_lost), style = MaterialTheme.typography.bodyMedium)
         for ((key, value) in fields) {
-            val label = if (key == "folder") stringResource(R.string.pc_field_folder) else fieldName(key)?.let { stringResource(it) } ?: revealText(key).text
+            val label = if (key == "folder") stringResource(Res.string.pc_field_folder) else fieldName(key)?.let { stringResource(it) } ?: revealText(key).text
             PcValue(label) { CodeBlock(value, onSeenEnd = { seen[key] = true }) }
         }
         request?.explain?.let { explain ->
-            QuoteBlock(stringResource(R.string.pc_explain)) { Text(revealText(explain).text, style = MaterialTheme.typography.bodyMedium) }
+            QuoteBlock(stringResource(Res.string.pc_explain)) { Text(revealText(explain).text, style = MaterialTheme.typography.bodyMedium) }
         }
     }
 }
@@ -244,12 +299,12 @@ internal fun PcAskCard(
     onDeny: () -> Unit,
     pcId: String?,
     expiresAt: Long?,
-    title: Int?,
-    approve: Int,
+    title: StringResource?,
+    approve: StringResource,
     seenAll: Boolean,
     onApprove: (String) -> Unit,
-    notice: Int? = null,
-    blocked: Int? = null,
+    notice: StringResource? = null,
+    blocked: StringResource? = null,
     ready: Boolean = true,
     body: @Composable ColumnScope.(open: Boolean) -> Unit,
 ) {
@@ -267,9 +322,9 @@ internal fun PcAskCard(
         else -> CardState.Ask
     }
 
-    StatusCard(state, modifier, if (state == CardState.Ask) stringResource(R.string.card_band_permission) else null) {
+    StatusCard(state, modifier, if (state == CardState.Ask) stringResource(Res.string.card_band_permission) else null) {
         val name = record?.name?.let { "「$it」" } ?: "PC "
-        Text(stringResource(title ?: R.string.pc_card_other, name), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(title ?: Res.string.pc_card_other, name), style = MaterialTheme.typography.titleMedium)
         body(open)
         if (!open) {
             val kind = if (card.text("result") == "no") ResultKind.Declined else ResultKind.Answered
@@ -281,33 +336,33 @@ internal fun PcAskCard(
             ResultLine(
                 if (unconfirmed) ResultKind.Failed else ResultKind.Waiting,
                 when {
-                    unconfirmed -> stringResource(R.string.permission_answer_unconfirmed)
+                    unconfirmed -> stringResource(Res.string.permission_answer_unconfirmed)
                     sent == PcApproval.Sent || requestId in chat.answerReceived -> stringResource(Res.string.permission_answer_waiting)
-                    else -> stringResource(R.string.permission_answer_sending)
+                    else -> stringResource(Res.string.permission_answer_sending)
                 },
             )
             return@StatusCard
         }
         if (requestId == null) return@StatusCard
         val error = when {
-            title == null -> R.string.pc_card_update
-            record == null -> R.string.pc_unknown
-            expired -> R.string.pc_card_expired
+            title == null -> Res.string.pc_card_update
+            record == null -> Res.string.pc_unknown
+            expired -> Res.string.pc_card_expired
             else -> blocked ?: (sent as? PcApproval.Failed)?.message
         }
         error?.let { ErrorBox(stringResource(it)) }
-        if (requestId in chat.answerFailed) ResultLine(ResultKind.Failed, stringResource(R.string.permission_answer_failed))
+        if (requestId in chat.answerFailed) ResultLine(ResultKind.Failed, stringResource(Res.string.permission_answer_failed))
         val idle = armed() && sent != PcApproval.Sending && requestId !in chat.answering
         val deny = { if (armed()) onDeny() }
         if (ui == null || title == null || record == null || expired || blocked != null) {
-            PickleButton(stringResource(R.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
+            PickleButton(stringResource(Res.string.pc_card_deny), deny, kind = ButtonKind.Outline, enabled = idle)
         } else {
             notice?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-            if (!seenAll) Text(stringResource(R.string.pc_card_read_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!seenAll) Text(stringResource(Res.string.pc_card_read_all), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             DecisionButtons(
                 approve = stringResource(approve),
                 onApprove = { if (armed()) onApprove(requestId) },
-                reject = stringResource(R.string.pc_card_deny),
+                reject = stringResource(Res.string.pc_card_deny),
                 onReject = deny,
                 enabled = idle,
                 approveEnabled = seenAll && ready,
@@ -323,7 +378,7 @@ private fun PcTabList(tabs: List<PcTab>) {
         for (tab in tabs) {
             Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
                 val title = tab.title.replace(Regex("[\\s\\u0085\\u2028\\u2029]+"), " ").trim()
-                Text(if (title.isEmpty()) stringResource(R.string.pc_tab_untitled) else revealText(title).text, style = MaterialTheme.typography.bodyLarge)
+                Text(if (title.isEmpty()) stringResource(Res.string.pc_tab_untitled) else revealText(title).text, style = MaterialTheme.typography.bodyLarge)
                 if (tab.url.isNotEmpty()) Text(revealText(tab.url).text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -335,14 +390,14 @@ private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive
 internal sealed interface PcApproval {
     data object Sending : PcApproval
     data object Sent : PcApproval
-    data class Failed(val message: Int) : PcApproval
+    data class Failed(val message: StringResource) : PcApproval
 }
 
 internal fun <T> approvalAfter(result: ApiResult<T>): PcApproval = when {
     result is ApiResult.Ok -> PcApproval.Sent
-    result is ApiResult.Failure && result.status == 409 -> PcApproval.Failed(R.string.pc_card_closed)
-    result is ApiResult.Failure && result.status == 403 -> PcApproval.Failed(R.string.pc_unknown)
-    else -> PcApproval.Failed(R.string.permission_answer_failed)
+    result is ApiResult.Failure && result.status == 409 -> PcApproval.Failed(Res.string.pc_card_closed)
+    result is ApiResult.Failure && result.status == 403 -> PcApproval.Failed(Res.string.pc_unknown)
+    else -> PcApproval.Failed(Res.string.permission_answer_failed)
 }
 
 /** 꺼진 PC 를 기다리는 카드. 그만두기만 있어 채운 버튼이 아니라 보조 버튼이다. */

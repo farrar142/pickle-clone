@@ -9,27 +9,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
-import app.pickleclone.designsystem.Text
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import app.pickleclone.R
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.Text
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.chat_typing
+import org.jetbrains.compose.resources.stringResource
 
 /** 피클 쪽 말풍선 자리의 입력 중 표시. 점 셋이 차례로 밝아진다. */
 @Composable
 internal fun TypingBubble() {
-    val label = stringResource(R.string.chat_typing)
+    val label = stringResource(Res.string.chat_typing)
     val dim = PickleTheme.alpha.pending
     val transition = rememberInfiniteTransition(label = "typing")
     Column(verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xs)) {

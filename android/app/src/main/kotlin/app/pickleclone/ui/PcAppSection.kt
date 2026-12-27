@@ -15,9 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.PickleButton
@@ -33,6 +30,19 @@ import app.pickleclone.protocol.PcApp
 import app.pickleclone.protocol.PcAppList
 import app.pickleclone.protocol.PcItem
 import app.pickleclone.protocol.PcRevoke
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.pc_app_no_publisher
+import app.pickleclone.ui.resources.pc_app_revoke
+import app.pickleclone.ui.resources.pc_app_revoke_failed
+import app.pickleclone.ui.resources.pc_app_revoke_pending
+import app.pickleclone.ui.resources.pc_app_revoke_unverified
+import app.pickleclone.ui.resources.pc_app_revoked
+import app.pickleclone.ui.resources.pc_apps
+import app.pickleclone.ui.resources.pc_apps_empty
+import app.pickleclone.ui.resources.pc_apps_failed
+import app.pickleclone.ui.resources.pc_apps_offline
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /** 그 PC 에서 다루도록 허락한 프로그램(명세 10 §5). 목록을 모르거나 기능이 꺼진 서버(404)에서는 구역째 없다. */
 @Composable
@@ -45,15 +55,15 @@ internal fun PcAppSection(ui: PcUi, pc: PcItem) {
     if (current is ApiResult.Failure && current.status == 404) return
     val side = Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    SectionTitle(stringResource(R.string.pc_apps))
+    SectionTitle(stringResource(Res.string.pc_apps))
     if (current !is ApiResult.Ok) {
-        Box(side) { ErrorBox(stringResource(R.string.pc_apps_failed)) }
+        Box(side) { ErrorBox(stringResource(Res.string.pc_apps_failed)) }
         return
     }
     val list = current.value
     when {
-        !list.online -> Text(stringResource(R.string.pc_apps_offline), side, color = muted)
-        list.items.isEmpty() -> Text(stringResource(R.string.pc_apps_empty), side, color = muted)
+        !list.online -> Text(stringResource(Res.string.pc_apps_offline), side, color = muted)
+        list.items.isEmpty() -> Text(stringResource(Res.string.pc_apps_empty), side, color = muted)
     }
     for (app in list.items) {
         // 값이 null 이면 보내는 중이다.
@@ -70,15 +80,15 @@ private fun PcAppRow(app: PcApp, revoke: PcRevoke?, busy: Boolean, modifier: Mod
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier, verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.xxs)) {
         Text(revealText(app.name).text, style = MaterialTheme.typography.bodyLarge)
-        Text(if (app.publisher.isEmpty()) stringResource(R.string.pc_app_no_publisher) else revealText(app.publisher).text, style = MaterialTheme.typography.bodySmall, color = muted)
+        Text(if (app.publisher.isEmpty()) stringResource(Res.string.pc_app_no_publisher) else revealText(app.publisher).text, style = MaterialTheme.typography.bodySmall, color = muted)
         if (app.location.isNotEmpty()) Text(breakAtSeparators(revealText(app.location)).text, style = MaterialTheme.typography.bodySmall, color = muted)
         when (revoke) {
-            PcRevoke.Revoked -> ResultLine(ResultKind.Succeeded, stringResource(R.string.pc_app_revoked))
-            PcRevoke.Pending -> ResultLine(ResultKind.Waiting, stringResource(R.string.pc_app_revoke_pending))
+            PcRevoke.Revoked -> ResultLine(ResultKind.Succeeded, stringResource(Res.string.pc_app_revoked))
+            PcRevoke.Pending -> ResultLine(ResultKind.Waiting, stringResource(Res.string.pc_app_revoke_pending))
             else -> {
-                if (revoke == PcRevoke.Unverified) ResultLine(ResultKind.Failed, stringResource(R.string.pc_app_revoke_unverified))
-                if (revoke == PcRevoke.Failed) ResultLine(ResultKind.Failed, stringResource(R.string.pc_app_revoke_failed))
-                PickleButton(stringResource(R.string.pc_app_revoke), onRevoke, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy)
+                if (revoke == PcRevoke.Unverified) ResultLine(ResultKind.Failed, stringResource(Res.string.pc_app_revoke_unverified))
+                if (revoke == PcRevoke.Failed) ResultLine(ResultKind.Failed, stringResource(Res.string.pc_app_revoke_failed))
+                PickleButton(stringResource(Res.string.pc_app_revoke), onRevoke, Modifier.fillMaxWidth(), ButtonKind.Outline, enabled = !busy)
             }
         }
     }

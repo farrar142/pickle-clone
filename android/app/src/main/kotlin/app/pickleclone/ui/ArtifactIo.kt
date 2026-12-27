@@ -13,13 +13,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
-import java.io.File
+import app.pickleclone.protocol.ArchiveEngine
+import app.pickleclone.protocol.Artifact
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.artifact_failed
+import app.pickleclone.ui.resources.artifact_save_failed
+import app.pickleclone.ui.resources.artifact_saved
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import app.pickleclone.R
-import app.pickleclone.protocol.ArchiveEngine
-import app.pickleclone.protocol.Artifact
+import java.io.File
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.getString
 
 private const val MD_MIME = "text/markdown"
 
@@ -43,7 +48,7 @@ fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
     val scope = rememberCoroutineScope()
     val openLink = rememberOpenLink()
     var saving by remember { mutableStateOf<Artifact?>(null) }
-    val toast = { id: Int -> Toast.makeText(context, id, Toast.LENGTH_SHORT).show() }
+    val toast: suspend (StringResource) -> Unit = { Toast.makeText(context, getString(it), Toast.LENGTH_SHORT).show() }
     val saver = rememberLauncherForActivityResult(CreateArtifact { saving?.mime }) { uri ->
         val a = saving
         saving = null
@@ -52,7 +57,7 @@ fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
             val ok = archive.download(a.id)?.let { bytes ->
                 runCatching { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } != null } }.getOrDefault(false)
             } ?: false
-            toast(if (ok) R.string.artifact_saved else R.string.artifact_save_failed)
+            toast(if (ok) Res.string.artifact_saved else Res.string.artifact_save_failed)
         }
     }
     return remember(archive, openLink) {
@@ -69,7 +74,7 @@ fun rememberArchiveActions(archive: ArchiveEngine): ArchiveActions {
                 scope.launch {
                     val bytes = archive.download(a.id)
                     if (bytes == null) {
-                        toast(R.string.artifact_failed)
+                        toast(Res.string.artifact_failed)
                         return@launch
                     }
                     val file = withContext(Dispatchers.IO) { writeShareFile(context, a.name, bytes) }

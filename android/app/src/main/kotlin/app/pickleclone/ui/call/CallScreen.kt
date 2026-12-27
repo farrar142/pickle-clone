@@ -1,5 +1,7 @@
 package app.pickleclone.ui.call
 
+import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.res.stringResource as androidStringResource
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
@@ -32,11 +34,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.pickleclone.R
 import app.pickleclone.call.CallController
 import app.pickleclone.call.CallNotice
@@ -46,10 +46,35 @@ import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CallControls
 import app.pickleclone.designsystem.CallToggle
 import app.pickleclone.designsystem.PickleButton
-import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleDisc
+import app.pickleclone.designsystem.PickleIcons
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.call_busy
+import app.pickleclone.ui.resources.call_close
+import app.pickleclone.ui.resources.call_collapse
+import app.pickleclone.ui.resources.call_connecting
+import app.pickleclone.ui.resources.call_ended
+import app.pickleclone.ui.resources.call_ended_lost
+import app.pickleclone.ui.resources.call_ended_max_length
+import app.pickleclone.ui.resources.call_ended_model_stall
+import app.pickleclone.ui.resources.call_ended_not_joined
+import app.pickleclone.ui.resources.call_ended_phone
+import app.pickleclone.ui.resources.call_ended_restart
+import app.pickleclone.ui.resources.call_ended_silence
+import app.pickleclone.ui.resources.call_ended_voice_unavailable
+import app.pickleclone.ui.resources.call_failed
+import app.pickleclone.ui.resources.call_mic_denied
+import app.pickleclone.ui.resources.call_mute
+import app.pickleclone.ui.resources.call_muted_state
+import app.pickleclone.ui.resources.call_open_settings
+import app.pickleclone.ui.resources.call_practice_active
+import app.pickleclone.ui.resources.call_rate_limited
+import app.pickleclone.ui.resources.call_reconnecting
+import app.pickleclone.ui.resources.call_speaker
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.StringResource
 
 /** 통화가 있으면 앱 위에 통화 화면이나 끝난 까닭을 띄운다. */
 @Composable
@@ -83,7 +108,7 @@ internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMu
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.sm)) {
-                PickleButton(stringResource(R.string.call_collapse), onCollapse, kind = ButtonKind.Text)
+                PickleButton(stringResource(Res.string.call_collapse), onCollapse, kind = ButtonKind.Text)
             }
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -100,8 +125,8 @@ internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMu
                 )
                 Text(
                     when (ui.phase) {
-                        CallPhase.Connecting -> stringResource(R.string.call_connecting)
-                        CallPhase.Reconnecting -> stringResource(R.string.call_reconnecting)
+                        CallPhase.Connecting -> stringResource(Res.string.call_connecting)
+                        CallPhase.Reconnecting -> stringResource(Res.string.call_reconnecting)
                         else -> elapsed(ui.activeSince, now)
                     },
                     style = MaterialTheme.typography.bodyLarge,
@@ -119,7 +144,7 @@ internal fun CallScreen(ui: CallUi, now: () -> Long, onSpeaker: () -> Unit, onMu
 internal fun CallBar(speaker: Boolean, onSpeaker: () -> Unit, muted: Boolean, onMute: () -> Unit, onEnd: () -> Unit, modifier: Modifier = Modifier) {
     CallControls(
         listOf(speakerToggle(speaker, onSpeaker), muteToggle(muted, onMute)),
-        stringResource(R.string.call_end),
+        androidStringResource(R.string.call_end),
         PickleIcons.CallEnd,
         onEnd,
         modifier,
@@ -127,15 +152,15 @@ internal fun CallBar(speaker: Boolean, onSpeaker: () -> Unit, muted: Boolean, on
 }
 
 @Composable
-internal fun speakerToggle(on: Boolean, onToggle: () -> Unit) = CallToggle(stringResource(R.string.call_speaker), PickleIcons.Speaker, on, onToggle)
+internal fun speakerToggle(on: Boolean, onToggle: () -> Unit) = CallToggle(stringResource(Res.string.call_speaker), PickleIcons.Speaker, on, onToggle)
 
 @Composable
 internal fun muteToggle(muted: Boolean, onToggle: () -> Unit) = CallToggle(
-    stringResource(R.string.call_mute),
+    stringResource(Res.string.call_mute),
     if (muted) PickleIcons.MicOff else PickleIcons.Mic,
     muted,
     onToggle,
-    if (muted) stringResource(R.string.call_muted_state) else null,
+    if (muted) stringResource(Res.string.call_muted_state) else null,
 )
 
 @Composable
@@ -168,8 +193,8 @@ internal fun CallEndedLine(line: String, onClose: () -> Unit, onSettings: (() ->
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.inverseOnSurface,
                 )
-                if (onSettings != null) BannerButton(stringResource(R.string.call_open_settings), onSettings)
-                BannerButton(stringResource(R.string.call_close), onClose)
+                if (onSettings != null) BannerButton(stringResource(Res.string.call_open_settings), onSettings)
+                BannerButton(stringResource(Res.string.call_close), onClose)
             }
         }
     }
@@ -182,19 +207,19 @@ private fun BannerButton(label: String, onClick: () -> Unit) {
     }
 }
 
-private fun noticeText(notice: CallNotice): Int = when (notice) {
-    CallNotice.Phone -> R.string.call_ended_phone
-    CallNotice.Silence -> R.string.call_ended_silence
-    CallNotice.MaxLength -> R.string.call_ended_max_length
-    CallNotice.Lost -> R.string.call_ended_lost
-    CallNotice.NotJoined -> R.string.call_ended_not_joined
-    CallNotice.Restart -> R.string.call_ended_restart
-    CallNotice.VoiceUnavailable -> R.string.call_ended_voice_unavailable
-    CallNotice.ModelStall -> R.string.call_ended_model_stall
-    CallNotice.Busy -> R.string.call_busy
-    CallNotice.PracticeCall -> R.string.call_practice_active
-    CallNotice.RateLimited -> R.string.call_rate_limited
-    CallNotice.MicDenied, CallNotice.MicBlocked -> R.string.call_mic_denied
-    CallNotice.Failed -> R.string.call_failed
-    CallNotice.Ended -> R.string.call_ended
+private fun noticeText(notice: CallNotice): StringResource = when (notice) {
+    CallNotice.Phone -> Res.string.call_ended_phone
+    CallNotice.Silence -> Res.string.call_ended_silence
+    CallNotice.MaxLength -> Res.string.call_ended_max_length
+    CallNotice.Lost -> Res.string.call_ended_lost
+    CallNotice.NotJoined -> Res.string.call_ended_not_joined
+    CallNotice.Restart -> Res.string.call_ended_restart
+    CallNotice.VoiceUnavailable -> Res.string.call_ended_voice_unavailable
+    CallNotice.ModelStall -> Res.string.call_ended_model_stall
+    CallNotice.Busy -> Res.string.call_busy
+    CallNotice.PracticeCall -> Res.string.call_practice_active
+    CallNotice.RateLimited -> Res.string.call_rate_limited
+    CallNotice.MicDenied, CallNotice.MicBlocked -> Res.string.call_mic_denied
+    CallNotice.Failed -> Res.string.call_failed
+    CallNotice.Ended -> Res.string.call_ended
 }

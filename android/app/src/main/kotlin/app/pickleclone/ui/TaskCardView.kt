@@ -9,22 +9,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
+import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import app.pickleclone.designsystem.CardState
 import app.pickleclone.designsystem.StatusCard
 import app.pickleclone.designsystem.Text
 import app.pickleclone.interpreter.ResolvedNode
 import app.pickleclone.interpreter.Value
 import app.pickleclone.interpreter.stringify
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.pc_stop
+import app.pickleclone.ui.resources.pc_stop_failed
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.compose.resources.stringResource
 
 internal const val TASK_CARD = "task-card"
 
@@ -103,9 +105,9 @@ private fun StopButton(onStop: suspend () -> Boolean) {
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    if (failed) ResultLine(ResultKind.Failed, stringResource(R.string.pc_stop_failed))
+    if (failed) ResultLine(ResultKind.Failed, stringResource(Res.string.pc_stop_failed))
     PickleButton(
-        stringResource(R.string.pc_stop),
+        stringResource(Res.string.pc_stop),
         {
             busy = true
             failed = false

@@ -10,12 +10,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import app.pickleclone.R
 import app.pickleclone.call.CallPhase
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Text
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.call_connecting
+import app.pickleclone.ui.resources.call_ongoing_time
+import app.pickleclone.ui.resources.call_reconnecting
+import org.jetbrains.compose.resources.stringResource
 
 /** 접은 통화: 채팅 위쪽의 띠. 이름 자리를 누르면 통화 화면으로 돌아간다. */
 @Composable
@@ -33,9 +36,9 @@ internal fun CollapsedCallCard() {
                 Text(ui.pickleName, style = MaterialTheme.typography.titleMedium)
                 Text(
                     when (ui.phase) {
-                        CallPhase.Connecting -> stringResource(R.string.call_connecting)
-                        CallPhase.Reconnecting -> stringResource(R.string.call_reconnecting)
-                        else -> stringResource(R.string.call_ongoing_time, elapsed(ui.activeSince, entry.now))
+                        CallPhase.Connecting -> stringResource(Res.string.call_connecting)
+                        CallPhase.Reconnecting -> stringResource(Res.string.call_reconnecting)
+                        else -> stringResource(Res.string.call_ongoing_time, elapsed(ui.activeSince, entry.now))
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
