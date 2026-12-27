@@ -74,6 +74,7 @@ class WebSocketContractTest {
         assertEquals("/v1/ws?after=42", request.uri)
         assertEquals("Bearer tok", request.header("Authorization"))
         assertEquals("Asia/Seoul", request.header("X-Time-Zone"))
+        assertTrue(request.header("User-Agent").orEmpty().startsWith("okhttp/"))
         assertTrue(connection.send("hi"))
         assertEquals(Signal.Text("echo:hi"), listener.next())
         connection.cancel()
@@ -151,6 +152,35 @@ class WebSocketContractTest {
         assertTrue(connection.send(big))
         assertEquals(big.length, withTimeout(5_000) { received.await() })
         connection.cancel()
+    }
+
+    @Test
+    fun 업그레이드에_답이_없으면_시간_제한으로_실패한다() = runBlocking {
+        server.handle = { _, _ -> awaitCancellation() }
+        val listener = Collector()
+        transport(socketTimeoutMillis = 200).connect(null, "t", listener)
+        assertEquals(Signal.Failure, listener.next())
+    }
+
+    @Test
+    fun 끊은_뒤에도_같은_transport_로_다시_붙는다() = runBlocking {
+        server.handle = { call, _ ->
+            call.rawWebSocket {
+                outgoing.send(Frame.Text("hello"))
+                flush()
+                // 자동 응답이 없어 닫는 인사를 직접 돌려준다.
+                for (frame in incoming) if (frame is Frame.Close) break
+                close(CloseReason(1000, ""))
+            }
+        }
+        val transport = transport()
+        repeat(2) {
+            val listener = Collector()
+            val connection = transport.connect(null, "t", listener)
+            assertEquals(Signal.Text("hello"), listener.next())
+            connection.close()
+            assertEquals(Signal.Closed(1000), listener.next())
+        }
     }
 
     @Test

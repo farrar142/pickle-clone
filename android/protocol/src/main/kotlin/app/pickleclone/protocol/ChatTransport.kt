@@ -22,6 +22,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
@@ -61,19 +62,30 @@ private const val CLOSE_ABNORMAL = 1006
 /**
  * `GET /v1/ws?after=` 에 Ktor(OkHttp 엔진)로 붙는다.
  * Ktor 의 세션은 버릴 때도 닫는 인사를 보내며 쌓인 말을 먼저 내보낸다. [ChatTransport.Connection.cancel] 은 바로 버려야 해서
- * OkHttp 의 소켓을 받아 둔다. 엔진을 닫으면 그 dispatcher 도 닫히므로 연결마다 새로 만든다.
+ * OkHttp 의 소켓을 받아 둔다.
+ *
+ * 업그레이드는 Ktor 의 client 가 아니라 모든 연결이 나눠 쓰는 [okHttp] 로 나간다. 그래서 WebSocket 의
+ * 시간 제한과 ping 은 [okHttp] 에만 건다(Ktor 의 `HttpTimeout` 값은 쓰이지 않는다).
  */
 class WebSocketChatTransport(
     baseUrl: String,
-    private val pingMillis: Long = HttpDefaults.PING_INTERVAL_MILLIS,
-    private val socketTimeoutMillis: Long = HttpDefaults.SOCKET_TIMEOUT_MILLIS,
+    pingMillis: Long = HttpDefaults.PING_INTERVAL_MILLIS,
+    socketTimeoutMillis: Long = HttpDefaults.SOCKET_TIMEOUT_MILLIS,
     private val zone: () -> String = ::deviceZone,
 ) : ChatTransport {
     private val baseUrl = Url(baseUrl)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** TLS 세션을 이어 쓰도록 하나만 둔다. */
+    private val okHttp = OkHttpClient.Builder()
+        .connectTimeout(HttpDefaults.CONNECT_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+        .readTimeout(socketTimeoutMillis, TimeUnit.MILLISECONDS)
+        .writeTimeout(socketTimeoutMillis, TimeUnit.MILLISECONDS)
+        .pingInterval(pingMillis, TimeUnit.MILLISECONDS)
+        .build()
+
     override fun connect(after: Long?, accessToken: String, listener: ChatTransport.Listener): ChatTransport.Connection {
-        val socket = Socket(pingMillis)
+        val socket = Socket(okHttp)
         val outgoing = Channel<Frame>(Channel.UNLIMITED)
         val job = scope.launch { run(socket, after, accessToken, outgoing, listener) }
         job.invokeOnCompletion { outgoing.close() }
@@ -86,8 +98,9 @@ class WebSocketChatTransport(
             }
 
             override fun cancel() {
-                outgoing.close()
+                // 소켓을 먼저 끊는다. 채널을 먼저 닫으면 남은 글이 그 사이에 나갈 수 있다.
                 socket.cancel()
+                outgoing.close()
                 job.cancel()
             }
         }
@@ -97,14 +110,14 @@ class WebSocketChatTransport(
         var unauthorized = false
         val client = HttpClient(OkHttp) {
             install(WebSockets)
-            install(HttpTimeout) {
-                connectTimeoutMillis = HttpDefaults.CONNECT_TIMEOUT_MILLIS
-                this.socketTimeoutMillis = this@WebSocketChatTransport.socketTimeoutMillis
-            }
-            install(timeZoneHeader(zone))
+            // OkHttp 엔진은 이 플러그인이 있어야 요청을 보낸다.
+            install(HttpTimeout)
+            install(commonHeaders(zone))
             install(createClientPlugin("Unauthorized") { onResponse { if (it.status == HttpStatusCode.Unauthorized) unauthorized = true } })
             engine {
-                preconfigured = socket.base
+                preconfigured = okHttp
+                // 엔진을 닫으면 그 엔진 client 의 dispatcher 도 닫힌다. 나눠 쓰는 것이 닫히지 않게 따로 준다.
+                config { dispatcher(Dispatcher()) }
                 webSocketFactory = socket
             }
         }
@@ -137,14 +150,13 @@ class WebSocketChatTransport(
     }
 
     /** 연결 하나의 OkHttp 소켓. */
-    private class Socket(pingMillis: Long) : WebSocket.Factory {
-        val base = OkHttpClient.Builder().pingInterval(pingMillis, TimeUnit.MILLISECONDS).build()
+    private class Socket(private val okHttp: OkHttpClient) : WebSocket.Factory {
         private var socket: WebSocket? = null
         private var cancelled = false
 
         @Synchronized
         override fun newWebSocket(request: Request, listener: WebSocketListener): WebSocket =
-            base.newWebSocket(request, listener).also {
+            okHttp.newWebSocket(request, listener).also {
                 socket = it
                 if (cancelled) it.cancel()
             }

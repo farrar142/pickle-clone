@@ -35,9 +35,15 @@ private const val MAX_REQUESTS = 64
 
 internal fun deviceZone(): String = TimeZone.currentSystemDefault().id
 
-/** 서버로 가는 모든 요청에 기기의 시간대(`X-Time-Zone`, IANA 이름)를 싣는다(명세 06 §11). 요청마다 다시 읽는다. */
-internal fun timeZoneHeader(zone: () -> String) = createClientPlugin("TimeZoneHeader") {
-    onRequest { request, _ -> request.headers["X-Time-Zone"] = zone() }
+/**
+ * 서버로 가는 모든 요청에 기기의 시간대(`X-Time-Zone`, IANA 이름, 명세 06 §11)와 `User-Agent` 를 싣는다.
+ * 시간대는 요청마다 다시 읽는다. `User-Agent` 를 비우면 Ktor 가 `ktor-client` 를 넣는다.
+ */
+internal fun commonHeaders(zone: () -> String) = createClientPlugin("CommonHeaders") {
+    onRequest { request, _ ->
+        request.headers["X-Time-Zone"] = zone()
+        if (HttpHeaders.UserAgent !in request.headers) request.headers[HttpHeaders.UserAgent] = "okhttp/${okhttp3.OkHttp.VERSION}"
+    }
 }
 
 /** REST 호출의 클라이언트. 캐시하지 않고, 리다이렉트는 엔진이 따른다. */
@@ -51,7 +57,7 @@ fun pickleHttpClient(
         connectTimeoutMillis = HttpDefaults.CONNECT_TIMEOUT_MILLIS
         this.socketTimeoutMillis = socketTimeoutMillis
     }
-    install(timeZoneHeader(zone))
+    install(commonHeaders(zone))
     engine {
         config {
             followRedirects(true)
