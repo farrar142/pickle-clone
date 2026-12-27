@@ -52,9 +52,8 @@ tailrec fun Context.activity(): Activity? = when (this) {
 @Composable
 fun SecureScreen() = Secured(blockAutofill = true)
 
-/** 화면 캡처만 막는다: 비밀번호 관리자·자동 채우기는 써야 하는 로그인 화면(명세 09 §11). */
 @Composable
-fun CaptureBlock() = Secured(blockAutofill = false)
+actual fun CaptureBlock() = Secured(blockAutofill = false)
 
 @Composable
 private fun Secured(blockAutofill: Boolean) {

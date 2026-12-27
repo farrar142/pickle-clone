@@ -3,7 +3,7 @@ package app.pickleclone.ui.call
 import org.jetbrains.compose.resources.stringResource
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.activity.compose.BackHandler
+import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
