@@ -11,6 +11,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.ChatEngine
+import app.pickleclone.protocol.ContactsApi
 import app.pickleclone.protocol.LoginBrowser
 import app.pickleclone.protocol.PcLinks
 import app.pickleclone.protocol.PcsApi
@@ -25,6 +26,15 @@ import app.pickleclone.storage.IosPcStore
 import app.pickleclone.storage.IosSessionStore
 import app.pickleclone.storage.SecureEnclavePhoneKey
 import app.pickleclone.ui.LocalNotYet
+import app.pickleclone.ui.LocalPairScanner
+import app.pickleclone.ui.PcUi
+import app.pickleclone.ui.peer.ContactsUi
+import app.pickleclone.ui.peer.IosQrScanner
+import app.pickleclone.vault.IosMasterKeyStore
+import app.pickleclone.vault.IosPendingKeyStore
+import app.pickleclone.vault.Vault
+import app.pickleclone.vault.VaultApi
+import app.pickleclone.vault.nodeVerifier
 import app.pickleclone.ui.NotYet
 import app.pickleclone.call.CallEngine
 import app.pickleclone.call.CallForeground
@@ -38,6 +48,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
@@ -48,7 +61,7 @@ import platform.UIKit.UIWindow
 import platform.UIKit.UIWindowScene
 
 /** 아이폰에 아직 없는 것(#992). 채운 것은 여기서 뺀다. */
-private val NOT_YET = setOf(NotYet.Vault, NotYet.Notifications, NotYet.Takeover, NotYet.Files, NotYet.Contacts, NotYet.Pc)
+private val NOT_YET = setOf(NotYet.Notifications, NotYet.Takeover)
 
 /**
  * 아이폰의 앱 조립(안드로이드의 `PickleApp`). 앱에 하나만 만든다.
@@ -90,14 +103,34 @@ class IosApp(
         ),
     )
 
-    /** PC 연결. PC 화면을 켤 때(#992) 잇는다. */
-    internal val pcLinks by lazy {
-        PcLinks(
+    private val vault = Vault(
+        VaultApi(baseUrl),
+        sessions,
+        IosMasterKeyStore(storage),
+        // 앱이 받는 금고 노드의 플랫폼. 안드로이드 빌드 설정과 같고 서버 응답으로 바뀌지 않는다(명세 03 §4).
+        nodeVerifier("local"),
+        IosPendingKeyStore(storage),
+    )
+
+    private val scanner = IosQrScanner()
+
+    private val contacts = ContactsUi(
+        service = ContactsApi(baseUrl, sessions),
+        serverBaseUrl = baseUrl,
+        changes = merge(controller.chat.contactsChanged, controller.chat.peerChanged),
+        pendingContact = controller.pendingContact,
+        onContactLinkShown = controller::contactLinkShown,
+        scanner = scanner,
+    )
+
+    private val pcs by lazy {
+        val links = PcLinks(
             PcsApi(baseUrl, sessions),
             phoneKey ?: SecureEnclavePhoneKey(),
             IosPcStore(storage),
             displayName = { (sessions.authorized { api.me(it) } as? ApiResult.Ok)?.value?.user?.let { it.name.orEmpty() } },
         )
+        PcUi(links, controller.chat.pcsChanged, controller::autonomy, controller.chat.autonomy)
     }
 
     /** 통화는 앱이 떠 있을 때만 받는다. 통화 중에 뒤로 가면 오디오 배경 모드가 잇는다. */
@@ -120,7 +153,10 @@ class IosApp(
         scope.launch { controller.effects.collect { if (it is Effect.OpenUrl) signInWithBrowser(it.url) } }
         NSNotificationCenter.defaultCenter.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) {
             controller.chat.resume()
+            if (controller.screen.value is Screen.Chat) keepVault()
         }
+        // 금고: 채팅에 들어온 때와 다시 앞으로 올 때마다 접근을 이어 간다(명세 03 §4).
+        scope.launch { controller.screen.map { it is Screen.Chat }.distinctUntilChanged().collect { if (it) keepVault() } }
         scope.launch { controller.open(null, restored = false) }
     }
 
@@ -129,11 +165,11 @@ class IosApp(
         configure = { onFocusBehavior = OnFocusBehavior.DoNothing },
     ) {
         PickleTheme {
-            CompositionLocalProvider(LocalNotYet provides NOT_YET) {
+            CompositionLocalProvider(LocalNotYet provides NOT_YET, LocalPairScanner provides scanner) {
                 // 아이폰 키보드에는 닫는 키가 없다. 누를 것이 없는 곳을 누르면 닫는다.
                 val focus = LocalFocusManager.current
                 Box(Modifier.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
-                    PickleRoot(controller, Notifier.None, calls = calls)
+                    PickleRoot(controller, Notifier.None, vault = vault, contacts = contacts, calls = calls, pcs = pcs)
                 }
             }
         }
@@ -142,6 +178,10 @@ class IosApp(
     /** 개발용 앱 스킴 링크로 열렸을 때. */
     fun openUrl(url: String) {
         scope.launch { controller.onLink(url) }
+    }
+
+    private fun keepVault() {
+        controller.launch { vault.onForeground() }
     }
 
     private fun signInWithBrowser(url: String) {
