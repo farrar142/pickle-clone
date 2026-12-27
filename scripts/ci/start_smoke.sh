@@ -66,6 +66,8 @@ if [ "$part" = media ]; then
   prepare=$!
 fi
 
+[ "${START_PREWARM:-}" != 1 ] || bash scripts/ci/start_prewarm.sh
+
 ./start.sh | tee "$tmp/out"
 invite="$(sed -n 's/.*초대 코드 *//p' "$tmp/out")"
 [ -n "$invite" ] || { echo "start.sh 가 초대 코드를 찍지 않았다" >&2; exit 1; }

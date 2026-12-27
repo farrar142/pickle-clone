@@ -60,7 +60,8 @@ async function answer(res: ServerResponse, request: LlmRequest, blocks: Block[],
   }
 
   const send = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
+  // 끊는 응답은 AI SDK 가 다시 시도한다. 기다림(2초·4초)만 줄이고 시도 수는 그대로 둔다.
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', ...(marker === '끊김' ? { 'retry-after-ms': '1' } : {}) });
   send('message_start', { message: { ...message, content: [], stop_reason: null, stop_sequence: null } });
   if (marker === '끊김') {
     send('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
