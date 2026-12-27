@@ -95,7 +95,7 @@ async function onNewTabScreen(context: BrowserContext, page: Page): Promise<bool
 }
 
 /** 출처와 경로. 웹 주소가 아니면 그대로다. */
-function bare(url: string): string {
+export function bare(url: string): string {
   if (!/^https?:/i.test(url) || !URL.canParse(url)) return url;
   const { origin, pathname } = new URL(url);
   return `${origin}${pathname}`;
