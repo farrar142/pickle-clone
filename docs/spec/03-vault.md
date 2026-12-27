@@ -223,7 +223,7 @@ sequenceDiagram
 
 ## 4. 키, 접근, 상태
 
-- MK 32바이트를 기기에서 만들고, 파생(`sign`·`log`·`user-key`, `key_id`)과 기록·명령 봉인은 프로토콜 문서를 그대로 따른다. 구현은 `android/vault`(Kotlin, BouncyCastle 의 Ed25519·X25519·HPKE·ChaCha20-Poly1305·HKDF)이고 업스트림 `protocol/vectors.json` 과 대조한다.
+- MK 32바이트를 기기에서 만들고, 파생(`sign`·`log`·`user-key`, `key_id`)과 기록·명령 봉인은 프로토콜 문서를 그대로 따른다. 구현은 `android/vault`(Kotlin Multiplatform)와 `android/crypto`(Ed25519·SHA-256·HMAC·난수)다. 안드로이드는 BouncyCastle(Ed25519 서명 확인은 Tink), 아이폰은 OpenSSL libcrypto 를 쓰고, 두 플랫폼 모두 업스트림 `protocol/vectors.json` 과 대조한다([13](13-multiplatform.md#보관함-암호)).
 - MK 는 `MasterKeyStore` 에 사용자 id 별로 둔다: Keystore 키로 감싼 사본과, Block Store 사본(종단 간 암호화가 가능할 때만 클라우드 백업을 켠다).
 - 사용자가 [키를 옮기면](13-multiplatform.md#보관함-키-옮기기) 받은 기기도 MK 를 같은 방식으로 둔다.
 - 서버에는 `sign_pk`, `log_pk` 를 올리고 `key_id` 는 서버가 `sign_pk` 에서 계산한다. 계정에 키는 하나다.

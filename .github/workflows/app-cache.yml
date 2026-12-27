@@ -16,6 +16,10 @@ on:
       - 'android/interpreter/**'
       - 'android/storage/**'
       - 'android/vault/**'
+      - 'android/crypto/**'
+      - 'android/ui/**'
+      - 'iosApp/**'
+      - '.github/actions/ios-cache/**'
       - '.github/actions/gradle-cache/**'
       - '.github/workflows/app-cache.yml'
   workflow_dispatch:
@@ -49,3 +53,31 @@ jobs:
       - if: steps.cache.outputs.cache-hit != 'true'
         working-directory: android
         run: ./gradlew --no-daemon prCheck :app:assembleProdDebug -Ppickle.noTestCache
+
+  # pr-check 의 ios 잡이 이어받는 캐시(Gradle·Kotlin/Native·libcrypto). 셋 다 있으면 빌드하지 않는다.
+  fill-ios:
+    if: github.repository == 'farrar142/pickle-clone' && vars.PICKLE_IOS != 'false'
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: gradle
+        uses: ./.github/actions/gradle-cache
+        with:
+          mode: fill
+      - id: ios
+        uses: ./.github/actions/ios-cache
+        with:
+          mode: fill
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.gradle.outputs.cache-hit != 'true' || steps.ios.outputs.cache-hit != 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: steps.gradle.outputs.cache-hit != 'true' || steps.ios.outputs.cache-hit != 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 -Ppickle.noTestCache

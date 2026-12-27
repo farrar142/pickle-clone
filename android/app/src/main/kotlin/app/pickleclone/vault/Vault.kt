@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import app.pickleclone.crypto.randomBytes
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.SessionManager
 import java.security.SecureRandom

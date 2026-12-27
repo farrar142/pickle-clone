@@ -1,0 +1,35 @@
+# 아이폰 빌드가 쓰는 OpenSSL(android/crypto/build-libcrypto.sh)의 새 3.5.x 릴리스가 나오면 이슈를 연다.
+name: openssl-check
+
+on:
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.repository == 'farrar142/pickle-clone'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - id: openssl
+        run: bash scripts/ci/openssl_latest.sh --remote >>"$GITHUB_OUTPUT"
+      - if: steps.openssl.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PINNED: ${{ steps.openssl.outputs.pinned }}
+          LATEST: ${{ steps.openssl.outputs.latest }}
+        run: |
+          title="OpenSSL $LATEST 으로 올리기"
+          found="$(gh issue list --state all --limit 100 --search "in:title \"$title\"" --json title --jq ".[] | select(.title == \"$title\") | .title")"
+          [ -z "$found" ] || exit 0
+          gh issue create --title "$title" --body "아이폰 빌드의 고정 판은 $PINNED 이다. \`android/crypto/build-libcrypto.sh\` 의 VERSION·SHA256 을 바꾸고 pr-check 의 ios 잡을 통과시킨다. 릴리스: https://github.com/openssl/openssl/releases/tag/openssl-$LATEST"

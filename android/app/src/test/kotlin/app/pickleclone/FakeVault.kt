@@ -20,7 +20,7 @@ import app.pickleclone.vault.MasterKeyStore
 import app.pickleclone.vault.MemoryPendingKeyStore
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultApi
-import app.pickleclone.vault.randomBytes
+import app.pickleclone.crypto.randomBytes
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.bouncycastle.crypto.digests.SHA256Digest
