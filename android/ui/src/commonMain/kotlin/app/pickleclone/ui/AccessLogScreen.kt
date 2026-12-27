@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import app.pickleclone.vault.withoutSymbols
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -441,29 +442,6 @@ private fun shortTask(title: String): String {
     return if (name.codePointLength() <= TASK_MAX) name else name.takeCodePoints(TASK_MAX).trimEnd() + "…"
 }
 
-/**
- * 기호(So·Sk), 변형 선택자, ZWJ, 그림 문자 영역(U+1F000~1FAFF)을 뺀다. 정규식으로 쓰지 않는 까닭은
- * Kotlin/Native 의 엔진이 `\x{…}` 를 읽지 못하고 `\p{So}` 로 BMP 밖 이모지를 잡지 못해서다.
- */
-private fun String.withoutSymbols(): String {
-    val out = StringBuilder(length)
-    var i = 0
-    while (i < length) {
-        val c = this[i]
-        if (c.isHighSurrogate() && i + 1 < length && this[i + 1].isLowSurrogate()) {
-            val point = 0x10000 + ((c.code - 0xD800) shl 10) + (this[i + 1].code - 0xDC00)
-            if (point !in PICTOGRAPHS) out.append(c).append(this[i + 1])
-            i += 2
-        } else {
-            val symbol = c.category == CharCategory.OTHER_SYMBOL || c.category == CharCategory.MODIFIER_SYMBOL
-            if (!symbol && c != '\uFE0F' && c != '\u200D') out.append(c)
-            i++
-        }
-    }
-    return out.toString()
-}
-
-private val PICTOGRAPHS = 0x1F000..0x1FAFF
 private const val TASK_MAX = 24
 private const val VIA = "를 거쳐 "
 private val TASK_MEMO = Regex("「(.+)」 작업에서 (.+?)(?:에 저장한 값을 넣음| 로그인 상태를 (?:되살림|남김))")

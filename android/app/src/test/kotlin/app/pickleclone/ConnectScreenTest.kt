@@ -25,6 +25,7 @@ import app.pickleclone.protocol.ConnectFlow
 import app.pickleclone.protocol.ConnectRequest
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.ServerEvent
+import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.proactive.ConnectOverlay
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.LocalProactive
@@ -77,6 +78,13 @@ class ConnectScreenTest {
         assertEquals("https://accounts.example.test/consent", shadowOf(rule.activity).nextStartedActivity.dataString)
         // 시작 전에 접근을 갱신한다.
         assertEquals("renew", node.types.last())
+    }
+
+    @Test
+    fun 보관함이_없는_아이폰은_연결을_누르면_아직_쓸_수_없다고_답한다() {
+        flow.open(ConnectRequest())
+        show { CompositionLocalProvider(LocalNotYet provides true) { ConnectOverlay(null) } }
+        rule.onNodeWithText("아이폰에서는 아직 쓸 수 없어요").assertExists()
     }
 
     @Test
