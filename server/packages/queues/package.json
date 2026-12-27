@@ -13,7 +13,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit --incremental",
     "test": "echo 'queues: 시험은 worker 가 통합으로 돈다'"
   },
   "dependencies": {
