@@ -1,7 +1,6 @@
 package app.pickleclone.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,18 +36,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import java.net.URI
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.ErrorBox
@@ -56,11 +44,63 @@ import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleIcons
-import app.pickleclone.designsystem.TaskStage
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.designsystem.TaskStage
 import app.pickleclone.designsystem.Text
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.vault_access_off
+import app.pickleclone.ui.resources.vault_access_on
+import app.pickleclone.ui.resources.vault_access_period
+import app.pickleclone.ui.resources.vault_access_period_days
+import app.pickleclone.ui.resources.vault_admin_can_see
+import app.pickleclone.ui.resources.vault_came_through
+import app.pickleclone.ui.resources.vault_card_cvc
+import app.pickleclone.ui.resources.vault_card_number
+import app.pickleclone.ui.resources.vault_card_tail
+import app.pickleclone.ui.resources.vault_log_at_least
+import app.pickleclone.ui.resources.vault_log_card
+import app.pickleclone.ui.resources.vault_log_check
+import app.pickleclone.ui.resources.vault_log_check_card
+import app.pickleclone.ui.resources.vault_log_connection
+import app.pickleclone.ui.resources.vault_log_days
+import app.pickleclone.ui.resources.vault_log_deleted_item
+import app.pickleclone.ui.resources.vault_log_failed
+import app.pickleclone.ui.resources.vault_log_filled_origin
+import app.pickleclone.ui.resources.vault_log_fold
+import app.pickleclone.ui.resources.vault_log_incomplete
+import app.pickleclone.ui.resources.vault_log_item
+import app.pickleclone.ui.resources.vault_log_login
+import app.pickleclone.ui.resources.vault_log_memo
+import app.pickleclone.ui.resources.vault_log_origin
+import app.pickleclone.ui.resources.vault_log_period_changed
+import app.pickleclone.ui.resources.vault_log_protected
+import app.pickleclone.ui.resources.vault_log_release
+import app.pickleclone.ui.resources.vault_log_row_unverified
+import app.pickleclone.ui.resources.vault_log_secret
+import app.pickleclone.ui.resources.vault_log_settings
+import app.pickleclone.ui.resources.vault_log_state
+import app.pickleclone.ui.resources.vault_log_state_stored
+import app.pickleclone.ui.resources.vault_log_states
+import app.pickleclone.ui.resources.vault_log_time
+import app.pickleclone.ui.resources.vault_log_today
+import app.pickleclone.ui.resources.vault_log_turn_off
+import app.pickleclone.ui.resources.vault_log_turned_off
+import app.pickleclone.ui.resources.vault_log_turned_on
+import app.pickleclone.ui.resources.vault_log_unfold
+import app.pickleclone.ui.resources.vault_log_unverified
+import app.pickleclone.ui.resources.vault_log_used_card
+import app.pickleclone.ui.resources.vault_log_used_card_cvc
+import app.pickleclone.ui.resources.vault_log_used_card_number
+import app.pickleclone.ui.resources.vault_log_used_code
+import app.pickleclone.ui.resources.vault_log_used_password
+import app.pickleclone.ui.resources.vault_log_used_secret
+import app.pickleclone.ui.resources.vault_log_values
+import app.pickleclone.ui.resources.vault_log_verified
+import app.pickleclone.ui.resources.vault_log_week
+import app.pickleclone.ui.resources.vault_log_yesterday
+import app.pickleclone.ui.resources.vault_save_failed
 import app.pickleclone.vault.AccessCategory
 import app.pickleclone.vault.AccessEntry
 import app.pickleclone.vault.AccessReport
@@ -71,15 +111,26 @@ import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultItemView
 import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.foldRows
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+import java.net.URI
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /** 접근 기록을 여는 `editing` 값. 서버의 id 와 겹치지 않는다. */
-internal const val ACCESS_LOG = "log"
+const val ACCESS_LOG = "log"
 const val ACCESS_DAYS_TAG = "access-days"
 
 /** 「접근 기록」: 최근 7일 횟수, 접근 설정, 날짜별 줄과 줄을 누르면 뜨는 상세. */
 @Composable
-internal fun AccessLogScreen(vault: Vault) {
+fun AccessLogScreen(vault: Vault) {
     SecureScreen()
     Column(Modifier.fillMaxSize()) {
         KeyGate(vault, modifier = Modifier.padding(PickleTheme.spacing.screenHorizontal)) { AccessLogBody(vault) }
@@ -98,7 +149,7 @@ private fun AccessLogBody(vault: Vault) {
 
     when (val s = report) {
         null -> Box(Modifier.fillMaxSize(), Alignment.Center) { Progress() }
-        is VaultResult.Failed -> LoadFailed(stringResource(R.string.vault_log_failed), { report = null; attempt++ })
+        is VaultResult.Failed -> LoadFailed(stringResource(Res.string.vault_log_failed), { report = null; attempt++ })
         is VaultResult.Ok -> {
             val log = s.value
             val today = LocalDate.now()
@@ -126,9 +177,9 @@ private fun AccessLogBody(vault: Vault) {
 @Composable
 private fun Warning(log: AccessReport) {
     val lines = listOfNotNull(
-        if (log.incomplete) stringResource(R.string.vault_log_incomplete) else null,
-        if (log.unverified) stringResource(R.string.vault_log_unverified) else null,
-        stringResource(R.string.vault_log_check_card),
+        if (log.incomplete) stringResource(Res.string.vault_log_incomplete) else null,
+        if (log.unverified) stringResource(Res.string.vault_log_unverified) else null,
+        stringResource(Res.string.vault_log_check_card),
     )
     ErrorBox(lines.joinToString("\n"), Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm))
 }
@@ -140,16 +191,16 @@ private fun Summary(log: AccessReport) {
             Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.md),
         ) {
-            Text(stringResource(R.string.vault_log_protected), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Note(stringResource(R.string.vault_admin_can_see))
+            Text(stringResource(Res.string.vault_log_protected), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Note(stringResource(Res.string.vault_admin_can_see))
         }
-        SectionTitle(stringResource(R.string.vault_log_week))
+        SectionTitle(stringResource(Res.string.vault_log_week))
         Row(Modifier.fillMaxWidth().padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm)) {
             val usage = log.usage
-            for ((label, count) in listOf(R.string.vault_log_login to usage.login, R.string.vault_log_card to usage.card, R.string.vault_log_secret to usage.secret)) {
+            for ((label, count) in listOf(Res.string.vault_log_login to usage.login, Res.string.vault_log_card to usage.card, Res.string.vault_log_secret to usage.secret)) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (usage.atLeast) stringResource(R.string.vault_log_at_least, count) else count.toString(),
+                        if (usage.atLeast) stringResource(Res.string.vault_log_at_least, count) else count.toString(),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -180,18 +231,18 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
         }
     }
 
-    SectionTitle(stringResource(R.string.vault_log_settings))
+    SectionTitle(stringResource(Res.string.vault_log_settings))
     Column(
         Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal, vertical = PickleTheme.spacing.sm),
         verticalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm),
     ) {
         if (setting == null) {
-            Note(stringResource(R.string.vault_access_off))
-            PickleButton(stringResource(R.string.vault_access_on), { run { vault.turnOn() } }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
+            Note(stringResource(Res.string.vault_access_off))
+            PickleButton(stringResource(Res.string.vault_access_on), { run { vault.turnOn() } }, Modifier.fillMaxWidth(), ButtonKind.Outline, !busy)
         } else {
             Row(Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.vault_access_period), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                Text(stringResource(R.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(Res.string.vault_access_period), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(Res.string.vault_access_period_days, days.roundToInt()), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
             }
             val thumb = PickleTheme.sizes.iconMd
             val edge = with(LocalDensity.current) { PickleTheme.spacing.screenHorizontal.toPx() }
@@ -221,14 +272,14 @@ private fun AccessSettings(vault: Vault, log: AccessReport, scope: CoroutineScop
                 },
             )
             Row(Modifier.fillMaxWidth()) {
-                Note(stringResource(R.string.vault_access_period_days, 1))
+                Note(stringResource(Res.string.vault_access_period_days, 1))
                 Spacer(Modifier.weight(1f))
-                Note(stringResource(R.string.vault_access_period_days, 30))
+                Note(stringResource(Res.string.vault_access_period_days, 30))
             }
-            Note(stringResource(R.string.vault_log_days, stringResource(R.string.app_name), days.roundToInt()))
-            PickleButton(stringResource(R.string.vault_log_turn_off), { run { vault.turnOff() } }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, !busy)
+            Note(stringResource(Res.string.vault_log_days, appName(), days.roundToInt()))
+            PickleButton(stringResource(Res.string.vault_log_turn_off), { run { vault.turnOff() } }, Modifier.fillMaxWidth(), ButtonKind.TextDanger, !busy)
         }
-        error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, R.string.vault_save_failed) }
+        error?.takeIf { it != VaultError.NoKey }?.let { VaultErrorText(it, Res.string.vault_save_failed) }
     }
 }
 
@@ -238,7 +289,7 @@ private fun EntryRow(row: List<AccessEntry>, onClick: () -> Unit) {
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     ListRow(
         what(row),
-        detail = if (entry.verified) memo?.let(::rowDetail) else stringResource(R.string.vault_log_row_unverified),
+        detail = if (entry.verified) memo?.let(::rowDetail) else stringResource(Res.string.vault_log_row_unverified),
         // 설정을 바꾼 줄은 상세에 더 볼 것이 없다.
         onClick = onClick.takeIf { entry.category != AccessCategory.SETTING },
         leading = if (entry.verified) {
@@ -259,13 +310,13 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
     var expanded by rememberSaveable(row.last().record) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         ListRow(
-            stringResource(R.string.vault_log_states, row.size),
+            stringResource(Res.string.vault_log_states, row.size),
             onClick = { expanded = !expanded },
             trailing = {
                 Note(zoned(row.first().timeMs).format(TIME))
                 Icon(
                     painterResource(PickleIcons.ChevronRight),
-                    contentDescription = stringResource(if (expanded) R.string.vault_log_fold else R.string.vault_log_unfold),
+                    contentDescription = stringResource(if (expanded) Res.string.vault_log_fold else Res.string.vault_log_unfold),
                     modifier = Modifier.size(PickleTheme.sizes.iconSm).rotate(if (expanded) 90f else 0f),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -283,25 +334,25 @@ private fun TaskStates(row: List<AccessEntry>, onOpen: (AccessEntry) -> Unit) {
 private fun Detail(row: List<AccessEntry>, items: List<VaultItemView>, onClose: () -> Unit) {
     val entry = row.first()
     // 묶은 결제는 무엇을 넣었는지 따로 적는다. 카드 번호가 먼저다.
-    val number = stringResource(R.string.vault_card_number)
-    val cvc = stringResource(R.string.vault_card_cvc)
+    val number = stringResource(Res.string.vault_card_number)
+    val cvc = stringResource(Res.string.vault_card_cvc)
     val filled = row.takeIf { it.size > 1 }?.sortedByDescending { it.field == "card_number" }?.joinToString { if (it.field == "card_number") number else cvc }
     val item = entry.recordId?.let { id -> items.firstOrNull { it.record.id == id || it.totpRecord?.id == id } }
     val memo = entry.context.takeIf { it.isNotEmpty() }?.let { memoText(it, entry.origin) }
     val task = memo?.let(::taskMemo)
-    val checked = stringResource(if (entry.verified) R.string.vault_log_verified else R.string.vault_log_row_unverified)
+    val checked = stringResource(if (entry.verified) Res.string.vault_log_verified else Res.string.vault_log_row_unverified)
     val rows = buildList {
-        if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) R.string.vault_log_origin else R.string.vault_log_filled_origin) to hostOf(entry.origin))
-        task?.via?.let { add(R.string.vault_came_through to it) }
-        filled?.let { add(R.string.vault_log_values to it) }
-        add(R.string.vault_log_time to zoned(entry.timeMs).format(DETAIL_TIME))
-        if (memo != null) add(R.string.vault_log_memo to (task?.name ?: memo))
+        if (entry.origin.isNotEmpty()) add((if (entry.category == AccessCategory.STATE) Res.string.vault_log_origin else Res.string.vault_log_filled_origin) to hostOf(entry.origin))
+        task?.via?.let { add(Res.string.vault_came_through to it) }
+        filled?.let { add(Res.string.vault_log_values to it) }
+        add(Res.string.vault_log_time to zoned(entry.timeMs).format(DETAIL_TIME))
+        if (memo != null) add(Res.string.vault_log_memo to (task?.name ?: memo))
         if (item != null) {
-            add(R.string.vault_log_item to itemName(item))
+            add(Res.string.vault_log_item to itemName(item))
         } else if (entry.recordId != null && entry.category != AccessCategory.STATE && entry.category != AccessCategory.CONNECTION) {
-            add(R.string.vault_log_item to stringResource(R.string.vault_log_deleted_item))
+            add(Res.string.vault_log_item to stringResource(Res.string.vault_log_deleted_item))
         }
-        add(R.string.vault_log_check to checked)
+        add(Res.string.vault_log_check to checked)
     }.map { (label, value) -> stringResource(label) to value }
     // 큰 글씨·좁은 화면에서도 겹치지 않고 밀어서 다 읽는 공통 창이다.
     PickleConfirmDialog(what(row), confirm = null, onConfirm = {}, onDismiss = onClose) { LabelValues(rows) }
@@ -314,42 +365,42 @@ private fun Note(text: String) {
 
 /** 줄은 값을 넣은 일을 말한다. 로그인이 됐는지는 기록이 모른다. 여러 건인 줄은 카드 번호와 CVC 를 넣은 결제 한 번이다. */
 @Composable
-private fun what(row: List<AccessEntry>): String = if (row.size > 1) stringResource(R.string.vault_log_used_card) else what(row.first())
+private fun what(row: List<AccessEntry>): String = if (row.size > 1) stringResource(Res.string.vault_log_used_card) else what(row.first())
 
 @Composable
 private fun what(entry: AccessEntry): String = when (entry.category) {
-    AccessCategory.LOGIN -> stringResource(R.string.vault_log_used_password)
-    AccessCategory.CODE -> stringResource(R.string.vault_log_used_code)
+    AccessCategory.LOGIN -> stringResource(Res.string.vault_log_used_password)
+    AccessCategory.CODE -> stringResource(Res.string.vault_log_used_code)
     AccessCategory.CARD -> stringResource(
         when (entry.field) {
-            "card_number" -> R.string.vault_log_used_card_number
-            "card_cvc" -> R.string.vault_log_used_card_cvc
-            else -> R.string.vault_log_used_card
+            "card_number" -> Res.string.vault_log_used_card_number
+            "card_cvc" -> Res.string.vault_log_used_card_cvc
+            else -> Res.string.vault_log_used_card
         },
     )
-    AccessCategory.SECRET -> stringResource(R.string.vault_log_used_secret)
-    AccessCategory.CONNECTION -> stringResource(R.string.vault_log_connection)
+    AccessCategory.SECRET -> stringResource(Res.string.vault_log_used_secret)
+    AccessCategory.CONNECTION -> stringResource(Res.string.vault_log_connection)
     AccessCategory.SETTING -> when (entry.type) {
-        SETTING_TURNED_OFF -> stringResource(R.string.vault_log_turned_off)
-        SETTING_PERIOD -> stringResource(R.string.vault_log_period_changed, entry.field.toInt())
-        else -> stringResource(R.string.vault_log_turned_on, entry.field.toInt())
+        SETTING_TURNED_OFF -> stringResource(Res.string.vault_log_turned_off)
+        SETTING_PERIOD -> stringResource(Res.string.vault_log_period_changed, entry.field.toInt())
+        else -> stringResource(Res.string.vault_log_turned_on, entry.field.toInt())
     }
-    AccessCategory.STATE -> stringResource(if (entry.type == "secret_store") R.string.vault_log_state_stored else R.string.vault_log_state)
+    AccessCategory.STATE -> stringResource(if (entry.type == "secret_store") Res.string.vault_log_state_stored else Res.string.vault_log_state)
     // 내용을 못 연 값 사용은 종류를 모른다. 모르는 `t` 는 그대로 보인다.
-    AccessCategory.OTHER -> if (entry.type == "secret_release") stringResource(R.string.vault_log_release) else entry.type
+    AccessCategory.OTHER -> if (entry.type == "secret_release") stringResource(Res.string.vault_log_release) else entry.type
 }
 
 @Composable
 private fun itemName(item: VaultItemView): String = when (item.kind) {
     "login" -> "${item.site.orEmpty()} ${item.username.orEmpty()}"
-    "card" -> stringResource(R.string.vault_card_tail, item.card?.last4.orEmpty())
+    "card" -> stringResource(Res.string.vault_card_tail, item.card?.last4.orEmpty())
     else -> item.label.orEmpty()
 }
 
 @Composable
 private fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
-    today -> stringResource(R.string.vault_log_today)
-    today.minusDays(1) -> stringResource(R.string.vault_log_yesterday)
+    today -> stringResource(Res.string.vault_log_today)
+    today.minusDays(1) -> stringResource(Res.string.vault_log_yesterday)
     else -> date.format(if (date.year == today.year) DATE else DATE_WITH_YEAR)
 }
 
@@ -376,7 +427,7 @@ internal fun taskMemo(memo: String): TaskMemo? {
 }
 
 /** 목록 줄의 「목적 · 주소」. 거쳐 온 곳은 상세에 있다. 다른 꼴의 메모는 그대로다. */
-internal fun rowDetail(memo: String): String {
+fun rowDetail(memo: String): String {
     val task = taskMemo(memo) ?: return memo
     return "${task.name} · ${task.address}"
 }

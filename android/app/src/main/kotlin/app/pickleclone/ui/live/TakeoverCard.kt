@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import java.time.Instant
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
@@ -29,6 +28,10 @@ import app.pickleclone.interpreter.Value
 import app.pickleclone.live.TakeoverAnswer
 import app.pickleclone.protocol.LiveCountdown
 import app.pickleclone.ui.LocalCardArmed
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.vault_update_app
+import org.jetbrains.compose.resources.stringResource
+import java.time.Instant
 
 internal const val TAKEOVER_NODE = "Takeover"
 
@@ -55,7 +58,7 @@ internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCard
     val status = text("status")
     val armed = LocalCardArmed.current
     if (requestId == null || status == null) {
-        StatusCard(CardState.Waiting) { Text(stringResource(R.string.vault_update_app), style = MaterialTheme.typography.bodyMedium) }
+        StatusCard(CardState.Waiting) { Text(stringResource(Res.string.vault_update_app), style = MaterialTheme.typography.bodyMedium) }
         return
     }
     val open = status == "open"

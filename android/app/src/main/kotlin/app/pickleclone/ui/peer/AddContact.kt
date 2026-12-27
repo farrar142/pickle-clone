@@ -1,6 +1,5 @@
 package app.pickleclone.ui.peer
 
-import app.pickleclone.designsystem.BottomDock
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -34,20 +33,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import app.pickleclone.R
-import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.designsystem.QrDark
-import app.pickleclone.designsystem.QrLight
-import app.pickleclone.designsystem.Text
-import app.pickleclone.protocol.ApiResult
-import app.pickleclone.protocol.ContactLink
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import app.pickleclone.R
+import app.pickleclone.designsystem.BottomDock
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.InitialAvatar
@@ -55,7 +44,23 @@ import app.pickleclone.designsystem.OneLineText
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
+import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.QrDark
+import app.pickleclone.designsystem.QrLight
 import app.pickleclone.designsystem.SectionTitle
+import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.ContactLink
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.confirm
+import app.pickleclone.ui.resources.connect_retry
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 private val BARE_ID = Regex("[A-Za-z0-9]{1,32}")
 
@@ -92,7 +97,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
             PickleButton(stringResource(R.string.contact_share_link), { share(context, link) }, wide)
         } else if (mine.state is Load.Failed || mine.state is Load.Missing) {
             ErrorBox(stringResource(R.string.contact_id_failed), side)
-            PickleButton(stringResource(R.string.connect_retry), mine.reload, kind = ButtonKind.Text)
+            PickleButton(stringResource(Res.string.connect_retry), mine.reload, kind = ButtonKind.Text)
         }
         PickleButton(
             stringResource(R.string.contact_scan),
@@ -126,7 +131,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
         )
-        PickleButton(stringResource(R.string.confirm), { submit() }, wide, enabled = input.isNotBlank())
+        PickleButton(stringResource(Res.string.confirm), { submit() }, wide, enabled = input.isNotBlank())
         error?.let { ErrorBox(stringResource(it), side) }
         blocked?.let { ErrorBox(stringResource(R.string.contact_scan_unavailable, stringResource(it)), side) }
         PickleButton(stringResource(R.string.invite_link_create), onInvite, wide, ButtonKind.Outline)
@@ -137,7 +142,7 @@ internal fun AddContact(ui: ContactsUi, onInvite: () -> Unit, onFound: (String) 
             title = stringResource(R.string.contact_rotate_title),
             message = stringResource(R.string.contact_rotate_warning),
             confirm = stringResource(R.string.contact_rotate),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
             onDismiss = { confirming = false },
             onConfirm = {
