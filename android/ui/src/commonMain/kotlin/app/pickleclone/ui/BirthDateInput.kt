@@ -1,6 +1,6 @@
 package app.pickleclone.ui
 
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 
 /** 생년월일 세 칸 입력의 검사. 화면과 따로 두어 순수하게 시험한다. */
 enum class BirthIssue { Invalid, Future }
@@ -21,7 +21,7 @@ object BirthDateInput {
         val date = parse(year, month, day) ?: return BirthIssue.Invalid
         return when {
             date.year < 1900 -> BirthIssue.Invalid
-            date.isAfter(today) -> BirthIssue.Future
+            date > today -> BirthIssue.Future
             else -> null
         }
     }
@@ -33,7 +33,7 @@ object BirthDateInput {
     }
 
     private fun parse(year: String, month: String, day: String): LocalDate? = try {
-        LocalDate.of(year.toInt(), month.toInt(), day.toInt())
+        LocalDate(year.toInt(), month.toInt(), day.toInt())
     } catch (_: Exception) {
         null
     }

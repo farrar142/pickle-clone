@@ -1,6 +1,10 @@
 package app.pickleclone
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,7 +64,7 @@ class AppController(
     val takeovers: Takeovers = Takeovers(api, sessions, scope, liveUrl = ""),
     /** 이 기기의 FCM 토큰. FCM 이 꺼진 빌드(google-services.json 없음)는 null. */
     private val pushToken: suspend () -> String? = { null },
-    private val now: () -> Long = System::currentTimeMillis,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /** 세팅 화면을 남은 만큼만 더 보일 때 쓴다(시험은 바꿔 끼운다). */
     private val pause: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) {
@@ -549,8 +553,8 @@ class AppController(
     }
 
     private fun isValidBirthDate(v: String): Boolean = try {
-        val d = java.time.LocalDate.parse(v)
-        d.year >= 1900 && !d.isAfter(java.time.LocalDate.now())
+        val d = LocalDate.parse(v)
+        d.year >= 1900 && d <= Clock.System.todayIn(TimeZone.currentSystemDefault())
     } catch (_: Exception) {
         false
     }

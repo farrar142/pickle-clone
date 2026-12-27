@@ -1,6 +1,6 @@
 package app.pickleclone
 
-import java.time.LocalDate
+import kotlinx.datetime.LocalDate
 import app.pickleclone.ui.BirthDateInput
 import app.pickleclone.ui.BirthIssue
 import org.junit.Assert.assertEquals
@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BirthDateInputTest {
-    private val today = LocalDate.of(2026, 12, 21)
+    private val today = LocalDate(2026, 12, 21)
 
     @Test
     fun 올바른_날짜는_YYYY_MM_DD로_한_자리_월일도_채운다() {

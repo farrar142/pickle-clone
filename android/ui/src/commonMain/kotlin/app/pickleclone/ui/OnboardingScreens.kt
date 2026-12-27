@@ -51,7 +51,9 @@ import app.pickleclone.ui.resources.sign_out
 import app.pickleclone.ui.resources.terms_agree
 import app.pickleclone.ui.resources.terms_body
 import app.pickleclone.ui.resources.terms_title
-import java.time.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
+import kotlin.time.Clock
 import org.jetbrains.compose.resources.StringResource
 
 @Composable
@@ -96,7 +98,7 @@ fun ProfileScreen(error: UiError?, busy: Boolean, onSubmit: (name: String, birth
     var month by rememberSaveable { mutableStateOf("") }
     var day by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
-    val today = remember { LocalDate.now() }
+    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
     val issue = BirthDateInput.issue(year, month, day, today)
     val iso = BirthDateInput.isoOrNull(year, month, day, today)
     IntroScreen(

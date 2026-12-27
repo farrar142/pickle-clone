@@ -35,7 +35,7 @@ graph TD
 | storage | 저장소 인터페이스 | 지금 구현 그대로 | Keychain·파일 |
 | designsystem | 토큰·컴포넌트·글꼴·문구 | 글자 속성 | 글자 속성 |
 | interpreter | 카드 해석기 | 서버 시계 | |
-| ui | 화면 | protocol 을 쓰는 코드(protocol 이 KMP 가 될 때까지) | |
+| ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
 `iosApp` 은 저장소 루트의 Xcode 프로젝트다. `ui` 가 iOS 화면을 갖기 전까지 `PickleShared` 프레임워크는 `interpreter` 가 만든다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
