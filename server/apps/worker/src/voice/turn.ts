@@ -1,5 +1,6 @@
 // 통화 차례(명세 07 §4·§6·§7, #513). 음성 에이전트(#511)는 이 모양만 부른다.
 import type { ModelMessage } from 'ai';
+import { contactRefusals } from '../contactGate.js';
 import { historyMarks, joinMarks, NO_MARKS, type Marks } from '../marks.js';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -22,7 +23,7 @@ import { loadCallSettings, loadConnectSettings, maskCardNumbers } from '@pickle/
 import { DEFAULT_PREFIX, type Queues } from '@pickle/queues';
 import { confirmedAppointments } from '../appointments.js';
 import { launcherUrlOf } from '../config.js';
-import { loadChatTools, type Features } from '../feature.js';
+import { loadChatTools, type ChatToolResult, type Features } from '../feature.js';
 import { doneWork, promptState } from '../promptState.js';
 import { createPush } from '../push.js';
 import { activeTasks, answeringView, handOff, historyOf } from '../turn.js';
@@ -221,7 +222,9 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
         const stopped = await stopCallTasks({ db, redis, computerQueue: deps.queues.computerQueue, now: deps.now }, { userId, callId, text, messageId });
         fixed(stopped > 0 ? STOPPED_TEXT : NOTHING_TO_STOP_TEXT);
       }
-      const toTask = calls.filter((c) => CALL_TASK_TOOLS.includes(c.name));
+      const wanted = calls.filter((c) => CALL_TASK_TOOLS.includes(c.name));
+      const blocked = contactRefusals(wanted, text, Object.hasOwn(tools, PHONE_CALL_TOOL));
+      const toTask = blocked.length > 0 ? [] : wanted;
       if (toTask.length > 0) {
         const [m] = await db.select({ seq: messages.seq }).from(messages).where(eq(messages.id, messageId)).limit(1);
         await handOff({ db, redis }, deps.queues.computerQueue, router, {
@@ -241,7 +244,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       }
       const theirs = calls.filter((c) => feature.has(c.name));
       // 말은 `quote` 의 근거가 아니라서 `userText` 는 빈 글이다(명세 07 §7).
-      const results = theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : [];
+      const results: ChatToolResult[] = [...(theirs.length > 0 ? await (await loadChatTools(features, { userId, messageId, userText: '', marks })).run(theirs) : []), ...blocked];
       const spoke = results.filter((r) => r.noticed || r.endsTurn || r.ok);
       if (spoke.length > 0) fixed(spoke.findLast((r) => r.fallback)?.fallback ?? CARD_TEXT);
       const phone = spoke.find((r) => r.call.name === PHONE_CALL_TOOL);
@@ -254,6 +257,7 @@ export function createCallTurn(deps: CallTurnDeps): CallTurn {
       // 도구가 실패했으면 모델이 까닭을 보고 다시 말한다.
       if (toTask.length > 0 || results.length === 0 || spoke.length > 0) return;
       history = [...history, ...step.responseMessages, toolResultMessage(results)];
+      if (n === MAX_MODEL_CALLS && !said && blocked[0]) say(blocked[0].fallback);
     }
   }
 
