@@ -38,11 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
@@ -63,7 +58,6 @@ import app.pickleclone.designsystem.SwitchRow
 import app.pickleclone.designsystem.Text
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.Automation
-import app.pickleclone.protocol.automations
 import app.pickleclone.protocol.BriefingInclude
 import app.pickleclone.protocol.ProactiveServer
 import app.pickleclone.protocol.Remaining
@@ -71,6 +65,7 @@ import app.pickleclone.protocol.Schedule
 import app.pickleclone.protocol.ScheduleGroup
 import app.pickleclone.protocol.ScheduleRule
 import app.pickleclone.protocol.ScheduleRun
+import app.pickleclone.protocol.automations
 import app.pickleclone.protocol.deleteSchedule
 import app.pickleclone.protocol.draftRule
 import app.pickleclone.protocol.group
@@ -78,6 +73,14 @@ import app.pickleclone.protocol.remaining
 import app.pickleclone.protocol.scheduleRuns
 import app.pickleclone.protocol.schedules
 import app.pickleclone.protocol.updateSchedule
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 internal const val SCHEDULES_READY = true
 
@@ -257,7 +260,7 @@ private fun ScheduleDetail(server: ProactiveServer, s: Schedule, version: Int, r
         PickleConfirmDialog(
             title = stringResource(R.string.schedules_delete_title, s.title),
             message = stringResource(R.string.schedules_delete_warning),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             confirm = stringResource(R.string.schedules_delete),
             danger = true,
             onDismiss = { deleting = false },
@@ -378,7 +381,7 @@ internal fun TimeRow(value: String, onChange: (String) -> Unit) {
                 picking = false
                 onChange(it)
             },
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             onDismiss = { picking = false },
         )
     }

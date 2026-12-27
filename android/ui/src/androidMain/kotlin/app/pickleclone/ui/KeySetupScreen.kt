@@ -1,5 +1,6 @@
 package app.pickleclone.ui
 
+import org.jetbrains.compose.resources.StringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,25 +14,44 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import kotlinx.coroutines.launch
-import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleDisc
-import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.Text
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.close
+import app.pickleclone.ui.resources.confirm
+import app.pickleclone.ui.resources.vault_admin_can_see
+import app.pickleclone.ui.resources.vault_create_key
+import app.pickleclone.ui.resources.vault_error_network
+import app.pickleclone.ui.resources.vault_key_failed
+import app.pickleclone.ui.resources.vault_key_mismatch_detail
+import app.pickleclone.ui.resources.vault_key_mismatch_title
+import app.pickleclone.ui.resources.vault_key_searching
+import app.pickleclone.ui.resources.vault_load_failed
+import app.pickleclone.ui.resources.vault_new_key
+import app.pickleclone.ui.resources.vault_new_key_confirm
+import app.pickleclone.ui.resources.vault_new_key_done
+import app.pickleclone.ui.resources.vault_new_key_warning
+import app.pickleclone.ui.resources.vault_not_applied
+import app.pickleclone.ui.resources.vault_protect
+import app.pickleclone.ui.resources.vault_protect_card
+import app.pickleclone.ui.resources.vault_protect_secret
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.SetupSubject
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultResult
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
-internal sealed interface SetupState {
+sealed interface SetupState {
     data object Reading : SetupState
     data object Creating : SetupState
     data object Replaced : SetupState
@@ -94,19 +114,19 @@ fun KeySetupScreen(vault: Vault, onSignInAgain: () -> Unit) {
 
     if (confirming) {
         PickleConfirmDialog(
-            title = stringResource(R.string.vault_new_key_confirm),
-            confirm = stringResource(R.string.vault_new_key),
+            title = stringResource(Res.string.vault_new_key_confirm),
+            confirm = stringResource(Res.string.vault_new_key),
             onConfirm = { confirming = false; signInAgain() },
             onDismiss = { confirming = false },
-            message = stringResource(R.string.vault_new_key_warning),
-            dismiss = stringResource(R.string.cancel),
+            message = stringResource(Res.string.vault_new_key_warning),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
     }
 }
 
 @Composable
-internal fun KeySetupContent(
+fun KeySetupContent(
     state: SetupState,
     subject: SetupSubject,
     onCreate: () -> Unit,
@@ -116,12 +136,12 @@ internal fun KeySetupContent(
 ) {
     val wide = Modifier.fillMaxWidth()
     val dock: @Composable ColumnScope.() -> Unit = {
-        if (state == SetupState.Replaced) PickleButton(stringResource(R.string.confirm), onClose, wide)
-        if (state is SetupState.Shown && state.key == KeyState.NoServerKey) PickleButton(stringResource(R.string.vault_create_key), onCreate, wide)
-        if (state is SetupState.Shown && state.key != KeyState.NoServerKey) PickleButton(stringResource(R.string.vault_new_key), onReplace, wide, ButtonKind.OutlineDanger)
-        if (state != SetupState.Creating && state != SetupState.Replaced) PickleButton(stringResource(R.string.close), onClose, wide, ButtonKind.Text)
+        if (state == SetupState.Replaced) PickleButton(stringResource(Res.string.confirm), onClose, wide)
+        if (state is SetupState.Shown && state.key == KeyState.NoServerKey) PickleButton(stringResource(Res.string.vault_create_key), onCreate, wide)
+        if (state is SetupState.Shown && state.key != KeyState.NoServerKey) PickleButton(stringResource(Res.string.vault_new_key), onReplace, wide, ButtonKind.OutlineDanger)
+        if (state != SetupState.Creating && state != SetupState.Replaced) PickleButton(stringResource(Res.string.close), onClose, wide, ButtonKind.Text)
         Text(
-            stringResource(R.string.vault_admin_can_see),
+            stringResource(Res.string.vault_admin_can_see),
             wide,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -138,26 +158,26 @@ internal fun KeySetupContent(
         when (state) {
             SetupState.Reading -> {
                 Progress()
-                Headline(R.string.vault_key_searching)
+                Headline(Res.string.vault_key_searching)
             }
             SetupState.Creating -> Progress()
             SetupState.Replaced -> {
                 PickleDisc(PickleTheme.sizes.pickleKey)
-                Headline(R.string.vault_new_key_done)
+                Headline(Res.string.vault_new_key_done)
             }
             is SetupState.Shown -> if (state.key == KeyState.NoServerKey) {
                 PickleDisc(PickleTheme.sizes.pickleKey)
                 Headline(
                     when (subject) {
-                        SetupSubject.LOGIN -> R.string.vault_protect
-                        SetupSubject.CARD -> R.string.vault_protect_card
-                        SetupSubject.SECRET -> R.string.vault_protect_secret
+                        SetupSubject.LOGIN -> Res.string.vault_protect
+                        SetupSubject.CARD -> Res.string.vault_protect_card
+                        SetupSubject.SECRET -> Res.string.vault_protect_secret
                     },
                 )
             } else {
-                Headline(R.string.vault_key_mismatch_title)
+                Headline(Res.string.vault_key_mismatch_title)
                 Text(
-                    stringResource(R.string.vault_key_mismatch_detail),
+                    stringResource(Res.string.vault_key_mismatch_detail),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
@@ -171,13 +191,13 @@ internal fun KeySetupContent(
 @Composable
 private fun failureText(failed: SetupState.Failed): String = stringResource(
     when (failed.error) {
-        VaultError.Network -> R.string.vault_error_network
-        VaultError.NotApplied -> R.string.vault_not_applied
-        else -> if (failed.creating) R.string.vault_key_failed else R.string.vault_load_failed
+        VaultError.Network -> Res.string.vault_error_network
+        VaultError.NotApplied -> Res.string.vault_not_applied
+        else -> if (failed.creating) Res.string.vault_key_failed else Res.string.vault_load_failed
     },
 )
 
 @Composable
-private fun Headline(text: Int) {
+private fun Headline(text: StringResource) {
     Text(stringResource(text), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
 }

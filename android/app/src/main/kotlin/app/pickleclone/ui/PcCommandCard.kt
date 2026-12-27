@@ -12,11 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.CardState
@@ -36,6 +31,14 @@ import app.pickleclone.protocol.ApprovalStatement
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.PcTab
 import app.pickleclone.protocol.canonicalJson
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.permission_answer_waiting
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.compose.resources.stringResource
 import java.time.Instant
 
 /** 카드 상태의 `pc`: 폰이 서명할 값 그대로(명세 08 §8). */
@@ -277,13 +280,11 @@ internal fun PcAskCard(
         if (waiting || unconfirmed) {
             ResultLine(
                 if (unconfirmed) ResultKind.Failed else ResultKind.Waiting,
-                stringResource(
-                    when {
-                        unconfirmed -> R.string.permission_answer_unconfirmed
-                        sent == PcApproval.Sent || requestId in chat.answerReceived -> R.string.permission_answer_waiting
-                        else -> R.string.permission_answer_sending
-                    },
-                ),
+                when {
+                    unconfirmed -> stringResource(R.string.permission_answer_unconfirmed)
+                    sent == PcApproval.Sent || requestId in chat.answerReceived -> stringResource(Res.string.permission_answer_waiting)
+                    else -> stringResource(R.string.permission_answer_sending)
+                },
             )
             return@StatusCard
         }

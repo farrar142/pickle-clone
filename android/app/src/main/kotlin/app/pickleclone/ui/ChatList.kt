@@ -39,7 +39,6 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
-import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -59,11 +58,15 @@ import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.OlderHistory
 import app.pickleclone.protocol.awaitingReply
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.connect_retry
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 const val OLDER_LOADING_TAG = "older-loading"
 const val SKELETON_TAG = "chat-skeleton"
@@ -275,7 +278,7 @@ private fun OlderFailed(onRetry: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(PickleTheme.spacing.sm, Alignment.CenterHorizontally),
     ) {
         Text(stringResource(R.string.chat_older_failed), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        PickleButton(stringResource(R.string.connect_retry), onRetry, kind = ButtonKind.Text)
+        PickleButton(stringResource(Res.string.connect_retry), onRetry, kind = ButtonKind.Text)
     }
 }
 

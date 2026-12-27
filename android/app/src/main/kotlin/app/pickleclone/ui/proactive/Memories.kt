@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,20 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.key
-import app.pickleclone.protocol.MarkedRule
-import app.pickleclone.protocol.confirmRule
-import app.pickleclone.protocol.deleteRule
-import app.pickleclone.protocol.RulesResponse
-import app.pickleclone.protocol.resumeRule
-import app.pickleclone.protocol.rules
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.EmptyView
@@ -49,13 +38,27 @@ import app.pickleclone.designsystem.Progress
 import app.pickleclone.designsystem.Text
 import app.pickleclone.designsystem.TopTabs
 import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.MarkedRule
 import app.pickleclone.protocol.Memory
 import app.pickleclone.protocol.ProactiveServer
+import app.pickleclone.protocol.RulesResponse
 import app.pickleclone.protocol.confirmMemory
+import app.pickleclone.protocol.confirmRule
 import app.pickleclone.protocol.deleteAllMemories
 import app.pickleclone.protocol.deleteMemory
+import app.pickleclone.protocol.deleteRule
 import app.pickleclone.protocol.memories
+import app.pickleclone.protocol.resumeRule
+import app.pickleclone.protocol.rules
 import app.pickleclone.ui.SecureScreen
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 internal const val MEMORIES_READY = true
 
@@ -145,7 +148,7 @@ private fun LearnedMemories(server: ProactiveServer) {
             },
             onDismiss = { deletingAll = false },
             message = stringResource(R.string.memories_delete_all_warning),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
     }
@@ -189,7 +192,7 @@ private fun ConfirmRow(
             onConfirm = { confirming = false; onDelete() },
             onDismiss = { confirming = false },
             message = deleteWarning,
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
     }

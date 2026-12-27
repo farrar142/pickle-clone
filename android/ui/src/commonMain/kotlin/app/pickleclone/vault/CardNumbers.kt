@@ -1,7 +1,6 @@
 package app.pickleclone.vault
 
-import java.net.IDN
-import java.time.YearMonth
+import kotlinx.datetime.YearMonth
 
 private val DIGIT_RUN = Regex("\\d(?:[ \\-]*\\d)*")
 private val DIGIT_GROUP = Regex("\\d+")
@@ -48,7 +47,7 @@ fun cardExpiry(text: String): String? {
 fun cardExpired(expiry: String, today: YearMonth): Boolean {
     val normalized = cardExpiry(expiry) ?: return false
     val year = normalized.substringAfter('/').toInt()
-    return YearMonth.of(if (year < 100) 2000 + year else year, normalized.substringBefore('/').toInt()) < today
+    return YearMonth(if (year < 100) 2000 + year else year, normalized.substringBefore('/').toInt()) < today
 }
 
 enum class CardField { NUMBER, EXPIRY, CVC, HOLDER }
@@ -70,13 +69,5 @@ fun cardProblems(card: CardInput, today: YearMonth): Map<CardField, CardProblem>
     check(CardField.HOLDER, card.holder, card.holder.trim().length <= HOLDER_MAX)
 }
 
-/** 넣은 주소나 호스트를 저장하는 사이트로(명세 §5: punycode, 앞의 `www.` 제거). 사이트가 아니면 null. */
-fun siteOf(input: String): String? {
-    val host = input.trim().substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
-    val ascii = try {
-        IDN.toASCII(host)
-    } catch (_: IllegalArgumentException) {
-        return null
-    }
-    return storedSite(ascii).takeIf(VaultValues::isHost)
-}
+/** 저장하는 사이트: 앞의 `www.` 를 뗀다(명세 §5). 서버가 준 호스트는 이미 소문자 punycode 다. */
+fun storedSite(host: String): String = host.lowercase().removePrefix("www.")

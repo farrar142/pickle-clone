@@ -187,6 +187,7 @@ dependencies {
     implementation(project(":interpreter"))
     implementation(project(":storage"))
     implementation(project(":vault"))
+    implementation(project(":ui"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

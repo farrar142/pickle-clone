@@ -21,7 +21,7 @@ import app.pickleclone.designsystem.PickleTheme
 
 /** 머리 없는 전체 화면(시작·열쇠)의 틀. [dock] 은 아래에 고정되고 키보드가 떠도 그 위에 남는다. */
 @Composable
-internal fun IntroFrame(dock: (@Composable ColumnScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
+fun IntroFrame(dock: (@Composable ColumnScope.() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             body()
@@ -32,7 +32,7 @@ internal fun IntroFrame(dock: (@Composable ColumnScope.() -> Unit)? = null, body
 
 /** [IntroFrame] 의 본문이 스크롤되는 꼴. [center] 면 내용이 짧을 때 세로 가운데에 둔다. */
 @Composable
-internal fun IntroScreen(
+fun IntroScreen(
     dock: (@Composable ColumnScope.() -> Unit)? = null,
     center: Boolean = true,
     align: Alignment.Horizontal = Alignment.Start,
