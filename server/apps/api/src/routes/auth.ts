@@ -1,7 +1,9 @@
+import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 import { and, eq, lt } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { authFlows, authIdentities, authTickets, consumeInvite, enterableInvite, invites, users } from '@pickle/db';
 import type { AppContext } from '../app.js';
+import { appHref } from '../appLinks.js';
 import { ApiError, sendError } from '../http.js';
 import { randomToken, s256, type Identity } from '../idp.js';
 import type { OidcButton, OidcProvider } from '../oidcConfig.js';
@@ -24,8 +26,12 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
   const { db, config, now, idps } = ctx;
   const buttons = new Map<string, { provider: OidcProvider; button: OidcButton }>(config.oidc.flatMap((provider) => provider.buttons.map((button) => [button.id, { provider, button }] as const)));
   const buttonIds = [...buttons.keys()].join(', ');
-  const ticketUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/ticket?${new URLSearchParams(q)}`;
-  const fail = (code: string) => ticketUrl({ error: code });
+  // 아이폰에서 개발용 앱 스킴을 켰으면 그 주소로, 아니면 https 주소(App Link·Universal Link)로 보낸다.
+  const ticketUrl = (platform: AppPlatform | null, q: Record<string, string>) => {
+    const params = new URLSearchParams(q);
+    const scheme = platform === 'ios' ? appHref(config, 'ios', '/app/ticket', params) : null;
+    return scheme ?? `${config.publicBaseUrl}/app/ticket?${params}`;
+  };
 
   // 인증 없이 부를 수 있는 입구라 IP 당 횟수를 막고, 만료된 진행 값은 새로 만들 때 함께 지운다.
   const startLimiter = new RateLimiter(START_MAX_PER_WINDOW, START_WINDOW_MS, now);
@@ -36,6 +42,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const q = req.query as Record<string, string | undefined>;
     const chosen = buttons.get(q.provider ?? '');
     if (!chosen) return sendError(reply, new ApiError(400, 'invalid_request', `provider 는 ${buttonIds} 가운데 하나여야 한다.`));
+    const platform = APP_PLATFORMS.find((p) => p === q.platform) ?? null;
+    if (q.platform !== undefined && !platform) return sendError(reply, new ApiError(400, 'invalid_request', `platform 은 ${APP_PLATFORMS.join(', ')} 가운데 하나여야 한다.`));
     if (!q.app_challenge || !CHALLENGE_RE.test(q.app_challenge)) return sendError(reply, new ApiError(400, 'invalid_request', 'app_challenge 가 올바르지 않다.'));
 
     let inviteId: string | null = null;
@@ -45,7 +53,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
         const [inv] = await db.select({ id: invites.id }).from(invites).where(and(eq(invites.id, inviteId), enterableInvite(new Date(now())))).limit(1);
         if (!inv) inviteId = null;
       }
-      if (!inviteId) return reply.redirect(fail('invite_required'), 302);
+      if (!inviteId) return reply.redirect(ticketUrl(platform, { error: 'invite_required' }), 302);
     }
 
     const state = randomToken();
@@ -57,7 +65,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       loginUrl = await idps.get(provider.name)!.loginUrl(button, { state, nonce, codeChallenge: s256(codeVerifier) });
     } catch (e) {
       req.log.warn({ err: e }, 'idp discovery 실패');
-      return reply.redirect(fail('server_error'), 302);
+      return reply.redirect(ticketUrl(platform, { error: 'server_error' }), 302);
     }
     await db.delete(authFlows).where(lt(authFlows.expiresAt, new Date(now())));
     await db.insert(authFlows).values({
@@ -67,6 +75,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       provider: provider.name,
       appChallenge: q.app_challenge,
       inviteId,
+      platform,
       expiresAt: new Date(now() + config.authFlowTtlSeconds * 1000),
     });
     return reply.redirect(loginUrl, 302);
@@ -77,44 +86,47 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     reply.header('cache-control', 'no-store');
     reply.header('referrer-policy', 'no-referrer');
 
-    if (!q.state) return reply.redirect(fail('state_expired'), 302);
+    // 진행 값을 찾기 전에는 플랫폼을 모른다. https 페이지가 아이폰에도 「앱에서 열기」를 보인다.
+    if (!q.state) return reply.redirect(ticketUrl(null, { error: 'state_expired' }), 302);
     // 진행 값은 한 번만 쓴다. 지우면서 가져와 같은 state 의 재사용·동시 사용을 막는다.
     const [flow] = await db.delete(authFlows).where(eq(authFlows.state, q.state)).returning();
-    if (!flow || flow.expiresAt.getTime() <= now()) return reply.redirect(fail('state_expired'), 302);
+    if (!flow || flow.expiresAt.getTime() <= now()) return reply.redirect(ticketUrl(flow?.platform ?? null, { error: 'state_expired' }), 302);
+    const back = (query: Record<string, string>) => reply.redirect(ticketUrl(flow.platform, query), 302);
+    const fail = (error: string) => back({ error });
 
-    if (q.error) return reply.redirect(fail(q.error === 'access_denied' ? 'access_denied' : 'server_error'), 302);
-    if (!q.code) return reply.redirect(fail('server_error'), 302);
+    if (q.error) return fail(q.error === 'access_denied' ? 'access_denied' : 'server_error');
+    if (!q.code) return fail('server_error');
 
     // 코드는 흐름을 시작한 발급자에서만 바꾼다. 다른 발급자의 돌아올 주소로 온 것은 거절한다.
     // 발급자를 적기 전에 시작한 흐름은 경로로 고른다.
     const path = req.url.split('?')[0]!;
     const matching = config.oidc.filter((p) => new URL(p.redirectUri).pathname.endsWith(path));
     const provider = flow.provider ? matching.find((p) => p.name === flow.provider) : matching.length === 1 ? matching[0] : undefined;
-    if (!provider) return reply.redirect(fail('server_error'), 302);
+    if (!provider) return fail('server_error');
 
     let identity;
     try {
       identity = await idps.get(provider.name)!.exchange(q.code, flow.codeVerifier, flow.nonce);
     } catch (e) {
       req.log.warn({ err: e }, 'idp 교환 실패');
-      return reply.redirect(fail('server_error'), 302);
+      return fail('server_error');
     }
 
     try {
       const userId = await resolveUser(provider, identity, flow.inviteId);
       if (userId === 'issuer_mismatch') {
         req.log.warn({ provider: provider.name }, '저장된 issuer 와 다른 발급자');
-        return reply.redirect(fail('server_error'), 302);
+        return fail('server_error');
       }
-      if (!userId) return reply.redirect(fail('invite_required'), 302);
+      if (!userId) return fail('invite_required');
       const [ticket] = await db
         .insert(authTickets)
         .values({ userId, appChallenge: flow.appChallenge, expiresAt: new Date(now() + config.authTicketTtlSeconds * 1000) })
         .returning({ id: authTickets.id });
-      return reply.redirect(ticketUrl({ t: ticket!.id }), 302);
+      return back({ t: ticket!.id });
     } catch (e) {
       req.log.error({ err: e }, '로그인 처리 실패');
-      return reply.redirect(fail('server_error'), 302);
+      return fail('server_error');
     }
   };
   app.get('/auth/callback', callback);

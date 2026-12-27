@@ -241,6 +241,7 @@ pickle-clone/
 | `GET /auth/callback` | 쿼리 `code`, `state` | 302 | 코드 교환·id_token 검증 뒤 신원으로 분기: 아는 신원 → 로그인(초대 소모 안 함) / 모르는 신원 + 유효한 초대 → 가입·초대 소모 / 모르는 신원 + 초대 없음 → `error=invite_required`. 가입했지만 세션을 한 번도 받지 못한 계정의 초대 코드는 확인·시작을 다시 받고, 그 계정만 들어온다. 성공이면 `/app/ticket?t=` , 실패(`access_denied`·`state_expired`·`invite_required`·`server_error`)는 `/app/ticket?error=` 로 보낸다 |
 | `GET /app/ticket` | 쿼리 `t` 또는 `error` | HTML | App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. 티켓을 쓰지 않고 「앱에서 열기」(intent URI) 버튼만 둔다 |
 | `GET /.well-known/assetlinks.json` | — | JSON | App Link 검증 |
+| `GET /.well-known/apple-app-site-association` | — | JSON | 아이폰 Universal Link([13](13-multiplatform.md#서버에-더할-것)) |
 | `POST /v1/auth/ticket/redeem` | `{ticket, appVerifier, device:{id, model, appVersion}}` | `{accessToken, refreshToken, user}` | 티켓은 1회·5분. `appVerifier` 의 해시가 `app_challenge` 와 같아야 한다 |
 | `POST /v1/auth/refresh` | `{refreshToken}` | `{accessToken, refreshToken}` | 갱신 토큰 회전. 직전 토큰은 몇 초 동안 한 번 더 받는다(동시 갱신 대비) |
 | `POST /v1/auth/logout` | — | 204 | 이 기기 세션 폐기, 그 기기의 `fcm_token` 삭제 |

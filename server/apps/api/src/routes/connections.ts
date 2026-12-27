@@ -1,3 +1,4 @@
+import { APP_PLATFORMS, type AppPlatform } from '@pickle/protocol';
 // 메일·일정 연결(명세 06 §4·§11). api 는 토큰·비밀번호를 만지지 않는다: 교환·로그인·저장·회수는 worker 의 `connect` 작업이 한다.
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -6,12 +7,13 @@ import { publishEnvelope, type Envelope } from '@pickle/events';
 import { availableProviders, GOOGLE_SCOPES, NAVER_FLOW, NAVER_SITE, naverEmail, unreadScopes, type ConnectionsResponse, type ConnectProvider, type GoogleStartResponse, type NaverFlowPayload, type WireConnection } from '@pickle/protocol';
 import { itemBindBytes, verifyVaultSignature } from '@pickle/vault';
 import type { AppContext } from '../app.js';
+import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { randomToken, s256 } from '../idp.js';
 import { RateLimiter } from '../rateLimit.js';
 import { isObject, onlyKeys, parseRecord } from '../vaultItems.js';
-import { openAppPage } from './appTicket.js';
+import { NO_APP_LINK, openAppPage } from './appTicket.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
@@ -123,7 +125,9 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const settings = google();
     if (!ctx.canRead(userId)) throw new ApiError(404, 'connect_unavailable', '지금은 연결할 수 없어요.');
     const body = req.body;
-    if (!isObject(body) || !onlyKeys(body, ['appChallenge', 'connectionId', 'actionId']) || typeof body.appChallenge !== 'string' || !CHALLENGE.test(body.appChallenge)) throw invalid();
+    if (!isObject(body) || !onlyKeys(body, ['appChallenge', 'connectionId', 'actionId', 'platform']) || typeof body.appChallenge !== 'string' || !CHALLENGE.test(body.appChallenge)) throw invalid();
+    const platform = APP_PLATFORMS.find((p) => p === body.platform) ?? null;
+    if (body.platform !== undefined && !platform) throw invalid();
     const wait = starts.hit(userId);
     if (wait !== null) throw limited(wait);
 
@@ -132,7 +136,7 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
 
     const state = randomToken();
     const codeVerifier = randomToken();
-    await db.insert(connectFlows).values({ state, userId, sessionId, connectionId, codeVerifier, appChallenge: body.appChallenge, expiresAt: new Date(now() + FLOW_TTL_MS) });
+    await db.insert(connectFlows).values({ state, userId, sessionId, connectionId, codeVerifier, appChallenge: body.appChallenge, platform, expiresAt: new Date(now() + FLOW_TTL_MS) });
     const url = new URL(settings.authUrl);
     for (const [k, v] of Object.entries({
       client_id: settings.clientId,
@@ -150,12 +154,6 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
   });
 
   const appUrl = (q: Record<string, string>) => `${config.publicBaseUrl}/app/connect?${new URLSearchParams(q)}`;
-  /** `/app/connect` 를 앱으로 여는 intent 주소. */
-  const appIntent = (params: URLSearchParams, extras = '') => {
-    const base = new URL(config.publicBaseUrl);
-    return `intent://${base.host}/app/connect?${params}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};${extras}end`;
-  };
-
   // 세션이 없는 입구라 연결을 만들지 않는다: 승인 코드를 흐름 행에 두고 일회용 표만 낸다. 쿼리는 로그에 남기지 않는다.
   app.get('/connect/google/callback', async (req, reply) => {
     if (!ctx.connect.enabled) return reply.status(404).send();
@@ -164,20 +162,24 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     reply.header('cache-control', 'no-store').header('referrer-policy', 'no-referrer');
     const q = req.query as Record<string, unknown>;
     // 브라우저는 같은 호스트의 https 이동을 앱에 넘기지 않아 Android 에는 intent 로 보낸다. 열지 못하면 `/app/connect` 페이지가 남는다.
+    // 앱이 아이폰이라고 알린 흐름은 개발용 앱 스킴을 켰을 때 그 주소로 보낸다.
     const android = /Android/i.test(req.headers['user-agent'] ?? '');
-    const back = (q: Record<string, string>) =>
-      reply.redirect(android ? appIntent(new URLSearchParams(q), `S.browser_fallback_url=${encodeURIComponent(appUrl(q))};`) : appUrl(q), 302);
-    const fail = (error: string) => back({ error });
+    const back = (q: Record<string, string>, platform?: AppPlatform | null) => {
+      const params = new URLSearchParams(q);
+      if (platform === 'ios') return reply.redirect(appHref(config, 'ios', '/app/connect', params) ?? appUrl(q), 302);
+      return reply.redirect(android ? appHref(config, 'android', '/app/connect', params, `S.browser_fallback_url=${encodeURIComponent(appUrl(q))};`)! : appUrl(q), 302);
+    };
+    const fail = (error: string, platform?: AppPlatform | null) => back({ error }, platform);
     if (typeof q.state !== 'string') return fail('state_expired');
     // state 는 한 번만 쓴다: 코드나 표가 이미 있거나 worker 가 잡은 흐름은 건드리지 않는다.
     const fresh = and(eq(connectFlows.state, q.state), isNull(connectFlows.code), isNull(connectFlows.ticket), ne(connectFlows.codeVerifier, ''), gt(connectFlows.expiresAt, new Date(now())));
     if (typeof q.error === 'string' || typeof q.code !== 'string' || !q.code) {
-      const dropped = await db.delete(connectFlows).where(fresh).returning({ state: connectFlows.state });
-      return fail(dropped.length === 0 ? 'state_expired' : q.error === 'access_denied' ? 'access_denied' : 'server_error');
+      const dropped = await db.delete(connectFlows).where(fresh).returning({ platform: connectFlows.platform });
+      return fail(dropped.length === 0 ? 'state_expired' : q.error === 'access_denied' ? 'access_denied' : 'server_error', dropped[0]?.platform);
     }
     const ticket = randomToken();
-    const [flow] = await db.update(connectFlows).set({ code: q.code, ticket }).where(fresh).returning({ state: connectFlows.state });
-    return flow ? back({ t: ticket }) : fail('state_expired');
+    const [flow] = await db.update(connectFlows).set({ code: q.code, ticket }).where(fresh).returning({ platform: connectFlows.platform });
+    return flow ? back({ t: ticket }, flow.platform) : fail('state_expired');
   });
 
   // App Link 가 앱을 못 잡았을 때의 페이지. 표는 쓰지 않고 앱으로 넘기기만 한다.
@@ -186,13 +188,13 @@ export function registerConnectionRoutes(app: FastifyInstance, ctx: AppContext):
     const params = new URLSearchParams();
     if (q.t) params.set('t', String(q.t).slice(0, 200));
     if (q.error) params.set('error', String(q.error).slice(0, 50));
-    const href = appIntent(params);
+    const href = appHref(config, browserPlatform(req), '/app/connect', params);
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
       .type('text/html; charset=utf-8')
-      .send(openAppPage(href, q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : ''));
+      .send(openAppPage(href, q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : NO_APP_LINK));
   });
 
   route('POST', '/v1/connections/google/complete', async (req, reply, userId, sessionId) => {

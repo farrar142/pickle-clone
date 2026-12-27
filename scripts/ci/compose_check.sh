@@ -25,7 +25,9 @@ tenth_keys="$(grep -oE '\bPC_SCREEN_[A-Z_]+' docs/spec/10-computer-use.md | sort
 [ -n "$first_keys" ] && [ -n "$tenth_keys" ] && [ -n "$second_keys" ] && [ -n "$fourth_keys" ] && [ -n "$sixth_keys" ] && [ -n "$seventh_keys" ] && [ -n "$eighth_keys" ] && [ -n "$ninth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 eleventh_keys="$(grep -oE '\bAUTOMATIONS_[A-Z_]+' docs/spec/11-automations.md | sort -u)"
 [ -n "$eleventh_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
-spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" | sort -u)"
+thirteenth_keys="$(grep -oE '\bIOS_[A-Z_]+' docs/spec/13-multiplatform.md | sort -u)"
+[ -n "$thirteenth_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
+spec_keys="$(printf '%s\n' "$first_keys" "$second_keys" "$fourth_keys" "$sixth_keys" "$seventh_keys" "$eighth_keys" "$ninth_keys" "$tenth_keys" "$eleventh_keys" "$thirteenth_keys" | sort -u)"
 env_keys="$(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' .env.example | sort)"
 [ -n "$spec_keys" ] || { echo "명세에서 키 목록을 못 읽었다" >&2; exit 1; }
 if [ "$spec_keys" != "$env_keys" ]; then
@@ -50,6 +52,9 @@ fi
 
 # 평문 http 사이트 허용은 스테이징 env 에만 둔다.
 ! grep -q 'VAULT_ALLOW_HTTP_HOSTS' docker-compose.prod.yml || { echo "✗ 운영 compose 에 VAULT_ALLOW_HTTP_HOSTS 가 있다" >&2; exit 1; }
+
+# 개발용 앱 스킴은 운영 compose 에서 켜지 않는다.
+! grep -q 'IOS_DEV_APP_SCHEME' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml || { echo "✗ 운영 compose 에 IOS_DEV_APP_SCHEME 이 있다" >&2; exit 1; }
 
 # 2) compose config(더미 값으로 보간). .env 는 임시 폴더에 만든다.
 tmp="$(mktemp -d)"

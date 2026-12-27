@@ -1,3 +1,4 @@
+import type { AppPlatform } from './auth.js';
 // 메일·일정 연결의 설정·API·카드 상태(명세 06).
 
 export const CONNECT_PROVIDERS = ['google', 'naver'] as const;
@@ -149,6 +150,7 @@ export interface GoogleStartRequest {
   appChallenge: string;
   connectionId?: string;
   actionId?: string;
+  platform?: AppPlatform;
 }
 
 /** 앱이 Custom Tab 으로 여는 동의 주소. 끝나면 `{PUBLIC_BASE_URL}/app/connect?t=…`(실패면 `?error=…`)로 온다. */

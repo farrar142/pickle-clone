@@ -125,10 +125,11 @@ export interface LoginResult {
 /** /auth/start → (가짜 IdP 가 코드를 내줌) → /auth/callback 을 끝까지 돈다. */
 export async function login(
   h: Harness,
-  o: { challenge: string; sub: string; provider?: string; inviteToken?: string; tamper?: Partial<CodeSpec>; stateOverride?: string },
+  o: { challenge: string; sub: string; provider?: string; inviteToken?: string; tamper?: Partial<CodeSpec>; stateOverride?: string; platform?: string },
 ): Promise<LoginResult> {
   const q = new URLSearchParams({ provider: o.provider ?? 'google', app_challenge: o.challenge });
   if (o.inviteToken) q.set('invite_token', o.inviteToken);
+  if (o.platform) q.set('platform', o.platform);
   const start = await h.app.inject({ method: 'GET', url: `/auth/start?${q}` });
   const loc = new URL(start.headers.location as string);
   const authorize = new URL(decodeURIComponent(loc.searchParams.get('next')!), 'http://x');

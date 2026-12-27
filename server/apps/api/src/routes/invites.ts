@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { lookupInvite, normalizeInviteCode, pickles } from '@pickle/db';
 import type { AppContext } from '../app.js';
+import { appHref, browserPlatform } from '../appLinks.js';
 import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
 import { signInviteToken } from '../tokens.js';
@@ -56,10 +57,12 @@ export function registerInviteRoutes(app: FastifyInstance, ctx: AppContext): voi
     const usable = CODE_SHAPE.test(code) && (await lookupInvite(db, code, new Date(now()))).status === 'ok';
     let page: string;
     if (usable) {
-      const base = new URL(config.publicBaseUrl);
-      const href = `intent://${base.host}/join/${code}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
+      const platform = browserPlatform(req);
+      const href = appHref(config, platform, `/join/${code}`);
+      // APK 는 아이폰에 깔 수 없다.
+      const download = platform === 'ios' ? '' : `<a href="${escapeHtml(config.appDownloadUrl)}">앱 받기</a>`;
       const shown = code.match(/.{4}/g)!.join('-');
-      page = openAppPage(href, '', `<a href="${escapeHtml(config.appDownloadUrl)}">앱 받기</a><p>초대 코드<br><code>${shown}</code></p>`);
+      page = openAppPage(href, '', `${download}<p>초대 코드<br><code>${shown}</code></p>`);
     } else {
       page = openAppPage(null, '쓸 수 없는 초대예요');
     }

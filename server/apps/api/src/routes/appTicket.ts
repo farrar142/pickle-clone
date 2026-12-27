@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../app.js';
+import { appHref, browserPlatform } from '../appLinks.js';
 
 export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -9,6 +10,9 @@ const ERROR_TEXT: Record<string, string> = {
   invite_required: '초대 코드가 필요해요.',
   server_error: '로그인 중 문제가 생겼어요.',
 };
+
+/** 아이폰에서 앱으로 넘길 주소가 없는 페이지의 말. */
+export const NO_APP_LINK = '피클 앱에서 다시 시도해 주세요.';
 
 /** 「앱에서 열기」 페이지. `href` 가 null 이면 버튼이 없다. `extra` 는 버튼 아래에 붙는 이미 안전한 HTML 이다. */
 export function openAppPage(href: string | null, message = '', extra = ''): string {
@@ -24,19 +28,26 @@ export function registerAppTicketRoutes(app: FastifyInstance, ctx: AppContext): 
   // App Link 가 앱을 못 잡았을 때 브라우저에 뜨는 페이지. 티켓은 쓰지 않고 앱으로 넘기기만 한다.
   app.get('/app/ticket', async (req, reply) => {
     const q = req.query as Record<string, string | undefined>;
-    const base = new URL(config.publicBaseUrl);
     const params = new URLSearchParams();
     if (q.t) params.set('t', q.t.slice(0, 200));
     if (q.error) params.set('error', q.error.slice(0, 50));
-    // intent URI 는 `#Intent;` 로 시작한다.
-    const href = `intent://${base.host}/app/ticket?${params}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
-    const message = q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : '';
+    const href = appHref(config, browserPlatform(req), '/app/ticket', params);
+    const message = q.error ? (ERROR_TEXT[q.error] ?? ERROR_TEXT.server_error!) : href ? '' : NO_APP_LINK;
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
       .type('text/html; charset=utf-8')
       .send(openAppPage(href, message));
+  });
+
+  // Universal Link 와 https 콜백(webcredentials). Apple 이 리다이렉트 없이 읽는다.
+  app.get('/.well-known/apple-app-site-association', async (_req, reply) => {
+    if (!config.iosAppId) return reply.status(404).send();
+    return reply.header('cache-control', 'public, max-age=300').send({
+      applinks: { details: [{ appIDs: [config.iosAppId], components: ['/app/ticket', '/app/connect', '/add/*', '/join/*'].map((path) => ({ '/': path })) }] },
+      webcredentials: { apps: [config.iosAppId] },
+    });
   });
 
   app.get('/.well-known/assetlinks.json', async (_req, reply) =>

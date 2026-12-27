@@ -15,10 +15,11 @@ import {
   type NeverItemDto,
 } from '@pickle/protocol';
 import type { AppContext } from '../app.js';
+import { appHref, browserPlatform } from '../appLinks.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { RateLimiter } from '../rateLimit.js';
-import { openAppPage } from './appTicket.js';
+import { NO_APP_LINK, openAppPage } from './appTicket.js';
 
 /** 헷갈리는 0·1·I·O 를 뺀 32글자. */
 const ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -339,13 +340,12 @@ export function registerContactRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.get('/add/:contactId', async (req, reply) => {
     const id = parseContactId((req.params as { contactId: string }).contactId);
     if (!id) return sendError(reply, notFound());
-    const base = new URL(config.publicBaseUrl);
-    const href = `intent://${base.host}/add/${id}#Intent;scheme=${base.protocol.replace(':', '')};package=${config.androidPackage};end`;
+    const href = appHref(config, browserPlatform(req), `/add/${id}`);
     return reply
       .header('cache-control', 'no-store')
       .header('referrer-policy', 'no-referrer')
       .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
       .type('text/html; charset=utf-8')
-      .send(openAppPage(href));
+      .send(openAppPage(href, href ? '' : NO_APP_LINK));
   });
 }
