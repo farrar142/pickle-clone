@@ -15,7 +15,7 @@ warm -f server/Dockerfile --target voice -t prewarm/voice .
 warm -f voice-gateway/Dockerfile -t prewarm/voice-cpu .
 warm -t prewarm/egress deploy/egress
 # compose 파일에 다이제스트로 적힌 이미지.
-grep -hoE '(mirror\.gcr\.io|cgr\.dev|ghcr\.io)/[^ }"]+@sha256:[0-9a-f]{64}' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml |
+grep -hoE '(mirror\.gcr\.io|cgr\.dev|ghcr\.io)/[^ }"]+@sha256[:][0-9a-f]{64}' docker-compose.prod.yml docker-compose.live.yml docker-compose.voice.yml |
   sort -u | xargs -P 4 -n 1 docker pull -q >/dev/null &
 pids+=($!)
 for pid in "${pids[@]}"; do wait "$pid" || echo "미리 짓기·받기 하나가 실패했다 — start.sh 가 다시 한다" >&2; done
