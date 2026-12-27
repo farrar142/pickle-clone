@@ -365,4 +365,4 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 - `android/build.gradle.kts` 의 `prCheck`·`releaseLint` 는 모듈에 알려진 이름의 lint·테스트 태스크가 없으면 실패한다. KMP 모듈의 태스크 이름(`testAndroidHostTest`, `lintAndroidMain`)을 더한다.
 - `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
 - `pr-check.yml` 의 필요한 잡과 결과 판정, 변경 분류 스크립트, 통과 기록, `release.yml`, `app-cache.yml` 의 경로에 `crypto`·`ui`·`iosApp` 을 더한다.
-- macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계 PR 에서 재고 상한을 정한다. 안드로이드 시간이 얼마나 느는지도 그때 앞뒤를 잰다.
+- macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계에서 잰 `ios` 잡은 캐시가 없을 때 13분, 있을 때 4–8분이고 상한은 20분이다. `app` 잡은 캐시 없이 9분으로 2단계 전(6–9분)과 같은 범위다.
