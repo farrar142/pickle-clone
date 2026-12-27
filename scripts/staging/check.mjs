@@ -6,6 +6,7 @@ import { automations } from './automations.mjs';
 import { disposeRtc, voiceCall } from './call.mjs';
 import { createClient, needsInvite } from './client.mjs';
 import { connections } from './connect.mjs';
+import { emailCheck } from './mail.mjs';
 import { pcCheck } from './pc.mjs';
 import { practiceCall } from './phone.mjs';
 import { proactive } from './proactive.mjs';
@@ -25,6 +26,7 @@ const SHOP = url('STAGING_SHOP_URL');
 const LIVE = env.STAGING_LIVE_URL ? url('STAGING_LIVE_URL') : null;
 const FPS = env.STAGING_FPS === '1';
 if (FPS && !LIVE) url('STAGING_LIVE_URL');
+const MAIL = env.STAGING_MAIL_URL ? url('STAGING_MAIL_URL') : null;
 const invites = (env.STAGING_INVITES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const PREFIX = env.STAGING_USER_PREFIX || 'check';
 const HOLD_SECONDS = Number(env.STAGING_HOLD_SECONDS || 30);
@@ -442,10 +444,12 @@ await Promise.all(
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
         item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
         item('15. 보관함 키 옮기기: 만들기·선점·올리기·내려받기 한 번', () => transferCheck({ api: API, sub: `${PREFIX}-transfer`, invites, signal })),
+        ...(MAIL ? [item('16. 이메일 가입·로그인: 메일함의 확인 코드', () => emailCheck({ api: API, mail: MAIL, email: `${PREFIX}-mail@example.test`, invites, signal }))] : []),
         voice(),
       ],
 );
 if (!LIVE) console.log('건너뜀 7. 직접 조작 (STAGING_LIVE_URL 없음)');
+if (!MAIL && !FPS) console.log('건너뜀 16. 이메일 가입·로그인 (STAGING_MAIL_URL 없음)');
 signal = AbortSignal.timeout(LEAKS_SECONDS * 1000);
 for (const c of clients) c.extend(signal);
 await item('6. 비밀 값이 채팅·작업 기록·접근 기록에 없다', leaks);
