@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { calls, phoneCalls, type DbExecutor } from '@pickle/db';
 import { closeCall, lockCallSlots, publishEvent, staleCall } from '@pickle/events';
 import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/protocol';
-import { userIdentity } from '@pickle/voice';
+import { userIdentity, VoiceGatewayStatusError, type VoiceGateway } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { holdSession, signedOut } from '../callCut.js';
@@ -21,6 +21,14 @@ const ERRORS: Record<CallError, { status: number; message: string }> = {
 };
 const callError = (reply: FastifyReply, code: CallError) => sendError(reply, new ApiError(ERRORS[code].status, code, ERRORS[code].message));
 const notFound = (reply: FastifyReply) => sendError(reply, new ApiError(404, 'not_found', '통화를 찾을 수 없어요.'));
+
+/** `timeout`(시간 넘김) · `status_<코드>` · `bad_response`(답을 못 읽음) · `connect`(연결 실패). */
+function healthFailure(e: unknown): string {
+  if (e instanceof VoiceGatewayStatusError) return `status_${e.status}`;
+  const name = e instanceof Error ? e.name : '';
+  if (name === 'TimeoutError') return 'timeout';
+  return name === 'SyntaxError' ? 'bad_response' : 'connect';
+}
 
 /** 지금 자리를 잡지 못하는 까닭. 만들 때는 `lockCallSlots` 뒤에 부른다. */
 async function slotBlock(db: DbExecutor, userId: string, max: number): Promise<'call_active' | 'calls_busy' | null> {
@@ -59,6 +67,18 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   /** 꺼진 배포에는 통화가 없다. */
   const on = ctx.calls.enabled && rooms && voiceGateway ? { rooms, gateway: voiceGateway } : null;
 
+  /** 게이트웨이가 답하는가. 못 답하면 까닭의 종류와 걸린 시간만 남긴다(오류 글에는 주소가 들 수 있다). */
+  const gatewayUp = async (gateway: VoiceGateway): Promise<boolean> => {
+    const started = performance.now();
+    try {
+      await gateway.health();
+      return true;
+    } catch (e) {
+      console.warn(JSON.stringify({ event: 'voice_health_failed', cause: healthFailure(e), ms: Math.round(performance.now() - started) }));
+      return false;
+    }
+  };
+
   const sweep = () =>
     sweepCalls(ctx).catch((e: unknown) => console.warn(JSON.stringify({ event: 'call_sweep_failed', error: e instanceof Error ? e.name : 'unknown' })));
 
@@ -74,10 +94,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.get('/v1/calls/availability', { preHandler: auth }, async (req): Promise<CallAvailability> => {
     if (!on) return { enabled: false, blocked: null };
     let blocked: CallError | null = await slotBlock(db, req.auth!.userId, ctx.calls.maxConcurrent);
-    blocked ??= await on.gateway.health().then(
-      () => null,
-      () => 'voice_unavailable' as const,
-    );
+    blocked ??= (await gatewayUp(on.gateway)) ? null : 'voice_unavailable';
     return { enabled: true, blocked };
   });
 
@@ -91,11 +108,7 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (tries > ctx.config.chatRatePerMinute) return callError(reply, 'rate_limited');
 
     await sweep();
-    try {
-      await on.gateway.health();
-    } catch {
-      return callError(reply, 'voice_unavailable');
-    }
+    if (!(await gatewayUp(on.gateway))) return callError(reply, 'voice_unavailable');
 
     const made = await db.transaction(async (tx) => {
       await lockCallSlots(tx);
