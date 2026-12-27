@@ -97,7 +97,9 @@ class CallPermissionTest {
         return { rule.runOnIdle { start!!("삐뺘") } }
     }
 
-    private fun answer(granted: Boolean) = rule.runOnIdle {
+    private fun answer(granted: Boolean) = rule.runOnIdle { dispatch(granted) }
+
+    private fun dispatch(granted: Boolean) {
         if (granted) shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(asked.last())
         registry.dispatchResult(answering, granted)
     }
@@ -127,7 +129,8 @@ class CallPermissionTest {
         // 권한 창이 뜨면 화면이 멈췄다가 답과 함께 돌아온다.
         for (i in 1..2) {
             lifecycle(Lifecycle.State.STARTED)
-            answer(granted = true)
+            // 멈춘 화면은 다시 그리지 않아 [answer] 의 idle 기다림이 제한 시간까지 간다.
+            rule.runOnUiThread { dispatch(granted = true) }
             lifecycle(Lifecycle.State.RESUMED)
         }
         rule.waitForIdle()
