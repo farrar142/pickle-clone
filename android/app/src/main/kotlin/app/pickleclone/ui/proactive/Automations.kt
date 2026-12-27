@@ -55,11 +55,14 @@ import app.pickleclone.protocol.draftCycle
 import app.pickleclone.protocol.needsLogin
 import app.pickleclone.protocol.updateAutomation
 import app.pickleclone.protocol.usesInstruction
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import org.jetbrains.compose.resources.stringResource
 
 // 「예약한 작업」의 자동화 줄과 채팅 말풍선의 단추(명세 11 §15).
 
@@ -225,7 +228,7 @@ private fun DeleteAutomationDialog(title: String?, confirm: Int, onDismiss: () -
     PickleConfirmDialog(
         title = title?.let { stringResource(R.string.automations_delete_title, it) } ?: stringResource(R.string.automations_delete_confirm),
         message = stringResource(R.string.schedules_delete_warning),
-        dismiss = stringResource(R.string.cancel),
+        dismiss = stringResource(Res.string.cancel),
         confirm = stringResource(confirm),
         danger = true,
         onDismiss = onDismiss,

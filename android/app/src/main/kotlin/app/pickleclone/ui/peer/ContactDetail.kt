@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -28,15 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import kotlinx.coroutines.launch
 import app.pickleclone.R
-import app.pickleclone.designsystem.PickleTheme
-import app.pickleclone.designsystem.Text
-import app.pickleclone.protocol.ApiResult
-import app.pickleclone.protocol.Contact
-import app.pickleclone.protocol.ErrandSummary
-import androidx.compose.foundation.selection.selectableGroup
-import app.pickleclone.protocol.ErrandProposal
 import app.pickleclone.designsystem.AskBadge
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
@@ -46,8 +39,18 @@ import app.pickleclone.designsystem.ListRow
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
+import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.SwitchRow
+import app.pickleclone.designsystem.Text
+import app.pickleclone.protocol.ApiResult
+import app.pickleclone.protocol.Contact
+import app.pickleclone.protocol.ErrandProposal
+import app.pickleclone.protocol.ErrandSummary
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 private const val NOTE_MAX = 500
 private const val ALIAS_MAX = 20
@@ -214,7 +217,7 @@ private fun Detail(ui: ContactsUi, contact: Contact, others: List<String>, reloa
             title = stringResource(kind.title, contact.alias),
             message = listOfNotNull(warning, keeps).joinToString("\n\n"),
             confirm = stringResource(kind.label),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
             onDismiss = { removing = null },
             onConfirm = {

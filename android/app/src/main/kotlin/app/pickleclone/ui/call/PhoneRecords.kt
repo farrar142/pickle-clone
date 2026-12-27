@@ -1,8 +1,5 @@
 package app.pickleclone.ui.call
 
-import app.pickleclone.ui.peer.SeenRecords
-import app.pickleclone.ui.LocalNotifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,21 +31,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.onSubscription
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.EmptyView
@@ -72,8 +60,23 @@ import app.pickleclone.protocol.editPhoneCall
 import app.pickleclone.protocol.endPhoneCall
 import app.pickleclone.protocol.phoneCallDetail
 import app.pickleclone.protocol.phoneCalls
+import app.pickleclone.ui.LocalNotifier
 import app.pickleclone.ui.SubPage
+import app.pickleclone.ui.peer.SeenRecords
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.connect_retry
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import org.jetbrains.compose.resources.stringResource
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private const val TITLE_MAX = 40
 private val TIME = DateTimeFormatter.ofPattern("M월 d일 HH:mm", Locale.KOREAN)
@@ -128,7 +131,7 @@ internal fun LazyListScope.phoneRows(list: PhoneList, showArchived: Boolean, onT
         item(key = "phone-failed") {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.phone_records_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = list.reload) { Text(stringResource(R.string.connect_retry)) }
+                TextButton(onClick = list.reload) { Text(stringResource(Res.string.connect_retry)) }
             }
         }
     }

@@ -10,12 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.flow.onSubscription
-import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import app.pickleclone.R
-import app.pickleclone.ui.call.PhoneRecordLink
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
@@ -25,6 +20,14 @@ import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.deleteSchedule
 import app.pickleclone.protocol.scheduleRuns
 import app.pickleclone.protocol.schedules
+import app.pickleclone.ui.call.PhoneRecordLink
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import org.jetbrains.compose.resources.stringResource
 
 /** 「예약했어요」처럼 만든 것을 알리는 피클의 말은 `body.scheduleId` 를 싣는다. */
 private val ChatItem.scheduleId: String?
@@ -87,7 +90,7 @@ internal fun BubbleExtras(item: ChatItem) {
             },
             message = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing_warning else R.string.schedules_delete_warning),
             confirm = stringResource(if (item.isBriefing) R.string.schedules_stop_briefing else R.string.schedules_delete),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = !item.isBriefing,
             onDismiss = { confirming = false },
             onConfirm = {

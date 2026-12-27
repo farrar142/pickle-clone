@@ -122,11 +122,11 @@ cd android
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`·`storage`·`protocol`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
+아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`·`storage`·`ui`·`protocol`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
 
 ```sh
 cd android
-./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :storage:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test
+./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :storage:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test
 xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
 ```
 
@@ -137,7 +137,7 @@ xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulat
 
 - Compose 는 Compose Multiplatform 좌표를 쓴다(`gradle/libs.versions.toml`). 화면 테스트가 effect 디스패처를 따로 다뤄야 하면 `androidx.compose.ui.test.junit4.v2` 규칙을 쓴다.
 - debug 빌드에는 런처 아이콘이 셋 있다. 「피클 클론」은 가입 흐름과 채팅 자리, 「피클 번들 미리보기」는 `schema/fixtures` 의 작업 카드를 상태별로 보여 주는 화면, 「디자인 미리보기」는 [디자인 시스템](design/system.md)의 부품을 보여 주는 화면이다. 뒤의 둘은 debug 전용이다.
-- `app` 의 화면과 상태 코드는 [명세 13](spec/13-multiplatform.md)에 따라 `ui` 모듈로 옮긴다. 이 코드가 `app` 에 남는 코드(`MainActivity`, `CallService`, `push/`, `scan/` 등)나 `BuildConfig` 를 참조하면 `UiBoundaryTest` 가 실패한다. 남는 쪽 기능은 인터페이스·슬롯·`CompositionLocal` 로 받는다.
+- `app` 의 화면과 상태 코드는 [명세 13](spec/13-multiplatform.md)에 따라 `ui` 모듈로 옮긴다. 이 코드가 `app` 에 남는 코드(`MainActivity`, `CallService`, `push/`, `scan/` 등)나 `BuildConfig` 를 참조하면 `UiBoundaryTest` 가 실패한다. 남는 쪽 기능은 인터페이스·슬롯·`CompositionLocal` 로 받는다. `ui` 로 옮긴 화면의 문구는 `ui/src/commonMain/composeResources` 에 둔다.
 - 서명이 다른 APK(직접 빌드한 것과 릴리스에서 받은 것)는 덮어 설치할 수 없다. 지우고 다시 설치한다.
 - `google-services.json` 은 커밋하지 않는다. 없으면 FCM 없이 빌드한다.
 - README 의 화면 그림(`docs/design/screenshots/app-*.png`)은 화면 테스트가 그린 것이다. `./gradlew :app:testProdDebugUnitTest --tests '*ScreenshotTest' -Ppickle.screenshotDir=<폴더>` 로 다시 만든다(`chat-basic-light`, `card-permission-open`, `permit-level`).
@@ -198,7 +198,7 @@ worker 의 env 와 알아듣는 말은 [dev-llm.md](dev-llm.md).
 | `server/apps/api` | HTTP·WebSocket 서버 |
 | `server/packages/db` | Drizzle 스키마·마이그레이션·`appendEvent` |
 | `server/packages/protocol` | 서버 주도 UI 식 해석기·번들 검증기·이벤트 타입 |
-| `android/` | Kotlin·Compose 앱: `app`·`protocol`·`interpreter`(번들 해석·렌더, KMP)·`designsystem`(토큰·컴포넌트, KMP)·`storage`·`vault`(보관함, KMP)·`crypto`(암호 어댑터, KMP) |
+| `android/` | Kotlin·Compose 앱: `app`·`protocol`·`interpreter`(번들 해석·렌더, KMP)·`designsystem`(토큰·컴포넌트, KMP)·`storage`(KMP)·`ui`(화면과 화면 상태, KMP)·`vault`(보관함, KMP)·`crypto`(암호 어댑터, KMP) |
 | `iosApp/` | 아이폰 앱(Xcode 프로젝트, Swift 셸) |
 | `schema/` | UI 번들·이벤트 JSON Schema와 공용 fixtures |
 | `deploy/`, `docker-compose.prod.yml`·`docker-compose.live.yml`, `Jenkinsfile` | 운영 배포 |

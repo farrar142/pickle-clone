@@ -9,7 +9,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.PickleTimeDialog
 import app.pickleclone.designsystem.Text
@@ -20,6 +19,10 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.answerAction
 import app.pickleclone.ui.BundleCardFrame
 import app.pickleclone.ui.cardStatus
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /** 「매일 8시에 받기」의 시각. 시각 고르기는 여기서 시작한다. */
 private const val OFFER_DEFAULT_TIME = "08:00"
@@ -81,7 +84,7 @@ internal fun OfferCard(card: ProactiveCard) {
                 picking = false
                 answer(actionId, true, it)
             },
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             onDismiss = { picking = false },
         )
     }

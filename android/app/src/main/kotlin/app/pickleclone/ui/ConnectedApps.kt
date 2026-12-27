@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
@@ -41,11 +40,21 @@ import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.ConnectPage
 import app.pickleclone.ui.proactive.ConnectSection
 import app.pickleclone.ui.proactive.LocalProactive
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.vault_load_failed
+import app.pickleclone.ui.resources.vault_log_title
+import app.pickleclone.ui.resources.vault_password
+import app.pickleclone.ui.resources.vault_save_failed
+import app.pickleclone.ui.resources.vault_update
+import app.pickleclone.ui.resources.vault_username
 import app.pickleclone.vault.KeyState
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
 import app.pickleclone.vault.VaultItemView
 import app.pickleclone.vault.VaultResult
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /** 「연결된 앱 및 서비스」: 저장한 로그인의 목록과 바꾸기·연결 끊기. [editing] 은 연 항목의 id. */
 @Composable
@@ -71,7 +80,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
     Box(Modifier.fillMaxSize()) {
         when (val s = items) {
             null -> Progress(Modifier.align(Alignment.Center))
-            is VaultResult.Failed -> LoadFailed(stringResource(vaultMessage(s.error, R.string.vault_load_failed)), { items = null; attempt++ })
+            is VaultResult.Failed -> LoadFailed(stringResource(vaultMessage(s.error, Res.string.vault_load_failed)), { items = null; attempt++ })
             is VaultResult.Ok -> {
                 val item = s.value.firstOrNull { it.id == editing }
                 if (item != null) {
@@ -92,7 +101,7 @@ internal fun ConnectedApps(vault: Vault, editing: String?, onEdit: (String?) -> 
                         items(s.value, key = { it.id }) { row ->
                             ListRow(row.site.orEmpty(), detail = row.username.orEmpty(), onClick = { onEdit(row.id) }, trailing = { Chevron() })
                         }
-                        item { ListRow(stringResource(R.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
+                        item { ListRow(stringResource(Res.string.vault_log_title), onClick = { onEdit(ACCESS_LOG) }, trailing = { Chevron() }) }
                         item { Box(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal)) { KeyGate(vault) {} } }
                         item { AdminNote() }
                     }
@@ -134,8 +143,8 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
     ) {
         Text(site, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         KeyGate(vault) {
-            SecureField(username, { username = it }, stringResource(R.string.vault_username), keyboardType = KeyboardType.Email, enabled = !busy)
-            SecureField(password, { password = it }, stringResource(R.string.vault_password), secret = true, enabled = !busy)
+            SecureField(username, { username = it }, stringResource(Res.string.vault_username), keyboardType = KeyboardType.Email, enabled = !busy)
+            SecureField(password, { password = it }, stringResource(Res.string.vault_password), secret = true, enabled = !busy)
             SecureField(
                 totp,
                 { totp = it },
@@ -144,9 +153,9 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
                 enabled = !busy,
                 placeholder = if (item.hasTotp) stringResource(R.string.vault_totp_keep) else null,
             )
-            error?.takeIf { it != VaultError.NoKey }?.let { ErrorBox(stringResource(vaultMessage(it, R.string.vault_save_failed))) }
+            error?.takeIf { it != VaultError.NoKey }?.let { ErrorBox(stringResource(vaultMessage(it, Res.string.vault_save_failed))) }
             PickleButton(
-                stringResource(R.string.vault_update),
+                stringResource(Res.string.vault_update),
                 { run { vault.updateLogin(item, username, password, totp) } },
                 Modifier.fillMaxWidth(),
                 enabled = !busy && username.isNotBlank(),
@@ -161,7 +170,7 @@ private fun EditLogin(vault: Vault, item: VaultItemView, onDone: () -> Unit) {
             onConfirm = { confirming = false; run { vault.deleteItem(item.id) } },
             onDismiss = { confirming = false },
             message = stringResource(R.string.vault_disconnect_message, item.username.orEmpty()),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
     }

@@ -37,7 +37,7 @@ class TokenOnlyTest {
             .filter { it.isDirectory }
             .flatMap { dir -> dir.walkTopDown().filter { it.extension == "kt" }.toList() }
         // 소스 폴더가 바뀌어 모듈이 검사에서 조용히 빠지지 않게 한다.
-        for (module in listOf("app", "interpreter")) {
+        for (module in listOf("app", "interpreter", "ui")) {
             assertTrue("검사할 파일이 없다: $module", files.any { it.relativeTo(root).path.startsWith(module + File.separator) })
         }
         val found = files.flatMap { violations(it.relativeTo(root).path, it.readText()) }

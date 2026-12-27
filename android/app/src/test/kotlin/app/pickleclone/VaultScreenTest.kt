@@ -1,67 +1,68 @@
 package app.pickleclone
 
-import org.robolectric.annotation.GraphicsMode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.platform.ViewRootForTest
-import android.view.accessibility.AccessibilityNodeInfo
-import android.view.WindowManager
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.isEnabled
-import app.pickleclone.vault.VaultError
-import app.pickleclone.vault.AccountKeys
-import app.pickleclone.vault.CardInput
-import app.pickleclone.vault.BackedUpMasterKeyStore
-import org.junit.Assert.assertArrayEquals
-import java.util.concurrent.CountDownLatch
-import app.pickleclone.ui.rowDetail
-import app.pickleclone.ui.ACCESS_DAYS_TAG
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import android.view.ViewGroup
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasScrollToNodeAction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import app.pickleclone.ui.LocalDeviceUnlock
-import app.pickleclone.ui.DeviceUnlock
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.CompositionLocalProvider
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.TextRange
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.protocol.CardSnapshot
 import app.pickleclone.protocol.ChatItem
 import app.pickleclone.protocol.ChatState
+import app.pickleclone.ui.ACCESS_DAYS_TAG
 import app.pickleclone.ui.CardsUi
 import app.pickleclone.ui.ChatHomeScreen
+import app.pickleclone.ui.DeviceUnlock
 import app.pickleclone.ui.KeySetupScreen
+import app.pickleclone.ui.LocalDeviceUnlock
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.vault_log_days
+import org.jetbrains.compose.resources.getString
+import app.pickleclone.ui.rowDetail
+import app.pickleclone.vault.AccountKeys
+import app.pickleclone.vault.BackedUpMasterKeyStore
+import app.pickleclone.vault.CardInput
+import app.pickleclone.vault.VaultError
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -69,7 +70,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -790,7 +793,7 @@ class VaultScreenTest {
         rule.onNodeWithText("처음 남긴 그대로예요").assertDoesNotExist()
         scrollTo("카드·연결 접근 끄기")
         rule.onNodeWithTag(ACCESS_DAYS_TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(7f) }
-        awaitText(rule.activity.getString(R.string.vault_log_days, rule.activity.getString(R.string.app_name), 7))
+        awaitText(runBlocking { getString(Res.string.vault_log_days, rule.activity.getString(R.string.app_name), 7) })
         rule.waitUntil(5_000) { node.commands.last().getValue("type").jsonPrimitive.content == "set" && node.settings.size == 2 }
 
         rule.waitUntilExactlyOneExists(hasText("카드·연결 접근 끄기") and isEnabled(), 5_000)

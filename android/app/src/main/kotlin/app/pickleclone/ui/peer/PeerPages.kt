@@ -23,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.EmptyView
@@ -38,6 +37,11 @@ import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.BlockedPerson
 import app.pickleclone.protocol.Fact
 import app.pickleclone.protocol.NeverItem
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.vault_update
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 private const val NEVER_MAX = 100
 
@@ -191,7 +195,7 @@ internal fun FactsPage(ui: ContactsUi) {
             title = stringResource(R.string.fact_delete_title),
             message = fact.text,
             confirm = stringResource(R.string.contact_delete),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
             onDismiss = { deleting = null },
             onConfirm = {
@@ -208,8 +212,8 @@ private fun FactDialog(fact: Fact, onDismiss: () -> Unit, onSave: (Fact) -> Unit
     var draft by remember(fact) { mutableStateOf(fact) }
     PickleConfirmDialog(
         title = stringResource(R.string.fact_edit_title),
-        confirm = stringResource(R.string.vault_update),
-        dismiss = stringResource(R.string.cancel),
+        confirm = stringResource(Res.string.vault_update),
+        dismiss = stringResource(Res.string.cancel),
         confirmEnabled = draft.text.isNotBlank(),
         onDismiss = onDismiss,
         onConfirm = { onSave(draft.copy(text = draft.text.trim())) },

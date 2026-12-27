@@ -16,7 +16,6 @@ import app.pickleclone.vault.VaultRecord
 import app.pickleclone.vault.VaultResult
 import app.pickleclone.vault.VaultValues
 import app.pickleclone.vault.siteOf
-import app.pickleclone.vault.containsCardNumber
 import app.pickleclone.vault.CardInput
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -222,16 +221,6 @@ class VaultTest {
     fun 새로_로그인한_세션이_아니면_Reauth() {
         node.keyError = "reauth_required"
         assertEquals(VaultError.Reauth, runBlocking { vault.createKey() })
-    }
-
-    @Test
-    fun 카드_번호는_묶어_적거나_다른_숫자를_붙여도_알아본다() {
-        assertTrue(containsCardNumber("4111 1111 1111 1111"))
-        assertTrue(containsCardNumber("내 카드 4111-1111-1111-1111 야"))
-        assertTrue(containsCardNumber("2 4111111111111111 03"))
-        assertFalse(containsCardNumber("4111 1111 1111 1112"))
-        assertFalse(containsCardNumber("전화 010-0000-0000, 금액 1,000,000,000,000원"))
-        assertFalse(containsCardNumber("주문번호 000000000000"))
     }
 
     @Test
