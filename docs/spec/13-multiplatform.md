@@ -45,7 +45,7 @@ graph TD
 | 어댑터 | 안드로이드 | 아이폰 | 같아야 하는 동작 |
 |---|---|---|---|
 | SessionStore·OutboxStore·PcStore | SharedPreferences | Keychain·파일 | 열지 못한 로그인 값은 지우고 다시 로그인 |
-| SecretBox | Keystore AES-GCM | Keychain | 기기 밖으로 복사되지 않는다 |
+| SecretBox | Keystore AES-GCM | ChaCha20-Poly1305, 키는 Keychain | 기기 밖으로 복사되지 않는다 |
 | KeyWrapper (보관함 키 감싸기) | Keystore | Keychain + Secure Enclave | 사용자 id 별로 둔다 |
 | BlockStore (기기를 바꿔도 남는 키) | Block Store | iCloud Keychain(계정이 생기면) | 서버 `key_id` 와 다르면 「키가 달라요」 |
 | VaultCrypto | BouncyCastle | OpenSSL 3 | [보관함 암호](#보관함-암호) |
@@ -62,6 +62,18 @@ graph TD
 | SystemBars·TimeZoneWatcher | Window 속성, 브로드캐스트·JobService | UIKit, 앱이 앞으로 올 때 | |
 
 QR 만들기(zxing)는 공통 라이브러리(qrose)로 바꾼다.
+
+### iOS 저장
+
+| 것 | 정한 것 |
+|---|---|
+| 봉인 키 | 무작위 32바이트. Keychain generic password 하나 |
+| Keychain 접근 조건 | `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, iCloud Keychain 동기화 없음. 백업·기기 이전으로 옮겨지지 않는다 |
+| Keychain 오류 | 「항목 없음」만 키가 없는 것으로 본다. 잠금 등 다른 오류는 던지고 저장 값을 지우지 않는다 |
+| 값 파일 | `Application Support/pickle/` 아래. 폴더에 `NSURLIsExcludedFromBackupKey` 를 건다 |
+| 앱을 지웠다 다시 깔 때 | Keychain 항목은 남으므로, 설치 표시 파일(`pickle/installed`)이 없으면 남은 키를 지우고 새로 만든다 |
+
+시뮬레이터 테스트 실행 파일에서는 Keychain 을 쓸 수 없어(`errSecNotAvailable`) 테스트는 메모리 구현을 쓴다. 실제 Keychain 은 `iosApp` 에 연결한 뒤 확인한다.
 
 ## 라이브러리
 
