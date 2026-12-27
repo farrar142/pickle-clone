@@ -78,6 +78,28 @@ jobs:
           fi
           cat "$GITHUB_OUTPUT"
 
+  # PR 검사는 debug 로 린트한다. 내보내는 release 의 린트는 APK 를 낼 때 여기서 늘 돌리고, PR 통과 기록으로 건너뛰지 않는다.
+  release-lint:
+    needs: app-plan
+    if: needs.app-plan.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: ./.github/actions/gradle-cache
+        with:
+          mode: restore
+      - run: ./gradlew --no-daemon releaseLint
+        working-directory: android
+
   # 서명 Secrets 가 모두 있으면 릴리스 키로, 없으면 디버그 서명으로 GitHub Release 에 올린다.
   # google-services.json 은 Secret 이 있을 때만 쓰고, 없으면 FCM 없이 빌드한다.
   # 포크는 서버 주소(PICKLE_SERVER_URL)가 있으면 그 주소를 넣은 prod 만 내고, 없으면 APK 를 짓지 않고 끝낸다.
@@ -87,7 +109,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      build: ${{ steps.server.outputs.build }}
+      signed: ${{ steps.secrets.outputs.signed }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -96,18 +121,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - run: echo "GRADLE_USER_DIR=$HOME/.gradle" >>"$GITHUB_ENV"
       # 검사 잡의 Gradle 캐시를 읽기만 한다. 시험을 안 받는 이 잡이 저장하면 검사가 매번 새로 받는다(#208).
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/gradle-cache
         with:
-          path: ${{ env.GRADLE_USER_DIR }}/caches
-          key: check-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'android/gradle/*.versions.toml') }}
-          restore-keys: |
-            check-gradle-${{ runner.os }}-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.GRADLE_USER_DIR }}/wrapper
-          key: gradle-wrapper-${{ runner.os }}-${{ hashFiles('android/**/gradle-wrapper.properties') }}
+          mode: restore
       - name: 서명 키·google-services.json 풀기
         id: secrets
         env:
@@ -174,31 +191,57 @@ jobs:
           out=android/app/build/outputs/apk
           bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-0.1.$last.apk" "$out/prod/release/app-prod-release.apk" "$PICKLE_SERVER_URL"
           bash scripts/ci/apk_identity.sh "$RUNNER_TEMP/previous/pickle-staging-0.1.$last.apk" "$out/staging/release/app-staging-release.apk" "$STAGING_SERVER_URL"
-      - name: GitHub Release
+      - name: 올릴 APK 모으기
         if: steps.server.outputs.build == 'true'
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          mkdir "$RUNNER_TEMP/apks"
+          add() { # flavor 파일이름
+            local built="android/app/build/outputs/apk/$1/release/app-$1-release.apk"
+            [ -f "$built" ] || return 0
+            cp "$built" "$RUNNER_TEMP/apks/$2"
+          }
+          add prod "pickle-0.1.$RUN.apk"
+          add staging "pickle-staging-0.1.$RUN.apk"
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: steps.server.outputs.build == 'true'
+        with:
+          name: apk
+          path: ${{ runner.temp }}/apks
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # release 린트까지 통과해야 새 APK 가 나간다.
+  apk-release:
+    needs: [apk, release-lint]
+    if: needs.apk.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          name: apk
+          path: apks
+      - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.run_number }}
           SHA: ${{ github.sha }}
-          SIGNED: ${{ steps.secrets.outputs.signed }}
+          SIGNED: ${{ needs.apk.outputs.signed }}
           TAG_PREFIX: ${{ github.repository == 'farrar142/pickle-clone' && 'android-' || 'app-' }}
         run: |
-          apks=()
-          add() { # flavor 파일이름
-            local built="android/app/build/outputs/apk/$1/release/app-$1-release.apk"
-            [ -f "$built" ] || return 0
-            cp "$built" "$2"
-            apks+=("$2")
-          }
-          add prod "pickle-0.1.$RUN.apk"
-          add staging "pickle-staging-0.1.$RUN.apk"
           if [ "$SIGNED" = true ]; then
             flags=(); note="릴리스 키로 서명한 APK."
           else
             flags=(--prerelease); note="고정 debug 키 서명 APK(릴리스 키 등록 전, 판끼리 업데이트 가능). 앱 화면은 아직 비어 있는 것이 정상이다."
           fi
-          gh release create "$TAG_PREFIX$RUN" "${apks[@]}" --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
+          gh release create "$TAG_PREFIX$RUN" apks/*.apk --target "$SHA" --title "Android 0.1.$RUN" --notes "$note 커밋 $SHA" "${flags[@]}"
 
   # 같은 입력의 이미지가 이미 있으면 굽지 않고 태그만 단다.
   image-plan:
