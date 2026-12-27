@@ -1,7 +1,11 @@
 package app.pickleclone.protocol
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import io.ktor.http.appendPathSegments
+import io.ktor.http.Url
+import io.ktor.http.URLBuilder
+import io.ktor.http.HttpMethod
+import io.ktor.client.request.url
+import io.ktor.client.HttpClient
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -10,12 +14,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
 
 // 타입은 서버의 `packages/protocol/src/peer.ts` 를 따른다(명세 05 §11).
 
@@ -106,10 +104,9 @@ interface ContactsService {
 class ContactsApi(
     baseUrl: String,
     private val sessions: SessionManager,
-    private val http: OkHttpClient = pickleHttpClient(),
+    private val http: HttpClient = pickleHttpClient(),
 ) : ContactsService {
-    private val base = baseUrl.toHttpUrl()
-    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val base = Url(baseUrl)
 
     override suspend fun myId() = get("v1/contact-id") { decode(ContactIdResponse.serializer(), it).contactId }
 
@@ -182,26 +179,15 @@ class ContactsApi(
 
     private suspend fun <T> call(method: String, path: String, json: JsonObject? = null, parse: (String) -> T): ApiResult<T> =
         sessions.authorized { token ->
-            withContext(Dispatchers.IO) {
-                val request = Request.Builder()
-                    .url(base.newBuilder().addPathSegments(path).build())
-                    .header("Authorization", "Bearer $token")
-                    .method(method, json?.toString()?.toRequestBody(jsonType))
-                    .build()
-                try {
-                    http.newCall(request).execute().use { res ->
-                        val text = res.body.string()
-                        if (res.isSuccessful) {
-                            ApiResult.Ok(parse(text))
-                        } else {
-                            ApiResult.Failure(res.code, runCatching { WireJson.decodeFromString<ErrorEnvelope>(text).error }.getOrNull())
-                        }
-                    }
-                } catch (e: IOException) {
-                    ApiResult.NetworkError(e)
-                } catch (e: IllegalArgumentException) {
-                    ApiResult.NetworkError(e) // SerializationException 포함
-                }
+            try {
+                http.apiRequest({
+                    this.method = HttpMethod.parse(method)
+                    url(URLBuilder(base).appendPathSegments(path.split('/')).build())
+                    bearer(token)
+                    json?.let { jsonBody(it.toString()) }
+                }) { it.toResult(parse) }
+            } catch (e: IllegalArgumentException) {
+                ApiResult.NetworkError(e) // 읽지 못하는 값
             }
         }
 }

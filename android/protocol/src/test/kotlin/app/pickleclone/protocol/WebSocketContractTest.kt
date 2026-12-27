@@ -51,7 +51,7 @@ class WebSocketContractTest {
     private fun transport(
         pingMillis: Long = HttpDefaults.PING_INTERVAL_MILLIS,
         socketTimeoutMillis: Long = HttpDefaults.SOCKET_TIMEOUT_MILLIS,
-    ) = WebSocketChatTransport(server.url, pickleHttpClient(socketTimeoutMillis) { "Asia/Seoul" }, pingMillis)
+    ) = WebSocketChatTransport(server.url, pingMillis, socketTimeoutMillis) { "Asia/Seoul" }
 
     @Test
     fun 토큰과_after_와_시간대로_붙고_양쪽으로_말이_오간다() = runBlocking {

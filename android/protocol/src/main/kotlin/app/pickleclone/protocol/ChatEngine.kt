@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -14,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.util.UUID
+import kotlin.time.Instant
 
 enum class ConnectionState { Connecting, Online, Offline }
 
@@ -108,7 +109,7 @@ class ChatEngine(
     private val scope: CoroutineScope,
     /** 못 보낸 말 보관함. 기본은 메모리뿐이고, 앱은 파일에 두는 것을 넘긴다. */
     private val outboxStore: OutboxStore = InMemoryOutboxStore(),
-    private val newClientId: () -> String = { UUID.randomUUID().toString() },
+    private val newClientId: () -> String = { Uuid.random().toString() },
     /** 다시 붙기 전 기다림(시험에서 바꾼다). `attempt` 는 1부터. */
     private val backoff: suspend (attempt: Int) -> Unit = { delay(reconnectDelayMillis(it)) },
     /** 폰의 지금(ms). 서버 시계와의 차이를 잴 때 쓴다(시험에서 바꾼다). */
@@ -662,7 +663,7 @@ class ChatEngine(
     private fun publishCards() = update { it.copy(cards = cards.all()) }
 
     private fun noteServerTime(serverTime: String?) {
-        val ms = serverTime?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: return
+        val ms = serverTime?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() } ?: return
         update { it.copy(clockOffsetMs = ms - deviceNowMs()) }
     }
 

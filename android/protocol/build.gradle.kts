@@ -24,7 +24,11 @@ kotlin {
 dependencies {
     api(libs.kotlinx.serialization.json)
     api(libs.kotlinx.coroutines.core)
-    api(libs.okhttp)
+    api(libs.ktor.client.core)
+    implementation(libs.ktor.client.okhttp)
+    implementation(libs.ktor.client.websockets)
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.datetime)
     implementation(project(":crypto"))
 
     testImplementation(libs.junit)

@@ -1,5 +1,6 @@
 package app.pickleclone.protocol
 
+import kotlin.io.encoding.Base64
 import app.pickleclone.crypto.constantTimeEquals
 import app.pickleclone.crypto.hmacSha256
 import app.pickleclone.crypto.sha256
@@ -9,7 +10,6 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.math.BigDecimal
-import java.util.Base64
 
 /*
  * PC 연결의 서명·해시 형식(명세 08 §5·§8). 서버의 `server/packages/pc-protocol` 과 같은 바이트를 내야 하며
@@ -25,7 +25,11 @@ interface PhoneKey {
     fun sign(text: String): String
 }
 
-fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+private val URL_BASE64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+
+fun base64Url(bytes: ByteArray): String = URL_BASE64.encode(bytes)
+
+internal fun base64UrlBytes(text: String): ByteArray = URL_BASE64.decode(text)
 
 /** 키는 UTF-16 코드 단위 순서, 공백 없음, 수는 안전한 정수만. */
 fun canonicalJson(value: JsonElement): String = StringBuilder().also { write(it, value) }.toString()
@@ -78,7 +82,7 @@ private fun quote(out: StringBuilder, s: String) {
             c == '\n' -> out.append("\\n")
             c.code == 0x0C -> out.append("\\f")
             c == '\r' -> out.append("\\r")
-            c.code < 0x20 -> out.append("\\u%04x".format(c.code))
+            c.code < 0x20 -> out.append("\\u").append(c.code.toString(16).padStart(4, '0'))
             c.isHighSurrogate() -> {
                 require(i + 1 < s.length && s[i + 1].isLowSurrogate()) { "짝 없는 surrogate 가 들었다" }
                 out.append(c).append(s[++i])
@@ -150,7 +154,7 @@ const val PAIR_CODE_LENGTH = 16
 
 /** 사람이 넣은 코드: 대문자로, 빈칸·`-` 는 뺀다. 꼴이 아니면 null. */
 fun normalizePairCode(raw: String): String? {
-    val code = raw.uppercase(java.util.Locale.ROOT).filterNot { it.isWhitespace() || it == '-' }
+    val code = raw.uppercase().filterNot { it.isWhitespace() || it == '-' }
     return code.takeIf { it.length == PAIR_CODE_LENGTH && it.all { c -> c in PAIR_CODE_ALPHABET } }
 }
 
