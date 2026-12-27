@@ -117,7 +117,8 @@ bash scripts/ci/start_smoke.sh       # start.sh 로 띄워 가입·채팅까지 
 ```sh
 cd android
 ./gradlew testProdDebugUnitTest assembleProdDebug     # JVM 시험(해석기·fixtures·Compose 화면)과 debug APK
-./gradlew prCheck                                     # 모든 모듈의 lint·단위 시험(pr-check 와 같음)
+./gradlew prCheck                                     # 모든 모듈의 debug lint·단위 시험(pr-check 와 같음)
+./gradlew releaseLint                                 # release lint(release.yml 이 APK 를 낼 때)
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
