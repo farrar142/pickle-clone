@@ -44,6 +44,7 @@ suspend fun PickleApi.startGoogleConnect(accessToken: String, appChallenge: Stri
         put("appChallenge", appChallenge)
         connectionId?.let { put("connectionId", it) }
         actionId?.let { put("actionId", it) }
+        platform?.let { put("platform", it) }
     }
     return post("v1/connections/google/start", body.toString(), accessToken) { WireJson.decodeFromString<StartAnswer>(it).url }
 }

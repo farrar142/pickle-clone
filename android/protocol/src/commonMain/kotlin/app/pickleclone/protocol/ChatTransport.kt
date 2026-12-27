@@ -24,7 +24,7 @@ interface ChatTransport {
 
         fun close(code: Int = 1000, reason: String = "")
 
-        /** 곧바로 버린다. 아직 안 나간 글은 보내지 않는다. */
+        /** 곧바로 버린다. 아직 안 나간 글은 보내지 않고, 버린 탓에 생기는 콜백도 없다. */
         fun cancel() = close()
     }
 }

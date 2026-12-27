@@ -30,6 +30,8 @@ sealed interface ApiResult<out T> {
 class PickleApi(
     baseUrl: String,
     private val http: HttpClient = pickleHttpClient(),
+    /** 로그인·연결 콜백을 받을 앱의 플랫폼. 없으면 서버는 안드로이드로 본다. */
+    internal val platform: String? = null,
 ) {
     val baseUrl: Url = Url(baseUrl)
 
@@ -41,6 +43,7 @@ class PickleApi(
                 put("provider", provider)
                 put("app_challenge", appChallenge)
                 if (inviteToken != null) put("invite_token", inviteToken)
+                if (platform != null) put("platform", platform)
             },
         ).toString()
 

@@ -38,7 +38,7 @@ graph TD
 | ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 루트 화면은 `PickleRoot` 가 `commonMain` 으로 옮겨질 때까지 `IosRoot` 를 쓰고, 대화 자리는 피클 이름과 로그아웃만 보인다. 알림·통화·보관함·연락처·PC 화면은 아직 조립하지 않는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -313,7 +313,7 @@ stateDiagram-v2
 
 ## 통화
 
-- iOS 의 `CallTransport` 는 `ui` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션은 LiveKit SDK 가 켜고 되돌린다. SDK 버전은 `Package.resolved` 로 고정한다.
+- iOS 의 `CallTransport` 는 `ui` 의 `EngineCallTransport` 다. Swift 는 LiveKit 방만 감싼 `CallEngine`(`iosApp/iosApp/LiveKitCallEngine.swift`)을 구현하고, 순서·권한·오류 판정은 Kotlin 이 한다. 통화 중 전화가 오면 `phone` 으로 끝낸다. 오디오 세션 설정은 LiveKit SDK 에 맡기되, 마이크를 켜기 전(연습 전화)에도 귀 쪽 스피커를 쓰도록 통화 동안 녹음 겸 재생 세션을 잡아 두고 방에서 나간 뒤 놓는다. 스피커를 켜면 헤드셋이 있어도 큰 스피커로 낸다. SDK 버전은 `Package.resolved` 로 고정한다.
 - 첫 버전: 앱이 떠 있을 때의 통화와 연습 전화. 걸려 온 연습 전화는 지금처럼 서버 사건(`phone.changed`)으로 받는 화면이 열리므로 푸시 없이 된다.
 - 앱이 꺼졌을 때 울리는 것은 「계정이 생기면」이다.
 - 통화 중 앱을 나가도 이어지는 것은 배경 오디오 모드를 넣고, 실기기 확인은 「계정이 생기면」에서 한다.
@@ -336,7 +336,7 @@ Ktor 로 바꾸면서 두 엔진에서 같아야 하는 것. 안드로이드의 
 - 리다이렉트는 따른다. 301·302·303 은 본문 없는 GET 이 되고 307·308 은 메서드와 본문을 지킨다. 서버가 바뀌면 `Authorization` 을 빼고, https 에서 http 로는 따르지 않는다.
 - 연결 10초, 읽기·쓰기는 아무것도 오가지 않는 시간 10초. 입력 카드의 답만 75초.
 - 한 서버에 동시 요청 64개(Ktor OkHttp 엔진의 비동기 호출은 기본이 5개다).
-- `cancel()` 은 닫는 인사를 주고받지 않고 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 쌓인 말까지 내보내므로 플랫폼마다 소켓을 직접 버린다. 아이폰의 `NSURLSessionWebSocketTask` 는 취소해도 빈 닫기 프레임 하나를 보낸다(답은 기다리지 않는다).
+- `cancel()` 은 닫는 인사를 주고받지 않고 바로 버리고, 쌓인 말을 내보내지 않는다. Ktor 세션의 취소는 쌓인 말까지 내보내므로 플랫폼마다 소켓을 직접 버린다. 아이폰의 `NSURLSessionWebSocketTask` 는 취소해도 빈 닫기 프레임 하나를 보낸다(답은 기다리지 않는다). 버린 탓에 생기는 실패·닫힘 콜백은 부르지 않는다.
 - 재연결 간격은 1·2·4·8초, 그 뒤 15초.
 - 업그레이드를 포함한 모든 요청에 `X-Time-Zone`.
 - 업그레이드 응답 상태가 401 이면 4401 로 바꾼다. Ktor Darwin 엔진은 401 업그레이드를 실패로 알리지 않아([KTOR-7363](https://youtrack.jetbrains.com/issue/KTOR-7363)) 아이폰은 task 의 응답 상태를 읽는다.
@@ -437,7 +437,7 @@ androidx Compose 1.11 의 테스트 동작이 두 가지 바뀐다([조사](../r
 
 보관함 노드의 플랫폼 값은 폰이 아니라 노드의 실행 환경이다. 아이폰 앱도 `VAULT_NODE_PLATFORM=local` 을 쓰고 서버 보관함은 바뀌지 않는다.
 
-아이폰 릴리스 빌드는 https 서버만 쓴다. 확인용 스테이징은 https 도메인을 쓰고, 로컬 http 서버는 개발 빌드의 ATS 예외로만 연다.
+아이폰 릴리스 빌드는 https 서버만 쓴다. 확인용 스테이징은 https 도메인을 쓰고, 로컬 http 서버는 개발 빌드의 ATS 예외로만 연다. URL 스킴 등록과 ATS 예외는 Debug 구성의 Info.plist 에만 들어간다. 시뮬레이터에는 Secure Enclave 가 없을 수 있어 Debug 시뮬레이터 빌드는 소프트웨어 키(`SoftwarePhoneKey`)를 쓰고, 릴리스에 들어가지 않는지 테스트로 확인한다.
 
 ## 계정이 생기면
 
