@@ -62,7 +62,7 @@ data class TakeoverCardActions(
  * `holdUntil` 이 비면 넘겨받은(화면을 연 적이 있는) 요청이다. 서버가 들고 있어 앱을 다시 켜도 같다.
  */
 @Composable
-internal fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCardActions) {
+fun TakeoverCard(node: ResolvedNode, now: String, actions: TakeoverCardActions) {
     fun text(key: String) = (node.props[key] as? Value.Str)?.v?.takeIf { it.isNotEmpty() }
     val requestId = text("requestId")
     val status = text("status")
