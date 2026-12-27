@@ -227,7 +227,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.skip != 'true' && needs.plan.outputs.app == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # 캐시가 하나도 없으면 빌드만 10분이다(도구 판을 올린 PR 도 그에 가깝다). 그때 취소되지 않게 둔다.
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: android
@@ -239,10 +240,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # 시험까지 받은 캐시가 자리를 차지해야 해서 검사만 저장한다(#208).
+      # 캐시는 main 의 app-cache 가 채운다.
       - uses: ./.github/actions/gradle-cache
         with:
-          mode: use
+          mode: restore
       - run: ./gradlew --no-daemon prCheck :app:assembleProdDebug
       # 통과 기록 — release 가 같은 내용을 다시 검사하지 않게 한다(scripts/ci/checked.sh).
       - id: record
@@ -278,10 +279,10 @@ jobs:
           java-version: 17
       - uses: ./.github/actions/gradle-cache
         with:
-          mode: use
+          mode: restore
       - uses: ./.github/actions/ios-cache
         with:
-          mode: use
+          mode: restore
       - run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 :protocol:iosSimulatorArm64Test :protocol:linkDebugTestIosArm64
       - run: xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
 
