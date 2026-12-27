@@ -37,12 +37,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.BottomDock
@@ -50,28 +44,37 @@ import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.Chevron
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.ListRow
-import app.pickleclone.designsystem.ResultKind
-import app.pickleclone.designsystem.ResultLine
-import app.pickleclone.designsystem.revealText
 import app.pickleclone.designsystem.LoadFailed
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
 import app.pickleclone.designsystem.PickleField
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.Progress
+import app.pickleclone.designsystem.ResultKind
+import app.pickleclone.designsystem.ResultLine
 import app.pickleclone.designsystem.SectionTitle
 import app.pickleclone.designsystem.Text
 import app.pickleclone.designsystem.breakAtSeparators
+import app.pickleclone.designsystem.revealText
 import app.pickleclone.protocol.ApiResult
 import app.pickleclone.protocol.PC_LEVELS
 import app.pickleclone.protocol.PcAdd
-import app.pickleclone.protocol.ScreenPreview
 import app.pickleclone.protocol.PcCommand
 import app.pickleclone.protocol.PcItem
 import app.pickleclone.protocol.PcLinks
+import app.pickleclone.protocol.ScreenPreview
 import app.pickleclone.protocol.pairCodeFromQr
-import app.pickleclone.ui.peer.QrScanner
 import app.pickleclone.ui.peer.QrScanBlocked
+import app.pickleclone.ui.peer.QrScanner
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 import kotlin.coroutines.cancellation.CancellationException
 
 /** 「내 PC」 화면과 상한 확인이 쓰는 것. */
@@ -321,7 +324,7 @@ private fun PcDetail(ui: PcUi, pc: PcItem, all: List<PcItem>, reload: () -> Unit
             },
             onDismiss = { confirming = false },
             message = stringResource(R.string.pc_disconnect_message),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
     }
@@ -393,7 +396,7 @@ private fun PcLevel(ui: PcUi, pc: PcItem, current: String, onDone: () -> Unit) {
             },
             onDismiss = { confirming = null },
             message = stringResource(R.string.pc_apply_message, stringResource(levelName(level))),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
         )
     }
 }
@@ -462,6 +465,6 @@ internal fun PcCapHost(ui: PcUi) {
             ui.links.decline(pcs, level)
         },
         message = stringResource(R.string.pc_apply_message, stringResource(levelName(level))),
-        dismiss = stringResource(R.string.cancel),
+        dismiss = stringResource(Res.string.cancel),
     )
 }

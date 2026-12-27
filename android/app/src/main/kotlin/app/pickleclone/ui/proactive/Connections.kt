@@ -26,16 +26,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import kotlinx.coroutines.launch
 import app.pickleclone.R
 import app.pickleclone.designsystem.AddButton
 import app.pickleclone.designsystem.ButtonKind
 import app.pickleclone.designsystem.ErrorBox
 import app.pickleclone.designsystem.InitialAvatar
 import app.pickleclone.designsystem.ListRow
-import app.pickleclone.designsystem.PickleSheet
 import app.pickleclone.designsystem.PickleButton
 import app.pickleclone.designsystem.PickleConfirmDialog
+import app.pickleclone.designsystem.PickleSheet
 import app.pickleclone.designsystem.PickleTheme
 import app.pickleclone.designsystem.ResultKind
 import app.pickleclone.designsystem.ResultLine
@@ -51,8 +50,12 @@ import app.pickleclone.protocol.cancelSync
 import app.pickleclone.protocol.connections
 import app.pickleclone.protocol.disconnect
 import app.pickleclone.protocol.switchConnection
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
 import app.pickleclone.vault.Vault
 import app.pickleclone.vault.VaultError
+import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 internal const val CONNECTIONS_READY = true
 
@@ -270,7 +273,7 @@ private fun ConnectionRow(server: ProactiveServer, connection: Connection, naver
         PickleConfirmDialog(
             title = stringResource(R.string.connect_disconnect_confirm, connection.accountEmail),
             message = stringResource(R.string.connect_disconnect_chat_stays),
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             confirm = stringResource(R.string.connect_disconnect),
             danger = true,
             onDismiss = { confirming = false },

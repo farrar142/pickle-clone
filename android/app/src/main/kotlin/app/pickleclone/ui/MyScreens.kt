@@ -56,8 +56,14 @@ import app.pickleclone.ui.peer.NeverPage
 import app.pickleclone.ui.proactive.CONNECT_PAGE
 import app.pickleclone.ui.proactive.KnownByPickle
 import app.pickleclone.ui.proactive.connectPageTitle
+import app.pickleclone.ui.resources.Res
+import app.pickleclone.ui.resources.cancel
+import app.pickleclone.ui.resources.vault_card_add
+import app.pickleclone.ui.resources.vault_log_title
+import app.pickleclone.ui.resources.vault_secret_add
 import app.pickleclone.vault.Vault
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /** 나의 피클에서 들어가는 화면. */
 private enum class MyPage(val title: Int, val parent: MyPage? = null) {
@@ -189,9 +195,9 @@ fun MyTab(
                 p == MyPage.Pcs && editing == PC_NEW -> stringResource(R.string.pc_add)
                 p == MyPage.Pcs && editing?.startsWith(PC_LEVEL) == true -> stringResource(R.string.pc_level_title)
                 p == MyPage.Pcs && editing != null -> stringResource(R.string.pc_settings)
-                p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(R.string.vault_log_title)
-                p == MyPage.Payments && editing == NEW_ITEM -> stringResource(R.string.vault_card_add)
-                p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(R.string.vault_secret_add)
+                p in VAULT_PAGES && editing == ACCESS_LOG -> stringResource(Res.string.vault_log_title)
+                p == MyPage.Payments && editing == NEW_ITEM -> stringResource(Res.string.vault_card_add)
+                p == MyPage.Secrets && editing == NEW_ITEM -> stringResource(Res.string.vault_secret_add)
                 p == MyPage.ConnectedApps && editing?.startsWith(CONNECT_PAGE) == true -> connectPageTitle(editing.orEmpty())
                 p == MyPage.ConnectedApps -> stringResource(p.title, pickleName)
                 else -> stringResource(p.title)
@@ -340,7 +346,7 @@ private fun DeviceList(loadDevices: suspend () -> List<LoggedInDevice>?, onSignO
             confirm = stringResource(R.string.sign_out),
             onConfirm = { confirming = false; onSignOut() },
             onDismiss = { confirming = false },
-            dismiss = stringResource(R.string.cancel),
+            dismiss = stringResource(Res.string.cancel),
             danger = true,
         )
     }
