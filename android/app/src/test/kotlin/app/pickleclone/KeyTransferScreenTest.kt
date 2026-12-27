@@ -6,7 +6,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.pickleclone.designsystem.PickleTheme
+import app.pickleclone.ui.KeySendScreen
 import app.pickleclone.ui.KeySetupContent
+import app.pickleclone.ui.LocalTransferDevice
+import androidx.compose.runtime.CompositionLocalProvider
 import app.pickleclone.ui.SendConfirm
 import app.pickleclone.ui.SetupState
 import app.pickleclone.ui.TransferDevice
@@ -64,5 +67,24 @@ class KeyTransferScreenTest {
         compose.runOnIdle { state = state.copy(nearby = true) }
         compose.onNodeWithText("보내기").assertIsEnabled().performClick()
         compose.onNodeWithText("키를 보내려면 화면 잠금을 켜 주세요").assertExists()
+    }
+
+    @Test
+    fun `흐름 안의 다시 찍기는 블루투스부터 다시 확인한다`() {
+        val server = FakeServer()
+        val vault = FakeVault(server).vault(Harness(server))
+        var off: ProximityException.Reason? = null
+        var scans = 0
+        val device = object : TransferDevice by UnlockedOrNot(locked = true) {
+            override val scanner = QrScanner { scans++; "옮기기 QR 이 아닌 글" }
+            override suspend fun prepare(role: TransferRole) = off
+        }
+        compose.setContent { PickleTheme { CompositionLocalProvider(LocalTransferDevice provides device) { KeySendScreen(vault, onClose = {}) } } }
+        compose.waitForIdle()
+        off = ProximityException.Reason.OFF
+        compose.onNodeWithText("다시 찍기").performClick()
+        compose.onNodeWithText("블루투스를 켜 주세요", substring = true).assertExists()
+        compose.runOnIdle { assertEquals(1, scans) }
+        server.shutdown()
     }
 }

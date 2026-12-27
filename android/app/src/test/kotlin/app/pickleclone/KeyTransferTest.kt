@@ -13,6 +13,7 @@ import app.pickleclone.vault.SendState
 import app.pickleclone.vault.TransferKeyPair
 import app.pickleclone.vault.TransferQr
 import app.pickleclone.vault.TransferSignal
+import app.pickleclone.vault.proveNearby
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
@@ -26,6 +27,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -34,7 +37,7 @@ import org.junit.Test
 
 /** 두 기기를 잇는 가짜 블루투스. 광고한 서비스를 찾는 쪽이 바로 본다. */
 private class LoopLink : ProximityLink {
-    private val services = MutableStateFlow<Map<String, ProximityService>>(emptyMap())
+    val services = MutableStateFlow<Map<String, ProximityService>>(emptyMap())
     var failure: ProximityException.Reason? = null
 
     override suspend fun advertise(serviceUuid: String, service: ProximityService) {
@@ -64,6 +67,12 @@ private class LoopLink : ProximityLink {
 private class FakeTransfers(fake: FakeServer) {
     @Volatile var createError: String? = null
     @Volatile var sealed: String? = null
+
+    /** 받고도 응답을 주지 않을 PUT 의 수. */
+    @Volatile var lostPuts = 0
+
+    /** 요청이 서버에서 없어졌다(만료·이미 꺼냄). */
+    @Volatile var gone: String? = null
     val signals = MutableSharedFlow<TransferSignal>(extraBufferCapacity = 16)
     private var made = 0
 
@@ -85,8 +94,14 @@ private class FakeTransfers(fake: FakeServer) {
             method == "PUT" -> {
                 sealed = request.body.clone().readUtf8()
                 signal(path.split('/')[1], "sealed")
-                MockResponse().setResponseCode(204)
+                if (lostPuts > 0) {
+                    lostPuts--
+                    MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                } else {
+                    MockResponse().setResponseCode(if (gone == path.split('/')[1]) 404 else 204)
+                }
             }
+            gone != null && path.split('/')[1] == gone -> json("""{"error":{"code":"not_found"}}""", 404)
             method == "GET" -> sealed?.let { json(it) } ?: json("""{"state":"waiting"}""", 202)
             method == "DELETE" -> MockResponse().setResponseCode(204)
             else -> null
@@ -219,6 +234,7 @@ class KeyTransferTest {
         sender.state.first { it is SendState.Confirm }
         // 확인 전의 「보내기」는 듣지 않는다.
         sender.send()
+        link.services.first { it.isNotEmpty() }
         front.value = false
         sending.await()
         assertEquals(SendState.Failed(SendFailure.ENDED), sender.state.value)
@@ -229,5 +245,73 @@ class KeyTransferTest {
         assertEquals(SendState.Blocked(ProximityException.Reason.UNSUPPORTED), sender.state.value)
         assertEquals(List(2) { "/v1/vault/transfers/req-9" }, deleted())
         assertNull(transfers.sealed)
+    }
+
+    @Test
+    fun `올린 응답을 잃으면 한 번 더 올리고 그래도 모르면 취소 결과로 가른다`() = run {
+        assertNull(holder().createKey())
+        val keys = TransferKeyPair()
+        val qr = TransferQr("req-9", FakeVault.USER, keys.publicKey).encode()
+        suspend fun send(lost: Int, taken: Boolean): SendState {
+            transfers.lostPuts = lost
+            transfers.gone = "req-9".takeIf { taken }
+            val sender = KeySender(holder(), link, transfers.signals, front)
+            val sending = async { sender.run { qr } }
+            val proving = launch { link.proveNearby(keys, "req-9") {} }
+            sender.state.first { it is SendState.Confirm && it.nearby }
+            proving.join()
+            sender.send()
+            sending.await()
+            return sender.state.value
+        }
+        // OkHttp 가 스스로 두 번까지 다시 보내므로 셋을 잃어야 앱의 다시 보내기까지 간다.
+        assertEquals(SendState.Sent, send(lost = 3, taken = false))
+        assertEquals(emptyList<String>(), deleted())
+        // 계속 잃어도 취소가 되면 올라간 것이 없다.
+        assertEquals(SendState.Failed(SendFailure.NETWORK), send(lost = 100, taken = false))
+        assertEquals(1, deleted().size)
+        // 새 기기가 받아 가 다시 올리기와 취소가 모두 404 다.
+        assertEquals(SendState.Failed(SendFailure.UNCONFIRMED), send(lost = 1, taken = true))
+        assertEquals(2, deleted().size)
+        keys.close()
+    }
+
+    @Test
+    fun `뒤에 있다 돌아오면 만료된 QR 대신 새 QR 을 만든다`() = run {
+        assertNull(holder().createKey())
+        val ticks = Channel<Unit>()
+        val receiver = receiver { ticks.receive() }
+        val receiving = launch { receiver.run() }
+        receiver.showing("req-1")
+
+        // 복귀 신호가 타이머보다 먼저
+        front.value = false
+        yield()
+        transfers.gone = "req-1"
+        front.value = true
+        receiver.showing("req-2")
+
+        // 타이머가 복귀 신호보다 먼저
+        front.value = false
+        yield()
+        transfers.gone = "req-2"
+        ticks.send(Unit)
+        front.value = true
+        receiver.showing("req-3")
+        receiving.cancelAndJoin()
+    }
+
+    @Test
+    fun `스캐너에서 막 돌아와 아직 뒤로 읽히면 앞으로 온 뒤에 가까이 확인을 시작한다`() = run {
+        assertNull(holder().createKey())
+        front.value = false
+        val sender = KeySender(holder(), link, transfers.signals, front)
+        val sending = launch { sender.run { qr() } }
+        sender.state.first { it is SendState.Confirm }
+        yield()
+        assertEquals(emptySet<String>(), link.services.value.keys)
+        front.value = true
+        link.services.first { it.isNotEmpty() }
+        sending.cancelAndJoin()
     }
 }

@@ -70,6 +70,7 @@ import app.pickleclone.ui.resources.transfer_settings
 import app.pickleclone.ui.resources.transfer_sign_in
 import app.pickleclone.ui.resources.transfer_signed_in
 import app.pickleclone.ui.resources.transfer_stale
+import app.pickleclone.ui.resources.transfer_unconfirmed
 import app.pickleclone.ui.resources.transfer_unlock
 import app.pickleclone.ui.resources.transfer_unsupported_holder
 import app.pickleclone.ui.resources.transfer_unsupported_new
@@ -97,13 +98,12 @@ fun KeyReceiveScreen(vault: Vault, onClose: () -> Unit, onSignInAgain: () -> Uni
     val device = LocalTransferDevice.current ?: platformTransferDevice()
     val signals = LocalTransferSignals.current
     val foreground = rememberForeground()
-    var attempt by remember { mutableIntStateOf(0) }
     BackHandler { onClose() }
     SecureScreen()
     KeepScreenOn()
 
-    Prepared(device, TransferRole.NEW_DEVICE, onClose) { blocked ->
-        val receiver = remember(attempt) { KeyReceiver(vault, device.link, device.model, signals, foreground) }
+    Prepared(device, TransferRole.NEW_DEVICE, onClose) { retry, blocked ->
+        val receiver = remember { KeyReceiver(vault, device.link, device.model, signals, foreground) }
         LaunchedEffect(receiver) { receiver.run() }
         val state by receiver.state.collectAsState()
         val shown = state
@@ -117,14 +117,14 @@ fun KeyReceiveScreen(vault: Vault, onClose: () -> Unit, onSignInAgain: () -> Uni
                 QrImage(shown.qr, stringResource(Res.string.transfer_qr))
                 Body(if (shown.claimed) Res.string.transfer_other_device else Res.string.transfer_receive_guide)
             }
-            is ReceiveState.Ended -> TransferFrame(onClose, dock = { Action(Res.string.transfer_again) { attempt++ } }) {
+            is ReceiveState.Ended -> TransferFrame(onClose, dock = { Action(Res.string.transfer_again, retry) }) {
                 Title(if (shown.expired) Res.string.transfer_expired else Res.string.transfer_receive_failed)
             }
             ReceiveState.Reauth -> TransferFrame(
                 onClose,
                 dock = { Action(Res.string.transfer_sign_in) { vault.rememberReceive(); onSignInAgain() } },
             ) { Title(Res.string.transfer_reauth) }
-            is ReceiveState.Blocked -> blocked(shown.reason) { attempt++ }
+            is ReceiveState.Blocked -> blocked(shown.reason)
             ReceiveState.Done -> TransferFrame(onClose = null, dock = { Action(Res.string.confirm, onClose) }) {
                 PickleDisc(PickleTheme.sizes.pickleKey)
                 Title(Res.string.transfer_received)
@@ -139,13 +139,12 @@ fun KeySendScreen(vault: Vault, onClose: () -> Unit) {
     val device = LocalTransferDevice.current ?: platformTransferDevice()
     val signals = LocalTransferSignals.current
     val foreground = rememberForeground()
-    var attempt by remember { mutableIntStateOf(0) }
     SecureScreen()
     KeepScreenOn()
 
-    Prepared(device, TransferRole.HOLDER, onClose) { blocked ->
-        val sender = remember(attempt) { KeySender(vault, device.link, signals, foreground) }
-        var scanBlocked by remember(attempt) { mutableStateOf<StringResource?>(null) }
+    Prepared(device, TransferRole.HOLDER, onClose) { retry, blocked ->
+        val sender = remember { KeySender(vault, device.link, signals, foreground) }
+        var scanBlocked by remember { mutableStateOf<StringResource?>(null) }
         LaunchedEffect(sender) {
             try {
                 if (!sender.run { checkNotNull(device.scanner).scan() }) onClose()
@@ -168,10 +167,10 @@ fun KeySendScreen(vault: Vault, onClose: () -> Unit) {
                     Body(Res.string.transfer_claiming)
                 }
                 is SendState.Confirm -> SendConfirm(shown, device, onCancel = onClose, onSend = sender::send)
-                is SendState.Failed -> TransferFrame(onClose, dock = { Action(Res.string.transfer_scan_again) { attempt++ } }) {
+                is SendState.Failed -> TransferFrame(onClose, dock = { Action(Res.string.transfer_scan_again, retry) }) {
                     Title(shown.why.message)
                 }
-                is SendState.Blocked -> blocked(shown.reason) { attempt++ }
+                is SendState.Blocked -> blocked(shown.reason)
                 SendState.Sent -> TransferFrame(onClose = null, dock = { Action(Res.string.confirm, onClose) }) {
                     PickleDisc(PickleTheme.sizes.pickleKey)
                     Title(Res.string.transfer_sent)
@@ -190,6 +189,7 @@ private val SendFailure.message: StringResource
         SendFailure.ENDED -> Res.string.transfer_expired
         SendFailure.NETWORK -> Res.string.transfer_network_failed
         SendFailure.DEVICE -> Res.string.transfer_device_failed
+        SendFailure.UNCONFIRMED -> Res.string.transfer_unconfirmed
     }
 
 /** 확인 화면(명세 13). 기본 선택은 「취소」다. */
@@ -241,15 +241,16 @@ internal fun localTime(iso: String): String = runCatching {
     "${t.month.ordinal + 1}월 ${t.day}일 ${t.hour.toString().padStart(2, '0')}:${t.minute.toString().padStart(2, '0')}"
 }.getOrDefault(iso)
 
-private typealias BlockedContent = @Composable (ProximityException.Reason, retry: () -> Unit) -> Unit
+private typealias BlockedContent = @Composable (ProximityException.Reason) -> Unit
 
-/** 권한이 없으면 까닭을 먼저 보이고, 블루투스를 확인한 뒤에 [content] 를 그린다. */
+/** 권한이 없으면 까닭을 먼저 보이고, 블루투스를 확인한 뒤에 [content] 를 그린다. `retry` 는 확인부터 다시 한다. */
 @Composable
-private fun Prepared(device: TransferDevice, role: TransferRole, onClose: () -> Unit, content: @Composable (blocked: BlockedContent) -> Unit) {
+private fun Prepared(device: TransferDevice, role: TransferRole, onClose: () -> Unit, content: @Composable (retry: () -> Unit, blocked: BlockedContent) -> Unit) {
     var asked by remember { mutableStateOf(!device.needsPermission(role)) }
     var attempt by remember { mutableIntStateOf(0) }
     var checked by remember(attempt) { mutableStateOf<Pair<Boolean, ProximityException.Reason?>>(false to null) }
-    val blocked: BlockedContent = { reason, retry ->
+    val retry: () -> Unit = { attempt++ }
+    val blocked: BlockedContent = { reason ->
         TransferFrame(
             onClose,
             dock = {
@@ -282,8 +283,8 @@ private fun Prepared(device: TransferDevice, role: TransferRole, onClose: () -> 
     val (done, reason) = checked
     when {
         !done -> TransferFrame(onClose) { Progress() }
-        reason != null -> blocked(reason) { attempt++ }
-        else -> content(blocked)
+        reason != null -> blocked(reason)
+        else -> content(retry, blocked)
     }
 }
 

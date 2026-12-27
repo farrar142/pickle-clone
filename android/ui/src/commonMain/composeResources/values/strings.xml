@@ -1014,6 +1014,7 @@
     <string name="transfer_key_differs">이 휴대폰의 키가 지금 키와 달라 보낼 수 없어요</string>
     <string name="transfer_not_found">가까이에서 다른 기기를 찾지 못했어요. 두 기기를 가까이 두고 다시 해 주세요.</string>
     <string name="transfer_network_failed">연결하지 못했어요</string>
+    <string name="transfer_unconfirmed">보냈는지 확인하지 못했어요. 금고의 ‘키를 가져간 기기’를 확인해 주세요</string>
     <string name="transfer_device_failed">이 휴대폰에서 키를 읽지 못했어요</string>
     <string name="transfer_scan_again">다시 찍기</string>
 </resources>

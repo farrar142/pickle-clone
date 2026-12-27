@@ -169,7 +169,8 @@ class KeyReceiver(
                     tick.onReceive { if (claimed) download() else rotate() }
                     events.onReceive { signal ->
                         when (signal) {
-                            TransferSignal.Reconnected -> download()
+                            // 뒤에 있는 사이 찍히지 않은 QR 이 만료됐으면 끝내지 않고 새로 만든다.
+                            TransferSignal.Reconnected -> download().let { if (!claimed && it == ReceiveState.Ended(expired = true)) rotate() else it }
                             is TransferSignal.Changed -> if (signal.change.requestId != offer?.id) {
                                 null
                             } else if (signal.change.state == "claimed") {
@@ -253,6 +254,9 @@ enum class SendFailure {
     ENDED,
     NETWORK,
     DEVICE,
+
+    /** 올린 응답을 잃어 새 기기가 받았는지 알 수 없음 */
+    UNCONFIRMED,
 }
 
 /** 키를 가진 기기 화면의 상태. */
@@ -342,19 +346,28 @@ class KeySender(
                     }
                     if (ended != null) return@coroutineScope ended
                     _state.value = SendState.Confirm(claim, nearby = true, sending = true)
-                    upload(qr, userId, server.keyId, secret!!).also { sent = it == SendState.Sent }
+                    upload(qr, userId, server.keyId, secret!!).also { sent = it == SendState.Sent }.let { result ->
+                        if (result != SendState.Failed(SendFailure.UNCONFIRMED)) return@let result
+                        // 취소되면 올라간 것이 없다. 취소하지 못하면 새 기기가 이미 받았을 수 있다.
+                        claimed = false
+                        if (cancel(qr.requestId) is ApiResult.Ok) SendState.Failed(SendFailure.NETWORK) else result
+                    }
                 } finally {
                     listening.cancel()
                 }
             }
         } finally {
             secret?.fill(0)
-            if (claimed && !sent) withContext(NonCancellable) { vault.sessions.authorized { vault.api.cancelTransfer(it, qr.requestId) } }
+            if (claimed && !sent) withContext(NonCancellable) { cancel(qr.requestId) }
         }
     }
 
+    private suspend fun cancel(id: String) = vault.sessions.authorized { vault.api.cancelTransfer(it, id) }
+
     /** 가까이 있는지 확인. r 이거나, 끝난 상태. 확인 전에 뒤로 가면 그만둔다. */
     private suspend fun verify(qr: TransferQr): Pair<ByteArray?, SendState?> = coroutineScope {
+        // 다른 액티비티의 스캐너에서 막 돌아오면 아직 뒤에 있는 것으로 읽힌다.
+        foreground.first { it }
         val work = async {
             try {
                 link.confirmNearby(qr.publicKey, qr.requestId)?.let { it to null } ?: (null to SendState.Failed(SendFailure.NOT_FOUND))
@@ -385,12 +398,16 @@ class KeySender(
                 master?.fill(0)
             }
         } ?: return SendState.Failed(SendFailure.DEVICE)
-        val r = vault.sessions.authorized { vault.api.uploadTransfer(it, qr.requestId, sealed) }
+        suspend fun put() = vault.sessions.authorized { vault.api.uploadTransfer(it, qr.requestId, sealed) }
+        var r = put()
+        // 서버는 받은 것과 같은 값의 PUT 을 성공으로 답한다.
+        if (r is ApiResult.NetworkError) r = put()
         return when {
             r is ApiResult.Ok -> SendState.Sent
             r is ApiResult.Failure && r.error?.code == "key_mismatch" -> SendState.Failed(SendFailure.KEY_DIFFERS)
-            r is ApiResult.Failure -> SendState.Failed(SendFailure.ENDED)
-            else -> SendState.Failed(SendFailure.NETWORK)
+            // 404 는 응답을 잃은 사이(HTTP 클라이언트가 스스로 다시 보낸 때 포함) 새 기기가 받아 간 것일 수 있다.
+            r is ApiResult.Failure && r.status != 404 -> SendState.Failed(SendFailure.ENDED)
+            else -> SendState.Failed(SendFailure.UNCONFIRMED)
         }
     }
 }
