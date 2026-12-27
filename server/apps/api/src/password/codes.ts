@@ -154,6 +154,13 @@ export const passwordChangedMail = (to: string): Mail => noticeMail(to, '비밀�
 
 export const addedMail = (to: string): Mail => noticeMail(to, '이메일 로그인을 더했어요', '피클 계정에 이 주소의 로그인을 더했어요.');
 
+/** 계정에 원래 있던 주소에도 알린다: 더한 주소가 주인의 것이 아닐 수 있다. */
+export const addedElsewhereMail = (to: string, added: string): Mail => ({
+  to,
+  subject: '이메일 로그인을 더했어요',
+  text: `피클 계정에 ${added} 주소의 로그인을 더했어요.\n\n직접 한 것이 아니라면 서버 관리자에게 알려 주세요.`,
+});
+
 export const newDeviceMail = (to: string): Mail => ({
   to,
   subject: '새 기기에서 로그인했어요',

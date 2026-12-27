@@ -7,6 +7,7 @@ import { MailError, MemoryMailSender } from '../src/mail/sender.js';
 import { MailService } from '../src/mail/service.js';
 import { runAccount } from '../src/password/account.js';
 import { lockUser, setPasswordHash } from '../src/password/cut.js';
+import { AuthLimits, clientKey, DAY, HOUR } from '../src/password/limits.js';
 import { appPair, bearer, createHarness, login, newInvite, newSession, TEST_ENV, type Harness } from './helpers.js';
 
 const sender = new MemoryMailSender();
@@ -150,6 +151,39 @@ describe('가입', () => {
     expect((await start(email, d, invite.token)).body.error).toMatchObject({ code: 'rate_limited', retryAfterSeconds: 60 });
     for (let i = 0; i < 2; i++) expect((await start(newEmail(), d, invite.token)).status).toBe(200);
     expect((await start(newEmail(), d, invite.token)).body.error.code).toBe('invite_limit');
+  });
+});
+
+describe('횟수 세기', () => {
+  it('다 쓴 흐름의 입력은 주소의 하루 횟수를 더 쓰지 않는다', async () => {
+    const email = newEmail();
+    const d = device();
+    const ip = newIp();
+    const { flowId } = (await start(email, d)).body;
+    const code = await codeTo(email);
+    for (let i = 0; i < 55; i++) expect((await post('signup/verify', { flowId, code: wrong(code), device: d }, ip)).status).toBe(400);
+  });
+
+  it('하루 몫을 다 쓴 IP 의 요청은 주소의 다시 보내기 간격을 쓰지 않는다', async () => {
+    let t = Math.ceil(Date.now() / DAY) * DAY;
+    const limits = new AuthLimits(h.redis, () => t);
+    const email = newEmail();
+    const ip = newIp();
+    for (let i = 0; i < 6; i++) {
+      t += HOUR;
+      expect(await limits.sendWait(email, ip)).toBeNull();
+    }
+    t += HOUR;
+    expect(await limits.sendWait(email, ip)).toBeGreaterThan(0);
+    expect(await limits.sendWait(email, newIp())).toBeNull();
+  });
+
+  it('IPv6 는 /64 로, IPv4 를 담은 꼴은 IPv4 로 센다', () => {
+    expect(clientKey('2001:db8:1:2:aaaa::1')).toBe(clientKey('2001:0db8:0001:0002::9'));
+    expect(clientKey('2001:db8:1:3::1')).not.toBe(clientKey('2001:db8:1:2::1'));
+    expect(clientKey('::1')).toBe('0:0:0:0::/64');
+    expect(clientKey('::ffff:192.0.2.1')).toBe('192.0.2.1');
+    expect(clientKey('192.0.2.1')).toBe('192.0.2.1');
   });
 });
 
@@ -301,6 +335,19 @@ describe('로그인한 계정', () => {
     expect((await call(s.accessToken, 'GET', 'status')).body).toEqual({ email, recoveryCodesLeft: 10 });
     expect((await call(s.accessToken, 'POST', 'add', { email: newEmail(), device: d })).body.error.code).toBe('already_added');
     expect((await post('login', { email, password: PASSWORD, device: d, trustToken: done.body.trustToken })).body.accessToken).toBeTruthy();
+  });
+
+  it('이메일 로그인을 더하면 계정에 원래 있던 주소에도 알린다', async () => {
+    const s = await newSession(h);
+    const d = { ...device(), id: s.deviceId };
+    const before = newEmail();
+    const email = newEmail();
+    secrets.push(before, email);
+    await h.t.db.update(authIdentities).set({ email: before }).where(eq(authIdentities.userId, s.user.id));
+    const { body } = await call(s.accessToken, 'POST', 'add', { email, device: d });
+    const done = await call(s.accessToken, 'POST', 'add/verify', { flowId: body.flowId, code: await codeTo(email), password: PASSWORD, device: d });
+    secrets.push(done.body.trustToken, ...done.body.recoveryCodes);
+    expect((await mailTo(before)).text).toContain(email);
   });
 
   it('오래된 로그인으로는 더하지 못한다', async () => {

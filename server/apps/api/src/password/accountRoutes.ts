@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { authIdentities, passwordCredentials, sessions, type Db, type DbExecutor } from '@pickle/db';
 import type { PasswordStatusResponse } from '@pickle/protocol';
@@ -7,6 +7,7 @@ import { requireAuth } from '../auth.js';
 import { ApiError } from '../http.js';
 import { issueSession } from '../routes/session.js';
 import {
+  addedElsewhereMail,
   addedMail,
   codeMail,
   countRecoveryCodes,
@@ -20,7 +21,7 @@ import {
 } from './codes.js';
 import { announceAccountCut } from './accountCut.js';
 import { announceSignInCut, cutGrants, cutSignIns, lockUser, setPasswordHash } from './cut.js';
-import { DAY, MINUTE, tooMany, type AuthLimits } from './limits.js';
+import { clientKey, DAY, MINUTE, tooMany, type AuthLimits } from './limits.js';
 import { checkNewPassword, hashPassword, verifyPassword } from './passwords.js';
 import { bodyOf, codeInvalid, deviceIn, emailOf, flowIdOf, isUniqueViolation, mailUnavailable, PASSWORD_PROVIDER, text, type PasswordParts } from './routes.js';
 
@@ -52,10 +53,10 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
     const email = emailOf(b);
     const device = deviceIn(b);
     if (!mail.healthy) throw mailUnavailable();
-    const wait = await limits.sendWait(email, req.ip);
+    const wait = await limits.sendWait(email, clientKey(req.ip));
     if (wait !== null) throw tooMany(wait);
     // 없는 주소도 하루 상한에서 같게 센다.
-    await limits.check('reset-day-ip', req.ip, 15, DAY);
+    await limits.check('reset-day-ip', clientKey(req.ip), 15, DAY);
     if (!(await mail.reserve('reset'))) throw mailUnavailable();
     const found = await account(email);
     const { flowId, code } = await codes.create(db, { purpose: 'reset', email, deviceId: device.id, userId: found?.userId ?? null, send: !!found, replace: true });
@@ -80,7 +81,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       // `account recover` 의 코드는 주소·IP 한도를 건너뛴다: 남의 시도에 막힌 주인이 들어오는 길.
       if (kind !== 'operator') {
         await codeEntry(req);
-        await limits.checkAddressDay('recovery-day', email, req.ip, 10);
+        await limits.checkAddressDay('recovery-day', email, clientKey(req.ip), 10);
       }
       checkNewPassword(password, email);
       if (!found || !kind) throw codeInvalid();
@@ -149,7 +150,7 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
     if (!(await ctx.reauth.isFresh({ userId, sessionId }))) throw new ApiError(403, 'reauth_required', '다시 로그인해 주세요.');
     if (await identityOf(userId)) throw alreadyAdded();
     if (!mail.healthy) throw mailUnavailable();
-    const wait = await limits.sendWait(email, req.ip);
+    const wait = await limits.sendWait(email, clientKey(req.ip));
     if (wait !== null) throw tooMany(wait);
     if (!(await mail.reserve('add'))) throw mailUnavailable();
     const taken = await account(email);
@@ -185,6 +186,8 @@ export function registerAccountRoutes(app: FastifyInstance, ctx: AppContext, par
       throw e;
     }
     await notice(addedMail(flow.email), userId);
+    const known = await db.selectDistinct({ email: authIdentities.email }).from(authIdentities).where(and(eq(authIdentities.userId, userId), ne(authIdentities.provider, PASSWORD_PROVIDER)));
+    for (const { email } of known) if (email && email.toLowerCase() !== flow.email) await notice(addedElsewhereMail(email, flow.email), userId);
     return result;
   });
 

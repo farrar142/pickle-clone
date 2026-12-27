@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 import type { Redis } from 'ioredis';
 import { ApiError } from '../http.js';
 
@@ -21,6 +22,18 @@ return 0
 
 /** 키에는 주소를 그대로 적지 않는다. */
 const digest = (s: string): string => createHash('sha256').update(s).digest('base64url');
+
+/** 횟수를 세는 단위의 주소: IPv6 는 /64 로 묶고, IPv4 를 담은 꼴은 IPv4 로 센다. */
+export function clientKey(ip: string): string {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1]!;
+  if (!isIPv6(ip)) return ip;
+  const [head, tail] = ip.split('%')[0]!.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? left : [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
 
 export const tooMany = (waitSeconds: number): ApiError =>
   new ApiError(429, 'rate_limited', '시도가 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: waitSeconds }, { 'retry-after': String(waitSeconds) });
@@ -57,11 +70,15 @@ export class AuthLimits {
   async sendWait(email: string, ip: string): Promise<number | null> {
     const byIp = await this.hit('send-ip', ip, 30, HOUR);
     if (byIp !== null) return byIp;
-    const gap = (await this.redis.eval(GAP, 1, `pickle:auth:gap:${digest(email)}`, this.now(), SEND_GAP_MS)) as number;
-    if (gap > 0) return Math.ceil(gap / 1000);
-    // 한 IP 가 한 주소의 하루 몫을 다 쓰지 못한다.
+    const gapKey = `pickle:auth:gap:${digest(email)}`;
+    const last = await this.redis.get(gapKey);
+    const left = last === null ? 0 : SEND_GAP_MS - (this.now() - Number(last));
+    if (left > 0) return Math.ceil(left / 1000);
+    // 한 IP 가 한 주소의 하루 몫을 다 쓰지 못한다. 여기서 막힌 요청은 주소의 간격도 쓰지 않는다.
     const byFrom = await this.hit('send-day-from', `${email} ${ip}`, 6, DAY);
     if (byFrom !== null) return byFrom;
+    const gap = (await this.redis.eval(GAP, 1, gapKey, this.now(), SEND_GAP_MS)) as number;
+    if (gap > 0) return Math.ceil(gap / 1000);
     return (await this.hit('send-hour', email, 5, HOUR)) ?? (await this.hit('send-day', email, 10, DAY));
   }
 
