@@ -38,7 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
@@ -195,7 +196,7 @@ fun ArtifactSheet(viewer: ViewerState, actions: ArchiveActions) {
 }
 
 @Composable
-private fun SheetButton(icon: Int, label: String, onClick: () -> Unit) {
+private fun SheetButton(icon: DrawableResource, label: String, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Icon(painterResource(icon), label, Modifier.size(PickleTheme.sizes.icon), tint = MaterialTheme.colorScheme.onSurface)
     }

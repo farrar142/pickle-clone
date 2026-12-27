@@ -1,0 +1,5 @@
+headers = unicode/uchar.h
+headerFilter = unicode/uchar.h
+compilerOpts = -DU_DISABLE_RENAMING=1
+linkerOpts = -licucore
+package = app.pickleclone.designsystem.icu

@@ -80,4 +80,4 @@ jobs:
           java-version: 17
       - if: steps.gradle.outputs.cache-hit != 'true' || steps.ios.outputs.cache-hit != 'true'
         working-directory: android
-        run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 -Ppickle.noTestCache
+        run: ./gradlew --no-daemon :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :vault:linkDebugTestIosArm64 :storage:iosSimulatorArm64Test :storage:linkDebugTestIosArm64 -Ppickle.noTestCache

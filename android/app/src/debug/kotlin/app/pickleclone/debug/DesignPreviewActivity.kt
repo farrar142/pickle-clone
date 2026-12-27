@@ -39,6 +39,8 @@ import app.pickleclone.interpreter.BundleView
 import app.pickleclone.interpreter.Value
 import app.pickleclone.interpreter.parseBundle
 import app.pickleclone.interpreter.Bundle as UiBundle
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 
 /** debug 빌드 전용 디자인 미리보기: 채팅 화면 한 장에 토큰·아이콘·번들 카드를 모은다. */
 class DesignPreviewActivity : ComponentActivity() {
@@ -174,6 +176,6 @@ private fun TabBar() {
 }
 
 @Composable
-private fun IconImage(res: Int, tint: androidx.compose.ui.graphics.Color, size: Dp = PickleTheme.sizes.icon) {
+private fun IconImage(res: DrawableResource, tint: androidx.compose.ui.graphics.Color, size: Dp = PickleTheme.sizes.icon) {
     Icon(painterResource(res), null, Modifier.size(size), tint = tint)
 }

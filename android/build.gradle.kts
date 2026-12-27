@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.lint) apply false
     alias(libs.plugins.android.kotlin.multiplatform.library) apply false
     alias(libs.plugins.kotlin.multiplatform) apply false
+    alias(libs.plugins.compose.multiplatform) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.google.services) apply false
@@ -29,7 +30,7 @@ subprojects {
             }
         }
     }
-    // KMP 라이브러리 모듈(crypto·vault)의 lint.
+    // KMP 라이브러리 모듈의 lint.
     pluginManager.withPlugin("com.android.lint") {
         extensions.configure<com.android.build.api.dsl.Lint>("lint") { ignoreTestSources = true }
     }
