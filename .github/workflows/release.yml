@@ -121,7 +121,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      # 검사 잡의 Gradle 캐시를 읽기만 한다. 시험을 안 받는 이 잡이 저장하면 검사가 매번 새로 받는다(#208).
+      # main 의 app-cache 가 채운 캐시를 읽기만 한다.
       - uses: ./.github/actions/gradle-cache
         with:
           mode: restore

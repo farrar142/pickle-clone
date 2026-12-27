@@ -90,6 +90,26 @@ class WebSocketContractTest {
     }
 
     @Test
+    fun 리스너가_던지면_실패로_알린다() = runBlocking {
+        server.handle = { call, _ ->
+            call.rawWebSocket {
+                outgoing.send(Frame.Text("hello"))
+                flush()
+                awaitCancellation()
+            }
+        }
+        val collector = Collector()
+        transport().connect(
+            null,
+            "t",
+            object : ChatTransport.Listener by collector {
+                override fun onText(text: String): Unit = error("boom")
+            },
+        )
+        assertEquals(Signal.Failure, collector.next())
+    }
+
+    @Test
     fun 업그레이드가_다른_이유로_실패하면_실패로_알린다() = runBlocking {
         server.handle = { call, _ -> call.respond(HttpStatusCode.ServiceUnavailable) }
         val listener = Collector()

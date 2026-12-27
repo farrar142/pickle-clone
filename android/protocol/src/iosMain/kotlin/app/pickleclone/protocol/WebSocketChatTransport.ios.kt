@@ -11,6 +11,8 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -66,10 +68,16 @@ actual class WebSocketChatTransport actual constructor(
         val job = scope.launch {
             try {
                 run(task, delegate, outgoing, listener)
-            } finally {
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
                 outgoing.close()
-                session.invalidateAndCancel()
+                listener.onFailure(e)
             }
+        }
+        // 시작하기 전에 cancel 하면 본문이 돌지 않아 여기서 정리한다. 세션은 invalidate 전까지 delegate 를 붙잡는다.
+        job.invokeOnCompletion {
+            outgoing.close()
+            session.invalidateAndCancel()
         }
         return object : ChatTransport.Connection {
             override fun send(text: String) = outgoing.trySend(Outgoing.Text(text)).isSuccess

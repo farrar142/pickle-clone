@@ -168,9 +168,10 @@ class SessionManager(private val api: PickleApi, private val store: SessionStore
 
     fun current(): StoredSession? = store.load()
 
-    fun signIn(response: RedeemResponse) {
-        store.save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
-    }
+    /** 세션을 저장하지 못하면 `false` — 로그인하지 못한 것으로 다룬다. */
+    fun signIn(response: RedeemResponse): Boolean = save(StoredSession(response.accessToken, response.refreshToken, response.user.id))
+
+    private fun save(session: StoredSession): Boolean = runCatching { store.save(session) }.isSuccess
 
     /**
      * @param staleAccess 만료됐다고 확인한 액세스 토큰. 그 사이 다른 호출이 이미 갱신했다면 서버를 부르지 않는다.
@@ -181,8 +182,13 @@ class SessionManager(private val api: PickleApi, private val store: SessionStore
         when (val r = api.refresh(cur.refreshToken)) {
             is ApiResult.Ok -> {
                 val next = cur.copy(accessToken = r.value.accessToken, refreshToken = r.value.refreshToken)
-                store.save(next)
-                RefreshOutcome.Refreshed(next)
+                if (save(next)) {
+                    RefreshOutcome.Refreshed(next)
+                } else {
+                    // 서버는 앞의 갱신 토큰을 이미 버렸다. 남겨 두지 않고 다시 로그인하게 한다.
+                    runCatching { store.clear() }
+                    RefreshOutcome.SignedOut
+                }
             }
             is ApiResult.Failure ->
                 if (r.status == 401) {
