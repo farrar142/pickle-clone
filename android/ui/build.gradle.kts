@@ -39,6 +39,7 @@ kotlin {
         }
         iosMain.dependencies {
             api(project(":interpreter"))
+            implementation(project(":storage"))
         }
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)

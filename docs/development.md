@@ -131,7 +131,8 @@ xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulat
 ```
 
 - 처음 한 번 `crypto/build-libcrypto.sh` 가 OpenSSL 공식 소스를 받아 해시를 확인하고 `crypto/build/openssl` 에 `libcrypto.a` 를 만든다.
-- `iosApp` 은 지금 작업 카드 한 장을 띄운다. Xcode 로 `iosApp/iosApp.xcodeproj` 를 열어 시뮬레이터에서 실행한다. 빌드 단계가 Gradle 로 `PickleShared` 프레임워크(`interpreter`)를 만든다.
+- `iosApp` 은 로그인과 온보딩까지 간다. Xcode 로 `iosApp/iosApp.xcodeproj` 를 열어 시뮬레이터에서 실행한다. 빌드 단계가 Gradle 로 `PickleShared` 프레임워크(`ui`)를 만든다.
+- 서버 주소는 빌드 설정 `PICKLE_SERVER_URL`, 개발용 콜백 스킴은 `PICKLE_APP_SCHEME`(Debug 기본 `pickleclone-dev`, Release 는 빈 값)이다. 저장소의 기본 주소는 예시라 로컬 서버를 쓰려면 `xcodebuild … PICKLE_SERVER_URL=http://localhost:<API_PORT>` 처럼 넘긴다. http 는 Debug 빌드에서 로컬 주소만 된다. 이메일 로그인에 필요한 서버 값은 `LOGIN_METHODS=password` 와 메일 설정이다.
 - CI 는 `pr-check` 의 `ios` 잡이 `app` 잡과 함께 돈다. 저장소 변수 `PICKLE_IOS` 가 `false` 면 돌지 않는다.
 - 새 OpenSSL 3.5.x 가 나오면 `openssl-check` 워크플로가 이슈를 연다.
 
