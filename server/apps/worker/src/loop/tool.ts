@@ -22,7 +22,7 @@ import { UNATTENDED_TEXT, type InputRequest } from '../vaultInput.js';
 import { INTERRUPTED_CALL_TEXT } from '../texts.js';
 import { transitionTask } from '../taskState.js';
 import type { Handoff } from '../task.js';
-import { withStall } from './base.js';
+import { logToolFailed, withStall } from './base.js';
 import type { Desk } from './desk.js';
 import { guard } from './guard.js';
 import { checkStepLimit, type Step } from './route.js';
@@ -60,10 +60,12 @@ export async function tools(d: Desk, s: State): Promise<Step> {
     const cut = index === cutIndex;
     // 그만두거나 바꾸라는 말이 왔으면 남은 호출은 실행하지 않는다.
     if (await d.heard()) {
+      logToolFailed(d.taskId, call.name, 'interrupted');
       results.push({ call, ok: false, text: INTERRUPTED_CALL_TEXT });
       continue;
     }
     if (confirm) {
+      logToolFailed(d.taskId, call.name, 'after_confirm');
       results.push({ call, ok: false, text: AFTER_CONFIRM_TEXT });
       continue;
     }
@@ -153,6 +155,7 @@ async function runCall(d: Desk, s: State, call: AgentCall, cut: boolean): Promis
   }
   // 명세 08 §10. 실패한 결과에도 읽은 글이 실린다.
   if (!skip && !resumed?.refused && !ranPc && readsOutside(call.name)) await markTask(db, taskId, await readNow(db));
+  if (!outcome.ok) logToolFailed(taskId, call.name, cut ? 'truncated' : blocked ? 'blocked' : resumed?.refused ? 'refused' : !isComputerToolName(call.name) && call.name !== VAULT_FILL && !feature.has(call.name) && !ranPc ? 'unknown_tool' : 'tool_error');
   if (cut) logFailure('tool_call_truncated', { taskId, seq, tool: call.name }, new Error('출력 상한에 걸린 도구 호출'));
   const input = await redactDeep(call.input, d.redact);
   if (!isScreenTool(call.name)) s.files.record({ ...call, input }, outcome);

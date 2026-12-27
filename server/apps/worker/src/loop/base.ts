@@ -72,3 +72,11 @@ export class ComputerOpenError extends Error {
     super('컴퓨터를 열지 못했다');
   }
 }
+
+/**
+ * 실패로 돌려준 도구 호출 한 줄. 모델에게 준 글은 남기지 않고 고정된 이름만 남긴다.
+ * 도구 이름은 모델이 낸 글이라 이름 모양이 아니면 적지 않는다.
+ */
+export function logToolFailed(taskId: string, tool: string, reason: string): void {
+  console.warn(JSON.stringify({ level: 'warn', event: 'tool_call_failed', taskId, tool: /^[a-z0-9_]{1,40}$/i.test(tool) ? tool : 'unknown', reason }));
+}

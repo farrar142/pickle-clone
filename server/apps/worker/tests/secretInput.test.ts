@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isNull, and, asc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeVaultComputer } from '@pickle/computer/testing';
 import { cards, permissionRequests, taskSteps, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime } from '@pickle/db';
 import { permissionChannel } from '@pickle/events';
@@ -223,7 +223,10 @@ describe('입력 카드', () => {
 
     taskId = await start(userId);
     script([code]);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await runTask(deps({ maxCodeHolding: 0 }), taskId);
+    expect(warned.mock.calls.map(([line]) => JSON.parse(line as string) as unknown)).toContainEqual({ level: 'warn', event: 'tool_call_failed', taskId, tool: 'request_code', reason: 'code_slot_taken' });
+    warned.mockRestore();
     expect(await requestsOf(taskId)).toHaveLength(0);
     expect(scripted.seen.at(-1)!.json).toContain(CODE_BUSY_TEXT);
 

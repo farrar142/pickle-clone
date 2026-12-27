@@ -10,6 +10,7 @@ import { closeTakeover, declinesOption, publishStatus } from '@pickle/events';
 import type { VaultRequestData } from '@pickle/vault';
 import { changeInstruction } from '../chatAnswer.js';
 import { pendingInterrupt } from '../interrupt.js';
+import { logToolFailed } from './base.js';
 import { answeredCardOf, askPermission, awaitAnswer, DEFAULT_PERMISSION_LIMITS, optionLabelOf, requestCount, type Opened, type WaitInput } from '../permission.js';
 import { alreadyApprovedText, covered, missingCardText, namesSavedCard, paysFor, payLabels, previousPayment, PREVIOUS_LABEL, purchaseApproval } from '../purchase.js';
 import { askInput, expireCode, inputFormOf, inputResultText, inputTitle, toolOfForm, wrongPassword, codeFilled, accessState, ACCESS_ON_TEXT, ACCESS_UNKNOWN_TEXT, UNATTENDED_TEXT, type InputRequest } from '../vaultInput.js';
@@ -93,25 +94,25 @@ export function inputWait(d: Desk, request: InputRequest): Prepared {
 }
 
 /** 대기를 여는 호출 하나를 준비한다. 열 수 없으면 모델에 돌려줄 오류 글. */
-async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error: string } | Prepared> {
+async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error: string; reason: string } | Prepared> {
   const { db, redis, userId, taskId, task, peer, vault, runId } = d;
-  if (d.computerGone) return { error: COMPUTER_CLOSED_TEXT };
+  if (d.computerGone) return { error: COMPUTER_CLOSED_TEXT, reason: 'computer_closed' };
   const form = inputFormOf(call.name);
   if (form) {
-    if (d.unattended && (form === 'login' || form === 'code')) return { error: UNATTENDED_TEXT };
+    if (d.unattended && (form === 'login' || form === 'code')) return { error: UNATTENDED_TEXT, reason: 'unattended' };
     // 켜져 있는지는 모델의 말이 아니라 노드에 묻는다.
     if (form === 'access') {
       const state = await accessState(db, vault!, userId, d.now());
-      if (state !== 'off') return { error: state === 'on' ? ACCESS_ON_TEXT : ACCESS_UNKNOWN_TEXT };
+      if (state !== 'off') return { error: state === 'on' ? ACCESS_ON_TEXT : ACCESS_UNKNOWN_TEXT, reason: state === 'on' ? 'access_on' : 'access_unknown' };
     }
     if (form === 'access' || form === 'card') return inputWait(d, { form, site: null });
     let secret: { label: string; once: boolean } | undefined;
     if (form === 'secret') {
       const parsed = parseRequestSecretInput(call.input);
-      if (!parsed.ok) return { error: parsed.error };
+      if (!parsed.ok) return { error: parsed.error, reason: 'bad_input' };
       secret = { label: await d.redact(parsed.value.label), once: parsed.value.once };
     }
-    if (!d.session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.' };
+    if (!d.session?.vault) return { error: '지금은 비밀 보관을 쓸 수 없다. 입력을 요구하는 화면에서 멈추고 사용자에게 알린다.', reason: 'no_vault' };
     try {
       const site = (await d.session.vault.currentSite()).host;
       let again: Pick<InputRequest, 'reason' | 'username' | 'channel'> = {};
@@ -122,29 +123,29 @@ async function prepareWait(d: Desk, s: State, call: AgentCall): Promise<{ error:
       }
       return inputWait(d, { form, site, ...secret, ...again });
     } catch (e) {
-      if (e instanceof BrowserToolError) return { error: e.message };
+      if (e instanceof BrowserToolError) return { error: e.message, reason: 'screen_unusable' };
       throw e;
     }
   }
   const parsed = parsePermissionInput(call.input);
-  if (!parsed.ok) return { error: parsed.error };
+  if (!parsed.ok) return { error: parsed.error, reason: 'bad_input' };
   const asked = [parsed.value.title, ...parsed.value.rows.map((r) => `${r.label} ${r.value}`)];
   if (vault) {
     const gone = await missingCardText(db, userId, asked);
-    if (gone) return { error: gone };
+    if (gone) return { error: gone, reason: 'card_missing' };
   }
   // 꺼진 접근은 허락보다 먼저 묻는다: 허락과 카드 확인까지 답한 뒤에야 접근 카드가 떴다(#298). 한 번만 알린다.
   if (vault && !s.reminded.has(ACCESS_REMINDED) && paysFor(payLabels(parsed.value)) && namesSavedCard(asked) && (await accessState(db, vault, userId, d.now())) === 'off') {
     s.reminded.add(ACCESS_REMINDED);
-    return { error: ACCESS_FIRST_TEXT };
+    return { error: ACCESS_FIRST_TEXT, reason: 'access_first' };
   }
   const approval = peer ? null : await purchaseApproval(db, taskId, s.changedAt);
   if (approval && !s.reminded.has(approval.id) && paysFor(payLabels(parsed.value)) && covered(approval, asked)) {
     s.reminded.add(approval.id);
-    return { error: alreadyApprovedText(approval) };
+    return { error: alreadyApprovedText(approval), reason: 'already_approved' };
   }
   const before = !peer && paysFor(payLabels(parsed.value)) ? await previousPayment(db, taskId, asked, parsed.previous) : null;
-  if (before && 'error' in before) return before;
+  if (before && 'error' in before) return { ...before, reason: 'previous_payment' };
   const rows = parsed.value.rows.filter((r) => r.label !== PREVIOUS_LABEL);
   const value = await redactDeep({ ...parsed.value, rows: before ? [before.row, ...rows] : rows }, d.redact);
   const sited = await withSiteRow(db, { userId, messageId: task.messageId, pageUrl: s.pageUrl, input: value });
@@ -196,7 +197,10 @@ export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared
         now: askedAt,
         noContainer: !d.session,
       });
-      if ('error' in asked) return { refused: asked.error, limit: asked.limit };
+      if ('error' in asked) {
+        logToolFailed(taskId, call.name, asked.reason);
+        return { refused: asked.error, limit: asked.limit };
+      }
       return {
         requestId: asked.requestId,
         hold: async () => {
@@ -245,15 +249,18 @@ export function cardPause(d: Desk, s: State, call: AgentCall, prepared: Prepared
 /** 묻기 단계: 허락·입력 호출은 혼자여야 연다. */
 export async function ask(d: Desk, s: State): Promise<Step> {
   checkStepLimit(d, s);
-  const refuse = (text: string) => s.messages.push(toolResultMessage(s.pending.map((call) => ({ call, ok: false, text }))));
+  const refuse = (text: string, reason: string) => {
+    for (const c of s.pending) logToolFailed(d.taskId, c.name, reason);
+    s.messages.push(toolResultMessage(s.pending.map((c) => ({ call: c, ok: false, text }))));
+  };
   const call = s.pending[0]!;
   s.seq += s.pending.length;
-  if (await d.heard()) refuse(INTERRUPTED_CALL_TEXT);
-  else if (s.truncated) refuse(TRUNCATED_CALL_TEXT);
-  else if (s.pending.length > 1) refuse(s.pending.every((c) => c.name === ASK_PERMISSION) ? PERMISSION_ALONE_TEXT : INPUT_ALONE_TEXT);
+  if (await d.heard()) refuse(INTERRUPTED_CALL_TEXT, 'interrupted');
+  else if (s.truncated) refuse(TRUNCATED_CALL_TEXT, 'truncated');
+  else if (s.pending.length > 1) refuse(s.pending.every((c) => c.name === ASK_PERMISSION) ? PERMISSION_ALONE_TEXT : INPUT_ALONE_TEXT, 'not_alone');
   else {
     const prepared = await prepareWait(d, s, call);
-    if ('error' in prepared) refuse(prepared.error);
+    if ('error' in prepared) refuse(prepared.error, prepared.reason);
     else return d.suspend(cardPause(d, s, call, prepared, [], () => 'think'));
   }
   return 'think';
@@ -265,9 +272,13 @@ export async function takeover(d: Desk, s: State): Promise<Step> {
   const handOver = handOverOf(d, s.pending)!;
   s.seq += s.pending.length;
   const others: ToolResults = s.pending.filter((c) => c !== handOver).map((call) => ({ call, ok: false, text: TAKEOVER_ALONE_TEXT }));
-  const refuse = (text: string) => s.messages.push(toolResultMessage([...others, { call: handOver, ok: false, text }]));
-  if (await d.heard()) refuse(INTERRUPTED_CALL_TEXT);
-  else if (s.truncated) refuse(TRUNCATED_CALL_TEXT);
+  for (const o of others) logToolFailed(d.taskId, o.call.name, 'not_alone');
+  const refuse = (text: string, reason: string) => {
+    logToolFailed(d.taskId, handOver.name, reason);
+    s.messages.push(toolResultMessage([...others, { call: handOver, ok: false, text }]));
+  };
+  if (await d.heard()) refuse(INTERRUPTED_CALL_TEXT, 'interrupted');
+  else if (s.truncated) refuse(TRUNCATED_CALL_TEXT, 'truncated');
   else return takeOver(d, s, d.deps.live!, handOver, others);
   return 'think';
 }
@@ -278,11 +289,15 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
   const limits = limitsOf(d);
   const answered = (ok: boolean, text: string): Step => (s.messages.push(toolResultMessage([...others, { call, ok, text }])), 'think');
   const parsed = parseTakeoverInput(call.input);
-  if (!parsed.ok) return answered(false, parsed.error);
-  if (d.computerGone) return answered(false, COMPUTER_CLOSED_TEXT);
+  const no = (text: string, reason: string) => {
+    logToolFailed(taskId, call.name, reason);
+    return answered(false, text);
+  };
+  if (!parsed.ok) return no(parsed.error, 'bad_input');
+  if (d.computerGone) return no(COMPUTER_CLOSED_TEXT, 'computer_closed');
   const current = d.session;
   const target = current?.takeover;
-  if (!current || !target || (current.alive && !(await current.alive()))) return answered(false, TAKEOVER_REFUSED_TEXT);
+  if (!current || !target || (current.alive && !(await current.alive()))) return no(TAKEOVER_REFUSED_TEXT, 'no_computer');
   // 조작 뒤의 화면은 사진으로 보내지 않는다. 표시는 대기에 앞서 이어 갈 이력에 남긴다.
   current.vault?.blockScreenshot();
   const reason = await d.redact(parsed.value.reason);
@@ -294,7 +309,10 @@ async function takeOver(d: Desk, s: State, live: LiveDeps, call: AgentCall, othe
     open: async (io) => {
       const askedAt = now();
       const asked = await openTakeover({ db: io.db, redis }, live, limits, { userId, taskId, taskCardId: d.card.id, callId: call.id, reason, target, seq: s.seq, keep: io.keep, now: askedAt });
-      if (!asked) return { refused: TAKEOVER_REFUSED_TEXT };
+      if (!asked) {
+        logToolFailed(taskId, call.name, 'takeover_not_opened');
+        return { refused: TAKEOVER_REFUSED_TEXT };
+      }
       return {
         requestId: asked.requestId,
         hold: async () => {

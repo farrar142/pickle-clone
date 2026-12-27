@@ -419,6 +419,11 @@ const live = () =>
     const note = await takeover({ client, shop: SHOP, live: LIVE, tcp: env.STAGING_LIVE_TCP === '1', fps: FPS, signal });
     console.log(`      ${note}`);
   });
+/** 직접 조작이 컴퓨터를 쥔 동안에는 인증번호 카드를 받지 않는다(04 §6) — 로그인 둘이 끝난 뒤에 넘겨받는다. */
+async function loginsThenLive() {
+  await Promise.all([item('5. 로그인 — 2단계 인증', () => login('totp')), item('5. 로그인 — 문자 인증', () => login('sms'))]);
+  if (LIVE) await live();
+}
 // fps 를 잴 때는 다른 항목의 작업 컴퓨터가 섞이지 않게 직접 조작만 돈다.
 await Promise.all(
   FPS
@@ -429,15 +434,13 @@ await Promise.all(
         item('3. 늦은 답', late),
         item('4. 저장한 카드 결제 — 가게', () => payments(false)),
         item('4. 저장한 카드 결제 — 다른 가게', () => payments(true)),
-        item('5. 로그인 — 2단계 인증', () => login('totp')),
-        item('5. 로그인 — 문자 인증', () => login('sms')),
+        loginsThenLive(),
         item('8. 피클끼리 대화: 약속·사실·차단·부탁 작업', peers),
         item('9. 구글·네이버 연결', async () => connections({ client: await client('connect'), api: API, signal, account: `${PREFIX}-connect@example.com` })),
         item('10. 연결·예약: 일부 동의·다시 연결·끊기·브리핑·메일 속 지시', () => proactive({ client, api: API, signal, prefix: PREFIX, run })),
         item('13. 내 PC: 명령 카드·거절·꺼짐 기다림', () => pcCheck({ client, api: API })),
         item('14. 자동화: 주기·메일·일정·웹·조용한 시간·묶기·내 PC', () => automations({ client, api: API, shop: SHOP, signal, prefix: PREFIX, password: DEV_SHOP_PASSWORD, run })),
         voice(),
-        ...(LIVE ? [live()] : []),
       ],
 );
 if (!LIVE) console.log('건너뜀 7. 직접 조작 (STAGING_LIVE_URL 없음)');
