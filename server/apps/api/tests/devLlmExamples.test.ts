@@ -72,6 +72,9 @@ describe('가짜 모델 서버 — 문서의 예시 말', () => {
       '주말에 갈 만한 실내 전시 3곳 조사해서 문서로 정리해 줘': 'browser_open',
       '앞으로 주문 전에는 꼭 물어봐': 'set_permission_rule',
       'PC 에서 `Get-Date` 실행해': 'use_pc',
+      '메모장에 회의 메모 적어 줘': 'use_pc',
+      '면접 내용의 메일이 오면 바로 알려 줘': 'create_automation',
+      'https://shop.example.com/p 값이 50,000원 아래로 내려가면 알려 줘': 'create_automation',
       '이 쇼핑몰에 로그인해 줘': 'browser_open',
       '매일 아침 9시에 오늘 날씨 알려 줘': 'create_schedule',
       '민트한테 토요일 저녁에 시간 되는지 물어봐': 'talk_to_contact',
@@ -84,6 +87,23 @@ describe('가짜 모델 서버 — 문서의 예시 말', () => {
       }),
     );
     expect(got).toEqual(expected);
+  });
+
+  it('메모장 말은 창을 골라 읽고 글 칸에 적는다', () => {
+    const names = ['use_pc', 'screen_windows', 'screen_use', 'screen_read', 'screen_type'];
+    const results: Record<string, string> = { screen_windows: '[3] 채팅 · 허락 필요\n[7] 메모장 · 허락 필요', screen_read: '[w] Window 「메모장」\n  [e1] Document 「텍스트 편집기」' };
+    const messages: LlmRequest['messages'] = [{ role: 'user', content: '메모장에 회의 메모 적어 줘' }];
+    const calls: Array<{ name: string; input: unknown }> = [];
+    for (;;) {
+      const block = reply({ system: SYSTEM, tools: [...names, 'end_declined'].map((name) => ({ name })), messages }, ctx)[0]!;
+      if (block.type !== 'tool_use' || calls.length === names.length) break;
+      const { name, input } = block as { name: string; input: unknown };
+      calls.push({ name, input });
+      messages.push({ role: 'assistant', content: [{ type: 'tool_use', id: name, name, input }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: name, content: results[name] ?? '' }] });
+    }
+    expect(calls.map((c) => c.name)).toEqual(names);
+    expect(calls[2]!.input).toEqual({ window: 7 });
+    expect(calls[4]!.input).toMatchObject({ ref: 'e1', text: '회의 메모' });
   });
 
   it('README 의 피클끼리 말은 상대 피클이 약속을 내놓는다', () => {

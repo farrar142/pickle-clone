@@ -4,15 +4,15 @@
 
 PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에 main 이 앞으로 갔으면 main 을 합친 상태의 typecheck 를 통과해야 병합된다.
 
-운영에서 켜야 하는 기능을 만드는 PR 은 확인 스크립트 `deploy/check-<기능>.sh` 를 함께 낸다(1분 안에 끝나고, 비밀값을 찍지 않고, 실패하면 0 이 아닌 코드로 끝난다).
+운영에서 켜야 하는 기능을 만드는 PR 은 확인 스크립트 `deploy/check-<기능>.sh` 를 함께 낸다(1분 안에 끝나고, 비밀값을 출력하지 않고, 실패하면 0 이 아닌 코드로 끝난다).
 
 내 PC: 배포 기계에서 `bash deploy/check-pc.sh`.
 
 ## 배포 흐름
 
-1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 다리와 음성 에이전트 이미지(arm64)는 같은 패키지에 `<sha>-bridge`·`<sha>-voice` 태그로 나란히 올린다.
+1. PR 이 main 에 병합되면 `release.yml` 이 검사를 돌리고(PR 에서 같은 내용이 통과한 검사는 건너뛴다 — `scripts/ci/checked.sh`) amd64·arm64 이미지를 `ghcr.io/farrar142/pickle-clone` 에 올린다. 모델 브리지와 음성 에이전트 이미지(arm64)는 같은 패키지에 `<sha>-bridge`·`<sha>-voice` 태그로 나란히 올린다.
 2. 검사와 이미지가 통과하면 `scripts/ci/promote.sh` 가 `production` 브랜치를 그 커밋으로 fast-forward 한다.
-3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn, 통화를 켰으면 livekit·voice) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 옛 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
+3. `production` push 로 Jenkins 가 `deploy/deploy.sh` 를 부른다: pull → db·redis·minio → 기록 버킷·계정 → 마이그레이션 → worker 내림 → vault-gate·vault-node·api·worker·launcher(직접 조작을 켰으면 live·coturn, 통화를 켰으면 livekit·voice) 교체 → 헬스. worker 를 먼저 내리는 것은 돌던 작업을 마무리하는 동안(최대 60초) 이전 api 가 응답하게 하려는 것이다. 도는 작업이 없는데 5초 안에 닫히지 않으면 worker 는 `[worker] 종료 실패 — …` 한 줄을 남기고 종료 코드 1 로 끝난다.
 
 종료 코드: 1 교체 전 실패(살아 있는 서비스는 그대로), 2 교체 중·뒤 실패.
 
@@ -25,22 +25,22 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## fetcher
 
-`fetcher` 는 사용자가 적은 페이지 주소를 받는다. env 파일·볼륨·DB·Redis 가 없고, 송신 차단이 덮는 두 망에만 붙는다.
+`fetcher` 는 사용자가 적은 페이지 주소를 받는다. env 파일·볼륨·DB·Redis 가 없고, 아웃바운드 차단이 적용되는 두 네트워크에만 연결된다.
 
-| 망 | 붙는 것 | 서브넷(env) | 기본값 |
+| 네트워크 | 연결된 서비스 | 서브넷(env) | 기본값 |
 |---|---|---|---|
 | `fetch-link`(internal) | worker·fetcher | `FETCHER_LINK_SUBNET` | `10.241.0.0/24` |
 | `fetch-out` | fetcher | `FETCHER_SUBNET` | `10.241.1.0/24` |
 
-- 두 서브넷은 `FETCHER_SUBNET_POOL`(기본 `10.241.0.0/22`) 안에 둔다. 컴퓨터에 이미 있는 망과 겹치면 배포가 worker 를 내리기 전에 실패한다.
-- 방화벽을 손으로 거는 컴퓨터는 배포 뒤 `deploy/live-firewall.sh apply` 를 다시 건다. `egress-guard` 를 켠 컴퓨터는 다시 떠서 건다.
+- 두 서브넷은 `FETCHER_SUBNET_POOL`(기본 `10.241.0.0/22`) 안에 둔다. 컴퓨터에 이미 있는 네트워크와 겹치면 배포가 worker 를 내리기 전에 실패한다.
+- 방화벽을 수동으로 적용하는 컴퓨터는 배포 뒤 `deploy/live-firewall.sh apply` 를 다시 실행한다. `egress-guard` 를 켠 컴퓨터는 컨테이너가 다시 시작하면서 적용한다.
 - 확인: `bash deploy/check-automations.sh`. 통과하기 전에는 `AUTOMATIONS_ENABLED` 를 켜지 않는다.
 
 ## 되돌리기
 
 `production` 은 앞으로만 간다(강제 push·삭제 금지). 되돌리려면 main 에 revert PR 을 병합한다. 새 커밋이 같은 흐름으로 승격·배포된다.
 
-## 모델 다리(임시)
+## 모델 브리지(임시)
 
 정해 둔 계정의 모델 호출만 `claude -p`(구독)로 처리하는 `claude-bridge`([요청이 오가는 순서](model-bridge.md)).
 
@@ -48,19 +48,19 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 |---|---|---|
 | `COMPOSE_PROFILES` | `.env` | `claude-bridge` |
 | `MODEL_BRIDGE_URL` | `.env` | `http://claude-bridge:8093` |
-| `MODEL_BRIDGE_TOKEN` | `.env` | 16자 이상의 임의 값(worker·다리가 함께 쓴다) |
+| `MODEL_BRIDGE_TOKEN` | `.env` | 16자 이상의 임의 값(worker·브리지가 함께 쓴다) |
 | `MODEL_BRIDGE_USER_IDS` | `.env` | 구독 주인의 사용자 id(쉼표) |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `.env.claude-bridge` | `claude setup-token` 의 값 |
 
-- 배포는 `COMPOSE_PROFILES` 에 켠 때만 이 커밋의 `<sha>-bridge` 를 받는다. 배포 기계에서 짓지 않는다.
+- 배포는 `COMPOSE_PROFILES` 에 켠 때만 이 커밋의 `<sha>-bridge` 를 받는다. 배포 기계에서 빌드하지 않는다.
 - Claude Code 버전은 `server/apps/claude-bridge/Dockerfile` 의 `CLAUDE_CODE_VERSION` 이다.
 - 끄기: `MODEL_BRIDGE_USER_IDS` 를 비우고 다시 배포한다.
 - 구독 토큰으로는 그 구독 주인의 요청만 처리할 수 있다. 다른 사람의 id 를 넣지 않는다.
-- 다리가 실패하면 그 요청은 실패한다. 다른 공급자로 넘어가지 않는다.
+- 브리지가 실패하면 그 요청은 실패한다. 다른 공급자로 넘어가지 않는다.
 
 ## 컴퓨터 이미지
 
-`COMPUTER_IMAGE`(`docker-compose.prod.yml` 기본값)는 `computer-image/`(onkernel `chromium-headful` 위에 neko 설정·Chromium 정책)를 CI 가 amd64·arm64 로 구운 이미지의 다이제스트다. 올릴 때는 `computer-image/` 를 바꿔 push 하고, `computer-image` 워크플로가 알려 주는 다이제스트로 `computer-image/image`·compose 기본값·`.env.example` 을 같이 바꾼다. 운영 `.env` 에 값이 있으면 그것이 우선한다. 다만 `chromium-headless` 를 가리키는 값은 `deploy.sh` 가 버린다(그 이미지에는 neko 가 없다).
+`COMPUTER_IMAGE`(`docker-compose.prod.yml` 기본값)는 `computer-image/`(onkernel `chromium-headful` 위에 neko 설정·Chromium 정책)를 CI 가 amd64·arm64 로 빌드한 이미지의 다이제스트다. 올릴 때는 `computer-image/` 를 바꿔 push 하고, `computer-image` 워크플로가 알려 주는 다이제스트로 `computer-image/image`·compose 기본값·`.env.example` 을 같이 바꾼다. 운영 `.env` 에 값이 있으면 그것이 우선한다. 다만 `chromium-headless` 를 가리키는 값은 `deploy.sh` 가 버린다(그 이미지에는 neko 가 없다).
 
 `deploy.sh` 는 서비스를 바꾸기 전에 이 이미지를 받는다. 받지 못하면 종료 코드 1 이고 살아 있는 서비스는 그대로다.
 
@@ -68,7 +68,7 @@ PR 은 `bash scripts/ci/merge.sh <PR 번호>` 로 병합한다. PR 검사 뒤에
 
 ## 직접 조작
 
-`.env` 에 `LIVE_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.live.yml` 을 겹쳐 live·coturn 을 띄운다. 없으면 배포는 `docker-compose.prod.yml` 하나 그대로다.
+`.env` 에 `LIVE_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.live.yml` 을 겹쳐 live·coturn 을 실행한다. 없으면 배포는 `docker-compose.prod.yml` 하나 그대로다.
 
 ```mermaid
 flowchart LR
@@ -83,15 +83,15 @@ flowchart LR
 ### 켜기 전
 
 1. live 의 공개 도메인·TLS 를 만들고 리버스 프록시를 `127.0.0.1:18421`(`LIVE_BIND_PORT`)로 보낸다. WebSocket 을 넘긴다. api 의 공개 도메인에서는 `/internal/` 을 막는다.
-2. 3478(UDP·TCP)만 바깥에 연다. relay 포트(61000-61099)는 열지 않는다. coturn 에 `external-ip` 는 두지 않는다.
-3. 방화벽 규칙을 건다. 켜기 **전에** 건다.
+2. 3478(UDP·TCP)만 외부에 연다. 릴레이 포트(61000-61099)는 열지 않는다. coturn 에 `external-ip` 는 두지 않는다.
+3. 방화벽 규칙을 적용한다. 켜기 **전에** 적용한다.
 
    ```sh
    sudo LIVE_TURN_IP=<중계 주소> deploy/live-firewall.sh apply
    sudo LIVE_TURN_IP=<중계 주소> deploy/live-firewall.sh status
    ```
 
-   재부팅하면 사라진다. docker 뒤에 도는 systemd 유닛에 같은 `apply` 를 둔다.
+   재부팅하면 사라진다. docker 다음에 실행되는 systemd 유닛에 같은 `apply` 를 둔다.
 
    ```ini
    [Unit]
@@ -138,12 +138,12 @@ flowchart LR
 ### 켜기 전
 
 1. 구글 클라우드 프로젝트를 만들고 Gmail API·Calendar API 를 켠다.
-2. OAuth 동의 화면: External, scope 는 `openid email` · `gmail.readonly` · `calendar.events.owned`. 게시에는 개인정보 처리방침이 필요하다. 게시 상태가 Testing 이면 등록한 시험 사용자만 연결되고 연결이 7일마다 끊긴다. In production(검증 안 함)으로 게시한다.
+2. OAuth 동의 화면: External, scope 는 `openid email` · `gmail.readonly` · `calendar.events.owned`. 게시에는 개인정보 처리방침이 필요하다. 게시 상태가 Testing 이면 등록한 테스트 사용자만 연결되고 연결이 7일마다 끊긴다. In production(검증 안 함)으로 게시한다.
 3. OAuth 클라이언트(웹 애플리케이션). 승인된 리디렉션 URI 는 `{PUBLIC_BASE_URL}/connect/google/callback` 하나. HTTPS 여야 하고 IP 주소는 안 된다.
 4. DB 볼륨 암호화를 확인한다. 개인정보 처리방침이 저장 암호화를 말한다.
 5. `.env`: `CONNECTIONS_ENABLED=1`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PERSONAL_DATA_PROVIDERS=bridge,local`. api 와 worker 가 함께 쓴다.
 
-Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 계정을 시험 사용자에 등록한다.
+Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 계정을 테스트 사용자에 등록한다.
 
 ### env
 
@@ -152,11 +152,11 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 | `CONNECTIONS_ENABLED` | `1` 이면 연결·예약 기능을 켠다. 기본 꺼짐. 비밀 보관(`VAULT_GATE_URL`)이 있어야 켜진다 |
 | `GOOGLE_CLIENT_ID` | OAuth 클라이언트. 비우면 구글 연결이 없다 |
 | `GOOGLE_CLIENT_SECRET` | OAuth 클라이언트 비밀 |
-| `GOOGLE_AUTH_URL` · `GOOGLE_TOKEN_URL` · `GOOGLE_REVOKE_URL` · `GMAIL_API_URL` · `CALENDAR_API_URL` | 비우면 구글의 주소. 시험·스테이징은 가짜 구글 |
+| `GOOGLE_AUTH_URL` · `GOOGLE_TOKEN_URL` · `GOOGLE_REVOKE_URL` · `GMAIL_API_URL` · `CALENDAR_API_URL` | 비우면 구글의 주소. 테스트·스테이징은 mock Google |
 | `NAVER_IMAP_HOST` | 비우면 `imap.naver.com` |
 | `NAVER_IMAP_PORT` | 비우면 993 |
 | `PERSONAL_DATA_PROVIDERS` | 읽는 모델이 될 수 있는 공급자. 비우면 `local` |
-| `DEV_CLOCK_ALLOW` | `1` 이면 api 에 시험용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
+| `DEV_CLOCK_ALLOW` | `1` 이면 api 에 테스트용 시각 당기기를 연다. 스테이징은 기본 `1`, 운영에는 넣지 않는다 |
 
 ## 자동화
 
@@ -164,18 +164,18 @@ Testing 인 동안 사용자가 「액세스 차단됨」을 보면 그 구글 �
 |---|---|
 | `AUTOMATIONS_ENABLED` | `1` 이면 켠다(api·worker). 기본 꺼짐. `CONNECTIONS_ENABLED=1` 이어야 한다. 끄면 만들기·확인을 하지 않고 안 끝난 자동화 실행·작업을 닫는다 |
 | `PAGE_FETCHER_URL` | 운영 compose 가 정한다. 없으면 웹 지켜보기를 만들지 않는다 |
-| `FETCH_ALLOW_HOSTS` · `DEV_FETCH_ALLOW` | fetcher 와 worker 가 읽는다. 스테이징의 가짜 가게만. 운영에는 넣지 않는다 |
+| `FETCH_ALLOW_HOSTS` · `DEV_FETCH_ALLOW` | fetcher 와 worker 가 읽는다. 스테이징의 테스트용 쇼핑몰만. 운영에는 넣지 않는다 |
 
 켜는 순서:
 
 1. [메일·일정 연결](#메일일정-연결)을 켠다.
 2. 배포한다(마이그레이션과 [`fetcher`](#fetcher) 가 함께 올라간다).
-3. 송신 차단을 다시 걸고 `bash deploy/check-automations.sh` 가 통과하는지 본다.
+3. 아웃바운드 차단을 다시 적용하고 `bash deploy/check-automations.sh` 가 통과하는지 본다.
 4. `.env` 에 `AUTOMATIONS_ENABLED=1` 을 넣고 다시 배포한다.
 
 ## 통화
 
-`.env` 에 `LIVEKIT_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.voice.yml` 을 겹쳐 livekit·voice(`<sha>-voice` 이미지)를 띄운다. 통화는 `CALLS_ENABLED=1` 과 아래 값이 다 있어야 켜진다.
+`.env` 에 `LIVEKIT_PUBLIC_URL` 이 있으면 `deploy.sh` 가 `docker-compose.voice.yml` 을 겹쳐 livekit·voice(`<sha>-voice` 이미지)를 실행한다. 통화는 `CALLS_ENABLED=1` 과 아래 값이 다 있어야 켜진다.
 
 ```mermaid
 flowchart LR
@@ -190,8 +190,8 @@ flowchart LR
 ### 켜기 전
 
 1. 신호 도메인·TLS 를 만들고 리버스 프록시를 `127.0.0.1:7880`(`LIVEKIT_BIND_PORT`)으로 보낸다. WebSocket 을 넘기고 `/twirp/` 는 404 로 막는다.
-2. 7882/UDP·7881/TCP 를 바깥에 연다(클라우드 보안 목록과 호스트 방화벽). 7880 은 열지 않는다.
-3. mac 에 음성 게이트웨이를 띄운다([voice-gateway/README.md](../voice-gateway/README.md)).
+2. 7882/UDP·7881/TCP 를 외부에 연다(클라우드 보안 목록과 호스트 방화벽). 7880 은 열지 않는다.
+3. mac 에서 음성 게이트웨이를 실행한다([voice-gateway/README.md](../voice-gateway/README.md)).
 4. `.env` 를 채운다. `PHONE_LINE` 은 compose 가 정하므로 적지 않는다.
 
    | 키 | 값 |
@@ -205,7 +205,7 @@ flowchart LR
 
 ### 연습 전화
 
-통화가 켜지면 함께 켜진다. 운영 compose 가 `PHONE_LINE=practice` 로 정하고, 개발용 받는 화면·대본 시험 토큰·`say` 경로는 비운다. 포트는 통화와 같다.
+통화가 켜지면 함께 켜진다. 운영 compose 가 `PHONE_LINE=practice` 로 정하고, 개발용 수신 화면·대본 테스트 토큰·`say` 경로는 비운다. 포트는 통화와 같다.
 
 ### mac 게이트웨이가 꺼졌을 때
 
@@ -215,7 +215,7 @@ flowchart LR
 | 통화 중 | 미리 만들어 둔 안내를 틀고 끊는다 |
 | 연습 전화를 거는 때 | 벨이 울리지 않고 「연결 실패」 결과 말풍선 |
 
-채팅·작업·예약은 그대로 돈다. 게이트웨이를 다시 띄우면 배포 없이 돌아온다([voice-gateway/README.md](../voice-gateway/README.md)).
+채팅·작업·예약은 그대로 돈다. 게이트웨이를 다시 실행하면 배포 없이 돌아온다([voice-gateway/README.md](../voice-gateway/README.md)).
 
 ### 끄기
 
@@ -243,7 +243,7 @@ docker compose -p pickle-clone -f docker-compose.prod.yml -f docker-compose.voic
 
 ### 기록 버킷·계정
 
-`deploy.sh` 가 배포마다 돌린다. 여러 번 돌려도 결과가 같다. 손으로 돌릴 때는 `deploy.sh` 와 같은 compose 인자에:
+`deploy.sh` 가 배포마다 돌린다. 여러 번 돌려도 결과가 같다. 수동으로 실행할 때는 `deploy.sh` 와 같은 compose 인자에:
 
 ```sh
 docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
@@ -253,7 +253,7 @@ docker compose … run --rm -T vault-setup < deploy/vault-node/setup.sh
 
 - `.env.minio` 의 KMS 키는 한 번 켠 뒤 빼거나 바꾸지 않는다. MinIO 가 계정 목록과 기록을 읽지 못한다. 이 키를 쓰기 전의 compose 로 되돌리지 않는다.
 - vault-node 는 접근을 메모리에만 둔다. 다시 만들거나 다시 시작하면 앱이 다시 열릴 때까지 접근이 없다. 이미지·설정·env 가 같으면 배포해도 그대로다.
-- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node` 네트워크에 다른 서비스를 붙이지 않는다.
+- vault-node 에는 vault-gate 를 거쳐서만 닿는다. 노드 포트를 열거나 `vault-node` 네트워크에 다른 서비스를 연결하지 않는다.
 
 ### 백업
 

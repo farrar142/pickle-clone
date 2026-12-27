@@ -1,10 +1,10 @@
-# 가짜 모델 서버
+# 스텁(stub) 모델 서버
 
-Anthropic Messages API 를 흉내 내는 연습용 서버. 같은 입력에 같은 답을 내고, 아래 말만 알아듣는다.
+Anthropic Messages API 를 흉내 내는 테스트용 서버. 같은 입력에 같은 답을 내고, 아래 말만 알아듣는다.
 
-## 내 서버에서
+## 셀프호스팅
 
-`.env` 에 아래를 적고 `./start.sh` 를 실행한다. 모델(`stub-llm`)과 [가짜 가게](development.md#가짜-가게)(`devshop`)가 함께 뜬다.
+`.env` 에 아래를 적고 `./start.sh` 를 실행한다. 모델(`stub-llm`)과 [테스트용 쇼핑몰](development.md#테스트용-쇼핑몰)(`devshop`)이 함께 실행된다.
 
 ```
 COMPOSE_PROFILES=stub
@@ -13,7 +13,7 @@ ANTHROPIC_API_KEY=fake-dev-llm-key
 DEV_LLM_ALLOW=1
 ```
 
-가게는 결제도 바깥 요청도 하지 않는다. 작업 컴퓨터는 도커 기본 망의 서버 주소로 가게에 닿고, 송신 차단은 `stub` 을 켠 때만 그 주소를 연다. 가게의 이름은 주소를 그대로 돌려주는 공개 DNS(`nip.io`·`sslip.io`·`traefik.me`)로 풀어서, 서버의 DNS 가 사설 주소 답을 버리면 가게가 열리지 않는다.
+이 쇼핑몰은 실제 결제도 외부 요청도 하지 않는다. 작업 컴퓨터는 도커 기본 망의 서버 주소로 쇼핑몰에 접속하고, 아웃바운드 차단은 `stub` 을 켠 때만 그 주소를 연다. 쇼핑몰 도메인은 주소를 그대로 돌려주는 공개 DNS(`nip.io`·`sslip.io`·`traefik.me`)로 해석해서, 서버의 DNS 가 사설 주소 응답을 버리면 쇼핑몰이 열리지 않는다.
 
 ## env
 
@@ -22,11 +22,11 @@ DEV_LLM_ALLOW=1
 | stub-llm | `DEV_LLM_ALLOW` | `1` (없으면 멈춘다) |
 | stub-llm | `DEV_LLM_HOST` | `0.0.0.0` (기본 `127.0.0.1`) |
 | stub-llm | `DEV_LLM_PORT` | `8092` |
-| stub-llm | `DEV_LLM_SHOP_URL` | 작업 컴퓨터에서 여는 가짜 가게 `http://<SHOP_SITE_HOST>:8091` |
+| stub-llm | `DEV_LLM_SHOP_URL` | 작업 컴퓨터에서 여는 테스트용 쇼핑몰 `http://<SHOP_SITE_HOST>:8091` |
 | stub-llm | `DEV_LLM_OTHER_SHOP_URL` | `http://<SHOP_OTHER_HOST>:8091` (비우면 `DEV_LLM_SHOP_URL`) |
 | worker | `ANTHROPIC_BASE_URL` | `http://stub-llm:8092/v1` |
 | worker | `ANTHROPIC_API_KEY` | `fake-dev-llm-key` |
-| worker | `DEV_LLM_ALLOW` | `1` (없으면 `https` 가 아닌 모델 주소로는 뜨지 않는다) |
+| worker | `DEV_LLM_ALLOW` | `1` (없으면 `https` 가 아닌 모델 주소로는 시작하지 않는다) |
 | worker | `AI_IDENTITY_CLIENT_ID` · `AI_IDENTITY_CLIENT_SECRET` · `AI_FEDERATION_RULE_ID` · `AI_ORGANIZATION_ID` | 비운다 |
 
 ```yaml
@@ -60,6 +60,7 @@ DEV_LLM_ALLOW=1
 | 말 | 결과 |
 |---|---|
 | ``PC 에서 `echo hi` 실행해`` | `use_pc` 뒤 `pc_run`, 끝나면 PC 의 답을 옮긴다. 자동화가 시작한 작업처럼 `use_pc` 가 없으면 「PC 를 쓸 수 없어요」 |
+| `메모장에 … 적어 줘` | `use_pc` 뒤 메모장 창을 골라 읽고 적는다(`PC_SCREEN_USER_IDS`). 메모장 창이 없으면 열어 달라고 한다 |
 
 ## 자동화
 
@@ -93,12 +94,12 @@ DEV_LLM_ALLOW=1
 | `로그인해 줘` | `shopper@example.test` |
 | `인증 앱 계정으로 로그인해 줘` | `totp@example.test`, 인증번호 입력 카드 |
 | `문자 계정으로 로그인해 줘` | `sms@example.test`, 인증번호 입력 카드 |
-| `결제해 줘` | 쿠키 세트 결제. 허락 카드에 「저장한 카드 끝 N」. 접근이 꺼져 있으면 접근 카드 먼저. 가게가 카드를 거절하면 「앞의 결제가 실패했어요」 카드로 한 번 더 묻고, 또 거절되면 말하고 멈춘다 |
+| `결제해 줘` | 쿠키 세트 결제. 허락 카드에 「저장한 카드 끝 N」. 접근이 꺼져 있으면 접근 카드 먼저. 쇼핑몰이 카드를 거절하면 「앞의 결제가 실패했어요」 카드로 한 번 더 묻고, 또 거절되면 말하고 멈춘다 |
 | `다른 가게에서 결제해 줘` | `DEV_LLM_OTHER_SHOP_URL` 에서 결제 |
 | `비밀 정보 와이파이 암호 물어봐` | 비밀 입력 카드. `한 번만 물어봐` 는 저장하지 않는다 |
-| `비밀번호를 모르겠어요` | 로그인 카드가 열려 있으면 단추를 누른 것처럼 닫는다. 없으면 다시 시켜 달라는 답 |
+| `비밀번호를 모르겠어요` | 로그인 카드가 열려 있으면 버튼을 누른 것처럼 닫는다. 없으면 다시 시켜 달라는 답 |
 
-로그인 카드에 틀린 비밀번호를 저장하면 다시 묻는다. 계정·비밀번호·인증번호·카드의 시험 값은 `docs/staging.md` 「가짜 가게 이름」.
+로그인 카드에 틀린 비밀번호를 저장하면 다시 묻는다. 계정·비밀번호·인증번호·카드의 테스트 값은 `docs/staging.md` 「테스트용 쇼핑몰 도메인」.
 
 ## 조사·문서
 
@@ -106,7 +107,7 @@ DEV_LLM_ALLOW=1
 |---|---|
 | `가게 정보 조사해 줘` | 결과 문서 `shop-report.md` |
 | `긴 문서 써 줘` | 긴 문서 `long-report.md` |
-| `가짜 캡차 열어` | 가짜 캡차를 열고 `request_takeover`. 「다 했어요」 뒤 같은 화면에서 주문한다 |
+| `가짜 캡차 열어` | mock 캡차를 열고 `request_takeover`. 「다 했어요」 뒤 같은 화면에서 주문한다 |
 | 그 밖의 말 | `「…」라고 하셨네요.` |
 
 ## 연습 전화
@@ -144,7 +145,7 @@ DEV_LLM_ALLOW=1
 | 그 밖의 말 | `「…」라고 하셨네요.` 하고 끝낸다 |
 | 요청자가 답을 받음 · 주인의 답·거절 | 한 마디 하고 끝낸다 |
 
-부탁 작업은 `주문해` 가 든 부탁이면 주문한다. 자율 수준과 상관없이 장바구니에 담기 전에 허락을 묻는다. 나가는 말 검사는 늘 통과시킨다.
+부탁 작업은 `주문해` 가 든 부탁이면 주문한다. 자율 수준과 상관없이 장바구니에 담기 전에 허락을 묻는다. 나가는 말 검사는 항상 통과시킨다.
 
 ## 예약
 
@@ -158,14 +159,14 @@ DEV_LLM_ALLOW=1
 
 ## 일정 넣기
 
-구글 연결(가짜 구글)에서 캘린더를 켰을 때.
+구글 연결(mock Google)에서 캘린더를 켰을 때.
 
 | 말 | 동작 |
 |---|---|
 | `일정에 치과 넣어 줘` | `add_event` 로 내일 15:00 확인 카드. 연결이 없으면 `request_connection` |
 | `그 예약 메일 일정에 넣어 줘` | `look_up`(`purpose=add_event`). 첫 메일의 제목으로 내일 15:00 확인 카드 |
 
-넣은 일정은 가짜 구글의 `GET /__dev/events` 로 본다.
+넣은 일정은 mock Google 의 `GET /__dev/events` 로 본다.
 
 ## 답장 확인·브리핑
 

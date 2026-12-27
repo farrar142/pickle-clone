@@ -25,7 +25,7 @@ random() { openssl rand -hex "${1:-32}"; }
 touch .env .env.minio .env.vault-node .env.vault-gate .env.vault-api .env.vault-worker .env.claude-bridge
 
 domain="$(get .env PICKLE_DOMAIN)"
-[ -n "$domain" ] || die "폴더의 .env 에 PICKLE_DOMAIN=<내 도메인> 을 적는다(README 「내 서비스로 만들기」)."
+[ -n "$domain" ] || die "폴더의 .env 에 PICKLE_DOMAIN=<내 도메인> 을 적는다(README 「셀프호스팅」)."
 
 # 가입 확인 메일을 보낼 계정. 공개 주소가 있는 서버는 연습용 메일함으로 뜨지 않는다.
 preset="$(get .env MAIL_PRESET)"

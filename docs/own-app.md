@@ -1,6 +1,6 @@
-# 자기 앱 짓기
+# 자기 앱 빌드
 
-자기 서버에 붙는 안드로이드 앱을 포크의 GitHub Actions 가 짓고 포크의 Releases 에 올린다. 서버는 공인 인증서로 HTTPS 를 내는 자기 도메인에 띄워 둔다.
+자기 서버에 접속하는 안드로이드 앱을 포크의 GitHub Actions 가 빌드해 포크의 Releases 에 올린다. 서버는 공인 인증서로 HTTPS 를 제공하는 자기 도메인에 배포해 둔다.
 
 1. 저장소를 포크하고, 포크의 Actions 탭에서 워크플로를 켠다.
 2. Settings → Secrets and variables → Actions 에 아래 값을 넣는다.
@@ -10,17 +10,17 @@
 
 | 이름 | 종류 | 값 | 없으면 |
 |---|---|---|---|
-| `PICKLE_SERVER_URL` | 변수 | 서버의 `https://` 주소 | APK 를 짓지 않는다 |
+| `PICKLE_SERVER_URL` | 변수 | 서버의 `https://` 주소 | APK 를 빌드하지 않는다 |
 | `PICKLE_APPLICATION_ID` | 변수 | 설치 ID(예: `com.example.mypickle`) | `app.pickleclone.android` |
 | `PICKLE_APP_NAME` | 변수 | 앱 이름 | `피클 클론` |
 | `ANDROID_KEYSTORE_BASE64` · `ANDROID_KEYSTORE_PASSWORD` · `ANDROID_KEY_ALIAS` · `ANDROID_KEY_PASSWORD` | 비밀 | 서명 키 | 저장소의 공개 debug 키 |
-| `GOOGLE_SERVICES_JSON_BASE64` | 비밀 | [Firebase](keys.md#firebase푸시-알림) 의 `google-services.json`. 패키지 이름이 `PICKLE_APPLICATION_ID` 와 같아야 한다 | 푸시 없이 낸다 |
+| `GOOGLE_SERVICES_JSON_BASE64` | 비밀 | [Firebase](keys.md#firebase푸시-알림) 의 `google-services.json`. 패키지 이름이 `PICKLE_APPLICATION_ID` 와 같아야 한다 | 푸시 없이 빌드한다 |
 
 파일을 한 줄로 바꿀 때는 `base64 -w0 <파일>`(macOS 는 `base64 -i <파일>`).
 
 ## 서명 키
 
-한 번 만들어 보관한다. 키나 설치 ID 를 바꾸면 깔린 앱을 덮어쓰지 못해 지우고 다시 깔아야 한다.
+한 번 만들어 보관한다. 키나 설치 ID 를 바꾸면 설치된 앱에 덮어 설치하지 못해 지우고 다시 설치해야 한다.
 
 ```sh
 keytool -genkeypair -keystore my.keystore -alias my -keyalg RSA -keysize 2048 -validity 10000

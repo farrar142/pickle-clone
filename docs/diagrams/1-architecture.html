@@ -7565,23 +7565,23 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <title id="archify-diagram-title">피클 클론 전체 구성</title>
         <desc id="archify-diagram-description">Archify로 생성한 아키텍처 다이어그램입니다.
 app · 폰 앱 — 채팅, 카드, 보관함을 보여 준다. 카드 모양은 서버가 보낸 UI 번들을 해석해서 그린다.
-api · API 서버 — 앱이 말을 거는 창구. 로그인 확인, 메시지 저장, 큐에 일 넣기, 바뀐 내용을 앱으로 보내기를 맡는다.
+api · API 서버 — 앱의 요청을 받는 곳. 로그인 확인, 메시지 저장, 큐에 일 넣기, 바뀐 내용을 앱으로 보내기를 맡는다.
 redis · Redis — 오래 걸리는 일을 줄 세우는 큐와, 바뀐 내용을 알리는 pub/sub 을 함께 맡는다.
-worker · 작업자 — 큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다.
-model · 언어 모델 — 어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다.
+worker · 워커 — 큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 반복한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다.
+model · 언어 모델 — 어댑터 뒤에 있어 모델을 교체할 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다.
 pg · PostgreSQL — 대화와 작업 상태의 원본. 알림을 놓쳐도 여기서 다시 읽으면 된다. 작업이 멈추면 이어 갈 체크포인트도 여기 둔다.
 minio · MinIO — S3 호환 파일 저장소. 작업 결과 파일과 비밀번호 사용 기록을 둔다.
-launcher · 실행기 — Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기·지우기처럼 정해 둔 몇 가지만 부탁할 수 있다.
+launcher · 런처 — Docker 를 다룰 권한은 이 서비스만 가진다. 워커는 만들기·지우기처럼 정해 둔 몇 가지만 요청할 수 있다.
 computer · 작업 컴퓨터 — 작업 하나에 컨테이너 하나, 네트워크도 따로 쓴다. 끝나면 지운다.
 site · 웹사이트 — 피클이 사람 대신 여는 실제 웹페이지.
-vault · 비밀 보관소 — 비밀번호 암호문을 푸는 유일한 곳. 어느 사이트에 쓰는지 확인하고 기록을 남긴 뒤에만 내준다.
-live · 화면 중계 — 피클이 막히면 사용자가 작업 컴퓨터 화면을 폰으로 보며 직접 조작한다.
-voice · 음성 통화 — 사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 전화를 거는 기능은 연습용이다.
-fetcher · 페이지 받기 — 지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다.
+vault · 비밀번호 보관소 — 비밀번호 암호문을 푸는 유일한 곳. 어느 사이트에 쓰는지 확인하고 기록을 남긴 뒤에만 내준다.
+live · 화면 스트리밍 — 피클이 막히면 사용자가 작업 컴퓨터 화면을 폰으로 보며 직접 조작한다.
+voice · 음성 통화 — 사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 거는 전화는 연습 전화만 된다.
+fetcher · 페이지 가져오기 — 지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다.
 pc · 내 PC — 윈도우 PC 의 명령·파일·크롬·창을 다룬다. 판단은 서버가 하고, 허락이 필요한지는 PC 가 정한다.
 send · app → api · 메시지 — WebSocket 으로 보낸다.
 cdp · worker → computer · 브라우저 조작 — Playwright 가 CDP 로 클릭하고 입력하고 읽는다.
-pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
+pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 접속한다.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -7687,7 +7687,7 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
           <path data-graph-role="automatic-crossover-underlay" d="M 924 424 L 924 504 Q 924 516 936 516 L 1040 516" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="launcher" data-edge-label="컨테이너 부탁" data-edge-key="11" data-edge-id="create" data-composition-points="924,424;924,516;1040,516" data-composition-crossover="halo" data-composition-independent="true" d="M 924 424 L 924 504 Q 924 516 936 516 L 1040 516" class="a-emphasis" data-animate="edge" style="--step:11" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="worker" data-edge-to="launcher" data-edge-label="컨테이너 요청" data-edge-key="11" data-edge-id="create" data-composition-points="924,424;924,516;1040,516" data-composition-crossover="halo" data-composition-independent="true" d="M 924 424 L 924 504 Q 924 516 936 516 L 1040 516" class="a-emphasis" data-animate="edge" style="--step:11" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
           <path data-graph-role="automatic-crossover-underlay" d="M 1115 500 L 1115 424" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7715,7 +7715,7 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:18">
           <path data-graph-role="automatic-crossover-underlay" d="M 440 128 L 1044 128 Q 1056 128 1056 140 L 1056 360" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="live" data-edge-to="computer" data-edge-label="화면 중계" data-edge-key="18" data-edge-id="stream" data-composition-points="440,128;1056,128;1056,360" data-composition-crossover="halo" data-composition-independent="true" d="M 440 128 L 1044 128 Q 1056 128 1056 140 L 1056 360" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="live" data-edge-to="computer" data-edge-label="화면 스트리밍" data-edge-key="18" data-edge-id="stream" data-composition-points="440,128;1056,128;1056,360" data-composition-crossover="halo" data-composition-independent="true" d="M 440 128 L 1044 128 Q 1056 128 1056 140 L 1056 360" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:19">
           <path data-graph-role="automatic-crossover-underlay" d="M 174 360 L 174 280 Q 174 268 186 268 L 290 268" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7727,15 +7727,15 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:21">
           <path data-graph-role="automatic-crossover-underlay" d="M 886 424 L 886 604 Q 886 616 898 616 L 1102 616 Q 1108 616 1108 622 L 1108 640" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="fetcher" data-edge-label="페이지 부탁" data-edge-key="21" data-edge-id="fetch" data-composition-points="886,424;886,616;1108,616;1108,640" data-composition-crossover="halo" data-composition-independent="true" d="M 886 424 L 886 604 Q 886 616 898 616 L 1102 616 Q 1108 616 1108 622 L 1108 640" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="worker" data-edge-to="fetcher" data-edge-label="페이지 요청" data-edge-key="21" data-edge-id="fetch" data-composition-points="886,424;886,616;1108,616;1108,640" data-composition-crossover="halo" data-composition-independent="true" d="M 886 424 L 886 604 Q 886 616 898 616 L 1102 616 Q 1108 616 1108 622 L 1108 640" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:22">
           <path data-graph-role="automatic-crossover-underlay" d="M 1190 656 L 1294 656 Q 1306 656 1306 644 L 1306 424" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="fetcher" data-edge-to="site" data-edge-label="글 받기" data-edge-key="22" data-edge-id="get" data-composition-points="1190,656;1306,656;1306,424" data-composition-crossover="halo" data-composition-independent="true" d="M 1190 656 L 1294 656 Q 1306 656 1306 644 L 1306 424" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="fetcher" data-edge-to="site" data-edge-label="본문 가져오기" data-edge-key="22" data-edge-id="get" data-composition-points="1190,656;1306,656;1306,424" data-composition-crossover="halo" data-composition-independent="true" d="M 1190 656 L 1294 656 Q 1306 656 1306 644 L 1306 424" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:23">
           <path data-graph-role="automatic-crossover-underlay" d="M 115 640 L 115 460 Q 115 448 127 448 L 352 448 Q 358 448 358 442 L 358 424" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="pc" data-edge-to="api" data-edge-label="WebSocket" data-edge-key="23" data-edge-detail="PC 가 서버에 먼저 붙는다." data-edge-id="pc-ws" data-composition-points="115,640;115,448;358,448;358,424" data-composition-crossover="halo" data-composition-independent="true" d="M 115 640 L 115 460 Q 115 448 127 448 L 352 448 Q 358 448 358 442 L 358 424" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="pc" data-edge-to="api" data-edge-label="WebSocket" data-edge-key="23" data-edge-detail="PC 가 서버에 먼저 접속한다." data-edge-id="pc-ws" data-composition-points="115,640;115,448;358,448;358,424" data-composition-crossover="halo" data-composition-independent="true" d="M 115 640 L 115 460 Q 115 448 127 448 L 352 448 Q 358 448 358 442 L 358 424" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
 
         <!-- Components -->
@@ -7750,7 +7750,7 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <text data-detail="context" x="69" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">Kotlin · Compose</text>
         </g>
 
-        <g id="node-api" data-node-id="api" data-node-detail="앱이 말을 거는 창구. 로그인 확인, 메시지 저장, 큐에 일 넣기, 바뀐 내용을 앱으로 보내기를 맡는다." data-node-label="API 서버" tabindex="0" role="button" aria-label="API 서버 포커스, Fastify · WebSocket, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Fastify · WebSocket" data-node-context="아키텍처 구성요소" data-node-card="">
+        <g id="node-api" data-node-id="api" data-node-detail="앱의 요청을 받는 곳. 로그인 확인, 메시지 저장, 큐에 일 넣기, 바뀐 내용을 앱으로 보내기를 맡는다." data-node-label="API 서버" tabindex="0" role="button" aria-label="API 서버 포커스, Fastify · WebSocket, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Fastify · WebSocket" data-node-context="아키텍처 구성요소" data-node-card="">
           <title>API 서버 · Fastify · WebSocket · 아키텍처 구성요소</title>
           <rect x="290" y="360" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="290" y="360" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
@@ -7772,18 +7772,18 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <text data-detail="context" x="569" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">BullMQ 큐 · 알림</text>
         </g>
 
-        <g id="node-worker" data-node-id="worker" data-node-detail="큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 되풀이한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다." data-node-label="작업자" tabindex="0" role="button" aria-label="작업자 포커스, LangGraph 작업 그래프, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LangGraph 작업 그래프" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>작업자 · LangGraph 작업 그래프 · 아키텍처 구성요소</title>
+        <g id="node-worker" data-node-id="worker" data-node-detail="큐에서 일을 꺼내 모델에게 다음 행동을 묻고, 도구를 실행하고, 결과를 다시 모델에게 준다. 일이 끝날 때까지 반복한다. 자동화의 시작 신호(주기·새 메일·일정·웹 페이지)도 여기서 확인한다." data-node-label="워커" tabindex="0" role="button" aria-label="워커 포커스, LangGraph 작업 그래프, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LangGraph 작업 그래프" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>워커 · LangGraph 작업 그래프 · 아키텍처 구성요소</title>
           <rect x="790" y="360" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="790" y="360" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="bot" class="semantic-sigil s-backend" transform="translate(799 377.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="11" height="8.5" rx="2.5"/><path d="M8 5V2H6M1 8.5v2m14-2v2M6 8.5v1.6m4-1.6v1.6"/>
           </g></g>
-          <text data-node-label="" data-detail-anchor="" x="819" y="387.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">작업자</text>
+          <text data-node-label="" data-detail-anchor="" x="819" y="387.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">워커</text>
           <text data-detail="context" x="796" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="138">LangGraph 작업 그래프</text>
         </g>
 
-        <g id="node-model" data-node-id="model" data-node-detail="어댑터 뒤에 있어 모델을 갈아 끼울 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다." data-node-label="언어 모델" tabindex="0" role="button" aria-label="언어 모델 포커스, Claude · Gemini · 로컬, 아키텍처 구성요소" aria-pressed="false" data-node-kind="external" data-node-sublabel="Claude · Gemini · 로컬" data-node-context="아키텍처 구성요소" data-node-card="">
+        <g id="node-model" data-node-id="model" data-node-detail="어댑터 뒤에 있어 모델을 교체할 수 있다. 다음에 쓸 도구를 고르고 답을 쓴다." data-node-label="언어 모델" tabindex="0" role="button" aria-label="언어 모델 포커스, Claude · Gemini · 로컬, 아키텍처 구성요소" aria-pressed="false" data-node-kind="external" data-node-sublabel="Claude · Gemini · 로컬" data-node-context="아키텍처 구성요소" data-node-card="">
           <title>언어 모델 · Claude · Gemini · 로컬 · 아키텍처 구성요소</title>
           <rect x="790" y="220" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="790" y="220" width="150" height="64" rx="8" class="c-external" data-animate="node" style="--step:7" stroke-width="1.5"/>
@@ -7817,14 +7817,14 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <text data-detail="context" x="569" y="684" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">결과 파일 · 기록</text>
         </g>
 
-        <g id="node-launcher" data-node-id="launcher" data-node-detail="Docker 를 다룰 권한은 이 서비스만 가진다. 작업자는 만들기·지우기처럼 정해 둔 몇 가지만 부탁할 수 있다." data-node-label="실행기" tabindex="0" role="button" aria-label="실행기 포커스, 컨테이너 생성·삭제, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="컨테이너 생성·삭제" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>실행기 · 컨테이너 생성·삭제 · 아키텍처 구성요소</title>
+        <g id="node-launcher" data-node-id="launcher" data-node-detail="Docker 를 다룰 권한은 이 서비스만 가진다. 워커는 만들기·지우기처럼 정해 둔 몇 가지만 요청할 수 있다." data-node-label="런처" tabindex="0" role="button" aria-label="런처 포커스, 컨테이너 생성·삭제, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="컨테이너 생성·삭제" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>런처 · 컨테이너 생성·삭제 · 아키텍처 구성요소</title>
           <rect x="1040" y="500" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="1040" y="500" width="150" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="terminal" class="semantic-sigil s-security" transform="translate(1049 526) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="m4.4 5.8 2.3 2.3-2.3 2.3m4.4 0h2.8"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1069" y="527.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">실행기</text>
+          <text data-node-label="" data-detail-anchor="" x="1069" y="527.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">런처</text>
           <text data-detail="context" x="1069" y="544" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">컨테이너 생성·삭제</text>
         </g>
 
@@ -7851,47 +7851,47 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <text data-detail="context" x="1319" y="404" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">쇼핑 · 예약 등</text>
         </g>
 
-        <g id="node-vault" data-node-id="vault" data-node-detail="비밀번호 암호문을 푸는 유일한 곳. 어느 사이트에 쓰는지 확인하고 기록을 남긴 뒤에만 내준다." data-node-label="비밀 보관소" tabindex="0" role="button" aria-label="비밀 보관소 포커스, 풀기 전에 기록, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="풀기 전에 기록" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>비밀 보관소 · 풀기 전에 기록 · 아키텍처 구성요소</title>
+        <g id="node-vault" data-node-id="vault" data-node-detail="비밀번호 암호문을 푸는 유일한 곳. 어느 사이트에 쓰는지 확인하고 기록을 남긴 뒤에만 내준다." data-node-label="비밀번호 보관소" tabindex="0" role="button" aria-label="비밀번호 보관소 포커스, 풀기 전에 기록, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="풀기 전에 기록" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>비밀번호 보관소 · 풀기 전에 기록 · 아키텍처 구성요소</title>
           <rect x="790" y="640" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="790" y="640" width="150" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="lock" class="semantic-sigil s-security" transform="translate(799 666) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="7" width="11" height="7.5" rx="1.8"/><path d="M5 7V4.5a3 3 0 0 1 6 0V7m-3 3v1.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="819" y="667.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">비밀 보관소</text>
+          <text data-node-label="" data-detail-anchor="" x="819" y="667.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">비밀번호 보관소</text>
           <text data-detail="context" x="819" y="684" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">풀기 전에 기록</text>
         </g>
 
-        <g id="node-live" data-node-id="live" data-node-detail="피클이 막히면 사용자가 작업 컴퓨터 화면을 폰으로 보며 직접 조작한다." data-node-label="화면 중계" tabindex="0" role="button" aria-label="화면 중계 포커스, neko · WebRTC, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="neko · WebRTC" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>화면 중계 · neko · WebRTC · 아키텍처 구성요소</title>
+        <g id="node-live" data-node-id="live" data-node-detail="피클이 막히면 사용자가 작업 컴퓨터 화면을 폰으로 보며 직접 조작한다." data-node-label="화면 스트리밍" tabindex="0" role="button" aria-label="화면 스트리밍 포커스, neko · WebRTC, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="neko · WebRTC" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>화면 스트리밍 · neko · WebRTC · 아키텍처 구성요소</title>
           <rect x="290" y="80" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="290" y="80" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="eye" class="semantic-sigil s-backend" transform="translate(299 106) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M1 8s2.6-4.8 7-4.8S15 8 15 8s-2.6 4.8-7 4.8S1 8 1 8Z"/><circle cx="8" cy="8" r="2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="319" y="107.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">화면 중계</text>
+          <text data-node-label="" data-detail-anchor="" x="319" y="107.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">화면 스트리밍</text>
           <text data-detail="context" x="319" y="124" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">neko · WebRTC</text>
         </g>
 
-        <g id="node-voice" data-node-id="voice" data-node-detail="사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 전화를 거는 기능은 연습용이다." data-node-label="음성 통화" tabindex="0" role="button" aria-label="음성 통화 포커스, LiveKit · 음성 관문, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LiveKit · 음성 관문" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>음성 통화 · LiveKit · 음성 관문 · 아키텍처 구성요소</title>
+        <g id="node-voice" data-node-id="voice" data-node-detail="사용자의 소리를 글로, 피클의 답을 소리로 바꾼다. 다른 곳에 거는 전화는 연습 전화만 된다." data-node-label="음성 통화" tabindex="0" role="button" aria-label="음성 통화 포커스, LiveKit·게이트웨이, 아키텍처 구성요소" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LiveKit·게이트웨이" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>음성 통화 · LiveKit·게이트웨이 · 아키텍처 구성요소</title>
           <rect x="290" y="220" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="290" y="220" width="150" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(299 246) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="319" y="247.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">음성 통화</text>
-          <text data-detail="context" x="319" y="264" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">LiveKit · 음성 관문</text>
+          <text data-detail="context" x="319" y="264" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">LiveKit·게이트웨이</text>
         </g>
 
-        <g id="node-fetcher" data-node-id="fetcher" data-node-detail="지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다." data-node-label="페이지 받기" tabindex="0" role="button" aria-label="페이지 받기 포커스, fetcher · 읽기만, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="fetcher · 읽기만" data-node-context="아키텍처 구성요소" data-node-card="">
-          <title>페이지 받기 · fetcher · 읽기만 · 아키텍처 구성요소</title>
+        <g id="node-fetcher" data-node-id="fetcher" data-node-detail="지켜보는 웹 페이지의 글을 브라우저 없이 받는다. DB·Redis·비밀값을 받지 않는다." data-node-label="페이지 가져오기" tabindex="0" role="button" aria-label="페이지 가져오기 포커스, fetcher · 읽기만, 아키텍처 구성요소" aria-pressed="false" data-node-kind="security" data-node-sublabel="fetcher · 읽기만" data-node-context="아키텍처 구성요소" data-node-card="">
+          <title>페이지 가져오기 · fetcher · 읽기만 · 아키텍처 구성요소</title>
           <rect x="1040" y="640" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="1040" y="640" width="150" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="globe" class="semantic-sigil s-security" transform="translate(1049 666) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.7" ry="6.5"/><path d="M1.5 8h13"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1069" y="667.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">페이지 받기</text>
+          <text data-node-label="" data-detail-anchor="" x="1069" y="667.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">페이지 가져오기</text>
           <text data-detail="context" x="1069" y="684" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">fetcher · 읽기만</text>
         </g>
 
@@ -7954,9 +7954,9 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <rect x="709.9" y="496" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="736.5" y="506" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">결과 파일</text>
         </g>
-        <g data-detail="context" data-edge-from="worker" data-edge-to="launcher" data-edge-label="컨테이너 부탁" data-edge-key="11" data-edge-id="create">
+        <g data-detail="context" data-edge-from="worker" data-edge-to="launcher" data-edge-label="컨테이너 요청" data-edge-key="11" data-edge-id="create">
           <rect x="945.8" y="496" width="72.4" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
-          <text x="982" y="506" class="t-edge-emphasis" font-size="9.5" font-weight="500" text-anchor="middle">컨테이너 부탁</text>
+          <text x="982" y="506" class="t-edge-emphasis" font-size="9.5" font-weight="500" text-anchor="middle">컨테이너 요청</text>
         </g>
         <g data-detail="context" data-edge-from="launcher" data-edge-to="computer" data-edge-label="만들기 · 지우기" data-edge-key="12" data-edge-id="run">
           <rect x="1074" y="480" width="82" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
@@ -7982,9 +7982,9 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <rect x="159.1" y="108" width="86.8" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="202.5" y="118" class="t-edge-default" font-size="9.2" font-weight="500" text-anchor="middle">화면 보기 · 조작</text>
         </g>
-        <g data-detail="context" data-edge-from="live" data-edge-to="computer" data-edge-label="화면 중계" data-edge-key="18" data-edge-id="stream">
-          <rect x="1029.4" y="224" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="1056" y="234" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">화면 중계</text>
+        <g data-detail="context" data-edge-from="live" data-edge-to="computer" data-edge-label="화면 스트리밍" data-edge-key="18" data-edge-id="stream">
+          <rect x="1019.8" y="224" width="72.4" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="1056" y="234" class="t-edge-default" font-size="9.5" font-weight="500" text-anchor="middle">화면 스트리밍</text>
         </g>
         <g data-detail="context" data-edge-from="app" data-edge-to="voice" data-edge-label="음성" data-edge-key="19" data-edge-id="talk">
           <rect x="217" y="248" width="30" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
@@ -7994,15 +7994,15 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <rect x="588.4" y="232" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="615" y="242" class="t-edge-default" font-size="9.8" font-weight="500" text-anchor="middle">답 만들기</text>
         </g>
-        <g data-detail="context" data-edge-from="worker" data-edge-to="fetcher" data-edge-label="페이지 부탁" data-edge-key="21" data-edge-id="fetch">
+        <g data-detail="context" data-edge-from="worker" data-edge-to="fetcher" data-edge-label="페이지 요청" data-edge-key="21" data-edge-id="fetch">
           <rect x="965.6" y="596" width="62.8" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="997" y="606" class="t-edge-default" font-size="9.6" font-weight="500" text-anchor="middle">페이지 부탁</text>
+          <text x="997" y="606" class="t-edge-default" font-size="9.6" font-weight="500" text-anchor="middle">페이지 요청</text>
         </g>
-        <g data-detail="context" data-edge-from="fetcher" data-edge-to="site" data-edge-label="글 받기" data-edge-key="22" data-edge-id="get">
-          <rect x="1284.2" y="520" width="43.6" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="1306" y="530" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">글 받기</text>
+        <g data-detail="context" data-edge-from="fetcher" data-edge-to="site" data-edge-label="본문 가져오기" data-edge-key="22" data-edge-id="get">
+          <rect x="1269.8" y="520" width="72.4" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="1306" y="530" class="t-edge-default" font-size="9.5" font-weight="500" text-anchor="middle">본문 가져오기</text>
         </g>
-        <g data-detail="context" data-edge-from="pc" data-edge-to="api" data-edge-label="WebSocket" data-edge-key="23" data-edge-detail="PC 가 서버에 먼저 붙는다." data-edge-id="pc-ws">
+        <g data-detail="context" data-edge-from="pc" data-edge-to="api" data-edge-label="WebSocket" data-edge-key="23" data-edge-detail="PC 가 서버에 먼저 접속한다." data-edge-id="pc-ws">
           <rect x="209.9" y="428" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="236.5" y="438" class="t-edge-default" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">WebSocket</text>
         </g>
@@ -8263,7 +8263,7 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
         <ul>
           <li>브라우저 일은 몇 분씩 걸린다.</li>
           <li>API 는 일을 큐에 넣고 바로 답한다.</li>
-          <li>작업자가 바빠도 채팅은 멈추지 않는다.</li>
+          <li>워커가 바빠도 채팅은 멈추지 않는다.</li>
         </ul>
       </div>
 
@@ -8285,8 +8285,8 @@ pc-ws · pc → api · WebSocket — PC 가 서버에 먼저 붙는다.</desc>
           <h3>생각해 보기</h3>
         </div>
         <ul>
-          <li>Redis 알림이 사라져도 대화가 남는 까닭은?</li>
-          <li>작업자가 Docker 를 직접 다루면 무엇이 위험할까?</li>
+          <li>Redis 알림이 사라져도 대화가 남는 이유는?</li>
+          <li>워커가 Docker 를 직접 다루면 무엇이 위험할까?</li>
         </ul>
       </div>
     </div>

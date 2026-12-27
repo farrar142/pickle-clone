@@ -4,6 +4,8 @@
 is_doc() {
   case "$1" in
     server/* | android/* | schema/*) return 1 ;;
+    # 서버 시험(devLlmExamples.test.ts)이 읽는 문서는 검사한다.
+    README.md | docs/dev-llm.md) return 1 ;;
     *.md | docs/*) return 0 ;;
     *) return 1 ;;
   esac
@@ -16,6 +18,7 @@ lane_of() {
     deploy/vault-node/upstream-commit) echo both ;;
     # 앱에 닿지 않는 스테이징 확인·띄우기·배포 파일. scripts/staging 은 서버 시험이 읽고 서버 잡이 lint 한다.
     scripts/staging/* | start.sh | docker-compose*.yml | deploy/*) echo server ;;
+    README.md | docs/dev-llm.md) echo server ;;
     server/* | pc/* | package.json | pnpm-*.yaml | tsconfig*.json | eslint.config.* | .dockerignore | compose.yaml) echo server ;;
     android/*) echo app ;;
     voice-gateway/*) echo scripts ;;

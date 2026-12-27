@@ -1,6 +1,6 @@
 # pickle-clone
 
-폰에서 말로 부탁하면 AI 비서 「피클」이 대신 일하는 서비스를 따라 만든 학습용 프로젝트다. 안드로이드 앱(Kotlin), 서버(TypeScript), 윈도우 PC 프로그램과 크롬 확장이 한 저장소에 있다. 포크해서 고치고, 내 도메인으로 띄워 내 서비스로 운영할 수 있다.
+폰에서 말로 부탁하면 AI 비서 「피클」이 대신 일하는 서비스를 따라 만든 학습용 프로젝트다. 안드로이드 앱(Kotlin), 서버(TypeScript), 윈도우 PC 프로그램과 크롬 확장이 한 저장소에 있다. 포크해서 고치고, 자기 도메인에 셀프호스팅할 수 있다.
 
 <p>
   <img src="docs/design/screenshots/app-chat.png" width="240" alt="부탁한 일이 작업 카드로 진행되는 채팅 화면">
@@ -12,7 +12,7 @@
 
 - [할 수 있는 일](#할-수-있는-일)
 - [아키텍처](#아키텍처)
-- [내 서비스로 만들기](#내-서비스로-만들기)
+- [셀프호스팅](#셀프호스팅)
 - [사용 방법](#사용-방법)
 - [포트폴리오로 낼 때](#포트폴리오로-낼-때)
 - [주의](#주의)
@@ -20,34 +20,34 @@
 
 ## 할 수 있는 일
 
-「내 서버에서」는 아래 [순서](#내-서비스로-만들기)로 띄운 서버를 기준으로 한다. 비고에 확인한 방법이 따로 없는 「됨」은 자동 검사가 그렇게 띄운 서버를 연습용 모델·가짜 `claude`·시험용 인증서로 확인한 것이다(폰 앱 줄은 에뮬레이터). 내 주소로 직접 빌드한 앱을 진짜 폰에 깔아 보지는 않았다.
+「셀프호스팅」 열은 아래 [순서](#셀프호스팅)로 배포한 서버가 기준이다. 비고에 확인 방법이 따로 없는 「됨」은 그렇게 배포한 서버를 스텁(stub) 모델·mock `claude`·테스트용 인증서로 자동 검사한 것이다(폰 앱 행은 에뮬레이터). 내 주소로 직접 빌드한 앱을 실제 폰에 설치해 테스트하지는 않았다.
 
-| 일 | 내 서버에서 | 비고 |
+| 기능 | 셀프호스팅 | 비고 |
 |---|---|---|
 | HTTPS 주소로 열기, 이메일 가입 | 됨 | 하위 도메인 셋과 인증서를 서버 안의 프록시가 맡는다 |
-| 외부 OIDC 로 로그인 | 됨 | 같은 구성의 운영 서버가 쓴다([명세 09](docs/spec/09-login.md)). 서버 시험은 가짜 발급자로 한다. 새 서버에 내 발급자를 붙이는 순서는 따라 해 보지 않았다([키와 계정](docs/keys.md#외부-로그인oidc)) |
-| 대화하기 | 됨 | 연습용 모델은 정해 둔 말만 알아듣는다 |
-| 작업 컴퓨터와 송신 차단 | 됨 | AI 가 브라우저를 여는 격리된 컨테이너. 사설망·서버 자신으로 나가지 못한다 |
-| 비밀번호 보관함(로그인·카드·비밀 정보) | 됨 | 가짜 가게의 로그인 칸을 채우는 데까지 |
-| 내 Claude 구독으로 답하기 | 됨 | 같은 구성의 운영 서버에서 쓰고 있다. 새 서버에 토큰을 넣는 순서는 따라 해 보지 않았다([모델 다리](docs/model-bridge.md)) |
-| 폰 앱으로 쓰기 | 됨 | 에뮬레이터에서 내 주소로 빌드한 앱으로 확인했다. 운영 서버에 붙는 릴리스 앱은 진짜 안드로이드 폰에 깔아 쓰고 있다. 내 주소로 직접 빌드한 앱을 진짜 폰에 까는 것은 확인하지 않았다 |
+| 외부 OIDC 로 로그인 | 됨 | 같은 구성의 운영 서버가 쓴다([명세 09](docs/spec/09-login.md)). 서버 테스트는 mock OIDC 공급자로 한다. 새 서버에 내 OIDC 공급자(issuer)를 붙이는 절차는 테스트하지 않았다([키와 계정](docs/keys.md#외부-로그인oidc)) |
+| 대화하기 | 됨 | 스텁 모델은 정해 둔 말만 알아듣는다 |
+| 작업 컴퓨터와 아웃바운드 차단 | 됨 | AI 가 브라우저를 여는 격리된 컨테이너. 사설망과 서버 자신에는 접속하지 못한다 |
+| 비밀번호 보관함(로그인·카드·비밀 정보) | 됨 | 테스트용 쇼핑몰의 로그인 입력칸을 채우는 데까지 |
+| 내 Claude 구독으로 답하기 | 됨 | 같은 구성의 운영 서버에서 쓰고 있다. 새 서버에 토큰을 넣는 절차는 테스트하지 않았다([모델 브리지](docs/model-bridge.md)) |
+| 폰 앱으로 쓰기 | 됨 | 내 주소로 빌드한 앱을 에뮬레이터에서 확인했다. 운영 서버에 접속하는 릴리스 앱은 실제 안드로이드 폰에 설치해 쓰고 있다. 내 주소로 직접 빌드한 앱을 실제 폰에 설치하는 것은 확인하지 않았다 |
 | 어디까지 알아서 할지 정하기 | 됨 | |
-| 내 PC 등록과 명령 실행 | 됨 | 운영 서버와 윈도우 11 PC 에서 설치 파일로 깔고 등록해 명령 실행, 평소 쓰는 크롬의 열린 탭 목록을 확인했다. 화면 잠금, 모니터 둘, 절전 뒤 다시 붙기는 진짜 PC 에서 보지 않았다([내 PC](docs/pc-install.md)) |
-| 화면을 보고 PC 프로그램 다루기 | 됨 | 운영 서버와 윈도우 11 PC 에서 메모장에 글 적기와, 승인한 뒤 카카오톡 「나와의 채팅」으로 보내기를 확인했다. 다른 프로그램, 모니터 둘, 화면 잠금은 보지 않았다. `PC_SCREEN_USER_IDS` 로 켠다 |
+| 내 PC 등록과 명령 실행 | 됨 | 운영 서버와 윈도우 11 PC 에서 설치 파일로 설치하고 등록해 명령 실행, 평소 쓰는 크롬의 열린 탭 목록을 확인했다. 화면 잠금, 듀얼 모니터, 절전 후 재연결은 실제 PC 에서 확인하지 않았다([내 PC](docs/pc-install.md)) |
+| 화면을 보고 PC 프로그램 다루기 | 됨 | 운영 서버와 윈도우 11 PC 에서 메모장에 글 적기와, 승인한 뒤 카카오톡 「나와의 채팅」으로 보내기를 확인했다. 다른 프로그램, 듀얼 모니터, 화면 잠금은 확인하지 않았다. `PC_SCREEN_USER_IDS` 로 켠다 |
 | 예약한 작업 | 됨 | 예약 시각을 당겨 확인했다 |
-| 자동화: 「2시간마다」 같은 주기 | 됨 | `.env` 에 `AUTOMATIONS_ENABLED=1`. 자동 검사가 만들고 시각을 당겨 알림 말풍선을 확인했다 |
-| 자동화: 새 메일·일정·웹 페이지 | 됨 | `AUTOMATIONS_ENABLED=1`. 가짜 메일·일정·페이지를 쓰는 서버 시험으로 확인했다 |
-| 진짜 메일 서비스·웹 사이트로 도는 자동화 | 확인 안 함 | 진짜 메일 계정이나 바깥 사이트를 물려 돌려 보지 않았다 |
-| 아침 브리핑(메일 요약) | 됨 | 연결하면 채팅에서 받을지 묻고, 받으면 켜진다. 가짜 Google 로 연결하고 시각을 당겨 확인했다. 코드에 메일 보내기는 없다 |
-| 진짜 Google(지메일·캘린더) 연결 | 됨 | 운영 서버에서 진짜 계정을 연결하고 메일 읽기를 확인했다. 내 OAuth 클라이언트가 필요하다([키와 계정](docs/keys.md)) |
-| 진짜 네이버 메일 연결 | 확인 안 함 | 계정이 필요하다([키와 계정](docs/keys.md)) |
-| 앱이 뒤에 있을 때의 푸시 알림 | 됨 | 진짜 Firebase 를 쓰는 스테이징과 에뮬레이터의 앱에서, 알림이 오고 누르면 그 대화가 열렸다. 내 Firebase 프로젝트를 새로 만들어 넣는 순서는 따라 해 보지 않았다([키와 계정](docs/keys.md)) |
+| 자동화: 「2시간마다」 같은 주기 | 됨 | `.env` 에 `AUTOMATIONS_ENABLED=1`. 자동 검사에서 자동화를 만들고 시각을 당겨 알림 말풍선을 확인했다 |
+| 자동화: 새 메일·일정·웹 페이지 | 됨 | `AUTOMATIONS_ENABLED=1`. mock 메일·일정·페이지를 쓰는 서버 테스트로 확인했다 |
+| 실제 메일 서비스·웹 사이트에서 도는 자동화 | 확인 안 함 | 실제 메일 계정이나 외부 사이트에 연결해 테스트하지 않았다 |
+| 아침 브리핑(메일 요약) | 됨 | 연결하면 채팅에서 받을지 묻고, 받으면 켜진다. mock Google 을 연결하고 시각을 당겨 확인했다. 코드에 메일 보내기는 없다 |
+| 실제 Google(지메일·캘린더) 연결 | 됨 | 운영 서버에서 실제 계정을 연결하고 메일 읽기를 확인했다. 내 OAuth 클라이언트가 필요하다([키와 계정](docs/keys.md)) |
+| 실제 네이버 메일 연결 | 확인 안 함 | 계정이 필요하다([키와 계정](docs/keys.md)) |
+| 앱이 뒤에 있을 때의 푸시 알림 | 됨 | 실제 Firebase 를 쓰는 스테이징과 에뮬레이터의 앱에서, 알림이 오고 누르면 그 대화가 열렸다. Firebase 프로젝트를 새로 만들어 넣는 절차는 테스트하지 않았다([키와 계정](docs/keys.md)) |
 | 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했다 |
-| 통화와 연습 전화 | 됨 | 인식·합성은 서버의 CPU 가 한다([음성 관문](voice-gateway/README.md)). 전화 대행은 **연습 전화**뿐이다 |
+| 통화와 연습 전화 | 됨 | 음성 인식·합성은 서버의 CPU 가 한다([음성 게이트웨이](voice-gateway/README.md)). 전화 대행은 **연습 전화**뿐이다 |
 
-아직 없는 것: 아이폰 앱, 진짜 전화 걸기, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 화면 및 디자인, 홈 화면 위젯, 언어 등).
+아직 없는 것: 아이폰 앱, 실제 전화 걸기, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 화면 및 디자인, 홈 화면 위젯, 언어 등).
 
-개발·시험 환경에는 실제 사이트 대신 쓰는 **가짜 가게**와 가짜 로그인·가짜 모델이 있다. 결제도 바깥 요청도 일어나지 않는다([개발 문서](docs/development.md)).
+개발·테스트 환경에는 실제 사이트 대신 쓰는 **테스트용 쇼핑몰**과 mock 로그인·스텁 모델이 있다. 실제 결제도 외부 요청도 일어나지 않는다([개발 문서](docs/development.md)).
 
 ## 아키텍처
 
@@ -55,23 +55,23 @@
 flowchart LR
   app["안드로이드 앱"] <-->|"HTTPS · WebSocket"| api["API 서버"]
   api <--> redis[("Redis<br>작업 큐 · 알림")]
-  redis <--> worker["작업자<br>대화 · 작업 그래프 · 자동화"]
+  redis <--> worker["워커<br>대화 · 작업 그래프 · 자동화"]
   api --> db[("PostgreSQL<br>대화 · 작업 · 체크포인트")]
   worker --> db
   worker --> minio[("MinIO<br>결과 파일")]
   worker <--> model["언어 모델"]
-  worker <--> bridge["모델 다리<br>claude -p"]
+  worker <--> bridge["모델 브리지<br>claude -p"]
   bridge <--> model
-  worker -->|"만들기 · 지우기"| launcher["실행기"]
+  worker -->|"만들기 · 지우기"| launcher["런처"]
   launcher --> box["작업 컴퓨터<br>일마다 새 컨테이너"]
   worker -->|"브라우저 조작"| box
   worker -->|"채우기 요청"| vault["비밀번호 보관소"]
-  worker -->|"페이지 부탁"| fetcher["fetcher<br>지켜보는 페이지 받기"]
-  app <-->|"직접 조작"| live["화면 중계"]
+  worker -->|"페이지 요청"| fetcher["fetcher<br>지켜보는 페이지 가져오기"]
+  app <-->|"직접 조작"| live["화면 스트리밍"]
   live --> box
   app <-->|"통화 소리"| livekit["LiveKit"]
   livekit <--> voice["음성 에이전트"]
-  voice <--> gateway["음성 관문<br>인식 · 합성"]
+  voice <--> gateway["음성 게이트웨이<br>인식 · 합성"]
   voice <--> model
   api <-->|"WebSocket"| pc["내 PC 프로그램 · 크롬 확장"]
 ```
@@ -82,7 +82,7 @@ flowchart LR
 sequenceDiagram
   participant U as 앱
   participant A as API 서버
-  participant W as 작업자
+  participant W as 워커
   participant M as 모델
   participant C as 작업 컴퓨터
 
@@ -104,51 +104,51 @@ sequenceDiagram
     W->>W: 카드와 작업 상태(체크포인트)를 DB 에 함께 저장
     W-->>U: 허락 카드 (주문하기 전에)
     U->>A: 「주문해 주세요」
-    A->>W: 저장한 자리부터 이어 가기
+    A->>W: 저장한 지점부터 이어 가기
     W->>C: 주문
     W-->>U: 결과
   end
 ```
 
-작업자와 앱 사이의 소식은 DB 에 기록한 뒤 Redis 를 거쳐 API 서버가 WebSocket 으로 보낸다. 더 자세한 그림(전체 구성, 허락, 비밀번호 넣기)은 [docs/diagrams](docs/diagrams/README.md)에 있다.
+워커가 앱에 보내는 이벤트는 DB 에 기록한 뒤 Redis 를 거쳐 API 서버가 WebSocket 으로 보낸다. 더 자세한 그림(전체 구성, 허락, 비밀번호 넣기)은 [docs/diagrams](docs/diagrams/README.md)에 있다.
 
 ### 구성 요소
 
-| 폴더 | 하는 일 | 쓴 기술 |
+| 폴더 | 역할 | 기술 |
 |---|---|---|
 | `android/` | 앱. 서버가 내려 주는 카드를 해석해 그린다 | Kotlin, Jetpack Compose |
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
 | `server/apps/worker/src/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
-| `server/apps/fetcher` | 지켜보는 웹 페이지의 글을 브라우저 없이 받기 | TypeScript |
+| `server/apps/fetcher` | 지켜보는 웹 페이지의 글을 브라우저 없이 가져오기 | TypeScript |
 | `server/apps/launcher` | 작업 컴퓨터 컨테이너 만들기·지우기 | Docker API |
-| `server/apps/live` | 작업 컴퓨터 화면을 폰으로 보내기 | neko, WebRTC |
-| `server/apps/vault-gate` | 비밀번호 보관소 앞의 문지기 | TypeScript |
-| `server/apps/claude-bridge` | 공식 `claude -p` 를 Anthropic Messages API 꼴의 주소로 감싼다(OpenAI 호환 아님) | TypeScript, Claude Code |
+| `server/apps/live` | 작업 컴퓨터 화면을 폰으로 스트리밍 | neko, WebRTC |
+| `server/apps/vault-gate` | 비밀번호 보관소 앞의 게이트웨이 | TypeScript |
+| `server/apps/claude-bridge` | 공식 `claude -p` 를 Anthropic Messages API 형식의 API 로 감싼다(OpenAI 호환 아님) | TypeScript, Claude Code |
 | `server/packages/` | 서버가 함께 쓰는 코드(DB, 에이전트, 브라우저 조작, 음성, 규약 등) | Drizzle, Playwright |
 | `computer-image/` | 작업 컴퓨터 이미지 | Chromium |
 | `pc/agent`, `pc/extension` | 내 PC 프로그램과 크롬 확장 | TypeScript, Chrome 확장 |
 | `voice-gateway/` | 음성 인식과 합성. CPU 컨테이너(`voice-cpu`) 또는 Apple silicon mac | Python, Whisper, Supertonic 3, Qwen3-TTS |
 | `schema/` | 서버와 앱이 함께 지키는 카드·이벤트 형식 | JSON Schema |
-| `deploy/vault-node` | 비밀번호를 푸는 보관소를 띄우고 시험하기 | Docker |
+| `deploy/vault-node` | 비밀번호를 복호화하는 보관소의 배포와 테스트 | Docker |
 | `deploy/proxy` | HTTPS 와 하위 도메인(`proxy` 컨테이너) | Caddy |
-| `deploy/egress`, `deploy/live-firewall.sh` | 작업 컴퓨터·fetcher 의 송신 차단(`egress-guard`) | 호스트 방화벽 |
-| `start.sh`, `deploy/`, `docker-compose*.yml` | 띄우고 배포하기. PostgreSQL, Redis, MinIO, LiveKit, coturn 도 함께 띄운다 | Docker Compose |
+| `deploy/egress`, `deploy/live-firewall.sh` | 작업 컴퓨터·fetcher 의 아웃바운드 차단(`egress-guard`) | 호스트 방화벽 |
+| `start.sh`, `deploy/`, `docker-compose*.yml` | 실행과 배포. PostgreSQL, Redis, MinIO, LiveKit, coturn 도 함께 실행한다 | Docker Compose |
 
 ### 왜 이렇게 했나
 
-| 설계 | 까닭 | 명세 |
+| 설계 | 이유 | 명세 |
 |---|---|---|
-| 격리된 컴퓨터 | AI 가 여는 웹 페이지는 믿을 수 없다. 일마다 새 컨테이너를 만들고, Docker 를 다루는 권한은 실행기에만 둔다 | [01](docs/spec/01-first-slice.md) |
+| 격리된 컴퓨터 | AI 가 여는 웹 페이지는 믿을 수 없다. 일마다 새 컨테이너를 만들고, Docker 를 다루는 권한은 런처에만 준다 | [01](docs/spec/01-first-slice.md) |
 | 허락 | 주문·전송처럼 되돌리기 힘든 일은 사람이 마지막에 정한다. 기다리는 동안 일은 멈춰 있고 나중에 눌러도 이어 간다 | [02](docs/spec/02-autonomy.md) |
 | 비밀번호 보관함 | 비밀번호는 모델에게 보여 주지 않는다. 폰에서 암호화하고, 쓸 때 브라우저의 입력칸에만 채운다 | [03](docs/spec/03-vault.md) |
-| 갈아 끼우는 어댑터 | 모델·보관소·메일·음성·로그인 방식 같은 바깥 것을 인터페이스 뒤에 두어, 시험에서는 가짜를 끼우고 나중에 다른 것으로 바꾼다 | [03 §13](docs/spec/03-vault.md#13-어댑터), [06 §12](docs/spec/06-proactive.md#12-어댑터), [07 §14](docs/spec/07-calls.md#14-어댑터), [09](docs/spec/09-login.md) |
+| 교체 가능한 어댑터 | 모델·보관소·메일·음성·로그인 방식 같은 외부 의존성을 인터페이스 뒤에 두어, 테스트에서는 mock 을 끼우고 나중에 다른 구현으로 교체한다 | [03 §13](docs/spec/03-vault.md#13-어댑터), [06 §12](docs/spec/06-proactive.md#12-어댑터), [07 §14](docs/spec/07-calls.md#14-어댑터), [09](docs/spec/09-login.md) |
 | 내 PC | 서버의 빈 컴퓨터에는 내 파일도 로그인도 없다. 판단은 서버가 하고, 실행과 「허락이 필요한가」 판정은 PC 가 한다 | [08](docs/spec/08-my-pc.md) |
 | 화면 다루기 | 명령·파일·크롬으로 안 되는 프로그램만 화면으로 한다. 허락한 프로그램의 창만 찍고, 무엇을 만질 수 있는지는 PC 가 정한다 | [10](docs/spec/10-computer-use.md) |
 | 자동화 | 메일은 시작 신호일 뿐이고 메일 글은 도구를 가진 모델에게 넘기지 않는다. 사용자가 적은 주소로 나가는 fetcher 에는 DB·Redis·비밀값을 주지 않는다 | [11](docs/spec/11-automations.md) |
-| 작업 그래프와 체크포인트 | 작업은 LangGraph 그래프로 돈다. 사람을 기다리며 멈출 때 상태를 DB 에 저장하고 답이 오면 그 자리부터 잇는다 | [12](docs/spec/12-task-engine.md) |
+| 작업 그래프와 체크포인트 | 작업은 LangGraph 그래프로 돈다. 사람을 기다리며 멈출 때 상태를 DB 에 저장하고 답이 오면 그 지점부터 이어 간다 | [12](docs/spec/12-task-engine.md) |
 
-## 내 서비스로 만들기
+## 셀프호스팅
 
 ```mermaid
 flowchart LR
@@ -168,13 +168,13 @@ flowchart LR
 
 ### 준비물
 
-| 것 | 필요 | 내용 |
+| 항목 | 필요 | 내용 |
 |---|---|---|
-| 도메인 | 꼭 필요 | DNS 레코드를 직접 넣을 수 있는 것 |
-| 모델 키 | 꼭 필요 | [키와 계정](docs/keys.md#모델). 연습만 하려면 [연습용 모델](#연습용-모델) |
-| 메일 발송 계정(SMTP) | 꼭 필요 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
-| 서버 | 꼭 필요 | 공인 IP 가 있는 리눅스 한 대. Docker(Compose 2.24 이상), Git, `openssl` |
-| 디스크·메모리 | | 디스크는 이미지와 빌드 캐시로 약 15GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 일·결과 문서·내 PC 시키기를 못 한다) |
+| 도메인 | 필수 | DNS 레코드를 직접 넣을 수 있는 것 |
+| 모델 키 | 필수 | [키와 계정](docs/keys.md#모델). 연습만 하려면 [스텁 모델](#스텁stub-모델) |
+| 메일 발송 계정(SMTP) | 필수 | 가입 확인 메일을 보낸다. Gmail·네이버의 앱 비밀번호나 Resend·SendGrid·SES([만드는 법](docs/keys.md#메일-보내기smtp)) |
+| 서버 | 필수 | 공인 IP 가 있는 리눅스 한 대. Docker(Compose 2.24 이상), Git, `openssl` |
+| 디스크·메모리 | | 디스크는 이미지와 빌드 캐시로 약 15GB. 메모리는 4GB 이상(통화까지 쓰면 8GB). 작업 컴퓨터는 일 하나에 메모리 최대 1.5GB 를 더 쓴다. `.env` 에 `COMPUTER_ENABLED=0` 을 적으면 끈다(브라우저 작업·결과 문서·내 PC 에 일 시키기를 못 한다) |
 | 앱 빌드 | | JDK 17 이상, Android SDK |
 
 집 컴퓨터는 공유기에서 포트 열기가 되는 경우에만 서버로 쓸 수 있다. 통신사가 공인 IP 를 주지 않으면 안 되고, 집 IP 가 바뀌면 DNS 레코드를 다시 고치기 전까지 끊긴다.
@@ -202,15 +202,15 @@ cd pickle-clone
 
 | 포트 | 쓰는 곳 | 언제 |
 |---|---|---|
-| 80/tcp, 443/tcp | HTTPS 와 인증서 발급·갱신 | 늘 |
-| 3478/udp·tcp | 직접 조작 | 늘 |
+| 80/tcp, 443/tcp | HTTPS 와 인증서 발급·갱신 | 항상 |
+| 3478/udp·tcp | 직접 조작 | 항상 |
 | 7881/tcp, 7882/udp | 통화 | 통화를 끄지 않으면(`CALLS_ENABLED=0` 으로 끈다) |
 
 릴레이 포트(61000-61099/udp)와 7880 은 열지 않는다.
 
 ### 4. 값 넣기
 
-저장소 폴더에 `.env` 를 만든다. 비밀값(DB 비밀번호, 세션 열쇠, 보관소 열쇠 등)은 적지 않는다. 시작 명령이 만든다.
+저장소 폴더에 `.env` 를 만든다. 비밀값(DB 비밀번호, 세션 키, 보관소 키 등)은 적지 않는다. `start.sh` 가 만든다.
 
 ```
 PICKLE_DOMAIN=<내 도메인>
@@ -222,37 +222,37 @@ MAIL_PASSWORD=<앱 비밀번호>
 ANTHROPIC_API_KEY=<내 키>
 ```
 
-`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 모자라면 시작 명령이 무엇을 넣을지 말하고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다.
+`MAIL_PRESET` 마다 필요한 값은 [`.env.example`](.env.example) 의 `MAIL_*` 에 있다. 값이 빠졌으면 `start.sh` 가 무엇을 넣어야 하는지 알려 주고 멈춘다. 모델을 바꾸려면 [키와 계정](docs/keys.md#모델)의 값을 대신 넣는다.
 
-아래는 시작 명령이 켜지 않는 것이다. 쓰려면 `.env` 에 더한다.
+아래 기능은 `start.sh` 가 켜지 않는다. 쓰려면 `.env` 에 더한다.
 
 | 기능 | `.env` 에 적는 것 | 더 필요한 것 |
 |---|---|---|
-| 자동화 | `AUTOMATIONS_ENABLED=1` | 새 메일·일정은 [계정 연결](docs/keys.md#바깥-계정) |
+| 자동화 | `AUTOMATIONS_ENABLED=1` | 새 메일·일정은 [계정 연결](docs/keys.md#외부-계정) |
 | 화면을 보고 PC 프로그램 다루기 | `PC_SCREEN_USER_IDS=*`(또는 사용자 id 를 쉼표로) | 윈도우 PC 프로그램, 그림을 보는 모델 |
-| 외부 OIDC 로그인 | `LOGIN_METHODS=oidc,password`, `OIDC_PROVIDERS` 와 `OIDC_<이름>_*` | [발급자 설정](docs/keys.md#외부-로그인oidc) |
+| 외부 OIDC 로그인 | `LOGIN_METHODS=oidc,password`, `OIDC_PROVIDERS` 와 `OIDC_<이름>_*` | [OIDC 공급자 설정](docs/keys.md#외부-로그인oidc) |
 
-### 5. 띄우기
+### 5. 실행
 
 ```sh
 ./start.sh
 ```
 
-직접 조작과 통화의 주소·토큰·TURN 값은 도메인에서 만들고, 방화벽 규칙도 건다(재부팅하면 다시 건다). 3478 이 오는 주소가 서버가 밖으로 나갈 때 쓰는 주소와 다르면 `.env` 의 `LIVE_TURN_IP` 를 고친다.
+직접 조작과 통화의 주소·토큰·TURN 값은 도메인에서 만들고, 방화벽 규칙도 적용한다(재부팅하면 다시 적용한다). 3478 이 오는 주소가 서버가 밖으로 나갈 때 쓰는 주소와 다르면 `.env` 의 `LIVE_TURN_IP` 를 고친다.
 
-처음에는 이미지를 빌드하느라 오래 걸린다. 끝나면 서버 주소와 **초대 코드**를 보여 준다. 초대 코드를 아는 사람은 가입할 수 있고, 모델 요금은 서버 주인에게 나온다.
+처음에는 이미지를 빌드하느라 오래 걸린다. 끝나면 서버 주소와 **초대 코드**를 보여 준다. 초대 코드를 아는 사람은 가입할 수 있고, 모델 요금은 서버 운영자에게 나온다.
 
 ### 6. 확인
 
 ```sh
 curl https://api.<도메인>/healthz                       # {"status":"ok"}
 ./start.sh compose run --rm api mail-test <받는 주소>    # 메일이 가는지
-./start.sh compose run --rm worker keys-check            # 모델 값이 맞는지(값은 찍지 않는다)
+./start.sh compose run --rm worker keys-check            # 모델 값이 맞는지(값은 출력하지 않는다)
 ```
 
 ### 7. 내 앱 빌드
 
-`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 내 주소로 직접 빌드한 앱은 에뮬레이터로 확인했고, 진짜 폰에 깔아 보지는 않았다.
+`android/` 에서 내 주소와 내 설치 ID 를 넣어 빌드한다([Android 앱](docs/development.md#android-앱)). 빌드한 앱에서 초대 코드와 메일 주소로 가입한다. 내 주소로 직접 빌드한 앱은 에뮬레이터로 확인했고, 실제 폰에 설치해 테스트하지는 않았다.
 
 ```sh
 cd android
@@ -272,18 +272,18 @@ cd android
 apksigner verify --print-certs app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다([자기 앱 짓기](docs/own-app.md) — 포크의 GitHub Actions 로 릴리스 APK 를 내는 길도 여기 있다). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
+내 설치 ID 와 서명 지문은 `.env` 에 적고 `./start.sh` 를 다시 실행한다([자기 앱 빌드](docs/own-app.md) — 포크의 GitHub Actions 로 릴리스 APK 를 배포하는 방법도 여기 있다). `https://api.<도메인>/.well-known/assetlinks.json` 에 두 값이 보이면 된다.
 
 ```
 ANDROID_PACKAGE=<내 것.앱 이름>
 ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 ```
 
-앱을 보고 있는 동안에는 어느 탭이든 알림을 띄우지 않고 결과를 채팅에 보여 준다. 뒤에 있거나 꺼진 앱에 알림을 보내려면 `FCM_SERVICE_ACCOUNT_JSON`([Firebase](docs/keys.md#firebase푸시-알림))이 필요하다. 비어 있으면 홈 뒤의 앱은 안드로이드가 곧 멈춰 작업 끝·예약 알림이 오지 않는다. 홈으로 가는 순간 답을 기다리던 허락·입력 요청과 걸려 오는 중인 연습 전화만 알린다.
+앱을 보고 있는 동안에는 어느 탭이든 알림을 띄우지 않고 결과를 채팅에 보여 준다. 백그라운드이거나 꺼진 앱에 알림을 보내려면 `FCM_SERVICE_ACCOUNT_JSON`([Firebase](docs/keys.md#firebase푸시-알림))이 필요하다. 비어 있으면 백그라운드의 앱은 안드로이드가 곧 멈춰 작업 끝·예약 알림이 오지 않는다. 홈으로 나가는 순간 답을 기다리던 허락·입력 요청과 걸려 오는 중인 연습 전화만 알린다.
 
-### 고치고 다시 띄우기
+### 수정 후 재배포
 
-코드나 `.env` 를 고친 뒤 `./start.sh` 를 다시 실행한다. 이미 만든 비밀값과 데이터는 덮어쓰지 않는다. `git pull` 로 새 판을 받은 뒤에도 같다.
+코드나 `.env` 를 고친 뒤 `./start.sh` 를 다시 실행한다. 이미 만든 비밀값과 데이터는 덮어쓰지 않는다. `git pull` 로 새 버전을 받은 뒤에도 같다.
 
 | 할 일 | 명령 |
 |---|---|
@@ -296,14 +296,14 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 | 끄기 | `./start.sh compose down` |
 | 데이터까지 지우기(되돌릴 수 없다) | `./start.sh compose down -v` |
 
-#### 포크의 main 에 push 하면 자동으로 띄우기
+#### 포크의 main 에 push 하면 자동 배포
 
-`main` 에 push 하면 [deploy](.github/workflows/deploy.yml) 워크플로가 서버에 ssh 로 들어가 그 커밋을 받고 `./start.sh` 를 돌린다. 실패하면 워크플로가 빨갛게 끝나고 전에 띄웠던 커밋으로 되돌린다. 아래 값을 넣지 않으면 아무것도 하지 않는다.
+`main` 에 push 하면 [deploy](.github/workflows/deploy.yml) 워크플로가 서버에 ssh 로 들어가 그 커밋을 받고 `./start.sh` 를 돌린다. 실패하면 워크플로가 빨갛게 끝나고 이전에 배포한 커밋으로 되돌린다. 아래 값을 넣지 않으면 아무것도 하지 않는다.
 
 | 순서 | 할 일 |
 |---|---|
-| 1 | 위 1~6번으로 서버에 포크를 clone 해 한 번 띄운다 |
-| 2 | 배포에만 쓸 ssh 열쇠를 만든다: `ssh-keygen -t ed25519 -N '' -f deploy_key`. `deploy_key.pub` 을 서버 계정의 `~/.ssh/authorized_keys` 에 더한다 |
+| 1 | 위 1~6번으로 서버에 포크를 clone 해 한 번 배포한다 |
+| 2 | 배포에만 쓸 ssh 키를 만든다: `ssh-keygen -t ed25519 -N '' -f deploy_key`. `deploy_key.pub` 을 서버 계정의 `~/.ssh/authorized_keys` 에 더한다 |
 | 3 | 포크의 Settings → Secrets and variables → Actions 에 아래 값을 넣는다 |
 | 4 | 포크의 Actions 탭에서 워크플로를 켠다 |
 | 5 | `main` 에 push 하고 Actions 의 deploy 결과를 본다 |
@@ -320,9 +320,9 @@ ASSETLINKS_EXTRA_SHA256=<내 키로 서명할 때만: 그 키의 SHA256 지문>
 
 `.env` 와 `.env.*` 에는 비밀값이 있다. 커밋하지 않고, 서버를 옮길 때는 데이터 볼륨과 함께 옮긴다. 잃으면 저장된 비밀번호와 파일을 읽지 못한다.
 
-### 연습용 모델
+### 스텁(stub) 모델
 
-키 없이 [정해 둔 말](docs/dev-llm.md)만 알아듣는다. `.env` 에 `ANTHROPIC_API_KEY` 대신 넣는다. 로그인·주문·결제를 해 볼 [가짜 가게](docs/dev-llm.md#내-서버에서)가 함께 뜬다.
+모델 키 없이 실행하고, [정해 둔 말](docs/dev-llm.md)만 알아듣는다. `.env` 에 `ANTHROPIC_API_KEY` 대신 넣는다. 로그인·주문·결제를 해 볼 [테스트용 쇼핑몰](docs/dev-llm.md#셀프호스팅)이 함께 실행된다.
 
 ```
 COMPOSE_PROFILES=stub
@@ -339,7 +339,7 @@ DEV_LLM_ALLOW=1
 CLAUDE_CODE_OAUTH_TOKEN=<값>
 ```
 
-도메인을 사기 전에는 [개발 문서](docs/development.md)의 `localhost` 길로 확인한다.
+도메인을 사기 전에는 [개발 문서](docs/development.md)의 `localhost` 방식으로 확인한다.
 
 ## 사용 방법
 
@@ -367,39 +367,39 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 
 ### 내 PC
 
-윈도우 PC 에 작은 프로그램과 크롬 확장을 깔면 그 PC 에서 일을 시킬 수 있다. 설치는 [docs/pc-install.md](docs/pc-install.md).
+윈도우 PC 에 작은 프로그램과 크롬 확장을 설치하면 그 PC 에서 일을 시킬 수 있다. 설치는 [docs/pc-install.md](docs/pc-install.md).
 
 쳐 볼 말(백틱까지 그대로): ``PC 에서 `Get-Date` 실행해``
 
 ### 그 밖의 부탁
 
-| 기능 | 명세 속 예시 말 | 명세 |
+| 기능 | 예시 말 | 명세 |
 |---|---|---|
 | 비밀번호 보관함 | `이 쇼핑몰에 로그인해 줘` | [03](docs/spec/03-vault.md) |
 | 예약 | `매일 아침 9시에 오늘 날씨 알려 줘` | [06](docs/spec/06-proactive.md) |
 | 피클끼리 부탁 | `민트한테 토요일 저녁에 시간 되는지 물어봐` (「민트」는 연락처의 별명) | [05](docs/spec/05-pickle-talk.md) |
-| 통화·연습 전화 | `확인 치과에 내일 저녁 7시 진료 되는지 연습 전화해 줘`. 통화는 입력칸이 비어 있을 때 보이는 통화 단추를 누른다 | [07](docs/spec/07-calls.md) |
-| 자동화 | `면접 메일 오면 바로 알려 줘`, `이 상품 5만원 아래로 내려가면 알려 줘 (주소)` | [11](docs/spec/11-automations.md) |
+| 통화·연습 전화 | `확인 치과에 내일 저녁 7시 진료 되는지 연습 전화해 줘`. 통화는 입력칸이 비어 있을 때 보이는 통화 버튼을 누른다 | [07](docs/spec/07-calls.md) |
+| 자동화 | `면접 내용의 메일이 오면 바로 알려 줘`, `https://shop.example.com/p 값이 50,000원 아래로 내려가면 알려 줘` | [11](docs/spec/11-automations.md) |
 | PC 프로그램 다루기 | `메모장에 회의 메모 적어 줘` | [10](docs/spec/10-computer-use.md) |
 
 ## 포트폴리오로 낼 때
 
 - 원본 저장소 링크와 [`LICENSE`](LICENSE)(MIT)의 저작권 표시를 남긴다.
 - 내가 만든 것과 고친 것을 README 에 따로 적는다. 커밋 기록으로도 보이게 한다.
-- 공개하기 전에 `.env`, 열쇠 파일, `google-services.json` 이 커밋에 없는지 확인한다. 한 번 올라간 열쇠는 폐기하고 새로 만든다.
-- 모델 제공자 콘솔에서 사용 한도를 정한다. 서버를 연 동안의 요금은 내가 낸다.
+- 공개하기 전에 `.env`, 키 파일, `google-services.json` 이 커밋에 없는지 확인한다. 한 번 올라간 키는 폐기하고 새로 만든다.
+- 모델 제공자 콘솔에서 사용 한도를 정한다. 서버를 공개해 둔 동안의 요금은 내가 낸다.
 
 ## 주의
 
 - 학습용으로 따라 만든 것이다. 원래 서비스와 그 회사와는 관계가 없다.
 - 가입에는 초대 코드가 필요하다. `PASSWORD_SIGNUP_INVITE=off` 는 누구나 가입하게 하니 켜지 않는다.
-- **진짜 비밀번호·카드 번호로 시험하지 않는다.** 지어낸 값을 쓴다.
+- **실제 비밀번호·카드 번호로 테스트하지 않는다.** 지어낸 값을 쓴다.
 - 대화, PC 에서 읽은 파일과 화면, 연결한 메일·일정과 지켜보는 페이지에서 읽은 내용은 고른 모델 제공자에게 전달될 수 있다.
-- 서버 컨테이너 가운데 `launcher` 는 Docker 를 조종할 수 있고, 시작 명령은 서버의 방화벽 규칙을 바꾼다. 이 서버에 다른 것을 함께 두지 않는 것이 안전하다.
+- 서버 컨테이너 가운데 `launcher` 는 Docker 를 조종할 수 있고, `start.sh` 는 서버의 방화벽 규칙을 바꾼다. 이 서버에 다른 것을 함께 두지 않는 것이 안전하다.
 
 ## 코드 읽는 순서
 
-1. [`docker-compose.prod.yml`](docker-compose.prod.yml)과 [`start.sh`](start.sh): 무엇이 함께 뜨고 어떻게 띄우는지
+1. [`docker-compose.prod.yml`](docker-compose.prod.yml)과 [`start.sh`](start.sh): 무엇이 함께 실행되고 어떻게 배포하는지
 2. `server/apps/api`: 앱의 메시지가 들어오는 곳
 3. `server/apps/worker/src`: 대화 차례(`turn.ts`)에서 작업(`task.ts`)으로. 작업 그래프는 `graph/`, 단계마다 하는 일은 `loop/`
 4. `server/packages/agent`: 모델에게 주는 지시와 도구
@@ -423,8 +423,8 @@ CLAUDE_CODE_OAUTH_TOKEN=<값>
 | [11](docs/spec/11-automations.md) | 새 메일·일정·웹 페이지·주기로 도는 자동화 |
 | [12](docs/spec/12-task-engine.md) | 작업 엔진(LangGraph) |
 
-고치고 시험해 보려면 [개발 문서](docs/development.md).
+수정하고 테스트하려면 [개발 문서](docs/development.md).
 
 ## 라이선스
 
-[MIT](LICENSE). 함께 들어 있는 남의 것은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). 포함된 서드파티 코드는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
