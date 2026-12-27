@@ -407,6 +407,9 @@ export const vaultKeys = pgTable('vault_keys', {
   signPk: text('sign_pk').notNull(),
   logPk: text('log_pk').notNull(),
   accessUntil: ts('access_until'),
+  /** 지금 키를 옮겨 간 마지막 기기(명세 13). */
+  takenByModel: text('taken_by_model'),
+  takenAt: ts('taken_at'),
   createdAt: createdAt(),
 });
 

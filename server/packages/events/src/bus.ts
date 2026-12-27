@@ -61,6 +61,12 @@ export async function publishStatus(redis: Redis, userId: string, text: string |
   await redis.publish(eventChannel(userId), JSON.stringify(env));
 }
 
+/** `transfer.changed`(명세 13): 번호 없이, DB 에 남기지 않고 보낸다. */
+export async function publishTransfer(redis: Redis, userId: string, requestId: string, state: 'claimed' | 'sealed' | 'cancelled', now: Date = new Date()): Promise<void> {
+  const env: Envelope = { type: 'transfer.changed', ts: now.toISOString(), payload: { requestId, state } };
+  await redis.publish(eventChannel(userId), JSON.stringify(env));
+}
+
 export async function currentStatus(redis: Redis, userId: string): Promise<string | null> {
   return redis.get(statusKey(userId));
 }

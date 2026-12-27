@@ -11,6 +11,7 @@ import { s256 } from '../idp.js';
 import { cutLive } from '../liveCut.js';
 import { lockUser } from '../password/cut.js';
 import { markFreshLogin } from '../reauth.js';
+import { clearTransfer } from '../vaultTransfer.js';
 import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '../session.js';
 import { closeCutCalls } from '../callCut.js';
 
@@ -62,7 +63,8 @@ export async function issueSession(ctx: AppContext, userId: string, device: Devi
   await cutLive(db, ctx.redis, [...new Set(result.replaced.map((r) => r.userId))]);
   // 같은 사람의 다시 로그인은 닫지 않는다: 앱이 새 토큰을 저장하기 전에 닫히면 옛 갱신 토큰이 거절돼 로그아웃된다.
   await publishSessionCut(ctx.redis, result.replaced.filter((r) => r.userId !== userId).map((r) => r.id));
-  await markFreshLogin(ctx.redis, result.sessionId);
+  await markFreshLogin(ctx.redis, result.sessionId, now());
+  for (const other of new Set(result.replaced.filter((r) => r.userId !== userId).map((r) => r.userId))) await clearTransfer(ctx.redis, other);
   const [user] = await db.select({ id: users.id, name: users.name, onboardingStep: users.onboardingStep }).from(users).where(eq(users.id, userId)).limit(1);
   return {
     accessToken: await signAccessToken(config, userId, result.sessionId, now()),
@@ -153,6 +155,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       // 유예가 지난 뒤 직전 토큰이 또 왔다: 토큰이 새어 나갔을 수 있어 세션을 닫는다.
       await db.update(sessions).set({ revokedAt: at }).where(eq(sessions.id, sid));
       await publishSessionCut(ctx.redis, [sid]);
+      await clearTransfer(ctx.redis, s.userId);
       await cutLive(db, ctx.redis, [s.userId]);
     }
     return bad();
@@ -166,6 +169,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
       if (s?.deviceId) await tx.update(devices).set({ fcmToken: null }).where(and(eq(devices.id, s.deviceId), eq(devices.userId, userId)));
     });
     await publishSessionCut(ctx.redis, [sessionId]);
+    await clearTransfer(ctx.redis, userId);
     await cutLive(db, ctx.redis, [userId]);
     await closeCutCalls(ctx, userId, { only: [sessionId] });
     return reply.status(204).send();

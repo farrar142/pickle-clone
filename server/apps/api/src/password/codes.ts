@@ -168,6 +168,8 @@ export const removedMail = (to: string, removed: string): Mail => ({
   text: `서버 관리자가 피클 계정에서 ${removed} 주소의 로그인을 지웠어요. 다른 방법으로 계속 로그인할 수 있어요.\n\n요청한 적이 없다면 서버 관리자에게 알려 주세요.`,
 });
 
+export const keyTakenMail = (to: string): Mail => noticeMail(to, '새 기기가 보관함 키를 가져갔어요', '새 기기가 피클의 보관함 키를 가져갔어요. 그 기기에서 저장한 비밀번호·카드를 볼 수 있어요.');
+
 export const newDeviceMail = (to: string): Mail => ({
   to,
   subject: '새 기기에서 로그인했어요',

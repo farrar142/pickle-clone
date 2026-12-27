@@ -25,6 +25,9 @@ export const QUEUE_PHONE = 'phone';
 /** 방에 들어갈 통화를 음성 에이전트(`voice` 명령)에 알린다. job id 는 `call-{callId}`. */
 export const QUEUE_VOICE = 'voice';
 
+/** api 가 worker 에게 맡기는 알림. */
+export const QUEUE_NOTICE = 'notice';
+
 /** BullMQ 키 접두사. 시험은 실행마다 다른 값을 쓴다. */
 export const DEFAULT_PREFIX = 'pickle';
 
@@ -100,6 +103,11 @@ export interface VoiceJob {
   userId: string;
 }
 
+export interface NoticeJob {
+  kind: 'vault_transfer';
+  userId: string;
+}
+
 export interface PeerQueues {
   peer: Queue<PeerJob>;
   peerNotify: Queue<PeerNotifyJob>;
@@ -126,6 +134,7 @@ export interface Queues extends PeerQueues {
   automations: Queue<AutomationJob>;
   phone: Queue<PhoneJob>;
   voice: Queue<VoiceJob>;
+  notice: Queue<NoticeJob>;
   /** worker 가 대화 차례에서 작업을 넘길 때 쓴다. */
   computerQueue: {
     enqueue(taskId: string, userId: string): Promise<void>;
@@ -222,6 +231,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
   const automations = new Queue<AutomationJob>(QUEUE_AUTOMATIONS, once);
   const phone = new Queue<PhoneJob>(QUEUE_PHONE, once);
   const voice = new Queue<VoiceJob>(QUEUE_VOICE, once);
+  const notice = new Queue<NoticeJob>(QUEUE_NOTICE, once);
   const peerQueues = createPeerQueues(redis, opts);
   return {
     connect,
@@ -231,6 +241,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
     automations,
     phone,
     voice,
+    notice,
     peer: peerQueues.peer,
     peerNotify: peerQueues.peerNotify,
     peerTransport: peerQueues.peerTransport,
@@ -251,7 +262,7 @@ export function createQueues(redis: Redis, opts: QueueOptions = {}): Queues {
         void (await chat.add('choice-confirm', { kind: 'choice-confirm', userId, messageId, choiceId }, { jobId: `confirm-${messageId}` })),
     },
     close: async () => {
-      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), automations.close(), phone.close(), voice.close(), peerQueues.close()]);
+      await Promise.all([setup.close(), chat.close(), computer.close(), pc.close(), connect.close(), read.close(), sync.close(), schedule.close(), automations.close(), phone.close(), voice.close(), notice.close(), peerQueues.close()]);
     },
   };
 }

@@ -112,6 +112,8 @@ export interface AppDeps {
   /** `voice`·`phone` 큐 생산자. 없으면 버린다. */
   voiceQueue?: Pick<Queues['voice'], 'add'>;
   phoneQueue?: Pick<Queues['phone'], 'add'>;
+  /** `notice` 큐 생산자. 없으면 버린다. */
+  noticeQueue?: Pick<Queues['notice'], 'add'>;
   /** PC 연결의 시간값. 시험에서 당긴다. */
   pcTimings?: Partial<PcTimings>;
   /** 스테이징의 리뷰용 진짜 모델(`openStagingModels`). 운영은 null 이라 경로가 없다. */
@@ -146,6 +148,7 @@ export interface AppContext {
   voiceGateway: VoiceGateway | null;
   voiceQueue: Pick<Queues['voice'], 'add'>;
   phoneQueue: Pick<Queues['phone'], 'add'>;
+  noticeQueue: Pick<Queues['notice'], 'add'>;
   /** `PC_USER_IDS` 가 비면 null. */
   pcHub: PcHub | null;
 }
@@ -179,6 +182,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     voiceGateway: deps.voiceGateway ?? null,
     voiceQueue: deps.voiceQueue ?? { add: async () => undefined as never },
     phoneQueue: deps.phoneQueue ?? { add: async () => undefined as never },
+    noticeQueue: deps.noticeQueue ?? { add: async () => undefined as never },
   } as AppContext;
   const mail = deps.config.password?.mail;
   ctx.mail = mail

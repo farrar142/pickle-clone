@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { and, asc, eq, lte } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
+import { authIdentities, permissionRequests, tasks, vaultCardSites, vaultItems, vaultKeys, vaultOneTime, type DbExecutor } from '@pickle/db';
 import { announcePermissionAnswer, applyVaultAnswerTx, clearPending, markPending, waitNonePending, type VaultAnswer } from '@pickle/events';
 import {
   cardSiteBindBytes,
@@ -23,10 +23,21 @@ import {
 import type { AppContext, VaultAdapters } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
+import { keyTakenMail } from '../password/codes.js';
+import { clientKey } from '../password/limits.js';
 import { RateLimiter } from '../rateLimit.js';
+import { freshLoginAt } from '../reauth.js';
+import { cancelTransfer, claimTransfer, clearTransfer, createTransfer, takeTransfer, uploadTransfer } from '../vaultTransfer.js';
 import { badRequest, isObject, onlyKeys, parseItem, saveItem, updateItem, type VaultOwner } from '../vaultItems.js';
 import { registrableDomain, storedSiteOf } from '../vaultSite.js';
 
+const TRANSFERS_PER_MINUTE = 10;
+/** 옮기기 본문의 상한. */
+const TRANSFER_BODY_LIMIT = 1024;
+const REQUEST_ID = /^[A-Za-z0-9_-]{22}$/;
+/** HPKE `enc` 32바이트와, MK 32바이트에 tag 16바이트를 더한 암호문. */
+const SEALED_ENC = /^[A-Za-z0-9_-]{43}$/;
+const SEALED_CT = /^[A-Za-z0-9_-]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NODE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
@@ -84,7 +95,7 @@ const itemView = (r: typeof vaultItems.$inferSelect): VaultItemView => ({
   updatedAt: r.updatedAt.toISOString(),
 });
 
-type Handler = (o: { userId: string; sessionId: string; vault: VaultAdapters; req: FastifyRequest; body: unknown; params: Record<string, string> }) => Promise<unknown>;
+type Handler = (o: { userId: string; sessionId: string; vault: VaultAdapters; req: FastifyRequest; reply: FastifyReply; body: unknown; params: Record<string, string> }) => Promise<unknown>;
 
 export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { db, redis, now } = ctx;
@@ -97,21 +108,24 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
     challenges: perMinute(VAULT_LIMITS.commandsPerMinute),
     lists: perMinute(VAULT_LIMITS.commandsPerMinute),
     records: perMinute(VAULT_LIMITS.commandsPerMinute),
+    transferCreates: perMinute(TRANSFERS_PER_MINUTE),
+    transferClaims: perMinute(TRANSFERS_PER_MINUTE),
+    transferUploads: perMinute(TRANSFERS_PER_MINUTE),
   };
 
-  const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, limit: RateLimiter | null, handle: Handler) =>
+  const route = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, limit: RateLimiter | null, handle: Handler, bodyLimit = 128 * 1024) =>
     app.route({
       method,
       url,
       preHandler: auth,
-      bodyLimit: 128 * 1024,
+      bodyLimit,
       handler: async (req: FastifyRequest, reply: FastifyReply) => {
         const { userId, sessionId } = req.auth!;
         try {
           if (!ctx.vault) throw new ApiError(404, 'vault_unavailable', '지금은 비밀 보관을 쓸 수 없어요.');
           const wait = limit?.hit(userId) ?? null;
           if (wait !== null) throw new ApiError(429, 'rate_limited', '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.', { retryAfterSeconds: wait }, { 'retry-after': String(wait) });
-          return await handle({ userId, sessionId, vault: ctx.vault, req, body: req.body, params: req.params as Record<string, string> });
+          return await handle({ userId, sessionId, vault: ctx.vault, req, reply, body: req.body, params: req.params as Record<string, string> });
         } catch (e) {
           if (e instanceof ApiError) return sendError(reply, e);
           if (e instanceof VaultError) return sendError(reply, new ApiError(NODE_STATUS[e.code] ?? 400, e.code, '보안 서버가 요청을 처리하지 못했어요.'));
@@ -137,7 +151,7 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
       throw e;
     });
     return {
-      key: key ? { keyId: key.keyId, signPk: key.signPk, logPk: key.logPk, createdAt: key.createdAt.toISOString() } : null,
+      key: key ? { keyId: key.keyId, signPk: key.signPk, logPk: key.logPk, createdAt: key.createdAt.toISOString(), takenBy: key.takenAt ? { model: key.takenByModel ?? '', at: key.takenAt.toISOString() } : null } : null,
       access: { until: key?.accessUntil?.toISOString() ?? null },
       items: items.map(itemView),
       nodes,
@@ -173,11 +187,77 @@ export function registerVaultRoutes(app: FastifyInstance, ctx: AppContext): void
       // 옛 키의 것은 풀 수 없다. 확인한 곳은 항목과 함께 지워진다.
       await tx.delete(vaultItems).where(eq(vaultItems.userId, userId));
       await tx.delete(vaultOneTime).where(eq(vaultOneTime.userId, userId));
-      const content = { keyId, signPk, logPk, accessUntil: null, createdAt: at };
+      const content = { keyId, signPk, logPk, accessUntil: null, takenByModel: null, takenAt: null, createdAt: at };
       await tx.insert(vaultKeys).values({ userId, ...content }).onConflictDoUpdate({ target: vaultKeys.userId, set: content });
     });
+    await clearTransfer(redis, userId);
     return { keyId };
   });
+
+  // 보관함 키 옮기기(명세 13).
+  const gone = () => new ApiError(404, 'transfer_not_found', '옮기기 요청이 끝났어요.');
+  const taken = () => new ApiError(409, 'transfer_claimed', '이미 다른 곳에서 확인한 요청이에요.');
+  const transferId = (params: Record<string, string>) => {
+    if (!REQUEST_ID.test(params.id!)) throw gone();
+    return params.id!;
+  };
+
+  route('POST', '/v1/vault/transfers', limits.transferCreates, async ({ userId, sessionId, req, body }) => {
+    if (!isObject(body) || !onlyKeys(body, ['model'])) throw badRequest();
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!model || model.length > 100) throw badRequest();
+    if (!(await ctx.reauth.isFresh({ userId, sessionId }))) throw new ApiError(403, 'reauth_required', '다시 로그인해 주세요.');
+    if (!(await keyOf(userId))) throw new ApiError(409, 'key_required', '암호화 키가 필요해요.');
+    const made = await createTransfer(redis, userId, now(), { creator: sessionId, model, signedInAt: (await freshLoginAt(redis, sessionId)) ?? now(), network: clientKey(req.ip) });
+    if (made === 'busy') throw new ApiError(409, 'transfer_busy', '다른 기기에서 확인해 주세요.');
+    return { requestId: made.id, expiresAt: new Date(made.expiresAt).toISOString() };
+  }, TRANSFER_BODY_LIMIT);
+
+  route('POST', '/v1/vault/transfers/:id/claim', limits.transferClaims, async ({ userId, sessionId, req, body, params }) => {
+    if (body !== undefined && !(isObject(body) && onlyKeys(body, []))) throw badRequest();
+    const found = await claimTransfer(redis, userId, now(), transferId(params), sessionId);
+    if (found === 'gone') throw gone();
+    if (found === 'taken') throw taken();
+    if (found === 'own') throw new ApiError(403, 'not_allowed', '다른 기기에서 확인해 주세요.');
+    return { model: found.model, signedInAt: new Date(found.signedInAt).toISOString(), differentNetwork: found.network !== clientKey(req.ip) };
+  }, TRANSFER_BODY_LIMIT);
+
+  route('PUT', '/v1/vault/transfers/:id/sealed', limits.transferUploads, async ({ userId, sessionId, reply, body, params }) => {
+    if (!isObject(body) || !onlyKeys(body, ['keyId', 'enc', 'ct'])) throw badRequest();
+    const { keyId, enc, ct } = body;
+    if (typeof keyId !== 'string' || typeof enc !== 'string' || typeof ct !== 'string' || !SEALED_ENC.test(enc) || !SEALED_CT.test(ct)) throw badRequest();
+    const id = transferId(params);
+    if ((await keyOf(userId))?.keyId !== keyId) throw new ApiError(409, 'key_mismatch', '암호화 키가 바뀌었어요.');
+    const result = await uploadTransfer(redis, userId, now(), id, sessionId, { keyId, enc, ct });
+    if (result === 'gone') throw gone();
+    if (result === 'taken') throw taken();
+    return reply.status(204).send();
+  }, TRANSFER_BODY_LIMIT);
+
+  route('GET', '/v1/vault/transfers/:id/sealed', null, async ({ userId, sessionId, reply, params }) => {
+    const found = await takeTransfer(redis, userId, now(), transferId(params), sessionId);
+    if (found === 'gone') throw gone();
+    if ('pending' in found) return reply.status(202).send({ state: found.pending });
+    // 값은 이미 꺼냈다: 알림이 실패해도 돌려준다.
+    await keyTaken(userId, found.sealed.keyId, found.model).catch((e: unknown) => console.error(JSON.stringify({ event: 'transfer_notice_failed', error: (e as Error).name })));
+    void reply.header('cache-control', 'no-store');
+    return found.sealed;
+  });
+
+  route('DELETE', '/v1/vault/transfers/:id', null, async ({ userId, sessionId, reply, params }) => {
+    if (!(await cancelTransfer(redis, userId, now(), transferId(params), sessionId))) throw gone();
+    return reply.status(204).send();
+  });
+
+  /** 금고 화면의 줄을 남기고, 계정의 모든 기기와 이메일에 알린다. */
+  const keyTaken = async (userId: string, keyId: string, model: string) => {
+    await db.update(vaultKeys).set({ takenByModel: model, takenAt: new Date(now()) }).where(and(eq(vaultKeys.userId, userId), eq(vaultKeys.keyId, keyId)));
+    await ctx.noticeQueue.add('vault_transfer', { kind: 'vault_transfer', userId });
+    const mail = ctx.mail;
+    if (!mail) return;
+    const [identity] = await db.select({ email: authIdentities.subject }).from(authIdentities).where(and(eq(authIdentities.userId, userId), eq(authIdentities.provider, 'password'))).limit(1);
+    if (identity && (await mail.reserve('notice'))) setImmediate(() => void mail.deliver(keyTakenMail(identity.email), { purpose: 'notice', userId }));
+  };
 
   route('GET', '/v1/vault/nodes', null, async ({ vault }) => ({ nodes: await nodesOf(vault) }));
 
