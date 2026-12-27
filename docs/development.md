@@ -122,11 +122,11 @@ cd android
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`·`storage`·`ui`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
+아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`·`storage`·`ui`·`protocol`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
 
 ```sh
 cd android
-./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :storage:iosSimulatorArm64Test
+./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :storage:iosSimulatorArm64Test :protocol:iosSimulatorArm64Test
 xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
 ```
 
