@@ -10,7 +10,8 @@ struct iOSApp: App {
         allowLocalHttp: isDebug,
         appVersion: setting("CFBundleShortVersionString"),
         model: UIDevice.current.model,
-        phoneKey: developmentPhoneKey()
+        phoneKey: developmentPhoneKey(),
+        newCallEngine: { LiveKitCallEngine() }
     )
 
     var body: some Scene {

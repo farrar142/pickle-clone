@@ -132,7 +132,7 @@ internal fun CardRow(item: ChatItem, state: ChatState, ui: CardsUi) {
     val snapshot = item.cardId?.let { state.cards[it] } ?: return
     val requestId = ((snapshot.state as? JsonObject)?.get("requestId") as? JsonPrimitive)?.content
     val hold = rememberCardHold(ui.holdMillis)
-    if (ui.vault == null && LocalNotYet.current && bundle.root?.type == SECRET_FORM) {
+    if (ui.vault == null && NotYet.Vault in LocalNotYet.current && bundle.root?.type == SECRET_FORM) {
         NotYetNote(Modifier.padding(horizontal = PickleTheme.spacing.screenHorizontal))
         return
     }

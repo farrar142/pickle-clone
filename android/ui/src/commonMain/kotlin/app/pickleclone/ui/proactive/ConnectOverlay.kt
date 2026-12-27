@@ -1,5 +1,6 @@
 package app.pickleclone.ui.proactive
 
+import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
 import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.BackHandler
@@ -63,7 +64,7 @@ fun ConnectOverlay(vault: Vault?) {
         }
     }
     // 보관함이 없는 앱은 「연결」을 눌러도 열 화면이 없다.
-    if (vault == null && open != null && LocalNotYet.current) {
+    if (vault == null && open != null && NotYet.Vault in LocalNotYet.current) {
         PickleConfirmDialog(stringResource(Res.string.not_yet_ios), confirm = null, onConfirm = {}, onDismiss = flow::close)
     }
     problem?.let {

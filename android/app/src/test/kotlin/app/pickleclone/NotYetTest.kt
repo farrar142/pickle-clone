@@ -13,6 +13,7 @@ import app.pickleclone.protocol.ChatState
 import app.pickleclone.protocol.ViewerState
 import app.pickleclone.ui.ChatHomeScreen
 import app.pickleclone.ui.LocalNotYet
+import app.pickleclone.ui.NotYet
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +30,7 @@ class NotYetTest {
     private val doc = Artifact("a1", "t1", "맛집.md", "text/markdown", 512, "2026-12-02T00:00:00Z")
 
     private fun show(content: @Composable () -> Unit) = rule.setContent {
-        PickleTheme { CompositionLocalProvider(LocalNotYet provides true, content) }
+        PickleTheme { CompositionLocalProvider(LocalNotYet provides NotYet.entries.toSet(), content) }
     }
 
     private fun home(viewer: ViewerState? = null) = show {

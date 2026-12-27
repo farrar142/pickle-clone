@@ -38,7 +38,7 @@ graph TD
 | ui | 화면·`AppController` | 안드로이드 API 를 직접 쓰는 화면, live 주소 해석(OkHttp) | live 주소 해석(Foundation) |
 | app / iosApp | | 매니페스트·서비스·푸시 | 생명 주기·Swift 구현 |
 
-`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인까지 된다. 보관함·알림·직접 조작·통화·연락처·PC 는 아직 조립하지 않는다. 앱은 `LocalNotYet` 을 켜서 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
+`iosApp` 은 저장소 루트의 Xcode 프로젝트다. `PickleShared` 프레임워크는 `ui` 가 만들고 `interpreter` 를 함께 내보낸다. 아이폰의 글자 속성은 시스템 ICU 로 읽는다. 안드로이드의 `PickleApp` 에 해당하는 조립은 `ui` 의 `iosMain`(`IosApp`)에 있고, Swift 셸은 빌드 설정의 `PICKLE_SERVER_URL`·`PICKLE_APP_SCHEME` 을 넘긴다. 루트 화면은 안드로이드와 같은 `PickleRoot` 이고 대화·카드·승인·통화까지 된다. 통화는 앱이 떠 있을 때만 받고, 통화 중에 뒤로 가거나 화면이 꺼지면 오디오 배경 모드가 잇는다. 보관함·알림·직접 조작·연락처·PC 는 아직 조립하지 않는다. 앱은 `LocalNotYet` 에 그 기능을 넣어 그리로 들어가는 길을 감추거나 「아이폰에서는 아직 쓸 수 없어요」로 답한다. 원격 푸시가 없어 알림 권한은 묻지 않는다.
 
 `app` 은 안드로이드 앱 모듈로 남는다. applicationId, 서명, 컴포넌트 클래스가 여기 있다. `MainActivity` 와 컴포넌트 클래스는 `app` 에서 옮기지 않는다.
 
@@ -487,7 +487,7 @@ App Store 에 낼 때의 일: 앱 안 계정 삭제([심사 지침 5.1.1(v)](htt
 ## CI
 
 - `android/build.gradle.kts` 의 `prCheck`·`releaseLint` 는 모듈에 알려진 이름의 lint·테스트 태스크가 없으면 실패한다. KMP 모듈의 태스크 이름(`testAndroidHostTest`, `lintAndroidMain`)을 더한다.
-- `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다.
+- `ios` 잡을 새로 두고 GitHub 의 표준 macOS 러너에서 돌린다. libcrypto 빌드, 시뮬레이터용 컴파일, `iosSimulatorArm64Test`, `xcodebuild` 를 차례로 한다(`xcodebuild` 는 `iosApp` 이 생기는 2단계부터). Kotlin/Native 도구, Gradle, libcrypto 를 캐시한다. 의존 라이브러리의 정적 캐시(`~/.konan`)는 main 의 `app-cache` 가 프레임워크 링크까지 해서 채우고, 키는 `libs.versions.toml` 과 빌드 파일이다.
 - `pr-check.yml` 의 필요한 잡과 결과 판정, 변경 분류 스크립트, 통과 기록, `release.yml`, `app-cache.yml` 의 경로에 `crypto`·`ui`·`iosApp` 을 더한다.
 - `ui` 의 iOS 테스트는 만들지 않는 것이 기본이다. Compose 까지 묶는 테스트 바이너리의 K/N 링크가 2~4분 든다. 화면이 아닌 로직은 `protocol`·`vault` 같은 아래 모듈에 두고 거기서 테스트한다. `ui/src` 에 공통·iOS 테스트 소스가 없으면 링크와 실행을 건너뛰고, 생기면 다시 돌린다.
 - macOS 잡이 `app` 잡보다 길면 PR 시간이 늘어난다. 2단계에서 잰 `ios` 잡은 캐시가 없을 때 13분, 있을 때 4–8분이고 상한은 20분이다. `app` 잡은 캐시 없이 9분으로 2단계 전(6–9분)과 같은 범위다.
