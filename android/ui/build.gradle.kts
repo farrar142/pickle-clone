@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// 붙여 넣기 가짜(명세 13)는 Xcode 의 Debug 구성에서만 프레임워크에 넣는다.
+val pasteFake = providers.environmentVariable("CONFIGURATION").orNull == "Debug"
+
 kotlin {
     jvmToolchain(17)
 
@@ -37,6 +40,14 @@ kotlin {
             api(project(":protocol"))
             implementation(project(":crypto"))
             implementation(project(":interpreter"))
+        }
+        iosMain {
+            if (pasteFake) {
+                kotlin.srcDir("src/paste/kotlin")
+                kotlin.srcDir("src/iosDebug/kotlin")
+            } else {
+                kotlin.srcDir("src/iosRelease/kotlin")
+            }
         }
         iosMain.dependencies {
             api(project(":interpreter"))

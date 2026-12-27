@@ -302,7 +302,7 @@ stateDiagram-v2
 
 키를 옮기지 않고 「새 키 만들기」를 고르면 지금처럼 저장한 로그인·카드·비밀 정보가 모두 지워지고, 예전 기록을 읽을 수 없고, 연결한 서비스를 다시 연결해야 한다고 경고한 뒤 확인과 다시 로그인을 받는다([03 §2](03-vault.md)). 다른 기기는 「키가 달라요」가 된다.
 
-키를 가진 쪽에는 카메라가 필요하다. 시뮬레이터에는 카메라와 블루투스 확인이 없어, 두 방향을 모두 확인하려고 QR 내용을 붙여 넣는 입력과 가짜 `ProximityLink`(challenge·proof 를 글로 복사해 붙여 넣는다)를 `app/src/debug` 와 `iosApp` 의 Debug 구성에만 둔다. 암호 절차는 진짜 구현과 같다. 안드로이드 debug 빌드는 앱에서 로그인한 뒤 `adb shell am start -n <패키지>/app.pickleclone.debug.TransferPasteActivity` 로 연다. 두 방향 확인은 두 화면의 글을 나르는 스크립트로 한다. 블루투스 실패 테스트는 가짜 구현에 꺼짐·권한 거절·위치 꺼짐·미지원·30초 초과·틀린 proof 를 넣어 화면과 요청 상태를 본다. `ProximityLink` 테스트에는 작은 MTU 를 넣는다. 둘 다 릴리스 산출물에 없는지 테스트로 확인하고, 스테이징에 올리는 빌드가 debug 가 아닌지 확인한다.
+키를 가진 쪽에는 카메라가 필요하다. 시뮬레이터에는 카메라와 블루투스 확인이 없어, 두 방향을 모두 확인하려고 QR 내용을 붙여 넣는 입력과 가짜 `ProximityLink`(challenge·proof 를 글로 복사해 붙여 넣는다)를 `app/src/debug` 와 `iosApp` 의 Debug 구성에만 둔다. 암호 절차는 진짜 구현과 같다. 안드로이드 debug 빌드는 앱에서 로그인한 뒤 `adb shell am start -n <패키지>/app.pickleclone.debug.TransferPasteActivity` 로 연다. 아이폰은 Debug 구성의 앱을 실행 인자 `-PickleTransferPaste` 로 띄운다. 두 방향 확인은 두 화면의 글을 나르는 스크립트로 한다. 블루투스 실패 테스트는 가짜 구현에 꺼짐·권한 거절·위치 꺼짐·미지원·30초 초과·틀린 proof 를 넣어 화면과 요청 상태를 본다. `ProximityLink` 테스트에는 작은 MTU 를 넣는다. 둘 다 릴리스 산출물에 없는지 테스트로 확인하고, 스테이징에 올리는 빌드가 debug 가 아닌지 확인한다.
 
 | 블루투스 확인을 돌리는 곳 | 되는 것 |
 |---|---|
