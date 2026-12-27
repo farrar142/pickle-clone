@@ -1,0 +1,17 @@
+{
+  "private_key": "unQ_c4c6NYhPeKYFtWLgu_a-FjtuSrOyMIL2E8Hr42o",
+  "public_key": "T3htdxI49P5zrA5IA2aOKwtuHt1kVOzHtLTWSNzcEkk",
+  "request_id": "tr-fake-request",
+  "user_id": "user-fake",
+  "key_id": "0011223344556677",
+  "secret": "tkOtOFS6kILJ3Rj35Umarw",
+  "master_key": "RQX1n3SD5aqXNdyzf6v3EdW3ZykMlEfrw_9Gg72SpZU",
+  "challenge_seed": "8f-eQFYbxQjtNkWmN0O32hDXMIoEageMVV0tne-RMGo",
+  "seal_seed": "rOBA08YYhncEs1WyuZD9_PQWHEr5X92KdNT85CZcxw0",
+  "qr": "pickle.vault.transfer\n1\ntr-fake-request\nuser-fake\nT3htdxI49P5zrA5IA2aOKwtuHt1kVOzHtLTWSNzcEkk",
+  "service_uuid": "cec3264d-1f2b-0665-e82c-5bc79fbd5637",
+  "challenge": "hwScgyPKOGio5tSIry8Wh21pYXKVMCtbiDwppqiPbUF_FH2DsiuQOmccROZGMY-ybGAdgLp7fL80vC2Cf45IcA",
+  "proof": "_ZNUN_ZQlO_JWU9uBh1sNQ",
+  "sealed_enc": "LOeylmxQoU9MGse6vNca0Yhz3ExL1YPVUrv-FqeaPWw",
+  "sealed_ct": "w8E1kB1QwYVxOZnp7Y5yTsQPPhgpn1bOcSXK8Lg-NwZf_RgH5OH4wWJfJl3DdoIr"
+}

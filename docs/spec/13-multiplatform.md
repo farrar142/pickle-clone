@@ -263,7 +263,7 @@ stateDiagram-v2
 | QR | UTF-8 다섯 줄: `pickle.vault.transfer`, 판 번호 `1`, 요청 id, 사용자 id, 공개 키. URL 이 아니다(카메라 앱·딥링크가 열지 않는다) |
 | 공개 키 | 32바이트의 base64url. 다르면 거절한다 |
 
-두 플랫폼이 같은 벡터로 바이트까지 같은지 확인한다.
+두 플랫폼이 같은 벡터(`schema/fixtures/vault/transfer.json`)로 바이트까지 같은지 확인한다. 형식은 `vault` 의 `VaultTransfer`·`TransferQr`, 어댑터 `ProximityLink` 와 두 플랫폼 구현도 `vault` 에 있다.
 
 ### 알림과 표시
 

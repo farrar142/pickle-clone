@@ -32,6 +32,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":crypto"))
             api(libs.kotlinx.serialization.json)
+            api(libs.kotlinx.coroutines.core)
         }
         androidMain.dependencies {
             implementation(libs.bouncycastle)
@@ -39,6 +40,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
@@ -92,6 +94,7 @@ val schemaFixtures = rootProject.layout.projectDirectory.dir("../schema/fixtures
 extra["vectorFiles"] = mapOf(
     "UPSTREAM_JSON" to (givenVectors?.let(::file) ?: upstreamVectors.get().asFile),
     "BIND_JSON" to schemaFixtures.file("bind.json").asFile,
+    "TRANSFER_JSON" to schemaFixtures.file("transfer.json").asFile,
 )
 extra["vectorPackage"] = "app.pickleclone.vault"
 apply(from = rootProject.file("gradle/vectors.gradle.kts"))
