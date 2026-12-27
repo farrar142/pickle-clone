@@ -2,8 +2,12 @@ package app.pickleclone.vault
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /*
@@ -54,11 +58,17 @@ class ProximityService(challenge: ByteArray, private val accepts: (ByteArray) ->
     /** `offset` 부터의 나머지. 길이를 넘으면 `null`(`invalidOffset`). 나눠 읽는 마지막은 빈 배열이다. */
     fun read(offset: Int): ByteArray? = if (offset in 0..challenge.size) challenge.copyOfRange(offset, challenge.size) else null
 
-    /** 맞는 proof 를 `offset` 0 에 16바이트 한 번에 쓴 것만 받는다. */
-    fun write(offset: Int, value: ByteArray): Boolean {
-        if (offset != 0 || value.size != VaultTransfer.PROOF_BYTES || !accepts(value)) return false
-        verified.complete(Unit)
-        return true
+    internal val isVerified get() = verified.isCompleted
+
+    /**
+     * 맞는 proof 를 `offset` 0 에 16바이트 한 번에 쓴 것만 받는다. [respond] 로 상대에게 답을 보낸 뒤에
+     * 확인을 끝낸다(확인이 끝나면 광고와 서비스를 내린다).
+     */
+    fun write(offset: Int, value: ByteArray, respond: (accepted: Boolean) -> Unit): Boolean {
+        val accepted = offset == 0 && value.size == VaultTransfer.PROOF_BYTES && accepts(value)
+        respond(accepted)
+        if (accepted) verified.complete(Unit)
+        return accepted
     }
 
     suspend fun awaitVerified() = verified.await()
@@ -107,7 +117,28 @@ suspend fun ProximityLink.proveNearby(keys: TransferKeyPair, requestId: String, 
 
 /** 플랫폼 구현이 연결한 상대. [close] 가 끊는다. */
 internal interface ProximityConnection : ProximityPeer {
-    fun close()
+    /** 끊는다. 플랫폼이 끊김을 알려 주면 그것까지 기다린다. */
+    suspend fun close()
+}
+
+/** 시작한 뒤의 실패(블루투스 꺼짐)가 [failure] 로 오면 [block] 을 멈추고 던진다. */
+internal suspend fun <T> untilFailure(failure: Deferred<ProximityException>, block: suspend () -> T): T = coroutineScope {
+    val work = async { block() }
+    select {
+        failure.onAwait {
+            work.cancel()
+            throw it
+        }
+        work.onAwait { it }
+    }
+}
+
+/** 끊김 알림을 기다리는 시간. */
+internal const val PROXIMITY_DISCONNECT_TIMEOUT_MS = 1_000L
+
+/** 끊김 알림을 받고 돌아온다. 오지 않으면 잠시 뒤에 넘어가고, 취소되는 중에도 기다린다. */
+internal suspend fun awaitDisconnected(disconnected: Deferred<Unit>) {
+    withContext(NonCancellable) { withTimeoutOrNull(PROXIMITY_DISCONNECT_TIMEOUT_MS) { disconnected.await() } }
 }
 
 /** 연결·읽기·쓰기가 멈춘 상대를 버리는 시간. */
