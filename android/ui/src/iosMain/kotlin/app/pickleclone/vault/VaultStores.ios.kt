@@ -38,13 +38,14 @@ class IosPendingKeyStore(private val file: FileStore) : PendingKeyStore {
 
     override var pending: PendingKey?
         get() {
-            val (userId, at) = file.getAll(listOf(USER, AT))
-            return userId?.let { PendingKey(it, at?.toLongOrNull() ?: 0) }
+            val (userId, at, receive) = file.getAll(listOf(USER, AT, RECEIVE))
+            return userId?.let { PendingKey(it, at?.toLongOrNull() ?: 0, receive == "true") }
         }
-        set(value) = file.edit(mapOf(USER to value?.userId, AT to value?.atMs?.toString()))
+        set(value) = file.edit(mapOf(USER to value?.userId, AT to value?.atMs?.toString(), RECEIVE to value?.receive?.toString()))
 
     private companion object {
         const val USER = "userId"
         const val AT = "atMs"
+        const val RECEIVE = "receive"
     }
 }
