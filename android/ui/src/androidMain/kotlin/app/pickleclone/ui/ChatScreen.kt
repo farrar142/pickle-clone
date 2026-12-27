@@ -55,7 +55,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /** 채팅 탭: 대화 상단·말풍선 목록·입력창. 다른 기능의 화면은 부르는 쪽이 슬롯으로 넣는다. */
 @Composable
-internal fun ChatTab(
+fun ChatTab(
     pickleName: String?,
     state: ChatState,
     draft: String,

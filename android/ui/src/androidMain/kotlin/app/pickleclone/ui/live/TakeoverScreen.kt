@@ -4,7 +4,7 @@ import org.jetbrains.compose.resources.stringResource
 import android.content.ClipboardManager
 import android.content.Context
 import android.view.inputmethod.InputMethodManager
-import androidx.activity.compose.BackHandler
+import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -106,7 +106,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.StringResource
 
-internal const val LIVE_SURFACE_TAG = "live-surface"
+const val LIVE_SURFACE_TAG = "live-surface"
 
 /** 직접 조작 화면을 채팅 위에 덮는다. 떠난 동안에는 WebView 만 붙들고 아무것도 그리지 않는다. */
 @Composable
@@ -295,7 +295,7 @@ private fun HostName(host: String) {
 }
 
 /** [fits] 할 때까지 앞에서 덜어 낸다. 끝은 늘 남는다. */
-internal fun keepEnd(host: String, fits: (String) -> Boolean): String {
+fun keepEnd(host: String, fits: (String) -> Boolean): String {
     if (fits(host)) return host
     var low = 1
     var high = host.length - 1
@@ -308,7 +308,7 @@ internal fun keepEnd(host: String, fits: (String) -> Boolean): String {
 }
 
 /** 긴 주소가 숫자나 이름 중간이 아니라 `.`·`:` 앞에서 나뉘게 폭 없는 줄바꿈 자리를 둔다. */
-internal fun breakable(host: String): String = host.replace(Regex("[.:]"), "\u200B$0")
+fun breakable(host: String): String = host.replace(Regex("[.:]"), "\u200B$0")
 
 internal const val SOON_SECONDS = 60L
 

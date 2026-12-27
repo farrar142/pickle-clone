@@ -134,7 +134,7 @@ internal fun configureLiveWebView(web: WebView, allowed: (String) -> Boolean, en
     }
 }
 
-internal class LiveWebClient(private val allowed: (String) -> Boolean, private val lost: () -> Unit, private val gone: () -> Unit) : WebViewClient() {
+class LiveWebClient(private val allowed: (String) -> Boolean, private val lost: () -> Unit, private val gone: () -> Unit) : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = !allowed(request.url.toString())
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
