@@ -10,11 +10,11 @@ import app.pickleclone.ui.resources.Res
 import app.pickleclone.ui.resources.not_yet_ios
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * 보관함·알림·직접 조작·파일 보기가 아직 없는 앱(지금의 아이폰)이면 true.
- * 그 자리로 들어가는 길은 감추거나 [NotYetNote] 로 답한다.
- */
-val LocalNotYet = staticCompositionLocalOf { false }
+/** 아직 조립하지 않은 기능. 그리로 들어가는 길을 감추거나 [NotYetNote] 로 답한다. */
+enum class NotYet { Vault, Notifications, Takeover, Files, Contacts, Pc }
+
+/** 앱에 아직 없는 기능. 기본은 비어 있다. */
+val LocalNotYet = staticCompositionLocalOf { emptySet<NotYet>() }
 
 @Composable
 internal fun NotYetNote(modifier: Modifier = Modifier) {

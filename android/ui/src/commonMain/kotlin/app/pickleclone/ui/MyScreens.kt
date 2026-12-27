@@ -141,8 +141,13 @@ private val PEER_PAGES = setOf(MyPage.Never, MyPage.Facts, MyPage.Blocked)
 /** 서버가 아직 주지 않으면 줄 자체를 숨기는 것(기능이 없던 때의 목록에 없던 줄). */
 private val HIDDEN_UNTIL_READY = setOf(MyPage.Never, MyPage.Facts, MyPage.Pcs)
 
-/** [LocalNotYet] 인 앱이 줄째 감추는 것. 알림은 원격 푸시가 없어 받지 못한다. */
-private val NOT_YET_PAGES = VAULT_PAGES + setOf(MyPage.Notifications, MyPage.Blocked)
+/** 그 기능이 [LocalNotYet] 에 있으면 줄째 감춘다. 알림은 원격 푸시가 없어 받지 못한다. */
+private fun needs(page: MyPage): NotYet? = when (page) {
+    in VAULT_PAGES -> NotYet.Vault
+    MyPage.Notifications -> NotYet.Notifications
+    MyPage.Blocked -> NotYet.Contacts
+    else -> null
+}
 
 /** 알림 설정 화면이 쓰는 서버 읽기·쓰기. `load` 는 못 받으면 null, `save` 는 저장됐으면 true. */
 class NotificationSetting(
@@ -302,7 +307,7 @@ private fun MyList(hasVault: Boolean, peerPages: Set<MyPage>, onOpen: (MyPage) -
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             for ((section, all) in MY_SECTIONS) {
                 val rows = all.filterNot { (_, row) ->
-                    (notYet && row in NOT_YET_PAGES) || (row in HIDDEN_UNTIL_READY && row !in peerPages)
+                    needs(row) in notYet || (row in HIDDEN_UNTIL_READY && row !in peerPages)
                 }
                 if (rows.isEmpty()) continue
                 SectionTitle(stringResource(section))

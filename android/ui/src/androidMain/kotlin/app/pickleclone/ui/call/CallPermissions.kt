@@ -45,3 +45,16 @@ actual fun rememberStartCall(): ((String) -> Unit)? {
         }
     }
 }
+
+@Composable
+actual fun rememberMicAccess(onResult: (granted: Boolean, blocked: Boolean) -> Unit): MicAccess {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onResult(it, !it && context.micBlocked()) }
+    return object : MicAccess {
+        override fun granted() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+        override fun request() = ask.launch(Manifest.permission.RECORD_AUDIO)
+
+        override fun openSettings() = context.openAppSettings()
+    }
+}

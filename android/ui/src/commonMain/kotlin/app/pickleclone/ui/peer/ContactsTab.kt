@@ -1,5 +1,6 @@
 package app.pickleclone.ui.peer
 
+import app.pickleclone.ui.NotYet
 import app.pickleclone.ui.resources.not_yet_ios
 import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.ui.BackHandler
@@ -55,7 +56,7 @@ private const val ERRAND = "errand:"
 /** 연락처 탭(명세 05 §10). 서버에 연락처 주소가 아직 없으면 「준비 중이에요」. */
 @Composable
 fun ContactsTab(title: StringResource) {
-    val ui = LocalContacts.current ?: return EmptyState(title, if (LocalNotYet.current) Res.string.not_yet_ios else Res.string.empty_contacts)
+    val ui = LocalContacts.current ?: return EmptyState(title, if (NotYet.Contacts in LocalNotYet.current) Res.string.not_yet_ios else Res.string.empty_contacts)
     val screens = LocalPeerTalkScreens.current
     val guard = LocalLeaveGuard.current
     var stack by rememberSaveable { mutableStateOf(ArrayList<String>()) }

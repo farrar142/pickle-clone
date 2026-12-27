@@ -1,6 +1,5 @@
 package app.pickleclone
 
-import app.pickleclone.ui.LocalNotYet
 import app.pickleclone.protocol.parseServerEvent
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -403,7 +402,7 @@ class PhoneCallCardTest {
     @org.junit.After
     fun down() = server.shutdown()
 
-    private fun show(status: String, statusText: String? = null, file: String = "phone-call-card-2", notYet: Boolean = false) {
+    private fun show(status: String, statusText: String? = null, file: String = "phone-call-card-2") {
         harness.store.save(StoredSession("access", "refresh", "u1"))
         val bundle = parseBundle(java.io.File(System.getProperty("pickle.fixtures"), "bundles/$file.bundle.json").readText())!!
         val state = buildJsonObject {
@@ -413,7 +412,7 @@ class PhoneCallCardTest {
         }.toValue()
         rule.setContent {
             PickleTheme {
-                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive), LocalNotYet provides notYet) {
+                CompositionLocalProvider(LocalProactive provides ProactiveUi(server = proactive)) {
                     proactiveCardFor("phone-call-card")!!(ProactiveCard(bundle, state, "2026-01-01T00:00:00.000Z") { true })
                 }
             }
@@ -446,14 +445,6 @@ class PhoneCallCardTest {
         server.on("POST", "/v1/actions/a1/dismiss", "", 204)
         show("open")
         tap("걸지 않기", "/v1/actions/a1/dismiss")
-    }
-
-    @Test
-    fun 받을_화면이_없는_아이폰은_걸지_않고_까닭을_답한다() {
-        show("open", notYet = true)
-        rule.onNodeWithText("연습 전화 걸기").performClick()
-        rule.onNodeWithText("아이폰에서는 아직 쓸 수 없어요").assertExists()
-        assertEquals(0, server.count("/v1/actions/a1/approve"))
     }
 
     @Test

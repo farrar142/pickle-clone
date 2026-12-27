@@ -45,7 +45,7 @@
 | 직접 조작(작업 컴퓨터 화면을 넘겨받기) | 됨 | [직접 조작](docs/operations.md#직접-조작). 브라우저로 live 화면을 열어 확인했다 |
 | 통화와 연습 전화 | 됨 | 음성 인식·합성은 서버의 CPU 가 한다([음성 게이트웨이](voice-gateway/README.md)). 전화 대행은 **연습 전화**뿐이다 |
 
-아직 없는 것: 아이폰 앱의 보관함·알림·통화·연락처·PC(대화까지는 시뮬레이터에서 된다. 설정은 [아이폰 앱](docs/keys.md#아이폰-앱)), 실제 전화 걸기, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 화면 및 디자인, 홈 화면 위젯, 언어 등).
+아직 없는 것: 아이폰 앱의 보관함·알림·연락처·PC(대화와 통화까지는 시뮬레이터에서 된다. 설정은 [아이폰 앱](docs/keys.md#아이폰-앱)), 실제 전화 걸기, 앱의 「나의 피클」에 「준비 중」으로 적힌 것(사용량 한도, 화면 및 디자인, 홈 화면 위젯, 언어 등).
 
 개발·테스트 환경에는 실제 사이트 대신 쓰는 **테스트용 쇼핑몰**과 mock 로그인·스텁 모델이 있다. 실제 결제도 외부 요청도 일어나지 않는다([개발 문서](docs/development.md)).
 
@@ -117,7 +117,7 @@ sequenceDiagram
 | 폴더 | 역할 | 기술 |
 |---|---|---|
 | `android/` | 앱. 서버가 내려 주는 카드를 해석해 그린다 | Kotlin, Compose Multiplatform |
-| `iosApp/` | 아이폰 앱. 지금은 시뮬레이터에서 로그인·온보딩·대화·카드·승인까지 된다 | Swift, Compose Multiplatform |
+| `iosApp/` | 아이폰 앱. 지금은 시뮬레이터에서 로그인·온보딩·대화·카드·승인·통화까지 된다 | Swift, Compose Multiplatform |
 | `server/apps/api` | 로그인, 메시지 받기, 실시간 전송 | TypeScript, Fastify, WebSocket |
 | `server/apps/worker` | 대화 차례, 작업 그래프, 예약·자동화, 모델 호출 | LangGraph, BullMQ, Vercel AI SDK |
 | `server/apps/worker/src/voice` | 통화의 음성 에이전트(`voice` 컨테이너) | LiveKit |
