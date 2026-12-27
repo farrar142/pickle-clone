@@ -122,11 +122,11 @@ cd android
 adb install -r app/build/outputs/apk/prod/debug/app-prod-debug.apk
 ```
 
-아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
+아이폰용 공통 코드(`crypto`·`vault`·`designsystem`·`interpreter`·`storage`·`ui`)와 `iosApp` 은 Apple Silicon Mac 과 Xcode 가 있어야 테스트한다.
 
 ```sh
 cd android
-./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :storage:iosSimulatorArm64Test
+./gradlew :crypto:iosSimulatorArm64Test :vault:iosSimulatorArm64Test :designsystem:iosSimulatorArm64Test :interpreter:iosSimulatorArm64Test :ui:iosSimulatorArm64Test :storage:iosSimulatorArm64Test
 xcodebuild -project ../iosApp/iosApp.xcodeproj -target iosApp -sdk iphonesimulator -configuration Debug ARCHS=arm64 build
 ```
 
@@ -198,7 +198,7 @@ worker 의 env 와 알아듣는 말은 [dev-llm.md](dev-llm.md).
 | `server/apps/api` | HTTP·WebSocket 서버 |
 | `server/packages/db` | Drizzle 스키마·마이그레이션·`appendEvent` |
 | `server/packages/protocol` | 서버 주도 UI 식 해석기·번들 검증기·이벤트 타입 |
-| `android/` | Kotlin·Compose 앱: `app`·`protocol`·`interpreter`(번들 해석·렌더, KMP)·`designsystem`(토큰·컴포넌트, KMP)·`storage`·`vault`(보관함, KMP)·`crypto`(암호 어댑터, KMP) |
+| `android/` | Kotlin·Compose 앱: `app`·`protocol`·`interpreter`(번들 해석·렌더, KMP)·`designsystem`(토큰·컴포넌트, KMP)·`storage`(KMP)·`ui`(화면과 화면 상태, KMP)·`vault`(보관함, KMP)·`crypto`(암호 어댑터, KMP) |
 | `iosApp/` | 아이폰 앱(Xcode 프로젝트, Swift 셸) |
 | `schema/` | UI 번들·이벤트 JSON Schema와 공용 fixtures |
 | `deploy/`, `docker-compose.prod.yml`·`docker-compose.live.yml`, `Jenkinsfile` | 운영 배포 |
