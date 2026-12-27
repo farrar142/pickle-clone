@@ -2,7 +2,7 @@
 // 모든 조회·갱신은 `user_id` 로 가려 남의 전화는 없는 것(404)이다.
 import { and, asc, desc, eq, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
+import { calls, phoneCalls, phoneLines, phoneQuestions, type DbExecutor } from '@pickle/db';
 import { closeCall, closePhoneAction, lockPhoneAction, patchPhoneQuestionCard, publishEnvelope, publishEvent, type Envelope } from '@pickle/events';
 import { type CallJoinResponse, type PhoneCallDetail, type WirePhoneCall } from '@pickle/protocol';
 import { userIdentity } from '@pickle/voice';
@@ -10,6 +10,7 @@ import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
 import { ApiError, sendError } from '../http.js';
 import { answerRing } from '../phoneRing.js';
+import { holdSession, signedOut } from '../callCut.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 100;
@@ -150,10 +151,19 @@ export function registerPhoneCallRoutes(app: FastifyInstance, ctx: AppContext): 
     return reply.status(204).send();
   });
 
-  route('POST', '/v1/phone-calls/:id/pick-up', async (_req, _reply, userId, id): Promise<CallJoinResponse> => {
+  route('POST', '/v1/phone-calls/:id/pick-up', async (req, _reply, userId, id): Promise<CallJoinResponse> => {
     if (!on()) throw notFound();
     await own(db, userId, id);
     const callId = await answerRing(ctx, userId, id, 'active');
+    const held = await db.transaction(async (tx) => {
+      if (!(await holdSession(tx, req.auth!.sessionId))) return false;
+      await tx.update(calls).set({ sessionId: req.auth!.sessionId }).where(eq(calls.id, callId));
+      return true;
+    });
+    if (!held) {
+      await closeCall({ db, redis, rooms }, callId, 'user', now());
+      throw signedOut();
+    }
     return { callId, url: ctx.calls.livekit!.publicUrl, token: await rooms!.token(callId, userIdentity(userId)) };
   });
 

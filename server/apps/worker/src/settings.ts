@@ -1,4 +1,4 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { AUTONOMY_NOTICES, autonomyName, isBlanketDelegation, parseLevelInput, parseRuleInput, PERMISSION_RULE_LIMIT, SET_AUTONOMY_LEVEL, SET_PERMISSION_RULE, type AgentCall } from '@pickle/agent';
 import { permissionRules, users, type Db } from '@pickle/db';
@@ -15,15 +15,22 @@ export interface SettingResult {
   answersAll?: boolean;
 }
 
+/** 지금 쓰는 예외. 비밀번호를 다시 정해 멈춘 것은 뺀다(명세 09 §5). */
 export const listRules = (db: Pick<Db, 'select'>, userId: string): Promise<Array<{ no: number; text: string }>> =>
-  db.select({ no: permissionRules.no, text: permissionRules.text }).from(permissionRules).where(eq(permissionRules.userId, userId)).orderBy(asc(permissionRules.no));
+  db.select({ no: permissionRules.no, text: permissionRules.text }).from(permissionRules).where(and(eq(permissionRules.userId, userId), isNull(permissionRules.pausedAt))).orderBy(asc(permissionRules.no));
 
 /** 번호는 사용자별 `max(no)+1`. 사용자 행을 잠가 동시 추가가 같은 번호·20개 초과를 만들지 않는다. 같은 글은 새로 만들지 않는다. */
 export async function addRule(db: Db, userId: string, text: string, marks: Marks = NO_MARKS): Promise<'ok' | 'full'> {
   return db.transaction(async (tx) => {
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
-    const rules = await listRules(tx, userId);
-    if (rules.some((r) => r.text === text)) return 'ok';
+    // 번호와 한도는 멈춘 것까지 센다.
+    const rules = await tx.select().from(permissionRules).where(eq(permissionRules.userId, userId)).orderBy(asc(permissionRules.no));
+    const same = rules.find((r) => r.text === text);
+    if (same) {
+      // 사용자가 같은 말을 다시 했으면 멈춘 것을 켠다. 표시는 이번 말의 것이다.
+      if (same.pausedAt) await tx.update(permissionRules).set({ pausedAt: null, ...markColumns(marks) }).where(eq(permissionRules.id, same.id));
+      return 'ok';
+    }
     if (rules.length >= PERMISSION_RULE_LIMIT) return 'full';
     await tx.insert(permissionRules).values({ userId, no: (rules.at(-1)?.no ?? 0) + 1, text, ...markColumns(marks) });
     return 'ok';

@@ -1,21 +1,27 @@
 import { and, eq, max } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { authIdentities, devices, users, type Db } from '@pickle/db';
-import { dropSavedRecoveryCodes, newOperatorCode } from './codes.js';
-import { announceSignInCut, cutSignIns } from './cut.js';
+import { closeSessionCalls, type CallDeps } from '@pickle/events';
+import type { MailSender } from '../mail/sender.js';
+import { dropSavedRecoveryCodes, newOperatorCode, removedMail } from './codes.js';
+import { announceSignInCut, cutSignIns, removeEmailLogin } from './cut.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const USAGE = '사용: account list | account recover <이메일> | account logout <id>';
+const USAGE = '사용: account list | account recover <이메일> | account logout <id> | account remove-email <이메일>';
 
 export interface AccountDeps {
   db: Db;
   redis: Redis;
   now: () => number;
   print: (line: string) => void;
+  /** 통화가 켜진 배포만. 끊은 세션의 통화 방을 지운다. */
+  rooms?: CallDeps['rooms'];
+  /** 메일을 설정한 배포만. */
+  mail?: Pick<MailSender, 'send'>;
 }
 
 /** 서버 컴퓨터에서 돌리는 계정 명령(명세 09 §9). 네트워크 API 는 만들지 않는다. 돌려주는 값은 종료 코드. */
-export async function runAccount(args: string[], { db, redis, now, print }: AccountDeps): Promise<number> {
+export async function runAccount(args: string[], { db, redis, now, print, rooms, mail }: AccountDeps): Promise<number> {
   const [command, arg] = args.filter((a) => a !== '--');
   if (command === 'list') {
     const rows = await db
@@ -62,7 +68,39 @@ export async function runAccount(args: string[], { db, redis, now, print }: Acco
       return cut;
     });
     await announceSignInCut(db, redis, user.id, ids);
+    await closeSessionCalls({ db, redis, rooms }, user.id, 'all', now());
     print(`세션 ${ids.length}개를 끊었다.`);
+    return 0;
+  }
+  if (command === 'remove-email' && arg) {
+    const email = arg.trim().toLowerCase();
+    const [found] = await db
+      .select({ userId: authIdentities.userId })
+      .from(authIdentities)
+      .where(and(eq(authIdentities.provider, 'password'), eq(authIdentities.subject, email)))
+      .limit(1);
+    if (!found) {
+      print('그 주소의 이메일 로그인이 없다.');
+      return 1;
+    }
+    const done = await db.transaction((tx) => removeEmailLogin(tx, found.userId, email, new Date(now())));
+    if (!done) {
+      print('다른 로그인 방법이 없는 계정이라 지우지 않았다.');
+      return 1;
+    }
+    await announceSignInCut(db, redis, found.userId, done.sessionIds);
+    await closeSessionCalls({ db, redis, rooms }, found.userId, { only: done.sessionIds }, now());
+    print(`이메일 로그인을 지우고 세션 ${done.sessionIds.length}개를 끊었다.`);
+    if (done.remaining.length === 0) print('계정에 남은 주소가 없어 알리지 못했다.');
+    for (const to of done.remaining) {
+      try {
+        if (!mail) throw new Error('unset');
+        await mail.send(removedMail(to, email));
+        print(`알렸다: ${to}`);
+      } catch {
+        print(`알림 메일을 보내지 못했다: ${to}`);
+      }
+    }
     return 0;
   }
   print(USAGE);

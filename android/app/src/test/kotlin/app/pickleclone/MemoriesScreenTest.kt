@@ -167,4 +167,19 @@ class MemoriesScreenTest {
         await { rule.onAllNodesWithText("확인할 허락 예외").fetchSemanticsNodes().isEmpty() }
         assertEquals("/v1/rules/r1/confirm", requests("POST").single().path)
     }
+
+    @Test
+    fun 비밀번호를_다시_정해_멈춘_예외는_따로_보이고_다시_켠다() {
+        fake.on("GET", "/v1/schedules", """{"schedules":[]}""")
+        fake.on("GET", "/v1/rules", """{"rules":[],"paused":[{"id":"r1","text":"이 가게는 묻지 마","confirmable":true}]}""")
+        fake.on("POST", "/v1/rules/r1/resume", "", 204)
+        show()
+        awaitText("비밀번호를 다시 정해서 멈춘 허락 예외")
+        rule.onNodeWithText("확인할 허락 예외").assertDoesNotExist()
+
+        fake.on("GET", "/v1/rules", """{"rules":[],"paused":[]}""")
+        rule.onNodeWithText("다시 켜기").performClick()
+        await { rule.onAllNodesWithText("이 가게는 묻지 마").fetchSemanticsNodes().isEmpty() }
+        assertEquals("/v1/rules/r1/resume", requests("POST").single().path)
+    }
 }

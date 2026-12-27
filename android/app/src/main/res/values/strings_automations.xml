@@ -3,6 +3,7 @@
     <string name="automations_watching">지켜보는 것</string>
     <string name="automations_checking">확인 중</string>
     <string name="automations_next_check">%1$s 확인</string>
+    <string name="automations_reason_reset">비밀번호를 다시 정해서 멈췄어요</string>
     <string name="automations_reason_login">로그인이 필요해요</string>
     <string name="automations_reason_code">본인 확인이 필요해요</string>
     <string name="automations_reason_blocked">사이트가 막았어요</string>

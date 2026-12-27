@@ -74,6 +74,7 @@ export function toWireSchedule(s: ScheduleRow): WireSchedule {
     // 브리핑의 `next_at` 은 준비를 시작하는 때다. 화면에는 보내는 때를 낸다.
     nextAt: s.state === 'on' && s.nextAt ? new Date(s.nextAt.getTime() + leadOf(s.kind, s.userId)).toISOString() : null,
     state: s.state,
+    ...(s.state === 'paused' && s.pausedReason ? { pausedReason: s.pausedReason } : {}),
     version: s.version,
   };
 }
@@ -323,6 +324,7 @@ export async function updateSchedule(db: Db, redis: Redis, patch: SchedulePatch,
     }
     if (state === 'paused' && row.state === 'ended') throw new ScheduleError('invalid');
     set.state = state;
+    if (patch.state !== undefined) set.pausedReason = null;
     if (state === 'paused') set.nextAt = null;
     if (state === 'paused' && row.state === 'on') await cancelRunsTx(tx, row.id, now, { running: false });
     if (row.kind === 'briefing' && patch.state !== undefined) await tx.update(users).set({ briefingState: patch.state === 'on' ? 'created' : 'removed' }).where(eq(users.id, patch.userId));

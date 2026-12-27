@@ -7,6 +7,7 @@ import type { CallAvailability, CallError, CallJoinResponse } from '@pickle/prot
 import { userIdentity } from '@pickle/voice';
 import type { AppContext } from '../app.js';
 import { requireAuth } from '../auth.js';
+import { holdSession, signedOut } from '../callCut.js';
 import { ApiError, sendError } from '../http.js';
 
 const SWEEP_MS = 10_000;
@@ -100,9 +101,12 @@ export function registerCallRoutes(app: FastifyInstance, ctx: AppContext): void 
       await lockCallSlots(tx);
       const block = await slotBlock(tx, userId, ctx.calls.maxConcurrent);
       if (block) return block;
-      const [row] = await tx.insert(calls).values({ userId, kind: 'user', createdAt: new Date(now()) }).returning({ id: calls.id });
+      // 그사이 끊긴 세션으로는 걸지 않는다. 끊는 쪽이 이 통화를 보려면 만드는 것과 한 줄이어야 한다.
+      if (!(await holdSession(tx, req.auth!.sessionId))) return 'signed_out' as const;
+      const [row] = await tx.insert(calls).values({ userId, kind: 'user', sessionId: req.auth!.sessionId, createdAt: new Date(now()) }).returning({ id: calls.id });
       return { id: row!.id };
     });
+    if (made === 'signed_out') return sendError(reply, signedOut());
     if (typeof made === 'string') return callError(reply, made);
     const callId = made.id;
 

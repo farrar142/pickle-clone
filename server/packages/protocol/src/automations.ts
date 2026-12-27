@@ -45,7 +45,7 @@ export interface AutomationOptions {
 }
 
 export type AutomationState = 'on' | 'paused' | 'ended';
-export type AutomationPausedReason = 'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected';
+export type AutomationPausedReason = 'user' | 'login' | 'code' | 'blocked' | 'robots' | 'gone' | 'unreadable' | 'computer_limit' | 'failures' | 'disconnected' | 'reset';
 /** 켜져 있지만 풀릴 때까지 확인하지 않는 까닭. */
 export type AutomationWaiting = 'access' | 'reauth' | 'reading_off';
 

@@ -12,6 +12,7 @@ import { cutLive } from '../liveCut.js';
 import { lockUser } from '../password/cut.js';
 import { markFreshLogin } from '../reauth.js';
 import { refreshToken, sessionIdOfRefresh, sha256Hex, signAccessToken } from '../session.js';
+import { closeCutCalls } from '../callCut.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length <= max ? v : null);
@@ -166,6 +167,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: AppContext): vo
     });
     await publishSessionCut(ctx.redis, [sessionId]);
     await cutLive(db, ctx.redis, [userId]);
+    await closeCutCalls(ctx, userId, { only: [sessionId] });
     return reply.status(204).send();
   });
 

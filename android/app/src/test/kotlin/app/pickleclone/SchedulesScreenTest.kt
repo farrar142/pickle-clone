@@ -117,6 +117,14 @@ class SchedulesScreenTest {
     }
 
     @Test
+    fun 비밀번호를_다시_정해_멈춘_예약은_까닭을_적는다() {
+        fake.on("GET", "/v1/schedules", list.replace(""""state":"paused",""", """"state":"paused","pausedReason":"reset","""))
+        show { SchedulesScreen {} }
+        await("약 먹기")
+        rule.onNodeWithText("비밀번호를 다시 정해서 멈췄어요", substring = true).assertExists()
+    }
+
+    @Test
     fun 시각만_고치면_규칙만_보낸다() {
         routes()
         show { SchedulesScreen {} }

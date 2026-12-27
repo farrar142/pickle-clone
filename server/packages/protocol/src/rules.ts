@@ -14,3 +14,9 @@ export interface WireMarkedRule {
   text: string;
   confirmable: boolean;
 }
+
+/** `GET /v1/rules`. `paused` 는 비밀번호를 다시 정해 멈춘 예외(명세 09 §5)이고 `confirmable` 이면 다시 켤 수 있다. */
+export interface RulesResponse {
+  rules: WireMarkedRule[];
+  paused: WireMarkedRule[];
+}

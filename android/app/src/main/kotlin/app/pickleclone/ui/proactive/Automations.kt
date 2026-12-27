@@ -81,6 +81,7 @@ internal fun automationText(a: Automation): String {
 /** 사용자가 멈춘 것과 모르는 까닭은 적지 않는다. 묶음 제목이 멈춤을 말한다. */
 @Composable
 private fun pausedText(reason: String?): String? = when (reason) {
+    "reset" -> R.string.automations_reason_reset
     "login" -> R.string.automations_reason_login
     "code" -> R.string.automations_reason_code
     "blocked" -> R.string.automations_reason_blocked
