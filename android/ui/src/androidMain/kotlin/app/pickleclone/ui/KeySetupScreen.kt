@@ -1,7 +1,6 @@
 package app.pickleclone.ui
 
 import org.jetbrains.compose.resources.StringResource
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme

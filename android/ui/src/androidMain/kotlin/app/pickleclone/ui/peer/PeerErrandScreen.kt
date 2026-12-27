@@ -1,6 +1,6 @@
 package app.pickleclone.ui.peer
 
-import androidx.activity.compose.BackHandler
+import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

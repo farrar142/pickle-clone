@@ -1,6 +1,6 @@
 package app.pickleclone.ui.proactive
 
-import androidx.activity.compose.BackHandler
+import app.pickleclone.ui.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable

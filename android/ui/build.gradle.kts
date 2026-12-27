@@ -27,12 +27,11 @@ kotlin {
             api(project(":vault"))
             api(libs.kotlinx.datetime)
             api(project(":designsystem"))
-        }
-        // protocol 은 아직 JVM 모듈이라 그것을 쓰는 코드는 androidMain 에 있다.
-        androidMain.dependencies {
             api(project(":protocol"))
             implementation(project(":crypto"))
             implementation(project(":interpreter"))
+        }
+        androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation(libs.zxing.core)
             implementation(libs.androidx.browser)
